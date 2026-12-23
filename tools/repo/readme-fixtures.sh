@@ -6693,9 +6693,11 @@ echo "the tutorial URL the README names is a page of the site"
 #     a status code, and its comment says why.
 #   - the live site answers it: the `tutorial-site` job of
 #     `.github/workflows/install-routes.yml` fetches the URL every day and
-#     fails on anything but 200. No pull request runs that workflow
-#     (HW-PD-0012), so this group reads its text, and group 14 holds that its
-#     report job needs the job.
+#     fails on anything but 200. Every `https://headwater.tools/` address in
+#     the job is the URL, so the line that reads it out of the README and the
+#     line that reports its absence cannot name two pages. No pull request
+#     runs that workflow (HW-PD-0012), so this group reads its text, and group
+#     14 holds that its report job needs the job.
 #   - the tutorial step of `ci.yml` drives the release the page installs: its
 #     `env:` sets `HEADWATER_TUTORIAL_RELEASE: '1'`, which the README's "Start
 #     here" line and its tutorial-pin sentence state. Without it the step
@@ -6726,7 +6728,8 @@ tutorial_url_judge() {
         tr -s ' \\;' '\n\n\n' | grep -qxF "$_path/index.html" ||
         echo "the assembled-site step of ci.yml does not require $_path/index.html"
     _job=$(awk '/^  tutorial-site:[ \t]*$/ { s = 1; next } s && /^  [A-Za-z0-9_-]+:[ \t]*$/ { s = 0 } s && !/^[ \t]*#/' "$3")
-    printf '%s\n' "$_job" | grep -qF "tools/$_path/" ||
+    _urls=$(printf '%s\n' "$_job" | sed 's/\\\././g' | grep -oE "https://headwater\.tools/[^ '\"]*" | sort -u)
+    [ "$_urls" = "$tutorial_url" ] ||
         echo "no tutorial-site job of install-routes.yml fetches $tutorial_url"
     printf '%s\n' "$_job" | grep -qF "\"\$code\" != 200" ||
         echo "the tutorial-site job of install-routes.yml does not fail on a status other than 200"
@@ -6756,14 +6759,18 @@ sed 's| tutorial/index.html; do| old-tutorial/index.html; do|' "$url_ci" >"$scra
 same "  an assembled-site step that requires a longer name ending in the page is red" \
     "the assembled-site step of ci.yml does not require tutorial/index.html" \
     "$(tutorial_url_judge "$readme" "$scratch/tutorial-url/ci-longer.yml" "$url_routes" "$root/site")"
-sed -e 's| tutorial/index.html; do|; do|' -e 's|^\( *\)sh tools/site/assemble-site.sh --check$|&\n\1ls tutorial/index.html|' "$url_ci" >"$scratch/tutorial-url/ci-outside.yml"
-same "  a tutorial page named outside the list of the loop is red" \
+sed 's| tutorial/index.html; do|; do\n            ls tutorial/index.html|' "$url_ci" >"$scratch/tutorial-url/ci-outside.yml"
+same "  a tutorial page named below the list of the loop is red" \
     "the assembled-site step of ci.yml does not require tutorial/index.html" \
     "$(tutorial_url_judge "$readme" "$scratch/tutorial-url/ci-outside.yml" "$url_routes" "$root/site")"
 sed 's|headwater\\\.tools/tutorial/|headwater\\.tools/tutorials/your-first-governed-corpus/|; s|headwater\.tools/tutorial/|headwater.tools/tutorials/your-first-governed-corpus/|' "$url_routes" >"$scratch/tutorial-url/old-url.yml"
 same "  a tutorial-site job that still fetches the copy the site does not link is red" \
     "no tutorial-site job of install-routes.yml fetches $tutorial_url" \
     "$(tutorial_url_judge "$readme" "$url_ci" "$scratch/tutorial-url/old-url.yml" "$root/site")"
+sed 's|headwater\\\.tools/tutorial/|headwater\\.tools/tutorials/your-first-governed-corpus/|' "$url_routes" >"$scratch/tutorial-url/old-grep.yml"
+same "  a tutorial-site job whose error line alone names the URL is red" \
+    "no tutorial-site job of install-routes.yml fetches $tutorial_url" \
+    "$(tutorial_url_judge "$readme" "$url_ci" "$scratch/tutorial-url/old-grep.yml" "$root/site")"
 sed '/^  tutorial-site:/,/^  report:/{/^  report:/!d}' "$url_routes" >"$scratch/tutorial-url/no-job.yml"
 same "  an install-routes.yml with no tutorial-site job is red" \
     "no tutorial-site job of install-routes.yml fetches $tutorial_url
@@ -6834,7 +6841,7 @@ order_judge() {
             c = at["## The three commitments"]
             i = at["## Install"]
             if (!start) print "no line opens `**Start here: `"
-            else if (!(c && i && start > c && start < i))
+            else if (!(start > c && start < i))
                 print start ": the Start here line does not stand below `## The three commitments` and above `## Install`"
         }
     ' "$1"
@@ -6937,6 +6944,44 @@ same "  a Start here line below the install section is red" \
     printf '%s\n' '' '```' '## Not a heading' '> not a blockquote' '```'
 } >"$scratch/order/in-fence.md"
 same "  a \`## \` line inside a fence is not a heading" "" "$(order_judge "$scratch/order/in-fence.md")"
+
+# The tutorial names the install section of this page by its heading, in the
+# document and in the page of the site that is built from it by hand. A rename
+# of the heading that leaves either copy behind sends a reader to a section the
+# page does not have. Nothing else compares the two: the tutorial suite reads
+# the command blocks of the two copies and not this sentence.
+#
+# named_section_judge FILE README — the name FILE gives a section of the README,
+# in `the README's *<name>* section` or the same words with `<em>`, where the
+# README has no `## <name>` heading. A FILE that names no section is refused
+# too, because a judge with nothing to read passes everything.
+named_section_judge() {
+    _names=$(sed -e 's|</*em>|*|g' "$1" | grep -o "the README's \*[^*]*\* section" | sed -e "s/^the README's \*//" -e 's/\* section$//' | sort -u)
+    if [ -z "$_names" ]; then
+        echo "no sentence names a section of the README"
+        return
+    fi
+    printf '%s\n' "$_names" | while IFS= read -r _name; do
+        grep -qxF "## $_name" "$2" || echo "the README has no \`## $_name\` heading"
+    done
+}
+
+named_doc="$root/docs/tutorials/your-first-governed-corpus.md"
+named_page="$root/site/tutorial/index.html"
+same "  the tutorial document names a section the page has" "" "$(named_section_judge "$named_doc" "$readme")"
+same "  the tutorial page of the site names a section the page has" "" "$(named_section_judge "$named_page" "$readme")"
+sed "s/the README's \*Install\* section/the README's *Obtaining a named version* section/" "$named_doc" >"$scratch/order/tutorial.md"
+same "  a tutorial document that names the heading of 2026-12-23 is red" \
+    "the README has no \`## Obtaining a named version\` heading" \
+    "$(named_section_judge "$scratch/order/tutorial.md" "$readme")"
+sed "s|the README's <em>Install</em> section|the README's <em>Start here</em> section|" "$named_page" >"$scratch/order/tutorial.html"
+same "  a tutorial page that names words of the page that are not a heading is red" \
+    "the README has no \`## Start here\` heading" \
+    "$(named_section_judge "$scratch/order/tutorial.html" "$readme")"
+sed "s/the README's \*Install\* section/the README/" "$named_doc" >"$scratch/order/tutorial-none.md"
+same "  a tutorial document that names no section is red" \
+    "no sentence names a section of the README" \
+    "$(named_section_judge "$scratch/order/tutorial-none.md" "$readme")"
 
 echo
 echo "$passed passed, $failed failed"
