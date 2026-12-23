@@ -476,6 +476,11 @@ hw_review_lines=20
 # no question, and each path past the bound, is counted, and the advisory
 # says how many.
 #
+# `route` also drops each word of one character, and a task with no word left
+# gets no pointer, though it finds the anchor. `x.c` alone is such a task. So
+# the task opens with the plain word `changed`, which is no path that was
+# asked, and a line is printed for no other.
+#
 # It prints nothing, with a non-zero status, when there is nothing to say:
 # no git work tree, an empty set, a `route` that fails, or no pair and no path
 # that it did not ask about.
@@ -505,7 +510,7 @@ $_path"
     done
     _lines= _pairs=0
     if [ "$_asked" -gt 0 ]; then
-        _route=$("$_engine" route --json --root "$hw_root" -- $_ask 2>/dev/null) || return 1
+        _route=$("$_engine" route --json --root "$hw_root" -- changed $_ask 2>/dev/null) || return 1
         _total=$(hw_count "$_route" pointers) || return 1
         _at=0
         while [ "$_at" -lt "$_total" ]; do

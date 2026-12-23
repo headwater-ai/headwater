@@ -912,6 +912,8 @@ fn a_committed_adopter(label: &str) -> Scratch {
         std::fs::create_dir_all(root.join(at)).expect("made");
     }
     std::fs::write(root.join("_config.yml"), "a: 1\n").expect("writes");
+    // Each part of this path is one character, and `route` drops such a word.
+    std::fs::write(root.join("x.c"), "int x;\n").expect("writes");
     std::fs::write(root.join("@app.ts"), "export {};\n").expect("writes");
     std::fs::write(root.join("__tests__/a.js"), "test();\n").expect("writes");
     std::fs::write(root.join("_lib/a.rs"), "fn a() {}\n").expect("writes");
@@ -922,7 +924,7 @@ fn a_committed_adopter(label: &str) -> Scratch {
         "odd.md",
         "AC-A-0004",
         Some("the configuration, the tests and the application"),
-        "relations:\n  governs:\n    - _config.yml\n    - __tests__/**\n    - \"@app.ts\"\n",
+        "relations:\n  governs:\n    - _config.yml\n    - x.c\n    - __tests__/**\n    - \"@app.ts\"\n",
     );
     succeeded(&headwater(root, &["generate"]), "`headwater generate`");
     succeeded(
@@ -961,7 +963,7 @@ fn the_review_reads_each_kind_of_change_that_git_reports() {
     assert!(out.contains(&format!("lib/b.rs — {wild}")), "{out}");
 
     // A first character that is no letter stays in the path that is asked.
-    for path in ["_config.yml", "@app.ts", "__tests__/a.js"] {
+    for path in ["_config.yml", "@app.ts", "__tests__/a.js", "x.c"] {
         restore(root);
         std::fs::write(root.join(path), "changed\n").expect("writes");
         let out = advisory(&review(root, "odd", false), false);
@@ -983,6 +985,28 @@ fn the_review_reads_each_kind_of_change_that_git_reports() {
     let out = advisory(&review(root, "trailing", false), false);
     assert!(out.contains("did not ask about 1 changed path."), "{out}");
     assert!(!out.contains(" — "), "no pair is named: {out}");
+
+    // A file whose path holds the path of the document is not the document.
+    restore(root);
+    std::fs::write(root.join("src/main.rs"), "fn main() { run() }\n").expect("writes");
+    std::fs::write(root.join("docs/answers/main.md.bak"), "a copy\n").expect("writes");
+    let out = advisory(&review(root, "a longer path", false), false);
+    assert!(out.contains("src/main.rs — docs/answers/main.md "), "{out}");
+
+    // A path that the session recorded and git reports is one path: with 100
+    // new files the set holds 101 paths, 100 are asked and 1 is not.
+    restore(root);
+    std::fs::write(root.join("lib/a.rs"), "fn a() { b() }\n").expect("writes");
+    let record = root.join(".git/headwater-session/once");
+    std::fs::create_dir_all(&record).expect("made");
+    std::fs::write(record.join("touched"), "lib/a.rs\n").expect("writes");
+    std::fs::create_dir_all(root.join("junk")).expect("made");
+    for at in 0..100 {
+        std::fs::write(root.join(format!("junk/{at:03}.txt")), "x\n").expect("writes");
+    }
+    let out = advisory(&review(root, "once", false), false);
+    assert!(out.contains(&format!("lib/a.rs — {wild}")), "{out}");
+    assert!(out.contains("did not ask about 1 changed path."), "{out}");
 
     // `route` reads a possessive as the path before it, where no file has
     // the name as written. A line names only a path that was asked about,
