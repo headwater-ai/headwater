@@ -1258,7 +1258,7 @@
     {
       "rule": "relation.target.suspect",
       "scope": "edge",
-      "version": 14,
+      "version": 15,
       "obligations": [
         "OB-FIX-27"
       ]
@@ -1266,7 +1266,7 @@
     {
       "rule": "relation.source.body_changed",
       "scope": "edge",
-      "version": 1,
+      "version": 2,
       "obligations": []
     },
     {

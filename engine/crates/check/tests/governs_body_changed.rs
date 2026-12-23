@@ -311,6 +311,20 @@ fn a_stated_re_reading_keeps_the_rule_silent() {
     }
 }
 
+/// Case D', the backward twin of case D: the prior version reads a later
+/// `last_verified` than the document does. A base revision ahead of the
+/// working tree shows that for a document that only the base changed. Nobody
+/// re-read the document, so the report stands (#2530).
+#[test]
+fn a_freshness_facet_that_moved_backward_does_not_silence_the_report() {
+    let (_root, run) = ran(&Case {
+        label: "d-backward",
+        prior: (TODAY, SUMMARY, BODY),
+        ..A
+    });
+    assert_eq!(of(&run, RULE).len(), 1, "{:?}", of(&run, RULE));
+}
+
 /// Case C', the edge-level route alone: a `verified` line about another target
 /// of the same document states nothing about this edge.
 #[test]
