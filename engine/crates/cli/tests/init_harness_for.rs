@@ -1196,3 +1196,42 @@ fn the_policy_line_leaves_the_lock_current() {
     std::fs::write(&path, edited).expect("writes");
     assert!(stale(), "an edit of the bundles makes one finding");
 }
+
+/// The words about the policy file are for the orient copies alone. A copy of
+/// another skill that an earlier release wrote is an earlier release, with
+/// the key or without it.
+#[test]
+fn a_copy_of_another_skill_from_an_earlier_release_is_not_said_to_lack_the_reference() {
+    let scratch = Scratch::declaring("policy-other", &format!("harness_policy: {POLICY}\n"));
+    succeeded(&scratch.run(&["init", "--harness"]), "the install");
+    let other = ".claude/skills/headwater-sweep/SKILL.md";
+    let older = headwater_cli::harness::installed("# The sweep of an earlier release\n");
+    for path in [other, ORIENT[1]] {
+        scratch.write(path, &older);
+    }
+    let checked = scratch.check();
+    refused(&checked, "two copies of an earlier release");
+    let said = err(&checked);
+    assert!(
+        said.contains(&format!("{other} holds an earlier release")),
+        "{said}"
+    );
+    assert!(
+        said.contains(&format!(
+            "{} lacks the reference to the policy file",
+            ORIENT[1]
+        )),
+        "{said}"
+    );
+    assert_eq!(said.matches("lacks the reference").count(), 1, "{said}");
+    let ran = scratch.run(&["init", "--harness"]);
+    succeeded(&ran, "the step writes over both");
+    assert!(
+        out(&ran).contains(&format!(
+            "wrote {other} over the copy an earlier release wrote"
+        )),
+        "{}",
+        out(&ran)
+    );
+    succeeded(&scratch.check(), "the check after the step");
+}
