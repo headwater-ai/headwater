@@ -338,6 +338,28 @@ test_target_judge() {
     echo "$tj_crates $tj_one $tj_files"
 }
 
+# named_target_judge CRATES_DIR FILE...
+#
+# Prints one line for each command in the files that names a test target other
+# than `main` of a crate whose manifest says `autotests = false`, and one for
+# a command that names a crate with no directory. The last line is the number
+# of commands read and the number that name `main`.
+named_target_judge() {
+    nt_crates=$1; shift
+    grep -HnoE -e '-p headwater-[a-z0-9-]+ --test [a-z0-9_]+' "$@" >"$scratch/nt-hits"
+    while IFS= read -r nt_hit; do
+        nt_at=${nt_hit%%:-p headwater-*}
+        nt_crate=${nt_hit##*-p headwater-}; nt_crate=${nt_crate%% *}
+        nt_target=${nt_hit##*--test }
+        if [ ! -f "$nt_crates/$nt_crate/Cargo.toml" ]; then
+            printf '%s: names the crate %s, which has no directory\n' "$nt_at" "$nt_crate"
+        elif grep -q '^autotests = false$' "$nt_crates/$nt_crate/Cargo.toml" && [ "$nt_target" != main ]; then
+            printf '%s: names --test %s of %s, which links one target named main\n' "$nt_at" "$nt_target" "$nt_crate"
+        fi
+    done <"$scratch/nt-hits"
+    echo "$(grep -c . "$scratch/nt-hits") $(grep -c -e '--test main$' "$scratch/nt-hits")"
+}
+
 echo "the license every crate inherits"
 
 # 1. The inheritance source. Without this line the workspace does not load at
@@ -488,6 +510,24 @@ if [ "$tt_crates" = "$crates" ] && [ "$tt_one" -ge 10 ] && [ "$tt_files" -gt "$t
 else
     fail "  over every crate directory" \
         "$tt_crates crates read of $crates, $tt_one with one declared target, $tt_files files in them: too few to have read the manifests"
+fi
+
+# 7c. A hand-written command that names a test target of a crate with one
+#     declared target names `main`. Cargo refuses any other name there, and a
+#     reader meets the refusal only when they paste the line. Read from the
+#     two pages a contributor copies a command from and from the test files,
+#     whose headers carry the bless commands. The count is asserted against
+#     the crates of 7b, because each root names its own command, so a search
+#     that matched nothing fails.
+(cd "$root" && named_target_judge engine/crates \
+    DEVELOPING.md engine/README.md engine/crates/*/tests/*.rs) >"$scratch/named"
+bad=$(sed '$d' "$scratch/named")
+same "a command that names a test target of a one-target crate names main" "" "$bad"
+set -- $(tail -1 "$scratch/named")
+if [ "$2" -ge "$tt_one" ]; then
+    pass "  over the commands read ($1 read, $2 name main)"
+else
+    fail "  over the commands read" "$1 read and $2 name --test main, and $tt_one crates have one target: too few to have read the pages"
 fi
 
 echo "the judges, provoked on purpose"
@@ -649,6 +689,22 @@ same "the test-target judge names the file no target compiles, the spread crate 
     "$bad"
 set -- $(test_target_judge "$tt" "$scratch/tt-allowed" | tail -1)
 same "  and counts the crates it read, those with one target, and their files" "9 5 14" "$1 $2 $3"
+
+# 12b. The command judge, over the same scratch tree. `whole` has one target
+#      and `spread` has one for each file, so `--test a` is wrong of the first
+#      and right of the second, and `absent` is no crate.
+{
+    printf '    cargo test -p headwater-whole --test main a::\n'
+    printf '    cargo test -p headwater-whole --test a\n'
+    printf '    cargo test -p headwater-spread --test a\n'
+    printf '    cargo test -p headwater-absent --test main\n'
+    printf '    cargo test -p headwater-whole\n'
+} >"$scratch/commands.md"
+named_target_judge "$tt" "$scratch/commands.md" /dev/null >"$scratch/named-tt"
+bad=$(sed '$d' "$scratch/named-tt" | sed -e 's/^[^:]*://' -e 's/: names \(the crate \)\{0,1\}/ /' -e 's/[ ,].*//' | tr '\n' '|')
+same "the command judge names the old target of a one-target crate and the crate with no directory" \
+    "2|4|" "$bad"
+same "  and counts the commands it read and those that name main" "4 2" "$(tail -1 "$scratch/named-tt")"
 
 echo
 echo "$passed passed, $failed failed"
