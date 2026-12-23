@@ -38,7 +38,7 @@
 //!
 //! # Blessing
 //!
-//!     HEADWATER_BLESS=1 cargo test -p headwater-adapter --test fixtures
+//!     HEADWATER_BLESS=1 cargo test -p headwater-adapter --test main fixtures::
 //!
 //! Read the diff before committing it. A blessed record is the change.
 

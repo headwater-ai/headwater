@@ -228,7 +228,7 @@ const MOVED_RULES: [(&str, &str); 20] = [
     ),
     (
         "docs/interfaces/headwater-taxonomy.md",
-        "the non-negotiable rests on one call site, the vendor arm",
+        "the non-negotiable rests on two call sites, the vendor arm and fetched in releases.rs",
     ),
     (
         "docs/interfaces/headwater-taxonomy.md",
@@ -355,7 +355,7 @@ const MOVED_CLAIMS: [&str; 6] = [
     "with no profile named, the engine writes every declared profile",
     "reaches a model over the network",
     "the batch lands as a set",
-    "rests on one call site",
+    "rests on two call sites",
     "the recorder is a separate process",
 ];
 

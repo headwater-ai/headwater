@@ -636,6 +636,9 @@ fn dispatch(root: &Path, verb: Verb) -> ExitCode {
             Some(HookWord::Review) => headwater_cli::hook::run("review", &[]),
             Some(HookWord::Other(words)) => no_such_second_word("hook", &words),
         },
+        Verb::Releases(ask) => {
+            headwater_cli::releases::told(&ask, |out| printed(out, "", true), fail, refuse)
+        }
         Verb::Help { verb } => print_help_for(&verb),
         Verb::Completions { shell } => completions(shell),
         Verb::Taxonomy { word } => match word {
@@ -7468,6 +7471,12 @@ fn bind(root: &Path, corpus_root: Option<String>, package: Option<String>) -> Ex
     let package = package.unwrap_or_else(|| "headwater/standard".to_string());
     let found = headwater_resolve::package::find_version(root, &package);
 
+    // The example exclusion, from the repository root. Under the corpus root
+    // `.` it is `vendor/**`: a census path never opens `./` (#2528).
+    let example = match headwater_resolve::roots::normal(&corpus_root).as_str() {
+        "" => "vendor/**".to_string(),
+        normal => format!("{normal}/vendor/**"),
+    };
     let mut declaration_text = String::new();
     declaration_text.push_str(&format!(
         "\
@@ -7524,7 +7533,7 @@ corpus:
   # An exclusion states a reason. A pattern with none is a silent pass with a
   # configuration file in front of it, so the reason is not optional.
   # exclude:
-  #   - path: {corpus_root}/vendor/**
+  #   - path: {example}
   #     reason: vendored copies of documents another team owns
 "
     ));

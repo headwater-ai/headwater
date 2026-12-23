@@ -6,7 +6,7 @@
 //! the pathological cases". The tree under `fixtures/walk/` is that, and the
 //! recorded census beside it is what the walk must make of it.
 //!
-//!     HEADWATER_BLESS=1 cargo test -p headwater-census --test fixtures
+//!     HEADWATER_BLESS=1 cargo test -p headwater-census --test main fixtures::
 //!
 //! Read the diff before committing it. A blessed fixture is the change, and for
 //! this crate a blessed fixture is a change to the denominator.

@@ -24,7 +24,7 @@
 //! scheme of this repository's committed lock, so a scheme added to either
 //! reaches it with no edit here.
 //!
-//!     HEADWATER_BLESS=1 cargo test -p headwater-scaffold --test fixtures
+//!     HEADWATER_BLESS=1 cargo test -p headwater-scaffold --test main fixtures::
 //!
 //! Read the diff before committing it. A blessed fixture is the change.
 
@@ -688,6 +688,34 @@ fn a_shelf_under_no_corpus_root_is_refused_and_one_under_the_second_root_is_plac
     let plan = propose(&loaded.sources(), &request(&seconded))
         .unwrap_or_else(|refusal| panic!("a shelf under the second root is refused: {refusal}"));
     assert!(plan.path.starts_with("corpus-b/"), "{}", plan.path);
+}
+
+/// A shelf whose path is a lone glob names the repository root where that
+/// root is a corpus root, and the document is written there with no `/` in
+/// front (#2528). Under any other root the refusal of the transcript stands,
+/// because the pattern then names no directory of the corpus.
+#[test]
+fn a_lone_glob_places_at_the_repository_root_where_that_root_is_a_corpus_root() {
+    let rootless = case("rootless", "A shelf that is a lone glob").file("lone-one.md");
+    for root in [".", "./", ""] {
+        let loaded = Loaded::over_roots(
+            &fixtures_dir(),
+            &[root],
+            &fixtures_dir().join("scaffold.taxonomy.yml"),
+        );
+        let plan = propose(&loaded.sources(), &request(&rootless))
+            .unwrap_or_else(|refusal| panic!("`{root}`: refused: {refusal}"));
+        assert_eq!(plan.path, "lone-one.md", "`{root}`");
+    }
+    let loaded = Loaded::over_roots(
+        &fixtures_dir(),
+        &["corpus"],
+        &fixtures_dir().join("scaffold.taxonomy.yml"),
+    );
+    match propose(&loaded.sources(), &request(&rootless)) {
+        Err(refusal) => assert_eq!(variant(&refusal), "ShelfPathNotLiteral", "{refusal}"),
+        Ok(plan) => panic!("placed {} outside the corpus", plan.path),
+    }
 }
 
 /// The facet that `--title` fills is the one in the `name` role, whatever the

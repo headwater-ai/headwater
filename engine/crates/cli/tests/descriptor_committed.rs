@@ -140,19 +140,27 @@ fn generated(block: &str) -> Scratch {
 }
 
 /// Rewrite the emitter set that the descriptor in the tree records, as a copy
-/// that another engine wrote has it.
-fn foreign_emitter_set(root: &Path) {
+/// that another engine wrote has it, and answer the number written. It is one past what this engine
+/// wrote, and never a literal: a literal 2 became this engine's own number at
+/// the raise of #2551, and the rewrite then changed nothing.
+fn foreign_emitter_set(root: &Path) -> u32 {
     let text = read(root, DESCRIPTOR);
     let line = text
         .lines()
         .find(|line| line.contains("\"emitter_set\""))
         .expect("the descriptor records an emitter set")
         .to_string();
-    put(
-        root,
-        DESCRIPTOR,
-        &text.replace(&line, "  \"emitter_set\": 2,"),
-    );
+    let own: u32 = line
+        .trim()
+        .trim_start_matches("\"emitter_set\":")
+        .trim()
+        .trim_end_matches(',')
+        .parse()
+        .unwrap_or_else(|error| panic!("the emitter set is a number in `{line}`: {error}"));
+    let foreign = format!("  \"emitter_set\": {},", own + 1);
+    assert_ne!(line, foreign, "the rewrite changes the line");
+    put(root, DESCRIPTOR, &text.replace(&line, &foreign));
+    own + 1
 }
 
 /// The decisive case: the tree a clone gives, and not one a test emptied.
@@ -323,9 +331,12 @@ fn neither_gate_compares_the_emitter_set_of_a_descriptor_that_is_not_committed()
         let default = generated("");
         let said = exits(&default, &[verb, "--check"], 0);
         assert!(!said.contains(SAID), "{verb} compares by default:\n{said}");
-        foreign_emitter_set(&default);
+        let foreign = foreign_emitter_set(&default);
         let said = exits(&default, &[verb, "--check"], 1);
-        assert!(said.contains("records emitter set 2"), "{verb}:\n{said}");
+        assert!(
+            said.contains(&format!("records emitter set {foreign}")),
+            "{verb}:\n{said}"
+        );
     }
 
     // A run that writes compares nothing, so it has nothing to say.

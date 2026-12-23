@@ -912,13 +912,29 @@ const GROUPED: &str = "The documents on this shelf, under a heading for each val
 fn a_shelf_index_shows_what_its_show_member_names() {
     let head = "# designs\n\n";
 
-    // No `show`: the flat list of names as before, the draft unmarked and
-    // the `]` raw (intake: escaping it would move default bytes).
-    let (body, _) = shown("none", DESIGNS, "", &register());
+    // No `show`: the flat list of names, the draft unmarked, and the link
+    // text escaped as in every other form (#2551), so a title that holds a
+    // lone `]` or a lone `[` stays one link.
+    let mut unbalanced = register();
+    unbalanced.push((
+        "docs/design/billing/edge/b-open.md",
+        design("open", "title: Queue [ depth\nstatus: current\n"),
+    ));
+    // A bracket inside a closed code span ends no link text, so the span is
+    // copied, and a backslash before a bracket takes its own backslash.
+    unbalanced.push((
+        "docs/design/billing/edge/c-span.md",
+        design("span", "title: Use `a]b` here\nstatus: current\n"),
+    ));
+    unbalanced.push((
+        "docs/design/billing/edge/d-slash.md",
+        design("slash", "title: Path \\[x\nstatus: current\n"),
+    ));
+    let (body, _) = shown("none", DESIGNS, "", &unbalanced);
     assert_eq!(
         body,
         format!(
-            "{head}{FLAT}- [Invoices, first cut](billing/core/a-old.md) (superseded) — One design.\n- [Retries ] and backoff](billing/edge/a-edge.md) — One design.\n- [Route planning](shipping/ops/a-route.md) — One design.\n"
+            "{head}{FLAT}- [Invoices, first cut](billing/core/a-old.md) (superseded) — One design.\n- [Retries \\] and backoff](billing/edge/a-edge.md) — One design.\n- [Queue \\[ depth](billing/edge/b-open.md) — One design.\n- [Use `a]b` here](billing/edge/c-span.md) — One design.\n- [Path \\\\\\[x](billing/edge/d-slash.md) — One design.\n- [Route planning](shipping/ops/a-route.md) — One design.\n"
         ),
         "none"
     );

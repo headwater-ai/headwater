@@ -419,7 +419,7 @@ pub const VERBS: &[Verb] = &[
             },
         ],
     },
-    // A verb that reads no corpus, and the only one.
+    // A verb that reads no corpus. `releases` below is the other one.
     //
     // A harness hands a hook one JSON object on standard input, and the hook
     // needs three words of it: which moment fired, which path a tool is about
@@ -495,6 +495,18 @@ pub const VERBS: &[Verb] = &[
                 description: "Run `headwater check --strict` and block the turn where a finding is in a file that the session wrote. A session that wrote nothing gets no check.",
             },
         ],
+    },
+    // The second verb that may reach the network, after `taxonomy vendor`.
+    // [HW-DR-0187](../../../../docs/decisions/0187-a-second-verb-may-read-a-location-and-the-release-index-is-the-one-thing-it-reads.md)
+    // rules it: the release index is the one thing it fetches, the request
+    // carries no credential, and the verb that fetches the bytes still checks
+    // them. It reads no corpus, which is why it is in this group.
+    Verb {
+        name: "releases",
+        group: "Reading a wire format, and no corpus",
+        summary: "the versions a release index lists, with each location and digest",
+        description: "Read a release index and answer, as one JSON object on standard output, the versions of the engine or of one named package, highest first, with the location and the digest of each. `--range` keeps the versions that satisfy a requirement range. `--index` names the index as a file or an https:// location. This verb reads no corpus and writes no file. An entry of the index with no digest is refused by name and never answered. The digest is never the only check: `taxonomy vendor --expect` still compares the artifact it fetches, and an installer still hashes the archive it downloads.",
+        words: &[],
     },
     // `help` is a verb of this table and a variant of the parser, rather than
     // the subcommand `clap` injects during `build()`. The injected one carries a

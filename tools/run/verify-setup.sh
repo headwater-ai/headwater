@@ -39,8 +39,12 @@
 # builds on the third-party crates the first one compiled. It takes the
 # slot's lock with `flock -n` first, and when another process holds it, it
 # says so and removes nothing. `HW_CARGO_POOL` names the pool, as it does for
-# tools/hw-cargo. `HW_DISK_FREE` names the disk reader and `HW_CARGO_TRIM`
-# the trim, each for a fixture.
+# tools/hw-cargo. When `HW_CARGO_POOL_RESERVED` names a directory, the slot
+# is built there (#2638), so `--clean` removes the three under that root too,
+# each root under its own lock and with its own `CLEANED:` line. It still
+# reads the pool, where a verify that ran before the variable was set left
+# its target. `HW_DISK_FREE` names the disk reader and `HW_CARGO_TRIM` the
+# trim, each for a fixture.
 
 set -u
 
@@ -49,6 +53,11 @@ floor=${HW_VERIFY_FLOOR:-40}
 disk_free=${HW_DISK_FREE:-$root/tools/run/disk-free.sh}
 trim=${HW_CARGO_TRIM:-$root/tools/hw-cargo}
 pool=${HW_CARGO_POOL:-${XDG_CACHE_HOME:-$HOME/.cache}/headwater/cargo-pool}
+# The second root, by the rule of tools/hw-cargo: a directory that exists and
+# is not the pool itself.
+pool2=${HW_CARGO_POOL_RESERVED:-}
+pool2=${pool2%/}
+if [ -z "$pool2" ] || [ ! -d "$pool2" ] || [ "$pool2" -ef "$pool" ]; then pool2=; fi
 
 usage() {
     sed -n '/^#     sh tools\/run\/verify-setup.sh/p' "$0" | sed 's/^# *//' >&2
@@ -67,18 +76,24 @@ slot_of() {
 if [ "${1:-}" = --clean ]; then
     [ $# -eq 2 ] || usage
     slot=$(slot_of "$2") || exit 2
-    lock="$pool/slot.$slot.lock"
-    if [ -e "$lock" ] && command -v flock >/dev/null 2>&1; then
-        exec 8>>"$lock"
-        if ! flock -n 8; then
-            echo "CLEANED: nothing, because slot $slot is busy: another process holds $lock"
-            exit 0
+    set -- "$pool"
+    [ -z "$pool2" ] || set -- "$pool" "$pool2"
+    for at in "$@"; do
+        lock="$at/slot.$slot.lock"
+        if [ -e "$lock" ] && command -v flock >/dev/null 2>&1; then
+            exec 8>>"$lock"
+            if ! flock -n 8; then
+                echo "CLEANED: nothing, because slot $slot is busy: another process holds $lock"
+                exec 8>&-
+                continue
+            fi
         fi
-    fi
-    # Unlinked while it is held, so a caller that opened it before sees the
-    # file it holds is gone and opens the path again (tools/hw-cargo).
-    rm -rf "$pool/target-$slot" "$pool/target-$slot.root" "$lock"
-    echo "CLEANED: $pool/target-$slot, its .root and its lock"
+        # Unlinked while it is held, so a caller that opened it before sees
+        # the file it holds is gone and opens the path again (tools/hw-cargo).
+        rm -rf "$at/target-$slot" "$at/target-$slot.root" "$lock"
+        exec 8>&-
+        echo "CLEANED: $at/target-$slot, its .root and its lock"
+    done
     exit 0
 fi
 

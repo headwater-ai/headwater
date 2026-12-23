@@ -89,9 +89,7 @@ The tradition has a status ladder, and the RFC form of it is the clearest. An In
 
 **The member is not what keeps it, for two reasons that are each enough.** No component read `retain_terminal` until `lifecycle.deletion.not_permitted`, which arrived in `headwater/standard` 3.2.0. And the file declares no value for the state facet, so it stands at no state and the rule that reads the member does not reach it either. This corpus reports that absence on every run, in the skip class that names `HW-REG-open-questions`.
 
-The sentence that credited the member stood here from the commit that authored this entry, and nothing could have caught it: `.headwater/taxonomy.yml` excludes `docs/taxonomies/**` from the corpus, so no check of this engine reads a word of this file.
-
-The sentence that credited the member stood here for two milestones, and nothing could have caught it: `.headwater/taxonomy.yml` excludes `docs/taxonomies/**` from the corpus, so no check of this engine reads a word of this file.
+The sentence that credited the member stood here until 2026-08-16. `headwater check` has read this page since 2026-09-25 ([#350](https://github.com/headwater-ai/headwater/issues/350)). That would not have caught the sentence. A check reads the form of a page, and not whether a claim about the engine is true.
 
 ## Relations, and who creates each edge
 

@@ -78,7 +78,7 @@ EOF
 chmod +x "$scratch/bin/gh"
 cat > "$scratch/ci-done.sh" <<'EOF'
 #!/bin/sh
-printf 'ci-done %s\n' "$1" >> "$LOG"
+printf 'ci-done %s\n' "$*" >> "$LOG"
 case ${HW_CI:-green} in
     green) echo "ci-done: $(printf '%.8s' "$1") green" ;;
     red) echo "ci-done: $(printf '%.8s' "$1") red: fixtures clippy" ;;
@@ -157,6 +157,15 @@ same 'a required check with no run at all: not ready' "1 ready: 01234567 waiting
 out=$(run ready 77 "$sha" 2>&1); status=$?
 same 'push success beside a pull_request skip: READY, exit 0' "0 READY: $sha" "$status $out"
 same '  and the required contexts came from the ruleset' 1 "$(grep -c 'rules/branches/main' "$LOG")"
+# #2630: `ready` waited 7 minutes on PR #2606 for `Engine tests (Windows)`
+# after both required checks were green. It reads CI in the mode that waits
+# only on what a rule requires, and `main` still reads every run.
+same '  and ready read CI with --required, so an optional run in progress does not hold it' "ci-done $sha --required" "$(grep '^ci-done' "$LOG")"
+optional_running="$all_green;Engine tests (Windows)|in_progress|-"
+out=$(RUNS=$optional_running run ready-once 77 "$sha" 2>&1); status=$?
+same 'both required checks green and an optional check in progress: READY' "0 READY: $sha" "$status $out"
+run main "$sha" >/dev/null 2>&1
+same 'main reads CI in the default mode, which waits on every run' "ci-done $sha" "$(grep '^ci-done' "$LOG")"
 out=$(REQUIRED='Engine tests;headwater check (advisory);A third check' run ready-once 77 "$sha" 2>&1); status=$?
 same 'a check that the ruleset still requires and no job reports: not ready' "1 ready: 01234567 waiting on: A third check (no run)" "$status $out"
 out=$(REQUIRED='Engine tests' RUNS='Engine tests|completed|success' run ready-once 77 "$sha" 2>&1); status=$?

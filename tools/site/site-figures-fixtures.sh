@@ -39,7 +39,9 @@
 # Run it from anywhere:
 #     sh tools/site/site-figures-fixtures.sh
 #
-# It needs no browser. It writes only under `mktemp -d`.
+# It needs no browser. The cases of the tutorial's fixed date need a built
+# engine of either profile, and the rest need none. It writes only under
+# `mktemp -d`.
 
 set -u
 
@@ -341,6 +343,107 @@ copy "$scratch/notag"
 sed -i '/^git checkout v/d' "$scratch/notag/README.md"
 expect "a README.md with no release line is refused" \
     "no release can be held" "$(audit "$scratch/notag")"
+
+echo "the fixed date of the tutorial's blocks"
+
+# 18 to 22. The lede of `site/tutorial/index.html` states the date that the
+#     blocks of the tutorial are fixed at, inside `<span data-tutorial-date>`,
+#     and the tutorial document states it in the sentence "The dates in the
+#     blocks are fixed at <date>". `tools/site/refresh-figures.sh --check`
+#     compares the two and prints `tutorial drift: the run date` when they
+#     differ (#2621). These cases run that script, and not a second copy of
+#     its comparison.
+#
+#     The script measures the corpus with the engine before it reads the
+#     tutorial, and one measurement takes about 20 seconds. So the scratch
+#     tree holds only the files the script reads, and its `headwater` is a
+#     stub that runs the engine of this checkout over this checkout and keeps
+#     each answer. The first case pays for the measurement, and each later
+#     case reads the kept answers.
+tut_doc=docs/tutorials/your-first-governed-corpus.md
+tut_page=site/tutorial/index.html
+. "$root/tools/repo/resolve-engine.sh"
+if ! engine=$(hw_resolve_engine_bin "$root"); then
+    failed=$((failed + 1))
+    echo "  FAIL  the tutorial date cases need a built engine, and none is under $root/engine/target"
+    echo "          build it: cargo build --profile dev-release -p headwater-cli --manifest-path engine/Cargo.toml --locked"
+else
+    tut="$scratch/tutdate"
+    memo="$scratch/tutdate-memo"
+    mkdir -p "$memo"
+    tutcopy() {
+        rm -rf "$tut"
+        mkdir -p "$tut/engine/target/dev-release" "$tut/site" "$tut/tools"
+        cp -R "$root/site/." "$tut/site/"
+        cp -R "$root/tools/site" "$root/tools/repo" "$tut/tools/"
+        for f in "$tut_doc" docs/interfaces/README.md engine/crates/generate/src/profile.rs; do
+            mkdir -p "$tut/$(dirname "$f")"
+            cp -p "$root/$f" "$tut/$f"
+        done
+        cat > "$tut/engine/target/dev-release/headwater" <<STUB
+#!/bin/sh
+key=\$(printf '%s' "\$*" | tr -c 'a-z\n' '_')
+if [ ! -f "$memo/\$key" ]; then
+    (cd "$root" && "$engine" "\$@" > "$memo/\$key.part" 2>/dev/null)
+    mv "$memo/\$key.part" "$memo/\$key"
+fi
+cat "$memo/\$key"
+STUB
+        chmod +x "$tut/engine/target/dev-release/headwater"
+    }
+    # tutdate — the status and the output of the check over the scratch tree.
+    tutdate() {
+        tutout=$(cd "$tut" && sh tools/site/refresh-figures.sh --check 2>&1)
+        tutstatus=$?
+    }
+    # tutexpect NAME STATUS WANT — the check exits STATUS, and WANT is in what
+    # it printed. An empty WANT asks that no run-date drift was printed.
+    tutexpect() {
+        if [ "$tutstatus" != "$2" ]; then
+            expect "$1" "exit $2" "exit $tutstatus: $tutout"
+        elif [ -z "$3" ]; then
+            expect "$1" "" "$(printf '%s\n' "$tutout" | grep -F 'tutorial drift: the run date')"
+        else
+            expect "$1" "$3" "$tutout"
+        fi
+    }
+
+    # 18. The control: the committed pair agrees, and the document does state
+    #     the date in the sentence the script reads.
+    tutcopy
+    tutdate
+    tutexpect "the committed tutorial and its page state one fixed date" 0 ""
+    expect "and the document states it in the sentence the check reads" \
+        "The dates in the blocks are fixed at 2" "$(grep -o 'The dates in the blocks are fixed at [0-9]' "$tut/$tut_doc")"
+
+    # 19. The document names another day, and the lede keeps its span.
+    tutcopy
+    sed -i 's/The dates in the blocks are fixed at [0-9-]*/The dates in the blocks are fixed at 2026-09-10/' "$tut/$tut_doc"
+    tutdate
+    tutexpect "a document that fixes the dates at another day than the lede is drift" 1 \
+        "tutorial drift: the run date: page says '2026-09-09', the document says '2026-09-10'"
+
+    # 20. The document drops the sentence. An absent reading is not a date.
+    tutcopy
+    sed -i 's/The dates in the blocks are fixed at [0-9-]*/The dates in the blocks are fixed/' "$tut/$tut_doc"
+    tutdate
+    tutexpect "a document that states no fixed date is drift" 1 \
+        "tutorial drift: the run date: page says '2026-09-09', the document says None"
+
+    # 21. The document and the lede both drop it. Two absent readings are
+    #     equal, and they are not agreement.
+    sed -i 's/<span data-tutorial-date>[^<]*<\/span>/a fixed day/' "$tut/$tut_page"
+    tutdate
+    tutexpect "a date that neither the document nor the lede states is refused, not passed" 1 \
+        "tutorial drift: the run date: page says None, the document says None"
+
+    # 22. The lede alone drops its span.
+    tutcopy
+    sed -i 's/<span data-tutorial-date>[^<]*<\/span>/a fixed day/' "$tut/$tut_page"
+    tutdate
+    tutexpect "a lede with no date span is drift" 1 \
+        "tutorial drift: the run date: page says None, the document says '2026-09-09'"
+fi
 
 echo
 echo "$passed passed, $failed failed"

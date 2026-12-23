@@ -39,7 +39,12 @@
 #    expression in this file substitutes for it (HW-PD-0014).
 #
 # 3. A condition may take work away and must never grant it. No filter on
-#    the `pull_request` trigger (HW-PD-0015).
+#    the `pull_request` trigger (HW-PD-0015). A step-level condition on the
+#    output of `tools/ci/merge-gate.sh` moves four suites of the `headwater`
+#    job to the push run on `main`: a branch push and a pull request skip
+#    them, and the release gate passes no commit whose run on `main` is not
+#    green. The five places that read the output skip on the literal `false`
+#    alone, and `tools/ci/merge-gate-fixtures.sh` refuses a sixth.
 #
 # 4. Job names stay literals (HW-PD-0015).
 #
@@ -528,6 +533,30 @@ jobs:
       - name: Build the engine
         run: cargo build --release -p headwater-cli --locked
         working-directory: engine
+      - name: The merge gate decides whether four suites run before the merge
+        # Four suites of this job run on `main` after the merge and not
+        # before it (#2630): the commit gate fixtures, the terminal-sensing
+        # suite, the harness hook fixtures and the publish-figure fixtures.
+        # Over the 30 green push runs to 2026-12-23 their steps had medians of
+        # 116, 592, 203 and 438 seconds on a self-hosted runner (n=27), which
+        # is 1349 of the 2317 seconds of this job. `tools/ci/merge-gate.sh`
+        # writes `after_merge=false` on a push to a branch other than `main`
+        # and on a `pull_request` event, and `true` on everything else. The
+        # four steps and the start of the terminal-sensing suite skip on the
+        # literal `false` alone, so a gate that wrote nothing runs each one.
+        # It takes work away and grants none (header rule 3).
+        #
+        # What this accepts: a change to `.githooks/`, `.claude/hooks/`, the
+        # painter or `tools/site/` can merge with its own suite unrun, and the
+        # push run on `main` is then the first run of it. A red `main` is
+        # fixed forward (HW-PD-0030), and `tools/ci/release-gate.sh` cuts no
+        # release from a commit whose run on `main` is not green (HW-PD-0036).
+        #
+        # Before the commit gate, which is the first step that reads it.
+        id: merge_gate
+        env:
+          EVENT: ${{ github.event_name }}
+        run: sh tools/ci/merge-gate.sh
       - name: The commit gate refuses what it claims to refuse
         # `.githooks/pre-commit` and the producer under it sit outside the
         # corpus root, so no check reads them and `cargo test` never sees them.
@@ -541,6 +570,11 @@ jobs:
         # First of the corpus steps, because it copies every tracked and
         # untracked file into a scratch repository, and every step below writes
         # a report into the workspace that would ride along.
+        #
+        # It runs on `main` after the merge, and a branch push and a pull
+        # request skip it (the merge gate above, #2630). `tools/run/pre-pr.sh`
+        # runs the commit gate itself before a pull request opens.
+        if: steps.merge_gate.outputs.after_merge != 'false'
         run: sh .githooks/fixtures.sh
       - name: The committed lock is what the sources resolve to
         # This one blocks, and it is the only step here that does. It is not a
@@ -728,6 +762,35 @@ jobs:
         # The suite holds that case, each event that must run, and each error,
         # which says run. It writes only under a temporary directory.
         run: sh tools/ci/probe-gate-fixtures.sh
+      - name: The release gate refuses a commit whose full suite is not green on main
+        # `tools/ci/release-gate.sh` is what `release.yml` runs before it
+        # creates a release, and no pull request runs that workflow
+        # (HW-PD-0012). So this suite is the only run of the gate before a
+        # tag: it drives the script with a fake `gh` over a commit whose `CI`
+        # run is green on a branch and absent on `main`, over each state of
+        # the run on `main` and of the Windows run, and over an API error and
+        # an empty answer, each of which refuses (#2630). It also reads
+        # `release.yml` and `engine-windows.yml` as text, and holds that the
+        # `publish` job needs the gate and that the Windows tests run on
+        # every push to `main`. It needs `jq`, and `python3` with the PyYAML
+        # installed above, and it writes only under a temporary directory.
+        run: sh tools/ci/release-gate-fixtures.sh
+      - name: The merge gate runs four suites on main, and five places of this file skip on its literal false
+        # `tools/ci/merge-gate.sh` is the script of the `merge_gate` step
+        # above. A gate that wrote `false` on a push to `main` would skip the
+        # four suites on every run of every commit, with both required checks
+        # green, and the release gate would pass that commit, because it
+        # reads the conclusion of a run and not its steps (HW-PD-0036). The
+        # suite holds that case, each event that skips, and each event and
+        # each unreadable value that runs. A branch never takes the path of
+        # `main` in its own run, so the suite also reads this file with the
+        # PyYAML installed above: the tree passes, and a copy with one edit is
+        # refused. The edits are a moved step with no condition or with
+        # `== 'true'`, a sixth step that reads the gate, a start of the
+        # terminal-sensing suite that disagrees with its wait, a gate step
+        # that is late or has no event, and a required job whose name or
+        # condition changed. It writes only under a temporary directory.
+        run: sh tools/ci/merge-gate-fixtures.sh
       - name: The probe gate decides whether the tuning suite runs
         # `tools/probe/try-fixtures.sh` took a median of 2.0 minutes of a
         # hosted push run (n=58, 2026-12-15 to 2026-12-16), and it reads
@@ -744,8 +807,8 @@ jobs:
       - name: Two suites start here and run at the same time
         # These two suites took 175 seconds of this job, one after another
         # (medians of 143 and 32 seconds over 55 self-hosted runs,
-        # 2026-11-02 to 2026-11-19), and this job is the longer of the two
-        # that every merge waits on. They run at the same time as each
+        # 2026-11-02 to 2026-11-19), and on a push to `main` this job is the
+        # longer of the two required jobs. They run at the same time as each
         # other, and the two steps below read their verdicts in turn. Each
         # keeps the step that carries its name, and that step fails when the
         # suite fails: `tools/ci/beside.sh wait` exits with the status of the
@@ -767,10 +830,21 @@ jobs:
         # the tuning suite does not start here, and its wait
         # below skips on the same output, because a wait on a name that nothing
         # started fails.
+        #
+        # The merge gate decides the terminal-sensing suite in the same way
+        # (#2630). When it writes `false`, `color-fixtures` does not start
+        # here, and its wait below skips on the same output. When both gates
+        # write `false`, this step starts nothing and passes. The medians
+        # above are from November: over the 30 green push runs to 2026-12-23
+        # the wait on `color-fixtures` had a median of 592 seconds on a
+        # self-hosted runner (n=27).
         env:
+          AFTER_MERGE: ${{ steps.merge_gate.outputs.after_merge }}
           PROBE_RUN: ${{ steps.probe_gate.outputs.run }}
         run: |
-          sh tools/ci/beside.sh start color-fixtures sh tools/engine/color-fixtures.sh
+          if [ "$AFTER_MERGE" != false ]; then
+            sh tools/ci/beside.sh start color-fixtures sh tools/engine/color-fixtures.sh
+          fi
           if [ "$PROBE_RUN" != false ]; then
             sh tools/ci/beside.sh start try-fixtures sh tools/probe/try-fixtures.sh
           fi
@@ -814,6 +888,12 @@ jobs:
         #
         # The step "Two suites start here and run at the same time" started
         # it, and this step reads its verdict.
+        #
+        # It runs on `main` after the merge, and a branch push and a pull
+        # request skip it (the merge gate, #2630). The start skips on the same
+        # output, because a wait on a name that nothing started fails.
+        # `tools/run/pre-pr.sh` does not run this suite in its default run.
+        if: steps.merge_gate.outputs.after_merge != 'false'
         run: sh tools/ci/beside.sh wait color-fixtures
       - name: The run census counts a turn once per message and a call by what it is for
         # `tools/run/run-census.sh` is the measurement behind HW-PD-0003 as a
@@ -1196,6 +1276,11 @@ jobs:
         # rather than failing when there is none, so this job passed green on
         # the strength of a `cargo build` a thousand lines above it that nothing
         # tied it to. Move or drop that build and this step now says so.
+        #
+        # It runs on `main` after the merge, and a branch push and a pull
+        # request skip it (the merge gate, #2630). `tools/run/pre-pr.sh` runs
+        # this suite in its default run, before a pull request opens.
+        if: steps.merge_gate.outputs.after_merge != 'false'
         env:
           HEADWATER_FIXTURES_REQUIRE_ENGINE: '1'
         run: sh .claude/hooks/fixtures.sh
@@ -1660,6 +1745,11 @@ jobs:
         # the deploy script with `wrangler` stubbed and holds that an unknown
         # key, a figure on no page, a committed value and a stale engine each
         # stop it before `wrangler` is called.
+        #
+        # It runs on `main` after the merge, and a branch push and a pull
+        # request skip it (the merge gate, #2630). `tools/run/pre-pr.sh` does
+        # not run this suite in its default run.
+        if: steps.merge_gate.outputs.after_merge != 'false'
         run: sh tools/site/figures-fixtures.sh
       - name: No served page carries MkDocs's stock footer
         # The footer override removed this string from the rendered pages, but

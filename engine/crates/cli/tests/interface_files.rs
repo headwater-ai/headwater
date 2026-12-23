@@ -133,6 +133,10 @@ const CASES: &[Case] = &[
         &["hook", "review"],
         "an empty payload has no answer",
     ),
+    stops(
+        &["releases"],
+        "it reads a release index and no corpus, and with no `--index` it refuses first",
+    ),
     stops(&["help"], "it prints the grammar alone"),
     stops(&["completions", "bash"], "it prints a script alone"),
 ];

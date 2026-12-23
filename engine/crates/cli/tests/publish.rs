@@ -1840,10 +1840,12 @@ fn from_and_package_together_are_refused_and_from_alone_publishes_the_relocated_
 /// directory into `bundles/` inside the artifact `taxonomy vendor` later
 /// installs at `.headwater/packages/headwater-standard/bundles/`. Nothing re-takes that
 /// snapshot or compares it against the source it was taken from, so six of
-/// seventy-two files drifted before anyone noticed: every rule that reads
-/// this repository's corpus excludes `docs/taxonomies/**` (#350), and every
-/// rule that reads the lock reads `bundle.yml`, never `doctrine.md` or a
-/// fixtures `README.md`.
+/// seventy-two files drifted before anyone noticed. Until #350 (2026-09-25)
+/// this repository's corpus left out all of `docs/taxonomies/**`. Since then
+/// the doctrines and the library README are corpus content and the fixtures
+/// are not, and no rule compares a source with its vendored copy. Every rule
+/// that reads the lock reads `bundle.yml`, never `doctrine.md` or a fixtures
+/// `README.md`.
 ///
 /// This is the comparison the issue's Done-when names, run against the real
 /// publisher rather than a description of it: publish this repository's own
@@ -2361,9 +2363,10 @@ fn a_fresh_publish_carries_no_bundle_fixtures_and_the_publisher_keeps_its_own() 
 /// resolved in the artifact after. **Nothing else in this repository can see
 /// that.** The referential integrity a publish runs reads `contents` key
 /// scalars and never a carried file's body, `release::verify` compares the
-/// record against the bytes and reads no body either, and `docs/taxonomies/**`
-/// is outside the corpus root, so `link.fragment.unresolved` never opens the
-/// sources.
+/// record against the bytes and reads no body either. The artifact is outside
+/// the corpus, and so is every `fixtures/` directory under `docs/taxonomies/`.
+/// `link.fragment.unresolved` has read the source doctrines since #350
+/// (2026-09-25), and each of these links resolves there.
 ///
 /// **The population is enumerated and never listed.** Every `.md` file in the
 /// artifact, every inline link in it, and every target that lands inside
@@ -2451,8 +2454,9 @@ fn no_file_the_artifact_carries_links_into_a_bundle_tree_it_does_not_carry() {
 /// read before this case: `../../spec/07-…` written from
 /// `bundles/<name>/doctrine.md` normalizes past the artifact root, so the #619
 /// publish rule never sees it (the target is not inside the artifact),
-/// `link.fragment.unresolved` never opens the file (`docs/taxonomies/**` is
-/// outside the corpus root), and `inside_the_artifact` returns `None` for it,
+/// `link.fragment.unresolved` never opens the file (the artifact is outside
+/// the corpus, and in the source doctrine, which the rule has read since #350,
+/// the same link resolves), and `inside_the_artifact` returns `None` for it,
 /// which every other walker in this file reads as "skip". It measures 0 today
 /// and it is asserted as a bound rather than recorded as a count, because the
 /// way the defect this issue repairs comes back is one doctrine author writing

@@ -42,7 +42,7 @@ The byte counts are of the upstream body, and the copies carry that many bytes p
 
 ## How to run this corpus
 
-`headwater check` reads one corpus root, and this tree sits inside a directory that this repository excludes from its own corpus. Assemble a scratch root out of three committed things and run the engine over it:
+This tree sits inside a directory that this repository excludes from its own corpus, `docs/taxonomies/*/fixtures/**`, so `headwater check` does not read it here. Assemble a scratch root out of three committed things and run the engine over it:
 
     ROOT=$(mktemp -d)
     cp -R docs/taxonomies/design-spec/fixtures/n8n/.headwater "$ROOT/.headwater"

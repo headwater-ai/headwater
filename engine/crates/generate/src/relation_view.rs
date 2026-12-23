@@ -66,10 +66,6 @@ use headwater_query::Surface;
 use headwater_yaml::json::Json;
 use headwater_yaml::value::{Mapping, Value};
 
-/// The placeholder an output path may carry: the start shelf's directory, as
-/// [`crate::shelf_index`] reads it.
-const SHELF: &str = "{shelf}";
-
 /// The kind whose cell reads an observation, which is the kind
 /// `headwater check` reads one for.
 const VERIFICATION: &str = headwater_check::verification::TARGET_KIND;
@@ -420,9 +416,10 @@ pub(crate) fn emit(
         );
         return;
     };
-    let path = declaration
-        .output
-        .replace(SHELF, &shelf_index::directory_of(shelf.pattern.source()));
+    let path = shelf_index::placed(
+        &declaration.output,
+        &shelf_index::directory_of(shelf.pattern.source()),
+    );
 
     let starts: Vec<_> = surface
         .documents()

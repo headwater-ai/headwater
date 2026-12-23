@@ -38,7 +38,7 @@ The four files under `src/` hold no code. They exist because a `code_path` ancho
 
 The test `the_native_export_carries_the_members_of_a_list_anchor` in `engine/crates/generate/tests/fixtures.rs` builds the corpus and emits the native JSON export with the default profile. It reads the export back, and it first checks that there are four anchor nodes and four anchor edges. It then compares the `patterns` field of each node and edge target with the expected members.
 
-    cargo test -p headwater-generate --test fixtures the_native_export_carries_the_members_of_a_list_anchor --manifest-path engine/Cargo.toml --locked
+    cargo test -p headwater-generate --test main fixtures::the_native_export_carries_the_members_of_a_list_anchor --manifest-path engine/Cargo.toml --locked
 
 ## What this does not cover
 

@@ -2,8 +2,8 @@
 id: HW-DR-0180
 status: current
 status_since: 2026-12-18
-summary: "A shelf_index entry that states `show` can head each folder value that the shelf path binds. It can label a row `ID — name` and mark every state that is not live. An entry with no `show` keeps its bytes. The member names no facet, so it does not bring back `group_by`."
-last_verified: 2026-12-18
+summary: "A shelf_index entry that states `show` can head each folder value that the shelf path binds. It can label a row `ID — name` and mark every state that is not live. An entry with no `show` keeps its flat list and its terminal marks, and emitter set 2 escapes its link text. The member names no facet, so it does not bring back `group_by`."
+last_verified: 2026-12-23
 title: "A shelf index that asks for it heads each bound folder, labels a document by identifier and name, and marks every state that is not live"
 provenance:
   warrant: asserted
@@ -50,6 +50,8 @@ The member names no facet. It reads the folder binding of HW-DR-0139, and it add
 ## Consequences
 
 - An adopter adds one line to a `shelf_index` entry, `show: [bound_facets, identifier, state]`, and the index can replace a hand register. An engine older than meta-schema 0.25.0 refuses the member by name, so the engine must be upgraded first.
-- An index with no `show` keeps its bytes. No stored index of this repository moves, because no entry here states `show`.
-- A title with an unbalanced `]` still breaks its link in an index with no `show`. A fix there moves default bytes, so it waits for a raise of the emitter set.
+- An index with no `show` keeps its flat list of names and its terminal marks. No stored index of this repository moves, because no entry here states `show`.
+- A title with an unbalanced `]` broke its link in an index with no `show` until emitter set 2. The fix moved default bytes, so it waited for a raise of the emitter set.
 - `shelf_sections` takes no `show`, because its heading is already the document.
+
+**Note of 2026-12-23 (#2551).** Emitter set 2 is the raise that the second consequence waited for. Every `shelf_index` entry now escapes its link text, with `show` or with none. So an index with no `show` does not keep its bytes where a title holds `\`, `[`, `]`, `<` or a backtick that nothing closes. Every other byte of such an index stays, and it still marks the terminal states alone. The ruling that `show` is opt-in stands, and so does the condition that reopens this decision. A `shelf_sections` file still takes no `show`. From emitter set 2, it marks every state that is not live on the pointer line under each heading, as `show: [state]` marks a row. The [interface contract](../interfaces/headwater-generate.md) states both clauses.
