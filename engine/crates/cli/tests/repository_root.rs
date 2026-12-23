@@ -1,0 +1,388 @@
+// SPDX-License-Identifier: Apache-2.0
+//! A corpus root is read in its normal form, and the repository root is a
+//! corpus root (#2528, #2252, HW-DR-0146).
+//!
+//! # The defect this target exists for
+//!
+//! An adopter whose documents sit beside the code declares `corpus.root: .`.
+//! On engine 0.17.0 the walk joined each name to the root as written, so every
+//! path it wrote opened `./`. No shelf pattern matched such a path, so the
+//! corpus typed nothing: `headwater explain decisions/x.md` exited 1 with
+//! "outside every corpus root this repository declares", `headwater check`
+//! printed `./decisions/x.md`, and `headwater generate` exited 1 on a file it
+//! had written itself. `./docs` failed in the same way, and `docs/` wrote a
+//! site navigation whose every path opened `../` (#2252).
+//!
+//! HW-DR-0146 already states the rule: "The root is read in its normal form,
+//! so `./docs/` and `docs` give one path", and `{root}/proposals/**` is
+//! `proposals/**` under `corpus.root: .`. The resolver filled that path, and
+//! the census then matched it against paths that no fill could produce.
+//!
+//! # How each case is built
+//!
+//! Each case writes a small repository of its own: the vendored package of
+//! this repository with no bundle, one decision shelf in an overlay, one
+//! decision, its claim file, and two projections. It does not start from
+//! `common::Root`, whose shelves all sit under `docs/`: under the root `.` a
+//! copy of this repository's own overlay would read every stub beside the
+//! corpus as a document.
+
+mod common;
+use common::Ran;
+use std::path::{Path, PathBuf};
+
+/// The decision's identifier.
+const ID: &str = "ACME-DR-0001";
+
+/// The decision's file name.
+const FILE: &str = "0001-use-a-queue.md";
+
+const DECISION: &str = "---\nid: ACME-DR-0001\ntitle: Use a queue\nstatus: current\n\
+status_since: 2026-08-01\nlast_verified: 2026-08-01\nsummary: One decision that says the \
+service uses a queue.\nprovenance:\n  warrant: asserted\n  agency: human\n  evidence_basis: \
+unevidenced\n---\n\n# Use a queue\n\n## Context\n\nA fixture.\n\n## Decision\n\nIt uses a \
+queue.\n\n## Consequences\n\nThe check reads it.\n";
+
+/// What one case declares.
+struct Shape<'a> {
+    /// The value of `corpus.root`, as the author writes it.
+    root: &'a str,
+    /// The path of the one shelf.
+    shelf: &'a str,
+    /// The folder of the decision, from the repository root.
+    folder: &'a str,
+    /// The path of the one exclusion.
+    exclusion: &'a str,
+}
+
+/// A scratch repository with one decision on one shelf.
+struct Repository {
+    at: PathBuf,
+}
+
+/// One line of this repository's own declaration, so that a release that
+/// moves the package version or the engine range moves this fixture too.
+fn declared(key: &str) -> String {
+    let text = std::fs::read_to_string(common::repository().join(".headwater/taxonomy.yml"))
+        .expect("the declaration reads");
+    text.lines()
+        .find(|line| line.trim_start().starts_with(key))
+        .unwrap_or_else(|| panic!("the declaration has a `{key}` line"))
+        .trim()
+        .to_string()
+}
+
+impl Repository {
+    fn new(label: &str, shape: &Shape<'_>) -> Repository {
+        let at = common::scratch_base().join(format!(
+            "headwater-cli-repository-root-{}-{label}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&at);
+        common::copy(
+            &common::repository().join(".headwater/packages/headwater-standard"),
+            &at.join(".headwater/packages/headwater-standard"),
+        );
+        let (root, shelf, exclusion) = (shape.root, shape.shelf, shape.exclusion);
+        write(
+            &at,
+            ".headwater/taxonomy.yml",
+            &format!(
+                "taxonomy:\n  package: headwater/standard\n  {}\n  bundles: []\n  overlay: \
+                 .headwater/overlay.yml\n{}\ncorpus:\n  root: \"{root}\"\n  namespace: ACME\n  \
+                 exclude:\n    - path: \"{exclusion}\"\n      reason: what the engine keeps for \
+                 itself\n",
+                declared("version:"),
+                declared("engine:"),
+            ),
+        );
+        write(
+            &at,
+            ".headwater/overlay.yml",
+            &format!(
+                "add:\n  shelves.local_decisions:\n    path: \"{shelf}\"\n    homogeneous: \
+                 true\n    kind: decision\n    layout: \"{{seq:04d}}-{{slug}}.md\"\n    title: \
+                 Decision records\nadd_to:\n  projections:\n    - kind: shelf_index\n      for: \
+                 [local_decisions]\n      output: \"{{shelf}}/README.md\"\n    - kind: \
+                 site_nav\n      output: .headwater/nav.yml\n"
+            ),
+        );
+        let path = format!("{}/{FILE}", shape.folder);
+        write(&at, &path, DECISION);
+        write(
+            &at,
+            &format!(".headwater/ids/decision_id/{ID}"),
+            &format!("{path}\n"),
+        );
+        let repository = Repository { at };
+        let resolved = repository.run(&["taxonomy", "resolve"]);
+        assert_eq!(resolved.code, Some(0), "{label} resolves: {resolved:?}");
+        repository
+    }
+
+    fn run(&self, arguments: &[&str]) -> Ran {
+        let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_headwater"));
+        common::fence(&mut command, &self.at);
+        let output = command
+            .args(arguments)
+            .arg("--root")
+            .arg(&self.at)
+            .output()
+            .expect("the binary runs");
+        Ran {
+            code: output.status.code(),
+            out: String::from_utf8_lossy(&output.stdout).into_owned(),
+            err: String::from_utf8_lossy(&output.stderr).into_owned(),
+        }
+    }
+
+    fn read(&self, path: &str) -> String {
+        std::fs::read_to_string(self.at.join(path))
+            .unwrap_or_else(|error| panic!("`{path}` reads: {error}"))
+    }
+
+    /// `generate` twice and `generate --check` once, each of which exits 0.
+    fn generated(&self, label: &str) {
+        for run in ["first", "second"] {
+            let ran = self.run(&["generate"]);
+            assert_eq!(ran.code, Some(0), "{label}: the {run} generate: {ran:?}");
+        }
+        let ran = self.run(&["generate", "--check"]);
+        assert_eq!(ran.code, Some(0), "{label}: generate --check: {ran:?}");
+    }
+}
+
+impl Drop for Repository {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.at);
+    }
+}
+
+fn write(at: &Path, path: &str, text: &str) {
+    let to = at.join(path);
+    std::fs::create_dir_all(to.parent().expect("it has a parent")).expect("the directory is made");
+    std::fs::write(to, text).expect("the file writes");
+}
+
+/// Every `path` of the JSON report of `check`.
+fn json_paths(ran: &Ran) -> Vec<String> {
+    let report = headwater_yaml::load(&ran.out)
+        .unwrap_or_else(|errors| panic!("stdout is one JSON document: {errors:?}\n{ran:?}"))
+        .value;
+    report
+        .as_map()
+        .and_then(|map| map.get("findings"))
+        .and_then(|findings| findings.value.as_seq())
+        .expect("the report has a list of findings")
+        .iter()
+        .filter_map(|finding| finding.value.as_map())
+        .filter_map(|finding| finding.get("path"))
+        .filter_map(|path| path.value.as_scalar())
+        .map(|scalar| headwater_yaml::core_schema::as_str(scalar).to_string())
+        .collect()
+}
+
+/// The decisive case. With the corpus root at the repository root, in each of
+/// its spellings, the decision takes its shelf, `explain` answers for its
+/// path and for its identifier, no path that `check` prints opens `./`, and
+/// `generate` writes a tree that its own check passes.
+#[test]
+fn the_repository_root_is_a_corpus_root_in_each_spelling() {
+    for (label, root) in [("dot", "."), ("dot-slash", "./"), ("dot-dot", "./.")] {
+        let repository = Repository::new(
+            label,
+            &Shape {
+                root,
+                shelf: "{root}/decisions/**",
+                folder: "decisions",
+                exclusion: ".headwater/**",
+            },
+        );
+        let document = format!("decisions/{FILE}");
+
+        let ran = repository.run(&["explain", &document]);
+        assert_eq!(ran.code, Some(0), "{label}: explain by path: {ran:?}");
+        assert!(
+            ran.out.contains("shelf `local_decisions`") && ran.out.contains("decision"),
+            "{label}: the path takes the shelf and its kind: {ran:?}"
+        );
+        let ran = repository.run(&["explain", ID]);
+        assert_eq!(ran.code, Some(0), "{label}: explain by identifier: {ran:?}");
+
+        repository.generated(label);
+        assert!(
+            repository
+                .read(".headwater/corpus.json")
+                .contains("\"root\": \".\""),
+            "{label}: the descriptor names the repository root as `.`"
+        );
+        assert!(
+            repository
+                .read(".headwater/taxonomy.lock")
+                .contains("\ncorpus_roots:\n    - \".\"\n"),
+            "{label}: the lock names the repository root as `.`"
+        );
+        assert!(
+            repository
+                .read("decisions/README.md")
+                .contains("](0001-use-a-queue.md"),
+            "{label}: the shelf index lists the decision"
+        );
+        assert!(
+            repository
+                .read(".headwater/nav.yml")
+                .contains("\"Use a queue\": \"decisions/0001-use-a-queue.md\""),
+            "{label}: the navigation names the decision from the repository root"
+        );
+
+        let text = repository.run(&["check", "--no-cache"]);
+        assert_eq!(text.code, Some(0), "{label}: {text:?}");
+        let dotted: Vec<&str> = text
+            .out
+            .split_whitespace()
+            .filter(|word| word.trim_start_matches(['`', '"', '(']).starts_with("./"))
+            .collect();
+        assert!(
+            dotted.is_empty(),
+            "{label}: the text of check holds a path that opens `./`: {dotted:?}\n{}",
+            text.out
+        );
+
+        let json = repository.run(&["check", "--no-cache", "--format", "json"]);
+        assert_eq!(json.code, Some(0), "{label}: {json:?}");
+        let paths = json_paths(&json);
+        assert!(
+            !paths.is_empty(),
+            "{label}: the report names at least one path, or the case reads nothing"
+        );
+        let dotted: Vec<&String> = paths
+            .iter()
+            .filter(|path| path.starts_with("./") || path.starts_with('/'))
+            .collect();
+        assert!(
+            dotted.is_empty(),
+            "{label}: the JSON report holds a path that is not relative to the repository: \
+             {dotted:?}"
+        );
+        assert!(
+            !json.out.contains("\"./"),
+            "{label}: no string of the JSON report opens `./`: {}",
+            json.out
+        );
+        assert!(
+            !paths.contains(&document),
+            "{label}: the decision is typed and complete, so no finding names it: {}",
+            json.out
+        );
+    }
+}
+
+/// The regression the fix must not cause. Under the root `.` on engine 0.17.0
+/// only a pattern that opened `./` matched, so an adopter who worked around
+/// the defect wrote the exclusion and the shelf path in that form, and `init
+/// --corpus .` wrote such an exclusion as its example. Both still apply, the
+/// index of the shelf is written at `decisions/README.md`, and the tree is
+/// the one that the plain spelling gives.
+#[test]
+fn a_pattern_that_opens_with_a_dot_segment_still_applies_under_the_repository_root() {
+    let plain = Repository::new(
+        "plain",
+        &Shape {
+            root: ".",
+            shelf: "decisions/**",
+            folder: "decisions",
+            exclusion: ".headwater/**",
+        },
+    );
+    let dotted = Repository::new(
+        "dotted",
+        &Shape {
+            root: ".",
+            shelf: "./decisions/**",
+            folder: "decisions",
+            exclusion: "./.headwater/**",
+        },
+    );
+    plain.generated("plain");
+    dotted.generated("dotted");
+    let document = format!("decisions/{FILE}");
+    let ran = dotted.run(&["explain", &document]);
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+    assert!(ran.out.contains("shelf `local_decisions`"), "{ran:?}");
+    for path in ["decisions/README.md", ".headwater/nav.yml"] {
+        assert_eq!(
+            dotted.read(path),
+            plain.read(path),
+            "`{path}` is one file under both spellings"
+        );
+    }
+    assert!(
+        !dotted.at.join("./decisions/README.md").is_symlink()
+            && dotted.read("decisions/README.md").contains("Use a queue"),
+        "the index stands at `decisions/README.md`"
+    );
+    // The exclusion applies: a file under `.headwater/` is no finding of
+    // either run, and the two runs name the same paths.
+    let (plain, dotted) = (
+        plain.run(&["check", "--no-cache", "--format", "json"]),
+        dotted.run(&["check", "--no-cache", "--format", "json"]),
+    );
+    let (plain, dotted) = (json_paths(&plain), json_paths(&dotted));
+    assert_eq!(dotted, plain, "both spellings report the same paths");
+    assert!(
+        !dotted.iter().any(|path| path.contains(".headwater/")),
+        "the dotted exclusion keeps `.headwater/` out: {dotted:?}"
+    );
+}
+
+/// #2252. `docs`, `docs/` and `./docs` are one root, so `generate` writes one
+/// tree for the three: the shelf index, the site navigation and the
+/// descriptor are byte-identical. On engine 0.17.0 `docs/` wrote every
+/// navigation path with `../` in front, and `./docs` wrote an empty
+/// navigation and no index.
+#[test]
+fn three_spellings_of_one_root_generate_one_tree() {
+    let outputs = [
+        "docs/adr/README.md",
+        ".headwater/nav.yml",
+        ".headwater/corpus.json",
+    ];
+    let mut first: Option<Vec<String>> = None;
+    for (label, root) in [("plain", "docs"), ("slash", "docs/"), ("dot", "./docs")] {
+        let repository = Repository::new(
+            &format!("docs-{label}"),
+            &Shape {
+                root,
+                shelf: "{root}/adr/**",
+                folder: "docs/adr",
+                exclusion: "docs/vendor/**",
+            },
+        );
+        repository.generated(label);
+        let ran = repository.run(&["explain", &format!("docs/adr/{FILE}")]);
+        assert_eq!(ran.code, Some(0), "{label}: {ran:?}");
+        let written: Vec<String> = outputs.iter().map(|path| repository.read(path)).collect();
+        assert!(
+            written[1].contains("\"Use a queue\": \"adr/0001-use-a-queue.md\""),
+            "{label}: the navigation is relative to `docs`: {}",
+            written[1]
+        );
+        assert!(
+            written[2].contains("\"root\": \"docs\""),
+            "{label}: the descriptor names `docs`"
+        );
+        match &first {
+            None => first = Some(written),
+            Some(first) => {
+                for (at, path) in outputs.iter().enumerate() {
+                    assert_eq!(
+                        written[at], first[at],
+                        "{label}: `{path}` is byte-identical to the one `docs` wrote"
+                    );
+                }
+            }
+        }
+        let strict = repository.run(&["check", "--strict", "--no-cache"]);
+        assert_eq!(strict.code, Some(0), "{label}: {strict:?}");
+    }
+}
