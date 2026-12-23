@@ -467,7 +467,7 @@ pub const VERBS: &[Verb] = &[
         name: "hook",
         group: "Reading a wire format, and no corpus",
         summary: "what an agent harness calls at one moment of the work",
-        description: "Read the JSON payload of an agent harness on standard input, and answer one moment of the work: before a prompt, a read or an edit, after an edit, and at the end of a turn. `headwater init --harness` writes the entries that call it, and a person has no reason to. Each moment gets its facts from `route`, `explain`, `derived`, `check` and `json`. It writes the form that Claude Code reads, or the form of the Copilot CLI where `COPILOT_CLI` has a value. It exits 0, or 2 where `review` blocks the turn. It exits 1 only for a word it does not carry. `.claude/hooks/lib.local.sh` can extend it, and `sh`, `git`, `awk`, `sed` and `cat` are what it needs.",
+        description: "Read the JSON payload of an agent harness on standard input, and answer one moment of the work: before a prompt, a read or an edit, after an edit, and at the end of a turn. `headwater init --harness` writes the entries that call it, and a person has no reason to. Each moment gets its facts from `route`, `explain`, `derived`, `check` and `json`. `intent` and `review` write the form of the Copilot CLI where `COPILOT_CLI` has a value, and the form that Claude Code reads where it has none. `read` and `write` write one form, which both tools read. It exits 0, or 2 where `review` blocks the turn. It exits 1 only for a word it does not carry. `.claude/hooks/lib.local.sh` can extend it, and `sh`, `git`, `awk`, `sed` and `cat` are what it needs.",
         words: &[
             Word {
                 name: "intent",
@@ -477,12 +477,12 @@ pub const VERBS: &[Verb] = &[
             Word {
                 name: "read",
                 summary: "before a read: the documents that govern the path",
-                description: "Name the documents that govern the path that the agent is about to read. It never refuses a read.",
+                description: "Name the documents that govern the path that the agent is about to read. It never refuses a read. It prints one JSON object with the member `hookSpecificOutput`. The object is the same where `COPILOT_CLI` has a value and where it has none.",
             },
             Word {
                 name: "write",
                 summary: "around an edit: refuse a raw new document, and name what the edit affects",
-                description: "Before an edit, refuse a raw write of a new document and name `headwater new`, or name the documents that the edit affects. After an edit, name each governing edge that the edit left suspect. The payload says which of the two events it is.",
+                description: "Before an edit, refuse a raw write of a new document and name `headwater new`, or name the documents that the edit affects. After an edit, name each governing edge that the edit left suspect. The payload says which of the two events it is. It prints one JSON object with the member `hookSpecificOutput`. The object is the same where `COPILOT_CLI` has a value and where it has none.",
             },
             Word {
                 name: "touch",
@@ -492,7 +492,7 @@ pub const VERBS: &[Verb] = &[
             Word {
                 name: "review",
                 summary: "at the end of a turn: check the files that the session wrote",
-                description: "Run `headwater check --strict` and block the turn where a finding is in a file that the session wrote. A session that wrote nothing gets no check.",
+                description: "Run `headwater check --strict` and block the turn where a finding is in a file that the session wrote. A session that recorded no path gets no check. Then read the changed paths from git, and name each one that a document governs where that document did not change. That advisory stops no turn, and the person reads it. A block is plain text on standard error with exit status 2, or an object with the member `decision` on standard output where `COPILOT_CLI` has a value. The advisory is an object with the member `systemMessage`, or one with the member `message` where `COPILOT_CLI` has a value.",
             },
         ],
     },
