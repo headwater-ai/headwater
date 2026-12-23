@@ -1665,6 +1665,155 @@ same "  and the same wrapper once a live line runs it" \
     "" "$(ci_claim_judge "$scratch/rp" "$scratch/rp/.github/workflows/ci.yml" \
         "$scratch/rp/index.md" "$scratch/rp/work" | tr '\n' '|')"
 
+# ---------------------------------------------------------------------------
+# 6. A link into a fixtures README names a heading that the page holds.
+#
+# The library README, each doctrine and each fixtures README link into
+# `docs/taxonomies/<entry>/fixtures/README.md` by fragment, and a fragment is
+# the slug of a heading. Nothing else reads one of these links. This
+# repository excludes `docs/taxonomies/*/fixtures/**` from its corpus, so
+# `link.fragment.unresolved` opens no fixtures README. A carried doctrine
+# writes the link as an absolute `blob/main` URL, because `taxonomy publish`
+# refuses a relative one that leaves the artifact, and no rule opens a URL.
+# `mkdocs.yml` leaves `taxonomies/*/fixtures/` out of the site, so its strict
+# build reads none of them either.
+#
+# #2653 renamed the heading of planted defect 4 in the standards-spec page and
+# moved three links with it. With the heading set back and the links kept,
+# every suite and `headwater check --strict` stayed green (#1763, PR #2650).
+#
+# The slug is GitHub's: lower case, every character dropped that is not a
+# letter, a digit, a space, a hyphen or an underscore, and each space made a
+# hyphen. Two headings of one page with one slug are not told apart here, so
+# a link to the second by its `-1` suffix would be named as missing. No page
+# has one today, and the floor below is on the links and not on that.
+
+# anchor_links ROOT — one line for each link with a fragment into a fixtures
+# README, as `<source>\t<target>\t<fragment>`, both paths relative to ROOT.
+# The sources are the library README, each `doctrine.md` and each `README.md`
+# under a `fixtures/` directory. A planted corpus under `corpus/` is not read.
+anchor_links() {
+    (cd "$1" && find docs/taxonomies -type f \( -name README.md -o -name doctrine.md \) |
+        grep -v '/corpus/' | LC_ALL=C sort) |
+    while IFS= read -r source; do
+        awk -v source="$source" '
+            function normal(path,    parts, n, i, out, depth, kept) {
+                n = split(path, parts, "/"); depth = 0
+                for (i = 1; i <= n; i++) {
+                    if (parts[i] == "" || parts[i] == ".") continue
+                    if (parts[i] == "..") { if (depth > 0) depth--; continue }
+                    kept[++depth] = parts[i]
+                }
+                out = ""
+                for (i = 1; i <= depth; i++) out = out (i > 1 ? "/" : "") kept[i]
+                return out
+            }
+            BEGIN {
+                here = source; sub(/[^\/]*$/, "", here)
+                site = "https://github.com/headwater-ai/headwater/blob/main/"
+            }
+            {
+                line = $0
+                while (match(line, /\]\([^)# ]*#[^) ]*\)/)) {
+                    link = substr(line, RSTART + 2, RLENGTH - 3)
+                    line = substr(line, RSTART + RLENGTH)
+                    at = index(link, "#")
+                    path = substr(link, 1, at - 1); fragment = substr(link, at + 1)
+                    if (index(path, site) == 1) path = substr(path, length(site) + 1)
+                    else if (path ~ /^[a-z]+:/) continue
+                    else if (path == "") path = source
+                    else path = normal(here path)
+                    if (path ~ /^docs\/taxonomies\/[^\/]+\/fixtures\/README\.md$/)
+                        printf "%s\t%s\t%s\n", source, path, fragment
+                }
+            }' "$1/$source"
+    done
+}
+
+# heading_slugs FILE — the slug of every heading of the page, one a line.
+# A line inside a fenced block is not a heading.
+heading_slugs() {
+    awk '
+        /^```/ { fenced = !fenced; next }
+        fenced { next }
+        /^#+ / {
+            text = $0; sub(/^#+ +/, "", text); sub(/ +$/, "", text)
+            text = tolower(text)
+            gsub(/[^a-z0-9 _-]/, "", text); gsub(/ /, "-", text)
+            print text
+        }' "$1"
+}
+
+# anchor_judge ROOT — one line for each link whose fragment is the slug of no
+# heading in its target, and one for each link whose target is not a file.
+anchor_judge() {
+    anchor_links "$1" | while IFS='	' read -r source target fragment; do
+        if [ ! -f "$1/$target" ]; then
+            echo "$source links to $target, which is not a file"
+        elif ! heading_slugs "$1/$target" | grep -q -x -F -e "$fragment"; then
+            echo "$source links to $target#$fragment, and no heading of that page has that slug"
+        fi
+    done
+}
+
+echo
+echo "6. A link into a fixtures README names a heading that the page holds"
+
+more_than "the links with a fragment into a fixtures README are a population" \
+    0 "$(anchor_links "$root" | wc -l | tr -d ' ')"
+more_than "  and a page outside every fixtures directory writes one of them" \
+    0 "$(anchor_links "$root" | awk -F'\t' '$1 !~ /\/fixtures\//' | wc -l | tr -d ' ')"
+same "every such link names a heading of its target" \
+    "" "$(anchor_judge "$root" | tr '\n' '|')"
+same "  and the same holds for the vendored copy of each carried page, read against this tree" \
+    "" "$(mkdir -p "$scratch/av/docs" &&
+          cp -R "$root/docs/taxonomies" "$scratch/av/docs/taxonomies" &&
+          cp "$vendored" "$scratch/av/docs/taxonomies/README.md" &&
+          for carried in "$root"/.headwater/packages/headwater-standard/bundles/*/doctrine.md; do
+              entry=$(basename "$(dirname "$carried")")
+              [ -d "$scratch/av/docs/taxonomies/$entry" ] &&
+                  cp "$carried" "$scratch/av/docs/taxonomies/$entry/doctrine.md"
+          done
+          anchor_judge "$scratch/av" | tr '\n' '|')"
+
+# The arms. Each plants one page set and reads it with the judge above.
+mkdir -p "$scratch/an/docs/taxonomies/alpha/fixtures" "$scratch/an/docs/taxonomies/beta/fixtures"
+plant_anchor_page() {
+    printf '# The alpha corpus\n\n## %s\n\nText.\n\n```\n## Not a heading, a line of a block\n```\n' "$1" \
+        >"$scratch/an/docs/taxonomies/alpha/fixtures/README.md"
+}
+plant_anchor_page 'Planted defect 4 is an error today, and on 2026-08-25 it reported `nothing`'
+slug=planted-defect-4-is-an-error-today-and-on-2026-08-25-it-reported-nothing
+printf 'The [page](https://github.com/headwater-ai/headwater/blob/main/docs/taxonomies/alpha/fixtures/README.md#%s) holds the run, and [a block line](https://example.org/x#frag) is not ours.\n' "$slug" \
+    >"$scratch/an/docs/taxonomies/alpha/doctrine.md"
+printf 'See [the run](../../alpha/fixtures/README.md#%s) and [the top](../../alpha/fixtures/README.md#the-alpha-corpus).\n' "$slug" \
+    >"$scratch/an/docs/taxonomies/beta/fixtures/README.md"
+printf 'An index with [one link](alpha/fixtures/README.md#%s) and [a doctrine link](alpha/doctrine.md#nothing-here).\n' "$slug" \
+    >"$scratch/an/docs/taxonomies/README.md"
+
+same "  a planted tree reads four links, and a link to a doctrine or to another site is not one" \
+    "4" "$(anchor_links "$scratch/an" | wc -l | tr -d ' ')"
+same "  an absolute link, a relative link and an index link to a heading that stands are quiet" \
+    "" "$(anchor_judge "$scratch/an" | tr '\n' '|')"
+
+plant_anchor_page 'Planted defect 4 reports nothing, and that is the measurement'
+same "  the heading set back and the links kept names all three, the absolute one included" \
+    "docs/taxonomies/README.md links to docs/taxonomies/alpha/fixtures/README.md#$slug, and no heading of that page has that slug|docs/taxonomies/alpha/doctrine.md links to docs/taxonomies/alpha/fixtures/README.md#$slug, and no heading of that page has that slug|docs/taxonomies/beta/fixtures/README.md links to docs/taxonomies/alpha/fixtures/README.md#$slug, and no heading of that page has that slug|" \
+    "$(anchor_judge "$scratch/an" | tr '\n' '|')"
+
+plant_anchor_page 'Planted defect 4 is an error today, and on 2026-08-25 it reported `nothing`'
+printf 'See [a block line](../../alpha/fixtures/README.md#not-a-heading-a-line-of-a-block).\n' \
+    >"$scratch/an/docs/taxonomies/beta/fixtures/README.md"
+same "  a line of a fenced block is no heading, so a link to its slug is named" \
+    "docs/taxonomies/beta/fixtures/README.md links to docs/taxonomies/alpha/fixtures/README.md#not-a-heading-a-line-of-a-block, and no heading of that page has that slug|" \
+    "$(anchor_judge "$scratch/an" | tr '\n' '|')"
+
+printf 'See [a page that is gone](../../gamma/fixtures/README.md#anything).\n' \
+    >"$scratch/an/docs/taxonomies/beta/fixtures/README.md"
+same "  a link to a fixtures README that is not a file is named, and not skipped" \
+    "docs/taxonomies/beta/fixtures/README.md links to docs/taxonomies/gamma/fixtures/README.md, which is not a file|" \
+    "$(anchor_judge "$scratch/an" | tr '\n' '|')"
+
 # Restore standard error and read back what the run captured. A `sort` or a
 # `comm` that wrote anything here — a collation warning above all, #828 — was
 # wrong to pass silently, so this fails the run rather than leaving the line
