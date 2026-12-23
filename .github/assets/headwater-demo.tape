@@ -57,7 +57,7 @@ Type "# Step 4: pin the version, and give the identifiers a namespace"
 Enter
 Type "sed -i 's/  version: 0.0.0/  version: 5.12.0/' .headwater/taxonomy.yml"
 Enter
-Type "sed -i 's/^add: {}$/namespace: ACME\nadd: {}/' .headwater/overlay.yml"
+Type "sed -i 's/^corpus:$/corpus:\n  namespace: ACME/' .headwater/taxonomy.yml"
 Enter
 Sleep 1s
 

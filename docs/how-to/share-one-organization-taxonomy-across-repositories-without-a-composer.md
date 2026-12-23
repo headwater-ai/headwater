@@ -149,6 +149,7 @@ taxonomy:
   digest: sha256:<the digest from release.yml>
   overlay: .headwater/overlay.yml
 corpus:
+  namespace: PLAN
   root: docs/planner
   exclude:
     - path: docs/planner/org/**
@@ -165,14 +166,13 @@ Write `.headwater/overlay.yml`:
 
 ```yaml
 # .headwater/overlay.yml
-namespace: PLAN
 add:
   facets.domain.guidance.planner: the document belongs to the planner team
 add_to:
   facets.domain.values: [planner]
 ```
 
-The overlay holds the namespace of the repository, its values of `domain` and, if necessary, one kind of its own with its shelf. Every other declaration belongs to the hub.
+The overlay holds the values of `domain` of the repository and, if necessary, one kind of its own with its shelf. Every other declaration belongs to the hub. A consumer that adds neither needs no overlay: omit the file and the `overlay:` line. An engine before 0.17 does not read `corpus.namespace`, so each consumer needs engine 0.17 or later.
 
 **When you add a value of `domain`, also add its guidance line.** If you do not, `headwater taxonomy resolve` refuses the value.
 
@@ -205,7 +205,7 @@ A hub release moves the pin, which is the `version:` line and the `digest:` line
 |---|---|---|
 | The selection of upstream bundles | the hub | the recipe |
 | Kinds, facets, shelves, lifecycles and identifier schemes of the organization | the hub | the hub layer |
-| The namespace | each consumer | the consumer overlay |
+| The namespace | each consumer | `.headwater/taxonomy.yml` |
 | The values of `domain` and their guidance lines | each consumer | the consumer overlay |
 | One kind of the repository, with its shelf | each consumer | the consumer overlay |
 | The pin and the corpus root | each consumer | `.headwater/taxonomy.yml` |

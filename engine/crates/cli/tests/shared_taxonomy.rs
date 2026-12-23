@@ -539,10 +539,11 @@ const CONSUMER_OVERRIDES: &[&str] = &[];
 /// Hold a consumer overlay to what an adopter writes and nothing more: its
 /// namespace, `add_to` only on `facets.domain.values`, `add` only of a guidance
 /// line for a `domain` value and at most one kind with its one shelf, and no
-/// `override` outside [`CONSUMER_OVERRIDES`]. It reads the file line by line,
+/// `override` outside [`CONSUMER_OVERRIDES`]. `declared` says that the
+/// declaration states the namespace, and then the overlay holds none. It reads the file line by line,
 /// which is enough for the overlays this target writes and makes no claim about
 /// YAML in general.
-fn assert_consumer_overlay(name: &str, text: &str) {
+fn assert_consumer_overlay(name: &str, text: &str, declared: bool) {
     let mut block = "";
     let mut kinds = 0;
     let mut shelves = 0;
@@ -578,7 +579,11 @@ fn assert_consumer_overlay(name: &str, text: &str) {
             _ => panic!("{name}: `{block}: {address}` is a declaration the hub owns\n{text}"),
         }
     }
-    assert!(namespace, "{name} names no namespace\n{text}");
+    assert!(
+        namespace != declared,
+        "{name}: the overlay and the declaration name the namespace {} times\n{text}",
+        u8::from(namespace) + u8::from(declared)
+    );
     assert!(
         kinds <= 1,
         "{name} adds {kinds} kinds, and a consumer adds at most one\n{text}"
@@ -607,10 +612,28 @@ struct Consumer {
 
 impl Consumer {
     fn new(label: &str, root: &str, release: &Release, overlay: &str) -> Consumer {
+        Consumer::declaring(label, root, release, overlay, None)
+    }
+
+    /// A consumer whose declaration states the namespace, under `corpus:`, when
+    /// `declared` names one (HW-DR-0185).
+    fn declaring(
+        label: &str,
+        root: &str,
+        release: &Release,
+        overlay: &str,
+        declared: Option<&str>,
+    ) -> Consumer {
         let scratch = Scratch::new(&format!("consumer-{label}"));
-        let namespace = overlay
-            .lines()
-            .find_map(|line| line.strip_prefix("namespace: "))
+        let line = declared
+            .map(|namespace| format!("  namespace: {namespace}\n"))
+            .unwrap_or_default();
+        let namespace = declared
+            .or_else(|| {
+                overlay
+                    .lines()
+                    .find_map(|line| line.strip_prefix("namespace: "))
+            })
             .unwrap_or("")
             .trim()
             .to_owned();
@@ -629,7 +652,7 @@ impl Consumer {
         write(
             &consumer.declaration(),
             &format!(
-                "taxonomy:\n  package: {HUB_PACKAGE}\n  version: {}\n  digest: {}\n  overlay: .headwater/overlay.yml\ncorpus:\n  root: {root}\n  exclude:\n    - path: {root}/org/**\n      reason: the hub's pages, vendored for reading; the hub's own corpus governs them\n",
+                "taxonomy:\n  package: {HUB_PACKAGE}\n  version: {}\n  digest: {}\n  overlay: .headwater/overlay.yml\ncorpus:\n{line}  root: {root}\n  exclude:\n    - path: {root}/org/**\n      reason: the hub's pages, vendored for reading; the hub's own corpus governs them\n",
                 release.version, release.digest
             ),
         );
@@ -653,7 +676,17 @@ impl Consumer {
     /// R8: a corpus whose code is outside its folder is declared at the
     /// repository root with `corpus.root`.
     fn planner(label: &str, release: &Release, overlay: &str) -> Consumer {
-        let consumer = Consumer::new(label, "docs/planner", release, overlay);
+        Consumer::planner_declaring(label, release, overlay, None)
+    }
+
+    /// The same monorepo, with the namespace in the declaration.
+    fn planner_declaring(
+        label: &str,
+        release: &Release,
+        overlay: &str,
+        declared: Option<&str>,
+    ) -> Consumer {
+        let consumer = Consumer::declaring(label, "docs/planner", release, overlay, declared);
         for page in ["docs/other/a.md", "docs/other/b.md", "docs/other/c.md"] {
             write(&consumer.at().join(page), "# A page of another team\n");
         }
@@ -1141,7 +1174,7 @@ fn the_hub_ships_no_bundle_and_no_consumer_writes_a_wildcard_folder() {
         ("the planner overlay", PLANNER_OVERLAY),
         ("the engineering overlay", ENGINEERING_OVERLAY),
     ] {
-        assert_consumer_overlay(name, overlay);
+        assert_consumer_overlay(name, overlay, false);
     }
 }
 
@@ -1233,7 +1266,7 @@ fn a_hub_overlay_that_adds_overrides_and_removes_publishes_and_reaches_the_consu
     );
 
     let consumer = Consumer::small("i1", &release, SMALL_OVERLAY);
-    assert_consumer_overlay("the small overlay", SMALL_OVERLAY);
+    assert_consumer_overlay("the small overlay", SMALL_OVERLAY, false);
     consumer.install(&release);
     let lock = consumer.lock();
     assert!(
@@ -1273,7 +1306,7 @@ fn the_hub_decision_shelf_reads_the_namespace_of_each_consumer() {
     for (label, namespace) in [("i2-acme", "ACME"), ("i2-beta", "BETA")] {
         let overlay =
             SMALL_OVERLAY.replacen("namespace: ACME", &format!("namespace: {namespace}"), 1);
-        assert_consumer_overlay(label, &overlay);
+        assert_consumer_overlay(label, &overlay, false);
         let consumer = Consumer::small(label, &release, &overlay);
         consumer.install(&release);
         let lower = namespace.to_lowercase();
@@ -1381,7 +1414,7 @@ fn a_hub_and_three_consumers_pass_strict_with_no_composer_and_a_release_moves_on
     ];
     let mut planted = Vec::new();
     for (name, consumer, overlay) in &consumers {
-        assert_consumer_overlay(name, overlay);
+        assert_consumer_overlay(name, overlay, false);
         consumer.install(&first);
         let documents = consumer.plant(Decisions::Namespaced);
         assert_types_every_document(name, consumer, &documents);
@@ -1560,8 +1593,13 @@ fn the_guide_runs_as_written() {
     // declaration of the planner monorepo, and the guide's overlay is its
     // overlay.
     let overlay = guide_block(".headwater/overlay.yml");
-    assert_consumer_overlay("the guide's consumer overlay", &overlay);
-    let planner = Consumer::planner("guide", &first, &overlay);
+    assert_consumer_overlay("the guide's consumer overlay", &overlay, true);
+    let declared = guide_block(".headwater/taxonomy.yml")
+        .lines()
+        .find_map(|line| line.strip_prefix("  namespace: "))
+        .expect("the guide's declaration states the namespace")
+        .to_owned();
+    let planner = Consumer::planner_declaring("guide", &first, &overlay, Some(&declared));
     let declaration = guide_block(".headwater/taxonomy.yml")
         .replace(
             "  version: 1.0.0\n",
