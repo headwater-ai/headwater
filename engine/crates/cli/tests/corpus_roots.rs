@@ -866,6 +866,15 @@ fn the_monorepo_guide_declares_two_roots_that_resolve_check_and_navigate() {
     }
     let here = adopter.only_under("docs/decisions");
     let there = adopter.only_under(&shelf_directory);
+    // Both kinds take the namespace of the tutorial's step 4 and the one
+    // sequence of `decision_id`, as the guide says of them.
+    for (path, identifier) in [(&here, "ACME-DR-0001"), (&there, "ACME-DR-0002")] {
+        let written = adopter.read(path);
+        assert!(
+            written.lines().any(|line| line == format!("id: {identifier}")),
+            "step 2, {path} carries `id: {identifier}`\n{written}"
+        );
+    }
     let link = relative(&there, &here);
     let text = adopter.read(&there);
     std::fs::write(
