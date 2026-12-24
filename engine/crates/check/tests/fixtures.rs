@@ -698,7 +698,10 @@ fn a_passive_that_names_its_agent_is_one_advisory_finding() {
         "`declarative` forbids agent_passive, and this sentence writes `is read by`"
     );
     assert_eq!(finding.severity, headwater_check::Severity::Warn);
-    assert!(finding.patch.is_none(), "a rewrite has no patch: {finding:#?}");
+    assert!(
+        finding.patch.is_none(),
+        "a rewrite has no patch: {finding:#?}"
+    );
     assert!(
         finding.remediation.contains("the subject") && finding.remediation.contains("active voice"),
         "the finding names the rewrite: {finding:#?}"
@@ -1905,8 +1908,8 @@ fn a_classified_document_with_no_instance_is_a_finding_and_an_untyped_one_is_not
         .map(|finding| finding.path.as_str())
         .collect();
     assert_eq!(paths, ["check/spec/03-no-instance.md"]);
-    assert_eq!(run.coverage.seen(), 31);
-    assert_eq!(run.coverage.classified(), 29);
+    assert_eq!(run.coverage.seen(), 32);
+    assert_eq!(run.coverage.classified(), 30);
 
     // A file this engine wrote is the third state, and it is accounted for
     // without being judged. `check/spec/12-generated.md` sits on a heterogeneous
@@ -2440,7 +2443,7 @@ fn a_document_check_receives_the_body_only_when_it_declares_it() {
         &mut Cache::disabled(),
     );
 
-    assert_eq!(declared.len(), 29, "one instance per typed document");
+    assert_eq!(declared.len(), 30, "one instance per typed document");
     assert_eq!(declared.len(), did_not.len());
     assert!(declared
         .iter()
