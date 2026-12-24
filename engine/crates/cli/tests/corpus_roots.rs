@@ -871,7 +871,9 @@ fn the_monorepo_guide_declares_two_roots_that_resolve_check_and_navigate() {
     for (path, identifier) in [(&here, "ACME-DR-0001"), (&there, "ACME-DR-0002")] {
         let written = adopter.read(path);
         assert!(
-            written.lines().any(|line| line == format!("id: {identifier}")),
+            written
+                .lines()
+                .any(|line| line == format!("id: {identifier}")),
             "step 2, {path} carries `id: {identifier}`\n{written}"
         );
     }
