@@ -13,6 +13,10 @@
 # unwatched, the way the decisive-fixture workflow's own header found the
 # taxonomy-lock skew unwatched the first time it was written.
 #
+# It also holds the platform limit (#2622): the doc and the refuse step of
+# each action say that the action runs on Linux x86_64 runners, and none of
+# the three says that the project publishes one binary.
+#
 # It also holds `resolve-latest.py` against the three release shapes that
 # matter, with no network reachable and no corpus built: an engine release
 # with the asset this action needs, a `taxonomy/…` release (a distinct
@@ -174,6 +178,79 @@ fi
 doc_inputs_declared "$action" headwater-check
 printf '\n'
 doc_inputs_declared "$upkeep_action" headwater-upkeep
+
+printf '\n# the guide and the refuse step of each action state one platform limit, and it is the limit of the action\n'
+
+# platform_claim <label> <file> <text that holds the claim>: the file does not
+# say that the project publishes one binary, and the text says that the action
+# runs on Linux x86_64 runners. `release.yml` attaches six archives to each
+# tag, so the limit belongs to the action and not to the project (#2622).
+platform_claim() {
+    label=$1 file=$2 text=$3
+    name="$label says that the action runs on Linux x86_64 runners, and not that the project publishes one binary"
+    if grep -q 'publishes a release binary' "$file"; then
+        fail "$name" "$file still holds \`publishes a release binary\`"
+    elif ! printf '%s\n' "$text" | grep -q 'runs on Linux x86_64 runners'; then
+        fail "$name" "$file does not say \`runs on Linux x86_64 runners\` where the claim goes"
+    else
+        pass "$name"
+    fi
+}
+
+# The refuse step of an action is the one `::error::` line that reports
+# `runner.os`, so the claim is read there and not in a comment.
+refuse_text() {
+    grep '::error::' "$1" | grep -F 'runner.os'
+}
+
+platform_claim 'the guide' "$doc" "$(cat "$doc")"
+platform_claim 'the refuse step of headwater-check' "$action" "$(refuse_text "$action")"
+platform_claim 'the refuse step of headwater-upkeep' "$upkeep_action" "$(refuse_text "$upkeep_action")"
+
+printf '\n# the refuse step of each action stops every runner but Linux x86_64\n'
+
+# refuse_runs <label> <action.yml> <os> <arch> <want: stop|go>: the script of
+# the first step whose `run:` reads `runner.os`, with the two expressions set
+# as GitHub sets them before the shell reads the script, exits non-zero for
+# `stop` and 0 for `go`. The claim above is text, and this is the guard the
+# text describes: a guard that lost its `runner.arch` half lets an ARM64
+# runner download a binary that cannot run there (verify of #2622).
+refuse_runs() {
+    label=$1 file=$2 os=$3 arch=$4 want=$5
+    name="$label: a $os/$arch runner is a $want"
+    script=$(python3 - "$file" "$os" "$arch" << 'PY'
+import sys
+import yaml
+
+steps = yaml.safe_load(open(sys.argv[1]))["runs"]["steps"]
+runs = [s["run"] for s in steps if "runner.os" in s.get("run", "")]
+if not runs:
+    sys.exit(3)
+print(runs[0].replace("${{ runner.os }}", sys.argv[2]).replace("${{ runner.arch }}", sys.argv[3]))
+PY
+    ) || { fail "$name" "no step of $file reads \`runner.os\` in its \`run:\`"; return; }
+    case $script in
+        *'${{'*) fail "$name" "the refuse step of $file holds an expression that is not \`runner.os\` or \`runner.arch\`"; return ;;
+    esac
+    bash -c "$script" > /dev/null 2>&1
+    code=$?
+    if [ "$want" = stop ] && [ "$code" -ne 0 ]; then
+        pass "$name"
+    elif [ "$want" = go ] && [ "$code" -eq 0 ]; then
+        pass "$name"
+    else
+        fail "$name" "the step exited $code"
+    fi
+}
+
+for refuse_pair in "headwater-check|$action" "headwater-upkeep|$upkeep_action"; do
+    refuse_label=${refuse_pair%%|*}
+    refuse_file=${refuse_pair#*|}
+    refuse_runs "$refuse_label" "$refuse_file" Linux X64 go
+    refuse_runs "$refuse_label" "$refuse_file" Linux ARM64 stop
+    refuse_runs "$refuse_label" "$refuse_file" macOS ARM64 stop
+    refuse_runs "$refuse_label" "$refuse_file" Windows X64 stop
+done
 
 printf '\n# resolve-latest.py, against the three release shapes that matter\n'
 

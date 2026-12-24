@@ -995,6 +995,28 @@ fn a_policy_value_that_is_not_one_path_under_the_root_is_refused_and_nothing_mov
         ("\"docs/a\\nb.md\"", "control character"),
         ("\"docs/a\\tb.md\"", "control character"),
         ("|\n  docs/a.md", "control character"),
+        // Spaces alone are no value (#2661).
+        ("\" \"", "holds no value"),
+        ("\"   \"", "holds no value"),
+        // A shell reads `~` as a home folder, and the root is not one.
+        ("~/policy.md", "home folder"),
+        ("\"~\"", "home folder"),
+        ("\"~\\\\policy.md\"", "home folder"),
+        ("~user/policy.md", "home folder"),
+        // A URL is no place under the root.
+        ("https://example.com/policy.md", "the URL"),
+        ("http://example.com/policy.md", "the URL"),
+        ("file:///etc/policy.md", "the URL"),
+        ("a-b.c+d://host/policy.md", "the URL"),
+        ("HTTPS://example.com/policy.md", "the URL"),
+        ("s3://bucket/policy.md", "the URL"),
+        // The text of the value names a folder: its last part is empty or
+        // is `.`.
+        (".", "names a folder"),
+        ("./", "names a folder"),
+        ("docs/", "names a folder"),
+        ("docs/.", "names a folder"),
+        ("\"docs\\\\\"", "names a folder"),
     ] {
         scratch.write(CONSUMER, format!("{DECLARATION}harness_policy: {value}\n"));
         let before = scratch.tree();
@@ -1020,8 +1042,21 @@ fn a_policy_value_that_is_not_one_path_under_the_root_is_refused_and_nothing_mov
 
     // A path is a path: a space, a quoted value, a name with two dots, a
     // name that a number and a colon open, and a quoted word that a plain
-    // scalar would read as no value.
+    // scalar would read as no value. The step reads the text of the value
+    // and never the disk (HW-DR-0188), so `docs` passes where `docs` is a
+    // folder. One part that `~` opens is a legal name of a file, a `./` in
+    // front is the root, and a scheme with no `://` after it is a name. A
+    // scheme opens with a letter, so `1://policy.md` is a path.
+    std::fs::create_dir_all(scratch.0.join("docs")).expect("creates");
+    assert!(scratch.0.join("docs").is_dir());
     for (value, path) in [
+        ("docs", "docs"),
+        ("~draft.md", "~draft.md"),
+        ("./docs/agent-policy.md", "./docs/agent-policy.md"),
+        ("docs/~/policy.md", "docs/~/policy.md"),
+        ("https:policy.md", "https:policy.md"),
+        ("1://policy.md", "1://policy.md"),
+        ("docs/https://policy.md", "docs/https://policy.md"),
         ("POLICY.md", "POLICY.md"),
         ("\"docs/agent policy.md\"", "docs/agent policy.md"),
         ("docs/a..b/policy.md", "docs/a..b/policy.md"),
@@ -1173,6 +1208,28 @@ fn the_source_line_leaves_the_lock_current() {
     assert_ne!(edited, text, "the declaration selects the bundle");
     std::fs::write(&path, edited).expect("writes");
     assert!(stale(), "an edit of the bundles makes one finding");
+}
+
+/// A refused value in a repository with no harness set yet writes no file at
+/// all, so no orient skill holds a path from it (#2661).
+#[test]
+fn a_refused_policy_value_writes_no_orient_skill_into_a_repository_with_no_set() {
+    for value in [
+        "\"   \"",
+        "~/policy.md",
+        "https://example.com/policy.md",
+        "docs/",
+        ".",
+    ] {
+        let scratch = Scratch::declaring("policy-no-set", &format!("harness_policy: {value}\n"));
+        let before = scratch.tree();
+        refused(&scratch.run(&["init", "--harness"]), value);
+        assert_eq!(scratch.tree(), before, "{value}");
+        assert_eq!(scratch.harness_files(), BTreeSet::new(), "{value}");
+        for path in ORIENT {
+            assert!(!scratch.0.join(path).exists(), "{value}: {path}");
+        }
+    }
 }
 
 /// A copy that the step wrote for another value of the key, or for none, is

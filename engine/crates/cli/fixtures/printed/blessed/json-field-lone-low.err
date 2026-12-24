@@ -1,0 +1,1 @@
+headwater: the `\ude80` escape in the object on standard input is half of a surrogate pair, so it stands for no character and the object was not read
