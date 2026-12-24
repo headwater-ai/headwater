@@ -543,16 +543,19 @@ fn a_loopback_host_in_capitals_is_fetched_and_no_error_prints_a_signature_or_a_m
 
     let fetched = headwater_fetch::fetch(&format!("{ours}/zip/{tail}"), None).unwrap();
     assert_eq!(fetched.source(), format!("{ours}/zip/a\\u{{202e}}b.zip"));
-}
 
-/// The line for a withheld credential prints the address as every other
-/// message does, with a mark as its escape. The password here holds a `/`, so
-/// the line prints the address and not the origin alone.
-#[test]
-fn the_line_for_a_withheld_credential_prints_a_mark_as_an_escape() {
+    // The line for a withheld credential prints the address as each error
+    // does. The password here holds a `/`, so the line prints the address
+    // and not the origin alone.
     let line = bound("https://good.example")
         .withheld("https://user:123/45@h.example/a\u{202e}b.zip")
         .unwrap();
-    assert!(line.contains("\\u{202e}"), "{line:?}");
-    assert!(!line.contains('\u{202e}'), "{line:?}");
+    assert!(
+        line.contains("\\u{202e}"),
+        "the withheld line does not print the mark as an escape: {line:?}"
+    );
+    assert!(
+        !line.contains('\u{202e}'),
+        "the withheld line prints a raw right-to-left override: {line:?}"
+    );
 }
