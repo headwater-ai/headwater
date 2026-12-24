@@ -3649,6 +3649,33 @@ same "the tutorial, its site page, this page, the demo tape and the tutorial dri
 same "  and that version is the newest release tag or the one before it" ok \
     "$(standard_window_judge "$standard_pinned" "$root")"
 
+# 8k2. The demo tape names the version a second time, in the `sed` line that
+#      writes it over the `0.0.0` placeholder, and the judge above reads none
+#      of its three shapes there (PR #2697). That version is the version of
+#      the zip the tape's own `vendor` line fetches.
+demo_tape="$root/.github/assets/headwater-demo.tape"
+tape_vendor_version_of() {
+    sed -n 's|.*taxonomy vendor [^ ]*/headwater-standard-\([0-9][0-9.]*[0-9]\)\.zip.*|\1|p' "$1" | sort -u | tr '\n' ' ' | sed 's/ $//'
+}
+tape_sed_version_of() {
+    sed -n 's|.*version: 0\.0\.0/  version: \([0-9][0-9.]*[0-9]\)/.*|\1|p' "$1" | sort -u | tr '\n' ' ' | sed 's/ $//'
+}
+tape_vendor_version=$(tape_vendor_version_of "$demo_tape")
+if [ -n "$tape_vendor_version" ]; then
+    same "the version the demo tape writes over the placeholder is the version its vendor line fetches (v$tape_vendor_version)" \
+        "$tape_vendor_version" "$(tape_sed_version_of "$demo_tape")"
+else
+    fail "the version the demo tape writes over the placeholder is the version its vendor line fetches" \
+        "the tape has no \`taxonomy vendor\` line that names a zip, so the case compares with nothing"
+fi
+mkdir -p "$scratch/standard"
+sed 's|\(version: 0\.0\.0/  version: \)[0-9][0-9.]*[0-9]/|\14.9.1/|' "$demo_tape" >"$scratch/standard/old.tape"
+if cmp -s "$demo_tape" "$scratch/standard/old.tape"; then
+    fail "  a tape whose sed line writes 4.9.1 is refused" "the planted edit changed nothing, so this case measured nothing"
+else
+    same "  a tape whose sed line writes 4.9.1 is refused" 4.9.1 "$(tape_sed_version_of "$scratch/standard/old.tape")"
+fi
+
 # 8l. Provoked: a scratch copy of the tutorial moved back to 4.9.1 fails, and
 #     names the lines. The copy is the real page, so a judge that stopped
 #     reading the page's own shapes goes green here.
@@ -4958,6 +4985,44 @@ same "the install script's default release is the release the page checks out" "
 sed 's/HEADWATER_VERSION:-v[0-9][0-9.]*}/HEADWATER_VERSION:-v0.0.0}/' "$install_script" >"$scratch/site/install-old.sh"
 apt_planted "  a script left on another release is refused" "$install_script" "$scratch/site/install-old.sh" \
     "v0.0.0" "$(script_tag_of "$scratch/site/install-old.sh")"
+
+# 11g2. The version the install page says `headwater --version` prints is the
+#       release the page checks out (PR #2697). The download lines above name
+#       the tag, and this sentence names the bare version, so a release that
+#       moved the lines and not the sentence passed every case before this one.
+#       `sort -u` joins every such sentence on the page, so a second one that
+#       names another version is a second value and fails.
+version_prints_of() {
+    grep -o '<code>headwater --version</code> prints <code>[^<]*</code>' "$1" |
+        sed 's|.*<code>\([^<]*\)</code>$|\1|' | sort -u | tr '\n' ' ' | sed 's/ $//'
+}
+same "the version the install page says \`headwater --version\` prints is the release the page checks out" \
+    "${site_tag#v}" "$(version_prints_of "$site_index")"
+sed 's|\(<code>headwater --version</code> prints <code>\)[^<]*|\10.0.0|' "$site_index" >"$scratch/site/prints-old.html"
+apt_planted "  an install page whose sentence prints another version is refused" "$site_index" "$scratch/site/prints-old.html" \
+    "0.0.0" "$(version_prints_of "$scratch/site/prints-old.html")"
+
+# 11g3. Two comments record a run by hand of the install route "against the
+#       v<n> release", one on each page, and the front page's also names the
+#       version the installed binary printed (PR #2697). This case holds the
+#       versions to the page's release. It cannot hold that somebody made the
+#       run: the date beside each version is a person's word.
+run_record_of() {
+    {
+        grep -o 'against the v[0-9][0-9.]*[0-9] release' "$1" | sed 's/^against the //; s/ release$//'
+        grep -o 'a binary that printed [0-9][0-9.]*[0-9]' "$1" | sed 's/^a binary that printed /v/'
+    } | sort -u | tr '\n' ' ' | sed 's/ $//'
+}
+same "the run the front page's comment records is a run of the release the page checks out" \
+    "$site_tag" "$(run_record_of "$site_home")"
+same "  and so is the run the install page's comment records" \
+    "$site_tag" "$(run_record_of "$site_index")"
+sed 's/a binary that printed [0-9][0-9.]*[0-9]/a binary that printed 0.0.0/' "$site_home" >"$scratch/site/home-printed-old.html"
+apt_planted "  a front page whose comment records a binary of another release is refused" "$site_home" "$scratch/site/home-printed-old.html" \
+    "v0.0.0 $site_tag" "$(run_record_of "$scratch/site/home-printed-old.html")"
+sed 's/against the v[0-9][0-9.]*[0-9] release/against the v0.0.0 release/' "$site_index" >"$scratch/site/index-run-old.html"
+apt_planted "  an install page whose comment records a run of another release is refused" "$site_index" "$scratch/site/index-run-old.html" \
+    "v0.0.0" "$(run_record_of "$scratch/site/index-run-old.html")"
 
 # 11h. The script itself, run against a planted release. `uname` and `curl`
 #      are stubs on PATH: `uname` answers what the case names, and `curl`
