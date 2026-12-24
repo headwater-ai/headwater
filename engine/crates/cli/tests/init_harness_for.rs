@@ -298,6 +298,140 @@ fn each_selection_writes_the_set_of_that_tool_only_into_a_fresh_repository() {
     assert_eq!(every_path().len(), 11);
 }
 
+/// The lines of standard output that name the Copilot CLI.
+fn copilot_lines(output: &Output) -> Vec<String> {
+    out(output)
+        .lines()
+        .filter(|line| line.contains("Copilot CLI"))
+        .map(str::to_string)
+        .collect()
+}
+
+/// #2692: a repository that selects `copilot-cli` gets its agent and its hook
+/// entries under `.claude/`, and one line of the step says that the Copilot
+/// CLI reads them there.
+#[test]
+fn a_copilot_cli_selection_prints_one_line_that_names_the_agent_path_and_the_settings_path() {
+    const LINE: &str =
+        "the Copilot CLI reads the agent from .claude/agents/headwater-maintainer.md \
+                        and the hook entries from .claude/settings.json";
+    // The contract states the line that the step prints.
+    let contract = std::fs::read_to_string(repository().join("docs/interfaces/headwater-init.md"))
+        .expect("the contract reads");
+    assert!(contract.contains(&format!("`{LINE}`")), "the contract");
+
+    // By the flag, and by the line alone.
+    for by_flag in [true, false] {
+        let scratch = Scratch::bound(&format!("copilot-line-{by_flag}"));
+        let first = if by_flag {
+            scratch.run(&["init", "--harness", "--for", "copilot-cli"])
+        } else {
+            scratch.select("copilot-cli");
+            scratch.run(&["init", "--harness"])
+        };
+        succeeded(&first, "the run that writes");
+        assert!(!out(&first).contains("nothing was written"));
+        assert_eq!(copilot_lines(&first), [LINE], "by_flag {by_flag}");
+        // Both paths of the line are files of the set that the run wrote.
+        for path in [
+            ".claude/agents/headwater-maintainer.md",
+            ".claude/settings.json",
+        ] {
+            assert!(LINE.contains(path) && scratch.harness_files().contains(path));
+        }
+
+        let second = scratch.run(&["init", "--harness"]);
+        succeeded(&second, "the run that writes nothing");
+        assert!(out(&second).contains("nothing was written"));
+        assert_eq!(copilot_lines(&second), [LINE], "by_flag {by_flag}");
+
+        // The check is as it was: it does not print the line.
+        let checked = scratch.check();
+        succeeded(&checked, "the check");
+        assert_eq!(copilot_lines(&checked), [""; 0], "{}", out(&checked));
+    }
+
+    // No other selection prints it, and no selection does not.
+    for tool in ["claude-code", "codex"] {
+        let scratch = Scratch::bound(&format!("copilot-line-{tool}"));
+        for _ in 0..2 {
+            let ran = scratch.run(&["init", "--harness", "--for", tool]);
+            succeeded(&ran, tool);
+            assert_eq!(copilot_lines(&ran), [""; 0], "{tool}");
+        }
+    }
+    let scratch = Scratch::bound("copilot-line-none");
+    for _ in 0..2 {
+        let ran = scratch.run(&["init", "--harness"]);
+        succeeded(&ran, "no selection");
+        assert_eq!(copilot_lines(&ran), [""; 0]);
+    }
+
+    // A refused run prints nothing of it: a selected path holds a foreign file.
+    let scratch = Scratch::bound("copilot-line-refused");
+    scratch.select("copilot-cli");
+    scratch.write(".claude/agents/headwater-maintainer.md", "another agent\n");
+    let ran = scratch.run(&["init", "--harness"]);
+    refused(&ran, "a foreign file");
+    assert_eq!(copilot_lines(&ran), [""; 0], "{}", out(&ran));
+    assert!(!err(&ran).contains("Copilot CLI reads"), "{}", err(&ran));
+
+    // The plugin is another set of files at other paths, so `--plugin` prints
+    // nothing of it.
+    let scratch = Scratch::bound("copilot-line-plugin");
+    scratch.select("copilot-cli");
+    let plugin = scratch.0.join("plugin");
+    let plugin = plugin.to_str().expect("a path of this test");
+    let ran = scratch.run(&["init", "--harness", "--plugin", plugin]);
+    succeeded(&ran, "the plugin");
+    assert_eq!(copilot_lines(&ran), [""; 0], "{}", out(&ran));
+
+    // A run that removes the copies the selection leaves out prints it too.
+    let scratch = Scratch::installed("copilot-line-over");
+    scratch.select("copilot-cli");
+    let ran = scratch.run(&["init", "--harness"]);
+    succeeded(&ran, "the selection over a full install");
+    assert!(out(&ran).contains("removed "), "{}", out(&ran));
+    assert_eq!(copilot_lines(&ran), [LINE], "{}", out(&ran));
+
+    // So does a run that writes its entries into the settings file of the
+    // adopter, which was there before the first run.
+    let scratch = Scratch::bound("copilot-line-settings");
+    scratch.select("copilot-cli");
+    scratch.write(".claude/settings.json", "{\"permissions\":{}}\n");
+    let ran = scratch.run(&["init", "--harness"]);
+    succeeded(&ran, "the settings file of the adopter");
+    assert!(!out(&ran).contains("nothing was written"));
+    assert!(scratch
+        .read(".claude/settings.json")
+        .contains("permissions"));
+    assert_eq!(copilot_lines(&ran), [LINE], "{}", out(&ran));
+}
+
+/// #2692: a run that stops at a write that fails did not write the two files,
+/// so it does not say where the Copilot CLI reads them.
+#[cfg(unix)]
+#[test]
+fn a_copilot_cli_run_that_fails_at_a_write_prints_no_line_of_the_copilot_cli() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = Scratch::bound("copilot-line-write-fails");
+    scratch.select("copilot-cli");
+    let claude = scratch.0.join(".claude");
+    std::fs::create_dir(&claude).expect("made");
+    let mode = |mode| std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(mode));
+    mode(0o555).expect("read-only");
+    // A process that a mode cannot stop, such as root, proves nothing here.
+    let stopped = std::fs::create_dir(claude.join("probe")).is_err();
+    let ran = scratch.run(&["init", "--harness"]);
+    mode(0o755).expect("writable again");
+    if !stopped {
+        return;
+    }
+    refused(&ran, "a write that fails");
+    assert!(err(&ran).contains("cannot "), "{}", err(&ran));
+    assert_eq!(copilot_lines(&ran), [""; 0], "{}", out(&ran));
+}
+
 #[test]
 fn no_selection_writes_every_file_and_the_check_holds_each_one() {
     let scratch = Scratch::installed("none");
