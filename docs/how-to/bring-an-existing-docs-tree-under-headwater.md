@@ -42,7 +42,7 @@ Two facts decide most of the work.
 
 ### The core path
 
-Each tree needs these steps. Do them in this order.
+Do these steps in this order. Each tree needs them, but skip the `id` step if no page of yours has that key.
 
 #### See what is broken first
 
@@ -139,9 +139,11 @@ A directory can hold one main kind and a few other pages, such as one index page
 
 A tool that builds a site can write an `id` key into the front matter of a page. So your pages can have that key before you start. The fragment of `headwater infer` declares no identifier scheme. Only an `id` value in the front matter of a page names it, and the engine does not allocate that value.
 
-- **Some pages of a proposed kind have no `id`.** The kind gets the one `identifier.unusable` finding on `.headwater/taxonomy.lock` that the step above describes ([HW-DR-0183](../decisions/0183-a-kind-with-no-identifier-scheme-is-reported-once-at-the-taxonomy.md)). A second `#` comment in the fragment gives the count of these pages.
+- **Some pages of a proposed kind have no `id`.** The kind gets the one `identifier.unusable` finding on `.headwater/taxonomy.lock` that the step above describes ([HW-DR-0183](../decisions/0183-a-kind-with-no-identifier-scheme-is-reported-once-at-the-taxonomy.md)).
 - **The `id` of a page is a list.** That page gets its own finding.
 - **Another tool wrote the `id`, such as `index`.** The value can stay. No scheme covers it, so the engine does not compare it with the `id` of another page ([HW-DR-0166](../decisions/0166-an-id-value-is-a-claimed-identifier-only-where-a-scheme-covers-it.md)).
+
+A second `#` comment in the fragment gives the count of the pages of the first two cases.
 
 #### Exclude what is not a document
 
@@ -162,7 +164,7 @@ The census still counts each excluded file, and it prints each pattern once with
 
 #### Record the rest as adoption debt
 
-A tree that has run for years has more findings than one change can fix. Run `headwater check --fix` before you record them. `infer --write` records a missing claim as debt, and `--fix` then writes no claim for that page.
+A tree that has run for years has more findings than one change can fix. Run `headwater check --fix` before you record them. `infer --write` records a missing claim as debt, and `--fix` then writes no claim for that page. If `headwater check` reports links that work on your site, do [Declare how your site reads links](#declare-how-your-site-reads-links) first. If you do not, the run records those links as debt.
 
 `headwater infer --write --owner <name>` records each finding that would fail `headwater check --strict` and that no task accounts for, in the `adoption` block of `.headwater/taxonomy.lock`. Those findings are the errors, and each finding that a blocking control discharges. The run reads the resolved taxonomy. So it also records each such finding that your overlay fragment causes. A finding that the block holds does not fail `headwater check --strict`. A second run with the same inputs records no new task.
 
@@ -172,7 +174,7 @@ A green `headwater check --strict` with the summaries held as debt does not mean
 
 ### When you meet one of these cases
 
-Only some trees need a topic below. Read a topic when your tree has the case that its heading names. The topics have no order.
+Only some trees need a topic below. Read a topic when your tree has the case that its heading names. Read the topics in the order that you meet the cases, but read the first split topic before the second.
 
 #### Split a register table into one document per row
 

@@ -8,8 +8,10 @@
 //! The guide for an existing tree tells an adopter what the first check
 //! reports after an `id` goes into each page, which command writes the claims,
 //! and that the command runs before `headwater infer --write`. The first case
-//! reads those statements in the guide. The others hold each statement at the
-//! binary, over the shipped package as `headwater init` leaves it, so a change
+//! reads those statements in the guide. The second reads where the guide puts
+//! them: the debt step once, after the front matter step, in a path that is
+//! apart from the topics only some trees need (#2623). The others hold each
+//! statement at the binary, over the shipped package as `headwater init` leaves it, so a change
 //! to the engine that makes the guide false fails here.
 
 use std::path::{Path, PathBuf};
@@ -292,6 +294,13 @@ fn the_guide_states_the_debt_step_once_and_after_the_front_matter_step() {
     assert!(
         place(&debt, "Run `headwater check --fix` before") < place(&debt, command),
         "the guide puts the fix before the command that records debt\n{debt}"
+    );
+    // The site declaration is a topic after the path, so the debt step sends
+    // a reader with such links there first. Without it, links that work on
+    // the site go into the debt.
+    assert!(
+        place(&debt, "(#declare-how-your-site-reads-links) first") < place(&debt, command),
+        "the guide sends a reader to the site declaration before the debt\n{debt}"
     );
 
     // The path, in the order a reader does it.
