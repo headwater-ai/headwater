@@ -556,7 +556,7 @@ judge 'and so are the styles of the footer, which have one copy of their own' 1 
 #
 # The case is stated as a measurement rather than as a path. `boundary` is a
 # document of this corpus whose location line sits in that band today, and the
-# first judge below fails loudly if it stops sitting there — a case that quietly
+# band judge below fails loudly if it stops sitting there — a case that quietly
 # left the band would go on passing while measuring nothing, which is exactly how
 # this defect survived a full suite once.
 boundary="docs/decisions/0041-q41-whether-vale-becomes-a-declared-regime-backend.md"
