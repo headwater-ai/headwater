@@ -22,7 +22,8 @@
 //!
 //! **A JSON file carries no record, so the step merges into it.** The hook
 //! entries in `.claude/settings.json` and the server in `.mcp.json` sit beside
-//! entries the adopter wrote. [`merge`] adds each entry the file lacks, and it
+//! entries the adopter wrote. A repository that selects the Copilot CLI alone
+//! holds the hook entries in `.github/hooks/headwater.json` instead (#2692). [`merge`] adds each entry the file lacks, and it
 //! changes one entry only: one whose command is, byte for byte, the command an
 //! earlier release wrote. [`crate::harness_retired`] decides what becomes of
 //! the scripts those commands called.

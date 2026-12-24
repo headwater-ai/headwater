@@ -16,6 +16,7 @@ relations:
   traces_to:
     - HW-DR-0188
     - HW-DR-0189
+    - HW-DR-0192
 ---
 
 # headwater init
@@ -126,7 +127,7 @@ So a second run writes nothing. A hook entry whose command somebody edited is an
 
 **A copy whose only difference is its line endings is the step's own.** Git can check out a file with `\r\n` in place of each `\n`, for example under `core.autocrlf=true` on Windows. Before the step decides a path, it reads each `\r\n` of the file as `\n`. So the step reads such a copy of this release as this release, in the cases above and under `--check`. A second run over it writes nothing. A `\r` that ends no line is a changed byte. The step always writes `\n`.
 
-**`--check` writes nothing and reports.** It does not bind the repository and does no other step. It reads the paths of the table that [the selection](#one-agent-tool) holds, or all of them with no selection. It exits 0 when each of these files holds the bytes of this release, and each JSON file holds every entry of this release. Where the declaration names [a policy file](#the-policy-file-of-the-adopter), the bytes of this release for the `headwater-orient` skill include the reference to that file. When a path differs, is absent or lacks an entry, it names the path. It also names each [hook script of an earlier release](#the-hook-scripts-of-an-earlier-release) that the step would remove or refuse. When it names a path, it exits 1. A repository that commits the set can run `headwater init --harness --check` in CI, as it runs `headwater generate --check`.
+**`--check` writes nothing and reports.** It does not bind the repository and does no other step. It reads the paths of the table that [the selection](#one-agent-tool) holds. With no selection, it reads each path that a selection other than `copilot-cli` holds. It exits 0 when each of these files holds the bytes of this release, and each JSON file holds every entry of this release. Where the declaration names [a policy file](#the-policy-file-of-the-adopter), the bytes of this release for the `headwater-orient` skill include the reference to that file. When a path differs, is absent or lacks an entry, it names the path. It also names each [hook script of an earlier release](#the-hook-scripts-of-an-earlier-release) that the step would remove or refuse. When it names a path, it exits 1. A repository that commits the set can run `headwater init --harness --check` in CI, as it runs `headwater generate --check`.
 
 On a repository that is already bound, `--harness` skips the declaration and the overlay and does the harness step alone. With `--git` too, it does the git step and then the harness step.
 
@@ -180,7 +181,7 @@ The value is `claude-code`, `copilot-cli` or `codex`. `init --harness` and `init
 
 **A selection that the step cannot read is refused, and never read as no selection.** That is a value that is not one of the three names, an empty value, a list, or a declaration that does not load. For a wrong value, the message says what the key holds and gives the three names. For a declaration that does not load, it gives the load error. The run then writes nothing, removes nothing and exits 1. The line selects nothing of the taxonomy, so it makes no lock stale. [`headwater check`](headwater-check.md) does not read the line, so it does not report a wrong value.
 
-**The step removes a copy that the selection leaves out, when the step wrote it and nobody edited it.** Such a copy comes from an earlier run that wrote more files. The step first decides every path. When a selected path holds a file that the step did not write, it writes, removes and records nothing. The same is true when it refuses [a hook script of an earlier release](#the-hook-scripts-of-an-earlier-release). Otherwise it writes the line of `--for`, then the files, and then it removes. It prints one line for each left-out copy that it found:
+**The step removes a copy that the selection leaves out, when the step wrote it and nobody edited it.** Such a copy comes from an earlier run that wrote more files, or that wrote the files of another selection. The step first decides every path. When a selected path holds a file that the step did not write, it writes, removes and records nothing. The same is true when it refuses [a hook script of an earlier release](#the-hook-scripts-of-an-earlier-release). Otherwise it writes the line of `--for`, then the files, and then it removes. It prints one line for each left-out copy that it found:
 
 - A skill or an agent file that holds the bytes of this release, or that the step wrote before and nobody edited, is removed. A directory above it goes too when it is empty.
 - A file that somebody edited, or that another tool wrote, stays. The Copilot CLI continues to read an edited skill under `.agents/skills/` before the copy of `claude-code`. Delete the file when nobody needs it.
@@ -269,7 +270,7 @@ Then commit these two members to `.claude/settings.json` of each repository that
 
 Enable the plugin for each repository, and not for a person as a whole. Then no session in another repository starts its server.
 
-**A repository uses the committed files or the plugin.** To move to the plugin, delete the committed files by hand. They are the skills and the agent of [the table](#the-harness-step), the hook entries that the step wrote, and the `headwater` server in `.mcp.json`. When the committed hook entries stay, the hooks of the plugin are silent, so that no hook runs twice. The skills and the agent are then there twice.
+**A repository uses the committed files or the plugin.** To move to the plugin, delete the committed files by hand. They are the skills and the agent of [the table](#the-harness-step), the hook entries that the step wrote, and the `headwater` server in `.mcp.json`. When the committed hook entries stay, the hooks of the plugin are silent, so that no hook runs twice. A repository that selects `copilot-cli` is the exception that [one agent tool](#one-agent-tool) states. The skills and the agent are then there twice.
 
 **`init --harness --check` does not know the plugin.** In a repository that uses the plugin, it exits 1, because the repository holds no committed set. Run `headwater init --harness --check --plugin <dir>` where you keep the folder, and do not run the plain check in the other repositories.
 
@@ -307,7 +308,7 @@ Without `--git` or `--harness`, the repository must not already contain `.headwa
 | `--package <name>` | Names the package to consume. |
 | `--git` | Appends the `-merge` lines and the `.headwater/** eol=lf` line to `.gitattributes`. Prints the two `git config` lines that name the driver and the override lines that select it. On a bound repository, it does this and nothing else. |
 | `--git-config` | Also runs the two `git config` lines in this clone, and then appends the override lines to its `info/attributes`. It requires `--git`. |
-| `--harness` | With `--plugin`, writes [the plugin folder](#the-agent-plugin) and nothing else. Without it, writes the skills, the agent and the JSON entries of the harness step, at each path that the recorded selection holds. Removes each unedited hook script of an earlier release. With no selection, that is each path of its table. On a bound repository, it does this and nothing else, or this after the git step under `--git`. |
+| `--harness` | With `--plugin`, writes [the plugin folder](#the-agent-plugin) and nothing else. Without it, writes the skills, the agent and the JSON entries of the harness step, at each path that the recorded selection holds. Removes each unedited hook script of an earlier release. With no selection, that is each path of its table that a selection other than `copilot-cli` holds. On a bound repository, it does this and nothing else, or this after the git step under `--git`. |
 | `--for <tool>` | Selects one agent tool: `claude-code`, `copilot-cli` or `codex`. Adds the line `harness: <tool>` to `.headwater/taxonomy.yml`, and writes only the files of that tool. Removes each unedited skill, agent file and hook entry that the selection leaves out. It requires `--harness` and is refused with `--check`. |
 | `--check` | Writes no file of the harness step, and exits 1 when a path that the selection holds does not hold the bytes of this release, or when a hook script of an earlier release is there. It requires `--harness`. |
 | `--plugin <dir>` | Writes the harness set into `<dir>` as [an agent plugin](#the-agent-plugin), and does nothing else. With `--check`, it compares the folder with this release and writes nothing. It requires `--harness`. It is refused with `--for`, `--git`, `--corpus` and `--package`. |
