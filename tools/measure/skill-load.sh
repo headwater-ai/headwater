@@ -74,8 +74,16 @@
 # and which names the `SKILL.md` of each skill that the tool found.
 # `grade` prints the ground of each load, so a reader can audit a `shell`
 # load, which is the one ground that a command such as `ls` can satisfy
-# without a read. A shell command that reads the file through a glob names no
-# skill, and `grade` does not count it.
+# without a read. `grade` reads the text of a shell command and runs nothing,
+# so it does not count two forms: a command that reads the file through a
+# glob, and a command that changes to the folder of the skill and reads
+# `SKILL.md` there. For the second, and for each other command that names the
+# folder of a skill that the session did not load, the line of the session
+# says so, and the reader opens that command. The same two forms are no read
+# of the policy file.
+#
+# `total` exits 2 on a session folder that has no transcript, so a missing
+# file never makes the denominator smaller.
 #
 # `grade` exits 2 on a transcript that holds no reply of a model, because
 # such a session did not run and is not a session that loaded nothing.
@@ -155,6 +163,15 @@ arm_known() {
 check_arm() {
     arm=$1
     tree=$2
+    # `grep -r` reads through no symbolic link, so a link is refused: a link
+    # from `AGENTS.md` to the policy file makes the policy arm the paragraph
+    # arm.
+    links=$(cd "$tree" && find . -path ./.git -prune -o -type l -print | sed 's|^\./||')
+    if [ -n "$links" ]; then
+        printf '%s: the %s arm at %s is refused. It holds a symbolic link, and the test for a file that names a skill reads through none:\n' "$me" "$arm" "$tree" >&2
+        printf '%s\n' "$links" | sed 's/^/  /' >&2
+        return 1
+    fi
     found=$(cd "$tree" && grep -rlF -e "$SKILL_ONE" -e "$SKILL_TWO" . 2>/dev/null | sed 's|^\./||' | while IFS= read -r file; do
         case $file in
             .git/*) continue ;;
@@ -382,6 +399,7 @@ grader() {
     python3 -I - "$SKILL_ONE" "$SKILL_TWO" "$POLICY_FILE" "$@" <<'PY'
 import json
 import os
+import re
 import sys
 
 skills = sys.argv[1:3]
@@ -449,6 +467,32 @@ def is_file(path, relative):
     return path == relative or path == "./" + relative or path.endswith("/" + relative)
 
 
+NAME = "A-Za-z0-9_-"
+
+
+def names_file(command, relative):
+    """The shell command names the file `relative` anywhere in its text.
+
+    The match is over the text and not over its words, so `;`, `<`, a quote
+    or a bracket beside the path does not hide it. A longer name that ends or
+    starts the same, such as `my-<skill>/SKILL.md` or `SKILL.md.bak`, is not
+    the file.
+    """
+    text = command.replace("\\", "/")
+    pattern = "(?<![." + NAME + "])" + re.escape(relative) + "(?![" + NAME + "]|[.][A-Za-z0-9])"
+    return re.search(pattern, text) is not None
+
+
+def names_folder(events, skill):
+    """A shell command names the folder of the skill, with or without its file."""
+    pattern = "(?<![." + NAME + "])" + re.escape(skill) + "(?![." + NAME + "])"
+    for tool, arguments in calls(events):
+        if tool in SHELL_TOOLS and isinstance(arguments.get("command"), str):
+            if re.search(pattern, arguments["command"]):
+                return True
+    return False
+
+
 def grounds(events, raw, skill):
     """The grounds on which the session loaded the skill, in the order of the header."""
     found = []
@@ -463,8 +507,7 @@ def grounds(events, raw, skill):
         elif tool in READ_TOOLS and any(is_file(p, skill_file) for p in paths_read(arguments)):
             found.append("read")
         elif tool in SHELL_TOOLS and isinstance(arguments.get("command"), str):
-            command = arguments["command"].replace("\\", "/")
-            if any(is_file(word.strip("\"'`;()<>|&"), skill_file) for word in command.split()):
+            if names_file(arguments["command"], skill_file):
                 found.append("shell")
     order = ("event", "tool", "read", "shell")
     return [ground for ground in order if ground in found]
@@ -475,8 +518,7 @@ def read_policy(events, raw):
         if tool in READ_TOOLS and any(is_file(p, policy_file) for p in paths_read(arguments)):
             return True
         if tool in SHELL_TOOLS and isinstance(arguments.get("command"), str):
-            command = arguments["command"].replace("\\", "/")
-            if any(is_file(word.strip("\"'`;()<>|&"), policy_file) for word in command.split()):
+            if names_file(arguments["command"], policy_file):
                 return True
     return False
 
@@ -501,20 +543,28 @@ def facts(events):
 
 
 def grade(path):
+    if not os.path.isfile(path):
+        sys.stderr.write(f"{me}: {path} is not there, so that session has no transcript. It is not graded.\n")
+        sys.exit(2)
     with open(path, encoding="utf-8", errors="replace") as handle:
         raw = handle.read()
     events = events_of(path)
     if not ran(events):
         sys.stderr.write(f"{me}: {path} holds no reply of a model, so no session ran there. It is not graded.\n")
         sys.exit(2)
-    return {skill: grounds(events, raw, skill) for skill in skills}, read_policy(events, raw), facts(events)
+    return {skill: grounds(events, raw, skill) for skill in skills}, read_policy(events, raw), facts(events), events
 
 
-def line_of(path, loads, policy, fact):
+def line_of(path, loads, policy, fact, events):
     parts = []
     for skill in skills:
         found = loads[skill]
-        parts.append(f"{skill} loaded ({', '.join(found)})" if found else f"{skill} not loaded")
+        if found:
+            parts.append(f"{skill} loaded ({', '.join(found)})")
+        elif names_folder(events, skill):
+            parts.append(f"{skill} not loaded (a shell command names its folder: read that command)")
+        else:
+            parts.append(f"{skill} not loaded")
     version, model, credits = fact
     cost = "unknown" if credits is None else f"{credits:.2f}"
     return (f"{path}: {'; '.join(parts)}; policy file {'read' if policy else 'not read'}; "
@@ -547,8 +597,8 @@ for folder in paths:
         sys.stderr.write(f"{me}: {folder}/meta names no arm or no prompt of the measurement.\n")
         sys.exit(2)
     transcript = os.path.join(folder, "transcript.jsonl")
-    loads, policy, fact = grade(transcript)
-    print(line_of(transcript, loads, policy, fact))
+    loads, policy, fact, events = grade(transcript)
+    print(line_of(transcript, loads, policy, fact, events))
     key = (arm, prompt)
     if key not in cells:
         cells[key] = [0, 0, 0]
@@ -589,7 +639,6 @@ session_folders() {
     for meta in "$out"/*/meta; do
         [ -f "$meta" ] || continue
         folder=$(dirname "$meta")
-        [ -f "$folder/transcript.jsonl" ] || continue
         printf '%s\n' "$folder"
     done
 }
@@ -678,6 +727,12 @@ run() {
         printf '%s: no agent tool at %s. Install the Copilot CLI, or set HW_SKILL_LOAD_COPILOT.\n' "$me" "$copilot" >&2
         exit 2
     fi
+    # A session runs in its own tree, so a path from this directory is made
+    # absolute here.
+    case $copilot in
+        /*) ;;
+        */*) copilot=$(cd "$(dirname "$copilot")" && pwd)/$(basename "$copilot") ;;
+    esac
     mkdir -p "$out"
     out=$(cd "$out" && pwd)
     {

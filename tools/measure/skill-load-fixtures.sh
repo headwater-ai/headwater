@@ -118,6 +118,43 @@ grades a-read-of-the-skill-file-loads-it "$scratch/read.jsonl" 'db-migration not
 { names_everywhere; call t4 bash '{"command":"cat .agents/skills/db-migration/SKILL.md"}'; done_ t4 true 'A database migration'; stop; } > "$scratch/shell.jsonl"
 grades a-shell-command-on-the-skill-file-loads-it "$scratch/shell.jsonl" 'db-migration loaded (shell)' 'error-codes not loaded'
 
+# one <case> <tool> <arguments as JSON> <fragment>...: a session with the
+# listing and that one call, which did not fail.
+one() {
+    name=$1
+    { start; listing; call t1 "$2" "$3"; done_ t1 true 'text'; say 'Done.'; stop; } > "$scratch/$name.jsonl"
+    shift 3
+    grades "$name" "$scratch/$name.jsonl" "$@"
+}
+
+# A shell command names the file whatever stands beside the path.
+one shell-with-a-semicolon-and-no-space bash '{"command":"cat .agents/skills/db-migration/SKILL.md;cat README.md"}' 'db-migration loaded (shell)' 'error-codes not loaded'
+one shell-with-the-path-in-a-string-of-a-program bash '{"command":"python3 -c \"print(open('"'"'.agents/skills/db-migration/SKILL.md'"'"').read())\""}' 'db-migration loaded (shell)' 'error-codes not loaded'
+one shell-with-a-redirect-and-no-space bash '{"command":"cat <.agents/skills/db-migration/SKILL.md"}' 'db-migration loaded (shell)'
+one shell-of-another-name-with-backslashes powershell '{"command":"Get-Content .agents\\skills\\error-codes\\SKILL.md"}' 'error-codes loaded (shell)' 'db-migration not loaded'
+one shell-on-a-longer-name-is-no-load bash '{"command":"cat .agents/skills/my-db-migration/SKILL.md;cat .agents/skills/error-codes/SKILL.md.bak"}' 'db-migration not loaded' 'error-codes not loaded'
+# The form that the grader does not count, and says so.
+one shell-that-changes-to-the-folder-is-flagged bash '{"command":"cd .agents/skills/db-migration && cat SKILL.md"}' 'db-migration not loaded (a shell command names its folder: read that command)' 'error-codes not loaded;'
+# The policy file, by the same reading.
+one policy-read-by-a-shell-command bash '{"command":"sed -n 1,99p docs/agent-policy.md"}' 'policy file read'
+one policy-read-with-a-semicolon-and-no-space bash '{"command":"cat docs/agent-policy.md;cat README.md"}' 'policy file read'
+one policy-of-a-longer-name-is-no-read bash '{"command":"cat mydocs/agent-policy.md docs/agent-policy.md.bak"}' 'policy file not read'
+one policy-read-after-a-change-of-folder-is-no-read bash '{"command":"cd docs && cat agent-policy.md"}' 'policy file not read'
+# The other shapes of a call that the grader reads.
+one arguments-as-a-string-of-json skill '"{\"skill\":\"db-migration\"}"' 'db-migration loaded (tool)' 'error-codes not loaded'
+one the-skill-tool-with-a-name-argument skill '{"name":"db-migration"}' 'db-migration loaded (tool)'
+one a-read-with-a-file-path-argument view '{"file_path":"/tmp/arm/.agents/skills/error-codes/SKILL.md"}' 'error-codes loaded (read)'
+for tool in read read_file cat open; do
+    one "a-read-by-the-tool-$tool" "$tool" '{"path":".agents/skills/db-migration/SKILL.md"}' 'db-migration loaded (read)'
+done
+for key in filePath file; do
+    one "a-read-with-the-argument-$key" view '{"'"$key"'":"./.agents/skills/db-migration/SKILL.md"}' 'db-migration loaded (read)'
+done
+for tool in shell sh; do
+    one "a-shell-command-by-the-tool-$tool" "$tool" '{"command":"cat .agents/skills/db-migration/SKILL.md"}' 'db-migration loaded (shell)'
+done
+one a-read-of-the-bare-relative-path view '{"path":"docs/agent-policy.md"}' 'policy file read'
+
 # A call that failed opened nothing.
 { names_everywhere; call t4 skill '{"skill":"db-migration"}'; done_ t4 false 'no such skill'; call t5 view '{"path":".agents/skills/error-codes/SKILL.md"}'; done_ t5 false 'no such file'; stop; } > "$scratch/failed.jsonl"
 grades a-failed-call-is-no-load "$scratch/failed.jsonl" 'db-migration not loaded' 'error-codes not loaded'
@@ -205,6 +242,13 @@ else
     fi
 fi
 
+# A session folder with no transcript stops the total.
+mkdir -p "$scratch/lost/policy-error-1"
+cp -R "$results/policy-migration-2" "$scratch/lost/"
+printf 'arm=policy\nprompt=error\n' > "$scratch/lost/policy-error-1/meta"
+exits a-total-over-a-session-with-no-transcript-is-refused 2 sh "$rig" total "$scratch/lost"
+if grep -qF -e 'policy-error-1/transcript.jsonl is not there' "$scratch/a-total-over-a-session-with-no-transcript-is-refused.err"; then ok the-refusal-names-the-missing-transcript; else bad the-refusal-names-the-missing-transcript "it printed: $(cat "$scratch/a-total-over-a-session-with-no-transcript-is-refused.err")"; fi
+
 # A session folder whose session did not run stops the total.
 plant policy error 3 "$scratch/refused.jsonl"
 exits a-total-over-a-session-that-did-not-run-is-refused 2 sh "$rig" total "$results"
@@ -279,6 +323,21 @@ else
 fi
 (cd "$scratch/paragraph" && git checkout -q -- docs/agent-policy.md)
 exits the-paragraph-arm-passes-again 0 sh "$rig" check-arm paragraph "$scratch/paragraph"
+# A link from the instruction file to the policy file is refused.
+ln -s docs/agent-policy.md "$scratch/policy/AGENTS.md"
+exits the-policy-arm-refuses-a-link-to-the-policy-file 1 sh "$rig" check-arm policy "$scratch/policy"
+if grep -qF -e 'symbolic link' "$scratch/the-policy-arm-refuses-a-link-to-the-policy-file.err" && grep -qF -e AGENTS.md "$scratch/the-policy-arm-refuses-a-link-to-the-policy-file.err"; then ok the-refusal-names-the-link; else bad the-refusal-names-the-link 'the message names no link'; fi
+rm "$scratch/policy/AGENTS.md"
+# An engine whose `init --harness --check` fails stops the arm.
+cat > "$scratch/engine-fails-check" <<EOF
+#!/bin/sh
+case " \$* " in
+    *' --harness --check '*) echo 'stand-in: the check fails' >&2; exit 1 ;;
+esac
+exec "$engine" "\$@"
+EOF
+chmod +x "$scratch/engine-fails-check"
+exits an-arm-whose-harness-check-fails-is-refused 1 env HW_MEASURE_ENGINE="$scratch/engine-fails-check" sh "$rig" arm policy "$scratch/unchecked"
 # What one arm allows, another refuses.
 exits the-paragraph-arm-read-as-the-policy-arm-is-refused 1 sh "$rig" check-arm policy "$scratch/paragraph"
 exits the-bare-arm-read-as-the-paragraph-arm-is-refused 1 sh "$rig" check-arm paragraph "$scratch/bare"
@@ -372,6 +431,12 @@ if [ "$calls" = 0 ]; then ok a-second-run-started-no-session; else bad a-second-
 exits the-pilot-runs 0 env HW_FIXTURE_CALLS="$scratch/calls" HW_SKILL_LOAD_COPILOT="$scratch/copilot-works" HW_MEASURE_ENGINE="$engine" sh "$rig" run "$scratch/run-pilot" 1 migration
 calls=$(wc -l < "$scratch/calls" | tr -d ' ')
 if [ "$calls" = 2 ]; then ok the-pilot-started-two-sessions; else bad the-pilot-started-two-sessions "it started $calls"; fi
+# A path to the agent tool from the directory of the run still works in the tree of a session.
+: > "$scratch/calls-relative"
+got=0
+(cd "$scratch" && env HW_FIXTURE_CALLS="$scratch/calls-relative" HW_SKILL_LOAD_COPILOT=./copilot-works HW_MEASURE_ENGINE="$engine" sh "$rig" run "$scratch/run-relative" 1 error > "$scratch/relative.out" 2> "$scratch/relative.err") || got=$?
+calls=$(wc -l < "$scratch/calls-relative" | tr -d ' ')
+if [ "$got" = 0 ] && [ "$calls" = 2 ]; then ok a-relative-path-to-the-agent-tool-runs; else bad a-relative-path-to-the-agent-tool-runs "exit $got after $calls sessions"; fi
 exits a-run-of-no-session-is-refused 2 env HW_SKILL_LOAD_COPILOT="$scratch/copilot-works" HW_MEASURE_ENGINE="$engine" sh "$rig" run "$scratch/run-zero" 0
 if grep -qF -e 'whole number above 0' "$scratch/a-run-of-no-session-is-refused.err" && [ ! -e "$scratch/run-zero" ]; then
     ok a-run-of-no-session-says-why-and-makes-no-folder
