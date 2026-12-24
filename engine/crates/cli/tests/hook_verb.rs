@@ -1800,6 +1800,15 @@ fn the_review_reads_each_kind_of_change_that_git_reports() {
     let out = advisory(&review(root, "a dash", false), false);
     assert!(out.contains(&format!("lib/a.rs — {wild}")), "{out}");
 
+    // The limit that the contract states: git prints a name that holds a
+    // double quote in quotes, and the moment asks about that text, which is
+    // no path of the tree. Windows refuses such a file name.
+    if cfg!(not(windows)) {
+        restore(root);
+        std::fs::write(root.join("lib/a\"b.rs"), "fn a() {}\n").expect("writes");
+        silent(&review(root, "quoted", false), "a path in quotes");
+    }
+
     // One route answers for 100 paths. The tracked change comes first, then
     // 101 new files: 102 paths, 100 asked, 2 not asked.
     restore(root);
