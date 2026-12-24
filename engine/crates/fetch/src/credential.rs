@@ -209,11 +209,12 @@ fn past_the_host(location: &str) -> &str {
 /// printed. Where that `@` is in a query or a fragment, the text after it can
 /// be a part of a signature, and it is not printed either.
 ///
-/// A control character or a bidirectional formatting character in what is
-/// left is printed as its escape, `\u{202e}` for a right-to-left override,
-/// because a terminal or a log viewer obeys the raw character: an escape
-/// sequence moves the cursor, a line feed starts a line that the message did
-/// not write, and an override reorders the text a reader sees.
+/// A control character, a line separator, a paragraph separator or a
+/// bidirectional formatting character in what is left is printed as its
+/// escape, `\u{202e}` for a right-to-left override, because a terminal or a
+/// log viewer obeys the raw character: an escape sequence moves the cursor, a
+/// line feed or a separator starts a line that the message did not write, and
+/// an override reorders the text a reader sees.
 #[must_use]
 pub fn shown(location: &str) -> String {
     let mut printed = String::new();
@@ -228,14 +229,16 @@ pub fn shown(location: &str) -> String {
 }
 
 /// Whether a terminal obeys `character` and does not print it: a C0 or C1
-/// control, or one of the twelve bidirectional formatting characters (the
-/// Arabic letter mark, the two directional marks, the five embeddings and
-/// overrides with their pop, and the four isolates with theirs).
+/// control, the line separator or the paragraph separator, or one of the
+/// twelve bidirectional formatting characters (the Arabic letter mark, the
+/// two directional marks, the five embeddings and overrides with their pop,
+/// and the four isolates with theirs). The two separators are in neither of
+/// the other groups, and a viewer that honors one starts a line.
 fn moves_the_line(character: char) -> bool {
     character.is_control()
         || matches!(
             character,
-            '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
+            '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
         )
 }
 
