@@ -1180,30 +1180,50 @@ fn nothing_is_removed_through_a_symbolic_link() {
     assert!(scratch.0.join(directory).is_symlink());
     assert!(scratch.0.join(file).is_symlink());
 
-    // The hook file of a copilot-cli repository is a link to a file elsewhere
-    // in the tree, and the selection changes. The entries behind the link stay.
-    let scratch = Scratch::bound("link-hook-file");
-    scratch.write("shared/h.json", "{}\n");
-    std::fs::create_dir_all(scratch.0.join(".github/hooks")).expect("made");
-    symlink("../../shared/h.json", scratch.0.join(COPILOT_HOOKS)).expect("linked");
-    scratch.select("copilot-cli");
-    succeeded(&scratch.run(&["init", "--harness"]), "copilot-cli");
-    assert_eq!(commands(&scratch.read("shared/h.json")).len(), 7);
-    scratch.select("claude-code");
-    let ran = scratch.run(&["init", "--harness"]);
-    succeeded(&ran, "claude-code after copilot-cli");
-    let line = format!(
-        "kept {COPILOT_HOOKS}, which the selection leaves out: the path goes through a symbolic \
-         link"
-    );
-    assert!(
-        out(&ran).lines().any(|printed| printed == line),
-        "{}",
-        out(&ran)
-    );
-    assert!(scratch.0.join(COPILOT_HOOKS).is_symlink());
-    assert_eq!(commands(&scratch.read("shared/h.json")).len(), 7);
-    assert_eq!(commands(&scratch.read(CLAUDE_HOOKS)).len(), 7);
+    // The JSON file of one selection is a link to a file elsewhere in the
+    // tree, and the selection changes. The entries behind the link stay.
+    for (first, link, target, second, written) in [
+        (
+            "copilot-cli",
+            COPILOT_HOOKS,
+            "../../shared/h.json",
+            "claude-code",
+            CLAUDE_HOOKS,
+        ),
+        (
+            "claude-code",
+            CLAUDE_HOOKS,
+            "../shared/h.json",
+            "copilot-cli",
+            COPILOT_HOOKS,
+        ),
+    ] {
+        let scratch = Scratch::bound(&format!("link-json-{first}"));
+        scratch.write("shared/h.json", "{}\n");
+        std::fs::create_dir_all(scratch.0.join(link).parent().expect("a parent")).expect("made");
+        symlink(target, scratch.0.join(link)).expect("linked");
+        scratch.select(first);
+        succeeded(&scratch.run(&["init", "--harness"]), first);
+        assert_eq!(commands(&scratch.read("shared/h.json")).len(), 7, "{first}");
+        scratch.select(second);
+        let ran = scratch.run(&["init", "--harness"]);
+        succeeded(&ran, second);
+        let line = format!(
+            "kept {link}, which the selection leaves out: the path goes through a symbolic link"
+        );
+        assert!(
+            out(&ran).lines().any(|printed| printed == line),
+            "{second}: {}",
+            out(&ran)
+        );
+        assert!(scratch.0.join(link).is_symlink(), "{second}");
+        assert_eq!(
+            commands(&scratch.read("shared/h.json")).len(),
+            7,
+            "{second}"
+        );
+        assert_eq!(commands(&scratch.read(written)).len(), 7, "{second}");
+    }
 }
 
 /// The JSON file of the selection is a link to the JSON file that the
