@@ -329,13 +329,34 @@ fn the_guide_states_the_debt_step_once_and_after_the_front_matter_step() {
         assert!(level > group, "`{topic}` is a topic of a group");
         assert!(topics < at, "`{topic}` is no step of the core path");
     }
-    // No section after the topics is a step: the next heading of the
-    // group's level or higher ends them.
-    let optional = section(&guide, TOPICS);
-    assert!(
-        !optional.contains("Record the rest as adoption debt"),
-        "the debt step is not among the topics\n{optional}"
+
+    // The cases of an `id` that is already there move with their two records.
+    let ids = section(&guide, "If your pages already have an `id` key");
+    for record in ["HW-DR-0183", "HW-DR-0166"] {
+        place(&ids, record);
+        assert!(
+            !fragment.contains(record),
+            "the step that declares a shelf cites {record}, which the `id` section owns"
+        );
+    }
+
+    // The refusal that the guide shows is the one for the case it describes,
+    // an authored `README.md` where a shelf index writes.
+    let generated = section(&guide, "Move an authored file off a generated path");
+    place(&generated, "  shelf_index docs/decisions/README.md\n");
+    place(
+        &generated,
+        "The `shelf_index` declaration with output `{shelf}/README.md` owns this path",
     );
+
+    // The last section asks for nothing that only a topic produces.
+    let worked = section(&guide, "How to know it worked");
+    for bullet in worked.lines().filter(|line| line.contains("taxonomy audit")) {
+        assert!(
+            bullet.starts_with("- If you declared a scope in *See which code no document governs*,"),
+            "the audit is asked of a reader who declared a scope\n{bullet}"
+        );
+    }
 }
 
 #[test]
