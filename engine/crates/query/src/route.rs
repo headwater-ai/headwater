@@ -1804,12 +1804,21 @@ mod tests {
         (written(&new), written(&reference))
     }
 
+    /// A name, a list, its edges, and the order where one reading of the rule
+    /// states it. A cycle states none, and the reference decides.
+    type Case = (
+        &'static str,
+        Vec<&'static str>,
+        Vec<Ends>,
+        Option<Vec<&'static str>>,
+    );
+
     /// The order that reads the edges once is the order that walked them, on
     /// each shape that can separate the two (#2664).
     #[test]
     fn an_order_that_reads_the_edges_once_is_the_order_that_walked_them() {
         use Governs::{Neither, Source, Target};
-        let cases: Vec<(&str, Vec<&str>, Vec<Ends>, Option<Vec<&str>>)> = vec![
+        let cases: Vec<Case> = vec![
             (
                 "no edge",
                 vec!["c", "a", "b"],
