@@ -344,6 +344,11 @@ pub struct Body {
     /// CommonMark takes the first and no link uses the second, and it is
     /// still a line that defines a label for any file it is copied into.
     pub definitions: Vec<Span>,
+    /// Each list, from its first item to the end of its last, a list inside
+    /// another one included. A definition outside every list ends the list
+    /// before it, and a writer that removes the definition has to know that
+    /// (#2552).
+    pub lists: Vec<Span>,
 }
 
 impl Body {
@@ -394,7 +399,8 @@ fn options() -> Options {
 /// definition of each label is then the first, and the parse reports it. It
 /// stops at the parse that reports none. A text with no definition is not
 /// parsed again, and a text with definitions and no repeat is parsed once
-/// more. Sixteen rounds bound a text that repeats one label without end.
+/// more. Each round finds a definition or ends, so a label defined twenty
+/// times costs twenty parses, and no text runs without end.
 fn every_definition(
     text: &str,
     first: impl Iterator<Item = std::ops::Range<usize>>,
@@ -402,10 +408,7 @@ fn every_definition(
     let mut all: Vec<std::ops::Range<usize>> = first.collect();
     let mut found = all.clone();
     let mut bytes = text.as_bytes().to_vec();
-    for _ in 0..16 {
-        if found.is_empty() {
-            break;
-        }
+    while !found.is_empty() {
         for range in &found {
             for byte in bytes.get_mut(range.clone()).into_iter().flatten() {
                 if !matches!(*byte, b'\n' | b'\r') {
@@ -567,6 +570,7 @@ pub fn scan(source: &str, body: &str, offset: usize) -> Body {
                     quote_depth,
                 )),
                 Tag::Item => open.push(block(BlockKind::Item, span_of(range), quote_depth)),
+                Tag::List(_) => out.lists.push(span_of(range)),
                 Tag::TableCell => {
                     open.push(block(BlockKind::TableCell, span_of(range), quote_depth));
                 }

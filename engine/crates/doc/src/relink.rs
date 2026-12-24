@@ -220,7 +220,17 @@ impl Links {
             let to = span.end.offset.checked_sub(starts)?;
             (to <= text.len()).then_some(from..to)
         });
-        links.removed = removals(text, definitions);
+        // Each list that reaches into the part, cut to the part.
+        let lists: Vec<Range<usize>> = body
+            .lists
+            .iter()
+            .map(|span| {
+                span.start.offset.saturating_sub(starts)
+                    ..span.end.offset.saturating_sub(starts).min(text.len())
+            })
+            .filter(|list| !list.is_empty())
+            .collect();
+        links.removed = removals(text, definitions, &lists);
         Some(links)
     }
 
@@ -610,94 +620,213 @@ fn opens_an_item(line: &str) -> bool {
 /// one. A definition that shares a line with other bytes, such as the `>` of
 /// a block quote, loses its own bytes alone.
 ///
-/// A definition at the left margin ends a list. Where the line before the
-/// run is part of a list and the line after it opens an item or is indented
-/// as code, the two would join once the definition is gone: two lists would
-/// be one, and the code would be a paragraph of the last item. There the run
-/// becomes the line `<!-- -->`, an HTML comment that holds nothing, which
-/// ends the list as the definition did.
+/// A definition outside every list ends the list before it. Where the text
+/// before the removed lines is the end of a list, and the line after them
+/// opens an item or is indented, the two would join once the definitions are
+/// gone: two lists would be one, and code or a paragraph would be part of the
+/// last item. There the last run before that line becomes the line
+/// `<!-- -->`, an HTML comment that holds nothing, at the indent of the
+/// definition, which ends the list as the definition did. Runs of
+/// definitions with blank lines alone between them count as one. `lists`
+/// holds each list of the text as the parse read it. A definition inside an
+/// item ends no list that goes on after it, and it can end a list inside
+/// that item. A definition in a block quote is read the same way, after the
+/// marks of the quote, and the comment takes the place of its own bytes.
 fn removals(
     text: &str,
     definitions: impl Iterator<Item = Range<usize>>,
+    lists: &[Range<usize>],
 ) -> Vec<(Range<usize>, String)> {
-    // The end of the line that holds `at`, after its line end.
+    // The start of the line that holds `at`, and its end after its line end.
+    let line_start = |at: usize| text[..at].rfind('\n').map_or(0, |found| found + 1);
     let line_end = |at: usize| {
         text[at..]
             .find('\n')
             .map_or(text.len(), |found| at + found + 1)
     };
     let blank = |range: Range<usize>| text[range].trim().is_empty();
-    // Each run: its range, whether it is whole lines, and whether its first
-    // definition stands at the left margin.
-    let mut out: Vec<(Range<usize>, bool, bool)> = Vec::new();
-    for found in definitions {
+    // Whether `range` holds white space alone, and the marks of a block
+    // quote where `depth` says the definition stands in one.
+    let quiet = |range: Range<usize>, depth: usize| {
+        text[range]
+            .chars()
+            .all(|c| c.is_whitespace() || (depth > 0 && c == '>'))
+    };
+    let definitions: Vec<Range<usize>> = definitions.collect();
+    // Whether text that is no definition stands in `range`.
+    let holds_text = |range: Range<usize>, depth: usize| {
+        let mut at = range.start;
+        for definition in &definitions {
+            if definition.end <= at || definition.start >= range.end {
+                continue;
+            }
+            if !quiet(at..definition.start.max(at), depth) {
+                return true;
+            }
+            at = definition.end.min(range.end);
+        }
+        !quiet(at..range.end.max(at), depth)
+    };
+    // A definition is inside a list where the list goes on after it. The
+    // parse can end a list after a definition that follows it, and such a
+    // list holds no text after the definition.
+    let inside = |list: &Range<usize>, found: &Range<usize>, depth: usize| {
+        list.start <= found.start && found.end <= list.end && holds_text(found.end..list.end, depth)
+    };
+    struct Run {
+        range: Range<usize>,
+        /// Whether the run is whole lines.
+        whole: bool,
+        /// Whether the run is one definition alone on its line after the
+        /// marks of a block quote, and how many marks.
+        quoted: bool,
+        depth: usize,
+        /// Whether a blank line or the start of the text stands before it.
+        opens: bool,
+        /// Its first definition, and the white space before it on its line.
+        first: Range<usize>,
+        indent: Range<usize>,
+        line_break: &'static str,
+    }
+    let mut runs: Vec<Run> = Vec::new();
+    for found in &definitions {
         let Some(written) = text.get(found.clone()) else {
             continue;
         };
         let end = found.start + written.trim_end().len();
-        let from = text[..found.start].rfind('\n').map_or(0, |at| at + 1);
+        let from = line_start(found.start);
         let to = line_end(end);
         let whole = blank(from..found.start) && blank(end..to);
         let range = match whole {
             true => from..to,
             false => found.start..end,
         };
-        match out.last_mut() {
-            Some((last, true, _)) if whole && last.end >= range.start => last.end = range.end,
-            _ => out.push((range, whole, from == found.start)),
+        let depth = text[from..found.start].matches('>').count();
+        match runs.last_mut() {
+            Some(last) if last.whole && whole && last.range.end >= range.start => {
+                last.range.end = range.end;
+            }
+            _ => runs.push(Run {
+                range,
+                whole,
+                quoted: !whole && depth > 0 && quiet(from..found.start, 1) && blank(end..to),
+                depth: match whole {
+                    true => 0,
+                    false => depth,
+                },
+                opens: false,
+                first: found.clone(),
+                indent: from..found.start,
+                line_break: "\n",
+            }),
         }
     }
-    let mut separators = vec![String::new(); out.len()];
-    for ((range, whole, margin), separator) in out.iter_mut().zip(&mut separators) {
-        if !*whole {
+    for run in &mut runs {
+        if !run.whole {
             continue;
         }
-        let before = &text[..range.start];
-        let opens = before
+        let before = &text[..run.range.start];
+        run.opens = before
             .strip_suffix('\n')
             .is_none_or(|lines| blank(lines.rfind('\n').map_or(0, |at| at + 1)..lines.len()));
-        let line_break = match text[range.clone()].contains("\r\n") {
-            true => "\r\n",
-            false => "\n",
-        };
-        while opens && range.end < text.len() && blank(range.end..line_end(range.end)) {
-            range.end = line_end(range.end);
+        if text[run.range.clone()].contains("\r\n") {
+            run.line_break = "\r\n";
         }
-        if range.end == text.len() {
+        while run.opens
+            && run.range.end < text.len()
+            && blank(run.range.end..line_end(run.range.end))
+        {
+            run.range.end = line_end(run.range.end);
+        }
+    }
+    // The comment that keeps a list apart from what follows it.
+    let mut separators = vec![String::new(); runs.len()];
+    for (at, run) in runs.iter().enumerate() {
+        if !(run.whole && run.opens) && !run.quoted {
             continue;
         }
-        // The line of text before the run and the one after it.
-        let above = before.trim_end().lines().next_back().unwrap_or("");
-        let below = &text[range.end..line_end(range.end)];
-        let listed = opens_an_item(above) || above.starts_with([' ', '\t']);
-        let joins = opens_an_item(below) || below.starts_with("    ") || below.starts_with('\t');
-        if *margin && opens && listed && joins {
-            *separator = format!("<!-- -->{line_break}{line_break}");
+        // The first line with text after the run. A later run on that line
+        // decides in place of this one.
+        let mut below = match run.whole {
+            true => run.range.end,
+            false => line_end(run.range.end),
+        };
+        while below < text.len() && quiet(below..line_end(below), run.depth) {
+            below = line_end(below);
+        }
+        if below >= text.len() {
+            continue;
+        }
+        let line = below..line_end(below);
+        let later = runs[at + 1..]
+            .iter()
+            .any(|next| next.range.start < line.end && next.range.end > line.start);
+        if later {
+            continue;
+        }
+        let mut rest = &text[line];
+        for _ in 0..run.depth {
+            match rest.trim_start().strip_prefix('>') {
+                Some(after) => rest = after.strip_prefix(' ').unwrap_or(after),
+                None => break,
+            }
+        }
+        let joins = opens_an_item(rest) || rest.starts_with([' ', '\t']);
+        // The end of the last line of text before the run, back over each
+        // earlier run that only blank lines part from this one.
+        let mut cursor = line_start(run.range.start);
+        let mut above = 0;
+        while cursor > 0 {
+            let line = line_start(cursor - 1)..cursor;
+            let earlier = runs[..at].iter().any(|run| {
+                (run.whole || run.quoted)
+                    && run.range.start < line.end
+                    && run.range.end > line.start
+            });
+            if earlier || quiet(line.clone(), run.depth) {
+                cursor = line.start;
+                continue;
+            }
+            above = line.start + text[line].trim_end().len();
+            break;
+        }
+        // A list that holds the text before the run and does not go on
+        // after the definition is a list that the definition ended. The
+        // comment stands at the indent of the definition, so inside an item
+        // it ends a list of that item and not the item.
+        let ended = lists.iter().any(|list| {
+            list.start < above && above <= list.end && !inside(list, &run.first, run.depth)
+        });
+        if joins && ended {
+            separators[at] = match run.whole {
+                true => format!(
+                    "{}<!-- -->{1}{1}",
+                    &text[run.indent.clone()],
+                    run.line_break
+                ),
+                false => "<!-- -->".to_string(),
+            };
         }
     }
     // A run of whole lines that reaches the end takes the white space before
     // it, and then each run of whole lines that this leaves at the end does
     // the same. So a copy that ends in two runs ends where its text ends.
-    let mut runs: Vec<(Range<usize>, bool, String)> = out
-        .into_iter()
-        .zip(separators)
-        .map(|((range, whole, _), separator)| (range, whole, separator))
-        .collect();
     let mut end = text.len();
-    for (range, whole, separator) in runs.iter_mut().rev() {
-        if !*whole || range.end < end {
+    for (run, separator) in runs.iter_mut().zip(&mut separators).rev() {
+        if !run.whole || run.range.end < end {
             break;
         }
-        range.end = range.end.max(end);
-        range.start = text[..range.start].trim_end().len();
+        run.range.end = run.range.end.max(end);
+        run.range.start = text[..run.range.start].trim_end().len();
         separator.clear();
-        end = range.start;
+        end = run.range.start;
     }
     // Two runs that now meet or cross are cut where the first one ends.
     let mut taken = 0;
     runs.into_iter()
-        .map(|(range, _, separator)| {
-            let range = range.start.max(taken).min(range.end)..range.end;
+        .zip(separators)
+        .map(|(run, separator)| {
+            let range = run.range.start.max(taken).min(run.range.end)..run.range.end;
             taken = range.end;
             (range, separator)
         })
@@ -1184,6 +1313,59 @@ mod tests {
                 "- a\n  more\n\n[r]: c.md\n[s]: d.md\n\n    code",
                 "- a\n  more\n\n<!-- -->\n\n    code",
             ),
+            ("- a\n\n[r]: c.md\n\n\tcode", "- a\n\n<!-- -->\n\n\tcode"),
+            // Two runs with a blank line between them stand between two
+            // lists as one does, and so does a label defined twice.
+            (
+                "1. one [a]\n\n[a]: c.md\n\n[b]: d.md\n\n1. again",
+                "1. one [a](up/c.md)\n\n<!-- -->\n\n1. again",
+            ),
+            (
+                "- one\n\n[a]: c.md\n\n[A]: d.md\n\n    code",
+                "- one\n\n<!-- -->\n\n    code",
+            ),
+            // A definition indented one space is outside the list. So is one
+            // after an item that ends in a line at the left margin.
+            (
+                "- one\n\n [a]: c.md\n\n- two",
+                "- one\n\n <!-- -->\n\n- two",
+            ),
+            (
+                "- one\nlazy\n\n[a]: c.md\n\n- two",
+                "- one\nlazy\n\n<!-- -->\n\n- two",
+            ),
+            // A paragraph indented two spaces would be part of the item.
+            (
+                "- one\n\n[a]: c.md\n\n  para",
+                "- one\n\n<!-- -->\n\n  para",
+            ),
+            // A list inside a list ends with it.
+            (
+                "- a\n  - b\n\n[a]: c.md\n\n- c",
+                "- a\n  - b\n\n<!-- -->\n\n- c",
+            ),
+            // A definition inside an item ends a list of that item. The
+            // comment stands at its indent, so the code stays in the item.
+            (
+                "- a\n  - b\n\n   [r]: c.md\n\n    code",
+                "- a\n  - b\n\n   <!-- -->\n\n    code",
+            ),
+            // In a block quote the comment takes the place of the
+            // definition, after the marks of the quote.
+            (
+                "> - one [a]\n>\n> [a]: c.md\n>\n> - two",
+                "> - one [a](up/c.md)\n>\n> <!-- -->\n>\n> - two",
+            ),
+            (
+                "> 1. one\n>\n> [a]: c.md\n>\n> [b]: d.md\n>\n>     code",
+                "> 1. one\n>\n> \n>\n> <!-- -->\n>\n>     code",
+            ),
+            (
+                "> - one\n>\n> [a]: c.md\n>\n> Two.",
+                "> - one\n>\n> \n>\n> Two.",
+            ),
+            // An indented paragraph above is no list.
+            ("  One.\n\n[r]: c.md\n\n- b", "  One.\n\n- b"),
             (
                 "- a\r\n\r\n[r]: c.md\r\n\r\n- b",
                 "- a\r\n\r\n<!-- -->\r\n\r\n- b",
@@ -1300,6 +1482,17 @@ mod tests {
                 "{source:?}"
             );
         }
+    }
+
+    /// A label defined twenty times leaves no definition in a copy: the
+    /// scan reads on until a parse reports none.
+    #[test]
+    fn a_label_defined_twenty_times_leaves_no_definition() {
+        let source = format!("One [r].\n\n{}\nTwo.", "[r]: c.md\n\n".repeat(20));
+        assert_eq!(
+            copied(&source, &source),
+            ("One [r](up/c.md).\n\nTwo.".to_string(), Vec::new())
+        );
     }
 
     /// A title or a destination that arrives from a definition is written for

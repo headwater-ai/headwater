@@ -485,6 +485,7 @@ mod tests {
             blocks: vec![block],
             links: Vec::new(),
             definitions: Vec::new(),
+            lists: Vec::new(),
         };
         let sentence = &body.sentences()[0];
         assert_eq!(

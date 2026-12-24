@@ -1005,6 +1005,30 @@ fn a_reference_link_in_a_table_keeps_its_row_and_a_repeated_label_leaves_no_defi
     assert_eq!(held.code, Some(0), "{}", text(&held));
 }
 
+/// Two lists with definitions between them stay two lists in the region.
+/// The definitions ended the first list, and the copy holds an HTML comment
+/// that holds nothing in their place. Two groups of definitions with a blank
+/// line between them are read as one.
+#[test]
+fn two_lists_with_definitions_between_them_stay_two_lists() {
+    let extra = "\n\n1. one [x][a]\n\n[a]: notes/pump.md\n\n[b]: notes/pump.md\n\n1. again\n\n- item [y][c]\n\n[c]: notes/pump.md\n[C]: ./other.md\n\n\tcode";
+    let root = root("lists", &empty(), true, extra);
+    std::fs::create_dir_all(root.at.join(NOTE).parent().expect("it has a parent"))
+        .expect("the directory is made");
+    write(&root, NOTE, "# The pump\n\nA note.\n");
+    let generated = root.run(&["generate"]);
+    assert_eq!(generated.code, Some(0), "{}", text(&generated));
+    let filled = read(&root, SPEC);
+    let region = region_of(&filled);
+    assert!(
+        region.contains("\n1. one [x](../requirements/notes/pump.md)\n\n<!-- -->\n\n1. again\n\n- item [y](../requirements/notes/pump.md)\n\n<!-- -->\n\n\tcode\n"),
+        "{region}"
+    );
+    assert_eq!(region.matches("<!-- -->").count(), 2, "{region}");
+    let held = root.run(&["generate", "--check"]);
+    assert_eq!(held.code, Some(0), "{}", text(&held));
+}
+
 /// A region marker is not a suppression directive, whether a declaration
 /// names its region or not.
 #[test]
