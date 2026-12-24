@@ -1398,6 +1398,17 @@ mod tests {
                 "[a]: c.md\n    foo [x][a]\n[a]: d.md\n\n[a]: e.md",
                 "[a]: up/c.md\n    foo [x](up/c.md)\n[a](up/c.md): d.md\n\n[a]: up/e.md",
             ),
+            // The third line is inside a code span, and then inside an HTML
+            // tag, of the paragraph that the second line opens. Nothing of
+            // the source starts on it, and it is still not a definition.
+            (
+                "[a]: c.md\n    foo `x\n[a]: d.md\n` end\n\n[a]: e.md",
+                "[a]: up/c.md\n    foo `x\n[a]: d.md\n` end\n\n[a]: up/e.md",
+            ),
+            (
+                "[a]: c.md\n    foo <b title=\"\n[a]: d.md\n\"> end\n\n[a]: e.md",
+                "[a]: up/c.md\n    foo <b title=\"\n[a]: d.md\n\"> end\n\n[a]: up/e.md",
+            ),
             // A definition on the second line of a source that opens with an
             // empty line: the title is read from the start of its own line.
             (
