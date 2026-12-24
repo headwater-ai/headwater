@@ -9,6 +9,8 @@ paths:
   - '.claude/agents/headwater-maintainer.md'
   - 'tools/measure/route-depth-fixtures.sh'
   - 'tools/measure/route-depth.sh'
+  - 'tools/measure/skill-load-fixtures.sh'
+  - 'tools/measure/skill-load.sh'
 "headwater:generated": "agent_rules. `headwater generate` writes this file, and `headwater generate --check` holds it. Edit the corpus, not this file."
 ---
 
