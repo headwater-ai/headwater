@@ -11,13 +11,18 @@
 # Run it from anywhere:
 #     sh tools/ci/release-gate-fixtures.sh
 #
-# It also reads `release.yml` and `engine-windows.yml` as text, because no pull
-# request runs a release workflow (HW-PD-0012): the `publish` job needs the
-# `gate` job, the `gate` job runs the script on the tag of the run, and the
-# Windows workflow runs on every push to `main` with no filter, and each
-# commit of `main` keeps its run. A copy of the two files with one edit holds each sentence.
+# It also reads `release.yml`, `publish-crates.yml`, `release-taxonomy.yml` and
+# `engine-windows.yml` as text, because no pull request runs a release workflow
+# (HW-PD-0012). In each of the three workflows that a tag starts, the job that
+# publishes needs the `gate` job, and the `gate` job runs the script on the tag
+# of the run. The reader finds the job that publishes by what it holds and
+# never by its name: `contents: write` in `release.yml` and in
+# `release-taxonomy.yml`, and the crates.io token in `publish-crates.yml`
+# (#2640). The Windows workflow runs on every push to `main` with no filter,
+# and each commit of `main` keeps its run. A copy of the four files with one
+# edit holds each sentence.
 #
-# It needs `jq`, and `python3` with `PyYAML` for the two workflow files, and
+# It needs `jq`, and `python3` with `PyYAML` for the four workflow files, and
 # no network and no token. Without either it is red, never skipped. `gh` is a fake on `PATH` for the
 # length of this suite, in the shape `tools/run/ci-done-fixtures.sh` gives it:
 # it logs its arguments, picks the raw response body of the endpoint it was
@@ -60,7 +65,7 @@ case "$*" in
         [ "$RUNS" = blank ] && exit 0
         body=$RUNS ;;
     *"actions/runs"*) body=$EMPTY ;;
-    *"/commits/0123456 "* | *"/commits/v9.9.9 "* | *"/commits/0123456789abcdef0123456789abcdef01234567 "*) body=$COMMIT ;;
+    *"/commits/0123456 "* | *"/commits/v9.9.9 "* | *"/commits/taxonomy/headwater-standard/v9.9.9 "* | *"/commits/0123456789abcdef0123456789abcdef01234567 "*) body=$COMMIT ;;
     *) exit 1 ;;
 esac
 filter=
@@ -236,16 +241,23 @@ run 0123456; s2=$?
 if [ "$s1" -eq 0 ] && [ "$s2" -eq 0 ] && [ "$asked" -eq 1 ] && grep -q "head_sha=$full" "$log"; then ok "the runs endpoint is asked with the full sha"; else bad "resolve (exit $s1, $s2)"; fi
 if grep -q "actions/runs?head_sha=$full&per_page=100 " "$log"; then ok "  and for a page of 100 runs, because the default page of 30 can end before the run on main"; else bad "  the runs request names no page of 100: $(grep actions/runs "$log")"; fi
 
+run taxonomy/headwater-standard/v9.9.9; s3=$?
+if [ "$s3" -eq 0 ] && grep -q "/commits/taxonomy/headwater-standard/v9.9.9 " "$log" && grep -q "head_sha=$full" "$log"; then ok "  and a taxonomy tag, which has two slashes, is asked for as it is written"; else bad "  a taxonomy tag (exit $s3): $(cat "$log")"; fi
+
 echo "no commit is a usage error, and one gh cannot resolve is refused"
 run; s1=$?
 run nonsense; s2=$?
 if [ "$s1" -eq 2 ] && [ "$s2" -eq 1 ] && grep -q 'cannot resolve `nonsense`' "$scratch/err" && ! grep -q passes "$scratch/out"; then ok "exit 2 with no argument, exit 1 on an unknown ref"; else bad "refusal (exit $s1, $s2)"; fi
 if ! grep -q 'actions/runs' "$log" && [ "$(grep -c . "$scratch/err")" -eq 1 ]; then ok "  and no run is asked for a commit that did not resolve"; else bad "  the runs endpoint was asked with no commit"; fi
 
-# No pull request runs `release.yml` (HW-PD-0012), so the wiring is read from
-# the text. `wiring <dir>` prints one line for each thing that is wrong in the
-# two workflow files of <dir>, and nothing when the release is held.
+# No pull request runs a release workflow (HW-PD-0012), so the wiring is read
+# from the text. `wiring <dir>` prints one line for each thing that is wrong in
+# the four workflow files of <dir>, and nothing when each release is held.
+# `held` reads a workflow that a tag starts and that is not `release.yml`: its
+# third argument says whether a job holds what publishes, and its fourth
+# whether the workflow gives that to every job.
 wiring_py='
+import re
 import sys
 try:
     import yaml
@@ -312,6 +324,88 @@ if rel is not None:
     top = rel.get("permissions") or {}
     if not isinstance(top, dict) or top.get("contents") == "write":
         print("release.yml grants `contents: write` to every job, so a job outside `gate` can create a release")
+def held(name, holds, everywhere, what, thing, none):
+    doc = load(name)
+    if doc is None:
+        return
+    jobs = doc.get("jobs") or {}
+    gate = jobs.get("gate")
+    if not isinstance(gate, dict):
+        print(name + " has no job `gate`")
+    else:
+        steps = [st for st in gate.get("steps") or [] if isinstance(st, dict)]
+        runs = [st for st in steps if "release-gate.sh" in str(st.get("run", ""))]
+        if len(runs) != 1 or str(runs[0].get("run", "")).strip() != "sh tools/ci/release-gate.sh \"$TAG\"":
+            print("the `gate` job of " + name + " does not run `sh tools/ci/release-gate.sh \"$TAG\"` in one step, with nothing after it that could pass a refusal")
+        else:
+            env = runs[0].get("env") or {}
+            if env.get("TAG") != "${{ needs.tag.outputs.tag }}":
+                print("the gate step of " + name + " does not read the tag from the output of the `tag` job")
+            if not env.get("GH_TOKEN"):
+                print("the gate step of " + name + " sets no GH_TOKEN, so `gh` reads nothing and every tag is refused")
+        if "continue-on-error" in gate or any("continue-on-error" in st for st in steps):
+            print("the `gate` job of " + name + " carries `continue-on-error`, so a refusal passes")
+        if any("if" in st for st in runs):
+            print("the gate step of " + name + " carries a condition, so it can skip and the job still passes")
+        if any("shell" in st for st in runs):
+            print("the gate step of " + name + " names a `shell`, and a shell template can pass a refusal")
+        if "tag" not in needs(gate):
+            print("the `gate` job of " + name + " does not need the `tag` job")
+        perms = gate.get("permissions") or {}
+        if not isinstance(perms, dict) or perms.get("actions") != "read":
+            print("the `gate` job of " + name + " does not ask for `actions: read`, so it cannot read a workflow run")
+        if not isinstance(perms, dict) or perms.get("contents") != "read":
+            print("the `gate` job of " + name + " does not ask for `contents: read`, so its checkout cannot read the script")
+        if any("ref" in (st.get("with") or {}) for st in steps if "actions/checkout" in str(st.get("uses", ""))):
+            print("the `gate` job of " + name + " checks out a `ref`, and the commit of an older tag has no `tools/ci/release-gate.sh`")
+    holders = 0
+    for jn, job in jobs.items():
+        if not isinstance(job, dict):
+            continue
+        cond = str(job.get("if", ""))
+        if any(word in cond for word in ("always(", "failure(", "cancelled(", "success(")):
+            print("the condition of the `" + jn + "` job of " + name + " names a status function, so the job can run after a job it needs has failed")
+        ids = [st.get("id") for st in job.get("steps") or [] if isinstance(st, dict)]
+        for sid in sorted(set(re.findall(r"steps\.([A-Za-z0-9_-]+)\.", str(job)))):
+            if sid not in ids:
+                print("the job `" + jn + "` of " + name + " reads an output of a step `" + sid + "` that it does not have, and that reads as empty")
+        tag_job = jobs.get("tag")
+        declared = (tag_job.get("outputs") or {}) if isinstance(tag_job, dict) else {}
+        for out in sorted(set(re.findall(r"needs\.tag\.outputs\.([A-Za-z0-9_-]+)", str(job)))):
+            if out not in declared:
+                print("the job `" + jn + "` of " + name + " reads an output `" + out + "` that the `tag` job does not declare, and that reads as empty")
+        if jn == "gate" or not holds(job):
+            continue
+        holders += 1
+        if "needs.tag." in str(job) and "tag" not in needs(job):
+            print("the job `" + jn + "` of " + name + " reads the `tag` job and does not need it, so the tag reads as empty")
+        for st in job.get("steps") or []:
+            if isinstance(st, dict) and "actions/checkout" in str(st.get("uses", "")):
+                if (st.get("with") or {}).get("ref") != "${{ needs.tag.outputs.tag }}":
+                    print("the job `" + jn + "` of " + name + " does not check out exactly the tag that `gate` read, so a hand run can publish another commit")
+        if "gate" not in needs(job):
+            print("the job `" + jn + "` of " + name + " " + what + " and does not need `gate`")
+        if "github.ref_name" in str(job) or "inputs.tag" in str(job):
+            print("the job `" + jn + "` of " + name + " reads the tag from another place than the output of the `tag` job, so it can publish a tag that `gate` did not read")
+    if holders == 0:
+        print(none)
+    if everywhere(doc):
+        print(name + " gives " + thing + " to every job, so a job that does not need `gate` can publish")
+def writes(job):
+    perms = job.get("permissions") or {}
+    return perms == "write-all" or (isinstance(perms, dict) and perms.get("contents") == "write")
+def all_write(doc):
+    top = doc.get("permissions") or {}
+    return not isinstance(top, dict) or top.get("contents") == "write"
+token = re.compile(r"secrets\s*(\.|\[\s*[\x27\x22])\s*CARGO_REGISTRY_TOKEN")
+held("publish-crates.yml",
+     lambda job: token.search(str(job)) is not None,
+     lambda doc: token.search(str(doc.get("env"))) is not None,
+     "holds the crates.io token", "the crates.io token",
+     "no job of publish-crates.yml holds `secrets.CARGO_REGISTRY_TOKEN`, so this reader cannot find the job that publishes")
+held("release-taxonomy.yml", writes, all_write,
+     "writes to the repository", "`contents: write`",
+     "no job of release-taxonomy.yml asks for `contents: write`, so this reader cannot find the job that creates the release")
 win = load("engine-windows.yml")
 if win is not None:
     on = win.get(True, win.get("on")) or {}
@@ -333,11 +427,13 @@ if win is not None:
 '
 wiring() { python3 -c "$wiring_py" "$1" 2>&1; }
 
-# `broken <case> <file> <sed program> <pattern>`: a copy of the two workflows
+# `broken <case> <file> <sed program> <pattern>`: a copy of the four workflows
 # with one edit is refused, and the line names what is wrong.
 broken() {
     rm -rf "$scratch/wf"; mkdir -p "$scratch/wf"
-    cp "$root/.github/workflows/release.yml" "$root/.github/workflows/engine-windows.yml" "$scratch/wf/"
+    for wf in release.yml publish-crates.yml release-taxonomy.yml engine-windows.yml; do
+        cp "$root/.github/workflows/$wf" "$scratch/wf/"
+    done
     sed "$3" "$scratch/wf/$2" > "$scratch/wf/$2.new" && mv "$scratch/wf/$2.new" "$scratch/wf/$2"
     if cmp -s "$scratch/wf/$2" "$root/.github/workflows/$2"; then
         failed=$((failed + 1)); echo "  FAIL  $1: the edit changed nothing, so this case proves nothing"
@@ -348,9 +444,9 @@ broken() {
     else failed=$((failed + 1)); echo "  FAIL  $1"; echo "        got: $got"; fi
 }
 
-echo "release.yml runs the gate before it creates a release, and engine-windows.yml runs on main"
+echo "each workflow that a tag starts runs the gate before it publishes, and engine-windows.yml runs on main"
 got=$(wiring "$root/.github/workflows")
-if [ -z "$got" ]; then passed=$((passed + 1)); echo "  ok    the two workflows of this tree hold the release to the gate"
+if [ -z "$got" ]; then passed=$((passed + 1)); echo "  ok    the four workflows of this tree hold each release to the gate"
 else failed=$((failed + 1)); echo "  FAIL  the workflows of this tree"; echo "        got: $got"; fi
 broken "publish without gate in its needs is refused" release.yml \
     's/^    needs: \[tag, gate, build,/    needs: [tag, build,/' 'the job `publish` writes to the repository and does not need `gate`'
@@ -384,6 +480,79 @@ broken "a Windows run on main that a newer push cancels is refused" engine-windo
     's/^  cancel-in-progress: .*$/  cancel-in-progress: true/' 'can cancel a run on `main`'
 broken "a Windows run on main that waits, and that a newer run replaces, is refused" engine-windows.yml \
     's/^  group: .*$/  group: ${{ github.workflow }}-${{ github.ref }}/' 'does not name the commit on `main`'
+
+# `held_cases <file> <job that publishes> <what it holds>`: the cases that
+# `publish-crates.yml` and `release-taxonomy.yml` share (#2640). The first is
+# the decisive one: an edit that drops `gate` from the needs of the job that
+# publishes, which no pull request would run.
+held_cases() {
+    f=$1; j=$2
+    broken "$f: the job that publishes without gate in its needs is refused" "$f" \
+        's/^    needs: \[tag, gate\]$/    needs: tag/' "the job \`$j\` of $f $3 and does not need \`gate\`"
+    broken "$f: the job that publishes is found by what it holds, so another name does not hide it" "$f" \
+        "s/^  $j:\$/  ship:/;s/^    needs: \\[tag, gate\\]\$/    needs: tag/" "the job \`ship\` of $f $3 and does not need \`gate\`"
+    broken "$f: a gate step that cannot fail is refused" "$f" \
+        's/^        run: sh tools\/ci\/release-gate.sh "\$TAG"$/        run: sh tools\/ci\/release-gate.sh "$TAG" || true/' "the \`gate\` job of $f does not run \`sh tools/ci/release-gate.sh"
+    broken "$f: a gate job without actions: read is refused" "$f" \
+        '/^      actions: read$/d' "the \`gate\` job of $f does not ask for \`actions: read\`"
+    broken "$f: a gate job without contents: read is refused" "$f" \
+        "/^  gate:\$/,/^  $j:\$/{/^      contents: read\$/d;}" "the \`gate\` job of $f does not ask for \`contents: read\`"
+    broken "$f: a gate that reads another tag than the one the run is about is refused" "$f" \
+        "/^  gate:\$/,/^  $j:\$/s/^          TAG: \${{ needs.tag.outputs.tag }}\$/          TAG: \${{ github.ref_name }}/" "the gate step of $f does not read the tag from the output"
+    broken "$f: a gate step with no token is refused" "$f" \
+        "/^  gate:\$/,/^  $j:\$/{/^          GH_TOKEN: \${{ github.token }}\$/d;}" "the gate step of $f sets no GH_TOKEN"
+    broken "$f: a gate step that a condition skips is refused" "$f" \
+        's/^      - name: The full suite is green on the commit of the tag$/&\n        if: false/' "the gate step of $f carries a condition"
+    broken "$f: a gate job that continues on an error is refused" "$f" \
+        's/^  gate:$/&\n    continue-on-error: true/' "the \`gate\` job of $f carries \`continue-on-error\`"
+    broken "$f: a gate job that checks out the tag, whose commit can have no script, is refused" "$f" \
+        "/^  gate:\$/,/^  $j:\$/s/^      - uses: actions\\/checkout@v4\$/&\\n        with:\\n          ref: \${{ needs.tag.outputs.tag }}/" "the \`gate\` job of $f checks out a \`ref\`"
+    broken "$f: a gate job that does not wait for the tag is refused" "$f" \
+        "/^  gate:\$/,/^  $j:\$/{/^    needs: tag\$/d;}" "the \`gate\` job of $f does not need the \`tag\` job"
+    broken "$f: no gate job at all is refused" "$f" \
+        "/^  gate:\$/,/^  $j:\$/{/^  $j:\$/!d;}" "$f has no job \`gate\`"
+    broken "$f: always() on the job that publishes is refused, though it still needs gate" "$f" \
+        's/^    needs: \[tag, gate\]$/&\n    if: always()/' "the condition of the \`$j\` job of $f names a status function"
+    broken "$f: a job that publishes another tag than the one gate read is refused" "$f" \
+        's/^          ref: \${{ needs.tag.outputs.tag }}$/          ref: ${{ github.ref_name }}/' "the job \`$j\` of $f reads the tag from another place"
+    broken "$f: a job that reads the tag as a step output of another job, which is empty, is refused" "$f" \
+        's/^          ref: \${{ needs.tag.outputs.tag }}$/          ref: ${{ steps.tag.outputs.tag }}/' "the job \`$j\` of $f reads an output of a step \`tag\` that it does not have"
+    broken "$f: a gate step with a shell template, which can pass a refusal, is refused" "$f" \
+        's/^      - name: The full suite is green on the commit of the tag$/&\n        shell: sh -c "true || {0}"/' "the gate step of $f names a \`shell\`"
+    broken "$f: a job that publishes and checks out main is refused" "$f" \
+        's/^          ref: \${{ needs.tag.outputs.tag }}$/          ref: main/' "the job \`$j\` of $f does not check out exactly the tag"
+    broken "$f: a job that publishes and checks out the ref of the run is refused" "$f" \
+        's/^          ref: \${{ needs.tag.outputs.tag }}$/          ref: ${{ github.ref }}/' "the job \`$j\` of $f does not check out exactly the tag"
+    broken "$f: a job that publishes and checks out no ref is refused" "$f" \
+        '/^        with:$/{N;/\n          ref: \${{ needs.tag.outputs.tag }}$/d;}' "the job \`$j\` of $f does not check out exactly the tag"
+    broken "$f: a job that reads an output the tag job does not declare is refused" "$f" \
+        's/^          ref: \${{ needs.tag.outputs.tag }}$/          ref: ${{ needs.tag.outputs.name }}/' "the job \`$j\` of $f reads an output \`name\` that the \`tag\` job does not declare"
+    broken "$f: a job that publishes and needs gate but not tag is refused" "$f" \
+        's/^    needs: \[tag, gate\]$/    needs: gate/' "the job \`$j\` of $f reads the \`tag\` job and does not need it"
+}
+held_cases publish-crates.yml publish 'holds the crates.io token'
+broken "publish-crates.yml: a workflow in which no job holds the token is not read as held" publish-crates.yml \
+    '/^          CARGO_REGISTRY_TOKEN: \${{ secrets.CARGO_REGISTRY_TOKEN }}$/d' 'no job of publish-crates.yml holds `secrets.CARGO_REGISTRY_TOKEN`, so this reader cannot find the job that publishes'
+broken "publish-crates.yml: a workflow that gives every job the token is refused" publish-crates.yml \
+    's/^permissions:$/env:\n  CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}\n\n&/' 'publish-crates.yml gives the crates.io token to every job'
+broken "publish-crates.yml: a second job that reads the token by the index form, and needs no gate, is a holder" publish-crates.yml \
+    "s/^  publish:\$/  leak:\\n    runs-on: ubuntu-24.04\\n    steps:\\n      - run: cargo publish\\n        env:\\n          CARGO_REGISTRY_TOKEN: \${{ secrets['CARGO_REGISTRY_TOKEN'] }}\\n\\n&/" 'the job `leak` of publish-crates.yml holds the crates.io token and does not need `gate`'
+held_cases release-taxonomy.yml artifact 'writes to the repository'
+broken "release-taxonomy.yml: a workflow in which no job writes is not read as held" release-taxonomy.yml \
+    's/^      contents: write$/      contents: read/' 'no job of release-taxonomy.yml asks for `contents: write`, so this reader cannot find the job that creates the release'
+broken "release-taxonomy.yml: a workflow that lets every job write is refused" release-taxonomy.yml \
+    's/^  contents: read$/  contents: write/' 'release-taxonomy.yml gives `contents: write` to every job'
+
+# A workflow that is not there is not a workflow that is held.
+for wf in publish-crates.yml release-taxonomy.yml; do
+    rm -rf "$scratch/wf"; mkdir -p "$scratch/wf"
+    for other in release.yml publish-crates.yml release-taxonomy.yml engine-windows.yml; do
+        [ "$other" = "$wf" ] || cp "$root/.github/workflows/$other" "$scratch/wf/"
+    done
+    got=$(wiring "$scratch/wf")
+    if printf '%s\n' "$got" | grep -q "^$wf cannot be read"; then passed=$((passed + 1)); echo "  ok    $wf: a directory without the file is refused"
+    else failed=$((failed + 1)); echo "  FAIL  $wf: a directory without the file"; echo "        got: $got"; fi
+done
 
 echo "$passed passed; $failed failed"
 [ "$failed" -eq 0 ]
