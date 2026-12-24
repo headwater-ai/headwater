@@ -184,8 +184,12 @@ enum Before {
     /// The line named no prior version that opened as bytes for this engine
     /// to keep: an `added` line, which carries none.
     Nothing,
-    /// The prior version, read and parsed.
-    Read { digest: String, document: Document },
+    /// The prior version, read and parsed. The document is boxed, because it
+    /// is some two hundred bytes and the other two variants are a few words.
+    Read {
+        digest: String,
+        document: Box<Document>,
+    },
     /// The line named a prior version and this engine could not read it. The
     /// fields are those of [`Held::Unreadable`], which it was before the bind.
     Unread { why: String, no_front_matter: bool },
@@ -684,7 +688,10 @@ impl Unbound {
                     (false, Held::Committed { digest, document }) => (
                         path,
                         Held::Unmatched {
-                            prior: Before::Read { digest, document },
+                            prior: Before::Read {
+                                digest,
+                                document: Box::new(document),
+                            },
                             added: false,
                         },
                     ),
