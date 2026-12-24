@@ -20,7 +20,8 @@
 //! carries no `null` or boolean type of its own
 //! ([Q2](../../../../docs/spec/decisions.md#q2--schema-format)), so a caller
 //! reads those through [`crate::core_schema`]. Both limits are stated
-//! here because they are the whole of the difference from a JSON library.
+//! here because, with the surrogate rule below, they are the whole of the
+//! difference from a JSON library.
 //!
 //! One escape is read here and not by the loader. JSON writes a character
 //! outside the basic plane as two `\u` escapes, a surrogate pair, and YAML's

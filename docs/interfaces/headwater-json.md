@@ -7,8 +7,10 @@ last_verified: 2026-12-24
 title: "headwater json"
 relations:
   governs:
-    - [engine/crates/cli/src/lib.rs, engine/crates/cli/src/main.rs]
-    - engine/crates/yaml/src/json.rs
+    - to: [engine/crates/cli/src/lib.rs, engine/crates/cli/src/main.rs]
+      verified_revision: sha256:07e8fa352cf9d3eac40770c3531b7cd553a331b0a771c3d847db1883d0393711
+    - to: engine/crates/yaml/src/json.rs
+      verified_revision: sha256:dada4f51e600d3ecd397e161dfb5df7a1a5f067142d2a2de4c7f85a234e7aac7
 ---
 
 # headwater json
@@ -55,7 +57,7 @@ Standard input carries one JSON document and is text. The verb reads it to the e
 
 **1** when the read reaches nothing. One answer stands for six states. They are a document that does not parse, and a step of the path that the member cannot take. A key into an array, an index past the end of an array, and any step into a scalar are all that second state. The other four are an absent key, an array, an object, and a null. Standard output is empty and standard error names the path. A caller that told the six apart would act on the shape of a message it did not write.
 
-One cause of the first state has a sentence of its own. The document can hold a `\u` escape that is half of a surrogate pair. Standard error then names that escape as it was written, and it says that the escape is half of a surrogate pair. It does not name the path. The exit status is 1 and standard output is empty, as in every other case. A caller that reads the status therefore cannot tell this cause from the six states. The sentence is for the person who reads standard error. Before it, the refusal named a path that the document did hold.
+One cause of the first state has a sentence of its own. The document can hold a `\u` escape that is half of a surrogate pair. Standard error then names that escape as it was written, and it says that the escape is half of a surrogate pair. It does not name the path. The exit status is 1 and standard output is empty, as in every other case. A caller that reads the status therefore cannot tell this cause from the six states. The sentence is for the person who reads standard error.
 
 **1** when standard input is not text, when a second word is absent, and when `field` is given no key. A second word this verb does not carry is refused the same way.
 
