@@ -1391,7 +1391,18 @@ mod tests {
         assert_eq!(
             copied(escaped, "Rules").as_deref(),
             Some(
-                "## Rules\n\n[x](../../docs/a/c_d.md) [y](../../docs/a/c&d.md \"T\") [z](<../../docs/a/c\\>d.md>) [w](../../docs/a/c\\\\d.md) [r](../../docs/a/c_d.md)\n\n[e]: c\\_d.md"
+                "## Rules\n\n[x](../../docs/a/c_d.md) [y](../../docs/a/c&d.md \"T\") [z](<../../docs/a/c\\>d.md>) [w](../../docs/a/c\\\\d.md) [r](../../docs/a/c_d.md)"
+            )
+        );
+        // No definition is left in the copy (#2552), so a reference link whose
+        // destination stays as written is inline too, whether its definition
+        // stands inside the section or after it. A definition that no link
+        // uses goes with the rest, and the copy gains no blank line for it.
+        let kept = "---\nid: X\n---\n\n## Rules\n\n[rfc][x], [x][], [x] and ![logo][l].\n\n[x]: https://x.example/c.md 'T'\n[unused]: c.md\n\nLast.\n\n## After\n\n[l]: /abs/p.png\n";
+        assert_eq!(
+            copied(kept, "Rules").as_deref(),
+            Some(
+                "## Rules\n\n[rfc](https://x.example/c.md 'T'), [x](https://x.example/c.md 'T'), [x](https://x.example/c.md 'T') and ![logo](/abs/p.png).\n\nLast."
             )
         );
         // An `href` in an `<a>` tag is rewritten the way a destination is,
