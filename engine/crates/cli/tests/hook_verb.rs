@@ -1774,9 +1774,22 @@ fn the_review_names_a_governed_file_that_the_session_committed() {
     // A record that names no commit of this repository says that nobody
     // observed the start of the session. The review reads against `HEAD`
     // then: it is silent, it exits 0 and it writes nothing on standard error.
+    // It never reads such a record as "nothing changed": a change that is
+    // not committed still gets its line, and the committed one gets none.
     let short = &before[..12];
     let upper = before.to_uppercase();
     let padded = format!(" {before}");
+    // The name of a tree is an object of this repository and no commit. It
+    // is the tree of the base, so a diff against it would name `lib/a.rs`.
+    let tree = {
+        let output = std::process::Command::new("git")
+            .args(["rev-parse", "--verify", &format!("{before}^{{tree}}")])
+            .current_dir(root)
+            .output()
+            .expect("git runs");
+        succeeded(&output, "git rev-parse <base>^{tree}");
+        text(&output.stdout)
+    };
     for (what, value) in [
         ("an empty record", ""),
         ("an empty line", "\n"),
@@ -1791,22 +1804,16 @@ fn the_review_names_a_governed_file_that_the_session_committed() {
         ("an abbreviated name", short),
         ("a name in upper case", upper.as_str()),
         ("a name after a space", padded.as_str()),
+        ("the name of a tree", tree.as_str()),
     ] {
         std::fs::write(&record, value).expect("writes");
         silent(&review(root, "told", false), what);
+        std::fs::write(root.join("lib/b.rs"), "fn b() { a() }\n").expect("writes");
+        let out = advisory(&review(root, "told", false), false);
+        assert!(out.contains(&format!("lib/b.rs — {wild}")), "{what}: {out}");
+        assert_eq!(out.matches(" — ").count(), 1, "{what}: {out}");
+        restore(root);
     }
-    // The name of a tree is an object of this repository and no commit.
-    let tree = {
-        let output = std::process::Command::new("git")
-            .args(["rev-parse", "--verify", "HEAD^{tree}"])
-            .current_dir(root)
-            .output()
-            .expect("git runs");
-        succeeded(&output, "git rev-parse HEAD^{tree}");
-        text(&output.stdout)
-    };
-    std::fs::write(&record, &tree).expect("writes");
-    silent(&review(root, "told", false), "the name of a tree");
     // With no record at all the review is silent too, and it writes none.
     std::fs::remove_file(&record).expect("removes");
     silent(&review(root, "told", false), "a record that is gone");
