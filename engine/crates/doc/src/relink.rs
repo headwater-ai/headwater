@@ -1325,6 +1325,13 @@ mod tests {
                 "# Head [x][r]\n\n| A |\n|---|\n| [x][r] |",
                 "# Head [x](up/c.md \"Pump docs\")\n\n| A |\n|---|\n| [x](up/c.md \"Pump docs\") |",
             ),
+            // A link before the table is in no cell, and one in the last
+            // cell of the table is in one.
+            (
+                "Lead [x][r].\n\n| A |\n|---|\n| [x][r] |\n\n[r]: c.md \"P | D\"\n",
+                "Lead [x][r].\n\n| A |\n|---|\n| [x][r] |",
+                "Lead [x](up/c.md \"P | D\").\n\n| A |\n|---|\n| [x](up/c.md \"P \\| D\") |",
+            ),
             (
                 "One [y][s].\n\n> [s]: c.md\n> \"T\n> U\"\n\nTwo.",
                 "One [y][s].",
