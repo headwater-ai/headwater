@@ -207,6 +207,51 @@ platform_claim 'the guide' "$doc" "$(cat "$doc")"
 platform_claim 'the refuse step of headwater-check' "$action" "$(refuse_text "$action")"
 platform_claim 'the refuse step of headwater-upkeep' "$upkeep_action" "$(refuse_text "$upkeep_action")"
 
+printf '\n# the refuse step of each action stops every runner but Linux x86_64\n'
+
+# refuse_runs <label> <action.yml> <os> <arch> <want: stop|go>: the script of
+# the first step whose `run:` reads `runner.os`, with the two expressions set
+# as GitHub sets them before the shell reads the script, exits non-zero for
+# `stop` and 0 for `go`. The claim above is text, and this is the guard the
+# text describes: a guard that lost its `runner.arch` half lets an ARM64
+# runner download a binary that cannot run there (verify of #2622).
+refuse_runs() {
+    label=$1 file=$2 os=$3 arch=$4 want=$5
+    name="$label: a $os/$arch runner is a $want"
+    script=$(python3 - "$file" "$os" "$arch" << 'PY'
+import sys
+import yaml
+
+steps = yaml.safe_load(open(sys.argv[1]))["runs"]["steps"]
+runs = [s["run"] for s in steps if "runner.os" in s.get("run", "")]
+if not runs:
+    sys.exit(3)
+print(runs[0].replace("${{ runner.os }}", sys.argv[2]).replace("${{ runner.arch }}", sys.argv[3]))
+PY
+    ) || { fail "$name" "no step of $file reads \`runner.os\` in its \`run:\`"; return; }
+    case $script in
+        *'${{'*) fail "$name" "the refuse step of $file holds an expression that is not \`runner.os\` or \`runner.arch\`"; return ;;
+    esac
+    bash -c "$script" > /dev/null 2>&1
+    code=$?
+    if [ "$want" = stop ] && [ "$code" -ne 0 ]; then
+        pass "$name"
+    elif [ "$want" = go ] && [ "$code" -eq 0 ]; then
+        pass "$name"
+    else
+        fail "$name" "the step exited $code"
+    fi
+}
+
+for refuse_pair in "headwater-check|$action" "headwater-upkeep|$upkeep_action"; do
+    refuse_label=${refuse_pair%%|*}
+    refuse_file=${refuse_pair#*|}
+    refuse_runs "$refuse_label" "$refuse_file" Linux X64 go
+    refuse_runs "$refuse_label" "$refuse_file" Linux ARM64 stop
+    refuse_runs "$refuse_label" "$refuse_file" macOS ARM64 stop
+    refuse_runs "$refuse_label" "$refuse_file" Windows X64 stop
+done
+
 printf '\n# resolve-latest.py, against the three release shapes that matter\n'
 
 # Shape 1: the ordinary case. Newest first, an engine release with both files.
