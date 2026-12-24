@@ -1544,7 +1544,15 @@ fn the_review_names_a_governed_file_that_changed_without_its_document() {
 /// neither: no reading against the tree could decide that one.
 #[test]
 fn a_hook_reads_a_path_with_a_space_as_one_path_and_never_as_its_sibling() {
-    let scratch = an_adopter("spaced-path");
+    // The adopter, with `src/**` as its governed scope, so that the write
+    // hook has an account to give of a path that nothing governs.
+    let resolver = "  code_path: {resolver: source-tree}\n";
+    assert_eq!(TAXONOMY.matches(resolver).count(), 1);
+    let scoped = TAXONOMY.replace(
+        resolver,
+        "  code_path:\n    resolver: source-tree\n    scope:\n      - src/**\n",
+    );
+    let scratch = an_adopter_with("spaced-path", &scoped);
     let root = &scratch.0;
     std::fs::write(root.join("src/a b.rs"), "fn a() {}\n").expect("writes");
     std::fs::write(root.join("src/a"), "a\n").expect("writes");
@@ -1553,7 +1561,7 @@ fn a_hook_reads_a_path_with_a_space_as_one_path_and_never_as_its_sibling() {
         "spaced.md",
         "AC-A-0002",
         Some("the file whose name has a space"),
-        "relations:\n  governs:\n    - \"src/a b.rs\"\n",
+        "relations:\n  governs:\n    - to: \"src/a b.rs\"\n      verified_revision: sha256:0000\n",
     );
     answer(
         root,
@@ -1568,11 +1576,11 @@ fn a_hook_reads_a_path_with_a_space_as_one_path_and_never_as_its_sibling() {
         "`headwater check --strict` over the adopter",
     );
     let settings = new_settings(root);
-    let run = |moment: &str, tool: &str, path: &str| {
+    let run_at = |event: &str, moment: &str, tool: &str, path: &str| {
         let output = run_command(
             root,
             &command_of(&settings, moment),
-            &tool_payload(root, "PreToolUse", tool, "spaced", path),
+            &tool_payload(root, event, tool, "spaced", path),
             &path_with_the_binary(),
             &[],
             &[],
@@ -1580,6 +1588,7 @@ fn a_hook_reads_a_path_with_a_space_as_one_path_and_never_as_its_sibling() {
         assert_eq!(output.status.code(), Some(0), "{moment} of {path}");
         text(&output.stdout) + &text(&output.stderr)
     };
+    let run = |moment: &str, tool: &str, path: &str| run_at("PreToolUse", moment, tool, path);
     let (spaced, sibling) = ("docs/answers/spaced.md", "docs/answers/sibling.md");
     for (moment, tool) in [("read", "Read"), ("write", "Write"), ("write", "Edit")] {
         let said = run(moment, tool, "src/a b.rs");
@@ -1597,6 +1606,24 @@ fn a_hook_reads_a_path_with_a_space_as_one_path_and_never_as_its_sibling() {
         assert!(!said.contains(sibling), "{moment} {tool}: {said}");
         assert!(!said.contains(spaced), "{moment} {tool}: {said}");
     }
+    // The write hook gives the account of the new file as one path in the
+    // governed scope, and proposes the edge onto that path whole.
+    let said = run("write", "Write", "src/a c.rs");
+    assert!(
+        said.contains("src/a c.rs is in the governed scope, and nothing governs it"),
+        "{said}"
+    );
+    assert!(said.contains("- src/a c.rs"), "{said}");
+    // After an edit, the suspect edge that is named is the edge onto the
+    // path with the space. The sibling has no suspect edge, so a route that
+    // read `src/a` would say nothing here.
+    let said = run_at("PostToolUse", "write", "Edit", "src/a b.rs");
+    assert!(
+        said.contains(&format!(
+            "the edge of {spaced} onto src/a b.rs (verified at sha256:0000"
+        )),
+        "{said}"
+    );
 }
 
 /// [`an_adopter`] with two more answers and a commit: one governs each entry
@@ -1799,6 +1826,18 @@ fn the_review_reads_each_kind_of_change_that_git_reports() {
     std::fs::write(root.join("lib/a.rs"), "fn a() { b() }\n").expect("writes");
     let out = advisory(&review(root, "a dash", false), false);
     assert!(out.contains(&format!("lib/a.rs — {wild}")), "{out}");
+
+    // A new link to a governed file. `route` names the file that the link
+    // reaches as an anchor too (#1433), and that file did not change: a line
+    // is printed only for a path that was asked about.
+    #[cfg(unix)]
+    {
+        restore(root);
+        std::os::unix::fs::symlink("../src/main.rs", root.join("lib/link.rs")).expect("links");
+        let out = advisory(&review(root, "a link", false), false);
+        assert!(out.contains(&format!("lib/link.rs — {wild}")), "{out}");
+        assert_eq!(out.matches(" — ").count(), 1, "{out}");
+    }
 
     // The limit that the contract states: git prints a name that holds a
     // double quote in quotes, and the moment asks about that text, which is
