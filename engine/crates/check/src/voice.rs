@@ -1082,6 +1082,11 @@ mod tests {
             // capital, are the misses the how-to states.
             ("The page is served by our server.\n", None),
             ("The page is rejected by alice.\n", None),
+            // A `be` that opens no shape does not end the search.
+            (
+                "The knob is blue and is turned by the operator.\n",
+                Some("is turned by"),
+            ),
             // A comma ends the run.
             ("The page is read, by the way, twice.\n", None),
             // An adjective in `un-` and a word in `-ed` that is no participle.
@@ -1149,6 +1154,84 @@ mod tests {
             // a participle the list does not hold is a finding.
             let other = sentence.replace(&format!(" {word} by "), " checked by ");
             assert!(passive(&other).is_some(), "`{other}`");
+        }
+    }
+
+    /// Each entry of the two lists that the shape reads, written out here, so
+    /// that an entry deleted from either list fails this case.
+    #[test]
+    fn each_irregular_participle_and_each_agent_opener_is_read() {
+        let irregular = [
+            "read",
+            "held",
+            "written",
+            "found",
+            "spent",
+            "met",
+            "taken",
+            "chosen",
+            "paid",
+            "caught",
+            "set",
+            "drawn",
+            "built",
+            "lost",
+            "forbidden",
+            "sent",
+            "rewritten",
+            "proven",
+            "overtaken",
+            "made",
+            "kept",
+            "given",
+            "done",
+            "broken",
+            "known",
+            "shown",
+            "seen",
+            "run",
+            "bound",
+            "driven",
+            "told",
+            "overridden",
+            "overwritten",
+            "rebuilt",
+            "withdrawn",
+            "left",
+            "led",
+            "put",
+            "cut",
+            "split",
+            "hidden",
+            "thrown",
+            "brought",
+            "understood",
+            "said",
+            "begun",
+            "won",
+        ];
+        assert_eq!(irregular.len(), IRREGULAR.len());
+        for entry in irregular {
+            let source = format!("The part is {entry} by the engine.\n");
+            assert_eq!(
+                passive(&source),
+                Some(format!("is {entry} by")),
+                "`{source}`"
+            );
+        }
+
+        let openers = [
+            "the", "a", "an", "this", "that", "these", "those", "each", "every", "no", "any",
+            "all", "their", "your", "you", "nobody", "nothing", "somebody", "someone",
+        ];
+        assert_eq!(openers.len(), AGENT_OPENERS.len());
+        for entry in openers {
+            let source = format!("The part is checked by {entry} engine.\n");
+            assert_eq!(
+                passive(&source).as_deref(),
+                Some("is checked by"),
+                "`{source}`"
+            );
         }
     }
 
