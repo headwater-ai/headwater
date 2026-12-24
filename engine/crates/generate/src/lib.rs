@@ -2925,7 +2925,7 @@ pub enum Verdict {
     /// Something is at the path, and this engine cannot read it: a file that
     /// is not UTF-8, a directory, or a file with no read permission (#2603).
     /// The engine read no marker, so it does not know whose the content is,
-    /// and it will not destroy it. `error` is what the operating system said.
+    /// and it will not destroy it. `error` is the reason that the read failed.
     /// `kind` and `declared` are as in `Occupied`.
     Unread {
         kind: Kind,
