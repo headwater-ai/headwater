@@ -581,8 +581,9 @@ impl Surface<'_> {
     /// path of `paths` whole (#2649).
     ///
     /// A caller that holds a path and no prose, such as a hook, gives it here.
-    /// A value is normalized as an anchor is and is read as one path: it is
-    /// never split on white space, nothing is taken off its ends, and the tree
+    /// A value has its segments read as an anchor has ([`whole`]) and is read
+    /// as one path: it is never split on white space, nothing is taken off its
+    /// ends, white space included, and the tree
     /// is not asked which reading it names, because it has one. So a file named
     /// `src/a b.rs` is never read as `src/a`, and `notes~` never as `notes`.
     ///
