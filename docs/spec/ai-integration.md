@@ -26,6 +26,7 @@ relations:
     - [.claude/skills/fixtures.sh, .claude/skills/headwater-authoring/SKILL.md, .claude/skills/headwater-orient/SKILL.md, .claude/skills/headwater-taxonomy/SKILL.md, .claude/skills/hw-corpus/SKILL.md]
     - .claude/agents/headwater-maintainer.md
     - [tools/measure/route-depth.sh, tools/measure/route-depth-fixtures.sh]
+    - [tools/measure/skill-load.sh, tools/measure/skill-load-fixtures.sh]
 ---
 
 # AI integration

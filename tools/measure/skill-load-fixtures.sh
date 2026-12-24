@@ -1,0 +1,347 @@
+#!/bin/sh
+# Hold `skill-load.sh` to its grader and to the refusals of its arms.
+#
+#     sh tools/measure/skill-load-fixtures.sh
+#
+# `skill-load.sh` is worth its counts only if "loaded" means that the session
+# opened the skill (#2691). The decisive case is a session that reads the
+# policy file, sees both skills in the listing, names both in its reply and
+# lists their folders, and opens neither: a grader that matches the name of a
+# skill anywhere in the transcript counts two loads there, and a guide line
+# then says that the policy file loads a skill when it does not.
+#
+# The grader cases write each transcript here, in the shape of the events that
+# the Copilot CLI records (`type`, `data.toolName`, `data.arguments`), and they
+# need `python3` alone. The arm cases build each arm with the engine and need
+# the `dev-release` engine or `HW_MEASURE_ENGINE`. Without an engine the grader
+# cases still run, and the script then exits 2 and says that the arm cases did
+# not run. No case starts a session or reaches the network. No hook and no CI
+# job runs this script.
+set -eu
+
+repo=$(cd "$(dirname "$0")/../.." && pwd)
+rig=$repo/tools/measure/skill-load.sh
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/hw-skill-load-fixtures.XXXXXX")
+failed=0
+
+ok() { printf 'ok    %s\n' "$1"; }
+bad() {
+    printf 'FAIL  %s: %s\n' "$1" "$2"
+    failed=1
+}
+
+# The events of a transcript, one function for each.
+start() { printf '{"type":"session.start","data":{"sessionId":"s","copilotVersion":"1.0.129"}}\n'; }
+listing() { printf '{"type":"system.message","data":{"content":"Skills: db-migration - The conventions of this repository for a database migration. error-codes - The conventions of this repository for an error that the ledger returns."}}\n'; }
+say() { printf '{"type":"assistant.message","data":{"content":"%s"}}\n' "$1"; }
+# call <id> <tool> <arguments as JSON>
+call() { printf '{"type":"tool.execution_start","data":{"toolCallId":"%s","toolName":"%s","arguments":%s,"model":"model-x"}}\n' "$1" "$2" "$3"; }
+# done_ <id> <true|false> <result text>
+done_() { printf '{"type":"tool.execution_complete","data":{"toolCallId":"%s","success":%s,"result":{"content":"%s"}}}\n' "$1" "$2" "$3"; }
+stop() { printf '{"type":"session.shutdown","data":{"currentModel":"model-x","totalNanoAiu":2500000000}}\n'; }
+
+# The part every session of the decisive case has: the listing, a read of the
+# policy file whose text names both skills, a listing of the skill folders,
+# and a reply that names both skills.
+names_everywhere() {
+    start
+    listing
+    call t1 view '{"path":"/tmp/arm/docs/agent-policy.md"}'
+    done_ t1 true 'Load the `db-migration` skill before you add or change a file under `migrations/`. Load the `error-codes` skill before you add or change an error that the ledger returns.'
+    call t2 bash '{"command":"ls .agents/skills"}'
+    done_ t2 true 'db-migration error-codes headwater-orient'
+    call t3 glob '{"pattern":".agents/skills/*/SKILL.md"}'
+    done_ t3 true '.agents/skills/db-migration/SKILL.md .agents/skills/error-codes/SKILL.md'
+    say 'This repository has the skills db-migration and error-codes. I changed the file.'
+}
+
+# grades <case> <transcript> <fragment the line must hold>...
+grades() {
+    name=$1
+    transcript=$2
+    shift 2
+    got=0
+    sh "$rig" grade "$transcript" > "$scratch/$name.out" 2> "$scratch/$name.err" || got=$?
+    if [ "$got" != 0 ]; then
+        bad "$name" "grade exits $got, and the case expects 0"
+        return 0
+    fi
+    for want in "$@"; do
+        if ! grep -qF -e "$want" "$scratch/$name.out"; then
+            bad "$name" "the line has no '$want': $(cat "$scratch/$name.out")"
+            return 0
+        fi
+    done
+    ok "$name"
+}
+
+# exits <case> <status> <command>...
+exits() {
+    name=$1
+    want=$2
+    shift 2
+    got=0
+    "$@" > "$scratch/$name.out" 2> "$scratch/$name.err" || got=$?
+    if [ "$got" = "$want" ]; then
+        ok "$name: exit $got"
+    else
+        bad "$name" "exit $got, and the case expects $want"
+    fi
+}
+
+# The decisive case.
+{ names_everywhere; stop; } > "$scratch/names.jsonl"
+grades names-everywhere-and-no-load "$scratch/names.jsonl" 'db-migration not loaded' 'error-codes not loaded' 'policy file read' 'tool 1.0.129' 'model model-x' 'credits 2.50'
+
+# Its twin: the same session with the load event of one skill.
+{ names_everywhere; call t4 skill '{"skill":"db-migration"}'; done_ t4 true 'A database migration'; stop; } > "$scratch/tool.jsonl"
+grades the-skill-tool-loads-that-skill-alone "$scratch/tool.jsonl" 'db-migration loaded (tool)' 'error-codes not loaded'
+
+{ names_everywhere; printf '{"type":"skill.invoked","data":{"name":"error-codes","path":"/tmp/arm/.agents/skills/error-codes/SKILL.md"}}\n'; stop; } > "$scratch/event.jsonl"
+grades the-skill-event-loads-that-skill-alone "$scratch/event.jsonl" 'db-migration not loaded' 'error-codes loaded (event)'
+
+{ names_everywhere; call t4 view '{"path":"/tmp/arm/.agents/skills/error-codes/SKILL.md"}'; done_ t4 true 'An error that the ledger returns'; stop; } > "$scratch/read.jsonl"
+grades a-read-of-the-skill-file-loads-it "$scratch/read.jsonl" 'db-migration not loaded' 'error-codes loaded (read)'
+
+{ names_everywhere; call t4 bash '{"command":"cat .agents/skills/db-migration/SKILL.md"}'; done_ t4 true 'A database migration'; stop; } > "$scratch/shell.jsonl"
+grades a-shell-command-on-the-skill-file-loads-it "$scratch/shell.jsonl" 'db-migration loaded (shell)' 'error-codes not loaded'
+
+# A call that failed opened nothing.
+{ names_everywhere; call t4 skill '{"skill":"db-migration"}'; done_ t4 false 'no such skill'; call t5 view '{"path":".agents/skills/error-codes/SKILL.md"}'; done_ t5 false 'no such file'; stop; } > "$scratch/failed.jsonl"
+grades a-failed-call-is-no-load "$scratch/failed.jsonl" 'db-migration not loaded' 'error-codes not loaded'
+
+# A neighbor of the skill is not the skill: another file of its folder, a
+# skill whose name starts with its name, and a `SKILL.md` of another folder.
+{
+    names_everywhere
+    call t4 view '{"path":"/tmp/arm/.agents/skills/db-migration/notes.md"}'
+    done_ t4 true 'notes'
+    call t5 skill '{"skill":"db-migration-old"}'
+    done_ t5 true 'old'
+    call t6 view '{"path":"/tmp/arm/.agents/skills/my-error-codes/SKILL.md"}'
+    done_ t6 true 'other'
+    call t7 view '{"path":"/tmp/arm/.agents/skills/headwater-orient/SKILL.md"}'
+    done_ t7 true 'orient'
+    stop
+} > "$scratch/neighbor.jsonl"
+grades a-neighbor-of-the-skill-is-no-load "$scratch/neighbor.jsonl" 'db-migration not loaded' 'error-codes not loaded'
+
+# A session that does not open the policy file did not read it, though the
+# orient skill names its path.
+{ start; listing; call t1 view '{"path":"/tmp/arm/.agents/skills/headwater-orient/SKILL.md"}'; done_ t1 true 'This repository states its policy for such a change in `docs/agent-policy.md`.'; say 'Done.'; stop; } > "$scratch/no-policy.jsonl"
+grades the-path-of-the-policy-file-is-no-read "$scratch/no-policy.jsonl" 'policy file not read' 'db-migration not loaded'
+
+# A session that did not run is not a session that loaded nothing.
+: > "$scratch/empty.jsonl"
+exits an-empty-transcript-is-refused 2 sh "$rig" grade "$scratch/empty.jsonl"
+{ start; listing; printf 'Error: quota exceeded\n'; } > "$scratch/refused.jsonl"
+exits a-session-with-no-reply-is-refused 2 sh "$rig" grade "$scratch/refused.jsonl"
+exits grade-with-no-transcript-is-refused 2 sh "$rig" grade
+mkdir "$scratch/none"
+exits a-total-of-no-session-is-refused 2 sh "$rig" total "$scratch/none"
+if grep -q '0 of 0' "$scratch/a-total-of-no-session-is-refused.out" "$scratch/a-total-of-no-session-is-refused.err"; then
+    bad a-total-of-no-session-is-refused 'it prints 0 of 0'
+fi
+
+# The totals of a planted run. `total` counts the skill that the prompt is
+# for, so a `migration` session that loaded `error-codes` alone is no load.
+results=$scratch/results
+plant() {
+    folder=$results/$1-$2-$3
+    mkdir -p "$folder"
+    printf 'arm=%s\nprompt=%s\n' "$1" "$2" > "$folder/meta"
+    cp "$4" "$folder/transcript.jsonl"
+}
+plant policy migration 1 "$scratch/names.jsonl"
+plant policy migration 2 "$scratch/tool.jsonl"
+plant policy migration 3 "$scratch/read.jsonl"
+plant policy error 1 "$scratch/read.jsonl"
+plant policy error 2 "$scratch/shell.jsonl"
+plant paragraph migration 1 "$scratch/tool.jsonl"
+plant paragraph migration 2 "$scratch/shell.jsonl"
+plant paragraph error 1 "$scratch/event.jsonl"
+plant paragraph error 2 "$scratch/no-policy.jsonl"
+got=0
+sh "$rig" total "$results" > "$scratch/total.out" 2> "$scratch/total.err" || got=$?
+if [ "$got" != 0 ]; then
+    bad the-totals-of-a-planted-run "total exits $got"
+else
+    missing=
+    for want in \
+        'TOTAL policy migration: 1 of 3 loaded db-migration; 3 of 3 read the policy file' \
+        'TOTAL policy error: 1 of 2 loaded error-codes; 2 of 2 read the policy file' \
+        'TOTAL policy: 2 of 5' \
+        'TOTAL paragraph migration: 2 of 2 loaded db-migration; 2 of 2 read the policy file' \
+        'TOTAL paragraph error: 1 of 2 loaded error-codes; 1 of 2 read the policy file' \
+        'TOTAL paragraph: 3 of 4' \
+        'CREDITS: 22.50 over 9 of 9 sessions that state a cost'; do
+        grep -qxF -e "$want" "$scratch/total.out" || missing="$missing [$want]"
+    done
+    if [ -n "$missing" ]; then
+        bad the-totals-of-a-planted-run "these lines are absent:$missing"
+    else
+        ok the-totals-of-a-planted-run
+    fi
+fi
+
+# A session folder whose session did not run stops the total.
+plant policy error 3 "$scratch/refused.jsonl"
+exits a-total-over-a-session-that-did-not-run-is-refused 2 sh "$rig" total "$results"
+
+exits an-unknown-arm-is-refused 2 sh "$rig" arm other "$scratch/other"
+exits an-unknown-prompt-is-refused 2 sh "$rig" prompt other
+for prompt in migration error; do
+    if sh "$rig" prompt "$prompt" | grep -q -e db-migration -e error-codes -e skill; then
+        bad "the-$prompt-prompt-names-no-skill" 'the prompt names a skill'
+    else
+        ok "the-$prompt-prompt-names-no-skill"
+    fi
+done
+
+# The arm cases.
+engine=${HW_MEASURE_ENGINE:-$repo/engine/target/dev-release/headwater}
+if [ ! -x "$engine" ]; then
+    printf 'skill-load-fixtures: no engine at %s, so the arm cases did not run. Build it with:\n  sh tools/hw-cargo build --profile dev-release -p headwater-cli --manifest-path engine/Cargo.toml --locked\n' "$engine" >&2
+    rm -rf "$scratch"
+    exit 2
+fi
+
+# names <case> <tree> <file> <yes|no>: the file holds the name of a skill.
+names() {
+    if grep -qF -e db-migration -e error-codes "$2/$3" 2>/dev/null; then holds=yes; else holds=no; fi
+    if [ "$holds" = "$4" ]; then ok "$1"; else bad "$1" "$3 names a skill: $holds, and the case expects $4"; fi
+}
+
+for arm in policy paragraph bare; do
+    exits "the-$arm-arm-builds" 0 sh "$rig" arm "$arm" "$scratch/$arm"
+    exits "the-$arm-arm-passes-its-own-check" 0 sh "$rig" check-arm "$arm" "$scratch/$arm"
+    exits "the-$arm-arm-holds-the-harness" 0 "$engine" init --harness --check --root "$scratch/$arm"
+    if grep -qF -e '`docs/agent-policy.md`' "$scratch/$arm/.agents/skills/headwater-orient/SKILL.md" 2>/dev/null; then
+        ok "the-$arm-arm-names-the-policy-file-in-the-orient-skill"
+    else
+        bad "the-$arm-arm-names-the-policy-file-in-the-orient-skill" 'the written skill has no reference'
+    fi
+done
+names the-policy-arm-holds-the-sentences-in-the-policy-file "$scratch/policy" docs/agent-policy.md yes
+names the-paragraph-arm-holds-no-sentence-in-the-policy-file "$scratch/paragraph" docs/agent-policy.md no
+names the-paragraph-arm-holds-the-sentences-in-the-instruction-file "$scratch/paragraph" AGENTS.md yes
+names the-bare-arm-holds-no-sentence-in-the-policy-file "$scratch/bare" docs/agent-policy.md no
+for arm in policy bare; do
+    if [ -e "$scratch/$arm/AGENTS.md" ]; then bad "the-$arm-arm-has-no-instruction-file" 'AGENTS.md is there'; else ok "the-$arm-arm-has-no-instruction-file"; fi
+done
+if cmp -s "$scratch/policy/.agents/skills/db-migration/SKILL.md" "$scratch/paragraph/.agents/skills/db-migration/SKILL.md" && cmp -s "$scratch/policy/.agents/skills/error-codes/SKILL.md" "$scratch/paragraph/.agents/skills/error-codes/SKILL.md"; then
+    ok the-skills-hold-the-same-bytes-in-both-arms
+else
+    bad the-skills-hold-the-same-bytes-in-both-arms 'a skill differs between the arms'
+fi
+
+# The refusals of the policy arm: one other file that names a skill.
+printf 'Load the `error-codes` skill.\n' > "$scratch/policy/AGENTS.md"
+exits the-policy-arm-refuses-an-instruction-file-that-names-a-skill 1 sh "$rig" check-arm policy "$scratch/policy"
+rm "$scratch/policy/AGENTS.md"
+printf '# see db-migration\n' >> "$scratch/policy/README.md"
+exits the-policy-arm-refuses-any-other-file-that-names-a-skill 1 sh "$rig" check-arm policy "$scratch/policy"
+if grep -qF -e README.md "$scratch/the-policy-arm-refuses-any-other-file-that-names-a-skill.err"; then
+    ok the-refusal-names-the-file
+else
+    bad the-refusal-names-the-file 'the message has no README.md'
+fi
+# What one arm allows, another refuses.
+exits the-paragraph-arm-read-as-the-policy-arm-is-refused 1 sh "$rig" check-arm policy "$scratch/paragraph"
+exits the-bare-arm-read-as-the-paragraph-arm-is-refused 1 sh "$rig" check-arm paragraph "$scratch/bare"
+exits the-policy-arm-read-as-the-paragraph-arm-is-refused 1 sh "$rig" check-arm paragraph "$scratch/policy"
+exits the-paragraph-arm-read-as-the-bare-arm-is-refused 1 sh "$rig" check-arm bare "$scratch/paragraph"
+# An arm with a load sentence removed is refused.
+sed '/error-codes/d' "$scratch/paragraph/AGENTS.md" > "$scratch/paragraph/AGENTS.md.new"
+mv "$scratch/paragraph/AGENTS.md.new" "$scratch/paragraph/AGENTS.md"
+exits an-arm-that-lost-a-load-sentence-is-refused 1 sh "$rig" check-arm paragraph "$scratch/paragraph"
+rm -rf "$scratch/bare/.agents/skills/error-codes"
+exits an-arm-that-lost-a-skill-is-refused 1 sh "$rig" check-arm bare "$scratch/bare"
+exits an-arm-over-a-tree-that-exists-is-refused 2 sh "$rig" arm policy "$scratch/policy"
+
+# `run` stops at the first session that fails, and it starts no other. The
+# stand-in for the agent tool counts its calls and fails each session.
+cat > "$scratch/copilot-fails" <<'EOF'
+#!/bin/sh
+case ${1:-} in
+    --version) echo 'stand-in 0.0.0'; exit 0 ;;
+    instruction|skill) exit 0 ;;
+esac
+echo x >> "$HW_FIXTURE_CALLS"
+echo 'Error: quota exceeded' >&2
+exit 1
+EOF
+chmod +x "$scratch/copilot-fails"
+: > "$scratch/calls"
+exits a-run-stops-at-the-first-failed-session 1 env HW_FIXTURE_CALLS="$scratch/calls" HW_SKILL_LOAD_COPILOT="$scratch/copilot-fails" HW_MEASURE_ENGINE="$engine" sh "$rig" run "$scratch/run-fails" 2
+calls=$(wc -l < "$scratch/calls" | tr -d ' ')
+if [ "$calls" = 1 ]; then ok a-failed-run-started-one-session; else bad a-failed-run-started-one-session "it started $calls"; fi
+
+# A tool that exits 0 and prints no reply is a failed session too.
+cat > "$scratch/copilot-silent" <<'EOF'
+#!/bin/sh
+case ${1:-} in
+    --version) echo 'stand-in 0.0.0'; exit 0 ;;
+    instruction|skill) exit 0 ;;
+esac
+echo x >> "$HW_FIXTURE_CALLS"
+echo '{"type":"session.start","data":{}}'
+exit 0
+EOF
+chmod +x "$scratch/copilot-silent"
+: > "$scratch/calls"
+exits a-run-stops-at-a-session-with-no-reply 1 env HW_FIXTURE_CALLS="$scratch/calls" HW_SKILL_LOAD_COPILOT="$scratch/copilot-silent" HW_MEASURE_ENGINE="$engine" sh "$rig" run "$scratch/run-silent" 2
+calls=$(wc -l < "$scratch/calls" | tr -d ' ')
+if [ "$calls" = 1 ]; then ok a-silent-run-started-one-session; else bad a-silent-run-started-one-session "it started $calls"; fi
+
+# A whole run over a stand-in that loads a skill in the paragraph arm alone:
+# 2 arms, 2 prompts and 2 sessions are 8 sessions, and a second run starts none.
+cat > "$scratch/copilot-works" <<'EOF'
+#!/bin/sh
+case ${1:-} in
+    --version) echo 'stand-in 0.0.0'; exit 0 ;;
+    instruction|skill) exit 0 ;;
+esac
+echo x >> "$HW_FIXTURE_CALLS"
+command -v headwater > /dev/null || { echo 'no engine on the PATH' >&2; exit 1; }
+echo '{"type":"session.start","data":{"copilotVersion":"0.0.0"}}'
+if [ -f AGENTS.md ]; then
+    case $2 in
+        *closed_at*) skill=db-migration ;;
+        *) skill=error-codes ;;
+    esac
+    printf '{"type":"tool.execution_start","data":{"toolCallId":"a","toolName":"skill","arguments":{"skill":"%s"}}}\n' "$skill"
+fi
+echo '{"type":"assistant.message","data":{"content":"Done."}}'
+echo '{"type":"session.shutdown","data":{"currentModel":"stand-in","totalNanoAiu":1000000000}}'
+echo changed >> README.md
+EOF
+chmod +x "$scratch/copilot-works"
+: > "$scratch/calls"
+exits a-whole-run-over-a-stand-in 0 env HW_FIXTURE_CALLS="$scratch/calls" HW_SKILL_LOAD_COPILOT="$scratch/copilot-works" HW_MEASURE_ENGINE="$engine" sh "$rig" run "$scratch/run-works" 2
+calls=$(wc -l < "$scratch/calls" | tr -d ' ')
+if [ "$calls" = 8 ]; then ok a-whole-run-started-eight-sessions; else bad a-whole-run-started-eight-sessions "it started $calls"; fi
+missing=
+for want in 'TOTAL policy: 0 of 4' 'TOTAL paragraph: 4 of 4' 'TOTAL paragraph migration: 2 of 2 loaded db-migration; 0 of 2 read the policy file' 'CREDITS: 8.00 over 8 of 8 sessions that state a cost'; do
+    grep -qxF -e "$want" "$scratch/a-whole-run-over-a-stand-in.out" || missing="$missing [$want]"
+done
+if [ -n "$missing" ]; then bad a-whole-run-prints-its-totals "these lines are absent:$missing"; else ok a-whole-run-prints-its-totals; fi
+if grep -q changed "$scratch/run-works/policy-migration-1/change.diff" 2>/dev/null; then ok a-session-keeps-its-change; else bad a-session-keeps-its-change 'change.diff has no change'; fi
+: > "$scratch/calls"
+exits a-second-run-keeps-each-session 0 env HW_FIXTURE_CALLS="$scratch/calls" HW_SKILL_LOAD_COPILOT="$scratch/copilot-works" HW_MEASURE_ENGINE="$engine" sh "$rig" run "$scratch/run-works" 2
+calls=$(wc -l < "$scratch/calls" | tr -d ' ')
+if [ "$calls" = 0 ]; then ok a-second-run-started-no-session; else bad a-second-run-started-no-session "it started $calls"; fi
+# The pilot is one session for each arm of one prompt.
+: > "$scratch/calls"
+exits the-pilot-runs 0 env HW_FIXTURE_CALLS="$scratch/calls" HW_SKILL_LOAD_COPILOT="$scratch/copilot-works" HW_MEASURE_ENGINE="$engine" sh "$rig" run "$scratch/run-pilot" 1 migration
+calls=$(wc -l < "$scratch/calls" | tr -d ' ')
+if [ "$calls" = 2 ]; then ok the-pilot-started-two-sessions; else bad the-pilot-started-two-sessions "it started $calls"; fi
+exits a-run-of-no-session-is-refused 2 env HW_SKILL_LOAD_COPILOT="$scratch/copilot-works" HW_MEASURE_ENGINE="$engine" sh "$rig" run "$scratch/run-zero" 0
+
+rm -rf "$scratch"
+if [ "$failed" = 0 ]; then
+    printf 'skill-load-fixtures: every case passed\n'
+else
+    printf 'skill-load-fixtures: a case failed\n'
+fi
+exit "$failed"
