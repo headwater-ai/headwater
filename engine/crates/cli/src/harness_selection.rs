@@ -24,7 +24,7 @@
 //! under "The policy file of the adopter".
 
 use crate::harness::{
-    classify, files_for, holds_the_server, without_hook_entries, Config, Found, CONFIGS,
+    classify, files_for, holds_the_server, without_hook_entries, Config, Form, Found, CONFIGS, SET,
 };
 use headwater_resolve::package::CONSUMER;
 use headwater_yaml::Value;
@@ -471,6 +471,27 @@ impl Selection {
             Some(tool) => format!(" of `{}`", tool.name()),
             None => String::new(),
         }
+    }
+
+    /// The line that says where the Copilot CLI reads the agent and the hook
+    /// entries, or `None` where the selection is not `copilot-cli` (#2692).
+    ///
+    /// Both paths come from the code that decides where the step writes:
+    /// [`crate::harness::Member::paths`] and [`configs_for`]. So the line
+    /// cannot name a place that the step does not write for this selection.
+    pub fn reads(&self) -> Option<String> {
+        let tool = self.tool.filter(|tool| *tool == Tool::CopilotCli)?;
+        let agent = SET
+            .iter()
+            .filter(|member| member.form == Form::Agent)
+            .find_map(|member| member.paths(Some(tool)).into_iter().next())?;
+        let hooks = configs_for(Some(tool))
+            .iter()
+            .find(|config| **config == Config::Settings)?
+            .path();
+        Some(format!(
+            "the Copilot CLI reads the agent from {agent} and the hook entries from {hooks}"
+        ))
     }
 }
 
