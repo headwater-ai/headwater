@@ -66,7 +66,7 @@ use headwater_census::shelves::Taxonomy;
 use headwater_check::paint::visible;
 use headwater_check::Shape;
 use headwater_graph::declarations::{Declarations, Direction, Governs};
-use headwater_graph::{Config, Edge, Graph, Target};
+use headwater_graph::{Config, Edge, Graph, Target, Unbound};
 use headwater_yaml::Mapping;
 
 /// The facet role that carries the routing cue, from [the taxonomy model](../../../../docs/spec/taxonomy-model.md)'s closed registry.
@@ -396,7 +396,10 @@ impl<'a> Surface<'a> {
     /// same edges it always did for one of those; it reaches every edge whose
     /// pattern (or list of patterns) admits `path`. A document target still
     /// answers by equality: a document's own identity is one identifier and
-    /// never a pattern. The relation has to be one whose source governs, which
+    /// never a pattern. An edge that is unbound because the one path it names
+    /// is gone still answers for that path ([`names_gone_path`], #2652), so a
+    /// reader who deletes a file is told which document named it. The relation
+    /// has to be one whose source governs, which
     /// is [the taxonomy model](../../../../docs/spec/taxonomy-model.md)'s derivation and not a name this function knows: an adopter
     /// who declares a governance relation of their own gets it for nothing.
     pub fn governing_docs_for_path(&self, path: &str) -> Vec<Pointer> {
@@ -425,9 +428,20 @@ impl<'a> Surface<'a> {
                 && match &edge.target {
                     anchor @ Target::Anchor { .. } => anchor.reaches(path),
                     Target::Document { path: target, .. } => target == path,
-                    _ => false,
+                    Target::Unbound(_) => names_gone_path(edge, path),
+                    Target::Withheld { .. } => false,
                 }
         })
+    }
+
+    /// Whether some edge reaches `path` as an anchor: a bound anchor whose
+    /// pattern set admits it, or an edge that names it and found it gone.
+    /// `headwater route` reads a path of a task as an anchor on this test.
+    pub(crate) fn anchor_reaches(&self, path: &str) -> bool {
+        self.graph
+            .edges
+            .iter()
+            .any(|edge| edge.target.reaches(path) || names_gone_path(edge, path))
     }
 
     /// Every edge that reaches this document or leaves it: [AI integration](../../../../docs/spec/ai-integration.md)'s `related`.
@@ -851,4 +865,32 @@ pub fn terms(text: &str) -> Vec<String> {
         }
     }
     terms
+}
+
+/// Whether `edge` is unbound because it names `path`, one path with no
+/// wildcard, and the source tree holds no such entry (#2652).
+///
+/// [HW-DR-0074](../../../../docs/decisions/0074-a-code-path-anchor-is-a-pattern-over-the-tree-and-it-binds-when-the-pattern-matches-at-least-one-entry.md):
+/// "A value with no wildcard is a pattern that matches one entry." The entry
+/// is gone, so the edge binds nothing and stays unbound:
+/// `relation.target.unresolved` still reports it, and `explain` counts no
+/// reach for it. The one path that its pattern admits is still the path that
+/// the author named, and a query about that path is the query the decision
+/// answers from the pattern. Three bounds keep every other dead edge silent:
+///
+/// - Only [`Unbound::AnchorUnresolved`] answers, which is what a resolver
+///   says of a path that it did not find. A string that no anchor kind
+///   admits, and the path of a document, answer nothing.
+/// - A value with `*` or `?` is a pattern with a wildcard. A dead one admits
+///   no entry, and it answers nothing, also for its own text.
+/// - A list is one edge whose raw target is its members with `, ` between
+///   them. That text is no member, so a dead member answers nothing, and
+///   neither does a member that matches: "A list with one dead member binds
+///   nothing".
+pub(crate) fn names_gone_path(edge: &Edge, path: &str) -> bool {
+    matches!(
+        &edge.target,
+        Target::Unbound(Unbound::AnchorUnresolved { .. })
+    ) && !path.contains(['*', '?'])
+        && headwater_graph::anchors::normalize(&edge.raw_target).is_ok_and(|named| named == path)
 }

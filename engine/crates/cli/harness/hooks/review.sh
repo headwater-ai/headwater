@@ -38,7 +38,8 @@
 #
 # The touch hook runs on the edit tools alone, so a file that a shell command
 # wrote is in no record (#2611). So the hook also reads the changed set from
-# git, and asks `headwater route` which documents govern each changed path.
+# git, against the base revision that the intent hook recorded for the session
+# (#2652), and asks `headwater route` which documents govern each changed path.
 # For each governed path whose document is not in the changed set, it prints
 # one advisory line with the path and the document. The advisory stops no
 # turn. It goes to the person, in the two forms of the no-engine line above,
@@ -79,13 +80,15 @@ session=$(hw_field "$input" session_id) || session=
 # touched file as an escape, and on Windows the root can be `C:\a` (#1601).
 hw_root=$(hw_slash "$(hw_resolve_root "$input")")
 touched=
+base=
 if [ -n "$session" ]; then
     touched=$(hw_touched_file "$session") || touched=
+    base=$(hw_base_file "$session") || base=
 fi
 
 # The advisory needs no record of the session and no member of the payload,
 # so no exit comes before it.
-advisory=$(hw_review_advisory "$touched") || advisory=
+advisory=$(hw_review_advisory "$touched" "$base") || advisory=
 
 # End the turn, with the advisory where there is one. The person reads it.
 hw_end_turn() {

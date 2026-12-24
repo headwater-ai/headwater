@@ -2080,3 +2080,178 @@ fn a_path_given_whole_still_gives_its_words_to_the_identifier_step() {
         identified_by_the_task(&surface.route(value, Budget::default()))
     );
 }
+
+/// A document that names the exact path of a file that is gone still answers
+/// a query about that path (#2652), and every other dead edge answers nothing.
+///
+/// The tree holds six decisions. One names `src/gone.rs` and
+/// `./src/spelled.rs`, and neither file is there. One holds a list with a
+/// dead member. One holds a pattern that matches nothing. One holds a pattern
+/// that matches a file, and a file that is there under another spelling. The
+/// last names `src/gone.rs` too, as a second
+/// document over one path, and one more names a path that is gone under a
+/// relation that admits a document too.
+/// [HW-DR-0074](../../../../docs/decisions/0074-a-code-path-anchor-is-a-pattern-over-the-tree-and-it-binds-when-the-pattern-matches-at-least-one-entry.md):
+/// "A list with one dead member binds nothing", and a bound anchor answers by
+/// its patterns, as it did.
+#[test]
+fn a_document_that_names_a_path_that_is_gone_answers_for_that_path_alone() {
+    let dir = Scratch(std::env::temp_dir().join(format!(
+        "headwater-query-gone-path-{}-{:?}",
+        std::process::id(),
+        std::thread::current().id()
+    )));
+    let decisions = dir.join("query/decisions");
+    std::fs::create_dir_all(&decisions).expect("the temporary tree");
+    std::fs::create_dir_all(dir.join("src/here")).expect("the source tree");
+    std::fs::write(dir.join("src/kept.rs"), "fn kept() {}\n").expect("a file");
+    std::fs::write(dir.join("src/here/a.rs"), "fn a() {}\n").expect("a file");
+    std::fs::write(dir.join("src/spelled_here.rs"), "fn s() {}\n").expect("a file");
+    let under = |relation: &str, name: &str, id: &str, governs: &str| {
+        std::fs::write(
+            decisions.join(name),
+            format!(
+                "---\nid: {id}\nstatus: current\nstatus_since: 2026-02-01\nsummary: the {id} \
+                 record\nprovenance:\n  warrant: accepted\n  accepted_by: the fixture tree\n\
+                 relations:\n  {relation}:\n{governs}---\n\n# {id}\n\nA decision.\n"
+            ),
+        )
+        .expect("a record");
+    };
+    let document = |name: &str, id: &str, governs: &str| under("governs", name, id, governs);
+    document(
+        "gone.md",
+        "DR-T-0001",
+        "    - src/gone.rs\n    - ./src/spelled.rs\n",
+    );
+    document("list.md", "DR-T-0002", "    - [src/kept.rs, src/dead.rs]\n");
+    document("wild.md", "DR-T-0003", "    - empty/**\n");
+    // `?` is a wildcard of one character, and no file matches this one.
+    document("mark.md", "DR-T-0007", "    - src/gon?.rs\n");
+    document(
+        "bound.md",
+        "DR-T-0004",
+        "    - src/here/**\n    - src/here/../spelled_here.rs\n",
+    );
+    document("also.md", "DR-T-0005", "    - src/gone.rs\n");
+    // A relation that governs and that admits a document too. No resolver
+    // answered alone for its dead target, so the edge is unbound for another
+    // reason, and only the reason of a resolver answers a path.
+    under("covers", "mixed.md", "DR-T-0006", "    - src/mixed.rs\n");
+
+    let corpus = Corpus::new(dir.to_path_buf(), "query");
+    let source = std::fs::read_to_string(fixtures_dir().join("query.taxonomy.yml"))
+        .expect("the fixture taxonomy");
+    let source = source.replacen(
+        "\nrelations:\n",
+        "\nrelations:\n  covers:\n    family: governance\n    from: [governed_document]\n    \
+         to:   [governed_document, code_path]\n",
+        1,
+    );
+    let root = headwater_yaml::load(&source)
+        .expect("the taxonomy parses")
+        .value
+        .as_map()
+        .expect("a mapping")
+        .clone();
+    let built = Built::over(&corpus, &root);
+    let surface = built.surface();
+    let governing = |path: &str| -> Vec<String> {
+        surface
+            .governing_docs_for_path(path)
+            .into_iter()
+            .map(|pointer| pointer.path)
+            .collect()
+    };
+    let gone = "query/decisions/gone.md".to_string();
+    let also = "query/decisions/also.md".to_string();
+
+    // The edge is still unbound: the answer is no binding.
+    let unbound = built
+        .graph
+        .edges
+        .iter()
+        .filter(|edge| !edge.is_bound())
+        .count();
+    assert_eq!(
+        unbound, 7,
+        "four paths that are gone, the list and the two patterns"
+    );
+    let mixed = built
+        .graph
+        .edges
+        .iter()
+        .find(|edge| edge.raw_target == "src/mixed.rs")
+        .expect("the edge of the mixed relation");
+    assert!(
+        matches!(
+            mixed.target,
+            headwater_graph::Target::Unbound(headwater_graph::Unbound::NoSuchTarget { .. })
+        ),
+        "{:?}",
+        mixed.target
+    );
+    assert!(governing("src/mixed.rs").is_empty());
+
+    // The exact path, and each document that names it.
+    assert_eq!(governing("src/gone.rs"), vec![also.clone(), gone.clone()]);
+    // The path as the resolver normalizes what the author wrote.
+    assert_eq!(governing("src/spelled.rs"), vec![gone.clone()]);
+
+    // A dead member of a list, and the member of that list that matches.
+    assert!(governing("src/dead.rs").is_empty());
+    assert!(governing("src/kept.rs").is_empty());
+    // A dead pattern: a path that it would admit, and its own text.
+    assert!(governing("empty/a.rs").is_empty());
+    assert!(governing("empty/**").is_empty());
+    // A dead pattern with `?` answers nothing for its own text either.
+    assert!(governing("src/gon?.rs").is_empty());
+    // A bound anchor answers by its pattern, and never for its raw text.
+    assert_eq!(
+        governing("src/here/a.rs"),
+        vec!["query/decisions/bound.md".to_string()]
+    );
+    // A bound edge whose author wrote another spelling answers for the path
+    // that the resolver made of it, as before.
+    assert_eq!(
+        governing("src/spelled_here.rs"),
+        vec!["query/decisions/bound.md".to_string()]
+    );
+    // A path that is gone and that no document names.
+    assert!(governing("src/gone.rs.bak").is_empty());
+    assert!(governing("src").is_empty());
+
+    // The route reads the same edge: the path is an anchor, the pointer says
+    // so, and an edge that binds nothing is never a suspect one.
+    let absent = |_: &str| headwater_query::Entry::Absent;
+    let unlinked = |_: &str| None;
+    let route_of = |task: &str, paths: &[&str]| {
+        let paths: Vec<String> = paths.iter().map(|path| path.to_string()).collect();
+        surface.route_paths(task, &paths, Budget::default(), &absent, &unlinked)
+    };
+    let route = route_of("", &["src/gone.rs"]);
+    assert_eq!(route.anchors, vec!["src/gone.rs".to_string()]);
+    assert_eq!(paths_of(&route), vec![also.as_str(), gone.as_str()]);
+    assert_eq!(route.evidence.len(), 2);
+    for evidence in &route.evidence {
+        match evidence {
+            headwater_query::Evidence::Named { anchors, suspect } => {
+                assert_eq!(anchors, &vec!["src/gone.rs".to_string()]);
+                assert!(suspect.is_empty(), "{suspect:?}");
+            }
+            other => panic!("the pointer is by anchor: {other:?}"),
+        }
+    }
+    // A word of a task names the path too, without the period of its sentence.
+    let route = route_of("remove src/gone.rs.", &[]);
+    assert_eq!(route.anchors, vec!["src/gone.rs".to_string()]);
+    assert!(paths_of(&route).contains(&gone.as_str()));
+    // Neither reading makes an anchor of a path that only a dead list or a
+    // dead pattern names.
+    for path in ["src/dead.rs", "src/kept.rs", "empty/a.rs", "empty/**"] {
+        let route = route_of("", &[path]);
+        assert!(route.anchors.is_empty(), "{path}: {:?}", route.anchors);
+        let route = route_of(&format!("remove {path}."), &[]);
+        assert!(route.anchors.is_empty(), "{path}: {:?}", route.anchors);
+    }
+}
