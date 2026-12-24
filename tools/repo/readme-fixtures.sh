@@ -7027,6 +7027,8 @@ sed "s/README\.md's 'Install'/README.md's 'Obtaining a named version'/" "$named_
 same "  an action whose error message names the heading of 2026-12-23 is red" \
     "the README has no \`## Obtaining a named version\` heading" \
     "$(named_section_judge "$scratch/order/action.yml" "$readme")"
+named_upkeep="$root/integrations/headwater-upkeep/action.yml"
+same "  the error message of the headwater-upkeep action names a section the page has" "" "$(named_section_judge "$named_upkeep" "$readme")"
 sed "s/the README's \*Install\* section/the README/" "$named_doc" >"$scratch/order/tutorial-none.md"
 same "  a tutorial document that names no section is red" \
     "no sentence names a section of the README" \
