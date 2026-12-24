@@ -6805,9 +6805,14 @@ echo "the page states the problem before an install route or a status"
 #   - THE DECISIVE CASE: the `## ` headings of the page are these five, in this
 #     order, and no heading, no fence and no blockquote line stands above
 #     `## What problem this solves`. A fence is an install route or a command,
-#     and the Status section is the one blockquote of the page.
+#     and the Status section is the one blockquote of the page. Above the
+#     problem, a heading is a line of any level from `# ` to `###### `, a fence
+#     opens with three backticks or three tildes after any indent, a `<pre`
+#     line is read as a block of commands, and a blockquote line may be
+#     indented.
 #   - the one line that opens `**Start here: ` stands below
-#     `## The three commitments` and above `## Install`.
+#     `## The three commitments` and above `## Install`, and the page has one
+#     such line and no second.
 #
 # A `## ` line inside a fence is text and not a heading. The judge is provoked
 # on scratch copies of the page itself, so a rewrite of a section cannot make a
@@ -6818,7 +6823,7 @@ order_want='## What problem this solves|## The three commitments|## Install|## S
 # when it holds it.
 order_judge() {
     awk -v want="$order_want" '
-        /^```/ { if (!problem && !fence_at) fence_at = NR; fence = !fence; next }
+        /^[ \t]*(```|~~~)/ { if (!problem && !fence_at) fence_at = NR; fence = !fence; next }
         fence { next }
         /^## / {
             got = got (n++ ? "|" : "") $0
@@ -6827,14 +6832,17 @@ order_judge() {
             else if (!problem) above = above NR ": `" $0 "` stands above `## What problem this solves`\n"
             next
         }
-        /^>/ && !problem && !quote_at { quote_at = NR }
-        /^\*\*Start here: / { start = NR }
+        /^#+ / && !problem { above = above NR ": `" $0 "` stands above `## What problem this solves`\n"; next }
+        /^[ \t]*<pre/ && !problem && !pre_at { pre_at = NR }
+        /^[ \t]*>/ && !problem && !quote_at { quote_at = NR }
+        /^\*\*Start here: / { start = NR; starts++ }
         END {
             if (!problem) {
                 print "no `## What problem this solves` heading, so nothing is known to stand below it"
             } else {
                 printf "%s", above
                 if (fence_at) print fence_at ": a fence stands above `## What problem this solves`"
+                if (pre_at) print pre_at ": a `<pre>` block stands above `## What problem this solves`"
                 if (quote_at) print quote_at ": a blockquote line stands above `## What problem this solves`"
             }
             if (got != want) print "the `## ` headings are `" got "`, not `" want "`"
@@ -6843,6 +6851,7 @@ order_judge() {
             if (!start) print "no line opens `**Start here: `"
             else if (!(start > c && start < i))
                 print start ": the Start here line does not stand below `## The three commitments` and above `## Install`"
+            if (starts > 1) print starts " lines open `**Start here: `, and the page has one"
         }
     ' "$1"
 }
@@ -6945,6 +6954,37 @@ same "  a Start here line below the install section is red" \
 } >"$scratch/order/in-fence.md"
 same "  a \`## \` line inside a fence is not a heading" "" "$(order_judge "$scratch/order/in-fence.md")"
 
+# The shapes that the first cut of the judge passed by (#2620, from the verify
+# of 2026-12-24). Each plant stands above the problem heading of the real page.
+# order_plant NAME LINE... — the page with the lines planted above the problem.
+order_plant() {
+    _plant="$scratch/order/$1.md"
+    shift
+    printf '%s\n' "$@" '' >"$scratch/order/plant.lines"
+    awk -v f="$scratch/order/plant.lines" '/^## What problem this solves$/ { while ((getline l < f) > 0) print l } { print }' "$readme" >"$_plant"
+    order_judge "$_plant"
+}
+same "  a second Start here line above the problem is red, with the first in its place" \
+    "2 lines open \`**Start here: \`, and the page has one" \
+    "$(order_plant second-start '**Start here: [Another page](https://example.invalid/)**')"
+same "  a fence of three tildes above the problem is red" \
+    "$order_problem: a fence$order_above" "$(order_plant tilde '~~~' 'headwater check' '~~~')"
+same "  a fence indented two spaces above the problem is red" \
+    "$order_problem: a fence$order_above" "$(order_plant indented-fence '  ```' '  headwater check' '  ```')"
+same "  a heading of another level above the problem is red, at level three and at level one" \
+    "$order_problem: \`### Install\`$order_above
+$((order_problem + 2)): \`# Install\`$order_above" \
+    "$(order_plant levels '### Install' '' '# Install')"
+same "  an indented blockquote line above the problem is red" \
+    "$order_problem: a blockquote line$order_above" "$(order_plant indented-quote ' > The engine runs.')"
+same "  a <pre> block above the problem is red" \
+    "$order_problem: a \`<pre>\` block$order_above" "$(order_plant pre '<pre>' 'headwater check' '</pre>')"
+{
+    cat "$readme"
+    printf '%s\n' '' '### A note' '' '~~~' '## Not a heading' '~~~' '' '<pre>headwater check</pre>'
+} >"$scratch/order/below.md"
+same "  below the problem, a level-three heading, a tilde fence and a <pre> block pass" "" "$(order_judge "$scratch/order/below.md")"
+
 # The tutorial names the install section of this page by its heading, in the
 # document and in the page of the site that is built from it by hand. A rename
 # of the heading that leaves either copy behind sends a reader to a section the
@@ -6955,8 +6995,9 @@ same "  a \`## \` line inside a fence is not a heading" "" "$(order_judge "$scra
 # in `the README's *<name>* section`, the same words with `<em>`, or
 # `README.md's '<name>'`, where the README has no `## <name>` heading. The
 # last shape is the error message of `integrations/headwater-check/action.yml`,
-# which sends an adopter on a runner with no archive to the install section. A FILE that names no section is refused
-# too, because a judge with nothing to read passes everything.
+# which sends an adopter on a runner with no archive to the install section.
+# A FILE that names no section is refused too, because a judge with nothing to
+# read passes everything. A FILE that names two sections has both judged.
 named_section_judge() {
     _names=$(sed -e 's|</*em>|*|g' -e "s/README\.md's '\([^']*\)'/the README's *\1* section/g" "$1" | grep -o "the README's \*[^*]*\* section" | sed -e "s/^the README's \*//" -e 's/\* section$//' | sort -u)
     if [ -z "$_names" ]; then
@@ -6990,6 +7031,85 @@ sed "s/the README's \*Install\* section/the README/" "$named_doc" >"$scratch/ord
 same "  a tutorial document that names no section is red" \
     "no sentence names a section of the README" \
     "$(named_section_judge "$scratch/order/tutorial-none.md" "$readme")"
+sed "s/the README's \*Install\* section describes it\./& Then read the README's *Releases* section./" "$named_doc" >"$scratch/order/tutorial-two.md"
+same "  a tutorial document that names Install and then a section the page does not have is red" \
+    "the README has no \`## Releases\` heading" \
+    "$(named_section_judge "$scratch/order/tutorial-two.md" "$readme")"
+
+# The count of steps on the Start here line is the count in the summary of the
+# tutorial, which is the one place the tutorial states it.
+#
+# steps_judge README TUTORIAL — nothing when the two state one count.
+steps_judge() {
+    _readme_steps=$(grep '^\*\*Start here: ' "$1" | grep -oiE '[a-z]+ steps' | head -n 1 | tr 'A-Z' 'a-z')
+    _tutorial_steps=$(grep '^summary: ' "$2" | grep -oiE '[a-z]+ steps' | head -n 1 | tr 'A-Z' 'a-z')
+    [ -n "$_readme_steps" ] && [ "$_readme_steps" = "$_tutorial_steps" ] ||
+        echo "the Start here line says \`$_readme_steps\`, and the summary of the tutorial says \`$_tutorial_steps\`"
+}
+same "  the Start here line and the summary of the tutorial state one count of steps" "" "$(steps_judge "$readme" "$named_doc")"
+sed 's/^\(\*\*Start here: .*\)Fourteen steps/\1Twelve steps/' "$readme" >"$scratch/order/twelve.md"
+same "  a Start here line that says twelve steps is red" \
+    "the Start here line says \`twelve steps\`, and the summary of the tutorial says \`fourteen steps\`" \
+    "$(steps_judge "$scratch/order/twelve.md" "$named_doc")"
+sed 's/^\(summary: .*\)fourteen steps/\1fifteen steps/' "$named_doc" >"$scratch/order/fifteen.md"
+same "  a tutorial whose summary says fifteen steps is red" \
+    "the Start here line says \`fourteen steps\`, and the summary of the tutorial says \`fifteen steps\`" \
+    "$(steps_judge "$readme" "$scratch/order/fifteen.md")"
+sed -e 's/^\(\*\*Start here: .*\)Fourteen steps and about/\1About/' "$readme" >"$scratch/order/no-steps.md"
+sed 's/^\(summary: .*\)fourteen steps/\1a few commands/' "$named_doc" >"$scratch/order/no-steps-tutorial.md"
+same "  a page and a tutorial that both state no count are red, not equal" \
+    "the Start here line says \`\`, and the summary of the tutorial says \`\`" \
+    "$(steps_judge "$scratch/order/no-steps.md" "$scratch/order/no-steps-tutorial.md")"
+
+# The Status blockquote counts the kinds of task in words: how many were
+# measured, how many gained, how many lost and how many showed no effect. Case
+# 5f reads `<n> of <m>` and no word, so these four are held here against the
+# Summary section of the evaluation that the blockquote links first.
+#
+# status_counts_judge README EVALUATION — one line for each count that the two
+# do not state alike, or that either does not state.
+status_counts_judge() {
+    _status=$(status_lines "$1" | tr 'A-Z' 'a-z')
+    _summary=$(awk '/^## Summary[ \t]*$/ { s = 1; next } s && /^## / { exit } s' "$2" | tr 'A-Z' 'a-z')
+    status_count measured 's/.*across the \([a-z]*\) kinds of task.*/\1/p' 's/.*each of the \([a-z]*\) actions.*/\1/p'
+    status_count gained 's/.*helped on \([a-z]*\) kinds.*/\1/p' 's/^- \([a-z]*\) actions* gained.*/\1/p'
+    status_count lost 's/.*it hurt on \([a-z]*\),.*/\1/p' 's/^- \([a-z]*\) actions* lost.*/\1/p'
+    status_count 'no effect' 's/.*on \([a-z]*\) it made no difference.*/\1/p' 's/^- \([a-z]*\) actions* showed no detectable effect.*/\1/p'
+}
+
+# status_count LABEL STATUS-SED SUMMARY-SED — the one comparison, over the two
+# texts that status_counts_judge read.
+status_count() {
+    _said=$(printf '%s\n' "$_status" | sed -n "$2" | head -n 1)
+    _measured=$(printf '%s\n' "$_summary" | sed -n "$3" | head -n 1)
+    [ -n "$_said" ] && [ "$_said" = "$_measured" ] ||
+        echo "$1: Status says \`$_said\`, and the summary of the evaluation says \`$_measured\`"
+}
+
+counts_eval=$(status_evaluations "$readme" | head -n 1)
+same "  Status counts the kinds of task as the summary of the evaluation does" "" "$(status_counts_judge "$readme" "$counts_eval")"
+sed -e '/^> /s/across the eleven kinds of task/across the twelve kinds of task/' \
+    -e '/^> /s/helped on two kinds/helped on three kinds/' \
+    -e '/^> /s/It hurt on one,/It hurt on two,/' \
+    -e '/^> /s/On seven it made no difference/On six it made no difference/' "$readme" >"$scratch/order/counts.md"
+same "  a Status with each of the four counts changed is red on each" \
+    "measured: Status says \`twelve\`, and the summary of the evaluation says \`eleven\`
+gained: Status says \`three\`, and the summary of the evaluation says \`two\`
+lost: Status says \`two\`, and the summary of the evaluation says \`one\`
+no effect: Status says \`six\`, and the summary of the evaluation says \`seven\`" \
+    "$(status_counts_judge "$scratch/order/counts.md" "$counts_eval")"
+sed 's/^- Two actions gained/- Three actions gained/' "$counts_eval" >"$scratch/order/evaluation.md"
+same "  an evaluation whose summary says three actions gained is red" \
+    "gained: Status says \`two\`, and the summary of the evaluation says \`three\`" \
+    "$(status_counts_judge "$readme" "$scratch/order/evaluation.md")"
+sed '/^> /s/helped on two kinds/helped two kinds/' "$readme" >"$scratch/order/counts-none.md"
+same "  a Status that no longer states a count in the words the judge reads is red" \
+    "gained: Status says \`\`, and the summary of the evaluation says \`two\`" \
+    "$(status_counts_judge "$scratch/order/counts-none.md" "$counts_eval")"
+grep -v '^- Two actions gained' "$counts_eval" >"$scratch/order/evaluation-none.md"
+same "  a count that neither the Status nor the evaluation states is red, not equal" \
+    "gained: Status says \`\`, and the summary of the evaluation says \`\`" \
+    "$(status_counts_judge "$scratch/order/counts-none.md" "$scratch/order/evaluation-none.md")"
 
 echo
 echo "$passed passed, $failed failed"
