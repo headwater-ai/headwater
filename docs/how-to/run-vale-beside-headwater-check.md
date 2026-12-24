@@ -38,7 +38,7 @@ The surface of Headwater does not list `vale` and `sha256sum` as programs of an 
 
 The table shows each prose rule that `headwater check` has. Do not write a Vale rule for a row that the engine holds. Two tools that report one defect give you two lists to keep the same.
 
-The rows are not all on in each corpus. The `voice.forbidden_construction` row runs on a kind that names a voice regime, for example the `decision` kind of the standard package. Each `language` row runs only on a kind that binds a language regime whose `controlled` value is not `none`. The standard package declares `controlled: none` and binds no such regime, so a corpus with an empty overlay gets no finding from those six rows. The paragraphs after the table show the lines that turn them on.
+The rows are not all on in each corpus. The `voice.forbidden_construction` row runs on a kind that names a voice regime, for example the `decision` kind of the standard package. Each `language` row runs only on a kind that binds a language regime, and the rows do not all need the same thing from that regime. The four `language.controlled.not_met` rows need a `controlled` value that is not `none`. The `retired_terms` row needs only a regime that has a `retired_terms` list. The `source_form` row needs only a regime that sets `source_form`. A corpus on the standard package with an empty overlay gets no finding from those six rows. The paragraphs after the table show the lines that turn them on.
 
 | What the tool reads | The rule of `headwater check` | Vale |
 |---|---|---|
@@ -70,9 +70,11 @@ Then run `headwater taxonomy resolve`, because `headwater check` reads the lock 
 
 A word list belongs in `retired_terms` of that regime, and never in a Vale rule. The engine reads `retired_terms` from your lock, so each finding has a rule, a severity and a place in the reports of `headwater check`. A word list in a Vale rule has none of these. When your overlay binds no language regime, bind one, and do not move the word list to Vale.
 
+A word list does not make you take the other rows. When you want the word list alone, write `controlled: none` in the block and remove the `source_form` line. The regime then reports a retired term and nothing else.
+
 The one rule of this guide finds a sentence such as "The file is read by the engine." The sentence names the engine, so the remedy is a rewrite: "The engine reads the file." The rule does not report a passive verb whose sentence names no agent.
 
-The rule is a pattern, and it does not find each passive that names an agent. It reads the word after "by". It reports when that word is an article or one of a short list of determiners. It also reports when that word starts with a capital letter, a code span or a link. So it reports "sent by the server", and it does not report "sent by our server" or "rejected by alice". It also leaves out a list of participles that are frequently not passive verbs, such as "sorted" and "followed".
+The rule is a pattern, and it does not find each passive that names an agent. It reads the word after "by". It reports when that word is an article or one of a short list of determiners. It also reports when that word starts with a capital letter. So it reports "sent by the server", and it does not report "sent by our server" or "rejected by alice". It does not report an agent that is a code span, because the configuration tells Vale not to read code spans. It reads the text of a link as it reads other words, so a link is not an agent unless its text starts in one of those ways. It also leaves out a list of participles that are frequently not passive verbs, such as "sorted" and "followed".
 
 ## Steps
 
