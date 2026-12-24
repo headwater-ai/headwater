@@ -568,9 +568,20 @@ printf '\nThe behaviour of this sentence is deliberately wrong.\n' >> "$scratch/
 # The opening word of the location line, at its indent of two. In the band when
 # it reaches the width without passing it: a five-character severity then cannot
 # join it, and 74 is the width less that severity and its space.
+#
+# The line is selected by the rule of its finding and not by its place in the
+# report. The first line that names the document belongs to whichever finding
+# sorts first, and a new rule put a warning at `:25:818` ahead of this one: the
+# case then measured an 82-column word of a finding it never made. So the awk
+# keeps the location line of this document, and prints its width only when the
+# rule line under it is the spelling rule. A bare severity word between the two
+# is the defect itself, and it is passed over so that the judges below name it.
 opening=$(cd "$scratch" && ./engine/target/release/headwater check --root . 2>/dev/null \
-    | grep -F "$boundary" | grep -v '^  input ' | head -1 \
-    | awk '{print 2 + length($1)}')
+    | awk -v b="$boundary:" '
+        index($1, b) == 1 { loc = $1; next }
+        loc != "" && NF == 1 { next }
+        loc != "" && index($0, "language.controlled.not_met") { print 2 + length(loc); exit }
+        { loc = "" }')
 [ -n "$opening" ] || opening=0
 band=no
 [ "$opening" -gt 74 ] && [ "$opening" -le 80 ] && band=yes
