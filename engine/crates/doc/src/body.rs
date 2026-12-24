@@ -409,17 +409,29 @@ pub struct Defined {
 /// A later parse reads a text that the source does not hold, so it can read
 /// as a definition a line that the source reads as text. Two tests refuse
 /// such a line. Its label must be one the first parse reported, compared as
-/// that parse compares labels. And nothing that the first parse read may
-/// start inside it: no block, no link, no text, no code and no HTML. A
-/// refused line of a known label is written as spaces for the next parse, as
-/// a definition is, so that it does not hide a definition under it.
+/// that parse compares labels. And it may share no byte with anything that
+/// the first parse read, except a block quote, a list and a list item, which
+/// can hold a definition: no paragraph, no link, no text, no code and no HTML.
+/// A code span or an HTML tag can open on one line and hold the next, so the
+/// test reads the whole range of each and not where it starts. A refused line
+/// of a known label is written as spaces for the next parse, as a definition
+/// is, so that it does not hide a definition under it.
 pub fn definitions(body: &str) -> Vec<Defined> {
     let mended = fences_mended(body);
     let mut parser = Parser::new_ext(&mended, options()).into_offset_iter();
-    // Where each thing the first parse read starts: a block, a link, text,
-    // code and HTML. A definition is none of them, and none starts inside
-    // one.
-    let read: Vec<usize> = parser.by_ref().map(|(_, range)| range.start).collect();
+    // The range of each thing the first parse read that cannot hold a
+    // definition: a paragraph, a link, text, code and HTML. A block quote, a
+    // list and a list item can hold one.
+    let read: Vec<std::ops::Range<usize>> = parser
+        .by_ref()
+        .filter(|(event, _)| {
+            !matches!(
+                event,
+                Event::Start(Tag::BlockQuote(_) | Tag::List(_) | Tag::Item) | Event::End(_)
+            )
+        })
+        .map(|(_, range)| range)
+        .collect();
     let known = parser.reference_definitions();
     let defined = |label: &str, range: &std::ops::Range<usize>, destination: &str| Defined {
         range: range.clone(),
@@ -459,7 +471,11 @@ pub fn definitions(body: &str) -> Vec<Defined> {
         all.extend(
             later
                 .into_iter()
-                .filter(|later| !read.iter().any(|text| later.range.contains(text))),
+                .filter(|later| {
+                    !read
+                        .iter()
+                        .any(|read| read.start < later.range.end && later.range.start < read.end)
+                }),
         );
     }
     all.sort_by_key(|defined| defined.range.start);

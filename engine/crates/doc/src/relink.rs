@@ -1398,6 +1398,17 @@ mod tests {
                 "[a]: c.md\n    foo [x][a]\n[a]: d.md\n\n[a]: e.md",
                 "[a]: up/c.md\n    foo [x](up/c.md)\n[a](up/c.md): d.md\n\n[a]: up/e.md",
             ),
+            // A later definition with text of a paragraph, and then a setext
+            // heading, directly under it: the definition is no byte of
+            // either, and it is rewritten.
+            (
+                "One [r].\n\n[r]: c.md\nfirst\n\n[r]: d.md\nafter [r]",
+                "One [r](up/c.md).\n\n[r]: up/c.md\nfirst\n\n[r]: up/d.md\nafter [r](up/c.md)",
+            ),
+            (
+                "[r]: c.md\n\n[r]: d.md\nTitle\n=====\n\n- [r]: e.md\n  item",
+                "[r]: up/c.md\n\n[r]: up/d.md\nTitle\n=====\n\n- [r]: up/e.md\n  item",
+            ),
             // The third line is inside a code span, and then inside an HTML
             // tag, of the paragraph that the second line opens. Nothing of
             // the source starts on it, and it is still not a definition.
