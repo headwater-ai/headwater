@@ -340,8 +340,9 @@ pub struct Body {
     /// Each reference definition the parse read, in the order they stand,
     /// whether a link uses it or not. A writer that copies a stretch of the
     /// body without its definitions removes these ranges (#2552). A second
-    /// definition of a label that is already defined is not one: CommonMark
-    /// takes the first, and the parse reports that one alone.
+    /// definition of a label that is already defined is in the list too.
+    /// CommonMark takes the first and no link uses the second, and it is
+    /// still a line that defines a label for any file it is copied into.
     pub definitions: Vec<Span>,
 }
 
@@ -382,6 +383,50 @@ impl Body {
 /// that already parsed.
 fn options() -> Options {
     Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH
+}
+
+/// The range of each reference definition of `text`, in the order they stand,
+/// where `first` holds the ranges that one parse of it reports.
+///
+/// A parse reports one definition for each label, the first, and reads past
+/// any later definition of that label without a word. So this parses the
+/// text again with each known definition written as spaces: the next
+/// definition of each label is then the first, and the parse reports it. It
+/// stops at the parse that reports none. A text with no definition is not
+/// parsed again, and a text with definitions and no repeat is parsed once
+/// more. Sixteen rounds bound a text that repeats one label without end.
+fn every_definition(
+    text: &str,
+    first: impl Iterator<Item = std::ops::Range<usize>>,
+) -> Vec<std::ops::Range<usize>> {
+    let mut all: Vec<std::ops::Range<usize>> = first.collect();
+    let mut found = all.clone();
+    let mut bytes = text.as_bytes().to_vec();
+    for _ in 0..16 {
+        if found.is_empty() {
+            break;
+        }
+        for range in &found {
+            for byte in bytes.get_mut(range.clone()).into_iter().flatten() {
+                if !matches!(*byte, b'\n' | b'\r') {
+                    *byte = b' ';
+                }
+            }
+        }
+        // Each range is whole characters, so the bytes are still UTF-8.
+        let Ok(blanked) = std::str::from_utf8(&bytes) else {
+            break;
+        };
+        found = Parser::new_ext(blanked, options())
+            .reference_definitions()
+            .iter()
+            .map(|(_, definition)| definition.span.clone())
+            .filter(|range| !all.contains(range))
+            .collect();
+        all.extend(found.iter().cloned());
+    }
+    all.sort_by_key(|range| range.start);
+    all
 }
 
 /// The body with each tab that ends a fence-only line turned into a space.
@@ -505,11 +550,10 @@ pub fn scan(source: &str, body: &str, offset: usize) -> Body {
             .find(|(known, _)| *known == label)
             .map(|(_, range)| span_of(range.clone()))
     };
-    out.definitions = definitions
-        .iter()
-        .map(|(_, range)| span_of(range.clone()))
+    out.definitions = every_definition(&mended, definitions.iter().map(|(_, range)| range.clone()))
+        .into_iter()
+        .map(span_of)
         .collect();
-    out.definitions.sort_by_key(|span| span.start.offset);
     for (event, range) in parser {
         match event {
             Event::Start(tag) => match tag {

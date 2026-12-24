@@ -960,6 +960,51 @@ fn two_bodies_that_define_one_label_each_link_their_own_destination() {
     );
 }
 
+/// A reference link in a row of a table keeps its row where the title of its
+/// definition holds a `|` or runs over two lines, and a label that the body
+/// defines twice leaves neither definition in the region. Left there, the
+/// second would make a link of the author's own `[r]` outside the region.
+#[test]
+fn a_reference_link_in_a_table_keeps_its_row_and_a_repeated_label_leaves_no_definition() {
+    let extra = "\n\n| A | B |\n|---|---|\n| [x][r] | two |\n| [y][s] | four |\n\n[r]: notes/pump.md \"Pump | Docs\"\n[R]: ./other.md\n[s]: notes/pump.md\n  \"Pump\n  docs\"";
+    let root = root("table", &empty(), true, extra);
+    std::fs::create_dir_all(root.at.join(NOTE).parent().expect("it has a parent"))
+        .expect("the directory is made");
+    write(&root, NOTE, "# The pump\n\nA note.\n");
+    // The author's own text names the label and defines nothing.
+    let authored = read(&root, SPEC).replace(
+        "The widget is a small pump.",
+        "The widget [r] is a small pump.",
+    );
+    write(&root, SPEC, &authored);
+    let generated = root.run(&["generate"]);
+    assert_eq!(generated.code, Some(0), "{}", text(&generated));
+    let filled = read(&root, SPEC);
+    let region = region_of(&filled);
+    for row in [
+        "\n| [x](../requirements/notes/pump.md \"Pump \\| Docs\") | two |\n",
+        "\n| [y](../requirements/notes/pump.md \"Pump docs\") | four |\n",
+    ] {
+        assert!(region.contains(row), "{row}\n{region}");
+    }
+    for label in ["[r]:", "[R]:", "[s]:"] {
+        assert!(
+            !region
+                .lines()
+                .any(|line| line.trim_start().starts_with(label)),
+            "no line of the region defines `{label}`\n{region}"
+        );
+    }
+    assert!(!region.contains("other.md"), "{region}");
+    assert_eq!(
+        outside(&filled),
+        outside(&authored),
+        "the author's `[r]` is as written"
+    );
+    let held = root.run(&["generate", "--check"]);
+    assert_eq!(held.code, Some(0), "{}", text(&held));
+}
+
 /// A region marker is not a suppression directive, whether a declaration
 /// names its region or not.
 #[test]

@@ -64,6 +64,9 @@ struct Found {
     form: LinkForm,
     image: bool,
     definition: Definition,
+    /// Whether the link stands in a cell of a pipe table, where a `|` that
+    /// the rewrite writes is written `\\|`. [`Links::copied`] reads it.
+    cell: bool,
 }
 
 /// The links of a text, with the range of each one in it, and each `href` of
@@ -73,9 +76,10 @@ struct Found {
 pub struct Links {
     links: Vec<Found>,
     hrefs: Vec<Result<Href, Range<usize>>>,
-    /// Each range of the text that [`Links::rewritten`] removes: the reference
-    /// definitions of a text that [`Links::copied`] read.
-    removed: Vec<Range<usize>>,
+    /// Each range of the text that [`Links::rewritten`] removes, and what it
+    /// writes there: the reference definitions of a text that
+    /// [`Links::copied`] read.
+    removed: Vec<(Range<usize>, String)>,
 }
 
 impl Links {
@@ -93,6 +97,7 @@ impl Links {
                     destination: link.destination.clone(),
                     form: link.form,
                     image: link.image,
+                    cell: false,
                     definition: Definition::Unread(
                         link.definition
                             .map(|span| span.start.offset..span.end.offset),
@@ -179,6 +184,19 @@ impl Links {
     pub fn copied(body: &Body, source: &str, opens: usize, part: Range<usize>) -> Option<Links> {
         let text = source.get(part.clone())?;
         let mut links = Links::within(body, text, opens + part.start);
+        let starts = opens + part.start;
+        // A link in a cell of a pipe table: a title or a destination that
+        // arrives from a definition can hold a `|`, which would end the cell.
+        let cells: Vec<Range<usize>> = body
+            .blocks
+            .iter()
+            .filter(|block| block.kind == BlockKind::TableCell)
+            .map(|block| block.span.start.offset..block.span.end.offset)
+            .collect();
+        for link in &mut links.links {
+            let at = starts + link.range.start;
+            link.cell = cells.iter().any(|cell| cell.start <= at && at < cell.end);
+        }
         for link in &mut links.links {
             let referenced = matches!(
                 link.form,
@@ -192,13 +210,11 @@ impl Links {
             }
             let title = at
                 .as_ref()
-                .and_then(|at| source.get(at.start.checked_sub(opens)?..at.end.checked_sub(opens)?))
-                .and_then(defined)
-                .map(|(_, _, title)| title.to_string())
+                .and_then(|at| Some(at.start.checked_sub(opens)?..at.end.checked_sub(opens)?))
+                .map(|at| carried_title(source, at))
                 .unwrap_or_default();
             link.definition = Definition::Outside(title);
         }
-        let starts = opens + part.start;
         let definitions = body.definitions.iter().filter_map(|span| {
             let from = span.start.offset.checked_sub(starts)?;
             let to = span.end.offset.checked_sub(starts)?;
@@ -331,9 +347,12 @@ impl Links {
             removed: self
                 .removed
                 .iter()
-                .map(|removed| match removed.is_empty() {
-                    true => range(removed),
-                    false => to(removed.start)..to(removed.end - 1) + 1,
+                .map(|(removed, written)| {
+                    let moved = match removed.is_empty() {
+                        true => range(removed),
+                        false => to(removed.start)..to(removed.end - 1) + 1,
+                    };
+                    (moved, written.clone())
                 })
                 .collect(),
         }
@@ -361,7 +380,7 @@ impl Links {
         cell: bool,
         reach: impl Fn(&str) -> Reach,
     ) -> (String, Vec<Left>) {
-        let piped = |written: String| match cell {
+        let piped = |written: String, in_cell: bool| match cell || in_cell {
             true => written.replace('|', "\\|"),
             false => written,
         };
@@ -414,7 +433,7 @@ impl Links {
             };
             match breaks {
                 true => left.push(shown),
-                false => edits.push((href.range.clone(), piped(destination), shown)),
+                false => edits.push((href.range.clone(), piped(destination, false), shown)),
             }
         }
         for link in &self.links {
@@ -460,7 +479,11 @@ impl Links {
                     // Several links can share one definition.
                     Some((token, _)) if !defined_at.insert(token.start) => {}
                     Some((token, angled)) => {
-                        edits.push((token, piped(spelled(&destination, angled)), shown));
+                        edits.push((
+                            token,
+                            piped(spelled(&destination, angled), link.cell),
+                            shown,
+                        ));
                     }
                     None => left.push(shown),
                 }
@@ -477,13 +500,13 @@ impl Links {
             match rewrite(raw, link, &destination, &title) {
                 Some((within, replacement)) => edits.push((
                     range.start + within.start..range.start + within.end,
-                    piped(replacement),
+                    piped(replacement, link.cell),
                     shown,
                 )),
                 None => left.push(shown),
             }
         }
-        for range in &self.removed {
+        for (range, written) in &self.removed {
             let shown = Left {
                 at: range.start,
                 shown: text[range.clone()]
@@ -494,7 +517,7 @@ impl Links {
                     .to_string(),
                 destination: None,
             };
-            edits.push((range.clone(), String::new(), shown));
+            edits.push((range.clone(), written.clone(), shown));
         }
         // Two edits meet only where a reference link is written whole, and an
         // edit inside it is left as written and named.
@@ -515,8 +538,69 @@ impl Links {
     }
 }
 
+/// The title of the definition at `at` of `source`, as a link on one line
+/// writes it, or nothing where the definition has none.
+///
+/// A title can run over several lines, and a definition in a block quote
+/// carries the `>` of the quote at the start of each of them. A link in a
+/// heading or in a row of a table ends at a line end, and a `>` inside a
+/// title is text. So each line loses the marks of the quote, and the lines
+/// are joined with one space. A title that does not then open and close with
+/// its own quotes is not carried, which is what a copy wrote before #2552.
+fn carried_title(source: &str, at: Range<usize>) -> String {
+    let Some((_, _, title)) = source.get(at.clone()).and_then(defined) else {
+        return String::new();
+    };
+    let before = &source[..at.start];
+    let prefix = &before[before.rfind('\n').map_or(0, |found| found + 1)..];
+    let depth = prefix.matches('>').count();
+    let unquoted = |line: &str| {
+        let mut line = line.trim();
+        for _ in 0..depth {
+            match line.strip_prefix('>') {
+                Some(rest) => line = rest.trim_start(),
+                None => break,
+            }
+        }
+        line.to_string()
+    };
+    let lines: Vec<String> = title.lines().map(unquoted).collect();
+    let joined = lines.join(" ");
+    let closes = match joined.chars().next() {
+        Some('"') => '"',
+        Some('\'') => '\'',
+        Some('(') => ')',
+        _ => return String::new(),
+    };
+    match joined.len() > 1 && joined.ends_with(closes) {
+        true => joined,
+        false => String::new(),
+    }
+}
+
+/// Whether `line` opens an item of a list: a bullet or a number, and then
+/// white space or the end of the line.
+fn opens_an_item(line: &str) -> bool {
+    let line = line.trim_start();
+    let rest = match line.strip_prefix(['-', '*', '+']) {
+        Some(rest) => rest,
+        None => {
+            let digits = line.bytes().take_while(u8::is_ascii_digit).count();
+            match (1..=9).contains(&digits) {
+                true => match line[digits..].strip_prefix(['.', ')']) {
+                    Some(rest) => rest,
+                    None => return false,
+                },
+                false => return false,
+            }
+        }
+    };
+    rest.is_empty() || rest.starts_with([' ', '\t', '\r', '\n'])
+}
+
 /// What a copy removes of `text` for the reference definitions at
-/// `definitions`, each a range of `text`, in the order they stand.
+/// `definitions`, each a range of `text`, in the order they stand, and what
+/// it writes in place of each.
 ///
 /// A definition that is alone on its lines goes with those lines and their
 /// line ends. Where a blank line or the start of the text stands before such
@@ -525,7 +609,17 @@ impl Links {
 /// where the source held a definition between two, and it does not end in
 /// one. A definition that shares a line with other bytes, such as the `>` of
 /// a block quote, loses its own bytes alone.
-fn removals(text: &str, definitions: impl Iterator<Item = Range<usize>>) -> Vec<Range<usize>> {
+///
+/// A definition at the left margin ends a list. Where the line before the
+/// run is part of a list and the line after it opens an item or is indented
+/// as code, the two would join once the definition is gone: two lists would
+/// be one, and the code would be a paragraph of the last item. There the run
+/// becomes the line `<!-- -->`, an HTML comment that holds nothing, which
+/// ends the list as the definition did.
+fn removals(
+    text: &str,
+    definitions: impl Iterator<Item = Range<usize>>,
+) -> Vec<(Range<usize>, String)> {
     // The end of the line that holds `at`, after its line end.
     let line_end = |at: usize| {
         text[at..]
@@ -533,7 +627,9 @@ fn removals(text: &str, definitions: impl Iterator<Item = Range<usize>>) -> Vec<
             .map_or(text.len(), |found| at + found + 1)
     };
     let blank = |range: Range<usize>| text[range].trim().is_empty();
-    let mut out: Vec<(Range<usize>, bool)> = Vec::new();
+    // Each run: its range, whether it is whole lines, and whether its first
+    // definition stands at the left margin.
+    let mut out: Vec<(Range<usize>, bool, bool)> = Vec::new();
     for found in definitions {
         let Some(written) = text.get(found.clone()) else {
             continue;
@@ -547,11 +643,12 @@ fn removals(text: &str, definitions: impl Iterator<Item = Range<usize>>) -> Vec<
             false => found.start..end,
         };
         match out.last_mut() {
-            Some((last, true)) if whole && last.end >= range.start => last.end = range.end,
-            _ => out.push((range, whole)),
+            Some((last, true, _)) if whole && last.end >= range.start => last.end = range.end,
+            _ => out.push((range, whole, from == found.start)),
         }
     }
-    for (range, whole) in &mut out {
+    let mut separators = vec![String::new(); out.len()];
+    for ((range, whole, margin), separator) in out.iter_mut().zip(&mut separators) {
         if !*whole {
             continue;
         }
@@ -559,21 +656,50 @@ fn removals(text: &str, definitions: impl Iterator<Item = Range<usize>>) -> Vec<
         let opens = before
             .strip_suffix('\n')
             .is_none_or(|lines| blank(lines.rfind('\n').map_or(0, |at| at + 1)..lines.len()));
+        let line_break = match text[range.clone()].contains("\r\n") {
+            true => "\r\n",
+            false => "\n",
+        };
         while opens && range.end < text.len() && blank(range.end..line_end(range.end)) {
             range.end = line_end(range.end);
         }
         if range.end == text.len() {
-            range.start = before.trim_end().len();
+            continue;
+        }
+        // The line of text before the run and the one after it.
+        let above = before.trim_end().lines().next_back().unwrap_or("");
+        let below = &text[range.end..line_end(range.end)];
+        let listed = opens_an_item(above) || above.starts_with([' ', '\t']);
+        let joins = opens_an_item(below) || below.starts_with("    ") || below.starts_with('\t');
+        if *margin && opens && listed && joins {
+            *separator = format!("<!-- -->{line_break}{line_break}");
         }
     }
-    // A run at the end reaches back over white space that the run before it
-    // already took.
+    // A run of whole lines that reaches the end takes the white space before
+    // it, and then each run of whole lines that this leaves at the end does
+    // the same. So a copy that ends in two runs ends where its text ends.
+    let mut runs: Vec<(Range<usize>, bool, String)> = out
+        .into_iter()
+        .zip(separators)
+        .map(|((range, whole, _), separator)| (range, whole, separator))
+        .collect();
+    let mut end = text.len();
+    for (range, whole, separator) in runs.iter_mut().rev() {
+        if !*whole || range.end < end {
+            break;
+        }
+        range.end = range.end.max(end);
+        range.start = text[..range.start].trim_end().len();
+        separator.clear();
+        end = range.start;
+    }
+    // Two runs that now meet or cross are cut where the first one ends.
     let mut taken = 0;
-    out.into_iter()
-        .map(|(range, _)| {
-            let range = range.start.max(taken)..range.end;
+    runs.into_iter()
+        .map(|(range, _, separator)| {
+            let range = range.start.max(taken).min(range.end)..range.end;
             taken = range.end;
-            range
+            (range, separator)
         })
         .collect()
 }
@@ -1047,6 +1173,26 @@ mod tests {
                 "One [r] [s].\n\n[r]: c.md\n> [s]: d.md",
                 "One [r](up/c.md) [s](up/d.md).\n\n> ",
             ),
+            // Between two lists, and between a list and indented code, the
+            // definition ended the list, and a comment that holds nothing
+            // ends it in the copy.
+            (
+                "1. a [r]\n\n[r]: c.md\n\n1. again",
+                "1. a [r](up/c.md)\n\n<!-- -->\n\n1. again",
+            ),
+            (
+                "- a\n  more\n\n[r]: c.md\n[s]: d.md\n\n    code",
+                "- a\n  more\n\n<!-- -->\n\n    code",
+            ),
+            (
+                "- a\r\n\r\n[r]: c.md\r\n\r\n- b",
+                "- a\r\n\r\n<!-- -->\r\n\r\n- b",
+            ),
+            // A definition inside an item of the list ends nothing, and a
+            // paragraph before the definition is no list.
+            ("- a\n\n  [r]: c.md\n\n- b", "- a\n\n- b"),
+            ("One.\n\n[r]: c.md\n\n- b", "One.\n\n- b"),
+            ("- a\n\n[r]: c.md\n\nTwo.", "- a\n\nTwo."),
             // A line in a fence is code and not a definition.
             ("One.\n\n```\n[r]: c.md\n```", "One.\n\n```\n[r]: c.md\n```"),
         ] {
@@ -1132,16 +1278,70 @@ mod tests {
         );
     }
 
-    /// The parse reports the first definition of a label and no other, so a
-    /// second one stays in the copy. No link of the copy uses it, because each
-    /// is inline. HW-DR-0181 records this limit.
+    /// A second definition of a label goes with the first (#2552), whatever
+    /// the case of its label. Left in a copy, it would be the first definition
+    /// of that label in the file the copy lands in.
     #[test]
-    fn a_second_definition_of_one_label_stays_in_a_copy() {
-        let source = "One [r].\n\n[r]: c.md\n\n[r]: d.md";
-        assert_eq!(
-            copied(source, source),
-            ("One [r](up/c.md).\n\n[r]: d.md".to_string(), Vec::new())
-        );
+    fn each_definition_of_one_label_is_removed_from_a_copy() {
+        for (source, expected) in [
+            ("One [r].\n\n[r]: c.md\n\n[r]: d.md", "One [r](up/c.md)."),
+            (
+                "One [r].\n\n[r]: c.md\n[R]: d.md\n[r]: e.md\n\nTwo.",
+                "One [r](up/c.md).\n\nTwo.",
+            ),
+            (
+                "[R]: d.md\n\nOne [r].\n\n> [r]: c.md\n\nTwo.",
+                "One [r](up/d.md).\n\n> \n\nTwo.",
+            ),
+        ] {
+            assert_eq!(
+                copied(source, source),
+                (expected.to_string(), Vec::new()),
+                "{source:?}"
+            );
+        }
+    }
+
+    /// A title or a destination that arrives from a definition is written for
+    /// the place its link stands in. In a cell of a table a `|` is escaped. A
+    /// title over two lines is written on one, so a row and a heading do not
+    /// end inside it. A definition in a block quote leaves the marks of the
+    /// quote out of the title.
+    #[test]
+    fn a_title_from_a_definition_is_written_for_a_cell_a_heading_and_a_quote() {
+        for (source, part, expected) in [
+            (
+                "| A | B |\n|---|---|\n| [x][r] | two |\n\n[r]: c.md \"Pump | Docs\"\n",
+                "| A | B |\n|---|---|\n| [x][r] | two |",
+                "| A | B |\n|---|---|\n| [x](up/c.md \"Pump \\| Docs\") | two |",
+            ),
+            (
+                "| A | B |\n|---|---|\n| [x][r] [y](e\\|f.md) | two |\n\nOut [x][r].\n\n[r]: https://x.example/?q=a|b\n",
+                "| A | B |\n|---|---|\n| [x][r] [y](e\\|f.md) | two |\n\nOut [x][r].",
+                "| A | B |\n|---|---|\n| [x](https://x.example/?q=a\\|b) [y](up/e\\|f.md) | two |\n\nOut [x](https://x.example/?q=a|b).",
+            ),
+            (
+                "# Head [x][r]\n\n| A |\n|---|\n| [x][r] |\n\n[r]: c.md\n  \"Pump\n  docs\"\n",
+                "# Head [x][r]\n\n| A |\n|---|\n| [x][r] |",
+                "# Head [x](up/c.md \"Pump docs\")\n\n| A |\n|---|\n| [x](up/c.md \"Pump docs\") |",
+            ),
+            (
+                "One [y][s].\n\n> [s]: c.md\n> \"T\n> U\"\n\nTwo.",
+                "One [y][s].",
+                "One [y](up/c.md \"T U\").",
+            ),
+            (
+                "One [y][s] and [z][t].\n\n> > [s]: c.md '> T'\n> > [t]: d.md\n> > (a\n> > b)\n\nTwo.",
+                "One [y][s] and [z][t].",
+                "One [y](up/c.md '> T') and [z](up/d.md (a b)).",
+            ),
+        ] {
+            assert_eq!(
+                copied(source, part),
+                (expected.to_string(), Vec::new()),
+                "{source:?}"
+            );
+        }
     }
 
     /// In a table row a `|` of a new destination is escaped, one the row
