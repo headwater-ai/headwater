@@ -378,6 +378,7 @@ fn held(
         sites: Vec::new(),
         engine: None,
         descriptor_committed: true,
+        delivered: Vec::new(),
     };
     let at = crate::spelling::slash(recipe.at.strip_prefix(root).unwrap_or(&recipe.at));
     derive(

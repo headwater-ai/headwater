@@ -58,6 +58,7 @@ mod consumer_surface;
 mod corpora;
 mod corpus_roots;
 mod declared_namespace;
+mod delivered_rule;
 mod default_kind;
 mod descriptor_committed;
 mod diff;
