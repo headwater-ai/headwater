@@ -2,7 +2,7 @@
 //! The merge driver as a verb of the binary, run by git over a tree that holds
 //! no file of this repository.
 //!
-//! # What this target holds, and why it is not a case of `census`
+//! # What this file holds, and why it is not a case of `census`
 //!
 //! `engine/crates/census/tests/merge_driver.rs` holds `.githooks/merge-regenerate`,
 //! which is a script of this repository and which no adopter receives.

@@ -2,7 +2,7 @@
 //! `headwater conformance`'s `lock.current`, held against the verb that decides
 //! the same question.
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! [#648](https://github.com/headwater-ai/headwater/issues/648). `lock.current`
 //! read the source digests the lock records and re-hashed the files on disk
@@ -30,7 +30,7 @@
 //! put the resolver in both of its states. Two verbs that both answered "fine"
 //! to everything would satisfy correspondence and fail that.
 //!
-//! **Two rows hold a ruling and are the reason this target is a gate rather
+//! **Two rows hold a ruling and are the reason this file is a gate rather
 //! than a record.** `a_lock_whose_founding_record_was_deleted_by_hand_is_a_gap_to_both_verbs`
 //! reddens on the reading that shipped before #648.
 //! `an_adoption_block_hand_edited_into_another_form_is_a_gap_to_both_verbs`
@@ -52,7 +52,7 @@
 //! ends the run and prints no `lock.current` line, exactly as it does for a
 //! digest that does not verify. Both verbs refuse the tree loudly and neither
 //! reports a verdict about it, so there is nothing for the table to hold. It is
-//! named here because it reads at a glance like the case this target exists for
+//! named here because it reads at a glance like the case this file exists for
 //! — a lock the resolver refuses — and it is the opposite of it.
 
 use crate::common;
@@ -99,7 +99,7 @@ impl Pair {
         }
     }
 
-    /// The one assertion this target makes.
+    /// The one assertion this file makes.
     fn corresponds(&self, label: &str) -> &Pair {
         match self.resolves {
             true => assert_eq!(
@@ -224,7 +224,7 @@ fn a_re_resolved_lock_with_no_founding_left_is_current_to_both_verbs() {
 /// about the taxonomy moved, so the reading of the rule's own sentence — "the
 /// lock is what the sources resolve to" — argues met. `taxonomy resolve --check`
 /// exits 1 on the file, so correspondence argues gap. It is a gap. The whole
-/// point of the change this target came with is that the two verbs stop
+/// point of the change this file came with is that the two verbs stop
 /// disagreeing, and a met here would leave the same contradiction #648 is about
 /// standing in a second place: an adopter told they are current, and refused by
 /// their commit gate one command later.

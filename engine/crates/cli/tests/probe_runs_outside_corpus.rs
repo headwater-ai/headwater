@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! This repository's probe transcripts are outside its corpus (#2227).
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! `docs/probe-runs/` holds about 60 MB of recorded sessions, each typed
 //! `probe_transcript`. Every verb that walked the corpus read, hashed and parsed

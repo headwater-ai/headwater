@@ -2,7 +2,7 @@
 //! What `check --strict` makes of a lock that its sources no longer resolve to
 //! (#1975).
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! `headwater check` takes its taxonomy from `.headwater/taxonomy.lock` alone.
 //! An edit to `.headwater/overlay.yml`, to a vendored package file, or to the

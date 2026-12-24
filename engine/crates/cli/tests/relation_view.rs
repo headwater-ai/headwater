@@ -2,7 +2,7 @@
 //! The `relation_view` projection over the worked corpus of the
 //! `requirement-verification` library entry (#2018, HW-DR-0114).
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! A traceability matrix that lists only the requirements something verifies
 //! reads as complete and is not. The worked corpus holds `SCR-REQ-0002`, which

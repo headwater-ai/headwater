@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! `taxonomy diff`, over two published versions of one package.
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! A diff between two releases of one taxonomy has one failure mode that a
 //! green run hides completely: **it fires on every version bump**. Two publishes
@@ -41,11 +41,11 @@ use std::path::PathBuf;
 use crate::common;
 use common::{Ran, Root};
 
-/// The two edits only this target makes to a root.
+/// The two edits only this file makes to a root.
 ///
 /// [`Root`] itself is in `common`, because `conformance_lock.rs` runs over the
 /// same one. These two are about publishing a second version of the package,
-/// which is a question this target asks and that one does not.
+/// which is a question this file asks and that one does not.
 impl Root {
     /// Publish the package as it stands, into a directory named for the release.
     fn publish(&self, name: &str) -> PathBuf {
@@ -65,7 +65,7 @@ impl Root {
     /// in the manifest and again at the root of its taxonomy source, and this
     /// moved only the manifest until
     /// [#212](https://github.com/headwater-ai/headwater/issues/212) gave the two
-    /// a reader. Every case in this target therefore published a package that
+    /// a reader. Every case in this file therefore published a package that
     /// stated two versions of itself, which is the defect the issue is about,
     /// standing inside the harness written to test the verb that ships it. The
     /// sibling helper in `migration.rs` moved both from the day it was written.

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! A bundle holds no `override` and no `remove` (#2342).
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! [Distribution and federation](../../../../docs/spec/distribution-and-federation.md#publishing)
 //! states the rule, and until #2342 no part of the engine read it. A package

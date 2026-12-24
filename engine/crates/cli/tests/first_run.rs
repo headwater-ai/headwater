@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The setup advice, followed as printed, reaches a passing check.
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! [#2391] was an adopter on a fresh tree who did what each message said. `check`
 //! said `init` and then `resolve`. `init` wrote `version: 0.0.0` and named two
@@ -19,7 +19,7 @@
 //! one step twice.
 //!
 //! The steps name the address and the digest of the last released
-//! `headwater/standard`. This target replaces those two words alone, with an
+//! `headwater/standard`. This file replaces those two words alone, with an
 //! artifact it publishes from the maintained source and serves on 127.0.0.1,
 //! because the suite reaches no other host. Every other word runs as printed.
 //!

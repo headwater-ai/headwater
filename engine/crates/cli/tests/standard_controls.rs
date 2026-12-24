@@ -6,7 +6,7 @@
 //! names it, and nothing tied a new rule to its control. So
 //! `lifecycle.state.not_set_by_edge` landed with #1198 and reached no
 //! obligation, and only a reader of the printed register saw it, and twelve
-//! rules had done the same by the time HW-OBL-0170 counted them. This target
+//! rules had done the same by the time HW-OBL-0170 counted them. This file
 //! copies the maintained package into a root, runs `headwater check` over it
 //! and reads the register block. The first case below fails on every rule that
 //! reaches no single obligation and names each one, so a new rule that ships

@@ -3,7 +3,7 @@
 //! one test that matters: put in the overlay unchanged, it resolves and it
 //! types the documents it read.
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! [Distribution and federation](../../../../docs/spec/distribution-and-federation.md) and HW-DR-0012 say one read of a tree gives three artifacts: an
 //! overlay, a report of what no proposed shelf or kind explains, and the
@@ -14,7 +14,8 @@
 //! fragment and asks the engine what each document became.
 //!
 //! The setup copies the shape of `tests/init.rs` rather than importing it,
-//! because one test target cannot name another's helpers.
+//! because one test target cannot name another's helpers, and each test file
+//! was a target of its own when this one was written (#2637).
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};

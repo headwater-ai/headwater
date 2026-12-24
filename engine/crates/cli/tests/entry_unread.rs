@@ -5,7 +5,7 @@
 //! or a socket, a directory the walk could not read, and a corpus root that is
 //! not there (#1737, the adopter's R23, HW-DR-0168).
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! Each of those entries was a census row and no finding, so a strict run
 //! exited 0 over a corpus whose documents had not been read at all. The rule
@@ -122,7 +122,7 @@ impl Root {
         std::fs::write(to, text).expect("the file writes");
     }
 
-    /// One of the defects this target names, made at `path`.
+    /// One of the defects this file names, made at `path`.
     fn make(&self, defect: Defect, path: &str) {
         let to = self.at.join(path);
         std::fs::create_dir_all(to.parent().expect("it has a parent"))

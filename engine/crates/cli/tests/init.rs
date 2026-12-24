@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //! What `headwater init` writes, byte for byte.
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
-//! `headwater init` writes two files, and until this target no test of this
+//! `headwater init` writes two files, and until this file no test of this
 //! workspace read one byte of either. One `match` arm of the verb emits two
 //! messages under one condition: the comment it writes above `version: 0.0.0`,
 //! and the line it prints in its report. #276 found those two drifted apart —
@@ -18,7 +18,7 @@
 //! is about a sixteen-step tutorial rather than about `init`. Its own comment
 //! named #174 as the missing test's home, and #174 is closed.
 //!
-//! This target is a characterization of the verb rather than a statement of
+//! This file is a characterization of the verb rather than a statement of
 //! what the verb should write. It passed on the day it was written, against an
 //! unmodified `init`. Its value is that the bytes now have a reader.
 //!
@@ -39,7 +39,7 @@
 //! splices the reader's edit in at exactly that offset. Holding it here makes
 //! a break point at `init`, which is where it belongs.
 //!
-//! # One oddity this target pins rather than repairs
+//! # One oddity this file pins rather than repairs
 //!
 //! The declaration carries one comment at column zero — `# A bundle is an
 //! optional part of the package` — where every comment around it carries two
@@ -104,7 +104,7 @@ const DECLARATION_TAIL: &str = r"# A bundle is an optional part of the package, 
 ///
 /// The value is the caret range of the engine that ran `init`, so it is built
 /// from the engine version constant rather than written here: a literal would fail
-/// this target on the next release for a reason that is not a defect.
+/// this file on the next release for a reason that is not a defect.
 fn engine_line() -> String {
     let (major, minor, _) =
         headwater_resolve::release::Version::read(headwater_resolve::release::ENGINE)
@@ -229,7 +229,7 @@ impl Root {
     ///
     /// The manifest alone is the whole of the package-present arm, because
     /// `find_version` reads `package.yml` and opens nothing else. Copying the
-    /// real one rather than writing a stand-in is what couples this target to
+    /// real one rather than writing a stand-in is what couples this file to
     /// the version the repository actually ships.
     fn with_package(label: &str) -> Root {
         let root = Root::over(label);
@@ -481,7 +481,7 @@ fn the_last_line_of_the_overlay_is_the_line_the_tutorial_replaces() {
 ///
 /// # Why this case exists
 ///
-/// Every other case in this target asserts that the declaration *says*
+/// Every other case in this file asserts that the declaration *says*
 /// something. None of them runs a command it names, so the comment `init`
 /// writes was a claim about this engine sitting in a string literal, checked
 /// only against a copy of itself in this file. [#641] is what that costs: the

@@ -3,7 +3,7 @@
 //! whose `id` a person wrote by hand owes a claim file, and
 //! `headwater check --fix` writes it.
 //!
-//! # What this target holds
+//! # What this file holds
 //!
 //! The guide for an existing tree tells an adopter what the first check
 //! reports after an `id` goes into each page, which command writes the claims,

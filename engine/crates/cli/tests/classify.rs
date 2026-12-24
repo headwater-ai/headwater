@@ -2,7 +2,7 @@
 //! [#319](https://github.com/headwater-ai/headwater/issues/319): one matcher
 //! decides an exclusion, for a path that exists and for a path that does not.
 //!
-//! # The defect this target is written against
+//! # The defect this file is written against
 //!
 //! `.claude/hooks/write.sh` used to answer "does the corpus claim this path"
 //! with a matcher of its own: it read `.headwater/corpus.json` and tested each
@@ -17,7 +17,7 @@
 //! the path is four segments against a three-segment pattern with no `**`, and
 //! `Corpus::classify` reports it as corpus content rather than excluded.
 //!
-//! This target builds a corpus that declares exactly that pattern and asks
+//! This file builds a corpus that declares exactly that pattern and asks
 //! `headwater explain` about a path with no file behind it, on both sides of
 //! the divergence. A second matcher, reintroduced anywhere on the path from
 //! `.claude/hooks/write.sh` to the walk, answers the first case wrong.

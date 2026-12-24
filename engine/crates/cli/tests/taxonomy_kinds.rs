@@ -2,7 +2,7 @@
 //! `taxonomy kinds`, the kinds a resolved taxonomy keeps, for an agent that is
 //! about to draft a document (#1580).
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! A description of the kinds written once, for this repository's taxonomy,
 //! reads true here and false in every repository whose taxonomy is a different

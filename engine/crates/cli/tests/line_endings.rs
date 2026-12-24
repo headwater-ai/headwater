@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The decisive fixture for line endings in a recorded digest (#2277, #2224).
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! A `governs` stamp, a lock source digest and a digest pin are each written
 //! in one clone and compared in another. Before #2277 each one hashed the

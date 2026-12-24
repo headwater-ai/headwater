@@ -2,7 +2,7 @@
 //! What `check --strict` makes of a document facet value that is not of the
 //! type its declaration states.
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! HW-OBL-0171 (#1492) measured that nothing read a document's facet value
 //! against the `type` of its declaration. `status_since: {from: x}` and

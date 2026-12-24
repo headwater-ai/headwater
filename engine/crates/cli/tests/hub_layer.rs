@@ -3,7 +3,7 @@
 //! and each repository pins the flattened package and writes one overlay
 //! (HW-DR-0145, #2338).
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! Before HW-DR-0145 an assembly overlay could only add a relation whose `from`
 //! and `to` kinds came from two selected bundles. An organization that wanted

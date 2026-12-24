@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The engine range a corpus asks for, read on every verb that reads it (#1600).
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! A corpus could not say which engine it needs. A gate run by an engine the
 //! corpus did not ask for passed or failed by accident, and nothing said which

@@ -2,7 +2,7 @@
 //! Two branches merged over a scratch copy of this repository, and every
 //! member of the derived population checked against what its shape promises.
 //!
-//! # What this target holds that no other one does
+//! # What this file holds that no other one does
 //!
 //! `merge_driver.rs` beside this file and `engine/crates/census/tests/merge_driver.rs`
 //! merge named paths: the lock, the descriptor, one shelf index, the capture-cost
@@ -13,7 +13,7 @@
 //! measurement recorded in `.gitattributes` asked that, once and by hand, over
 //! seven pairs ([#1112](https://github.com/headwater-ai/headwater/issues/1112)).
 //!
-//! This target asks it on every run, over every member that
+//! This file asks it on every run, over every member that
 //! [`headwater_census::derived::population`] computes for the scratch copy. It
 //! names no member and states no count of them, because a count stated by hand
 //! is the defect of #676. A member that a later change adds is provoked and

@@ -2,7 +2,7 @@
 //! What `headwater init --harness` writes, checks and removes when the
 //! repository names the one agent tool it uses (#2575).
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! The step wrote every skill twice, one copy for each directory a tool reads,
 //! and `--check` held both copies. A team that uses one tool could not leave

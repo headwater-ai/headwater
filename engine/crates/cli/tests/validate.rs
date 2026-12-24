@@ -2,7 +2,7 @@
 //! `taxonomy validate` and `taxonomy resolve`, over the record of what an
 //! overlay makes.
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! The record is a statement and never a refusal, and the difference between
 //! the two is one exit status. A wiring that printed the block and also failed

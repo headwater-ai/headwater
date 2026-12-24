@@ -2,14 +2,14 @@
 //! One organization taxonomy, published once by a hub and pinned by three
 //! consumers, with no composer between them.
 //!
-//! # What this target proves
+//! # What this file proves
 //!
 //! An adopter runs a hub repository that holds the organization's taxonomy and
 //! several repositories that use it. Today they keep a composer: a script that
 //! copies the hub's declarations into each repository's overlay, rewrites the
 //! namespace, moves folders and writes one exclusion for each vendored hub page.
 //! The goal of the shared-taxonomy epic is that the adopter can delete that
-//! script. This target is the proof, and it is what a verifier runs.
+//! script. This file is the proof, and it is what a verifier runs.
 //!
 //! The hub publishes an assembly over `headwater/standard` with
 //! `taxonomy publish --assembly`. Each consumer pins the flattened package by
@@ -36,7 +36,7 @@
 //!
 //! `D` also runs the blocks of the how-to
 //! `docs/how-to/share-one-organization-taxonomy-across-repositories-without-a-composer.md`
-//! as they are written, so that the guide and this target cannot drift apart.
+//! as they are written, so that the guide and this file cannot drift apart.
 //!
 //! # Where the hub's recipe lives
 //!
@@ -249,7 +249,7 @@ impl Hub {
     }
 
     /// The `package@version` pin of the vendored upstream, read from its
-    /// manifest so that a bump of the shipped package moves this target with it.
+    /// manifest so that a bump of the shipped package moves this file with it.
     fn upstream_pin(&self) -> String {
         let manifest = read(&self.upstream().join("package.yml"));
         let version = manifest
@@ -541,7 +541,7 @@ const CONSUMER_OVERRIDES: &[&str] = &[];
 /// line for a `domain` value and at most one kind with its one shelf, and no
 /// `override` outside [`CONSUMER_OVERRIDES`]. `declared` says that the
 /// declaration states the namespace, and then the overlay holds none. It reads the file line by line,
-/// which is enough for the overlays this target writes and makes no claim about
+/// which is enough for the overlays this file writes and makes no claim about
 /// YAML in general.
 fn assert_consumer_overlay(name: &str, text: &str, declared: bool) {
     let mut block = "";
@@ -1149,7 +1149,7 @@ fn a_hub_release_moves_only_the_version_and_digest_lines_of_a_consumer() {
 /// in a bundle can reach a consumer, and the hub's copy of upstream's bundles is
 /// byte for byte the shipped one, so the hub edited no bundle. No shelf path of
 /// the artifact and no hand-edited consumer file holds a `docs/*/` wildcard
-/// folder. Each consumer overlay this target writes is what an adopter writes.
+/// folder. Each consumer overlay this file writes is what an adopter writes.
 #[test]
 fn the_hub_ships_no_bundle_and_no_consumer_writes_a_wildcard_folder() {
     let hub = Hub::new("l4");
@@ -1445,7 +1445,7 @@ fn a_hub_and_three_consumers_pass_strict_with_no_composer_and_a_release_moves_on
 
 // ---------------------------------------------------------------------------
 // The guide. The decisive case runs the blocks of the how-to as they are
-// written, so that the guide and this target cannot drift apart.
+// written, so that the guide and this file cannot drift apart.
 // ---------------------------------------------------------------------------
 
 /// The how-to an adopter follows to share one taxonomy with no composer.

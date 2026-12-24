@@ -5,7 +5,7 @@
 //!
 //! The graph build counts the scope with nothing ignored, because [the check layer](../../../../docs/spec/check-layer.md)
 //! keeps git off the check loop, and the audit verb drops the ignored entries
-//! afterward. This target holds that second step through the binary, so a
+//! afterward. This file holds that second step through the binary, so a
 //! verb that stopped dropping them prints a different figure here.
 //!
 //! It also holds `taxonomy audit --json` to the text (#1573): the governed

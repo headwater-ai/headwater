@@ -2,7 +2,7 @@
 //! Which files the three link rules and the suppression directives read
 //! (#1983, HW-DR-0177).
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! The census parses the body of a file only where a front-matter block
 //! loads. The link binder and the directive reader then took every row that

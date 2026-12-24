@@ -2,7 +2,7 @@
 //! The hooks that `headwater init --harness` writes, run in a repository that
 //! is not this one.
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! [#1871]. The hooks lived only in the checkout of the repository that
 //! maintains the engine, and they found the engine under its `engine/`

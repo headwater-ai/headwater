@@ -2,7 +2,7 @@
 //! A corpus root is read in its normal form, and the repository root is a
 //! corpus root (#2528, #2252, HW-DR-0146).
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! An adopter whose documents sit beside the code declares `corpus.root: .`.
 //! On engine 0.17.0 the walk joined each name to the root as written, so every

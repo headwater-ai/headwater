@@ -2,7 +2,7 @@
 //! A shelf path that opens with `{root}` is read from the corpus root
 //! (#2340, HW-DR-0146).
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! An organization shares one taxonomy across several repositories, and each
 //! repository keeps its corpus in a different folder: `docs`, `docs/planner`,

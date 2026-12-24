@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The decisive fixture for `headwater observe` (#2024).
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! `headwater check` reads a `kind: verification` entry of
 //! `.headwater/observations.yml` and compares its `criterion_digest` with the

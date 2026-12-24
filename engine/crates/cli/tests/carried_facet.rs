@@ -2,7 +2,7 @@
 //! What the engine does with a facet in the role `carried`, a facet that only
 //! a person reads.
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! An adopter's decision records hold the options, the recommendation and the
 //! reviewer, and a person reads each one (#2108). The relevance canon refused

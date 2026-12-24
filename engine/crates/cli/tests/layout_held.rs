@@ -3,7 +3,7 @@
 //! shelf's layout writes, with and without a control that names
 //! `shelf.layout.not_met` (#2372, the adopter's R12).
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! A shelf `layout` named a file at birth, and no rule read it afterwards. A
 //! hand-made `acme-12-short.md`, an `acme-0093_Under_Score.md` and an

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The scratch repository that several targets run over, and the version pin
+//! The scratch repository that several test files run over, and the version pin
 //! they all take.
 //!
 //! `diff.rs` and `migration.rs` both build a scratch repository out of this
@@ -7,12 +7,12 @@
 //! a step from one package version to the next.
 //!
 //! [`Root`] moved here from `diff.rs` when `conformance_lock.rs` needed the
-//! same root. A second copy would be a second fixture, and two targets that
+//! same root. A second copy would be a second fixture, and two test files that
 //! disagreed about what the root declares would each be measuring their own.
 //!
-//! A target that includes this module is not obliged to use all of it —
+//! A test file that uses this module is not obliged to use all of it —
 //! `migration.rs` takes [`pin`] and builds its own root — so the module allows
-//! what it does not use rather than each target carrying a list of exemptions.
+//! what it does not use rather than each file carrying a list of exemptions.
 
 #![allow(dead_code)]
 

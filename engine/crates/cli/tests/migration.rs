@@ -2,10 +2,10 @@
 //! The migration payload, from the manifest key that declares it to the report
 //! that accounts it against a measured corpus.
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! A format with no caller is a schema that nobody has been forced to satisfy.
-//! Before this target `contents.migrations` was a key that `taxonomy publish`
+//! Before this file `contents.migrations` was a key that `taxonomy publish`
 //! read and dropped: seven hand-written wrong payloads all published with exit
 //! 0, digest and all, and a consumer would have fetched every one of them. So
 //! the cases below are a caller. `fixtures/migration/1-to-2.yml` is a committed

@@ -2,7 +2,7 @@
 //! The `agent_rules` projection over the Beacon corpus of the `standards-spec`
 //! library entry (#2089, HW-DR-0115).
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! A rule file is read by an agent harness that never runs Headwater, so the
 //! two things it must get right are the ones the harness reads by itself: the

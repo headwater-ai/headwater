@@ -3,7 +3,7 @@
 //! that ends in an explicit id answers to that id and to the anchor it had
 //! before (HW-DR-0167).
 //!
-//! # What this target holds
+//! # What this file holds
 //!
 //! Docusaurus serves `## Setup {#install}` at `#install`, and GitHub serves it
 //! at `#setup-install`. The engine gave it the second alone, so each working

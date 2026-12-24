@@ -2,7 +2,7 @@
 //! What `headwater init --harness` writes into a repository that is not this
 //! one, and what it refuses.
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! [#1578]. The skills and the maintainer agent that Headwater offers an agent
 //! lived only in the checkout of the repository that maintains the engine,

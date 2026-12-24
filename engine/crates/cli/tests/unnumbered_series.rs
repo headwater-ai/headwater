@@ -2,7 +2,7 @@
 //! What the specification series of headwater/standard 5.0.0 names a part,
 //! and what it requires of one.
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! Through 4.x the design-spec bundle laid out the `spec_series` shelf as
 //! `{sequence:02d}-{slug}.md` and required the `sequence` facet on every kind

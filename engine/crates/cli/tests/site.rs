@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! `headwater site`: a built site held against the corpus it was built from.
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! [#978](https://github.com/headwater-ai/headwater/issues/978). Nothing in
 //! the binary read a built site, so a page the navigation names and the build

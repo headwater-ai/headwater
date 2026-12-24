@@ -2,7 +2,7 @@
 //! What `taxonomy resolve` and `infer --write` do to the one authored block of
 //! the lock.
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! `.headwater/taxonomy.lock` is generated except for its `adoption` block,
 //! which an adopter writes and which moves a finding out of a strict run. The

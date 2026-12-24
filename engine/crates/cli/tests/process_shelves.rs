@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 //! What this repository's overlay declares for a process obligation record.
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! [#1286](https://github.com/headwater-ai/headwater/issues/1286) split the
 //! records about this repository's own tooling onto a process shelf,
 //! `docs/process/obligations/`, and HW-PD-0024 rules that a record keeps its
 //! identifier when it moves there. So the kind `process_obligation` binds the
 //! scheme its product kind binds, `obligation_record_id`, and requires the
-//! sections the product kind requires. Before this target, only the golden
+//! sections the product kind requires. Before this file, only the golden
 //! resolved taxonomy under `engine/crates/resolve/fixtures/` held either
 //! clause, and a golden file is re-recorded, not read. An overlay edit that
 //! dropped the scheme, or gave the process shelf a count of its own, or

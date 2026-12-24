@@ -2,7 +2,7 @@
 //! What `control.mechanism.unimplemented` says about a control a vendored
 //! package declares, and about one the adopter's overlay declares (#2228).
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! On 2026-12-03, engine v0.8.5 ran `headwater/standard` 5.4.0, 5.5.0 and
 //! 5.6.0. Each package added a control whose `check:` rule that engine did not

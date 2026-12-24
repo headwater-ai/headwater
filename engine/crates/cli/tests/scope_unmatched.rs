@@ -2,7 +2,7 @@
 //! What `check --strict` makes of a governed scope pattern that matches no
 //! entry of the tree (#2099).
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! `taxonomy validate` refuses a governed scope pattern that matches no entry
 //! of the tree beside the taxonomy (#951), and `headwater check` read the same
@@ -29,7 +29,7 @@
 //! root `check --strict` exits 0, so a case can read the exit status as the
 //! verdict of this rule alone. `common::Root` is not used: it copies the
 //! package source with no pin and a docs tree that fails strict on its own,
-//! for reasons this target is not about.
+//! for reasons this file is not about.
 
 use crate::common;
 

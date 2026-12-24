@@ -2,7 +2,7 @@
 //! What `check --strict` makes of a marked file that no projection declaration
 //! can write.
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! HW-OBL-0038: the census classifies a file as generated from its marker
 //! alone, and every rule leaves a generated file to `headwater generate

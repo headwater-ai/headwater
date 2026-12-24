@@ -3,7 +3,7 @@
 //! claims, with and without a control that names `census.document.untyped`
 //! (#2341, the adopter's R4).
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! The adopter's R3 reproduction: `corpus.root: docs/planner`, and a shelf
 //! written as `docs/proposals/**`, a path from the repository root that

@@ -2,7 +2,7 @@
 //! The corpus namespace that `.headwater/taxonomy.yml` states, and the
 //! top-level `x-` keys of that file, which belong to the adopter (#2579).
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! A repository that takes a flattened package from its organization has
 //! nothing of its own to declare but a prefix. It wrote an overlay file for

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! A marked file that no projection writes, told two states by two relations.
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! [#1137](https://github.com/headwater-ai/headwater/issues/1137):
 //! `lifecycle.state.set_twice` said "`headwater generate` writes `X` onto this

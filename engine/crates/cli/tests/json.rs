@@ -114,7 +114,7 @@ fn ran(arguments: &[&str]) -> Ran {
 
 /// A command line that only [`a_command_line_two_cases_ask_for_runs_once_in_a_process`]
 /// asks for, and how many times [`ran`] has started the binary for it. A count
-/// of this test target's own work, and nothing about the engine.
+/// of this test file's own work, and nothing about the engine.
 const SHARING_PROBE: &[&str] = &["route", "--json", "a task only the sharing case asks for"];
 static TEST_PROBE_STARTS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
@@ -122,7 +122,7 @@ static TEST_PROBE_STARTS: std::sync::atomic::AtomicUsize = std::sync::atomic::At
 /// line, however many cases ask for it (#2291).
 ///
 /// A whole-corpus run of the debug binary that `cargo test` builds takes 10 to
-/// 47 s, and the cases of this target asked for some lines three times. Two
+/// 47 s, and the cases of this file asked for some lines three times. Two
 /// threads that ask for one line wait on one run. A case whose property is two
 /// runs, such as two spellings of one target, calls [`ran`] instead.
 fn shared(arguments: &[&str]) -> Ran {
@@ -340,7 +340,7 @@ fn migrate_document() -> Ran {
 
 /// How many rows `documents()` has started a binary for in this process.
 ///
-/// A count of this test target's own work, read by
+/// A count of this test file's own work, read by
 /// [`a_command_line_two_cases_ask_for_runs_once_in_a_process`]. It says nothing
 /// about the engine.
 static TEST_DOCUMENT_ROWS_STARTED: std::sync::atomic::AtomicUsize =
