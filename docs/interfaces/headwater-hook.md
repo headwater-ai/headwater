@@ -107,7 +107,7 @@ Each entry is one line of `sh` that a harness runs. The six entries that call a 
 4. It runs `headwater hook <moment>`, and passes on the exit status 0 or 2 with the output.
 5. When there is no engine, or the engine gives another status, it prints the output of the next section and exits 0.
 
-**An engine that is older than this verb stops nothing.** Release 0.16.1 and each earlier release answer `hook` with exit status 1. Under the Copilot CLI, a hook that fails before an edit denies the edit. So the entry never passes that status on. The moments that ask about a path call `headwater route --path` ([#2649](https://github.com/headwater-ai/headwater/issues/2649)). Release 0.18.0 and each earlier release refuse that option. So where the `hw_engine` of [the extension](#the-extension-of-a-repository) finds such an engine, the read and write moments say nothing about the path, and the review prints no advisory. Each moment still blocks what it blocked before.
+**An engine that is older than this verb stops nothing.** Release 0.16.1 and each earlier release answer `hook` with exit status 1. Under the Copilot CLI, a hook that fails before an edit denies the edit. So the entry never passes that status on. The moments that ask about a path call `headwater route --path` ([#2649](https://github.com/headwater-ai/headwater/issues/2649)). Release 0.18.0 and each earlier release refuse that option. The `hw_engine` of [the extension](#the-extension-of-a-repository) can find such an engine. Then the read and write moments say nothing about the path, and the review prints no advisory. Each moment still blocks what it blocked before.
 
 ### The output with no engine
 
