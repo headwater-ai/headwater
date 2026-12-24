@@ -974,7 +974,9 @@ impl Surface<'_> {
 
     /// The anchors the task names. A path is read as written and, where it
     /// reaches its file through a symlink inside the root, as that file too
-    /// (#1433), and each reading that an edge reaches is an anchor.
+    /// (#1433), and each reading that an edge reaches is an anchor. An edge
+    /// reaches a path as [`Surface::anchor_reaches`] states, so the exact path
+    /// of a file that is gone is an anchor where an edge names it (#2652).
     ///
     /// The words of the task come first, each read through
     /// [`Surface::read_path`], and then each value of `paths` whole (#2649).
@@ -995,12 +997,7 @@ impl Surface<'_> {
                 if found.contains(&path) {
                     continue;
                 }
-                let reached = self
-                    .graph
-                    .edges
-                    .iter()
-                    .any(|edge| edge.target.reaches(&path));
-                if reached {
+                if self.anchor_reaches(&path) {
                     found.push(path);
                 }
             }
@@ -1016,7 +1013,9 @@ impl Surface<'_> {
     /// and `tools/hw-cargo's` names `tools/hw-cargo`. A glob edge admits the
     /// longer string too, and it used to win over the file on the tree
     /// (#953). Where no reading is on the tree, the first that an edge reaches
-    /// is the path. The MCP tool holds no tree, so it reads the edges alone.
+    /// is the path. An edge that names a path that is gone reaches that path
+    /// (#2652), so `src/gone.rs.` at the end of a sentence names `src/gone.rs`.
+    /// The MCP tool holds no tree, so it reads the edges alone.
     ///
     /// A word that no reading resolves names the path as written when nothing
     /// was taken off it, which is how a write of a new file is named. Where
@@ -1025,16 +1024,10 @@ impl Surface<'_> {
     /// than a missing one, because the route would propose an edge onto it.
     fn read_path(&self, word: &str, tree: &dyn Fn(&str) -> Entry) -> Option<String> {
         let readings = readings(word);
-        let reached = |path: &str| {
-            self.graph
-                .edges
-                .iter()
-                .any(|edge| edge.target.reaches(path))
-        };
         if let Some(found) = readings
             .iter()
             .find(|reading| tree(reading) != Entry::Absent)
-            .or_else(|| readings.iter().find(|reading| reached(reading)))
+            .or_else(|| readings.iter().find(|reading| self.anchor_reaches(reading)))
         {
             return Some(found.clone());
         }

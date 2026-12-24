@@ -601,6 +601,10 @@ fn touch_collect_removes_the_record_of_a_session_that_ended_as_the_script_did() 
             let record = root.join(".git/headwater-session").join(session);
             std::fs::create_dir_all(&record).expect("made");
             std::fs::write(record.join("touched"), "a\n").expect("writes");
+            // The base revision of the session, and that of a linked work
+            // tree, are files of the same directory (#2652).
+            std::fs::write(record.join("base"), "0\n").expect("writes");
+            std::fs::write(record.join("base.side"), "0\n").expect("writes");
         }
         let command = if script {
             "sh .claude/hooks/touch.sh collect"
@@ -1694,6 +1698,298 @@ fn a_committed_adopter(label: &str) -> Scratch {
     scratch
 }
 
+/// Run the `intent` entry for one prompt of `session`, with `words` as the
+/// prompt. It never blocks a prompt and it prints nothing on standard error.
+fn intent(root: &Path, session: &str, words: &str) -> Output {
+    let settings = new_settings(root);
+    let output = run_command(
+        root,
+        &command_of(&settings, "intent"),
+        &prompt(root, session, words),
+        &path_with_the_binary(),
+        &[],
+        &[],
+    );
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stdout));
+    assert!(output.stderr.is_empty(), "{}", text(&output.stderr));
+    output
+}
+
+/// The object name of the commit that `HEAD` names in `root`.
+fn head_of(root: &Path) -> String {
+    let output = std::process::Command::new("git")
+        .args(["rev-parse", "--verify", "HEAD"])
+        .current_dir(root)
+        .output()
+        .expect("git runs");
+    succeeded(&output, "git rev-parse HEAD");
+    text(&output.stdout).trim().to_string()
+}
+
+/// The decisive case of #2652. A session changes governed code through a shell
+/// command and commits it before the stop, so git reports no change against
+/// `HEAD` and no `touch` entry ran. The `intent` entry recorded the commit
+/// that `HEAD` named at the first prompt, the review reads the changed set
+/// against that commit, and it names the file with the document that governs
+/// it.
+#[test]
+fn the_review_names_a_governed_file_that_the_session_committed() {
+    let scratch = a_committed_adopter("review-committed");
+    let root = &scratch.0;
+    let wild = "docs/answers/wild.md";
+    let record = root.join(".git/headwater-session/told/base");
+    let before = head_of(root);
+
+    intent(root, "told", "what is next");
+    assert_eq!(
+        std::fs::read_to_string(&record).expect("the base is recorded"),
+        format!("{before}\n")
+    );
+
+    // A plain write, so no `touch` entry runs, and then a commit.
+    std::fs::write(root.join("lib/a.rs"), "fn a() { b() }\n").expect("writes");
+    commit(root);
+    assert_ne!(head_of(root), before);
+    let out = advisory(&review(root, "told", false), false);
+    assert!(out.contains(&format!("lib/a.rs — {wild}")), "{out}");
+    assert_eq!(out.matches(" — ").count(), 1, "{out}");
+
+    // A session with no record reads against `HEAD`, as before. So the line
+    // above came from the record and from nothing else.
+    silent(
+        &review(root, "untold", false),
+        "a session that recorded no base",
+    );
+    assert!(!root.join(".git/headwater-session/untold").exists());
+
+    // A later prompt of the session does not move the base.
+    intent(root, "told", "and then");
+    assert_eq!(
+        std::fs::read_to_string(&record).expect("reads"),
+        format!("{before}\n")
+    );
+    let out = advisory(&review(root, "told", false), false);
+    assert!(out.contains(&format!("lib/a.rs — {wild}")), "{out}");
+
+    // A record that names no commit of this repository says that nobody
+    // observed the start of the session. The review reads against `HEAD`
+    // then: it is silent, it exits 0 and it writes nothing on standard error.
+    // It never reads such a record as "nothing changed": a change that is
+    // not committed still gets its line, and the committed one gets none.
+    let short = &before[..12];
+    let upper = before.to_uppercase();
+    let padded = format!(" {before}");
+    // The name of a tree is an object of this repository and no commit. It
+    // is the tree of the base, so a diff against it would name `lib/a.rs`.
+    let tree = {
+        let output = std::process::Command::new("git")
+            .args(["rev-parse", "--verify", &format!("{before}^{{tree}}")])
+            .current_dir(root)
+            .output()
+            .expect("git runs");
+        succeeded(&output, "git rev-parse <base>^{tree}");
+        text(&output.stdout)
+    };
+    for (what, value) in [
+        ("an empty record", ""),
+        ("an empty line", "\n"),
+        (
+            "a commit that is not here",
+            "0123456789abcdef0123456789abcdef01234567\n",
+        ),
+        ("text that is no revision", "not a revision\n"),
+        ("the name of a ref", "HEAD\n"),
+        ("an expression over a ref", "HEAD~1\n"),
+        ("an option", "--cached\n"),
+        ("an abbreviated name", short),
+        ("a name in upper case", upper.as_str()),
+        ("a name after a space", padded.as_str()),
+        ("the name of a tree", tree.as_str()),
+    ] {
+        std::fs::write(&record, value).expect("writes");
+        silent(&review(root, "told", false), what);
+        std::fs::write(root.join("lib/b.rs"), "fn b() { a() }\n").expect("writes");
+        let out = advisory(&review(root, "told", false), false);
+        assert!(out.contains(&format!("lib/b.rs — {wild}")), "{what}: {out}");
+        assert_eq!(out.matches(" — ").count(), 1, "{what}: {out}");
+        restore(root);
+    }
+    // With no record at all the review is silent too, and it writes none.
+    std::fs::remove_file(&record).expect("removes");
+    silent(&review(root, "told", false), "a record that is gone");
+    assert!(!record.exists());
+    // The record as `intent` wrote it gives the line again. A record with no
+    // line end is read too.
+    for value in [format!("{before}\n"), before.clone()] {
+        std::fs::write(&record, value).expect("writes");
+        let out = advisory(&review(root, "told", false), false);
+        assert!(out.contains(&format!("lib/a.rs — {wild}")), "{out}");
+    }
+
+    // An uncommitted change after the commit is in the same set, once.
+    std::fs::write(root.join("lib/b.rs"), "fn b() { a() }\n").expect("writes");
+    let out = advisory(&review(root, "told", false), false);
+    assert!(out.contains(&format!("lib/a.rs — {wild}")), "{out}");
+    assert!(out.contains(&format!("lib/b.rs — {wild}")), "{out}");
+    assert_eq!(out.matches(" — ").count(), 2, "{out}");
+    restore(root);
+
+    // The governing document changed in the same session, in a commit of its
+    // own, so the change reached it and the review says nothing.
+    let page = root.join(wild);
+    let body = std::fs::read_to_string(&page).expect("reads");
+    std::fs::write(&page, format!("{body}\nIt calls `b`.\n")).expect("writes");
+    commit(root);
+    silent(
+        &review(root, "told", false),
+        "a document committed in the session",
+    );
+
+    // A file that the session committed and then removed in a second commit
+    // is a deleted path against the base, and the pattern governs it.
+    intent(root, "removes", "remove it");
+    std::fs::remove_file(root.join("lib/b.rs")).expect("removes");
+    commit(root);
+    let out = advisory(&review(root, "removes", false), false);
+    assert!(out.contains(&format!("lib/b.rs — {wild}")), "{out}");
+    assert_eq!(out.matches(" — ").count(), 1, "{out}");
+    // The first session still reads from its own base, where the document
+    // changed too.
+    silent(&review(root, "told", false), "the first session");
+}
+
+/// The base is recorded before `intent` decides whether the prompt is a task,
+/// and a payload that names no session records nothing (#2652).
+#[test]
+fn intent_records_the_base_for_every_prompt_that_names_a_session() {
+    let scratch = a_committed_adopter("intent-base");
+    let root = &scratch.0;
+    let sessions = root.join(".git/headwater-session");
+    let head = head_of(root);
+
+    // The closing report of an agent is no task, and it is a prompt.
+    let output = intent(
+        root,
+        "report",
+        "<task-notification>done</task-notification>",
+    );
+    assert!(output.stdout.is_empty(), "{}", text(&output.stdout));
+    assert_eq!(
+        std::fs::read_to_string(sessions.join("report/base")).expect("recorded"),
+        format!("{head}\n")
+    );
+    // The record changes nothing that `intent` prints.
+    let first = intent(root, "prints", "change src/main.rs");
+    let second = intent(root, "prints", "change src/main.rs");
+    assert!(!first.stdout.is_empty());
+    assert_eq!(text(&first.stdout), text(&second.stdout));
+
+    // No session, no record.
+    let settings = new_settings(root);
+    let payload = format!(
+        "{{\"hook_event_name\":\"UserPromptSubmit\",\"cwd\":{},\"prompt\":\"what is next\"}}",
+        quoted(&root.display().to_string())
+    );
+    let output = run_command(
+        root,
+        &command_of(&settings, "intent"),
+        &payload,
+        &path_with_the_binary(),
+        &[],
+        &[],
+    );
+    assert_eq!(output.status.code(), Some(0));
+    assert!(output.stderr.is_empty(), "{}", text(&output.stderr));
+    let mut recorded: Vec<String> = std::fs::read_dir(&sessions)
+        .expect("reads")
+        .map(|entry| {
+            entry
+                .expect("an entry")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    recorded.sort();
+    assert_eq!(recorded, ["prints", "report"]);
+
+    // A directory that `intent` cannot write changes nothing that it prints.
+    std::fs::write(sessions.join("blocked"), "a file where a directory goes\n").expect("writes");
+    let output = intent(root, "blocked", "change src/main.rs");
+    assert_eq!(text(&output.stdout), text(&first.stdout));
+}
+
+/// Each linked work tree has a `HEAD` of its own, so it has a base of its own
+/// (#2652). A session that starts in the main work tree and moves to a linked
+/// one reads there against the base that it recorded there, and against
+/// `HEAD` where it recorded none. It never reads the commits between the two
+/// work trees as its own change.
+#[test]
+fn a_linked_work_tree_has_a_base_of_its_own() {
+    let scratch = a_committed_adopter("review-work-tree");
+    let root = &scratch.0;
+    let wild = "docs/answers/wild.md";
+    let sessions = root.join(".git/headwater-session/moves");
+
+    intent(root, "moves", "what is next");
+    let main_base = head_of(root);
+    // The main work tree moves on, and a linked one starts from there.
+    std::fs::write(root.join("lib/b.rs"), "fn b() { a() }\n").expect("writes");
+    commit(root);
+    let side = Scratch::new("review-work-tree-side");
+    let linked = &side.0;
+    git(
+        root,
+        &[
+            "worktree",
+            "add",
+            "--quiet",
+            "-b",
+            "side",
+            &linked.display().to_string(),
+        ],
+    );
+    let name = linked
+        .file_name()
+        .expect("a name")
+        .to_string_lossy()
+        .into_owned();
+
+    // No base of the linked work tree yet: the review there reads against
+    // `HEAD`, and `lib/b.rs` is no change of this work tree.
+    silent(
+        &review(linked, "moves", false),
+        "a linked work tree with no base",
+    );
+    intent(linked, "moves", "and here");
+    assert_eq!(
+        std::fs::read_to_string(sessions.join(format!("base.{name}"))).expect("recorded"),
+        format!("{}\n", head_of(linked))
+    );
+    assert_eq!(
+        std::fs::read_to_string(sessions.join("base")).expect("reads"),
+        format!("{main_base}\n")
+    );
+    std::fs::write(linked.join("lib/a.rs"), "fn a() { b() }\n").expect("writes");
+    commit(linked);
+    let out = advisory(&review(linked, "moves", false), false);
+    assert!(out.contains(&format!("lib/a.rs — {wild}")), "{out}");
+    assert_eq!(out.matches(" — ").count(), 1, "{out}");
+    // The main work tree still reads from its own base.
+    let out = advisory(&review(root, "moves", false), false);
+    assert!(out.contains(&format!("lib/b.rs — {wild}")), "{out}");
+    assert_eq!(out.matches(" — ").count(), 1, "{out}");
+    git(
+        root,
+        &[
+            "worktree",
+            "remove",
+            "--force",
+            &linked.display().to_string(),
+        ],
+    );
+}
+
 /// Each way a path changes, and each limit the contract states for the read.
 #[test]
 fn the_review_reads_each_kind_of_change_that_git_reports() {
@@ -1799,13 +2095,32 @@ fn the_review_reads_each_kind_of_change_that_git_reports() {
     let out = advisory(&review(root, "not ascii, staged", false), false);
     assert!(out.contains(&format!("lib/été.rs — {wild}")), "{out}");
 
-    // The limit that the contract states: `route` finds no document that
-    // names the exact path of a file that is gone.
+    // A deleted file gets a line for each document that names its exact path
+    // (#2652). The edge of each one binds nothing now, and the path that it
+    // names is still the path that the session removed.
     restore(root);
     std::fs::remove_file(root.join("src/main.rs")).expect("removes");
+    let out = advisory(&review(root, "deleted exact", false), false);
+    assert!(out.contains("src/main.rs — docs/answers/main.md "), "{out}");
+    assert!(
+        out.contains("src/main.rs — docs/answers/second.md "),
+        "{out}"
+    );
+    assert_eq!(out.matches(" — ").count(), 2, "{out}");
+    // One of the two documents changed with the removal, and it gets no line.
+    let page = root.join("docs/answers/second.md");
+    let body = std::fs::read_to_string(&page).expect("reads");
+    std::fs::write(&page, format!("{body}\nThe file is gone.\n")).expect("writes");
+    let out = advisory(&review(root, "deleted exact, one told", false), false);
+    assert!(out.contains("src/main.rs — docs/answers/main.md "), "{out}");
+    assert_eq!(out.matches(" — ").count(), 1, "{out}");
+    // Both changed, and the review says nothing.
+    let page = root.join("docs/answers/main.md");
+    let body = std::fs::read_to_string(&page).expect("reads");
+    std::fs::write(&page, format!("{body}\nThe file is gone.\n")).expect("writes");
     silent(
-        &review(root, "deleted exact", false),
-        "a deleted exact path",
+        &review(root, "deleted exact, both told", false),
+        "a deleted exact path whose documents changed",
     );
 
     // Two documents govern the file, and one of them changed.

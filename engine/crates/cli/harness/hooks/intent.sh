@@ -35,6 +35,14 @@
 # `review.sh`: the Copilot CLI sets it in the environment of a hook, and its
 # hooks reference does not document it (#2455).
 #
+# It also records the base revision of the session: the commit that `HEAD`
+# names at the first prompt, once for each work tree (#2652). The review hook
+# reads the changed set against that commit, so a change that the session
+# committed is still a change at the stop. The record is written before the
+# hook decides whether the prompt is a task, because a prompt that gets no
+# route is still a prompt of the session. It prints nothing, and a record that
+# cannot be written changes nothing below.
+#
 # A repository that defines `hw_local_intent` in `lib.local.sh` hears of each
 # route after it is decided. The function reads `input`, `task`, `route`,
 # `skip` and `injected`, and it must write nothing to either stream.
@@ -55,6 +63,10 @@ engine=$(hw_engine) || exit 0
 # Every read below uses this binary, after `hw_root` moves to the worktree.
 hw_engine_pin=$engine
 
+hw_root=$(hw_resolve_root "$input")
+session=$(hw_field "$input" session_id) || session=
+hw_record_base "$session"
+
 task=$(hw_field "$input" user_input) || task=$(hw_field "$input" prompt) || exit 0
 [ -n "$task" ] || exit 0
 
@@ -67,8 +79,6 @@ task=$(hw_field "$input" user_input) || task=$(hw_field "$input" prompt) || exit
 case $task in
     '<task-notification>'* | '<cross-session-message'* ) exit 0 ;;
 esac
-
-hw_root=$(hw_resolve_root "$input")
 
 skip=
 injected=false
