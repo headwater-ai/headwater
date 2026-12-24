@@ -80,7 +80,7 @@ The payload is one JSON object. The verb reads these members and ignores each ot
 
 A payload that is empty, that is not JSON, or that lacks a member gives no output and exit status 0. There are two exceptions. The advisory of `review` is the first, because it reads git and needs no member of the payload. The second is `write` on a payload that it cannot read, and [its section](#the-output-for-a-payload-that-the-verb-cannot-read) states it.
 
-**The verb answers two inputs that release 0.16.1 did not: the string form of `tool_input`, and a payload that `write` cannot read.** The Copilot CLI sends it when the model edits with a patch. Release 0.16.1 gave no answer, so it refused no new document in such a patch and recorded no path for the review ([#2576](https://github.com/headwater-ai/headwater/issues/2576)). In a patch of several files, each moment reads the first path alone.
+**The verb answers two inputs that release 0.16.1 did not: the string form of `tool_input`, and a payload that `write` cannot read.** The Copilot CLI sends the string form when the model edits with a patch. Release 0.16.1 gave no answer to that form, so it refused no new document in such a patch and recorded no path for the review ([#2576](https://github.com/headwater-ai/headwater/issues/2576)). In a patch of several files, each moment reads the first path alone.
 
 ### The output
 
@@ -103,7 +103,7 @@ The model reads each output of this table, with one exception: the person reads 
 
 **When `write` cannot read its payload, it prints one line and the edit goes on.** The owner ruled this on 2026-12-24 ([#2684](https://github.com/headwater-ai/headwater/issues/2684)). Before the ruling, `write` printed nothing, and a new document passed the guard with no sign.
 
-`write` cannot read a payload when [`headwater json count`](headwater-json.md) with no step fails on it. That is a document that does not parse, or a document whose root is a scalar. Examples are empty input, text that is not JSON, and a string that holds one half of a surrogate pair. A payload that parses and lacks a member is not such a payload, and `write` prints nothing for it.
+`write` cannot read a payload when [`headwater json count`](headwater-json.md) with no step fails on it. That is input that is not text, a document that does not parse, or a document whose root is a scalar. Examples are empty input, text that is not JSON, and a string that holds one half of a surrogate pair. A payload that parses and lacks a member is not such a payload, and `write` prints nothing for it.
 
 | Moment | Harness | What the verb prints on standard output |
 |---|---|---|
