@@ -417,7 +417,10 @@ mod tests {
             ),
             ("ht\u{200f}tp://h/x", "ht\\u{200f}tp://h/x"),
             ("https://h/a\u{2028}b?sig=SEC", "https://h/a\\u{2028}b"),
-            ("https://h\u{2029}.example/x", "https://h\\u{2029}.example/x"),
+            (
+                "https://h\u{2029}.example/x",
+                "https://h\\u{2029}.example/x",
+            ),
             ("https://h/\u{85}\u{7f}\0", "https://h/\\u{85}\\u{7f}\\u{0}"),
             ("https://h/caf\u{e9}/\u{5d0}", "https://h/caf\u{e9}/\u{5d0}"),
         ] {
