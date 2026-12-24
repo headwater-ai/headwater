@@ -1388,6 +1388,24 @@ mod tests {
                 "- one\n\n[a]: c.md\n\n    code\n[b]: d.md",
                 "- one\n\n<!-- -->\n\n    code",
             ),
+            // The text above a run is the nearest line that is no
+            // definition: a heading here, and no list.
+            (
+                "- x\n\n# H\n[r]: c.md\n\n[s]: d.md\n\n- b",
+                "- x\n\n# H\n\n- b",
+            ),
+            // And a list item right under an earlier definition is that
+            // text.
+            (
+                "[r]: c.md\n- a\n\n[s]: d.md\n\n- b",
+                "- a\n\n<!-- -->\n\n- b",
+            ),
+            // A definition after the marker of an item in a block quote is
+            // inside that item, and no comment takes its place.
+            (
+                "> - one\n> - [a]: c.md\n>\n>     code",
+                "> - one\n> - \n>\n>     code",
+            ),
             // An indented paragraph above is no list.
             ("  One.\n\n[r]: c.md\n\n- b", "  One.\n\n- b"),
             (
