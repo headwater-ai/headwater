@@ -625,3 +625,106 @@ pub fn remove(root: &Path, path: &str) -> Result<(), String> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The value of `key` in a declaration of one line, as the loader reads it.
+    fn loaded(declaration: &str, key: &str) -> Value {
+        let node = headwater_yaml::load(declaration).expect("loads");
+        let map = node.value.as_map().expect("a mapping");
+        map.get(key).expect("the key").value.clone()
+    }
+
+    /// The loader of this engine refuses each declaration that it and a hook
+    /// entry could read in two ways, so no run of the step reaches these arms.
+    /// They are held here, because a loader that accepts more must not let a
+    /// hook print a line that is not the key.
+    #[test]
+    fn the_step_refuses_a_key_that_the_loader_and_an_entry_read_in_two_ways() {
+        let stated = loaded("engine_source: https://x.example/hw\n", SOURCE_KEY);
+        let text = "engine_source: https://x.example/hw\n";
+        assert_eq!(source_agrees(text, Some(&stated)), Ok(()));
+        assert_eq!(source_agrees("taxonomy: a\n", None), Ok(()));
+
+        // The loader reads another text than the line holds.
+        let other = loaded("engine_source: https://y.example/hw\n", SOURCE_KEY);
+        let why = source_agrees(text, Some(&other)).expect_err("two texts");
+        assert!(
+            why.contains(
+                "holds `https://y.example/hw`, and a hook entry reads `https://x.example/hw`"
+            ),
+            "{why}"
+        );
+        // A line at the first column that is no key of the mapping.
+        let why = source_agrees(text, None).expect_err("a line and no key");
+        assert!(why.contains("is not a key of the top level"), "{why}");
+        let why = source_agrees("engine_source: a\"b\n", None).expect_err("a line and no key");
+        assert!(why.contains("is not a key of the top level"), "{why}");
+        // A key that is on no line an entry reads.
+        let why = source_agrees("{engine_source: a}\n", Some(&stated)).expect_err("no line");
+        assert!(
+            why.contains("is not on a line that opens with the key"),
+            "{why}"
+        );
+        for why in [&why, &source_agrees(text, None).expect_err("refused")] {
+            assert!(
+                why.starts_with("`engine_source` in .headwater/taxonomy.yml "),
+                "{why}"
+            );
+            assert!(why.ends_with("Nothing was written"), "{why}");
+        }
+    }
+
+    /// What a hook entry reads on lines that the loader of this engine does
+    /// not load, so only this reader says why.
+    #[test]
+    fn a_line_that_the_loader_refuses_is_still_read_as_an_entry_reads_it() {
+        let unquotable = |text: &str| match source_line(text) {
+            SourceLine::Unquotable(why) => why,
+            other => panic!("{text:?} reads as {other:?}"),
+        };
+        assert_eq!(
+            unquotable("engine_source:a\n"),
+            "has no space after its colon"
+        );
+        assert_eq!(
+            unquotable("engine_source:\ta\n"),
+            "has no space after its colon"
+        );
+        assert_eq!(
+            unquotable("engine_source: \"a\" b\n"),
+            "holds text after its closing quote"
+        );
+        assert_eq!(
+            unquotable("engine_source: 'a'#b\n"),
+            "holds text after its closing quote"
+        );
+        assert!(unquotable("engine_source: @a\n").starts_with("opens with '@'"));
+        assert!(unquotable("engine_source: a: b\n").starts_with("holds a colon"));
+        assert!(unquotable("engine_source: a:\n").starts_with("holds a colon"));
+        // A comment after a pair of quotes, and spaces alone, are no text.
+        for text in [
+            "engine_source: \"a\"\n",
+            "engine_source: \"a\"   \n",
+            "engine_source: \"a\" # b\n",
+            "engine_source: 'a'  #b",
+            "\u{feff}engine_source: a\r\n",
+            "x: 1\r\nengine_source: a  # b\r\n\r\n# c\r\ny: 2\r\n",
+        ] {
+            assert_eq!(source_line(text), SourceLine::Value("a".into()), "{text:?}");
+        }
+        // The first line with the key decides, and a mark on a later line is
+        // no mark.
+        assert_eq!(
+            source_line("engine_source: a\nengine_source: \"\n"),
+            SourceLine::Value("a".into())
+        );
+        assert_eq!(
+            source_line("x: 1\n\u{feff}engine_source: a\n"),
+            SourceLine::Absent
+        );
+        assert_eq!(source_line(""), SourceLine::Absent);
+    }
+}
