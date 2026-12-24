@@ -2677,6 +2677,62 @@ jobs:
           STARTED_AT: ${{ env.HW_JOB_STARTED_AT }}
         run: sh tools/ci/route.sh report
 
+  probe_build:
+    name: Probe build (throwaway)
+    if: ${{ !cancelled() && github.event_name == 'push' }}
+    needs: route
+    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'merge_group') && needs.route.outputs.overflow != 'true' && fromJSON(vars.CI_RUNNER || '["ubuntu-latest"]') || fromJSON('["ubuntu-latest"]') }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: The toolchain this build needs
+        run: sh tools/ci/toolchain.sh
+      - name: Build the engine
+        run: cargo build --release -p headwater-cli --locked
+        working-directory: engine
+      - name: Where this was built
+        run: |
+          echo "runner.environment=${{ runner.environment }}"
+          ldd --version | head -1
+          ls -l engine/target/release/headwater
+          ldd engine/target/release/headwater || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: probe-engine
+          path: engine/target/release/headwater
+          retention-days: 1
+          if-no-files-found: error
+
+  probe_run:
+    name: Probe run (throwaway)
+    if: ${{ !cancelled() && github.event_name == 'push' }}
+    needs: probe_build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: probe-engine
+          path: engine/target/release
+      - name: The binary runs here
+        run: |
+          ldd --version | head -1
+          chmod +x engine/target/release/headwater
+          ls -l engine/target/release/headwater
+          ./engine/target/release/headwater --version
+          ./engine/target/release/headwater taxonomy resolve --check
+          ./engine/target/release/headwater generate --check
+      - name: The site export and build run from it
+        run: |
+          python3 -m pip install --user --break-system-packages \
+            mkdocs==1.6.1 pymdown-extensions==10.11.2 PyYAML
+          sh tools/site/export-site-src.sh
+          python3 -m mkdocs build --strict
+          sh tools/site/assemble-site.sh --check
+          sh tools/site/refresh-figures.sh --into .headwater/site-deploy
+          sh tools/site/check-site-figures.sh .headwater/site-deploy
+
   deploy:
     # The one deploy path of https://headwater.tools/ since #1273. The job
     # lives in `deploy-site.yml`, which this job and a job of `release.yml`
