@@ -244,8 +244,10 @@ fn host(location: &str) -> &str {
     authority.split(':').next().unwrap_or(authority)
 }
 
+/// Whether `host` names this machine. A host name has no letter case, so
+/// `LOCALHOST` is the name `localhost`.
 fn loopback(host: &str) -> bool {
-    host == "localhost"
+    host.eq_ignore_ascii_case("localhost")
         || host == "::1"
         || host
             .parse::<std::net::Ipv4Addr>()

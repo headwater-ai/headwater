@@ -173,7 +173,7 @@ The consumer declaration and package sources must be readable for source operati
 
 ## Environment
 
-The command reads the system date when a subcommand has `--now` and no date is supplied. `vendor` also reads the proxy variables for an `https://` request, whether the location is its argument or the declared one. The first of `ALL_PROXY`, `HTTPS_PROXY` and `HTTP_PROXY` that is set names the proxy, in upper or lower case. `NO_PROXY` names the hosts that the proxy does not serve. A plain `http://` request goes only to a loopback host, and never through a proxy. So no proxy can send it to another machine. The command reads two other environment variables, and no more.
+The command reads the system date when a subcommand has `--now` and no date is supplied. `vendor` also reads the proxy variables for an `https://` request, whether the location is its argument or the declared one. The first of `ALL_PROXY`, `HTTPS_PROXY` and `HTTP_PROXY` that is set names the proxy, in upper or lower case. `NO_PROXY` names the hosts that the proxy does not serve. A plain `http://` request goes only to a loopback host, and never through a proxy. The command reads the scheme and the host in upper or lower case, so `HTTP://LOCALHOST` is a loopback address. So no proxy can send it to another machine. The command reads two other environment variables, and no more.
 
 **Two variables let `vendor` fetch from a server that needs a credential.** `vendor` reads them only when it fetches a location. `vendor <dir>`, `check`, `resolve` and `validate` do not read them. An empty value counts as not set.
 
@@ -192,7 +192,7 @@ Only the first request carries the credential. No redirected request carries it,
 - The credential holds a control character, such as a line feed at its end, or a character that is not ASCII. `vendor` does not trim the value.
 - The origin is not `https://<host>` or `https://<host>:<port>`. A path, a final `/`, a query and user information are all refused. An `http://` origin is accepted for a loopback host only.
 
-No output of `vendor` holds the credential. Its messages also leave out the user information, the query and the fragment of each address, because a signed address is a credential. Where an address holds an `@` after its host, `[not shown]` takes the place of all the text before the last `@`. The answers 401 and 403 are reported with the status, the address and the names of the two variables.
+No output of `vendor` holds the credential. Its messages also leave out the user information, the query and the fragment of each address, because a signed address is a credential. Where an address holds an `@` after its host, `[not shown]` takes the place of all the text before the last `@`. A message prints each control character and each bidirectional formatting character of an address as an escape, such as `\u{202e}`. So an address cannot start a line, move the cursor or change the order of the text that a terminal or a log shows. The answers 401 and 403 are reported with the status, the address and the names of the two variables.
 
 **The engine cannot keep the variables from code that runs in the same job.** A pull request that edits the CI workflow can read them, and so can one that runs its own script in that job. Give the secret only to a job that an untrusted change cannot edit. A location at the bound origin receives the credential at any path.
 

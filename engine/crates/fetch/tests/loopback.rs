@@ -389,8 +389,9 @@ fn an_address_whose_port_is_not_a_number_is_refused_and_prints_no_password() {
 
 /// Serve `count` requests whose paths carry a query and an escaped mark, so
 /// no path is matched whole: a path that opens `/away` answers 302 to another
-/// machine over `http://`, with a signature and a raw right-to-left override
-/// in the target, one that opens `/no` answers 401, and anything else 404.
+/// machine over `http://`, with a signature in the target, one that opens
+/// `/no` answers 401, and anything else 404. The target holds no mark: the
+/// client reads a `Location` header that is not ASCII as no location at all.
 fn answering(count: usize) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
@@ -402,7 +403,7 @@ fn answering(count: usize) -> String {
             let line = String::from_utf8_lossy(&request[..read]).to_string();
             let path = line.split_whitespace().nth(1).unwrap_or("");
             let head = if path.starts_with("/away") {
-                "HTTP/1.1 302 Found\r\nLocation: http://example.invalid/a\u{202e}b.zip?sig=SEC\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                "HTTP/1.1 302 Found\r\nLocation: http://example.invalid/a.zip?sig=SEC\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
             } else if path.starts_with("/no") {
                 "HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
             } else {
