@@ -441,13 +441,43 @@ fn readings(word: &str) -> Vec<String> {
 
 /// The path that one value of `--path` names, or `None` where it names none.
 ///
-/// It is the value as [`headwater_graph::anchors::normalize`] writes an
-/// anchor, and nothing else: [`readings`] is for a word of prose, and a caller
-/// that gives a path whole gave no prose.
+/// Its segments are read as [`headwater_graph::anchors::normalize`] reads the
+/// segments of an anchor: a `.` segment and an empty one go, a `..` takes the
+/// segment before it, and an absolute path or one that climbs above the
+/// repository names nothing. Two things that `normalize` does to an anchor are
+/// not done to a value, because each one changes which file the value names
+/// (#2649):
+///
+/// - No white space comes off the ends. An author writes an anchor in a
+///   document, where a space at an end is an accident. A caller that gives a
+///   path whole gives the name of a file, and `src/tail ` is not `src/tail`.
+/// - A `\` becomes `/` on Windows alone, where it separates segments. On every
+///   other host it is a character of a name, and `src\main.rs` is one name.
+///
+/// [`readings`] is for a word of prose, and a caller that gives a path whole
+/// gave no prose.
 fn whole(path: &str) -> Option<String> {
-    headwater_graph::anchors::normalize(path)
-        .ok()
-        .filter(|normalized| !normalized.is_empty())
+    let text = match cfg!(windows) {
+        true => std::borrow::Cow::Owned(path.replace('\\', "/")),
+        false => std::borrow::Cow::Borrowed(path),
+    };
+    if text.starts_with('/') {
+        return None;
+    }
+    let mut segments: Vec<&str> = Vec::new();
+    for segment in text.split('/') {
+        match segment {
+            "" | "." => {}
+            ".." => {
+                segments.pop()?;
+            }
+            other => segments.push(other),
+        }
+    }
+    match segments.is_empty() {
+        true => None,
+        false => Some(segments.join("/")),
+    }
 }
 
 /// The four surfaces [AI integration](../../../../docs/spec/ai-integration.md) lets a route read, for one document.
