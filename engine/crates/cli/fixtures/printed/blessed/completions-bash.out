@@ -1084,12 +1084,16 @@ _headwater() {
             return 0
             ;;
         headwater__subcmd__route)
-            opts="-V -h --budget --json --root --version --wide --no-color --no-banner --help"
+            opts="-V -h --path --budget --json --root --version --wide --no-color --no-banner --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
             case "${prev}" in
+                --path)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
                 --budget)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0

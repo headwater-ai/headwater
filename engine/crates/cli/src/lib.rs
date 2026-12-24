@@ -710,10 +710,18 @@ pub enum Verb {
     Route {
         #[arg(
             value_name = "task description",
-            help = "what you are about to do, in your own words. Every word after the verb is one \
-                    description, so it needs no quoting to hold together"
+            help = "what you are about to do, in your own words. Every word after the verb that is \
+                    no option is one description, so it needs no quoting to hold together"
         )]
         task: Vec<String>,
+        #[arg(
+            long = "path",
+            value_name = "path",
+            help = "one path, read whole: never split at a space, and with no white space and no \
+                    punctuation taken off its ends. Give it once for each path. A caller that holds a path and no prose, \
+                    such as a hook, asks with this and needs no task description"
+        )]
+        paths: Vec<String>,
         #[arg(
             long,
             value_name = "n",

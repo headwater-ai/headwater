@@ -12,7 +12,24 @@ use headwater_check::paint::ColorMode;
 use headwater_query::{Budget, Surface};
 use std::path::Path;
 
-/// The text `headwater route` prints on standard output for `task`, as text
+/// What one call of `headwater route` asks about.
+#[derive(Clone, Copy, Debug)]
+pub struct Asked<'a> {
+    /// The task description: every word after the verb, with a space between.
+    pub task: &'a str,
+    /// Each value of `--path`, which the route reads as one path whole and
+    /// never as the words of a task (#2649).
+    pub paths: &'a [String],
+}
+
+impl<'a> Asked<'a> {
+    /// A task description with no path beside it.
+    pub fn task(task: &'a str) -> Self {
+        Asked { task, paths: &[] }
+    }
+}
+
+/// The text `headwater route` prints on standard output for `asked`, as text
 /// or as the JSON document.
 ///
 /// `consumer` names the corpus roots and exclusions, so the tree this asks
@@ -21,7 +38,7 @@ pub fn answer(
     surface: &Surface<'_>,
     consumer: &headwater_resolve::package::Consumer,
     root: &Path,
-    task: &str,
+    asked: Asked<'_>,
     budget: Budget,
     json: bool,
     color: ColorMode,
@@ -41,7 +58,7 @@ pub fn answer(
     // govern the file (#1433). A link that dangles, loops or leaves the root
     // gives nothing, and the path is read as written.
     let real = |path: &str| headwater_census::walk::real_within(&corpus.base, path);
-    let mut route = surface.route_through(task, budget, &tree, &real);
+    let mut route = surface.route_paths(asked.task, asked.paths, budget, &tree, &real);
     // Git is read only where the route named an ungoverned path, so a route
     // that named none runs no version control command (#953).
     if !route.ungoverned.is_empty() {

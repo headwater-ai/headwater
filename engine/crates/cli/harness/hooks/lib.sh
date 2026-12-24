@@ -208,9 +208,14 @@ hw_route_pointers() {
 # The pointer lines of every document that declares it governs one path, or
 # nothing and a non-zero status when none does. The read hook and the write
 # hook both ask this one function.
+#
+# Each helper that asks `route` about a path gives the path with `--path`,
+# which reads it whole (#2649). As a task, a path with a space is two words,
+# and the punctuation comes off both ends of each one.
+# `--path=<path>` is one word, so a path that opens with `-` is the value.
 hw_governing_pointers() {
     _engine=$(hw_engine) || return 1
-    _route=$("$_engine" route --json --root "$hw_root" "$1" 2>/dev/null) || return 1
+    _route=$("$_engine" route --json --root "$hw_root" --path="$1" 2>/dev/null) || return 1
     hw_route_pointers "$_route" anchor
 }
 
@@ -232,7 +237,7 @@ hw_lock_source() {
 # binary decides that, with the comparison `headwater check` makes.
 hw_suspect_edges() {
     _engine=$(hw_engine) || return 1
-    _route=$("$_engine" route --json --root "$hw_root" "$1" 2>/dev/null) || return 1
+    _route=$("$_engine" route --json --root "$hw_root" --path="$1" 2>/dev/null) || return 1
     _total=$(hw_count "$_route" pointers) || return 1
     _edges= _n=0 _at=0
     while [ "$_at" -lt "$_total" ]; do
@@ -262,7 +267,7 @@ hw_suspect_edges() {
 # writes every line, so the hook holds no scope pattern and no relation name.
 hw_ungoverned_in_scope() {
     _engine=$(hw_engine) || return 1
-    _route=$("$_engine" route --json --root "$hw_root" "$1" 2>/dev/null) || return 1
+    _route=$("$_engine" route --json --root "$hw_root" --path="$1" 2>/dev/null) || return 1
     _text=$(hw_field "$_route" text) || return 1
     # The route was asked about one path, so the one head line is the block,
     # whatever path it names: an edit through a symlink is named by the file
@@ -473,55 +478,47 @@ hw_review_lines=20
 #
 # One `headwater route --json` answers for the whole set, and the hook holds no
 # pattern and no relation name: a pointer whose evidence is `anchor` is a
-# document that governs, and its `evidence.anchors` are the paths of the task
+# document that governs, and its `evidence.anchors` are the paths of the route
 # that it governs.
 #
-# `route` reads its task as the words of a person, and three things follow.
-# It reads each word as one path, so a path with a space or a tab in it gets
-# no question. It takes the punctuation off both ends of a word, so
-# `_config.yml` reads as `config.yml` and `x.sh,` as `x.sh` (#2611). So each
-# path is asked as `./<path>`, which keeps its first character, and a path
-# whose last character is not an ASCII letter or digit gets no question. And
-# a line is printed only for an anchor that is one of the paths asked, as it
-# was asked, so no answer about another file is printed. Each path that gets
-# no question, and each path past the bound, is counted, and the advisory
+# Each path goes to `route` as one `--path`, which reads it whole (#2649). So
+# a space, a first character such as `_` and a last character such as `~` stay
+# in the path, and the route needs no word beside the paths. The only paths
+# that get no question are those past the bound. The advisory counts them and
 # says how many.
 #
-# `route` also drops each word of one character, and a task with no word left
-# gets no pointer, though it finds the anchor. `x.c` alone is such a task. So
-# the task opens with the plain word `changed`, which is no path that was
-# asked, and a line is printed for no other.
+# A line is printed only for an anchor that is one of the paths asked.
+# `route` also names the file that a path reaches through a symlink (#1433),
+# so an anchor can be a path that did not change, and that one gets no line.
 #
 # It prints nothing, with a non-zero status, when there is nothing to say:
 # no git work tree, an empty set, a `route` that fails, or no pair and no path
-# that it did not ask about.
+# past the bound.
 hw_review_advisory() {
     _changed=$(hw_changed_paths "$1") || return 1
     [ -n "$_changed" ] || return 1
     _engine=$(hw_engine) || return 1
-    _ask= _plain= _asked=0 _skipped=0
+    _ask= _asked=0 _skipped=0
     set -f
     IFS='
 '
+    # The positional parameters hold the call, so that each path is one
+    # argument, whatever characters it holds. `--path=<path>` is one word, so
+    # a path that opens with `-` is still the value.
+    set -- route --json --root "$hw_root"
     for _path in $_changed; do
-        case $_path in
-            *' '* | *'	'* | *[!A-Za-z0-9]) _skipped=$((_skipped + 1)) ;;
-            *)
-                if [ "$_asked" -lt "$hw_review_paths" ]; then
-                    _ask="$_ask
-./$_path"
-                    _plain="$_plain
+        if [ "$_asked" -lt "$hw_review_paths" ]; then
+            _ask="$_ask
 $_path"
-                    _asked=$((_asked + 1))
-                else
-                    _skipped=$((_skipped + 1))
-                fi
-                ;;
-        esac
+            set -- "$@" --path="$_path"
+            _asked=$((_asked + 1))
+        else
+            _skipped=$((_skipped + 1))
+        fi
     done
     _lines= _pairs=0
     if [ "$_asked" -gt 0 ]; then
-        _route=$("$_engine" route --json --root "$hw_root" -- changed $_ask 2>/dev/null) || return 1
+        _route=$("$_engine" "$@" 2>/dev/null) || return 1
         _total=$(hw_count "$_route" pointers) || return 1
         _at=0
         while [ "$_at" -lt "$_total" ]; do
@@ -544,7 +541,7 @@ $_doc
                 _i=0
                 while [ "$_i" -lt "$_count" ] && [ "$_pairs" -lt "$hw_review_lines" ]; do
                     _anchor=$(hw_field "$_route" pointers "$_at" evidence anchors "$_i") || _anchor=
-                    case "$_plain
+                    case "$_ask
 " in
                         *"
 $_anchor
@@ -571,7 +568,7 @@ $_anchor
     if [ "$_skipped" -gt 0 ]; then
         _plural=s
         [ "$_skipped" -eq 1 ] && _plural=
-        printf 'Headwater: the review did not ask about %s changed path%s. It asks which documents govern the first %s changed paths. It asks about no path that has a space in it, and about no path that ends in a character that is not a letter or a digit.\n' "$_skipped" "$_plural" "$hw_review_paths"
+        printf 'Headwater: the review did not ask about %s changed path%s. It asks which documents govern the first %s changed paths.\n' "$_skipped" "$_plural" "$hw_review_paths"
     fi
     return 0
 }
