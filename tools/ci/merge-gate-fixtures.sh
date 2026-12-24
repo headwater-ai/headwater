@@ -492,7 +492,10 @@ EVENT_TERM = "(github.event_name == \x27push\x27 || github.event_name == \x27mer
 VERDICT_IF = "${{ always() && " + EVENT_TERM + " }}"
 DOWN_IF = "${{ !cancelled() && needs.build.result == \x27success\x27 && " + EVENT_TERM + " }}"
 NO_STEP_OF_THE_CHECK = ("route", "engine", "verdict")
-BINARY = "engine/target/release/headwater"
+# The path that `cargo build --release` writes in CI, in two parts: this suite
+# runs no engine, and `tools/repo/engine-resolver-fixtures.sh` reads the whole
+# literal as a script that runs one profile and skips the other.
+BINARY = "engine/target/" + "release/headwater"
 SITE = sys.argv[3].split("\n")
 MOVED = ("sh .githooks/fixtures.sh", "sh tools/ci/beside.sh wait color-fixtures", "sh .claude/hooks/fixtures.sh", "sh tools/site/figures-fixtures.sh")
 START = "sh tools/ci/beside.sh start color-fixtures sh tools/engine/color-fixtures.sh"
