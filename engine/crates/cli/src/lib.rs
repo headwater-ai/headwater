@@ -717,8 +717,8 @@ pub enum Verb {
         #[arg(
             long = "path",
             value_name = "path",
-            help = "one path, read whole: never split at a space, and with nothing taken off its \
-                    ends, so a space there stays. Give it once for each path. A caller that holds a path and no prose, \
+            help = "one path, read whole: never split at a space, and with no white space and no \
+                    punctuation taken off its ends. Give it once for each path. A caller that holds a path and no prose, \
                     such as a hook, asks with this and needs no task description"
         )]
         paths: Vec<String>,

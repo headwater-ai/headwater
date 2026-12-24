@@ -443,7 +443,7 @@ fn readings(word: &str) -> Vec<String> {
 ///
 /// Its segments are read as [`headwater_graph::anchors::normalize`] reads the
 /// segments of an anchor: a `.` segment and an empty one go, a `..` takes the
-/// segment before it, and an absolute path or one that climbs above the
+/// segment before it, and a path that opens with `/` or that climbs above the
 /// repository names nothing. Two things that `normalize` does to an anchor are
 /// not done to a value, because each one changes which file the value names
 /// (#2649):
@@ -582,8 +582,8 @@ impl Surface<'_> {
     ///
     /// A caller that holds a path and no prose, such as a hook, gives it here.
     /// A value has its segments read as an anchor has ([`whole`]) and is read
-    /// as one path: it is never split on white space, nothing is taken off its
-    /// ends, white space included, and the tree
+    /// as one path: it is never split on white space, no white space and no
+    /// punctuation is taken off its ends, and the tree
     /// is not asked which reading it names, because it has one. So a file named
     /// `src/a b.rs` is never read as `src/a`, and `notes~` never as `notes`.
     ///
