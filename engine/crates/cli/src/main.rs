@@ -989,10 +989,10 @@ fn stdin_text() -> Option<String> {
 /// shell substitution strips that newline, and a person reading the value at a
 /// terminal gets a line rather than a value with the prompt against it.
 ///
-/// The refusal says which path reached nothing and stops there. Every way of
-/// reaching no scalar is one answer, which `headwater_yaml::json::field`
-/// states the reason for: a caller that told them apart would be acting on the
-/// shape of a message it did not write.
+/// The refusal names the path, or the escape that is half of a surrogate pair.
+/// Every way of reaching no scalar has one exit status, for the reason that
+/// `headwater_yaml::json::field` states: a caller that told them apart would
+/// act on the shape of a message it did not write.
 fn json_field(path: &[String]) -> ExitCode {
     let Some(text) = stdin_text() else {
         return refuse("standard input is not text, so no JSON object was read from it");
@@ -1002,10 +1002,7 @@ fn json_field(path: &[String]) -> ExitCode {
             println!("{value}");
             ExitCode::SUCCESS
         }
-        None => refuse(&format!(
-            "`{}` reaches no scalar of the object on standard input",
-            path.join(".")
-        )),
+        None => refuse(&refusals::json_reached_nothing(&text, path, "no scalar")),
     }
 }
 
@@ -1022,12 +1019,10 @@ fn json_count(path: &[String]) -> ExitCode {
             println!("{count}");
             ExitCode::SUCCESS
         }
-        None => refuse(&format!(
-            "`{}` reaches no array and no object of the object on standard input",
-            match path.is_empty() {
-                true => ".".to_string(),
-                false => path.join("."),
-            }
+        None => refuse(&refusals::json_reached_nothing(
+            &text,
+            path,
+            "no array and no object",
         )),
     }
 }

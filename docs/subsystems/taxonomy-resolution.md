@@ -55,7 +55,7 @@ The public Rust API of the crates is not in this spec ([HW-DR-0098](../decisions
 
 The loader refuses a duplicate key, an anchor, an alias, a merge key and an explicit tag. It also refuses a character that YAML 1.2 does not admit in a stream, such as a raw NUL, BEL or DEL. The load stops at the first one, at its position. The parser ends the stream at a NUL, so a front matter block with one lost every key after it and said nothing (#1737). A `$`-reference is the one reuse mechanism, and an overlay cannot address an alias. `value.rs` has no `Null`, `Bool` or `Int` variant. A scalar keeps its text and its style, because the meta-schema and not the YAML resolver decides a type. `core_schema.rs` gives that type only where a declared type asks for it. So `no` stays the string `no`.
 
-`span.rs` writes each position in the coordinates of an editor: lines and columns from one, and byte offsets into the source. [The check layer](../spec/check-layer.md) anchors each finding to a line, and this is where that line comes from. `json.rs` holds a JSON writer that crates outside this subsystem import. Its reader is the loader, because JSON is a subset of the YAML 1.2 core schema.
+`span.rs` writes each position in the coordinates of an editor: lines and columns from one, and byte offsets into the source. [The check layer](../spec/check-layer.md) anchors each finding to a line, and this is where that line comes from. `json.rs` holds a JSON writer that crates outside this subsystem import. Its reader is the loader, because JSON is a subset of the YAML 1.2 core schema. Before the load, `field` and `count` join each escaped surrogate pair into its character, because the loader refuses a surrogate.
 
 ### The `$`-reference sublanguage and the overlay address
 

@@ -3,12 +3,14 @@ id: HW-IFACE-headwater-json
 status: current
 status_since: 2026-09-06
 summary: "How one member of the JSON object on standard input reaches a caller, and the one answer that stands for every way a read reaches no scalar."
-last_verified: 2026-09-24
+last_verified: 2026-12-24
 title: "headwater json"
 relations:
   governs:
-    - [engine/crates/cli/src/lib.rs, engine/crates/cli/src/main.rs]
-    - engine/crates/yaml/src/json.rs
+    - to: [engine/crates/cli/src/lib.rs, engine/crates/cli/src/main.rs]
+      verified_revision: sha256:07e8fa352cf9d3eac40770c3531b7cd553a331b0a771c3d847db1883d0393711
+    - to: engine/crates/yaml/src/json.rs
+      verified_revision: sha256:dada4f51e600d3ecd397e161dfb5df7a1a5f067142d2a2de4c7f85a234e7aac7
 ---
 
 # headwater json
@@ -27,11 +29,13 @@ The command reads one JSON object on standard input. `field` and `count` write o
 
 `field` takes a path of steps, outermost first, and prints the member at the end of it. A step is a key into an object or a decimal index into an array, counted from 0. `headwater json field tool_input file_path` prints the `file_path` member of the `tool_input` member. `headwater json field related 0 target` prints the `target` member of the first element of the `related` array. An index is one or more ASCII digits `0` to `9` and nothing else. A sign, a space, a `0x` prefix and an empty step reach nothing. A leading zero gives the same number, so `00` is the first element. An index past the last element reaches nothing, and so does an index too large for the platform to hold. A string arrives with its escapes resolved, a number as it was written, and a boolean as `true` or `false`.
 
+JSON writes a character outside the basic plane as two `\u` escapes, a high surrogate and then a low surrogate. `field` and `count` read that pair as the one character, in a value and in a key. Each letter case of the hexadecimal digits reads the same. `"\ud83d\ude80"` arrives as `🚀`. Half of a pair stands for no character, so the verb refuses the whole document. A half is a high surrogate with no low surrogate directly after it, or a low surrogate with no high surrogate directly before it. A pair in one member does not change the read of a different member. A half in one member refuses the read of every member. An escaped backslash starts no escape, so `"\\ud83d"` arrives as a backslash and the five characters after it.
+
 `count` prints how many elements the array or the object at that path holds. It is the read `field` cannot do. An empty array and an absent member both give a caller nothing back through `field`, and they are different facts about a message.
 
-`quote` reads standard input whole and writes it back as one JSON string literal. A caller needs it to put a path or a report inside the object it writes to a harness.
+`quote` reads standard input whole and writes it back as one JSON string literal. A caller needs it to put a path or a report inside the object it writes to a harness. It reads text and not JSON, so it resolves no escape. The six characters `\ud83d` on standard input are an escaped backslash and five characters in the literal.
 
-The reader is the YAML loader of this engine, because JSON is a subset of the YAML 1.2 core schema that the loader implements. The writer is the one that every JSON this engine emits is written with.
+The reader is the YAML loader of this engine, because JSON is a subset of the YAML 1.2 core schema that the loader implements. A `\u` escape of that loader names a code point, so it refuses a surrogate. `field` and `count` therefore put the character in the place of each surrogate pair before the loader reads the document. They do this only inside a double-quoted string, and they change no other escape. The writer is the one that every JSON this engine emits is written with.
 
 ## Preconditions
 
@@ -52,6 +56,8 @@ Standard input carries one JSON document and is text. The verb reads it to the e
 **0** when the read reaches a scalar for `field`, an array or an object for `count`, or text for `quote`. The artifact is on standard output and standard error is empty.
 
 **1** when the read reaches nothing. One answer stands for six states. They are a document that does not parse, and a step of the path that the member cannot take. A key into an array, an index past the end of an array, and any step into a scalar are all that second state. The other four are an absent key, an array, an object, and a null. Standard output is empty and standard error names the path. A caller that told the six apart would act on the shape of a message it did not write.
+
+One cause of the first state has a sentence of its own. The document can hold a `\u` escape that is half of a surrogate pair. Standard error then names that escape as it was written, and it says that the escape is half of a surrogate pair. It does not name the path. The exit status is 1 and standard output is empty, as in every other case. A caller that reads the status therefore cannot tell this cause from the six states. The sentence is for the person who reads standard error.
 
 **1** when standard input is not text, when a second word is absent, and when `field` is given no key. A second word this verb does not carry is refused the same way.
 
