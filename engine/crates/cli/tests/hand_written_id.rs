@@ -170,15 +170,56 @@ fn three_claims() -> Vec<(String, String)> {
         .collect()
 }
 
-/// The text of the `### ` section of the guide that `heading` opens.
-fn section(guide: &str, heading: &str) -> String {
-    let opening = format!("\n### {heading}\n");
-    let start = guide
-        .find(&opening)
-        .unwrap_or_else(|| panic!("the guide holds `### {heading}`"))
-        + opening.len();
-    let rest = &guide[start..];
-    rest[..rest.find("\n### ").unwrap_or(rest.len())].to_string()
+/// The heading that opens the core path of the guide, and the heading that
+/// opens the topics a reader may meet.
+const CORE_PATH: &str = "The core path";
+const TOPICS: &str = "When you meet one of these cases";
+
+/// The level of a heading line, or `None` for a line that is no heading.
+fn heading_level(line: &str) -> Option<usize> {
+    let level = line.bytes().take_while(|byte| *byte == b'#').count();
+    (level > 0 && line[level..].starts_with(' ')).then_some(level)
+}
+
+/// The byte at which the line of `heading` opens in the guide, the byte
+/// after that line, and the level of the heading. A line inside a fenced
+/// block is no heading.
+fn heading(guide: &str, heading: &str) -> (usize, usize, usize) {
+    let mut fenced = false;
+    let mut at = 0;
+    for line in guide.split_inclusive('\n') {
+        let text = line.trim_end();
+        if text.starts_with("```") {
+            fenced = !fenced;
+        } else if !fenced {
+            match heading_level(text) {
+                Some(level) if text[level + 1..] == *heading => {
+                    return (at, at + line.len(), level);
+                }
+                _ => {}
+            }
+        }
+        at += line.len();
+    }
+    panic!("the guide holds a heading `{heading}`")
+}
+
+/// The text of the section of the guide that `name` opens. The section ends
+/// at the next heading of the same level or of a higher one.
+fn section(guide: &str, name: &str) -> String {
+    let (_, start, level) = heading(guide, name);
+    let mut fenced = false;
+    let mut end = start;
+    for line in guide[start..].split_inclusive('\n') {
+        let text = line.trim_end();
+        if text.starts_with("```") {
+            fenced = !fenced;
+        } else if !fenced && heading_level(text).is_some_and(|next| next <= level) {
+            break;
+        }
+        end += line.len();
+    }
+    guide[start..end].to_string()
 }
 
 /// Where `needle` first stands in `text`, or a panic that names it.
@@ -216,20 +257,84 @@ fn the_guide_names_the_missing_claim_and_the_command_that_writes_it() {
         "gets no claim and no `identifier.claim.missing` error. Each of the two pages keeps an `identifier.claimed_twice` error",
     );
 
-    // The guide sends the reader to `infer --write` in two places, and each
-    // one names the fix first. The order is the fact: a reader who runs `infer --write` first ends
-    // with no claim, as the last case shows.
+    // The guide sends the reader to `infer --write` in one place, and that
+    // place names the fix first. The order is the fact: a reader who runs
+    // `infer --write` first ends with no claim, as the last case shows.
     let debt = section(&guide, "Record the rest as adoption debt");
     assert!(
         place(&debt, "Run `headwater check --fix` before")
             < place(&debt, "`headwater infer --write --owner <name>`"),
         "the guide puts the fix before the command that records debt\n{debt}"
     );
+}
+
+/// #2623: the debt step uses "claim file" and "debt", which the front matter
+/// step defines. So the step that declares a shelf does not state it, and the
+/// topics that only some trees need stand apart from the path.
+#[test]
+fn the_guide_states_the_debt_step_once_and_after_the_front_matter_step() {
+    let guide = std::fs::read_to_string(repository().join(GUIDE)).expect("the guide reads");
+
     let fragment = section(&guide, "Declare a shelf and a kind from the fragment");
+    for early in ["headwater infer --write", "claim file"] {
+        assert!(
+            !fragment.contains(early),
+            "the step that declares a shelf says `{early}` before the guide defines it\n{fragment}"
+        );
+    }
+    let command = "`headwater infer --write --owner <name>`";
+    assert_eq!(
+        guide.matches(command).count(),
+        1,
+        "the guide gives {command} in one place"
+    );
+    let debt = section(&guide, "Record the rest as adoption debt");
     assert!(
-        place(&fragment, "3. Run `headwater check --fix`")
-            < place(&fragment, "4. Run `headwater infer --write --owner <name>`"),
-        "the steps put the fix before the command that records debt\n{fragment}"
+        place(&debt, "Run `headwater check --fix` before") < place(&debt, command),
+        "the guide puts the fix before the command that records debt\n{debt}"
+    );
+
+    // The path, in the order a reader does it.
+    let (core, _, group) = heading(&guide, CORE_PATH);
+    let (topics, _, topics_level) = heading(&guide, TOPICS);
+    assert_eq!(group, topics_level, "the two groups are siblings");
+    let mut before = core;
+    for step in [
+        "See what is broken first",
+        "Start the corpus in the right order",
+        "Declare a shelf and a kind from the fragment",
+        "Add front matter to each existing page",
+        "If your pages already have an `id` key",
+        "Exclude what is not a document",
+        "Record the rest as adoption debt",
+    ] {
+        let (at, _, level) = heading(&guide, step);
+        assert!(level > group, "`{step}` is a step of a group");
+        assert!(
+            before < at && at < topics,
+            "`{step}` is in the core path, in its order"
+        );
+        before = at;
+    }
+    for topic in [
+        "Split a register table into one document per row",
+        "Split headed sections into one document per heading",
+        "Declare how your site reads links",
+        "Mark a deliberate exception in the page",
+        "See which code no document governs",
+        "Declare a facet that only a person reads",
+        "Move an authored file off a generated path",
+    ] {
+        let (at, _, level) = heading(&guide, topic);
+        assert!(level > group, "`{topic}` is a topic of a group");
+        assert!(topics < at, "`{topic}` is no step of the core path");
+    }
+    // No section after the topics is a step: the next heading of the
+    // group's level or higher ends them.
+    let optional = section(&guide, TOPICS);
+    assert!(
+        !optional.contains("Record the rest as adoption debt"),
+        "the debt step is not among the topics\n{optional}"
     );
 }
 
