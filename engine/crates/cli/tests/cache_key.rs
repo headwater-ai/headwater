@@ -17,7 +17,7 @@
 //! the rule set of the binary it runs. `Cache::compiled` reads that digest
 //! itself, and `wiring.rs` holds that the CLI calls no other constructor.
 
-mod common;
+use crate::common;
 use common::Root;
 
 /// The term the case retires. The fixture decision uses it in its prose, and

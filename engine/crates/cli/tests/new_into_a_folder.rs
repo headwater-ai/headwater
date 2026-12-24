@@ -2,7 +2,7 @@
 //! What `headwater new` does on a shelf that leaves a folder or a file name
 //! open.
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! An adopter keeps three layouts that the taxonomy can declare and that no
 //! route of this verb could write (#2457):

@@ -3,7 +3,7 @@
 //! without a control that names `relation.scope.unreached` (#2460, the
 //! adopter's R36).
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! `relation.scope.ungoverned` reads a change, so a run with no change skips
 //! it, and `headwater infer` proposes debt only from a full run. So a module
@@ -18,7 +18,7 @@
 //! file of `d/`. `c/` stands with nothing reaching it. HW-DR-0175 rules the
 //! reading.
 
-mod common;
+use crate::common;
 
 use std::path::PathBuf;
 

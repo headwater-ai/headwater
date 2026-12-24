@@ -2,7 +2,7 @@
 //! `check --fix --change` over a document whose `last_verified` moved
 //! backward (#2530).
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! `headwater change <base-rev>` with a base that is ahead of the working
 //! tree writes a `prior` line for every file that only the base changed. For
@@ -18,7 +18,7 @@
 //! byte what it was. A case that called the rule would show a missing patch
 //! and not that the file is unwritten.
 
-mod common;
+use crate::common;
 
 use common::Root;
 

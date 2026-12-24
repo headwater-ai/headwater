@@ -2,7 +2,7 @@
 //! [#2390](https://github.com/headwater-ai/headwater/issues/2390): an `id` that
 //! another tool wrote is not an identifier of the corpus.
 //!
-//! # What this target holds
+//! # What this file holds
 //!
 //! [HW-DR-0166](../../../../docs/decisions/0166-an-id-value-is-a-claimed-identifier-only-where-a-scheme-covers-it.md):
 //! an `id` value is a claimed identifier where the kind of its document
@@ -274,7 +274,7 @@ impl Drop for Root {
     }
 }
 
-/// The rules this target reads. Every other finding of the scratch tree is
+/// The rules this file reads. Every other finding of the scratch tree is
 /// about a fixture that is not a full document, and none of them is the
 /// subject.
 const RULES: [&str; 6] = [

@@ -2,7 +2,7 @@
 //! What `headwater init --harness` writes, checks and removes when the
 //! repository names the one agent tool it uses (#2575).
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! The step wrote every skill twice, one copy for each directory a tool reads,
 //! and `--check` held both copies. A team that uses one tool could not leave
@@ -809,7 +809,7 @@ fn a_selection_on_an_unbound_repository_binds_it_and_then_writes_the_line() {
     succeeded(&scratch.check(), "the check");
 }
 
-mod common;
+use crate::common;
 
 /// The lock holds what the declaration selects, and the line selects nothing
 /// of the taxonomy. So no resolve is owed after it.

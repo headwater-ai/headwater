@@ -2,7 +2,7 @@
 //! A `governs` pattern can open with `{root}`, and it is read from the corpus
 //! root (#2463, HW-DR-0074, HW-DR-0146).
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! An organization shares one taxonomy across several repositories, and each
 //! repository keeps its corpus in a different folder. A shelf path reads
@@ -21,7 +21,7 @@
 //! root, a file that is not Markdown, so no document's own path stands in for
 //! the target.
 
-mod common;
+use crate::common;
 use common::{Ran, Root};
 use std::path::Path;
 

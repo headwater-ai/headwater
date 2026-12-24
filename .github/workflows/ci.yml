@@ -255,11 +255,15 @@ jobs:
         # A test target with `required-features` is skipped by `--all-targets`
         # above and by `cargo test --workspace` below, because the feature is
         # off in both. So this step is the one place that compiles and lints
-        # the hidden test of a probe oracle (#2637). It runs no case: each one
-        # is `#[ignore]`d and fails on this tree by design.
+        # the hidden tests of the probe oracles (#2637): one target of
+        # `headwater-check` and eight of `headwater-cli`, which the second
+        # command names with a glob. It runs no case: each one is `#[ignore]`d
+        # and fails on this tree by design.
         # `tools/engine/build-declaration-fixtures.sh` fails a gated target
         # that no step here names with its feature.
-        run: cargo clippy --locked -p headwater-check --features probe-oracle --test probe_oracle_future_date -- -D warnings
+        run: |
+          cargo clippy --locked -p headwater-check --features probe-oracle --test probe_oracle_future_date -- -D warnings
+          cargo clippy --locked -p headwater-cli --features probe-oracle --test 'probe_oracle_*' -- -D warnings
         working-directory: engine
       - name: Every intra-doc link in the engine resolves
         # `[workspace.lints.rustdoc]` in `engine/Cargo.toml` denies

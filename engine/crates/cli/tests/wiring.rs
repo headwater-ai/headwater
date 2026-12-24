@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! What the binary decides, at the grain where nothing else can see it.
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! Every crate below this one is tested against inputs its own tests build. The
 //! wiring is where a caller decides *which* library value to read, and a test
@@ -2312,7 +2312,7 @@ fn capture_states_the_count_of_denominators_it_pooled_across() {
 /// engine ships binds, and one it does not is refused by name.
 ///
 /// It runs the binary rather than a function, and that is the whole point of
-/// putting it in this target. `Resolvers::over(&corpus)` is called at 37 sites
+/// putting it in this file. `Resolvers::over(&corpus)` is called at 37 sites
 /// under `engine/crates/*/tests/` and at one site in `main.rs`. A case built
 /// through any of the 37 sees no check-rule resolver, so it reports that
 /// `check_rule` names a resolver this run does not have, which is exactly what

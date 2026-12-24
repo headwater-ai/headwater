@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! What `check --fix` writes after a folder move of claimed documents (#2383).
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! An adopter moved a folder of decision records one level down. Every claim
 //! of the identifier store still named the old path, and every relative link

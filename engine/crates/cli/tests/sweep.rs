@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The exit statuses of `headwater sweep`, which nothing else asserts.
 //!
-//! # What this target is evidence of
+//! # What this file is evidence of
 //!
 //! [The check layer](../../../../docs/spec/check-layer.md#four-things-stop-a-sweep-from-gating-and-none-of-them-is-a-rule-that-somebody-keeps)
 //! names four mechanisms that stop a sweep from gating, and one of them is the
@@ -11,7 +11,7 @@
 //! `sweep_report`, and asserted nowhere.
 //!
 //! `engine/crates/sweep/tests/fixtures.rs` holds the refusals as a library. It
-//! starts no process, so it cannot see an exit status at all. This target
+//! starts no process, so it cannot see an exit status at all. This file
 //! starts the binary, which is the only place the property is observable.
 //!
 //! # The third non-zero exit

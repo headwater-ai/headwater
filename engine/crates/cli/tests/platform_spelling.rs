@@ -20,7 +20,7 @@
 //! - Every `path` in the JSON report of `check` is relative to the root,
 //!   separated by `/`, and carries no `\` and no `\\?\` prefix.
 
-mod common;
+use crate::common;
 
 use common::Root;
 

@@ -2,7 +2,7 @@
 //! `surface.local_path.instructed` and `surface.command.undeclared`, held
 //! against the manifest they read.
 //!
-//! # What this target is evidence of
+//! # What this file is evidence of
 //!
 //! [HW-DR-0077](../../../../docs/decisions/0077-the-consumer-surface-is-what-an-adopter-receives-runs-and-must-have-installed-and-it-is-a-closed-and-declared-list.md)
 //! rules that no page for an adopter instructs a file only this repository

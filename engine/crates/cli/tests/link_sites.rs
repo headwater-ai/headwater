@@ -2,7 +2,7 @@
 //! A team declares how its site reads links and heading anchors (#1982,
 //! HW-DR-0179).
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! A VitePress tree writes `/guide/features` for `docs/guide/features.md`,
 //! because VitePress reads a leading `/` from its source directory and adds
@@ -22,7 +22,7 @@
 //! documents, each with an identifier and its claim, so that the link rules
 //! are the only rules with anything to say.
 
-mod common;
+use crate::common;
 
 use std::path::PathBuf;
 

@@ -2,7 +2,7 @@
 //! Which files the three link rules and the suppression directives read
 //! (#1983, HW-DR-0177).
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! The census parses the body of a file only where a front-matter block
 //! loads. The link binder and the directive reader then took every row that
@@ -24,7 +24,7 @@
 //! `census.document.untyped` on, and two pairs of twins: one under a path no
 //! shelf claims and one on the heterogeneous `spec_series` shelf.
 
-mod common;
+use crate::common;
 
 use std::path::PathBuf;
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The operator-facing export fixture for an answer that one profile withholds.
 //!
-//! The fixture is a repository root rather than a library value. This target
+//! The fixture is a repository root rather than a library value. This file
 //! invokes the built binary twice and gives both JSON artifacts to Python's
 //! parser. The parser proves the answer exists only in the control artifact and
 //! that the filtered artifact accounts for one withheld document.
@@ -9,7 +9,7 @@
 //! The parser is `python3`, which the pinned build container does not carry, so
 //! its absence is a skip and `HEADWATER_STOCK_VALIDATOR` turns that skip into a
 //! failure. That is the posture `crates/generate/tests/differential.rs` and
-//! `crates/adapter/tests/fixtures.rs` already took, and this target was the one
+//! `crates/adapter/tests/fixtures.rs` already took, and this file was the one
 //! of the three that did not: it called `.expect("Python runs")`, so the
 //! container command in `engine/README.md` exited 101 on a machine with no
 //! Python while that page said the differential suites skip there. Continuous

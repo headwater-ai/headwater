@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! `headwater taxonomy publish`, from the state an adopter is actually in.
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! The library guarantee is held one crate down, in
 //! `headwater-resolve/tests/publish.rs`: a publish that cannot read what its
@@ -3018,7 +3018,7 @@ fn publish_clearing_killed(root: &Path, out: &Path) -> (Option<i32>, String) {
 /// The exit status is asserted as 1 and not merely as non-zero, because clap
 /// exits 2 on an argument it does not know: a case that took non-zero for a
 /// refusal would pass against a binary that never grew the flag at all. That is
-/// the shape this whole target exists for.
+/// the shape this whole file exists for.
 #[test]
 fn the_flag_over_an_unrelated_directory_refuses_and_every_file_survives() {
     let root = Root::copied("clear-killed-unrelated");
@@ -3047,7 +3047,7 @@ fn the_flag_over_an_unrelated_directory_refuses_and_every_file_survives() {
 /// publishes the real artifact in the same run, exit 0.
 ///
 /// It publishes this repository's own maintained source with `--from`, which is
-/// the one invocation in this target that reaches exit 0, so the case measures
+/// the one invocation in this file that reaches exit 0, so the case measures
 /// the whole run rather than a clear followed by a refusal for another reason.
 #[test]
 fn the_flag_over_a_killed_runs_residue_clears_it_and_publishes() {

@@ -19,7 +19,7 @@
 //! reported, so each ceiling is at least three times the time after the fix
 //! times 1.94, and at most a fifth of the time before the fix.
 
-mod common;
+use crate::common;
 use common::{Ran, Root};
 use std::time::{Duration, Instant};
 

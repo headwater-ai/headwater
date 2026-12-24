@@ -16,7 +16,7 @@
 
 #![cfg(unix)]
 
-mod common;
+use crate::common;
 use common::Root;
 
 /// The last day all four allowances hold.

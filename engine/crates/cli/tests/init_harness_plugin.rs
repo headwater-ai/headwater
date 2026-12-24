@@ -18,8 +18,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
-#[path = "common/hooked.rs"]
-mod hooked;
+use crate::common::hooked;
 use hooked::*;
 
 const ENGINE: &str = headwater_resolve::release::ENGINE;

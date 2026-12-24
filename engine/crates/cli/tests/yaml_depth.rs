@@ -8,7 +8,7 @@
 //! `check --strict` and `generate` must each end with an exit status, and the
 //! report must name the file and a `line:col` in it.
 
-mod common;
+use crate::common;
 use common::{Ran, Root};
 
 /// Far past the bound, and deep enough that the unbounded recursion overflowed

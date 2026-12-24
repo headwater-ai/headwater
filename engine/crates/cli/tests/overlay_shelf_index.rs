@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! What `headwater generate` says about a shelf that an overlay adds.
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! [#1988](https://github.com/headwater-ai/headwater/issues/1988) found that a
 //! shelf an adopter's overlay adds got no index and no line. The base package

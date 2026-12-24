@@ -2,7 +2,7 @@
 //! What `check --strict` makes of a document whose folder and front matter
 //! state two different values for one facet.
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! An adopter keeps one folder per bounded context and declared the shelf
 //! `docs/contexts/{context}/contracts/**` (#2101). Before the binding existed,

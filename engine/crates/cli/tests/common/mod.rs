@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The scratch repository that several targets run over, and the version pin
+//! The scratch repository that several test files run over, and the version pin
 //! they all take.
 //!
 //! `diff.rs` and `migration.rs` both build a scratch repository out of this
@@ -7,17 +7,23 @@
 //! a step from one package version to the next.
 //!
 //! [`Root`] moved here from `diff.rs` when `conformance_lock.rs` needed the
-//! same root. A second copy would be a second fixture, and two targets that
+//! same root. A second copy would be a second fixture, and two test files that
 //! disagreed about what the root declares would each be measuring their own.
 //!
-//! A target that includes this module is not obliged to use all of it —
+//! A test file that uses this module is not obliged to use all of it —
 //! `migration.rs` takes [`pin`] and builds its own root — so the module allows
-//! what it does not use rather than each target carrying a list of exemptions.
+//! what it does not use rather than each file carrying a list of exemptions.
 
 #![allow(dead_code)]
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+
+/// The adopter repository that `hook_verb.rs`, `init_harness_plugin.rs`,
+/// `init_harness_retired.rs` and `init_hooks.rs` run the shipped hooks over.
+/// It is declared here once, because one file that four modules load is four
+/// modules (#2637).
+pub(crate) mod hooked;
 
 /// This repository, which every scratch root is copied out of.
 pub(crate) fn repository() -> PathBuf {
@@ -84,7 +90,8 @@ pub(crate) fn scratch_base() -> PathBuf {
 
 /// The prefixes of the scratch directories that the test targets of this
 /// crate and of `headwater-resolve` make, each followed by the identifier of
-/// the process that made it: `headwater-cli-root-<pid>-<label>`.
+/// the process that made it: `headwater-cli-root-<pid>-<call>-<label>`, where
+/// [`root_name`] counts the call.
 const SWEPT_PREFIXES: [&str; 2] = ["headwater-cli-", "headwater-first-run-"];
 
 /// How long a scratch directory stays after its last change before
@@ -197,11 +204,26 @@ fn base_candidates() -> Vec<PathBuf> {
     candidates
 }
 
+/// The name of a scratch root: `headwater-cli-root-<pid>-<call>-<label>`.
+///
+/// `<call>` counts the calls in this process, so no two roots share a name,
+/// whatever their labels are. Every test file of the crate is a module of
+/// one executable (#2637), so the cases of every file are threads of one
+/// process, and a root removes what is at its name before it writes. A name
+/// keyed on the process and the label alone was therefore one that a case of
+/// another file could take while this one read it. The process comes first
+/// among the numbers, because [`owner`] reads the first one as the process.
+pub(crate) fn root_name(label: &str) -> String {
+    static CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let call = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    format!("headwater-cli-root-{}-{call}-{label}", std::process::id())
+}
+
 /// A repository root that removes itself.
 ///
-/// `label` names the test and not the case. Cargo runs the cases of one target
-/// as threads of one process, so a directory keyed on the process identifier
-/// alone is a directory one case removes while another is reading it.
+/// `label` says which case made the directory, for a person who reads a
+/// scratch directory that a killed run left. It need not be unique:
+/// [`root_name`] is what keeps two roots apart.
 pub(crate) struct Root {
     pub(crate) at: PathBuf,
 }
@@ -253,7 +275,7 @@ impl Root {
         // Where none is, the root sits under `temp_dir()`, and every run of
         // the binary through [`Root::command`] still sees no repository above
         // the root, because it names the root's parent as a ceiling (#1192).
-        let at = scratch_base().join(format!("headwater-cli-root-{}-{label}", std::process::id()));
+        let at = scratch_base().join(root_name(label));
         let _ = std::fs::remove_dir_all(&at);
         std::fs::create_dir_all(&at).expect("the root is made");
 

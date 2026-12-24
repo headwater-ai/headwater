@@ -2,7 +2,7 @@
 //! A file that is not Markdown, on a shelf that declares a comment form, is a
 //! document (#2106, HW-DR-0149).
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! [#2106](https://github.com/headwater-ai/headwater/issues/2106) found that
 //! the census read every file that does not end in `.md` as `not a document`.
