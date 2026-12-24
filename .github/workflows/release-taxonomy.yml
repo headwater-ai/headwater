@@ -16,6 +16,7 @@
 #   HW-PD-0009  the archive goes into the one `gh release create` call
 #   HW-PD-0010  the tag is compared with the version `publish` wrote
 #   HW-PD-0012  a separate file, one tag value, and a name a fixture can read
+#   HW-PD-0036  the `gate` job, which the `artifact` job needs
 name: Release (taxonomy)
 
 on:
@@ -32,14 +33,15 @@ permissions:
   contents: read
 
 jobs:
-  artifact:
-    name: A published taxonomy artifact attached to the tag
+  tag:
+    name: The tag this run is about, and the version it names
     runs-on: ubuntu-24.04
-    permissions:
-      contents: write
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      version: ${{ steps.tag.outputs.version }}
     steps:
       - name: The tag this run is about, and the version it names
-        # Every step below reads this output and never `github.ref_name` (HW-PD-0012).
+        # Every job below reads these outputs and never `github.ref_name` (HW-PD-0012).
         id: tag
         run: |
           tag="${{ inputs.tag || github.ref_name }}"
@@ -50,9 +52,49 @@ jobs:
           version="${tag#taxonomy/headwater-standard/v}"
           echo "tag=$tag" >>"$GITHUB_OUTPUT"
           echo "version=$version" >>"$GITHUB_OUTPUT"
+
+  gate:
+    name: The full suite is green on the commit of the tag
+    # The engine that writes the artifact and its digest is built from the
+    # commit of the tag, so a defect of that commit is in the artifact.
+    # `tools/ci/release-gate.sh` refuses a commit that has no green `push` run
+    # of `ci.yml` on `main` or no green run of `engine-windows.yml`, and it
+    # prints which one is missing (HW-PD-0036). `tools/ci/release-gate-fixtures.sh`
+    # holds this job and the `needs` of the job below, because no pull request
+    # runs this file (HW-PD-0012).
+    #
+    # The checkout is the commit this workflow runs from, which holds the
+    # script: the tag's own commit on a tag push, and the branch on a hand
+    # run. It names no `ref`, because the commit of an older tag has no such
+    # script. The script resolves the tag itself. This job alone asks for
+    # `actions: read`.
+    needs: tag
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: The full suite is green on the commit of the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.tag.outputs.tag }}
+        run: sh tools/ci/release-gate.sh "$TAG"
+
+  artifact:
+    name: A published taxonomy artifact attached to the tag
+    # `gate` has read the full suite green on the commit of the tag before
+    # this job starts, and this job alone asks for `contents: write`. The
+    # release is immutable once it exists (HW-PD-0009), so nothing is built
+    # for a tag that `gate` refuses (HW-PD-0036).
+    needs: [tag, gate]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ steps.tag.outputs.tag }}
+          ref: ${{ needs.tag.outputs.tag }}
       - name: The toolchain this build needs
         # `tools/ci/toolchain.sh` inline, because the ref this job checks out
         # can predate that script. Its header says why the fallback exists.
@@ -74,7 +116,7 @@ jobs:
         # The version guard, and the guard on it: HW-PD-0010.
         id: publish
         env:
-          VERSION: ${{ steps.tag.outputs.version }}
+          VERSION: ${{ needs.tag.outputs.version }}
         run: |
           set -eo pipefail
           stage=$(mktemp -d)
@@ -93,7 +135,7 @@ jobs:
       - name: The archive beside the digest
         # The name is written in full (HW-PD-0012).
         env:
-          VERSION: ${{ steps.tag.outputs.version }}
+          VERSION: ${{ needs.tag.outputs.version }}
           STAGE: ${{ steps.publish.outputs.stage }}
         run: |
           asset="headwater-standard-${VERSION}.zip"
@@ -108,7 +150,7 @@ jobs:
         # became "latest" took `apt/` off the site (HW-DR-0094, #1449).
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.tag.outputs.tag }}
+          TAG: ${{ needs.tag.outputs.tag }}
           DIGEST: ${{ steps.publish.outputs.digest }}
         run: |
           if gh release view "$TAG" >/dev/null 2>&1; then
@@ -120,5 +162,5 @@ jobs:
       - name: What the release now carries
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.tag.outputs.tag }}
+          TAG: ${{ needs.tag.outputs.tag }}
         run: gh release view "$TAG" --json assets --jq '.assets[].name'

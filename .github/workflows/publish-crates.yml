@@ -12,6 +12,7 @@
 #   HW-PD-0011  the fixed order, the skip that lets a rerun continue, the
 #               index wait and the wait for a 429
 #   HW-PD-0012  a separate file and one tag value
+#   HW-PD-0036  the `gate` job, which the `publish` job needs
 name: Publish crates
 
 on:
@@ -28,12 +29,14 @@ permissions:
   contents: read
 
 jobs:
-  publish:
-    name: Every workspace crate, leaves first, to crates.io
+  tag:
+    name: The tag this run is about
     runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
     steps:
       - name: The tag this run is about
-        # Every step below reads this output and never `github.ref_name` (HW-PD-0012).
+        # Every job below reads this output and never `github.ref_name` (HW-PD-0012).
         id: tag
         run: |
           tag="${{ inputs.tag || github.ref_name }}"
@@ -42,9 +45,47 @@ jobs:
               *) echo "::error::\`$tag\` is not a tag of the form this workflow publishes" && exit 1 ;;
           esac
           echo "tag=$tag" >>"$GITHUB_OUTPUT"
+
+  gate:
+    name: The full suite is green on the commit of the tag
+    # An engine tag starts this file at the same time as `release.yml`, so
+    # each of the two asks for itself whether the commit of the tag is tested.
+    # `tools/ci/release-gate.sh` refuses a commit that has no green `push` run
+    # of `ci.yml` on `main` or no green run of `engine-windows.yml`, and it
+    # prints which one is missing (HW-PD-0036). `tools/ci/release-gate-fixtures.sh`
+    # holds this job and the `needs` of the job below, because no pull request
+    # runs this file (HW-PD-0012).
+    #
+    # The checkout is the commit this workflow runs from, which holds the
+    # script: the tag's own commit on a tag push, and the branch on a hand
+    # run. It names no `ref`, because the commit of an older tag has no such
+    # script. The script resolves the tag itself. This job alone asks for
+    # `actions: read`.
+    needs: tag
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: The full suite is green on the commit of the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.tag.outputs.tag }}
+        run: sh tools/ci/release-gate.sh "$TAG"
+
+  publish:
+    name: Every workspace crate, leaves first, to crates.io
+    # `gate` has read the full suite green on the commit of the tag before
+    # this job starts, and this job alone holds the crates.io token. A crate
+    # version on crates.io can be yanked and never replaced, so nothing
+    # publishes for a tag that `gate` refuses (HW-PD-0036).
+    needs: [tag, gate]
+    runs-on: ubuntu-24.04
+    steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ steps.tag.outputs.tag }}
+          ref: ${{ needs.tag.outputs.tag }}
       - name: The toolchain this build needs
         # `tools/ci/toolchain.sh` inline, because the ref this job checks out
         # can predate that script. Its header says why the fallback exists.
@@ -54,7 +95,7 @@ jobs:
       - name: Publish the closure in dependency order, skipping what is already there
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
-          TAG: ${{ steps.tag.outputs.tag }}
+          TAG: ${{ needs.tag.outputs.tag }}
         working-directory: engine
         run: |
           set -eo pipefail

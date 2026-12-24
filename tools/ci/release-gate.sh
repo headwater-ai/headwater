@@ -13,9 +13,11 @@
 # `integrate.sh ready` does not wait for them. The push run on `main` is also
 # the first test of the merged tree (HW-PD-0030). So a commit of `main` can
 # be merged and not yet tested in full, and
-# a tag on it would ship what no step ran. `release.yml` runs this script on
-# the commit of its tag, in a job that its `publish` job needs, and the
-# release guide names it as the way to choose a commit.
+# a tag on it would ship what no step ran. Each workflow that a tag starts
+# runs this script on the commit of its tag, in a `gate` job that the job
+# that publishes needs: `release.yml`, `publish-crates.yml` and
+# `release-taxonomy.yml` (HW-PD-0036, #2640). The release guide names it as
+# the way to choose a commit.
 #
 # Exit 0: the commit has both of these, and each is printed with its run id.
 #
