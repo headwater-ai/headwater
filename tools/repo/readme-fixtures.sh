@@ -2199,7 +2199,7 @@ esac
 #        that the verdict says which way the page went wrong.
 mkdir -p "$scratch/arms"
 printf '%s\n' \
-    '## Obtaining a named version' \
+    '## Install' \
     '' \
     "\`v0.1.0\` is the first tagged release. **$marker**, so the third line below fails today." \
     '' \
@@ -2209,7 +2209,7 @@ printf '%s\n' \
     'git checkout v0.1.0' \
     '```' >"$scratch/arms/hedged.md"
 printf '%s\n' \
-    '## Obtaining a named version' \
+    '## Install' \
     '' \
     '`v0.1.0` is the first tagged release.' \
     '' \
@@ -2251,7 +2251,7 @@ same "  hedge deleted, tag absent — what deleting the sentence early would lea
 #     the fence is a hedge a reader meets after the paste, so the judge reads
 #     where it stands and not whether the string occurs.
 printf '%s\n' \
-    '## Obtaining a named version' \
+    '## Install' \
     '' \
     '```' \
     'git checkout v0.1.0' \
@@ -5817,7 +5817,7 @@ echo
 echo "every install route the page documents runs on a schedule, and a failure opens an issue"
 
 # Group 14 (#1490). `.github/workflows/install-routes.yml` runs each install
-# route of `## Obtaining a named version` on a clean image every day, ends each
+# route of `## Install` on a clean image every day, ends each
 # in `headwater --version`, and opens or updates one issue labeled `bug` when a
 # route fails. No pull request runs it, because it depends on networks this
 # repository does not own, and HW-PD-0012 rules that such a workflow is held by
@@ -5861,7 +5861,7 @@ routes_issue="$root/tools/repo/install-route-issue.sh"
 install_routes_needed() {
     _table=$(sh "$2" --routes 2>/dev/null)
     awk '
-        /^## / { section = ($0 == "## Obtaining a named version"); next }
+        /^## / { section = ($0 == "## Install"); next }
         !section { next }
         /^[ \t]*```/ { if (!fence) print last; fence = !fence; next }
         fence { next }
@@ -5878,7 +5878,7 @@ install_routes_needed() {
             echo "unmatched $(printf '%s\n' "$_para" | sed 's/^\(\*\*[^*]*\*\*\).*/\1/' | cut -c1-80)"
         fi
     done
-    _section=$(awk '/^## / { s = ($0 == "## Obtaining a named version"); next } s' "$1")
+    _section=$(awk '/^## / { s = ($0 == "## Install"); next } s' "$1")
     if printf '%s\n' "$_section" | grep -q 'aarch64-apple-darwin'; then
         echo archive-macos
     fi
@@ -6427,7 +6427,7 @@ routes_refused "  the Windows route on a page with no Windows paragraph prints n
     "$scratch/routes/no-windows.md" windows
 # A paragraph with the archive opening words above the section, with a fence
 # of its own. The route reads the section, so it prints the section's fence.
-awk '/^## Obtaining a named version$/ { print "**Download the binary from a mirror.**"; print ""; print "```"; print "echo not the route"; print "```"; print "" } { print }' \
+awk '/^## Install$/ { print "**Download the binary from a mirror.**"; print ""; print "```"; print "echo not the route"; print "```"; print "" } { print }' \
     "$readme" >"$scratch/routes/early.md"
 apt_planted "  the archive route reads the section, not a paragraph above it with the same opening" \
     "$readme" "$scratch/routes/early.md" \
@@ -6673,28 +6673,36 @@ apt_planted "  an install page with a second, bare cargo block is refused" "$car
 echo
 echo "the tutorial URL the README names is a page of the site"
 
-# Group 15 (#1985). The README's "Start here" line sends a newcomer to the
-# tutorial on the site, at the URL below, and links the file in this
-# repository beside it. A page that moves on the site breaks that link with no
-# change to the README, so three files hold the URL together:
+# Group 15 (#1985, and #2620 for the address). The README's "Start here" line
+# sends a newcomer to the tutorial on the site, at the URL below, and links
+# the file in this repository beside it. The URL is the hand-built page that
+# the home page and the install page of the site link, `/tutorial/`. Until
+# #2620 the README named the copy that `mkdocs.yml` builds from `docs/`, which
+# no page of the site links. A page that moves on the site breaks that link
+# with no change to the README, so three files hold the URL together:
 #
 #   - THE DECISIVE CASE: the "Start here" line carries the URL. A README that
 #     drops it, or names another page, is red.
-#   - the URL is a page of the site: `mkdocs.yml` builds `docs/` with
-#     directory URLs, so the path maps to `docs/<path>.md`, and the step of
-#     `ci.yml` that assembles the site requires `<path>/index.html` in what it
-#     deploys. That step reads a file and never a status code, and its comment
-#     says why.
+#   - the URL is a page of the site: the path maps to `site/<path>/index.html`,
+#     a file of this repository, and the step of `ci.yml` that assembles the
+#     site requires `<path>/index.html` in what it deploys. The `for path in`
+#     list of that step runs over more than one line, and the judge reads all
+#     of it up to `; do`. A name is matched whole, so
+#     `tutorials/your-first-governed-corpus/index.html` on the first line does
+#     not stand in for `tutorial/index.html`. That step reads a file and never
+#     a status code, and its comment says why.
 #   - the live site answers it: the `tutorial-site` job of
 #     `.github/workflows/install-routes.yml` fetches the URL every day and
-#     fails on anything but 200. No pull request runs that workflow
-#     (HW-PD-0012), so this group reads its text, and group 14 holds that its
-#     report job needs the job.
+#     fails on anything but 200. Every `https://headwater.tools/` address in
+#     the job is the URL, so the line that reads it out of the README and the
+#     line that reports its absence cannot name two pages. No pull request
+#     runs that workflow (HW-PD-0012), so this group reads its text, and group
+#     14 holds that its report job needs the job.
 #   - the tutorial step of `ci.yml` drives the release the page installs: its
 #     `env:` sets `HEADWATER_TUTORIAL_RELEASE: '1'`, which the README's "Start
 #     here" line and its tutorial-pin sentence state. Without it the step
 #     drives the branch's own engine and the README is false.
-tutorial_url='https://headwater.tools/tutorials/your-first-governed-corpus/'
+tutorial_url='https://headwater.tools/tutorial/'
 
 # tutorial_release_judge CI — nothing when the step that runs
 # `.claude/tutorial/fixtures.sh` sets the switch in its own `env:`.
@@ -6707,19 +6715,21 @@ tutorial_release_judge() {
          END { if (!(env && run)) print "the tutorial step of ci.yml does not run fixtures.sh with HEADWATER_TUTORIAL_RELEASE set to 1" }' "$1"
 }
 
-# tutorial_url_judge README CI ROUTES DOCS — one line for each way the three
+# tutorial_url_judge README CI ROUTES SITE — one line for each way the three
 # files fail to hold the URL, and nothing when they hold it.
 tutorial_url_judge() {
     _path=${tutorial_url#https://headwater.tools/}
     _path=${_path%/}
     grep '^\*\*Start here: ' "$1" | grep -qF "($tutorial_url)" ||
         echo "the Start here line of the README does not link $tutorial_url"
-    [ -f "$4/$_path.md" ] ||
-        echo "the site builds no page at $tutorial_url, because docs/$_path.md is not a file"
-    grep -qE "^[ ]+for path in $_path/index\\.html " "$2" ||
+    [ -f "$4/$_path/index.html" ] ||
+        echo "the site has no page at $tutorial_url, because site/$_path/index.html is not a file"
+    awk '/^[ ]+for path in / { s = 1 } s { print } s && /; do[ \t]*$/ { exit }' "$2" |
+        tr -s ' \\;' '\n\n\n' | grep -qxF "$_path/index.html" ||
         echo "the assembled-site step of ci.yml does not require $_path/index.html"
     _job=$(awk '/^  tutorial-site:[ \t]*$/ { s = 1; next } s && /^  [A-Za-z0-9_-]+:[ \t]*$/ { s = 0 } s && !/^[ \t]*#/' "$3")
-    printf '%s\n' "$_job" | grep -qF "/$_path/" ||
+    _urls=$(printf '%s\n' "$_job" | sed 's/\\\././g' | grep -oE "https://headwater\.tools/[^ '\"]*" | sort -u)
+    [ "$_urls" = "$tutorial_url" ] ||
         echo "no tutorial-site job of install-routes.yml fetches $tutorial_url"
     printf '%s\n' "$_job" | grep -qF "\"\$code\" != 200" ||
         echo "the tutorial-site job of install-routes.yml does not fail on a status other than 200"
@@ -6728,32 +6738,48 @@ tutorial_url_judge() {
 url_ci="$root/.github/workflows/ci.yml"
 url_routes="$root/.github/workflows/install-routes.yml"
 same "  the README, the site and the daily job hold the tutorial URL" \
-    "" "$(tutorial_url_judge "$readme" "$url_ci" "$url_routes" "$root/docs")"
-mkdir -p "$scratch/tutorial-url/docs"
-sed 's|(https://headwater.tools/tutorials/your-first-governed-corpus/)|(docs/tutorials/your-first-governed-corpus.md)|' "$readme" >"$scratch/tutorial-url/repo-only.md"
+    "" "$(tutorial_url_judge "$readme" "$url_ci" "$url_routes" "$root/site")"
+mkdir -p "$scratch/tutorial-url/site"
+sed 's|(https://headwater.tools/tutorial/)|(docs/tutorials/your-first-governed-corpus.md)|' "$readme" >"$scratch/tutorial-url/repo-only.md"
 same "  a README whose Start here line links the repository file alone is red" \
     "the Start here line of the README does not link $tutorial_url" \
-    "$(tutorial_url_judge "$scratch/tutorial-url/repo-only.md" "$url_ci" "$url_routes" "$root/docs")"
-sed 's|https://headwater.tools/tutorials/your-first-governed-corpus/|https://headwater.tools/tutorials/|' "$readme" >"$scratch/tutorial-url/other-page.md"
-same "  a README that links another page of the site is red" \
+    "$(tutorial_url_judge "$scratch/tutorial-url/repo-only.md" "$url_ci" "$url_routes" "$root/site")"
+sed 's|https://headwater.tools/tutorial/|https://headwater.tools/tutorials/your-first-governed-corpus/|' "$readme" >"$scratch/tutorial-url/other-page.md"
+same "  a README that links the copy that no page of the site links is red" \
     "the Start here line of the README does not link $tutorial_url" \
-    "$(tutorial_url_judge "$scratch/tutorial-url/other-page.md" "$url_ci" "$url_routes" "$root/docs")"
-same "  a docs tree with no tutorial document is red" \
-    "the site builds no page at $tutorial_url, because docs/tutorials/your-first-governed-corpus.md is not a file" \
-    "$(tutorial_url_judge "$readme" "$url_ci" "$url_routes" "$scratch/tutorial-url/docs")"
-sed 's|for path in tutorials/your-first-governed-corpus/index.html |for path in |' "$url_ci" >"$scratch/tutorial-url/ci.yml"
+    "$(tutorial_url_judge "$scratch/tutorial-url/other-page.md" "$url_ci" "$url_routes" "$root/site")"
+same "  a site tree with no tutorial page is red" \
+    "the site has no page at $tutorial_url, because site/tutorial/index.html is not a file" \
+    "$(tutorial_url_judge "$readme" "$url_ci" "$url_routes" "$scratch/tutorial-url/site")"
+sed 's| tutorial/index.html; do|; do|' "$url_ci" >"$scratch/tutorial-url/ci.yml"
 same "  an assembled-site step that no longer requires the tutorial page is red" \
-    "the assembled-site step of ci.yml does not require tutorials/your-first-governed-corpus/index.html" \
-    "$(tutorial_url_judge "$readme" "$scratch/tutorial-url/ci.yml" "$url_routes" "$root/docs")"
+    "the assembled-site step of ci.yml does not require tutorial/index.html" \
+    "$(tutorial_url_judge "$readme" "$scratch/tutorial-url/ci.yml" "$url_routes" "$root/site")"
+sed 's| tutorial/index.html; do| old-tutorial/index.html; do|' "$url_ci" >"$scratch/tutorial-url/ci-longer.yml"
+same "  an assembled-site step that requires a longer name ending in the page is red" \
+    "the assembled-site step of ci.yml does not require tutorial/index.html" \
+    "$(tutorial_url_judge "$readme" "$scratch/tutorial-url/ci-longer.yml" "$url_routes" "$root/site")"
+sed 's| tutorial/index.html; do|; do\n            ls tutorial/index.html|' "$url_ci" >"$scratch/tutorial-url/ci-outside.yml"
+same "  a tutorial page named below the list of the loop is red" \
+    "the assembled-site step of ci.yml does not require tutorial/index.html" \
+    "$(tutorial_url_judge "$readme" "$scratch/tutorial-url/ci-outside.yml" "$url_routes" "$root/site")"
+sed 's|headwater\\\.tools/tutorial/|headwater\\.tools/tutorials/your-first-governed-corpus/|; s|headwater\.tools/tutorial/|headwater.tools/tutorials/your-first-governed-corpus/|' "$url_routes" >"$scratch/tutorial-url/old-url.yml"
+same "  a tutorial-site job that still fetches the copy the site does not link is red" \
+    "no tutorial-site job of install-routes.yml fetches $tutorial_url" \
+    "$(tutorial_url_judge "$readme" "$url_ci" "$scratch/tutorial-url/old-url.yml" "$root/site")"
+sed 's|headwater\\\.tools/tutorial/|headwater\\.tools/tutorials/your-first-governed-corpus/|' "$url_routes" >"$scratch/tutorial-url/old-grep.yml"
+same "  a tutorial-site job whose error line alone names the URL is red" \
+    "no tutorial-site job of install-routes.yml fetches $tutorial_url" \
+    "$(tutorial_url_judge "$readme" "$url_ci" "$scratch/tutorial-url/old-grep.yml" "$root/site")"
 sed '/^  tutorial-site:/,/^  report:/{/^  report:/!d}' "$url_routes" >"$scratch/tutorial-url/no-job.yml"
 same "  an install-routes.yml with no tutorial-site job is red" \
     "no tutorial-site job of install-routes.yml fetches $tutorial_url
 the tutorial-site job of install-routes.yml does not fail on a status other than 200" \
-    "$(tutorial_url_judge "$readme" "$url_ci" "$scratch/tutorial-url/no-job.yml" "$root/docs")"
+    "$(tutorial_url_judge "$readme" "$url_ci" "$scratch/tutorial-url/no-job.yml" "$root/site")"
 sed '/^  tutorial-site:/,/^  report:/s/"\$code" != 200/"$code" = 000/' "$url_routes" >"$scratch/tutorial-url/any-code.yml"
 same "  a tutorial-site job that passes on any status but 000 is red" \
     "the tutorial-site job of install-routes.yml does not fail on a status other than 200" \
-    "$(tutorial_url_judge "$readme" "$url_ci" "$scratch/tutorial-url/any-code.yml" "$root/docs")"
+    "$(tutorial_url_judge "$readme" "$url_ci" "$scratch/tutorial-url/any-code.yml" "$root/site")"
 same "  the tutorial step of ci.yml drives the release the page installs" "" "$(tutorial_release_judge "$url_ci")"
 grep -v "^          HEADWATER_TUTORIAL_RELEASE: '1'$" "$url_ci" >"$scratch/tutorial-url/no-switch.yml"
 same "  a tutorial step without the switch is red" \
@@ -6767,6 +6793,325 @@ sed "s/^          HEADWATER_TUTORIAL_RELEASE: '1'$/          # HEADWATER_TUTORIA
 same "  a tutorial step whose switch is commented out is red" \
     "the tutorial step of ci.yml does not run fixtures.sh with HEADWATER_TUTORIAL_RELEASE set to 1" \
     "$(tutorial_release_judge "$scratch/tutorial-url/switch-comment.yml")"
+
+echo
+echo "the page states the problem before an install route or a status"
+
+# Group 16 (#2620). A visitor reads the problem the tool solves before any
+# route to install it and before any measured status. On 2026-12-23 the page
+# had 89 of its 114 lines above `## What problem this solves`: the install
+# section and the Status blockquote. So the order of the page is held here:
+#
+#   - THE DECISIVE CASE: the `## ` headings of the page are these five, in this
+#     order, and no heading, no fence and no blockquote line stands above
+#     `## What problem this solves`. A fence is an install route or a command,
+#     and the Status section is the one blockquote of the page. Above the
+#     problem, a heading is a line of any level from `# ` to `###### `, a fence
+#     opens with three backticks or three tildes after any indent, a `<pre`
+#     line is read as a block of commands, and a blockquote line may be
+#     indented.
+#   - the one line that opens `**Start here: ` stands below
+#     `## The three commitments` and above `## Install`, and the page has one
+#     such line and no second.
+#
+# A `## ` line inside a fence is text and not a heading. The judge is provoked
+# on scratch copies of the page itself, so a rewrite of a section cannot make a
+# provoked case pass for a reason that is not the order.
+order_want='## What problem this solves|## The three commitments|## Install|## Status|## License'
+
+# order_judge FILE — one line for each way FILE breaks the order, and nothing
+# when it holds it.
+order_judge() {
+    awk -v want="$order_want" '
+        /^[ \t]*(```|~~~)/ { if (!problem && !fence_at) fence_at = NR; fence = !fence; next }
+        fence { next }
+        /^## / {
+            got = got (n++ ? "|" : "") $0
+            at[$0] = NR
+            if ($0 == "## What problem this solves") problem = NR
+            else if (!problem) above = above NR ": `" $0 "` stands above `## What problem this solves`\n"
+            next
+        }
+        /^#+ / && !problem { above = above NR ": `" $0 "` stands above `## What problem this solves`\n"; next }
+        /^[ \t]*<pre/ && !problem && !pre_at { pre_at = NR }
+        /^[ \t]*>/ && !problem && !quote_at { quote_at = NR }
+        /^\*\*Start here: / { start = NR; starts++ }
+        END {
+            if (!problem) {
+                print "no `## What problem this solves` heading, so nothing is known to stand below it"
+            } else {
+                printf "%s", above
+                if (fence_at) print fence_at ": a fence stands above `## What problem this solves`"
+                if (pre_at) print pre_at ": a `<pre>` block stands above `## What problem this solves`"
+                if (quote_at) print quote_at ": a blockquote line stands above `## What problem this solves`"
+            }
+            if (got != want) print "the `## ` headings are `" got "`, not `" want "`"
+            c = at["## The three commitments"]
+            i = at["## Install"]
+            if (!start) print "no line opens `**Start here: `"
+            else if (!(start > c && start < i))
+                print start ": the Start here line does not stand below `## The three commitments` and above `## Install`"
+            if (starts > 1) print starts " lines open `**Start here: `, and the page has one"
+        }
+    ' "$1"
+}
+
+# order_sections FILE ORDER — FILE with its `## ` sections printed in ORDER, a
+# list of headings joined by `|`. The lines above the first heading stay first,
+# and a section that ORDER does not name is dropped.
+order_sections() {
+    awk -v order="$2" '
+        /^```/ { fence = !fence }
+        !fence && /^## / { cur = $0 }
+        { body[cur] = body[cur] $0 "\n" }
+        END {
+            printf "%s", body[""]
+            n = split(order, o, "|")
+            for (k = 1; k <= n; k++) printf "%s", body[o[k]]
+        }
+    ' "$1"
+}
+
+mkdir -p "$scratch/order"
+same "  the page has its five sections in order, and nothing but prose above the problem" \
+    "" "$(order_judge "$readme")"
+same "  the page has a fence and a blockquote below the problem, so the judge passed them by" \
+    "yes yes" "$(awk '/^## What problem this solves$/ { p = 1 } p && /^```/ { f = "yes" } p && /^>/ { q = "yes" } END { print f, q }' "$readme")"
+order_sections "$readme" "$order_want" >"$scratch/order/same.md"
+same "  the section printer writes the page back when the order is the page's own" \
+    "" "$(diff "$readme" "$scratch/order/same.md")"
+
+# The order of the page on 2026-12-23: the install section and the Status
+# section above the problem. The Start here line then stands below Install,
+# because it travels with the commitments.
+order_sections "$readme" '## Install|## Status|## What problem this solves|## The three commitments|## License' >"$scratch/order/old.md"
+order_above=' stands above `## What problem this solves`'
+order_start=': the Start here line does not stand below `## The three commitments` and above `## Install`'
+same "  the order of 2026-12-23 is red: each heading, the fence and the blockquote above the problem, the list and the Start here line" \
+    "\`## Install\`$order_above
+\`## Status\`$order_above
+a fence$order_above
+a blockquote line$order_above
+the \`## \` headings are \`## Install|## Status|## What problem this solves|## The three commitments|## License\`, not \`$order_want\`
+${order_start#: }" \
+    "$(order_judge "$scratch/order/old.md" | sed 's/^[0-9]*: //')"
+
+# Each plant below is one change to the page, and the judge names its line.
+order_problem=$(grep -n '^## What problem this solves$' "$readme" | cut -d: -f1)
+more_than "  the page has the problem heading that every plant below is placed against" 0 "${order_problem:-0}"
+order_sections "$readme" '## Status|## What problem this solves|## The three commitments|## Install|## License' >"$scratch/order/status-first.md"
+same "  the new order with Status moved above the problem is red" \
+    "$order_problem: \`## Status\`$order_above
+$((order_problem + 2)): a blockquote line$order_above
+the \`## \` headings are \`## Status|## What problem this solves|## The three commitments|## Install|## License\`, not \`$order_want\`" \
+    "$(order_judge "$scratch/order/status-first.md")"
+awk '/^## What problem this solves$/ { print "```"; print "headwater check"; print "```"; print "" } { print }' "$readme" >"$scratch/order/fence.md"
+same "  a fence planted above the first heading is red" \
+    "$order_problem: a fence$order_above" "$(order_judge "$scratch/order/fence.md")"
+awk '/^## What problem this solves$/ { print "> The engine runs."; print "" } { print }' "$readme" >"$scratch/order/quote.md"
+same "  a blockquote line planted above the first heading is red" \
+    "$order_problem: a blockquote line$order_above" "$(order_judge "$scratch/order/quote.md")"
+{
+    cat "$readme"
+    printf '%s\n' '' '## Contributing' '' 'Send a pull request.'
+} >"$scratch/order/sixth.md"
+same "  a sixth heading is red" \
+    "the \`## \` headings are \`$order_want|## Contributing\`, not \`$order_want\`" \
+    "$(order_judge "$scratch/order/sixth.md")"
+order_start_at=$(grep -n '^\*\*Start here: ' "$readme" | cut -d: -f1)
+sed 's/^## Install$/## Obtaining a named version/' "$readme" >"$scratch/order/renamed.md"
+same "  the install heading under its name of 2026-12-23 is red" \
+    "the \`## \` headings are \`## What problem this solves|## The three commitments|## Obtaining a named version|## Status|## License\`, not \`$order_want\`
+$order_start_at$order_start" \
+    "$(order_judge "$scratch/order/renamed.md")"
+sed 's/^## What problem this solves$/## Why/' "$readme" >"$scratch/order/no-problem.md"
+same "  a page with no problem heading is red, and nothing is said to stand above it" \
+    "no \`## What problem this solves\` heading, so nothing is known to stand below it
+the \`## \` headings are \`## Why|## The three commitments|## Install|## Status|## License\`, not \`$order_want\`" \
+    "$(order_judge "$scratch/order/no-problem.md")"
+
+# The Start here line, moved each way and removed. The copy without the line
+# is the base, so the line numbers below are read from it.
+grep '^\*\*Start here: ' "$readme" >"$scratch/order/start.line"
+grep -v '^\*\*Start here: ' "$readme" >"$scratch/order/no-start.md"
+same "  the page has one Start here line to move" 1 "$(wc -l <"$scratch/order/start.line" | tr -d ' ')"
+same "  a page with no Start here line is red" \
+    "no line opens \`**Start here: \`" "$(order_judge "$scratch/order/no-start.md")"
+awk -v f="$scratch/order/start.line" '/^## What problem this solves$/ { while ((getline l < f) > 0) print l; print "" } { print }' \
+    "$scratch/order/no-start.md" >"$scratch/order/start-above.md"
+same "  a Start here line above the problem is red" \
+    "$order_problem$order_start" "$(order_judge "$scratch/order/start-above.md")"
+awk -v f="$scratch/order/start.line" '/^## Status$/ { while ((getline l < f) > 0) print l; print "" } { print }' \
+    "$scratch/order/no-start.md" >"$scratch/order/start-below.md"
+same "  a Start here line below the install section is red" \
+    "$(grep -n '^## Status$' "$scratch/order/no-start.md" | cut -d: -f1)$order_start" \
+    "$(order_judge "$scratch/order/start-below.md")"
+
+# A heading and a blockquote line inside a fence are text.
+{
+    cat "$readme"
+    printf '%s\n' '' '```' '## Not a heading' '> not a blockquote' '```'
+} >"$scratch/order/in-fence.md"
+same "  a \`## \` line inside a fence is not a heading" "" "$(order_judge "$scratch/order/in-fence.md")"
+
+# The shapes that the first cut of the judge passed by (#2620, from the verify
+# of 2026-12-24). Each plant stands above the problem heading of the real page.
+# order_plant NAME LINE... — the page with the lines planted above the problem.
+order_plant() {
+    _plant="$scratch/order/$1.md"
+    shift
+    printf '%s\n' "$@" '' >"$scratch/order/plant.lines"
+    awk -v f="$scratch/order/plant.lines" '/^## What problem this solves$/ { while ((getline l < f) > 0) print l } { print }' "$readme" >"$_plant"
+    order_judge "$_plant"
+}
+same "  a second Start here line above the problem is red, with the first in its place" \
+    "2 lines open \`**Start here: \`, and the page has one" \
+    "$(order_plant second-start '**Start here: [Another page](https://example.invalid/)**')"
+same "  a fence of three tildes above the problem is red" \
+    "$order_problem: a fence$order_above" "$(order_plant tilde '~~~' 'headwater check' '~~~')"
+same "  a fence indented two spaces above the problem is red" \
+    "$order_problem: a fence$order_above" "$(order_plant indented-fence '  ```' '  headwater check' '  ```')"
+same "  a heading of another level above the problem is red, at level three and at level one" \
+    "$order_problem: \`### Install\`$order_above
+$((order_problem + 2)): \`# Install\`$order_above" \
+    "$(order_plant levels '### Install' '' '# Install')"
+same "  an indented blockquote line above the problem is red" \
+    "$order_problem: a blockquote line$order_above" "$(order_plant indented-quote ' > The engine runs.')"
+same "  a <pre> block above the problem is red" \
+    "$order_problem: a \`<pre>\` block$order_above" "$(order_plant pre '<pre>' 'headwater check' '</pre>')"
+{
+    cat "$readme"
+    printf '%s\n' '' '### A note' '' '~~~' '## Not a heading' '~~~' '' '<pre>headwater check</pre>'
+} >"$scratch/order/below.md"
+same "  below the problem, a level-three heading, a tilde fence and a <pre> block pass" "" "$(order_judge "$scratch/order/below.md")"
+
+# The tutorial names the install section of this page by its heading, in the
+# document and in the page of the site that is built from it by hand. A rename
+# of the heading that leaves either copy behind sends a reader to a section the
+# page does not have. Nothing else compares the two: the tutorial suite reads
+# the command blocks of the two copies and not this sentence.
+#
+# named_section_judge FILE README — the name FILE gives a section of the README,
+# in `the README's *<name>* section`, the same words with `<em>`, or
+# `README.md's '<name>'`, where the README has no `## <name>` heading. The
+# last shape is the error message of `integrations/headwater-check/action.yml`,
+# which sends an adopter on a runner with no archive to the install section.
+# A FILE that names no section is refused too, because a judge with nothing to
+# read passes everything. A FILE that names two sections has both judged.
+named_section_judge() {
+    _names=$(sed -e 's|</*em>|*|g' -e "s/README\.md's '\([^']*\)'/the README's *\1* section/g" "$1" | grep -o "the README's \*[^*]*\* section" | sed -e "s/^the README's \*//" -e 's/\* section$//' | sort -u)
+    if [ -z "$_names" ]; then
+        echo "no sentence names a section of the README"
+        return
+    fi
+    printf '%s\n' "$_names" | while IFS= read -r _name; do
+        grep -qxF "## $_name" "$2" || echo "the README has no \`## $_name\` heading"
+    done
+}
+
+named_doc="$root/docs/tutorials/your-first-governed-corpus.md"
+named_page="$root/site/tutorial/index.html"
+same "  the tutorial document names a section the page has" "" "$(named_section_judge "$named_doc" "$readme")"
+same "  the tutorial page of the site names a section the page has" "" "$(named_section_judge "$named_page" "$readme")"
+sed "s/the README's \*Install\* section/the README's *Obtaining a named version* section/" "$named_doc" >"$scratch/order/tutorial.md"
+same "  a tutorial document that names the heading of 2026-12-23 is red" \
+    "the README has no \`## Obtaining a named version\` heading" \
+    "$(named_section_judge "$scratch/order/tutorial.md" "$readme")"
+sed "s|the README's <em>Install</em> section|the README's <em>Start here</em> section|" "$named_page" >"$scratch/order/tutorial.html"
+same "  a tutorial page that names words of the page that are not a heading is red" \
+    "the README has no \`## Start here\` heading" \
+    "$(named_section_judge "$scratch/order/tutorial.html" "$readme")"
+named_action="$root/integrations/headwater-check/action.yml"
+same "  the error message of the headwater-check action names a section the page has" "" "$(named_section_judge "$named_action" "$readme")"
+sed "s/README\.md's 'Install'/README.md's 'Obtaining a named version'/" "$named_action" >"$scratch/order/action.yml"
+same "  an action whose error message names the heading of 2026-12-23 is red" \
+    "the README has no \`## Obtaining a named version\` heading" \
+    "$(named_section_judge "$scratch/order/action.yml" "$readme")"
+named_upkeep="$root/integrations/headwater-upkeep/action.yml"
+same "  the error message of the headwater-upkeep action names a section the page has" "" "$(named_section_judge "$named_upkeep" "$readme")"
+sed "s/the README's \*Install\* section/the README/" "$named_doc" >"$scratch/order/tutorial-none.md"
+same "  a tutorial document that names no section is red" \
+    "no sentence names a section of the README" \
+    "$(named_section_judge "$scratch/order/tutorial-none.md" "$readme")"
+sed "s/the README's \*Install\* section describes it\./& Then read the README's *Releases* section./" "$named_doc" >"$scratch/order/tutorial-two.md"
+same "  a tutorial document that names Install and then a section the page does not have is red" \
+    "the README has no \`## Releases\` heading" \
+    "$(named_section_judge "$scratch/order/tutorial-two.md" "$readme")"
+
+# The count of steps on the Start here line is the count in the summary of the
+# tutorial, which is the one place the tutorial states it.
+#
+# steps_judge README TUTORIAL — nothing when the two state one count.
+steps_judge() {
+    _readme_steps=$(grep '^\*\*Start here: ' "$1" | grep -oiE '[a-z]+ steps' | head -n 1 | tr 'A-Z' 'a-z')
+    _tutorial_steps=$(grep '^summary: ' "$2" | grep -oiE '[a-z]+ steps' | head -n 1 | tr 'A-Z' 'a-z')
+    [ -n "$_readme_steps" ] && [ "$_readme_steps" = "$_tutorial_steps" ] ||
+        echo "the Start here line says \`$_readme_steps\`, and the summary of the tutorial says \`$_tutorial_steps\`"
+}
+same "  the Start here line and the summary of the tutorial state one count of steps" "" "$(steps_judge "$readme" "$named_doc")"
+sed 's/^\(\*\*Start here: .*\)Fourteen steps/\1Twelve steps/' "$readme" >"$scratch/order/twelve.md"
+same "  a Start here line that says twelve steps is red" \
+    "the Start here line says \`twelve steps\`, and the summary of the tutorial says \`fourteen steps\`" \
+    "$(steps_judge "$scratch/order/twelve.md" "$named_doc")"
+sed 's/^\(summary: .*\)fourteen steps/\1fifteen steps/' "$named_doc" >"$scratch/order/fifteen.md"
+same "  a tutorial whose summary says fifteen steps is red" \
+    "the Start here line says \`fourteen steps\`, and the summary of the tutorial says \`fifteen steps\`" \
+    "$(steps_judge "$readme" "$scratch/order/fifteen.md")"
+sed -e 's/^\(\*\*Start here: .*\)Fourteen steps and about/\1About/' "$readme" >"$scratch/order/no-steps.md"
+sed 's/^\(summary: .*\)fourteen steps/\1a few commands/' "$named_doc" >"$scratch/order/no-steps-tutorial.md"
+same "  a page and a tutorial that both state no count are red, not equal" \
+    "the Start here line says \`\`, and the summary of the tutorial says \`\`" \
+    "$(steps_judge "$scratch/order/no-steps.md" "$scratch/order/no-steps-tutorial.md")"
+
+# The Status blockquote counts the kinds of task in words: how many were
+# measured, how many gained, how many lost and how many showed no effect. Case
+# 5f reads `<n> of <m>` and no word, so these four are held here against the
+# Summary section of the evaluation that the blockquote links first.
+#
+# status_counts_judge README EVALUATION — one line for each count that the two
+# do not state alike, or that either does not state.
+status_counts_judge() {
+    _status=$(status_lines "$1" | tr 'A-Z' 'a-z')
+    _summary=$(awk '/^## Summary[ \t]*$/ { s = 1; next } s && /^## / { exit } s' "$2" | tr 'A-Z' 'a-z')
+    status_count measured 's/.*across the \([a-z]*\) kinds of task.*/\1/p' 's/.*each of the \([a-z]*\) actions.*/\1/p'
+    status_count gained 's/.*helped on \([a-z]*\) kinds.*/\1/p' 's/^- \([a-z]*\) actions* gained.*/\1/p'
+    status_count lost 's/.*it hurt on \([a-z]*\),.*/\1/p' 's/^- \([a-z]*\) actions* lost.*/\1/p'
+    status_count 'no effect' 's/.*on \([a-z]*\) it made no difference.*/\1/p' 's/^- \([a-z]*\) actions* showed no detectable effect.*/\1/p'
+}
+
+# status_count LABEL STATUS-SED SUMMARY-SED — the one comparison, over the two
+# texts that status_counts_judge read.
+status_count() {
+    _said=$(printf '%s\n' "$_status" | sed -n "$2" | head -n 1)
+    _measured=$(printf '%s\n' "$_summary" | sed -n "$3" | head -n 1)
+    [ -n "$_said" ] && [ "$_said" = "$_measured" ] ||
+        echo "$1: Status says \`$_said\`, and the summary of the evaluation says \`$_measured\`"
+}
+
+counts_eval=$(status_evaluations "$readme" | head -n 1)
+same "  Status counts the kinds of task as the summary of the evaluation does" "" "$(status_counts_judge "$readme" "$counts_eval")"
+sed -e '/^> /s/across the eleven kinds of task/across the twelve kinds of task/' \
+    -e '/^> /s/helped on two kinds/helped on three kinds/' \
+    -e '/^> /s/It hurt on one,/It hurt on two,/' \
+    -e '/^> /s/On seven it made no difference/On six it made no difference/' "$readme" >"$scratch/order/counts.md"
+same "  a Status with each of the four counts changed is red on each" \
+    "measured: Status says \`twelve\`, and the summary of the evaluation says \`eleven\`
+gained: Status says \`three\`, and the summary of the evaluation says \`two\`
+lost: Status says \`two\`, and the summary of the evaluation says \`one\`
+no effect: Status says \`six\`, and the summary of the evaluation says \`seven\`" \
+    "$(status_counts_judge "$scratch/order/counts.md" "$counts_eval")"
+sed 's/^- Two actions gained/- Three actions gained/' "$counts_eval" >"$scratch/order/evaluation.md"
+same "  an evaluation whose summary says three actions gained is red" \
+    "gained: Status says \`two\`, and the summary of the evaluation says \`three\`" \
+    "$(status_counts_judge "$readme" "$scratch/order/evaluation.md")"
+sed '/^> /s/helped on two kinds/helped two kinds/' "$readme" >"$scratch/order/counts-none.md"
+same "  a Status that no longer states a count in the words the judge reads is red" \
+    "gained: Status says \`\`, and the summary of the evaluation says \`two\`" \
+    "$(status_counts_judge "$scratch/order/counts-none.md" "$counts_eval")"
+grep -v '^- Two actions gained' "$counts_eval" >"$scratch/order/evaluation-none.md"
+same "  a count that neither the Status nor the evaluation states is red, not equal" \
+    "gained: Status says \`\`, and the summary of the evaluation says \`\`" \
+    "$(status_counts_judge "$scratch/order/counts-none.md" "$scratch/order/evaluation-none.md")"
 
 echo
 echo "$passed passed, $failed failed"
