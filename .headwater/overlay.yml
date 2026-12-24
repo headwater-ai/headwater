@@ -1424,6 +1424,7 @@ add:
       - docs/how-to/govern-a-monorepo-as-one-corpus.md
       - docs/how-to/share-one-organization-taxonomy-across-repositories-without-a-composer.md
       - docs/how-to/run-vale-beside-headwater-check.md
+      - docs/how-to/read-another-corpus-in-the-same-repository.md
     local_roots: [tools/, .githooks/, .claude/, .github/, site/, mkdocs/]
     # The names after `tar` are declared because the tutorial and the
     # relocation how-to tell an adopter to run them, and
