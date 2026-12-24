@@ -2670,6 +2670,7 @@ surface:
     - docs/how-to/bring-an-existing-docs-tree-under-headwater.md
     - docs/how-to/govern-a-monorepo-as-one-corpus.md
     - docs/how-to/share-one-organization-taxonomy-across-repositories-without-a-composer.md
+    - docs/how-to/run-vale-beside-headwater-check.md
   archive:
     - headwater
     - LICENSE
