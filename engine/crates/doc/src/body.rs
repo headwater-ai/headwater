@@ -468,15 +468,11 @@ pub fn definitions(body: &str) -> Vec<Defined> {
             .map(|(label, definition)| defined(label, &definition.span, &definition.dest))
             .collect();
         found = later.iter().map(|later| later.range.clone()).collect();
-        all.extend(
-            later
-                .into_iter()
-                .filter(|later| {
-                    !read
-                        .iter()
-                        .any(|read| read.start < later.range.end && later.range.start < read.end)
-                }),
-        );
+        all.extend(later.into_iter().filter(|later| {
+            !read
+                .iter()
+                .any(|read| read.start < later.range.end && later.range.start < read.end)
+        }));
     }
     all.sort_by_key(|defined| defined.range.start);
     all
