@@ -38,6 +38,8 @@ Set the flag to `no`. The loader then keeps the string exactly as the author wro
 
 Pass `--no`. The robust flag will be read once.
 
+The flag is read by the loader.
+
 ## The three spans a patch must not land at
 
 A code span carries one and no rule reads it: `it doesn't matter` is a name rather than prose.

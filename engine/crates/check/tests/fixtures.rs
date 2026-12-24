@@ -656,6 +656,94 @@ fn the_voice_rule_reads_a_context_section_like_any_other() {
     assert!(mine[0].message.contains("`there was no`"), "{mine:#?}");
 }
 
+/// The category of #2632 through the whole run: a passive whose sentence
+/// names the agent is one advisory finding, and the remedy is in the finding.
+/// A passive with no agent, `by` before a method, a quotation and a code span
+/// each report nothing. The page also writes one such passive under a
+/// directive, which `a_directive_hides_an_agent_passive_and_the_instance_keeps_it`
+/// reads.
+#[test]
+fn a_passive_that_names_its_agent_is_one_advisory_finding() {
+    const PATH: &str = "check/spec/25-agent-passive.md";
+    let source = std::fs::read_to_string(fixtures_dir().join(PATH)).expect("the fixture");
+    let line_of = |sentence: &str| {
+        source
+            .lines()
+            .position(|line| line == sentence)
+            .unwrap_or_else(|| panic!("the fixture writes `{sentence}`"))
+            + 1
+    };
+    let reported = line_of("The file is read by the engine.");
+    for silent in [
+        "A target that matches no path is refused.",
+        "The claim is refuted by counterexample.",
+        "The rule is met by changing syntax.",
+        "The note says \"the file is read by the engine\" and stops.",
+        "The note shows `is read by the engine` as code.",
+    ] {
+        line_of(silent);
+    }
+
+    let run = fixture_run();
+    let mine: Vec<&headwater_check::Finding> = run
+        .findings
+        .iter()
+        .filter(|finding| finding.path == PATH && finding.rule == voice::RULE)
+        .collect();
+    assert_eq!(mine.len(), 1, "{mine:#?}");
+    let finding = mine[0];
+    assert_eq!(finding.line, reported, "{finding:#?}");
+    assert_eq!(
+        finding.message,
+        "`declarative` forbids agent_passive, and this sentence writes `is read by`"
+    );
+    assert_eq!(finding.severity, headwater_check::Severity::Warn);
+    assert!(finding.patch.is_none(), "a rewrite has no patch: {finding:#?}");
+    assert!(
+        finding.remediation.contains("the subject") && finding.remediation.contains("active voice"),
+        "the finding names the rewrite: {finding:#?}"
+    );
+}
+
+/// A `headwater allow=voice.forbidden_construction` directive hides a finding
+/// of the fourth category like any other voice finding, and the instance still
+/// holds it. The page writes two such passives and allows the second.
+#[test]
+fn a_directive_hides_an_agent_passive_and_the_instance_keeps_it() {
+    const PATH: &str = "check/spec/25-agent-passive.md";
+    let run = fixture_run();
+    let instance = run
+        .instances
+        .iter()
+        .find(|instance| instance.rule == voice::RULE && instance.at() == PATH)
+        .expect("the voice instance over the fixture");
+    let Outcome::Failed(held) = &instance.outcome else {
+        panic!("{:?}", instance.outcome);
+    };
+    let written: Vec<&str> = held.iter().map(|f| f.message.as_str()).collect();
+    assert_eq!(
+        written,
+        [
+            "`declarative` forbids agent_passive, and this sentence writes `is read by`",
+            "`declarative` forbids agent_passive, and this sentence writes `is written by`",
+        ]
+    );
+    assert!(
+        !run.findings
+            .iter()
+            .any(|finding| finding.path == PATH && finding.message.contains("`is written by`")),
+        "the allowed passive reached the report"
+    );
+    assert!(
+        run.suppressions
+            .by_shelf()
+            .iter()
+            .any(|(shelf, count)| *shelf == "spec_series" && *count == 3),
+        "the directive counts as one more hidden finding: {:?}",
+        run.suppressions.by_shelf()
+    );
+}
+
 /// A document whose kind binds a voice regime, with no body sentence and no
 /// `scent`-role facet carrying one, skips with a written reason rather than
 /// silently claiming a hold it never checked. #774: the empty population was
@@ -1796,8 +1884,9 @@ fn a_suppressed_finding_leaves_the_report_and_stays_in_the_instance() {
         "the expired directive suppressed a finding anyway"
     );
 
-    assert_eq!(run.suppressions.hidden(), 2);
-    assert_eq!(run.suppressions.by_shelf(), vec![("spec_series", 2)]);
+    // The third is the allowed passive of `check/spec/25-agent-passive.md`.
+    assert_eq!(run.suppressions.hidden(), 3);
+    assert_eq!(run.suppressions.by_shelf(), vec![("spec_series", 3)]);
     assert_eq!(run.suppressions.refused.len(), 1);
 }
 

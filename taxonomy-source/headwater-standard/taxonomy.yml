@@ -835,7 +835,7 @@ regimes:
       transitions: {draft: [current, deprecated], current: [superseded, deprecated, discharged]}
       retain_terminal: true
   voice:
-    declarative: {forbid: [future_intent, change_narration, phased_rollout]}
+    declarative: {forbid: [future_intent, change_narration, phased_rollout, agent_passive]}
   language:
     default: {tag: en-US, controlled: none}
 
