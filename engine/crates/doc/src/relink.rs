@@ -476,7 +476,12 @@ impl Links {
         for range in &self.removed {
             let shown = Left {
                 at: range.start,
-                shown: text[range.clone()].trim().lines().next().unwrap_or("").to_string(),
+                shown: text[range.clone()]
+                    .trim()
+                    .lines()
+                    .next()
+                    .unwrap_or("")
+                    .to_string(),
                 destination: None,
             };
             edits.push((range.clone(), String::new(), shown));
@@ -512,7 +517,11 @@ impl Links {
 /// a block quote, loses its own bytes alone.
 fn removals(text: &str, definitions: impl Iterator<Item = Range<usize>>) -> Vec<Range<usize>> {
     // The end of the line that holds `at`, after its line end.
-    let line_end = |at: usize| text[at..].find('\n').map_or(text.len(), |found| at + found + 1);
+    let line_end = |at: usize| {
+        text[at..]
+            .find('\n')
+            .map_or(text.len(), |found| at + found + 1)
+    };
     let blank = |range: Range<usize>| text[range].trim().is_empty();
     let mut out: Vec<(Range<usize>, bool)> = Vec::new();
     for found in definitions {
@@ -992,7 +1001,10 @@ mod tests {
             // Between two blocks, with a blank line on each side.
             ("One.\n\n[r]: c.md\n\nTwo [r].", "One.\n\nTwo [r](up/c.md)."),
             // Two runs of definitions with a blank line between them.
-            ("One [s].\n\n[r]: c.md\n\n[s]: d.md\n\nTwo.", "One [s](up/d.md).\n\nTwo."),
+            (
+                "One [s].\n\n[r]: c.md\n\n[s]: d.md\n\nTwo.",
+                "One [s](up/d.md).\n\nTwo.",
+            ),
             // At the start and at the end of the copy.
             ("[r]: c.md\n\nOne [r].", "One [r](up/c.md)."),
             ("One [r].\n\n[r]: c.md", "One [r](up/c.md)."),
@@ -1000,11 +1012,20 @@ mod tests {
             // Under a heading with no blank line, the line alone goes.
             ("# H\n[r]: c.md\n\nOne [r].", "# H\n\nOne [r](up/c.md)."),
             // CRLF line ends, and a definition indented three spaces.
-            ("One.\r\n\r\n   [r]: c.md\r\n\r\nTwo [r].", "One.\r\n\r\nTwo [r](up/c.md)."),
+            (
+                "One.\r\n\r\n   [r]: c.md\r\n\r\nTwo [r].",
+                "One.\r\n\r\nTwo [r](up/c.md).",
+            ),
             // A title on the line after the destination goes with it.
-            ("One [r].\n\n[r]: c.md\n  \"T\"\n\nTwo.", "One [r](up/c.md \"T\").\n\nTwo."),
+            (
+                "One [r].\n\n[r]: c.md\n  \"T\"\n\nTwo.",
+                "One [r](up/c.md \"T\").\n\nTwo.",
+            ),
             // A definition in a block quote loses its own bytes alone.
-            ("> One [r].\n>\n> [r]: c.md\n\nTwo.", "> One [r](up/c.md).\n>\n> \n\nTwo."),
+            (
+                "> One [r].\n>\n> [r]: c.md\n\nTwo.",
+                "> One [r](up/c.md).\n>\n> \n\nTwo.",
+            ),
             // A line in a fence is code and not a definition.
             ("One.\n\n```\n[r]: c.md\n```", "One.\n\n```\n[r]: c.md\n```"),
         ] {

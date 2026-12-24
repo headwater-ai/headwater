@@ -753,7 +753,11 @@ fn a_region_of_a_crlf_file_is_written_with_crlf_and_held() {
     // The LF file holds the same lines, each with LF.
     let (_, _, lf) = referenced("crlf-lf-twin", "\n");
     assert_eq!(lf.matches('\r').count(), 0, "an LF file gains no CR");
-    assert_eq!(after.replace("\r\n", "\n"), lf, "the two files hold the same lines");
+    assert_eq!(
+        after.replace("\r\n", "\n"),
+        lf,
+        "the two files hold the same lines"
+    );
 
     // The region the run wrote is the region the next run expects.
     let held = root.run(&["generate", "--check"]);
@@ -783,7 +787,9 @@ fn a_region_of_a_crlf_file_is_written_with_crlf_and_held() {
     // One LF line end inside the region is stale: the comparison is over the
     // bytes, in the line end of the file.
     let edited = read(&root, SPEC);
-    let room = edited.find("floods the room.\r\n").expect("a line of the region");
+    let room = edited
+        .find("floods the room.\r\n")
+        .expect("a line of the region");
     let mixed = edited.replacen("floods the room.\r\n", "floods the room.\n", 1);
     assert!(room > edited.find(OPEN).expect("the region opens"));
     write(&root, SPEC, &mixed);
@@ -818,9 +824,11 @@ fn a_region_of_a_crlf_file_is_written_with_crlf_and_held() {
 fn a_region_takes_the_line_end_of_its_opening_marker_line() {
     for (marker_end, other_end) in [("\r\n", "\n"), ("\n", "\r\n")] {
         let root = root(&format!("mixed-{}", marker_end.len()), &empty(), true, "");
-        let before = read(&root, SPEC)
-            .replace('\n', other_end)
-            .replacen(&format!("{OPEN}{other_end}"), &format!("{OPEN}{marker_end}"), 1);
+        let before = read(&root, SPEC).replace('\n', other_end).replacen(
+            &format!("{OPEN}{other_end}"),
+            &format!("{OPEN}{marker_end}"),
+            1,
+        );
         write(&root, SPEC, &before);
         let generated = root.run(&["generate"]);
         assert_eq!(generated.code, Some(0), "{}", text(&generated));
@@ -853,7 +861,9 @@ fn a_reference_definition_is_not_copied_and_its_links_are_inline() {
     let region = region_of(&filled);
     for label in ["[r]:", "[x]:"] {
         assert!(
-            !region.lines().any(|line| line.trim_start().starts_with(label)),
+            !region
+                .lines()
+                .any(|line| line.trim_start().starts_with(label)),
             "no line of the region defines `{label}`\n{region}"
         );
     }
@@ -866,10 +876,15 @@ fn a_reference_definition_is_not_copied_and_its_links_are_inline() {
     }
     // Where the definition block stood there is one blank line and not two.
     assert!(
-        region.contains("and [the RFC](https://www.rfc-editor.org/rfc/rfc9110).\n\n###### Rationale\n"),
+        region.contains(
+            "and [the RFC](https://www.rfc-editor.org/rfc/rfc9110).\n\n###### Rationale\n"
+        ),
         "{region}"
     );
-    assert!(!region.contains("\n\n\n"), "no run of blank lines\n{region:?}");
+    assert!(
+        !region.contains("\n\n\n"),
+        "no run of blank lines\n{region:?}"
+    );
 
     let held = root.run(&["generate", "--check"]);
     assert_eq!(held.code, Some(0), "{}", text(&held));

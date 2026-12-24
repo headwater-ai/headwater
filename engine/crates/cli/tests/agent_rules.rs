@@ -702,7 +702,9 @@ fn a_relative_link_in_a_copied_section_resolves_from_the_rule_file() {
         assert!(rule.contains(link), "the rule holds `{link}`\n{rule}");
     }
     assert!(
-        !rule.contains("[inside]:") && !rule.contains("[m]:") && !rule.contains("./logging-baseline.md"),
+        !rule.contains("[inside]:")
+            && !rule.contains("[m]:")
+            && !rule.contains("./logging-baseline.md"),
         "no reference definition is left in the copy\n{rule}"
     );
     assert!(
