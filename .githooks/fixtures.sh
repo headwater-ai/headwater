@@ -601,6 +601,20 @@ judge 'and it takes the line of the spelling finding when another finding sorts 
 got=$(printf '  %s:49:1 ✗\n  error\n    language.controlled.not_met (OB-LANG-1): y\n' "$boundary" | spelling_width)
 judge 'and a severity on a line of its own does not hide the line from it' 0 0 \
     'width=80;' "width=$got;"
+# The same defect as the engine printed it: the mark and the severity together
+# on the line under the location, two words and not one.
+got=$(printf '  %s:49:1\n    ✗ error\n    language.controlled.not_met (OB-LANG-1): y\n' "$boundary" | spelling_width)
+judge 'and nor does a mark and a severity on the line under it' 0 0 \
+    'width=80;' "width=$got;"
+# Two findings of the spelling rule on this document: one width, the first.
+got=$(printf '  %s:49:1 ✗ error\n    language.controlled.not_met (OB-LANG-1): y\n\n  %s:51:10 ✗ error\n    language.controlled.not_met (OB-LANG-1): z\n' "$boundary" "$boundary" | spelling_width)
+judge 'and it prints one width when the rule has two findings on the document' 0 0 \
+    'width=80;' "width=$got;"
+# Two location lines of this document with no line between them, a shape the
+# engine does not print today: the rule line belongs to the one above it.
+got=$(printf '  %s:25:818 ▲ warn\n  %s:49:1 ✗ error\n    language.controlled.not_met (OB-LANG-1): y\n' "$boundary" "$boundary" | spelling_width)
+judge 'and a rule line belongs to the location line nearest above it' 0 0 \
+    'width=80;' "width=$got;"
 band=no
 [ "$opening" -gt 74 ] && [ "$opening" -le 80 ] && band=yes
 judge 'the boundary case still sits on the width boundary it was chosen for' 0 0 \
