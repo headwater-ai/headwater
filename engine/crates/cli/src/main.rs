@@ -6897,6 +6897,10 @@ fn init_harness(
                 };
                 let (state, wrote) = match (absent, replaced) {
                     (true, _) => ("is absent", format!("wrote {path}")),
+                    (false, 0) if added == 0 => (
+                        "lacks the `version` member",
+                        format!("added the `version` member to {path}, and kept every entry it held"),
+                    ),
                     (false, 0) => (
                         "lacks an entry of this release",
                         format!(
@@ -6936,7 +6940,9 @@ fn init_harness(
         .map(|planned| Some(planned.bytes.as_bytes()))
         .or_else(|| {
             left.iter().find_map(|copy| match &copy.fate {
-                Fate::Without(_, rest) => Some(rest.as_deref().map(str::as_bytes)),
+                Fate::Without(_, rest) if copy.path == settings => {
+                    Some(rest.as_deref().map(str::as_bytes))
+                }
                 _ => None,
             })
         })
@@ -7034,8 +7040,7 @@ fn init_harness(
         }
         println!("removed {path}, a hook script of an earlier release");
     }
-    // The kept scripts, and then where the Copilot CLI reads the agent (#2692).
-    for line in retired.kept.iter().chain(&selection.reads()) {
+    for line in &retired.kept {
         println!("{line}");
     }
     let settled =

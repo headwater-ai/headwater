@@ -24,7 +24,8 @@
 //! under "The policy file of the adopter".
 
 use crate::harness::{
-    classify, files_for, holds_the_server, without_hook_entries, Config, Form, Found, CONFIGS, SET,
+    classify, files_for, files_of_any, holds_the_server, without_hook_entries, Config, Found,
+    CONFIGS, CONFIGS_OF_ANY, COPILOT_CONFIGS,
 };
 use headwater_resolve::package::CONSUMER;
 use headwater_yaml::Value;
@@ -472,27 +473,6 @@ impl Selection {
             None => String::new(),
         }
     }
-
-    /// The line that says where the Copilot CLI reads the agent and the hook
-    /// entries, or `None` where the selection is not `copilot-cli` (#2692).
-    ///
-    /// Both paths come from the code that decides where the step writes:
-    /// [`crate::harness::Member::paths`] and [`configs_for`]. So the line
-    /// cannot name a place that the step does not write for this selection.
-    pub fn reads(&self) -> Option<String> {
-        let tool = self.tool.filter(|tool| *tool == Tool::CopilotCli)?;
-        let agent = SET
-            .iter()
-            .filter(|member| member.form == Form::Agent)
-            .find_map(|member| member.paths(Some(tool)).into_iter().next())?;
-        let hooks = configs_for(Some(tool))
-            .iter()
-            .find(|config| **config == Config::Settings)?
-            .path();
-        Some(format!(
-            "the Copilot CLI reads the agent from {agent} and the hook entries from {hooks}"
-        ))
-    }
 }
 
 /// A copy that is on disk and that the selection leaves out.
@@ -511,8 +491,9 @@ pub enum Fate {
     Kept(String),
     /// The step removes the file.
     Removed,
-    /// The step takes this many hook entries out of the settings file and
-    /// writes the rest, or removes the file where nothing is left.
+    /// The step takes this many hook entries out of the settings file, or out
+    /// of the hook file of the Copilot CLI, and writes the rest. It removes
+    /// the file where nothing is left.
     Without(usize, Option<String>),
 }
 
@@ -568,8 +549,14 @@ impl LeftOut {
 /// name, and that is so from either end of the link.
 ///
 /// **The settings file loses the hook entries of the step and nothing else**,
-/// and an MCP server entry stays. [`crate::harness_retired`] decides the
-/// scripts of an earlier release, with a selection or without one.
+/// and so does the hook file of the Copilot CLI. An MCP server entry stays.
+/// [`crate::harness_retired`] decides the scripts of an earlier release, with
+/// a selection or without one.
+///
+/// **A copy is every path that some selection writes** and that `tool` does
+/// not hold ([`files_of_any`], [`CONFIGS_OF_ANY`]). So `copilot-cli` takes the
+/// agent and the hook entries out of `.claude/`, and each other selection
+/// takes them out of `.github/` (#2692). With no selection, nothing is a copy.
 pub fn left_out(root: &Path, tool: Option<Tool>, policy: Option<&str>) -> Vec<LeftOut> {
     let Some(tool) = tool else {
         return Vec::new();
@@ -580,7 +567,7 @@ pub fn left_out(root: &Path, tool: Option<Tool>, policy: Option<&str>) -> Vec<Le
         .filter_map(|file| root.join(&file.path).canonicalize().ok())
         .collect();
     let mut found = Vec::new();
-    for file in files_for(None, policy) {
+    for file in files_of_any(policy) {
         if selected.iter().any(|other| other.path == file.path) {
             continue;
         }
@@ -615,13 +602,16 @@ pub fn left_out(root: &Path, tool: Option<Tool>, policy: Option<&str>) -> Vec<Le
         });
     }
     let configs = configs_for(Some(tool));
-    for config in CONFIGS.iter().filter(|config| !configs.contains(config)) {
+    for config in CONFIGS_OF_ANY
+        .iter()
+        .filter(|config| !configs.contains(config))
+    {
         let path = config.path().to_string();
         let Some(bytes) = crate::harness::read(root, &path).ok().flatten() else {
             continue;
         };
         let fate = match config {
-            Config::Settings => match without_hook_entries(&bytes) {
+            Config::Settings | Config::Hooks => match without_hook_entries(*config, &bytes) {
                 None => continue,
                 Some(_) if through_a_link(root, &path) => {
                     Fate::Kept("the path goes through a symbolic link".to_string())
@@ -638,11 +628,13 @@ pub fn left_out(root: &Path, tool: Option<Tool>, policy: Option<&str>) -> Vec<Le
     found
 }
 
-/// The JSON files that `tool` reads, or both with no selection. Codex reads
-/// neither.
+/// The JSON files that the step writes for `tool`, or the two of Claude Code
+/// with no selection. The Copilot CLI gets its hook entries in a hook file of
+/// its own in place of the settings file (#2692). Codex reads neither.
 pub fn configs_for(tool: Option<Tool>) -> &'static [Config] {
     match tool {
-        None | Some(Tool::ClaudeCode | Tool::CopilotCli) => &CONFIGS,
+        None | Some(Tool::ClaudeCode) => &CONFIGS,
+        Some(Tool::CopilotCli) => &COPILOT_CONFIGS,
         Some(Tool::Codex) => &[],
     }
 }
