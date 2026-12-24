@@ -45,14 +45,15 @@ pub struct Left {
 enum Definition {
     /// The text is not known to leave its definitions behind or to carry
     /// them: a link of [`Links::within`], with the span of its definition in
-    /// the file. The link is written inline and whole.
+    /// the file. The link is written inline and whole. [`Links::part`] and
+    /// [`Links::copied`] each settle it one way.
     Unread(Option<Range<usize>>),
     /// Inside the text, at this range, so the definition is rewritten and the
     /// link is not.
     Within(Range<usize>),
-    /// Outside the text, with this title as the source writes it. The link is
-    /// written inline whatever its destination is, because the definition does
-    /// not travel with it.
+    /// Outside the text, or removed from it by [`Links::copied`], with this
+    /// title as the source writes it. The link is written inline whatever its
+    /// destination is, because the definition does not travel with it.
     Outside(String),
 }
 
@@ -72,6 +73,9 @@ struct Found {
 pub struct Links {
     links: Vec<Found>,
     hrefs: Vec<Result<Href, Range<usize>>>,
+    /// Each range of the text that [`Links::rewritten`] removes: the reference
+    /// definitions of a text that [`Links::copied`] read.
+    removed: Vec<Range<usize>>,
 }
 
 impl Links {
@@ -151,7 +155,57 @@ impl Links {
                     })
             })
             .collect();
-        Links { links, hrefs }
+        Links {
+            links,
+            hrefs,
+            removed: Vec::new(),
+        }
+    }
+
+    /// The links of `part` of `source` for a copy that leaves every reference
+    /// definition behind (#2552). `source` is a stretch of the file `body` was
+    /// parsed from, and it starts at the byte `opens` of that file.
+    ///
+    /// A copy lands in a file that holds other text: the prose of its author,
+    /// and other copies. A definition that went with the copy would count its
+    /// path from the wrong directory, would meet a definition of the same
+    /// label from another copy, and would make a link of any `[label]` the
+    /// author wrote. So each reference link is written inline, with the title
+    /// of its definition, whatever its destination is, and
+    /// [`Links::rewritten`] removes each definition that stands inside the
+    /// part, whether a link uses it or not.
+    ///
+    /// `None` where `part` is not a range of `source`.
+    pub fn copied(body: &Body, source: &str, opens: usize, part: Range<usize>) -> Option<Links> {
+        let text = source.get(part.clone())?;
+        let mut links = Links::within(body, text, opens + part.start);
+        for link in &mut links.links {
+            let referenced = matches!(
+                link.form,
+                LinkForm::Reference | LinkForm::Collapsed | LinkForm::Shortcut
+            );
+            let Definition::Unread(at) = &link.definition else {
+                continue;
+            };
+            if !referenced {
+                continue;
+            }
+            let title = at
+                .as_ref()
+                .and_then(|at| source.get(at.start.checked_sub(opens)?..at.end.checked_sub(opens)?))
+                .and_then(defined)
+                .map(|(_, _, title)| title.to_string())
+                .unwrap_or_default();
+            link.definition = Definition::Outside(title);
+        }
+        let starts = opens + part.start;
+        let definitions = body.definitions.iter().filter_map(|span| {
+            let from = span.start.offset.checked_sub(starts)?;
+            let to = span.end.offset.checked_sub(starts)?;
+            (to <= text.len()).then_some(from..to)
+        });
+        links.removed = removals(text, definitions);
+        Some(links)
     }
 
     /// The links of `source`, a whole file, in the order they open, so that
@@ -234,12 +288,17 @@ impl Links {
                 Err(tag) => Err(clipped(tag)),
             });
         }
-        Links { links, hrefs }
+        // A part keeps its definitions, which the rewrite writes in place.
+        Links {
+            links,
+            hrefs,
+            removed: Vec::new(),
+        }
     }
 
     /// Whether there is nothing to rewrite.
     pub fn is_empty(&self) -> bool {
-        self.links.is_empty() && self.hrefs.is_empty()
+        self.links.is_empty() && self.hrefs.is_empty() && self.removed.is_empty()
     }
 
     /// The same links in a text whose every offset `to` moves, for a caller
@@ -266,6 +325,7 @@ impl Links {
                     Err(tag) => Err(range(tag)),
                 })
                 .collect(),
+            removed: self.removed.iter().map(range).collect(),
         }
     }
 
@@ -279,7 +339,9 @@ impl Links {
     /// definition is rewritten. A destination written with an escape is
     /// rewritten from what the parse read, and the `href` of an `<a>` tag is
     /// rewritten the way a destination is. An address in angle brackets always
-    /// leaves the repository, so `reach` is not asked about one.
+    /// leaves the repository, so `reach` is not asked about one. For links
+    /// that [`Links::copied`] read, every reference link becomes an inline one
+    /// and each definition inside the text is removed.
     ///
     /// `cell` says that `text` is a row of a pipe table, where a `|` inside a
     /// cell is written `\|` and a line end would end the row.
@@ -411,6 +473,14 @@ impl Links {
                 None => left.push(shown),
             }
         }
+        for range in &self.removed {
+            let shown = Left {
+                at: range.start,
+                shown: text[range.clone()].trim().lines().next().unwrap_or("").to_string(),
+                destination: None,
+            };
+            edits.push((range.clone(), String::new(), shown));
+        }
         // Two edits meet only where a reference link is written whole, and an
         // edit inside it is left as written and named.
         edits.sort_by_key(|(range, _, _)| (range.start, std::cmp::Reverse(range.end)));
@@ -428,6 +498,65 @@ impl Links {
         out.push_str(&text[at..]);
         (out, left)
     }
+}
+
+/// What a copy removes of `text` for the reference definitions at
+/// `definitions`, each a range of `text`, in the order they stand.
+///
+/// A definition that is alone on its lines goes with those lines and their
+/// line ends. Where a blank line or the start of the text stands before such
+/// a run of lines, the blank lines after it go too, and a run at the end of
+/// the text takes the white space before it. So the copy holds one blank line
+/// where the source held a definition between two, and it does not end in
+/// one. A definition that shares a line with other bytes, such as the `>` of
+/// a block quote, loses its own bytes alone.
+fn removals(text: &str, definitions: impl Iterator<Item = Range<usize>>) -> Vec<Range<usize>> {
+    // The end of the line that holds `at`, after its line end.
+    let line_end = |at: usize| text[at..].find('\n').map_or(text.len(), |found| at + found + 1);
+    let blank = |range: Range<usize>| text[range].trim().is_empty();
+    let mut out: Vec<(Range<usize>, bool)> = Vec::new();
+    for found in definitions {
+        let Some(written) = text.get(found.clone()) else {
+            continue;
+        };
+        let end = found.start + written.trim_end().len();
+        let from = text[..found.start].rfind('\n').map_or(0, |at| at + 1);
+        let to = line_end(end);
+        let whole = blank(from..found.start) && blank(end..to);
+        let range = match whole {
+            true => from..to,
+            false => found.start..end,
+        };
+        match out.last_mut() {
+            Some((last, true)) if whole && last.end >= range.start => last.end = range.end,
+            _ => out.push((range, whole)),
+        }
+    }
+    for (range, whole) in &mut out {
+        if !*whole {
+            continue;
+        }
+        let before = &text[..range.start];
+        let opens = before
+            .strip_suffix('\n')
+            .is_none_or(|lines| blank(lines.rfind('\n').map_or(0, |at| at + 1)..lines.len()));
+        while opens && range.end < text.len() && blank(range.end..line_end(range.end)) {
+            range.end = line_end(range.end);
+        }
+        if range.end == text.len() {
+            range.start = before.trim_end().len();
+        }
+    }
+    // A run at the end reaches back over white space that the run before it
+    // already took.
+    let mut taken = 0;
+    out.into_iter()
+        .map(|(range, _)| {
+            let range = range.start.max(taken)..range.end;
+            taken = range.end;
+            range
+        })
+        .collect()
 }
 
 /// The path a relative `path` names from the directory `directory`, both from
@@ -812,6 +941,108 @@ mod tests {
                     .to_string(),
                 Vec::new()
             )
+        );
+    }
+
+    /// `part` of `source` as a copy writes it, with every relative
+    /// destination under `up/`, and what it left.
+    fn copied(source: &str, part: &str) -> (String, Vec<String>) {
+        let body = crate::body::scan(source, source, 0);
+        let from = source.find(part).expect("the part is in the source");
+        let links = Links::copied(&body, source, 0, from..from + part.len())
+            .expect("the part is a range of the source");
+        let (text, left) = links.rewritten(part, false, |written| {
+            match written.starts_with(['/', '#']) || crate::address::is_external(written) {
+                true => Reach::Kept,
+                false => Reach::At(format!("up/{written}")),
+            }
+        });
+        (text, left.into_iter().map(|left| left.shown).collect())
+    }
+
+    /// A copy leaves no definition (#2552). Each reference link is inline
+    /// with the title of its definition, a kept destination included, and a
+    /// definition goes with its line whether a link uses it or not. The same
+    /// source through [`Links::part`] keeps each definition, which is what
+    /// `headwater split` writes.
+    #[test]
+    fn a_copy_writes_each_reference_link_inline_and_removes_each_definition() {
+        let source = "[a][r] and [b][r] and [w][web], [web][] and [web].\n\n[r]: <c d.md> 'T'\n[web]: https://x.example/a \"W\"\n[unused]: d.md\n\nLast [![p](p.png)][r].\n";
+        let part = source.trim_end();
+        assert_eq!(
+            copied(source, part),
+            (
+                "[a](<up/c d.md> 'T') and [b](<up/c d.md> 'T') and [w](https://x.example/a \"W\"), [web](https://x.example/a \"W\") and [web](https://x.example/a \"W\").\n\nLast [![p](up/p.png)](<up/c d.md> 'T')."
+                    .to_string(),
+                Vec::new()
+            )
+        );
+        assert_eq!(
+            moved(source, part, false).0,
+            "[a][r] and [b][r] and [w][web], [web][] and [web].\n\n[r]: <up/c d.md> 'T'\n[web]: https://x.example/a \"W\"\n[unused]: d.md\n\nLast [![p](up/p.png)][r]."
+        );
+    }
+
+    /// Where a definition stood, the copy holds the blank lines a reader
+    /// expects and no more: one between two blocks, none at either end. Each
+    /// line end that stays is the one the source wrote.
+    #[test]
+    fn a_removed_definition_leaves_no_run_of_blank_lines() {
+        for (source, expected) in [
+            // Between two blocks, with a blank line on each side.
+            ("One.\n\n[r]: c.md\n\nTwo [r].", "One.\n\nTwo [r](up/c.md)."),
+            // Two runs of definitions with a blank line between them.
+            ("One [s].\n\n[r]: c.md\n\n[s]: d.md\n\nTwo.", "One [s](up/d.md).\n\nTwo."),
+            // At the start and at the end of the copy.
+            ("[r]: c.md\n\nOne [r].", "One [r](up/c.md)."),
+            ("One [r].\n\n[r]: c.md", "One [r](up/c.md)."),
+            ("[r]: c.md\n\n[s]: d.md", ""),
+            // Under a heading with no blank line, the line alone goes.
+            ("# H\n[r]: c.md\n\nOne [r].", "# H\n\nOne [r](up/c.md)."),
+            // CRLF line ends, and a definition indented three spaces.
+            ("One.\r\n\r\n   [r]: c.md\r\n\r\nTwo [r].", "One.\r\n\r\nTwo [r](up/c.md)."),
+            // A title on the line after the destination goes with it.
+            ("One [r].\n\n[r]: c.md\n  \"T\"\n\nTwo.", "One [r](up/c.md \"T\").\n\nTwo."),
+            // A definition in a block quote loses its own bytes alone.
+            ("> One [r].\n>\n> [r]: c.md\n\nTwo.", "> One [r](up/c.md).\n>\n> \n\nTwo."),
+            // A line in a fence is code and not a definition.
+            ("One.\n\n```\n[r]: c.md\n```", "One.\n\n```\n[r]: c.md\n```"),
+        ] {
+            assert_eq!(
+                copied(source, source),
+                (expected.to_string(), Vec::new()),
+                "{source:?}"
+            );
+        }
+    }
+
+    /// A definition outside the copied part is not removed from it and is not
+    /// in it, and its title still travels to each link.
+    #[test]
+    fn a_copy_of_a_part_reads_a_definition_outside_it_and_removes_none() {
+        let source = "ONE [a][r] [x][web] END\n\n[r]: c.md \"T\"\n[web]: /abs.md\n";
+        let part = &source[..source.find(" END").expect("the end is there")];
+        assert_eq!(
+            copied(source, part),
+            (
+                "ONE [a](up/c.md \"T\") [x](/abs.md)".to_string(),
+                Vec::new()
+            )
+        );
+        // A range that is not one of the source is no copy.
+        let body = crate::body::scan(source, source, 0);
+        assert!(Links::copied(&body, source, 0, 0..source.len() + 1).is_none());
+    }
+
+    /// The parse reports the first definition of a label and no other, so a
+    /// second one stays in the copy. No link of the copy uses it, because each
+    /// is inline. HW-DR-0181 records this limit.
+    #[test]
+    fn a_second_definition_of_one_label_stays_in_a_copy() {
+        let source = "One [r].\n\n[r]: c.md\n\n[r]: d.md";
+        assert_eq!(
+            copied(source, source),
+            ("One [r](up/c.md).\n\n[r]: d.md".to_string(), Vec::new())
         );
     }
 

@@ -82,7 +82,8 @@ fn piece(document: &headwater_doc::Document, start: usize, end: usize) -> Option
             })
         })
         .collect();
-    let links = Links::within(&document.body, text, opens + start);
+    // A copy leaves every reference definition behind (#2552).
+    let links = Links::copied(&document.body, body, opens, start..start + text.len())?;
     Some(Section {
         text: text.to_string(),
         links,

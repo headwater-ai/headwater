@@ -1883,11 +1883,28 @@ pub struct Region {
     pub path: String,
     /// The region name, between the markers.
     pub name: String,
-    /// The bytes of the region, without either marker line.
+    /// The bytes of the region, without either marker line, with LF at the
+    /// end of each line. [`Region::in_line_end_of`] gives the bytes a file
+    /// holds.
     pub bytes: String,
 }
 
 impl Region {
+    /// The bytes of the region as a file holds them, for a file whose bytes
+    /// up to the region are `before`. `before` ends with the opening marker
+    /// line, and the region takes the line end of that line: CRLF where the
+    /// line ends in CRLF, and LF where it does not
+    /// ([HW-DR-0181](../../../../docs/decisions/0181-a-shelf-sections-projection-may-fill-a-marked-region-of-an-authored-document-with-the-full-text-of-each-document-on-its-shelf.md)).
+    /// That is one read of one line, and it leaves a file that is CRLF only
+    /// CRLF only. The lines outside the region are the author's and keep
+    /// their line ends.
+    pub fn in_line_end_of(&self, before: &str) -> std::borrow::Cow<'_, str> {
+        match before.ends_with("\r\n") {
+            true => std::borrow::Cow::Owned(self.bytes.replace("\r\n", "\n").replace('\n', "\r\n")),
+            false => std::borrow::Cow::Borrowed(&self.bytes),
+        }
+    }
+
     /// `path#name`, the form a report line and a stale region take, and the
     /// identity HW-DR-0126 gives a region.
     pub fn at(&self) -> String {
@@ -3847,19 +3864,23 @@ fn run(root: &Path, plan: &Plan, mode: Mode) -> Report {
                 &region.name,
             ) {
                 Err(reason) => refused(reason),
-                Ok(range) if text[range.clone()] == region.bytes => Verdict::Unchanged,
-                Ok(_) if checking => Verdict::Differs,
                 Ok(range) => {
-                    let spliced = format!(
-                        "{}{}{}",
-                        &text[..range.start],
-                        region.bytes,
-                        &text[range.end..]
-                    );
-                    let entry = filled.entry(path).or_default();
-                    entry.0 = spliced;
-                    entry.1.push(report.wrote.len());
-                    Verdict::Rewritten
+                    // The region takes the line end of its opening marker
+                    // line, so a CRLF file stays CRLF and the comparison is
+                    // over the bytes a write would leave (#2552).
+                    let bytes = region.in_line_end_of(&text[..range.start]);
+                    if text[range.clone()] == *bytes {
+                        Verdict::Unchanged
+                    } else if checking {
+                        Verdict::Differs
+                    } else {
+                        let spliced =
+                            format!("{}{}{}", &text[..range.start], bytes, &text[range.end..]);
+                        let entry = filled.entry(path).or_default();
+                        entry.0 = spliced;
+                        entry.1.push(report.wrote.len());
+                        Verdict::Rewritten
+                    }
                 }
             },
         };

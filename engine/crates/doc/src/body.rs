@@ -337,6 +337,12 @@ pub struct Link {
 pub struct Body {
     pub blocks: Vec<Block>,
     pub links: Vec<Link>,
+    /// Each reference definition the parse read, in the order they stand,
+    /// whether a link uses it or not. A writer that copies a stretch of the
+    /// body without its definitions removes these ranges (#2552). A second
+    /// definition of a label that is already defined is not one: CommonMark
+    /// takes the first, and the parse reports that one alone.
+    pub definitions: Vec<Span>,
 }
 
 impl Body {
@@ -499,6 +505,11 @@ pub fn scan(source: &str, body: &str, offset: usize) -> Body {
             .find(|(known, _)| *known == label)
             .map(|(_, range)| span_of(range.clone()))
     };
+    out.definitions = definitions
+        .iter()
+        .map(|(_, range)| span_of(range.clone()))
+        .collect();
+    out.definitions.sort_by_key(|span| span.start.offset);
     for (event, range) in parser {
         match event {
             Event::Start(tag) => match tag {

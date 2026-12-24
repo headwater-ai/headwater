@@ -1420,9 +1420,11 @@ mod tests {
 
     /// A relative link the copy cannot rewrite is returned as the source
     /// writes it, for the run to name: an `href` that holds a character
-    /// reference, a tag whose quote never closes, an inline destination with a
-    /// reference this does not decode, and an image inside a reference link,
-    /// which is written whole. An external one is left and not named.
+    /// reference, a tag whose quote never closes, and an inline destination
+    /// with a reference this does not decode. An external one is left and not
+    /// named. An image inside a reference link is rewritten and not named: the
+    /// text of the link stays as it is and the destination is written after
+    /// it, so the image is an edit of its own (#2552).
     #[test]
     fn a_relative_link_the_copy_cannot_rewrite_is_returned_to_be_named() {
         let source = "---\nid: X\n---\n\n## Rules\n\n<a href=\"c.md?a&amp;b\">a</a> <a href=\"https://x.example/?a&amp;b\">x</a> [n](c&nbsp;d.md) [![i](p.png)][ref] [ok](c.md)\n\n<p><a href=\"c.md>b</p>\n\n## After\n\n[ref]: c.md\n";
@@ -1439,8 +1441,11 @@ mod tests {
                 "href=\"c.md?a&amp;b\"",
                 "<a href=\"c.md>b</p>",
                 "[n](c&nbsp;d.md)",
-                "![i](p.png)",
             ],
+            "{text}"
+        );
+        assert!(
+            text.contains("[![i](../../docs/a/p.png)](../../docs/a/c.md)"),
             "{text}"
         );
         assert!(text.contains("[ok](../../docs/a/c.md)"), "{text}");
