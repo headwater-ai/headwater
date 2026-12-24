@@ -2028,3 +2028,27 @@ fn a_path_given_whole_is_tested_against_the_scope_whole() {
     assert!(route.ungoverned.is_empty());
     assert_eq!(whole("tools/a directory"), vec!["tools/a directory"]);
 }
+
+/// The identifier step reads the words of a value, as it reads a task: the
+/// contract of `headwater route` states it, and a hook's path can hold one.
+#[test]
+fn a_path_given_whole_still_gives_its_words_to_the_identifier_step() {
+    let built = this_repository();
+    let surface = built.surface();
+    let absent = |_: &str| headwater_query::Entry::Absent;
+    let unlinked = |_: &str| None;
+    let value = "notes about HW-DR-0068";
+    let route = surface.route_paths(
+        "",
+        &[value.to_string()],
+        Budget::default(),
+        &absent,
+        &unlinked,
+    );
+    assert!(route.anchors.is_empty(), "{:?}", route.anchors);
+    assert_eq!(identified_by_the_task(&route).len(), 1);
+    assert_eq!(
+        identified_by_the_task(&route),
+        identified_by_the_task(&surface.route(value, Budget::default()))
+    );
+}

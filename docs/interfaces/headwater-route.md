@@ -20,7 +20,7 @@ relations:
 
     headwater route [<task description>] [--path <path>]... [--budget <n>] [--json] [--root <path>]
 
-Every word after `route` forms the task description. `--path <path>` names one path whole, and a caller can give it more than once. A call gives a task description, one `--path` or more, or both.
+Every word after `route` that is no option, and no value of an option, forms the task description. `--path <path>` names one path whole, and a caller can give it more than once. A call gives a task description, one `--path` or more, or both.
 
 ## Description
 
@@ -50,7 +50,7 @@ Text prints the task, matched purposes, pointers with their evidence and any sil
 
 A task can name a path that the governed scope admits and that no document governs. A word of the task is read as the path it names as written, where the tree holds that path. A file named `src/a:b.rs` or `src/notes.` is never read as a shorter path. Where the word as written names nothing, the verb reads it without the prose around it. That prose is a trailing period, brackets, a comma, a possessive `'s` and a `:<line>` suffix. It first takes the first reading that the tree holds. Only when the tree holds no reading does it take the first reading that an edge reaches. So a `**` edge that admits `write.sh's` as a string does not win over the file `write.sh` on the tree. If no reading qualifies and something had to come off, the word names no path. A URL names no path. A word of a task never holds a space, and it loses the punctuation at its two ends. So the task `src/a b.rs` names `src/a` and `b.rs`. `notes~` names `notes` and `_config.yml` names `config.yml`, also where the tree holds a file with the name as written. The MCP `route` tool holds no tree, so it reads a word through the edges alone. It keeps the longer reading that a glob edge admits. A path that reaches its file through a symlink inside the root is also read as that file ([#1433](https://github.com/headwater-ai/headwater/issues/1433)). The documents that govern the file are named, and an ungoverned path is reported as the file and never as the link. A link that dangles, loops or leaves the root is read as written.
 
-**`--path <path>` is how a caller names a path exactly** ([#2649](https://github.com/headwater-ai/headwater/issues/2649)). The verb reads the value as one path. It normalizes the value as it normalizes an anchor. It does not split the value at a space, and it takes nothing off the two ends. So it reads no possessive, no `:<line>` suffix and no URL in the value, and it does not ask the tree which reading to take. The path is an anchor when an edge reaches it, and the symlink rule above applies to it. The value also gives its words to the lexical step, after the words of the task description. So the ranked pointers are those that the same text gives as a task. `task` in the JSON document is the task description and then each value, with one space between them. A caller that holds a path and no prose, such as a hook, uses `--path`. The moments of [`headwater hook`](headwater-hook.md) that ask about a path use it.
+**`--path <path>` is how a caller names a path exactly** ([#2649](https://github.com/headwater-ai/headwater/issues/2649)). To find the path, the verb reads the value as one path. It normalizes the value as it normalizes an anchor. It does not split the value at a space, and it takes nothing off the two ends. So it reads no possessive, no `:<line>` suffix and no URL in the value, and it does not ask the tree which reading to take. The path is an anchor when an edge reaches it, and the symlink rule above applies to it. The value also gives its words to the lexical step, after the words of the task description. So the ranked pointers are those that the same text gives as a task. The identifier step and the name step read that text too, word by word. So a value that holds an identifier as one of its words also names the document of that identifier. `task` in the JSON document is the task description and then each value, with one space between them. A caller that holds a path and no prose, such as a hook, uses `--path`. The moments of [`headwater hook`](headwater-hook.md) that ask about a path use it.
 
 A word names an ungoverned path when five conditions hold. The word holds a `/`, and a scope pattern admits the path. A `--path` value needs no `/`, because the caller said that it is a path, and the other four conditions apply to it. The path is not a directory on the tree, git does not ignore it, and no governing edge reaches it. For each such path, the report states that the path is in the governed scope and that nothing governs it. It also prints the front-matter lines that declare the edge. It prints them once for each relation that governs and whose target admits the anchor kind of the scope pattern. The route writes nothing. A path outside the scope gets no such line. In JSON, the `ungoverned` array carries one object for each such path, with its `path` and its `relations`. The member is present on every run, and it is empty when no word and no `--path` value names such a path. The pointers and the silence token do not change.
 
@@ -81,7 +81,7 @@ A call must give a task description or one `--path`. A call with neither is refu
 
 **0** means that the task was evaluated, whether pointers were offered or the route was silent.
 
-**1** means that the task was missing, an option was invalid, or the repository could not load. A silent route writes its normal report and still exits 0.
+**1** means that the call gave no task and no `--path`, an option was invalid, or the repository could not load. A silent route writes its normal report and still exits 0.
 
 **All three reasons for exit 1 are refusals, so standard output is empty on every one of them.** Each is decided before anything is written, and the account is one English sentence on standard error. That holds under `--json` as under the report a person reads, which is what [HW-DR-0043](../decisions/0043-q43-whether-a-refusal-under-json-is-a-json-document.md) rules.
 
@@ -89,7 +89,7 @@ A call must give a task description or one `--path`. A call with neither is refu
 
 ## Environment
 
-No environment variable reaches this verb. The task, budget and repository come from the command line, and the graph and corpus come from the tree.
+No environment variable reaches this verb. The task, the paths, the budget and the repository come from the command line, and the graph and corpus come from the tree.
 
 ## Files
 

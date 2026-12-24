@@ -710,8 +710,8 @@ pub enum Verb {
     Route {
         #[arg(
             value_name = "task description",
-            help = "what you are about to do, in your own words. Every word after the verb is one \
-                    description, so it needs no quoting to hold together"
+            help = "what you are about to do, in your own words. Every word after the verb that is \
+                    no option is one description, so it needs no quoting to hold together"
         )]
         task: Vec<String>,
         #[arg(
