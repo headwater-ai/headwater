@@ -3321,6 +3321,27 @@ impl Report {
                 named.join(", ")
             ));
         }
+        // Before the drift sentences, because a refused entry is a statement
+        // of the declaration that the tree does not bear out. No marked file
+        // need be there, and a second run of this verb refuses again (#2557).
+        if !self.misdelivered.is_empty() {
+            let named: Vec<String> = self
+                .misdelivered
+                .iter()
+                .map(|refused| format!("`{}`", refused.path))
+                .collect();
+            return Some(format!(
+                "`{}` in `.headwater/taxonomy.yml` states {} that this tree does not bear out: \
+                 {}. The line under each path above says why. Correct or remove each entry, \
+                 because a second run of this verb refuses again",
+                headwater_resolve::delivered::DELIVERED,
+                match named.len() {
+                    1 => "1 entry".to_string(),
+                    n => format!("{n} entries"),
+                },
+                named.join(", ")
+            ));
+        }
         // A projection that drifted and a marked file this run did not write
         // are two failures with two remedies, and printing the first remedy
         // for the second tells a reader to run the verb that cannot help.

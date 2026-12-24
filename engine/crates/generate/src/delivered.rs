@@ -325,6 +325,27 @@ mod tests {
         }
     }
 
+    /// A marked page in the corpus root does not satisfy an entry for another
+    /// path in the same root, and it stays an orphan.
+    #[test]
+    fn a_marked_page_in_the_root_does_not_satisfy_an_entry_for_another_page() {
+        let census = inside("docs/z.md");
+        let stated = vec![Delivered {
+            path: "docs/nope.md".to_string(),
+            by: "acme/hub".to_string(),
+            installed: true,
+        }];
+        let (accepted, refused) = held(&census, &stated, &[], &[], &[]);
+        assert_eq!(accepted, []);
+        assert_eq!(why(&refused), [Why::NoMarkedFile]);
+        assert_eq!(refused[0].path, "docs/nope.md");
+        let orphans: Vec<String> = crate::orphaned(&census, &[], &[], &[], &accepted)
+            .into_iter()
+            .map(|one| one.path)
+            .collect();
+        assert_eq!(orphans, ["docs/z.md"]);
+    }
+
     /// An output of the plan at the stated path refuses the entry, although a
     /// marked file is there.
     #[test]
@@ -387,6 +408,39 @@ mod tests {
         );
         assert_eq!(report.misdelivered, refused);
         assert!(report.has_errors() && report.refuses_before_writing());
+        // The closing sentence is about the entry, and not about a marked
+        // file, because no marked file need be there.
+        let sentence = report.sentence().expect("a refused entry has a remedy");
+        assert!(
+            sentence.contains("`delivered` in `.headwater/taxonomy.yml` states 1 entry")
+                && sentence.contains(&format!("`{PATH}`"))
+                && sentence.contains("Correct or remove each entry"),
+            "{sentence}"
+        );
+        assert!(
+            !sentence.contains("a marked file is committed"),
+            "{sentence}"
+        );
+        let two = crate::Plan {
+            misdelivered: vec![refused[0].clone(), refused[0].clone()],
+            ..Default::default()
+        };
+        let sentence = crate::check(&root, &two).sentence().expect("a remedy");
+        assert!(sentence.contains("states 2 entries"), "{sentence}");
+        // An orphan alone keeps the sentence about the marked file.
+        let orphan = crate::Plan {
+            orphaned: vec![crate::Orphaned {
+                path: PATH.to_string(),
+                kind: None,
+                declined: None,
+            }],
+            ..Default::default()
+        };
+        let sentence = crate::check(&root, &orphan).sentence().expect("a remedy");
+        assert!(
+            sentence.contains("a marked file is committed"),
+            "{sentence}"
+        );
     }
 
     /// With nothing at the path, and no declaration that names it, the entry

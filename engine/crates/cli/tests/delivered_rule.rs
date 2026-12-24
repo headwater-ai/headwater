@@ -410,6 +410,17 @@ fn an_entry_that_the_tree_does_not_bear_out_is_refused_and_named() {
         ran.err.contains("refused before its first write"),
         "{ran:?}"
     );
+    // The closing sentence of each run is about the entry. No marked file is
+    // in this tree, so a sentence about one is false.
+    for ran in [&ran, &exits(&consumer, &["generate", "--check"], 1)] {
+        assert!(
+            ran.err
+                .contains("states 1 entry that this tree does not bear out")
+                && ran.err.contains(RULE),
+            "{ran:?}"
+        );
+        assert!(!ran.err.contains("a marked file is committed"), "{ran:?}");
+    }
     assert!(
         !descriptor.exists(),
         "a refused run writes nothing\n{ran:?}"
@@ -510,6 +521,26 @@ fn a_stated_file_inside_the_corpus_root_passes_check_and_generate_check_together
         "`check` reports the file of an entry whose hub is not installed\n{checked:?}"
     );
     exits(&consumer, &["generate", "--check"], 1);
+
+    // A marked page in the root does not satisfy an entry for another page:
+    // the entry is refused for its own path, and the marked page is an orphan.
+    let absent = "docs/standards/nope.md";
+    state(&consumer, &base, &statement(&[(absent, HUB)]));
+    let generated = exits(&consumer, &["generate", "--check"], 1);
+    assert!(
+        names(
+            &generated.out,
+            REFUSED,
+            absent,
+            &["no file with a generated-file marker"]
+        ),
+        "{generated:?}"
+    );
+    assert!(
+        names(&generated.out, ORPHANED, inside, &[]),
+        "{generated:?}"
+    );
+    assert!(!generated.out.contains(ACCEPTED), "{generated:?}");
 }
 
 #[test]
