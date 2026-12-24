@@ -6,8 +6,9 @@
 //! repository, so the page is the only statement of the shape it gets. Before
 //! #1451 the only record of what each version added was the doc comment on
 //! [`headwater_adapter::json::VERSION`], which that consumer never reads. The
-//! two cases here fail when the constant or the members move and the page does
-//! not.
+//! first two cases here fail when the constant or the members move and the page
+//! does not. The third holds the order of the page's Description (#2625), which
+//! reads no report.
 //!
 //! The members come from `tests/fixture.json` and `tests/fixture.scoped.json`,
 //! which `fixtures.rs` re-records from a real run, rather than from a second run
