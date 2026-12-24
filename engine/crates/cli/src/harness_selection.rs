@@ -540,6 +540,19 @@ impl LeftOut {
     }
 }
 
+/// What is left of the JSON file at `path` once the step takes its hook
+/// entries out, where `left` holds that file. The inner `None` is a file of
+/// which nothing is left.
+///
+/// The path decides, and not the fate alone: under `codex` both the settings
+/// file and the hook file of the Copilot CLI can lose their entries in one run.
+pub fn rest_of<'a>(left: &'a [LeftOut], path: &str) -> Option<Option<&'a [u8]>> {
+    left.iter().find_map(|copy| match &copy.fate {
+        Fate::Without(_, rest) if copy.path == path => Some(rest.as_deref().map(str::as_bytes)),
+        _ => None,
+    })
+}
+
 /// Every copy on disk that `tool` leaves out, and what the step does with it.
 /// It writes and removes nothing.
 ///

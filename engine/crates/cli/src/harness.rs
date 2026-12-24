@@ -836,6 +836,16 @@ pub enum Merged {
     Foreign(String),
 }
 
+/// What the step says of a hook file of the Copilot CLI at `path` that holds
+/// every entry and lacks its `version` member: the words of `--check` after
+/// the path, and the line of a run that added the member.
+pub fn version_added(path: &str) -> (&'static str, String) {
+    (
+        "lacks the `version` member",
+        format!("added the `version` member to {path}, and kept every entry it held"),
+    )
+}
+
 /// The members of the one JSON object in `bytes`, and none for an empty file.
 ///
 /// The file is read with the YAML loader, because JSON is a subset of the
@@ -911,10 +921,7 @@ fn merge_version(root: &mut Vec<(String, headwater_yaml::json::Json)>) -> Result
 /// and `hooks` go with their last entry. In the hook file of the Copilot CLI,
 /// the `version` member is the step's too, so nothing is left of a file that
 /// holds that member alone.
-pub fn without_hook_entries(
-    config: Config,
-    existing: &[u8],
-) -> Option<(Option<String>, usize)> {
+pub fn without_hook_entries(config: Config, existing: &[u8]) -> Option<(Option<String>, usize)> {
     use headwater_yaml::json::Json;
     let mut root = members_of(existing).ok()?;
     let at = root.iter().position(|(name, _)| name == "hooks")?;
@@ -1482,7 +1489,10 @@ mod tests {
         // out, and each such path is there one time.
         let any: Vec<String> = files_of_any(None).into_iter().map(|f| f.path).collect();
         assert_eq!(any.len(), 10, "{any:?}");
-        assert_eq!(any[..9], files().into_iter().map(|f| f.path).collect::<Vec<_>>()[..]);
+        assert_eq!(
+            any[..9],
+            files().into_iter().map(|f| f.path).collect::<Vec<_>>()[..]
+        );
         for tool in [Tool::ClaudeCode, Tool::CopilotCli, Tool::Codex] {
             for file in files_for(Some(tool), None) {
                 assert_eq!(any.iter().filter(|path| **path == file.path).count(), 1);
@@ -1498,7 +1508,10 @@ mod tests {
     /// entries of the settings file, member for member.
     #[test]
     fn the_hook_file_of_the_copilot_cli_is_the_version_and_the_entries_of_the_settings_file() {
-        let Merged::Write { bytes: settings, .. } = merge(Config::Settings, None) else {
+        let Merged::Write {
+            bytes: settings, ..
+        } = merge(Config::Settings, None)
+        else {
             panic!("a fresh settings file is written");
         };
         let Merged::Write {
@@ -1517,7 +1530,10 @@ mod tests {
             settings.replacen("{\n", "{\n  \"version\": 1,\n", 1),
             "{bytes}"
         );
-        assert_eq!(merge(Config::Hooks, Some(bytes.as_bytes())), Merged::Current);
+        assert_eq!(
+            merge(Config::Hooks, Some(bytes.as_bytes())),
+            Merged::Current
+        );
 
         // A file that lacks the member gets it first, and keeps the rest.
         let Merged::Write {
@@ -1531,7 +1547,10 @@ mod tests {
         };
         assert_eq!(again, bytes);
         // The settings file takes no such member.
-        assert_eq!(merge(Config::Settings, Some(settings.as_bytes())), Merged::Current);
+        assert_eq!(
+            merge(Config::Settings, Some(settings.as_bytes())),
+            Merged::Current
+        );
 
         // Another version is a form that this release does not write.
         for other in ["2", "\"1\"", "1.0", "null", "[1]"] {
@@ -1560,7 +1579,10 @@ mod tests {
         );
         assert_eq!(
             without_hook_entries(Config::Settings, bytes.as_bytes()),
-            Some((Some("{\n  \"version\": 1\n}\n".to_string()), HOOK_ENTRIES.len()))
+            Some((
+                Some("{\n  \"version\": 1\n}\n".to_string()),
+                HOOK_ENTRIES.len()
+            ))
         );
     }
 

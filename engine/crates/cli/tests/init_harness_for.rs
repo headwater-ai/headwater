@@ -366,7 +366,10 @@ fn a_copilot_cli_selection_over_a_full_install_leaves_nothing_under_the_folder_o
     // One text, at the path of the tool: the same bytes, record line and digest.
     assert_eq!(scratch.read(COPILOT_AGENT), agent);
     let hooks = scratch.read(COPILOT_HOOKS);
-    assert!(hooks.starts_with("{\n  \"version\": 1,\n  \"hooks\": {"), "{hooks}");
+    assert!(
+        hooks.starts_with("{\n  \"version\": 1,\n  \"hooks\": {"),
+        "{hooks}"
+    );
     assert_eq!(hooks.matches("\"command\": ").count(), 7, "{hooks}");
     assert_eq!(commands(&hooks), commands(&settings));
     assert_eq!(scratch.harness_files(), set_of("copilot-cli"));
@@ -382,7 +385,10 @@ fn a_copilot_cli_selection_over_a_full_install_leaves_nothing_under_the_folder_o
         format!("wrote {COPILOT_HOOKS}"),
     ] {
         assert_eq!(
-            out(&ran).lines().filter(|printed| **printed == line).count(),
+            out(&ran)
+                .lines()
+                .filter(|printed| **printed == line)
+                .count(),
             1,
             "{line}: {}",
             out(&ran)
@@ -399,7 +405,11 @@ fn a_copilot_cli_selection_over_a_full_install_leaves_nothing_under_the_folder_o
     let before = scratch.tree();
     let second = scratch.run(&["init", "--harness"]);
     succeeded(&second, "the second run");
-    assert!(out(&second).contains("nothing was written"), "{}", out(&second));
+    assert!(
+        out(&second).contains("nothing was written"),
+        "{}",
+        out(&second)
+    );
     assert_eq!(scratch.tree(), before);
 }
 
@@ -864,7 +874,10 @@ fn a_selection_changed_from_copilot_cli_takes_the_copies_of_the_step_out_of_the_
                  it out: `headwater init --harness` removes what it wrote there"
             ),
         ] {
-            assert!(out(&checked).lines().any(|printed| printed == line), "{line}");
+            assert!(
+                out(&checked).lines().any(|printed| printed == line),
+                "{line}"
+            );
         }
         assert_eq!(scratch.tree(), before, "the check removes nothing");
 
@@ -878,7 +891,10 @@ fn a_selection_changed_from_copilot_cli_takes_the_copies_of_the_step_out_of_the_
             ),
         ] {
             assert_eq!(
-                out(&ran).lines().filter(|printed| **printed == line).count(),
+                out(&ran)
+                    .lines()
+                    .filter(|printed| **printed == line)
+                    .count(),
                 1,
                 "{tool}: {line}: {}",
                 out(&ran)
@@ -906,9 +922,11 @@ fn a_selection_changed_from_copilot_cli_takes_the_copies_of_the_step_out_of_the_
     let hooks = scratch.read(COPILOT_HOOKS);
     scratch.write(
         COPILOT_HOOKS,
-        hooks
-            .replace(" hook intent ", " hook mine ")
-            .replacen("\"version\": 1,", "\"version\": 1,\n  \"mine\": true,", 1),
+        hooks.replace(" hook intent ", " hook mine ").replacen(
+            "\"version\": 1,",
+            "\"version\": 1,\n  \"mine\": true,",
+            1,
+        ),
     );
     scratch.select("claude-code");
     let ran = scratch.run(&["init", "--harness"]);
@@ -927,11 +945,47 @@ fn a_selection_changed_from_copilot_cli_takes_the_copies_of_the_step_out_of_the_
     let left = scratch.read(COPILOT_HOOKS);
     assert_eq!(commands(&left).len(), 1, "{left}");
     assert!(
-        left.contains(" hook mine ") && left.contains("\"mine\": true") && left.contains("\"version\": 1"),
+        left.contains(" hook mine ")
+            && left.contains("\"mine\": true")
+            && left.contains("\"version\": 1"),
         "{left}"
     );
     succeeded(&scratch.check(), "the check");
     assert!(out(&scratch.run(&["init", "--harness"])).contains("nothing was written"));
+}
+
+/// #2692: under `codex` two JSON files can lose the entries of the step in one
+/// run. What is left of the hook file of the Copilot CLI is not what is left
+/// of the settings file, so an entry of the adopter in the settings file that
+/// calls a script of an earlier release still stops the step.
+#[test]
+fn what_is_left_of_the_hook_file_is_not_read_as_what_is_left_of_the_settings_file() {
+    let hook = ".claude/hooks/intent.sh";
+    let text = "#!/bin/sh\nexit 0\n";
+    let script = format!(
+        "{text}# installed by headwater init --harness, digest sha256:{}\n",
+        headwater_hash::hex(text.as_bytes())
+    );
+    let scratch = Scratch::bound("rest-of");
+    succeeded(
+        &scratch.run(&["init", "--harness", "--for", "copilot-cli"]),
+        "the first selection",
+    );
+    scratch.write(hook, &script);
+    scratch.write(
+        CLAUDE_HOOKS,
+        "{\"hooks\":{\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"sh .claude/hooks/intent.sh\"}]}]}}\n",
+    );
+    scratch.select("codex");
+    let before = scratch.tree();
+    let ran = scratch.run(&["init", "--harness"]);
+    refused(&ran, "an entry of the adopter that calls the script");
+    assert!(
+        err(&ran).contains(&format!("{CLAUDE_HOOKS} still calls {hook}")),
+        "{}",
+        err(&ran)
+    );
+    assert_eq!(scratch.tree(), before);
 }
 
 /// #2692: the hook file of the Copilot CLI takes the merge of the settings
@@ -939,7 +993,8 @@ fn a_selection_changed_from_copilot_cli_takes_the_copies_of_the_step_out_of_the_
 /// a file of another form stops the step.
 #[test]
 fn the_hook_file_of_the_copilot_cli_takes_the_merge_of_the_settings_file() {
-    let theirs = "{\"hooks\":{\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"mine\"}]}]}}\n";
+    let theirs =
+        "{\"hooks\":{\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"mine\"}]}]}}\n";
     let scratch = Scratch::bound("hook-file-merge");
     scratch.select("copilot-cli");
     scratch.write(COPILOT_HOOKS, theirs);
@@ -954,7 +1009,10 @@ fn the_hook_file_of_the_copilot_cli_takes_the_merge_of_the_settings_file() {
         out(&ran)
     );
     let merged = scratch.read(COPILOT_HOOKS);
-    assert!(merged.starts_with("{\n  \"version\": 1,\n  \"hooks\": {"), "{merged}");
+    assert!(
+        merged.starts_with("{\n  \"version\": 1,\n  \"hooks\": {"),
+        "{merged}"
+    );
     assert_eq!(commands(&merged).len(), 8, "{merged}");
     assert!(merged.contains("\"command\": \"mine\""), "{merged}");
     succeeded(&scratch.check(), "the check");
@@ -985,7 +1043,10 @@ fn the_hook_file_of_the_copilot_cli_takes_the_merge_of_the_settings_file() {
 
     // Another version, and a file that is not one object: nothing is written.
     for (text, why) in [
-        (whole.replacen("\"version\": 1", "\"version\": 2", 1), "its `version` member is not 1"),
+        (
+            whole.replacen("\"version\": 1", "\"version\": 2", 1),
+            "its `version` member is not 1",
+        ),
         ("[]\n".to_string(), "it is not one JSON object"),
     ] {
         let scratch = Scratch::bound(&format!("hook-file-foreign-{}", why.len()));
@@ -1027,7 +1088,10 @@ fn a_hand_written_agent_at_the_path_of_the_copilot_cli_stops_the_step() {
     // With no selection the path is no path of the step, so the stub is not read.
     scratch.write(CONSUMER, DECLARATION);
     succeeded(&scratch.run(&["init", "--harness"]), "no selection");
-    assert_eq!(std::fs::read(scratch.0.join(COPILOT_AGENT)).expect("reads"), stub);
+    assert_eq!(
+        std::fs::read(scratch.0.join(COPILOT_AGENT)).expect("reads"),
+        stub
+    );
 }
 
 /// #2692: with no selection nothing is removed, so the two files under

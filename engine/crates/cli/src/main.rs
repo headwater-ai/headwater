@@ -6897,10 +6897,7 @@ fn init_harness(
                 };
                 let (state, wrote) = match (absent, replaced) {
                     (true, _) => ("is absent", format!("wrote {path}")),
-                    (false, 0) if added == 0 => (
-                        "lacks the `version` member",
-                        format!("added the `version` member to {path}, and kept every entry it held"),
-                    ),
+                    (false, 0) if added == 0 => headwater_cli::harness::version_added(path),
                     (false, 0) => (
                         "lacks an entry of this release",
                         format!(
@@ -6938,14 +6935,7 @@ fn init_harness(
         .iter()
         .find(|planned| planned.path == settings)
         .map(|planned| Some(planned.bytes.as_bytes()))
-        .or_else(|| {
-            left.iter().find_map(|copy| match &copy.fate {
-                Fate::Without(_, rest) if copy.path == settings => {
-                    Some(rest.as_deref().map(str::as_bytes))
-                }
-                _ => None,
-            })
-        })
+        .or_else(|| headwater_cli::harness_selection::rest_of(&left, settings))
         .unwrap_or(before.as_deref());
     let retired = match headwater_cli::harness_retired::plan(root, before.as_deref(), after) {
         Ok(retired) => retired,
