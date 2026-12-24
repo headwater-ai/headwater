@@ -96,12 +96,12 @@ outputs:
 runs:
   using: composite
   steps:
-    - name: Refuse a platform this release does not cover
+    - name: Refuse a runner that is not Linux x86_64
       shell: bash
       run: |
         set -euo pipefail
         if [ "${{ runner.os }}" != "Linux" ] || [ "${{ runner.arch }}" != "X64" ]; then
-          echo "::error::headwater-ai/headwater publishes a release binary for Linux x86_64 (glibc >= 2.39) alone. This runner is ${{ runner.os }}/${{ runner.arch }}, so this action refuses rather than skipping the report." >&2
+          echo "::error::This action runs on Linux x86_64 runners (glibc >= 2.39) alone. This runner is ${{ runner.os }}/${{ runner.arch }}, so the action stops rather than skipping the report. To write the report on this platform, install the engine yourself or build it from source (see README.md's 'Obtaining a named version')." >&2
           exit 1
         fi
 
