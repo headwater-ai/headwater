@@ -623,7 +623,9 @@ contains "a record that governs ./.github/workflows/ci.yml and is not cited ther
 #   - Each caller passes `secrets: inherit` and no other value, because
 #     `deploy-site.yml` declares no secrets and a mapping delivers no token
 #     (#1342).
-#   - The `ci.yml` caller `needs` `engine` and `headwater`, and its `if:` is
+#   - The `ci.yml` caller `needs` `engine`, each of the three jobs that hold a
+#     step of the advisory check (`build`, `headwater` and `site`) and the
+#     `verdict` job that carries its name (HW-PD-0037), and its `if:` is
 #     the push term and the `main` term joined by `&&`, with `success()` at
 #     most besides, inside one `${{ }}` or none, so no `!`, `||`, status
 #     function such as `always()` or always-true string template admits
@@ -761,11 +763,11 @@ for name in sorted(docs):
 
 if not callers("ci.yml"):
     out.append("ci.yml has no job that calls deploy-site.yml, so a push to main deploys nothing")
-# The ci.yml call runs on a push to main alone, after both gating jobs, and
-# deploys that push (#1342).
+# The ci.yml call runs on a push to main alone, after the engine tests and
+# every job of the advisory check, and deploys that push (#1342, #2680).
 for job, body in sorted(callers("ci.yml").items()):
     needs = set(map(str, as_list(body.get("needs"))))
-    missing = [n for n in ("engine", "headwater") if n not in needs]
+    missing = [n for n in ("engine", "build", "headwater", "site", "verdict") if n not in needs]
     if missing:
         out.append("ci.yml job %s does not need %s, so it can deploy a commit that failed CI" % (job, " and ".join(missing)))
     # The condition is exactly the two terms joined by &&, in either order. A
@@ -1281,10 +1283,22 @@ if [ -n "$ci_job" ]; then
 
     # d24. A deploy that does not wait for the engine tests.
     copy_tree "$scratch/d24"
-    edit_wf "$scratch/d24" ci.yml "doc['jobs']['$ci_job']['needs'] = ['headwater']"
+    edit_wf "$scratch/d24" ci.yml "doc['jobs']['$ci_job']['needs'].remove('engine')"
     same "a ci.yml deploy that does not need engine is red" \
         "ci.yml job $ci_job does not need engine, so it can deploy a commit that failed CI" \
         "$(deploys "$scratch/d24" | tr '\n' '|' | sed 's/|$//')"
+
+    # d24b to d24d. A deploy that does not wait for the site job, for the
+    # build job or for the verdict job (#2680). The site job holds the
+    # checks that read the assembled site, so a deploy that did not wait for
+    # it could publish a site whose pages failed them.
+    for left in site build verdict; do
+        copy_tree "$scratch/d24-$left"
+        edit_wf "$scratch/d24-$left" ci.yml "doc['jobs']['$ci_job']['needs'].remove('$left')"
+        same "a ci.yml deploy that does not need $left is red" \
+            "ci.yml job $ci_job does not need $left, so it can deploy a commit that failed CI" \
+            "$(deploys "$scratch/d24-$left" | tr '\n' '|' | sed 's/|$//')"
+    done
 
     # d28. A caller with a queue of its own.
     copy_tree "$scratch/d28"
@@ -1331,7 +1345,7 @@ if [ -n "$ci_job" ]; then
 
     # d37. A deploy that does not wait for the corpus check.
     copy_tree "$scratch/d37"
-    edit_wf "$scratch/d37" ci.yml "doc['jobs']['$ci_job']['needs'] = ['engine']"
+    edit_wf "$scratch/d37" ci.yml "doc['jobs']['$ci_job']['needs'].remove('headwater')"
     same "a ci.yml deploy that does not need headwater is red" \
         "ci.yml job $ci_job does not need headwater, so it can deploy a commit that failed CI" \
         "$(deploys "$scratch/d37" | tr '\n' '|' | sed 's/|$//')"
