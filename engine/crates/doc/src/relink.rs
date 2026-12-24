@@ -1036,6 +1036,17 @@ mod tests {
                 "> One [r].\n>\n> [r]: c.md\n\nTwo.",
                 "> One [r](up/c.md).\n>\n> \n\nTwo.",
             ),
+            // Two runs with a paragraph between them: the paragraph stays.
+            (
+                "[r]: c.md\n\nOne [r] [s].\n\n[s]: d.md",
+                "One [r](up/c.md) [s](up/d.md).",
+            ),
+            // A whole line and then a definition in a block quote: the mark
+            // of the quote is not between two lines that go together.
+            (
+                "One [r] [s].\n\n[r]: c.md\n> [s]: d.md",
+                "One [r](up/c.md) [s](up/d.md).\n\n> ",
+            ),
             // A line in a fence is code and not a definition.
             ("One.\n\n```\n[r]: c.md\n```", "One.\n\n```\n[r]: c.md\n```"),
         ] {
@@ -1063,6 +1074,62 @@ mod tests {
         // A range that is not one of the source is no copy.
         let body = crate::body::scan(source, source, 0);
         assert!(Links::copied(&body, source, 0, 0..source.len() + 1).is_none());
+    }
+
+    /// A copy of a part of a body that opens after front matter: every offset
+    /// of the parse counts from the start of the file, and the part does not
+    /// open the body.
+    #[test]
+    fn a_copy_counts_its_ranges_from_where_the_body_and_the_part_open() {
+        let file = "---\nid: X\n---\n\n# One\n\n[k][r]\n\n# Two\n\nSee [a][r] and [s].\n\n[s]: d.md 'S'\n\nEnd.\n\n[r]: c.md \"T\"\n";
+        let opens = file.find("# One").expect("the body opens");
+        let source = &file[opens..];
+        let body = crate::body::scan(file, source, opens);
+        let from = source.find("# Two").expect("the part opens");
+        let to = source.find("\n\n[r]:").expect("the part ends");
+        let links = Links::copied(&body, source, opens, from..to).expect("a range of the source");
+        let (text, left) = links.rewritten(&source[from..to], false, |written| {
+            Reach::At(format!("up/{written}"))
+        });
+        assert_eq!(
+            (text.as_str(), left.len()),
+            (
+                "# Two\n\nSee [a](up/c.md \"T\") and [s](up/d.md 'S').\n\nEnd.",
+                0
+            )
+        );
+    }
+
+    /// A text with a definition and no link is not empty, because the
+    /// definition is removed, and a text with neither is.
+    #[test]
+    fn links_are_empty_where_nothing_is_rewritten_or_removed() {
+        let read = |source: &str| {
+            let body = crate::body::scan(source, source, 0);
+            Links::copied(&body, source, 0, 0..source.len()).expect("a range of the source")
+        };
+        assert!(read("Plain text.").is_empty());
+        assert!(!read("Plain text.\n\n[r]: c.md").is_empty());
+        assert!(!read("A [link](c.md).").is_empty());
+        assert!(!read("<a href=\"c.md\">a</a>").is_empty());
+    }
+
+    /// A caller that put bytes before the text moves each link and each
+    /// removed definition with it.
+    #[test]
+    fn a_moved_copy_removes_the_definition_where_it_now_stands() {
+        let source = "One [r].\n\n[r]: c.md\n\nTwo [r].";
+        let body = crate::body::scan(source, source, 0);
+        let links = Links::copied(&body, source, 0, 0..source.len())
+            .expect("a range of the source")
+            .moved(|at| at + 3);
+        let (text, left) = links.rewritten(&format!(">> {source}"), false, |written| {
+            Reach::At(format!("up/{written}"))
+        });
+        assert_eq!(
+            (text.as_str(), left.len()),
+            (">> One [r](up/c.md).\n\nTwo [r](up/c.md).", 0)
+        );
     }
 
     /// The parse reports the first definition of a label and no other, so a
