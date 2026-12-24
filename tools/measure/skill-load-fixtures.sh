@@ -32,13 +32,25 @@ bad() {
 
 # The events of a transcript, one function for each.
 start() { printf '{"type":"session.start","data":{"sessionId":"s","copilotVersion":"1.0.129"}}\n'; }
-listing() { printf '{"type":"system.message","data":{"content":"Skills: db-migration - The conventions of this repository for a database migration. error-codes - The conventions of this repository for an error that the ledger returns."}}\n'; }
+# The listing has the shape that Copilot CLI 1.0.129 printed in the pilot of
+# 2026-12-24: one `session.skills_loaded` event that names each skill and the
+# path of its `SKILL.md`.
+listing() {
+    printf '{"type":"session.skills_loaded","data":{"skills":[{"name":"db-migration","commandName":"db-migration","description":"The conventions of this repository for a database migration.","source":"project","enabled":true,"path":"/tmp/arm/.agents/skills/db-migration/SKILL.md"},{"name":"error-codes","commandName":"error-codes","description":"The conventions of this repository for an error that the ledger returns.","source":"project","enabled":true,"path":"/tmp/arm/.agents/skills/error-codes/SKILL.md"}]}}\n'
+    printf '{"type":"system.message","data":{"content":"Skills: db-migration - The conventions of this repository for a database migration. error-codes - The conventions of this repository for an error that the ledger returns."}}\n'
+}
 say() { printf '{"type":"assistant.message","data":{"content":"%s"}}\n' "$1"; }
 # call <id> <tool> <arguments as JSON>
 call() { printf '{"type":"tool.execution_start","data":{"toolCallId":"%s","toolName":"%s","arguments":%s,"model":"model-x"}}\n' "$1" "$2" "$3"; }
 # done_ <id> <true|false> <result text>
 done_() { printf '{"type":"tool.execution_complete","data":{"toolCallId":"%s","success":%s,"result":{"content":"%s"}}}\n' "$1" "$2" "$3"; }
-stop() { printf '{"type":"session.shutdown","data":{"currentModel":"model-x","totalNanoAiu":2500000000}}\n'; }
+# The end of a session as `--output-format json` prints it: the count of the
+# cost so far, twice, and the `result` line. The cost is the last count.
+stop() {
+    printf '{"type":"session.usage_checkpoint","data":{"totalNanoAiu":1000000000,"totalPremiumRequests":1}}\n'
+    printf '{"type":"session.usage_checkpoint","data":{"totalNanoAiu":2500000000,"totalPremiumRequests":1}}\n'
+    printf '{"type":"result","exitCode":0,"usage":{"premiumRequests":1}}\n'
+}
 
 # The part every session of the decisive case has: the listing, a read of the
 # policy file whose text names both skills, a listing of the skill folders,
@@ -122,6 +134,8 @@ grades a-failed-call-is-no-load "$scratch/failed.jsonl" 'db-migration not loaded
     done_ t6 true 'other'
     call t7 view '{"path":"/tmp/arm/.agents/skills/headwater-orient/SKILL.md"}'
     done_ t7 true 'orient'
+    call t8 bash '{"command":"ls .agents/skills/db-migration/ && cat .agents/skills/error-codes/notes.md"}'
+    done_ t8 true 'SKILL.md'
     stop
 } > "$scratch/neighbor.jsonl"
 grades a-neighbor-of-the-skill-is-no-load "$scratch/neighbor.jsonl" 'db-migration not loaded' 'error-codes not loaded'
@@ -137,6 +151,13 @@ exits an-empty-transcript-is-refused 2 sh "$rig" grade "$scratch/empty.jsonl"
 { start; listing; printf 'Error: quota exceeded\n'; } > "$scratch/refused.jsonl"
 exits a-session-with-no-reply-is-refused 2 sh "$rig" grade "$scratch/refused.jsonl"
 exits grade-with-no-transcript-is-refused 2 sh "$rig" grade
+
+# The file that a session store keeps ends with `session.shutdown`, which
+# names the model and the cost.
+{ start; listing; say 'Done.'; printf '{"type":"session.shutdown","data":{"currentModel":"model-z","totalNanoAiu":126060000}}\n'; } > "$scratch/shutdown.jsonl"
+grades the-shutdown-event-names-the-model-and-the-cost "$scratch/shutdown.jsonl" 'model model-z' 'credits 0.13'
+{ start; listing; say 'Done.'; } > "$scratch/no-cost.jsonl"
+grades a-session-that-states-no-cost-says-so "$scratch/no-cost.jsonl" 'credits unknown' 'model unknown'
 mkdir "$scratch/none"
 exits a-total-of-no-session-is-refused 2 sh "$rig" total "$scratch/none"
 if grep -q '0 of 0' "$scratch/a-total-of-no-session-is-refused.out" "$scratch/a-total-of-no-session-is-refused.err"; then
@@ -246,6 +267,16 @@ if grep -qF -e README.md "$scratch/the-policy-arm-refuses-any-other-file-that-na
 else
     bad the-refusal-names-the-file 'the message has no README.md'
 fi
+# The paragraph arm refuses a policy file that names a skill.
+printf '\nLoad the `db-migration` skill.\n' >> "$scratch/paragraph/docs/agent-policy.md"
+exits the-paragraph-arm-refuses-a-policy-file-that-names-a-skill 1 sh "$rig" check-arm paragraph "$scratch/paragraph"
+if grep -qF -e docs/agent-policy.md "$scratch/the-paragraph-arm-refuses-a-policy-file-that-names-a-skill.err"; then
+    ok the-refusal-names-the-policy-file
+else
+    bad the-refusal-names-the-policy-file 'the message has no docs/agent-policy.md'
+fi
+(cd "$scratch/paragraph" && git checkout -q -- docs/agent-policy.md)
+exits the-paragraph-arm-passes-again 0 sh "$rig" check-arm paragraph "$scratch/paragraph"
 # What one arm allows, another refuses.
 exits the-paragraph-arm-read-as-the-policy-arm-is-refused 1 sh "$rig" check-arm policy "$scratch/paragraph"
 exits the-bare-arm-read-as-the-paragraph-arm-is-refused 1 sh "$rig" check-arm paragraph "$scratch/bare"
@@ -302,8 +333,8 @@ case ${1:-} in
     --version) echo 'stand-in 0.0.0'; exit 0 ;;
     instruction|skill) exit 0 ;;
 esac
-echo x >> "$HW_FIXTURE_CALLS"
-command -v headwater > /dev/null || { echo 'no engine on the PATH' >&2; exit 1; }
+echo "$*" >> "$HW_FIXTURE_CALLS"
+[ "$(command -v headwater)" = "$HW_MEASURE_ENGINE" ] || { echo 'the engine of the run is not first on the PATH' >&2; exit 1; }
 echo '{"type":"session.start","data":{"copilotVersion":"0.0.0"}}'
 if [ -f AGENTS.md ]; then
     case $2 in
@@ -315,6 +346,7 @@ fi
 echo '{"type":"assistant.message","data":{"content":"Done."}}'
 echo '{"type":"session.shutdown","data":{"currentModel":"stand-in","totalNanoAiu":1000000000}}'
 echo changed >> README.md
+echo 'Warning: Skipped repository hooks because the folder is not trusted.' >&2
 EOF
 chmod +x "$scratch/copilot-works"
 : > "$scratch/calls"
@@ -326,6 +358,8 @@ for want in 'TOTAL policy: 0 of 4' 'TOTAL paragraph: 4 of 4' 'TOTAL paragraph mi
     grep -qxF -e "$want" "$scratch/a-whole-run-over-a-stand-in.out" || missing="$missing [$want]"
 done
 if [ -n "$missing" ]; then bad a-whole-run-prints-its-totals "these lines are absent:$missing"; else ok a-whole-run-prints-its-totals; fi
+notes=$(grep -c '^note  .*ran no hook' "$scratch/a-whole-run-over-a-stand-in.out" || :)
+if [ "$notes" = 8 ]; then ok a-run-notes-each-session-in-a-folder-the-tool-does-not-trust; else bad a-run-notes-each-session-in-a-folder-the-tool-does-not-trust "it printed $notes notes"; fi
 if grep -q changed "$scratch/run-works/policy-migration-1/change.diff" 2>/dev/null; then ok a-session-keeps-its-change; else bad a-session-keeps-its-change 'change.diff has no change'; fi
 : > "$scratch/calls"
 exits a-second-run-keeps-each-session 0 env HW_FIXTURE_CALLS="$scratch/calls" HW_SKILL_LOAD_COPILOT="$scratch/copilot-works" HW_MEASURE_ENGINE="$engine" sh "$rig" run "$scratch/run-works" 2
@@ -337,6 +371,51 @@ exits the-pilot-runs 0 env HW_FIXTURE_CALLS="$scratch/calls" HW_SKILL_LOAD_COPIL
 calls=$(wc -l < "$scratch/calls" | tr -d ' ')
 if [ "$calls" = 2 ]; then ok the-pilot-started-two-sessions; else bad the-pilot-started-two-sessions "it started $calls"; fi
 exits a-run-of-no-session-is-refused 2 env HW_SKILL_LOAD_COPILOT="$scratch/copilot-works" HW_MEASURE_ENGINE="$engine" sh "$rig" run "$scratch/run-zero" 0
+if grep -qF -e 'whole number above 0' "$scratch/a-run-of-no-session-is-refused.err" && [ ! -e "$scratch/run-zero" ]; then
+    ok a-run-of-no-session-says-why-and-makes-no-folder
+else
+    bad a-run-of-no-session-says-why-and-makes-no-folder "it printed: $(cat "$scratch/a-run-of-no-session-is-refused.err")"
+fi
+
+# What a session is started with: the prompt, the bound on its credits, and a
+# model only when the run names one.
+if grep -qF -e '-p Add a nullable closed_at timestamp column to the accounts table. --output-format json --allow-all-tools --no-ask-user --max-ai-credits 100' "$scratch/calls" && ! grep -qF -e '--model' "$scratch/calls"; then
+    ok a-session-takes-the-prompt-and-the-bound-and-no-model
+else
+    bad a-session-takes-the-prompt-and-the-bound-and-no-model "it took: $(cat "$scratch/calls")"
+fi
+: > "$scratch/calls"
+exits a-run-with-a-model-and-a-bound 0 env HW_FIXTURE_CALLS="$scratch/calls" HW_SKILL_LOAD_COPILOT="$scratch/copilot-works" HW_MEASURE_ENGINE="$engine" HW_SKILL_LOAD_MODEL=model-y HW_SKILL_LOAD_MAX_CREDITS=7 HW_SKILL_LOAD_ARMS=bare sh "$rig" run "$scratch/run-model" 1 error
+if [ "$(wc -l < "$scratch/calls" | tr -d ' ')" = 1 ] && grep -qF -e '-p Make transfer() refuse an amount that is zero or negative, with an error of its own. --output-format json --allow-all-tools --no-ask-user --max-ai-credits 7 --model model-y' "$scratch/calls"; then
+    ok a-session-takes-the-model-and-the-bound-of-the-run
+else
+    bad a-session-takes-the-model-and-the-bound-of-the-run "it took: $(cat "$scratch/calls")"
+fi
+if grep -qxF -e 'TOTAL bare: 0 of 1' "$scratch/a-run-with-a-model-and-a-bound.out"; then ok a-run-of-the-bare-arm-alone; else bad a-run-of-the-bare-arm-alone 'no total of the bare arm'; fi
+
+# A session that prints a reply and then exits 1 is a failed session, and
+# the run keeps no count of it.
+cat > "$scratch/copilot-replies-then-fails" <<'EOF'
+#!/bin/sh
+case ${1:-} in
+    --version) echo 'stand-in 0.0.0'; exit 0 ;;
+    instruction|skill) exit 0 ;;
+esac
+echo x >> "$HW_FIXTURE_CALLS"
+echo '{"type":"assistant.message","data":{"content":"Half done."}}'
+exit 1
+EOF
+chmod +x "$scratch/copilot-replies-then-fails"
+: > "$scratch/calls"
+exits a-run-stops-at-a-session-that-replies-and-fails 1 env HW_FIXTURE_CALLS="$scratch/calls" HW_SKILL_LOAD_COPILOT="$scratch/copilot-replies-then-fails" HW_MEASURE_ENGINE="$engine" sh "$rig" run "$scratch/run-half" 2
+calls=$(wc -l < "$scratch/calls" | tr -d ' ')
+if [ "$calls" = 1 ]; then ok a-half-run-started-one-session; else bad a-half-run-started-one-session "it started $calls"; fi
+# The failed session is run again, and it is in no total until it passes.
+exits a-failed-session-is-in-no-total 2 sh "$rig" total "$scratch/run-half"
+: > "$scratch/calls"
+exits a-failed-session-runs-again 0 env HW_FIXTURE_CALLS="$scratch/calls" HW_SKILL_LOAD_COPILOT="$scratch/copilot-works" HW_MEASURE_ENGINE="$engine" sh "$rig" run "$scratch/run-half" 1 migration
+calls=$(wc -l < "$scratch/calls" | tr -d ' ')
+if [ "$calls" = 2 ]; then ok a-failed-session-was-started-again; else bad a-failed-session-was-started-again "it started $calls"; fi
 
 rm -rf "$scratch"
 if [ "$failed" = 0 ]; then

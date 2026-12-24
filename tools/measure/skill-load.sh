@@ -53,6 +53,12 @@
 # session that fails, exits 1, and starts no other session: a quota or billing
 # refusal is such a failure, and a retry would spend more on it.
 #
+# The Copilot CLI runs the hooks and the MCP server of the harness only in a
+# folder that it trusts, and a new tree is not one. `run` prints a `note` line
+# for each session that ran without them. It changes no setting of the tool:
+# the `trustedFolders` list of the configuration of the tool is the reader's
+# to change, and a folder in that list holds every tree of `run` below it.
+#
 # WHAT "LOADED" MEANS. The rule was fixed before a session ran. A session
 # loaded a skill when its transcript holds one of these for that skill, and
 # the tool call did not fail:
@@ -64,6 +70,8 @@
 #
 # The name of a skill in the listing of skills, in the text of the policy
 # file, in the reply of the model or in the output of a command is not a load.
+# The listing is the `session.skills_loaded` event, which every session has
+# and which names the `SKILL.md` of each skill that the tool found.
 # `grade` prints the ground of each load, so a reader can audit a `shell`
 # load, which is the one ground that a command such as `ls` can satisfy
 # without a read. A shell command that reads the file through a glob names no
@@ -74,6 +82,18 @@
 # `total` counts, for each arm and prompt, the sessions that loaded the skill
 # its prompt is for. It exits 2 when it finds no session, and never prints
 # `0 of 0`.
+#
+# THE PILOT. On 2026-12-24 one session ran for each of `policy` and
+# `paragraph`, with the `migration` prompt, Copilot CLI 1.0.129 and the model
+# that the tool picked, `gpt-6-luna`. Each cost 0.58 or 0.59 AI credits. A load
+# shows in the transcript as a call of the `skill` tool with
+# `{"skill": "<name>"}`. 2 of 2 sessions loaded `db-migration`. The session of
+# the policy arm loaded it and did not open the policy file, so the
+# description of the skill in the listing was enough there. Two sessions are
+# not a rate. They do show that a count of the two arms alone cannot say which
+# file loaded a skill: run `bare` beside them, with
+# `HW_SKILL_LOAD_ARMS='policy paragraph bare'`, and read the count of sessions
+# that opened the policy file, which each `TOTAL` line states.
 #
 # ENVIRONMENT.
 #   HW_MEASURE_ENGINE          the engine. Default: the `dev-release` engine of
@@ -470,6 +490,9 @@ def facts(events):
             version = data.get("copilotVersion", version)
         if e.get("type") == "session.shutdown":
             model = data.get("currentModel", model)
+        # The count is of the whole session up to the event, so the last one
+        # is the cost, and a sum would count a part more than once.
+        if e.get("type") in ("session.usage_checkpoint", "session.shutdown"):
             if isinstance(data.get("totalNanoAiu"), (int, float)):
                 credits = data["totalNanoAiu"] / 1e9
         if model is None and isinstance(data.get("model"), str):
@@ -597,14 +620,13 @@ run_session() {
     number=$3
     out=$4
     folder=$out/$arm-$prompt-$number
-    if [ -f "$folder/done" ]; then
+    if [ -f "$folder/meta" ]; then
         printf 'kept  %s\n' "$folder"
         return 0
     fi
     rm -rf "$folder"
     mkdir -p "$folder"
     tree=$(build_arm "$arm" "$folder/tree")
-    printf 'arm=%s\nprompt=%s\n' "$arm" "$prompt" > "$folder/meta"
     text=$(prompt_text "$prompt")
     engine_dir=$(cd "$(dirname "$engine")" && pwd)
     (cd "$tree" && "$copilot" instruction list) > "$folder/instructions.txt" 2>&1 || :
@@ -622,12 +644,17 @@ run_session() {
         tail -c 600 "$folder/transcript.jsonl" >&2 || :
         exit 1
     fi
+    if grep -q 'is not trusted' "$folder/stderr.txt" 2>/dev/null; then
+        printf 'note  %s: the tool did not trust the folder, so it ran no hook and no MCP server of the harness\n' "$folder"
+    fi
     if ! grader grade "$folder/transcript.jsonl" > "$folder/grade.txt"; then
         printf '%s: the session %s printed no reply of a model. No other session starts. The last lines the tool printed:\n' "$me" "$folder" >&2
         tail -n 5 "$folder/stderr.txt" >&2 || :
         exit 1
     fi
-    : > "$folder/done"
+    # `meta` is written last. A folder without it is a session that failed:
+    # `total` does not read it, and the next `run` starts it again.
+    printf 'arm=%s\nprompt=%s\n' "$arm" "$prompt" > "$folder/meta"
     printf 'ran   %s\n' "$folder"
 }
 
