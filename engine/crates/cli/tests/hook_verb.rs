@@ -1536,6 +1536,69 @@ fn the_review_names_a_governed_file_that_changed_without_its_document() {
     );
 }
 
+/// The decisive case of #2649: a hook hands the engine a path whole. A file
+/// whose name has a space is governed by one document, and the sibling whose
+/// name is the text before the space is governed by another. The read hook
+/// and the write hook name the first document and never the second. A write
+/// of a new file with a space, which nothing governs and no tree holds, names
+/// neither: no reading against the tree could decide that one.
+#[test]
+fn a_hook_reads_a_path_with_a_space_as_one_path_and_never_as_its_sibling() {
+    let scratch = an_adopter("spaced-path");
+    let root = &scratch.0;
+    std::fs::write(root.join("src/a b.rs"), "fn a() {}\n").expect("writes");
+    std::fs::write(root.join("src/a"), "a\n").expect("writes");
+    answer(
+        root,
+        "spaced.md",
+        "AC-A-0002",
+        Some("the file whose name has a space"),
+        "relations:\n  governs:\n    - \"src/a b.rs\"\n",
+    );
+    answer(
+        root,
+        "sibling.md",
+        "AC-A-0003",
+        Some("the file whose name is the text before the space"),
+        "relations:\n  governs:\n    - src/a\n",
+    );
+    succeeded(&headwater(root, &["generate"]), "`headwater generate`");
+    succeeded(
+        &headwater(root, &["check", "--strict"]),
+        "`headwater check --strict` over the adopter",
+    );
+    let settings = new_settings(root);
+    let run = |moment: &str, tool: &str, path: &str| {
+        let output = run_command(
+            root,
+            &command_of(&settings, moment),
+            &tool_payload(root, "PreToolUse", tool, "spaced", path),
+            &path_with_the_binary(),
+            &[],
+            &[],
+        );
+        assert_eq!(output.status.code(), Some(0), "{moment} of {path}");
+        text(&output.stdout) + &text(&output.stderr)
+    };
+    let (spaced, sibling) = ("docs/answers/spaced.md", "docs/answers/sibling.md");
+    for (moment, tool) in [("read", "Read"), ("write", "Write"), ("write", "Edit")] {
+        let said = run(moment, tool, "src/a b.rs");
+        assert!(said.contains(spaced), "{moment} {tool}: {said}");
+        assert!(!said.contains(sibling), "{moment} {tool}: {said}");
+        assert!(said.contains("`src/a b.rs`"), "{moment} {tool}: {said}");
+    }
+    // The sibling still gets its own document, so the fixture can tell them
+    // apart in both directions.
+    let said = run("read", "Read", "src/a");
+    assert!(said.contains(sibling) && !said.contains(spaced), "{said}");
+    // A new file: the tree holds no `src/a c.rs`, and nothing governs it.
+    for (moment, tool) in [("read", "Read"), ("write", "Write")] {
+        let said = run(moment, tool, "src/a c.rs");
+        assert!(!said.contains(sibling), "{moment} {tool}: {said}");
+        assert!(!said.contains(spaced), "{moment} {tool}: {said}");
+    }
+}
+
 /// [`an_adopter`] with two more answers and a commit: one governs each entry
 /// under `lib/` by a pattern, and one is a second document over `src/main.rs`.
 fn a_committed_adopter(label: &str) -> Scratch {
