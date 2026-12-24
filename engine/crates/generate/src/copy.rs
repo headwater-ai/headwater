@@ -216,7 +216,7 @@ impl Section {
 /// [`Links::rewritten`] states what becomes of each link form. A reference link
 /// becomes an inline one, and each reference definition stays where the source
 /// wrote it with its destination rewritten (#2552), because [`piece`] read the
-/// links with [`Links::copied`]. The copy removes no line and adds none. Line ends
+/// links with [`Links::copied`]. The copy removes no definition and gains no line of the engine's own. Line ends
 /// are written as LF, the line end of the rest of a generated file. A region
 /// of an authored file takes its line end later, where the run reads that file
 /// ([`crate::Region::in_line_end_of`]).
