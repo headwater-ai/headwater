@@ -372,6 +372,135 @@ fn a_path_option_takes_nothing_off_either_end_of_its_value() {
     assert!(!ungoverned(&ran.out).contains("\"path\""), "{}", ran.out);
 }
 
+/// The white space of a `--path` value is part of the path (#2649): a space
+/// at an end stays, and two adjacent spaces stay two. An anchor is written
+/// without the white space at its ends, so an exact edge cannot name
+/// `trail/tail `, and a pattern governs it here.
+#[test]
+fn a_path_option_keeps_the_white_space_of_its_value() {
+    let root = root_with("route-path-white-space", |at| {
+        std::fs::create_dir_all(at.join("trail")).expect("made");
+        for file in ["trail/tail", "tools/two  gap.rs", "tools/two gap.rs"] {
+            std::fs::write(at.join(file), "").expect("writes");
+        }
+        a_decision(at, 3, "pattern", &["trail/**"]);
+        a_decision(at, 4, "sibling", &["trail/tail"]);
+        a_decision(at, 5, "double", &["tools/two  gap.rs"]);
+        a_decision(at, 6, "single", &["tools/two gap.rs"]);
+    });
+    let (pattern, sibling) = (
+        "0003-the-pattern-decision.md",
+        "0004-the-sibling-decision.md",
+    );
+    // The sibling with no space is governed by both documents, so the fixture
+    // can tell the two paths apart.
+    let ran = root.run(&["route", "--json", "--path", "trail/tail"]);
+    assert_eq!(
+        anchors(&ran.out),
+        "\"anchors\": [\"trail/tail\"]",
+        "{}",
+        ran.out
+    );
+    assert!(
+        ran.out.contains(pattern) && ran.out.contains(sibling),
+        "{}",
+        ran.out
+    );
+    // A space at either end makes another path, which the pattern alone
+    // reaches. No tree is asked, so the case needs no such file.
+    for path in ["trail/tail ", "trail/ tail", "trail/tail\t"] {
+        let ran = root.run(&["route", "--json", "--path", path]);
+        assert_eq!(ran.code, Some(0), "{ran:?}");
+        assert_eq!(
+            anchors(&ran.out),
+            format!("\"anchors\": [{path:?}]"),
+            "{path:?}: {}",
+            ran.out
+        );
+        assert!(ran.out.contains(pattern), "{path:?}: {}", ran.out);
+        assert!(!ran.out.contains(sibling), "{path:?}: {}", ran.out);
+    }
+    // A space before the first segment makes a path that no edge reaches.
+    let ran = root.run(&["route", "--json", "--path", " trail/tail"]);
+    assert_eq!(anchors(&ran.out), "\"anchors\": []", "{}", ran.out);
+    assert!(!ran.out.contains(sibling), "{}", ran.out);
+
+    // Two adjacent spaces stay two.
+    let (double, single) = (
+        "0005-the-double-decision.md",
+        "0006-the-single-decision.md",
+    );
+    let ran = root.run(&["route", "--json", "--path", "tools/two  gap.rs"]);
+    assert_eq!(
+        anchors(&ran.out),
+        "\"anchors\": [\"tools/two  gap.rs\"]",
+        "{}",
+        ran.out
+    );
+    assert!(
+        ran.out.contains(double) && !ran.out.contains(single),
+        "{}",
+        ran.out
+    );
+    let ran = root.run(&["route", "--json", "--path", "tools/two gap.rs"]);
+    assert_eq!(
+        anchors(&ran.out),
+        "\"anchors\": [\"tools/two gap.rs\"]",
+        "{}",
+        ran.out
+    );
+    assert!(
+        ran.out.contains(single) && !ran.out.contains(double),
+        "{}",
+        ran.out
+    );
+
+    // The segments are still read as an anchor's are: `./`, an empty segment
+    // and a last `/` go, and `..` takes the segment before it.
+    for path in [
+        "./tools/governed.sh",
+        "tools//governed.sh",
+        "tools/x/../governed.sh",
+        "tools/governed.sh/",
+    ] {
+        let ran = root.run(&["route", "--json", "--path", path]);
+        assert_eq!(
+            anchors(&ran.out),
+            "\"anchors\": [\"tools/governed.sh\"]",
+            "{path}: {}",
+            ran.out
+        );
+    }
+    // A path that is absolute, or that climbs above the repository, names
+    // nothing.
+    for path in ["/tools/governed.sh", "../tools/governed.sh"] {
+        let ran = root.run(&["route", "--json", "--path", path]);
+        assert_eq!(ran.code, Some(0), "{ran:?}");
+        assert_eq!(anchors(&ran.out), "\"anchors\": []", "{path}: {}", ran.out);
+    }
+
+    // A `\` separates segments on Windows alone. On every other host it is a
+    // character of a name, and `tools\governed.sh` is one name at the root.
+    let ran = root.run(&["route", "--json", "--path", "tools\\governed.sh"]);
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+    match cfg!(windows) {
+        true => assert_eq!(
+            anchors(&ran.out),
+            "\"anchors\": [\"tools/governed.sh\"]",
+            "{}",
+            ran.out
+        ),
+        false => {
+            assert_eq!(anchors(&ran.out), "\"anchors\": []", "{}", ran.out);
+            assert!(
+                !ran.out.contains("0002-the-decision-that-governs-a-tool.md"),
+                "{}",
+                ran.out
+            );
+        }
+    }
+}
+
 /// A route that named an anchor and has no term offers its anchored pointers
 /// (#2649). No part of `x.c` has two characters, so the route has no term.
 #[test]

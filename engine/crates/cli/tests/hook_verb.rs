@@ -1624,6 +1624,21 @@ fn a_hook_reads_a_path_with_a_space_as_one_path_and_never_as_its_sibling() {
         )),
         "{said}"
     );
+    // A space at the end of a name is part of the name: `src/a ` is not the
+    // sibling `src/a`, and nothing governs it. Windows refuses such a name.
+    if cfg!(not(windows)) {
+        std::fs::write(root.join("src/a "), "a\n").expect("writes");
+        for (moment, tool) in [("read", "Read"), ("write", "Write"), ("write", "Edit")] {
+            let said = run(moment, tool, "src/a ");
+            assert!(!said.contains(sibling), "{moment} {tool}: {said}");
+            assert!(!said.contains(spaced), "{moment} {tool}: {said}");
+        }
+        let said = run("write", "Write", "src/a ");
+        assert!(
+            said.contains("src/a  is in the governed scope, and nothing governs it"),
+            "{said}"
+        );
+    }
 }
 
 /// [`an_adopter`] with two more answers and a commit: one governs each entry
@@ -1820,6 +1835,16 @@ fn the_review_reads_each_kind_of_change_that_git_reports() {
     assert!(out.contains(&format!("lib/c d.rs — {wild}")), "{out}");
     assert_eq!(out.matches(" — ").count(), 1, "{out}");
     assert!(!out.contains("did not ask"), "{out}");
+    // A space at the end of a name stays too: the pattern governs `lib/x `
+    // as written, and the review asks about it. Windows refuses such a name.
+    if cfg!(not(windows)) {
+        restore(root);
+        std::fs::write(root.join("lib/x "), "fn x() {}\n").expect("writes");
+        let out = advisory(&review(root, "a last space", false), false);
+        assert!(out.contains(&format!("lib/x  — {wild}")), "{out}");
+        assert_eq!(out.matches(" — ").count(), 1, "{out}");
+        assert!(!out.contains("did not ask"), "{out}");
+    }
     // A path that opens with `-` is a value of the option and no option.
     restore(root);
     std::fs::write(root.join("-x.rs"), "fn x() {}\n").expect("writes");

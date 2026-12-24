@@ -2027,6 +2027,30 @@ fn a_path_given_whole_is_tested_against_the_scope_whole() {
     );
     assert!(route.ungoverned.is_empty());
     assert_eq!(whole("tools/a directory"), vec!["tools/a directory"]);
+    // The white space at the ends of a value is part of the path.
+    for value in ["tools/no such file ", "tools/ no such file", "tools/two  gaps"] {
+        assert_eq!(whole(value), vec![value.to_string()]);
+    }
+    // Each value is tested, and not the first alone.
+    let both = surface
+        .route_paths(
+            "",
+            &[
+                "tools/no such first.sh".to_string(),
+                "tools/no such second.sh".to_string(),
+            ],
+            Budget::default(),
+            &absent,
+            &unlinked,
+        )
+        .ungoverned
+        .into_iter()
+        .map(|ungoverned| ungoverned.path)
+        .collect::<Vec<String>>();
+    assert_eq!(
+        both,
+        vec!["tools/no such first.sh", "tools/no such second.sh"]
+    );
 }
 
 /// The identifier step reads the words of a value, as it reads a task: the
