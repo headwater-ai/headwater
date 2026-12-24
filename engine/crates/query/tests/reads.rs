@@ -2087,11 +2087,12 @@ fn a_path_given_whole_still_gives_its_words_to_the_identifier_step() {
 /// The tree holds five decisions. One names `src/gone.rs` and
 /// `./src/spelled.rs`, and neither file is there. One holds a list with a
 /// dead member. One holds a pattern that matches nothing. One holds a pattern
-/// that matches a file. The last names `src/gone.rs` too, as a second
+/// that matches a file, and a file that is there under another spelling. The
+/// last names `src/gone.rs` too, as a second
 /// document over one path.
 /// [HW-DR-0074](../../../../docs/decisions/0074-a-code-path-anchor-is-a-pattern-over-the-tree-and-it-binds-when-the-pattern-matches-at-least-one-entry.md):
 /// "A list with one dead member binds nothing", and a bound anchor answers by
-/// its patterns and "never against the string".
+/// its patterns, as it did.
 #[test]
 fn a_document_that_names_a_path_that_is_gone_answers_for_that_path_alone() {
     let dir = Scratch(std::env::temp_dir().join(format!(
@@ -2104,6 +2105,7 @@ fn a_document_that_names_a_path_that_is_gone_answers_for_that_path_alone() {
     std::fs::create_dir_all(dir.join("src/here")).expect("the source tree");
     std::fs::write(dir.join("src/kept.rs"), "fn kept() {}\n").expect("a file");
     std::fs::write(dir.join("src/here/a.rs"), "fn a() {}\n").expect("a file");
+    std::fs::write(dir.join("src/spelled_here.rs"), "fn s() {}\n").expect("a file");
     let document = |name: &str, id: &str, governs: &str| {
         std::fs::write(
             decisions.join(name),
@@ -2122,7 +2124,11 @@ fn a_document_that_names_a_path_that_is_gone_answers_for_that_path_alone() {
     );
     document("list.md", "DR-T-0002", "    - [src/kept.rs, src/dead.rs]\n");
     document("wild.md", "DR-T-0003", "    - empty/**\n");
-    document("bound.md", "DR-T-0004", "    - src/here/**\n");
+    document(
+        "bound.md",
+        "DR-T-0004",
+        "    - src/here/**\n    - src/here/../spelled_here.rs\n",
+    );
     document("also.md", "DR-T-0005", "    - src/gone.rs\n");
 
     let corpus = Corpus::new(dir.to_path_buf(), "query");
@@ -2167,7 +2173,12 @@ fn a_document_that_names_a_path_that_is_gone_answers_for_that_path_alone() {
         governing("src/here/a.rs"),
         vec!["query/decisions/bound.md".to_string()]
     );
-    assert!(governing("src/here/**").is_empty());
+    // A bound edge whose author wrote another spelling answers for the path
+    // that the resolver made of it, as before.
+    assert_eq!(
+        governing("src/spelled_here.rs"),
+        vec!["query/decisions/bound.md".to_string()]
+    );
     // A path that is gone and that no document names.
     assert!(governing("src/gone.rs.bak").is_empty());
     assert!(governing("src").is_empty());

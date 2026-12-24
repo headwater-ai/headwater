@@ -445,20 +445,79 @@ hw_touched_file() {
     printf '%s' "$_common/headwater-session/$1/touched"
 }
 
+# The file of the base revision of one session in the work tree of `hw_root`,
+# beside the record of the touched paths. The intent hook writes it, and the
+# review hook reads it. Each linked work tree has a file of its own, with the
+# name that git gave the work tree, because each one has a `HEAD` of its own:
+# a session that starts in one work tree and moves to another would otherwise
+# read each commit between the two as its own change.
+hw_base_file() {
+    _common=$(hw_common_dir) || return 1
+    _dir=$(git -C "$hw_root" rev-parse --git-dir 2>/dev/null) || return 1
+    _tree=
+    case $_dir in
+        */worktrees/*) [ "${_dir##*/}" = ".git" ] || _tree=".${_dir##*/}" ;;
+    esac
+    printf '%s' "$_common/headwater-session/$1/base$_tree"
+}
+
+# Record the commit that `HEAD` names as the base revision of the session
+# `$1`, once: a file that is there stays as it is, so a later prompt of the
+# session does not move the base. It prints nothing and it always succeeds.
+# With no session, no git directory, no commit or no directory that it can
+# write, it leaves no record, and the review then reads against `HEAD`.
+hw_record_base() {
+    [ -n "$1" ] || return 0
+    _file=$(hw_base_file "$1") || return 0
+    [ -e "$_file" ] && return 0
+    _head=$(git -C "$hw_root" rev-parse --verify --quiet 'HEAD^{commit}' 2>/dev/null) || return 0
+    [ -n "$_head" ] || return 0
+    mkdir -p "${_file%/*}" 2>/dev/null || return 0
+    # `set -C` refuses a file that another prompt wrote in the meantime.
+    ( set -C && printf '%s\n' "$_head" > "$_file" ) 2>/dev/null
+    return 0
+}
+
+# The revision that the changed set is read against. It is the first line of
+# the file `$1` where that line is a full object name, in lower-case
+# hexadecimal, of a commit that this repository holds. It is `HEAD` in every
+# other condition: no file, an empty file, text that is no object name, and
+# the name of a commit that is not here. Each of those says that nobody
+# observed the start of the session, and none says that nothing changed.
+hw_base_revision() {
+    _base=
+    if [ -n "$1" ] && [ -f "$1" ]; then
+        IFS= read -r _base < "$1" 2>/dev/null || :
+    fi
+    case $_base in
+        *[!0-9a-f]*) _base= ;;
+    esac
+    if [ "${#_base}" -ge 40 ] \
+        && git -C "$hw_root" rev-parse --verify --quiet "$_base^{commit}" >/dev/null 2>&1; then
+        printf '%s' "$_base"
+    else
+        printf 'HEAD'
+    fi
+}
+
 # The changed set of `hw_root`, one path per line and each path once, relative
 # to `hw_root`. First the lines of the file `$1`, which is the record of a
 # session and can be absent. Then what git reports as changed in the work tree
-# against `HEAD`: modified, staged and deleted paths, and then each new file
-# that git does not ignore. A rename is its old path and its new one. With no
-# commit there is no `HEAD`, and each file that git does not ignore is new.
-# Nothing, with a non-zero status, outside a git work tree.
+# against the base revision of the session, which `hw_base_revision` reads
+# from the file `$2`: committed, modified, staged and deleted paths, and then
+# each new file that git does not ignore. With no usable record the base is
+# `HEAD`, and a change that the session committed is not in the set (#2652).
+# A rename is its old path and its new one. With no commit there is no `HEAD`,
+# and each file that git does not ignore is new. Nothing, with a non-zero
+# status, outside a git work tree.
 hw_changed_paths() {
     _inside=$(git -C "$hw_root" rev-parse --is-inside-work-tree 2>/dev/null) || return 1
     [ "$_inside" = "true" ] || return 1
     {
         if [ -n "$1" ] && [ -s "$1" ]; then cat "$1"; fi
         if git -C "$hw_root" rev-parse --verify --quiet HEAD >/dev/null 2>&1; then
-            git -C "$hw_root" -c core.quotePath=false diff --name-only --no-renames --relative HEAD 2>/dev/null
+            _against=$(hw_base_revision "${2:-}")
+            git -C "$hw_root" -c core.quotePath=false diff --name-only --no-renames --relative "$_against" 2>/dev/null
             git -C "$hw_root" -c core.quotePath=false ls-files --others --exclude-standard 2>/dev/null
         else
             git -C "$hw_root" -c core.quotePath=false ls-files --cached --others --exclude-standard 2>/dev/null
@@ -473,8 +532,9 @@ hw_review_lines=20
 
 # The advisory of the review: one line for each pair of a changed path and a
 # document that governs it and is not in the changed set. `$1` is the record
-# of the session, or nothing. Call it in a command substitution, because it
-# sets `IFS` and `set -f`.
+# of the session, or nothing, and `$2` is the file of its base revision, or
+# nothing. Call it in a command substitution, because it sets `IFS` and
+# `set -f`.
 #
 # One `headwater route --json` answers for the whole set, and the hook holds no
 # pattern and no relation name: a pointer whose evidence is `anchor` is a
@@ -495,7 +555,7 @@ hw_review_lines=20
 # no git work tree, an empty set, a `route` that fails, or no pair and no path
 # past the bound.
 hw_review_advisory() {
-    _changed=$(hw_changed_paths "$1") || return 1
+    _changed=$(hw_changed_paths "$1" "${2:-}") || return 1
     [ -n "$_changed" ] || return 1
     _engine=$(hw_engine) || return 1
     _ask= _asked=0 _skipped=0
