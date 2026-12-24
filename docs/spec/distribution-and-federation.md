@@ -204,7 +204,7 @@ x-acme:
 - **The promise is for the top level.** It does not cover a key inside a block, such as `corpus.x-acme`.
 - **The prefix is lower case.** The engine also accepts an unknown key with no prefix today, and it promises nothing about one. A later engine can give that key a meaning.
 
-Beside `taxonomy`, `corpus` and `engine`, the engine reads seven top-level keys where a corpus writes them: `descriptor`, `imports`, `harvests`, `conformance`, `harness`, `harness_policy` and `engine_source`.
+Beside `taxonomy`, `corpus` and `engine`, the engine reads eight top-level keys where a corpus writes them: `descriptor`, `delivered`, `imports`, `harvests`, `conformance`, `harness`, `harness_policy` and `engine_source`.
 
 **The `engine_source` key states where the engine of this corpus comes from.** Its value is one line of text on the line of the key: an address, a command, or a sentence that says where to ask. A repository that builds its engine from a fork, or pins one build, writes it. A hook entry that finds no engine reads the line with `sh` alone, and prints the value in place of the public address ([the contract of the hook verb](../interfaces/headwater-hook.md#the-output-with-no-engine)). The value has at most 200 characters, and each one is a letter or a digit of ASCII, a space, or one of `-_./:@+~#,()=?%&`. `headwater init --harness` refuses each other value, and no other verb reads the key. The installers do not read it. [HW-DR-0189](../decisions/0189-the-consumer-declaration-states-where-the-engine-comes-from-and-a-hook-entry-reads-that-one-line-with-no-engine.md) is the decision.
 

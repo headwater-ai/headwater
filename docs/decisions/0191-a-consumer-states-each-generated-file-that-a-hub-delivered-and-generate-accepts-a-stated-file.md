@@ -15,6 +15,7 @@ relations:
   traces_to:
     - engine/crates/cli/tests/delivered_rule.rs
     - HW-OBL-0038
+    - HW-DR-0135
 ---
 
 # A consumer states each generated file that a hub delivered, and generate accepts a stated file
@@ -64,6 +65,8 @@ A refused entry is a refusal of the run, so a write run writes no file.
 The adopter generates its 4 instruction files in the hub, delivers them, and adds one entry for each file in each consumer. The gate then passes in the consumer and still fails on a marked file that nobody stated.
 
 The engine does not compare a delivered file with what the hub wrote. A person can edit a delivered file by hand and each run still passes. The tool that delivers the file is what finds that difference.
+
+The statement tests less than a declaration does. `by` names an installed package, and the engine does not test that this package wrote the file. An entry can name a marked file inside the corpus root, and no document check then reads that file. The marker and the entry are both necessary, and each accepted file is in the report of each run and in the diff of the declaration. A reviewer of that diff is the test that a file belongs in the block.
 
 Two alternatives were not taken. The first is a hub name in the marker. The file would then vouch for itself, which is the exemption that HW-OBL-0038 closed. The second is a byte comparison with a copy of the file inside the vendored package. That test is stronger, but it needs a hub that carries its generated files inside its package. The adopter delivers them with a tool of its own. The question opens again when an adopter asks the engine to find a changed delivered file.
 

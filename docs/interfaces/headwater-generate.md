@@ -17,6 +17,7 @@ relations:
     - HW-DR-0124
     - HW-DR-0169
     - HW-DR-0186
+    - HW-DR-0191
 ---
 
 # headwater generate
@@ -289,7 +290,7 @@ The repository must have a readable consumer declaration, taxonomy lock, corpus 
 
 **0** means that all declared projections match or were written. A document that the census cannot read does not change the status.
 
-**1** means that loading, planning or writing failed, that `--check` found drift, or that `--check` found a producer difference. It also means that an `agent_rules` output gives a source no path of its own, without or with `--check`. It also means that a `region` cannot be found in its file, without or with `--check`. That run writes every other file. The two `--check` failures print different sentences, because only one of them has a remedy this command can name. Without `--check`, a refusal leaves the tree as the command found it.
+**1** means that loading, planning or writing failed, that `--check` found drift, or that `--check` found a producer difference. It also means that an `agent_rules` output gives a source no path of its own, without or with `--check`. It also means that a `region` cannot be found in its file, without or with `--check`. It also means that the run refused a `delivered` entry, without or with `--check`. That run writes every other file. The two `--check` failures print different sentences, because only one of them has a remedy this command can name. Without `--check`, a refusal leaves the tree as the command found it.
 
 **1**, and never 101, when standard output or standard error cannot be written, and one sentence on standard error names a failed standard output.
 
