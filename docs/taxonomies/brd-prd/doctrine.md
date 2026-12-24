@@ -93,7 +93,7 @@ This entry also cannot repair `traces_to` in place. Adding an inverse to it is a
 
 ## The voice regime, and why it is not `declarative`
 
-The base declares exactly one voice regime. `regimes.voice.declarative` forbids `future_intent`, `change_narration` and `phased_rollout`. This entry declares `regimes.voice.prospective`, which forbids the second and the third and not the first, and it binds that regime on both kinds.
+The base declares exactly one voice regime. `regimes.voice.declarative` forbids `future_intent`, `change_narration`, `phased_rollout` and, from headwater/standard 5.13.0, `agent_passive`. This entry declares `regimes.voice.prospective`, which forbids the second and the third and not the first or the fourth, and it binds that regime on both kinds.
 
 **A requirements document is prospective by construction.** A success measure states a value the business does not have. A release criterion states a condition the product does not meet. Both are statements about a product that does not exist, and `future_intent` is the category that forbids them. To bind `declarative` on these kinds is to report the tradition itself on every document of it.
 

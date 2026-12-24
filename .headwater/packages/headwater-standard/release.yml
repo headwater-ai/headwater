@@ -26,16 +26,16 @@ release:
   package: headwater/standard
   version: 5.13.0
   requires_engine: ">=0.16.0 <2"
-  digest: sha256:a91e51303c3a80e28fe457a161c0fe3e7ea66859cf35ebfd79e4c44781932563
+  digest: sha256:0d26dfd974b7054db778e2439db85aa86b7f31283a47998ea0d99778a1a61deb
   members:
     - path: assemblies/starter/assembly.yml
       digest: sha256:f272ee61d075cedde21208607c04c5da6acaa735aad164c3cb955108945ee1a3
     - path: bundles/README.md
       digest: sha256:52a2fd9b035a219f0e351c69e4484d1c48e23e355edd71c8c769ce1564c42890
     - path: bundles/brd-prd/bundle.yml
-      digest: sha256:d7d1a4760ec95239c16bec5215ec9846d5a8a7e972137ed99a731b98388ddedd
+      digest: sha256:1de3b9da3e3f7a8b0786cf1f563b9ca19909df974acfcf0cd583ec1963a91170
     - path: bundles/brd-prd/doctrine.md
-      digest: sha256:650027c2786ef66126d59faac5dd02dbdec24e7f84eed2d403df1b925ada35a1
+      digest: sha256:883db11f13b159480ee45dd16cb26ce8fa842b435d2f8f5f33f6dacc15aaef86
     - path: bundles/brd-prd/templates/brd.md
       digest: sha256:9e8af08e04e10db061401e5030693f0e0d58edd3dd340c82161f90ea05db25cf
     - path: bundles/brd-prd/templates/prd.md
@@ -87,7 +87,7 @@ release:
     - path: bundles/requirement-verification/bundle.yml
       digest: sha256:98b356a5d6a01d434001dd3dbc8212f6fb71f0834b147a17076c42309d60cad9
     - path: bundles/requirement-verification/doctrine.md
-      digest: sha256:537fb14044cc03928998aef8c4dfe3f59f822372524b6a1ea065ba4026031e6d
+      digest: sha256:1f75deaf886e0b38ee6f2ff2dc794168a15c7f12e2b06a37d348ce0ca96e642f
     - path: bundles/requirement-verification/templates/acceptance_criterion.md
       digest: sha256:8881a3b6f8a89a17415ad5f461d219e0abf26e8b0b5a7bb78e6f58934153c313
     - path: bundles/requirement-verification/templates/requirement.md

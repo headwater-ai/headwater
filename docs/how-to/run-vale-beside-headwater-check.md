@@ -36,7 +36,7 @@ The surface of Headwater does not list `vale` and `sha256sum` as programs of an 
 
 ## What Vale adds, and what it must not repeat
 
-The table shows each prose rule that `headwater check` has. Do not write a Vale rule for a row that the engine holds. Two tools that report one defect give you two lists to keep the same.
+The table shows each prose rule that `headwater check` has. Do not write a Vale rule for a row that the engine holds. Two tools that report one defect give you two lists to keep the same. The last row is the one row that the two tools share. The engine holds it only for a document whose kind binds a voice regime that forbids `agent_passive`. So the rule of this guide is for the files that the engine does not read in that way: a file of no kind, and a kind with no such regime.
 
 The rows are not all on in each corpus. The `voice.forbidden_construction` row runs on a kind that names a voice regime, for example the `decision` kind of the standard package. Each `language` row runs only on a kind that binds a language regime. The rows do not all need the same thing from that regime. The four `language.controlled.not_met` rows need a `controlled` value that is not `none`. The `retired_terms` row needs only a regime that has a `retired_terms` list. The `source_form` row needs only a regime that sets `source_form`. A corpus on the standard package with an empty overlay gets no finding from those six rows. The paragraphs after the table show the lines that turn them on.
 
@@ -76,7 +76,7 @@ The one rule of this guide finds a sentence such as "The file is read by the eng
 
 The rule is a pattern, and it does not find each passive that names an agent. It reads the word after "by". It reports when that word is an article or one of a short list of determiners. It also reports when that word starts with a capital letter. So it reports "sent by the server", and it does not report "sent by our server" or "rejected by alice". It does not report an agent that is a code span, because the configuration tells Vale not to read code spans. It reads the text of a link as it reads other words. So it reports a link only when the text of the link starts in one of those ways. It also leaves out a list of participles that are frequently not passive verbs, such as "sorted" and "followed".
 
-The engine reads the same shape, and it differs from the rule in these ways. It reads only a document whose kind binds a voice regime that forbids `agent_passive`, where Vale reads each file that you give it. It reports each sentence one time. It reads no quotation, and it gives an agent that is a link the same test as other words. An engine before the one that knows the category reports nothing for it.
+The engine reads the same shape, and it differs from the rule in these ways. It reads only a document whose kind binds a voice regime that forbids `agent_passive`, where Vale reads each file that you give it. It reports each sentence one time. It reads no quotation, and it gives an agent that is a link the same test as other words. It also reads the `summary` in the front matter, which the configuration of this guide tells Vale not to read. Its list of irregular participles is shorter than the list of the rule, so the rule reports "was sold by the vendor" and the engine does not. An engine before the one that knows the category reports nothing for it.
 
 ## Steps
 

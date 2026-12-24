@@ -43,7 +43,7 @@ The `brd-prd` entry declares `requirement`, which is the same reader intent scop
 
 ## The voice regime
 
-The base declares `declarative`, which forbids `future_intent`. A requirement is prospective by construction, so `declarative` on these kinds would report the tradition itself. `requirement_prospective` keeps the other two categories: it forbids `change_narration` and `phased_rollout`. It states what `brd-prd`'s `prospective` regime states, under a name that `brd-prd` does not hold. The [fixture corpus](https://github.com/headwater-ai/headwater/blob/main/docs/taxonomies/requirement-verification/fixtures/README.md) holds a requirement sentence that says a replay "will reuse" a key, and no voice finding names it.
+The base declares `declarative`, which forbids `future_intent`. A requirement is prospective by construction, so `declarative` on these kinds would report the tradition itself. `requirement_prospective` keeps two of the other categories: it forbids `change_narration` and `phased_rollout`. It does not forbid `agent_passive`, which the base forbids from headwater/standard 5.13.0, because a requirement states by convention what "shall be" done. It states what `brd-prd`'s `prospective` regime states, under a name that `brd-prd` does not hold. The [fixture corpus](https://github.com/headwater-ai/headwater/blob/main/docs/taxonomies/requirement-verification/fixtures/README.md) holds a requirement sentence that says a replay "will reuse" a key, and no voice finding names it.
 
 ## The language regime is the consumer's
 

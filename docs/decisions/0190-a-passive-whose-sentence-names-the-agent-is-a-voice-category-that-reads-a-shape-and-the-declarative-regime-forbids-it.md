@@ -41,7 +41,7 @@ Those figures are of the Vale rule and of the shelves that the trial chose. The 
 - A passive with no `by`, which is the usual form of a contract page.
 - `by` before a method, such as "by counterexample" and "by changing syntax", because no word of the list opens it.
 - 17 participles whose `by` usually names a key, an order or a quantity, such as `sorted`, `followed` and `divided`.
-- Each participle that starts with `un`.
+- Each participle in `-ed` that starts with `un`, such as `unchanged`. An irregular participle of the list, such as `understood`, is read.
 - An agent that is a code span and nothing else. The parser gives a voice rule no code span, so the word after `by` is not there to read. This is a miss, and a fixture holds it.
 - A possessive such as "our", and a name with no capital letter.
 
