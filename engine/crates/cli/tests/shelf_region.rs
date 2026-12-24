@@ -1005,14 +1005,27 @@ fn a_reference_link_in_a_table_keeps_its_row_and_a_repeated_label_leaves_no_defi
     assert_eq!(held.code, Some(0), "{}", text(&held));
 }
 
-/// Two lists with definitions between them stay two lists in the region.
-/// The definitions ended the first list, and the copy holds an HTML comment
-/// that holds nothing in their place. Two groups of definitions with a blank
-/// line between them are read as one.
+/// The decisive case of #2552, second half: a copy keeps each reference
+/// definition where the source wrote it and rewrites its destination, and it
+/// removes no line and adds none. The body holds four shapes in which a
+/// definition is what parts two blocks: it opens a list item, it stands
+/// between two blocks of indented code, two of them stand between two lists,
+/// and one stands between a list and an indented paragraph. The entry equals
+/// the source byte for byte, except the destination of each definition and
+/// each reference link, which is written inline.
 #[test]
-fn two_lists_with_definitions_between_them_stay_two_lists() {
-    let extra = "\n\n1. one [x][a]\n\n[a]: notes/pump.md\n\n[b]: notes/pump.md\n\n1. again\n\n- item [y][c]\n\n[c]: notes/pump.md\n[C]: ./other.md\n\n\tcode";
-    let root = root("lists", &empty(), true, extra);
+fn a_copy_keeps_each_definition_where_it_stands_and_rewrites_its_destination() {
+    let shapes = |definition: &str, link: &str| {
+        format!(
+            "\n\n1. [a]: {definition}\n\n   first [x]{a}\n\n2. second\n\nShape two.\n\n    c1\n\n\
+             [b]: {definition}\n\n    c2\n\nShape three.\n\n1. one [y]{c}\n\n[c]: {definition}\n\n\
+             [d]: {definition}\n\n1. again\n\nShape four.\n\n- one\n\n [e]: {definition} \"T\"\n\n  para",
+            a = link.replace('@', "a"),
+            c = link.replace('@', "c"),
+        )
+    };
+    let source = shapes("notes/pump.md", "[@]");
+    let root = root("stands", &empty(), true, &source);
     std::fs::create_dir_all(root.at.join(NOTE).parent().expect("it has a parent"))
         .expect("the directory is made");
     write(&root, NOTE, "# The pump\n\nA note.\n");
@@ -1020,13 +1033,35 @@ fn two_lists_with_definitions_between_them_stay_two_lists() {
     assert_eq!(generated.code, Some(0), "{}", text(&generated));
     let filled = read(&root, SPEC);
     let region = region_of(&filled);
-    assert!(
-        region.contains("\n1. one [x](../requirements/notes/pump.md)\n\n<!-- -->\n\n1. again\n\n- item [y](../requirements/notes/pump.md)\n\n<!-- -->\n\n\tcode\n"),
-        "{region}"
+    let from = region.find("says why.").expect("the context") + "says why.".len();
+    let to = from
+        + region[from..]
+            .find("\n\n###### Rationale\n")
+            .expect("the heading after the context");
+    assert_eq!(
+        &region[from..to],
+        shapes(
+            "../requirements/notes/pump.md",
+            "(../requirements/notes/pump.md)"
+        ),
+        "the entry is the source with each destination rewritten"
     );
-    assert_eq!(region.matches("<!-- -->").count(), 2, "{region}");
     let held = root.run(&["generate", "--check"]);
     assert_eq!(held.code, Some(0), "{}", text(&held));
+
+    // With the declaration gone the region is the author's prose, and every
+    // link of it resolves.
+    let overlay = read(&root, ".headwater/overlay.yml");
+    write(
+        &root,
+        ".headwater/overlay.yml",
+        &overlay.replacen(DECLARED, "", 1),
+    );
+    let resolved = root.run(&["taxonomy", "resolve"]);
+    assert_eq!(resolved.code, Some(0), "{}", text(&resolved));
+    let checked = root.run(&["check"]);
+    let unresolved = findings_on(&checked, SPEC, "link.");
+    assert_eq!(unresolved, 0, "{}", text(&checked));
 }
 
 /// A region marker is not a suppression directive, whether a declaration
