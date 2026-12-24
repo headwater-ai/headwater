@@ -576,13 +576,31 @@ printf '\nThe behaviour of this sentence is deliberately wrong.\n' >> "$scratch/
 # keeps the location line of this document, and prints its width only when the
 # rule line under it is the spelling rule. A bare severity word between the two
 # is the defect itself, and it is passed over so that the judges below name it.
-opening=$(cd "$scratch" && ./engine/target/release/headwater check --root . 2>/dev/null \
-    | awk -v b="$boundary:" '
+spelling_width() {
+    awk -v b="$boundary:" '
         index($1, b) == 1 { loc = $1; next }
-        loc != "" && NF == 1 { next }
+        loc != "" && NF >= 1 && NF <= 2 { next }
         loc != "" && index($0, "language.controlled.not_met") { print 2 + length(loc); exit }
-        { loc = "" }')
+        { loc = "" }'
+}
+opening=$(cd "$scratch" && ./engine/target/release/headwater check --root . 2>/dev/null | spelling_width)
 [ -n "$opening" ] || opening=0
+
+# The selection itself, on three reports written by hand, because the corpus
+# has one report to give and each clause of the awk needs one that breaks it.
+# A finding of another rule on this document, and then the spelling rule on
+# another document: nothing of this document is the spelling rule.
+got=$(printf '  %s:25:818 ▲ warn\n    voice.forbidden_construction (OB-VOICE-1): x\n\n  docs/other.md:3:1 ✗ error\n    language.controlled.not_met (OB-LANG-1): y\n' "$boundary" | spelling_width)
+judge 'the measurement takes no line of a finding that another rule made' 0 0 \
+    'width=;' "width=$got;"
+# Both findings on this document, the other rule first, as the report sorts them.
+got=$(printf '  %s:25:818 ▲ warn\n    voice.forbidden_construction (OB-VOICE-1): x\n\n  %s:49:1 ✗ error\n    language.controlled.not_met (OB-LANG-1): y\n' "$boundary" "$boundary" | spelling_width)
+judge 'and it takes the line of the spelling finding when another finding sorts first' 0 0 \
+    'width=80;' "width=$got;"
+# The defect: the severity on a line of its own under the location.
+got=$(printf '  %s:49:1 ✗\n  error\n    language.controlled.not_met (OB-LANG-1): y\n' "$boundary" | spelling_width)
+judge 'and a severity on a line of its own does not hide the line from it' 0 0 \
+    'width=80;' "width=$got;"
 band=no
 [ "$opening" -gt 74 ] && [ "$opening" -le 80 ] && band=yes
 judge 'the boundary case still sits on the width boundary it was chosen for' 0 0 \
