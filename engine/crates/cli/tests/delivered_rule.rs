@@ -467,6 +467,37 @@ fn a_stated_path_that_a_declaration_of_this_repository_writes_is_refused_and_nam
     }
 }
 
+/// Each refused entry is reported, and not the first one alone.
+#[test]
+fn two_entries_with_no_marked_file_are_both_refused_and_named() {
+    let root = Root::scratch("both");
+    let (consumer, _) = hub_and_consumer(&root);
+    let base = read(&consumer.join(DECLARATION));
+    let (first, second) = ("docs/standards/a.md", "docs/standards/b.md");
+    state(&consumer, &base, &statement(&[(first, HUB), (second, HUB)]));
+    for arguments in [&["generate", "--check"][..], &["generate"][..]] {
+        let ran = exits(&consumer, arguments, 1);
+        for path in [first, second] {
+            assert!(
+                names(
+                    &ran.out,
+                    REFUSED,
+                    path,
+                    &["no file with a generated-file marker"]
+                ),
+                "`{path}` is refused for the file\n{ran:?}"
+            );
+        }
+        assert!(
+            ran.err
+                .contains("states 2 entries that this tree does not bear out")
+                && ran.err.contains(first)
+                && ran.err.contains(second),
+            "{ran:?}"
+        );
+    }
+}
+
 /// Whether a `check` run reported a `generated.marker.unclaimed` finding. The
 /// report wraps its lines, so the words of the finding are read with every
 /// run of white space as one space. The name of the rule alone proves nothing,
