@@ -408,6 +408,18 @@ fn write_prints_one_line_for_a_payload_that_it_cannot_read_and_denies_nothing() 
             )
         });
         assert_eq!(answer.out.lines().count(), 1, "one line: {answer:?}");
+        // The harness is the next reader, and it reads the object as JSON.
+        let steps: &[&str] = if copilot {
+            &["additionalContext"]
+        } else {
+            &["hookSpecificOutput", "additionalContext"]
+        };
+        let steps: Vec<String> = steps.iter().map(|step| step.to_string()).collect();
+        assert_eq!(
+            headwater_yaml::json::field(&answer.out, &steps).as_deref(),
+            Some(line.as_str()),
+            "the object is JSON that holds the line: {answer:?}"
+        );
         for said in ["could not read", "not checked", "could not refuse"] {
             assert!(line.contains(said), "the line says `{said}`: {line}");
         }
