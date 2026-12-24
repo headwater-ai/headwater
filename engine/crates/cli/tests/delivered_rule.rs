@@ -401,11 +401,26 @@ fn an_entry_that_the_tree_does_not_bear_out_is_refused_and_named() {
         ),
         "a stated path with no file is refused\n{ran:?}"
     );
-    exits(&consumer, &["generate"], 1);
+    // A refused entry refuses the run before its first write, so a file that
+    // the run would write is not written.
+    let descriptor = consumer.join(".headwater/corpus.json");
+    std::fs::remove_file(&descriptor).expect("the descriptor is removed");
+    let ran = exits(&consumer, &["generate"], 1);
+    assert!(
+        ran.err.contains("refused before its first write"),
+        "{ran:?}"
+    );
+    assert!(
+        !descriptor.exists(),
+        "a refused run writes nothing\n{ran:?}"
+    );
     assert!(!consumer.join(RULE).exists(), "a run writes no stated file");
 
-    // With the delivered file back, the same entry is accepted.
+    // With the delivered file back, the same entry is accepted, and the run
+    // writes what it owes.
     write(&consumer.join(RULE), &bytes);
+    exits(&consumer, &["generate"], 0);
+    assert!(descriptor.exists());
     exits(&consumer, &["generate", "--check"], 0);
 }
 
@@ -504,7 +519,15 @@ fn a_delivered_block_that_the_engine_cannot_read_is_refused_and_named() {
     let base = read(&consumer.join(DECLARATION));
     write(&consumer.join(RULE), &bytes);
 
-    let forms: [(&str, &str); 9] = [
+    let forms: [(&str, &str); 11] = [
+        (
+            "delivered:\n  - path: 'a\\b.md'\n    by: headwater/standard\n",
+            "not the path of one file",
+        ),
+        (
+            "delivered:\n  - path: a/b/\n    by: headwater/standard\n",
+            "not the path of one file",
+        ),
         ("delivered: true\n", "not a list"),
         ("delivered: []\n", "empty list"),
         ("delivered:\n  - a/b.md\n", "`delivered[0]` is not a mapping"),
