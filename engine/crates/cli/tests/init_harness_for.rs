@@ -312,7 +312,8 @@ fn copilot_lines(output: &Output) -> Vec<String> {
 /// CLI reads them there.
 #[test]
 fn a_copilot_cli_selection_prints_one_line_that_names_the_agent_path_and_the_settings_path() {
-    const LINE: &str = "the Copilot CLI reads the agent from .claude/agents/headwater-maintainer.md \
+    const LINE: &str =
+        "the Copilot CLI reads the agent from .claude/agents/headwater-maintainer.md \
                         and the hook entries from .claude/settings.json";
     // The contract states the line that the step prints.
     let contract = std::fs::read_to_string(repository().join("docs/interfaces/headwater-init.md"))
