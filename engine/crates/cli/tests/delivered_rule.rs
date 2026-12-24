@@ -581,7 +581,13 @@ fn a_delivered_block_that_the_engine_cannot_read_is_refused_and_named() {
     let base = read(&consumer.join(DECLARATION));
     write(&consumer.join(RULE), &bytes);
 
-    let forms: [(&str, &str); 11] = [
+    let forms: [(&str, &str); 12] = [
+        // A repeated path is refused where another entry stands between the
+        // two, and the refusal names the later entry and the `by` of the first.
+        (
+            "delivered:\n  - path: a/b.md\n    by: headwater/standard\n  - path: a/c.md\n    by: headwater/standard\n  - path: a/b.md\n    by: acme/other\n",
+            "`delivered[2]` names `a/b.md`, which an earlier entry names with `by: headwater/standard`",
+        ),
         (
             "delivered:\n  - path: 'a\\b.md'\n    by: headwater/standard\n",
             "not the path of one file",
