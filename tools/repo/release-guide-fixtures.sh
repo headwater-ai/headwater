@@ -1725,6 +1725,42 @@ for page in README.md docs/tutorials/your-first-governed-corpus.md site/tutorial
         "$(step9_misses "$scratch/s1p" | tr '\n' '|')"
 done
 
+# s1w. Every engine tag of the workflow guide is the README's (PR #2697). The
+# guide pins the action at `@v<n>` and the engine at `version: v<n>`, twice
+# each and once more in its prose, and s1 is green when the search finds the
+# lines that name the release. So one line left on the previous release, which
+# names another version, was no miss. This reads the two forms alone: a line of
+# history such as "Engine v0.4.1 and later" has neither.
+workflow_guide_rel=docs/how-to/wire-headwater-check-into-your-own-workflow.md
+# workflow_tags ROOT — prints `<line>:<tag>` for each pin of the two forms.
+workflow_tags() {
+    grep -n -o -E '(integrations/headwater-[a-z]+@|`@|version: )v[0-9][0-9.]*[0-9]' "$1/$workflow_guide_rel" |
+        sed -E 's/^([0-9]+):.*(v[0-9][0-9.]*[0-9])$/\1:\2/'
+}
+# workflow_tag_misses ROOT VERSION — prints one line for each pin that is not v<VERSION>.
+workflow_tag_misses() {
+    workflow_tags "$1" | awk -F: -v want="v$2" -v rel="$workflow_guide_rel" \
+        '$2 != want { print rel ":" $1 " pins " $2 ", and README.md checks out " want }'
+}
+s1w_count=$(workflow_tags "$root" | wc -l | tr -d ' ')
+if [ "$s1w_count" -gt 0 ]; then
+    same "each of the $s1w_count engine tags of the workflow guide is the release README.md checks out" "" \
+        "$(workflow_tag_misses "$root" "$s1_ver" | tr '\n' '|' | sed 's/|$//')"
+else
+    fail "each engine tag of the workflow guide is the release README.md checks out" \
+        "the guide has no \`@v<n>\` and no \`version: v<n>\`, so the case read nothing"
+fi
+step9_copy "$scratch/s1w"
+s1w_line=$(grep -n -m1 '^[[:space:]]*version: v' "$root/$workflow_guide_rel" | cut -d: -f1)
+sed "${s1w_line:-0}s/version: v[0-9][0-9.]*[0-9]/version: v0.0.0/" "$root/$workflow_guide_rel" > "$scratch/s1w/$workflow_guide_rel" 2>/dev/null
+if cmp -s "$root/$workflow_guide_rel" "$scratch/s1w/$workflow_guide_rel"; then
+    fail "one \`version:\` line of the workflow guide left on another release is red" "the plant changed nothing in the guide"
+else
+    same "one \`version:\` line of the workflow guide left on another release is red" \
+        "$workflow_guide_rel:$s1w_line pins v0.0.0, and README.md checks out v$s1_ver" \
+        "$(workflow_tag_misses "$scratch/s1w" "$s1_ver" | tr '\n' '|' | sed 's/|$//')"
+fi
+
 # s2. The #1348 search: narrowed to `v<previous>`, it misses the tutorial's
 # "This installs version X" line, and the group is red.
 step9_copy "$scratch/s2"

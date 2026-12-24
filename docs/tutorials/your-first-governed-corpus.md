@@ -3,7 +3,7 @@ id: HW-TUT-your-first-governed-corpus
 status: current
 status_since: 2026-09-06
 summary: "An untyped repository passes a strict check after fourteen steps, and the reader leaves holding twelve words, among them shelf, kind, facet, overlay and obligation."
-last_verified: 2026-12-23
+last_verified: 2026-12-24
 title: "Your first governed corpus"
 provenance:
   warrant: asserted
@@ -41,8 +41,8 @@ Install the engine once. The block below downloads the release archive for Linux
 
 ```sh
 mkdir -p ~/.local/bin
-curl -fsSLO https://github.com/headwater-ai/headwater/releases/download/v0.17.0/headwater-v0.17.0-x86_64-unknown-linux-musl.tar.gz
-tar -xzf headwater-v0.17.0-x86_64-unknown-linux-musl.tar.gz -C ~/.local/bin headwater
+curl -fsSLO https://github.com/headwater-ai/headwater/releases/download/v0.18.0/headwater-v0.18.0-x86_64-unknown-linux-musl.tar.gz
+tar -xzf headwater-v0.18.0-x86_64-unknown-linux-musl.tar.gz -C ~/.local/bin headwater
 ```
 
 On another machine, follow [the install page](https://headwater.tools/install/) in place of the block above. It gives the archive for ARM Linux and for macOS, the PowerShell lines for Windows, and the checksum file of each archive. The blocks in the steps below are POSIX shell commands. On Windows, run them in Git Bash, which Git for Windows installs.
@@ -51,7 +51,7 @@ On another machine, follow [the install page](https://headwater.tools/install/) 
 
 If your shell cannot find `headwater`, run the binary as `~/.local/bin/headwater`, or add `~/.local/bin` to your `PATH` and open a new shell.
 
-This installs version 0.17.0 of the engine. It does not install a taxonomy package, and step 3 fetches one. If you have a Rust toolchain, `cargo install headwater-cli --locked` is an alternative route, and the README's *Install* section describes it.
+This installs version 0.18.0 of the engine. It does not install a taxonomy package, and step 3 fetches one. If you have a Rust toolchain, `cargo install headwater-cli --locked` is an alternative route, and the README's *Install* section describes it.
 
 ## Steps
 
@@ -92,7 +92,7 @@ what it cannot read off a tree, and asked instead
   which bundles this corpus already follows
 
 Three steps are left:
-  1. headwater taxonomy vendor https://github.com/headwater-ai/headwater/releases/download/taxonomy/headwater-standard/v5.12.0/headwater-standard-5.12.0.zip --expect sha256:0a426588d2fbb6671a74149464de4fcb6f36ac0a35a36b18569a4366d3e43eb2
+  1. headwater taxonomy vendor https://github.com/headwater-ai/headwater/releases/download/taxonomy/headwater-standard/v5.12.2/headwater-standard-5.12.2.zip --expect sha256:f4b48957648fbe75693e01421dd2be353513c94e90fc88d185c6ca191248fd97
   2. In `.headwater/taxonomy.yml`, add the line `  namespace: ACME` below `corpus:`. Replace ACME with the prefix of your own document numbers, as in ACME-DR-0001
   3. headwater taxonomy resolve
 Step 1 downloads the package. With no network, get that zip another way, unpack it outside this repository, and give `vendor` the directory in place of the address
@@ -106,19 +106,19 @@ The first heading names what a tree states about itself: the **corpus** is `docs
 
 ### Step 3 — Fetch the package into your tree
 
-`headwater taxonomy vendor` is the first of the three steps that step 2 printed. Give it the `https://` location of a published zip and the digest that its publisher printed. It fetches the zip, checks every file against the digest, and installs the result. The command below fetches version 5.12.0 of `headwater/standard` from its release page.
+`headwater taxonomy vendor` is the first of the three steps that step 2 printed. Give it the `https://` location of a published zip and the digest that its publisher printed. It fetches the zip, checks every file against the digest, and installs the result. The command below fetches version 5.12.2 of `headwater/standard` from its release page.
 
 ```sh
-headwater taxonomy vendor https://github.com/headwater-ai/headwater/releases/download/taxonomy/headwater-standard/v5.12.0/headwater-standard-5.12.0.zip --expect sha256:0a426588d2fbb6671a74149464de4fcb6f36ac0a35a36b18569a4366d3e43eb2
+headwater taxonomy vendor https://github.com/headwater-ai/headwater/releases/download/taxonomy/headwater-standard/v5.12.2/headwater-standard-5.12.2.zip --expect sha256:f4b48957648fbe75693e01421dd2be353513c94e90fc88d185c6ca191248fd97
 ```
 
 Trimmed to the account of what `vendor` fetched and installed.
 
 ```
-vendored headwater/standard 5.12.0
-  from https://github.com/headwater-ai/headwater/releases/download/taxonomy/headwater-standard/v5.12.0/headwater-standard-5.12.0.zip
+vendored headwater/standard 5.12.2
+  from https://github.com/headwater-ai/headwater/releases/download/taxonomy/headwater-standard/v5.12.2/headwater-standard-5.12.2.zip
   43 files, all of them the pinned bytes
-  digest sha256:0a426588d2fbb6671a74149464de4fcb6f36ac0a35a36b18569a4366d3e43eb2
+  digest sha256:f4b48957648fbe75693e01421dd2be353513c94e90fc88d185c6ca191248fd97
   doctrine at .headwater/packages/headwater-standard/doctrine/
   pinned taxonomy.digest in .headwater/taxonomy.yml
 ```
@@ -144,19 +144,19 @@ A **package** carries a taxonomy: the kinds, the facets, the shelves and the rul
 
 After the install, `headwater taxonomy vendor` is the one command in this tutorial that uses the network. Your organization can refuse a tool that reaches the network. Then get the zip by a means it allows, such as a mirror or an air-gapped copy. Unpack it, and give `vendor` that directory in place of the location. The digest check is the same for the two forms.
 
-This step pinned two values in `.headwater/taxonomy.yml`: the version that it fetched, `5.12.0`, and the digest. Step 4 shows the two lines, and step 14 reads back what the digest buys.
+This step pinned two values in `.headwater/taxonomy.yml`: the version that it fetched, `5.12.2`, and the digest. Step 4 shows the two lines, and step 14 reads back what the digest buys.
 
 ### Step 4 — Answer what the package cannot know, and resolve
 
 A **lock** is a validated taxonomy or it is nothing, and `headwater taxonomy resolve` writes it. Before it can, you give two answers that no package can know. One is the version of the package that your corpus takes, and one is the namespace of your own documents. A resolve without them refuses, and its message names the answer that is missing.
 
-Open `.headwater/taxonomy.yml`. `headwater init` wrote `version: 0.0.0` as a placeholder, because it had no package to read a number from. Step 3 wrote `version: 5.12.0` over it, and the `digest` line above it. If the `version` line still says `version: 0.0.0`, change it to `version: 5.12.0`.
+Open `.headwater/taxonomy.yml`. `headwater init` wrote `version: 0.0.0` as a placeholder, because it had no package to read a number from. Step 3 wrote `version: 5.12.2` over it, and the `digest` line above it. If the `version` line still says `version: 0.0.0`, change it to `version: 5.12.2`.
 
 **Check.** `grep -E 'digest:|version:' .headwater/taxonomy.yml` prints two lines:
 
 ```
-  digest: sha256:0a426588d2fbb6671a74149464de4fcb6f36ac0a35a36b18569a4366d3e43eb2
-  version: 5.12.0
+  digest: sha256:f4b48957648fbe75693e01421dd2be353513c94e90fc88d185c6ca191248fd97
+  version: 5.12.2
 ```
 
 In the same file, add the line `  namespace: ACME` below the line `corpus:`. Those two lines then read:
@@ -504,13 +504,13 @@ levels
   L2 Regenerated — not reached, 3 of 4 rules met
     1 gap, 0 of them waived
 
-L1 reached, against headwater/standard 5.12.0
+L1 reached, against headwater/standard 5.12.2
   a level states what this repository wired up. It measures nothing about the
   corpus, no key declares one, and a waiver moves the exit status and never the
   level.
 ```
 
-**Check.** The last line of the levels block reads `L1 reached, against headwater/standard 5.12.0`.
+**Check.** The last line of the levels block reads `L1 reached, against headwater/standard 5.12.2`.
 
 Your corpus already stands on the first two rungs. `pin.current` is what carried you there. It reads the digest that step 3 pinned against the record that `.headwater/packages/headwater-standard/release.yml` carries, and step 3 gave you both. A package that you copy from a source directory has no digest to pin, because nobody has published it, so it never reaches this rung. One gap remains, and one command closes it:
 
@@ -519,7 +519,7 @@ headwater generate
 headwater conformance
 ```
 
-**Check.** `headwater conformance 2>/dev/null | grep 'L2'` prints `  L2 Regenerated — reached, 4 of 4 rules met` and, further down, `L2 reached, against headwater/standard 5.12.0`.
+**Check.** `headwater conformance 2>/dev/null | grep 'L2'` prints `  L2 Regenerated — reached, 4 of 4 rules met` and, further down, `L2 reached, against headwater/standard 5.12.2`.
 
 `headwater generate` wrote the two projections that were missing, `docs/decisions/README.md` and `.headwater/corpus.json`, and that closed `projections.current`, the last rule L2 asks for. You have reached every rung of this ladder. The climb here took one pin and two commands, not a better decision record.
 
