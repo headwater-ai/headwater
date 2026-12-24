@@ -1364,6 +1364,11 @@ mod tests {
                 "> - one\n>\n> [a]: c.md\n>\n> Two.",
                 "> - one\n>\n> \n>\n> Two.",
             ),
+            // Two groups, the second indented: one comment and not two.
+            (
+                "- one\n\n[a]: c.md\n\n [b]: d.md\n\n- two",
+                "- one\n\n <!-- -->\n\n- two",
+            ),
             // An indented paragraph above is no list.
             ("  One.\n\n[r]: c.md\n\n- b", "  One.\n\n- b"),
             (
