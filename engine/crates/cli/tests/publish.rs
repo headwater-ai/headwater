@@ -4603,6 +4603,57 @@ fn a_declared_location_of_another_package_names_both_and_prints_no_step() {
     assert!(!stdout.contains("headwater taxonomy vendor"), "{stdout}");
 }
 
+/// The other half of the case above, which #2595 must not move: the
+/// declaration states the digest and no `--expect` is given, so the artifact
+/// is installed before the run exits 1, and the message says so.
+#[cfg(feature = "fetch")]
+#[test]
+fn a_declared_pin_of_another_package_is_installed_before_the_exit() {
+    let root = Root::scratch("vendor-declared-pin-other-package");
+    let (artifact, record) = published_fixture(&root);
+    let location = format!("{}/x.zip", serve_artifact(zipped(&artifact)));
+    let adopter = root.path().join("adopter");
+    write(
+        &adopter.join(package::CONSUMER),
+        &format!(
+            "taxonomy:\n  package: acme/typo\n  version: 4.2.0\n  digest: {}\n  location: {location}\ncorpus:\n  root: docs\n",
+            record.digest
+        ),
+    );
+    let (code, stdout, stderr) = consumer_run(&adopter, &["taxonomy", "vendor"]);
+    assert_eq!(code, Some(1), "{stdout}\n{stderr}");
+    assert!(stderr.contains("The artifact is installed"), "{stderr}");
+    assert!(adopter
+        .join(package::PACKAGES)
+        .join("acme-fixture/package.yml")
+        .is_file());
+}
+
+/// An argument names the artifact, so nothing compares its package with the
+/// one the declaration names, with `--expect` as without it. #2595 put a
+/// comparison before the install for the declared location alone.
+#[cfg(feature = "fetch")]
+#[test]
+fn an_argument_with_expect_installs_a_package_the_declaration_does_not_name() {
+    let root = Root::scratch("vendor-argument-expect-other-package");
+    let (artifact, record) = published_fixture(&root);
+    let adopter = root.path().join("adopter");
+    write(
+        &adopter.join(package::CONSUMER),
+        "taxonomy:\n  package: acme/typo\n  version: 4.2.0\ncorpus:\n  root: docs\n",
+    );
+    let artifact = artifact.to_str().expect("the path is UTF-8");
+    let (code, stdout, stderr) = consumer_run(
+        &adopter,
+        &["taxonomy", "vendor", artifact, "--expect", &record.digest],
+    );
+    assert_eq!(code, Some(0), "{stdout}\n{stderr}");
+    assert!(adopter
+        .join(package::PACKAGES)
+        .join("acme-fixture/package.yml")
+        .is_file());
+}
+
 /// Every file under a directory with its bytes, by path from that directory.
 #[cfg(feature = "fetch")]
 fn tree_bytes(under: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
