@@ -256,7 +256,10 @@ fn export_into_leaves_a_file_that_is_not_utf_8_as_it_was() {
     let into = scratch();
     let at = into.to_string_lossy().into_owned();
     exits(&root, &["export", "--into", &at], 0);
-    assert!(into.join(DECLARED).is_file(), "the export publishes {DECLARED}");
+    assert!(
+        into.join(DECLARED).is_file(),
+        "the export publishes {DECLARED}"
+    );
     assert!(into.join(OTHER).is_file(), "the export publishes {OTHER}");
     std::fs::write(into.join(DECLARED), LATIN_1).expect("the bytes are written");
     std::fs::remove_file(into.join(OTHER)).expect("the other file goes");
