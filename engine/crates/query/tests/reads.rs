@@ -2126,6 +2126,8 @@ fn a_document_that_names_a_path_that_is_gone_answers_for_that_path_alone() {
     );
     document("list.md", "DR-T-0002", "    - [src/kept.rs, src/dead.rs]\n");
     document("wild.md", "DR-T-0003", "    - empty/**\n");
+    // `?` is a wildcard of one character, and no file matches this one.
+    document("mark.md", "DR-T-0007", "    - src/gon?.rs\n");
     document(
         "bound.md",
         "DR-T-0004",
@@ -2172,8 +2174,8 @@ fn a_document_that_names_a_path_that_is_gone_answers_for_that_path_alone() {
         .filter(|edge| !edge.is_bound())
         .count();
     assert_eq!(
-        unbound, 6,
-        "four paths that are gone, the list and the pattern"
+        unbound, 7,
+        "four paths that are gone, the list and the two patterns"
     );
     let mixed = built
         .graph
@@ -2202,6 +2204,8 @@ fn a_document_that_names_a_path_that_is_gone_answers_for_that_path_alone() {
     // A dead pattern: a path that it would admit, and its own text.
     assert!(governing("empty/a.rs").is_empty());
     assert!(governing("empty/**").is_empty());
+    // A dead pattern with `?` answers nothing for its own text either.
+    assert!(governing("src/gon?.rs").is_empty());
     // A bound anchor answers by its pattern, and never for its raw text.
     assert_eq!(
         governing("src/here/a.rs"),
