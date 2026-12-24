@@ -978,6 +978,24 @@ fn a_delivered_entry_that_the_plan_refuses_is_a_gap_and_an_accepted_one_is_not()
     );
     assert!(detail.starts_with("1 projection is"), "{detail}");
 
+    // Where the package is not installed, the file is an orphan too, and the
+    // gap counts the one file once.
+    let both = headwater_generate::Plan {
+        orphaned: vec![headwater_generate::Orphaned {
+            path: ".github/instructions/python.instructions.md".to_string(),
+            kind: Some("agent_rules".to_string()),
+            declined: None,
+        }],
+        ..refused.clone()
+    };
+    let detail = gap(&projections_current(&root, &both));
+    assert!(detail.starts_with("1 projection is"), "{detail}");
+    assert_eq!(
+        detail.matches("python.instructions.md").count(),
+        1,
+        "{detail}"
+    );
+
     let accepted = headwater_generate::Plan {
         delivered: vec![headwater_generate::delivered::Accepted {
             path: ".github/instructions/python.instructions.md".to_string(),

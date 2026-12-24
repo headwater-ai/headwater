@@ -1209,7 +1209,13 @@ pub fn projections_current(root: &Path, plan: &headwater_generate::Plan) -> Verd
         .map(|wrote| wrote.path.as_str())
         .collect();
     drifted.extend(report.orphaned.iter().map(|one| one.path.as_str()));
-    drifted.extend(report.misdelivered.iter().map(|one| one.path.as_str()));
+    // An entry whose package is not installed leaves its file an orphan, so
+    // the path is already here, and the gap counts one file once.
+    for refused in &report.misdelivered {
+        if !drifted.contains(&refused.path.as_str()) {
+            drifted.push(refused.path.as_str());
+        }
+    }
     Verdict::Gap(format!(
         "{} projection{} not what this corpus and this lock produce: {}",
         drifted.len(),
