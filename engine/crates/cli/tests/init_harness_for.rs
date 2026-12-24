@@ -1196,7 +1196,11 @@ fn nothing_is_removed_through_a_symbolic_link() {
         "kept {COPILOT_HOOKS}, which the selection leaves out: the path goes through a symbolic \
          link"
     );
-    assert!(out(&ran).lines().any(|printed| printed == line), "{}", out(&ran));
+    assert!(
+        out(&ran).lines().any(|printed| printed == line),
+        "{}",
+        out(&ran)
+    );
     assert!(scratch.0.join(COPILOT_HOOKS).is_symlink());
     assert_eq!(commands(&scratch.read("shared/h.json")).len(), 7);
     assert_eq!(commands(&scratch.read(CLAUDE_HOOKS)).len(), 7);
@@ -1246,7 +1250,10 @@ fn a_json_file_that_the_selected_path_also_leads_to_keeps_its_hook_entries() {
             assert_eq!(scratch.read(link), held, "{tool}, run {run}");
             if run > 1 {
                 assert_eq!(
-                    out(&ran).lines().filter(|printed| **printed == line).count(),
+                    out(&ran)
+                        .lines()
+                        .filter(|printed| **printed == line)
+                        .count(),
                     1,
                     "{tool}, run {run}: {}",
                     out(&ran)

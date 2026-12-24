@@ -615,6 +615,13 @@ pub fn left_out(root: &Path, tool: Option<Tool>, policy: Option<&str>) -> Vec<Le
         });
     }
     let configs = configs_for(Some(tool));
+    // The JSON files of the selection, each where its path leads. The settings
+    // file can be a link to the hook file of the Copilot CLI, or the other way
+    // round, and the step then merged its entries into the one file there is.
+    let merged: Vec<std::path::PathBuf> = configs
+        .iter()
+        .filter_map(|config| root.join(config.path()).canonicalize().ok())
+        .collect();
     for config in CONFIGS_OF_ANY
         .iter()
         .filter(|config| !configs.contains(config))
@@ -623,11 +630,18 @@ pub fn left_out(root: &Path, tool: Option<Tool>, policy: Option<&str>) -> Vec<Le
         let Some(bytes) = crate::harness::read(root, &path).ok().flatten() else {
             continue;
         };
+        let aliased = root
+            .join(&path)
+            .canonicalize()
+            .is_ok_and(|at| merged.contains(&at));
         let fate = match config {
             Config::Settings | Config::Hooks => match without_hook_entries(*config, &bytes) {
                 None => continue,
                 Some(_) if through_a_link(root, &path) => {
                     Fate::Kept("the path goes through a symbolic link".to_string())
+                }
+                Some(_) if aliased => {
+                    Fate::Kept("a selected path leads to the same file".to_string())
                 }
                 Some((rest, count)) => Fate::Without(count, rest),
             },
