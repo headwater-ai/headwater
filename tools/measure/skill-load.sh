@@ -464,7 +464,7 @@ def paths_read(arguments):
 
 def is_file(path, relative):
     """The path names the file `relative` of the tree, and no file whose name ends the same."""
-    return path == relative or path == "./" + relative or path.endswith("/" + relative)
+    return path == relative or path.endswith("/" + relative)
 
 
 NAME = "A-Za-z0-9_-"

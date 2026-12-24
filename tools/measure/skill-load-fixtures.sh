@@ -323,6 +323,8 @@ else
 fi
 (cd "$scratch/paragraph" && git checkout -q -- docs/agent-policy.md)
 exits the-paragraph-arm-passes-again 0 sh "$rig" check-arm paragraph "$scratch/paragraph"
+(cd "$scratch/policy" && git checkout -q -- README.md)
+exits the-policy-arm-passes-again 0 sh "$rig" check-arm policy "$scratch/policy"
 # A link from the instruction file to the policy file is refused.
 ln -s docs/agent-policy.md "$scratch/policy/AGENTS.md"
 exits the-policy-arm-refuses-a-link-to-the-policy-file 1 sh "$rig" check-arm policy "$scratch/policy"
