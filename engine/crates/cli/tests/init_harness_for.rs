@@ -385,6 +385,51 @@ fn a_copilot_cli_selection_prints_one_line_that_names_the_agent_path_and_the_set
     let ran = scratch.run(&["init", "--harness", "--plugin", plugin]);
     succeeded(&ran, "the plugin");
     assert_eq!(copilot_lines(&ran), [""; 0], "{}", out(&ran));
+
+    // A run that removes the copies the selection leaves out prints it too.
+    let scratch = Scratch::installed("copilot-line-over");
+    scratch.select("copilot-cli");
+    let ran = scratch.run(&["init", "--harness"]);
+    succeeded(&ran, "the selection over a full install");
+    assert!(out(&ran).contains("removed "), "{}", out(&ran));
+    assert_eq!(copilot_lines(&ran), [LINE], "{}", out(&ran));
+
+    // So does a run that writes its entries into the settings file of the
+    // adopter, which was there before the first run.
+    let scratch = Scratch::bound("copilot-line-settings");
+    scratch.select("copilot-cli");
+    scratch.write(".claude/settings.json", "{\"permissions\":{}}\n");
+    let ran = scratch.run(&["init", "--harness"]);
+    succeeded(&ran, "the settings file of the adopter");
+    assert!(!out(&ran).contains("nothing was written"));
+    assert!(scratch
+        .read(".claude/settings.json")
+        .contains("permissions"));
+    assert_eq!(copilot_lines(&ran), [LINE], "{}", out(&ran));
+}
+
+/// #2692: a run that stops at a write that fails did not write the two files,
+/// so it does not say where the Copilot CLI reads them.
+#[cfg(unix)]
+#[test]
+fn a_copilot_cli_run_that_fails_at_a_write_prints_no_line_of_the_copilot_cli() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = Scratch::bound("copilot-line-write-fails");
+    scratch.select("copilot-cli");
+    let claude = scratch.0.join(".claude");
+    std::fs::create_dir(&claude).expect("made");
+    let mode = |mode| std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(mode));
+    mode(0o555).expect("read-only");
+    // A process that a mode cannot stop, such as root, proves nothing here.
+    let stopped = std::fs::create_dir(claude.join("probe")).is_err();
+    let ran = scratch.run(&["init", "--harness"]);
+    mode(0o755).expect("writable again");
+    if !stopped {
+        return;
+    }
+    refused(&ran, "a write that fails");
+    assert!(err(&ran).contains("cannot "), "{}", err(&ran));
+    assert_eq!(copilot_lines(&ran), [""; 0], "{}", out(&ran));
 }
 
 #[test]
