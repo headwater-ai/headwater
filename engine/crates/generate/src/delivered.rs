@@ -367,11 +367,8 @@ mod tests {
 
         let (accepted, _) = held(&outside(PATH), &entry(true), &[], &[], &[]);
         let (_, refused) = held(&census(), &entry(false), &[], &[], &[]);
-        let root = std::env::temp_dir().join(format!(
-            "headwater-generate-delivered-{}",
-            std::process::id()
-        ));
-        std::fs::create_dir_all(&root).expect("the tree is made");
+        // A plan with no output reads nothing below the root.
+        let root = std::path::PathBuf::from("no-tree-is-read-for-a-plan-with-no-output");
         let report = crate::check(
             &root,
             &crate::Plan {
@@ -390,7 +387,6 @@ mod tests {
         );
         assert_eq!(report.misdelivered, refused);
         assert!(report.has_errors() && report.refuses_before_writing());
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// With nothing at the path, and no declaration that names it, the entry
