@@ -390,11 +390,15 @@ fn an_address_whose_port_is_not_a_number_is_refused_and_prints_no_password() {
 /// Serve `count` requests whose paths carry a query and an escaped mark, so
 /// no path is matched whole: a path that opens `/away` answers 302 to another
 /// machine over `http://`, with a signature in the target, one that opens
-/// `/no` answers 401, and anything else 404. The target holds no mark: the
-/// client reads a `Location` header that is not ASCII as no location at all.
+/// `/no` answers 401, `/nowhere` answers 302 with no target, `/text` answers
+/// with a body that is no zip, `/short` closes before the body it declared,
+/// `/zip` answers with the archive, and anything else answers 404. The target
+/// holds no mark: the client reads a `Location` header that is not ASCII as
+/// no location at all.
 fn answering(count: usize) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
+    let body = archive();
     std::thread::spawn(move || {
         for stream in listener.incoming().take(count) {
             let mut stream = stream.unwrap();
@@ -402,7 +406,22 @@ fn answering(count: usize) -> String {
             let read = stream.read(&mut request).unwrap();
             let line = String::from_utf8_lossy(&request[..read]).to_string();
             let path = line.split_whitespace().nth(1).unwrap_or("");
-            let head = if path.starts_with("/away") {
+            if path.starts_with("/zip") {
+                let head = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                stream.write_all(head.as_bytes()).unwrap();
+                stream.write_all(&body).unwrap();
+                continue;
+            }
+            let head = if path.starts_with("/nowhere") {
+                "HTTP/1.1 302 Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            } else if path.starts_with("/text") {
+                "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nplain"
+            } else if path.starts_with("/short") {
+                "HTTP/1.1 200 OK\r\nContent-Length: 50\r\nConnection: close\r\n\r\nplain"
+            } else if path.starts_with("/away") {
                 "HTTP/1.1 302 Found\r\nLocation: http://example.invalid/a.zip?sig=SEC\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
             } else if path.starts_with("/no") {
                 "HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
@@ -440,7 +459,7 @@ fn a_loopback_host_in_capitals_is_fetched_and_no_error_prints_a_signature_or_a_m
         }
     }
 
-    let ours = answering(3);
+    let ours = answering(7);
     let tail = "a\u{202e}b.zip?sig=SEC";
     let routes = [
         ("a 404", format!("{ours}/{tail}"), "404"),
@@ -449,6 +468,21 @@ fn a_loopback_host_in_capitals_is_fetched_and_no_error_prints_a_signature_or_a_m
             "a redirect to another machine",
             format!("{ours}/away/{tail}"),
             "example.invalid",
+        ),
+        (
+            "a redirect with no target",
+            format!("{ours}/nowhere/{tail}"),
+            "a redirect and no location",
+        ),
+        (
+            "a body that is no zip",
+            format!("{ours}/text/{tail}"),
+            "did not answer with a zip archive",
+        ),
+        (
+            "a body that ends early",
+            format!("{ours}/short/{tail}"),
+            "reading http",
         ),
         (
             "a port that is not a number",
@@ -481,4 +515,7 @@ fn a_loopback_host_in_capitals_is_fetched_and_no_error_prints_a_signature_or_a_m
             "{route} does not print the mark as an escape: {text:?}"
         );
     }
+
+    let fetched = headwater_fetch::fetch(&format!("{ours}/zip/{tail}"), None).unwrap();
+    assert_eq!(fetched.source(), format!("{ours}/zip/a\\u{{202e}}b.zip"));
 }
