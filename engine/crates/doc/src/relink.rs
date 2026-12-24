@@ -646,33 +646,28 @@ fn removals(
             .map_or(text.len(), |found| at + found + 1)
     };
     let blank = |range: Range<usize>| text[range].trim().is_empty();
-    // Whether `range` holds white space alone, and the marks of a block
-    // quote where `depth` says the definition stands in one.
-    let quiet = |range: Range<usize>, depth: usize| {
-        text[range]
-            .chars()
-            .all(|c| c.is_whitespace() || (depth > 0 && c == '>'))
-    };
+    // Whether `range` holds nothing but white space and the marks of a block
+    // quote.
+    let quiet = |range: Range<usize>| text[range].chars().all(|c| c.is_whitespace() || c == '>');
     let definitions: Vec<Range<usize>> = definitions.collect();
-    // Whether text that is no definition stands in `range`.
-    let holds_text = |range: Range<usize>, depth: usize| {
+    // Whether text that is no definition stands in `range`. The definitions
+    // are in the order they stand.
+    let holds_text = |range: Range<usize>| {
         let mut at = range.start;
         for definition in &definitions {
-            if definition.end <= at || definition.start >= range.end {
-                continue;
-            }
-            if !quiet(at..definition.start.max(at), depth) {
+            let from = definition.start.clamp(at, range.end);
+            if !quiet(at..from) {
                 return true;
             }
-            at = definition.end.min(range.end);
+            at = definition.end.clamp(at, range.end);
         }
-        !quiet(at..range.end.max(at), depth)
+        !quiet(at..range.end)
     };
     // A definition is inside a list where the list goes on after it. The
-    // parse can end a list after a definition that follows it, and such a
-    // list holds no text after the definition.
-    let inside = |list: &Range<usize>, found: &Range<usize>, depth: usize| {
-        list.start <= found.start && found.end <= list.end && holds_text(found.end..list.end, depth)
+    // parse can end a list after a definition that follows it, or after the
+    // first of several, and such a list holds no text after the definition.
+    let inside = |list: &Range<usize>, found: &Range<usize>| {
+        list.start <= found.start && found.end <= list.end && holds_text(found.end..list.end)
     };
     struct Run {
         range: Range<usize>,
@@ -710,7 +705,7 @@ fn removals(
             _ => runs.push(Run {
                 range,
                 whole,
-                quoted: !whole && depth > 0 && quiet(from..found.start, 1) && blank(end..to),
+                quoted: depth > 0 && quiet(from..found.start),
                 depth: match whole {
                     true => 0,
                     false => depth,
@@ -743,7 +738,7 @@ fn removals(
     // The comment that keeps a list apart from what follows it.
     let mut separators = vec![String::new(); runs.len()];
     for (at, run) in runs.iter().enumerate() {
-        if !(run.whole && run.opens) && !run.quoted {
+        if !run.whole && !run.quoted {
             continue;
         }
         // The first line with text after the run. A later run on that line
@@ -752,7 +747,7 @@ fn removals(
             true => run.range.end,
             false => line_end(run.range.end),
         };
-        while below < text.len() && quiet(below..line_end(below), run.depth) {
+        while below < text.len() && quiet(below..line_end(below)) {
             below = line_end(below);
         }
         if below >= text.len() {
@@ -784,7 +779,7 @@ fn removals(
                     && run.range.start < line.end
                     && run.range.end > line.start
             });
-            if earlier || quiet(line.clone(), run.depth) {
+            if earlier || quiet(line.clone()) {
                 cursor = line.start;
                 continue;
             }
@@ -795,13 +790,19 @@ fn removals(
         // after the definition is a list that the definition ended. The
         // comment stands at the indent of the definition, so inside an item
         // it ends a list of that item and not the item.
-        let ended = lists.iter().any(|list| {
-            list.start < above && above <= list.end && !inside(list, &run.first, run.depth)
-        });
+        let ended = lists
+            .iter()
+            .any(|list| list.start < above && above <= list.end && !inside(list, &run.first));
         if joins && ended {
+            // The run took the blank lines after it where one stood before
+            // it, and the comment gives one back.
+            let after = match run.opens {
+                true => run.line_break,
+                false => "",
+            };
             separators[at] = match run.whole {
                 true => format!(
-                    "{}<!-- -->{1}{1}",
+                    "{}<!-- -->{}{after}",
                     &text[run.indent.clone()],
                     run.line_break
                 ),
@@ -1369,6 +1370,23 @@ mod tests {
             (
                 "- one\n\n[a]: c.md\n\n [b]: d.md\n\n- two",
                 "- one\n\n <!-- -->\n\n- two",
+            ),
+            // Three definitions on three lines, and then code.
+            (
+                "- a\n\n[r]: c.md\n[s]: d.md\n[t]: e.md\n\n    code",
+                "- a\n\n<!-- -->\n\n    code",
+            ),
+            // A definition right under code that is part of an item, with no
+            // blank line before it.
+            (
+                "- a\n\n      code\n[r]: c.md\n\n- b",
+                "- a\n\n      code\n<!-- -->\n\n- b",
+            ),
+            // A later definition right under the code that follows: the
+            // first run still decides for the code.
+            (
+                "- one\n\n[a]: c.md\n\n    code\n[b]: d.md",
+                "- one\n\n<!-- -->\n\n    code",
             ),
             // An indented paragraph above is no list.
             ("  One.\n\n[r]: c.md\n\n- b", "  One.\n\n- b"),
