@@ -299,12 +299,12 @@ assembly: starter
 package: headwater/starter
 version: 0.1.0
 from:
-  package: headwater/standard@5.12.2
+  package: headwater/standard@5.13.0
   bundles: [design-spec, evidence-and-obligation, decision-record]
 ```
 
 ```text
-headwater/standard@5.12.2
+headwater/standard@5.13.0
 |-- base taxonomy
 |-- bundle: design-spec ---------------\
 |-- bundle: evidence-and-obligation ----+--> assembly: starter

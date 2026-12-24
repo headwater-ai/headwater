@@ -145,6 +145,44 @@ fn each_pattern_set_prints_the_entries_that_produced_a_finding() {
     }
 }
 
+/// A category that reads a shape of a sentence declares no entries, so the
+/// contract gives it no line: `0 of 0 patterns` would name an empty set as a
+/// zero that shows no clean corpus, and a count of the words each finding
+/// quotes would pass the entries declared. Its finding is in the report, and
+/// the lines of the other categories do not move (#2632).
+#[test]
+fn a_category_that_reads_a_shape_gets_no_pattern_set_line() {
+    let root = Root::new("saturation-shape");
+    retire_two(&root);
+    let before = root.run(&["check"]);
+    let sets = |report: &str| {
+        ["future_intent", "change_narration", "phased_rollout"]
+            .map(|name| count(report, &format!("voice.forbidden_construction {name}")))
+    };
+
+    let decision = root.at.join(DECISION);
+    let mut text = std::fs::read_to_string(&decision).expect("the decision reads");
+    text.push_str("\nThe file is read by the engine.\n");
+    std::fs::write(&decision, text).expect("the decision writes");
+    let report = root.run(&["check"]);
+    assert!(
+        flat(&report.out).contains("forbids agent_passive, and this sentence writes `is read by`"),
+        "the fixture sentence produces its finding:\n{}",
+        report.out
+    );
+    assert!(
+        !flat(&report.out).contains("pattern set voice.forbidden_construction agent_passive"),
+        "a category that reads a shape has no pattern set line:\n{}",
+        report.out
+    );
+    assert_eq!(
+        sets(&report.out),
+        sets(&before.out),
+        "the finding of a shape moves no count of a curated set:\n{}",
+        report.out
+    );
+}
+
 /// A finding a directive suppresses still shows that its pattern is live, so
 /// the count reads the findings before the filters remove it.
 #[test]

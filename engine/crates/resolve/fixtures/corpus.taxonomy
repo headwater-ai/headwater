@@ -1,5 +1,5 @@
 taxonomy: headwater/standard
-version: 5.12.2
+version: 5.13.0
 purposes:
   rationale:
     intent: "explain why a choice was made and what it forecloses"
@@ -322,6 +322,7 @@ regimes:
         - future_intent
         - change_narration
         - phased_rollout
+        - agent_passive
     narrative: {}
     requirement_prospective:
       forbid:

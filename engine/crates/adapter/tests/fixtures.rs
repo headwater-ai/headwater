@@ -2149,9 +2149,9 @@ fn every_format_states_how_many_instances_reached_no_verdict() {
 
     let text_report = render(&ran, Format::Text);
     let markdown = render(&ran, Format::Markdown);
-    assert!(text_report.contains("561 check instances"));
+    assert!(text_report.contains("580 check instances"));
     assert!(
-        markdown.contains("It created 561 check instances, and 177 of them reached no verdict.")
+        markdown.contains("It created 580 check instances, and 183 of them reached no verdict.")
     );
     // The report is laid out at a width, so a long reason arrives over more
     // than one line. The class is a run of words either way.
@@ -2856,7 +2856,7 @@ fn the_default_text_report_carries_no_rule_scopes_and_no_read_set_and_loses_no_f
     );
     assert_eq!(
         short.matches("not reported (suppression)").count(),
-        2,
+        3,
         "the default report lost a suppression record"
     );
     for finding in &ran.run.findings {

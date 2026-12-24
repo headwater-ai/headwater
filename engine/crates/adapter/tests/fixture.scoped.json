@@ -4,10 +4,10 @@
   "taxonomy": {
     "package": "headwater/fixture",
     "version": "1.0.0",
-    "lock": "105e82f4b4435094f6bfd8ba5b3c3f3380341b35aeebc9aca2c3d508726d1601"
+    "lock": "37c0e9aa3114593eac9e426b9ebc5f8518f4562aa77baa0c26e05ad4e11d51be"
   },
   "clock": "2026-08-12",
-  "tree": "sha256:8e37fd27ee7df79e96d2f0c1809217ca4dfc9726a462dbfba9cafebf404c1d30",
+  "tree": "sha256:5fa601dd9d5d68c8bf0163f7301474b2d1e1cce5503109d677d8ec8eb4f5d01e",
   "change": {
     "documents": 15,
     "added": 2,
@@ -26,16 +26,16 @@
     "promotions": 0
   },
   "coverage": {
-    "seen": 31,
-    "classified": 29,
-    "checked": 29,
+    "seen": 32,
+    "classified": 30,
+    "checked": 30,
     "generated": 1,
-    "instances": 561,
-    "skipped": 149,
+    "instances": 580,
+    "skipped": 154,
     "skips": [
       {
         "reason": "this document declares no warrant, and an absent warrant is not a value outside the closed set",
-        "instances": 58,
+        "instances": 60,
         "documents": [
           {
             "path": "check/evaluations/alpha.md",
@@ -263,6 +263,14 @@
           },
           {
             "path": "check/spec/24-voice-context-section.md",
+            "rules": [
+              "warrant.value.not_permitted",
+              "warrant.acceptance.unpaired"
+            ],
+            "routings": 2
+          },
+          {
+            "path": "check/spec/25-agent-passive.md",
             "rules": [
               "warrant.value.not_permitted",
               "warrant.acceptance.unpaired"
@@ -274,7 +282,7 @@
       },
       {
         "reason": "this document writes no provenance block, and an absent block has no shape to read",
-        "instances": 29,
+        "instances": 30,
         "documents": [
           {
             "path": "check/evaluations/alpha.md",
@@ -474,6 +482,13 @@
           },
           {
             "path": "check/spec/24-voice-context-section.md",
+            "rules": [
+              "provenance.shape.invalid"
+            ],
+            "routings": 1
+          },
+          {
+            "path": "check/spec/25-agent-passive.md",
             "rules": [
               "provenance.shape.invalid"
             ],
@@ -484,7 +499,7 @@
       },
       {
         "reason": "this document writes no provenance block, and its kind requires no member of one",
-        "instances": 29,
+        "instances": 30,
         "documents": [
           {
             "path": "check/evaluations/alpha.md",
@@ -684,6 +699,13 @@
           },
           {
             "path": "check/spec/24-voice-context-section.md",
+            "rules": [
+              "provenance.member.missing"
+            ],
+            "routings": 1
+          },
+          {
+            "path": "check/spec/25-agent-passive.md",
             "rules": [
               "provenance.member.missing"
             ],
@@ -722,7 +744,7 @@
       },
       {
         "reason": "the shelf is heterogeneous, so the discriminator is the gap metadata fills, and kind resolution already read it",
-        "instances": 22,
+        "instances": 23,
         "documents": [
           {
             "path": "check/spec/00-both-halves.md",
@@ -873,6 +895,13 @@
           },
           {
             "path": "check/spec/24-voice-context-section.md",
+            "rules": [
+              "shelf.placement_is_primary"
+            ],
+            "routings": 1
+          },
+          {
+            "path": "check/spec/25-agent-passive.md",
             "rules": [
               "shelf.placement_is_primary"
             ],
@@ -1245,7 +1274,7 @@
     {
       "rule": "voice.forbidden_construction",
       "scope": "document",
-      "version": 7,
+      "version": 8,
       "obligations": [
         "OB-FIX-7"
       ]
@@ -1825,11 +1854,23 @@
       "escape": "none"
     },
     {
+      "rule": "voice.forbidden_construction",
+      "severity": "warn",
+      "obligation": "OB-FIX-7",
+      "path": "check/spec/07-prose-defects.md",
+      "line": 41,
+      "column": 1,
+      "message": "`declarative` forbids agent_passive, and this sentence writes `is read by`",
+      "remediation": "make the agent that the sentence names after `by` the subject, and write the verb in the active voice",
+      "fixable": false,
+      "escape": "none"
+    },
+    {
       "rule": "language.controlled.not_met",
       "severity": "error",
       "obligation": "OB-FIX-8",
       "path": "check/spec/07-prose-defects.md",
-      "line": 47,
+      "line": 49,
       "column": 1,
       "message": "`ste_house` admits no contraction, and this sentence writes `doesn't`",
       "remediation": "write `does not`",
@@ -1841,7 +1882,7 @@
       "severity": "error",
       "obligation": "OB-FIX-22",
       "path": "check/spec/07-prose-defects.md",
-      "line": 51,
+      "line": 53,
       "column": 1,
       "message": "`ste_house` retires `reference system`, and this sentence writes it: the corpus renamed it",
       "remediation": "write `taxonomy`",
@@ -1853,7 +1894,7 @@
       "severity": "warn",
       "obligation": "OB-FIX-22",
       "path": "check/spec/07-prose-defects.md",
-      "line": 53,
+      "line": 55,
       "column": 1,
       "message": "`ste_house` retires `robust`, and this sentence writes it: it stands in for the failure the thing survives",
       "remediation": "rewrite the sentence without `robust`",
@@ -1865,7 +1906,7 @@
       "severity": "error",
       "obligation": "OB-FIX-21",
       "path": "check/spec/07-prose-defects.md",
-      "line": 64,
+      "line": 66,
       "column": 1,
       "message": "`ste_house` writes one paragraph on one line, and this line continues the paragraph above",
       "remediation": "join this line to the line above, or end the paragraph there",
@@ -1877,7 +1918,7 @@
       "severity": "error",
       "obligation": "OB-FIX-21",
       "path": "check/spec/07-prose-defects.md",
-      "line": 65,
+      "line": 67,
       "column": 1,
       "message": "`ste_house` writes one paragraph on one line, and this line continues the paragraph above",
       "remediation": "join this line to the line above, or end the paragraph there",
@@ -1889,7 +1930,7 @@
       "severity": "error",
       "obligation": "OB-FIX-10",
       "path": "check/spec/07-prose-defects.md",
-      "line": 69,
+      "line": 71,
       "column": 32,
       "message": "`#no-such-section` names no heading of this document",
       "remediation": "point it at a heading of check/spec/07-prose-defects.md, or write the heading it names",
@@ -1900,7 +1941,7 @@
       "rule": "link.path.unresolved",
       "severity": "error",
       "path": "check/spec/07-prose-defects.md",
-      "line": 71,
+      "line": 73,
       "column": 28,
       "message": "`19-renamed.md` names no file of this repository: nothing stands at `check/spec/19-renamed.md`",
       "remediation": "point it at a file that exists, or restore `check/spec/19-renamed.md`. A document that moved keeps its identifier, so `headwater explain` finds where it went",
@@ -1911,7 +1952,7 @@
       "rule": "link.path.unresolved",
       "severity": "error",
       "path": "check/spec/07-prose-defects.md",
-      "line": 73,
+      "line": 75,
       "column": 91,
       "message": "`19-renamed.md#a-heading` names no file of this repository: nothing stands at `check/spec/19-renamed.md`",
       "remediation": "point it at a file that exists, or restore `check/spec/19-renamed.md`. A document that moved keeps its identifier, so `headwater explain` finds where it went",
@@ -1922,7 +1963,7 @@
       "rule": "link.path.unresolved",
       "severity": "error",
       "path": "check/spec/07-prose-defects.md",
-      "line": 75,
+      "line": 77,
       "column": 63,
       "message": "`../../../outside.md` does not name a path of this repository at all: `check/spec/../../../outside.md` climbs above the repository",
       "remediation": "rewrite the destination as a path relative to the document that writes it, or as an absolute address with a scheme",
@@ -1933,7 +1974,7 @@
       "rule": "link.path.unresolved",
       "severity": "error",
       "path": "check/spec/07-prose-defects.md",
-      "line": 77,
+      "line": 79,
       "column": 46,
       "message": "`19-renamed.md?v=2` names no file of this repository: nothing stands at `check/spec/19-renamed.md`",
       "remediation": "point it at a file that exists, or restore `check/spec/19-renamed.md`. A document that moved keeps its identifier, so `headwater explain` finds where it went",
@@ -1944,7 +1985,7 @@
       "rule": "link.path.unresolved",
       "severity": "error",
       "path": "check/spec/07-prose-defects.md",
-      "line": 79,
+      "line": 81,
       "column": 90,
       "message": "`/spec/00-both-halves.md` names no file of this repository: nothing stands at `/spec/00-both-halves.md`",
       "remediation": "point it at a file that exists, or restore `/spec/00-both-halves.md`. A document that moved keeps its identifier, so `headwater explain` finds where it went",
@@ -1956,7 +1997,7 @@
       "severity": "error",
       "obligation": "OB-FIX-28",
       "path": "check/spec/07-prose-defects.md",
-      "line": 81,
+      "line": 83,
       "column": 70,
       "message": "the link text names `SPEC-FIX-cited-only`, but `20-fragment-target.md` reaches `check/spec/20-fragment-target.md`, which is `SPEC-FIX-fragment-target`",
       "remediation": "point the link at the document that carries `SPEC-FIX-cited-only`, or change the text to `SPEC-FIX-fragment-target`. `headwater explain SPEC-FIX-cited-only` names where `SPEC-FIX-cited-only` lives",
@@ -1967,7 +2008,7 @@
       "rule": "relation.mention.undeclared",
       "severity": "info",
       "path": "check/spec/07-prose-defects.md",
-      "line": 81,
+      "line": 83,
       "column": 71,
       "message": "the prose names `SPEC-FIX-cited-only` and the front matter declares no relation to it; the taxonomy offers the relation `assesses` from `design_spec` to `design_spec`",
       "remediation": "if this document rests on `SPEC-FIX-cited-only`, declare it under `relations:`, for example `assesses: [SPEC-FIX-cited-only]`; if the mention is an aside, leave it. A relation of the `succession` family is never offered for a mention, because to replace a document is a deliberate act. `headwater explain SPEC-FIX-cited-only` names the document, and `headwater explain` on a relation says what it means",
@@ -2307,6 +2348,37 @@
       "escape": "none"
     },
     {
+      "rule": "voice.forbidden_construction",
+      "severity": "warn",
+      "obligation": "OB-FIX-7",
+      "path": "check/spec/25-agent-passive.md",
+      "line": 13,
+      "column": 1,
+      "message": "`declarative` forbids agent_passive, and this sentence writes `is read by`",
+      "remediation": "make the agent that the sentence names after `by` the subject, and write the verb in the active voice",
+      "fixable": false,
+      "escape": "none"
+    },
+    {
+      "rule": "voice.forbidden_construction",
+      "severity": "warn",
+      "obligation": "OB-FIX-7",
+      "path": "check/spec/25-agent-passive.md",
+      "line": 29,
+      "column": 1,
+      "message": "`declarative` forbids agent_passive, and this sentence writes `is written by`",
+      "remediation": "make the agent that the sentence names after `by` the subject, and write the verb in the active voice",
+      "fixable": false,
+      "escape": "suppression",
+      "hidden_by": {
+        "path": "check/spec/25-agent-passive.md",
+        "line": 29,
+        "reason": "accepted_deviation",
+        "until": "2030-01-01",
+        "note": "the fixture keeps this passive on purpose"
+      }
+    },
+    {
       "rule": "control.mechanism.unimplemented",
       "severity": "warn",
       "obligation": "OB-FIX-12",
@@ -2466,7 +2538,7 @@
     },
     {
       "path": "check/spec/07-prose-defects.md",
-      "digest": "sha256:0374176cdaaae0476d0f195b7530f5a93646c00bd9c41fe16bcdaf480ec2410d"
+      "digest": "sha256:aa5830f510b485226e93208edd4db9e5f720b29048fcb6655b42d6b11585a2a2"
     },
     {
       "path": "check/spec/08-contract-met.md",
@@ -2527,6 +2599,10 @@
     {
       "path": "check/spec/24-voice-context-section.md",
       "digest": "sha256:fd29ca33cfa7fb0582f0131f5eddd05b3c032efd3cf63e45bf51dc87f963ffd5"
+    },
+    {
+      "path": "check/spec/25-agent-passive.md",
+      "digest": "sha256:4aa495ddee9676ffbf0e5e82f89d07420efbb3fceb7d725eadca450fa76011d3"
     },
     {
       "path": "engine/crates/check/src/change.rs",
