@@ -244,8 +244,10 @@ fn host(location: &str) -> &str {
     authority.split(':').next().unwrap_or(authority)
 }
 
+/// Whether `host` names this machine. A host name has no letter case, so
+/// `LOCALHOST` is the name `localhost`.
 fn loopback(host: &str) -> bool {
-    host == "localhost"
+    host.eq_ignore_ascii_case("localhost")
         || host == "::1"
         || host
             .parse::<std::net::Ipv4Addr>()
@@ -749,6 +751,14 @@ mod tests {
         let refused = fetch("ftp://127.0.0.1/x.zip", None).unwrap_err();
         assert!(matches!(refused, Error::Scheme(_)), "{refused}");
         assert!(loopback("127.0.0.1") && loopback("::1") && !loopback("10.0.0.1"));
+        assert!(loopback("localhost") && loopback("LOCALHOST") && loopback("LocalHost"));
+        assert!(!loopback("localhost.example") && !loopback("LOCALHOST.example"));
+        assert!(!loopback("notlocalhost") && !loopback("local"));
+        assert!(allowed(false, "HTTP://LOCALHOST:1/x.zip"));
+        assert!(allowed(false, "http://LocalHost:1/x.zip"));
+        assert!(!allowed(true, "HTTP://LOCALHOST:1/x.zip"));
+        assert!(!allowed(false, "HTTP://LOCALHOST.example/x.zip"));
+        assert!(!allowed(false, "http://notlocalhost/x.zip"));
     }
 
     /// Drive [`follow`] from `location` over a transport that answers each

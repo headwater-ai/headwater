@@ -386,3 +386,176 @@ fn an_address_whose_port_is_not_a_number_is_refused_and_prints_no_password() {
         assert!(!error.contains("SEC") && !error.contains("RET"), "{error}");
     }
 }
+
+/// A zip whose one member is named `../x`, which no fetch unpacks.
+fn outside() -> Vec<u8> {
+    let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default();
+    writer.start_file("../x", options).unwrap();
+    writer.write_all(b"x").unwrap();
+    writer.finish().unwrap().into_inner()
+}
+
+/// Serve `count` requests whose paths carry a query and an escaped mark, so
+/// no path is matched whole: a path that opens `/away` answers 302 to another
+/// machine over `http://`, with a signature in the target, one that opens
+/// `/no` answers 401, `/nowhere` answers 302 with no target, `/text` answers
+/// with a body that is no zip, `/short` closes before the body it declared,
+/// `/zip` answers with the archive, `/dots` answers with [`outside`], and
+/// anything else answers 404. The target
+/// holds no mark: the client reads a `Location` header that is not ASCII as
+/// no location at all.
+fn answering(count: usize) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let body = archive();
+    let outside = outside();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().take(count) {
+            let mut stream = stream.unwrap();
+            let mut request = [0_u8; 4096];
+            let read = stream.read(&mut request).unwrap();
+            let line = String::from_utf8_lossy(&request[..read]).to_string();
+            let path = line.split_whitespace().nth(1).unwrap_or("");
+            if path.starts_with("/dots") {
+                let head = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    outside.len()
+                );
+                stream.write_all(head.as_bytes()).unwrap();
+                stream.write_all(&outside).unwrap();
+                continue;
+            }
+            if path.starts_with("/zip") {
+                let head = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                stream.write_all(head.as_bytes()).unwrap();
+                stream.write_all(&body).unwrap();
+                continue;
+            }
+            let head = if path.starts_with("/nowhere") {
+                "HTTP/1.1 302 Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            } else if path.starts_with("/text") {
+                "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nplain"
+            } else if path.starts_with("/short") {
+                "HTTP/1.1 200 OK\r\nContent-Length: 50\r\nConnection: close\r\n\r\nplain"
+            } else if path.starts_with("/away") {
+                "HTTP/1.1 302 Found\r\nLocation: http://example.invalid/a.zip?sig=SEC\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            } else if path.starts_with("/no") {
+                "HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            } else {
+                "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            };
+            stream.write_all(head.as_bytes()).unwrap();
+        }
+    });
+    base
+}
+
+/// A port on this machine that nothing listens on.
+fn closed() -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.local_addr().unwrap().port()
+}
+
+/// What a log must never hold: a part of a signed address, and a character
+/// that moves the text of the line it is printed on. Each route to an error
+/// prints the address, so each one is a row.
+#[test]
+fn a_loopback_host_in_capitals_is_fetched_and_no_error_prints_a_signature_or_a_mark() {
+    let base = serve(1);
+    let port = base.rsplit(':').next().unwrap();
+    for location in [
+        format!("HTTP://LOCALHOST:{port}/x.zip"),
+        format!("http://LocalHost:{}/x.zip", closed()),
+    ] {
+        if let Err(error) = headwater_fetch::fetch(&location, None) {
+            assert!(
+                !matches!(error, headwater_fetch::Error::Scheme(_)),
+                "{location}: {error}"
+            );
+        }
+    }
+
+    let ours = answering(8);
+    let tail = "a\u{202e}b.zip?sig=SEC";
+    let routes = [
+        ("a 404", format!("{ours}/{tail}"), "404"),
+        ("a 401", format!("{ours}/no/{tail}"), "401"),
+        (
+            "a redirect to another machine",
+            format!("{ours}/away/{tail}"),
+            "example.invalid",
+        ),
+        (
+            "a redirect with no target",
+            format!("{ours}/nowhere/{tail}"),
+            "a redirect and no location",
+        ),
+        (
+            "a body that is no zip",
+            format!("{ours}/text/{tail}"),
+            "did not answer with a zip archive",
+        ),
+        (
+            "a body that ends early",
+            format!("{ours}/short/{tail}"),
+            "reading http",
+        ),
+        (
+            "a zip with a member outside the directory",
+            format!("{ours}/dots/{tail}"),
+            "does not unpack",
+        ),
+        (
+            "a port that is not a number",
+            format!("http://localhost:99999/{tail}"),
+            "not an address this verb can read",
+        ),
+        (
+            "a closed port",
+            format!("http://127.0.0.1:{}/{tail}", closed()),
+            "/a",
+        ),
+        (
+            "plain http to another machine",
+            format!("http://example.org/{tail}"),
+            "example.org/a",
+        ),
+    ];
+    for (route, location, names) in routes {
+        let text = headwater_fetch::fetch(&location, None)
+            .unwrap_err()
+            .to_string();
+        assert!(text.contains(names), "{route}: no {names}: {text}");
+        assert!(!text.contains("SEC"), "{route} prints the query: {text}");
+        assert!(
+            !text.contains('\u{202e}'),
+            "{route} prints a raw right-to-left override: {text:?}"
+        );
+        assert!(
+            text.contains("\\u{202e}"),
+            "{route} does not print the mark as an escape: {text:?}"
+        );
+    }
+
+    let fetched = headwater_fetch::fetch(&format!("{ours}/zip/{tail}"), None).unwrap();
+    assert_eq!(fetched.source(), format!("{ours}/zip/a\\u{{202e}}b.zip"));
+
+    // The line for a withheld credential prints the address as each error
+    // does. The password here holds a `/`, so the line prints the address
+    // and not the origin alone.
+    let line = bound("https://good.example")
+        .withheld("https://user:123/45@h.example/a\u{202e}b.zip")
+        .unwrap();
+    assert!(
+        line.contains("\\u{202e}"),
+        "the withheld line does not print the mark as an escape: {line:?}"
+    );
+    assert!(
+        !line.contains('\u{202e}'),
+        "the withheld line prints a raw right-to-left override: {line:?}"
+    );
+}

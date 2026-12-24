@@ -556,7 +556,7 @@ judge 'and so are the styles of the footer, which have one copy of their own' 1 
 #
 # The case is stated as a measurement rather than as a path. `boundary` is a
 # document of this corpus whose location line sits in that band today, and the
-# first judge below fails loudly if it stops sitting there — a case that quietly
+# band judge below fails loudly if it stops sitting there — a case that quietly
 # left the band would go on passing while measuring nothing, which is exactly how
 # this defect survived a full suite once.
 boundary="docs/decisions/0041-q41-whether-vale-becomes-a-declared-regime-backend.md"
@@ -568,10 +568,53 @@ printf '\nThe behaviour of this sentence is deliberately wrong.\n' >> "$scratch/
 # The opening word of the location line, at its indent of two. In the band when
 # it reaches the width without passing it: a five-character severity then cannot
 # join it, and 74 is the width less that severity and its space.
-opening=$(cd "$scratch" && ./engine/target/release/headwater check --root . 2>/dev/null \
-    | grep -F "$boundary" | grep -v '^  input ' | head -1 \
-    | awk '{print 2 + length($1)}')
+#
+# The line is selected by the rule of its finding and not by its place in the
+# report. The first line that names the document belongs to whichever finding
+# sorts first, and a new rule put a warning at `:25:818` ahead of this one: the
+# case then measured an 82-column word of a finding it never made. So the awk
+# keeps the location line of this document, and prints its width only when the
+# rule line under it is the spelling rule. A bare severity word between the two
+# is the defect itself, and it is passed over so that the judges below name it.
+spelling_width() {
+    awk -v b="$boundary:" '
+        index($1, b) == 1 { loc = $1; next }
+        loc != "" && NF >= 1 && NF <= 2 { next }
+        loc != "" && index($0, "language.controlled.not_met") { print 2 + length(loc); exit }
+        { loc = "" }'
+}
+opening=$(cd "$scratch" && ./engine/target/release/headwater check --root . 2>/dev/null | spelling_width)
 [ -n "$opening" ] || opening=0
+
+# The selection itself, on three reports written by hand, because the corpus
+# has one report to give and each clause of the awk needs one that breaks it.
+# A finding of another rule on this document, and then the spelling rule on
+# another document: nothing of this document is the spelling rule.
+got=$(printf '  %s:25:818 ▲ warn\n    voice.forbidden_construction (OB-VOICE-1): x\n\n  docs/other.md:3:1 ✗ error\n    language.controlled.not_met (OB-LANG-1): y\n' "$boundary" | spelling_width)
+judge 'the measurement takes no line of a finding that another rule made' 0 0 \
+    'width=;' "width=$got;"
+# Both findings on this document, the other rule first, as the report sorts them.
+got=$(printf '  %s:25:818 ▲ warn\n    voice.forbidden_construction (OB-VOICE-1): x\n\n  %s:49:1 ✗ error\n    language.controlled.not_met (OB-LANG-1): y\n' "$boundary" "$boundary" | spelling_width)
+judge 'and it takes the line of the spelling finding when another finding sorts first' 0 0 \
+    'width=80;' "width=$got;"
+# The defect: the severity on a line of its own under the location.
+got=$(printf '  %s:49:1 ✗\n  error\n    language.controlled.not_met (OB-LANG-1): y\n' "$boundary" | spelling_width)
+judge 'and a severity on a line of its own does not hide the line from it' 0 0 \
+    'width=80;' "width=$got;"
+# The same defect as the engine printed it: the mark and the severity together
+# on the line under the location, two words and not one.
+got=$(printf '  %s:49:1\n    ✗ error\n    language.controlled.not_met (OB-LANG-1): y\n' "$boundary" | spelling_width)
+judge 'and nor does a mark and a severity on the line under it' 0 0 \
+    'width=80;' "width=$got;"
+# Two findings of the spelling rule on this document: one width, the first.
+got=$(printf '  %s:49:1 ✗ error\n    language.controlled.not_met (OB-LANG-1): y\n\n  %s:51:10 ✗ error\n    language.controlled.not_met (OB-LANG-1): z\n' "$boundary" "$boundary" | spelling_width)
+judge 'and it prints one width when the rule has two findings on the document' 0 0 \
+    'width=80;' "width=$got;"
+# Two location lines of this document with no line between them, a shape the
+# engine does not print today: the rule line belongs to the one above it.
+got=$(printf '  %s:25:818 ▲ warn\n  %s:49:1 ✗ error\n    language.controlled.not_met (OB-LANG-1): y\n' "$boundary" "$boundary" | spelling_width)
+judge 'and a rule line belongs to the location line nearest above it' 0 0 \
+    'width=80;' "width=$got;"
 band=no
 [ "$opening" -gt 74 ] && [ "$opening" -le 80 ] && band=yes
 judge 'the boundary case still sits on the width boundary it was chosen for' 0 0 \
