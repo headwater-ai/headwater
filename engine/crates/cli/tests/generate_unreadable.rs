@@ -231,23 +231,43 @@ fn an_absent_output_is_still_written() {
 }
 
 /// `headwater export --into` runs the same pass over the published
-/// directory, so it leaves the same file as it was and writes nothing.
+/// directory, so it leaves the same file as it was and writes nothing. It
+/// writes the projections that the tree does not commit, so the case states
+/// `committed: false` on both graph exports.
 #[test]
 fn export_into_leaves_a_file_that_is_not_utf_8_as_it_was() {
-    let root = generated();
+    let root = scratch();
+    copy_tree(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/answered-export"),
+        &root,
+    );
+    std::fs::rename(root.join("packages"), root.join(".headwater/packages"))
+        .expect("the package moves");
+    let package = root.join(".headwater/packages/acme-answered-export/taxonomy.yml");
+    let declared = std::fs::read_to_string(&package).expect("the package reads");
+    let stated = declared.replace(
+        "    format: json\n",
+        "    format: json\n    committed: false\n",
+    );
+    assert_eq!(stated.matches("committed: false").count(), 2, "{stated}");
+    std::fs::write(&package, stated).expect("the package is written");
+    exits(&root, &["taxonomy", "resolve"], 0);
+
     let into = scratch();
     let at = into.to_string_lossy().into_owned();
     exits(&root, &["export", "--into", &at], 0);
+    assert!(into.join(DECLARED).is_file(), "the export publishes {DECLARED}");
     assert!(into.join(OTHER).is_file(), "the export publishes {OTHER}");
     std::fs::write(into.join(DECLARED), LATIN_1).expect("the bytes are written");
     std::fs::remove_file(into.join(OTHER)).expect("the other file goes");
 
-    let said = exits(&root, &["export", "--into", &at], 1);
+    let (code, said) = run(&root, &["export", "--into", &at]);
     assert_eq!(
         std::fs::read(into.join(DECLARED)).expect("the path still reads as bytes"),
         LATIN_1,
         "the export wrote over the file:\n{said}"
     );
+    assert_eq!(code, Some(1), "{said}");
     assert!(
         !into.join(OTHER).exists(),
         "the export wrote {OTHER} before it refused:\n{said}"

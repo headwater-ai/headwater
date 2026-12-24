@@ -2922,6 +2922,16 @@ pub enum Verdict {
         kind: Kind,
         declared: Option<String>,
     },
+    /// Something is at the path, and this engine cannot read it: a file that
+    /// is not UTF-8, a directory, or a file with no read permission (#2603).
+    /// The engine read no marker, so it does not know whose the content is,
+    /// and it will not destroy it. `error` is what the operating system said.
+    /// `kind` and `declared` are as in `Occupied`.
+    Unread {
+        kind: Kind,
+        declared: Option<String>,
+        error: String,
+    },
     /// `--check` only: committed bytes differ from what this corpus produces.
     Differs,
     /// `--check` only: nothing is committed at the path.
@@ -2991,6 +3001,7 @@ impl Verdict {
         matches!(
             self,
             Verdict::Occupied { .. }
+                | Verdict::Unread { .. }
                 | Verdict::Differs
                 | Verdict::Missing
                 | Verdict::MarkerUnread
@@ -3018,6 +3029,27 @@ impl Verdict {
                     None => format!(
                         "{held}. The engine defines this path itself, and no \
                          declaration names it: move the authored file"
+                    ),
+                }
+            }
+            Verdict::Unread {
+                kind,
+                declared,
+                error,
+            } => {
+                let held = format!(
+                    "something is there that this engine cannot read ({error}), so this engine \
+                     will not write over it"
+                );
+                match declared {
+                    Some(declared) => format!(
+                        "{held}. The `{}` declaration with output `{declared}` owns this path: \
+                         change that `output`, or move what is there",
+                        kind.name()
+                    ),
+                    None => format!(
+                        "{held}. The engine defines this path itself, and no \
+                         declaration names it: move what is there"
                     ),
                 }
             }
@@ -3200,7 +3232,9 @@ impl Report {
     /// (#1466 for `generate`, #1510 for `headwater export`).
     ///
     /// These are the seven terms of [`Report::has_errors`] that a run knows
-    /// before it writes a file. The other six are not here: `producer`,
+    /// before it writes a file. A path that the engine cannot read (`Unread`,
+    /// #2603) is one of the verdicts that a run gives before it writes, so it
+    /// adds no term. The other six are not here: `producer`,
     /// `Differs` and `Missing` are `--check` only, and a `Failed` write, an
     /// unsettled run and a refusal on a later pass can only follow a write, as
     /// [`write_settled`] says. A refusal whose state releases it is not a
@@ -3215,6 +3249,7 @@ impl Report {
                 matches!(
                     wrote.verdict,
                     Verdict::Occupied { .. }
+                        | Verdict::Unread { .. }
                         | Verdict::MarkerUnread
                         | Verdict::Escapes
                         | Verdict::RegionRefused { .. }
@@ -3862,35 +3897,39 @@ fn run(root: &Path, plan: &Plan, mode: Mode) -> Report {
         // Nothing at the path is one answer, and something there that this
         // engine cannot read is another. The second is a directory, a file
         // with no read permission, or one that is not UTF-8 and so shows no
-        // marker. An uncommitted descriptor passes the gate on the first alone.
+        // marker. Only the first is a path this run may write (#2603): a
+        // failed read taken for an absent file wrote over an authored file.
         let unread = match &read {
             Err(error) if error.kind() != std::io::ErrorKind::NotFound => Some(error.to_string()),
             _ => None,
         };
         let committed = read.ok();
-        let verdict = match (&committed, checking) {
-            (Some(text), _) if text == &output.bytes => Verdict::Unchanged,
+        let verdict = match (unread, &committed, checking) {
+            // The failed read decides before everything else does, and under
+            // every declaration: no arm below may take it for an absent file.
+            (Some(error), _, _) => Verdict::Unread {
+                kind: output.kind,
+                declared: output.declared.clone(),
+                error,
+            },
+            (None, Some(text), _) if text == &output.bytes => Verdict::Unchanged,
             // The marker decides before the difference does. A file that is
             // there and unmarked is authored, and reporting it as drift would
             // tell a reader to run the verb that destroys it.
-            (Some(text), _) if !headwater_mark::carries_marker(&output.path, text) => {
+            (None, Some(text), _) if !headwater_mark::carries_marker(&output.path, text) => {
                 Verdict::Occupied {
                     kind: output.kind,
                     declared: output.declared.clone(),
                 }
             }
-            (Some(_), true) if descriptor && !output.committed => Verdict::DescriptorNotCurrent,
-            (None, true) if descriptor && !output.committed => match unread {
-                Some(error) => Verdict::Failed(format!(
-                    "something is there that this engine cannot read as a generated file \
-                     ({error}). Move it, and then run `headwater generate`"
-                )),
-                None => Verdict::DescriptorAbsent,
-            },
-            (Some(_), true) => Verdict::Differs,
-            (None, true) => Verdict::Missing,
-            (Some(_), false) => Verdict::Rewritten,
-            (None, false) => Verdict::Written,
+            (None, Some(_), true) if descriptor && !output.committed => {
+                Verdict::DescriptorNotCurrent
+            }
+            (None, None, true) if descriptor && !output.committed => Verdict::DescriptorAbsent,
+            (None, Some(_), true) => Verdict::Differs,
+            (None, None, true) => Verdict::Missing,
+            (None, Some(_), false) => Verdict::Rewritten,
+            (None, None, false) => Verdict::Written,
         };
         if matches!(verdict, Verdict::Written | Verdict::Rewritten) {
             pending.push((report.wrote.len(), path, &output.bytes));
@@ -4024,8 +4063,9 @@ fn run(root: &Path, plan: &Plan, mode: Mode) -> Report {
         }
     }
     // A digest names a file that holds the plan's bytes. An occupied path
-    // holds authored bytes, and a write that was withheld or failed left no
-    // such file.
+    // holds authored bytes, a path that the engine cannot read holds bytes
+    // that are not the plan's, and a write that was withheld or failed left
+    // no such file.
     for wrote in &mut report.wrote {
         if !matches!(
             wrote.verdict,
