@@ -484,7 +484,6 @@ mod tests {
         let body = Body {
             blocks: vec![block],
             links: Vec::new(),
-            spans: Default::default(),
         };
         let sentence = &body.sentences()[0];
         assert_eq!(

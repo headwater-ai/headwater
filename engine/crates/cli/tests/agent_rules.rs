@@ -691,10 +691,11 @@ fn a_relative_link_in_a_copied_section_resolves_from_the_rule_file() {
         !rule.contains("](logging-baseline.md"),
         "no destination is left relative to the source\n{rule}"
     );
-    // Two definitions stand inside the copied section, and the copy leaves
-    // both behind (#2552): a path in one counts from the source, and the rule
-    // file is in another directory. Each link that used one is inline, with
-    // the title, and so is the one whose destination stays as written.
+    // Two definitions stand inside the copied section (#2552). Each link
+    // that used one is inline, with the title, and so is the one whose
+    // destination stays as written. Each definition stays where the source
+    // wrote it: the relative one counts its path from the rule file, and the
+    // external one keeps its bytes.
     for link in [
         "[the scope of the baseline](../../docs/standards/logging-baseline.md#scope \"Scope\")",
         "[the method](https://www.rfc-editor.org/rfc/rfc9110#section-9 \"Methods\")",
@@ -702,14 +703,14 @@ fn a_relative_link_in_a_copied_section_resolves_from_the_rule_file() {
         assert!(rule.contains(link), "the rule holds `{link}`\n{rule}");
     }
     assert!(
-        !rule.contains("[inside]:")
-            && !rule.contains("[m]:")
-            && !rule.contains("./logging-baseline.md"),
-        "no reference definition is left in the copy\n{rule}"
+        rule.contains(
+            "\n\n[inside]: ../../docs/standards/logging-baseline.md#scope \"Scope\"\n[m]: https://www.rfc-editor.org/rfc/rfc9110#section-9 \"Methods\"\n"
+        ),
+        "each definition stands where the source wrote it\n{rule}"
     );
     assert!(
-        !rule.contains("\n\n\n") && !rule.ends_with("\n\n"),
-        "the copy gains no blank line where the definition stood\n{rule:?}"
+        !rule.contains("./logging-baseline.md"),
+        "no destination of a definition is left relative to the source\n{rule}"
     );
     let clean = run(&consumer, &["generate", "--check"]);
     assert_eq!(clean.code, Some(0), "{clean:?}");

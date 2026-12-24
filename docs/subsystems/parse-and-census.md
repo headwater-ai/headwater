@@ -67,7 +67,7 @@ The front matter loads through `headwater_yaml`, so the parser has no second YAM
 
 Before the parse, `body.rs` changes each tab at the end of a fence-only line to a space. CommonMark lets a tab follow a closing fence, and pulldown-cmark reads only a space there. Without the repair, the block stays open and each heading after it is code (#2395). One byte replaces one byte, so each span stays true.
 
-The scan keeps four things. `Block` is each block in document order, with its span, its soft breaks and the info string of a fence. `Link` is each link with its destination as written, because normalization belongs to the anchor resolvers. `definitions` is the span of each reference definition, a second definition of one label included. A writer that copies a stretch of the body without them reads it. That writer also reads `lists`, the span of each list, to find a list that a definition ended. `Ownership` marks each run of text as `Authored`, `Quoted` or `Code`. A voice rule that reads a block quote as the author's own prose reports the grammar of another author as a defect. No exemption in the rule can repair that, because the rule cannot see the quote, and the parser can.
+The scan keeps three things. `Block` is each block in document order, with its span, its soft breaks and the info string of a fence. `Link` is each link with its destination as written, because normalization belongs to the anchor resolvers. `Ownership` marks each run of text as `Authored`, `Quoted` or `Code`. A voice rule that reads a block quote as the author's own prose reports the grammar of another author as a defect. No exemption in the rule can repair that, because the rule cannot see the quote, and the parser can.
 
 `lines.rs` turns a byte offset into a line and a column. A column is a count of characters from one, as the loader counts it. A byte column puts the caret inside an em dash, and this corpus has many.
 
@@ -77,7 +77,7 @@ The scan keeps four things. `Block` is each block in document order, with its sp
 
 ### One rewriter of copied links
 
-`relink.rs` finds the links and the `<a>` tags in a stretch of a parsed body, and it writes the stretch again with new destinations. The caller supplies each new destination and tells the rewriter which links to leave. The rewriter returns each relative link that it left, so that the caller can name it. `headwater split` uses it, and so do the `agent_rules` and `shelf_sections` projections. For those two projections it also writes each reference link inline and removes each reference definition, and `headwater split` keeps its definitions. Those three writers therefore cannot read one link in two ways (#2351).
+`relink.rs` finds the links and the `<a>` tags in a stretch of a parsed body, and it writes the stretch again with new destinations. The caller supplies each new destination and tells the rewriter which links to leave. The rewriter returns each relative link that it left, so that the caller can name it. `headwater split` uses it, and so do the `agent_rules` and `shelf_sections` projections. Those three writers therefore cannot read one link in two ways (#2351).
 
 ### Sentences
 

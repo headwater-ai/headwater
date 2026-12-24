@@ -82,7 +82,8 @@ fn piece(document: &headwater_doc::Document, start: usize, end: usize) -> Option
             })
         })
         .collect();
-    // A copy leaves every reference definition behind (#2552).
+    // No link of a copy reads a definition, and each definition stays where
+    // it stands with its destination rewritten (#2552).
     let links = Links::copied(&document.body, body, opens, start..start + text.len())?;
     Some(Section {
         text: text.to_string(),
@@ -213,15 +214,16 @@ impl Section {
 /// from the directory `from` of the file it is copied into, for a source at
 /// `source` (HW-DR-0174). [`resolved`] states each new destination, and
 /// [`Links::rewritten`] states what becomes of each link form. A reference link
-/// becomes an inline one and no reference definition stays in the copy
-/// (#2552), because [`piece`] read the links with [`Links::copied`]. Line ends
+/// becomes an inline one, and each reference definition stays where the source
+/// wrote it with its destination rewritten (#2552), because [`piece`] read the
+/// links with [`Links::copied`]. The copy removes no line and adds none. Line ends
 /// are written as LF, the line end of the rest of a generated file. A region
 /// of an authored file takes its line end later, where the run reads that file
 /// ([`crate::Region::in_line_end_of`]).
 ///
-/// Also returns each relative link that would resolve from the copy but
-/// that the copy leaves as written, as the source writes it, for the run to
-/// name.
+/// Also returns each relative link, and each reference definition with a
+/// relative destination, that the copy leaves as written, as the source
+/// writes it, for the run to name.
 pub(crate) fn relinked(section: &Section, source: &str, from: &str) -> (String, Vec<String>) {
     let (text, left) = section.links.rewritten(&section.text, false, |written| {
         match resolved(written, source, from) {
@@ -301,20 +303,20 @@ mod tests {
         );
     }
 
-    /// No reference definition of the body is in the copy (#2552). A heading
-    /// that moves before a definition moves the range that is removed with
-    /// it, a setext heading included, and each reference link is inline.
+    /// Each reference definition of the body stays in the copy with its
+    /// destination rewritten (#2552). A heading that moves before a
+    /// definition moves the definition with it, and the marks that a setext
+    /// heading right under a definition gains are not read as part of it.
+    /// Each reference link is inline.
     #[test]
-    fn a_definition_is_removed_where_the_headings_above_it_moved() {
-        let source = "---\nid: X\n---\n\n# Title\n\nSee [the note][n] and [n].\n\n[n]: c.md \"T\"\n[unused]: d.md\n\nSub\n---\n\nLast [x][web].\n\n[web]: https://x.example/a\n";
-        assert_eq!(
-            copied(source, 2).as_deref(),
-            Ok("### Title\n\nSee [the note](../a/c.md \"T\") and [n](../a/c.md \"T\").\n\n#### Sub\n\nLast [x](https://x.example/a).")
-        );
-        // A CRLF body loses the same lines, and the copy is LF.
+    fn a_definition_is_rewritten_where_the_headings_above_it_moved() {
+        let source = "---\nid: X\n---\n\n# Title\n\nSee [the note][n] and [n].\n\n[n]: c.md \"T\"\n[unused]: d.md\nSub\n---\n\nLast [x][web].\n\n[web]: https://x.example/a\n";
+        let expected = "### Title\n\nSee [the note](../a/c.md \"T\") and [n](../a/c.md \"T\").\n\n[n]: ../a/c.md \"T\"\n[unused]: ../a/d.md\n#### Sub\n\nLast [x](https://x.example/a).\n\n[web]: https://x.example/a";
+        assert_eq!(copied(source, 2).as_deref(), Ok(expected));
+        // A CRLF body keeps the same lines, and the copy is LF.
         assert_eq!(
             copied(&source.replace('\n', "\r\n"), 2).as_deref(),
-            Ok("### Title\n\nSee [the note](../a/c.md \"T\") and [n](../a/c.md \"T\").\n\n#### Sub\n\nLast [x](https://x.example/a).")
+            Ok(expected)
         );
     }
 

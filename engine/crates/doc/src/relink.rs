@@ -51,9 +51,10 @@ enum Definition {
     /// Inside the text, at this range, so the definition is rewritten and the
     /// link is not.
     Within(Range<usize>),
-    /// Outside the text, or removed from it by [`Links::copied`], with this
-    /// title as the source writes it. The link is written inline whatever its
-    /// destination is, because the definition does not travel with it.
+    /// Outside the text, or not read by the link in a text that
+    /// [`Links::copied`] read, with this title as the source writes it. The
+    /// link is written inline whatever its destination is, because it does
+    /// not depend on a definition where it lands.
     Outside(String),
 }
 
@@ -76,10 +77,10 @@ struct Found {
 pub struct Links {
     links: Vec<Found>,
     hrefs: Vec<Result<Href, Range<usize>>>,
-    /// Each range of the text that [`Links::rewritten`] removes, and what it
-    /// writes there: the reference definitions of a text that
-    /// [`Links::copied`] read.
-    removed: Vec<(Range<usize>, String)>,
+    /// Each reference definition of a text that [`Links::copied`] read, with
+    /// the destination the parse read for it. [`Links::rewritten`] rewrites
+    /// the destination where the definition stands.
+    definitions: Vec<(Range<usize>, String)>,
 }
 
 impl Links {
@@ -163,22 +164,22 @@ impl Links {
         Links {
             links,
             hrefs,
-            removed: Vec::new(),
+            definitions: Vec::new(),
         }
     }
 
-    /// The links of `part` of `source` for a copy that leaves every reference
-    /// definition behind (#2552). `source` is a stretch of the file `body` was
-    /// parsed from, and it starts at the byte `opens` of that file.
+    /// The links of `part` of `source` for a copy into a file that holds
+    /// other text (#2552). `source` is the body text `body` was scanned from,
+    /// and it starts at the byte `opens` of its file.
     ///
-    /// A copy lands in a file that holds other text: the prose of its author,
-    /// and other copies. A definition that went with the copy would count its
-    /// path from the wrong directory, would meet a definition of the same
-    /// label from another copy, and would make a link of any `[label]` the
-    /// author wrote. So each reference link is written inline, with the title
-    /// of its definition, whatever its destination is, and
-    /// [`Links::rewritten`] removes each definition that stands inside the
-    /// part, whether a link uses it or not.
+    /// A copy lands in a file that holds the prose of its author and other
+    /// copies, and a label of the copy can meet the same label there. So each
+    /// reference link is written inline, with the title of its definition,
+    /// whatever its destination is: no link of a copy reads a definition.
+    /// Each definition inside the part stays where the source wrote it,
+    /// because a definition is a block, and the blocks around it would meet
+    /// without it. [`Links::rewritten`] rewrites its destination, whether a
+    /// link uses it or not, a later definition of a label included.
     ///
     /// `None` where `part` is not a range of `source`.
     pub fn copied(body: &Body, source: &str, opens: usize, part: Range<usize>) -> Option<Links> {
@@ -215,23 +216,14 @@ impl Links {
                 .unwrap_or_default();
             link.definition = Definition::Outside(title);
         }
-        let definitions = body.spans.definitions.iter().filter_map(|span| {
-            let from = span.start.offset.checked_sub(starts)?;
-            let to = span.end.offset.checked_sub(starts)?;
-            (to <= text.len()).then_some(from..to)
-        });
-        // Each list that reaches into the part, cut to the part.
-        let lists: Vec<Range<usize>> = body
-            .spans
-            .lists
-            .iter()
-            .map(|span| {
-                span.start.offset.saturating_sub(starts)
-                    ..span.end.offset.saturating_sub(starts).min(text.len())
+        links.definitions = crate::body::definitions(source)
+            .into_iter()
+            .filter_map(|defined| {
+                let from = defined.range.start.checked_sub(part.start)?;
+                let to = defined.range.end.checked_sub(part.start)?;
+                (to <= text.len()).then_some((from..to, defined.destination))
             })
-            .filter(|list| !list.is_empty())
             .collect();
-        links.removed = removals(text, definitions, &lists);
         Some(links)
     }
 
@@ -319,13 +311,13 @@ impl Links {
         Links {
             links,
             hrefs,
-            removed: Vec::new(),
+            definitions: Vec::new(),
         }
     }
 
     /// Whether there is nothing to rewrite.
     pub fn is_empty(&self) -> bool {
-        self.links.is_empty() && self.hrefs.is_empty() && self.removed.is_empty()
+        self.links.is_empty() && self.hrefs.is_empty() && self.definitions.is_empty()
     }
 
     /// The same links in a text whose every offset `to` moves, for a caller
@@ -352,18 +344,18 @@ impl Links {
                     Err(tag) => Err(range(tag)),
                 })
                 .collect(),
-            // A removed range ends where the next line starts, and an edit
+            // A definition can end where the next line starts, and an edit
             // that puts bytes at the start of that line is not part of it.
             // So its end is one past where its last byte moves.
-            removed: self
-                .removed
+            definitions: self
+                .definitions
                 .iter()
-                .map(|(removed, written)| {
-                    let moved = match removed.is_empty() {
-                        true => range(removed),
-                        false => to(removed.start)..to(removed.end - 1) + 1,
+                .map(|(at, destination)| {
+                    let moved = match at.is_empty() {
+                        true => range(at),
+                        false => to(at.start)..to(at.end - 1) + 1,
                     };
-                    (moved, written.clone())
+                    (moved, destination.clone())
                 })
                 .collect(),
         }
@@ -380,8 +372,10 @@ impl Links {
     /// rewritten from what the parse read, and the `href` of an `<a>` tag is
     /// rewritten the way a destination is. An address in angle brackets always
     /// leaves the repository, so `reach` is not asked about one. For links
-    /// that [`Links::copied`] read, every reference link becomes an inline one
-    /// and each definition inside the text is removed.
+    /// that [`Links::copied`] read, every reference link becomes an inline
+    /// one, and each definition inside the text keeps its bytes but those of
+    /// its destination. A definition whose destination token does not read
+    /// back as the destination the parse read is left as written and named.
     ///
     /// `cell` says that `text` is a row of a pipe table, where a `|` inside a
     /// cell is written `\|` and a line end would end the row.
@@ -517,18 +511,37 @@ impl Links {
                 None => left.push(shown),
             }
         }
-        for (range, written) in &self.removed {
+        for (at, read) in &self.definitions {
             let shown = Left {
-                at: range.start,
-                shown: text[range.clone()]
+                at: at.start,
+                shown: text[at.clone()]
                     .trim()
                     .lines()
                     .next()
                     .unwrap_or("")
                     .to_string(),
-                destination: None,
+                destination: Some(read.clone()),
             };
-            edits.push((range.clone(), written.clone(), shown));
+            let destination = match reach(read) {
+                Reach::Kept => continue,
+                Reach::Left => {
+                    left.push(shown);
+                    continue;
+                }
+                Reach::At(destination) => destination,
+            };
+            let token = defined(&text[at.clone()]).filter(|(token, _, _)| {
+                unescaped(&text[at.start + token.start..at.start + token.end]).as_ref()
+                    == Some(read)
+            });
+            match token {
+                Some((token, angled, _)) => edits.push((
+                    at.start + token.start..at.start + token.end,
+                    spelled(&destination, angled),
+                    shown,
+                )),
+                None => left.push(shown),
+            }
         }
         // Two edits meet only where a reference link is written whole, and an
         // edit inside it is left as written and named.
@@ -587,252 +600,6 @@ fn carried_title(source: &str, at: Range<usize>) -> String {
         true => joined,
         false => String::new(),
     }
-}
-
-/// Whether `line` opens an item of a list: a bullet or a number, and then
-/// white space or the end of the line.
-fn opens_an_item(line: &str) -> bool {
-    let line = line.trim_start();
-    let rest = match line.strip_prefix(['-', '*', '+']) {
-        Some(rest) => rest,
-        None => {
-            let digits = line.bytes().take_while(u8::is_ascii_digit).count();
-            match (1..=9).contains(&digits) {
-                true => match line[digits..].strip_prefix(['.', ')']) {
-                    Some(rest) => rest,
-                    None => return false,
-                },
-                false => return false,
-            }
-        }
-    };
-    rest.is_empty() || rest.starts_with([' ', '\t', '\r', '\n'])
-}
-
-/// What a copy removes of `text` for the reference definitions at
-/// `definitions`, each a range of `text`, in the order they stand, and what
-/// it writes in place of each.
-///
-/// A definition that is alone on its lines goes with those lines and their
-/// line ends. Where a blank line or the start of the text stands before such
-/// a run of lines, the blank lines after it go too, and a run at the end of
-/// the text takes the white space before it. So the copy holds one blank line
-/// where the source held a definition between two, and it does not end in
-/// one. A definition that shares a line with other bytes, such as the `>` of
-/// a block quote, loses its own bytes alone.
-///
-/// A definition outside every list ends the list before it. Where the text
-/// before the removed lines is the end of a list, and the line after them
-/// opens an item or is indented, the two would join once the definitions are
-/// gone: two lists would be one, and code or a paragraph would be part of the
-/// last item. There the last run before that line becomes the line
-/// `<!-- -->`, an HTML comment that holds nothing, at the indent of the
-/// definition, which ends the list as the definition did. Runs of
-/// definitions with blank lines alone between them count as one. `lists`
-/// holds each list of the text as the parse read it. A definition inside an
-/// item ends no list that goes on after it, and it can end a list inside
-/// that item. A definition in a block quote is read the same way, after the
-/// marks of the quote, and the comment takes the place of its own bytes.
-fn removals(
-    text: &str,
-    definitions: impl Iterator<Item = Range<usize>>,
-    lists: &[Range<usize>],
-) -> Vec<(Range<usize>, String)> {
-    // The start of the line that holds `at`, and its end after its line end.
-    let line_start = |at: usize| text[..at].rfind('\n').map_or(0, |found| found + 1);
-    let line_end = |at: usize| {
-        text[at..]
-            .find('\n')
-            .map_or(text.len(), |found| at + found + 1)
-    };
-    let blank = |range: Range<usize>| text[range].trim().is_empty();
-    // Whether `range` holds nothing but white space and the marks of a block
-    // quote.
-    let quiet = |range: Range<usize>| text[range].chars().all(|c| c.is_whitespace() || c == '>');
-    let definitions: Vec<Range<usize>> = definitions.collect();
-    // Whether text that is no definition stands in `range`. The definitions
-    // are in the order they stand.
-    let holds_text = |range: Range<usize>| {
-        let mut at = range.start;
-        for definition in &definitions {
-            let from = definition.start.clamp(at, range.end);
-            if !quiet(at..from) {
-                return true;
-            }
-            at = definition.end.clamp(at, range.end);
-        }
-        !quiet(at..range.end)
-    };
-    // A definition is inside a list where the list goes on after it. The
-    // parse can end a list after a definition that follows it, or after the
-    // first of several, and such a list holds no text after the definition.
-    let inside = |list: &Range<usize>, found: &Range<usize>| {
-        list.start <= found.start && found.end <= list.end && holds_text(found.end..list.end)
-    };
-    struct Run {
-        range: Range<usize>,
-        /// Whether the run is whole lines.
-        whole: bool,
-        /// Whether the run is one definition alone on its line after the
-        /// marks of a block quote, and how many marks.
-        quoted: bool,
-        depth: usize,
-        /// Whether a blank line or the start of the text stands before it.
-        opens: bool,
-        /// Its first definition, and the white space before it on its line.
-        first: Range<usize>,
-        indent: Range<usize>,
-        line_break: &'static str,
-    }
-    let mut runs: Vec<Run> = Vec::new();
-    for found in &definitions {
-        let Some(written) = text.get(found.clone()) else {
-            continue;
-        };
-        let end = found.start + written.trim_end().len();
-        let from = line_start(found.start);
-        let to = line_end(end);
-        let whole = blank(from..found.start) && blank(end..to);
-        let range = match whole {
-            true => from..to,
-            false => found.start..end,
-        };
-        let depth = text[from..found.start].matches('>').count();
-        match runs.last_mut() {
-            Some(last) if last.whole && whole && last.range.end >= range.start => {
-                last.range.end = range.end;
-            }
-            _ => runs.push(Run {
-                range,
-                whole,
-                quoted: depth > 0 && quiet(from..found.start),
-                depth: match whole {
-                    true => 0,
-                    false => depth,
-                },
-                opens: false,
-                first: found.clone(),
-                indent: from..found.start,
-                line_break: "\n",
-            }),
-        }
-    }
-    for run in &mut runs {
-        if !run.whole {
-            continue;
-        }
-        let before = &text[..run.range.start];
-        run.opens = before
-            .strip_suffix('\n')
-            .is_none_or(|lines| blank(lines.rfind('\n').map_or(0, |at| at + 1)..lines.len()));
-        if text[run.range.clone()].contains("\r\n") {
-            run.line_break = "\r\n";
-        }
-        while run.opens
-            && run.range.end < text.len()
-            && blank(run.range.end..line_end(run.range.end))
-        {
-            run.range.end = line_end(run.range.end);
-        }
-    }
-    // The comment that keeps a list apart from what follows it.
-    let mut separators = vec![String::new(); runs.len()];
-    for (at, run) in runs.iter().enumerate() {
-        if !run.whole && !run.quoted {
-            continue;
-        }
-        // The first line with text after the run. A later run on that line
-        // decides in place of this one.
-        let mut below = match run.whole {
-            true => run.range.end,
-            false => line_end(run.range.end),
-        };
-        while below < text.len() && quiet(below..line_end(below)) {
-            below = line_end(below);
-        }
-        if below >= text.len() {
-            continue;
-        }
-        let line = below..line_end(below);
-        let later = runs[at + 1..]
-            .iter()
-            .any(|next| next.range.start < line.end && next.range.end > line.start);
-        if later {
-            continue;
-        }
-        let mut rest = &text[line];
-        for _ in 0..run.depth {
-            match rest.trim_start().strip_prefix('>') {
-                Some(after) => rest = after.strip_prefix(' ').unwrap_or(after),
-                None => break,
-            }
-        }
-        let joins = opens_an_item(rest) || rest.starts_with([' ', '\t']);
-        // The end of the last line of text before the run, back over each
-        // earlier run that only blank lines part from this one.
-        let mut cursor = line_start(run.range.start);
-        let mut above = 0;
-        while cursor > 0 {
-            let line = line_start(cursor - 1)..cursor;
-            let earlier = runs[..at].iter().any(|run| {
-                (run.whole || run.quoted)
-                    && run.range.start < line.end
-                    && run.range.end > line.start
-            });
-            if earlier || quiet(line.clone()) {
-                cursor = line.start;
-                continue;
-            }
-            above = line.start + text[line].trim_end().len();
-            break;
-        }
-        // A list that holds the text before the run and does not go on
-        // after the definition is a list that the definition ended. The
-        // comment stands at the indent of the definition, so inside an item
-        // it ends a list of that item and not the item.
-        let ended = lists
-            .iter()
-            .any(|list| list.start < above && above <= list.end && !inside(list, &run.first));
-        if joins && ended {
-            // The run took the blank lines after it where one stood before
-            // it, and the comment gives one back.
-            let after = match run.opens {
-                true => run.line_break,
-                false => "",
-            };
-            separators[at] = match run.whole {
-                true => format!(
-                    "{}<!-- -->{}{after}",
-                    &text[run.indent.clone()],
-                    run.line_break
-                ),
-                false => "<!-- -->".to_string(),
-            };
-        }
-    }
-    // A run of whole lines that reaches the end takes the white space before
-    // it, and then each run of whole lines that this leaves at the end does
-    // the same. So a copy that ends in two runs ends where its text ends.
-    let mut end = text.len();
-    for (run, separator) in runs.iter_mut().zip(&mut separators).rev() {
-        if !run.whole || run.range.end < end {
-            break;
-        }
-        run.range.end = run.range.end.max(end);
-        run.range.start = text[..run.range.start].trim_end().len();
-        separator.clear();
-        end = run.range.start;
-    }
-    // Two runs that now meet or cross are cut where the first one ends.
-    let mut taken = 0;
-    runs.into_iter()
-        .zip(separators)
-        .map(|(run, separator)| {
-            let range = run.range.start.max(taken).min(run.range.end)..run.range.end;
-            taken = range.end;
-            (range, separator)
-        })
-        .collect()
 }
 
 /// The path a relative `path` names from the directory `directory`, both from
@@ -1236,19 +1003,20 @@ mod tests {
         (text, left.into_iter().map(|left| left.shown).collect())
     }
 
-    /// A copy leaves no definition (#2552). Each reference link is inline
-    /// with the title of its definition, a kept destination included, and a
-    /// definition goes with its line whether a link uses it or not. The same
-    /// source through [`Links::part`] keeps each definition, which is what
-    /// `headwater split` writes.
+    /// A copy keeps each definition where the source wrote it and rewrites
+    /// its destination, whether a link uses it or not (#2552). Each reference
+    /// link is inline with the title of its definition, a kept destination
+    /// included, so no link of the copy reads a definition. The same source
+    /// through [`Links::part`] keeps each reference link as written, which is
+    /// what `headwater split` writes.
     #[test]
-    fn a_copy_writes_each_reference_link_inline_and_removes_each_definition() {
+    fn a_copy_writes_each_reference_link_inline_and_rewrites_each_definition() {
         let source = "[a][r] and [b][r] and [w][web], [web][] and [web].\n\n[r]: <c d.md> 'T'\n[web]: https://x.example/a \"W\"\n[unused]: d.md\n\nLast [![p](p.png)][r].\n";
         let part = source.trim_end();
         assert_eq!(
             copied(source, part),
             (
-                "[a](<up/c d.md> 'T') and [b](<up/c d.md> 'T') and [w](https://x.example/a \"W\"), [web](https://x.example/a \"W\") and [web](https://x.example/a \"W\").\n\nLast [![p](up/p.png)](<up/c d.md> 'T')."
+                "[a](<up/c d.md> 'T') and [b](<up/c d.md> 'T') and [w](https://x.example/a \"W\"), [web](https://x.example/a \"W\") and [web](https://x.example/a \"W\").\n\n[r]: <up/c d.md> 'T'\n[web]: https://x.example/a \"W\"\n[unused]: up/d.md\n\nLast [![p](up/p.png)](<up/c d.md> 'T')."
                     .to_string(),
                 Vec::new()
             )
@@ -1259,179 +1027,254 @@ mod tests {
         );
     }
 
-    /// Where a definition stood, the copy holds the blank lines a reader
-    /// expects and no more: one between two blocks, none at either end. Each
-    /// line end that stays is the one the source wrote.
+    /// The identity of a copy (#2552): it differs from its source only inside
+    /// a link and inside the destination of a definition. No line is removed
+    /// and none is added, because a definition is a block: it ends a list,
+    /// parts two blocks of code and opens a list item, and its neighbors
+    /// would meet without it. Each row is a source, the same source with each
+    /// reference link written inline by hand, and the count of destinations
+    /// the copy rewrites. The copy with each new destination put back is the
+    /// second column. The rows are the shapes that three verifies of a copy
+    /// without its definitions found.
     #[test]
-    fn a_removed_definition_leaves_no_run_of_blank_lines() {
-        for (source, expected) in [
+    fn a_copy_differs_from_its_source_in_links_and_destinations_alone() {
+        for (source, inline, rewritten) in [
             // Between two blocks, with a blank line on each side.
-            ("One.\n\n[r]: c.md\n\nTwo [r].", "One.\n\nTwo [r](up/c.md)."),
-            // Two runs of definitions with a blank line between them.
+            (
+                "One.\n\n[r]: c.md\n\nTwo [r].",
+                "One.\n\n[r]: c.md\n\nTwo [r](c.md).",
+                2,
+            ),
+            // Two definitions with a blank line between them.
             (
                 "One [s].\n\n[r]: c.md\n\n[s]: d.md\n\nTwo.",
-                "One [s](up/d.md).\n\nTwo.",
+                "One [s](d.md).\n\n[r]: c.md\n\n[s]: d.md\n\nTwo.",
+                3,
             ),
             // At the start and at the end of the copy.
-            ("[r]: c.md\n\nOne [r].", "One [r](up/c.md)."),
-            ("One [r].\n\n[r]: c.md", "One [r](up/c.md)."),
-            ("[r]: c.md\n\n[s]: d.md", ""),
-            // Under a heading with no blank line, the line alone goes.
-            ("# H\n[r]: c.md\n\nOne [r].", "# H\n\nOne [r](up/c.md)."),
+            ("[r]: c.md\n\nOne [r].", "[r]: c.md\n\nOne [r](c.md).", 2),
+            ("One [r].\n\n[r]: c.md", "One [r](c.md).\n\n[r]: c.md", 2),
+            ("[r]: c.md\n\n[s]: d.md", "[r]: c.md\n\n[s]: d.md", 2),
+            // Under a heading with no blank line.
+            (
+                "# H\n[r]: c.md\n\nOne [r].",
+                "# H\n[r]: c.md\n\nOne [r](c.md).",
+                2,
+            ),
             // CRLF line ends, and a definition indented three spaces.
             (
                 "One.\r\n\r\n   [r]: c.md\r\n\r\nTwo [r].",
-                "One.\r\n\r\nTwo [r](up/c.md).",
+                "One.\r\n\r\n   [r]: c.md\r\n\r\nTwo [r](c.md).",
+                2,
             ),
-            // A title on the line after the destination goes with it.
+            // A title on the line after the destination.
             (
                 "One [r].\n\n[r]: c.md\n  \"T\"\n\nTwo.",
-                "One [r](up/c.md \"T\").\n\nTwo.",
+                "One [r](c.md \"T\").\n\n[r]: c.md\n  \"T\"\n\nTwo.",
+                2,
             ),
-            // A definition in a block quote loses its own bytes alone.
+            // A definition in a block quote.
             (
                 "> One [r].\n>\n> [r]: c.md\n\nTwo.",
-                "> One [r](up/c.md).\n>\n> \n\nTwo.",
+                "> One [r](c.md).\n>\n> [r]: c.md\n\nTwo.",
+                2,
             ),
-            // Two runs with a paragraph between them: the paragraph stays.
+            // Two definitions with a paragraph between them.
             (
                 "[r]: c.md\n\nOne [r] [s].\n\n[s]: d.md",
-                "One [r](up/c.md) [s](up/d.md).",
+                "[r]: c.md\n\nOne [r](c.md) [s](d.md).\n\n[s]: d.md",
+                4,
             ),
-            // A whole line and then a definition in a block quote: the mark
-            // of the quote is not between two lines that go together.
+            // A definition and then one in a block quote on the next line.
             (
                 "One [r] [s].\n\n[r]: c.md\n> [s]: d.md",
-                "One [r](up/c.md) [s](up/d.md).\n\n> ",
+                "One [r](c.md) [s](d.md).\n\n[r]: c.md\n> [s]: d.md",
+                4,
             ),
-            // Between two lists, and between a list and indented code, the
-            // definition ended the list, and a comment that holds nothing
-            // ends it in the copy.
+            // Between two lists, and between a list and indented code: the
+            // definition ends the list, in the copy as in the source.
             (
                 "1. a [r]\n\n[r]: c.md\n\n1. again",
-                "1. a [r](up/c.md)\n\n<!-- -->\n\n1. again",
+                "1. a [r](c.md)\n\n[r]: c.md\n\n1. again",
+                2,
             ),
             (
                 "- a\n  more\n\n[r]: c.md\n[s]: d.md\n\n    code",
-                "- a\n  more\n\n<!-- -->\n\n    code",
+                "- a\n  more\n\n[r]: c.md\n[s]: d.md\n\n    code",
+                2,
             ),
-            ("- a\n\n[r]: c.md\n\n\tcode", "- a\n\n<!-- -->\n\n\tcode"),
-            // Two runs with a blank line between them stand between two
-            // lists as one does, and so does a label defined twice.
+            (
+                "- a\n\n[r]: c.md\n\n\tcode",
+                "- a\n\n[r]: c.md\n\n\tcode",
+                1,
+            ),
+            // Two groups of definitions between two lists, and a label
+            // defined twice: the second definition is rewritten too.
             (
                 "1. one [a]\n\n[a]: c.md\n\n[b]: d.md\n\n1. again",
-                "1. one [a](up/c.md)\n\n<!-- -->\n\n1. again",
+                "1. one [a](c.md)\n\n[a]: c.md\n\n[b]: d.md\n\n1. again",
+                3,
             ),
             (
                 "- one\n\n[a]: c.md\n\n[A]: d.md\n\n    code",
-                "- one\n\n<!-- -->\n\n    code",
+                "- one\n\n[a]: c.md\n\n[A]: d.md\n\n    code",
+                2,
             ),
-            // A definition indented one space is outside the list. So is one
-            // after an item that ends in a line at the left margin.
+            // A definition indented one space, and one after an item that
+            // ends in a line at the left margin.
             (
                 "- one\n\n [a]: c.md\n\n- two",
-                "- one\n\n <!-- -->\n\n- two",
+                "- one\n\n [a]: c.md\n\n- two",
+                1,
             ),
             (
                 "- one\nlazy\n\n[a]: c.md\n\n- two",
-                "- one\nlazy\n\n<!-- -->\n\n- two",
+                "- one\nlazy\n\n[a]: c.md\n\n- two",
+                1,
             ),
-            // A paragraph indented two spaces would be part of the item.
+            // A paragraph indented two spaces after the definition.
             (
                 "- one\n\n[a]: c.md\n\n  para",
-                "- one\n\n<!-- -->\n\n  para",
+                "- one\n\n[a]: c.md\n\n  para",
+                1,
             ),
-            // A list inside a list ends with it.
+            // A list inside a list, and a definition inside an item.
             (
                 "- a\n  - b\n\n[a]: c.md\n\n- c",
-                "- a\n  - b\n\n<!-- -->\n\n- c",
+                "- a\n  - b\n\n[a]: c.md\n\n- c",
+                1,
             ),
-            // A definition inside an item ends a list of that item. The
-            // comment stands at its indent, so the code stays in the item.
             (
                 "- a\n  - b\n\n   [r]: c.md\n\n    code",
-                "- a\n  - b\n\n   <!-- -->\n\n    code",
+                "- a\n  - b\n\n   [r]: c.md\n\n    code",
+                1,
             ),
-            // In a block quote the comment takes the place of the
-            // definition, after the marks of the quote.
+            // Lists in a block quote.
             (
                 "> - one [a]\n>\n> [a]: c.md\n>\n> - two",
-                "> - one [a](up/c.md)\n>\n> <!-- -->\n>\n> - two",
+                "> - one [a](c.md)\n>\n> [a]: c.md\n>\n> - two",
+                2,
             ),
             (
                 "> 1. one\n>\n> [a]: c.md\n>\n> [b]: d.md\n>\n>     code",
-                "> 1. one\n>\n> \n>\n> <!-- -->\n>\n>     code",
+                "> 1. one\n>\n> [a]: c.md\n>\n> [b]: d.md\n>\n>     code",
+                2,
             ),
             (
                 "> - one\n>\n> [a]: c.md\n>\n> Two.",
-                "> - one\n>\n> \n>\n> Two.",
+                "> - one\n>\n> [a]: c.md\n>\n> Two.",
+                1,
             ),
-            // Two groups, the second indented: one comment and not two.
+            // Two groups, the second indented.
             (
                 "- one\n\n[a]: c.md\n\n [b]: d.md\n\n- two",
-                "- one\n\n <!-- -->\n\n- two",
+                "- one\n\n[a]: c.md\n\n [b]: d.md\n\n- two",
+                2,
             ),
             // Three definitions on three lines, and then code.
             (
                 "- a\n\n[r]: c.md\n[s]: d.md\n[t]: e.md\n\n    code",
-                "- a\n\n<!-- -->\n\n    code",
+                "- a\n\n[r]: c.md\n[s]: d.md\n[t]: e.md\n\n    code",
+                3,
             ),
-            // A definition right under code that is part of an item, with no
-            // blank line before it.
+            // A definition right under code that is part of an item.
             (
                 "- a\n\n      code\n[r]: c.md\n\n- b",
-                "- a\n\n      code\n<!-- -->\n\n- b",
+                "- a\n\n      code\n[r]: c.md\n\n- b",
+                1,
             ),
-            // A later definition right under the code that follows: the
-            // first run still decides for the code.
+            // A later definition right under the code that follows.
             (
                 "- one\n\n[a]: c.md\n\n    code\n[b]: d.md",
-                "- one\n\n<!-- -->\n\n    code",
+                "- one\n\n[a]: c.md\n\n    code\n[b]: d.md",
+                2,
             ),
-            // The text above a run is the nearest line that is no
-            // definition: a heading here, and no list.
+            // A heading above the definitions, and a list item right under
+            // an earlier definition.
             (
                 "- x\n\n# H\n[r]: c.md\n\n[s]: d.md\n\n- b",
-                "- x\n\n# H\n\n- b",
+                "- x\n\n# H\n[r]: c.md\n\n[s]: d.md\n\n- b",
+                2,
             ),
-            // And a list item right under an earlier definition is that
-            // text.
             (
                 "[r]: c.md\n- a\n\n[s]: d.md\n\n- b",
-                "- a\n\n<!-- -->\n\n- b",
+                "[r]: c.md\n- a\n\n[s]: d.md\n\n- b",
+                2,
             ),
-            // A definition after the marker of an item in a block quote is
-            // not alone on its line, and no comment takes its place.
+            // A definition after the marker of an item in a block quote.
             (
                 "> - one\n> - [a]: c.md\n>\n> 1. two",
-                "> - one\n> - \n>\n> 1. two",
+                "> - one\n> - [a]: c.md\n>\n> 1. two",
+                1,
             ),
-            // An indented paragraph above is no list.
-            ("  One.\n\n[r]: c.md\n\n- b", "  One.\n\n- b"),
+            // An indented paragraph above, CRLF between two lists, and a
+            // definition inside an item of the list.
+            (
+                "  One.\n\n[r]: c.md\n\n- b",
+                "  One.\n\n[r]: c.md\n\n- b",
+                1,
+            ),
             (
                 "- a\r\n\r\n[r]: c.md\r\n\r\n- b",
-                "- a\r\n\r\n<!-- -->\r\n\r\n- b",
+                "- a\r\n\r\n[r]: c.md\r\n\r\n- b",
+                1,
             ),
-            // A definition inside an item of the list ends nothing, and a
-            // paragraph before the definition is no list.
-            ("- a\n\n  [r]: c.md\n\n- b", "- a\n\n- b"),
-            ("One.\n\n[r]: c.md\n\n- b", "One.\n\n- b"),
-            ("- a\n\n[r]: c.md\n\nTwo.", "- a\n\nTwo."),
+            ("- a\n\n  [r]: c.md\n\n- b", "- a\n\n  [r]: c.md\n\n- b", 1),
+            ("One.\n\n[r]: c.md\n\n- b", "One.\n\n[r]: c.md\n\n- b", 1),
+            ("- a\n\n[r]: c.md\n\nTwo.", "- a\n\n[r]: c.md\n\nTwo.", 1),
             // A line in a fence is code and not a definition.
-            ("One.\n\n```\n[r]: c.md\n```", "One.\n\n```\n[r]: c.md\n```"),
+            (
+                "One.\n\n```\n[r]: c.md\n```",
+                "One.\n\n```\n[r]: c.md\n```",
+                0,
+            ),
+            // A list item that opens with a definition keeps the rest of
+            // its content, and two blocks of indented code stay two.
+            (
+                "1. [a]: c.md\n\n   first [x][a]\n\n2. second",
+                "1. [a]: c.md\n\n   first [x](c.md)\n\n2. second",
+                2,
+            ),
+            (
+                "    c1\n\n[b]: c.md\n\n    c2",
+                "    c1\n\n[b]: c.md\n\n    c2",
+                1,
+            ),
+            // A line that the source reads as text is not a definition,
+            // though a parse without the definition above it reads it as
+            // one: with a label nothing defines, and with a label that is
+            // defined, where it is a link and the text after it.
+            (
+                "[a]: c.md\n    foo [x][a]\n[b]: y.md",
+                "[a]: c.md\n    foo [x](c.md)\n[b]: y.md",
+                2,
+            ),
+            (
+                "[a]: c.md\n    foo\n[a]: y.md",
+                "[a]: c.md\n    foo\n[a](c.md): y.md",
+                2,
+            ),
         ] {
+            let (text, left) = copied(source, source);
+            assert_eq!(left, Vec::<String>::new(), "{source:?}");
             assert_eq!(
-                copied(source, source),
-                (expected.to_string(), Vec::new()),
-                "{source:?}"
+                text.matches("up/").count(),
+                rewritten,
+                "{source:?}\n{text:?}"
+            );
+            assert_eq!(text.replace("up/", ""), inline, "{source:?}");
+            assert_eq!(
+                text.lines().count(),
+                source.lines().count(),
+                "no line is removed and none is added: {source:?}"
             );
         }
     }
 
-    /// A definition outside the copied part is not removed from it and is not
-    /// in it, and its title still travels to each link.
+    /// A definition outside the copied part is not in the copy and is not
+    /// rewritten, and its title still travels to each link.
     #[test]
-    fn a_copy_of_a_part_reads_a_definition_outside_it_and_removes_none() {
+    fn a_copy_of_a_part_reads_a_definition_outside_it_and_rewrites_none() {
         let source = "ONE [a][r] [x][web] END\n\n[r]: c.md \"T\"\n[web]: /abs.md\n";
         let part = &source[..source.find(" END").expect("the end is there")];
         assert_eq!(
@@ -1448,10 +1291,11 @@ mod tests {
 
     /// A copy of a part of a body that opens after front matter: every offset
     /// of the parse counts from the start of the file, and the part does not
-    /// open the body.
+    /// open the body. The definition inside the part is rewritten where it
+    /// stands, and the one after the part is not in the copy.
     #[test]
     fn a_copy_counts_its_ranges_from_where_the_body_and_the_part_open() {
-        let file = "---\nid: X\n---\n\n# One\n\n[k][r]\n\n# Two\n\nSee [a][r] and [s].\n\n[s]: d.md 'S'\n\nEnd.\n\n[r]: c.md \"T\"\n";
+        let file = "---\nid: X\n---\n\n# One\n\n[k][r]\n\n[early]: e.md\n\n# Two\n\nSee [a][r] and [s].\n\n[s]: d.md 'S'\n\nEnd.\n\n[r]: c.md \"T\"\n";
         let opens = file.find("# One").expect("the body opens");
         let source = &file[opens..];
         let body = crate::body::scan(file, source, opens);
@@ -1464,16 +1308,16 @@ mod tests {
         assert_eq!(
             (text.as_str(), left.len()),
             (
-                "# Two\n\nSee [a](up/c.md \"T\") and [s](up/d.md 'S').\n\nEnd.",
+                "# Two\n\nSee [a](up/c.md \"T\") and [s](up/d.md 'S').\n\n[s]: up/d.md 'S'\n\nEnd.",
                 0
             )
         );
     }
 
     /// A text with a definition and no link is not empty, because the
-    /// definition is removed, and a text with neither is.
+    /// definition is rewritten, and a text with neither is.
     #[test]
-    fn links_are_empty_where_nothing_is_rewritten_or_removed() {
+    fn links_are_empty_where_nothing_is_rewritten() {
         let read = |source: &str| {
             let body = crate::body::scan(source, source, 0);
             Links::copied(&body, source, 0, 0..source.len()).expect("a range of the source")
@@ -1484,38 +1328,51 @@ mod tests {
         assert!(!read("<a href=\"c.md\">a</a>").is_empty());
     }
 
-    /// A caller that put bytes before the text moves each link and each
-    /// removed definition with it.
+    /// A caller that put bytes into the text moves each link and each
+    /// definition with them. Bytes put at the start of the line after a
+    /// definition are not part of it.
     #[test]
-    fn a_moved_copy_removes_the_definition_where_it_now_stands() {
-        let source = "One [r].\n\n[r]: c.md\n\nTwo [r].";
+    fn a_moved_copy_rewrites_the_definition_where_it_now_stands() {
+        let source = "One [r].\n\n[r]: c.md\nTwo [r].";
         let body = crate::body::scan(source, source, 0);
+        let two = source.find("Two").expect("the last line");
         let links = Links::copied(&body, source, 0, 0..source.len())
             .expect("a range of the source")
-            .moved(|at| at + 3);
-        let (text, left) = links.rewritten(&format!(">> {source}"), false, |written| {
-            Reach::At(format!("up/{written}"))
-        });
+            .moved(|at| match at < two {
+                true => at + 3,
+                false => at + 3 + "[r]: x.md ".len(),
+            });
+        let text = format!(">> {}[r]: x.md {}", &source[..two], &source[two..]);
+        let (text, left) =
+            links.rewritten(&text, false, |written| Reach::At(format!("up/{written}")));
         assert_eq!(
             (text.as_str(), left.len()),
-            (">> One [r](up/c.md).\n\nTwo [r](up/c.md).", 0)
+            (
+                ">> One [r](up/c.md).\n\n[r]: up/c.md\n[r]: x.md Two [r](up/c.md).",
+                0
+            )
         );
     }
 
-    /// A second definition of a label goes with the first (#2552), whatever
-    /// the case of its label. Left in a copy, it would be the first definition
-    /// of that label in the file the copy lands in.
+    /// A second definition of a label is rewritten as the first is (#2552),
+    /// whatever the case of its label. A copy of one section can hold the
+    /// second without the first, and it is then the definition in force in
+    /// the file the copy lands in. The link of the section is inline, with
+    /// the destination of the first.
     #[test]
-    fn each_definition_of_one_label_is_removed_from_a_copy() {
+    fn each_definition_of_one_label_is_rewritten_in_a_copy() {
         for (source, expected) in [
-            ("One [r].\n\n[r]: c.md\n\n[r]: d.md", "One [r](up/c.md)."),
+            (
+                "One [r].\n\n[r]: c.md\n\n[r]: d.md",
+                "One [r](up/c.md).\n\n[r]: up/c.md\n\n[r]: up/d.md",
+            ),
             (
                 "One [r].\n\n[r]: c.md\n[R]: d.md\n[r]: e.md\n\nTwo.",
-                "One [r](up/c.md).\n\nTwo.",
+                "One [r](up/c.md).\n\n[r]: up/c.md\n[R]: up/d.md\n[r]: up/e.md\n\nTwo.",
             ),
             (
                 "[R]: d.md\n\nOne [r].\n\n> [r]: c.md\n\nTwo.",
-                "One [r](up/d.md).\n\n> \n\nTwo.",
+                "[R]: up/d.md\n\nOne [r](up/d.md).\n\n> [r]: up/c.md\n\nTwo.",
             ),
         ] {
             assert_eq!(
@@ -1524,16 +1381,63 @@ mod tests {
                 "{source:?}"
             );
         }
+        let source = "# A\n\n[r]: c.md\n\n# B\n\nSee [r].\n\n[r]: d.md\n";
+        let part = &source[source.find("# B").expect("the section")..source.len() - 1];
+        assert_eq!(
+            copied(source, part),
+            (
+                "# B\n\nSee [r](up/c.md).\n\n[r]: up/d.md".to_string(),
+                Vec::new()
+            )
+        );
     }
 
-    /// A label defined twenty times leaves no definition in a copy: the
-    /// scan reads on until a parse reports none.
+    /// A label defined twenty times has each definition rewritten: the
+    /// reader of definitions parses on until a parse adds none.
     #[test]
-    fn a_label_defined_twenty_times_leaves_no_definition() {
-        let source = format!("One [r].\n\n{}\nTwo.", "[r]: c.md\n\n".repeat(20));
+    fn a_label_defined_twenty_times_has_each_definition_rewritten() {
+        let source = format!("One [r].\n\n{}Two.", "[r]: c.md\n\n".repeat(20));
         assert_eq!(
             copied(&source, &source),
-            ("One [r](up/c.md).\n\nTwo.".to_string(), Vec::new())
+            (
+                format!("One [r](up/c.md).\n\n{}Two.", "[r]: up/c.md\n\n".repeat(20)),
+                Vec::new()
+            )
+        );
+    }
+
+    /// A definition whose destination token does not read back as the
+    /// destination the parse read is left as written and named: one in a
+    /// block quote with its destination on the next line, where the token
+    /// after the label is the mark of the quote. So is a definition whose
+    /// destination the caller leaves. Neither is dropped, and the link of
+    /// each is still written inline.
+    #[test]
+    fn a_definition_the_copy_cannot_rewrite_is_left_as_written_and_named() {
+        let source = "> [a]:\n> c.md\n\nOne [x][a].";
+        assert_eq!(
+            copied(source, source),
+            (
+                "> [a]:\n> c.md\n\nOne [x](up/c.md).".to_string(),
+                vec!["[a]:".to_string()]
+            )
+        );
+        let source = "One [x][a].\n\n[a]: c.md \"T\"";
+        let body = crate::body::scan(source, source, 0);
+        let links =
+            Links::copied(&body, source, 0, 0..source.len()).expect("a range of the source");
+        let (text, left) = links.rewritten(source, false, |_| Reach::Left);
+        assert_eq!(text, "One [x](c.md \"T\").\n\n[a]: c.md \"T\"");
+        let named: Vec<(usize, &str, Option<&str>)> = left
+            .iter()
+            .map(|left| (left.at, left.shown.as_str(), left.destination.as_deref()))
+            .collect();
+        assert_eq!(
+            named,
+            vec![
+                (4, "[x][a]", Some("c.md")),
+                (13, "[a]: c.md \"T\"", Some("c.md"))
+            ]
         );
     }
 

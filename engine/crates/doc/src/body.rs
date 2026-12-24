@@ -337,28 +337,6 @@ pub struct Link {
 pub struct Body {
     pub blocks: Vec<Block>,
     pub links: Vec<Link>,
-    /// What a writer that copies a stretch of the body reads besides its
-    /// blocks and links (#2552). It is boxed so that a document stays the
-    /// size it was: two rules of the linter bound the size of an enum variant
-    /// that holds one.
-    pub spans: Box<Spans>,
-}
-
-/// The reference definitions and the lists of a [`Body`], by span.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Spans {
-    /// Each reference definition the parse read, in the order they stand,
-    /// whether a link uses it or not. A writer that copies a stretch of the
-    /// body without its definitions removes these ranges (#2552). A second
-    /// definition of a label that is already defined is in the list too.
-    /// CommonMark takes the first and no link uses the second, and it is
-    /// still a line that defines a label for any file it is copied into.
-    pub definitions: Vec<Span>,
-    /// Each list, from its first item to the end of its last, a list inside
-    /// another one included. A definition outside every list ends the list
-    /// before it, and a writer that removes the definition has to know that
-    /// (#2552).
-    pub lists: Vec<Span>,
 }
 
 impl Body {
@@ -400,24 +378,61 @@ fn options() -> Options {
     Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH
 }
 
-/// The range of each reference definition of `text`, in the order they stand,
-/// where `first` holds the ranges that one parse of it reports.
+/// A reference definition of a body text, as [`definitions`] reads it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Defined {
+    /// Its bytes in the body text.
+    pub range: std::ops::Range<usize>,
+    /// Its label, as the parse wrote it.
+    pub label: String,
+    /// Its destination, as the parse read it.
+    pub destination: String,
+}
+
+/// Each reference definition of `body`, in the order they stand, for a writer
+/// that copies a stretch of the body and rewrites the destination of each
+/// definition in it (#2552). The scan does not call it, so a verb that copies
+/// nothing pays for no parse but its own.
+///
+/// `body` is the text [`scan`] was given, and the fence repair of the scan is
+/// applied here too, so each range is one the scan would report.
 ///
 /// A parse reports one definition for each label, the first, and reads past
-/// any later definition of that label without a word. So this parses the
-/// text again with each known definition written as spaces: the next
-/// definition of each label is then the first, and the parse reports it. It
-/// stops at the parse that reports none. A text with no definition is not
-/// parsed again, and a text with definitions and no repeat is parsed once
-/// more. Each round finds a definition or ends, so a label defined twenty
-/// times costs twenty parses, and no text runs without end.
-fn every_definition(
-    text: &str,
-    first: impl Iterator<Item = std::ops::Range<usize>>,
-) -> Vec<std::ops::Range<usize>> {
-    let mut all: Vec<std::ops::Range<usize>> = first.collect();
-    let mut found = all.clone();
-    let mut bytes = text.as_bytes().to_vec();
+/// any later definition of that label without a word. A copy of one section
+/// can hold the later one alone, and it is then the definition in force in
+/// the file the copy lands in. So this parses the text again with each known
+/// definition written as spaces: the next definition of each label is then
+/// the first, and the parse reports it. It stops at the parse that adds none.
+/// A text with no definition is parsed once, and a label defined twenty times
+/// costs twenty parses.
+///
+/// A later parse reads a text that the source does not hold, so it can read
+/// as a definition a line that the source reads as text. Two tests refuse
+/// such a line. Its label must be one the first parse reported, compared as
+/// that parse compares labels. And it must stand where the first parse read
+/// no text, no code and no HTML.
+pub fn definitions(body: &str) -> Vec<Defined> {
+    let mended = fences_mended(body);
+    let mut parser = Parser::new_ext(&mended, options()).into_offset_iter();
+    let mut read: Vec<std::ops::Range<usize>> = Vec::new();
+    for (event, range) in parser.by_ref() {
+        if !matches!(event, Event::Start(_) | Event::End(_)) {
+            read.push(range);
+        }
+    }
+    let known = parser.reference_definitions();
+    let defined = |label: &str, range: &std::ops::Range<usize>, destination: &str| Defined {
+        range: range.clone(),
+        label: label.to_string(),
+        destination: destination.to_string(),
+    };
+    let mut all: Vec<Defined> = known
+        .iter()
+        .map(|(label, definition)| defined(label, &definition.span, &definition.dest))
+        .collect();
+    let mut bytes = mended.as_bytes().to_vec();
+    let mut found: Vec<std::ops::Range<usize>> =
+        all.iter().map(|known| known.range.clone()).collect();
     while !found.is_empty() {
         for range in &found {
             for byte in bytes.get_mut(range.clone()).into_iter().flatten() {
@@ -430,15 +445,21 @@ fn every_definition(
         let Ok(blanked) = std::str::from_utf8(&bytes) else {
             break;
         };
-        found = Parser::new_ext(blanked, options())
+        let later: Vec<Defined> = Parser::new_ext(blanked, options())
             .reference_definitions()
             .iter()
-            .map(|(_, definition)| definition.span.clone())
-            .filter(|range| !all.contains(range))
+            .filter(|(label, definition)| {
+                known.get(label).is_some()
+                    && !read.iter().any(|text| {
+                        text.start < definition.span.end && definition.span.start < text.end
+                    })
+            })
+            .map(|(label, definition)| defined(label, &definition.span, &definition.dest))
             .collect();
-        all.extend(found.iter().cloned());
+        found = later.iter().map(|later| later.range.clone()).collect();
+        all.extend(later);
     }
-    all.sort_by_key(|range| range.start);
+    all.sort_by_key(|defined| defined.range.start);
     all
 }
 
@@ -563,11 +584,6 @@ pub fn scan(source: &str, body: &str, offset: usize) -> Body {
             .find(|(known, _)| *known == label)
             .map(|(_, range)| span_of(range.clone()))
     };
-    out.spans.definitions =
-        every_definition(&mended, definitions.iter().map(|(_, range)| range.clone()))
-            .into_iter()
-            .map(span_of)
-            .collect();
     for (event, range) in parser {
         match event {
             Event::Start(tag) => match tag {
@@ -581,7 +597,6 @@ pub fn scan(source: &str, body: &str, offset: usize) -> Body {
                     quote_depth,
                 )),
                 Tag::Item => open.push(block(BlockKind::Item, span_of(range), quote_depth)),
-                Tag::List(_) => out.spans.lists.push(span_of(range)),
                 Tag::TableCell => {
                     open.push(block(BlockKind::TableCell, span_of(range), quote_depth));
                 }

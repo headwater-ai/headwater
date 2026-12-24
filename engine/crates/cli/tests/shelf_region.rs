@@ -856,22 +856,14 @@ fn a_region_takes_the_line_end_of_its_opening_marker_line() {
     }
 }
 
-/// The decisive case of #2552, second half: no reference definition of a
-/// source is left in a copy. Each reference link is written inline with the
-/// title of its definition, and its path counts from the authored file, which
-/// is not the path the source wrote.
+/// Each reference link of a copy is written inline with the title of its
+/// definition, and its path counts from the authored file, which is not the
+/// path the source wrote. Each definition stays where the source wrote it,
+/// and a relative destination in one counts from the authored file too.
 #[test]
-fn a_reference_definition_is_not_copied_and_its_links_are_inline() {
+fn a_reference_definition_stays_in_a_copy_and_its_links_are_inline() {
     let (root, _, filled) = referenced("definitions", "\n");
     let region = region_of(&filled);
-    for label in ["[r]:", "[x]:"] {
-        assert!(
-            !region
-                .lines()
-                .any(|line| line.trim_start().starts_with(label)),
-            "no line of the region defines `{label}`\n{region}"
-        );
-    }
     for link in [
         "[the pump note](../requirements/notes/pump.md \"T\")",
         "[r](../requirements/notes/pump.md \"T\")",
@@ -879,16 +871,19 @@ fn a_reference_definition_is_not_copied_and_its_links_are_inline() {
     ] {
         assert!(region.contains(link), "{link}\n{region}");
     }
-    // Where the definition block stood there is one blank line and not two.
+    // The two definitions stand between the paragraph and the heading, as
+    // the source wrote them, and no line of the region reads `notes/pump.md`
+    // from the folder of the source.
     assert!(
         region.contains(
-            "and [the RFC](https://www.rfc-editor.org/rfc/rfc9110).\n\n###### Rationale\n"
+            "and [the RFC](https://www.rfc-editor.org/rfc/rfc9110).\n\n[r]: ../requirements/notes/pump.md \"T\"\n[x]: https://www.rfc-editor.org/rfc/rfc9110\n\n###### Rationale\n"
         ),
         "{region}"
     );
-    assert!(
-        !region.contains("\n\n\n"),
-        "no run of blank lines\n{region:?}"
+    assert_eq!(
+        region.matches("notes/pump.md").count(),
+        region.matches("../requirements/notes/pump.md").count(),
+        "{region}"
     );
 
     let held = root.run(&["generate", "--check"]);
@@ -924,7 +919,8 @@ fn a_reference_definition_is_not_copied_and_its_links_are_inline() {
 }
 
 /// Two bodies that each define one label land in one file. Each entry links
-/// its own destination, because no definition is left for the two to share.
+/// its own destination, because every link of a copy is inline and reads no
+/// definition. Each entry keeps its own definition, rewritten.
 #[test]
 fn two_bodies_that_define_one_label_each_link_their_own_destination() {
     let root = root("one-label", &empty(), true, "");
@@ -942,8 +938,16 @@ fn two_bodies_that_define_one_label_each_link_their_own_destination() {
     assert_eq!(generated.code, Some(0), "{}", text(&generated));
     let filled = read(&root, SPEC);
     let region = region_of(&filled);
-    assert!(
-        !region.lines().any(|line| line.starts_with("[1]:")),
+    let defined: Vec<&str> = region
+        .lines()
+        .filter(|line| line.starts_with("[1]:"))
+        .collect();
+    assert_eq!(
+        defined,
+        [
+            "[1]: ../requirements/0002-the-widget-stops-at-low-level.md",
+            "[1]: ../requirements/0001-the-widget-starts-on-demand.md"
+        ],
         "{region}"
     );
     let second = region
@@ -961,22 +965,16 @@ fn two_bodies_that_define_one_label_each_link_their_own_destination() {
 }
 
 /// A reference link in a row of a table keeps its row where the title of its
-/// definition holds a `|` or runs over two lines, and a label that the body
-/// defines twice leaves neither definition in the region. Left there, the
-/// second would make a link of the author's own `[r]` outside the region.
+/// definition holds a `|` or runs over two lines. Each definition stays as
+/// the source wrote it but for its destination, the second definition of a
+/// label and the title over two lines included.
 #[test]
-fn a_reference_link_in_a_table_keeps_its_row_and_a_repeated_label_leaves_no_definition() {
+fn a_reference_link_in_a_table_keeps_its_row_and_each_definition_is_rewritten() {
     let extra = "\n\n| A | B |\n|---|---|\n| [x][r] | two |\n| [y][s] | four |\n\n[r]: notes/pump.md \"Pump | Docs\"\n[R]: ./other.md\n[s]: notes/pump.md\n  \"Pump\n  docs\"";
     let root = root("table", &empty(), true, extra);
     std::fs::create_dir_all(root.at.join(NOTE).parent().expect("it has a parent"))
         .expect("the directory is made");
     write(&root, NOTE, "# The pump\n\nA note.\n");
-    // The author's own text names the label and defines nothing.
-    let authored = read(&root, SPEC).replace(
-        "The widget is a small pump.",
-        "The widget [r] is a small pump.",
-    );
-    write(&root, SPEC, &authored);
     let generated = root.run(&["generate"]);
     assert_eq!(generated.code, Some(0), "{}", text(&generated));
     let filled = read(&root, SPEC);
@@ -987,19 +985,11 @@ fn a_reference_link_in_a_table_keeps_its_row_and_a_repeated_label_leaves_no_defi
     ] {
         assert!(region.contains(row), "{row}\n{region}");
     }
-    for label in ["[r]:", "[R]:", "[s]:"] {
-        assert!(
-            !region
-                .lines()
-                .any(|line| line.trim_start().starts_with(label)),
-            "no line of the region defines `{label}`\n{region}"
-        );
-    }
-    assert!(!region.contains("other.md"), "{region}");
-    assert_eq!(
-        outside(&filled),
-        outside(&authored),
-        "the author's `[r]` is as written"
+    assert!(
+        region.contains(
+            "| four |\n\n[r]: ../requirements/notes/pump.md \"Pump | Docs\"\n[R]: ../requirements/other.md\n[s]: ../requirements/notes/pump.md\n  \"Pump\n  docs\"\n\n###### Rationale\n"
+        ),
+        "{region}"
     );
     let held = root.run(&["generate", "--check"]);
     assert_eq!(held.code, Some(0), "{}", text(&held));
