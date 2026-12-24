@@ -409,15 +409,16 @@ pub struct Defined {
 /// A later parse reads a text that the source does not hold, so it can read
 /// as a definition a line that the source reads as text. Two tests refuse
 /// such a line. Its label must be one the first parse reported, compared as
-/// that parse compares labels. And it must stand where the first parse read
-/// no text, no code and no HTML.
+/// that parse compares labels. And no text, code or HTML that the first
+/// parse read may start inside it.
 pub fn definitions(body: &str) -> Vec<Defined> {
     let mended = fences_mended(body);
     let mut parser = Parser::new_ext(&mended, options()).into_offset_iter();
-    let mut read: Vec<std::ops::Range<usize>> = Vec::new();
+    // Where each piece of text, code and HTML of the first parse starts.
+    let mut read: Vec<usize> = Vec::new();
     for (event, range) in parser.by_ref() {
         if !matches!(event, Event::Start(_) | Event::End(_)) {
-            read.push(range);
+            read.push(range.start);
         }
     }
     let known = parser.reference_definitions();
@@ -450,9 +451,7 @@ pub fn definitions(body: &str) -> Vec<Defined> {
             .iter()
             .filter(|(label, definition)| {
                 known.get(label).is_some()
-                    && !read.iter().any(|text| {
-                        text.start < definition.span.end && definition.span.start < text.end
-                    })
+                    && !read.iter().any(|text| definition.span.contains(text))
             })
             .map(|(label, definition)| defined(label, &definition.span, &definition.dest))
             .collect();

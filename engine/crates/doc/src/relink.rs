@@ -344,19 +344,14 @@ impl Links {
                     Err(tag) => Err(range(tag)),
                 })
                 .collect(),
-            // A definition can end where the next line starts, and an edit
-            // that puts bytes at the start of that line is not part of it.
-            // So its end is one past where its last byte moves.
+            // A definition can end where the next line starts, so bytes
+            // that a caller put at the start of that line can fall inside its
+            // moved range. The rewrite reads the destination from the start
+            // of the definition, and those bytes do not reach it.
             definitions: self
                 .definitions
                 .iter()
-                .map(|(at, destination)| {
-                    let moved = match at.is_empty() {
-                        true => range(at),
-                        false => to(at.start)..to(at.end - 1) + 1,
-                    };
-                    (moved, destination.clone())
-                })
+                .map(|(at, destination)| (range(at), destination.clone()))
                 .collect(),
         }
     }
@@ -1254,6 +1249,25 @@ mod tests {
                 "[a]: c.md\n    foo\n[a](c.md): y.md",
                 2,
             ),
+            // A fence that a tab follows closes, as the scan reads it, so
+            // the definition after it is one.
+            (
+                "```\ncode\n```\t\n\n[r]: c.md\n\nText [r].",
+                "```\ncode\n```\t\n\n[r]: c.md\n\nText [r](c.md).",
+                2,
+            ),
+            // A second definition of a label is one where text starts right
+            // after it, and where code ends right before it.
+            (
+                "[r]: c.md\n[r]: d.md\nText [r].",
+                "[r]: c.md\n[r]: d.md\nText [r](c.md).",
+                3,
+            ),
+            (
+                "[r]: c.md\n\n    code\n[r]: d.md\nText.",
+                "[r]: c.md\n\n    code\n[r]: d.md\nText.",
+                2,
+            ),
         ] {
             let (text, left) = copied(source, source);
             assert_eq!(left, Vec::<String>::new(), "{source:?}");
@@ -1292,10 +1306,11 @@ mod tests {
     /// A copy of a part of a body that opens after front matter: every offset
     /// of the parse counts from the start of the file, and the part does not
     /// open the body. The definition inside the part is rewritten where it
-    /// stands, and the one after the part is not in the copy.
+    /// stands, the one after the part is not in the copy, and the link in a
+    /// cell of the table is read as one.
     #[test]
     fn a_copy_counts_its_ranges_from_where_the_body_and_the_part_open() {
-        let file = "---\nid: X\n---\n\n# One\n\n[k][r]\n\n[early]: e.md\n\n# Two\n\nSee [a][r] and [s].\n\n[s]: d.md 'S'\n\nEnd.\n\n[r]: c.md \"T\"\n";
+        let file = "---\nid: X\n---\n\n# One\n\n[k][r]\n\n[early]: e.md\n\n# Two\n\nSee [a][r] and [s].\n\n| A |\n|---|\n| [c][p] |\n\n[s]: d.md 'S'\n\nEnd.\n\n[r]: c.md \"T\"\n[p]: f.md \"P | D\"\n";
         let opens = file.find("# One").expect("the body opens");
         let source = &file[opens..];
         let body = crate::body::scan(file, source, opens);
@@ -1308,7 +1323,7 @@ mod tests {
         assert_eq!(
             (text.as_str(), left.len()),
             (
-                "# Two\n\nSee [a](up/c.md \"T\") and [s](up/d.md 'S').\n\n[s]: up/d.md 'S'\n\nEnd.",
+                "# Two\n\nSee [a](up/c.md \"T\") and [s](up/d.md 'S').\n\n| A |\n|---|\n| [c](up/f.md \"P \\| D\") |\n\n[s]: up/d.md 'S'\n\nEnd.",
                 0
             )
         );
