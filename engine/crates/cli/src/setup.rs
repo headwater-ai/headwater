@@ -5,7 +5,7 @@
 //! # The edits
 //!
 //! `vendor --expect` writes the digest the caller supplied into the declaration
-//! where none is declared (#1063). Where the declaration names the package it
+//! where none is declared, after the install (#1063). Where the declaration names the package it
 //! just installed at the placeholder version `0.0.0`, it also writes the
 //! installed version over that value (#2391). It touches no other version. The
 //! digest already fixes the version, so this asks for no new trust.
