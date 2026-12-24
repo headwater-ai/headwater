@@ -428,7 +428,7 @@ fn agent_passive(text: &str) -> Option<String> {
 }
 
 fn is_adverb(word: &str) -> bool {
-    word.len() > 3 && word.ends_with("ly") && word.chars().all(|c| c.is_ascii_lowercase())
+    word.ends_with("ly") && word.chars().all(|c| c.is_ascii_lowercase())
 }
 
 fn is_participle(word: &str) -> bool {
@@ -1087,6 +1087,8 @@ mod tests {
             // An adjective in `un-` and a word in `-ed` that is no participle.
             ("The page is unchanged by the merge.\n", None),
             ("The limit is indeed by the door.\n", None),
+            // A word of three letters in `-ed` is no participle of this shape.
+            ("The lamp is red by the door.\n", None),
             ("The cost is low by the standard of the trial.\n", None),
         ] {
             assert_eq!(passive(source).as_deref(), expected, "`{source}`");
