@@ -252,6 +252,147 @@ mod tests {
         assert_eq!(why(&refused), [Why::NoPackage]);
     }
 
+    fn outside(path: &str) -> Census {
+        Census {
+            marked_outside: vec![headwater_census::harness::MarkedOutside {
+                path: path.to_string(),
+                projection: Some("agent_rules".to_string()),
+            }],
+            ..census()
+        }
+    }
+
+    fn inside(path: &str) -> Census {
+        Census {
+            rows: vec![headwater_census::census::Row {
+                path: path.to_string(),
+                outcome: Outcome::Generated {
+                    projection: Some("shelf_index".to_string()),
+                    kind: None,
+                    derivation: None,
+                },
+                document: None,
+                digest: None,
+                resolved: None,
+            }],
+            ..census()
+        }
+    }
+
+    /// A marked file at the stated path is accepted, with the kind its marker
+    /// names, whether the census read it outside the corpus root or as a row.
+    /// An output at another path does not refuse it.
+    #[test]
+    fn a_marked_file_at_the_stated_path_is_accepted_with_its_kind() {
+        let elsewhere = [Output {
+            path: "docs/other.md".to_string(),
+            kind: Kind::ShelfIndex,
+            bytes: String::new(),
+            committed: true,
+            declared: None,
+        }];
+        for (census, kind) in [
+            (outside(PATH), "agent_rules"),
+            (inside(PATH), "shelf_index"),
+        ] {
+            let (accepted, refused) = held(&census, &entry(true), &elsewhere, &[], &[]);
+            assert_eq!(refused, []);
+            assert_eq!(
+                accepted,
+                [Accepted {
+                    path: PATH.to_string(),
+                    by: "acme/hub".to_string(),
+                    kind: Some(kind.to_string()),
+                }]
+            );
+            let line = accepted[0].line();
+            assert!(
+                line.contains(&format!("`{kind}` generated-file marker"))
+                    && line.contains("states that `acme/hub` wrote it")
+                    && line.contains("did not write this file"),
+                "{line}"
+            );
+        }
+    }
+
+    /// A marked file at another path does not bear out the entry.
+    #[test]
+    fn a_marked_file_at_another_path_is_not_the_stated_file() {
+        for census in [outside("docs/other.md"), inside("docs/other.md")] {
+            let (accepted, refused) = held(&census, &entry(true), &[], &[], &[]);
+            assert_eq!(accepted, []);
+            assert_eq!(why(&refused), [Why::NoMarkedFile]);
+        }
+    }
+
+    /// An output of the plan at the stated path refuses the entry, although a
+    /// marked file is there.
+    #[test]
+    fn a_path_that_the_plan_writes_is_refused_as_declared() {
+        let written = [Output {
+            path: PATH.to_string(),
+            kind: Kind::AgentRules,
+            bytes: String::new(),
+            committed: true,
+            declared: None,
+        }];
+        let (accepted, refused) = held(&outside(PATH), &entry(true), &written, &[], &[]);
+        assert_eq!(accepted, []);
+        assert_eq!(why(&refused), [Why::Declared("agent_rules".to_string())]);
+    }
+
+    /// The orphan rule leaves out the accepted path and no other path.
+    #[test]
+    fn an_accepted_path_is_not_an_orphan_and_every_other_marked_file_is() {
+        let other = ".github/instructions/other.instructions.md";
+        let mut census = outside(PATH);
+        census.marked_outside.extend(outside(other).marked_outside);
+        let (accepted, _) = held(&census, &entry(true), &[], &[], &[]);
+        let paths = |accepted: &[Accepted]| -> Vec<String> {
+            crate::orphaned(&census, &[], &[], &[], accepted)
+                .into_iter()
+                .map(|one| one.path)
+                .collect()
+        };
+        assert_eq!(paths(&accepted), [other]);
+        assert_eq!(paths(&[]), [PATH, other]);
+    }
+
+    /// The entries reach the plan through the builder, and the report of a
+    /// run carries what the plan held.
+    #[test]
+    fn the_builder_keeps_the_entries_and_a_report_carries_both_lists() {
+        let projections = crate::Projections::default().with_delivered(entry(true));
+        assert_eq!(projections.delivered, entry(true));
+
+        let (accepted, _) = held(&outside(PATH), &entry(true), &[], &[], &[]);
+        let (_, refused) = held(&census(), &entry(false), &[], &[], &[]);
+        let root = std::env::temp_dir().join(format!(
+            "headwater-generate-delivered-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&root).expect("the tree is made");
+        let report = crate::check(
+            &root,
+            &crate::Plan {
+                delivered: accepted.clone(),
+                ..Default::default()
+            },
+        );
+        assert_eq!(report.delivered, accepted);
+        assert!(!report.has_errors() && !report.refuses_before_writing());
+        let report = crate::check(
+            &root,
+            &crate::Plan {
+                misdelivered: refused.clone(),
+                ..Default::default()
+            },
+        );
+        assert_eq!(report.misdelivered, refused);
+        assert!(report.has_errors() && report.refuses_before_writing());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// With nothing at the path, and no declaration that names it, the entry
     /// is refused for the file.
     #[test]

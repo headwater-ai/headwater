@@ -127,3 +127,97 @@ fn member(entry: &Mapping, key: &str) -> Result<String, String> {
         _ => Err(format!("has a `{key}` that is not one line of text")),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn read(source: &str) -> Result<Vec<Delivered>, String> {
+        let loaded = headwater_yaml::load(source).expect("the declaration loads");
+        stated(loaded.value.as_map().expect("a mapping"))
+    }
+
+    #[test]
+    fn a_declaration_with_no_block_states_no_entry() {
+        assert_eq!(read("corpus:\n  root: docs\n"), Ok(Vec::new()));
+    }
+
+    #[test]
+    fn each_entry_is_read_in_the_order_written_and_none_is_installed_yet() {
+        let entries = read(
+            "delivered:\n  - path: .github/instructions/a.instructions.md\n    by: acme/hub\n  - by: acme/other\n    path: docs/b.md\n",
+        )
+        .expect("the block reads");
+        let read: Vec<(&str, &str, bool)> = entries
+            .iter()
+            .map(|one| (one.path.as_str(), one.by.as_str(), one.installed))
+            .collect();
+        assert_eq!(
+            read,
+            [
+                (".github/instructions/a.instructions.md", "acme/hub", false),
+                ("docs/b.md", "acme/other", false),
+            ]
+        );
+    }
+
+    #[test]
+    fn every_other_form_is_refused_and_the_sentence_names_the_entry() {
+        let forms = [
+            ("delivered: true\n", "this value is not a list"),
+            ("delivered: {path: a.md, by: acme/hub}\n", "not a list"),
+            ("delivered: []\n", "`delivered` is an empty list"),
+            ("delivered:\n  - a/b.md\n", "`delivered[0]` is not a mapping"),
+            ("delivered:\n  - path: a/b.md\n", "`delivered[0]` has no `by`"),
+            ("delivered:\n  - by: acme/hub\n", "`delivered[0]` has no `path`"),
+            (
+                "delivered:\n  - path: a/b.md\n    by: \"\"\n",
+                "`delivered[0]` has a `by` that is not one line of text",
+            ),
+            (
+                "delivered:\n  - path: \"  \"\n    by: acme/hub\n",
+                "`delivered[0]` has a `path` that is not one line of text",
+            ),
+            (
+                "delivered:\n  - path: [a/b.md]\n    by: acme/hub\n",
+                "`delivered[0]` has a `path` that is not one line of text",
+            ),
+            (
+                "delivered:\n  - path: a/b.md\n    by: acme/hub\n    from: x\n",
+                "`delivered[0]` holds `from`",
+            ),
+            (
+                "delivered:\n  - path: a/b.md\n    by: acme/hub\n  - path: \"a/*.md\"\n    by: acme/hub\n",
+                "`delivered[1]` has `path: a/*.md`, which holds `*`",
+            ),
+            (
+                "delivered:\n  - path: \"a/b?.md\"\n    by: acme/hub\n",
+                "never a pattern",
+            ),
+            (
+                "delivered:\n  - path: \"a/{b,c}.md\"\n    by: acme/hub\n",
+                "never a pattern",
+            ),
+            (
+                "delivered:\n  - path: /a/b.md\n    by: acme/hub\n",
+                "not the path of one file",
+            ),
+            (
+                "delivered:\n  - path: 'a\\b.md'\n    by: acme/hub\n",
+                "not the path of one file",
+            ),
+            (
+                "delivered:\n  - path: a/b/\n    by: acme/hub\n",
+                "not the path of one file",
+            ),
+            (
+                "delivered:\n  - path: a/b.md\n    by: acme/hub\n  - path: a/b.md\n    by: acme/other\n",
+                "`delivered[1]` names `a/b.md`, which an earlier entry names with `by: acme/hub`",
+            ),
+        ];
+        for (source, words) in forms {
+            let refused = read(source).expect_err(source);
+            assert!(refused.contains(words), "{source}: {refused}");
+        }
+    }
+}

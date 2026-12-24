@@ -202,3 +202,71 @@ fn with_no_location_only_the_version_the_engine_names_gets_its_command() {
     assert_ne!(first_run::STANDARD_VERSION, "5.12.0");
     assert_eq!(declares("5.12.0"), absent);
 }
+
+/// The `delivered` block of the declaration is read with the rest of it, and
+/// each entry says whether a package of its name is installed (#2557). An
+/// entry whose package is absent is read and not refused here, because
+/// `taxonomy vendor` reads the declaration before it installs one.
+#[test]
+fn a_delivered_entry_says_whether_its_package_is_installed() {
+    let tree = Scratch::new("delivered");
+    let block = "delivered:\n  - path: a/one.md\n    by: acme/hub\n  - path: a/two.md\n    by: acme/absent\n";
+    let declare = || {
+        std::fs::write(
+            tree.0.join(package::CONSUMER),
+            format!(
+                "taxonomy:\n  package: acme/x\n  version: 1.0.0\ncorpus:\n  root: docs\n{block}"
+            ),
+        )
+        .expect("the declaration writes");
+    };
+    let read = || -> Vec<(String, bool)> {
+        package::consumer(&tree.0)
+            .unwrap_or_else(|errors| panic!("{}", render_errors(&errors)))
+            .delivered
+            .into_iter()
+            .map(|one| (one.by, one.installed))
+            .collect()
+    };
+    declare();
+    assert!(!package::installed(&tree.0, "acme/hub"));
+    assert_eq!(
+        read(),
+        [
+            ("acme/hub".to_string(), false),
+            ("acme/absent".to_string(), false)
+        ],
+        "with no package directory, no entry is installed"
+    );
+
+    // The name is the one the manifest declares, and not the directory's.
+    let held = tree.0.join(package::PACKAGES).join("acme-absent");
+    std::fs::create_dir_all(&held).expect("the package directory is made");
+    std::fs::write(
+        held.join(package::MANIFEST),
+        "package: acme/hub\nversion: 1.0.0\n",
+    )
+    .expect("the manifest writes");
+    assert!(package::installed(&tree.0, "acme/hub"));
+    assert!(!package::installed(&tree.0, "acme/absent"));
+    assert!(!package::installed(&tree.0, "acme-absent"));
+    assert_eq!(
+        read(),
+        [
+            ("acme/hub".to_string(), true),
+            ("acme/absent".to_string(), false)
+        ]
+    );
+
+    // A block that does not read refuses the declaration, and names the file.
+    std::fs::write(
+        tree.0.join(package::CONSUMER),
+        "taxonomy:\n  package: acme/x\n  version: 1.0.0\ncorpus:\n  root: docs\ndelivered: true\n",
+    )
+    .expect("the declaration writes");
+    let refused = render_errors(&package::consumer(&tree.0).expect_err("the block is refused"));
+    assert!(
+        refused.contains(package::CONSUMER) && refused.contains("`delivered` is a list"),
+        "{refused}"
+    );
+}
