@@ -385,9 +385,14 @@ fn dispatch(root: &Path, verb: Verb) -> ExitCode {
                  `git config` line that says so",
             ),
         },
-        Verb::Route { task, budget, json } => match task.is_empty() {
-            true => fail("`route` takes a task description. Try `headwater route \"add rate limiting to the ingest API\"`"),
-            false => route(root, &task.join(" "), budget, json),
+        Verb::Route {
+            task,
+            paths,
+            budget,
+            json,
+        } => match task.is_empty() && paths.is_empty() {
+            true => fail("`route` takes a task description, or a path with `--path`. Try `headwater route \"add rate limiting to the ingest API\"`"),
+            false => route(root, &task.join(" "), &paths, budget, json),
         },
         Verb::Neighbors {
             task,
@@ -3604,7 +3609,7 @@ fn print_refusal(error: &LoadError) {
 /// It exits 0 whether or not it offers a pointer. [AI integration](../../../../docs/spec/ai-integration.md) makes silence a
 /// result: "below the threshold it says nothing", and a non-zero exit would
 /// make an agent's shell treat a considered silence as a failure.
-fn route(root: &Path, task: &str, budget: Option<usize>, json: bool) -> ExitCode {
+fn route(root: &Path, task: &str, paths: &[String], budget: Option<usize>, json: bool) -> ExitCode {
     // At front-matter depth, because the answer reads no body and the cost of
     // reading every body grew with the corpus and not with the answer (#2225).
     // Every other verb, and the `route` tool of `headwater mcp`, which shares
@@ -3631,6 +3636,7 @@ fn route(root: &Path, task: &str, budget: Option<usize>, json: bool) -> ExitCode
             loaded.consumer(),
             root,
             task,
+            paths,
             budget,
             json,
             headwater_cli::paint::stdout_color(),

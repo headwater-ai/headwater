@@ -1621,19 +1621,20 @@ fn a_committed_adopter(label: &str) -> Scratch {
         Some("main is also where the arguments are read"),
         "relations:\n  governs:\n    - src/main.rs\n",
     );
-    // Paths that a sentence would not hold as they are: `route` reads its
-    // task as the words of a person, and takes the punctuation off a word.
+    // Paths that a sentence would not hold as they are: as a word of a task,
+    // each would lose the punctuation at its ends. The review gives each one
+    // to `route` whole, with `--path` (#2649).
     // `_lib/a.rs` is the twin of `lib/a.rs`, and no document governs it.
     for at in ["__tests__", "_lib"] {
         std::fs::create_dir_all(root.join(at)).expect("made");
     }
     std::fs::write(root.join("_config.yml"), "a: 1\n").expect("writes");
-    // Each part of this path is one character, and `route` drops such a word.
+    // Each part of this path is one character, so a route for it has no term.
     std::fs::write(root.join("x.c"), "int x;\n").expect("writes");
     std::fs::write(root.join("@app.ts"), "export {};\n").expect("writes");
     std::fs::write(root.join("__tests__/a.js"), "test();\n").expect("writes");
     std::fs::write(root.join("_lib/a.rs"), "fn a() {}\n").expect("writes");
-    // A name that `route` reads as `lib/a.rs` once this file is gone.
+    // A name that a task would read as `lib/a.rs` once this file is gone.
     std::fs::write(root.join("lib/a.rs's"), "fn a() {}\n").expect("writes");
     answer(
         root,
@@ -1678,7 +1679,8 @@ fn the_review_reads_each_kind_of_change_that_git_reports() {
     let out = advisory(&review(root, "deleted", false), false);
     assert!(out.contains(&format!("lib/b.rs — {wild}")), "{out}");
 
-    // A first character that is no letter stays in the path that is asked.
+    // A first character that is no letter stays in the path that is asked,
+    // and `x.c` gets its line with no word beside it to give the route a term.
     for path in ["_config.yml", "@app.ts", "__tests__/a.js", "x.c"] {
         restore(root);
         std::fs::write(root.join(path), "changed\n").expect("writes");
@@ -1695,12 +1697,15 @@ fn the_review_reads_each_kind_of_change_that_git_reports() {
     std::fs::write(root.join("_lib/a.rs"), "fn a() { b() }\n").expect("writes");
     silent(&review(root, "twin", false), "an ungoverned twin");
 
-    // `route` reads `lib/a.rs,` as `lib/a.rs`, so that path gets no question.
+    // A last character that is no letter or digit stays in the path too.
+    // The pattern governs `lib/a.rs,` as written, and no line names
+    // `lib/a.rs`, which did not change.
     restore(root);
     std::fs::write(root.join("lib/a.rs,"), "fn a() {}\n").expect("writes");
     let out = advisory(&review(root, "trailing", false), false);
-    assert!(out.contains("did not ask about 1 changed path."), "{out}");
-    assert!(!out.contains(" — "), "no pair is named: {out}");
+    assert!(out.contains(&format!("lib/a.rs, — {wild}")), "{out}");
+    assert_eq!(out.matches(" — ").count(), 1, "{out}");
+    assert!(!out.contains("did not ask"), "{out}");
 
     // A file whose path holds the path of the document is not the document.
     restore(root);
@@ -1724,15 +1729,16 @@ fn the_review_reads_each_kind_of_change_that_git_reports() {
     assert!(out.contains(&format!("lib/a.rs — {wild}")), "{out}");
     assert!(out.contains("did not ask about 1 changed path."), "{out}");
 
-    // `route` reads a possessive as the path before it, where no file has
-    // the name as written. A line names only a path that was asked about,
-    // so the answer about `lib/a.rs`, which did not change, is not printed.
+    // A deleted file whose name ends in a possessive is asked about as
+    // written. The pattern governs that path, which is the limit the contract
+    // states for a deleted file under a pattern, so one line names it. No
+    // line names `lib/a.rs`, which did not change.
     restore(root);
     std::fs::remove_file(root.join("lib/a.rs's")).expect("removes");
-    silent(
-        &review(root, "possessive", false),
-        "an answer about another path",
-    );
+    let out = advisory(&review(root, "possessive", false), false);
+    assert!(out.contains(&format!("lib/a.rs's — {wild}")), "{out}");
+    assert_eq!(out.matches(" — ").count(), 1, "{out}");
+    assert!(!out.contains("did not ask"), "{out}");
 
     // A rename is its old path and its new one, and the old one is governed.
     restore(root);
@@ -1777,12 +1783,22 @@ fn the_review_reads_each_kind_of_change_that_git_reports() {
     silent(&review(root, "ignored", false), "an ignored file");
     std::fs::remove_file(root.join("lib/ignored.rs")).expect("removes");
 
-    // `route` reads each word as one path, so a path with a space gets no
-    // question, and the advisory counts it.
+    // A path with a space is one path, as it is for the read and the write
+    // hooks (#2649). `lib/c` is the text before the space, and it is a file
+    // that did not change: no line names it.
+    std::fs::write(root.join("lib/c"), "c\n").expect("writes");
+    commit(root);
     std::fs::write(root.join("lib/c d.rs"), "fn c() {}\n").expect("writes");
     let out = advisory(&review(root, "a space", false), false);
-    assert!(out.contains("did not ask about 1 changed path"), "{out}");
-    assert!(!out.contains(" — "), "no pair is named: {out}");
+    assert!(out.contains(&format!("lib/c d.rs — {wild}")), "{out}");
+    assert_eq!(out.matches(" — ").count(), 1, "{out}");
+    assert!(!out.contains("did not ask"), "{out}");
+    // A path that opens with `-` is a value of the option and no option.
+    restore(root);
+    std::fs::write(root.join("-x.rs"), "fn x() {}\n").expect("writes");
+    std::fs::write(root.join("lib/a.rs"), "fn a() { b() }\n").expect("writes");
+    let out = advisory(&review(root, "a dash", false), false);
+    assert!(out.contains(&format!("lib/a.rs — {wild}")), "{out}");
 
     // One route answers for 100 paths. The tracked change comes first, then
     // 101 new files: 102 paths, 100 asked, 2 not asked.

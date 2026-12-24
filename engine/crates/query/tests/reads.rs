@@ -1879,3 +1879,152 @@ fn siblings_is_written_when_a_caller_looked_and_an_unread_sibling_is_an_element(
         report.escape_debug()
     );
 }
+
+/// A path given whole is one path (#2649): it is never split at a space, and
+/// nothing comes off its ends. The same text as a task is words, and each
+/// word loses what prose puts around a path.
+#[test]
+fn a_path_given_whole_is_never_read_as_the_words_of_a_task() {
+    let built = fixture_tree();
+    let surface = built.surface();
+    let governed = "src/ingest/rate_limit.rs";
+    let absent = |_: &str| headwater_query::Entry::Absent;
+    let unlinked = |_: &str| None;
+    let whole = |paths: &[&str]| {
+        let paths: Vec<String> = paths.iter().map(|path| path.to_string()).collect();
+        surface.route_paths("", &paths, Budget::default(), &absent, &unlinked)
+    };
+
+    // One governed path as a value is that path as a task, in every member.
+    let as_value = whole(&[governed]);
+    let as_task = surface.route(governed, Budget::default());
+    assert_eq!(as_value.anchors, vec![governed.to_string()]);
+    assert_eq!(as_value.render(PLAIN), as_task.render(PLAIN));
+    assert_eq!(as_value.task, governed);
+
+    // No edge reaches `src/other/` in this tree, so a value that is not the
+    // governed path as written is no anchor at all.
+    {
+        let value = "src/other/b.rs src/ingest/rate_limit.rs";
+        let route = whole(&[value]);
+        assert!(route.anchors.is_empty(), "{value}: {:?}", route.anchors);
+        let as_words = surface.route(value, Budget::default());
+        assert_eq!(as_words.anchors, vec![governed.to_string()]);
+        // The words of the value still reach the lexical step.
+        assert_eq!(route.terms, as_words.terms);
+        assert!(!route.terms.is_empty());
+        assert_eq!(route.task, value);
+    }
+    // What comes off a word of a task stays on a value. Each of these is a
+    // string that the pattern `src/ingest/**` admits, so the value is its own
+    // anchor, and never the shorter path.
+    for value in [
+        "src/ingest/rate_limit.rs src/other/b.rs",
+        "src/ingest/rate_limit.rs.",
+        "src/ingest/rate_limit.rs's",
+        "src/ingest/rate_limit.rs:12",
+        "src/ingest/rate_limit.rs~",
+        "src/ingest/_rate_limit.rs",
+    ] {
+        let route = whole(&[value]);
+        assert_eq!(route.anchors, vec![value.to_string()], "{value}");
+    }
+    // A value in a bracket is under no pattern, and the word in it is.
+    assert!(whole(&["(src/ingest/rate_limit.rs)"]).anchors.is_empty());
+    assert_eq!(
+        surface
+            .route("(src/ingest/rate_limit.rs)", Budget::default())
+            .anchors,
+        vec![governed.to_string()]
+    );
+    // An empty value names nothing, and a value repeats without a second
+    // anchor. The task words come before the values.
+    assert!(whole(&[""]).anchors.is_empty());
+    assert_eq!(whole(&[governed, governed]).anchors, vec![governed]);
+    let paths = vec!["src/ingest/mod.rs".to_string()];
+    let both = surface.route_paths(governed, &paths, Budget::default(), &absent, &unlinked);
+    assert_eq!(both.anchors, vec![governed, "src/ingest/mod.rs"]);
+    assert_eq!(both.task, format!("{governed} src/ingest/mod.rs"));
+}
+
+/// A route that named an anchor and has no term offers the anchored pointers,
+/// and one with neither is silent with `no_terms` (#2649). `x` is no term,
+/// and here it reaches a governed file through a link.
+#[test]
+fn a_route_with_an_anchor_and_no_term_offers_what_governs_the_anchor() {
+    let built = fixture_tree();
+    let surface = built.surface();
+    let governed = "src/ingest/rate_limit.rs";
+    let absent = |_: &str| headwater_query::Entry::Absent;
+    let linked = |path: &str| (path == "x").then(|| governed.to_string());
+    let paths = vec!["x".to_string()];
+    for route in [
+        surface.route_paths("", &paths, Budget::default(), &absent, &linked),
+        surface.route_through("x", Budget::default(), &absent, &linked),
+    ] {
+        assert!(route.terms.is_empty(), "{:?}", route.terms);
+        assert_eq!(route.anchors, vec![governed.to_string()]);
+        assert_eq!(route.pointers, surface.governing_docs_for_path(governed));
+        assert!(!route.pointers.is_empty());
+        assert_eq!(route.evidence.len(), route.pointers.len());
+        assert_eq!(route.silence, None, "{}", route.render(PLAIN));
+    }
+    let unlinked = |_: &str| None;
+    for route in [
+        surface.route_paths("", &paths, Budget::default(), &absent, &unlinked),
+        surface.route("x", Budget::default()),
+    ] {
+        assert!(route.pointers.is_empty());
+        assert_eq!(
+            route.silence,
+            Some(headwater_query::Silence::NoTerms),
+            "{}",
+            route.render(PLAIN)
+        );
+    }
+}
+
+/// A value in the governed scope that nothing governs is named as ungoverned
+/// whole (#2649). The verb's own cases hold that a value needs no `/`, over a
+/// scope that admits a name at the root.
+#[test]
+fn a_path_given_whole_is_tested_against_the_scope_whole() {
+    let built = this_repository();
+    let surface = built.surface();
+    let absent = |_: &str| headwater_query::Entry::Absent;
+    let unlinked = |_: &str| None;
+    let whole = |path: &str| {
+        surface
+            .route_paths(
+                "",
+                &[path.to_string()],
+                Budget::default(),
+                &absent,
+                &unlinked,
+            )
+            .ungoverned
+            .into_iter()
+            .map(|ungoverned| ungoverned.path)
+            .collect::<Vec<String>>()
+    };
+    let value = "tools/no such file of this case.sh:3.";
+    assert_eq!(whole(value), vec![value.to_string()]);
+    // As a task, the same text names the path of its first word.
+    let as_words = surface.route(value, Budget::default()).ungoverned;
+    assert_eq!(as_words.len(), 1);
+    assert_eq!(as_words[0].path, "tools/no");
+    // A directory is no file that an edge governs, for a value as for a word.
+    let directory = |path: &str| match path {
+        "tools/a directory" => headwater_query::Entry::Directory,
+        _ => headwater_query::Entry::Absent,
+    };
+    let route = surface.route_paths(
+        "",
+        &["tools/a directory".to_string()],
+        Budget::default(),
+        &directory,
+        &unlinked,
+    );
+    assert!(route.ungoverned.is_empty());
+    assert_eq!(whole("tools/a directory"), vec!["tools/a directory"]);
+}

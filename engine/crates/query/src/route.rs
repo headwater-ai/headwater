@@ -439,6 +439,17 @@ fn readings(word: &str) -> Vec<String> {
     found
 }
 
+/// The path that one value of `--path` names, or `None` where it names none.
+///
+/// It is the value as [`headwater_graph::anchors::normalize`] writes an
+/// anchor, and nothing else: [`readings`] is for a word of prose, and a caller
+/// that gives a path whole gave no prose.
+fn whole(path: &str) -> Option<String> {
+    headwater_graph::anchors::normalize(path)
+        .ok()
+        .filter(|normalized| !normalized.is_empty())
+}
+
 /// The four surfaces [AI integration](../../../../docs/spec/ai-integration.md) lets a route read, for one document.
 ///
 /// Held apart rather than joined, because each one weighs differently: a term
@@ -533,6 +544,36 @@ impl Surface<'_> {
         tree: &dyn Fn(&str) -> Entry,
         real: &dyn Fn(&str) -> Option<String>,
     ) -> Route {
+        self.route_paths(task, &[], budget, tree, real)
+    }
+
+    /// Route a task description as [`Surface::route_through`] does, and each
+    /// path of `paths` whole (#2649).
+    ///
+    /// A caller that holds a path and no prose, such as a hook, gives it here.
+    /// A value is normalized as an anchor is and is read as one path: it is
+    /// never split on white space, nothing is taken off its ends, and the tree
+    /// is not asked which reading it names, because it has one. So a file named
+    /// `src/a b.rs` is never read as `src/a`, and `notes~` never as `notes`.
+    ///
+    /// The lexical steps read one text: the task, then each value, with a
+    /// space between. So a route for one path as a value ranks what the route
+    /// for that path as a task ranked, and [`Route::task`] holds that text.
+    pub fn route_paths(
+        &self,
+        task: &str,
+        paths: &[String],
+        budget: Budget,
+        tree: &dyn Fn(&str) -> Entry,
+        real: &dyn Fn(&str) -> Option<String>,
+    ) -> Route {
+        let words = task;
+        let text = std::iter::once(task)
+            .chain(paths.iter().map(String::as_str))
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<&str>>()
+            .join(" ");
+        let task = text.as_str();
         let terms = terms(task);
         let mut route = Route {
             task: task.to_string(),
@@ -562,8 +603,11 @@ impl Surface<'_> {
         // set: `governing_docs_for_path` deduplicates inside one anchor and
         // cannot see across them, so a document that governs two of the named
         // paths would otherwise be offered twice.
-        route.anchors = self.named_anchors(task, tree, real);
-        route.ungoverned = self.ungoverned_in_scope(task, tree, real);
+        // The anchors and the ungoverned paths read the words of the task
+        // and the values apart, and never the joined text: a value is one
+        // path, whatever white space it holds.
+        route.anchors = self.named_anchors(words, paths, tree, real);
+        route.ungoverned = self.ungoverned_in_scope(words, paths, tree, real);
         let mut anchored: Vec<Pointer> = Vec::new();
         let mut evidence: Vec<(String, Evidence)> = Vec::new();
         for anchor in &route.anchors {
@@ -628,9 +672,11 @@ impl Surface<'_> {
         if self.shape().purposes.is_empty() {
             return route.on_anchors_alone(alone, &evidence, Silence::NoPurposes);
         }
+        // A route with no term still offers what it identified (#2649):
+        // `x.c` holds no word of two characters, and the documents that
+        // govern it are its answer all the same.
         if terms.is_empty() {
-            route.silence = Some(Silence::NoTerms);
-            return route;
+            return route.on_anchors_alone(alone, &evidence, Silence::NoTerms);
         }
 
         // Step 1. The purposes, on the terms that separate them.
@@ -898,17 +944,21 @@ impl Surface<'_> {
     /// The anchors the task names. A path is read as written and, where it
     /// reaches its file through a symlink inside the root, as that file too
     /// (#1433), and each reading that an edge reaches is an anchor.
+    ///
+    /// The words of the task come first, each read through
+    /// [`Surface::read_path`], and then each value of `paths` whole (#2649).
     fn named_anchors(
         &self,
         task: &str,
+        paths: &[String],
         tree: &dyn Fn(&str) -> Entry,
         real: &dyn Fn(&str) -> Option<String>,
     ) -> Vec<String> {
         let mut found: Vec<String> = Vec::new();
-        for word in task.split_whitespace() {
-            let Some(normalized) = self.read_path(word, tree) else {
-                continue;
-            };
+        let words = task
+            .split_whitespace()
+            .filter_map(|word| self.read_path(word, tree));
+        for normalized in words.chain(paths.iter().filter_map(|path| whole(path))) {
             let resolved = real(&normalized).filter(|path| *path != normalized);
             for path in std::iter::once(normalized).chain(resolved) {
                 if found.contains(&path) {
@@ -980,9 +1030,13 @@ impl Surface<'_> {
     /// tested as that file (#1433): it is not ungoverned where a document
     /// governs either spelling, and the edge it proposes names the file and
     /// never the link.
+    ///
+    /// A value of `paths` is tested whole and needs no `/`, because the caller
+    /// said that it is a path (#2649).
     fn ungoverned_in_scope(
         &self,
         task: &str,
+        paths: &[String],
         tree: &dyn Fn(&str) -> Entry,
         real: &dyn Fn(&str) -> Option<String>,
     ) -> Vec<Ungoverned> {
@@ -991,13 +1045,11 @@ impl Surface<'_> {
         if scope.is_empty() {
             return found;
         }
-        for word in task.split_whitespace() {
-            if !word.contains('/') {
-                continue;
-            }
-            let Some(normalized) = self.read_path(word, tree) else {
-                continue;
-            };
+        let words = task
+            .split_whitespace()
+            .filter(|word| word.contains('/'))
+            .filter_map(|word| self.read_path(word, tree));
+        for normalized in words.chain(paths.iter().filter_map(|path| whole(path))) {
             // A directory is not a path an edge governs one file of.
             if tree(&normalized) == Entry::Directory {
                 continue;
