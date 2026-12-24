@@ -1210,7 +1210,7 @@ else
 fi
 
 # Assertion 3: the hooks layer writes the settings file `headwater init
-# --harness` writes, six entries over four events, each a call of `headwater
+# --harness` writes, seven entries over five events, six of them a call of `headwater
 # hook` (#1648), and keeps the text of the hooks and the repository's own layer.
 # No scenario keeps the tooling: scenario 6, what `headwater init` ships,
 # holds every layer and none of this repository's own instructions, skills,
@@ -1218,17 +1218,17 @@ fi
 cp -a "$scratch/scen" "$scratch/scen-four"
 sh "$ablate" --scenario 4 "$scratch/scen-four" > /dev/null 2> "$scratch/scen-four.err"
 same "ablate.sh --scenario 4 builds the hooks scenario" "0" "$?"
-same "and its settings.json wires six hooks" "6" \
+same "and its settings.json wires seven hooks" "7" \
     "$(grep -c '"command":' "$scratch/scen-four/.claude/settings.json" 2>/dev/null)"
 if cmp -s "$root/tools/probe/arms/hooks/.claude/settings.json" "$scratch/scen-four/.claude/settings.json"; then
     pass "and it is the hooks layer's arms file"
 else
     fail "and it is the hooks layer's arms file" "it differs from tools/probe/arms/hooks/.claude/settings.json"
 fi
-for event in UserPromptSubmit PreToolUse PostToolUse Stop; do
+for event in UserPromptSubmit PreToolUse PostToolUse Stop SessionStart; do
     present "and it wires $event" "\"$event\"" "$scratch/scen-four/.claude/settings.json"
 done
-same "and each of the six calls headwater hook" "6" \
+same "and six of the seven call headwater hook" "6" \
     "$(grep -c '"command":.* hook \(intent\|read\|write\|touch\|review\) 2>&1' "$scratch/scen-four/.claude/settings.json" 2>/dev/null)"
 missing=
 for script in intent read write review lib touch; do

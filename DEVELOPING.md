@@ -334,7 +334,7 @@ Every rule in `CLAUDE.md` is a check that `headwater check` runs, and the taxono
 
 ### What runs before commit time, in this harness
 
-`.claude/settings.json` registers one or more entries for each moment [AI integration](docs/spec/ai-integration.md#the-hook-contract-and-what-a-hook-cannot-bind) names. Each entry calls [`headwater hook`](docs/interfaces/headwater-hook.md) of the engine that `resolve-engine.sh` or `PATH` gives, and `headwater init --harness` writes the entries. Git does not install them and Claude Code loads them when the repository opens, which is the opposite of the line above.
+`.claude/settings.json` registers one or more entries for each moment [AI integration](docs/spec/ai-integration.md#the-hook-contract-and-what-a-hook-cannot-bind) names. Each entry calls [`headwater hook`](docs/interfaces/headwater-hook.md) of the engine that `resolve-engine.sh` or `PATH` gives, and `headwater init --harness` writes the entries. It also writes one entry on `SessionStart`, which calls no verb and says one time that no engine was found. Git does not install them and Claude Code loads them when the repository opens, which is the opposite of the line above.
 
 | Position | Moment | What it does |
 |---|---|---|

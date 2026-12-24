@@ -99,7 +99,7 @@ The model reads each output of this table, with one exception: the person reads 
 
 ### The entry
 
-Each entry is one line of `sh` that a harness runs. The five entries that call a moment differ only in the moment and in the line that they print when no engine answers. A sixth entry, on `SessionStart`, calls no moment, and [the output with no engine](#the-output-with-no-engine) states it. An entry that calls a moment does these steps in order:
+Each entry is one line of `sh` that a harness runs. The six entries that call a moment differ only in the moment and in the line that they print when no engine answers. A seventh entry, on `SessionStart`, calls no moment, and [the output with no engine](#the-output-with-no-engine) states it. An entry that calls a moment does these steps in order:
 
 1. It sets `hw_hooks` to the `.claude/hooks` directory of the project. An entry of the plugin sets it to the `hooks` directory of the plugin. It sets `hw_root` to `HEADWATER_HOOK_ROOT`, or to the project when that variable has no value. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=the directory of the file that an adopter writes to extend the hooks -->
 2. It reads `lib.local.sh` in that directory, when the file is there. It then takes back `set -e`, which that file can set. The verb reads the file again, and there the option stays.
