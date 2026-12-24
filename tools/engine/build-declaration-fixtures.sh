@@ -312,7 +312,10 @@ spread_allowed() {
 # The order of the `[[test]]` tables does not matter. A root names a file
 # with `mod <stem>;`, with `pub mod <stem>;` or `pub(crate) mod <stem>;`, or
 # with `#[path = "<file>"]` above a module of any name, as the gated-target
-# judge reads them.
+# judge reads them. A `#[path]` is an attribute of the `mod` item below it,
+# so the judge decides at that item and not at the attribute: a `#[cfg]`
+# between the two makes it a file that some host never compiles, and the
+# `#[path]` reaches no item after that one.
 #
 # A crate with more than one such file and no `autotests = false` links one
 # executable for each, and it fails unless ALLOWED_FILE names it. A crate that
@@ -355,8 +358,9 @@ test_target_judge() {
                         awk -v m="mod $tj_stem;" -v at="#[path = \"$tj_base\"]" '
                             {line = $0; sub(/^pub(\([a-z]+\))? /, "", line)}
                             /^#\[cfg\(/ {cfg = 1}
-                            (index(line, m) == 1 || index($0, at) == 1) && !cfg {found = 1}
-                            !/^#\[/ && !/^\/\// && !/^[ \t]*$/ {cfg = 0}
+                            index($0, at) == 1 {pathed = 1}
+                            (index(line, m) == 1 || (pathed && line ~ /^mod [A-Za-z0-9_]+;/)) && !cfg {found = 1}
+                            !/^#\[/ && !/^\/\// && !/^[ \t]*$/ {cfg = 0; pathed = 0}
                             END {exit !found}' "$tj_dir$tj_root"; then
                         tj_held=yes; tj_modded=$tj_root
                     fi
@@ -936,7 +940,10 @@ same "  and reads \`-j2\` between the manifest and the flag as flagged" 3 "$2"
 #     also says `mod solo;`, so the file is compiled as two targets. `first`
 #     is `twice` with the `solo` table before `main`, `pubbed` says
 #     `pub(crate) mod solo;`, and `pathed` says `#[path = "solo.rs"]` above
-#     `mod hidden;`: each is the same defect in another spelling.
+#     `mod hidden;`: each is the same defect in another spelling. `pathcfg`
+#     puts `#[cfg(windows)]` between `#[path = "b.rs"]` and `mod b;`, so this
+#     host never compiles `b.rs`, and its `mod c;` on the next line is no
+#     module of that `#[path]`.
 tt="$scratch/tt"
 tt_manifest() {
     mkdir -p "$tt/$1/tests"
@@ -1005,13 +1012,16 @@ printf 'mod a;\npub(crate) mod solo;\n' >"$tt/pubbed/tests/main.rs"
 tt_manifest pathed one main solo
 printf 'mod a;\n#[path = "solo.rs"]\nmod hidden;\n' >"$tt/pathed/tests/main.rs"
 : >"$tt/pathed/tests/a.rs"; : >"$tt/pathed/tests/solo.rs"
+tt_manifest pathcfg one main
+printf 'mod a;\n#[path = "b.rs"]\n#[cfg(windows)]\nmod b;\nmod c;\n' >"$tt/pathcfg/tests/main.rs"
+: >"$tt/pathcfg/tests/a.rs"; : >"$tt/pathcfg/tests/b.rs"; : >"$tt/pathcfg/tests/c.rs"
 printf 'excused|a reason\nstale|a reason\nidle|a reason\n' >"$scratch/tt-allowed"
 bad=$(test_target_judge "$tt" "$scratch/tt-allowed" | sed '$d' | sed 's/: .*//' | sort | tr '\n' '|')
 same "the test-target judge names the file no target compiles, the spread crate and the stale allowance" \
-    "first/tests/solo.rs|forgot/tests/decoy.rs|forgot/tests/extra.rs|gated/tests/b.rs|hosted/tests/a.rs|idle|pathed/tests/solo.rs|pubbed/tests/solo.rs|rootless/tests/a.rs|rootless/tests/main.rs|spread|stacked/tests/a.rs|stacked/tests/b.rs|stale|twice/tests/solo.rs|unrun/tests/a.rs|unrun/tests/main.rs|" \
+    "first/tests/solo.rs|forgot/tests/decoy.rs|forgot/tests/extra.rs|gated/tests/b.rs|hosted/tests/a.rs|idle|pathcfg/tests/b.rs|pathed/tests/solo.rs|pubbed/tests/solo.rs|rootless/tests/a.rs|rootless/tests/main.rs|spread|stacked/tests/a.rs|stacked/tests/b.rs|stale|twice/tests/solo.rs|unrun/tests/a.rs|unrun/tests/main.rs|" \
     "$bad"
 set -- $(test_target_judge "$tt" "$scratch/tt-allowed" | tail -1)
-same "  and counts the crates it read, those with one target, and their files" "18 14 40" "$1 $2 $3"
+same "  and counts the crates it read, those with one target, and their files" "19 15 44" "$1 $2 $3"
 
 # 12b. The command judge, over the same scratch tree. `whole` has one target
 #      and `spread` has one for each file, so `--test a` is wrong of the first
