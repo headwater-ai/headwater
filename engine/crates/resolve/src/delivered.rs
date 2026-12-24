@@ -58,8 +58,7 @@ const PATTERN: [char; 6] = ['*', '?', '[', ']', '{', '}'];
 /// misspelled key would otherwise fail later, on a line about the file that
 /// says nothing about the key.
 pub fn stated(declaration: &Mapping) -> Result<Vec<Delivered>, String> {
-    const FORM: &str =
-        "write each entry as a mapping with a `path` and a `by`, or remove the key";
+    const FORM: &str = "write each entry as a mapping with a `path` and a `by`, or remove the key";
     let Some(node) = declaration.get(DELIVERED) else {
         return Ok(Vec::new());
     };

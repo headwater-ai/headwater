@@ -327,7 +327,11 @@ fn a_rule_file_that_a_hub_generated_is_accepted_where_the_consumer_states_it_and
         names(&refused.out, ORPHANED, OTHER, &[]),
         "a write refuses on the same file\n{refused:?}"
     );
-    assert_eq!(read(&consumer.join(OTHER)), bytes, "a refused write deletes nothing");
+    assert_eq!(
+        read(&consumer.join(OTHER)),
+        bytes,
+        "a refused write deletes nothing"
+    );
 
     // An entry for each file accepts both.
     state(&consumer, &base, &statement(&[(RULE, HUB), (OTHER, HUB)]));
@@ -353,7 +357,11 @@ fn an_entry_that_the_tree_does_not_bear_out_is_refused_and_named() {
                 &ran.out,
                 REFUSED,
                 RULE,
-                &["`delivered`", "by: acme/absent", "no package named `acme/absent`"]
+                &[
+                    "`delivered`",
+                    "by: acme/absent",
+                    "no package named `acme/absent`"
+                ]
             ),
             "an unknown hub is refused, with the key and the value\n{ran:?}"
         );
@@ -420,7 +428,11 @@ fn a_stated_path_that_a_declaration_of_this_repository_writes_is_refused_and_nam
                 &ran.out,
                 REFUSED,
                 RULE,
-                &["`delivered`", "`agent_rules` declaration", "names the same path"]
+                &[
+                    "`delivered`",
+                    "`agent_rules` declaration",
+                    "names the same path"
+                ]
             ),
             "the entry and the declaration are both named\n{ran:?}"
         );
@@ -457,7 +469,10 @@ fn a_stated_file_inside_the_corpus_root_passes_check_and_generate_check_together
     );
     assert_eq!(checked.code, Some(1), "{checked:?}");
     let generated = exits(&consumer, &["generate", "--check"], 1);
-    assert!(names(&generated.out, ORPHANED, inside, &[]), "{generated:?}");
+    assert!(
+        names(&generated.out, ORPHANED, inside, &[]),
+        "{generated:?}"
+    );
 
     state(&consumer, &base, &statement(&[(inside, HUB)]));
     let checked = run(&consumer, &["check", "--strict"]);
@@ -467,7 +482,10 @@ fn a_stated_file_inside_the_corpus_root_passes_check_and_generate_check_together
     );
     assert_eq!(checked.code, clean.code, "{checked:?}");
     let generated = exits(&consumer, &["generate", "--check"], 0);
-    assert!(names(&generated.out, ACCEPTED, inside, &[HUB]), "{generated:?}");
+    assert!(
+        names(&generated.out, ACCEPTED, inside, &[HUB]),
+        "{generated:?}"
+    );
 
     // An entry that `generate` refuses is not one that `check` accepts.
     state(&consumer, &base, &statement(&[(inside, "acme/absent")]));

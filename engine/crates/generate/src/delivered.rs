@@ -147,7 +147,9 @@ pub(crate) fn held(
             continue;
         }
         if pruned.contains(&entry.path) {
-            refused.push(refuse(Why::Declared(crate::Kind::AgentRules.name().to_string())));
+            refused.push(refuse(Why::Declared(
+                crate::Kind::AgentRules.name().to_string(),
+            )));
             continue;
         }
         match marked(census, &entry.path) {
@@ -180,4 +182,88 @@ fn marked(census: &Census, path: &str) -> Option<Option<String>> {
                 .find(|marked| marked.path == path)
                 .map(|marked| marked.projection.clone())
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Kind;
+
+    const PATH: &str = ".github/instructions/python.instructions.md";
+
+    fn entry(installed: bool) -> Vec<Delivered> {
+        vec![Delivered {
+            path: PATH.to_string(),
+            by: "acme/hub".to_string(),
+            installed,
+        }]
+    }
+
+    fn census() -> Census {
+        Census {
+            outside: Default::default(),
+            marked_outside: Vec::new(),
+            rows: Vec::new(),
+        }
+    }
+
+    fn why(refused: &[Refused]) -> Vec<Why> {
+        refused.iter().map(|one| one.why.clone()).collect()
+    }
+
+    /// A declaration that names the path and declined it on this run still
+    /// names it, so the entry is refused for the declaration and not for the
+    /// file.
+    #[test]
+    fn a_path_that_a_declaration_declined_is_refused_as_declared() {
+        let unwritten = [Unwritten {
+            at: PATH.to_string(),
+            kind: Kind::ShelfIndex,
+            reason: "the shelf holds no document".to_string(),
+        }];
+        let (accepted, refused) = held(&census(), &entry(true), &[], &unwritten, &[]);
+        assert!(accepted.is_empty());
+        assert_eq!(why(&refused), [Why::Declared("shelf_index".to_string())]);
+        let line = refused[0].line();
+        assert!(line.contains("`shelf_index` declaration"), "{line}");
+        assert!(
+            line.contains(PATH) && line.contains("by: acme/hub"),
+            "{line}"
+        );
+    }
+
+    /// A rule file that a budget withholds is a path an `agent_rules`
+    /// declaration names.
+    #[test]
+    fn a_path_that_a_budget_withholds_is_refused_as_declared() {
+        let pruned = [PATH.to_string()];
+        let (accepted, refused) = held(&census(), &entry(true), &[], &[], &pruned);
+        assert!(accepted.is_empty());
+        assert_eq!(why(&refused), [Why::Declared("agent_rules".to_string())]);
+    }
+
+    /// The package is asked first, so an entry with no package says so
+    /// whatever is at the path.
+    #[test]
+    fn an_entry_with_no_installed_package_is_refused_for_the_package() {
+        let pruned = [PATH.to_string()];
+        let (accepted, refused) = held(&census(), &entry(false), &[], &[], &pruned);
+        assert!(accepted.is_empty());
+        assert_eq!(why(&refused), [Why::NoPackage]);
+    }
+
+    /// With nothing at the path, and no declaration that names it, the entry
+    /// is refused for the file.
+    #[test]
+    fn an_entry_whose_path_holds_no_marked_file_is_refused_for_the_file() {
+        let other = [Unwritten {
+            at: "docs/other.md".to_string(),
+            kind: Kind::ShelfIndex,
+            reason: String::new(),
+        }];
+        let pruned = ["docs/withheld.md".to_string()];
+        let (accepted, refused) = held(&census(), &entry(true), &[], &other, &pruned);
+        assert!(accepted.is_empty());
+        assert_eq!(why(&refused), [Why::NoMarkedFile]);
+    }
 }

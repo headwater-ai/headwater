@@ -4354,6 +4354,16 @@ mod paint_tests {
                 kind: Some("shelf_index".to_string()),
                 declined: None,
             }],
+            delivered: vec![delivered::Accepted {
+                path: ".github/instructions/python.instructions.md".to_string(),
+                by: "acme/hub".to_string(),
+                kind: Some("agent_rules".to_string()),
+            }],
+            misdelivered: vec![delivered::Refused {
+                path: ".github/instructions/go.instructions.md".to_string(),
+                by: "acme/absent".to_string(),
+                why: delivered::Why::NoPackage,
+            }],
             // The report prints no section for it: the closing sentence
             // names each source, and the unwritten lines say why.
             unserved: Vec::new(),
