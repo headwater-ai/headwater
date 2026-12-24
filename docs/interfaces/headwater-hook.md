@@ -110,11 +110,11 @@ The model reads each output of this table, with one exception: the person reads 
 | `write` | Claude Code and Codex | `{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"<line>"}}` |
 | `write` | Copilot CLI | `{"additionalContext":"<line>"}` |
 
-`<line>` starts with `Headwater: `. It says that the hook could not read the payload, that the edit was not checked, and that the hook could not refuse a new document. It holds no text of the payload. The exit status is 0, standard error is empty, and the object never holds a `permissionDecision` member, so this answer denies no edit.
+`<line>` starts with `Headwater: `. It says that the hook could not read the payload and that the edit was not checked. It also says that the hook could not refuse a new document. It holds no text of the payload. The exit status is 0, standard error is empty, and the object never holds a `permissionDecision` member, so this answer denies no edit.
 
 `write` cannot read `hook_event_name` in such a payload. So it prints the same object before and after an edit, as it does [with no engine](#the-output-with-no-engine), and each harness drops one of the two. With no engine, the line of that section comes first.
 
-**The `read`, `touch` and `intent` moments print nothing for such a payload**, because they run on each read, each edit or each prompt, and only `write` refuses. `touch` then records no path, so the review reads the change from git alone. The `review` moment does what it did before.
+**The `read`, `touch` and `intent` moments print nothing for such a payload.** They run on each read, each edit or each prompt, and only `write` refuses. `touch` then records no path, so the review reads the change from git alone. The `review` moment does what it did before.
 
 ### The entry
 
