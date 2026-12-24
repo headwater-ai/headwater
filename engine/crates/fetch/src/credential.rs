@@ -372,8 +372,44 @@ mod tests {
             ("https://u:SEC?RET@h/x", "https://[not shown]"),
             ("https://h/x?sig=SEC@RET", "https://[not shown]"),
             ("https://u:SEC@h/x?sig=S@RET", "https://[not shown]"),
+            ("https://h/a\u{202e}b.zip", "https://h/a\\u{202e}b.zip"),
+            ("https://h/a\u{1b}[31mb\nc", "https://h/a\\u{1b}[31mb\\u{a}c"),
+            ("https://h\u{2066}.example/x", "https://h\\u{2066}.example/x"),
+            ("ht\u{200f}tp://h/x", "ht\\u{200f}tp://h/x"),
+            ("https://h/\u{85}\u{7f}\0", "https://h/\\u{85}\\u{7f}\\u{0}"),
+            ("https://h/caf\u{e9}/\u{5d0}", "https://h/caf\u{e9}/\u{5d0}"),
         ] {
             assert_eq!(shown(written), printed, "{written}");
+        }
+    }
+
+    /// Each character that moves the text of a line, or the cursor, is one
+    /// that a message prints as an escape, and no other character is.
+    #[test]
+    fn a_shown_address_escapes_each_control_and_each_bidirectional_mark() {
+        let marks = [
+            '\u{61c}', '\u{200e}', '\u{200f}', '\u{202a}', '\u{202b}', '\u{202c}', '\u{202d}',
+            '\u{202e}', '\u{2066}', '\u{2067}', '\u{2068}', '\u{2069}',
+        ];
+        let controls = ('\0'..='\u{9f}').filter(|c| c.is_control());
+        let mut escaped = 0;
+        for mark in controls.chain(marks) {
+            let printed = shown(&format!("https://h/a{mark}b"));
+            assert_eq!(
+                printed,
+                format!("https://h/a\\u{{{:x}}}b", u32::from(mark)),
+                "U+{:04X}",
+                u32::from(mark)
+            );
+            escaped += 1;
+        }
+        assert_eq!(escaped, 65 + 12);
+        for kept in [
+            ' ', '~', '\u{a0}', '\u{61b}', '\u{61d}', '\u{200d}', '\u{2010}', '\u{2029}',
+            '\u{202f}', '\u{2065}', '\u{206a}',
+        ] {
+            let written = format!("https://h/a{kept}b");
+            assert_eq!(shown(&written), written, "U+{:04X}", u32::from(kept));
         }
     }
 
