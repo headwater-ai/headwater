@@ -680,7 +680,25 @@ impl Adopter {
         let adopter = Adopter { at };
         let init = adopter.run(&["init", "--corpus", "docs"]);
         assert_eq!(init.code, Some(0), "init writes: {init:?}");
+        adopter.set_the_namespace();
         adopter
+    }
+
+    /// Step 4 of the tutorial, which the guide names as its prerequisite:
+    /// `namespace: ACME` under `corpus:`, in place of the comment that `init`
+    /// writes there. The guide's blocks are then read on the corpus that its
+    /// reader has, and not on one that owes the guide a namespace.
+    fn set_the_namespace(&self) {
+        let declared = self.read(".headwater/taxonomy.yml");
+        assert!(
+            declared.contains("corpus:\n  # namespace: ACME\n"),
+            "init proposes the namespace as a comment under `corpus:`\n{declared}"
+        );
+        std::fs::write(
+            self.at.join(".headwater/taxonomy.yml"),
+            declared.replacen("  # namespace: ACME\n", "  namespace: ACME\n", 1),
+        )
+        .expect("the namespace writes");
     }
 
     fn run(&self, arguments: &[&str]) -> Ran {
@@ -753,6 +771,17 @@ fn the_monorepo_guide_declares_two_roots_that_resolve_check_and_navigate() {
     let overlay_block = block(&guide, "yaml", "opens `add:`", |block| {
         block.starts_with("add:\n")
     });
+    // The reader of the guide finished the tutorial, so the corpus already has
+    // a namespace under `corpus:`. A block that sets one is a block that only a
+    // corpus without the prerequisite needs (#2624).
+    let sets_a_namespace: Vec<&str> = overlay_block
+        .lines()
+        .filter(|line| line.contains("identifier_schemes.") && line.contains(".namespace"))
+        .collect();
+    assert!(
+        sets_a_namespace.is_empty(),
+        "the guide's `add:` block sets no namespace: {sets_a_namespace:?}"
+    );
     let check_line = block(&guide, "sh", "runs `check --path`", |block| {
         block.contains("--path")
     });
