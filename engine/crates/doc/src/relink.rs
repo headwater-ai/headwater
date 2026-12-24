@@ -1401,10 +1401,10 @@ mod tests {
                 "- a\n\n<!-- -->\n\n- b",
             ),
             // A definition after the marker of an item in a block quote is
-            // inside that item, and no comment takes its place.
+            // not alone on its line, and no comment takes its place.
             (
-                "> - one\n> - [a]: c.md\n>\n>     code",
-                "> - one\n> - \n>\n>     code",
+                "> - one\n> - [a]: c.md\n>\n> 1. two",
+                "> - one\n> - \n>\n> 1. two",
             ),
             // An indented paragraph above is no list.
             ("  One.\n\n[r]: c.md\n\n- b", "  One.\n\n- b"),
