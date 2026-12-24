@@ -974,6 +974,8 @@ fn the_entry_the_verb_and_the_step_read_one_source_in_each_declaration() {
         ("", "engine_source: ' '\n".into(), NotPrinted, false),
         // A line that a tab indents continues the value.
         ("", "engine_source: a\n\tb\n".into(), NotPrinted, false),
+        // A comment that a tab indents continues nothing.
+        ("", "engine_source: a\n\t# b\nx: 1\n".into(), Stated("a"), true),
         ("", "engine_source: ~\n".into(), NotPrinted, false),
         ("", "engine_source: null\n".into(), NotPrinted, false),
         (
