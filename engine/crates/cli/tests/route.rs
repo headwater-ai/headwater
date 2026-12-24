@@ -471,6 +471,23 @@ fn a_path_option_keeps_the_white_space_of_its_value() {
             ran.out
         );
     }
+    // The same for a path that the tree does not hold, where no real path
+    // can stand in for the reading: the pattern reaches `trail/new`.
+    for path in [
+        "./trail/new",
+        "trail/./new",
+        "trail//new",
+        "trail/x/../new",
+        "trail/new/",
+    ] {
+        let ran = root.run(&["route", "--json", "--path", path]);
+        assert_eq!(
+            anchors(&ran.out),
+            "\"anchors\": [\"trail/new\"]",
+            "{path}: {}",
+            ran.out
+        );
+    }
     // A path that is absolute, or that climbs above the repository, names
     // nothing.
     for path in ["/tools/governed.sh", "../tools/governed.sh"] {
