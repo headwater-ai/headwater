@@ -215,13 +215,14 @@ impl Links {
                 .unwrap_or_default();
             link.definition = Definition::Outside(title);
         }
-        let definitions = body.definitions.iter().filter_map(|span| {
+        let definitions = body.spans.definitions.iter().filter_map(|span| {
             let from = span.start.offset.checked_sub(starts)?;
             let to = span.end.offset.checked_sub(starts)?;
             (to <= text.len()).then_some(from..to)
         });
         // Each list that reaches into the part, cut to the part.
         let lists: Vec<Range<usize>> = body
+            .spans
             .lists
             .iter()
             .map(|span| {

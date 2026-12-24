@@ -337,6 +337,16 @@ pub struct Link {
 pub struct Body {
     pub blocks: Vec<Block>,
     pub links: Vec<Link>,
+    /// What a writer that copies a stretch of the body reads besides its
+    /// blocks and links (#2552). It is boxed so that a document stays the
+    /// size it was: two rules of the linter bound the size of an enum variant
+    /// that holds one.
+    pub spans: Box<Spans>,
+}
+
+/// The reference definitions and the lists of a [`Body`], by span.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Spans {
     /// Each reference definition the parse read, in the order they stand,
     /// whether a link uses it or not. A writer that copies a stretch of the
     /// body without its definitions removes these ranges (#2552). A second
@@ -553,10 +563,11 @@ pub fn scan(source: &str, body: &str, offset: usize) -> Body {
             .find(|(known, _)| *known == label)
             .map(|(_, range)| span_of(range.clone()))
     };
-    out.definitions = every_definition(&mended, definitions.iter().map(|(_, range)| range.clone()))
-        .into_iter()
-        .map(span_of)
-        .collect();
+    out.spans.definitions =
+        every_definition(&mended, definitions.iter().map(|(_, range)| range.clone()))
+            .into_iter()
+            .map(span_of)
+            .collect();
     for (event, range) in parser {
         match event {
             Event::Start(tag) => match tag {
@@ -570,7 +581,7 @@ pub fn scan(source: &str, body: &str, offset: usize) -> Body {
                     quote_depth,
                 )),
                 Tag::Item => open.push(block(BlockKind::Item, span_of(range), quote_depth)),
-                Tag::List(_) => out.lists.push(span_of(range)),
+                Tag::List(_) => out.spans.lists.push(span_of(range)),
                 Tag::TableCell => {
                     open.push(block(BlockKind::TableCell, span_of(range), quote_depth));
                 }
