@@ -17,6 +17,7 @@ relations:
     - HW-DR-0124
     - HW-DR-0169
     - HW-DR-0186
+    - HW-DR-0191
 ---
 
 # headwater generate
@@ -31,16 +32,17 @@ The command writes every generated projection that the resolved taxonomy declare
 
 Without `--check`, it computes projections and writes marked generated files. With `--check`, it writes nothing and compares committed projections with the same plan.
 
-It refuses to overwrite a file that lacks the generated-file marker. A stale projection or a marked file that the plan does not write is an error. The one exception is a corpus descriptor that the repository states is [not committed](#a-descriptor-that-is-not-committed).
+It refuses to overwrite a file that lacks the generated-file marker. A stale projection or a marked file that the plan does not write is an error. There are two exceptions. One is a corpus descriptor that the repository states is [not committed](#a-descriptor-that-is-not-committed). The other is a marked file that the repository states [another repository delivered](#a-generated-file-that-another-repository-delivered).
 
 **No control character that a document supplies reaches the report of this verb** ([#2069](https://github.com/headwater-ai/headwater/issues/2069)). A file name, an identifier and every other value from a document can hold a control character. A terminal or a CI log reads one as an instruction. The report on standard output and every refusal on standard error write each one as visible backslash text. For example, a line feed is `\n` and an escape is `\x1b`. A value that opens with `::` has its first colon written as `\x3a`, so it cannot open a workflow command in a CI log. A backslash itself is not escaped, as in [`headwater check`](headwater-check.md). The projections themselves are not escaped, because a projection is data and not a report.
 
-**A run that refuses writes nothing.** The command finds the verdict of every output before its first write. When one of these six refusals applies, the command writes no file, and it exits 1:
+**A run that refuses writes nothing.** The command finds the verdict of every output before its first write. When one of these seven refusals applies, the command writes no file, and it exits 1:
 
 - more than one transcript of one arm of one tier in one run, for the present arm, the absent arm or a component arm
 - a pair of arms that holds a refused session that the recorder or the probe declaration caused
 - a refused transcript whose state holds the refusal
-- a marked file that no declaration writes
+- a marked file that no declaration writes and that no `delivered` entry names
+- a `delivered` entry that the tree does not bear out
 - an unmarked file at an output path, except the output `{dir}/AGENTS.md`, which yields to it
 - an output whose marker the census does not read
 
@@ -86,7 +88,7 @@ A `consumer_surface` declaration writes one page from the `surface` block of the
 
 **The marker sits on the first line, or inside the front-matter block.** A file with no front matter, such as a shelf index, carries it above everything. A generated document that declares an identity opens with the fence. It carries the marker as a member of the block, under the quoted key `headwater:generated`, as a JSON output does. The census reads a member inside the block and nowhere else, so prose that quotes the marker stays prose.
 
-**The marker is a claim, and `--check` tests it.** Anything can write the line, and the census excuses a marked file from every document check. So a run reads the census beside its own plan, and a marked file that no declaration writes is an error. The census also reads the marked files under `.github/instructions/` and `.claude/rules/`, and each marked `AGENTS.md` in the work tree that git does not ignore. Outside a git work tree, git ignores nothing. An agent harness loads each of them. The census reads them although each is outside the corpus root. The cause is a removed or repointed declaration, or a marker that somebody wrote by hand. The remedy is to delete the file or to restore the declaration. `headwater check` tests the half of this claim that the declarations decide: `generated.marker.unclaimed` reports a marked file at a path that no declaration can write. That rule reads only the corpus root, so only `--check` names a marked file under `.github/instructions/` or `.claude/rules/`, or a marked `AGENTS.md` outside the root. `--check` tests the rest, which is a marked file at a path that a declaration names and that this run declined ([HW-OBL-0038](../obligations/0038-a-corpus-that-never-runs-generate-check-has-no-test.md)). <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=the directory an agent harness loads rule files from in the repository of the adopter -->
+**The marker is a claim, and `--check` tests it.** Anything can write the line, and the census excuses a marked file from every document check. So a run reads the census beside its own plan, and a marked file that no declaration writes is an error. The one such file that is not an error is a file that the consumer declaration states [another repository delivered](#a-generated-file-that-another-repository-delivered). The census also reads the marked files under `.github/instructions/` and `.claude/rules/`, and each marked `AGENTS.md` in the work tree that git does not ignore. Outside a git work tree, git ignores nothing. An agent harness loads each of them. The census reads them although each is outside the corpus root. The cause is a removed or repointed declaration, or a marker that somebody wrote by hand. The remedy is to delete the file or to restore the declaration. `headwater check` tests the half of this claim that the declarations decide: `generated.marker.unclaimed` reports a marked file at a path that no declaration can write. That rule reads only the corpus root, so only `--check` names a marked file under `.github/instructions/` or `.claude/rules/`, or a marked `AGENTS.md` outside the root. `--check` tests the rest, which is a marked file at a path that a declaration names and that this run declined ([HW-OBL-0038](../obligations/0038-a-corpus-that-never-runs-generate-check-has-no-test.md)). <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=the directory an agent harness loads rule files from in the repository of the adopter -->
 
 **The census reads a marker in each format that a projection writes, and in no other format.** A projection writes Markdown, JSON, YAML and TOML, and a `relation_view` also writes CSV. A `graph_export` can land under the corpus root, and its file stays there when its declaration moves, so the census must read its marker. The census opens no image, archive or other format. The extension is not the whole test, because each kind writes its own content. A `graph_export` at a `.yml` path is JSON, and the census reads a YAML file for a marker on its first line only. So the command refuses an output in another format, and an output that the census would not read back as generated.
 
@@ -241,6 +243,38 @@ The command refuses a `descriptor` that is not a mapping, and one that is empty.
 
 **`.headwater/capture-cost.jsonl` can also be ignored in git, and it needs no statement.** [`headwater new`](headwater-new.md) makes that file where it is absent, and `generate --check` never reads it. [`headwater capture`](headwater-capture.md) then reads only the documents that this machine made, because the readings of other machines are not in the repository.
 
+### A generated file that another repository delivered
+
+A repository can hold a generated file that another repository wrote ([HW-DR-0191](../decisions/0191-a-consumer-states-each-generated-file-that-a-hub-delivered-and-generate-accepts-a-stated-file.md)). For example, a hub generates a rule file from one of its standards, and a tool of the organization copies the file into each consumer. No declaration of the consumer writes that path, so the command reports the file as a marked file that no declaration writes. The consumer states each such file in a top-level block in `.headwater/taxonomy.yml`:
+
+<!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=the directory an agent harness loads rule files from in the repository of the adopter -->
+
+```yaml
+delivered:
+  - path: .github/instructions/python.instructions.md
+    by: acme/hub
+```
+
+`path` is the path of one file, as `--check` prints it. `by` is the name of the package of the hub, and that package must be installed under `.headwater/packages/`. The block is not a source of the lock, so a change to it needs no `headwater taxonomy resolve`. With no `delivered` block, the command accepts no such file, and each marked file that no declaration writes is an error.
+
+**The command accepts a stated file, and it does not write, compare or delete it.** The same rule applies with `--check` and without it. The report names each accepted file and its package below the heading `delivered by another repository, and not written here`. The command does not compare the file with what the hub wrote, so a hand edit to a delivered file passes. The tool that delivers the file must find that difference.
+
+**A marked file that no entry names is still an error, in the same run.** An entry names one file. The command refuses a `path` that holds `*`, `?`, `[`, `]`, `{` or `}`, because a pattern would excuse files that nobody named.
+
+**The command refuses an entry that the tree does not bear out.** The report names the path below the heading `stated as delivered, and refused`, and the line names the entry and its `by` value. The run exits 1 and writes no file. There are three causes:
+
+| The tree | The remedy |
+|---|---|
+| No installed package has the name in `by`. | Write the name of the installed package of the hub, or remove the entry. |
+| No file with a generated-file marker is at the path. This includes an absent file and a file that a person wrote. | Deliver the file, or remove the entry. |
+| A declaration of this repository names the same path. | Remove the entry, or remove the declaration. |
+
+Where no installed package has the name, the file is also reported as a marked file that no declaration writes.
+
+**`headwater check` agrees.** `generated.marker.unclaimed` does not report a stated file inside the corpus root where the package in `by` is installed.
+
+The command refuses a `delivered` value that is not a list, an empty list, and an entry that is not a mapping. It refuses an entry with no `path` or no `by`, an entry with any other key, and two entries with one path. It refuses a path that starts or ends with `/` or that holds a backslash. The message names the key. An engine at 0.18.0 or earlier ignores the block and reports each delivered file as an error. The first release after 0.18.0 reads the block, so state an `engine` range that begins at that release.
+
 ## Preconditions
 
 The repository must have a readable consumer declaration, taxonomy lock, corpus and generated projection declarations. Existing generated targets must satisfy their write preconditions.
@@ -258,7 +292,7 @@ The repository must have a readable consumer declaration, taxonomy lock, corpus 
 
 **0** means that all declared projections match or were written. A document that the census cannot read does not change the status.
 
-**1** means that loading, planning or writing failed, that `--check` found drift, or that `--check` found a producer difference. It also means that an `agent_rules` output gives a source no path of its own, without or with `--check`. It also means that a `region` cannot be found in its file, without or with `--check`. That run writes every other file. The two `--check` failures print different sentences, because only one of them has a remedy this command can name. Without `--check`, a refusal leaves the tree as the command found it.
+**1** means that loading, planning or writing failed, that `--check` found drift, or that `--check` found a producer difference. It also means that an `agent_rules` output gives a source no path of its own, without or with `--check`. It also means that a `region` cannot be found in its file, without or with `--check`. That run writes every other file. It also means that the run refused a `delivered` entry, without or with `--check`, and that run writes no file. The two `--check` failures print different sentences, because only one of them has a remedy this command can name. Without `--check`, a refusal leaves the tree as the command found it.
 
 **1**, and never 101, when standard output or standard error cannot be written, and one sentence on standard error names a failed standard output.
 

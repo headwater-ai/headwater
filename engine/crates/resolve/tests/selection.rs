@@ -210,6 +210,7 @@ fn consumer(bundles: &[&str], overlay: Option<&str>) -> Consumer {
         sites: Vec::new(),
         engine: None,
         descriptor_committed: true,
+        delivered: Vec::new(),
     }
 }
 

@@ -73,6 +73,11 @@
 //! repointed, or a marker somebody wrote by hand. Both are errors, and the
 //! remedy for both is to delete the file or to restore the declaration.
 //!
+//! One marked file that no output claims is not an orphan: a file that the
+//! consumer declaration states another repository generated, where the tree
+//! bears the statement out (#2557). [`delivered`] says what a run holds the
+//! statement to, and the report names each file that it accepts.
+//!
 //! # No output states when it was generated, and the export verb is where the
 //! # exception lives
 //!
@@ -106,6 +111,7 @@ use std::path::Path;
 pub mod agent_rules;
 pub mod consumer_surface;
 mod copy;
+pub mod delivered;
 mod derived;
 pub mod descriptor;
 pub mod emitters;
@@ -669,6 +675,11 @@ pub struct Projections {
     /// [`Projections::with_descriptor_committed`]. It names the departure, so
     /// that the default value is the default of the engine.
     pub descriptor_uncommitted: bool,
+    /// Each generated file of another repository that the consumer
+    /// declaration states this repository holds (#2557). Not read from the
+    /// lock: the caller that opens the corpus fills it with
+    /// [`Projections::with_delivered`]. See [`delivered`].
+    pub delivered: Vec<headwater_resolve::delivered::Delivered>,
 }
 
 impl Projections {
@@ -685,6 +696,12 @@ impl Projections {
             descriptor_uncommitted: !committed,
             ..self
         }
+    }
+
+    /// These projections, for a repository that states the generated files
+    /// that another repository delivered to it.
+    pub fn with_delivered(self, delivered: Vec<headwater_resolve::delivered::Delivered>) -> Self {
+        Projections { delivered, ..self }
     }
 
     /// Whether any declaration is an `agent_rules`, which is the one kind
@@ -2384,6 +2401,12 @@ pub struct Plan {
     /// tell a file it does not write from a file nobody writes: see
     /// [`export_plan`].
     pub orphaned: Vec<Orphaned>,
+    /// The stated files of another repository that this plan accepts, which
+    /// are therefore not in [`Plan::orphaned`] (#2557). See [`delivered`].
+    pub delivered: Vec<delivered::Accepted>,
+    /// The stated entries that this plan refuses, each with the reason. See
+    /// [`delivered::Refused`].
+    pub misdelivered: Vec<delivered::Refused>,
     /// The paths of the rule files an `agent_rules` budget withholds (#2090).
     /// Each one is also an [`Unwritten`] that says why. A marked file at one
     /// of these paths is what an earlier run wrote under a larger budget, and
@@ -2593,8 +2616,23 @@ pub fn plan(
     plan.unwritten.extend(undeclared(projections));
     plan.unwritten.extend(engine_defined());
     // Every declaration has had its turn, so the output set is complete and a
-    // marked file outside it is a marked file nothing writes.
-    plan.orphaned = orphaned(census, &plan.outputs, &plan.unwritten, &plan.pruned);
+    // marked file outside it is a marked file nothing writes. The one
+    // exception is a file that the declaration states another repository
+    // delivered, where the tree bears the statement out.
+    (plan.delivered, plan.misdelivered) = delivered::held(
+        census,
+        &projections.delivered,
+        &plan.outputs,
+        &plan.unwritten,
+        &plan.pruned,
+    );
+    plan.orphaned = orphaned(
+        census,
+        &plan.outputs,
+        &plan.unwritten,
+        &plan.pruned,
+        &plan.delivered,
+    );
     plan
 }
 
@@ -2609,12 +2647,15 @@ pub fn plan(
 /// `AGENTS.md` is among them only where the caller asked for that walk, which
 /// `generate` and `conformance` do and `check` does not (#2524). A path in
 /// `pruned` is not an orphan, because a budget withholds it and the write
-/// removes it as [`Verdict::Pruned`].
+/// removes it as [`Verdict::Pruned`]. A path in `accepted` is not an orphan,
+/// because the declaration states that another repository wrote the file and
+/// [`delivered::held`] accepted the statement.
 fn orphaned(
     census: &Census,
     outputs: &[Output],
     unwritten: &[Unwritten],
     pruned: &[String],
+    accepted: &[delivered::Accepted],
 ) -> Vec<Orphaned> {
     let rows = census.rows.iter().filter_map(|row| match &row.outcome {
         headwater_census::census::Outcome::Generated { projection, .. } => {
@@ -2629,6 +2670,7 @@ fn orphaned(
         .map(|marked| (&marked.path, &marked.projection));
     rows.chain(outside)
         .filter(|(path, _)| !outputs.iter().any(|output| &output.path == *path))
+        .filter(|(path, _)| !accepted.iter().any(|accepted| &accepted.path == *path))
         .map(|(path, projection)| Orphaned {
             path: path.clone(),
             kind: projection.clone(),
@@ -3114,6 +3156,15 @@ pub struct Report {
     /// verb: `generate` does not delete files, so writing the plan does not
     /// clear one.
     pub orphaned: Vec<Orphaned>,
+    /// Carried from the plan: the stated files of another repository that the
+    /// run accepted. Never an error, and printed by both directions of the
+    /// verb, because an acceptance that prints nothing is a silent pass
+    /// (#2557).
+    pub delivered: Vec<delivered::Accepted>,
+    /// Carried from the plan: the stated entries that the run refused. An
+    /// error in both directions of the verb, and a refusal before the first
+    /// write.
+    pub misdelivered: Vec<delivered::Refused>,
     /// Carried from the plan, sorted and once each. An error in both
     /// directions of the verb, and not a refusal before the first write, so a
     /// write still writes every other file (HW-DR-0171). See
@@ -3156,6 +3207,7 @@ impl Report {
             || self.unsettled.is_some()
             || self.wrote.iter().any(|wrote| wrote.verdict.is_error())
             || !self.orphaned.is_empty()
+            || !self.misdelivered.is_empty()
             || self.refused.iter().any(|refused| refused.held)
             || !self.defective_arms.is_empty()
             || !self.ambiguous_arms.is_empty()
@@ -3164,7 +3216,7 @@ impl Report {
     /// Whether a write or a publish run refuses before its first write
     /// (#1466 for `generate`, #1510 for `headwater export`).
     ///
-    /// These are the six terms of [`Report::has_errors`] that a run knows
+    /// These are the seven terms of [`Report::has_errors`] that a run knows
     /// before it writes a file. The other six are not here: `producer`,
     /// `Differs` and `Missing` are `--check` only, and a `Failed` write, an
     /// unsettled run and a refusal on a later pass can only follow a write, as
@@ -3175,6 +3227,7 @@ impl Report {
             || !self.defective_arms.is_empty()
             || self.refused.iter().any(|refused| refused.held)
             || !self.orphaned.is_empty()
+            || !self.misdelivered.is_empty()
             || self.wrote.iter().any(|wrote| {
                 matches!(
                     wrote.verdict,
@@ -3281,6 +3334,27 @@ impl Report {
                 match named.len() {
                     1 => "its",
                     _ => "their",
+                },
+                named.join(", ")
+            ));
+        }
+        // Before the drift sentences, because a refused entry is a statement
+        // of the declaration that the tree does not bear out. No marked file
+        // need be there, and a second run of this verb refuses again (#2557).
+        if !self.misdelivered.is_empty() {
+            let named: Vec<String> = self
+                .misdelivered
+                .iter()
+                .map(|refused| format!("`{}`", refused.path))
+                .collect();
+            return Some(format!(
+                "`{}` in `.headwater/taxonomy.yml` states {} that this tree does not bear out: \
+                 {}. The line under each path above says why. Correct or remove each entry, \
+                 because a second run of this verb refuses again",
+                headwater_resolve::delivered::DELIVERED,
+                match named.len() {
+                    1 => "1 entry".to_string(),
+                    n => format!("{n} entries"),
                 },
                 named.join(", ")
             ));
@@ -3466,6 +3540,32 @@ impl Report {
                     paint(Role::Path, &visible(&orphaned.path), mode)
                 ));
                 out.push_str(&dim(&format!("    {}", visible(&orphaned.line())), mode));
+                out.push('\n');
+            }
+        }
+        if !self.misdelivered.is_empty() {
+            out.push('\n');
+            out.push_str(&paint(Role::Heading, delivered::REFUSED, mode));
+            out.push('\n');
+            for refused in &self.misdelivered {
+                out.push_str(&format!(
+                    "  {}\n",
+                    paint(Role::Path, &visible(&refused.path), mode)
+                ));
+                out.push_str(&dim(&format!("    {}", visible(&refused.line())), mode));
+                out.push('\n');
+            }
+        }
+        if !self.delivered.is_empty() {
+            out.push('\n');
+            out.push_str(&paint(Role::Heading, delivered::ACCEPTED, mode));
+            out.push('\n');
+            for accepted in &self.delivered {
+                out.push_str(&format!(
+                    "  {}\n",
+                    paint(Role::Path, &visible(&accepted.path), mode)
+                ));
+                out.push_str(&dim(&format!("    {}", visible(&accepted.line())), mode));
                 out.push('\n');
             }
         }
@@ -3696,6 +3796,8 @@ fn run(root: &Path, plan: &Plan, mode: Mode) -> Report {
         checked: checking,
         unwritten: plan.unwritten.clone(),
         orphaned: plan.orphaned.clone(),
+        delivered: plan.delivered.clone(),
+        misdelivered: plan.misdelivered.clone(),
         refused: plan.refused.clone(),
         moved_since_recording: plan.moved_since_recording.clone(),
         defective_arms: plan.defective_arms.clone(),
@@ -4293,6 +4395,16 @@ mod paint_tests {
                 path: "docs/stale-index.md".to_string(),
                 kind: Some("shelf_index".to_string()),
                 declined: None,
+            }],
+            delivered: vec![delivered::Accepted {
+                path: ".github/instructions/python.instructions.md".to_string(),
+                by: "acme/hub".to_string(),
+                kind: Some("agent_rules".to_string()),
+            }],
+            misdelivered: vec![delivered::Refused {
+                path: ".github/instructions/go.instructions.md".to_string(),
+                by: "acme/absent".to_string(),
+                why: delivered::Why::NoPackage,
             }],
             // The report prints no section for it: the closing sentence
             // names each source, and the unwritten lines say why.

@@ -74,6 +74,7 @@ fn consumer(version: &str, digest: Option<&str>) -> Consumer {
         sites: Vec::new(),
         engine: None,
         descriptor_committed: true,
+        delivered: Vec::new(),
     }
 }
 
@@ -954,5 +955,55 @@ fn a_projection_that_is_not_what_the_plan_produces_is_a_gap() {
     )
     .expect("the regenerated file");
     assert_eq!(projections_current(&root, &plan), Verdict::Met);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A stated entry that `generate --check` refuses is a gap here too, and the
+/// gap names its path. A stated file that the plan accepts is not one (#2557).
+#[test]
+fn a_delivered_entry_that_the_plan_refuses_is_a_gap_and_an_accepted_one_is_not() {
+    let root = scratch("projection-delivered");
+    let refused = headwater_generate::Plan {
+        misdelivered: vec![headwater_generate::delivered::Refused {
+            path: ".github/instructions/python.instructions.md".to_string(),
+            by: "acme/hub".to_string(),
+            why: headwater_generate::delivered::Why::NoPackage,
+        }],
+        ..Default::default()
+    };
+    let detail = gap(&projections_current(&root, &refused));
+    assert!(
+        detail.contains(".github/instructions/python.instructions.md"),
+        "{detail}"
+    );
+    assert!(detail.starts_with("1 projection is"), "{detail}");
+
+    // Where the package is not installed, the file is an orphan too, and the
+    // gap counts the one file once.
+    let both = headwater_generate::Plan {
+        orphaned: vec![headwater_generate::Orphaned {
+            path: ".github/instructions/python.instructions.md".to_string(),
+            kind: Some("agent_rules".to_string()),
+            declined: None,
+        }],
+        ..refused.clone()
+    };
+    let detail = gap(&projections_current(&root, &both));
+    assert!(detail.starts_with("1 projection is"), "{detail}");
+    assert_eq!(
+        detail.matches("python.instructions.md").count(),
+        1,
+        "{detail}"
+    );
+
+    let accepted = headwater_generate::Plan {
+        delivered: vec![headwater_generate::delivered::Accepted {
+            path: ".github/instructions/python.instructions.md".to_string(),
+            by: "acme/hub".to_string(),
+            kind: Some("agent_rules".to_string()),
+        }],
+        ..Default::default()
+    };
+    assert_eq!(projections_current(&root, &accepted), Verdict::Met);
     let _ = std::fs::remove_dir_all(&root);
 }

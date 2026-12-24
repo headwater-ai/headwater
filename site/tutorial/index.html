@@ -246,12 +246,12 @@
       <div>
         <p>Install the engine once. The block below downloads the release archive for Linux on x86_64 and puts the <code>headwater</code> binary in <code>~/.local/bin</code>. The archive holds a static build, so it needs no particular C library.</p>
         <pre class="cmd verbatim">mkdir -p ~/.local/bin
-curl -fsSLO https://github.com/headwater-ai/headwater/releases/download/v0.17.0/headwater-v0.17.0-x86_64-unknown-linux-musl.tar.gz
-tar -xzf headwater-v0.17.0-x86_64-unknown-linux-musl.tar.gz -C ~/.local/bin headwater</pre>
+curl -fsSLO https://github.com/headwater-ai/headwater/releases/download/v0.18.0/headwater-v0.18.0-x86_64-unknown-linux-musl.tar.gz
+tar -xzf headwater-v0.18.0-x86_64-unknown-linux-musl.tar.gz -C ~/.local/bin headwater</pre>
         <p>On another machine, follow <a href="https://headwater.tools/install/">the install page</a> in place of the block above. It gives the archive for ARM Linux and for macOS, the PowerShell lines for Windows, and the checksum file of each archive. The blocks in the steps below are POSIX shell commands. On Windows, run them in Git Bash, which Git for Windows installs.</p>
         <p class="check"><span class="checkword">Check</span> <span><code>headwater --version</code> prints a number.</span></p>
         <p>If your shell cannot find <code>headwater</code>, run the binary as <code>~/.local/bin/headwater</code>, or add <code>~/.local/bin</code> to your <code>PATH</code> and open a new shell.</p>
-        <p>This installs version 0.17.0 of the engine. It does not install a taxonomy package, and step 3 fetches one. If you have a Rust toolchain, <code>cargo install headwater-cli --locked</code> is an alternative route, and the README's <em>Install</em> section describes it.</p>
+        <p>This installs version 0.18.0 of the engine. It does not install a taxonomy package, and step 3 fetches one. If you have a Rust toolchain, <code>cargo install headwater-cli --locked</code> is an alternative route, and the README's <em>Install</em> section describes it.</p>
       </div>
     </div>
   </div>
@@ -309,7 +309,7 @@ what it cannot read off a tree, and asked instead
   which bundles this corpus already follows
 
 Three steps are left:
-  1. headwater taxonomy vendor https://github.com/headwater-ai/headwater/releases/download/taxonomy/headwater-standard/v5.12.0/headwater-standard-5.12.0.zip --expect sha256:0a426588d2fbb6671a74149464de4fcb6f36ac0a35a36b18569a4366d3e43eb2
+  1. headwater taxonomy vendor https://github.com/headwater-ai/headwater/releases/download/taxonomy/headwater-standard/v5.12.2/headwater-standard-5.12.2.zip --expect sha256:f4b48957648fbe75693e01421dd2be353513c94e90fc88d185c6ca191248fd97
   2. In `.headwater/taxonomy.yml`, add the line `  namespace: ACME` below `corpus:`. Replace ACME with the prefix of your own document numbers, as in ACME-DR-0001
   3. headwater taxonomy resolve
 Step 1 downloads the package. With no network, get that zip another way, unpack it outside this repository, and give `vendor` the directory in place of the address
@@ -330,21 +330,21 @@ Then answer the questions in .headwater/overlay.yml, and run `headwater infer`.<
     <div class="stepgrid">
       <div>
         <h2><span class="n">03</span>Fetch the package into your tree</h2>
-        <p class="prose"><code>headwater taxonomy vendor</code> is the first of the three steps that step 2 printed. Give it the <code>https://</code> location of a published zip and the digest that its publisher printed. It fetches the zip, checks every file against the digest, and installs the result. The command below fetches version 5.12.0 of <code>headwater/standard</code> from its release page.</p>
+        <p class="prose"><code>headwater taxonomy vendor</code> is the first of the three steps that step 2 printed. Give it the <code>https://</code> location of a published zip and the digest that its publisher printed. It fetches the zip, checks every file against the digest, and installs the result. The command below fetches version 5.12.2 of <code>headwater/standard</code> from its release page.</p>
         <p class="prose">The last line says that <code>vendor</code> wrote the digest you passed into <code>.headwater/taxonomy.yml</code>, in place of the commented <code># digest:</code> line that step 2 wrote. It writes it only after the files match it, and only where the file pins no digest yet.</p>
         <p class="prose">The <code>from</code> line is the location that <code>vendor</code> fetched. The <code>digest</code> line says that the files are the bytes the publisher pinned. <code>.headwater/packages/headwater-standard</code> is where <code>vendor</code> installed the package in your tree (HW-DR-0067).</p>
         <p class="prose">A <strong>package</strong> carries a taxonomy: the kinds, the facets, the shelves and the rules. <code>headwater/standard</code> is the base package, and the taxonomy it declares is deliberately small. Five of the eight entries are not taxonomy at all. <code>assemblies/</code> holds the publisher recipes this package ships. <code>bundles/</code> holds optional traditions nothing here selects. <code>doctrine/</code> holds the prose that explains them to a person. <code>migrations/</code> holds the edits that carry a corpus from version 4 of this package to version 5. <code>release.yml</code> is the publish record that carries the digest that this fetch checked. Nothing you run in this tutorial reads any of the five.</p>
         <p class="prose">After the install, <code>headwater taxonomy vendor</code> is the one command in this tutorial that uses the network. Your organization can refuse a tool that reaches the network. Then get the zip by a means it allows, such as a mirror or an air-gapped copy. Unpack it, and give <code>vendor</code> that directory in place of the location. The digest check is the same for the two forms.</p>
-        <p class="prose">This step pinned two values in <code>.headwater/taxonomy.yml</code>: the version that it fetched, <code>5.12.0</code>, and the digest. Step 4 shows the two lines, and step 14 reads back what the digest buys.</p>
+        <p class="prose">This step pinned two values in <code>.headwater/taxonomy.yml</code>: the version that it fetched, <code>5.12.2</code>, and the digest. Step 4 shows the two lines, and step 14 reads back what the digest buys.</p>
         <p class="check"><span class="checkword">Check</span> <span><code>ls .headwater/packages/headwater-standard</code> prints eight lines:</span></p>
       </div>
       <div>
-          <pre class="cmd verbatim">headwater taxonomy vendor https://github.com/headwater-ai/headwater/releases/download/taxonomy/headwater-standard/v5.12.0/headwater-standard-5.12.0.zip --expect sha256:0a426588d2fbb6671a74149464de4fcb6f36ac0a35a36b18569a4366d3e43eb2</pre>
+          <pre class="cmd verbatim">headwater taxonomy vendor https://github.com/headwater-ai/headwater/releases/download/taxonomy/headwater-standard/v5.12.2/headwater-standard-5.12.2.zip --expect sha256:f4b48957648fbe75693e01421dd2be353513c94e90fc88d185c6ca191248fd97</pre>
           <p class="blocklabel">what that prints</p>
-          <pre class="out verbatim">vendored headwater/standard 5.12.0
-  from https://github.com/headwater-ai/headwater/releases/download/taxonomy/headwater-standard/v5.12.0/headwater-standard-5.12.0.zip
+          <pre class="out verbatim">vendored headwater/standard 5.12.2
+  from https://github.com/headwater-ai/headwater/releases/download/taxonomy/headwater-standard/v5.12.2/headwater-standard-5.12.2.zip
   43 files, all of them the pinned bytes
-  digest sha256:0a426588d2fbb6671a74149464de4fcb6f36ac0a35a36b18569a4366d3e43eb2
+  digest sha256:f4b48957648fbe75693e01421dd2be353513c94e90fc88d185c6ca191248fd97
   doctrine at .headwater/packages/headwater-standard/doctrine/
   pinned taxonomy.digest in .headwater/taxonomy.yml</pre>
           <p class="trimnote">Output trimmed to the lines that matter — the full run prints more.</p>
@@ -373,7 +373,7 @@ taxonomy.yml</pre>
       <div>
         <h2><span class="n">04</span>Answer what the package cannot know, and resolve</h2>
         <p class="prose">A <strong>lock</strong> is a validated taxonomy or it is nothing, and <code>headwater taxonomy resolve</code> writes it. Before it can, you give two answers that no package can know. One is the version of the package that your corpus takes, and one is the namespace of your own documents. A resolve without them refuses, and its message names the answer that is missing.</p>
-        <p class="prose">Open <code>.headwater/taxonomy.yml</code>. <code>headwater init</code> wrote <code>version: 0.0.0</code> as a placeholder, because it had no package to read a number from. Step 3 wrote <code>version: 5.12.0</code> over it, and the <code>digest</code> line above it. If the <code>version</code> line still says <code>version: 0.0.0</code>, change it to <code>version: 5.12.0</code>.</p>
+        <p class="prose">Open <code>.headwater/taxonomy.yml</code>. <code>headwater init</code> wrote <code>version: 0.0.0</code> as a placeholder, because it had no package to read a number from. Step 3 wrote <code>version: 5.12.2</code> over it, and the <code>digest</code> line above it. If the <code>version</code> line still says <code>version: 0.0.0</code>, change it to <code>version: 5.12.2</code>.</p>
         <p class="prose">In the same file, add the line <code>  namespace: ACME</code> below the line <code>corpus:</code>. Those two lines then read:</p>
         <p class="prose">A <strong>namespace</strong> is the prefix of the numbers of your own documents, as <code>ACME</code> is in <code>ACME-DR-0001</code>, the decision that step 6 writes. A package ships no namespace, because then every corpus that takes it would get the same one. Now resolve.</p>
         <p class="prose">An <strong>overlay</strong> is what your repository says on top of the package it takes. <code>headwater init</code> wrote yours in <code>.headwater/overlay.yml</code>, and it adds nothing yet. The last lines of the output name <code>specification</code>, a kind of the package that gives its documents no number. No document here is a <code>specification</code>, so you have nothing to do.</p>
@@ -382,8 +382,8 @@ taxonomy.yml</pre>
       </div>
       <div>
           <p class="blocklabel">what that prints</p>
-          <pre class="out verbatim">  digest: sha256:0a426588d2fbb6671a74149464de4fcb6f36ac0a35a36b18569a4366d3e43eb2
-  version: 5.12.0</pre>
+          <pre class="out verbatim">  digest: sha256:f4b48957648fbe75693e01421dd2be353513c94e90fc88d185c6ca191248fd97
+  version: 5.12.2</pre>
           <pre class="cmd verbatim">corpus:
   namespace: ACME</pre>
           <pre class="cmd verbatim">headwater taxonomy resolve</pre>
@@ -738,7 +738,7 @@ git commit -m "A first governed corpus"</pre>
         <h2><span class="n">14</span>Ask what you have not wired up</h2>
         <p class="prose">Your corpus already stands on the first two rungs. <code>pin.current</code> is what carried you there. It reads the digest that step 3 pinned against the record that <code>.headwater/packages/headwater-standard/release.yml</code> carries, and step 3 gave you both. A package that you copy from a source directory has no digest to pin, because nobody has published it, so it never reaches this rung. One gap remains, and one command closes it:</p>
         <p class="prose"><code>headwater generate</code> wrote the two projections that were missing, <code>docs/decisions/README.md</code> and <code>.headwater/corpus.json</code>, and that closed <code>projections.current</code>, the last rule L2 asks for. You have reached every rung of this ladder. The climb here took one pin and two commands, not a better decision record.</p>
-        <p class="check"><span class="checkword">Check</span> <span>The last line of the levels block reads <code>L1 reached, against headwater/standard 5.12.0</code>. <code>headwater conformance 2&gt;/dev/null | grep 'L2'</code> prints <code>  L2 Regenerated — reached, 4 of 4 rules met</code> and, further down, <code>L2 reached, against headwater/standard 5.12.0</code>.</span></p>
+        <p class="check"><span class="checkword">Check</span> <span>The last line of the levels block reads <code>L1 reached, against headwater/standard 5.12.2</code>. <code>headwater conformance 2&gt;/dev/null | grep 'L2'</code> prints <code>  L2 Regenerated — reached, 4 of 4 rules met</code> and, further down, <code>L2 reached, against headwater/standard 5.12.2</code>.</span></p>
       </div>
       <div>
           <pre class="cmd verbatim">headwater conformance</pre>
@@ -749,7 +749,7 @@ git commit -m "A first governed corpus"</pre>
   L2 Regenerated — not reached, 3 of 4 rules met
     1 gap, 0 of them waived
 
-L1 reached, against headwater/standard 5.12.0
+L1 reached, against headwater/standard 5.12.2
   a level states what this repository wired up. It measures nothing about the
   corpus, no key declares one, and a waiver moves the exit status and never the
   level.</pre>
