@@ -387,18 +387,29 @@ fn an_address_whose_port_is_not_a_number_is_refused_and_prints_no_password() {
     }
 }
 
+/// A zip whose one member is named `../x`, which no fetch unpacks.
+fn outside() -> Vec<u8> {
+    let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default();
+    writer.start_file("../x", options).unwrap();
+    writer.write_all(b"x").unwrap();
+    writer.finish().unwrap().into_inner()
+}
+
 /// Serve `count` requests whose paths carry a query and an escaped mark, so
 /// no path is matched whole: a path that opens `/away` answers 302 to another
 /// machine over `http://`, with a signature in the target, one that opens
 /// `/no` answers 401, `/nowhere` answers 302 with no target, `/text` answers
 /// with a body that is no zip, `/short` closes before the body it declared,
-/// `/zip` answers with the archive, and anything else answers 404. The target
+/// `/zip` answers with the archive, `/dots` answers with [`outside`], and
+/// anything else answers 404. The target
 /// holds no mark: the client reads a `Location` header that is not ASCII as
 /// no location at all.
 fn answering(count: usize) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     let body = archive();
+    let outside = outside();
     std::thread::spawn(move || {
         for stream in listener.incoming().take(count) {
             let mut stream = stream.unwrap();
@@ -406,6 +417,15 @@ fn answering(count: usize) -> String {
             let read = stream.read(&mut request).unwrap();
             let line = String::from_utf8_lossy(&request[..read]).to_string();
             let path = line.split_whitespace().nth(1).unwrap_or("");
+            if path.starts_with("/dots") {
+                let head = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    outside.len()
+                );
+                stream.write_all(head.as_bytes()).unwrap();
+                stream.write_all(&outside).unwrap();
+                continue;
+            }
             if path.starts_with("/zip") {
                 let head = format!(
                     "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
@@ -459,7 +479,7 @@ fn a_loopback_host_in_capitals_is_fetched_and_no_error_prints_a_signature_or_a_m
         }
     }
 
-    let ours = answering(7);
+    let ours = answering(8);
     let tail = "a\u{202e}b.zip?sig=SEC";
     let routes = [
         ("a 404", format!("{ours}/{tail}"), "404"),
@@ -483,6 +503,11 @@ fn a_loopback_host_in_capitals_is_fetched_and_no_error_prints_a_signature_or_a_m
             "a body that ends early",
             format!("{ours}/short/{tail}"),
             "reading http",
+        ),
+        (
+            "a zip with a member outside the directory",
+            format!("{ours}/dots/{tail}"),
+            "does not unpack",
         ),
         (
             "a port that is not a number",
@@ -518,4 +543,16 @@ fn a_loopback_host_in_capitals_is_fetched_and_no_error_prints_a_signature_or_a_m
 
     let fetched = headwater_fetch::fetch(&format!("{ours}/zip/{tail}"), None).unwrap();
     assert_eq!(fetched.source(), format!("{ours}/zip/a\\u{{202e}}b.zip"));
+}
+
+/// The line for a withheld credential prints the address as every other
+/// message does, with a mark as its escape. The password here holds a `/`, so
+/// the line prints the address and not the origin alone.
+#[test]
+fn the_line_for_a_withheld_credential_prints_a_mark_as_an_escape() {
+    let line = bound("https://good.example")
+        .withheld("https://user:123/45@h.example/a\u{202e}b.zip")
+        .unwrap();
+    assert!(line.contains("\\u{202e}"), "{line:?}");
+    assert!(!line.contains('\u{202e}'), "{line:?}");
 }
