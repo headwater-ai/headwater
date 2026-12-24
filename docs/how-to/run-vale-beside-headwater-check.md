@@ -36,22 +36,43 @@ The surface of Headwater does not list `vale` and `sha256sum` as programs of an 
 
 ## What Vale adds, and what it must not repeat
 
-`headwater check` already reads your prose, and the table shows each rule that it runs. Do not write a Vale rule for a row that the engine already holds. Two tools that report one defect give you two lists to keep the same.
+The table shows each prose rule that `headwater check` has. Do not write a Vale rule for a row that the engine holds. Two tools that report one defect give you two lists to keep the same.
+
+The rows are not all on in each corpus. The `voice.forbidden_construction` row runs on a kind that names a voice regime, for example the `decision` kind of the standard package. Each `language` row runs only on a kind that binds a language regime whose `controlled` value is not `none`. The standard package declares `controlled: none` and binds no such regime, so a corpus with an empty overlay gets no finding from those six rows. The paragraphs after the table show the lines that turn them on.
 
 | What the tool reads | The rule of `headwater check` | Vale |
 |---|---|---|
 | A sentence that has more words than the limit of the language regime | `language.controlled.not_met`, a warning | No counterpart |
 | A semicolon in a sentence | `language.controlled.not_met`, a warning | No counterpart |
 | A contraction | `language.controlled.not_met`, an error | No counterpart |
-| A spelling that the `spellings` list of the language regime replaces | `language.controlled.not_met`, an error | No counterpart |
+| A British spelling. The engine has a table of 24 words that it reads under the tag `en-US`. The `spellings` list of the language regime adds words to it | `language.controlled.not_met`, an error | No counterpart |
 | A term that `retired_terms` of the language regime lists | `language.retired_term.used`, an error when the entry names a replacement and a warning when it names none | No counterpart |
 | A paragraph that has a line break in its source, where the regime sets `source_form` | `language.source_form.not_met`, an error | No counterpart |
 | The three categories that a voice regime can forbid: `future_intent`, `change_narration` and `phased_rollout` | `voice.forbidden_construction`, a warning | No counterpart |
 | A passive verb in a sentence that names who does the action | No rule | `Headwater.PassiveAgent`, the one rule of this guide |
 
-A word list belongs in `retired_terms` of your overlay, and never in a Vale rule. The engine reads `retired_terms` from your lock, so each finding has a rule, a severity and a place in the reports of `headwater check`. A word list in a Vale rule has none of these.
+To turn the `language` rows on, declare a language regime in your overlay. Then bind it to each kind whose prose you want the engine to read. Put these keys in the `add` block of `.headwater/overlay.yml`. `house` is a name that you choose, and `decision` is one kind of the standard package.
+
+```yaml
+add:
+  regimes.language.house:
+    tag: en-US
+    controlled: ASD-STE100
+    profile: house
+    source_form: one_line_per_block
+    retired_terms:
+      - term: seamless
+        reason: "it stands in for what the joins would otherwise cost"
+  kinds.decision.language: house
+```
+
+Then run `headwater taxonomy resolve`, because `headwater check` reads the lock and not the overlay. The next run of `headwater check` reports each finding of these rules in the documents of that kind that you already have. [Language is declared, not assumed](../spec/taxonomy-model.md#language-is-declared-not-assumed) states each member of a regime.
+
+A word list belongs in `retired_terms` of that regime, and never in a Vale rule. The engine reads `retired_terms` from your lock, so each finding has a rule, a severity and a place in the reports of `headwater check`. A word list in a Vale rule has none of these. When your overlay binds no language regime, bind one, and do not move the word list to Vale.
 
 The one rule of this guide finds a sentence such as "The file is read by the engine." The sentence names the engine, so the remedy is a rewrite: "The engine reads the file." The rule does not report a passive verb whose sentence names no agent.
+
+The rule is a pattern, and it does not find each passive that names an agent. It reads the word after "by". It reports when that word is an article or one of a short list of determiners. It also reports when that word starts with a capital letter, a code span or a link. So it reports "sent by the server", and it does not report "sent by our server" or "rejected by alice". It also leaves out a list of participles that are frequently not passive verbs, such as "sorted" and "followed".
 
 ## Steps
 
