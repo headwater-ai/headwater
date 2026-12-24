@@ -193,6 +193,48 @@ fn anchors(json: &str) -> String {
     rest[..=end].lines().map(str::trim).collect()
 }
 
+/// A path that is gone is an anchor where a document names it exactly
+/// (#2652). The contract states it under `--path`: the edge binds nothing, and
+/// the pointer is still `by` `anchor`. A dead pattern names no path.
+#[test]
+fn a_path_that_is_gone_names_the_document_that_names_it_exactly() {
+    let root = root_with("route-path-gone", |at| {
+        a_decision(at, 3, "gone", &["tools/gone.sh"]);
+        a_decision(at, 4, "pattern", &["tools/none/**"]);
+    });
+    for call in [
+        &["route", "--json", "--path", "tools/gone.sh"][..],
+        &["route", "--json", "remove tools/gone.sh."],
+    ] {
+        let ran = root.run(call);
+        assert_eq!(ran.code, Some(0), "{ran:?}");
+        assert_eq!(
+            anchors(&ran.out),
+            "\"anchors\": [\"tools/gone.sh\"]",
+            "{call:?}: {}",
+            ran.out
+        );
+        assert!(ran.out.contains("0003-the-gone-decision.md"), "{}", ran.out);
+        assert!(ran.out.contains("\"by\": \"anchor\""), "{}", ran.out);
+        assert!(
+            !ran.out.contains("0004-the-pattern-decision.md"),
+            "{}",
+            ran.out
+        );
+        // The path is governed, so it is not reported as ungoverned.
+        let member = ungoverned(&ran.out);
+        assert!(!member.contains("\"path\""), "{call:?}: {member}");
+    }
+    let ran = root.run(&["route", "--json", "--path", "tools/none/a.sh"]);
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+    assert!(
+        !ran.out.contains("0004-the-pattern-decision.md"),
+        "{}",
+        ran.out
+    );
+    assert!(!ran.out.contains("\"by\": \"anchor\""), "{}", ran.out);
+}
+
 /// `--path` names one path whole (#2649). A path with a space is one anchor,
 /// and the sibling whose name is the text before the space is not named. The
 /// same text as a task is still two words, which is the reading the contract
