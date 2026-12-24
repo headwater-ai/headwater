@@ -1391,6 +1391,19 @@ mod tests {
                 "[R]: d.md\n\nOne [r].\n\n> [r]: c.md\n\nTwo.",
                 "[R]: up/d.md\n\nOne [r](up/d.md).\n\n> [r]: up/c.md\n\nTwo.",
             ),
+            // The third line is text of the paragraph that the second line
+            // opens. A later parse reads it as a definition, and the reader
+            // refuses it. It does not hide the definition under it.
+            (
+                "[a]: c.md\n    foo [x][a]\n[a]: d.md\n\n[a]: e.md",
+                "[a]: up/c.md\n    foo [x](up/c.md)\n[a](up/c.md): d.md\n\n[a]: up/e.md",
+            ),
+            // A definition on the second line of a source that opens with an
+            // empty line: the title is read from the start of its own line.
+            (
+                "\n[a]: c.md \"T\"\n\nOne [x][a].",
+                "\n[a]: up/c.md \"T\"\n\nOne [x](up/c.md \"T\").",
+            ),
         ] {
             assert_eq!(
                 copied(source, source),
