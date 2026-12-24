@@ -15,7 +15,7 @@ provenance:
 
 # Take the requirement-verification entry
 
-**Audience:** an adopter of Headwater, in a repository of their own. The consumer surface in `.headwater/overlay.yml` lists this guide, and `headwater check` holds it to that list.
+**Audience:** an adopter of Headwater, in a repository of their own.
 
 ## Before you start
 

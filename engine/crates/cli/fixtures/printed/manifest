@@ -862,6 +862,116 @@ outcome = refuse
 stdin = "%FF%FE"
 run = json quote
 
+# An escaped surrogate pair is one character (#2651). The first case is the
+# decisive one: the pair is in a member other than the one that is read.
+
+[json-field-beside-a-pair]
+row = headwater json field
+outcome = pass
+stdin = "{\"prompt\":\"ship it \\ud83d\\ude80\",\"tool_input\":{\"file_path\":\"docs/a.md\"}}"
+run = json field tool_input file_path
+
+[json-field-pair]
+row = headwater json field
+outcome = pass
+stdin = "{\"prompt\":\"ship it \\ud83d\\ude80\",\"tool_input\":{\"file_path\":\"docs/a.md\"}}"
+run = json field prompt
+
+[json-field-pair-upper-case]
+row = headwater json field
+outcome = pass
+stdin = "{\"a\":\"\\uD83D\\uDE80\"}"
+run = json field a
+
+[json-field-pair-in-a-key]
+row = headwater json field
+outcome = pass
+stdin = "{\"\\ud83d\\ude80\":1}"
+run = json field 🚀
+
+[json-field-escaped-backslash]
+row = headwater json field
+outcome = pass
+stdin = "{\"a\":\"\\\\ud83d\\\\ude80\"}"
+run = json field a
+
+[json-count-pair]
+row = headwater json count
+outcome = pass
+stdin = "{\"a\":[\"\\ud83d\\ude80\"]}"
+run = json count a
+
+[json-count-pair-document]
+row = headwater json count
+outcome = pass
+stdin = "{\"a\":[\"\\ud83d\\ude80\"]}"
+run = json count
+
+# Half of a pair stands for no character. The exit status is the one every
+# read that reaches nothing has, and standard error names the escape.
+
+[json-field-lone-high]
+row = headwater json field
+outcome = refuse
+stdin = "{\"a\":\"\\ud83d\"}"
+run = json field a
+
+[json-field-lone-low]
+row = headwater json field
+outcome = refuse
+stdin = "{\"a\":\"\\ude80\"}"
+run = json field a
+
+[json-field-high-then-not-low]
+row = headwater json field
+outcome = refuse
+stdin = "{\"a\":\"\\ud83d\\u0041\"}"
+run = json field a
+
+[json-field-two-highs]
+row = headwater json field
+outcome = refuse
+stdin = "{\"a\":\"\\uD83D\\ud83d\"}"
+run = json field a
+
+[json-field-beside-a-lone-high]
+row = headwater json field
+outcome = refuse
+stdin = "{\"b\":\"\\ud83d\",\"a\":\"x\"}"
+run = json field a
+
+[json-count-lone-high]
+row = headwater json count
+outcome = refuse
+stdin = "{\"a\":[\"\\ud83d\"]}"
+run = json count a
+
+[json-count-lone-low-document]
+row = headwater json count
+outcome = refuse
+stdin = "{\"a\":[\"\\ude80\"]}"
+run = json count
+
+# With no key the sentence names the document itself, as `.`.
+
+[json-count-document-a-scalar]
+row = headwater json count
+outcome = refuse
+stdin = "7"
+run = json count
+
+[json-quote-reads-no-escape]
+row = headwater json quote
+outcome = pass
+stdin = "\\ud83d\\ude80"
+run = json quote
+
+[json-quote-astral]
+row = headwater json quote
+outcome = pass
+stdin = "🚀"
+run = json quote
+
 # ---------------------------------------------------------------- hook
 
 [hook-bare]

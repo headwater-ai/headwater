@@ -2,7 +2,7 @@
 id: HW-PD-0012
 status: current
 status_since: 2026-09-27
-summary: "Release workflows are files apart from ci.yml and read the tag from one step output. No pull request runs them, so fixtures read their text."
+summary: "Release workflows are files apart from ci.yml and read the tag from one output of a tag job. No pull request runs them, so fixtures read their text."
 last_verified: 2026-12-23
 title: "The release workflows are separate from CI, one tag value serves both entry points, and fixtures read them statically"
 provenance:
@@ -38,7 +38,7 @@ Before this record, the reasons lived in comments of the three release workflows
 
 **Separate files.** Each release workflow is a file of its own and is not a job in `ci.yml`. The taxonomy release is also not a job in `release.yml`.
 
-**Two entry points, one value.** A pushed tag starts each release workflow. `workflow_dispatch` also starts each one, with a required `tag` input that has no default. The first step resolves the tag from the input, or from `github.ref_name` when there is no input, and writes it as a step output. Every later step reads that output, and no later step reads `github.ref_name`. So the two entry points cannot diverge.
+**Two entry points, one value.** A pushed tag starts each release workflow. `workflow_dispatch` also starts each one, with a required `tag` input that has no default. The one step of a `tag` job resolves the tag from the input, or from `github.ref_name` when there is no input. The job gives the tag as an output. Every later job reads that output, and no later step reads `github.ref_name`. So the two entry points cannot diverge.
 
 **A dry run.** A hand run of `release.yml` with `publish: false` builds every archive, runs every smoke job, and creates no release. It is the only run that a change to `release.yml` gets before a tag. The run can use a branch and a tag that already exists. The job that creates the release asks for `contents: write` itself. The workflow default is `contents: read`, so a job added later must ask for the permission.
 
