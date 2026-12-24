@@ -1209,6 +1209,7 @@ pub fn projections_current(root: &Path, plan: &headwater_generate::Plan) -> Verd
         .map(|wrote| wrote.path.as_str())
         .collect();
     drifted.extend(report.orphaned.iter().map(|one| one.path.as_str()));
+    drifted.extend(report.misdelivered.iter().map(|one| one.path.as_str()));
     Verdict::Gap(format!(
         "{} projection{} not what this corpus and this lock produce: {}",
         drifted.len(),

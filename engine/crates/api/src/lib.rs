@@ -808,7 +808,8 @@ impl Session {
     /// [`Session::prefix`], which every plan and the claim set read so that
     /// each places a rule file where `generate` writes it (HW-DR-0128). They
     /// also carry whether this repository commits its corpus descriptor, which
-    /// the consumer declaration states and the lock does not (#2578).
+    /// the consumer declaration states and the lock does not (#2578), and the
+    /// generated files that it states another repository delivered (#2557).
     pub fn projections(
         &self,
     ) -> Result<headwater_generate::Projections, Vec<headwater_census::shelves::DeclarationError>>
@@ -817,6 +818,7 @@ impl Session {
             projections
                 .under(self.prefix.clone())
                 .with_descriptor_committed(self.consumer.descriptor_committed)
+                .with_delivered(self.consumer.delivered.clone())
         })
     }
 

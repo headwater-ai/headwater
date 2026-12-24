@@ -429,6 +429,18 @@ fn a_stated_path_that_a_declaration_of_this_repository_writes_is_refused_and_nam
     }
 }
 
+/// Whether a `check` run reported a `generated.marker.unclaimed` finding. The
+/// report wraps its lines, so the words of the finding are read with every
+/// run of white space as one space. The name of the rule alone proves nothing,
+/// because the coverage of every run lists it.
+fn unclaimed(ran: &Ran) -> bool {
+    ran.out
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .contains("no projection declaration of this taxonomy can write this path")
+}
+
 #[test]
 fn a_stated_file_inside_the_corpus_root_passes_check_and_generate_check_together() {
     let root = Root::scratch("inside");
@@ -440,7 +452,7 @@ fn a_stated_file_inside_the_corpus_root_passes_check_and_generate_check_together
 
     let checked = run(&consumer, &["check", "--strict"]);
     assert!(
-        checked.out.contains("generated.marker.unclaimed") && checked.out.contains(inside),
+        unclaimed(&checked),
         "with no statement `check` reports the marked file\n{checked:?}"
     );
     assert_eq!(checked.code, Some(1), "{checked:?}");
@@ -450,7 +462,7 @@ fn a_stated_file_inside_the_corpus_root_passes_check_and_generate_check_together
     state(&consumer, &base, &statement(&[(inside, HUB)]));
     let checked = run(&consumer, &["check", "--strict"]);
     assert!(
-        !checked.out.contains("generated.marker.unclaimed"),
+        !unclaimed(&checked),
         "`check` does not report a file that `generate` accepts\n{checked:?}"
     );
     assert_eq!(checked.code, clean.code, "{checked:?}");
@@ -461,7 +473,7 @@ fn a_stated_file_inside_the_corpus_root_passes_check_and_generate_check_together
     state(&consumer, &base, &statement(&[(inside, "acme/absent")]));
     let checked = run(&consumer, &["check", "--strict"]);
     assert!(
-        checked.out.contains("generated.marker.unclaimed") && checked.out.contains(inside),
+        unclaimed(&checked),
         "`check` reports the file of an entry whose hub is not installed\n{checked:?}"
     );
     exits(&consumer, &["generate", "--check"], 1);
