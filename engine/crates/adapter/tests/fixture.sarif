@@ -563,7 +563,7 @@
               "properties": {
                 "headwater": {
                   "scope": "document",
-                  "version": 7,
+                  "version": 8,
                   "obligations": [
                     "OB-FIX-7"
                   ],
@@ -1358,7 +1358,7 @@
             "analysisTarget"
           ],
           "hashes": {
-            "sha-256": "0374176cdaaae0476d0f195b7530f5a93646c00bd9c41fe16bcdaf480ec2410d"
+            "sha-256": "aa5830f510b485226e93208edd4db9e5f720b29048fcb6655b42d6b11585a2a2"
           }
         },
         {
@@ -1524,6 +1524,17 @@
           ],
           "hashes": {
             "sha-256": "fd29ca33cfa7fb0582f0131f5eddd05b3c032efd3cf63e45bf51dc87f963ffd5"
+          }
+        },
+        {
+          "location": {
+            "uri": "check/spec/25-agent-passive.md"
+          },
+          "roles": [
+            "analysisTarget"
+          ],
+          "hashes": {
+            "sha-256": "4aa495ddee9676ffbf0e5e82f89d07420efbb3fceb7d725eadca450fa76011d3"
           }
         }
       ],
@@ -2383,6 +2394,39 @@
           }
         },
         {
+          "ruleId": "voice.forbidden_construction",
+          "ruleIndex": 37,
+          "level": "warning",
+          "kind": "fail",
+          "message": {
+            "text": "`declarative` forbids agent_passive, and this sentence writes `is read by`",
+            "markdown": "`declarative` forbids agent_passive, and this sentence writes `is read by`\n\n**Fix:** make the agent that the sentence names after `by` the subject, and write the verb in the active voice"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "check/spec/07-prose-defects.md"
+                },
+                "region": {
+                  "startLine": 41,
+                  "startColumn": 1
+                }
+              }
+            }
+          ],
+          "properties": {
+            "headwater": {
+              "severity": "warn",
+              "fixable": false,
+              "remediation": "make the agent that the sentence names after `by` the subject, and write the verb in the active voice",
+              "escape": "none",
+              "obligation": "OB-FIX-7",
+              "obligation_severity": "low"
+            }
+          }
+        },
+        {
           "ruleId": "language.controlled.not_met",
           "ruleIndex": 38,
           "level": "error",
@@ -2398,7 +2442,7 @@
                   "uri": "check/spec/07-prose-defects.md"
                 },
                 "region": {
-                  "startLine": 47,
+                  "startLine": 49,
                   "startColumn": 1
                 }
               }
@@ -2431,7 +2475,7 @@
                   "uri": "check/spec/07-prose-defects.md"
                 },
                 "region": {
-                  "startLine": 51,
+                  "startLine": 53,
                   "startColumn": 1
                 }
               }
@@ -2464,7 +2508,7 @@
                   "uri": "check/spec/07-prose-defects.md"
                 },
                 "region": {
-                  "startLine": 53,
+                  "startLine": 55,
                   "startColumn": 1
                 }
               }
@@ -2497,7 +2541,7 @@
                   "uri": "check/spec/07-prose-defects.md"
                 },
                 "region": {
-                  "startLine": 64,
+                  "startLine": 66,
                   "startColumn": 1
                 }
               }
@@ -2530,7 +2574,7 @@
                   "uri": "check/spec/07-prose-defects.md"
                 },
                 "region": {
-                  "startLine": 65,
+                  "startLine": 67,
                   "startColumn": 1
                 }
               }
@@ -2563,7 +2607,7 @@
                   "uri": "check/spec/07-prose-defects.md"
                 },
                 "region": {
-                  "startLine": 69,
+                  "startLine": 71,
                   "startColumn": 32
                 }
               }
@@ -2596,7 +2640,7 @@
                   "uri": "check/spec/07-prose-defects.md"
                 },
                 "region": {
-                  "startLine": 71,
+                  "startLine": 73,
                   "startColumn": 28
                 }
               }
@@ -2627,7 +2671,7 @@
                   "uri": "check/spec/07-prose-defects.md"
                 },
                 "region": {
-                  "startLine": 73,
+                  "startLine": 75,
                   "startColumn": 91
                 }
               }
@@ -2658,7 +2702,7 @@
                   "uri": "check/spec/07-prose-defects.md"
                 },
                 "region": {
-                  "startLine": 75,
+                  "startLine": 77,
                   "startColumn": 63
                 }
               }
@@ -2689,7 +2733,7 @@
                   "uri": "check/spec/07-prose-defects.md"
                 },
                 "region": {
-                  "startLine": 77,
+                  "startLine": 79,
                   "startColumn": 46
                 }
               }
@@ -2720,7 +2764,7 @@
                   "uri": "check/spec/07-prose-defects.md"
                 },
                 "region": {
-                  "startLine": 79,
+                  "startLine": 81,
                   "startColumn": 90
                 }
               }
@@ -2751,7 +2795,7 @@
                   "uri": "check/spec/07-prose-defects.md"
                 },
                 "region": {
-                  "startLine": 81,
+                  "startLine": 83,
                   "startColumn": 70
                 }
               }
@@ -2784,7 +2828,7 @@
                   "uri": "check/spec/07-prose-defects.md"
                 },
                 "region": {
-                  "startLine": 81,
+                  "startLine": 83,
                   "startColumn": 71
                 }
               }
@@ -3699,6 +3743,84 @@
           }
         },
         {
+          "ruleId": "voice.forbidden_construction",
+          "ruleIndex": 37,
+          "level": "warning",
+          "kind": "fail",
+          "message": {
+            "text": "`declarative` forbids agent_passive, and this sentence writes `is read by`",
+            "markdown": "`declarative` forbids agent_passive, and this sentence writes `is read by`\n\n**Fix:** make the agent that the sentence names after `by` the subject, and write the verb in the active voice"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "check/spec/25-agent-passive.md"
+                },
+                "region": {
+                  "startLine": 13,
+                  "startColumn": 1
+                }
+              }
+            }
+          ],
+          "properties": {
+            "headwater": {
+              "severity": "warn",
+              "fixable": false,
+              "remediation": "make the agent that the sentence names after `by` the subject, and write the verb in the active voice",
+              "escape": "none",
+              "obligation": "OB-FIX-7",
+              "obligation_severity": "low"
+            }
+          }
+        },
+        {
+          "ruleId": "voice.forbidden_construction",
+          "ruleIndex": 37,
+          "level": "warning",
+          "kind": "fail",
+          "message": {
+            "text": "`declarative` forbids agent_passive, and this sentence writes `is written by`",
+            "markdown": "`declarative` forbids agent_passive, and this sentence writes `is written by`\n\n**Fix:** make the agent that the sentence names after `by` the subject, and write the verb in the active voice\n\n_Not reported: suppressed at check/spec/25-agent-passive.md:29 as accepted_deviation, until 2030-01-01 (the fixture keeps this passive on purpose)._"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "check/spec/25-agent-passive.md"
+                },
+                "region": {
+                  "startLine": 29,
+                  "startColumn": 1
+                }
+              }
+            }
+          ],
+          "suppressions": [
+            {
+              "kind": "inSource",
+              "status": "accepted",
+              "justification": "suppressed at check/spec/25-agent-passive.md:29 as accepted_deviation, until 2030-01-01 (the fixture keeps this passive on purpose)",
+              "properties": {
+                "headwater": {
+                  "escape": "suppression"
+                }
+              }
+            }
+          ],
+          "properties": {
+            "headwater": {
+              "severity": "warn",
+              "fixable": false,
+              "remediation": "make the agent that the sentence names after `by` the subject, and write the verb in the active voice",
+              "escape": "suppression",
+              "obligation": "OB-FIX-7",
+              "obligation_severity": "low"
+            }
+          }
+        },
+        {
           "ruleId": "control.mechanism.unimplemented",
           "ruleIndex": 61,
           "level": "warning",
@@ -3908,21 +4030,21 @@
           "taxonomy": {
             "package": "headwater/fixture",
             "version": "1.0.0",
-            "lock": "105e82f4b4435094f6bfd8ba5b3c3f3380341b35aeebc9aca2c3d508726d1601"
+            "lock": "37c0e9aa3114593eac9e426b9ebc5f8518f4562aa77baa0c26e05ad4e11d51be"
           },
           "clock": "2026-08-12",
-          "tree": "sha256:8e37fd27ee7df79e96d2f0c1809217ca4dfc9726a462dbfba9cafebf404c1d30",
+          "tree": "sha256:5fa601dd9d5d68c8bf0163f7301474b2d1e1cce5503109d677d8ec8eb4f5d01e",
           "coverage": {
-            "seen": 31,
-            "classified": 29,
-            "checked": 28,
+            "seen": 32,
+            "classified": 30,
+            "checked": 29,
             "generated": 1,
-            "instances": 561,
-            "skipped": 177,
+            "instances": 580,
+            "skipped": 183,
             "skips": [
               {
                 "reason": "this document declares no warrant, and an absent warrant is not a value outside the closed set",
-                "instances": 58,
+                "instances": 60,
                 "documents": [
                   {
                     "path": "check/evaluations/alpha.md",
@@ -4150,6 +4272,14 @@
                   },
                   {
                     "path": "check/spec/24-voice-context-section.md",
+                    "rules": [
+                      "warrant.value.not_permitted",
+                      "warrant.acceptance.unpaired"
+                    ],
+                    "routings": 2
+                  },
+                  {
+                    "path": "check/spec/25-agent-passive.md",
                     "rules": [
                       "warrant.value.not_permitted",
                       "warrant.acceptance.unpaired"
@@ -4161,7 +4291,7 @@
               },
               {
                 "reason": "this document writes no provenance block, and an absent block has no shape to read",
-                "instances": 29,
+                "instances": 30,
                 "documents": [
                   {
                     "path": "check/evaluations/alpha.md",
@@ -4361,6 +4491,13 @@
                   },
                   {
                     "path": "check/spec/24-voice-context-section.md",
+                    "rules": [
+                      "provenance.shape.invalid"
+                    ],
+                    "routings": 1
+                  },
+                  {
+                    "path": "check/spec/25-agent-passive.md",
                     "rules": [
                       "provenance.shape.invalid"
                     ],
@@ -4371,7 +4508,7 @@
               },
               {
                 "reason": "this document writes no provenance block, and its kind requires no member of one",
-                "instances": 29,
+                "instances": 30,
                 "documents": [
                   {
                     "path": "check/evaluations/alpha.md",
@@ -4571,6 +4708,13 @@
                   },
                   {
                     "path": "check/spec/24-voice-context-section.md",
+                    "rules": [
+                      "provenance.member.missing"
+                    ],
+                    "routings": 1
+                  },
+                  {
+                    "path": "check/spec/25-agent-passive.md",
                     "rules": [
                       "provenance.member.missing"
                     ],
@@ -4609,7 +4753,7 @@
               },
               {
                 "reason": "the shelf is heterogeneous, so the discriminator is the gap metadata fills, and kind resolution already read it",
-                "instances": 22,
+                "instances": 23,
                 "documents": [
                   {
                     "path": "check/spec/00-both-halves.md",
@@ -4760,6 +4904,13 @@
                   },
                   {
                     "path": "check/spec/24-voice-context-section.md",
+                    "rules": [
+                      "shelf.placement_is_primary"
+                    ],
+                    "routings": 1
+                  },
+                  {
+                    "path": "check/spec/25-agent-passive.md",
                     "rules": [
                       "shelf.placement_is_primary"
                     ],
@@ -4826,7 +4977,7 @@
               },
               {
                 "reason": "change-scoped-only: the prior version is available only in change-scoped evaluation, and this run carries no change",
-                "instances": 31,
+                "instances": 32,
                 "documents": [
                   {
                     "path": "check/evaluations/alpha.md",
@@ -5030,6 +5181,13 @@
                       "warrant.promoted"
                     ],
                     "routings": 1
+                  },
+                  {
+                    "path": "check/spec/25-agent-passive.md",
+                    "rules": [
+                      "warrant.promoted"
+                    ],
+                    "routings": 1
                   }
                 ],
                 "unrouted": 2
@@ -5061,10 +5219,10 @@
           "escaped": {
             "waived": "no waiver reaches a check finding",
             "migration_pending": 1,
-            "suppressed": 2
+            "suppressed": 3
           },
           "read_set": {
-            "inputs": 31,
+            "inputs": 32,
             "unhashed": 0
           },
           "loss_set": [

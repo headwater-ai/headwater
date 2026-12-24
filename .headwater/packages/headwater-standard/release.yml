@@ -24,18 +24,18 @@
 release:
   format: 1
   package: headwater/standard
-  version: 5.12.2
+  version: 5.13.0
   requires_engine: ">=0.16.0 <2"
-  digest: sha256:f4b48957648fbe75693e01421dd2be353513c94e90fc88d185c6ca191248fd97
+  digest: sha256:0d26dfd974b7054db778e2439db85aa86b7f31283a47998ea0d99778a1a61deb
   members:
     - path: assemblies/starter/assembly.yml
-      digest: sha256:fd5632b1d16109425d893a5dc4664c0bc9143908ee7636c9e56e8d56b3e70835
+      digest: sha256:f272ee61d075cedde21208607c04c5da6acaa735aad164c3cb955108945ee1a3
     - path: bundles/README.md
       digest: sha256:52a2fd9b035a219f0e351c69e4484d1c48e23e355edd71c8c769ce1564c42890
     - path: bundles/brd-prd/bundle.yml
-      digest: sha256:d7d1a4760ec95239c16bec5215ec9846d5a8a7e972137ed99a731b98388ddedd
+      digest: sha256:1de3b9da3e3f7a8b0786cf1f563b9ca19909df974acfcf0cd583ec1963a91170
     - path: bundles/brd-prd/doctrine.md
-      digest: sha256:650027c2786ef66126d59faac5dd02dbdec24e7f84eed2d403df1b925ada35a1
+      digest: sha256:883db11f13b159480ee45dd16cb26ce8fa842b435d2f8f5f33f6dacc15aaef86
     - path: bundles/brd-prd/templates/brd.md
       digest: sha256:9e8af08e04e10db061401e5030693f0e0d58edd3dd340c82161f90ea05db25cf
     - path: bundles/brd-prd/templates/prd.md
@@ -87,7 +87,7 @@ release:
     - path: bundles/requirement-verification/bundle.yml
       digest: sha256:98b356a5d6a01d434001dd3dbc8212f6fb71f0834b147a17076c42309d60cad9
     - path: bundles/requirement-verification/doctrine.md
-      digest: sha256:537fb14044cc03928998aef8c4dfe3f59f822372524b6a1ea065ba4026031e6d
+      digest: sha256:1f75deaf886e0b38ee6f2ff2dc794168a15c7f12e2b06a37d348ce0ca96e642f
     - path: bundles/requirement-verification/templates/acceptance_criterion.md
       digest: sha256:8881a3b6f8a89a17415ad5f461d219e0abf26e8b0b5a7bb78e6f58934153c313
     - path: bundles/requirement-verification/templates/requirement.md
@@ -111,6 +111,6 @@ release:
     - path: migrations/4-to-5.yml
       digest: sha256:a222c3ccab454830a756ad3924ec28083c1cd041ccf35cfab827ffea6147426f
     - path: package.yml
-      digest: sha256:bfbe87ea457a1012a15c67abfb1bcda0c36118a38c3591465eb3e669bf1db21a
+      digest: sha256:85cce28ecfaf4b7fc1001a8088d669b954d8b7e98d07a98e65cc9389ce40d905
     - path: taxonomy.yml
-      digest: sha256:94d8788ed138f23ece7ae500861f169f7b7055805c589a7057728763e6df9209
+      digest: sha256:bc529f51c9c3cd216ac42032ed7e54ebb0d86efa3819e7deff7a38dac84bf3fc
