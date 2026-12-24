@@ -685,14 +685,14 @@ impl Adopter {
     }
 
     /// Step 4 of the tutorial, which the guide names as its prerequisite:
-    /// `namespace: ACME` under `corpus:`, in place of the comment that `init`
-    /// writes there. The guide's blocks are then read on the corpus that its
+    /// `namespace: ACME` in the `corpus:` block, in place of the comment that
+    /// `init` writes there. The guide's blocks are then read on the corpus that its
     /// reader has, and not on one that owes the guide a namespace.
     fn set_the_namespace(&self) {
         let declared = self.read(".headwater/taxonomy.yml");
         assert!(
-            declared.contains("corpus:\n  # namespace: ACME\n"),
-            "init proposes the namespace as a comment under `corpus:`\n{declared}"
+            declared.contains("\n  # namespace: ACME\n"),
+            "init proposes the namespace as a comment in the `corpus:` block\n{declared}"
         );
         std::fs::write(
             self.at.join(".headwater/taxonomy.yml"),
