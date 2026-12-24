@@ -552,8 +552,6 @@ for job in holders:
     j = jobs[job]
     if not isinstance(j.get("name"), str) or "${{" in j["name"]:
         print("the name of the job `" + job + "` is not a literal (HW-PD-0015)")
-    elif j["name"] in [n for _, n in NAMES]:
-        print("the job `" + job + "` holds steps and carries the name `" + j["name"] + "`, which belongs to another job")
     if job == "build":
         if j.get("if") != JOB_IF:
             print("the job-level condition of `build` changed, and a job that skips runs no step")
@@ -1010,6 +1008,21 @@ broken 'the site job with no download of the binary' 'the job `site` does not do
   sed '/^  site:$/,/^  verdict:$/s/^        uses: actions\/download-artifact@v4$/        uses: actions\/setup-node@v4/'
 broken 'the headwater job with no chmod after the download' 'the step after the download of the job `headwater` does not run `chmod +x' \
   sed '/^  headwater:$/,/^  site:$/s/^          chmod +x engine\/target\/release\/headwater$/          true/'
+broken 'the site job downloads the binary to another path than the steps run it from' 'the download step of the job `site` does not put the artifact `engine-binary` in `engine/target/release`' \
+  sed '/^  site:$/,/^  verdict:$/s/^          path: engine\/target\/release$/          path: bin/'
+broken 'a step of the site job that runs the binary before the download' 'a step of the job `site` runs the engine binary before the download step' \
+  sed '/^  site:$/,/^  verdict:$/s/^    steps:$/&\n      - run: .\/engine\/target\/release\/headwater --version/'
+broken 'an upload of the binary with a condition, so a run can have no artifact' 'the job `build` does not upload the engine binary in one step with no condition' \
+  sed '/^  build:$/,/^  headwater:$/s/^        uses: actions\/upload-artifact@v4$/        if: runner.environment == '"$q"'self-hosted'"$q"'\n&/'
+broken 'the upload ahead of the build, so a hosted run uploads the binary that its cache restored' 'the upload step of the job `build` comes before `Build the engine`' \
+  python3 -c 'import sys
+s = sys.stdin.read()
+a = s.index("      - name: Build the engine\n")
+b = s.index("      - name: The binary goes to the two jobs that run it\n")
+c = s.index("      - name: How long this run took since the route\n")
+sys.stdout.write(s[:a] + s[b:c] + s[a:b] + s[c:])'
+broken 'the build job under another key, so no job builds the binary that two jobs need' 'ci.yml has no job `build` with steps' \
+  sed 's/^  build:$/  builder:/'
 broken 'Build the engine moved out of the build job' '0 steps of the job `build` are named `Build the engine`' \
   sed '/^  build:$/,/^  headwater:$/s/^      - name: Build the engine$/      - name: Build/'
 

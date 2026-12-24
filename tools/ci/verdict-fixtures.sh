@@ -105,10 +105,12 @@ same 'an empty NEEDS is red' 1 "$status"
 said '  and the verdict says that it read no result' 'NEEDS is not a JSON object'
 verdict '{}'
 same 'an object with no job is red' 1 "$status"
+said '  and the verdict says that it read no result, before it reads an argument' 'NEEDS is not a JSON object'
 verdict '[]'
 same 'an empty array is red' 1 "$status"
 verdict '[{"result":"success"}]'
 same 'an array of results is red' 1 "$status"
+said '  and the verdict says that it read no result, and does not stop on an error of its own' 'NEEDS is not a JSON object'
 verdict '{"a":{"result":"success"}'
 same 'JSON that does not close is red' 1 "$status"
 verdict 'success'
