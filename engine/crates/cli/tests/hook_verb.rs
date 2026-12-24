@@ -969,6 +969,11 @@ fn the_entry_the_verb_and_the_step_read_one_source_in_each_declaration() {
         ("", "engine_source:\n".into(), NotPrinted, false),
         ("", "engine_source: \n".into(), NotPrinted, false),
         ("", "engine_source: \"\"\n".into(), NotPrinted, false),
+        // Spaces alone are no value, in either pair of quotes.
+        ("", "engine_source: \"   \"\n".into(), NotPrinted, false),
+        ("", "engine_source: ' '\n".into(), NotPrinted, false),
+        // A line that a tab indents continues the value.
+        ("", "engine_source: a\n\tb\n".into(), NotPrinted, false),
         ("", "engine_source: ~\n".into(), NotPrinted, false),
         ("", "engine_source: null\n".into(), NotPrinted, false),
         (
@@ -1109,6 +1114,8 @@ fn the_entry_the_verb_and_the_step_read_one_source_in_each_declaration() {
             true,
         ),
         ("", String::new(), Absent, true),
+        // The byte order mark is dropped on the first line of the file alone.
+        ("", "x: 1\n\u{feff}engine_source: a\n".into(), Absent, true),
     ];
     // Each character of ASCII that prints: the class of the value holds it, or
     // no reader prints a value with it.

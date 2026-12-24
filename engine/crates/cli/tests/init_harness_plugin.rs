@@ -546,6 +546,14 @@ fn a_moment_that_the_project_commits_is_not_run_a_second_time() {
         assert_eq!(speaks("version", &without), !starts, "{form}");
         assert!(!speaks("version", &with), "{form}");
     }
+    // The words of the entry on a line that is no command are no entry, so
+    // the plugin still says the line at the start.
+    std::fs::write(
+        &settings,
+        "{\"note\":\"the hooks of this session check nothing until an engine is installed\",\n\"hooks\":{}}",
+    )
+    .expect("writes");
+    assert!(speaks("version", &without), "a note is no entry");
     // One moment is committed, and the others are not.
     std::fs::write(
         &settings,

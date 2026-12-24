@@ -1095,6 +1095,8 @@ fn a_source_value_that_a_hook_entry_cannot_print_is_refused_and_nothing_moves() 
     for (lines, says) in [
         ("engine_source:", "holds no value"),
         ("engine_source: \"\"", "holds no value"),
+        ("engine_source: \"   \"", "holds no value"),
+        ("engine_source: ' '", "holds no value"),
         ("engine_source: ~", "holds no value"),
         ("engine_source: null", "holds no value"),
         ("engine_source: # nothing", "holds no value"),

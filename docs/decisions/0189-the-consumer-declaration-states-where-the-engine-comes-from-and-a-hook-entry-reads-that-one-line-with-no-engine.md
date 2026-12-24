@@ -40,7 +40,7 @@ The same issue asks for one more thing. With no engine, the `intent`, `read` and
 - A value with no quotes starts with a letter, a digit, or one of `/._~(`. A space and a `#` open a comment and end the value. Spaces at the end are not part of the value. A colon before a space, or at the end, is not permitted, and `~` and `null` are no value.
 - When the next line that is not empty and not a comment is indented, YAML reads that line as more of the value. The entry prints one line, so it prints no part of that value.
 
-**The value has a character class and a length.** Each character is a letter or a digit of ASCII, a space, or one of `-_./:@+~#,()=?%&`. The value has at most 200 characters, and it is not empty. The entry puts the line into a JSON string as it is, with no program that can escape it. No character of the class needs an escape, so the object of each harness still parses. A quote, a backslash, a backtick, a `$`, an angle bracket and each character outside ASCII are outside the class.
+**The value has a character class and a length.** Each character is a letter or a digit of ASCII, a space, or one of `-_./:@+~#,()=?%&`. The value has at most 200 characters. It is not empty, and it is not spaces alone, because a line that ends after the colon tells the reader nothing. The entry puts the line into a JSON string as it is, with no program that can escape it. No character of the class needs an escape, so the object of each harness still parses. A quote, a backslash, a backtick, a `$`, an angle bracket and each character outside ASCII are outside the class.
 
 **The line for no engine has three forms.** Each form says what did not happen, and tells the reader to install Headwater on the `PATH` or to define `hw_engine`.
 

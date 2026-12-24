@@ -154,7 +154,8 @@ fn source_value(rest: &str) -> Result<String, String> {
             ))
         }
     };
-    if value.is_empty() {
+    // Spaces alone are no value: an entry would end its line on them.
+    if value.trim_matches(' ').is_empty() {
         return Err(none());
     }
     if let Some(other) = value
@@ -733,6 +734,8 @@ mod tests {
             "holds text after its closing quote"
         );
         assert!(unquotable("engine_source: @a\n").starts_with("opens with '@'"));
+        assert_eq!(unquotable("engine_source: \"   \"\n"), "holds no value");
+        assert_eq!(unquotable("engine_source: ' '\n"), "holds no value");
         assert!(unquotable("engine_source: a: b\n").starts_with("holds a colon"));
         assert!(unquotable("engine_source: a:\n").starts_with("holds a colon"));
         // A comment after a pair of quotes, and spaces alone, are no text.

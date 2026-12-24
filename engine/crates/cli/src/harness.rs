@@ -506,7 +506,7 @@ pub const READ_SOURCE: &str = concat!(
     r##"case $hw_v in *': '*|*:|'~'|null|Null|NULL) ;; *) hw_g=c;; esac;; esac;; esac; "##,
     r##"if [ "$hw_g" = q ]; then hw_a=${hw_a%%' #'*}; hw_g=x; case $hw_a in *[!\ ]*) ;; *) hw_g=c;; esac; fi; "##,
     r##"if [ "$hw_g" = c ]; then case $hw_v in ''|*[!-A-Za-z0-9_./:@+~#,\(\)=?%\&\ ]*) hw_g=x;; "##,
-    r##"*) [ "${#hw_v}" -le 200 ] || hw_g=x;; esac; fi; "##,
+    r##"*[!\ ]*) [ "${#hw_v}" -le 200 ] || hw_g=x;; *) hw_g=x;; esac; fi; "##,
     r##"[ "$hw_g" = c ] || break;; esac; "##,
     r##"else case $hw_x in ''|'#'*) continue;; [!\ "$hw_t"]*) break;; esac; "##,
     r##"hw_y=${hw_x#"${hw_x%%[! $hw_t]*}"}; case $hw_y in ''|'#'*) ;; *) hw_g=x; break;; esac; fi; "##,
