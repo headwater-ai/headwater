@@ -101,7 +101,7 @@ Staleness is **detective**, and no control that this engine ships blocks on it. 
 
 Some kinds describe the world as it is. Some narrate change. A mix of the two is the most common failure in a documentation corpus. It is mechanically detectable at useful precision.
 
-- **Declarative regime** (specifications, standards, architecture): present tense, present state. No future-tense claims about later behavior, no change narration, no phased-rollout language, no comparatives against a prior state. If a reader cannot tell whether a sentence describes today or last quarter, the document failed.
+- **Declarative regime** (specifications, standards, architecture): present tense, present state. No future-tense claims about later behavior, no change narration, no phased-rollout language, no comparatives against a prior state. If a reader cannot tell whether a sentence describes today or last quarter, the document failed. The regime of the standard package also forbids a passive verb whose sentence names the agent after "by". The ground of that category is the active-voice rule of a controlled language and not time ([HW-DR-0190](../decisions/0190-a-passive-whose-sentence-names-the-agent-is-a-voice-category-that-reads-a-shape-and-the-declarative-regime-forbids-it.md)).
 - **Narrative regime** (proposals, evidence, incident records): time-bound by nature, and exempt.
 
 Enforcement is lexical and thus imperfect. It uses a curated pattern set for each forbidden category, with per-file and per-block escape hatches that must state a reason. The escape hatch is itself a signal. A shelf that collects exemptions is a shelf whose kind assignment is wrong, and the engine reports that concentration.

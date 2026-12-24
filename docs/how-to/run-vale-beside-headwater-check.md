@@ -48,8 +48,8 @@ The rows are not all on in each corpus. The `voice.forbidden_construction` row r
 | A British spelling. The engine has a table of 24 words that it reads under the tag `en-US`. The `spellings` list of the language regime adds words to it | `language.controlled.not_met`, an error | No counterpart |
 | A term that `retired_terms` of the language regime lists | `language.retired_term.used`, an error when the entry names a replacement and a warning when it names none | No counterpart |
 | A paragraph that has a line break in its source, where the regime sets `source_form` | `language.source_form.not_met`, an error | No counterpart |
-| The three categories that a voice regime can forbid: `future_intent`, `change_narration` and `phased_rollout` | `voice.forbidden_construction`, a warning | No counterpart |
-| A passive verb in a sentence that names who does the action | No rule | `Headwater.PassiveAgent`, the one rule of this guide |
+| Three of the four categories that a voice regime can forbid: `future_intent`, `change_narration` and `phased_rollout` | `voice.forbidden_construction`, a warning | No counterpart |
+| A passive verb in a sentence that names who does the action | `voice.forbidden_construction`, a warning, on each kind whose voice regime forbids the fourth category, `agent_passive`. The `declarative` regime of `headwater/standard` forbids it from version 5.13.0 | `Headwater.PassiveAgent`, the one rule of this guide |
 
 To turn the `language` rows on, declare a language regime in your overlay. Then bind it to each kind whose prose you want the engine to read. Put these keys in the `add` block of `.headwater/overlay.yml`. `house` is a name that you choose, and `decision` is one kind of the standard package.
 
@@ -75,6 +75,8 @@ A word list does not make you take the other rows. When you want the word list a
 The one rule of this guide finds a sentence such as "The file is read by the engine." The sentence names the engine, so the remedy is a rewrite: "The engine reads the file." The rule does not report a passive verb whose sentence names no agent.
 
 The rule is a pattern, and it does not find each passive that names an agent. It reads the word after "by". It reports when that word is an article or one of a short list of determiners. It also reports when that word starts with a capital letter. So it reports "sent by the server", and it does not report "sent by our server" or "rejected by alice". It does not report an agent that is a code span, because the configuration tells Vale not to read code spans. It reads the text of a link as it reads other words. So it reports a link only when the text of the link starts in one of those ways. It also leaves out a list of participles that are frequently not passive verbs, such as "sorted" and "followed".
+
+The engine reads the same shape, and it differs from the rule in these ways. It reads only a document whose kind binds a voice regime that forbids `agent_passive`, where Vale reads each file that you give it. It reports each sentence one time. It reads no quotation, and it gives an agent that is a link the same test as other words. An engine before the one that knows the category reports nothing for it.
 
 ## Steps
 

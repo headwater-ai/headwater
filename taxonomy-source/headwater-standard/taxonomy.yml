@@ -169,6 +169,17 @@ taxonomy: headwater/standard
 # delete the line. A value that differs from a strictly bound folder was an
 # error before and is one now.
 #
+# 5.13.0 adds one voice category. The `declarative` regime now forbids
+# `agent_passive`: a passive verb in a sentence that names who does the
+# action after `by`, such as "the file is read by the engine" (#2632,
+# HW-DR-0190). `voice.forbidden_construction` reports it as a warning, so
+# no `--strict` run fails for it, and the remedy is a rewrite with the
+# agent as the subject. An engine before the one that knows the category
+# reports nothing for it and prints no line about that. No rule id is
+# added or removed, so it is a minor. `requires_engine` does not move.
+# Migration: none. To keep the findings out, remove the name from
+# `regimes.voice.declarative.forbid` with an `override` in the overlay.
+#
 # 5.12.2 changes one doctrine paragraph, and no declaration that a check
 # reads. Finding 6 of the decision-record doctrine now says that a pair
 # passes when a document at a live state settles it, as
@@ -695,7 +706,7 @@ taxonomy: headwater/standard
 # each carries a recipe rather than a bare instruction. One package version
 # covers every content file it publishes, this one included, so the number
 # here moves with a change to either.
-version: 5.12.2
+version: 5.13.0
 
 purposes:
   rationale:
