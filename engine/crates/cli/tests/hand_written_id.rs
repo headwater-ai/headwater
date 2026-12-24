@@ -351,9 +351,13 @@ fn the_guide_states_the_debt_step_once_and_after_the_front_matter_step() {
 
     // The last section asks for nothing that only a topic produces.
     let worked = section(&guide, "How to know it worked");
-    for bullet in worked.lines().filter(|line| line.contains("taxonomy audit")) {
+    for bullet in worked
+        .lines()
+        .filter(|line| line.contains("taxonomy audit"))
+    {
         assert!(
-            bullet.starts_with("- If you declared a scope in *See which code no document governs*,"),
+            bullet
+                .starts_with("- If you declared a scope in *See which code no document governs*,"),
             "the audit is asked of a reader who declared a scope\n{bullet}"
         );
     }
