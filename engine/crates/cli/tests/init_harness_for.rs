@@ -1008,6 +1008,8 @@ fn a_policy_value_that_is_not_one_path_under_the_root_is_refused_and_nothing_mov
         ("http://example.com/policy.md", "the URL"),
         ("file:///etc/policy.md", "the URL"),
         ("a-b.c+d://host/policy.md", "the URL"),
+        ("HTTPS://example.com/policy.md", "the URL"),
+        ("s3://bucket/policy.md", "the URL"),
         // The text of the value names a folder: its last part is empty or
         // is `.`.
         (".", "names a folder"),
