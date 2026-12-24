@@ -278,6 +278,18 @@ fn the_description_of_the_check_page_keeps_its_order_of_importance() {
         "{PAGE} has a bold paragraph between `{DESCRIPTION}` and its first subsection, so it stands above the order. Move it under the subsection it belongs to: {above:?}"
     );
 
+    let opening: Vec<&str> = body
+        .iter()
+        .copied()
+        .take_while(|line| !line.starts_with('#'))
+        .filter(|line| !line.is_empty())
+        .collect();
+    assert_eq!(
+        opening.len(),
+        1,
+        "{PAGE} must have exactly one paragraph between `{DESCRIPTION}` and its first subsection, the one that says what the verb does. Move every other block under the subsection it belongs to: {opening:?}"
+    );
+
     let place = |heading: &str| {
         body.iter()
             .position(|line| *line == heading)
@@ -286,5 +298,58 @@ fn the_description_of_the_check_page_keeps_its_order_of_importance() {
     assert!(
         place(ADVISORY_AND_STRICT) < place(FORMATS_AND_STREAMS),
         "`{ADVISORY_AND_STRICT}` must stand before `{FORMATS_AND_STREAMS}` in {PAGE}: a new reader needs the exit rule before the palette"
+    );
+}
+
+/// The lines of the Description under one subsection heading, to the next
+/// heading of any level.
+fn under<'a>(body: &[&'a str], heading: &str) -> Vec<&'a str> {
+    let mut lines = body.iter().copied().skip_while(|line| *line != heading);
+    assert_eq!(
+        lines.next(),
+        Some(heading),
+        "{PAGE} has no `{heading}` under `{DESCRIPTION}`"
+    );
+    lines.take_while(|line| !line.starts_with('#')).collect()
+}
+
+/// The paragraph that states the advisory default, and the one on the palette,
+/// by the bold words each opens with.
+const ADVISORY_PARAGRAPH: &str = "**The run is advisory unless `--strict` is passed.**";
+const PALETTE_PARAGRAPH: &str = "**The `text` format renders the palette";
+
+/// The order of the headings is not the order of the page: a heading can stay
+/// while the paragraph it exists for moves away (#2625). So three blocks are
+/// held under their subsections. The advisory rule stands under its own
+/// heading, the palette stands under the one on formats, and the first
+/// subsection keeps its sample of a finding with a `fix (mechanical):` line.
+#[test]
+fn the_subsections_of_the_check_page_hold_the_paragraphs_they_are_named_for() {
+    let page = page();
+    let body = description(&page);
+
+    let advisory = under(&body, ADVISORY_AND_STRICT);
+    assert!(
+        advisory
+            .iter()
+            .any(|line| line.starts_with(ADVISORY_PARAGRAPH)),
+        "the paragraph that opens `{ADVISORY_PARAGRAPH}` must stand under `{ADVISORY_AND_STRICT}` in {PAGE}"
+    );
+
+    let formats = under(&body, FORMATS_AND_STREAMS);
+    assert!(
+        formats
+            .iter()
+            .any(|line| line.starts_with(PALETTE_PARAGRAPH)),
+        "the paragraph that opens `{PALETTE_PARAGRAPH}` must stand under `{FORMATS_AND_STREAMS}` in {PAGE}"
+    );
+
+    let first = under(&body, DESCRIPTION_ORDER[0]);
+    assert!(
+        first
+            .iter()
+            .any(|line| line.starts_with("    ") && line.contains("fix (mechanical):")),
+        "`{}` in {PAGE} must hold the sample of a `text` report: an indented line that contains `fix (mechanical):`",
+        DESCRIPTION_ORDER[0]
     );
 }
