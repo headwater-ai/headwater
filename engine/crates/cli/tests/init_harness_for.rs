@@ -375,6 +375,16 @@ fn a_copilot_cli_selection_prints_one_line_that_names_the_agent_path_and_the_set
     refused(&ran, "a foreign file");
     assert_eq!(copilot_lines(&ran), [""; 0], "{}", out(&ran));
     assert!(!err(&ran).contains("Copilot CLI reads"), "{}", err(&ran));
+
+    // The plugin is another set of files at other paths, so `--plugin` prints
+    // nothing of it.
+    let scratch = Scratch::bound("copilot-line-plugin");
+    scratch.select("copilot-cli");
+    let plugin = scratch.0.join("plugin");
+    let plugin = plugin.to_str().expect("a path of this test");
+    let ran = scratch.run(&["init", "--harness", "--plugin", plugin]);
+    succeeded(&ran, "the plugin");
+    assert_eq!(copilot_lines(&ran), [""; 0], "{}", out(&ran));
 }
 
 #[test]
