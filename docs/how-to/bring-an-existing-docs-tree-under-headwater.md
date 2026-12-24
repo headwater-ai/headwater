@@ -23,7 +23,7 @@ relations:
 
 # Bring an existing docs tree under Headwater
 
-**Audience:** an adopter of Headwater, in a repository of their own that already holds Markdown pages. The consumer surface in `.headwater/overlay.yml` lists this guide, and `headwater check` holds it to that list.
+**Audience:** an adopter of Headwater, in a repository of their own that already holds Markdown pages.
 
 [The tutorial](../tutorials/your-first-governed-corpus.md) starts from an empty directory, and every document in it starts at `headwater new`. This guide starts from a tree that already has pages. Most of those pages have no front matter, so nothing types them yet. [HW-DR-0012](../decisions/0012-migration-path-for-an-existing-corpus.md) states the route: the engine reports what it cannot type, and you type each page where it stands. No verb writes front matter into an existing page. Each step below names what you add by hand.
 
@@ -40,11 +40,15 @@ Two facts decide most of the work.
 
 ## Steps
 
-### See what is broken first
+### The core path
+
+Each tree needs these steps. Do them in this order.
+
+#### See what is broken first
 
 Run `headwater survey` at the top of the repository. It needs no setup and writes nothing. It reads each Markdown file that git tracks, and it reports each link to a file or a heading that is not there. It leaves out the findings in templates and test files, and `--all` shows them. [The contract](../interfaces/headwater-survey.md) gives the links that it does not judge.
 
-### Start the corpus in the right order
+#### Start the corpus in the right order
 
 Do these five things, in this order:
 
@@ -60,18 +64,16 @@ Do these five things, in this order:
 
 On a tree with no `.headwater/` directory, each verb that reads the lock refuses and prints the same steps with their numbers ([HW-DR-0170](../decisions/0170-the-engine-names-the-last-released-standard-package-and-its-digest-and-its-setup-advice-is-one-order.md)).
 
-### Declare a shelf and a kind from the fragment
+#### Declare a shelf and a kind from the fragment
 
 `headwater infer` prints a section, `what this taxonomy does not explain`. It proposes an overlay fragment: one shelf, one kind and one purpose for each directory that holds two or more pages with front matter. Each line of the fragment goes under the `add:` key of `.headwater/overlay.yml` without an edit.
 
 Read the fragment before you paste it. The purpose is a first draft, because a tree does not say what a page is for. The kind requires each front-matter key that every page of the directory writes, so remove a requirement that you do not mean. It also requires each heading that every page writes. A heading that ends in an explicit id, such as `## Setup {#install}` on a Docusaurus site, gives the section `Setup`. A link to `#install` also resolves ([HW-DR-0167](../decisions/0167-a-heading-that-ends-in-an-explicit-id-answers-to-that-id-and-to-the-anchor-it-had-before.md)).
 
-The fragment declares no identifier scheme. Only an `id` value in the front matter of a page names it, and the engine does not allocate that value. So after the resolve, a proposed kind that has pages with no `id` gets one `identifier.unusable` finding, on `.headwater/taxonomy.lock` ([HW-DR-0183](../decisions/0183-a-kind-with-no-identifier-scheme-is-reported-once-at-the-taxonomy.md)). A page whose `id` is a list gets its own finding. A second `#` comment in the fragment gives the count of these pages. An `id` value that another tool wrote, such as `index`, can stay. No scheme covers it, so the engine does not compare it with the `id` of another page ([HW-DR-0166](../decisions/0166-an-id-value-is-a-claimed-identifier-only-where-a-scheme-covers-it.md)). Do these four things in order:
+Then do these two things in order:
 
 1. Put the fragment under `add:` in `.headwater/overlay.yml`.
 2. Run `headwater taxonomy resolve`.
-3. Run `headwater check --fix`, and read the diff. The next step records a missing claim file as debt, and `--fix` then does not write that file.
-4. Run `headwater infer --write --owner <name>` again. That run reads the resolved taxonomy. So it records, as an adoption task, each finding that the fragment causes and that would fail a strict run.
 
 **A directory of pages with no front matter gets no fragment.** The fragment reads front matter as its evidence, and such a directory has none. `infer` names each of its pages with the reason `no front matter`. Declare a purpose, a kind and a shelf for it yourself, in the shape that the fragment writes. Keep the shelf homogeneous, so that the path alone names the kind. These lines declare a `guides` shelf for `docs/guides/`:
 
@@ -94,7 +96,7 @@ add:
 
 Run `headwater taxonomy resolve` again. A kind that `is_a: governed_document` also requires the facets that `governed_document` requires, so the next step names more facets than this block does.
 
-### Add front matter to each existing page
+#### Add front matter to each existing page
 
 `headwater check` names each page that a shelf claims and that has no front matter. The line names the facets that the kind requires:
 
@@ -133,28 +135,15 @@ A shelf that admits more than one kind names a discriminator facet instead. The 
 
 A directory can hold one main kind and a few other pages, such as one index page in a directory of design notes. Declare the shelf heterogeneous, and give it a `default_kind` that names the main kind. Write the discriminator facet on the other pages only. A page that writes no discriminator takes the main kind and all of its required sections. Do not make the discriminator facet required, because then each page of the main kind must write it again.
 
-### Split a register table into one document per row
+#### If your pages already have an `id` key
 
-A register is one page that keeps many entries, such as a table with one requirement in each row. The checks read a document, so a row inside a register is invisible to them. Run [`headwater split`](../interfaces/headwater-split.md) without `--write` first, and read the plan:
+A tool that builds a site can write an `id` key into the front matter of a page. So your pages can have that key before you start. The fragment of `headwater infer` declares no identifier scheme. Only an `id` value in the front matter of a page names it, and the engine does not allocate that value.
 
-```sh
-headwater split docs/register.md --kind requirement --id ID --title Title \
-  --field Summary=summary --section Requirement --section Verification
-```
+- **Some pages of a proposed kind have no `id`.** The kind gets the one `identifier.unusable` finding on `.headwater/taxonomy.lock` that the step above describes ([HW-DR-0183](../decisions/0183-a-kind-with-no-identifier-scheme-is-reported-once-at-the-taxonomy.md)). A second `#` comment in the fragment gives the count of these pages.
+- **The `id` of a page is a list.** That page gets its own finding.
+- **Another tool wrote the `id`, such as `index`.** The value can stay. No scheme covers it, so the engine does not compare it with the `id` of another page ([HW-DR-0166](../decisions/0166-an-id-value-is-a-claimed-identifier-only-where-a-scheme-covers-it.md)).
 
-Map every column to the identifier, the title, a facet or a section. The command refuses a column that has no mapping. It also refuses a row that has more or fewer cells than the header, and a row with no identifier. It names each refusal as `docs/register.md:<line>`. Repair each named line, or give `--mint` to mint an identifier for a row that has none. When the plan has no refusal, run the same command with `--write`. It creates every document and its claim, or none. An identifier that the scheme does not admit stays as a former identifier, so `headwater explain <old id>` finds the new document. The command rewrites each relative link in a row, so that the link reaches the same file from the new document. The plan names each link that it leaves for you to repair, such as a link to a heading of the register. The command does not change the register. Replace each row with a link to its new document, or remove the register, in the same change.
-
-### Split headed sections into one document per heading
-
-A file can keep one entry under each heading, such as one decision under each `##` heading. Give the heading level in place of the columns:
-
-```sh
-headwater split docs/decisions.md --kind decision --heading 2 --heading-id
-```
-
-With `--heading-id`, the first word of each heading is the identifier, and the remaining words are the title. The body of each document is the text of its section without the heading line. Only links in it change, as they do for a table. A relative link gets a new path, and a reference link can become an inline link. The command refuses a heading with no title, and text under a higher heading that has no heading at the level. A refused run writes nothing, so repair the named lines and run the command again. Read the plan, then run the same command with `--write`. A run after the write finds every entry already split and writes nothing.
-
-### Exclude what is not a document
+#### Exclude what is not a document
 
 Some Markdown files are not documents of your corpus. Examples are a changelog that a release tool writes and a copy of the pages of another project. Exclude each one in `.headwater/taxonomy.yml`, with the reason:
 
@@ -171,7 +160,42 @@ Also exclude each entry that is not a document and that the engine cannot read. 
 
 The census still counts each excluded file, and it prints each pattern once with its reason and its count. `headwater check --verbose` also prints a row for each excluded file, with its pattern. An exclusion changes what a row says, and never whether there is a row.
 
-### Declare how your site reads links
+#### Record the rest as adoption debt
+
+A tree that has run for years has more findings than one change can fix. Run `headwater check --fix` before you record them. `infer --write` records a missing claim as debt, and `--fix` then writes no claim for that page.
+
+`headwater infer --write --owner <name>` records each finding that would fail `headwater check --strict` and that no task accounts for, in the `adoption` block of `.headwater/taxonomy.lock`. Those findings are the errors, and each finding that a blocking control discharges. The run reads the resolved taxonomy. So it also records each such finding that your overlay fragment causes. A finding that the block holds does not fail `headwater check --strict`. A second run with the same inputs records no new task.
+
+`infer` does not record an advisory finding. Such a finding does not fail a strict run. The next `headwater check` still reports it as a live finding, and the total of findings counts it. `infer` prints the count of the advisory findings that it left live. Under the total, the report gives the held findings by severity, for example `12 held as debt: 12 errors, 0 warnings`. `headwater check --verbose` lists each held finding under `not reported`. Read the tasks that a run wrote before you commit them, and fix the ones that are cheap now. When you move a document that the block holds, run `headwater infer --move <old path> <new path>` after `git mv`. The pair then follows the document and keeps its owner and its end date. A second `infer --write` gives it a new task with a new end date.
+
+A green `headwater check --strict` with the summaries held as debt does not mean that `headwater route` gives good pointers. A route reads the `summary` of a document to rank it. A document with no summary gives the route only its path and its facet values. So write the `summary` of each page, and declare its `governs` edges. Do both before you rely on `route` and on the hook that runs it for an AI agent. When more than half of the documents that a route ranked carry no summary, the route report says so, with the count ([headwater route](../interfaces/headwater-route.md)).
+
+### When you meet one of these cases
+
+Only some trees need a topic below. Read a topic when your tree has the case that its heading names. The topics have no order.
+
+#### Split a register table into one document per row
+
+A register is one page that keeps many entries, such as a table with one requirement in each row. The checks read a document, so a row inside a register is invisible to them. Run [`headwater split`](../interfaces/headwater-split.md) without `--write` first, and read the plan:
+
+```sh
+headwater split docs/register.md --kind requirement --id ID --title Title \
+  --field Summary=summary --section Requirement --section Verification
+```
+
+Map every column to the identifier, the title, a facet or a section. The command refuses a column that has no mapping. It also refuses a row that has more or fewer cells than the header, and a row with no identifier. It names each refusal as `docs/register.md:<line>`. Repair each named line, or give `--mint` to mint an identifier for a row that has none. When the plan has no refusal, run the same command with `--write`. It creates every document and its claim, or none. An identifier that the scheme does not admit stays as a former identifier, so `headwater explain <old id>` finds the new document. The command rewrites each relative link in a row, so that the link reaches the same file from the new document. The plan names each link that it leaves for you to repair, such as a link to a heading of the register. The command does not change the register. Replace each row with a link to its new document, or remove the register, in the same change.
+
+#### Split headed sections into one document per heading
+
+A file can keep one entry under each heading, such as one decision under each `##` heading. Give the heading level in place of the columns:
+
+```sh
+headwater split docs/decisions.md --kind decision --heading 2 --heading-id
+```
+
+With `--heading-id`, the first word of each heading is the identifier, and the remaining words are the title. The body of each document is the text of its section without the heading line. Only links in it change, as they do for a table. A relative link gets a new path, and a reference link can become an inline link. The command refuses a heading with no title, and text under a higher heading that has no heading at the level. A refused run writes nothing, so repair the named lines and run the command again. Read the plan, then run the same command with `--write`. A run after the write finds every entry already split and writes nothing.
+
+#### Declare how your site reads links
 
 A site builder can read a link in a different way from GitHub. VitePress is one example. It reads a link that opens with `/` from its source directory, and it adds the page extension itself. Its heading anchors also differ, so `## build.lib` answers to `#build-lib`. Without a declaration, `headwater check` reports each such link, although it works on the site. Do not rewrite the links. Declare the site in `.headwater/taxonomy.yml` instead ([HW-DR-0179](../decisions/0179-a-team-declares-how-its-site-reads-links-and-anchors-one-directory-at-a-time.md)):
 
@@ -189,15 +213,7 @@ corpus:
 
 Then run `headwater check` again. A link that the site serves passes, and a link that is broken on the site is still reported. [The contract of `headwater check`](../interfaces/headwater-check.md) lists what the key refuses. No key reads VitePress `rewrites`, `base` or a `public/` directory. If a script copies pages into the site before the build, run that step before `headwater check`.
 
-### Record the rest as adoption debt
-
-A tree that has run for years has more findings than one change can fix. Run `headwater check --fix` before you record them. `infer --write` records a missing claim as debt, and `--fix` then writes no claim for that page. `headwater infer --write --owner <name>` records each finding that would fail `headwater check --strict` and that no task accounts for, in the `adoption` block of `.headwater/taxonomy.lock`. Those findings are the errors, and each finding that a blocking control discharges. A finding that the block holds does not fail `headwater check --strict`. A second run with the same inputs records no new task.
-
-`infer` does not record an advisory finding. Such a finding does not fail a strict run. The next `headwater check` still reports it as a live finding, and the total of findings counts it. `infer` prints the count of the advisory findings that it left live. Under the total, the report gives the held findings by severity, for example `12 held as debt: 12 errors, 0 warnings`. `headwater check --verbose` lists each held finding under `not reported`. Read the tasks that a run wrote before you commit them, and fix the ones that are cheap now. When you move a document that the block holds, run `headwater infer --move <old path> <new path>` after `git mv`. The pair then follows the document and keeps its owner and its end date. A second `infer --write` gives it a new task with a new end date.
-
-A green `headwater check --strict` with the summaries held as debt does not mean that `headwater route` gives good pointers. A route reads the `summary` of a document to rank it. A document with no summary gives the route only its path and its facet values. So write the `summary` of each page, and declare its `governs` edges, before you rely on `route` and on the intent hook. When more than half of the documents that a route ranked carry no summary, the route report says so, with the count ([headwater route](../interfaces/headwater-route.md)).
-
-### Mark a deliberate exception in the page
+#### Mark a deliberate exception in the page
 
 Where a rule is wrong for one block, or right and the text stands anyway, write a directive in the page:
 
@@ -205,7 +221,7 @@ Where a rule is wrong for one block, or right and the text stands anyway, write 
 The term the cited authors use. <!-- headwater allow=language.retired_term.used scope=block until=2027-12-31 reason=false_positive note=quoting the source -->
 ```
 
-`until` is required, so no exception is permanent. `reason` takes one of two values: `false_positive` where the rule is wrong, and `accepted_deviation` where the rule is right and the text stands anyway. `scope` is `block`, `file` or `sentence`. A `sentence` directive covers the sentence just before the comment, so write the comment after that sentence, and the rest of the paragraph stays checked. `headwater help check` shows the same form. When no directive applied, the `suppressions` block of the report names that page:
+`until` is required, so no exception is permanent. `reason` takes one of two values: `false_positive` where the rule is wrong, and `accepted_deviation` where the rule is right and the text stands anyway. `scope` is `block`, `file` or `sentence`. A `sentence` directive covers the sentence just before the comment, so write the comment after that sentence, and the rest of the paragraph stays checked. `headwater help check` shows the same form. When no directive applied, the `suppressions` block names the help command:
 
 ```text
 suppressions
@@ -213,7 +229,7 @@ suppressions
   `headwater help check` shows the directive that hides a finding
 ```
 
-### See which code no document governs
+#### See which code no document governs
 
 A document that states the code it describes declares a `governs` edge to that code. To learn which code no document reaches, declare the part of the tree that you expect a document to govern, under `add:` in the overlay:
 
@@ -226,7 +242,7 @@ add:
 
 `headwater taxonomy validate` refuses a pattern that matches no entry. `headwater taxonomy audit` prints the share of the in-scope entries that a `governs` edge reaches, for each pattern and in total.
 
-### Declare a facet that only a person reads
+#### Declare a facet that only a person reads
 
 You can declare a facet that no rule reads, such as an `owner` that a person reads to know who to ask. `headwater taxonomy resolve` then refuses it, with a line that starts `relevance: nothing reads it`. You have two ways to stop the refusal, and the choice is whether `headwater check` must report a page that omits the value.
 
@@ -247,13 +263,13 @@ Do not list the facet under `facets.optional` of a kind only to stop the refusal
 
 Give a carried facet whose value is a list no `type`, because a list under `type: string` is an error. `headwater new --facet` sets only a facet that the kind requires, so you type a carried value into the front matter yourself.
 
-### Move an authored file off a generated path
+#### Move an authored file off a generated path
 
 A projection writes a file at the path that its declaration gives in `output`. A shelf index, for example, can write `{shelf}/README.md` on each shelf. If your tree already has an authored `README.md` on that shelf, `headwater generate` does not overwrite it and refuses the run. The line names the declaration that owns the path:
 
 ```text
-  graph_export exports/control.json
-    a file is there and it carries no generated-file marker, so this engine will not overwrite it. The `graph_export` declaration with output `exports/control.json` owns this path: change that `output`, or move the authored file
+  shelf_index docs/decisions/README.md
+    a file is there and it carries no generated-file marker, so this engine will not overwrite it. The `shelf_index` declaration with output `{shelf}/README.md` owns this path: change that `output`, or move the authored file
 ```
 
 There are two ways out. Change the `output` of that declaration in the overlay, so that the projection writes somewhere else. Or move the authored file, and let the projection write the path.
@@ -262,5 +278,5 @@ There are two ways out. Change the `output` of that declaration in the overlay, 
 
 - `headwater check` prints no untyped row for a page that you meant to type. Each remaining untyped row is a page that you chose to leave, and `headwater infer` names it under `what this taxonomy does not explain`.
 - `headwater check --strict` exits 0. Each finding that remains is a pending adoption task or a directive with a date.
-- `headwater generate --check` exits 0, so no projection is blocked by an authored file.
-- `headwater taxonomy audit` prints a share for `anchors.code_path.scope`, and you know which part of the tree no document governs.
+- `headwater generate` writes each projection, and you commit the files that it writes. `headwater generate --check` then exits 0, so no projection is blocked by an authored file.
+- If you declared a scope in *See which code no document governs*, `headwater taxonomy audit` prints a share for `anchors.code_path.scope`. You then know which part of the tree no document governs.
