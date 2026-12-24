@@ -278,7 +278,14 @@ fn the_guide_states_the_debt_step_once_and_after_the_front_matter_step() {
     let guide = std::fs::read_to_string(repository().join(GUIDE)).expect("the guide reads");
 
     let fragment = section(&guide, "Declare a shelf and a kind from the fragment");
-    for early in ["headwater infer --write", "claim file"] {
+    // No sentence of the guide is about the list that names it (B1).
+    assert!(
+        !guide.contains("consumer surface"),
+        "the guide says `consumer surface`, which is no fact for its reader"
+    );
+
+    // `--write` alone, so that the flags in another order are held too.
+    for early in ["headwater infer --write", "--write", "claim file"] {
         assert!(
             !fragment.contains(early),
             "the step that declares a shelf says `{early}` before the guide defines it\n{fragment}"
@@ -360,6 +367,13 @@ fn the_guide_states_the_debt_step_once_and_after_the_front_matter_step() {
 
     // The last section asks for nothing that only a topic produces.
     let worked = section(&guide, "How to know it worked");
+    // No step of the path runs `headwater generate`, and `--check` fails
+    // before the first run of it. So the section names the writer first.
+    assert!(
+        place(&worked, "`headwater generate` writes")
+            < place(&worked, "`headwater generate --check`"),
+        "the last section names `headwater generate` as the writer before its check\n{worked}"
+    );
     for bullet in worked
         .lines()
         .filter(|line| line.contains("taxonomy audit"))
