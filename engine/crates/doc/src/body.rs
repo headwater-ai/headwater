@@ -410,7 +410,9 @@ pub struct Defined {
 /// as a definition a line that the source reads as text. Two tests refuse
 /// such a line. Its label must be one the first parse reported, compared as
 /// that parse compares labels. And nothing that the first parse read may
-/// start inside it: no block, no link, no text, no code and no HTML.
+/// start inside it: no block, no link, no text, no code and no HTML. A
+/// refused line of a known label is written as spaces for the next parse, as
+/// a definition is, so that it does not hide a definition under it.
 pub fn definitions(body: &str) -> Vec<Defined> {
     let mended = fences_mended(body);
     let mut parser = Parser::new_ext(&mended, options()).into_offset_iter();
@@ -443,17 +445,22 @@ pub fn definitions(body: &str) -> Vec<Defined> {
         let Ok(blanked) = std::str::from_utf8(&bytes) else {
             break;
         };
+        // Each line of a known label that this parse reads as a definition
+        // is written as spaces for the next parse, a refused one included.
+        // A refused line left in the text is the first definition of its
+        // label in every later parse, and it hides each definition under it.
         let later: Vec<Defined> = Parser::new_ext(blanked, options())
             .reference_definitions()
             .iter()
-            .filter(|(label, definition)| {
-                known.get(label).is_some()
-                    && !read.iter().any(|text| definition.span.contains(text))
-            })
+            .filter(|(label, _)| known.get(label).is_some())
             .map(|(label, definition)| defined(label, &definition.span, &definition.dest))
             .collect();
         found = later.iter().map(|later| later.range.clone()).collect();
-        all.extend(later);
+        all.extend(
+            later
+                .into_iter()
+                .filter(|later| !read.iter().any(|text| later.range.contains(text))),
+        );
     }
     all.sort_by_key(|defined| defined.range.start);
     all
