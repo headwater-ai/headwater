@@ -168,3 +168,37 @@ fn a_declared_location_gives_the_command_with_the_fewest_placeholders() {
         first_run::install_advice(&tree.0, first_run::STANDARD_PACKAGE).contains(&known.line())
     );
 }
+
+/// With no location, the declared version decides whether the engine gives
+/// its own command (HW-DR-0170). The engine knows the address of one release.
+/// So the placeholder of `init` and the version of that release get the
+/// command, and an earlier release gets none: the address and the digest of
+/// that release are the publisher's to give (#2654).
+#[test]
+fn with_no_location_only_the_version_the_engine_names_gets_its_command() {
+    let tree = Scratch::new("version");
+    let declares = |version: &str| {
+        std::fs::write(
+            tree.0.join(package::CONSUMER),
+            format!(
+                "taxonomy:\n  package: {}\n  version: {version}\ncorpus:\n  root: docs\n",
+                first_run::STANDARD_PACKAGE
+            ),
+        )
+        .expect("the declaration writes");
+        let steps = first_run::left(&tree.0).expect("the declaration reads");
+        steps[0].line()
+    };
+    let absent = "headwater taxonomy vendor <location> --expect <digest>";
+    assert_eq!(
+        declares(first_run::STANDARD_VERSION),
+        first_run::vendor_command()
+    );
+    assert_eq!(
+        declares(first_run::PLACEHOLDER_VERSION),
+        first_run::vendor_command()
+    );
+    // 5.12.0 was the release before the one the engine names.
+    assert_ne!(first_run::STANDARD_VERSION, "5.12.0");
+    assert_eq!(declares("5.12.0"), absent);
+}

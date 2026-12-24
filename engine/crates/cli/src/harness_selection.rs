@@ -184,9 +184,15 @@ fn recorded(path: &Path) -> Result<(Option<Tool>, Option<String>), String> {
 ///
 /// The step writes the path into a code span of a skill, and a session then
 /// opens that path from the repository root. So the value is one scalar that
-/// names a place under the root: not empty, not absolute, with no `..` part,
-/// and with no backtick and no control character, either of which would end
-/// the code span or the line.
+/// names a file under the root: not empty and not spaces alone, not absolute,
+/// not under a home folder, not a URL, not a folder, with no `..` part, and
+/// with no backtick and no control character, either of which would end the
+/// code span or the line.
+///
+/// Each test reads the text of the value and nothing else (#2661). The step
+/// never opens the file and never tests that it exists (HW-DR-0188), so a
+/// folder is a value whose last part is empty or is `.`, and `docs` passes
+/// where `docs` is a folder on the disk.
 fn policy(value: &Value) -> Result<String, String> {
     let found = match value {
         Value::Scalar(scalar) => {
@@ -194,7 +200,14 @@ fn policy(value: &Value) -> Result<String, String> {
             let null = scalar.is_plain() && matches!(text, "~" | "null" | "Null" | "NULL");
             let drive = text.as_bytes().get(1) == Some(&b':')
                 && text.starts_with(|first: char| first.is_ascii_alphabetic());
-            if text.is_empty() || null {
+            let mut parts = text.split(['/', '\\']);
+            let first = parts.next().unwrap_or_default();
+            let last = parts.next_back();
+            // `~` alone, or `~` or `~name` with a part after it. One part
+            // that only starts with `~` is a legal name of a file.
+            let home = first == "~" || (first.starts_with('~') && last.is_some());
+            let folder = matches!(last.unwrap_or(first), "" | ".");
+            if text.trim().is_empty() || null {
                 "holds no value".to_string()
             } else if text.chars().any(char::is_control) {
                 "holds a line break or another control character".to_string()
@@ -202,8 +215,14 @@ fn policy(value: &Value) -> Result<String, String> {
                 format!("holds a backtick in {text:?}")
             } else if text.starts_with(['/', '\\']) || drive {
                 format!("holds the absolute path `{text}`")
+            } else if url(text) {
+                format!("holds the URL `{text}`")
+            } else if home {
+                format!("holds `{text}`, which a shell reads as a path under a home folder")
             } else if text.split(['/', '\\']).any(|part| part == "..") {
                 format!("holds `{text}`, which has a `..` part")
+            } else if folder {
+                format!("holds `{text}`, which names a folder and no file")
             } else {
                 return Ok(text.to_string());
             }
@@ -214,6 +233,18 @@ fn policy(value: &Value) -> Result<String, String> {
         "`{POLICY_KEY}` in {CONSUMER} {found}, and it takes one path of a file under the \
          repository root, with `/` between its parts. Nothing was written"
     ))
+}
+
+/// Whether `text` opens with a URL scheme and `://`. A scheme is a letter and
+/// then letters, digits, `+`, `-` and `.`, so `1:policy.md` and
+/// `https:policy.md` are names and `docs/https://a.md` is a path.
+fn url(text: &str) -> bool {
+    text.split_once("://").is_some_and(|(scheme, _)| {
+        scheme.starts_with(|first: char| first.is_ascii_alphabetic())
+            && scheme
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+    })
 }
 
 /// `text` with the line of `tool` after its last line, or `None` where the

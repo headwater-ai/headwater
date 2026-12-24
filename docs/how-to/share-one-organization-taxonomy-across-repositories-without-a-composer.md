@@ -23,7 +23,7 @@ relations:
 
 # Share one organization taxonomy across repositories without a composer
 
-**Audience:** an adopter of Headwater with one taxonomy for a whole organization and several repositories that use it. The consumer surface in `.headwater/overlay.yml` lists this guide, and `headwater check` holds it to that list.
+**Audience:** an adopter of Headwater with one taxonomy for a whole organization and several repositories that use it.
 
 Without this guide, each repository needs a composer: a script that copies the shared declarations into the overlay of each repository. The script also rewrites the namespace, moves folders and writes one exclusion for each shared page. This guide replaces the script with two parts:
 
