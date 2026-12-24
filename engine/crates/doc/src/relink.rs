@@ -1249,6 +1249,8 @@ mod tests {
                 "[a]: c.md\n    foo\n[a](c.md): y.md",
                 2,
             ),
+            // A second definition of a label inside a list item.
+            ("- [r]: c.md\n- [r]: d.md", "- [r]: c.md\n- [r]: d.md", 2),
             // A fence that a tab follows closes, as the scan reads it, so
             // the definition after it is one.
             (
