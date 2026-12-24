@@ -309,6 +309,10 @@ spread_allowed() {
 # `mod` is compiled as two targets, and it is a line: `no_fetch.rs` of `cli`
 # is a target of its own so that the one command that runs it compiles
 # nothing else, and a `mod no_fetch;` in `main.rs` builds without a word.
+# The order of the `[[test]]` tables does not matter. A root names a file
+# with `mod <stem>;`, with `pub mod <stem>;` or `pub(crate) mod <stem>;`, or
+# with `#[path = "<file>"]` above a module of any name, as the gated-target
+# judge reads them.
 #
 # A crate with more than one such file and no `autotests = false` links one
 # executable for each, and it fails unless ALLOWED_FILE names it. A crate that
@@ -348,9 +352,10 @@ test_target_judge() {
                 for tj_root in $tj_roots; do
                     if [ "$tj_root" = "tests/$tj_base" ]; then tj_held=yes; tj_own=yes; continue; fi
                     if [ -f "$tj_dir$tj_root" ] &&
-                        awk -v m="mod $tj_stem;" '
+                        awk -v m="mod $tj_stem;" -v at="#[path = \"$tj_base\"]" '
+                            {line = $0; sub(/^pub(\([a-z]+\))? /, "", line)}
                             /^#\[cfg\(/ {cfg = 1}
-                            index($0, m) == 1 && !cfg {found = 1}
+                            (index(line, m) == 1 || index($0, at) == 1) && !cfg {found = 1}
                             !/^#\[/ && !/^\/\// && !/^[ \t]*$/ {cfg = 0}
                             END {exit !found}' "$tj_dir$tj_root"; then
                         tj_held=yes; tj_modded=$tj_root
@@ -928,7 +933,10 @@ same "  and reads \`-j2\` between the manifest and the flag as flagged" 3 "$2"
 #     alone and its `mod d;` follows `mod c;`, so both are sound: an attribute
 #     is no condition, and a condition ends at the item it is on. `twice`
 #     gives `solo.rs` a `[[test]]` of its own, as `own` does, and its root
-#     also says `mod solo;`, so the file is compiled as two targets.
+#     also says `mod solo;`, so the file is compiled as two targets. `first`
+#     is `twice` with the `solo` table before `main`, `pubbed` says
+#     `pub(crate) mod solo;`, and `pathed` says `#[path = "solo.rs"]` above
+#     `mod hidden;`: each is the same defect in another spelling.
 tt="$scratch/tt"
 tt_manifest() {
     mkdir -p "$tt/$1/tests"
@@ -988,13 +996,22 @@ printf '#[cfg(windows)]\n#[rustfmt::skip]\nmod a;\n#[cfg(windows)]\n// why\n\nmo
 tt_manifest twice one main solo
 printf 'mod a;\nmod solo;\n' >"$tt/twice/tests/main.rs"
 : >"$tt/twice/tests/a.rs"; : >"$tt/twice/tests/solo.rs"
+tt_manifest first one solo main
+printf 'mod a;\nmod solo;\n' >"$tt/first/tests/main.rs"
+: >"$tt/first/tests/a.rs"; : >"$tt/first/tests/solo.rs"
+tt_manifest pubbed one main solo
+printf 'mod a;\npub(crate) mod solo;\n' >"$tt/pubbed/tests/main.rs"
+: >"$tt/pubbed/tests/a.rs"; : >"$tt/pubbed/tests/solo.rs"
+tt_manifest pathed one main solo
+printf 'mod a;\n#[path = "solo.rs"]\nmod hidden;\n' >"$tt/pathed/tests/main.rs"
+: >"$tt/pathed/tests/a.rs"; : >"$tt/pathed/tests/solo.rs"
 printf 'excused|a reason\nstale|a reason\nidle|a reason\n' >"$scratch/tt-allowed"
 bad=$(test_target_judge "$tt" "$scratch/tt-allowed" | sed '$d' | sed 's/: .*//' | sort | tr '\n' '|')
 same "the test-target judge names the file no target compiles, the spread crate and the stale allowance" \
-    "forgot/tests/decoy.rs|forgot/tests/extra.rs|gated/tests/b.rs|hosted/tests/a.rs|idle|rootless/tests/a.rs|rootless/tests/main.rs|spread|stacked/tests/a.rs|stacked/tests/b.rs|stale|twice/tests/solo.rs|unrun/tests/a.rs|unrun/tests/main.rs|" \
+    "first/tests/solo.rs|forgot/tests/decoy.rs|forgot/tests/extra.rs|gated/tests/b.rs|hosted/tests/a.rs|idle|pathed/tests/solo.rs|pubbed/tests/solo.rs|rootless/tests/a.rs|rootless/tests/main.rs|spread|stacked/tests/a.rs|stacked/tests/b.rs|stale|twice/tests/solo.rs|unrun/tests/a.rs|unrun/tests/main.rs|" \
     "$bad"
 set -- $(test_target_judge "$tt" "$scratch/tt-allowed" | tail -1)
-same "  and counts the crates it read, those with one target, and their files" "15 11 31" "$1 $2 $3"
+same "  and counts the crates it read, those with one target, and their files" "18 14 40" "$1 $2 $3"
 
 # 12b. The command judge, over the same scratch tree. `whole` has one target
 #      and `spread` has one for each file, so `--test a` is wrong of the first
