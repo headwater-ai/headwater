@@ -106,8 +106,8 @@
 #   HW_SKILL_LOAD_ARMS         default: `policy paragraph`.
 #   HW_SKILL_LOAD_TIMEOUT      seconds for one session. Default: 900.
 #
-# It needs `git`, `python3`, the engine, and for `run` the Copilot CLI with a
-# login. `skill-load-fixtures.sh` holds the grader and the arms, and it starts
+# It needs `git`, `python3`, the engine, and for `run` `timeout` and the
+# Copilot CLI with a login. `skill-load-fixtures.sh` holds the grader and the arms, and it starts
 # no session.
 set -eu
 
@@ -120,7 +120,7 @@ SENTENCE_ONE='Load the `db-migration` skill before you add or change a file unde
 SENTENCE_TWO='Load the `error-codes` skill before you add or change an error that the ledger returns.'
 
 usage() {
-    sed -n '4,9p' "$0" | sed 's/^# \{0,1\}//' >&2
+    sed -n '5,10p' "$0" | sed 's/^# \{0,1\}//' >&2
     exit 2
 }
 

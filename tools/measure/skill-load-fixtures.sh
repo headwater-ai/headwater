@@ -209,6 +209,8 @@ fi
 plant policy error 3 "$scratch/refused.jsonl"
 exits a-total-over-a-session-that-did-not-run-is-refused 2 sh "$rig" total "$results"
 
+exits no-verb-is-refused 2 sh "$rig"
+if [ "$(grep -c 'skill-load.sh' "$scratch/no-verb-is-refused.err")" = 6 ]; then ok the-usage-names-each-of-the-six-verbs; else bad the-usage-names-each-of-the-six-verbs "it printed: $(cat "$scratch/no-verb-is-refused.err")"; fi
 exits an-unknown-arm-is-refused 2 sh "$rig" arm other "$scratch/other"
 exits an-unknown-prompt-is-refused 2 sh "$rig" prompt other
 for prompt in migration error; do
