@@ -426,10 +426,7 @@ fn a_path_option_keeps_the_white_space_of_its_value() {
     assert!(!ran.out.contains(sibling), "{}", ran.out);
 
     // Two adjacent spaces stay two.
-    let (double, single) = (
-        "0005-the-double-decision.md",
-        "0006-the-single-decision.md",
-    );
+    let (double, single) = ("0005-the-double-decision.md", "0006-the-single-decision.md");
     let ran = root.run(&["route", "--json", "--path", "tools/two  gap.rs"]);
     assert_eq!(
         anchors(&ran.out),

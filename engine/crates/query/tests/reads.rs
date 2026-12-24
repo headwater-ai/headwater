@@ -2028,7 +2028,11 @@ fn a_path_given_whole_is_tested_against_the_scope_whole() {
     assert!(route.ungoverned.is_empty());
     assert_eq!(whole("tools/a directory"), vec!["tools/a directory"]);
     // The white space at the ends of a value is part of the path.
-    for value in ["tools/no such file ", "tools/ no such file", "tools/two  gaps"] {
+    for value in [
+        "tools/no such file ",
+        "tools/ no such file",
+        "tools/two  gaps",
+    ] {
         assert_eq!(whole(value), vec![value.to_string()]);
     }
     // Each value is tested, and not the first alone.
