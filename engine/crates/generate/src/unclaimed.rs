@@ -19,6 +19,12 @@
 //! the two causes the contract names: a declaration that was removed or
 //! repointed, and a marker written by hand at an ordinary path.
 //!
+//! One more thing claims a path: an entry of the `delivered` block of the
+//! consumer declaration, whose package is installed (#2557). The file there is
+//! one that another repository generated, and `generate` accepts it, so this
+//! module does not report it. [`crate::delivered`] holds the rest of the
+//! statement, which needs the plan.
+//!
 //! The other half stays with `generate --check`: a marked file at a path that
 //! a declaration claims, but that this run declined or produced no output for.
 //! Telling those apart needs the rendered bytes (a probe result whose body
@@ -78,7 +84,9 @@ pub struct Unclaimed {
     pub kind: Option<String>,
 }
 
-/// Every path a declaration of `projections`, or the engine itself, can write.
+/// Every path a declaration of `projections`, or the engine itself, can write,
+/// and every path that the consumer declaration states another repository
+/// delivered a generated file to.
 pub fn claimed(
     surface: &Surface<'_>,
     census: &Census,
@@ -151,6 +159,17 @@ pub fn claimed(
             _ => {}
         }
     }
+    // A file that the declaration states another repository delivered, by a
+    // package that is installed, is one that `generate` does not report as an
+    // orphan (#2557). An entry whose package is not installed claims nothing,
+    // because `generate` refuses it and its file is an orphan there.
+    claimed.extend(
+        projections
+            .delivered
+            .iter()
+            .filter(|entry| entry.installed)
+            .map(|entry| entry.path.clone()),
+    );
     claimed
 }
 

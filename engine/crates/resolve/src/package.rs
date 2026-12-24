@@ -218,6 +218,11 @@ pub struct Consumer {
     /// top-level `descriptor:` block, and `true` where there is none. It is not
     /// a source of the lock. See [`crate::descriptor`].
     pub descriptor_committed: bool,
+    /// Each generated file of another repository that this repository states
+    /// it holds, from the top-level `delivered:` block, and empty where there
+    /// is none (#2557). It is not a source of the lock. See
+    /// [`crate::delivered`].
+    pub delivered: Vec<crate::delivered::Delivered>,
 }
 
 /// The top-level key of the consumer declaration that states the engine range.
@@ -481,6 +486,16 @@ pub fn consumer(root: &Path) -> Result<Consumer, Vec<ResolveError>> {
 
     let descriptor_committed =
         crate::descriptor::committed(map).map_err(|why| refusal(name, &why))?;
+    // Whether the package is installed is read here and refused by `generate`,
+    // because `taxonomy vendor` reads this declaration before it installs one.
+    let delivered = crate::delivered::stated(map)
+        .map_err(|why| refusal(name, &why))?
+        .into_iter()
+        .map(|entry| crate::delivered::Delivered {
+            installed: installed(root, &entry.by),
+            ..entry
+        })
+        .collect();
 
     Ok(Consumer {
         package,
@@ -495,6 +510,7 @@ pub fn consumer(root: &Path) -> Result<Consumer, Vec<ResolveError>> {
         sites,
         engine,
         descriptor_committed,
+        delivered,
     })
 }
 
@@ -1243,6 +1259,30 @@ pub fn find_version(root: &Path, name: &str) -> Option<String> {
 /// the ordinary state of a repository that nothing has bound yet.
 pub fn located(root: &Path, name: &str) -> Option<(PathBuf, Mapping)> {
     find(root, name).ok()
+}
+
+/// Whether a directory under `.headwater/packages/` holds a manifest that
+/// declares the package `name`.
+///
+/// It is not [`located`], because the refusal of [`find`] reads the consumer
+/// declaration for its advice, and [`consumer`] asks this question while it
+/// reads that declaration. It writes no refusal, so a manifest that does not
+/// read answers for no name, and two directories that declare one name both
+/// answer for it.
+pub fn installed(root: &Path, name: &str) -> bool {
+    let Ok(entries) = std::fs::read_dir(root.join(PACKAGES)) else {
+        return false;
+    };
+    entries
+        .filter_map(|entry| entry.ok().map(|entry| entry.path().join(MANIFEST)))
+        .filter(|manifest| manifest.is_file())
+        .filter_map(|manifest| crate::source::load(&manifest).ok())
+        .any(|loaded| {
+            loaded
+                .value
+                .as_map()
+                .is_some_and(|map| text(map, "package").as_deref() == Some(name))
+        })
 }
 
 /// The manifest of a package directory the caller already holds.

@@ -4542,6 +4542,7 @@ fn hand_editing_the_vendored_taxonomy_source_moves_the_digest_a_lock_would_hold(
         sites: Vec::new(),
         engine: None,
         descriptor_committed: true,
+        delivered: Vec::new(),
     };
 
     // The digest a `taxonomy resolve` run would have recorded in the lock for
@@ -5017,6 +5018,7 @@ fn two_directories_declaring_one_name_are_caught_by_sources_too() {
         sites: Vec::new(),
         engine: None,
         descriptor_committed: true,
+        delivered: Vec::new(),
     };
 
     let refused = package::sources(&root, &consumer).expect_err(

@@ -785,6 +785,7 @@ fn taxonomy_consumer() -> headwater_resolve::package::Consumer {
         sites: Vec::new(),
         engine: None,
         descriptor_committed: true,
+        delivered: Vec::new(),
     }
 }
 

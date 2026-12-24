@@ -59,6 +59,7 @@ mod corpora;
 mod corpus_roots;
 mod declared_namespace;
 mod default_kind;
+mod delivered_rule;
 mod descriptor_committed;
 mod diff;
 mod discriminator_unresolved;
