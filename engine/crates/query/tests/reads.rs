@@ -1141,6 +1141,109 @@ fn precedence_offers_the_nucleus_and_the_successor_first() {
     );
 }
 
+/// A pointer to a path, with nothing else that an order reads.
+fn pointer_at(path: &str) -> headwater_query::Pointer {
+    headwater_query::Pointer {
+        path: path.to_string(),
+        id: None,
+        kind: String::new(),
+        name: None,
+        purpose: None,
+        summary: None,
+        unwarranted: false,
+        outside: None,
+    }
+}
+
+/// `by_precedence` moves a pair exactly when an edge of the graph makes one
+/// end govern, and an edge whose relation governs neither end moves nothing
+/// (#2664).
+///
+/// The unit cases of `route.rs` hold the order over edges that already say
+/// which end governs. This case holds what the surface answers for a real
+/// edge: the governing end where the relation has one, with the direction of
+/// the edge applied, and no pair at all where the relation governs neither.
+/// It reads the relation of each edge itself, so it does not share the code
+/// it tests. A pair of documents that edges join in both orders is left out,
+/// because that is a cycle and the unit cases hold it.
+#[test]
+fn an_order_moves_a_pair_only_where_an_edge_makes_one_end_govern() {
+    use headwater_graph::declarations::{Direction, Governs};
+    use headwater_graph::Target;
+    use std::collections::BTreeMap;
+
+    let fixture = fixture_tree();
+    let (mut governed_pairs, mut neither_pairs) = (0, 0);
+    for built in [&fixture, this_repository()] {
+        // For each two documents an edge joins, in path order: every
+        // (governing, governed) reading that an edge between them gives.
+        let mut joined: BTreeMap<(&str, &str), Vec<(&str, &str)>> = BTreeMap::new();
+        for edge in &built.graph.edges {
+            let Target::Document { path, .. } = &edge.target else {
+                continue;
+            };
+            let (source, target) = (edge.source.path.as_str(), path.as_str());
+            if source == target {
+                continue;
+            }
+            let readings = joined
+                .entry((source.min(target), source.max(target)))
+                .or_default();
+            let governs = built
+                .relations
+                .named(&edge.declared)
+                .map_or(Governs::Neither, |named| named.relation.governs());
+            let source_governs = match (governs, edge.direction) {
+                (Governs::Neither, _) => continue,
+                (Governs::Source, Direction::AsDeclared)
+                | (Governs::Target, Direction::Inverse) => true,
+                (Governs::Target, Direction::AsDeclared)
+                | (Governs::Source, Direction::Inverse) => false,
+            };
+            readings.push(if source_governs {
+                (source, target)
+            } else {
+                (target, source)
+            });
+        }
+        let surface = built.surface();
+        let order = |first: &str, second: &str| -> Vec<String> {
+            let mut pointers = vec![pointer_at(first), pointer_at(second)];
+            surface.by_precedence(&mut pointers);
+            pointers.into_iter().map(|pointer| pointer.path).collect()
+        };
+        let (mut governed_here, mut neither_here) = (0, 0);
+        for ((low, high), readings) in &joined {
+            match readings.as_slice() {
+                [] if neither_here < 40 => {
+                    neither_here += 1;
+                    assert_eq!(order(low, high), [*low, *high], "no edge governs this pair");
+                    assert_eq!(order(high, low), [*high, *low], "no edge governs this pair");
+                }
+                [(governing, governed), rest @ ..]
+                    if governed_here < 40
+                        && rest.iter().all(|other| other == &(*governing, *governed)) =>
+                {
+                    governed_here += 1;
+                    assert_eq!(order(governed, governing), [*governing, *governed]);
+                    assert_eq!(order(governing, governed), [*governing, *governed]);
+                }
+                _ => {}
+            }
+        }
+        governed_pairs += governed_here;
+        neither_pairs += neither_here;
+    }
+    assert!(
+        governed_pairs > 0,
+        "no pair of either corpus has a governing end"
+    );
+    assert!(
+        neither_pairs > 0,
+        "no pair of either corpus is joined by a relation that governs neither end"
+    );
+}
+
 /// A relation written under its inverse name reads as written, from both ends
 /// (#1901).
 ///
