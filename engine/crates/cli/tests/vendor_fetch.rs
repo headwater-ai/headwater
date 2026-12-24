@@ -637,3 +637,126 @@ fn a_password_in_the_location_is_never_printed_and_the_variable_replaces_it() {
     assert_eq!(requests.len(), 1);
     assert_eq!(authorizations(&requests[0]), [VALUE]);
 }
+
+/// Run `taxonomy vendor <argument> --expect <ANY_DIGEST>` in `root`, and
+/// return the exit code and each of the two streams.
+fn vendor_streams(root: &Path, argument: &str) -> (Option<i32>, String, String) {
+    let output = vendor(root, argument, None, &[])
+        .wait_with_output()
+        .expect("the vendor ends");
+    (
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
+}
+
+/// #2701: an argument with a scheme that is not `http` or `https` is an
+/// address, and an address can be signed. Before this, `vendor` read it as a
+/// path and printed it whole, twice: once as the path, with one slash, and
+/// once as it was typed. So each row is read for the parts of the argument,
+/// and not for the argument.
+#[test]
+fn an_argument_with_another_scheme_is_refused_and_no_part_of_it_is_printed() {
+    for (argument, scheme, absent) in [
+        ("ftp://h/a?sig=SEC", Some("ftp"), &["SEC", "sig", "?"][..]),
+        (
+            "ftp://u:PW@h/a#FRAG",
+            Some("ftp"),
+            &["PW", "FRAG", "@", "#"],
+        ),
+        (
+            "s3://b/k?X-Amz-Signature=SEC",
+            Some("s3"),
+            &["SEC", "X-Amz", "?"],
+        ),
+        ("file:///tmp/x?sig=SEC", Some("file"), &["SEC", "sig", "?"]),
+        ("git+ssh://u:PW@h/a", Some("git+ssh"), &["PW", "@"]),
+        // No scheme that RFC 3986 allows, so the scheme is not printed
+        // either: a mark in it would reorder the line.
+        (
+            "ht\u{200f}tp://h/x?sig=SEC",
+            None,
+            &["SEC", "\u{200f}", "?"],
+        ),
+        ("f?SEC://h/a", None, &["SEC", "?"]),
+        ("FTP://h/a?sig=SEC", Some("FTP"), &["SEC", "sig", "?"]),
+    ] {
+        let root = scratch("another-scheme");
+        let (code, stdout, stderr) = vendor_streams(&root, argument);
+        assert_eq!(code, Some(1), "{argument:?}:\n{stderr}");
+        for part in absent.iter().chain(&["h/a", "tmp/x", "b/k", "h/x"]) {
+            assert!(
+                !stdout.contains(part) && !stderr.contains(part),
+                "{argument:?} printed {part:?}:\n{stdout}\n{stderr}"
+            );
+        }
+        assert!(
+            stderr.contains("takes a directory or an `https://` location"),
+            "the refusal does not say what `vendor` takes:\n{stderr}"
+        );
+        match scheme {
+            Some(scheme) => assert!(
+                stderr.contains(&format!("the scheme `{scheme}`")),
+                "the refusal does not name the scheme of {argument:?}:\n{stderr}"
+            ),
+            None => assert!(
+                stderr.contains("another scheme") && !stderr.contains("the scheme `"),
+                "the refusal prints a scheme that is not one:\n{stderr}"
+            ),
+        }
+        assert!(
+            !stderr.contains("release.yml"),
+            "{argument:?} was read as a path:\n{stderr}"
+        );
+        assert!(!root.join(".headwater/packages").exists());
+    }
+}
+
+/// The refusal comes before any path is read: a directory at the path that
+/// the argument spells, with a `release.yml` in it, is not opened.
+#[cfg(unix)]
+#[test]
+fn an_argument_with_another_scheme_is_refused_where_a_directory_has_its_name() {
+    let root = scratch("another-scheme-dir");
+    let dir = root.join("ftp:/h/a");
+    std::fs::create_dir_all(&dir).expect("the directory is made");
+    std::fs::write(dir.join("release.yml"), "package: acme/x\n").expect("the file writes");
+    let (code, stdout, stderr) = vendor_streams(&root, "ftp://h/a");
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(
+        stderr.contains("the scheme `ftp`") && !stderr.contains("h/a"),
+        "the argument was read as a path:\n{stdout}\n{stderr}"
+    );
+    // The same directory by a path that has no scheme is read, so the refusal
+    // above is the rule and not a directory that cannot be read.
+    let (code, _, stderr) = vendor_streams(&root, "./ftp://h/a");
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(
+        !stderr.contains("scheme") && stderr.contains("ftp:"),
+        "a path that opens `./` was not read as a path:\n{stderr}"
+    );
+}
+
+/// What the rule leaves a path: text with a `/` or a `\` before the `://`,
+/// one letter before it (a Windows drive), and nothing before it.
+#[test]
+fn an_argument_that_spells_a_path_is_still_read_as_a_path() {
+    for argument in [
+        "./ftp://h/a",
+        "dir/ftp://h/a",
+        "dir\\ftp://h/a",
+        "C://dir",
+        "://dir",
+        "ftp:/h/a",
+        "ftp-dir",
+    ] {
+        let root = scratch("path-spelling");
+        let (code, _, stderr) = vendor_streams(&root, argument);
+        assert_eq!(code, Some(1), "{argument:?}:\n{stderr}");
+        assert!(
+            !stderr.contains("scheme") && stderr.contains("release.yml"),
+            "{argument:?} was not read as a path:\n{stderr}"
+        );
+    }
+}

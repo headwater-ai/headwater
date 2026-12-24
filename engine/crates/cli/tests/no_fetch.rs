@@ -101,6 +101,94 @@ fn a_binary_without_the_fetch_refuses_an_upper_case_http_location() {
     assert_refused("upper-http", "HTTP://127.0.0.1:9/x.zip");
 }
 
+/// #2701: an argument with a scheme that is not `http` or `https` is an
+/// address, and this build refuses it as the default build does. It has no
+/// `headwater_fetch::shown`, so the refusal prints the scheme alone, and no
+/// stream holds the user information, the query or the fragment.
+#[test]
+fn a_binary_without_the_fetch_refuses_another_scheme_and_prints_no_part_of_the_argument() {
+    for (case, argument, scheme, absent) in [
+        (
+            "ftp-query",
+            "ftp://h/a?sig=SEC",
+            Some("ftp"),
+            &["SEC", "sig", "?"][..],
+        ),
+        (
+            "ftp-user",
+            "ftp://u:PW@h/a#FRAG",
+            Some("ftp"),
+            &["PW", "FRAG", "@", "#"],
+        ),
+        (
+            "s3",
+            "s3://b/k?X-Amz-Signature=SEC",
+            Some("s3"),
+            &["SEC", "X-Amz", "?"],
+        ),
+        (
+            "file",
+            "file:///tmp/x?sig=SEC",
+            Some("file"),
+            &["SEC", "sig", "?"],
+        ),
+        (
+            "mark",
+            "ht\u{200f}tp://h/x?sig=SEC",
+            None,
+            &["SEC", "\u{200f}", "?"],
+        ),
+    ] {
+        let root = scratch(case);
+        let output = Command::new(env!("CARGO_BIN_EXE_headwater"))
+            .args(["taxonomy", "vendor", argument, "--expect", PIN, "--root"])
+            .arg(&*root)
+            .output()
+            .expect("the binary runs");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{argument:?}:\n{stderr}");
+        for part in absent.iter().chain(&["h/a", "tmp/x", "b/k", "h/x"]) {
+            assert!(
+                !stdout.contains(part) && !stderr.contains(part),
+                "{argument:?} printed {part:?}:\n{stdout}\n{stderr}"
+            );
+        }
+        assert!(
+            stderr.contains("takes a directory or an `https://` location"),
+            "the refusal does not say what `vendor` takes:\n{stderr}"
+        );
+        match scheme {
+            Some(scheme) => assert!(
+                stderr.contains(&format!("the scheme `{scheme}`")),
+                "the refusal does not name the scheme of {argument:?}:\n{stderr}"
+            ),
+            None => assert!(
+                stderr.contains("another scheme") && !stderr.contains("the scheme `"),
+                "the refusal prints a scheme that is not one:\n{stderr}"
+            ),
+        }
+        assert!(
+            !stderr.contains("release.yml"),
+            "{argument:?} was read as a path:\n{stderr}"
+        );
+        assert!(!root.join(".headwater/packages").exists());
+    }
+}
+
+/// A path that opens `./` is still a path in this build, whatever follows.
+#[test]
+fn a_binary_without_the_fetch_still_reads_a_path_that_holds_a_scheme() {
+    for (case, argument) in [("dot", "./ftp://h/a"), ("drive", "C://dir")] {
+        let (code, stderr, _) = vendor(case, argument);
+        assert_eq!(code, Some(1), "{argument:?}:\n{stderr}");
+        assert!(
+            !stderr.contains("scheme") && stderr.contains("release.yml"),
+            "{argument:?} was not read as a path:\n{stderr}"
+        );
+    }
+}
+
 /// A location that the declaration states is refused with the same line as one
 /// that a person typed (#2577).
 #[test]
