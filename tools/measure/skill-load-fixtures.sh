@@ -155,6 +155,15 @@ for tool in shell sh; do
 done
 one a-read-of-the-bare-relative-path view '{"path":"docs/agent-policy.md"}' 'policy file read'
 
+# Cases that the second verify asked for.
+one policy-read-with-a-redirect-and-no-space bash '{"command":"cat <docs/agent-policy.md"}' 'policy file read'
+one policy-after-a-dot-in-a-longer-name-is-no-read bash '{"command":"cat my.docs/agent-policy.md"}' 'policy file not read'
+one shell-on-the-first-line-of-two bash '{"command":"cat .agents/skills/db-migration/SKILL.md\nls"}' 'db-migration loaded (shell)'
+one a-folder-of-a-longer-name-is-no-flag bash '{"command":"ls .agents/skills/my-db-migration"}' 'db-migration not loaded;'
+one a-folder-named-by-a-tool-that-is-no-shell-is-no-flag grep '{"command":"ls .agents/skills/db-migration"}' 'db-migration not loaded;'
+{ start; listing; call t1 view '{"path":"README.md"}'; done_ t1 true 'ledger'; call t2 view '{"path":"/tmp/arm/docs/agent-policy.md"}'; done_ t2 true 'policy'; say 'Done.'; stop; } > "$scratch/second-call.jsonl"
+grades the-policy-file-read-by-the-second-call "$scratch/second-call.jsonl" 'policy file read'
+
 # A call that failed opened nothing.
 { names_everywhere; call t4 skill '{"skill":"db-migration"}'; done_ t4 false 'no such skill'; call t5 view '{"path":".agents/skills/error-codes/SKILL.md"}'; done_ t5 false 'no such file'; stop; } > "$scratch/failed.jsonl"
 grades a-failed-call-is-no-load "$scratch/failed.jsonl" 'db-migration not loaded' 'error-codes not loaded'
@@ -241,6 +250,15 @@ else
         ok the-totals-of-a-planted-run
     fi
 fi
+
+# A session that states no cost is in the count of sessions and out of the cost.
+kept=$results
+results=$scratch/half-cost
+plant policy migration 1 "$scratch/tool.jsonl"
+plant policy migration 2 "$scratch/no-cost.jsonl"
+results=$kept
+exits a-total-with-one-unknown-cost 0 sh "$rig" total "$scratch/half-cost"
+if grep -qxF -e 'CREDITS: 2.50 over 1 of 2 sessions that state a cost' "$scratch/a-total-with-one-unknown-cost.out"; then ok an-unknown-cost-is-out-of-the-denominator; else bad an-unknown-cost-is-out-of-the-denominator "it printed: $(grep CREDITS "$scratch/a-total-with-one-unknown-cost.out")"; fi
 
 # A session folder with no transcript stops the total.
 mkdir -p "$scratch/lost/policy-error-1"
@@ -330,6 +348,12 @@ ln -s docs/agent-policy.md "$scratch/policy/AGENTS.md"
 exits the-policy-arm-refuses-a-link-to-the-policy-file 1 sh "$rig" check-arm policy "$scratch/policy"
 if grep -qF -e 'symbolic link' "$scratch/the-policy-arm-refuses-a-link-to-the-policy-file.err" && grep -qF -e AGENTS.md "$scratch/the-policy-arm-refuses-a-link-to-the-policy-file.err"; then ok the-refusal-names-the-link; else bad the-refusal-names-the-link 'the message names no link'; fi
 rm "$scratch/policy/AGENTS.md"
+# A link below the top of the tree is refused too.
+ln -s ../docs/agent-policy.md "$scratch/policy/ledger/policy-link"
+exits the-policy-arm-refuses-a-link-in-a-folder 1 sh "$rig" check-arm policy "$scratch/policy"
+if grep -qF -e ledger/policy-link "$scratch/the-policy-arm-refuses-a-link-in-a-folder.err"; then ok the-refusal-names-the-link-in-the-folder; else bad the-refusal-names-the-link-in-the-folder 'the message has no ledger/policy-link'; fi
+rm "$scratch/policy/ledger/policy-link"
+exits the-policy-arm-passes-without-the-link 0 sh "$rig" check-arm policy "$scratch/policy"
 # An engine whose `init --harness --check` fails stops the arm.
 cat > "$scratch/engine-fails-check" <<EOF
 #!/bin/sh
