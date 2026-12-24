@@ -325,7 +325,17 @@ impl Links {
                     Err(tag) => Err(range(tag)),
                 })
                 .collect(),
-            removed: self.removed.iter().map(range).collect(),
+            // A removed range ends where the next line starts, and an edit
+            // that puts bytes at the start of that line is not part of it.
+            // So its end is one past where its last byte moves.
+            removed: self
+                .removed
+                .iter()
+                .map(|removed| match removed.is_empty() {
+                    true => range(removed),
+                    false => to(removed.start)..to(removed.end - 1) + 1,
+                })
+                .collect(),
         }
     }
 

@@ -212,10 +212,12 @@ impl Section {
 /// The text of `section` with each relative link rewritten so it resolves
 /// from the directory `from` of the file it is copied into, for a source at
 /// `source` (HW-DR-0174). [`resolved`] states each new destination, and
-/// [`Links::rewritten`] states what becomes of each link form: a reference link
-/// becomes an inline one, because its definition may stand outside the
-/// section. Line ends are written as LF, the line end of the rest of the
-/// generated file.
+/// [`Links::rewritten`] states what becomes of each link form. A reference link
+/// becomes an inline one and no reference definition stays in the copy
+/// (#2552), because [`piece`] read the links with [`Links::copied`]. Line ends
+/// are written as LF, the line end of the rest of a generated file. A region
+/// of an authored file takes its line end later, where the run reads that file
+/// ([`crate::Region::in_line_end_of`]).
 ///
 /// Also returns each relative link that would resolve from the copy but
 /// that the copy leaves as written, as the source writes it, for the run to
@@ -296,6 +298,23 @@ mod tests {
         assert_eq!(
             copied(source, 1).as_deref(),
             Ok("## Title\n\n### Sub\n\n[c](../a/c.md)")
+        );
+    }
+
+    /// No reference definition of the body is in the copy (#2552). A heading
+    /// that moves before a definition moves the range that is removed with
+    /// it, a setext heading included, and each reference link is inline.
+    #[test]
+    fn a_definition_is_removed_where_the_headings_above_it_moved() {
+        let source = "---\nid: X\n---\n\n# Title\n\nSee [the note][n] and [n].\n\n[n]: c.md \"T\"\n[unused]: d.md\n\nSub\n---\n\nLast [x][web].\n\n[web]: https://x.example/a\n";
+        assert_eq!(
+            copied(source, 2).as_deref(),
+            Ok("### Title\n\nSee [the note](../a/c.md \"T\") and [n](../a/c.md \"T\").\n\n#### Sub\n\nLast [x](https://x.example/a).")
+        );
+        // A CRLF body loses the same lines, and the copy is LF.
+        assert_eq!(
+            copied(&source.replace('\n', "\r\n"), 2).as_deref(),
+            Ok("### Title\n\nSee [the note](../a/c.md \"T\") and [n](../a/c.md \"T\").\n\n#### Sub\n\nLast [x](https://x.example/a).")
         );
     }
 

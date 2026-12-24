@@ -766,8 +766,7 @@ fn a_region_of_a_crlf_file_is_written_with_crlf_and_held() {
     assert_eq!(again.code, Some(0), "{}", text(&again));
     assert_eq!(read(&root, SPEC), after, "a second run writes nothing");
     assert!(
-        text(&again).contains(&format!("unchanged  {SPEC}#requirements"))
-            || text(&again).contains("unchanged"),
+        text(&again).contains(&format!("{SPEC}#requirements\n    unchanged")),
         "{}",
         text(&again)
     );
@@ -812,6 +811,12 @@ fn a_region_of_a_crlf_file_is_written_with_crlf_and_held() {
     );
     let regenerated = root.run(&["generate"]);
     assert_eq!(regenerated.code, Some(0), "{}", text(&regenerated));
+    assert!(
+        text(&regenerated).contains(&format!("{SPEC}#requirements\n"))
+            && !text(&regenerated).contains(&format!("{SPEC}#requirements\n    unchanged")),
+        "{}",
+        text(&regenerated)
+    );
     let followed = read(&root, SPEC);
     assert!(followed.contains("floods the plant room"), "{followed}");
     assert!(followed.contains("The widget is a very small pump."));
