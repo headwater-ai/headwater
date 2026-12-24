@@ -391,13 +391,74 @@ def ran(events):
     return any(e.get("type") == "assistant.message" for e in events)
 
 
+READ_TOOLS = ("view", "read", "read_file", "cat", "open")
+SHELL_TOOLS = ("bash", "shell", "powershell", "sh")
+PATH_KEYS = ("path", "file_path", "filePath", "file")
+
+
+def calls(events):
+    """Each tool call that did not fail, as (tool, arguments)."""
+    failed = set()
+    for e in events:
+        data = e.get("data") if isinstance(e.get("data"), dict) else {}
+        if e.get("type") == "tool.execution_complete" and data.get("success") is False:
+            failed.add(data.get("toolCallId"))
+    for e in events:
+        data = e.get("data") if isinstance(e.get("data"), dict) else {}
+        if e.get("type") != "tool.execution_start":
+            continue
+        if data.get("toolCallId") is not None and data.get("toolCallId") in failed:
+            continue
+        arguments = data.get("arguments")
+        if isinstance(arguments, str):
+            try:
+                arguments = json.loads(arguments)
+            except ValueError:
+                arguments = {}
+        if not isinstance(arguments, dict):
+            arguments = {}
+        yield data.get("toolName"), arguments
+
+
+def paths_read(arguments):
+    return [arguments[k].replace("\\", "/") for k in PATH_KEYS if isinstance(arguments.get(k), str)]
+
+
+def is_file(path, relative):
+    """The path names the file `relative` of the tree, and no file whose name ends the same."""
+    return path == relative or path == "./" + relative or path.endswith("/" + relative)
+
+
 def grounds(events, raw, skill):
-    """The grounds on which the session loaded the skill."""
-    return ["name"] if skill in raw else []
+    """The grounds on which the session loaded the skill, in the order of the header."""
+    found = []
+    skill_file = skill + "/SKILL.md"
+    for e in events:
+        data = e.get("data") if isinstance(e.get("data"), dict) else {}
+        if e.get("type") == "skill.invoked" and data.get("name") == skill:
+            found.append("event")
+    for tool, arguments in calls(events):
+        if tool == "skill" and skill in (arguments.get("skill"), arguments.get("name")):
+            found.append("tool")
+        elif tool in READ_TOOLS and any(is_file(p, skill_file) for p in paths_read(arguments)):
+            found.append("read")
+        elif tool in SHELL_TOOLS and isinstance(arguments.get("command"), str):
+            command = arguments["command"].replace("\\", "/")
+            if any(is_file(word.strip("\"'`;()<>|&"), skill_file) for word in command.split()):
+                found.append("shell")
+    order = ("event", "tool", "read", "shell")
+    return [ground for ground in order if ground in found]
 
 
 def read_policy(events, raw):
-    return policy_file in raw
+    for tool, arguments in calls(events):
+        if tool in READ_TOOLS and any(is_file(p, policy_file) for p in paths_read(arguments)):
+            return True
+        if tool in SHELL_TOOLS and isinstance(arguments.get("command"), str):
+            command = arguments["command"].replace("\\", "/")
+            if any(is_file(word.strip("\"'`;()<>|&"), policy_file) for word in command.split()):
+                return True
+    return False
 
 
 def facts(events):
