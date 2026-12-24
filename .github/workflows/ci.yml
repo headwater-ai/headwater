@@ -2153,7 +2153,7 @@ jobs:
         # self-hosted runner run the same launcher.
         uses: actions/setup-java@v4
         with:
-          distribution: temurin
+          distribution: zulu
           java-version: '25'
       - name: The JetBrains client reads the built engine's answers, reports what the budget withheld, and stays silent on every failure
         # `integrations/jetbrains`, #498's plugin, is a second client of
