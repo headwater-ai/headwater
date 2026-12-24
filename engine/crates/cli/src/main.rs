@@ -7034,7 +7034,8 @@ fn init_harness(
         }
         println!("removed {path}, a hook script of an earlier release");
     }
-    for line in &retired.kept {
+    // The kept scripts, and then where the Copilot CLI reads the agent (#2692).
+    for line in retired.kept.iter().chain(&selection.reads()) {
         println!("{line}");
     }
     let settled =
