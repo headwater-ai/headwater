@@ -24,7 +24,7 @@
 use std::path::Path;
 
 use headwater_resolve::first_run;
-use headwater_resolve::package::CONSUMER;
+use headwater_resolve::package::{CONSUMER, LOCATION};
 
 /// The commented line `init` writes where the vendor route puts its pin, less
 /// its indentation. `init.rs` holds the declaration byte for byte, and
@@ -244,6 +244,85 @@ pub fn after_vendor(root: &Path, package: &str, expect: Option<&str>) -> String 
 pub const OFFLINE: &str = "With no network, get the zip another way, unpack it outside this \
                            repository, and give `vendor` the directory in place of the address. \
                            The digest is checked the same way";
+
+/// What `vendor` says where neither the command line nor the declaration
+/// gives a digest.
+pub const NO_PIN: &str =
+    "nothing pins this artifact. A digest the engine took from the artifact in front of it is a \
+     pin against itself, so this refuses rather than records what it received. Write the \
+     publisher's digest as `taxonomy.digest` in `.headwater/taxonomy.yml`, or pass it with \
+     `--expect`";
+
+/// What `vendor` adds below the resolver's own text, where an argument names
+/// the artifact, nothing gives a digest, and the declaration is there and
+/// does not read (#2595).
+///
+/// Whether such a declaration states a pin is not known, which is not the
+/// case [`NO_PIN`] is for. The resolver's text names the file and the key, and
+/// never a value, because a value can hold a secret.
+pub const UNREAD_PIN: &str =
+    "No key of a declaration that does not read is read, its pin included. Correct the \
+     declaration, or pass the publisher's digest with `--expect`\n";
+
+/// What `vendor` says where nothing names an artifact.
+#[must_use]
+pub fn no_location() -> String {
+    format!(
+        "`taxonomy vendor` takes the path of an artifact somebody already fetched, or the \
+         https:// location of a published artifact zip. With no argument it reads the location \
+         from `{LOCATION}` in `{CONSUMER}`, and no location is there"
+    )
+}
+
+/// The refusal for `--expect` over a declared location whose artifact is of
+/// another package than the declaration names, or `None` where the two agree.
+///
+/// **`vendor` asks this before it installs, and writes nothing where it
+/// answers** (#2595). A digest that the declaration states says that this
+/// repository wants these bytes, so for that digest the artifact is installed
+/// and [`installed_other`] is the message. A digest from the command line says
+/// only what the caller typed. Before #2595 the run installed the package and
+/// wrote that digest into the declaration, and then exited 1.
+///
+/// [`headwater_resolve::release::verify`] reads the artifact and writes
+/// nothing. Where it refuses, this answers `None`, and
+/// [`headwater_resolve::package::vendor`] prints that refusal, so that no
+/// message has two forms.
+#[must_use]
+pub fn other_package(declared: &str, artifact: &Path, pinned: &str) -> Option<String> {
+    let release = headwater_resolve::release::verify(artifact, pinned).ok()?;
+    (release.package != declared).then(|| {
+        format!(
+            "`{CONSUMER}` names {declared} at `taxonomy.package`, and the artifact at its \
+             `{LOCATION}` is {}. `--expect` gave the digest, and the declaration does not ask \
+             for that package, so this run wrote nothing. Correct the key that is wrong",
+            release.package
+        )
+    })
+}
+
+/// What `vendor` says after it installed the declared pin's artifact, where
+/// that artifact is of another package than the declaration names.
+#[must_use]
+pub fn installed_other(declared: &str, installed: &str) -> String {
+    format!(
+        "`{CONSUMER}` names {declared} at `taxonomy.package`, and the artifact at its \
+         `{LOCATION}` is {installed}. The artifact is installed. Correct the key that is wrong"
+    )
+}
+
+/// What `vendor` says where the package is installed and [`record`] refused.
+#[must_use]
+pub fn not_edited(reason: &str, pin: Option<&str>, version: Option<&str>) -> String {
+    let mut lines = Vec::new();
+    lines.extend(pin.map(|pin| format!("`digest: {pin}`")));
+    lines.extend(version.map(|version| format!("`version: {version}`")));
+    format!(
+        "the package is installed, and {CONSUMER} was not edited: {reason}. Write {} under \
+         `taxonomy:` there by hand",
+        lines.join(" and ")
+    )
+}
 
 #[cfg(test)]
 mod tests {
