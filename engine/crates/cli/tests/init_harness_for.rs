@@ -1179,6 +1179,92 @@ fn nothing_is_removed_through_a_symbolic_link() {
     assert_eq!(other.tree(), before, "a file of another tree moved");
     assert!(scratch.0.join(directory).is_symlink());
     assert!(scratch.0.join(file).is_symlink());
+
+    // The hook file of a copilot-cli repository is a link to a file elsewhere
+    // in the tree, and the selection changes. The entries behind the link stay.
+    let scratch = Scratch::bound("link-hook-file");
+    scratch.write("shared/h.json", "{}\n");
+    std::fs::create_dir_all(scratch.0.join(".github/hooks")).expect("made");
+    symlink("../../shared/h.json", scratch.0.join(COPILOT_HOOKS)).expect("linked");
+    scratch.select("copilot-cli");
+    succeeded(&scratch.run(&["init", "--harness"]), "copilot-cli");
+    assert_eq!(commands(&scratch.read("shared/h.json")).len(), 7);
+    scratch.select("claude-code");
+    let ran = scratch.run(&["init", "--harness"]);
+    succeeded(&ran, "claude-code after copilot-cli");
+    let line = format!(
+        "kept {COPILOT_HOOKS}, which the selection leaves out: the path goes through a symbolic \
+         link"
+    );
+    assert!(out(&ran).lines().any(|printed| printed == line), "{}", out(&ran));
+    assert!(scratch.0.join(COPILOT_HOOKS).is_symlink());
+    assert_eq!(commands(&scratch.read("shared/h.json")).len(), 7);
+    assert_eq!(commands(&scratch.read(CLAUDE_HOOKS)).len(), 7);
+}
+
+/// The JSON file of the selection is a link to the JSON file that the
+/// selection leaves out, so the two paths are one file. The step merges its
+/// hook entries through the selected path, and it does not take them out
+/// through the other one. `kept` is the path that the run names as kept.
+#[cfg(unix)]
+#[test]
+fn a_json_file_that_the_selected_path_also_leads_to_keeps_its_hook_entries() {
+    use std::os::unix::fs::symlink;
+    for (tool, link, target, kept, start) in [
+        (
+            "claude-code",
+            CLAUDE_HOOKS,
+            "../.github/hooks/headwater.json",
+            COPILOT_HOOKS,
+            "{\"version\":1,\"permissions\":{\"allow\":[\"Bash(ls)\"]}}\n",
+        ),
+        (
+            "copilot-cli",
+            COPILOT_HOOKS,
+            "../../.claude/settings.json",
+            CLAUDE_HOOKS,
+            "{\"permissions\":{\"allow\":[\"Bash(ls)\"]}}\n",
+        ),
+    ] {
+        let scratch = Scratch::bound(&format!("one-json-{tool}"));
+        scratch.write(kept, start);
+        std::fs::create_dir_all(scratch.0.join(link).parent().expect("a parent")).expect("made");
+        symlink(target, scratch.0.join(link)).expect("linked");
+        scratch.select(tool);
+        let line = format!(
+            "kept {kept}, which the selection leaves out: a selected path leads to the same file"
+        );
+        // The second run is the one that took the entries out.
+        for run in 1..=3 {
+            let ran = scratch.run(&["init", "--harness"]);
+            succeeded(&ran, &format!("{tool}, run {run}"));
+            assert!(scratch.0.join(link).is_symlink(), "{tool}, run {run}");
+            assert!(scratch.0.join(kept).is_file(), "{tool}, run {run}");
+            let held = scratch.read(kept);
+            assert_eq!(commands(&held).len(), 7, "{tool}, run {run}: {held}");
+            assert!(held.contains("Bash(ls)"), "{tool}, run {run}: {held}");
+            assert_eq!(scratch.read(link), held, "{tool}, run {run}");
+            if run > 1 {
+                assert_eq!(
+                    out(&ran).lines().filter(|printed| **printed == line).count(),
+                    1,
+                    "{tool}, run {run}: {}",
+                    out(&ran)
+                );
+                assert!(!out(&ran).contains("removed "), "{tool}: {}", out(&ran));
+            }
+            let checked = scratch.check();
+            succeeded(&checked, &format!("{tool}, the check after run {run}"));
+            assert!(
+                !out(&checked).contains("removes"),
+                "{tool}, run {run}: {}",
+                out(&checked)
+            );
+        }
+        let before = scratch.tree();
+        succeeded(&scratch.run(&["init", "--harness"]), tool);
+        assert_eq!(scratch.tree(), before, "{tool}: a stable tree moved");
+    }
 }
 
 /// On an unbound repository the step runs after the declaration is written.
