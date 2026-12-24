@@ -3,7 +3,7 @@
 //! control that names `freshness.window.exceeded` or `facet.date.future`
 //! (#2382, the adopter's R22).
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! `headwater/standard` declares `stale_after_days` on `last_verified`, and
 //! `taxonomy audit` alone read it. So a document that a person last verified
@@ -21,7 +21,7 @@
 //! on the last day inside the window and reads it one day later. A rule that
 //! read the date and did not declare it is served yesterday's verdict there.
 
-mod common;
+use crate::common;
 
 use std::path::PathBuf;
 

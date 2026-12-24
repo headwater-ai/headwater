@@ -5,13 +5,13 @@
 //!
 //! The graph build counts the scope with nothing ignored, because [the check layer](../../../../docs/spec/check-layer.md)
 //! keeps git off the check loop, and the audit verb drops the ignored entries
-//! afterward. This target holds that second step through the binary, so a
+//! afterward. This file holds that second step through the binary, so a
 //! verb that stopped dropping them prints a different figure here.
 //!
 //! It also holds `taxonomy audit --json` to the text (#1573): the governed
 //! scope figure a CI job uploads is the figure a person reads, for one tree.
 
-mod common;
+use crate::common;
 use common::Root;
 use headwater_yaml::json::{count, field};
 use std::process::Command;

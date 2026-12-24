@@ -3,7 +3,7 @@
 //! front matter, with and without a control that names
 //! `census.front_matter.missing` (#1737, the adopter's R23).
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! A file on a shelf with no `---` block is a census row, `untyped`, and no
 //! rule named it, so a corpus whose only defect was such a file passed a
@@ -19,7 +19,7 @@
 //! On `document_untyped.rs`'s terms: only a run of the binary proves that an
 //! overlay control turns the rule on and that the census rows reach it.
 
-mod common;
+use crate::common;
 
 use std::path::PathBuf;
 

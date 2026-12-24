@@ -2,7 +2,7 @@
 //! [#1968](https://github.com/headwater-ai/headwater/issues/1968): `headwater
 //! explain` answers for a code file by naming the documents that govern it.
 //!
-//! Before this target, `explain` answered only for a census row or an
+//! Before this file, `explain` answered only for a census row or an
 //! identifier, so `headwater explain engine/crates/cli/tests/linear_scale.rs`
 //! said the file was "outside every corpus root" even though a document
 //! governs it. The graph already knew the answer: the MCP

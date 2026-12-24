@@ -2,7 +2,7 @@
 //! [#740](https://github.com/headwater-ai/headwater/issues/740): `headwater
 //! show` prints the bytes of one document, found the way `explain` finds it.
 //!
-//! # What this target holds
+//! # What this file holds
 //!
 //! Two defects, one case each.
 //!
@@ -42,13 +42,13 @@ fn copy(from: &Path, to: &Path) {
     }
 }
 
-/// The path of the one document this target writes, relative to the root.
+/// The path of the one document this file writes, relative to the root.
 const DOCUMENT: &str = "docs/decisions/0001-a-document-show-prints.md";
 
 /// The identifier that document declares.
 const IDENTIFIER: &str = "HW-DR-0001";
 
-/// The front matter is LF, because the reader is not what this target tests.
+/// The front matter is LF, because the reader is not what this file tests.
 /// The body carries CRLF, a character outside ASCII, and no final newline.
 fn document() -> Vec<u8> {
     let front = "---\nid: HW-DR-0001\ntitle: A document show prints\nstatus: current\nstatus_since: 2026-09-27\nlast_verified: 2026-09-27\nsummary: A fixture for show, whose body a text round trip would change.\n---\n";
@@ -58,7 +58,7 @@ fn document() -> Vec<u8> {
 
 /// A scratch corpus over this repository's own taxonomy, with one decision
 /// written in. The maintained source rather than the vendored artifact, the
-/// same choice `classify.rs` makes, so this target does not go stale under a
+/// same choice `classify.rs` makes, so this file does not go stale under a
 /// version bump.
 struct Root {
     at: PathBuf,

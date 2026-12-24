@@ -3,7 +3,7 @@
 //! in: a published `headwater/standard`, a consumer that selects the entry, and
 //! an overlay that carries nothing a bundle may not (#2017).
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! Until #2017 the requirement, the acceptance criterion and the verification
 //! were declared only in this repository's own overlay, about 200 lines of

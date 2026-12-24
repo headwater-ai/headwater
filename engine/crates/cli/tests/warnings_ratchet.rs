@@ -16,7 +16,7 @@
 //! a `(document, rule)` pair, so it would absorb B, and B is the case the
 //! issue exists for.
 
-mod common;
+use crate::common;
 use common::Root;
 
 /// The decision every arm edits, and the path a finding stands at.

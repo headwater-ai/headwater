@@ -716,7 +716,9 @@ cat > "$work/stub-cargo.sh" << 'EOF'
 # A stub of cargo for test-passes.sh. STUB_RESULT says what it prints. Where
 # STUB_MARKER names a file, it fails first when a file under engine/crates is
 # not newer than that file, as cargo would read a unit that the last case
-# built as fresh (#1874, slice 4b).
+# built as fresh (#1874, slice 4b). Where STUB_ARGUMENTS names a file, it
+# writes its arguments there, one line for each run (#2637).
+[ -z "${STUB_ARGUMENTS:-}" ] || printf '%s\n' "$*" >> "$STUB_ARGUMENTS"
 if [ -n "${STUB_MARKER:-}" ] && [ -n "$(find engine/crates -type f ! -newer "$STUB_MARKER" | sed -n '1p')" ]; then
     echo "stub-cargo: a file under engine/crates is not newer than $STUB_MARKER" >&2
     exit 101
@@ -761,6 +763,20 @@ date > "$work/marker"
 sleep 1
 export STUB_RESULT=pass STUB_MARKER="$work/marker" && expect 0 "test-passes marks every file under engine/crates newer before cargo runs" "$base" test-passes.sh headwater-check probe_oracle_x
 unset STUB_MARKER
+# The target is behind the `probe-oracle` feature of its crate, so cargo
+# refuses a command that names it without the feature (#2637). The stub
+# records what reached it: one run, with the feature before `--`, the crate
+# and the target the command named, and `--ignored` after `--`.
+export STUB_RESULT=ignored STUB_ARGUMENTS="$work/cargo-arguments" && expect 0 "test-passes runs the target it was given" "$base" test-passes.sh --ignored headwater-cli probe_oracle_x one_case
+unset STUB_ARGUMENTS
+cases=$((cases + 1))
+if [ "$(grep -c . "$work/cargo-arguments")" = 1 ] &&
+    grep -qE -e '^test .*-p headwater-cli .*--features probe-oracle .*--test probe_oracle_x .* -- one_case --ignored$' "$work/cargo-arguments"; then
+    echo "ok   test-passes passes --features probe-oracle to cargo, before the --"
+else
+    echo "FAIL test-passes passes --features probe-oracle to cargo, before the --: cargo was run with: $(cat "$work/cargo-arguments")"
+    failures=$((failures + 1))
+fi
 unset HW_ORACLE_CARGO
 
 # --- no-hook-warning.sh ---------------------------------------------------

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! What `check --strict` makes of a facet that is declared and carries nothing.
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! [#541](https://github.com/headwater-ai/headwater/issues/541) measured a
 //! `title` written as `title:` reaching a rendered shelf index as `[~]`, at

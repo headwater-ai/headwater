@@ -2,7 +2,7 @@
 //! The merge driver as a verb of the binary, run by git over a tree that holds
 //! no file of this repository.
 //!
-//! # What this target holds, and why it is not a case of `census`
+//! # What this file holds, and why it is not a case of `census`
 //!
 //! `engine/crates/census/tests/merge_driver.rs` holds `.githooks/merge-regenerate`,
 //! which is a script of this repository and which no adopter receives.
@@ -30,7 +30,7 @@
 //! tree level, and no driver is called. The census target measures that, and the
 //! contract of `headwater merge-driver` states the gap.
 
-mod common;
+use crate::common;
 use common::{clean_base, outside_base};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};

@@ -3,7 +3,7 @@
 //! table, or a file of headed sections, splits into one document per entry
 //! with its identifiers kept.
 //!
-//! # What this target holds
+//! # What this file holds
 //!
 //! Each case builds a scratch corpus over this repository's own taxonomy, as
 //! `former_identifier.rs` does, and splits a register into documents of the

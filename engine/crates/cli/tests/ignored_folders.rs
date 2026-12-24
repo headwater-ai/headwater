@@ -2,7 +2,7 @@
 //! Which folders outside the corpus root the walk for a leftover `AGENTS.md`
 //! reads, and for which verb (#2524, HW-DR-0140).
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! The orphan rule of `headwater generate` names each marked `AGENTS.md` that
 //! no declaration writes, so a walk of the whole work tree looks for them. The
@@ -13,7 +13,7 @@
 //! No report of `check` can show that walk, so the first case reads the access
 //! time of a folder: the kernel moves it when a process lists the folder.
 
-mod common;
+use crate::common;
 
 use common::Root;
 use std::path::Path;

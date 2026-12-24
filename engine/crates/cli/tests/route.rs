@@ -6,7 +6,7 @@
 //! with no governing edge is the case the hook used to meet in silence, and a
 //! path outside the scope, or one a document governs, must stay silent.
 
-mod common;
+use crate::common;
 use common::Root;
 
 /// The stub root, with one decision that governs `tools/governed.sh`.

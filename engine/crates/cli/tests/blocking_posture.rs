@@ -13,7 +13,7 @@
 //! exactly one `relation.target.suspect` at `warn`. CT-REL-6 discharges that
 //! rule, and the standard package declares it `posture: advisory`.
 
-mod common;
+use crate::common;
 use common::Root;
 
 /// One decision that governs `target` at a recorded revision the target does

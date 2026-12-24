@@ -36,6 +36,175 @@ pub const KEY: &str = "harness";
 /// The key of the declaration that names the policy file of the adopter.
 pub const POLICY_KEY: &str = "harness_policy";
 
+/// The key of the declaration that states where the engine of the repository
+/// comes from (HW-DR-0189). A hook entry prints its value where it finds no
+/// engine.
+pub const SOURCE_KEY: &str = "engine_source";
+
+/// The most characters that a value of [`SOURCE_KEY`] holds.
+pub const SOURCE_AT_MOST: usize = 200;
+
+/// The characters that a value of [`SOURCE_KEY`] holds beside the letters and
+/// the digits of ASCII. None of them needs an escape in a JSON string.
+pub const SOURCE_MARKS: &str = "-_./:@+~#,()=?%& ";
+
+/// What a hook entry reads of [`SOURCE_KEY`] in the text of a declaration.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SourceLine {
+    /// No line opens with the key at the first column.
+    Absent,
+    /// The value that the entry prints.
+    Value(String),
+    /// The line is there and the entry prints no value of it, for this reason.
+    Unquotable(String),
+}
+
+/// Read [`SOURCE_KEY`] in `text` the way a hook entry reads it with no engine.
+///
+/// This is `READ_SOURCE` of [`crate::harness`] in another language, step for
+/// step, and a test runs both over one table. The entry has no YAML reader, so
+/// it reads the first line that opens with the key at the first column, and
+/// the step refuses a declaration where that reading and the loader differ.
+pub fn source_line(text: &str) -> SourceLine {
+    let open = format!("{SOURCE_KEY}:");
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    // A text that ends its last line has no line after that one.
+    let mut lines = text
+        .strip_suffix('\n')
+        .unwrap_or(text)
+        .split('\n')
+        .map(|line| line.strip_suffix('\r').unwrap_or(line));
+    let mut next = || lines.next();
+    let value = loop {
+        let Some(line) = next() else {
+            return SourceLine::Absent;
+        };
+        if let Some(rest) = line.strip_prefix(&open) {
+            match source_value(rest) {
+                Ok(value) => break value,
+                Err(why) => return SourceLine::Unquotable(why),
+            }
+        }
+    };
+    // A plain value goes on in a line that is indented, after any number of
+    // empty lines and comments. The entry prints one line, so that value is
+    // not one that it prints.
+    while let Some(line) = next() {
+        let content = line.trim_start_matches([' ', '\t']);
+        if content.is_empty() || content.starts_with('#') {
+            continue;
+        }
+        if line.starts_with([' ', '\t']) {
+            return SourceLine::Unquotable(
+                "has an indented line after it, which continues the value. Write the value on \
+                 the line of the key"
+                    .to_string(),
+            );
+        }
+        break;
+    }
+    SourceLine::Value(value)
+}
+
+/// The value in what follows `engine_source:` on its line, or why a hook
+/// entry prints none.
+fn source_value(rest: &str) -> Result<String, String> {
+    let none = || "holds no value".to_string();
+    if rest.is_empty() {
+        return Err(none());
+    }
+    if !rest.starts_with(' ') {
+        return Err("has no space after its colon".to_string());
+    }
+    let rest = rest.trim_start_matches(' ');
+    let after_a_comment = |text: &'_ str| -> usize { text.find(" #").unwrap_or(text.len()) };
+    let value = match rest.chars().next() {
+        None | Some('#') => return Err(none()),
+        Some(quote @ ('"' | '\'')) => {
+            let body = &rest[1..];
+            let Some(end) = body.find(quote) else {
+                return Err(
+                    "opens a quote that its line does not close. Write the value on one line"
+                        .to_string(),
+                );
+            };
+            let after = &body[end + 1..];
+            if after[..after_a_comment(after)].contains(|c: char| c != ' ') {
+                return Err("holds text after its closing quote".to_string());
+            }
+            &body[..end]
+        }
+        Some(first) if first.is_ascii_alphanumeric() || "/._~(".contains(first) => {
+            let value = rest[..after_a_comment(rest)].trim_end_matches(' ');
+            if matches!(value, "~" | "null" | "Null" | "NULL") {
+                return Err(none());
+            }
+            if value.contains(": ") || value.ends_with(':') {
+                return Err(
+                    "holds a colon before a space or at its end. Put the value in double quotes"
+                        .to_string(),
+                );
+            }
+            value
+        }
+        Some(first) => {
+            return Err(format!(
+                "opens with {first:?}. A value with no quotes opens with a letter, a digit, or \
+                 one of `/._~(`, so put this one in double quotes"
+            ))
+        }
+    };
+    // Spaces alone are no value: an entry would end its line on them.
+    if value.trim_matches(' ').is_empty() {
+        return Err(none());
+    }
+    if let Some(other) = value
+        .chars()
+        .find(|c| !c.is_ascii_alphanumeric() && !SOURCE_MARKS.contains(*c))
+    {
+        return Err(format!("holds {other:?}"));
+    }
+    if value.len() > SOURCE_AT_MOST {
+        return Err(format!("holds {} characters", value.len()));
+    }
+    Ok(value.to_string())
+}
+
+/// Refuse a declaration whose [`SOURCE_KEY`] a hook entry cannot print, or
+/// reads as another text than the loader does.
+///
+/// The author of the line has an engine and the reader of the hook line has
+/// none. So the step refuses here what the entry would answer with "this hook
+/// cannot print that value", and what it would print from a line that is not
+/// the key.
+fn source_agrees(text: &str, value: Option<&Value>) -> Result<(), String> {
+    let found = match (value, source_line(text)) {
+        (None, SourceLine::Absent) => return Ok(()),
+        (Some(Value::Scalar(scalar)), SourceLine::Value(line)) if scalar.text == line => {
+            return Ok(())
+        }
+        (None, _) => format!(
+            "is not a key of the top level, and a line of the file opens with `{SOURCE_KEY}:` \
+             at the first column, which a hook entry reads as that key"
+        ),
+        (Some(Value::Scalar(_)), SourceLine::Unquotable(why)) => why,
+        (Some(Value::Scalar(_)), SourceLine::Absent) => {
+            "is not on a line that opens with the key at the first column".to_string()
+        }
+        (Some(Value::Scalar(scalar)), SourceLine::Value(line)) => format!(
+            "holds `{}`, and a hook entry reads `{line}` on the line of the key",
+            scalar.text
+        ),
+        (Some(other), _) => format!("holds {}", other.kind_name()),
+    };
+    Err(format!(
+        "`{SOURCE_KEY}` in {CONSUMER} {found}, and it takes one line of text that a hook entry \
+         can print: at most {SOURCE_AT_MOST} characters on the line of the key, each of them a \
+         letter or a digit of ASCII, a space, or one of `{}`. Nothing was written",
+        SOURCE_MARKS.trim_end()
+    ))
+}
+
 /// An agent tool whose files the step can write alone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
 pub enum Tool {
@@ -93,7 +262,9 @@ pub struct Selection {
 ///
 /// A reason, where the declaration does not load, where its `harness` key
 /// holds anything but one known name, where its `harness_policy` key holds
-/// anything but one path under the repository, where the flag names another
+/// anything but one path under the repository, where its `engine_source` key
+/// holds anything but one line that a hook entry can print, where the flag
+/// names another
 /// tool than the key, or where the line cannot be added.
 pub fn decide(root: &Path, flag: Option<Tool>) -> Result<Selection, String> {
     let path = root.join(CONSUMER);
@@ -157,6 +328,9 @@ fn recorded(path: &Path) -> Result<(Option<Tool>, Option<String>), String> {
             "{CONSUMER} is not a mapping, so the tool it selects is not known. Nothing was written"
         ));
     };
+    let text = std::fs::read_to_string(path)
+        .map_err(|error| format!("cannot read {CONSUMER}: {error}. Nothing was written"))?;
+    source_agrees(&text, map.get(SOURCE_KEY).map(|node| &node.value))?;
     let policy = map
         .get(POLICY_KEY)
         .map(|node| policy(&node.value))
@@ -482,4 +656,109 @@ pub fn remove(root: &Path, path: &str) -> Result<(), String> {
         above = directory.parent();
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The value of `key` in a declaration of one line, as the loader reads it.
+    fn loaded(declaration: &str, key: &str) -> Value {
+        let node = headwater_yaml::load(declaration).expect("loads");
+        let map = node.value.as_map().expect("a mapping");
+        map.get(key).expect("the key").value.clone()
+    }
+
+    /// The loader of this engine refuses each declaration that it and a hook
+    /// entry could read in two ways, so no run of the step reaches these arms.
+    /// They are held here, because a loader that accepts more must not let a
+    /// hook print a line that is not the key.
+    #[test]
+    fn the_step_refuses_a_key_that_the_loader_and_an_entry_read_in_two_ways() {
+        let stated = loaded("engine_source: https://x.example/hw\n", SOURCE_KEY);
+        let text = "engine_source: https://x.example/hw\n";
+        assert_eq!(source_agrees(text, Some(&stated)), Ok(()));
+        assert_eq!(source_agrees("taxonomy: a\n", None), Ok(()));
+
+        // The loader reads another text than the line holds.
+        let other = loaded("engine_source: https://y.example/hw\n", SOURCE_KEY);
+        let why = source_agrees(text, Some(&other)).expect_err("two texts");
+        assert!(
+            why.contains(
+                "holds `https://y.example/hw`, and a hook entry reads `https://x.example/hw`"
+            ),
+            "{why}"
+        );
+        // A line at the first column that is no key of the mapping.
+        let why = source_agrees(text, None).expect_err("a line and no key");
+        assert!(why.contains("is not a key of the top level"), "{why}");
+        let why = source_agrees("engine_source: a\"b\n", None).expect_err("a line and no key");
+        assert!(why.contains("is not a key of the top level"), "{why}");
+        // A key that is on no line an entry reads.
+        let why = source_agrees("{engine_source: a}\n", Some(&stated)).expect_err("no line");
+        assert!(
+            why.contains("is not on a line that opens with the key"),
+            "{why}"
+        );
+        for why in [&why, &source_agrees(text, None).expect_err("refused")] {
+            assert!(
+                why.starts_with("`engine_source` in .headwater/taxonomy.yml "),
+                "{why}"
+            );
+            assert!(why.ends_with("Nothing was written"), "{why}");
+        }
+    }
+
+    /// What a hook entry reads on lines that the loader of this engine does
+    /// not load, so only this reader says why.
+    #[test]
+    fn a_line_that_the_loader_refuses_is_still_read_as_an_entry_reads_it() {
+        let unquotable = |text: &str| match source_line(text) {
+            SourceLine::Unquotable(why) => why,
+            other => panic!("{text:?} reads as {other:?}"),
+        };
+        assert_eq!(
+            unquotable("engine_source:a\n"),
+            "has no space after its colon"
+        );
+        assert_eq!(
+            unquotable("engine_source:\ta\n"),
+            "has no space after its colon"
+        );
+        assert_eq!(
+            unquotable("engine_source: \"a\" b\n"),
+            "holds text after its closing quote"
+        );
+        assert_eq!(
+            unquotable("engine_source: 'a'#b\n"),
+            "holds text after its closing quote"
+        );
+        assert!(unquotable("engine_source: @a\n").starts_with("opens with '@'"));
+        assert_eq!(unquotable("engine_source: \"   \"\n"), "holds no value");
+        assert_eq!(unquotable("engine_source: ' '\n"), "holds no value");
+        assert!(unquotable("engine_source: a: b\n").starts_with("holds a colon"));
+        assert!(unquotable("engine_source: a:\n").starts_with("holds a colon"));
+        // A comment after a pair of quotes, and spaces alone, are no text.
+        for text in [
+            "engine_source: \"a\"\n",
+            "engine_source: \"a\"   \n",
+            "engine_source: \"a\" # b\n",
+            "engine_source: 'a'  #b",
+            "\u{feff}engine_source: a\r\n",
+            "x: 1\r\nengine_source: a  # b\r\n\r\n# c\r\ny: 2\r\n",
+        ] {
+            assert_eq!(source_line(text), SourceLine::Value("a".into()), "{text:?}");
+        }
+        // The first line with the key decides, and a mark on a later line is
+        // no mark.
+        assert_eq!(
+            source_line("engine_source: a\nengine_source: \"\n"),
+            SourceLine::Value("a".into())
+        );
+        assert_eq!(
+            source_line("x: 1\n\u{feff}engine_source: a\n"),
+            SourceLine::Absent
+        );
+        assert_eq!(source_line(""), SourceLine::Absent);
+    }
 }

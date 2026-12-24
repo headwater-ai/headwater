@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //! What every command line of this binary prints, held byte for byte (#1958).
 //!
-//! The other targets of this crate assert on substrings of what a verb prints.
+//! The other test files of this crate assert on substrings of what a verb prints.
 //! A command body that moves out of `main.rs` and prints one line in another
 //! order, on the other stream, or with another exit status passes all of them.
-//! This target holds the whole of it: for each line of
+//! This file holds the whole of it: for each line of
 //! `fixtures/printed/manifest` it runs the binary over a fresh copy of a
 //! committed tree, and compares standard output, standard error and the exit
 //! status with three files under `fixtures/printed/blessed/`, as bytes.
@@ -12,7 +12,7 @@
 //! **To record a change a pull request means to make**, run
 //!
 //! ```text
-//! HEADWATER_BLESS=1 cargo test -p headwater-cli --test printed
+//! HEADWATER_BLESS=1 cargo test -p headwater-cli --test main printed::
 //! ```
 //!
 //! and read the diff of `fixtures/printed/blessed/` before you commit it. A
@@ -26,7 +26,7 @@
 //!   lock, as `fixtures/answered-export/` does, so a change to this
 //!   repository's taxonomy moves no blessed file. A committed lock can go
 //!   stale, so the manifest must hold a passing `taxonomy resolve --check` line
-//!   over each tree that carries one, and this target refuses a manifest that
+//!   over each tree that carries one, and this file refuses a manifest that
 //!   does not.
 //! - **Every run is cold.** A line runs over a copy of its tree in a scratch
 //!   directory, with that copy as the working directory and `--root .`, so no
@@ -46,7 +46,7 @@
 //! HW-OBL-0176 and HW-OBL-0215 record. The cases at the end of this file hold
 //! the manifest reader and the coverage rule over lines they build in memory.
 
-mod common;
+use crate::common;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
@@ -54,7 +54,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 /// The command a failure names, and the only way a blessed file is written.
-const BLESS: &str = "HEADWATER_BLESS=1 cargo test -p headwater-cli --test printed";
+const BLESS: &str = "HEADWATER_BLESS=1 cargo test -p headwater-cli --test main printed::";
 
 fn fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/printed")
@@ -213,7 +213,7 @@ fn step(value: &str, at: usize) -> Step {
 type Section<'a> = (String, usize, BTreeMap<&'a str, Vec<(String, usize)>>);
 
 /// Read the manifest. Every malformed line is a panic that names its number,
-/// because a manifest this target half-read is a fixture that half-ran.
+/// because a manifest this file half-read is a fixture that half-ran.
 fn manifest() -> Vec<Line> {
     let path = fixture().join("manifest");
     let text = std::fs::read_to_string(&path)
@@ -438,7 +438,7 @@ fn trees() -> Vec<String> {
 
 /// Each tree that commits a lock needs one passing `taxonomy resolve --check`
 /// line over that tree alone, with no setup, so a stale committed lock is a
-/// red run of this target.
+/// red run of this file.
 fn unheld_locks(lines: &[Line]) -> Vec<String> {
     trees()
         .into_iter()
@@ -595,7 +595,7 @@ fn prepare(line: &Line, scratch: &Path, root: &Path) {
 /// [`common::scratch_base`] without the `\\?\` prefix that Windows gives a
 /// canonical path. A line sets `GIT_CONFIG_GLOBAL` under it, and git cannot
 /// read a configuration file by the verbatim spelling, so `git init` fails
-/// (#1601). The other targets keep the verbatim base, because `route.rs`
+/// (#1601). The other test files keep the verbatim base, because `route.rs`
 /// writes a name that ends in a dot, which only that spelling reaches.
 fn base() -> PathBuf {
     let base = common::scratch_base();

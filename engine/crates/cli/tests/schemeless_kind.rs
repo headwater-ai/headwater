@@ -3,7 +3,7 @@
 //! a relation admits and that declares no identifier scheme is one fact about
 //! the taxonomy, and not one defect for each document of the kind.
 //!
-//! # What this target holds
+//! # What this file holds
 //!
 //! [HW-DR-0183](../../../../docs/decisions/0183-a-kind-with-no-identifier-scheme-is-reported-once-at-the-taxonomy.md)
 //! at the binary, over one scratch tree with one kind `page` that declares no

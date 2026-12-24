@@ -17,7 +17,7 @@
 //! that somebody edited, and it can name the file. A digest is no signature:
 //! [`plain`] refuses a recorded path that leaves the folder.
 
-use crate::harness::{installed, version_command, File, Form, Place, HOOK_ENTRIES, SET};
+use crate::harness::{installed, version_command, File, Form, Place, HOOK_ENTRIES, SESSION, SET};
 use crate::split::Printed;
 use headwater_check::paint::visible;
 use headwater_yaml::json::Json;
@@ -120,7 +120,8 @@ fn hooks(version: &str) -> String {
         "SessionStart",
         vec![(None, vec![hook(version_command(version), 15)])],
     )];
-    for entry in HOOK_ENTRIES {
+    // The entry above is the one on `SessionStart`, for a plugin.
+    for entry in HOOK_ENTRIES.iter().filter(|entry| entry.hook != SESSION) {
         let one = hook(entry.command_in(Place::Plugin(version)), entry.timeout);
         let at = events.iter().position(|(event, _)| *event == entry.event);
         let at = at.unwrap_or_else(|| {

@@ -15,7 +15,7 @@
 //! every other byte, `--check` holds it, an edit outside the region is never
 //! stale, and an edit of one byte inside it is.
 
-mod common;
+use crate::common;
 use common::Root;
 
 /// The authored file that holds the region.

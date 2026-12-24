@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! What the engine makes of one declaration that lists several corpus roots.
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! An adopter keeps a monorepo with one documentation set beside each service
 //! (#2105). The engine read one corpus root, so the adopter ran one declaration

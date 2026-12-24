@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! What `headwater new` does with a shelf whose path fixes the file name.
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! [#1096](https://github.com/headwater-ai/headwater/issues/1096) found two
 //! shapes of shelf that no route of this verb could write. A fixed file name

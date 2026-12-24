@@ -1603,8 +1603,9 @@ fn the_committed_scenarios_are_the_seven_of_hw_dr_0112_and_none_holds_the_toolin
 }
 
 /// The settings file the hooks layer writes is the one `headwater init
-/// --harness` writes into a fresh repository (#1872): six entries over four
-/// events, each calling a moment of `headwater hook`.
+/// --harness` writes into a fresh repository (#1872): seven entries over five
+/// events. Six call a moment of `headwater hook`, and the one on `SessionStart`
+/// calls no verb (#2613).
 ///
 /// The probe crate does not link the CLI, so this reads the arms file and the
 /// engine's source of the entries, `engine/crates/cli/src/harness.rs`, and
@@ -1616,14 +1617,20 @@ fn the_hooks_arms_settings_wire_every_moment_and_the_hooks_layer_holds_no_script
     let path = root.join("tools/probe/arms/hooks/.claude/settings.json");
     let settings =
         std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    for event in ["UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop"] {
+    for event in [
+        "UserPromptSubmit",
+        "PreToolUse",
+        "PostToolUse",
+        "Stop",
+        "SessionStart",
+    ] {
         assert!(
             settings.contains(&format!("\"{event}\"")),
             "the arms settings file wires no {event} hook"
         );
     }
     let commands = settings.matches("\"type\": \"command\"").count();
-    assert_eq!(commands, 6, "six hook entries over four events");
+    assert_eq!(commands, 7, "seven hook entries over five events");
     let source =
         std::fs::read_to_string(root.join(headwater_probe::budget::PATH)).expect("the declaration");
     let budgets = headwater_probe::Budgets::read(&source).unwrap_or_else(|e| panic!("{e}"));

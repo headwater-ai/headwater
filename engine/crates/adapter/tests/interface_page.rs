@@ -6,8 +6,9 @@
 //! repository, so the page is the only statement of the shape it gets. Before
 //! #1451 the only record of what each version added was the doc comment on
 //! [`headwater_adapter::json::VERSION`], which that consumer never reads. The
-//! two cases here fail when the constant or the members move and the page does
-//! not.
+//! first two cases here fail when the constant or the members move and the page
+//! does not. The third holds the order of the page's Description (#2625), which
+//! reads no report.
 //!
 //! The members come from `tests/fixture.json` and `tests/fixture.scoped.json`,
 //! which `fixtures.rs` re-records from a real run, rather than from a second run
@@ -199,5 +200,156 @@ fn every_member_of_a_rules_entry_is_named_on_the_check_page() {
     assert!(
         unseen.is_empty(),
         "{PAGE} names members under `{MEMBER_TABLE}` that no recorded report writes: {unseen:?}"
+    );
+}
+
+/// The heading that opens the Description, and the heading that ends it.
+const DESCRIPTION: &str = "## Description";
+const AFTER_DESCRIPTION: &str = "## Preconditions";
+
+/// The subsection of the Description that states the advisory default and
+/// `--strict`, and the one that holds the palette and the two streams.
+const ADVISORY_AND_STRICT: &str = "### An advisory run and a strict run";
+const FORMATS_AND_STREAMS: &str = "### Output formats and the two streams";
+
+/// The subsections of the Description, in the order a new reader needs them
+/// (#2625). A paragraph that a later change adds goes under one of these.
+const DESCRIPTION_ORDER: [&str; 9] = [
+    "### What a run reads and reports",
+    ADVISORY_AND_STRICT,
+    "### What `--fix` writes",
+    "### The lock and what makes it stale",
+    "### The directive that suppresses a finding",
+    "### A run with `--path` or `--change`",
+    FORMATS_AND_STREAMS,
+    "### Verification stamps and the source-tree digest",
+    "### Rules that a declared surface or projection adds",
+];
+
+/// The lines of the page between [`DESCRIPTION`] and [`AFTER_DESCRIPTION`].
+fn description(page: &str) -> Vec<&str> {
+    let mut lines = page.lines().skip_while(|line| *line != DESCRIPTION);
+    assert_eq!(
+        lines.next(),
+        Some(DESCRIPTION),
+        "{PAGE} has no `{DESCRIPTION}` heading"
+    );
+    let body: Vec<&str> = lines
+        .by_ref()
+        .take_while(|line| *line != AFTER_DESCRIPTION)
+        .collect();
+    assert!(
+        page.lines().any(|line| line == AFTER_DESCRIPTION),
+        "{PAGE} has no `{AFTER_DESCRIPTION}` heading to end the Description"
+    );
+    body
+}
+
+/// The Description of the page is in the order of [`DESCRIPTION_ORDER`], and
+/// not in the order its paragraphs arrived (#2625). Before that issue the rule
+/// that a run is advisory without `--strict` stood after the palette, the
+/// control characters and the directive grammar. Three things hold the order:
+/// the subsections are the nine and in sequence, no bold paragraph stands
+/// above the first of them, and the advisory subsection stands before the one
+/// on formats, whatever a later edit does to the array.
+#[test]
+fn the_description_of_the_check_page_keeps_its_order_of_importance() {
+    let page = page();
+    let body = description(&page);
+
+    let headings: Vec<&str> = body
+        .iter()
+        .copied()
+        .filter(|line| line.starts_with('#'))
+        .collect();
+    assert_eq!(
+        headings, DESCRIPTION_ORDER,
+        "the subsections under `{DESCRIPTION}` in {PAGE} must be these nine, in this order"
+    );
+
+    let above: Vec<&str> = body
+        .iter()
+        .copied()
+        .take_while(|line| !line.starts_with('#'))
+        .filter(|line| line.starts_with("**"))
+        .collect();
+    assert!(
+        above.is_empty(),
+        "{PAGE} has a bold paragraph between `{DESCRIPTION}` and its first subsection, so it stands above the order. Move it under the subsection it belongs to: {above:?}"
+    );
+
+    let opening: Vec<&str> = body
+        .iter()
+        .copied()
+        .take_while(|line| !line.starts_with('#'))
+        .filter(|line| !line.is_empty())
+        .collect();
+    assert_eq!(
+        opening.len(),
+        1,
+        "{PAGE} must have exactly one paragraph between `{DESCRIPTION}` and its first subsection, the one that says what the verb does. Move every other block under the subsection it belongs to: {opening:?}"
+    );
+
+    let place = |heading: &str| {
+        body.iter()
+            .position(|line| *line == heading)
+            .unwrap_or_else(|| panic!("{PAGE} has no `{heading}` under `{DESCRIPTION}`"))
+    };
+    assert!(
+        place(ADVISORY_AND_STRICT) < place(FORMATS_AND_STREAMS),
+        "`{ADVISORY_AND_STRICT}` must stand before `{FORMATS_AND_STREAMS}` in {PAGE}: a new reader needs the exit rule before the palette"
+    );
+}
+
+/// The lines of the Description under one subsection heading, to the next
+/// heading of any level.
+fn under<'a>(body: &[&'a str], heading: &str) -> Vec<&'a str> {
+    let mut lines = body.iter().copied().skip_while(|line| *line != heading);
+    assert_eq!(
+        lines.next(),
+        Some(heading),
+        "{PAGE} has no `{heading}` under `{DESCRIPTION}`"
+    );
+    lines.take_while(|line| !line.starts_with('#')).collect()
+}
+
+/// The paragraph that states the advisory default, and the one on the palette,
+/// by the bold words each opens with.
+const ADVISORY_PARAGRAPH: &str = "**The run is advisory unless `--strict` is passed.**";
+const PALETTE_PARAGRAPH: &str = "**The `text` format renders the palette";
+
+/// The order of the headings is not the order of the page: a heading can stay
+/// while the paragraph it exists for moves away (#2625). So three blocks are
+/// held under their subsections. The advisory rule stands under its own
+/// heading, the palette stands under the one on formats, and the first
+/// subsection keeps its sample of a finding with a `fix (mechanical):` line.
+#[test]
+fn the_subsections_of_the_check_page_hold_the_paragraphs_they_are_named_for() {
+    let page = page();
+    let body = description(&page);
+
+    let advisory = under(&body, ADVISORY_AND_STRICT);
+    assert!(
+        advisory
+            .iter()
+            .any(|line| line.starts_with(ADVISORY_PARAGRAPH)),
+        "the paragraph that opens `{ADVISORY_PARAGRAPH}` must stand under `{ADVISORY_AND_STRICT}` in {PAGE}"
+    );
+
+    let formats = under(&body, FORMATS_AND_STREAMS);
+    assert!(
+        formats
+            .iter()
+            .any(|line| line.starts_with(PALETTE_PARAGRAPH)),
+        "the paragraph that opens `{PALETTE_PARAGRAPH}` must stand under `{FORMATS_AND_STREAMS}` in {PAGE}"
+    );
+
+    let first = under(&body, DESCRIPTION_ORDER[0]);
+    assert!(
+        first
+            .iter()
+            .any(|line| line.starts_with("    ") && line.contains("fix (mechanical):")),
+        "`{}` in {PAGE} must hold the sample of a `text` report: an indented line that contains `fix (mechanical):`",
+        DESCRIPTION_ORDER[0]
     );
 }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! A heterogeneous shelf that declares `default_kind` (#2104).
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! [#2104](https://github.com/headwater-ai/headwater/issues/2104) found that a
 //! shelf of one main kind could not hold one index page with a different

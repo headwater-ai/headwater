@@ -10,7 +10,7 @@
 
 #![cfg(unix)]
 
-mod common;
+use crate::common;
 use common::Root;
 
 /// A decision file name that holds a space.
