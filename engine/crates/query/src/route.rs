@@ -1746,6 +1746,32 @@ mod tests {
         );
     }
 
+    /// An order that needs several passes still reads each edge once (#2664).
+    ///
+    /// The cost case above moves nothing, so it makes one pass and cannot tell
+    /// a set built before the passes from one built again inside each pass.
+    /// This list is a chain written in reverse, which takes a pass for each
+    /// move, and the closure counts how often the order asks it for an edge.
+    #[test]
+    fn an_order_of_several_passes_asks_for_each_edge_once() {
+        let mut pointers = vec![at("c"), at("b"), at("a")];
+        let edges = vec![
+            edge("a", "b", Governs::Source),
+            edge("b", "c", Governs::Source),
+        ];
+        let asked = std::cell::Cell::new(0_usize);
+        order_by_precedence(&mut pointers, &edges, |edge| {
+            asked.set(asked.get() + 1);
+            pair(edge)
+        });
+        assert_eq!(
+            paths(&pointers),
+            ["a", "b", "c"],
+            "the chain was reordered, so more than one pass ran"
+        );
+        assert_eq!(asked.get(), edges.len());
+    }
+
     /// The order as it was before #2664, kept as the reference: every test of
     /// two pointers walks every edge. [`order_by_precedence`] must write what
     /// this writes, because the stored projections were written by it.
