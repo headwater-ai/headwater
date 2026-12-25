@@ -3,7 +3,7 @@ id: HW-IFACE-headwater-releases
 status: current
 status_since: 2026-12-23
 summary: "The format of the release index. The verb answers which versions of the engine or of one package the index lists, with each location and digest."
-last_verified: 2026-12-23
+last_verified: 2026-12-25
 title: "headwater releases"
 provenance:
   warrant: asserted
