@@ -25,7 +25,7 @@ relations:
 
 ## Synopsis
 
-    headwater releases [<package>] [--range <range>] --index <path-or-location>
+    headwater releases [<package>] [--range <range>] [--index <path-or-location>]
 
 The command reads one release index and writes one JSON object to standard output. With no package it answers the releases of the engine. With a package it answers the releases of that package.
 
@@ -113,9 +113,9 @@ The answer is one JSON object, indented, with a newline at the end.
 
 ## Preconditions
 
-The index is a file that the caller names, or a location that answers with the index. The binary reads a location only when it was built with the `fetch` feature, which is the default.
+The index is a file that the caller names, or a location that answers with the index. With no `--index`, it is the location that the site publishes. The binary reads a location only when it was built with the `fetch` feature, which is the default.
 
-The site publishes the index at `https://headwater.tools/releases.json`. Each deploy of the site writes it from the list of releases. This verb still has no default location, so `--index` is required.
+The site publishes the index at `https://headwater.tools/releases.json`. Each deploy of the site writes it from the list of releases. That location is the default of `--index`. A run with no `--index` thus reads the index of the published releases, and it needs a network.
 
 ## Options
 
@@ -123,7 +123,7 @@ The site publishes the index at `https://headwater.tools/releases.json`. Each de
 |---|---|
 | `<package>` | The name of one package, as the index writes it. Without it the verb answers the engine stream. |
 | `--range <range>` | Keep only the versions that satisfy this requirement range. A range is a list of comparators with a space between them, such as `>=5.6 <6`. |
-| `--index <path-or-location>` | The index to read. A value that opens with `https://` or `http://` is a location. Any other value is a path, and [Exit status](#exit-status) says when a refusal does not print it. The verb fetches over https, and over plain http only from this machine. It follows at most 10 redirects under the same rule. It reads at most 4 MiB from a location, and a path has no bound. The time to read an index is linear in its size, apart from the sort of the answer. The bound on the size of a fetch is thus also a bound on the work. A connection must open within 10 s, and the whole fetch must end within 30 s. It sends no credential. |
+| `--index <path-or-location>` | The index to read. The default is `https://headwater.tools/releases.json`, and the verb fetches it under the rules below. An empty value is a path that does not open, and it is not the default. A value that opens with `https://` or `http://` is a location. Any other value is a path, and [Exit status](#exit-status) says when a refusal does not print it. The verb fetches over https, and over plain http only from this machine. It follows at most 10 redirects under the same rule. It reads at most 4 MiB from a location, and a path has no bound. The time to read an index is linear in its size, apart from the sort of the answer. The bound on the size of a fetch is thus also a bound on the work. A connection must open within 10 s, and the whole fetch must end within 30 s. It sends no credential. |
 | `--root <path>` | Accepted for the global parser. This verb reads nothing under it. |
 | `--no-color` | Force plain text on both streams. The artifact carries no color at any setting. |
 | `--no-banner` | Accepted and does nothing, since only the root help screen prints a masthead. |
@@ -133,9 +133,9 @@ The site publishes the index at `https://headwater.tools/releases.json`. Each de
 
 **0** when the verb read the index and the stream. The answer is on standard output and standard error is empty. An answer with an empty `releases` array is still exit 0.
 
-**1** when `--index` is absent, and one line names the flag. **1** when `--range` does not read as a requirement range, and the refusal names the range.
+**1** when `--range` does not read as a requirement range, and the refusal names the range.
 
-**1** when the index cannot be read. That is a path that does not open, a location that the fetch refuses, and a location that does not answer in time. It is also a body that is not UTF-8 text. **1** when the binary was built without the `fetch` feature and `--index` names a location. One line then names `headwater releases --index <path>` as the remedy.
+**1** when the index cannot be read. That is a path that does not open, a location that the fetch refuses, and a location that does not answer in time. A refusal of the default location names that location. It is also a body that is not UTF-8 text. **1** when the binary was built without the `fetch` feature and `--index` names a location or is absent. One line then names `headwater releases --index <path>` as the remedy.
 
 A refusal names the path that does not open, unless the value can be a signed address ([#2719](https://github.com/headwater-ai/headwater/issues/2719)). A value can be one when it holds a `?` or a `#`, or a `:` before its last `@`. The `:` of a drive, as in `C:\x@1`, does not count. The refusal then prints no part of the value, because the query of a signed address is a credential. So `ftp://h/a?sig=…` does not put its query in a log. A path that something is at is named in full, whatever characters it holds. So is an absent path that opens with `./`, `../`, `.\`, `..\`, `\` or one `/`.
 
@@ -159,7 +159,7 @@ The verb does not read `HEADWATER_VENDOR_AUTHORIZATION` or `HEADWATER_VENDOR_ORI
 
 | File | Read or written | Why |
 |---|---|---|
-| the path that `--index` names | read | The release index, when the value is a path. |
+| the path that `--index` names | read | The release index, when the run gives `--index` and its value is a path. |
 
 The verb writes no file, and it opens no file under the repository root.
 

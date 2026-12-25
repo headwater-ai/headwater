@@ -279,16 +279,22 @@ fn a_binary_without_the_fetch_refuses_a_declared_location() {
 }
 
 /// #1607: `releases --index <location>` is refused in one line that names the
-/// path form of its own verb, and never the form of `taxonomy vendor`. A path
-/// is still read.
+/// path form of its own verb, and never the form of `taxonomy vendor`. So is a
+/// run with no `--index`, because the default is a location. A path is still
+/// read.
 #[test]
 fn a_binary_without_the_fetch_refuses_an_index_location_and_still_reads_a_path() {
-    for location in [
-        "https://example.invalid/releases.json",
-        "HTTP://127.0.0.1:9/releases.json",
+    for arguments in [
+        &[
+            "releases",
+            "--index",
+            "https://example.invalid/releases.json",
+        ][..],
+        &["releases", "--index", "HTTP://127.0.0.1:9/releases.json"],
+        &["releases"],
     ] {
         let output = Command::new(env!("CARGO_BIN_EXE_headwater"))
-            .args(["releases", "--index", location])
+            .args(arguments)
             .output()
             .expect("the binary runs");
         let stderr = String::from_utf8_lossy(&output.stderr);

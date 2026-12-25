@@ -215,7 +215,7 @@ headwater json        field <key>...
                     | count [<key>...]
                     | quote
 headwater hook        intent | read | write | touch [collect] | review
-headwater releases    [<package>] [--range <range>] --index <path-or-location>
+headwater releases    [<package>] [--range <range>] [--index <path-or-location>]
 headwater help        [<verb> [<word>]]
 headwater completions bash|zsh|fish|powershell
 ```

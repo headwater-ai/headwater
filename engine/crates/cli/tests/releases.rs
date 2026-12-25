@@ -79,6 +79,8 @@ fn headwater_with(at: &Path, arguments: &[&str], variables: &[(&str, &str)]) -> 
         .env_remove("http_proxy")
         .env_remove("https_proxy")
         .env_remove("all_proxy")
+        .env_remove("NO_PROXY")
+        .env_remove("no_proxy")
         .env_remove(AUTHORIZATION)
         .env_remove(ORIGIN)
         .stdin(Stdio::null());
@@ -1064,20 +1066,59 @@ fn a_defect_in_one_stream_does_not_stop_an_answer_about_the_other() {
     assert_eq!(versions(&ran.stdout), ["4.2.0"]);
 }
 
-/// No index is live yet, so the verb has no default location, and a run with
-/// no `--index` names the flag. So does a path that does not open.
+/// With no `--index` the verb asks for the location that the contract states.
+/// The proxy is a server of this test that refuses every tunnel, so the case
+/// reads the host the verb asked for and no byte leaves this machine.
 #[test]
-fn a_run_with_no_index_names_the_flag_and_a_path_that_does_not_open_names_the_path() {
-    let root = scratch("no-index");
-    let ran = headwater(&root, &["releases"]);
-    assert_eq!(ran.code, Some(1), "{}", ran.stdout);
-    assert_eq!(ran.stdout, "");
-    assert!(ran.stderr.contains("--index"), "{}", ran.stderr);
+fn a_run_with_no_index_reads_the_default_location_and_a_refusal_names_it() {
+    let root = scratch("default");
+    let (proxy, requests) = serve(|_| Vec::new());
+    for arguments in [
+        &["releases"][..],
+        &["releases", "headwater/standard", "--range", ">=5"],
+    ] {
+        requests.lock().expect("the record is whole").clear();
+        let ran = headwater_with(
+            &root,
+            arguments,
+            &[("HTTPS_PROXY", &proxy), ("ALL_PROXY", &proxy)],
+        );
+        let asked = requests.lock().expect("the record is whole").clone();
+        assert_eq!(asked.len(), 1, "{asked:?}\n{}", ran.stderr);
+        assert!(
+            asked[0].starts_with("CONNECT headwater.tools:443 "),
+            "{asked:?}"
+        );
+        assert_eq!(ran.code, Some(1), "{}", ran.stdout);
+        assert_eq!(ran.stdout, "");
+        assert!(
+            ran.stderr.contains("https://headwater.tools/releases.json"),
+            "{}",
+            ran.stderr
+        );
+    }
+}
 
-    let ran = headwater(&root, &["releases", "--index", "absent.json"]);
-    assert_eq!(ran.code, Some(1), "{}", ran.stdout);
-    assert_eq!(ran.stdout, "");
-    assert!(ran.stderr.contains("absent.json"), "{}", ran.stderr);
+/// An empty value is not an absent flag: it is a path, it does not open, and
+/// nothing is asked of the default location. So is a path that is absent.
+#[test]
+fn a_path_that_does_not_open_is_named_and_never_answered_from_the_default_location() {
+    let root = scratch("no-index");
+    let (proxy, requests) = serve(|_| Vec::new());
+    for (path, named) in [
+        ("absent.json", "`absent.json` does not open"),
+        ("", "`` does not open"),
+    ] {
+        let ran = headwater_with(
+            &root,
+            &["releases", "--index", path],
+            &[("HTTPS_PROXY", &proxy), ("ALL_PROXY", &proxy)],
+        );
+        assert_eq!(ran.code, Some(1), "{}", ran.stdout);
+        assert_eq!(ran.stdout, "");
+        assert!(ran.stderr.contains(named), "{}", ran.stderr);
+    }
+    assert!(requests.lock().expect("the record is whole").is_empty());
 }
 
 /// The verb reads no corpus and writes nothing: the directory it ran in holds
