@@ -17,6 +17,9 @@
 #   HW-PD-0010  the tag is compared with the version `publish` wrote
 #   HW-PD-0012  a separate file, one tag value, and a name a fixture can read
 #   HW-PD-0036  the `gate` job, which the `artifact` job needs
+#
+# The last two jobs put this release in the release index of the site and
+# read it there (#1607). Each one names its record where it stands.
 name: Release (taxonomy)
 
 on:
@@ -91,6 +94,9 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+    outputs:
+      # The digest that `publish` printed, for the `index` job.
+      digest: ${{ steps.publish.outputs.digest }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -164,3 +170,43 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.tag.outputs.tag }}
         run: gh release view "$TAG" --json assets --jq '.assets[].name'
+
+  deploy-site:
+    name: Deploy the site, so its release index lists this release
+    # `tools/site/build-site.sh` writes `releases.json` from the list of
+    # releases, and no push to `main` follows a taxonomy tag, so until this
+    # job runs the index does not list this release (#1607, HW-DR-0187). It
+    # waits for `artifact`, so a failed `artifact` or a refused `gate` skips
+    # it; give it no `if:` that would run it anyway. It deploys `main` and not
+    # the tag, because inside a called workflow `github.ref` is this run's
+    # tag. `deploy-site.yml` holds the one deploy job (HW-DR-0097), and
+    # `tools/repo/release-guide-fixtures.sh` holds this caller as it holds
+    # the one in `release.yml`.
+    needs: artifact
+    uses: ./.github/workflows/deploy-site.yml
+    with:
+      ref: main
+    secrets: inherit
+
+  index:
+    name: The release index of the site lists this release
+    # `tools/site/release-index.py check` reads the live index and compares
+    # the `digest` of this version with the value that `publish` printed in
+    # the `artifact` job. It waits for the edge, reads a bounded number of
+    # bytes, and its header states both bounds.
+    #
+    # A failure here turns this run red and takes nothing back. The release
+    # exists by now and is immutable (HW-PD-0009), so the remedy is in
+    # `docs/process/how-to/cut-a-release.md`. It waits for `deploy-site`, so a
+    # run that skips the deploy skips this too; give it no `if:`.
+    #
+    # The checkout names no `ref`, for the reason the `gate` job gives.
+    needs: [tag, artifact, deploy-site]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: The release index of the site lists this release
+        env:
+          VERSION: ${{ needs.tag.outputs.version }}
+          DIGEST: ${{ needs.artifact.outputs.digest }}
+        run: python3 tools/site/release-index.py check --settle 240 https://headwater.tools/releases.json package headwater/standard "$VERSION" "$DIGEST"

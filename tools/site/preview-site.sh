@@ -8,7 +8,8 @@
 #   The `Preview the site` job of `.github/workflows/preview-site.yml`, on a
 #   pull request from a branch of this repository that carries the
 #   `site-preview` label. It reads `CLOUDFLARE_API_TOKEN` and
-#   `CLOUDFLARE_ACCOUNT_ID` from the environment.
+#   `CLOUDFLARE_ACCOUNT_ID` from the environment, and its build reads
+#   `GH_TOKEN` there for the list of releases (#1607).
 #
 # WHAT IT DOES, IN ORDER
 #

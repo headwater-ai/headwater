@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # The one deploy of https://headwater.tools/. It has no trigger of its own:
-# two workflows call it, and they share its job, its script and its
+# three workflows call it, and they share its job, its script and its
 # concurrency group.
 #
 #   - `ci.yml`, on a push to `main`, after both gating jobs of that push.
@@ -12,10 +12,16 @@
 #     `apt/` (#1316). It is a call and not an `on: release` workflow, because
 #     `publish` creates the release with `GITHUB_TOKEN`, and GitHub starts no
 #     workflow from an event that token caused.
+#   - `release-taxonomy.yml`, after its `artifact` job has created the
+#     release, with `ref: main`. The build writes the release index,
+#     `releases.json`, from the list of releases, so this third call is what
+#     puts a taxonomy release in the index before the next push to `main`
+#     (#1607). `tools/site/release-index.py` cites the record of the index. The call from `release.yml` does the same for an engine
+#     release.
 #
-# `tools/repo/release-guide-fixtures.sh` holds both callers and that no other
-# workflow deploys. The reasons live in the record this file cites, which
-# governs it:
+# `tools/repo/release-guide-fixtures.sh` holds the three callers and that no
+# other workflow deploys. The reasons live in the record this file cites,
+# which governs it:
 #
 #   HW-DR-0097  a CI job measures the figures and deploys with `wrangler`
 name: Deploy the site
@@ -46,7 +52,8 @@ jobs:
     runs-on: ubuntu-latest
     # Deploys run in the order they started, and none cancels another, so the
     # last deploy is the newest one. The group is repository-wide, so the
-    # call from `ci.yml` and the call from `release.yml` share one queue.
+    # calls from `ci.yml`, `release.yml` and `release-taxonomy.yml` share one
+    # queue.
     concurrency:
       group: deploy-site
       cancel-in-progress: false
@@ -95,9 +102,14 @@ jobs:
           python3 -m pip install --user --break-system-packages \
             mkdocs==1.6.1 pymdown-extensions==10.11.2 PyYAML
       - name: Deploy
+        # `GH_TOKEN` is for `tools/site/release-index.py`, which reads the
+        # list of releases once and writes `releases.json` (#1607). The list
+        # is public, so `contents: read` is enough. Without the token the
+        # build stops: it never asks the API with no credential.
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          GH_TOKEN: ${{ github.token }}
         run: sh tools/site/deploy-site.sh
       - name: The deployed site answers every link and every redirect
         # `wrangler deploy` has returned, so the site is live and a failure
