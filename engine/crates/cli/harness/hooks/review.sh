@@ -38,8 +38,8 @@
 #
 # The touch hook runs on the edit tools alone, so a file that a shell command
 # wrote is in no record (#2611). So the hook also reads the changed set from
-# git, against the base revision that the intent hook recorded for the session
-# (#2652), and asks `headwater route` which documents govern each changed path.
+# git, against the base revision that the intent, read or touch hook recorded
+# for the session (#2652, #2715), and asks `headwater route` which documents govern each changed path.
 # For each governed path whose document is not in the changed set, it prints
 # one advisory line with the path and the document. The advisory stops no
 # turn. It goes to the person, in the two forms of the no-engine line above,
