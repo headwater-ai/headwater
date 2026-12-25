@@ -366,10 +366,11 @@ fn an_ordinary_argument_is_named_by_publish_the_parser_and_the_root() {
     }
 }
 
-/// `--root` is refused by a verb that reads it. A verb that reads no root
-/// answers as it did, because a hook that fails must not stop its session.
+/// A verb that answers without a root answers as it did, because a hook that
+/// fails must not stop its session. `derived` reads the root and exits 0 over
+/// an absent one.
 #[test]
-fn a_verb_that_reads_no_root_is_not_refused_for_an_absent_one() {
+fn a_verb_that_answers_without_a_root_is_not_refused_for_an_absent_one() {
     let root = scratch("no-root");
     an_index(&root);
     for row in [

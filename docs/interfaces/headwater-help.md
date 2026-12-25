@@ -49,13 +49,13 @@ None. The command tree is available in the binary.
 
 The global `--help` and `--version` flags are answered before this command runs. The global `--root`, `--wide`, `--no-color` and `--no-banner` flags are accepted when the parser reaches this command. An option that belongs to another verb is refused.
 
-**A refusal of the command line does not print a value that can be a signed address** ([#2735](https://github.com/headwater-ai/headwater/issues/2735)). [`headwater taxonomy`](headwater-taxonomy.md) states the three cases of such a value. This applies to each verb, in these places:
+**The refusals below do not print a value that can be a signed address** ([#2735](https://github.com/headwater-ai/headwater/issues/2735)). [`headwater taxonomy`](headwater-taxonomy.md) states the three cases of such a value. This applies to each verb, in these places:
 
-- An extra argument, an unknown option, and a value that an option does not accept. `[not shown]` replaces the text, and the rest of the refusal stays. An ordinary word is named, as in `check docs`.
+- An extra argument, an unknown option, and an option value that the parser refuses, such as the one of `--now`. `[not shown]` replaces the text, and the rest of the refusal stays. An ordinary word is named, as in `check docs`.
 - A first or second word that is not a verb. `[not shown]` replaces the word.
-- An absent `--root`. A verb that reads the root refuses it before it runs. A root that something is at is named in full, and so is an absent one that opens with `./`. These verbs read no root, so they do not refuse one: `hook`, `help`, `completions`, `releases`, `json`, `derived` and `merge-driver`.
+- An absent `--root`. A verb refuses it before it runs. A root that something is at is named in full, and so is an absent one that opens with `./`. These verbs do not refuse one, because they read no root or answer without it: `hook`, `help`, `completions`, `releases`, `json`, `derived` and `merge-driver`. None of them prints the root.
 
-The rule of this section does not reach an operand that the parser accepts. `explain`, `show`, `sweep report`, `probe grade`, `probe compare` and `gate --read-set` still name the value that they do not find. `route` prints its task. The options `--to` and `--expect` and the base of `change` also name their value.
+The rule of this section does not reach an operand that the parser accepts. `explain`, `show`, `sweep report`, `probe grade`, `probe compare` and `gate --read-set` still name the value that they do not find. `route` prints its task. The options `--to` and `--expect` and the base of `change` also name their value. So does an option that the verb decides and not the parser: `--format` of `export`, `capture` and `sweep report`, and `--arm` of `probe plan`.
 
 ## Exit status
 
