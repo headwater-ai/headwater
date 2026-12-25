@@ -2542,6 +2542,46 @@ same "  and one that names a directory that is not there is red" \
     "no directory \`.headwater/packages/not-a-package\` at the root of this repository holds a release record" \
     "$(vendor_page_judge "$scratch/vendor-arms/no-directory.md")"
 
+# 6e. The README. It states no invocation, and one that comes back is judged.
+#     The plant is the command the README had when this group was written.
+# readme_vendor_judge README — vendor_page_judge where the page states one.
+readme_vendor_judge() {
+    [ -z "$(vendor_invocations_of "$1")" ] || vendor_page_judge "$1"
+}
+same "the README states no command that fetches the taxonomy, or one that works" "" \
+    "$(readme_vendor_judge "$readme")"
+{ cat "$readme"; printf '%s\n' '' "Run \`headwater taxonomy vendor --expect $good_digest\`."; } >"$scratch/vendor-arms/readme.md"
+same "  a README whose command names no package is red" \
+    "\`headwater taxonomy vendor --expect $good_digest\` names no package, and \`docs/interfaces/headwater-taxonomy.md\` states the grammar as \`vendor <dir> [--expect <digest>]\`" \
+    "$(readme_vendor_judge "$scratch/vendor-arms/readme.md")"
+
+# 6f. What the README says in place of the command: the step of the tutorial
+#     that fetches the package, by its number (#2620).
+#
+# taxonomy_step_judge README TUTORIAL — nothing when the step that the install
+# section sends a reader to is the step whose text states the invocation.
+taxonomy_step_judge() {
+    ts_n=$(awk '/^## / { s = ($0 == "## Install") } s' "$1" |
+        sed -n 's|.*holds no taxonomy package, and \[step \([0-9][0-9]*\) of the tutorial\](https://headwater\.tools/tutorial/) fetches one\..*|\1|p' | head -n 1)
+    if [ -z "$ts_n" ]; then
+        echo "the install section does not say that the archive holds no taxonomy package, or which step of the tutorial fetches one"
+        return
+    fi
+    awk -v h="### Step $ts_n " '/^##+ / { s = (index($0, h) == 1) } s' "$2" >"$scratch/vendor-arms/step.md"
+    [ -n "$(vendor_invocations_of "$scratch/vendor-arms/step.md")" ] ||
+        echo "the install section sends a reader to step $ts_n of the tutorial for the taxonomy package, and that step states no \`taxonomy vendor\` invocation"
+}
+same "  and it sends a reader to the step of the tutorial that fetches the taxonomy" "" \
+    "$(taxonomy_step_judge "$readme" "$vendor_tutorial")"
+sed 's/\[step 3 of the tutorial\]/[step 4 of the tutorial]/' "$readme" >"$scratch/vendor-arms/step-four.md"
+same "  a README that names another step is red" \
+    "the install section sends a reader to step 4 of the tutorial for the taxonomy package, and that step states no \`taxonomy vendor\` invocation" \
+    "$(taxonomy_step_judge "$scratch/vendor-arms/step-four.md" "$vendor_tutorial")"
+sed 's/ It holds no taxonomy package, .*$//' "$readme" >"$scratch/vendor-arms/no-step.md"
+same "  a README that does not say the archive holds no taxonomy package is red" \
+    "the install section does not say that the archive holds no taxonomy package, or which step of the tutorial fetches one" \
+    "$(taxonomy_step_judge "$scratch/vendor-arms/no-step.md" "$vendor_tutorial")"
+
 # 6g-6h. vendor_judge on its own, provoked, in the shapes it refuses. A gate
 #        that refuses everything is as useless as one that refuses nothing, and
 #        each red arm carries its own sentence so the verdict says which way the
@@ -2936,8 +2976,7 @@ if [ -f "$release_wf" ]; then
     same "  and so is a README whose own fence downloads an archive the workflow does not build" \
         "the page names $(oneline "$(printf '%s\n%s\n' "$real_name" 'headwater-<tag>-x86_64-unknown-freebsd.tar.gz' | LC_ALL=C sort -u)") and the workflow uploads $(oneline "$real_name")" \
         "$(release_asset_judge "$scratch/release/bsd.md" "$release_wf")"
-    sed '/riscv\|gnu\.tar\.gz/!d; s/.*/<!-- headwater-v0.0.9-riscv64gc-unknown-linux-gnu.tar.gz -->/; 1q' "$install_page" >"$scratch/release/comment.html"
-    cat "$install_page" >>"$scratch/release/comment.html"
+    { printf '%s\n' '<!-- once,' 'headwater-v0.0.9-riscv64gc-unknown-linux-gnu.tar.gz -->'; cat "$install_page"; } >"$scratch/release/comment.html"
     release_offer_of "$scratch/release/comment.html" "$readme" >"$scratch/release/comment.md"
     same "  and a name in a comment of the install page is not an offer" ok \
         "$(release_asset_judge "$scratch/release/comment.md" "$release_wf")"
@@ -3398,7 +3437,7 @@ fi
 # Group 6 holds that the digest the tutorial passes to `--expect` belongs to
 # the release its command fetches. This extends it by
 # one clause: AND THAT TREE IS THE NEWEST TAG'S. #1341 found the tutorial, its
-# rendered site page, this page, the demo tape and the tutorial's driver all on
+# rendered site page, the README, the demo tape and the tutorial's driver all on
 # `v4.9.1` after `v4.12.0` was cut, and every case above stayed green, because
 # each one compares a page with a tag the page itself names. None of them asks
 # the clone which tag is newest.
