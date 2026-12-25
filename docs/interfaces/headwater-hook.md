@@ -116,12 +116,37 @@ The model reads each output of this table, with one exception: the person reads 
 
 **The `read`, `touch` and `intent` moments print nothing for such a payload.** They run on each read, each edit or each prompt, and only `write` refuses. `touch` then records no path, so the review reads the change from git alone. The `review` moment does what it did before.
 
+### The output when the extension does not load
+
+**A `lib.local.sh` that does not load stops nothing, and each hook says so.** The file does not load when the shell ends with a status other than 0 before the load is complete ([#2605](https://github.com/headwater-ai/headwater/issues/2605)). Examples are a command that fails under `set -e`, a syntax error, and a file that `.` cannot find. An unset variable under `set -u` and an `exit 1` are two more. Before this rule, the entry passed that status on. A 1 denied each edit under the Copilot CLI, and a 2 blocked in each harness.
+
+The entry then prints one line on standard output and exits 0. It does not call the engine, because the verb reads the same file, and `hw_engine` can be in it. When `headwater hook <moment>` runs with no entry, it gives the same output and the same exit status for the same file.
+
+| Entry | Claude Code and Codex | Copilot CLI |
+|---|---|---|
+| `intent` | `<line>` as plain text | `{"additionalContext":"<line>"}` |
+| `read`, `write`, `touch` | `{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"<line>"}}` | `{"additionalContext":"<line>"}` |
+| `review` | `{"systemMessage":"<line>"}` | `{"type":"progress","message":"<line>"}` |
+| `SessionStart` | `{"systemMessage":"<line>","hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"<line>"}}` | `{"additionalContext":"<line>"}` |
+
+`<line>` names `lib.local.sh`, the hook that did not run, and what to do. It holds no path and no text of the file. No object holds a `permissionDecision` or a `decision` member. The entry has not read the payload, so `write` prints the same object before and after an edit.
+
+**What the file prints while it loads reaches nobody.** The entry and the verb drop its standard output and its standard error, whether it loads or not. The diagnostic of the shell is on that stream too. To read it, run `sh` on the file. File descriptor 6 is in use while the file loads, so a file that keeps a descriptor open uses another number.
+
+Five cases are not in this rule:
+
+- A file that ends with status 0 is silent. An `exit 0` on its top level turns each hook off, and it can be deliberate.
+- A file whose last command fails, or that ends on `return 1`, loads. The status of the file alone is not a failure. The exception is a file that sets `set -e` and leaves it on. That option ends the shell on the status of the file, so the file does not load and the hook prints the line.
+- A file that sets an `EXIT` trap of its own and then fails replaces the trap that prints the line. The entry then ends with the status that this trap leaves.
+- `bash` 3.2 ends with status 0 after a syntax error or a missing file under `set -e`. No hook can tell that end from an `exit 0`, so the entry is silent there, and it stops nothing.
+- `bash` outside its POSIX mode goes on after a syntax error or a missing file, when the file did not set `-e` first. In its POSIX mode, `bash` 3.2 does the same after most syntax errors. In that mode, `bash` 5.3 does the same after a quote or a `${` that nothing closes. An entry in such a shell also goes on. With no engine, it gives [the output with no engine](#the-output-with-no-engine). With an engine, the verb runs `sh`. When that `sh` stops at the error, as `dash` does, the verb prints the line. When that `sh` is a `bash` that goes on, neither the entry nor the verb prints the line. The error then blocks nothing, and the exit status is 0.
+
 ### The entry
 
-Each entry is one line of `sh` that a harness runs. The six entries that call a moment differ only in the moment and in the line that they print when no engine answers. A seventh entry, on `SessionStart`, calls no moment, and [the output with no engine](#the-output-with-no-engine) states it. An entry that calls a moment does these steps in order:
+Each entry is one line of `sh` that a harness runs. The six entries that call a moment differ in three things only. They are the moment, the line for no engine, and the output for an extension that does not load. A seventh entry, on `SessionStart`, calls no moment, and [the output with no engine](#the-output-with-no-engine) states it. An entry that calls a moment does these steps in order:
 
 1. It sets `hw_hooks` to the `.claude/hooks` directory of the project. An entry in `.github/hooks/headwater.json` sets it to the `.github/hooks` directory of the project. An entry of the plugin sets it to the `hooks` directory of the plugin. It sets `hw_root` to `HEADWATER_HOOK_ROOT`, or to the project when that variable has no value. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=the directory of the file that an adopter writes to extend the hooks -->
-2. It reads `lib.local.sh` in that directory, when the file is there. It then takes back `set -e`, which that file can set. The verb reads the file again, and there the option stays.
+2. It reads `lib.local.sh` in that directory, when the file is there. It then takes back `set -e`, which that file can set. The verb reads the file again, and there the option stays. When the file does not load, the entry stops there, and [its section](#the-output-when-the-extension-does-not-load) states what it prints.
 3. It finds the engine. When `lib.local.sh` defines `hw_engine`, that function alone decides. Otherwise the entry uses the `headwater` on the `PATH`.
 4. It runs `headwater hook <moment>`, and passes on the exit status 0 or 2 with the output. An entry in `.github/hooks/headwater.json` sets `HEADWATER_HOOK_FOR=copilot-cli` on that call. So the verb reads the directory that the entry read. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=the hook file that headwater init --harness writes into the repository of an adopter -->
 5. When there is no engine, or the engine gives another status, it prints the output of the next section and exits 0.
@@ -130,9 +155,11 @@ Each entry is one line of `sh` that a harness runs. The six entries that call a 
 
 ### The output with no engine
 
+This section is about an extension that loads or is absent. For one that does not load, [its section](#the-output-when-the-extension-does-not-load) gives the output, with an engine and with none.
+
 The `write` and `review` entries say in one line that the engine did not run. The `intent`, `read` and `touch` entries print nothing, because they run on each prompt, each read or each edit. With no engine, the entry uses only commands that are built into `sh`, so an empty `PATH` causes no error.
 
-**The entry on `SessionStart` says one time that no engine was found.** It does steps 1 to 3 of [the entry](#the-entry), and it never calls the engine. An engine with no such moment could answer 2, and 2 blocks. With an engine it prints nothing, whether that engine has a `hook` verb or not. With no engine it prints the line and exits 0. The entry has no matcher. So Claude Code runs it when a session starts, resumes or clears, and after a compaction. Each of those opens a context that does not hold the line.
+**The entry on `SessionStart` says one time that no engine was found.** It does steps 1 to 3 of [the entry](#the-entry), and it never calls the engine. An engine with no such moment could answer 2, and 2 blocks. With an engine, and an extension that loads or is absent, it prints nothing. It does not matter whether that engine has a `hook` verb. With no engine it prints the line and exits 0. The entry has no matcher. So Claude Code runs it when a session starts, resumes or clears, and after a compaction. Each of those opens a context that does not hold the line.
 
 | Entry | Harness | What the entry prints on standard output |
 |---|---|---|
@@ -159,7 +186,7 @@ The entry can print a value that is on the line of the key, has at most 200 char
 
 ### The extension of a repository
 
-`lib.local.sh` in `.claude/hooks/` can define four functions. No release writes, edits, removes or refuses that file. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=the directory of the file that an adopter writes to extend the hooks -->
+`lib.local.sh` in `.claude/hooks/` can define four functions. [One section](#the-output-when-the-extension-does-not-load) states what occurs when the file does not load. No release writes, edits, removes or refuses that file. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=the directory of the file that an adopter writes to extend the hooks -->
 
 **A repository that [selects `copilot-cli`](headwater-init.md#one-agent-tool) keeps the file in `.github/hooks/`.** That is the directory of the file that holds its hook entries, so the repository needs no folder with the name of another tool ([#2692](https://github.com/headwater-ai/headwater/issues/2692)). Each selection has one place. An entry in `.github/hooks/headwater.json` and the verb that it calls read `.github/hooks/lib.local.sh`, and they never read the file in `.claude/hooks/`. An entry in `.claude/settings.json` and its verb read `.claude/hooks/lib.local.sh` alone. The entry tells the verb which of the two directories it read, with `HEADWATER_HOOK_FOR` on the call. So the two agree also when the selection changed and the step did not run yet. The value is the name of a tool and never a path. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=the directory of the file that an adopter writes to extend the hooks -->
 
@@ -177,7 +204,7 @@ The entry can print a value that is on the line of the key, has at most 200 char
 3. When a hook entry in `.claude/settings.json` of the project calls the same moment, it prints nothing and exits 0. So a repository that also commits the harness at that path runs each hook one time. A repository that [selects `copilot-cli`](headwater-init.md#one-agent-tool) holds its entries in `.github/hooks/headwater.json`. When `COPILOT_CLI` has a value, the entry of the plugin does the same for a hook entry in that file. So such a repository also runs each hook one time under the Copilot CLI. Claude Code does not read that file. So with no value in `COPILOT_CLI`, and with an empty one, the entry does not read it, and the hooks of the plugin run. In a folder that the Copilot CLI does not trust, the tool runs no hook entry of the repository. The entry of the plugin still ends on the file that the repository commits. So no hook runs there. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=the settings file of the project that uses the plugin -->
 4. It sets `HEADWATER_PLUGIN` to the version of the engine that wrote the plugin.
 
-**The plugin never runs a file of the repository.** A plugin loads in each folder that a person opens, so a script of that folder can come from anybody. So the entry and the verb read `lib.local.sh` in the `hooks` directory of the plugin, and not the one of the project. The four functions of [the extension](#the-extension-of-a-repository) work there as they do in a repository.
+**The plugin never runs a file of the repository.** A plugin loads in each folder that a person opens, so a script of that folder can come from anybody. So the entry and the verb read `lib.local.sh` in the `hooks` directory of the plugin, and not the one of the project. The four functions of [the extension](#the-extension-of-a-repository) work there as they do in a repository. When that file does not load, each entry gives [the same output](#the-output-when-the-extension-does-not-load) as an entry of a repository.
 
 **The plugin reads one line of the repository and runs none.** With no engine, an entry of the plugin reads `engine_source` in the declaration of the project, as an entry of a repository does. The value can come from anybody, so three things bound it. They are the character class, the length, and the fixed words before it that say whose text it is. HW-DR-0189 gives the reason for each.
 
@@ -206,7 +233,7 @@ The entry can print a value that is on the line of the key, has at most 200 char
 
 ## Exit status
 
-**0** when the moment has an answer, when it has none, and when the verb fails by itself. A host with no `sh` is such a failure.
+**0** when the moment has an answer, when it has none, and when the verb fails by itself. A host with no `sh` is such a failure, and so is a `lib.local.sh` that does not load.
 
 **2** when the `review` moment blocks the turn under Claude Code or Codex. It is the one status of this binary other than 0 and 1, because the harness defines it.
 

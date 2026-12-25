@@ -312,6 +312,86 @@ pub(crate) fn command_of(settings: &str, moment: &str) -> String {
         .unwrap_or_else(|| panic!("the settings hold a command for `{moment}`:\n{settings}"))
 }
 
+/// Each of the 7 entries in the text of a file that the step wrote, with the
+/// hook that it runs. `write` is there two times, before and after an edit.
+pub(crate) fn commands_of(settings: &str) -> Vec<(&'static str, String)> {
+    let mut found: Vec<(&str, String)> = ["session", "intent", "write", "touch", "read", "review"]
+        .into_iter()
+        .map(|hook| (hook, command_of(settings, hook)))
+        .collect();
+    let after = ["hooks", "PostToolUse", "0", "hooks", "0", "command"].map(str::to_string);
+    let after = headwater_yaml::json::field(settings, &after).expect("the write after an edit");
+    found.push(("write", after));
+    assert_eq!(settings.matches("\"command\": ").count(), found.len());
+    found
+}
+
+/// A payload that the hook of [`commands_of`] answers, which is a new document
+/// for a write.
+pub(crate) fn payload_for(root: &Path, hook: &str) -> String {
+    let new = "docs/answers/new.md";
+    match hook {
+        "session" => "{\"hook_event_name\":\"SessionStart\"}".to_string(),
+        "intent" => format!(
+            "{{\"session_id\":\"l\",\"hook_event_name\":\"UserPromptSubmit\",\"cwd\":{},\"prompt\":\"change src/main.rs\"}}",
+            quoted(&root.display().to_string())
+        ),
+        "read" => tool_payload(root, "PreToolUse", "Read", "l", "src/main.rs"),
+        "review" => stop_payload(root, "l", false),
+        _ => tool_payload(root, "PreToolUse", "Write", "l", new),
+    }
+}
+
+/// Files `lib.local.sh` that do not load (#2605). Each one ends a POSIX `sh`
+/// before its last line ran.
+pub(crate) const LAYERS_THAT_DO_NOT_LOAD: [(&str, &str); 11] = [
+    ("a command fails under set -e", "set -e\nfalse\n"),
+    ("and the last line succeeds", "set -e\nfalse\ntrue\n"),
+    ("a syntax error", "if true; then\n"),
+    ("a syntax error under set -e", "set -e\nif true; then\n"),
+    ("a file that is not there", ". ./no-such-file.sh\n"),
+    ("and set -e", "set -e\n. ./no-such-file.sh\n"),
+    ("an unset variable", "set -u\n: \"$hw_no_such_name\"\n"),
+    ("exit 1", "exit 1\n"),
+    ("exit 2", "exit 2\n"),
+    ("each option, and a trace", "set -eux\nfalse\n"),
+    (
+        "words on both streams, and an engine",
+        "hw_engine() { printf /no/engine; }\necho out\necho err >&2\nexit 3\n",
+    ),
+];
+
+/// The whole standard output of a hook whose `lib.local.sh` does not load, as
+/// `docs/interfaces/headwater-hook.md` states it.
+pub(crate) fn said_of_a_layer_that_does_not_load(hook: &str, copilot: bool) -> String {
+    let undone = match hook {
+        "session" => "the hooks of this session do not run".to_string(),
+        hook => format!("the {hook} hook did not run"),
+    };
+    let line = format!(
+        "Headwater: lib.local.sh beside these hooks did not load, so {undone}. Correct that file or remove it."
+    );
+    let context = format!("\"additionalContext\":\"{line}\"");
+    let said = match (hook, copilot) {
+        ("review", true) => format!("{{\"type\":\"progress\",\"message\":\"{line}\"}}"),
+        ("review", false) => format!("{{\"systemMessage\":\"{line}\"}}"),
+        (_, true) => format!("{{{context}}}"),
+        ("intent", false) => line,
+        ("session", false) => format!(
+            "{{\"systemMessage\":\"{line}\",\"hookSpecificOutput\":{{\"hookEventName\":\"SessionStart\",{context}}}}}"
+        ),
+        _ => format!("{{\"hookSpecificOutput\":{{\"hookEventName\":\"PreToolUse\",{context}}}}}"),
+    };
+    said + "\n"
+}
+
+/// The hook ended with 0, said `stdout` and nothing on standard error.
+pub(crate) fn said(output: &Output, stdout: &str, what: &str) {
+    assert_eq!(output.status.code(), Some(0), "{what}: {output:?}");
+    assert_eq!(text(&output.stdout), stdout, "{what}");
+    assert_eq!(text(&output.stderr), "", "{what}");
+}
+
 /// Run the command string of one hook entry the way a harness runs it, with
 /// `payload` on standard input and `path` as the whole `PATH`.
 pub(crate) fn run_command(
@@ -322,7 +402,28 @@ pub(crate) fn run_command(
     options: &[&str],
     environment: &[(&str, &str)],
 ) -> Output {
-    let mut child = Command::new(the_shell())
+    run_command_in(
+        &the_shell(),
+        root,
+        command,
+        payload,
+        path,
+        options,
+        environment,
+    )
+}
+
+/// [`run_command`] in the shell `sh`.
+pub(crate) fn run_command_in(
+    sh: &Path,
+    root: &Path,
+    command: &str,
+    payload: &str,
+    path: &str,
+    options: &[&str],
+    environment: &[(&str, &str)],
+) -> Output {
+    let mut child = Command::new(sh)
         .args(options)
         .arg("-c")
         .arg(command)

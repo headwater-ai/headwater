@@ -120,7 +120,7 @@ fn an_upgrade_from_0_16_1_gives_the_bytes_of_a_fresh_install_and_a_second_run_wr
 
 /// Release 0.17.0 wrote six entries that call the verb, and three of them hold
 /// the line for no engine with the public address alone (#2613). The step
-/// knows each one as its own: it replaces the three, adds the entry on
+/// knows each one as its own: it replaces the six, adds the entry on
 /// `SessionStart`, and leaves one entry for each hook. A step that took them
 /// for entries of the adopter would add a second entry beside each, and each
 /// hook would run twice.
@@ -153,7 +153,7 @@ fn an_upgrade_from_0_17_0_leaves_one_entry_for_each_hook_and_a_second_run_writes
     let output = step(root);
     succeeded(&output, "the upgrade");
     let out = text(&output.stdout);
-    assert!(out.contains("replaced 3 entries"), "{out}");
+    assert!(out.contains("replaced 6 entries"), "{out}");
     assert!(out.contains("added 1 entry"), "{out}");
     let now = std::fs::read_to_string(root.join(SETTINGS)).expect("reads");
     assert_eq!(now.matches("\"command\": ").count(), 7, "{now}");
@@ -184,6 +184,39 @@ fn an_upgrade_from_0_17_0_leaves_one_entry_for_each_hook_and_a_second_run_writes
     assert_eq!(now.matches("\"command\": ").count(), 7, "{now}");
 
     // A selection that does not read the settings file removes all six.
+    put(root, SETTINGS, &frozen);
+    succeeded(
+        &headwater(root, &["init", "--harness", "--for", "codex"]),
+        "the selection",
+    );
+    assert!(!root.join(SETTINGS).exists(), "nothing is left of the file");
+}
+
+/// Release 0.18.0 wrote all 7 entries, and each one passed on the status of a
+/// `lib.local.sh` that did not load (#2605). The step replaces each of the 7
+/// in its place, the one on `SessionStart` too, and adds none.
+#[test]
+fn an_upgrade_from_0_18_0_replaces_each_of_the_seven_entries_and_adds_none() {
+    let fresh = an_adopter("retired-0-18-fresh");
+    let old = an_adopter("retired-0-18");
+    let root = &old.0;
+    let frozen = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/hooks-0.18.0/settings.json"),
+    )
+    .expect("the settings of 0.18.0 read");
+    assert_eq!(frozen.matches("\"command\": ").count(), 7);
+    put(root, SETTINGS, &frozen);
+    assert_eq!(check(root).status.code(), Some(1));
+    let output = step(root);
+    succeeded(&output, "the upgrade");
+    let out = text(&output.stdout);
+    assert!(out.contains("replaced 7 entries"), "{out}");
+    assert!(!out.contains("added"), "{out}");
+    let now = std::fs::read_to_string(root.join(SETTINGS)).expect("reads");
+    assert_eq!(now.matches("\"command\": ").count(), 7, "{now}");
+    assert_eq!(snapshot(root), snapshot(&fresh.0));
+    succeeded(&check(root), "the check after the upgrade");
+
     put(root, SETTINGS, &frozen);
     succeeded(
         &headwater(root, &["init", "--harness", "--for", "codex"]),

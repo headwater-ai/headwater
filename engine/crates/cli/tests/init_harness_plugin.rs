@@ -736,6 +736,37 @@ fn a_layer_in_the_plugin_extends_the_hooks_and_a_layer_in_the_project_does_not()
     assert_eq!(text(&after.stderr), "of the plugin\n");
 }
 
+/// A `lib.local.sh` of the plugin that does not load stops no entry of it, and
+/// each entry says what an entry of a repository says (#2605). In a folder
+/// with no declaration the plugin stays silent.
+#[test]
+fn a_layer_of_the_plugin_that_does_not_load_stops_no_entry_and_each_entry_names_the_file() {
+    let plugin = a_plugin("plugin-layer-fails");
+    let project = a_declared_project("plugin-layer-fails-declared");
+    let bare = Scratch::new("plugin-layer-fails-bare");
+    let entries = entries(&plugin.0);
+    assert_eq!(entries.len(), 7);
+    for (why, layer) in LAYERS_THAT_DO_NOT_LOAD {
+        put(&plugin.0, "hooks/lib.local.sh", layer);
+        for entry in &entries {
+            let hook = match entry.moment {
+                "version" => "session",
+                moment => moment,
+            };
+            for path in [path_with_the_binary(), without_the_engine()] {
+                for copilot in [&[][..], &[("COPILOT_CLI", "1")][..]] {
+                    let what = format!("{hook}, {why}, {copilot:?}");
+                    let payload = payload_of(&project.0, entry, "f");
+                    let line = said_of_a_layer_that_does_not_load(hook, !copilot.is_empty());
+                    let run = |at: &Path| run_entry(&plugin.0, at, entry, &payload, &path, copilot);
+                    said(&run(&project.0), &line, &what);
+                    said(&run(&bare.0), "", &what);
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn the_folder_is_the_table_of_the_contract_and_names_nothing_of_this_host() {
     let plugin = a_plugin("plugin-folder");
