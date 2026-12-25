@@ -107,9 +107,8 @@ fn a_setting_of_another_shape_is_refused_by_key_and_never_repeated() {
             "exclude" => ("", line.as_str()),
             _ => (line.as_str(), ""),
         };
-        let message = match tree.read(taxonomy, corpus) {
-            Err(message) => message,
-            Ok(_) => panic!("`{key}: {value}` was read"),
+        let Err(message) = tree.read(taxonomy, corpus) else {
+            panic!("`{key}: {value}` was read")
         };
         assert!(
             message.contains(is) && message.contains(why),
