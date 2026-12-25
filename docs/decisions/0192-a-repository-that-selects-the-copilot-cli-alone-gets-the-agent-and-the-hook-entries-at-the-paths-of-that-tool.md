@@ -17,6 +17,7 @@ relations:
   traces_to:
     - engine/crates/cli/tests/init_harness_for.rs
     - engine/crates/cli/tests/hook_verb.rs
+    - engine/crates/cli/tests/init_harness_plugin.rs
 ---
 
 # A repository that selects the Copilot CLI alone gets the agent and the hook entries at the paths of that tool
