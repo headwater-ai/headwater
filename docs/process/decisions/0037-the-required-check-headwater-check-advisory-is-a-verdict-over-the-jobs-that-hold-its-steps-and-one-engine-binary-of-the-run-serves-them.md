@@ -2,7 +2,7 @@
 id: HW-PD-0037
 status: current
 status_since: 2026-12-24
-summary: "The verdict job carries the required name headwater check (advisory) and is green only when build, headwater and site each ended in success. The build job alone can use the pool, and the other two download its binary on hosted runners."
+summary: "The verdict job carries the required name headwater check (advisory), starts with the run so that its check run is pending, and is green only when build, headwater and site each ended in success. The build job alone can use the pool, and the other two download its binary on hosted runners."
 last_verified: 2026-12-25
 title: "The required check headwater check (advisory) is a verdict over the jobs that hold its steps, and one engine binary of the run serves them"
 provenance:
@@ -16,13 +16,15 @@ relations:
   traces_to:
     - HW-PD-0029
     - HW-PD-0019
+    - HW-PD-0030
   governs:
     - to: .github/workflows/ci.yml
-      verified_revision: sha256:4021e223e3e423a23b442b6f361da06784c87a191ffaaa4a5df4929d55936ce1
+      verified_revision: sha256:38818e51436d0c44423afefa27b28d0daaa10ad22c778d9f51c1052a5445e6b5
     - to: tools/ci/verdict.sh
       verified_revision: sha256:69a07cf2b1035960cf499ef28f4cd2b830954a722f0c16bd023e1fd5b397b4e5
     - to: tools/ci/verdict-fixtures.sh
-      verified_revision: sha256:d4cc5085cb593efa20316ba085e0ee15bfda2f7766df3e2302d746916f3b513b
+      verified_revision: sha256:eaee2166a0691a729b323649d2ecfc6831dce3f2869e9d78429615e16e00a22f
+    - to: tools/ci/verdict-wait.sh
 ---
 
 # The required check headwater check (advisory) is a verdict over the jobs that hold its steps, and one engine binary of the run serves them
@@ -48,9 +50,9 @@ Run 51661766282 tested the one unknown. A release binary that the pool built aga
 
 ## Decision
 
-**The name belongs to a verdict job.** Exactly one job of `ci.yml` is named `headwater check (advisory)`: the job `verdict`. It runs one script, `tools/ci/verdict.sh`, and no check of its own. Its `needs` lists every job that holds a step of the check, and its step names the same jobs to the script. The script exits 0 only when the result of each job is the literal `success` and each named job has a result. `failure`, `cancelled` and `skipped` are each red. A `needs` context that the script cannot read is red.
+**The name belongs to a verdict job.** Exactly one job of `ci.yml` is named `headwater check (advisory)`: the job `verdict`. It runs no check of its own. Its one step runs `tools/ci/verdict-wait.sh` and names every job that holds a step of the check, each by its key and its name. That script reads the jobs of the run until each named job is complete, and then it runs `tools/ci/verdict.sh`. The verdict exits 0 only when the result of each job is the literal `success` and each named job has a result. `failure`, `cancelled` and `skipped` are each red. A job that did not complete in 100 minutes is red, and so is a run whose jobs the script cannot read.
 
-**The verdict job runs on `always()`.** A job with a failed or skipped `needs` skips by default. A job on `!cancelled()` skips when the run is cancelled. A skipped job reports success to a required check, as HW-PD-0029 records. With `always()` the job runs in each of those cases and reads the result that makes it red. The `if:` keeps the event term of `engine`. So the `pull_request` run of a branch of this repository skips the verdict, as it skips every job.
+**The verdict job has no `needs`, and it starts with the run.** A job that waits in `needs` has no check run until the jobs it needs end. Until then, the one check run of the required name on the commit is the skipped one of the `pull_request` run. A skipped job reports success to a required check, as [HW-PD-0030](0030-merges-are-direct-squash-merges-of-a-head-whose-required-checks-passed-with-no-merge-queue.md) records. So a pull request was able to merge while `site` or `headwater` still ran, or after one of them failed. The first form of this decision had that defect. The verifier of pull request #2711 measured it on the head `3b7890f27`: `Engine tests` passed 291 s before the check run of the verdict existed. The verdict job now starts in the first seconds of the run, so its check run is pending while the three jobs run. Its `if:` is the `if:` of `engine`. So the `pull_request` run of a branch of this repository skips the verdict, as it skips every job. A cancelled run cancels the verdict job while it waits, and a cancelled check is not a success.
 
 **Three jobs hold the steps.** `build` builds the release binary and uploads it as the artifact `engine-binary`. `headwater` holds each step that reads the corpus, the tools or the integrations. `site` builds the site and holds each step that reads the built or the assembled site. `headwater` and `site` download the binary into `engine/target/release`, set its executable bit, and print its version.
 
@@ -66,9 +68,9 @@ Run 51661766282 tested the one unknown. A release binary that the pool built aga
 
 ## Consequences
 
-A job with steps that is absent from the `needs` of `verdict` can fail under a green required check. `tools/ci/merge-gate-fixtures.sh` refuses that workflow. It also refuses a verdict job with another condition and a second job with the required name. It refuses a job of the check that runs on the pool, and a job with `continue-on-error`. `tools/ci/verdict-fixtures.sh` holds the script. A change that adds a job to the check adds it in three places. They are the `needs` of `verdict`, the arguments of the verdict step, and the `needs` of `deploy`.
+A job with steps that the verdict step does not name can fail under a green required check. `tools/ci/merge-gate-fixtures.sh` refuses that workflow. It also refuses a verdict job with `needs`, a verdict job with another condition, and a second job with the required name. It refuses a job of the check that runs on the pool, and a job with `continue-on-error`. It refuses a verdict step that names a job by a name that the job does not have. `tools/ci/verdict-fixtures.sh` holds the two scripts. A change that adds a job to the check adds it in two places. They are the arguments of the verdict step and the `needs` of `deploy`.
 
-The verdict job runs on a cancelled run and ends red there. That costs one short hosted job for each superseded push. The alternative is a cancelled run that leaves a skipped required check, which the ruleset reads as a success.
+The verdict job holds one hosted runner for the length of the check, and it does no work there but the wait. The three measured runs put that at 815 to 1139 s for each push run. The repository is public, so the runner has no charge. The step reads the jobs API one time in 30 s with the token of the run. The job needs the permission `actions: read` for that read.
 
 The wait cannot go below the build and then the site steps in series. The build took 236 s on the pool, and the site steps took 565 s on a hosted runner. Their sum is near the 838 s of `Engine tests`. The pull request of #2680 records the times after the change. [#2631](https://github.com/headwater-ai/headwater/issues/2631) holds the next cut, which is in the engine test step.
 

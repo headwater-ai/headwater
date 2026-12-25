@@ -16,7 +16,7 @@ relations:
     - HW-PD-0018
   governs:
     - to: .github/workflows/ci.yml
-      verified_revision: sha256:4021e223e3e423a23b442b6f361da06784c87a191ffaaa4a5df4929d55936ce1
+      verified_revision: sha256:38818e51436d0c44423afefa27b28d0daaa10ad22c778d9f51c1052a5445e6b5
     - to: tools/ci/route.sh
       verified_revision: sha256:ab58be4323a0223a0c100468e7585aad5152fc7b267f31f8bc7f42992ab2faaf
     - to: tools/ci/route-fixtures.sh
@@ -66,4 +66,4 @@ The `merge_group` trigger is gone from `.github/workflows/ci.yml`, so no run rea
 
 Open this decision again in two cases. The first is an advisory job that waits for a slot for longer than a hosted runner takes. The second is a warning past 90 minutes on a run that waited for a runner.
 
-**Amended 2026-12-25: the job that the router sends is `build` ([#2680](https://github.com/headwater-ai/headwater/issues/2680)).** [HW-PD-0037](0037-the-required-check-headwater-check-advisory-is-a-verdict-over-the-jobs-that-hold-its-steps-and-one-engine-binary-of-the-run-serves-them.md) cuts the advisory check into three jobs. `build` builds the engine binary, and it is the job that `needs: route` and the `runs-on` expression of this record apply to. `headwater` and `site` download that binary and always run hosted. So a push run still asks the pool for one slot, and it holds the slot for the build alone. At the default pool of 3, three push runs can build self-hosted at the same time. Each of the three jobs writes its start time and reports its time since the route. The `if:` of each opens with `!cancelled()`. The `verdict` job carries the name `headwater check (advisory)` and runs on `always()`, for the reason the Consequences give for a skipped job. Where this record says "the advisory job" or "`headwater`" about the pool, read `build`.
+**Amended 2026-12-25: the job that the router sends is `build` ([#2680](https://github.com/headwater-ai/headwater/issues/2680)).** [HW-PD-0037](0037-the-required-check-headwater-check-advisory-is-a-verdict-over-the-jobs-that-hold-its-steps-and-one-engine-binary-of-the-run-serves-them.md) cuts the advisory check into three jobs. `build` builds the engine binary, and it is the job that `needs: route` and the `runs-on` expression of this record apply to. `headwater` and `site` download that binary and always run hosted. So a push run still asks the pool for one slot, and it holds the slot for the build alone. At the default pool of 3, three push runs can build self-hosted at the same time. Each of the three jobs writes its start time and reports its time since the route. The `if:` of each opens with `!cancelled()`. The `verdict` job carries the name `headwater check (advisory)`. It has no `needs` and starts with the run, so that its check run is pending while the three jobs run, for the reason the Consequences give for a skipped job. Where this record says "the advisory job" or "`headwater`" about the pool, read `build`.

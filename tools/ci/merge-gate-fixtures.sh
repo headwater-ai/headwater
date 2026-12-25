@@ -46,14 +46,17 @@
 # The same table holds the cut of the check `headwater check (advisory)` into
 # jobs (#2680, HW-PD-0037). The `verdict` job carries the required name, and
 # `build`, `headwater` and `site` hold the steps. The decisive case is a copy
-# of the workflow whose `verdict` job does not list `site` in `needs`: a site
-# step can then fail under a green required check. The table refuses it, and
-# it refuses every job with steps that the verdict job does not need, by a
+# of the workflow whose `verdict` job does not wait for `site`: a site step
+# can then fail under a green required check. The table refuses it, and it
+# refuses every job with steps that the verdict step does not name, by a
 # rule and not by a list, so a job that somebody adds later is held too. The
+# verdict job has no `needs:`, because a job that waits there has no check
+# run until its jobs end, and the table refuses one that does. The other
 # cases beside it are a verdict job that can skip, a second job with the
 # required name, a job of the check on the pool, a job that can fail and
 # report `success`, and a check of the site block that no step of `site`
-# runs. `tools/ci/verdict-fixtures.sh` holds the script that the job runs.
+# runs, and a checkout of `headwater` or of `site` with no history.
+# `tools/ci/verdict-fixtures.sh` holds the two scripts that the job runs.
 #
 # It needs `python3` with PyYAML for the last table, `git` for the path cases,
 # and `awk` and `sed`. It writes only under a temporary directory.
@@ -479,6 +482,7 @@ cd "$root" || exit 1
 # `wiring <file>` prints one line for each way the workflow at <file> does not
 # honor the gate, and nothing when it does.
 wiring_py='
+import shlex
 import sys
 try:
     import yaml
@@ -489,7 +493,6 @@ COND = "steps.merge_gate.outputs.after_merge != \x27false\x27"
 JOB_IF = "${{ !cancelled() && (github.event_name == \x27push\x27 || github.event_name == \x27merge_group\x27 || github.event.pull_request.head.repo.full_name != github.repository) }}"
 NAMES = (("engine", "Engine tests"), ("verdict", "headwater check (advisory)"))
 EVENT_TERM = "(github.event_name == \x27push\x27 || github.event_name == \x27merge_group\x27 || github.event.pull_request.head.repo.full_name != github.repository)"
-VERDICT_IF = "${{ always() && " + EVENT_TERM + " }}"
 DOWN_IF = "${{ !cancelled() && needs.build.result == \x27success\x27 && " + EVENT_TERM + " }}"
 NO_STEP_OF_THE_CHECK = ("route", "engine", "verdict")
 # The path that `cargo build --release` writes in CI, in two parts: this suite
@@ -532,8 +535,7 @@ for job, name in NAMES:
         print("the job `" + job + "` is named `" + str(j.get("name")) + "` and not `" + name + "`, which is the required check the ruleset names")
     if "continue-on-error" in j:
         print("the job `" + job + "` carries `continue-on-error`, so a suite can fail on `main` and the run stays green")
-    want = VERDICT_IF if job == "verdict" else JOB_IF
-    if j.get("if") != want:
+    if j.get("if") != JOB_IF:
         print("the job-level condition of `" + job + "` changed, and a required job that skips is not a success (HW-PD-0030)")
     if len([k for k in jobs if isinstance(jobs[k], dict) and jobs[k].get("name") == name]) > 1:
         print("more than one job of ci.yml is named `" + name + "`, and the ruleset reads one check of that name")
@@ -588,26 +590,49 @@ else:
     if built and up[0] < built[0]:
         print("the upload step of the job `build` comes before `Build the engine`")
 v = jobs.get("verdict") if isinstance(jobs.get("verdict"), dict) else {}
-vneeds = as_list(v.get("needs"))
-for job in holders:
-    if job not in vneeds:
-        print("the job `verdict` does not need `" + job + "`, which holds steps of the check, so a red step of `" + job + "` leaves the required check green")
-for job in vneeds:
-    if job not in holders:
-        print("the job `verdict` needs `" + job + "`, which holds no step of the check, so its result decides a check it has no step of")
+if "needs" in v:
+    print("the job `verdict` carries `needs`, so it has no check run until those jobs end, and until then a merge reads the skipped check of the pull_request run")
 if v.get("runs-on") != "ubuntu-latest":
     print("the job `verdict` does not run on the literal `ubuntu-latest`")
+perms = v.get("permissions")
+if not isinstance(perms, dict) or perms.get("actions") != "read":
+    print("the job `verdict` does not have the permission `actions: read`, so its step cannot read the jobs of the run")
 vs = steps_of("verdict")
+for st in vs:
+    sparse = (st.get("with") or {}).get("sparse-checkout") if str(st.get("uses", "")).startswith("actions/checkout@") else None
+    if sparse is not None:
+        for path in ("tools/ci/verdict-wait.sh", "tools/ci/verdict.sh"):
+            if path not in str(sparse).split():
+                print("the checkout of the job `verdict` does not fetch `" + path + "`, which its step runs")
 vruns = [st for st in vs if "run" in st]
-if len(vruns) != 1 or run_of(vruns[0]).split()[:2] != ["sh", "tools/ci/verdict.sh"] or len(run_of(vruns[0]).splitlines()) != 1:
-    print("the job `verdict` does not run `sh tools/ci/verdict.sh` in its one `run:` step and nothing else")
+try:
+    words = shlex.split(run_of(vruns[0])) if len(vruns) == 1 else []
+except ValueError:
+    words = []
+if len(vruns) != 1 or words[:2] != ["sh", "tools/ci/verdict-wait.sh"] or len(run_of(vruns[0]).splitlines()) != 1:
+    print("the job `verdict` does not run `sh tools/ci/verdict-wait.sh` in its one `run:` step and nothing else")
 else:
-    named = run_of(vruns[0]).split()[2:]
-    if sorted(named) != sorted(holders):
-        print("the verdict step names `" + " ".join(named) + "` and the jobs that hold steps of the check are `" + " ".join(sorted(holders)) + "`")
-    env = vruns[0].get("env") or {}
-    if not isinstance(env, dict) or env.get("NEEDS") != "${{ toJSON(needs) }}":
-        print("the verdict step does not set NEEDS to `${{ toJSON(needs) }}`, so the verdict reads no result")
+    named = {}
+    for word in words[2:]:
+        key, eq, name = word.partition("=")
+        if not key or not eq or not name:
+            print("the verdict step has the argument `" + word + "`, which is not `<key>=<job name>`")
+        else:
+            named[key] = name
+    for job in holders:
+        if job not in named:
+            print("the verdict step does not name `" + job + "`, which holds steps of the check, so a red step of `" + job + "` leaves the required check green")
+        elif named[job] != str(jobs[job].get("name")):
+            print("the verdict step names `" + job + "` as `" + named[job] + "`, and the job is named `" + str(jobs[job].get("name")) + "`, so the wait never finds it")
+    for job in named:
+        if job not in holders:
+            print("the verdict step names `" + job + "`, which holds no step of the check, so its result decides a check it has no step of")
+    if vruns[0].get("env") != {"GH_TOKEN": "${{ github.token }}"}:
+        print("the `env` of the verdict step is not `GH_TOKEN: ${{ github.token }}` alone, so the wait cannot read the jobs of this run, or it reads them from another place")
+for job in ("headwater", "site"):
+    outs = [st for st in steps_of(job) if str(st.get("uses", "")).startswith("actions/checkout@")]
+    if len(outs) != 1 or (outs[0].get("with") or {}).get("fetch-depth") != 0:
+        print("the job `" + job + "` does not check out with `fetch-depth: 0` in one step, so a step that reads `git merge-base origin/main HEAD` gets no base and passes on no change")
 for st in vs:
     for key in ("if", "continue-on-error", "shell"):
         if key in st:
@@ -794,7 +819,7 @@ tools_count=$(printf '%s\n' $tools_suites | grep -c .)
 same 'no line of ci.yml reads an engine output of the gate' 0 "$(grep -c -F 'outputs.engine' "$workflow")"
 same 'one step of ci.yml has the id merge_gate' 1 "$(grep -c -E '^        id: merge_gate$' "$workflow")"
 same 'one step of ci.yml for each declared script suite carries the tools condition as text' "$tools_count" "$(grep -c -E "$cond_t_re" "$workflow")"
-same 'two jobs of ci.yml carry the job-level condition as text' 2 "$(grep -c -E "$job_if_re" "$workflow")"
+same 'three jobs of ci.yml carry the job-level condition as text' 3 "$(grep -c -E "$job_if_re" "$workflow")"
 same 'one job of ci.yml carries the name of the advisory check as text' 1 "$(grep -c -x -F '    name: headwater check (advisory)' "$workflow")"
 same 'the declared site checks are 34' 34 "$(printf '%s\n' "$site_checks" | grep -c .)"
 
@@ -942,48 +967,63 @@ broken 'the suite that holds this table taken out of ci.yml' 'ci.yml does not ru
 # check and that the verdict job does not wait for can fail under a green
 # required check, and no edit to the ruleset shows it.
 down_if_re='^    if: \$\{\{ !cancelled\(\) && needs\.build\.result == .success. && '
-verdict_if_re='^    if: \$\{\{ always\(\) && '
+vrun_re="^        run: sh tools\\/ci\\/verdict-wait\\.sh ${q}build=Engine binary${q} ${q}site=Site${q} ${q}headwater=Corpus and tools${q}\$"
+vrun="        run: sh tools\\/ci\\/verdict-wait.sh"
 printf '# the verdict job waits for every job that holds a step of the check\n'
 same 'two jobs of ci.yml carry the condition of a job that needs the binary' 2 "$(grep -c -E "$down_if_re" "$workflow")"
-same 'one job of ci.yml carries the condition of the verdict' 1 "$(grep -c -E "$verdict_if_re" "$workflow")"
-broken 'the site job out of the needs of the verdict job' 'the job `verdict` does not need `site`, which holds steps of the check' \
-  sed 's/^    needs: \[build, headwater, site\]$/    needs: [build, headwater]/'
-broken 'the headwater job out of the needs of the verdict job' 'the job `verdict` does not need `headwater`, which holds steps of the check' \
-  sed 's/^    needs: \[build, headwater, site\]$/    needs: [build, site]/'
-broken 'the build job out of the needs of the verdict job' 'the job `verdict` does not need `build`, which holds steps of the check' \
-  sed 's/^    needs: \[build, headwater, site\]$/    needs: [headwater, site]/'
-broken 'a new job with steps that the verdict job does not need' 'the job `verdict` does not need `extra`, which holds steps of the check' \
+same 'one step of ci.yml runs the wait with the three jobs' 1 "$(grep -c "$vrun_re" "$workflow")"
+broken 'the site job out of the jobs that the verdict job waits for' 'the verdict step does not name `site`, which holds steps of the check' \
+  sed "s/$vrun_re/$vrun ${q}build=Engine binary${q} ${q}headwater=Corpus and tools${q}/"
+broken 'the headwater job out of the jobs that the verdict job waits for' 'the verdict step does not name `headwater`, which holds steps of the check' \
+  sed "s/$vrun_re/$vrun ${q}build=Engine binary${q} ${q}site=Site${q}/"
+broken 'the build job out of the jobs that the verdict job waits for' 'the verdict step does not name `build`, which holds steps of the check' \
+  sed "s/$vrun_re/$vrun ${q}site=Site${q} ${q}headwater=Corpus and tools${q}/"
+broken 'a new job with steps that the verdict job does not wait for' 'the verdict step does not name `extra`, which holds steps of the check' \
   sed 's/^  verdict:$/  extra:\n    name: Extra\n    if: ${{ !cancelled() \&\& needs.build.result == '"$q"'success'"$q"' \&\& (github.event_name == '"$q"'push'"$q"' || github.event_name == '"$q"'merge_group'"$q"' || github.event.pull_request.head.repo.full_name != github.repository) }}\n    needs: build\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions\/download-artifact@v4\n        with:\n          name: engine-binary\n          path: engine\/target\/release\n      - run: chmod +x engine\/target\/release\/headwater\n\n&/'
-broken 'the router in the needs of the verdict job' 'the job `verdict` needs `route`, which holds no step of the check' \
-  sed 's/^    needs: \[build, headwater, site\]$/    needs: [route, build, headwater, site]/'
-broken 'a job the verdict does not need is still named to the script, and the table refuses the pair' 'the verdict step names `build site headwater` and the jobs that hold steps of the check are' \
-  sed 's/^  verdict:$/  extra:\n    name: Extra\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n\n&/'
-broken 'the verdict step names one job fewer' 'the verdict step names `build site`' \
-  sed 's/^        run: sh tools\/ci\/verdict\.sh build site headwater$/        run: sh tools\/ci\/verdict.sh build site/'
-broken 'the verdict job with no condition, so a failed job skips it' 'the job-level condition of `verdict` changed' \
-  nth 1 "$verdict_if_re"
-broken 'the verdict job on !cancelled(), so a cancelled run skips it' 'the job-level condition of `verdict` changed' \
-  sed 's/^    if: \${{ always() && /    if: ${{ !cancelled() \&\& /'
-broken 'the verdict job on always() alone, so the pull_request run of a branch of this repository runs it' 'the job-level condition of `verdict` changed' \
-  nth 1 "$verdict_if_re" '    if: ${{ always() }}'
-broken 'a verdict step that reads no result' 'the verdict step does not set NEEDS' \
-  sed '/^          NEEDS: \${{ toJSON(needs) }}$/d'
-broken 'a verdict step that reads the result of one job' 'the verdict step does not set NEEDS' \
-  sed 's/^          NEEDS: \${{ toJSON(needs) }}$/          NEEDS: ${{ toJSON(needs.build) }}/'
-broken 'a verdict step whose failure is discarded' 'the verdict step names `build site headwater || true`' \
-  sed 's/^        run: sh tools\/ci\/verdict\.sh build site headwater$/& || true/'
-broken 'an inline verdict in place of the script' 'the job `verdict` does not run `sh tools/ci/verdict.sh` in its one `run:` step' \
-  sed 's/^        run: sh tools\/ci\/verdict\.sh build site headwater$/        run: test "$NEEDS" != ""/'
+broken 'the router among the jobs that the verdict job waits for' 'the verdict step names `route`, which holds no step of the check' \
+  sed "s/$vrun_re/& ${q}route=Route${q}/"
+broken 'a job that the verdict step names under another name than its own' 'the verdict step names `site` as `Sites`, and the job is named `Site`' \
+  sed "s/$vrun_re/$vrun ${q}build=Engine binary${q} ${q}site=Sites${q} ${q}headwater=Corpus and tools${q}/"
+broken 'a job of the check renamed, and the verdict step still waits for the old name' 'the verdict step names `site` as `Site`, and the job is named `Site pages`' \
+  sed 's/^    name: Site$/    name: Site pages/'
+broken 'the verdict job that waits in needs, so its check run is absent until the three jobs end' 'the job `verdict` carries `needs`' \
+  sed 's/^    name: headwater check (advisory)$/&\n    needs: [build, headwater, site]/'
+broken 'the verdict job with no condition, so the pull_request run of a branch of this repository runs it' 'the job-level condition of `verdict` changed' \
+  nth 3 "$job_if_re"
+broken 'the verdict job on always(), so a cancelled run cannot cancel its wait' 'the job-level condition of `verdict` changed' \
+  nth 3 "$job_if_re" '    if: ${{ always() }}'
+broken 'a verdict step with no token' 'the `env` of the verdict step is not `GH_TOKEN: ${{ github.token }}` alone' \
+  sed '/^          GH_TOKEN: \${{ github.token }}$/d'
+broken 'a verdict step that reads the jobs from a command of its own' 'the `env` of the verdict step is not `GH_TOKEN: ${{ github.token }}` alone' \
+  sed 's/^          GH_TOKEN: \${{ github.token }}$/&\n          VERDICT_JOBS_CMD: cat green.json/'
+broken 'a verdict job that cannot read the jobs of the run' 'the job `verdict` does not have the permission `actions: read`' \
+  sed '/^      actions: read$/d'
+broken 'a verdict checkout that does not fetch the verdict' 'the checkout of the job `verdict` does not fetch `tools/ci/verdict.sh`' \
+  sed '/^            tools\/ci\/verdict\.sh$/d'
+broken 'a verdict checkout that does not fetch the wait' 'the checkout of the job `verdict` does not fetch `tools/ci/verdict-wait.sh`' \
+  sed '/^            tools\/ci\/verdict-wait\.sh$/d'
+broken 'a verdict step whose failure is discarded' 'the verdict step has the argument `||`, which is not `<key>=<job name>`' \
+  sed "s/$vrun_re/& || true/"
+broken 'an inline verdict in place of the script' 'the job `verdict` does not run `sh tools/ci/verdict-wait.sh` in its one `run:` step' \
+  sed "s/$vrun_re/        run: gh run view/"
+broken 'the verdict with no wait, which reads a NEEDS that the job does not have' 'the job `verdict` does not run `sh tools/ci/verdict-wait.sh` in its one `run:` step' \
+  sed "s/$vrun_re/        run: sh tools\\/ci\\/verdict.sh build site headwater/"
 broken 'a verdict step that can fail and pass' 'a step of the job `verdict` carries `continue-on-error`' \
-  sed 's/^        run: sh tools\/ci\/verdict\.sh build site headwater$/        continue-on-error: true\n&/'
+  sed "s/$vrun_re/        continue-on-error: true\n&/"
 broken 'a verdict step with a condition' 'a step of the job `verdict` carries `if`' \
-  sed 's/^        run: sh tools\/ci\/verdict\.sh build site headwater$/        if: success()\n&/'
+  sed "s/$vrun_re/        if: success()\n&/"
 broken 'a second job with the name of the check' 'more than one job of ci.yml is named `headwater check (advisory)`' \
   sed 's/^    name: Site$/    name: headwater check (advisory)/'
 broken 'the verdict job on the self-hosted pool' 'the job `verdict` does not run on the literal `ubuntu-latest`' \
   sed '/^  verdict:$/,/^  deploy:$/s/^    runs-on: ubuntu-latest$/    runs-on: [self-hosted, headwater]/'
 
 printf '# each job that holds a step of the check runs it, hosted, on the binary of the run\n'
+broken 'the site job with a checkout of one commit, so the redirect check reads no rename' 'the job `site` does not check out with `fetch-depth: 0`' \
+  sed '/^  site:$/,/^  verdict:$/s/^          fetch-depth: 0$/          fetch-depth: 1/'
+broken 'the site job with a checkout that names no depth' 'the job `site` does not check out with `fetch-depth: 0`' \
+  sed '/^  site:$/,/^  verdict:$/{/^          fetch-depth: 0$/d;}'
+broken 'the headwater job with a checkout of one commit, so the change it checks has no base' 'the job `headwater` does not check out with `fetch-depth: 0`' \
+  sed '/^  headwater:$/,/^  site:$/s/^          fetch-depth: 0$/          fetch-depth: 1/'
 for job in build headwater site; do
   broken "the $job job with continue-on-error" "the job \`$job\` carries \`continue-on-error\`" \
     sed "s/^  $job:\$/&\n    continue-on-error: true/"

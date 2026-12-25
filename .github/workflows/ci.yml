@@ -71,9 +71,10 @@
 #
 # 8. The name `headwater check (advisory)` belongs to the `verdict` job, and
 #    that job is green only when every job that holds a step of the check
-#    ended in `success`. Put a new job with steps of the check in the
-#    `needs` of `verdict` and in the arguments of its step. Keep `always()`
-#    on its `if:`. `build` is the one job that may ask the pool for a slot:
+#    ended in `success`. It has no `needs:`, so that its check run is
+#    pending from the start of the run, and its one step waits for the jobs
+#    it names. Put a new job with steps of the check in the arguments of
+#    that step. `build` is the one job that may ask the pool for a slot:
 #    every other job of the check runs on the literal `ubuntu-latest` and
 #    downloads the binary that `build` uploaded (HW-PD-0037).
 #
@@ -938,13 +939,15 @@ jobs:
         # only under a temporary directory.
         run: sh tools/ci/merge-gate-fixtures.sh
       - name: The verdict of this check is red for every result of a job but success
-        # `tools/ci/verdict.sh` is the one step of the `verdict` job, which
-        # carries the name of the required check (HW-PD-0037). This suite
-        # gives it each result a job can end in. `skipped` is the decisive
-        # one, because GitHub reads a skipped required check as a success.
-        # It also holds that a job that is named and was not waited for is
-        # red, and that a verdict that cannot read its jobs is red. It needs
-        # `python3` and writes no file.
+        # `tools/ci/verdict-wait.sh` is the one step of the `verdict` job,
+        # which carries the name of the required check (HW-PD-0037), and it
+        # runs `tools/ci/verdict.sh`. This suite gives the verdict each
+        # result a job can end in. `skipped` is the decisive one, because
+        # GitHub reads a skipped required check as a success. It also holds
+        # that a job that is named and was not waited for is red, and that
+        # a verdict that cannot read its jobs is red. It gives the wait a
+        # run whose jobs are not complete yet, and holds that it reads again.
+        # It needs `python3` and writes only under a temporary directory.
         run: sh tools/ci/verdict-fixtures.sh
       - name: The probe gate decides whether the tuning suite runs
         # `tools/probe/try-fixtures.sh` took a median of 2.0 minutes of a
@@ -2880,35 +2883,44 @@ jobs:
     # check of its own, and is green only when each of the three ended in
     # `success` (HW-PD-0037). The name stays a literal (header rule 4).
     name: headwater check (advisory)
-    # `always()`, and neither the default nor `!cancelled()`. A job with a
-    # failed or skipped `needs:` skips by default, a cancelled run skips a
-    # job on `!cancelled()`, and a skipped job reports success to a required
-    # check (HW-PD-0029). With `always()` this job runs and reads `failure`,
-    # `cancelled` or `skipped` from `needs`, and each one is red. The event
-    # term is the `engine` job's: the `pull_request` run of a branch of this
-    # repository skips here as it skips there, and the `push` run on the
-    # same commit answers.
+    # No `needs:`, and the condition of the `engine` job. A job that waits
+    # in `needs:` has no check run until the jobs it needs end. Until then
+    # the one check run of this name on the commit is the skipped one of the
+    # `pull_request` run, which reports success to a required check
+    # (HW-PD-0030), so a pull request could merge while `site` still ran or
+    # was red. This job starts with the run, so its check run is pending
+    # from the first seconds, and its step waits. A cancelled run cancels
+    # this job while it waits, and `cancelled` is not a success.
     #
-    # `needs` lists every job that holds a step of the check, and the step
-    # names the same jobs to the script. `tools/ci/merge-gate-fixtures.sh`
-    # refuses a job with steps that is in neither list.
-    if: ${{ always() && (github.event_name == 'push' || github.event_name == 'merge_group' || github.event.pull_request.head.repo.full_name != github.repository) }}
-    needs: [build, headwater, site]
+    # The step names every job that holds a step of the check, each by its
+    # key and its `name:`. `tools/ci/merge-gate-fixtures.sh` refuses a job
+    # with steps that the step does not name, a `needs:` here, and a name
+    # that is not the name of the job.
+    if: ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'merge_group' || github.event.pull_request.head.repo.full_name != github.repository) }}
     runs-on: ubuntu-latest
+    # The wait gives up at 100 minutes and is red. This limit is for a step
+    # that hangs, and a job that reaches it fails.
+    timeout-minutes: 120
+    permissions:
+      # `actions: read` is what the read of the jobs of this run needs.
+      actions: read
+      contents: read
     steps:
-      # The verdict is `tools/ci/verdict.sh`, so that
-      # `tools/ci/verdict-fixtures.sh` can hold it, and this checkout fetches
-      # that one file. If the checkout fails, the job fails, and the check
-      # is red.
+      # The wait is `tools/ci/verdict-wait.sh` and the verdict is
+      # `tools/ci/verdict.sh`, so that `tools/ci/verdict-fixtures.sh` can
+      # hold both, and this checkout fetches those two files. If the
+      # checkout fails, the job fails, and the check is red.
       - uses: actions/checkout@v4
         with:
-          sparse-checkout: tools/ci/verdict.sh
+          sparse-checkout: |
+            tools/ci/verdict-wait.sh
+            tools/ci/verdict.sh
           sparse-checkout-cone-mode: false
           persist-credentials: false
       - name: Every job that holds a step of this check ended in success
         env:
-          NEEDS: ${{ toJSON(needs) }}
-        run: sh tools/ci/verdict.sh build site headwater
+          GH_TOKEN: ${{ github.token }}
+        run: sh tools/ci/verdict-wait.sh 'build=Engine binary' 'site=Site' 'headwater=Corpus and tools'
 
   deploy:
     # The one deploy path of https://headwater.tools/ since #1273. The job

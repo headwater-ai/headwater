@@ -15,7 +15,13 @@
 # job does not wait for, so the verdict also takes the keys of the jobs that
 # hold a step, and a key with no member in `NEEDS` is red.
 #
-# It needs `python3`, which the verdict itself needs, and writes no file.
+# The last groups hold `tools/ci/verdict-wait.sh`, which the job runs. It
+# reads the jobs of the run until each named job completed, and then runs the
+# verdict. The decisive case there is a job that has not completed yet: the
+# wait reads again, and it does not hand the verdict a green half.
+#
+# It needs `python3`, which the verdict itself needs, and `mktemp`, and it
+# writes only under a temporary directory.
 
 set -u
 
@@ -26,6 +32,19 @@ tool="$root/tools/ci/verdict.sh"
   printf 'no verdict at %s, so no case below can run.\n' "$tool" >&2
   exit 1
 }
+
+wait_tool="$root/tools/ci/verdict-wait.sh"
+[ -f "$wait_tool" ] || {
+  printf 'no wait at %s, so no case of it below can run.\n' "$wait_tool" >&2
+  exit 1
+}
+
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/verdict-fixtures.XXXXXX") || exit 1
+trap 'rm -rf "$scratch"' EXIT
+# Under dash an EXIT trap does not run on a signal, so INT and TERM exit, and
+# the EXIT trap then removes the directory.
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 passed=0
 failed=0
@@ -144,6 +163,153 @@ same 'a run that names no job is red, on a NEEDS that is green with one' 1 "$sta
 said '  and the verdict says that no job is named' 'no job is named as an argument'
 verdict '{"a":{"result":"success"}}' a a
 same 'a job named twice is one job' 0 "$status"
+
+# `waited <key=name>... -- <answer>...` runs the wait with those arguments.
+# Each <answer> is what one read of the jobs API gives, in order, and the last
+# one repeats: `FAIL` is a read that exits 1, and every other answer is a list
+# of `<job name>:<status>:<conclusion>` joined by `,`, or `none` for a run
+# that lists no job yet. `limit` and `failures` are the two bounds of the
+# wait. It sets `log`, `status`, and `reads` to the count of reads that the
+# wait made.
+limit=60
+failures=5
+waited() {
+  rm -rf "$scratch/answers"
+  mkdir "$scratch/answers"
+  names=
+  while [ "$#" -gt 0 ] && [ "$1" != -- ]; do
+    names="$names
+$1"
+    shift
+  done
+  [ "$#" -gt 0 ] && shift
+  n=0
+  for answer in "$@"; do
+    n=$((n + 1))
+    printf '%s\n' "$answer" > "$scratch/answers/$n"
+  done
+  printf '0\n' > "$scratch/answers/count"
+  log=$(
+    IFS='
+'
+    set -f
+    # shellcheck disable=SC2086
+    VERDICT_JOBS_CMD="sh '$scratch/fetch.sh' '$scratch/answers'" \
+      VERDICT_POLL_SECONDS=0 VERDICT_WAIT_SECONDS="$limit" VERDICT_FETCH_FAILURES="$failures" \
+      sh "$wait_tool" $names 2>&1
+  )
+  status=$?
+  reads=$(cat "$scratch/answers/count")
+}
+
+cat > "$scratch/fetch.sh" <<'FETCH'
+dir=$1
+count=$(($(cat "$dir/count") + 1))
+printf '%s\n' "$count" > "$dir/count"
+at=$count
+while [ ! -f "$dir/$at" ] && [ "$at" -gt 1 ]; do at=$((at - 1)); done
+answer=$(cat "$dir/$at")
+[ "$answer" = FAIL ] && exit 1
+[ "$answer" = GARBAGE ] && { printf 'not json\n'; exit 0; }
+python3 -c '
+import json, sys
+jobs = []
+if sys.argv[1] != "none":
+    for part in sys.argv[1].split(","):
+        name, status, conclusion = part.split(":")
+        jobs.append({"name": name, "status": status, "conclusion": conclusion or None})
+print(json.dumps({"total_count": len(jobs), "jobs": jobs}))
+' "$answer"
+FETCH
+
+all_green='Engine binary:completed:success,Site:completed:success,Corpus and tools:completed:success,Engine tests:completed:failure'
+
+printf '# the wait: the decisive case\n'
+w3() {
+  # `w3 <answer>...` is `waited` with the three jobs of the check.
+  waited 'build=Engine binary' 'site=Site' 'headwater=Corpus and tools' -- "$@"
+}
+w3 'Engine binary:completed:success,Site:in_progress:,Corpus and tools:in_progress:' \
+   'Engine binary:completed:success,Site:completed:success,Corpus and tools:in_progress:' \
+   "$all_green"
+same 'two jobs that have not completed are waited for, and the verdict is then green' 0 "$status"
+same '  and the wait read three times' 3 "$reads"
+said '  and the verdict saw each of the three' 'green, each of 3 jobs ended in `success`'
+limit=0
+w3 'Engine binary:completed:success,Site:completed:success,Corpus and tools:in_progress:'
+limit=60
+same 'a job that never completes is red when the limit passes, while the two others are green' 1 "$status"
+said '  and the wait names the job' 'these jobs did not complete: headwater'
+said '  and the verdict says that it was not waited for' 'red, because 1 named jobs were not waited for: headwater'
+
+printf '# the wait: a run that lists no job yet, or not each job\n'
+w3 none 'Engine binary:in_progress:' "$all_green"
+same 'a run that lists no job at the first read is waited for' 0 "$status"
+same '  and the wait read three times' 3 "$reads"
+limit=0
+w3 'Engine binary:completed:success,Corpus and tools:completed:success'
+limit=60
+same 'a job that the run never lists is red when the limit passes' 1 "$status"
+said '  and the wait names the job' 'these jobs did not complete: site'
+limit=0
+w3 none
+limit=60
+same 'a run that never lists a job is red' 1 "$status"
+limit=0
+w3 'Engine binary:queued:success,Site:completed:success,Corpus and tools:completed:success'
+limit=60
+same 'a job with a conclusion and a status that is not completed is not read as complete' 1 "$status"
+
+printf '# the wait: each conclusion that is not success\n'
+for conclusion in failure cancelled skipped timed_out; do
+  w3 "Engine binary:completed:success,Site:completed:$conclusion,Corpus and tools:in_progress:" "$all_green"
+  same "a job that ended in $conclusion is red" 1 "$status"
+  same "  and the wait stops at the first read, with a job still running" 1 "$reads"
+  said "  and the verdict names the conclusion $conclusion" "the job \`site\` ended in \`$conclusion\`"
+done
+w3 'Engine binary:completed:success,Site:completed:,Corpus and tools:completed:success'
+same 'a completed job with no conclusion is red' 1 "$status"
+w3 'Engine binary:completed:success,Site:completed:success,Site:completed:failure,Corpus and tools:completed:success'
+same 'two jobs with one name, one of them red, are red' 1 "$status"
+w3 'Engine binary:completed:success,Site:completed:success,Site:in_progress:,Corpus and tools:completed:success' "$all_green"
+same 'two jobs with one name, one of them still running, are waited for' 2 "$reads"
+w3 "$all_green"
+same 'a red job that no argument names does not make the check red' 0 "$status"
+same '  and three green jobs need one read' 1 "$reads"
+
+printf '# the wait: a read that fails\n'
+w3 FAIL FAIL "$all_green"
+same 'two reads that fail and then a green one are green' 0 "$status"
+same '  and the wait read three times' 3 "$reads"
+w3 FAIL
+same 'a read that always fails is red' 1 "$status"
+same '  and the wait stops at the fifth failure in a row' 5 "$reads"
+said '  and the wait says so' '5 reads of the jobs of this run failed in a row'
+failures=2
+w3 FAIL
+failures=5
+same '  and VERDICT_FETCH_FAILURES sets that count' 2 "$reads"
+w3 GARBAGE
+same 'a read that prints no JSON is a failed read, and is red' 1 "$status"
+w3 FAIL FAIL FAIL FAIL 'Engine binary:in_progress:' FAIL FAIL FAIL FAIL "$all_green"
+same 'a good read between failed reads starts the count again' 0 "$status"
+
+printf '# the wait: its arguments\n'
+waited -- "$all_green"
+same 'a wait that names no job is red, on a run that is green' 1 "$status"
+said '  and it says that no job is named' 'no job is named as an argument'
+same '  and it reads nothing' 0 "$reads"
+waited 'build' -- "$all_green"
+same 'an argument with no job name is red' 1 "$status"
+said '  and the wait names the argument' 'the argument `build` is not `<key>=<job name>`'
+waited 'build=' -- "$all_green"
+same 'an argument with an empty job name is red' 1 "$status"
+waited 'build=Engine binary' 'site=Site' -- "$all_green"
+same 'the wait hands the verdict the key of each named job, and two green jobs are green' 0 "$status"
+said '  and the verdict counts two' 'green, each of 2 jobs ended in `success`'
+log=$(PATH=/nonexistent /bin/sh "$wait_tool" 'build=Engine binary' 2>&1)
+status=$?
+same 'a runner with no python3 is red' 127 "$status"
 
 printf '\n%s passed, %s failed\n' "$passed" "$failed"
 [ "$failed" -eq 0 ]
