@@ -87,9 +87,12 @@ jobs:
           python3 -m pip install --user --break-system-packages \
             mkdocs==1.6.1 pymdown-extensions==10.11.2 PyYAML
       - name: Upload the preview
+        # `GH_TOKEN` is for `tools/site/release-index.py`, as in the `Deploy`
+        # step of `deploy-site.yml` (#1607).
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          GH_TOKEN: ${{ github.token }}
         run: sh tools/site/preview-site.sh "pr-${{ github.event.pull_request.number }}"
       - name: Name the preview on the pull request
         # One comment per pull request, found by its first line and edited in

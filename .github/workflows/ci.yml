@@ -1552,6 +1552,21 @@ jobs:
         # it (#764).
         if: steps.merge_gate.outputs.tools != 'false'
         run: sh tools/site/fetch-apt-fixtures.sh
+      - name: The release index carries each release with its digest or stops the deploy job
+        # `tools/site/release-index.py` writes `releases.json` in the
+        # `deploy-site.yml` job, from the list of releases (#1607,
+        # HW-DR-0187). Its fixtures serve a list from a local server in two
+        # pages and run the real `build-site.sh` with `wrangler` stubbed: a
+        # whole list is served and the engine answers each digest, and a
+        # release that cannot give a whole entry, a list that is not answered
+        # in full and a missing token each stop the build. They also hold
+        # the check that each release workflow runs against the live index.
+        #
+        # It carries no condition on the `tools` output of the merge gate,
+        # unlike the step above: it runs the built engine, and a suite of
+        # that output runs none (`tools_suites` in
+        # `tools/ci/merge-gate-fixtures.sh`). It takes under a minute.
+        run: sh tools/site/release-index-fixtures.sh
       - name: The crawler files are what the committed pages say
         # `tools/site/refresh-crawler-files.sh` derives `site/llms.txt`,
         # `site/robots.txt` and `site/sitemap.xml` from the `<title>`, the
