@@ -35,15 +35,6 @@ pub enum Overlay {
 }
 
 impl Overlay {
-    /// The file the operations are written in, as a reader of the repository
-    /// would write it.
-    pub fn at(&self) -> &str {
-        match self {
-            Overlay::File(path) => path,
-            Overlay::Block(_) => CONSUMER,
-        }
-    }
-
     /// The operations as a source, with no permission of an adopter yet.
     pub fn source(&self, root: &Path) -> Result<Source, Vec<ResolveError>> {
         match self {
