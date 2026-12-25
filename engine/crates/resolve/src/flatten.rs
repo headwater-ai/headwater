@@ -244,8 +244,8 @@ struct Member {
     /// The path the generated manifest declares, relative to the artifact.
     declared: String,
     /// The source path whose bytes travel to `declared`, where any do. The
-    /// stager writes `taxonomy.yml` out of the resolution, so that member has
-    /// no source file.
+    /// stager writes `taxonomy.yml` out of the resolution and `package.yml` out
+    /// of the generated manifest, so a member at either path has no source file.
     from: Option<PathBuf>,
 }
 
@@ -259,7 +259,7 @@ struct Member {
 /// flattened `headwater/standard` declared a conformance rule set it did not
 /// carry and `headwater conformance` failed for whoever vendored it.
 ///
-/// Four arms, and each one states what it rests on.
+/// Five arms, and each one states what it rests on.
 ///
 /// - **`taxonomy` is declared at the artifact root and has no source file.**
 ///   [`crate::package::stage_flattened`] writes the rendered resolution there.
@@ -270,6 +270,12 @@ struct Member {
 /// - **`doctrine` and `templates` are namespaced under the recipe name.** The
 ///   module header states the reason: two flattened packages derived from one
 ///   source can then hold their prose side by side.
+/// - **A key that names the package manifest is declared as `package.yml` and
+///   has no source file.** [`manifest`] copies the block that the key points at,
+///   such as `conformance:`, into the generated manifest. The source manifest
+///   states another package and version, so its bytes at the same path would
+///   replace the generated ones and leave an artifact that no consumer can
+///   install ([#2732](https://github.com/headwater-ai/headwater/issues/2732)).
 /// - **Every other key travels at the relative path the source declares,
 ///   unchanged.** `taxonomy` already sits at the artifact root, so a second
 ///   file beside it is a shape this artifact already has rather than a new one.
@@ -323,6 +329,14 @@ fn members(
             continue;
         }
         let from = contained(directory, key, declared, at)?;
+        if names_the_manifest(declared) {
+            out.members.push(Member {
+                key: key.to_string(),
+                declared: package::MANIFEST.to_string(),
+                from: None,
+            });
+            continue;
+        }
         let declared = match key {
             package::DOCTRINE | package::TEMPLATES => format!("{key}/{}", recipe.name),
             _ => declared.to_string(),
@@ -334,6 +348,17 @@ fn members(
         });
     }
     Ok(out)
+}
+
+/// Whether a declared path is the package's own manifest, with each `.` left out.
+///
+/// The test reads the path as written and not the file it reaches, so a link
+/// with another name still travels as a copy under that name.
+fn names_the_manifest(declared: &str) -> bool {
+    Path::new(declared)
+        .components()
+        .filter(|part| !matches!(part, Component::CurDir))
+        .eq(Path::new(package::MANIFEST).components())
 }
 
 fn contents(members: &[Member]) -> Mapping {
