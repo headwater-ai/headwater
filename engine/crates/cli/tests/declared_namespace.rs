@@ -608,7 +608,11 @@ fn a_setting_of_a_wrong_shape_is_refused_by_name() {
                 || text.contains("zq-value")
                 || corpus.read(LOCK) != lock
             {
-                wrong.push(format!("{label}, {}: {:?} {text}", verb.join(" "), ran.code));
+                wrong.push(format!(
+                    "{label}, {}: {:?} {text}",
+                    verb.join(" "),
+                    ran.code
+                ));
             }
         }
         std::fs::remove_file(corpus.0.join(LOCK)).expect("the lock goes");

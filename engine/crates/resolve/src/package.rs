@@ -40,7 +40,7 @@ use crate::error::{ResolveError, ResolveErrorKind};
 use crate::operation::{self, Operation};
 use crate::release::{self, Release, ReleaseError};
 use crate::source::{Role, Source};
-use headwater_yaml::{Mapping, Scalar, Spanned};
+use headwater_yaml::{Mapping, Scalar, Spanned, Value};
 use std::path::{Path, PathBuf};
 
 /// The directory a package is looked up in, relative to the repository root.
@@ -356,6 +356,72 @@ fn namespace(corpus: &Mapping) -> Result<Option<Spanned<Scalar>>, String> {
     ))
 }
 
+/// Why a value that is not one scalar does not fit, in the refusals below.
+const NOT_ONE_VALUE: &str = "is a list or a mapping";
+
+/// One value of the `taxonomy:` block, or the refusal of a list or a mapping.
+///
+/// `takes` says what `key` takes, for the message. [`text`] reads a list or a
+/// mapping as an absent key, and an absent pin or overlay is a declaration
+/// that resolves, so a pin written as a list held its package to nothing and
+/// no command said so (#2730). The message never repeats the value.
+fn one_value(taxonomy: &Mapping, key: &str, takes: &str) -> Result<Option<String>, String> {
+    match taxonomy.get(key) {
+        Some(node) if node.value.as_scalar().is_none() => Err(format!(
+            "`taxonomy.{key}` takes {takes}, and this value {NOT_ONE_VALUE}"
+        )),
+        _ => Ok(text(taxonomy, key)),
+    }
+}
+
+/// The items of the list at `key`, none where the key is absent, or the
+/// refusal of a value that is not a list.
+///
+/// `named` is the full name of the key and `takes` says what it takes, for the
+/// message. An empty list is a list. A bare key is not one: the loader reads
+/// it as a null, and the message does not print the `~` that nobody wrote.
+fn list<'a>(
+    block: &'a Mapping,
+    key: &str,
+    named: &str,
+    takes: &str,
+) -> Result<&'a [Spanned<Value>], String> {
+    let Some(node) = block.get(key) else {
+        return Ok(&[]);
+    };
+    if let Some(items) = node.value.as_seq() {
+        return Ok(items);
+    }
+    let missing = node
+        .value
+        .as_scalar()
+        .is_some_and(|scalar| !headwater_meta::ScalarType::String.admits(scalar));
+    let why = if missing {
+        "is missing"
+    } else {
+        "is not a list"
+    };
+    Err(format!(
+        "`{named}` takes {takes}, and this value {why}. Write the list, or remove the line"
+    ))
+}
+
+/// The `bundles` key of the `taxonomy:` block, or why its value is not a list
+/// of names. An item that is not one value is refused and never dropped.
+fn bundles(taxonomy: &Mapping) -> Result<Vec<String>, String> {
+    const TAKES: &str = "a list of bundle names, as in `bundles: [design-spec]`";
+    list(taxonomy, "bundles", "taxonomy.bundles", TAKES)?
+        .iter()
+        .map(|item| match item.value.as_scalar() {
+            Some(scalar) => Ok(scalar.text.clone()),
+            None => Err(format!(
+                "`taxonomy.bundles` takes {TAKES}, and this list holds an item that \
+                 {NOT_ONE_VALUE}"
+            )),
+        })
+        .collect()
+}
+
 /// Read the consumer declaration of a repository.
 pub fn consumer(root: &Path) -> Result<Consumer, Vec<ResolveError>> {
     let path = root.join(CONSUMER);
@@ -391,17 +457,19 @@ pub fn consumer(root: &Path) -> Result<Consumer, Vec<ResolveError>> {
     let version = text(taxonomy, "version")
         .ok_or_else(|| refusal(name, "`taxonomy.version` pins the version this takes"))?;
 
-    let bundles = taxonomy
-        .get("bundles")
-        .and_then(|node| node.value.as_seq())
-        .map(|items| {
-            items
-                .iter()
-                .filter_map(|item| item.value.as_scalar())
-                .map(|scalar| scalar.text.clone())
-                .collect()
-        })
-        .unwrap_or_default();
+    let bundles = bundles(taxonomy).map_err(|why| refusal(name, &why))?;
+    let digest = one_value(
+        taxonomy,
+        "digest",
+        "one `sha256:` digest, the pin of the package",
+    )
+    .map_err(|why| refusal(name, &why))?;
+    let overlay = one_value(
+        taxonomy,
+        "overlay",
+        "the path of one overlay file, as in `overlay: .headwater/overlay.yml`",
+    )
+    .map_err(|why| refusal(name, &why))?;
 
     let location = location(taxonomy).map_err(|why| refusal(name, &why))?;
 
@@ -446,17 +514,21 @@ pub fn consumer(root: &Path) -> Result<Consumer, Vec<ResolveError>> {
     }
 
     let mut exclusions = Vec::new();
-    if let Some(items) = corpus.get("exclude").and_then(|node| node.value.as_seq()) {
-        for item in items {
-            let Some(entry) = item.value.as_map() else {
-                return Err(refusal(name, "an exclusion is a mapping"));
-            };
-            let path =
-                text(entry, "path").ok_or_else(|| refusal(name, "an exclusion names a path"))?;
-            let reason = text(entry, "reason")
-                .ok_or_else(|| refusal(name, "an exclusion states a reason"))?;
-            exclusions.push((path, reason));
-        }
+    for item in list(
+        corpus,
+        "exclude",
+        "corpus.exclude",
+        "a list of exclusions, each with a `path` and a `reason`",
+    )
+    .map_err(|why| refusal(name, &why))?
+    {
+        let Some(entry) = item.value.as_map() else {
+            return Err(refusal(name, "an exclusion is a mapping"));
+        };
+        let path = text(entry, "path").ok_or_else(|| refusal(name, "an exclusion names a path"))?;
+        let reason =
+            text(entry, "reason").ok_or_else(|| refusal(name, "an exclusion states a reason"))?;
+        exclusions.push((path, reason));
     }
 
     // A present key whose value is not one scalar is refused, for the reason an
@@ -501,9 +573,9 @@ pub fn consumer(root: &Path) -> Result<Consumer, Vec<ResolveError>> {
         package,
         version,
         bundles,
-        digest: text(taxonomy, "digest"),
+        digest,
         location,
-        overlay: text(taxonomy, "overlay"),
+        overlay,
         corpus_roots,
         namespace,
         exclusions,
@@ -4292,9 +4364,7 @@ pub const TEMPLATES: &str = "templates";
 /// `.ok()` on the read, so a read that failed printed no doctrine line and
 /// exited 0. The path now travels out of the run that held it, and no second
 /// reader is left to drop it.
-fn declared_doctrine(
-    manifest: &Mapping,
-) -> Option<&headwater_yaml::Spanned<headwater_yaml::Value>> {
+fn declared_doctrine(manifest: &Mapping) -> Option<&headwater_yaml::Spanned<Value>> {
     manifest
         .get("contents")
         .and_then(|node| node.value.as_map())
