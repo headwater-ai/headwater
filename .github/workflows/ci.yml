@@ -2155,6 +2155,8 @@ jobs:
     needs: [route, build]
     runs-on: ubuntu-latest
     steps:
+      - name: A throwaway step that fails, to show the required check red (reverted in the next commit)
+        run: exit 1
       - name: The time this job started on its runner
         # The last step of this job reads it, with `routed_at` from `route`,
         # to say how long the run waited for a runner and how long it ran.
