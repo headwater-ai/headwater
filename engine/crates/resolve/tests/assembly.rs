@@ -321,6 +321,62 @@ fn a_directory_valued_key_that_names_the_manifest_is_refused_for_its_kind() {
     );
 }
 
+/// A one-file source publishes an assembly in the form with a `release.yml`.
+///
+/// The generated manifest copies each top-level key of its source, and neither
+/// the taxonomy of the source nor its release record is a block of the
+/// artifact. The source here is the published one, so it has both.
+#[test]
+fn an_assembly_of_a_one_file_source_carries_neither_block_of_it() {
+    let scratch = Scratch::new("one-file-source");
+    publisher(&scratch);
+    let block: String = TAXONOMY.lines().map(|line| format!("  {line}\n")).collect();
+    let floor = headwater_resolve::release::ENGINE;
+    let manifest = PACKAGE.replace("taxonomy: taxonomy.yml", "taxonomy: package.yml");
+    scratch.write(
+        ".headwater/packages/acme-fixture/package.yml",
+        &format!("{manifest}requires_engine: \">={floor}\"\nx-note: kept\ntaxonomy:\n{block}"),
+    );
+    std::fs::remove_file(scratch.package().join("taxonomy.yml")).expect("it is removed");
+    let shelves = ["specification", "alpha", "beta"].map(|kind| {
+        format!("  shelves.{kind}: {{path: docs/{kind}/**, homogeneous: true, kind: {kind}}}\n")
+    });
+    scratch.write(
+        ".headwater/packages/acme-fixture/assemblies/starter/overlay.yml",
+        &format!("add:\n{}", shelves.concat()),
+    );
+    let path = scratch.package().join("package.yml");
+    let source = std::fs::read_to_string(&path).expect("the source reads");
+    let mut rest = headwater_resolve::release::members(&scratch.package()).expect("they read");
+    rest.retain(|member| member.path != "package.yml");
+    let (sealed, _) = headwater_resolve::one_file::sealed(&source, &rest).expect("it seals");
+
+    for (label, text) in [("maintained", source), ("published", sealed)] {
+        std::fs::write(&path, text).expect("the manifest is written");
+        let out = scratch.0.join(format!("starter-{label}"));
+        let gate = |_: &headwater_yaml::Mapping| Ok(());
+        let published =
+            package::publish_assembly_from(&scratch.0, &scratch.package(), "starter", &out, &gate);
+        if let Err(errors) = published {
+            panic!("{label}: {}", headwater_resolve::render_errors(&errors));
+        }
+        for file in ["package.yml", "taxonomy.yml", "release.yml"] {
+            assert!(out.join(file).is_file(), "{label}: {file}");
+        }
+        let manifest = package::manifest_at(&out).expect("the manifest reads");
+        let keys: Vec<&str> = manifest
+            .iter()
+            .map(|entry| entry.key.value.as_str())
+            .collect();
+        assert!(keys.contains(&"x-note"), "{label}: {keys:?}");
+        for block in ["taxonomy", "release"] {
+            assert!(!keys.contains(&block), "{label}: {keys:?}");
+        }
+        let record = headwater_resolve::release::at(&out).expect("the record reads");
+        headwater_resolve::release::verify(&out, &record.digest).expect("it verifies");
+    }
+}
+
 #[test]
 fn equivalence_refuses_a_flattened_taxonomy_with_a_changed_declaration() {
     let scratch = Scratch::new("equivalence");

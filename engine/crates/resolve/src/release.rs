@@ -45,6 +45,9 @@
 //! [#297](https://github.com/headwater-ai/headwater/issues/297) it believed the
 //! header, and the header named the directory it deleted.
 //!
+//! That is about a `release.yml`. A one-file package has no header that states
+//! an identity, and [`crate::one_file`] says what holds the bytes of its record.
+//!
 //! **It is not harmless everywhere, and the scope of that sentence is one
 //! verb.** `taxonomy diff` and `taxonomy migrate` reach a record through [`at`]
 //! rather than through [`verify`], gate on its `package` field against the
@@ -89,6 +92,8 @@
 //! only assert.
 
 use crate::error::{ResolveError, ResolveErrorKind};
+use crate::one_file;
+use crate::package::MANIFEST;
 use headwater_yaml::json::Json;
 use headwater_yaml::Mapping;
 use std::cmp::Ordering;
@@ -259,9 +264,10 @@ impl std::fmt::Display for ReleaseError {
         match self {
             ReleaseError::Absent(path) => write!(
                 f,
-                "{} carries no {RECORD}, so it is not a published package. \
-                 `headwater taxonomy publish` writes one",
-                path.display()
+                "{} carries no {RECORD}, and no `{}:` block ends a {MANIFEST} in it, so it is not \
+                 a published package. `headwater taxonomy publish` writes the record",
+                path.display(),
+                one_file::BLOCK
             ),
             ReleaseError::Unreadable(why) => write!(f, "the release record cannot be read: {why}"),
             ReleaseError::Member(why) => {
@@ -368,9 +374,17 @@ pub fn digest_of(members: &[Member]) -> String {
 /// Each member's digest is [`headwater_hash::content_digest`] of its bytes, so
 /// a text file is hashed in LF form and a clone that checks the package out
 /// with CRLF line endings computes the digest the publisher printed (#2224).
+///
+/// The manifest of a one-file package holds the record, so its digest is over
+/// the text above that block, and [`crate::one_file`] says what holds the rest.
 pub fn members(dir: &Path) -> Result<Vec<Member>, ReleaseError> {
     let mut out = Vec::new();
     walk(dir, dir, &mut out, headwater_hash::content_digest)?;
+    if let Ok(Some(manifest)) = one_file::Manifest::open(dir) {
+        for member in out.iter_mut().filter(|member| member.path == MANIFEST) {
+            member.digest = headwater_hash::content_digest(manifest.above().as_bytes());
+        }
+    }
     out.sort();
     Ok(out)
 }
@@ -571,6 +585,20 @@ pub fn read(text: &str) -> Result<Release, ReleaseError> {
         });
     }
 
+    let (digest, members) = stated(header)?;
+    Ok(Release {
+        package: text_of(header, "package").unwrap_or_default().to_string(),
+        version: text_of(header, "version").unwrap_or_default().to_string(),
+        requires_engine: text_of(header, "requires_engine").map(str::to_string),
+        digest,
+        members,
+    })
+}
+
+/// The digest and the member list that a `release` block states, where the one
+/// is the digest of the other. A `release.yml` and a manifest that holds its
+/// record ([`crate::one_file`]) write the two in one shape.
+pub(crate) fn stated(header: &Mapping) -> Result<(String, Vec<Member>), ReleaseError> {
     let declared = text_of(header, "digest")
         .ok_or_else(|| ReleaseError::Malformed("the `release` block declares no digest".into()))?
         .to_string();
@@ -599,17 +627,11 @@ pub fn read(text: &str) -> Result<Release, ReleaseError> {
     if declared != actual {
         return Err(ReleaseError::RecordMoved { declared, actual });
     }
-
-    Ok(Release {
-        package: text_of(header, "package").unwrap_or_default().to_string(),
-        version: text_of(header, "version").unwrap_or_default().to_string(),
-        requires_engine: text_of(header, "requires_engine").map(str::to_string),
-        digest: declared,
-        members,
-    })
+    Ok((declared, members))
 }
 
-/// Read the record of a published package on disk.
+/// Read the record of a published package on disk: its [`RECORD`], or the
+/// block of a manifest that holds it ([`crate::one_file`]).
 pub fn at(dir: &Path) -> Result<Release, ReleaseError> {
     let path = dir.join(RECORD);
     if is_special(&path) {
@@ -618,7 +640,10 @@ pub fn at(dir: &Path) -> Result<Release, ReleaseError> {
     let text = match std::fs::read_to_string(&path) {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Err(ReleaseError::Absent(dir.to_path_buf()))
+            return match one_file::Manifest::open(dir)? {
+                Some(manifest) => manifest.record(dir),
+                None => Err(ReleaseError::Absent(dir.to_path_buf())),
+            }
         }
         Err(error) => {
             return Err(ReleaseError::Unreadable(format!(
@@ -711,6 +736,10 @@ pub struct Pinned {
     /// stands. The read-compatibly rule passes such a pin and reports it at
     /// `Info`. `drift` is then `None`.
     pub legacy: bool,
+    /// The digest of the whole manifest file, where the package is one file
+    /// and the member digest is over a part of it. A read set takes this one,
+    /// because a gate compares digests of files.
+    pub manifest: Option<String>,
 }
 
 /// A pinned digest that the bytes on disk no longer hash to.
@@ -731,7 +760,9 @@ pub struct PinDrift {
     /// The digest over the members on disk, and `None` where none could be
     /// computed.
     pub computed: Option<String>,
-    /// Why no digest was computed, where none was.
+    /// Why no digest was computed, where none was. Beside a digest, it is why
+    /// the record in a one-file manifest does not hold, and the digest is then
+    /// the pin.
     pub why: Option<String>,
     /// Each member that differs from the release record beside it, where a
     /// record is there to compare with. Empty when the record is absent or
@@ -742,6 +773,12 @@ pub struct PinDrift {
 impl std::fmt::Display for PinDrift {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match &self.computed {
+            Some(_) if self.why.is_some() => write!(
+                f,
+                "the pin is {} and the package holds its release record in {MANIFEST}: {}",
+                self.pinned,
+                self.why.as_deref().unwrap_or_default()
+            )?,
             Some(computed) => write!(
                 f,
                 "the pin is {} and the vendored bytes hash to {computed}",
@@ -780,6 +817,7 @@ pub fn pinned(dir: Option<&Path>, pinned: &str) -> Pinned {
     let absent = |why: String| Pinned {
         members: Vec::new(),
         legacy: false,
+        manifest: None,
         drift: Some(PinDrift {
             pinned: pinned.to_string(),
             computed: None,
@@ -795,20 +833,44 @@ pub fn pinned(dir: Option<&Path>, pinned: &str) -> Pinned {
         Err(error) => return absent(error.to_string()),
     };
     let computed = digest_of(&members);
+    let one_file = one_file::Manifest::open(dir).ok().flatten();
+    let manifest = one_file
+        .as_ref()
+        .map(|manifest| headwater_hash::digest(manifest.text().as_bytes()));
     if computed == pinned {
+        // The digest of a one-file package is over the text above its record,
+        // so the pin holds the record only through this second reading.
+        let refused = one_file.and_then(|manifest| match manifest.record(dir) {
+            Ok(record) if record.digest == pinned => None,
+            Ok(record) => Some(ReleaseError::NotPinned {
+                pinned: pinned.to_string(),
+                actual: record.digest,
+            }),
+            Err(error) => Some(error),
+        });
         return Pinned {
             members,
-            drift: None,
+            drift: refused.map(|error| PinDrift {
+                pinned: pinned.to_string(),
+                computed: Some(computed),
+                why: Some(error.to_string()),
+                moved: Vec::new(),
+            }),
             legacy: false,
+            manifest,
         };
     }
     // A pin written over the raw bytes: the walk is taken again only on this
-    // path, which a pin in the current form never reaches.
-    if legacy_members(dir).is_ok_and(|raw| raw != members && digest_of(&raw) == pinned) {
+    // path, which a pin in the current form never reaches. No engine printed
+    // such a digest for a one-file package.
+    if manifest.is_none()
+        && legacy_members(dir).is_ok_and(|raw| raw != members && digest_of(&raw) == pinned)
+    {
         return Pinned {
             members,
             drift: None,
             legacy: true,
+            manifest,
         };
     }
     let moved = at(dir)
@@ -818,6 +880,7 @@ pub fn pinned(dir: Option<&Path>, pinned: &str) -> Pinned {
     Pinned {
         members,
         legacy: false,
+        manifest,
         drift: Some(PinDrift {
             pinned: pinned.to_string(),
             computed: Some(computed),
@@ -1329,7 +1392,7 @@ pub fn compute(dir: &Path, manifest: &Mapping) -> Result<Release, ReleaseError> 
     })
 }
 
-fn text_of<'a>(map: &'a Mapping, key: &str) -> Option<&'a str> {
+pub(crate) fn text_of<'a>(map: &'a Mapping, key: &str) -> Option<&'a str> {
     map.get(key)
         .and_then(|node| node.value.as_scalar())
         .map(|scalar| scalar.text.as_str())

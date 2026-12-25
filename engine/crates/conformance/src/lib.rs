@@ -55,6 +55,7 @@
 use headwater_census::census::{no_front_matter_message, Census, Outcome, Untyped};
 use headwater_check::context::Date;
 use headwater_lock::Lock;
+use headwater_resolve::one_file;
 use headwater_resolve::package::Consumer;
 use headwater_resolve::release::{self, Divergence, ReleaseError};
 use headwater_yaml::Mapping;
@@ -355,12 +356,35 @@ pub fn at(root: &Path, consumer: &Consumer) -> Result<RuleSet, SetError> {
     // adopter who has never vendored anything carries no release record here,
     // and `release::at` answering `Err` is silent on purpose — that gap is
     // `pin_current`'s to report, not this function's to refuse over.
-    if let Ok(record) = release::at(&directory) {
-        if let Ok(divergences) = release::diverged(&directory, &record) {
-            if !divergences.is_empty() {
-                return Err(SetError::Diverged(divergences));
-            }
+    //
+    // A package that holds its record in the manifest is held to more. The
+    // record is then in the file that the rules can be in, so a record this
+    // run cannot read is a refusal and not a gap (HW-DR-0194). So is a record
+    // that is not there, where a pin says that the package was published. The
+    // manifest is not verified here, so an edit of the line that names the form
+    // hides the record, and any mark of the form counts and not that line alone.
+    let held = release::at(&directory).and_then(|record| release::diverged(&directory, &record));
+    match held {
+        Ok(divergences) if !divergences.is_empty() => {
+            return Err(SetError::Diverged(divergences));
         }
+        Err(ReleaseError::Absent(_))
+            if consumer.digest.is_some() && one_file::marked(&directory, &manifest) =>
+        {
+            return Err(SetError::Unreadable(format!(
+                "a digest is pinned for `{}`, and {} no longer reads as the package that was \
+                 published. Its manifest was edited. Delete that directory, and run `headwater \
+                 taxonomy vendor` over the pinned artifact",
+                consumer.package,
+                directory.display()
+            )));
+        }
+        Err(error)
+            if !matches!(error, ReleaseError::Absent(_)) && one_file::declared(&manifest) =>
+        {
+            return Err(SetError::Unreadable(error.to_string()));
+        }
+        _ => {}
     }
 
     let named = manifest
@@ -910,7 +934,7 @@ pub fn reading(name: &str, subject: &Subject<'_>) -> Verdict {
 /// pinned digest names an artifact nobody publishes any more.
 ///
 /// **The pin names the record, and this rule now holds the record to the bytes
-/// on disk too.** `release::at` reads `release.yml`'s own declared digest,
+/// on disk too.** `release::at` reads the record's own declared digest,
 /// which is a number the file states about itself, and it is never a re-hash
 /// of a member file. So a `pinned == record.digest` comparison alone answers
 /// "is this the release the consumer took" and says nothing about whether a
