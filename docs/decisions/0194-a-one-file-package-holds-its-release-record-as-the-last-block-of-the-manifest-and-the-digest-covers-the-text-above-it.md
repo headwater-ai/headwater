@@ -32,7 +32,7 @@ The release record is what makes this hard. It holds the digest that a consumer 
 
 **The manifest selects the form for a plain publish, and no flag does.** `contents.taxonomy` names `package.yml`, with each `.` in the path left out, and the directory holds no `release.yml`. The taxonomy is then the top-level `taxonomy:` block of the manifest, as `contents.conformance: package.yml` makes the rules the `conformance:` block. The rule for `release.yml` applies to a directory that holds one, whatever its manifest says.
 
-**The record is the top-level `release:` block, and it is the last block of the file.** `headwater taxonomy publish` appends it to the text of the source. It holds `format: 2`, the release digest, and the path and digest of each member. It does not repeat the package, the version or the engine range. A reader takes those from the manifest, so no header can disagree with them.
+**The record is the top-level `release:` block, and it is the last block of the file.** A plain `headwater taxonomy publish` appends it to the text of the source. A publish of an assembly appends it to the manifest that it generates. It holds `format: 2`, the release digest, and the path and digest of each member. It does not repeat the package, the version or the engine range. A reader takes those from the manifest, so no header can disagree with them.
 
 **The member digest of `package.yml` is over the text above the line `release:`.** Every other file is hashed whole, as in the form with a `release.yml`. The release digest is over the member list, by the function that a `release.yml` uses. Each digest reads a CRLF line ending as LF.
 
@@ -45,7 +45,7 @@ sed '/^release:$/,$d' package.yml | sha256sum
 printf 'package.yml\tsha256:%s\n' <the first result> | sha256sum
 ```
 
-**A publish in this form states its engine floor.** An engine before 0.19.0 cannot read the form. So a publish refuses a source in this form when `requires_engine` is absent, or when it admits an engine before 0.19.0. An engine that can read the form under a lower version number asks for its own version. That is the state of a build from the main branch before the release.
+**A publish in this form states its engine floor.** An engine before 0.19.0 cannot read the form. So a plain publish refuses a source in this form when `requires_engine` is absent, or when it admits an engine before 0.19.0. An engine that can read the form under a lower version number asks for its own version. That is the state of a build from the main branch before the release.
 
 **The lock lists `package.yml` as the source of the taxonomy, with a digest of the whole file.** A position in a message is then a line of the file that a person opens. The cost falls on a repository that maintains such a package in place, with no pin. An edit of a conformance rule there makes its lock stale, although no declaration moved.
 
