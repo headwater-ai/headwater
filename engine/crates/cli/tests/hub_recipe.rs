@@ -250,6 +250,159 @@ fn a_hub_recipe_outside_the_package_publishes_over_an_unedited_vendored_upstream
     );
 }
 
+/// Every file under `directory`, by its path from there, sorted.
+fn files_of(directory: &Path) -> Vec<String> {
+    let members = headwater_resolve::release::members(directory).expect("the files read");
+    let mut paths: Vec<String> = members.into_iter().map(|member| member.path).collect();
+    // The walk leaves the record file out, because no digest covers it.
+    if directory.join("release.yml").exists() {
+        paths.push("release.yml".to_string());
+    }
+    paths.sort();
+    paths
+}
+
+/// The declarations at `key` of a YAML file, or the whole file with no key, in
+/// one spelling, so that two files are compared by value.
+fn values(path: &Path, key: Option<&str>) -> String {
+    let text = std::fs::read_to_string(path).expect("the file reads");
+    let loaded = headwater_yaml::load(&text).expect("the file loads");
+    let map = loaded.value.as_map().expect("a mapping");
+    let found = match key {
+        Some(key) => &map.get(key).expect("the key is there").value,
+        None => &loaded.value,
+    };
+    headwater_resolve::render::value(found)
+}
+
+/// `text` with the character after the first `needle` inside the top-level
+/// block `key` changed.
+fn one_byte_in(text: &str, key: &str, needle: &str) -> String {
+    let block = text.find(&format!("\n{key}:\n")).expect("the block");
+    let at = block + text[block..].find(needle).expect("the needle") + needle.len();
+    let with = if &text[at..=at] == "0" { "1" } else { "0" };
+    let mut edited = text.to_string();
+    edited.replace_range(at..=at, with);
+    edited
+}
+
+/// The decisive case of the second form of a flattened package (HW-DR-0194).
+///
+/// `one_file: true` in the recipe of a hub puts the taxonomy, the conformance
+/// rules and the release record into the generated manifest. Upstream here is
+/// the shipped `headwater/standard`, which nobody edits, and its range admits
+/// engines that cannot read the form.
+#[test]
+fn a_hub_recipe_can_publish_its_flattened_package_as_one_manifest() {
+    let root = Root::new("one-manifest");
+    let hub = hub(&root, &upstream());
+    let several = root.path().join("several");
+    let (code, _stdout, stderr) = publish(&hub, &several, &[]);
+    assert_eq!(code, Some(0), "{stderr}");
+    let doctrine = |files: &[String]| -> Vec<String> {
+        let inside = |file: &&String| file.starts_with("doctrine/acme/");
+        files.iter().filter(inside).cloned().collect()
+    };
+    let before = files_of(&several);
+    for file in ["taxonomy.yml", "conformance.yml", "release.yml"] {
+        assert!(before.iter().any(|found| found == file), "{before:?}");
+    }
+
+    let at = hub.join("hub/acme/assembly.yml");
+    let written = std::fs::read_to_string(&at).expect("the recipe reads");
+    write(&at, &format!("{written}one_file: true\n"));
+    let out = root.path().join("one");
+    let (code, _stdout, stderr) = publish(&hub, &out, &[]);
+    assert_eq!(code, Some(0), "{stderr}");
+    let mut expected = doctrine(&before);
+    assert!(!expected.is_empty(), "{before:?}");
+    expected.push("package.yml".to_string());
+    assert_eq!(files_of(&out), expected);
+
+    // The two forms declare the same things.
+    let manifest = out.join("package.yml");
+    assert_eq!(
+        values(&manifest, Some("taxonomy")),
+        values(&several.join("taxonomy.yml"), None)
+    );
+    assert_eq!(
+        values(&manifest, Some("conformance")),
+        values(&several.join("conformance.yml"), Some("conformance"))
+    );
+
+    // No engine that cannot read the form is in the range, although upstream
+    // admits some.
+    let range = |directory: &Path| {
+        let manifest = headwater_resolve::package::manifest_at(directory).expect("it reads");
+        let node = manifest.get("requires_engine").expect("it states a range");
+        node.value.as_scalar().expect("a scalar").text.clone()
+    };
+    let admits = |range: &str, engine: &str| {
+        headwater_resolve::release::satisfies(range, engine).expect("the range reads")
+    };
+    assert!(admits(&range(&upstream()), "0.16.0"));
+    assert!(!admits(&range(&out), "0.16.0"), "{}", range(&out));
+    assert!(!admits(&range(&out), "0.17.9"), "{}", range(&out));
+    assert!(admits(&range(&out), headwater_resolve::release::ENGINE));
+
+    // Every verb of a consumer takes it, and refuses one changed byte.
+    let digest = digest_of(&out);
+    let spoke = root.path().join("consumer");
+    write(
+        &spoke.join(".headwater/taxonomy.yml"),
+        &format!(
+            "taxonomy:\n  package: acme/taxonomy\n  version: 1.0.0\n  digest: {digest}\ncorpus:\n  namespace: ACME\n  root: docs\n"
+        ),
+    );
+    std::fs::create_dir_all(spoke.join("docs")).expect("the corpus root is made");
+    let vendor = |from: &Path| {
+        let from = from.to_str().expect("the artifact path is UTF-8");
+        run(
+            &spoke,
+            &spoke,
+            &["taxonomy", "vendor", from, "--expect", &digest],
+        )
+    };
+    let gates = [
+        &["check", "--strict"][..],
+        &["conformance", "--level", "L0"],
+    ];
+    let (code, _stdout, stderr) = vendor(&out);
+    assert_eq!(code, Some(0), "{stderr}");
+    let (code, _stdout, stderr) = run(&spoke, &spoke, &["taxonomy", "resolve"]);
+    assert_eq!(code, Some(0), "{stderr}");
+    for gate in gates {
+        let (code, stdout, stderr) = run(&spoke, &spoke, gate);
+        assert_eq!(code, Some(0), "{gate:?}: {stdout}{stderr}");
+    }
+
+    let installed = spoke.join(".headwater/packages/acme-taxonomy/package.yml");
+    let text = std::fs::read_to_string(&installed).expect("the installed manifest reads");
+    for (block, needle) in [
+        ("taxonomy", "intent: "),
+        ("conformance", "title: "),
+        ("release", "digest: sha256:"),
+    ] {
+        let edited = one_byte_in(&text, block, needle);
+        let fetched = root.path().join(format!("fetched-{block}"));
+        copy(&out, &fetched);
+        write(&fetched.join("package.yml"), &edited);
+        let (code, _stdout, stderr) = vendor(&fetched);
+        assert_eq!(code, Some(1), "vendor took an edit of {block}: {stderr}");
+
+        write(&installed, &edited);
+        for gate in gates {
+            let (code, stdout, _stderr) = run(&spoke, &spoke, gate);
+            assert_eq!(
+                code,
+                Some(1),
+                "{gate:?} passed an edit of {block}: {stdout}"
+            );
+        }
+        write(&installed, &text);
+    }
+}
+
 /// A hub that states the upstream release in its own version, `5.10.1-acme.1`,
 /// publishes an artifact that every consumer verb reads (#2371, HW-DR-0157).
 ///

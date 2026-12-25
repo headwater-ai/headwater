@@ -125,7 +125,7 @@ Two `add` operations commute when no leaf that one writes is a prefix of a leaf 
 
 ### Flatten, render and order
 
-`flatten.rs` renders a named assembly as one package with no bundle selection at run time. When the recipe pins its package by digest, `distribution.derived_from` records that digest as `package_digest`. It returns bytes and writes no path, so a test can hold the equality before publication writes a byte. `render.rs` writes a resolution back as text in one canonical form. It keeps the declaration order, and it writes a scalar plain where every character allows it and double-quoted otherwise. The round-trip fixture reads that text again, and the lock hashes it.
+`flatten.rs` renders a named assembly as one package with no bundle selection at run time. When the recipe pins its package by digest, `distribution.derived_from` records that digest as `package_digest`. Where the recipe states `one_file: true`, it puts the taxonomy and the conformance rules into the manifest, and it raises the engine range with `one_file::raised`. It returns bytes and writes no path, so a test can hold the equality before publication writes a byte. `render.rs` writes a resolution back as text in one canonical form. It keeps the declaration order, and it writes a scalar plain where every character allows it and double-quoted otherwise. The round-trip fixture reads that text again, and the lock hashes it.
 
 ### Publishing, release and migration
 

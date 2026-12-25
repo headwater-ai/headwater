@@ -137,6 +137,8 @@ The publish resolves the recipe with its hub layer and writes one flattened pack
 
 The release record `release/1.0.0/release.yml` states the digest of the package. Give the folder `release/1.0.0/` and its digest to each consumer.
 
+If you want fewer files in the package, add the line `one_file: true` to the recipe. The publish then writes the taxonomy, the conformance rules and the release record into `package.yml`. Over `headwater/standard`, the folder has two files: `package.yml` and one doctrine document. There is no `release.yml`. Take the digest that the publish prints, which is also at `digest:` in the `release:` block at the end of `package.yml`. The hub and each consumer then need engine 0.19.0 or later.
+
 ### Declare the consumer
 
 In the consumer repository, write `.headwater/taxonomy.yml`:
