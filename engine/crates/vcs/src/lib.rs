@@ -1389,6 +1389,92 @@ mod tests {
         Err(refused.join("; "))
     }
 
+    /// What [`tracked::standing`] says of a path, from a root in a folder of
+    /// the repository: tracked or not, and which `.gitignore` of the work tree
+    /// decides it. A negated pattern decides it too, and a pattern of
+    /// `info/exclude` does not.
+    #[test]
+    fn a_path_stands_as_the_index_and_the_gitignore_files_of_the_tree_say() {
+        let repo = Repo::new("standing");
+        let root = repo.at.join("apps/a [b]");
+        repo.write("apps/a [b]/tracked.txt", "one\n");
+        repo.write("apps/a [b]/loose.txt", "one\n");
+        repo.write("apps/a [b]/both.top", "one\n");
+        repo.git(&["add", "apps/a [b]/tracked.txt", "apps/a [b]/both.top"]);
+        repo.write("apps/a [b]/sub/.gitignore", "/named.log\n!/kept.log\n");
+        repo.write(".gitignore", "*.top\n");
+        repo.write(".git/info/exclude", "*.clone\n");
+        let paths = [
+            "tracked.txt",
+            "loose.txt",
+            "sub/named.log",
+            "sub/kept.log",
+            "x.top",
+            "both.top",
+            "x.clone",
+        ];
+        let standing = tracked::standing(&root, &paths).expect("git answers");
+        let answered: Vec<(bool, Option<&str>)> = standing
+            .iter()
+            .map(|one| (one.tracked, one.decided_by.as_deref()))
+            .collect();
+        let sub = Some("apps/a [b]/sub/.gitignore");
+        assert_eq!(
+            answered,
+            [
+                (true, None),
+                (false, None),
+                (false, sub),
+                (false, sub),
+                (false, Some(".gitignore")),
+                (true, Some(".gitignore")),
+                (false, None),
+            ]
+        );
+        // No path matches, and git exits 1 on that answer.
+        assert_eq!(
+            tracked::standing(&root, &["loose.txt"]).map(|all| all.len()),
+            Ok(1)
+        );
+    }
+
+    /// A repository that git refuses to read is a refusal with git's reason,
+    /// and a tree outside every repository is not one.
+    #[test]
+    fn a_git_that_does_not_answer_for_a_path_is_told_from_no_repository() {
+        let repo = Repo::new("standing-refused");
+        repo.write(".git/config", "[core\n");
+        match tracked::standing(&repo.at, &["a"]) {
+            Err(tracked::Unlisted::Refused(why)) => assert!(why.contains("config"), "{why}"),
+            other => panic!("git refused, and the answer is {other:?}"),
+        }
+        // `ls-files` answers here and `check-ignore` alone refuses, with why.
+        #[cfg(unix)]
+        {
+            let repo = Repo::new("standing-link");
+            repo.write("real/a", "one\n");
+            std::os::unix::fs::symlink("real", repo.at.join("link")).expect("the link is made");
+            match tracked::standing(&repo.at, &["link/a"]) {
+                Err(tracked::Unlisted::Refused(why)) => {
+                    assert!(why.contains("symbolic link"), "{why}");
+                }
+                other => panic!("git refused, and the answer is {other:?}"),
+            }
+        }
+        let Some(base) = outside_base() else {
+            return;
+        };
+        let bare = Scratch(base.join(format!(
+            "headwater-vcs-tests-standing-bare-{}",
+            std::process::id()
+        )));
+        fs::create_dir_all(&bare).expect("the directory is there");
+        assert_eq!(
+            tracked::standing(&bare, &["a"]),
+            Err(tracked::Unlisted::NotARepository)
+        );
+    }
+
     /// The scratch base is the first candidate with no `.git` entry above it.
     ///
     /// A candidate below a directory that holds `.git` is passed over and

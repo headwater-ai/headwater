@@ -6739,10 +6739,16 @@ fn init(
         };
     }
     let bound = root.join(headwater_resolve::package::CONSUMER).exists();
+    // What the ignore step answered where `bind` ran it, so that one call of
+    // the verb runs it one time.
+    let mut ignored = None;
     if !((git || harness) && bound) {
-        let bound = bind(root, corpus_root, package);
-        if bound != ExitCode::SUCCESS || !(git || harness) {
+        let bound = bind(root, corpus_root, package, &mut ignored);
+        if bound != ExitCode::SUCCESS {
             return bound;
+        }
+        if !(git || harness) {
+            return ignored.unwrap_or(ExitCode::SUCCESS);
         }
         println!();
     }
@@ -6752,10 +6758,13 @@ fn init(
         Ok(selection) => selection,
         Err(why) => return refuse(&why),
     };
-    let git_step = if git {
-        init_git(root, git_config)
-    } else {
-        ExitCode::SUCCESS
+    let ignored = match ignored {
+        None if git => headwater_cli::ignore_file::step(root),
+        ran => ran.unwrap_or(ExitCode::SUCCESS),
+    };
+    let git_step = match git.then(|| init_git(root, git_config)) {
+        Some(failed) if failed != ExitCode::SUCCESS => failed,
+        _ => ignored,
     };
     let Some(selection) = selection else {
         return git_step;
@@ -7405,7 +7414,12 @@ fn merge_driver(current: &Path, path: &str) -> ExitCode {
 }
 
 /// The half of `init` that writes the consumer declaration and the overlay.
-fn bind(root: &Path, corpus_root: Option<String>, package: Option<String>) -> ExitCode {
+fn bind(
+    root: &Path,
+    corpus_root: Option<String>,
+    package: Option<String>,
+    ignored: &mut Option<ExitCode>,
+) -> ExitCode {
     let declaration = root.join(headwater_resolve::package::CONSUMER);
     if declaration.exists() {
         return refuse(&format!(
@@ -7564,6 +7578,7 @@ add: {{}}
 
     println!("wrote {}", headwater_resolve::package::CONSUMER);
     println!("wrote .headwater/overlay.yml");
+    *ignored = Some(headwater_cli::ignore_file::step(root));
     println!("\nwhat this read off the tree");
     match &choice {
         Some(choice) => headwater_cli::corpus_root::report(choice)

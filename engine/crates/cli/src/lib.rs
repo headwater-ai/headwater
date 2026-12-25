@@ -78,6 +78,7 @@ pub mod harness_plugin;
 pub mod harness_retired;
 pub mod harness_selection;
 pub mod hook;
+pub mod ignore_file;
 pub mod moving;
 pub mod paint;
 pub mod propose;
@@ -1059,7 +1060,9 @@ pub enum Verb {
                     `.headwater/** eol=lf` line where no line sets `eol` there, and \
                     print the two `git config` lines that name `headwater merge-driver` and the \
                     `info/attributes` lines that select it. A clone that already names the driver \
-                    gets those lines written. It runs after the first `headwater generate`, and on \
+                    gets those lines written. It also appends to `.headwater/.gitignore` a line for \
+                    each file the engine writes that this repository does not commit. It \
+                    runs after the first `headwater generate`, and on \
                     a repository that is already bound it does this and nothing else"
         )]
         git: bool,

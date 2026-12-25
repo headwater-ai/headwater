@@ -1,3 +1,5 @@
+wrote .headwater/.gitignore
+  /capture-cost.jsonl
 wrote .gitattributes
   .headwater/taxonomy.lock -merge
   .headwater/capture-cost.jsonl merge=union

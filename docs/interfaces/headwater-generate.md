@@ -219,7 +219,16 @@ descriptor:
   committed: false
 ```
 
-Then add `.headwater/corpus.json` to `.gitignore`, and run `git rm --cached .headwater/corpus.json`. The command does not ask git about the file, so a copy that git still tracks goes stale and no gate fails on it. With no `descriptor` block, or with `committed: true`, the file is committed and compared like any other projection.
+Then run these two commands, in this order:
+
+```sh
+git rm --cached --ignore-unmatch .headwater/corpus.json
+headwater init --git
+```
+
+The first command takes the file out of the index and leaves it on disk. The second one adds the line `/corpus.json` to [`.headwater/.gitignore`](headwater-init.md#the-files-that-git-ignores). In the other order, `init --git` writes no line, because it never hides a file that git tracks. `headwater generate` does not ask git about the file, so a copy that git still tracks goes stale and no gate fails on it. If you commit the file again later, delete that line together with the statement. No verb deletes it.
+
+With no `descriptor` block, or with `committed: true`, the file is committed and compared like any other projection.
 
 **Without `--check`, the command writes the file, with the same bytes as without the statement.** An agent opens the file in the tree, so a work tree that needs it runs `headwater generate` once. When the path holds something that the command cannot read, the command refuses, as it does for every output.
 
@@ -241,7 +250,7 @@ Every other projection is still held to regeneration, so a stale shelf index or 
 
 The command refuses a `descriptor` that is not a mapping, and one that is empty. It refuses a key in the block other than `committed`, and a value other than `true` or `false`. The message names the key. An engine before the release that added this block ignores it, so its `--check` exits 1 for an absent file. State an `engine` range that begins at that release.
 
-**`.headwater/capture-cost.jsonl` can also be ignored in git, and it needs no statement.** [`headwater new`](headwater-new.md) makes that file where it is absent, and `generate --check` never reads it. [`headwater capture`](headwater-capture.md) then reads only the documents that this machine made, because the readings of other machines are not in the repository.
+**`.headwater/capture-cost.jsonl` is ignored in git by default, and it needs no statement in the declaration.** `headwater init` writes the line, and [that contract](headwater-init.md#the-files-that-git-ignores) says how a repository commits the file instead. [`headwater new`](headwater-new.md) makes that file where it is absent, and `generate --check` never reads it. Where git ignores the file, [`headwater capture`](headwater-capture.md) reads only the documents that this machine made, because the readings of other machines are not in the repository.
 
 ### A generated file that another repository delivered
 

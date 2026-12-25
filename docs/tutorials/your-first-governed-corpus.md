@@ -334,7 +334,9 @@ git commit -m "A first governed corpus"
 
 **The file under `ids/` is the claim on the identifier that `headwater new` minted.** `decision_id` allocates reconcile-first, so the verb reads the tree for the highest value already spent. A tree tells it nothing about the branch somebody else holds. The claim file says the number is taken, and it holds the path of the document that took it. Two branches that mint one number add one path with two different contents, so the merge refuses and names both documents. Commit it with the document, and never write over one.
 
-`.headwater/capture-cost.jsonl` is the one that takes a decision rather than a rule. It holds one reading per document that `headwater new` wrote, and it names no person and no agent. Headwater's own repository commits it, so that `headwater capture` can trend it. Keep it or ignore it, and know that you chose.
+`.headwater/capture-cost.jsonl` holds one reading per document that `headwater new` wrote, and it names no person and no agent. Headwater's own repository commits it, so that `headwater capture` can trend it.
+
+**A release after the one that this page installs ignores that log in git, so you add no line by hand.** There, `headwater init` also writes `.headwater/.gitignore` with the line `/capture-cost.jsonl`, and the list above shows that file in place of the log. To commit the log with that release, write `!/capture-cost.jsonl` in place of the line. [The contract of `headwater init`](../interfaces/headwater-init.md#the-files-that-git-ignores) states the whole rule.
 
 ### Step 9 — Declare an edge between two documents
 

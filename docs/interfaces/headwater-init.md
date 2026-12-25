@@ -9,7 +9,9 @@ relations:
   governs:
     - [engine/crates/cli/src/lib.rs, engine/crates/cli/src/main.rs]
     - engine/crates/cli/src/corpus_root.rs
+    - engine/crates/cli/src/ignore_file.rs
     - engine/crates/cli/tests/init.rs
+    - engine/crates/cli/tests/init_ignore.rs
     - engine/crates/cli/src/harness*.rs
     - engine/crates/cli/harness/**
     - engine/crates/cli/tests/init_harness*.rs
@@ -26,7 +28,7 @@ relations:
     headwater init [--corpus <dir>] [--package <name>] [--git [--git-config]] [--harness [--for <tool> | --check]] [--root <path>]
     headwater init --harness --plugin <dir> [--check]
 
-The command writes `.headwater/taxonomy.yml` and `.headwater/overlay.yml` for a repository with no consumer declaration. With `--git`, it also writes the `.gitattributes` lines that the merge driver needs. With `--harness`, it also writes the skills, the agent and the hook entries that Headwater ships for an agent harness. With `--for`, it writes only the files that one agent tool reads. With `--plugin`, it writes that set as an agent plugin into one folder, and it writes nothing else.
+The command writes `.headwater/taxonomy.yml` and `.headwater/overlay.yml` for a repository with no consumer declaration. It also writes `.headwater/.gitignore`, which keeps the files that a repository does not commit out of `git status`. With `--git`, it also writes the `.gitattributes` lines that the merge driver needs. With `--harness`, it also writes the skills, the agent and the hook entries that Headwater ships for an agent harness. With `--for`, it writes only the files that one agent tool reads. With `--plugin`, it writes that set as an agent plugin into one folder, and it writes nothing else.
 
 ## Description
 
@@ -55,6 +57,32 @@ It writes questions that the tree cannot answer into the overlay. The second que
 
 The declaration states the engines that the corpus asks for, on one top-level `engine` line. The value is the caret range of the engine that ran `init`. For engine 0.5.x the line is `engine: ">=0.5 <0.6"`, and for engine 1.4.x it is `engine: ">=1.4 <2"`. A later engine outside that range says so on every run, and `headwater check --strict` fails on it. Move the line when you take a newer engine on purpose. [Distribution and federation](../spec/distribution-and-federation.md#consuming) states the key.
 
+### The files that git ignores
+
+The engine writes files that a repository does not commit. `init` appends one line for each such file to `.headwater/.gitignore`, under a comment that names the verb ([#2733](https://github.com/headwater-ai/headwater/issues/2733)).
+
+| Line | When it is owed |
+|---|---|
+| `/capture-cost.jsonl` | Always. [`headwater new`](headwater-new.md) appends its readings to that file. |
+| `/corpus.json` | Where `.headwater/taxonomy.yml` states `descriptor: {committed: false}`, as [a descriptor that is not committed](headwater-generate.md#a-descriptor-that-is-not-committed) describes. |
+
+Each pattern is relative to `.headwater/`, so a corpus root in a folder of the repository gets the same lines.
+
+**The step runs when `init` binds the repository, and again on each `init --git`.** So a repository that an earlier release bound gets the lines from `headwater init --git`. A repository that adds the `descriptor` statement later runs that command too. `--harness` alone on a bound repository does not run the step.
+
+**A line that would hide a committed file is never written.** The step writes no line for a path in two cases, and it prints one sentence that says so:
+
+- Git tracks the path. A repository that commits the file today sees no change.
+- A line in a `.gitignore` of the repository already decides the path. The pattern can be of any form, ignored or negated. A pattern in `info/exclude` or in the file that `core.excludesFile` names does not count, because it is a setting of one clone.
+
+**To commit the capture-cost log, write `!/capture-cost.jsonl` in place of `/capture-cost.jsonl`.** Do this in `.headwater/.gitignore`. `git add` then takes the log, and no later run adds the line again. If you only delete the line, the next `headwater init --git` writes it again, unless git tracks the log by then. The decision is yours: a repository that commits the log can recompute what [`headwater capture`](headwater-capture.md) reports from every machine.
+
+The step keeps every other line byte for byte, and a second run writes nothing. The step never deletes a line. It refuses a `.headwater/.gitignore` that is a directory, a symbolic link or not UTF-8, and leaves it as it was. It also writes nothing where the declaration does not load or its `descriptor` block is refused. Each refusal is on standard error. The rest of the command still runs, and the exit status is 1.
+
+The step asks `git ls-files` and `git check-ignore`. Outside a git repository, it reads the root `.gitignore` and `.headwater/.gitignore` by hand. It expands no pattern there. So a negated pattern with a glob character counts as a line for the path, unless the text before that character rules it out. A machine with no git gets the same result there. Inside a repository where git does not answer, or is not installed, the step writes no line, names the reason on standard error and exits 1.
+
+`.headwater/cache/.gitignore` is a separate file. [`headwater check`](headwater-check.md#files) writes it, also in a tree where `init` never ran.
+
 ### The git step
 
 `--git` is the step that makes a merge safe for the derived files of the repository. It appends one line of the form `<path> -merge` to `.gitattributes` for each fold that a producer the tree holds writes. `headwater taxonomy resolve` writes `.headwater/taxonomy.lock`, which carries a digest over its whole text and is always a fold. `headwater generate` writes each file that carries the generated-file marker. Such a file is a fold only where its opening states a count or a digest. [`headwater derived`](headwater-derived.md) computes that shape. It keeps every other line of `.gitattributes` byte for byte, and it writes no line that the file already declares. So a second run writes nothing. The step asks `git check-attr` for the attributes. Where git does not answer, the step reads the root `.gitattributes` alone and reads no nested `.gitattributes`. A nested file that the step did not read can already declare a path below its directory. So the step writes no line for that path. It names each such path and the nested file on standard error. A `<path> merge=headwater-regenerate` line that an earlier release committed gets a `-merge` line after it, and git takes the later line.
@@ -69,7 +97,7 @@ The declaration states the engines that the corpus asks for, on one top-level `e
 
 **An append-only store takes a `merge=union` line.** The engine writes two stores. `headwater new` adds one line to `.headwater/capture-cost.jsonl` for each document that it writes. `headwater taxonomy audit` adds one line to `.headwater/adoption.jsonl` when it records. A line in a store depends on no other line, so the union of two branches is what each writer would write ([`headwater derived`](headwater-derived.md) states this shape). Without the line, two branches that each ran `headwater new` conflict on a file that no person edited. The step writes the line for each store, also when the store does not exist yet. It writes no line for a store whose merge attribute a line already names. That line can be in any `.gitattributes` or in `info/attributes`, and it can name the store by its path or by a pattern. It can be in any form: `merge`, `-merge`, `!merge`, `merge=<value>` or `binary`. Git obeys the later of two lines, so a union line after the owner's line would override it. The step asks git. Git answers also for a store that does not exist yet and for a root below the top of the repository. A space, a quote or a glob character in the name of a directory above the root does not change the answer. Where git is there and does not give that answer, the step writes no store line, names the reason on standard error and exits 1. Where git does not answer, the step reads the root `.gitattributes` alone, and it writes no store line where a pattern there names a merge. The step writes no override for a store, because no producer rebuilds a store and the driver has nothing to run.
 
-**The set is computed from the tree, so the step runs after the first `headwater generate`.** When the repository is first bound, no producer has written a file yet, and the set holds the lock alone. On a repository that is already bound, `--git` skips the declaration and the overlay and does the git step alone. Run it again when a producer starts to write a new file. [`headwater derived`](headwater-derived.md) names each producer output that carries no line.
+**The set is computed from the tree, so the step runs after the first `headwater generate`.** When the repository is first bound, no producer has written a file yet, and the set holds the lock alone. On a repository that is already bound, `--git` skips the declaration and the overlay. It then does the git step and [the ignore step](#the-files-that-git-ignores), and nothing else. Run it again when a producer starts to write a new file. [`headwater derived`](headwater-derived.md) names each producer output that carries no line.
 
 **Only a producer that the tree holds gives a line.** The step reads the set that [`headwater derived`](headwater-derived.md) computes, and that set holds only the outputs of the producers the tree holds. Every tree holds the three verbs. The other producer is a test run of the repository that maintains this engine. A tree holds the test run only where it carries the engine workspace. An adopter's tree usually does not, so the step writes no line for it.
 
@@ -314,7 +342,7 @@ Without `--git` or `--harness`, the repository must not already contain `.headwa
 |---|---|
 | `--corpus <dir>` | Names the corpus root instead of using tree evidence. |
 | `--package <name>` | Names the package to consume. |
-| `--git` | Appends the `-merge` lines and the `.headwater/** eol=lf` line to `.gitattributes`. Prints the two `git config` lines that name the driver and the override lines that select it. On a bound repository, it does this and nothing else. |
+| `--git` | Appends the `-merge` lines and the `.headwater/** eol=lf` line to `.gitattributes`. Prints the two `git config` lines that name the driver and the override lines that select it. Appends each line that [`.headwater/.gitignore`](#the-files-that-git-ignores) is owed. On a bound repository, it does this and nothing else. |
 | `--git-config` | Also runs the two `git config` lines in this clone, and then appends the override lines to its `info/attributes`. It requires `--git`. |
 | `--harness` | With `--plugin`, writes [the plugin folder](#the-agent-plugin) and nothing else. Without it, writes the skills, the agent and the JSON entries of the harness step, at each path that the recorded selection holds. Removes each unedited hook script of an earlier release. With no selection, that is each path of its table that a selection other than `copilot-cli` holds. On a bound repository, it does this and nothing else, or this after the git step under `--git`. |
 | `--for <tool>` | Selects one agent tool: `claude-code`, `copilot-cli` or `codex`. Adds the line `harness: <tool>` to `.headwater/taxonomy.yml`, and writes only the files of that tool. Removes each unedited skill, agent file and hook entry that the selection leaves out. It requires `--harness` and is refused with `--check`. |
@@ -326,22 +354,24 @@ Without `--git` or `--harness`, the repository must not already contain `.headwa
 
 ## Exit status
 
-**0** means that the declaration and overlay were written. It also means that each step a flag asked for completed: the git step under `--git`, and the harness step under `--harness`. Under `--check`, it means that every path that the selection holds has the bytes of this release, and that no hook script of an earlier release is there. Under `--plugin`, it means that the folder holds the set of this release.
+**0** means that the declaration and overlay were written, and that `.headwater/.gitignore` holds each line that it is owed. It also means that each step a flag asked for completed: the git step under `--git`, and the harness step under `--harness`. Under `--check`, it means that every path that the selection holds has the bytes of this release, and that no hook script of an earlier release is there. Under `--plugin`, it means that the folder holds the set of this release.
 
-**1** means one of eleven failures. Under `--plugin`, the step refused the folder or could not write it. With `--check`, the folder is not the set of this release. The repository is already bound and neither `--git` nor `--harness` is present. A path that the selection holds has a file that the step did not write, and then the step writes no file of the set. A hook script of an earlier release was edited, or another hook still uses one, and then the step writes and removes nothing. Under `--check`, a path that the selection holds does not have the bytes of this release, or such a script is there. The `harness` line of the declaration does not hold one of the three names, the `harness_policy` line does not hold one path of a file under the repository root, the `engine_source` line does not hold one line of text that a hook entry can print, or the declaration does not load. Nothing is written then. `--for` names another tool than that line, or the line cannot be added at the end of the declaration. Nothing is written then. No corpus root could be proposed. A file could not be read or written, and a path of the harness table that cannot be read is refused before the step writes any file. A `git config` line failed, and then no override is written. Or `--git` ran inside a git repository and git did not give the merge attributes. Git can also fail to say whether a line sets `eol` under `.headwater/`. The step then does its other work, prints the reason on standard error, and exits 1, as [`headwater derived`](headwater-derived.md) does.
+**1** means one of twelve failures. Under `--plugin`, the step refused the folder or could not write it. With `--check`, the folder is not the set of this release. The repository is already bound and neither `--git` nor `--harness` is present. A path that the selection holds has a file that the step did not write, and then the step writes no file of the set. A hook script of an earlier release was edited, or another hook still uses one, and then the step writes and removes nothing. Under `--check`, a path that the selection holds does not have the bytes of this release, or such a script is there. The `harness` line of the declaration does not hold one of the three names, the `harness_policy` line does not hold one path of a file under the repository root, the `engine_source` line does not hold one line of text that a hook entry can print, or the declaration does not load. Nothing is written then. `--for` names another tool than that line, or the line cannot be added at the end of the declaration. Nothing is written then. No corpus root could be proposed. A file could not be read or written, and a path of the harness table that cannot be read is refused before the step writes any file. A `git config` line failed, and then no override is written. Or `--git` ran inside a git repository and git did not give the merge attributes. Git can also fail to say whether a line sets `eol` under `.headwater/`. Or [the ignore step](#the-files-that-git-ignores) could not tell which lines are owed, or could not write them. The step then does its other work, prints the reason on standard error, and exits 1, as [`headwater derived`](headwater-derived.md) does.
 
 **1**, and never 101, when standard output or standard error cannot be written, and one sentence on standard error names a failed standard output.
 
 ## Environment
 
-The command reads no environment variable. Under `--git`, it runs `git` from the `PATH` for `git check-attr`, `git rev-parse` and `git config --get`. Under `--git-config`, it also runs `git config` to write the two lines.
+The command reads no environment variable. When it binds a repository, and under `--git`, it runs `git` from the `PATH` for `git rev-parse`, `git ls-files` and `git check-ignore`. Under `--git`, it also runs `git` for `git check-attr`, `git rev-parse` and `git config --get`. Under `--git-config`, it also runs `git config` to write the two lines.
 
 ## Files
 
 | Path | How this verb treats it |
 |---|---|
-| `.headwater/taxonomy.yml` | Written as the consumer declaration, with the `engine` range of the engine that ran the verb. Under `--harness`, read for the `harness` line, which `--for` adds, for the `harness_policy` line, and for the `engine_source` line. A hook entry with no engine reads the `engine_source` line too. |
+| `.headwater/taxonomy.yml` | Written as the consumer declaration, with the `engine` range of the engine that ran the verb. When the verb binds the repository and under `--git`, read for the `descriptor` block. Under `--harness`, read for the `harness` line, which `--for` adds, for the `harness_policy` line, and for the `engine_source` line. A hook entry with no engine reads the `engine_source` line too. |
 | `.headwater/overlay.yml` | Written with interview prompts. |
+| `.headwater/.gitignore` | Read, and appended to with [each line that is owed](#the-files-that-git-ignores), when the verb binds the repository and under `--git`. |
+| `.gitignore` at the root | Read by hand outside a git repository. Inside one, git reads each `.gitignore` that applies. Never written. |
 | Repository directories | Read to propose the corpus root and package location. Under `--git`, read to find each file that carries the generated-file marker. |
 | `.gitattributes` | Under `--git`, read, and appended to with one line for each derived file that it does not declare. It also gets `.headwater/** eol=lf` where no line sets `eol` under `.headwater/`. |
 | `.git/config` | Under `--git-config`, written by the two `git config` lines. |
