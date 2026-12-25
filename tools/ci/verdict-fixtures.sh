@@ -166,7 +166,8 @@ same 'a job named twice is one job' 0 "$status"
 
 # `waited <key=name>... -- <answer>...` runs the wait with those arguments.
 # Each <answer> is what one read of the jobs API gives, in order, and the last
-# one repeats: `FAIL` is a read that exits 1, and every other answer is a list
+# one repeats: `FAIL` is a read that exits 1, `EXIT1,` opens an answer that
+# prints its jobs and exits 1, and every other answer is a list
 # of `<job name>:<status>:<conclusion>` joined by `,`, or `none` for a run
 # that lists no job yet. `limit` and `failures` are the two bounds of the
 # wait. It sets `log`, `status`, and `reads` to the count of reads that the
@@ -211,6 +212,8 @@ while [ ! -f "$dir/$at" ] && [ "$at" -gt 1 ]; do at=$((at - 1)); done
 answer=$(cat "$dir/$at")
 [ "$answer" = FAIL ] && exit 1
 [ "$answer" = GARBAGE ] && { printf 'not json\n'; exit 0; }
+code=0
+case $answer in EXIT1,*) code=1 answer=${answer#EXIT1,} ;; esac
 python3 -c '
 import json, sys
 jobs = []
@@ -220,6 +223,7 @@ if sys.argv[1] != "none":
         jobs.append({"name": name, "status": status, "conclusion": conclusion or None})
 print(json.dumps({"total_count": len(jobs), "jobs": jobs}))
 ' "$answer"
+exit "$code"
 FETCH
 
 all_green='Engine binary:completed:success,Site:completed:success,Corpus and tools:completed:success,Engine tests:completed:failure'
@@ -289,6 +293,8 @@ failures=2
 w3 FAIL
 failures=5
 same '  and VERDICT_FETCH_FAILURES sets that count' 2 "$reads"
+w3 "EXIT1,$all_green"
+same 'a read that prints three green jobs and exits 1 is a failed read, and is red' 1 "$status"
 w3 GARBAGE
 same 'a read that prints no JSON is a failed read, and is red' 1 "$status"
 w3 FAIL FAIL FAIL FAIL 'Engine binary:in_progress:' FAIL FAIL FAIL FAIL "$all_green"
@@ -304,6 +310,8 @@ same 'an argument with no job name is red' 1 "$status"
 said '  and the wait names the argument' 'the argument `build` is not `<key>=<job name>`'
 waited 'build=' -- "$all_green"
 same 'an argument with an empty job name is red' 1 "$status"
+said '  and the wait names the argument' 'the argument `build=` is not `<key>=<job name>`'
+same '  and it reads nothing' 0 "$reads"
 waited 'build=Engine binary' 'site=Site' -- "$all_green"
 same 'the wait hands the verdict the key of each named job, and two green jobs are green' 0 "$status"
 said '  and the verdict counts two' 'green, each of 2 jobs ended in `success`'
