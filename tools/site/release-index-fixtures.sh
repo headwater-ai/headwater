@@ -104,9 +104,10 @@ STUB
 # server answers that path as it answers `/api/releases`. `api/page-N.hang`
 # makes page N accept the request and never answer. `api/page-N.drip` makes
 # page N answer its headers and then one byte of its body every 0.2 seconds.
-# `api/page-N.elsewhere` makes the `Link` header of page N name
-# `/other/releases` on the host `localhost`, which is this server under
-# another name and answers an empty list. `api/flaky` holds a number, and
+# `api/page-N.stall` makes page N answer half of its body, one byte 3.5
+# seconds later, and nothing after it. `api/page-N.elsewhere` holds the
+# address that the `Link` header of page N names, with `PORT` for the port of
+# this server, and `/other/releases` answers an empty list. `api/flaky` holds a number, and
 # that many requests answer 503 first. `/api/redirect` answers 302 to
 # `/api/releases`. `/releases.json` answers `live/releases.json`, and
 # `live/drip` makes it answer one byte every 0.2 seconds. Every request is
@@ -193,15 +194,32 @@ class Handler(http.server.BaseHTTPRequestHandler):
         path = os.path.join(scratch, "api", "page-%d.json" % page)
         if os.path.exists(os.path.join(scratch, "api", "page-%d.drip" % page)):
             path = os.path.join(scratch, "api", "page-%d.drip" % page)
+        if os.path.exists(os.path.join(scratch, "api", "page-%d.stall" % page)):
+            with open(os.path.join(scratch, "api", "page-%d.stall" % page), "rb") as source:
+                body = source.read()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            try:
+                self.wfile.write(body[: len(body) // 2])
+                self.wfile.flush()
+                time.sleep(3.5)
+                self.wfile.write(body[len(body) // 2 : len(body) // 2 + 1])
+                self.wfile.flush()
+                time.sleep(60)
+            except OSError:
+                pass
+            return
         if not os.path.exists(path):
             self.answer(404, b'{"message": "Not Found"}\n')
             return
         headers = []
         following = os.path.join(scratch, "api", "page-%d" % (page + 1))
         if os.path.exists(os.path.join(scratch, "api", "page-%d.elsewhere" % page)):
-            elsewhere = "localhost:%s" % host.rsplit(":", 1)[1]
-            headers.append(("Link", '<http://%s/other/releases?per_page=100&page=%d>; rel="next"' % (elsewhere, page + 1)))
-        elif os.path.exists(following + ".json") or os.path.exists(following + ".hang") or os.path.exists(following + ".drip"):
+            with open(os.path.join(scratch, "api", "page-%d.elsewhere" % page)) as stated:
+                elsewhere = stated.read().strip().replace("PORT", host.rsplit(":", 1)[1])
+            headers.append(("Link", '<%s>; rel="next"' % elsewhere))
+        elif os.path.exists(following + ".json") or os.path.exists(following + ".hang") or os.path.exists(following + ".drip") or os.path.exists(following + ".stall"):
             headers.append(
                 ("Link", '<http://%s/repositories/1327498871/releases?per_page=100&page=%d>; rel="next"' % (host, page + 1))
             )
@@ -340,6 +358,9 @@ elif scenario == "second-page-silent":
 elif scenario == "second-page-slow":
     slow = second
     second = "drip"
+elif scenario == "second-page-stalls":
+    slow = second
+    second = "stall"
 elif scenario == "pre-release":
     candidate = engine("v0.19.0-rc.1", ["x86_64-unknown-linux-gnu"])
     candidate["prerelease"] = True
@@ -355,8 +376,8 @@ with open(os.path.join(api, "page-1.json"), "w") as out:
     json.dump(first, out)
 if second == "hang":
     open(os.path.join(api, "page-2.hang"), "w").close()
-elif second == "drip":
-    with open(os.path.join(api, "page-2.drip"), "w") as out:
+elif second in ("drip", "stall"):
+    with open(os.path.join(api, "page-2." + second), "w") as out:
         json.dump(slow, out)
 elif second is not None:
     with open(os.path.join(api, "page-2.json"), "w") as out:
@@ -592,6 +613,17 @@ spent=$(( $(date +%s) - start ))
 judge 'and one try of that page ends at the time of one try' 1 "$status" 'after 4 tries (the answer did not end in time)' "$out"
 judge 'and the page was asked four times' 5 "$(asked)" '' ''
 [ "$spent" -le 12 ]; judge "and the four tries took ${spent}s of four tries of 1s and three waits of 1s" 0 $? '' ''
+# A second page that sends half of its body, one byte 3.5 seconds later and
+# nothing more. The clock is inside its time when that byte arrives, so a
+# limit that is read between two reads alone waits for the socket once more,
+# and ends near 7.5 seconds.
+plant second-page-stalls
+reset
+start=$(date +%s)
+out=$(deadline=4 generate "$scratch/stalled.json"); status=$?
+spent=$(( $(date +%s) - start ))
+judge 'a second page that stops in the middle of its body stops the generator' 1 "$status" 'the deadline passed' "$out"
+[ "$spent" -le 6 ]; judge "and it stops at the deadline and not one wait of the socket later (it took ${spent}s of a 4s deadline)" 0 $? '' ''
 plant empty
 rm -f "$api/page-1.json"
 reset
@@ -603,13 +635,32 @@ out=$(GH_TOKEN=fixture-token HEADWATER_RELEASES_API="http://127.0.0.1:1/api/rele
     python3 "$generator" generate "$scratch/refused.json" 2>&1); status=$?
 judge 'a server that refuses the connection stops the generator after four tries' 1 "$status" 'after 4 tries' "$out"
 
+# The next page is read on the scheme and the host of the list and on no
+# other. `localhost` is this server under another name, so a generator that
+# went there would leave a line in the log of requests.
 plant whole
-: > "$api/page-1.elsewhere"
+echo 'http://localhost:PORT/other/releases?per_page=100&page=2' > "$api/page-1.elsewhere"
 reset
 out=$(generate "$scratch/elsewhere.json"); status=$?
-judge 'a next page on another host stops the generator' 1 "$status" 'another host' "$out"
-judge 'and the token went to no second host' 0 "$(grep -c '^/other/' "$requests")" '' ''
+judge 'a next page on another host stops the generator' 1 "$status" 'another scheme or host (http://localhost:' "$out"
+judge 'and the token went to no second host' 1 "$(asked)" '' ''
 [ ! -e "$scratch/elsewhere.json" ]; judge 'and it writes no file' 0 $? '' ''
+echo 'https://127.0.0.1:PORT/api/releases?per_page=100&page=2' > "$api/page-1.elsewhere"
+reset
+out=$(generate "$scratch/elsewhere.json"); status=$?
+judge 'a next page on another scheme stops the generator' 1 "$status" 'another scheme or host (https://127.0.0.1:' "$out"
+judge 'and it asked once' 1 "$(asked)" '' ''
+echo 'http://127.0.0.1:PORT/other/releases?per_page=100&page=2' > "$api/page-1.elsewhere"
+reset
+out=$(generate "$scratch/elsewhere.json"); status=$?
+judge 'a next page at another path of the same host is read, because the path is the server'"'"'s to state' 0 "$status" '1 engine releases and 1 releases of headwater/standard' "$out"
+judge 'and it asked twice' 2 "$(asked)" '' ''
+printf 'http://[\033[2J/releases?page=2\n' > "$api/page-1.elsewhere"
+reset
+out=$(generate "$scratch/elsewhere.json"); status=$?
+judge 'a next page that is no address stops the generator' 1 "$status" 'another scheme or host (http://[?[2J/releases?page=2)' "$out"
+lacks 'and the line carries no control character of the server' "$(printf '\033')" "$out"
+judge 'and it asked once' 1 "$(asked)" '' ''
 plant whole
 reset
 out=$(GH_TOKEN=fixture-token HEADWATER_RELEASES_API="$base/api/redirect" python3 "$generator" generate "$scratch/redirected.json" 2>&1); status=$?

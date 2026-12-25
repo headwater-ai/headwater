@@ -79,14 +79,20 @@ THE FETCH, AND HOW LONG IT CAN RUN
   This is the one place that does, once for each deploy.
 
   The whole read has one deadline, `HEADWATER_RELEASES_DEADLINE` seconds from
-  its start (300 by default). One try of a page waits at most
-  `HEADWATER_RELEASES_MAX_TIME` seconds for the server (60 by default), and
-  never past the deadline. A page is tried at most four times: a transport
-  failure and HTTP 408, 429, 500, 502, 503 and 504 are tried again after one
-  second, and every other answer is final. A redirect is a final answer too,
-  so the token goes to no second host. A next page at another address than
-  the list stops the build for the same reason. `HEADWATER_RELEASES_API`
-  points the script at another server, for a test.
+  its start (300 by default). One try of a page takes at most
+  `HEADWATER_RELEASES_MAX_TIME` seconds from its request to the last byte of
+  its answer (60 by default), and never goes past the deadline. That limit is
+  on the clock and not on one read of the socket: a server that sends one
+  byte inside each wait would otherwise hold the build for as long as its
+  body lasts. A page is tried at most four times: a transport failure, an
+  answer that does not end in time, and HTTP 408, 429, 500, 502, 503 and 504
+  are tried again after one second, and every other answer is final. A
+  redirect is a final answer too, so the token goes to no second host. A next
+  page on another scheme or host than the list stops the build for the same
+  reason. The path of a next page is the server's to state: GitHub names the
+  repository by number there (`/repositories/<id>/releases`) and not by the
+  path that was asked. `HEADWATER_RELEASES_API` points the script at another
+  server, for a test.
 
 THE CHECK, AND HOW LONG IT CAN RUN
 
@@ -94,9 +100,9 @@ THE CHECK, AND HOW LONG IT CAN RUN
   asks again every five seconds until the index carries the version, for at
   most `--settle` seconds (240 by default). A digest that differs is final at
   once. It reads at most 8 MiB of the index and waits at most
-  `HEADWATER_RELEASES_MAX_TIME` seconds for each answer, because the cost of
-  a document from a location is otherwise the location's to set. It sends no
-  credential.
+  `HEADWATER_RELEASES_MAX_TIME` seconds for each answer, to its last byte,
+  because the cost of a document from a location is otherwise the location's
+  to set. It sends no credential.
 
   For the engine, the caller names a directory, and each file there named
   `headwater-v<version>-<target>.tar.gz.sha256` or `.zip.sha256` states one
@@ -112,8 +118,10 @@ import json
 import os
 import re
 import sys
+import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 API = "https://api.github.com/repos/headwater-ai/headwater/releases"
@@ -276,10 +284,10 @@ def number(name, default):
         raise Stop("%s is not a number of seconds" % name)
 
 
-def read_body(url, headers, timeout, limit, stop_at):
-    """One request. Returns (status, body, Link header). A transport failure
-    raises OSError. The body is read in pieces, so that neither a slow server
-    nor a large document sets what this costs."""
+def request_once(url, headers, timeout, limit, stop_at):
+    """One request, in the thread that `read_body` starts. `read1` returns
+    after one read of the socket, so the clock is read between two reads and
+    this thread ends soon after its time when the server still sends."""
     request = urllib.request.Request(url, headers=headers)
     try:
         answer = OPENER.open(request, timeout=timeout)
@@ -291,7 +299,7 @@ def read_body(url, headers, timeout, limit, stop_at):
         while True:
             if time.monotonic() > stop_at:
                 raise TimeoutError("the answer did not end in time")
-            piece = answer.read(65536)
+            piece = answer.read1(65536)
             if not piece:
                 return answer.status, b"".join(pieces), answer.headers.get("Link")
             pieces.append(piece)
@@ -300,12 +308,59 @@ def read_body(url, headers, timeout, limit, stop_at):
                 raise Stop("%s answered with more than %d bytes" % (url, limit))
 
 
+def read_body(url, headers, timeout, limit, stop_at):
+    """One request. Returns (status, body, Link header). A transport failure
+    raises OSError, and so does an answer whose last byte has not arrived
+    `timeout` seconds after the request, or at `stop_at`.
+
+    The timeout of a socket restarts at each read, so it bounds the silence
+    of a server and not the length of its answer. The request therefore runs
+    in a thread, and this function waits for the thread no longer than the
+    time it was given. A thread that it leaves is a daemon: it ends at its
+    own reading of the clock or at the socket's timeout, and it never holds
+    the exit of the script."""
+    ends_at = min(stop_at, time.monotonic() + timeout)
+    result = []
+
+    def work():
+        try:
+            result.append((True, request_once(url, headers, timeout, limit, ends_at)))
+        except BaseException as error:
+            result.append((False, error))
+
+    worker = threading.Thread(target=work, daemon=True)
+    worker.start()
+    worker.join(max(0.0, ends_at - time.monotonic()))
+    if not result:
+        raise TimeoutError("the answer did not end in time")
+    ended, value = result[0]
+    if not ended:
+        raise value
+    return value
+
+
 def next_page(link):
     for part in (link or "").split(","):
         found = re.fullmatch(r'\s*<([^>]*)>\s*;.*\brel="next".*', part)
         if found:
             return found.group(1)
     return None
+
+
+def origin(url):
+    """The scheme and the host of a URL with its port, as written, or None
+    for text that is no URL. The token goes to one origin."""
+    try:
+        parts = urllib.parse.urlsplit(url)
+    except ValueError:
+        return None
+    return parts.scheme, parts.netloc
+
+
+def shown(text):
+    """Text from a server, for a message: printable ASCII, and no more than
+    200 characters of it."""
+    return "".join(c if " " <= c <= "~" else "?" for c in text[:200])
 
 
 def fetch(api, token, deadline, max_time):
@@ -352,8 +407,8 @@ def fetch(api, token, deadline, max_time):
         url = next_page(link)
         if url is None:
             return releases
-        if not url.startswith(api + "?"):
-            raise Stop("page %d of the list of releases names a next page at another address" % page)
+        if origin(url) != origin(api):
+            raise Stop("page %d of the list of releases names a next page on another scheme or host (%s)" % (page, shown(url)))
     raise Stop("the list of releases has more than %d pages" % PAGES)
 
 
