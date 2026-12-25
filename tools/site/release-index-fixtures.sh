@@ -109,7 +109,11 @@ STUB
 # one. `api/page-N.stall` makes page N answer half of its body, one byte 3.5
 # seconds later, and nothing after it. `api/page-N.elsewhere` holds the
 # address that the `Link` header of page N names, with `PORT` for the port of
-# this server, and `/other/releases` answers an empty list. `api/flaky`
+# this server and `OTHER` for a second port that this server listens on,
+# and `/other/releases` answers an empty list. A page after the first that
+# names a next page names the page before it first, as GitHub does.
+# `api/delay` holds a number of seconds, and each page of the list waits that
+# long before it answers. `api/flaky`
 # holds a number, and that many requests answer 503 first. `/api/redirect`
 # answers 302 to
 # `/api/releases`. `/releases.json` answers `live/releases.json`, and
@@ -119,10 +123,12 @@ cat > "$scratch/server.py" <<'PY'
 import http.server
 import os
 import sys
+import threading
 import time
 import urllib.parse
 
 scratch = sys.argv[1]
+ports = []
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -130,12 +136,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
         pass
 
     def answer(self, status, body, headers=()):
-        self.send_response(status)
-        for name, value in headers:
-            self.send_header(name, value)
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+        # A caller that stopped waiting has closed the connection.
+        try:
+            self.send_response(status)
+            for name, value in headers:
+                self.send_header(name, value)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        except OSError:
+            pass
 
     def drip(self, body):
         self.send_response(200)
@@ -191,6 +201,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         query = urllib.parse.parse_qs(parts.query)
         page = int(query.get("page", ["1"])[0])
+        delay = os.path.join(scratch, "api", "delay")
+        if os.path.exists(delay):
+            with open(delay) as stated:
+                time.sleep(float(stated.read()))
         if os.path.exists(os.path.join(scratch, "api", "page-%d.hang" % page)):
             time.sleep(60)
             return
@@ -220,12 +234,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         following = os.path.join(scratch, "api", "page-%d" % (page + 1))
         if os.path.exists(os.path.join(scratch, "api", "page-%d.elsewhere" % page)):
             with open(os.path.join(scratch, "api", "page-%d.elsewhere" % page)) as stated:
-                elsewhere = stated.read().strip().replace("PORT", host.rsplit(":", 1)[1])
+                elsewhere = stated.read().strip().replace("OTHER", str(ports[1])).replace("PORT", host.rsplit(":", 1)[1])
             headers.append(("Link", '<%s>; rel="next"' % elsewhere))
         elif os.path.exists(following + ".json") or os.path.exists(following + ".hang") or os.path.exists(following + ".drip") or os.path.exists(following + ".stall"):
-            headers.append(
-                ("Link", '<http://%s/repositories/1327498871/releases?per_page=100&page=%d>; rel="next"' % (host, page + 1))
-            )
+            numbered = "<http://%s/repositories/1327498871/releases?per_page=100&page=%%d>" % host
+            before = numbered % (page - 1) + '; rel="prev", ' if page > 1 else ""
+            headers.append(("Link", before + numbered % (page + 1) + '; rel="next"'))
         with open(path, "rb") as source:
             if os.path.exists(os.path.join(scratch, "api", "page-%d.drip" % page)):
                 self.drip(source.read())
@@ -235,6 +249,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
 server.daemon_threads = True
+other = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+other.daemon_threads = True
+ports.extend([server.server_address[1], other.server_address[1]])
+threading.Thread(target=other.serve_forever, daemon=True).start()
 with open(os.path.join(scratch, "port.tmp"), "w") as port:
     port.write(str(server.server_address[1]))
 os.replace(os.path.join(scratch, "port.tmp"), os.path.join(scratch, "port"))
@@ -243,7 +261,8 @@ PY
 
 # The list of releases, in the shape `GET /repos/<owner>/<repo>/releases`
 # answers. `plant <scenario>` writes it as `api/page-1.json` and
-# `api/page-2.json`, and `all.json` beside them holds both pages joined, for
+# `api/page-2.json`, and `three-pages` writes `api/page-3.json` too.
+# `all.json` beside them holds the pages joined, for
 # the rows that run the fold alone. Each digest is the SHA-256 of the name of
 # its asset, so every one is different and a row can state it.
 cat > "$scratch/plant.py" <<'PY'
@@ -313,6 +332,7 @@ other = {
 }
 first = [engine("v0.18.0", six), package("5.12.2"), draft, other]
 second = [engine("v0.1.0", ["x86_64-unknown-linux-gnu"]), package("5.6.1")]
+third = None
 
 if scenario == "whole":
     pass
@@ -368,6 +388,8 @@ elif scenario == "pre-release":
     candidate = engine("v0.19.0-rc.1", ["x86_64-unknown-linux-gnu"])
     candidate["prerelease"] = True
     second.append(candidate)
+elif scenario == "three-pages":
+    third = [engine("v0.0.9", ["x86_64-unknown-linux-gnu"])]
 elif scenario == "crlf-notes":
     second[1]["body"] = "release.digest: sha256:%s\r\n\r\nPass this value to `headwater taxonomy vendor`.\r\n" % sha("release 5.6.1")
 else:
@@ -385,8 +407,11 @@ elif second in ("drip", "stall"):
 elif second is not None:
     with open(os.path.join(api, "page-2.json"), "w") as out:
         json.dump(second, out)
+    if third is not None:
+        with open(os.path.join(api, "page-3.json"), "w") as out:
+            json.dump(third, out)
     with open(os.path.join(api, "all.json"), "w") as out:
-        json.dump(first + second, out)
+        json.dump(first + second + (third or []), out)
 else:
     with open(os.path.join(api, "all.json"), "w") as out:
         json.dump(first, out)
@@ -664,6 +689,43 @@ out=$(generate "$scratch/elsewhere.json"); status=$?
 judge 'a next page that is no address stops the generator' 1 "$status" 'another scheme or host (http://[?[2J/releases?page=2)' "$out"
 lacks 'and the line carries no control character of the server' "$(printf '\033')" "$out"
 judge 'and it asked once' 1 "$(asked)" '' ''
+# An address that opens with the address of the list and names another host
+# after an `@`. A comparison of the first characters reads it as the same
+# host, and the token would go to `other.test`.
+echo 'http://127.0.0.1:PORT@other.test/p2' > "$api/page-1.elsewhere"
+reset
+out=$(generate "$scratch/after-at.json"); status=$?
+judge 'a next page that names another host after the address of the list stops the generator' 1 "$status" 'another scheme or host (http://127.0.0.1:' "$out"
+judge 'and it asked once' 1 "$(asked)" '' ''
+[ ! -e "$scratch/after-at.json" ]; judge 'and it writes no file' 0 $? '' ''
+# The same host on another port is another server. This one listens there
+# and would answer page 2, so a generator that went there asks twice.
+echo 'http://127.0.0.1:OTHER/api/releases?per_page=100&page=2' > "$api/page-1.elsewhere"
+reset
+out=$(generate "$scratch/other-port.json"); status=$?
+judge 'a next page on another port of the same host stops the generator' 1 "$status" 'another scheme or host (http://127.0.0.1:' "$out"
+judge 'and the token went to no second port' 1 "$(asked)" '' ''
+[ ! -e "$scratch/other-port.json" ]; judge 'and it writes no file' 0 $? '' ''
+# Three pages. The second names the page before it and then the next one, so
+# a generator that reads the first part of the header alone stops at two.
+plant three-pages
+reset
+out=$(generate "$scratch/three.json"); status=$?
+judge 'a middle page that names the page before it first is followed to the next one' 0 "$status" '3 engine releases and 2 releases of headwater/standard' "$out"
+judge 'and the list took three requests' 3 "$(asked)" '' ''
+answer=$("$engine" releases --index "$scratch/three.json" 2>&1); status=$?
+judge 'and the release of the third page is in the index' 0 "$status" '"version": "0.0.9"' "$answer"
+# The deadline is one for the whole list. Each page answers after 1.5
+# seconds, which is inside the time of one try, and the third would end at
+# 4.5 seconds of a deadline of 4.
+echo 1.5 > "$api/delay"
+reset
+out=$(deadline=4 generate "$scratch/late.json"); status=$?
+judge 'three pages that each answer in time and together pass the deadline stop the generator' 1 "$status" 'the deadline passed' "$out"
+[ ! -e "$scratch/late.json" ]; judge 'and it writes no file' 0 $? '' ''
+reset
+out=$(generate "$scratch/late.json"); status=$?
+judge 'and the same three slow pages are read inside a deadline of 30 seconds' 0 "$status" '3 engine releases' "$out"
 plant whole
 reset
 out=$(GH_TOKEN=fixture-token HEADWATER_RELEASES_API="$base/api/redirect" python3 "$generator" generate "$scratch/redirected.json" 2>&1); status=$?
@@ -749,12 +811,31 @@ out=$(check --settle 2 "$location" package headwater/other 5.12.2 "sha256:$(sha 
 judge 'a package the index lacks fails the check' 1 "$status" 'no release 5.12.2 of headwater/other' "$out"
 out=$(check "$location" package headwater/standard 5.12.2 "sha256:$(sha 'another digest')"); status=$?
 judge 'a package digest that differs fails the check' 1 "$status" 'and this release states' "$out"
+# The index lists 15.12.2 and not 5.12.2, with the digest that the caller
+# states. A version is the whole of its text.
+sed 's/"version": "5\.12\.2"/"version": "15.12.2"/' "$scratch/whole.json" > "$live/releases.json"
+judge 'the planted index lists 15.12.2 once' 1 "$(grep -c '"version": "15.12.2"' "$live/releases.json")" '' ''
+judge 'and it lists no 5.12.2' 0 "$(grep -c '"version": "5.12.2"' "$live/releases.json")" '' ''
+out=$(check --settle 2 "$location" package headwater/standard 5.12.2 "sha256:$(sha 'release 5.12.2')"); status=$?
+judge 'a version that is a part of a listed version is not that version' 1 "$status" 'no release 5.12.2 of headwater/standard' "$out"
+out=$(check "$location" package headwater/standard 15.12.2 "sha256:$(sha 'release 5.12.2')"); status=$?
+judge 'and the version that the index lists passes the check' 0 "$status" '15.12.2' "$out"
+cp "$scratch/whole.json" "$live/releases.json"
 
 name=headwater-v0.18.0-aarch64-apple-darwin.tar.gz
 echo "$(sha 'another archive')  $name" > "$sums/$name.sha256"
 out=$(check "$location" engine 0.18.0 "$sums"); status=$?
 judge 'one digest that differs fails the check' 1 "$status" 'aarch64-apple-darwin' "$out"
 judge 'and the line states both digests' 1 "$status" "$(sha 'another archive')" "$out"
+# A digest that is the digest of the index but for its last character.
+near=$(sha "$name")
+case $near in
+    *0) near="${near%?}1" ;;
+    *) near="${near%?}0" ;;
+esac
+echo "$near  $name" > "$sums/$name.sha256"
+out=$(check "$location" engine 0.18.0 "$sums"); status=$?
+judge 'a digest that differs in its last character alone fails the check' 1 "$status" "this release built $near" "$out"
 echo "$(sha "$name")  $name" > "$sums/$name.sha256"
 mv "$sums/$name.sha256" "$scratch/held.sha256"
 out=$(check "$location" engine 0.18.0 "$sums"); status=$?
