@@ -53,7 +53,7 @@ The global `--help` and `--version` flags are answered before this command runs.
 
 - An extra argument, an unknown option, and an option value that the parser refuses, such as the one of `--now`. `[not shown]` replaces the text, and the rest of the refusal stays. An ordinary word is named, as in `check docs`.
 - A first or second word that is not a verb. `[not shown]` replaces the word.
-- An absent `--root`. A verb refuses it before it runs. A root that something is at is named in full, and so is an absent one that opens with `./`. These verbs do not refuse one, because they read no root or answer without it: `hook`, `help`, `completions`, `releases`, `json`, `derived` and `merge-driver`. None of them prints the root.
+- An absent `--root`. A verb refuses it before it runs. A root that something is at is named in full, and so is an absent one that opens with `./`. These verbs do not refuse one, because they read no root: `hook`, `help`, `completions`, `releases`, `json` and `merge-driver`. None of them prints the root.
 
 The rule of this section does not reach an operand or an option value that the parser accepts and the verb then refuses. The verb prints that value, unless the page of the verb says that it does not. For example, `explain`, `import`, `sweep report`, `probe record`, `json field` and `gate --read-set` name what they do not find. `export --format` and `probe plan --arm` name a value that is not in their set. `route` prints its task.
 

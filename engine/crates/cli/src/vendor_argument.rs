@@ -6,8 +6,8 @@
 //! it reads the text of the argument. [`not_shown`] is about each verb that
 //! reads a path where a person can paste an address, which are `taxonomy
 //! vendor`, `taxonomy diff`, `taxonomy migrate`, `taxonomy publish`,
-//! `releases --index` and, for `--root`, each verb but the few that answer
-//! without one. It also reads the disk, because the disk is what tells a real path from an
+//! `releases --index` and, for `--root`, each verb but the few that read
+//! none. It also reads the disk, because the disk is what tells a real path from an
 //! address with a mistyped scheme: a real path has something at it.
 //!
 //! `vendor` takes a directory or an `https://` location. An argument with
@@ -210,25 +210,23 @@ pub fn refused_by_the_parser(error: &clap::Error) -> String {
 /// The refusal of `--root` or of a flag of `taxonomy publish` that can be a
 /// signed address, decided before the verb reads or removes anything.
 ///
-/// A verb that answers without a root does not refuse one, and none of them
-/// prints it. `hook` is the reason that this is a list: a hook that fails stops
-/// a session. `derived` reads the root, and over an absent one it reports no
-/// artifact and exits 0. A new verb is not on the list, so its root is guarded
-/// until somebody puts it here.
+/// A verb that reads no root does not refuse one. `hook` is the reason that
+/// this is a list: a hook that fails stops a session. A new verb is not on the
+/// list, so its root is guarded until somebody puts it here. `derived` is not
+/// on it: it asks git about the root, and the error of git names the root.
 #[must_use]
 pub fn before_the_verb(root: &Path, verb: &Verb) -> Option<String> {
-    let answers_without_a_root = matches!(
+    let reads_no_root = matches!(
         verb,
         Verb::Hook { .. }
             | Verb::Help { .. }
             | Verb::Completions { .. }
             | Verb::Releases(_)
             | Verb::Json { .. }
-            | Verb::Derived {}
             | Verb::MergeDriver { .. }
             | Verb::Other(_)
     );
-    if !answers_without_a_root {
+    if !reads_no_root {
         if let Some(why) = not_shown(root, "`--root` takes the path of a repository") {
             return Some(why);
         }
