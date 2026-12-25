@@ -1975,7 +1975,14 @@ pub fn publish_recipe(
         None => find(root, &recipe.from.package)?.0,
     };
     let (manifest, recipe) = crate::assembly::pinned(root, &directory, recipe)?;
-    publish_assembly_at(root, &directory, &manifest, Recipe::Held(recipe), out, gate)
+    publish_assembly_at(
+        root,
+        &directory,
+        &manifest,
+        Recipe::Held(Box::new(recipe)),
+        out,
+        gate,
+    )
 }
 
 /// The recipe a flattened publish reads: a name under the package's own
@@ -1983,7 +1990,7 @@ pub fn publish_recipe(
 /// the package by digest.
 enum Recipe<'a> {
     Named(&'a str),
-    Held(crate::assembly::Assembly),
+    Held(Box<crate::assembly::Assembly>),
 }
 
 /// Write the flattened artifact a named assembly derives from a source
@@ -2140,7 +2147,7 @@ fn publish_assembly_at(
     // digest pin runs before any read of upstream, this bundle check included.
     let recipe = match recipe {
         Recipe::Named(name) => crate::assembly::read(root, directory, manifest, name)?,
-        Recipe::Held(recipe) => recipe,
+        Recipe::Held(recipe) => *recipe,
     };
     // The recipe's version is the one the flattened artifact ships.
     orderable(&display(root, &recipe.at), &recipe.version)?;
