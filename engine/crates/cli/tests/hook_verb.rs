@@ -2423,6 +2423,8 @@ fn before_a_tool(root: &Path, moment: &str, payload: &str) -> String {
 /// runs in the linked work tree, so the first `read` or `touch` there records
 /// the base, and the review names the file. Each moment has a session of its
 /// own, because the first one that records hides a second one that does not.
+/// Each entry starts in the main work tree, as a harness starts it, so the
+/// `cwd` of the payload alone names the linked one.
 #[test]
 fn a_work_tree_that_the_session_enters_after_its_prompt_has_a_base() {
     let scratch = a_committed_adopter("review-entered");
@@ -2462,7 +2464,7 @@ fn a_work_tree_that_the_session_enters_after_its_prompt_has_a_base() {
         let payload = tool_payload(linked, "PreToolUse", tool, &session, path);
         let entered = format!("{}\n", head_of(linked));
 
-        before_a_tool(linked, moment, &payload);
+        before_a_tool(root, moment, &payload);
         assert_eq!(
             std::fs::read_to_string(&record).ok(),
             Some(entered.clone()),
@@ -2478,7 +2480,7 @@ fn a_work_tree_that_the_session_enters_after_its_prompt_has_a_base() {
         std::fs::write(linked.join("lib/a.rs"), format!("fn a() {{ {at} }}\n")).expect("writes");
         commit(linked);
         // A later call of the same moment does not move the base.
-        before_a_tool(linked, moment, &payload);
+        before_a_tool(root, moment, &payload);
         assert_eq!(
             std::fs::read_to_string(&record).expect("reads"),
             entered,
@@ -2486,7 +2488,8 @@ fn a_work_tree_that_the_session_enters_after_its_prompt_has_a_base() {
         );
         // One line: `lib/b.rs`, which changed between the two work trees, is
         // no change of this session.
-        let out = advisory(&review(linked, &session, false), false);
+        let stop = stop_payload(linked, &session, false);
+        let out = advisory(&review_of(root, &stop, false), false);
         assert!(
             out.contains("lib/a.rs — docs/answers/wild.md"),
             "{label}: {out}"
