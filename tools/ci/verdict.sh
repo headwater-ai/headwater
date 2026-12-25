@@ -3,13 +3,14 @@
 #
 # The verdict of the required check `headwater check (advisory)` (#2680).
 #
-#     NEEDS='<toJSON(needs)>' sh tools/ci/verdict.sh <job>...
+#     NEEDS='<one object>' sh tools/ci/verdict.sh <job>...
 #
 # The steps of that check run in more than one job of
 # `.github/workflows/ci.yml`, and the ruleset requires one name. The job that
-# carries the name runs this script and nothing else. It reads `NEEDS`, which
-# the workflow sets to `${{ toJSON(needs) }}`: one object, with one member for
-# each job the verdict job needs, and each member holds a `result`. Each
+# carries the name runs `tools/ci/verdict-wait.sh`, which waits for the jobs
+# and then runs this script. It reads `NEEDS`, which the wait sets: one
+# object, with one member for each named job that completed, and each member
+# holds a `result`. The shape is that of `${{ toJSON(needs) }}`. Each
 # argument is the key of a job that holds a step of the check.
 #
 # It exits 0 only when all of these hold:
@@ -23,17 +24,18 @@
 # value. A skipped job is red because GitHub reads a skipped required check
 # as a success, so a verdict that passed one would pass a job that ran no
 # step (HW-PD-0037). A job that is named and has no member is red because the
-# verdict job then did not wait for it: somebody took it out of `needs`, and
-# its steps can fail under a green check.
+# wait then stopped before that job completed: another job was red, the limit
+# passed, or the reads failed. Its steps can still fail, and the check must
+# not be green over them.
 #
 # A `NEEDS` that is unset, empty, not JSON, not an object or an object with no
 # member is red too, because a verdict that cannot read its jobs must not be
 # green. So is a run with no `python3`: the shell then exits 127.
 #
 # It prints one line for each job, and one last line that says what it
-# decided. It writes no file. Which jobs the verdict job must need is not
-# decided here: `tools/ci/merge-gate-fixtures.sh` holds that against the
-# workflow, and it holds the arguments of this script against the same list.
+# decided. It writes no file. Which jobs the verdict job must wait for is not
+# decided here: `tools/ci/merge-gate-fixtures.sh` holds the arguments of the
+# wait against the jobs of the workflow that have steps.
 # `tools/ci/verdict-fixtures.sh` holds each sentence above.
 
 exec python3 -c '

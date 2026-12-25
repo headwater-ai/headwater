@@ -1,8 +1,9 @@
 #!/bin/sh
 # SPDX-License-Identifier: Apache-2.0
 #
-# What holds `tools/ci/verdict.sh`, the one step of the job that carries the
-# required check name `headwater check (advisory)` (#2680).
+# What holds `tools/ci/verdict.sh` and `tools/ci/verdict-wait.sh`, the two
+# scripts of the job that carries the required check name
+# `headwater check (advisory)` (#2680).
 #
 #     sh tools/ci/verdict-fixtures.sh
 #
