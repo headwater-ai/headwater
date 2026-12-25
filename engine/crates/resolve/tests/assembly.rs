@@ -245,6 +245,29 @@ fn a_contents_key_that_names_the_manifest_carries_no_asset_over_the_generated_on
     }
 }
 
+/// The manifest is a file, so a key whose reader lists a directory is refused
+/// for its kind, and the arm for the manifest does not run ahead of that check.
+#[test]
+fn a_directory_valued_key_that_names_the_manifest_is_refused_for_its_kind() {
+    let scratch = Scratch::new("manifest-as-doctrine");
+    publisher(&scratch);
+    scratch.write(
+        ".headwater/packages/acme-fixture/package.yml",
+        &PACKAGE.replace("doctrine: doctrine", "doctrine: package.yml"),
+    );
+    let directory = scratch.package();
+    let manifest = package::manifest_at(&directory).expect("the manifest reads");
+    let recipe =
+        assembly::read(&scratch.0, &directory, &manifest, "starter").expect("the recipe reads");
+    let refused = flatten::materialize(&scratch.0, &directory, &manifest, &recipe)
+        .expect_err("a file is not a directory of doctrine");
+    let message = format!("{refused:?}");
+    assert!(
+        message.contains("`contents.doctrine` path `package.yml` is a file"),
+        "{message}"
+    );
+}
+
 #[test]
 fn equivalence_refuses_a_flattened_taxonomy_with_a_changed_declaration() {
     let scratch = Scratch::new("equivalence");
