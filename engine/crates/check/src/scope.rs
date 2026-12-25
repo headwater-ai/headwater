@@ -684,6 +684,19 @@ pub trait DocumentCheck {
     }
 
     fn evaluate(&self, view: &DocumentView<'_>) -> Outcome;
+
+    /// Why this rule cannot read all that the taxonomy asks of it over this
+    /// kind, where [`DocumentCheck::evaluate`] still decides the rest. It
+    /// reads the taxonomy and never the document.
+    ///
+    /// The answer becomes a skipped instance beside the verdict, because an
+    /// outcome is a verdict or a skip and never both (#2666). A rule that can
+    /// decide nothing returns [`Outcome::Skipped`] from `evaluate` and `None`
+    /// here, or the document would carry one reason two times.
+    fn unread(&self, kind: &str) -> Option<String> {
+        let _ = kind;
+        None
+    }
 }
 
 /// What one edge-scoped instance is created over.
@@ -2366,6 +2379,18 @@ pub fn over_documents<C: DocumentCheck>(
             || check.evaluate(&view),
         );
         instances.push(Instance::of(C::RULE, Grain::Document, reads, outcome));
+        // Beside the verdict and never through [`Cache::outcome`]: the key
+        // would be the key of the verdict above, so a warm run would serve its
+        // findings a second time in place of this reason (#2666).
+        if let Some(why) = check.unread(kind) {
+            cache.undecided();
+            instances.push(Instance::skipped(
+                C::RULE,
+                Grain::Document,
+                vec![Input::new(&row.path, row.digest.as_deref())],
+                &why,
+            ));
+        }
         // The prior version of the same document, where a control spares
         // `existing` for this rule and the change carries a version that
         // parsed. Never keyed, so it runs on a warm cache too (#2103).

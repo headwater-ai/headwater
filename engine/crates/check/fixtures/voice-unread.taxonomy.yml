@@ -1,0 +1,57 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# The taxonomy the voice-unread tree is checked against. Three kinds bind three
+# voice regimes, and the regimes differ only in how much of `forbid` this engine
+# can read: some of it, none of it, and all of it (#2666).
+#
+# `partial` writes an unread name on each side of the one it can read, so a
+# reader that stops at the first name it meets, in either direction, is wrong.
+
+facets:
+  summary:
+    role: scent
+    required: true
+    volatility: mutable
+
+identifier_schemes:
+  page_id: {pattern: "PAGE-{namespace}-{slug}", namespace: FIX, allocation: minted-once}
+
+regimes:
+  voice:
+    partial: {forbid: [hedging, future_intent, weasel]}
+    foreign: {forbid: [hedging, weasel]}
+    native: {forbid: [future_intent]}
+
+kinds:
+  mixed_page:
+    purpose: hold_prose
+    identifier: {scheme: page_id}
+    voice: partial
+    facets: {require: [summary]}
+  unread_page:
+    purpose: hold_prose
+    identifier: {scheme: page_id}
+    voice: foreign
+    facets: {require: [summary]}
+  known_page:
+    purpose: hold_prose
+    identifier: {scheme: page_id}
+    voice: native
+    facets: {require: [summary]}
+
+purposes:
+  hold_prose: {intent: carry sentences for a voice regime to read}
+
+shelves:
+  mixed:
+    path: voice-unread/mixed/**
+    homogeneous: true
+    kind: mixed_page
+  unread:
+    path: voice-unread/unread/**
+    homogeneous: true
+    kind: unread_page
+  known:
+    path: voice-unread/known/**
+    homogeneous: true
+    kind: known_page
