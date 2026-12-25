@@ -554,6 +554,8 @@ for job in holders:
     j = jobs[job]
     if not isinstance(j.get("name"), str) or "${{" in j["name"]:
         print("the name of the job `" + job + "` is not a literal (HW-PD-0015)")
+    if "strategy" in j:
+        print("the job `" + job + "` carries `strategy`, so the jobs of the run that it makes are not named `" + str(j.get("name")) + "`, and the wait never finds that name")
     if job == "build":
         if j.get("if") != JOB_IF:
             print("the job-level condition of `build` changed, and a job that skips runs no step")
@@ -594,6 +596,18 @@ if "needs" in v:
     print("the job `verdict` carries `needs`, so it has no check run until those jobs end, and until then a merge reads the skipped check of the pull_request run")
 if v.get("runs-on") != "ubuntu-latest":
     print("the job `verdict` does not run on the literal `ubuntu-latest`")
+# A `shell` or a variable that the verdict step does not carry itself reaches
+# it from the job and from the workflow, so neither level sets one.
+if "defaults" in doc:
+    print("ci.yml carries `defaults` at the level of the workflow, so a default `shell` can discard the status of the verdict step")
+if "defaults" in v:
+    print("the job `verdict` carries `defaults`, so a default `shell` can discard the status of its step")
+if "env" in v:
+    print("the job `verdict` carries `env`, so its step reads a variable that the `env` of the step does not show")
+top_env = doc.get("env") if isinstance(doc.get("env"), dict) else {}
+for key in top_env:
+    if str(key).startswith("VERDICT_"):
+        print("the `env` of the workflow sets `" + str(key) + "`, which the wait reads, so the verdict step reads the jobs from another place or with other bounds")
 perms = v.get("permissions")
 if not isinstance(perms, dict) or perms.get("actions") != "read":
     print("the job `verdict` does not have the permission `actions: read`, so its step cannot read the jobs of the run")
