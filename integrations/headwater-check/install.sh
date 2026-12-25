@@ -8,7 +8,15 @@
 # this one script, after `resolve-version.sh`, so the two actions install the
 # engine the same way and a fix to one reaches both.
 #
-# Usage: TAG=<v-tag> STAGE=<dir> sh install.sh
+# `$SHA256` is optional. It is the digest that the release index states for the
+# archive, and `resolve-version.sh` writes it when it read the index. The
+# archive must then match it as well as the `.sha256` beside it (#1607). It is
+# the digest of the x86_64-unknown-linux-gnu archive, so with another platform
+# it is a refusal and never a check that is skipped. The address of the archive
+# is built from the tag and not read from the index: `resolve-version.sh` says
+# why.
+#
+# Usage: TAG=<v-tag> STAGE=<dir> [SHA256=<digest>] sh install.sh
 set -eu
 
 tag=${TAG:?set TAG to a release tag, as resolve-version.sh writes it}
@@ -28,15 +36,25 @@ case "$(uname -s) $(uname -m)" in
         ;;
 esac
 
+if [ -n "${SHA256:-}" ] && [ "$target" != x86_64-unknown-linux-gnu ]; then
+    echo "::error::SHA256 is the digest of the x86_64-unknown-linux-gnu archive, and this platform takes $target, so nothing is installed." >&2
+    exit 1
+fi
+
 asset="headwater-${tag}-${target}.tar.gz"
 base="https://github.com/headwater-ai/headwater/releases/download/${tag}"
 mkdir -p "$stage"
 curl -fsSL -o "$stage/$asset" "$base/$asset"
 curl -fsSL -o "$stage/$asset.sha256" "$base/$asset.sha256"
 if command -v sha256sum >/dev/null 2>&1; then
-    ( cd "$stage" && sha256sum -c "$asset.sha256" )
+    hash="sha256sum"
 else
-    ( cd "$stage" && shasum -a 256 -c "$asset.sha256" )
+    hash="shasum -a 256"
+fi
+( cd "$stage" && $hash -c "$asset.sha256" )
+if [ -n "${SHA256:-}" ] && [ "$($hash <"$stage/$asset" | cut -d' ' -f1)" != "$SHA256" ]; then
+    echo "::error::$asset does not match the digest that the release index states for it, so nothing is installed. Pin 'version' to a tag, which needs no index." >&2
+    exit 1
 fi
 tar -xzf "$stage/$asset" -C "$stage" headwater
 chmod +x "$stage/headwater"

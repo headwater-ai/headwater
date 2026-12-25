@@ -24,9 +24,10 @@
 # release that range admits. It looks for that file in the current directory
 # and in each directory above it, and the first one it finds decides. When the
 # default release is in the range, it installs the default. When it is not, it
-# reads the release list from the GitHub API and installs the newest release
+# reads the release index of headwater.tools and installs the newest release
 # in the range that has an archive for this machine, and it refuses when there
-# is none. It says which file chose the version. A release named in
+# is none. That archive must also match the digest that the index states. It
+# says which file chose the version. A release named in
 # HEADWATER_VERSION is installed as named, with one line when it is outside the
 # range.
 #
@@ -80,6 +81,8 @@ main() {
     trap 'rm -rf "$work"' EXIT
     trap 'exit 1' HUP INT TERM
 
+    # The digest that the release index states, when the index chose the version.
+    index_digest=""
     declaration=$(find_declaration)
     range=""
     if [ -n "$declaration" ]; then
@@ -111,9 +114,9 @@ main() {
     curl -fsSL -o "$work/$archive.sha256" "$url.sha256"
 
     if command -v sha256sum >/dev/null 2>&1; then
-        (cd "$work" && sha256sum -c "$archive.sha256" >/dev/null) || refuse_checksum
+        check_archive sha256sum
     elif command -v shasum >/dev/null 2>&1; then
-        (cd "$work" && shasum -a 256 -c "$archive.sha256" >/dev/null) || refuse_checksum
+        check_archive shasum -a 256
     else
         say "neither sha256sum nor shasum is installed, so the archive is not checked."
     fi
@@ -142,6 +145,16 @@ fetch() {
     url="https://github.com/headwater-ai/headwater/releases/download/$version/$archive"
     say "downloading headwater $version for $target"
     curl -fsSL -o "$work/$archive" "$url"
+}
+
+# check_archive COMMAND...: hold the archive to the checksum published beside it
+# and, when the release index chose the version, to the digest it states.
+check_archive() {
+    (cd "$work" && "$@" -c "$archive.sha256" >/dev/null) || refuse_checksum
+    if [ -n "$index_digest" ] && [ "$("$@" <"$work/$archive" | cut -d' ' -f1)" != "$index_digest" ]; then
+        say "the archive does not match the digest that the release index at $index states, so nothing was installed."
+        exit 1
+    fi
 }
 
 refuse_download() {
@@ -336,41 +349,240 @@ readable() {
     HW_EVERY=1 satisfies "$1" 0
 }
 
-# Install the release with the highest version that the range admits and that
-# has an archive for this machine. The GitHub API lists releases by publish
-# date, so a patch release of an older line can come before a newer line, and
-# the tags are sorted by version before the first fetch (#1756).
-install_from_range() {
-    api="https://api.github.com/repos/headwater-ai/headwater/releases?per_page=100"
-    if ! curl -fsSL -H "Accept: application/vnd.github+json" -o "$work/releases.json" "$api"; then
-        say "$declaration asks for engine \"$range\", which the default $version is outside, and the release list at $api could not be read."
-        say "Name a release in the range with HEADWATER_VERSION."
-        exit 1
+# index_engines TARGET FILE: read the release index in FILE and print one line
+# for each engine entry whose version is one to three plain numbers:
+#
+#     <the three numbers> <the version> <entries of these numbers> <digest>
+#
+# The digest is the `sha256` that the entry states for TARGET, `none` when it
+# lists no archive for TARGET, or `bad` when that archive has no digest of 64
+# lower-case hexadecimal digits. Every other version, a pre-release among them,
+# is passed over by its form. For an index that cannot be trusted it prints
+# `refuse` and the reason. It prints no text of the index that it has not
+# matched against a form, because that text can hold anything.
+#
+# `docs/interfaces/headwater-releases.md` states the format. This is a JSON
+# reader, so any layout and any order of members is read, and a member that it
+# does not know is ignored. A record ends at a double quote, so the records are
+# in turn text outside a string and text inside one, and the work grows with
+# the size of the index and no faster.
+#
+# awk gets one line end after the file, because it does not say whether the
+# last record ended at a quote: a quote as the last byte then opens a string
+# with a line end in it. It gets each NUL as another control character, which is
+# text of JSON nowhere, because an awk can drop a NUL or stop at it. That text
+# is a file and not a pipe, because awk stops at the first refusal, and a writer
+# to a pipe that nobody reads says so on standard error where SIGPIPE is ignored,
+# as it is in a job of GitHub Actions.
+#
+# An object that states one member twice is refused, except where its name holds
+# a quote, or spells in two ways a control character or one outside ASCII. No
+# name that is read here holds any of these.
+index_engines() {
+    if ! utf8 "$2"; then
+        echo "refuse it is not JSON"
+        return 0
     fi
-    # One JSON member a line, so a tag is found however the body is laid out.
-    # The engine's own stream alone: a `taxonomy/...` tag never opens with v.
-    tr ',{}' '\n\n\n' <"$work/releases.json" |
-        sed -n 's/^[[:space:]]*"tag_name"[[:space:]]*:[[:space:]]*"\(v[0-9][^"]*\)"[[:space:]]*$/\1/p' >"$work/tags"
-    # Keep the tags the range admits, highest version first. A tag with a
-    # pre-release or with build metadata is passed over by its form, with a
-    # range that names it and without one: a person installs an engine
-    # pre-release by naming its tag (HW-DR-0157). `satisfies` refuses a tag that
-    # is no version, so the sort sees numbers alone.
-    : >"$work/admitted"
-    while IFS= read -r ir_tag; do
-        case "$ir_tag" in *[-+]*) continue ;; esac
-        if [ "$(satisfies "$range" "${ir_tag#v}")" = yes ]; then
-            printf '%s\n' "${ir_tag#v}" >>"$work/admitted"
-        fi
-    done <"$work/tags"
-    sort -t. -k1,1nr -k2,2nr -k3,3nr "$work/admitted" >"$work/ordered"
-    while IFS= read -r ir_version; do
-        if fetch "v$ir_version"; then
-            return 0
-        fi
+    { LC_ALL=C tr '\000' '\001' <"$2"; echo; } >"$2.text"
+    HW_TARGET=$1 LC_ALL=C awk '
+        function refuse(why) {
+            refused = 1
+            print "refuse " why
+            exit
+        }
+        function not_json() { refuse("it is not JSON") }
+        # A value starts: an object, a list, a string or a word. The members
+        # that lead to it are key[1], key[2] and so on, to key[depth].
+        function value(type, text) {
+            if (want != "value" && want != "first") not_json()
+            want = "next"
+            if (depth == 0 && type != "object") wrong = 1
+            if (depth == 1 && key[1] == "format") format = type " " text
+            if (depth == 1 && key[1] == "engine") stream = type
+            if (key[1] != "engine") return
+            if (depth == 2) entries++
+            if (depth == 3 && key[3] == "version" && type == "string") version[entries] = "v" text
+            if (depth == 3 && key[3] == "targets" && type == "object") targets[entries] = 1
+            if (depth < 4 || key[3] != "targets" || key[4] != target) return
+            if (depth == 4) digest[entries] = "bad"
+            if (depth == 5 && key[5] == "sha256" && type == "string" && length(text) == 64 && text ~ /^[0-9a-f]+$/) digest[entries] = text
+        }
+        function open(type) {
+            value(type, "")
+            if (++depth > 64) refuse("it nests more than 64 objects and lists")
+            kind[depth] = type
+            key[depth] = ""
+            object[depth] = ++objects
+            want = type == "object" ? "first name" : "first"
+        }
+        function close_(type) {
+            if (depth == 0 || kind[depth] != type) not_json()
+            if (want != "next" && want != (type == "object" ? "first name" : "first")) not_json()
+            depth--
+            want = depth ? "next" : "end"
+        }
+        # The text of a string with each escape of an ASCII character as that
+        # character, so a name or a version reads the same in each spelling. A
+        # quote and a backslash become the control characters 2 and 1, which no
+        # string holds, and every other escape stays as it is written. Each turn
+        # of the loop takes one escape out everywhere, so the turns are few.
+        function plain(text,    code) {
+            gsub(/\\\\/, "\001", text)
+            gsub(/\\\//, "/", text)
+            while (match(text, /\\u00[2-7][0-9a-fA-F]/)) {
+                code = substr(text, RSTART + 2, 4)
+                gsub("\\\\u" code, ascii[tolower(code)], text)
+            }
+            return text
+        }
+        # A string ends. It is the name of a member or a value. Its text is empty
+        # when a quote stands in it, and no name that is read here has one.
+        function string(text) {
+            if (want != "name" && want != "first name") {
+                value("string", text)
+                return
+            }
+            if (!quoted && (object[depth], text) in stated) refuse("it states one member of an object twice")
+            if (!quoted) stated[object[depth], text] = 1
+            key[depth] = text
+            want = "colon"
+        }
+        BEGIN {
+            RS = "\""
+            target = ENVIRON["HW_TARGET"]
+            want = "value"
+            for (at = 32; at < 128; at++) ascii[sprintf("%04x", at)] = sprintf("%c", at)
+            ascii["0022"] = "\002"
+            ascii["0026"] = "\\&"
+            ascii["005c"] = "\001"
+        }
+        inside {
+            rest = $0
+            if (rest ~ /[\001-\037]/) not_json()
+            # With each escape gone, a backslash that is left is the last
+            # character, and it says that the quote after it is in the string.
+            gone = gsub(/\\([\\\/bfnrt]|u[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F])/, "", rest)
+            at = index(rest, "\\")
+            if (at && at < length(rest)) not_json()
+            if (at) {
+                quoted = 1
+                next
+            }
+            inside = 0
+            string(quoted ? "" : gone ? plain($0) : $0)
+            next
+        }
+        {
+            text = $0
+            if (NR == 1 && substr(text, 1, 3) == "\357\273\277") text = substr(text, 4)
+            inside = 1
+            quoted = 0
+            # A piece at a time, because the time of `gsub` grows faster than
+            # its text in some awks. A word that a piece cuts goes on in the next.
+            word = ""
+            for (at = 1; at <= length(text); at += 4096) {
+                piece = word substr(text, at, 4096)
+                word = ""
+                if (at + 4096 <= length(text) && match(piece, /[-+.0-9A-Za-z]+$/)) {
+                    word = substr(piece, RSTART)
+                    piece = substr(piece, 1, RSTART - 1)
+                    if (length(word) > 4096) refuse("it holds a number of more than 4096 digits")
+                }
+                read(piece)
+            }
+            next
+        }
+        function read(piece,    count, i, token) {
+            gsub(/\r/, " ", piece)
+            gsub(/[{}:,]|\[|\]/, " & ", piece)
+            count = split(piece, tokens, " ")
+            for (i = 1; i <= count; i++) {
+                token = tokens[i]
+                if (token == "{") open("object")
+                else if (token == "[") open("list")
+                else if (token == "}") close_("object")
+                else if (token == "]") close_("list")
+                else if (token == ":" && want == "colon") want = "value"
+                else if (token == "," && want == "next") want = kind[depth] == "object" ? "name" : "value"
+                else if (token ~ /^(true|false|null|-?(0|[1-9][0-9]*)([.][0-9]+)?([eE][-+]?[0-9]+)?)$/) value("word", token)
+                else not_json()
+            }
+        }
+        END {
+            if (refused) exit
+            if (want != "end") not_json()
+            if (wrong) refuse("it is not a JSON object")
+            if (format != "word 1") refuse("it does not state format 1, the one format this script reads")
+            if (stream != "list") refuse("it has no engine stream")
+            for (i = 1; i <= entries; i++)
+                if (!(i in version) || !(i in targets)) refuse("an engine entry has no version or no targets")
+            for (i = 1; i <= entries; i++) {
+                if (version[i] !~ /^v[0-9]+([.][0-9]+)?([.][0-9]+)?$/) continue
+                numbers = ""
+                parts = split(substr(version[i], 2), part, ".")
+                for (n = 1; n <= 3; n++) {
+                    number = n <= parts ? "" part[n] : "0"
+                    sub(/^0+/, "", number)
+                    numbers = numbers (n > 1 ? "." : "") (number == "" ? "0" : number)
+                }
+                line[i] = numbers
+                same[numbers]++
+            }
+            for (i = 1; i <= entries; i++)
+                if (i in line) print line[i], substr(version[i], 2), same[line[i]], (i in digest ? digest[i] : "none")
+        }' "$2.text"
+}
+
+# utf8 FILE: whether FILE is UTF-8, which JSON is. Each run of ASCII becomes a
+# line end and each other byte a letter for its place in the table of RFC 3629,
+# so grep reads letters, whatever the locale: `b`, `c` and `d` follow a first
+# byte, `2` to `8` are the first bytes, and `x` is in no character. grep counts
+# the lines that are no text, and does not stop at the first, so no writer is
+# left with a closed pipe.
+utf8() {
+    [ "$(LC_ALL=C tr -s '\000-\177' '\n' <"$1" |
+        LC_ALL=C tr '\200-\377' 'bbbbbbbbbbbbbbbbccccccccccccccccddddddddddddddddddddddddddddddddxx222222222222222222222222222222344444444444454467778xxxxxxxxxxx' |
+        grep -Ecv '^(2[bcd]|3d[bcd]|4[bcd][bcd]|5[bc][bcd]|6[cd][bcd][bcd]|7[bcd][bcd][bcd]|8b[bcd][bcd])*$')" = 0 ]
+}
+
+# Install the release with the highest version that the range admits and that
+# the release index lists an archive for this machine for. The order of the
+# entries in the index has no meaning, so they are sorted by version first
+# (#1756). The index is public, and the request carries no credential.
+#
+# The archive comes from the address that `fetch` builds from the tag, and the
+# `location` in the index is not followed: an index that somebody changed could
+# otherwise name a location and the digest that matches it, and the check would
+# prove nothing. An index that cannot be trusted is a refusal, and never a
+# reason to take another list or an older release.
+install_from_range() {
+    index="https://headwater.tools/releases.json"
+    # The bounds of `headwater releases`. An older curl does not hold a body
+    # that states no length to --max-filesize, so its size is read as well.
+    curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 30 \
+        --max-filesize 4194304 -o "$work/releases.json" "$index" || refuse_index "it did not download"
+    [ "$(wc -c <"$work/releases.json")" -le 4194304 ] || refuse_index "it is larger than 4 MiB"
+    index_engines "$target" "$work/releases.json" >"$work/engines" || refuse_index "awk could not read it"
+    case "$(head -n 1 "$work/engines")" in
+        "refuse "*) refuse_index "$(sed -n '1s/^refuse //p' "$work/engines")" ;;
+    esac
+    sort -t. -k1,1nr -k2,2nr -k3,3nr "$work/engines" >"$work/ordered"
+    while read -r ir_numbers ir_version ir_entries ir_digest; do
+        [ "$ir_digest" != none ] || continue
+        [ "$(satisfies "$range" "$ir_version")" = yes ] || continue
+        [ "$ir_entries" -eq 1 ] || refuse_index "it lists version $ir_version twice"
+        [ "$ir_digest" != bad ] || refuse_index "its entry for $ir_version states no sha256 for $target"
+        index_digest=$ir_digest
+        fetch "v$ir_version" || refuse_download
+        return 0
     done <"$work/ordered"
     say "no release has an archive for $target and satisfies the engine range \"$range\" that $declaration asks for, so nothing was installed."
     say "Widen the range, or name a release in HEADWATER_VERSION. A pre-release is installed only when HEADWATER_VERSION names it. The releases are at https://github.com/headwater-ai/headwater/releases."
+    exit 1
+}
+
+refuse_index() {
+    say "the release index at $index cannot be used: $1, so nothing was installed. Name a release with HEADWATER_VERSION, which needs no index."
     exit 1
 }
 

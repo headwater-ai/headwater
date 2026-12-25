@@ -47,15 +47,17 @@ inputs:
   version:
     description: >-
       The `headwater-ai/headwater` release tag to install, for example
-      `v0.1.2`. `latest` (the default) resolves to the newest release whose
-      tag matches `v<version>` (never a `taxonomy/…` tag, which is a
-      different release stream and carries no engine binary) and that
-      carries the `x86_64-unknown-linux-gnu` asset — a tag can exist with
-      neither, and `v0.1.1` is a real one, so `latest` does not mean "the
-      newest tag" here. When `<root>/.headwater/taxonomy.yml` states an
+      `v0.1.2`. `latest` (the default) reads the release index at
+      headwater.tools and resolves to the highest engine version there that
+      has an `x86_64-unknown-linux-gnu` archive. A release can have none, and
+      `v0.1.1` is a real one, so `latest` does not mean "the newest tag"
+      here. The archive must then match the digest in the index as well as
+      the checksum beside it, and the job fails when the index cannot be
+      read. When `<root>/.headwater/taxonomy.yml` states an
       `engine:` range, `latest` is the newest such release that the range
       admits, and the job fails when no release does. A tag named here is
-      installed as named, and the engine then reports a range it is outside.
+      installed as named, with no request for the index, and the engine then
+      reports a range it is outside.
     required: false
     default: latest
   root:
@@ -86,10 +88,9 @@ inputs:
     default: "true"
   github-token:
     description: >-
-      Used to raise the unauthenticated GitHub API rate limit when resolving
-      `latest`, and passed through to the SARIF upload step. Optional: a
-      public repository resolves `latest` without one, just at a lower rate
-      limit.
+      Passed to the SARIF upload step. Optional: that step uses the token of
+      the job when this is empty. No other step reads it. The engine is found
+      and downloaded with no token.
     required: false
     default: ""
 
@@ -117,7 +118,6 @@ runs:
       id: resolve
       shell: bash
       env:
-        GH_TOKEN: ${{ inputs.github-token }}
         REQUESTED: ${{ inputs.version }}
         ROOT: ${{ inputs.root }}
       run: sh "${{ github.action_path }}/resolve-version.sh"
@@ -126,6 +126,7 @@ runs:
       shell: bash
       env:
         TAG: ${{ steps.resolve.outputs.tag }}
+        SHA256: ${{ steps.resolve.outputs.sha256 }}
         STAGE: ${{ runner.temp }}/headwater-check-action
       run: sh "${{ github.action_path }}/install.sh"
 

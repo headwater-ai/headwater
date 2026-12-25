@@ -5067,9 +5067,10 @@ apt_planted "  an install page whose comment records a run of another release is
 # 11h. The script itself, run against a planted release. `uname` and `curl`
 #      are stubs on PATH: `uname` answers what the case names, and `curl`
 #      serves files from a directory laid out as the release download URLs
-#      are, and logs each URL. The archive holds a planted binary that prints
-#      a version, so a case reads whether the script unpacked it and ran it.
-#      Nothing here reaches the network.
+#      are, serves $STUB_INDEX at the address of the release index, and logs
+#      each URL. It exits 22 for every other address. The archive holds a
+#      planted binary that prints a version, so a case reads whether the script
+#      unpacked it and ran it. Nothing here reaches the network.
 ih="$scratch/install"
 mkdir -p "$ih/stub" "$ih/rel/$site_tag" "$ih/bin"
 printf '#!/bin/sh\necho 9.9.9-planted\n' >"$ih/bin/headwater"
@@ -5082,6 +5083,7 @@ done
 printf '#!/bin/sh\ncase "$1" in -s) echo "$STUB_OS" ;; -m) echo "$STUB_ARCH" ;; esac\n' >"$ih/stub/uname"
 cat >"$ih/stub/curl" <<'STUB'
 #!/bin/sh
+echo "$*" >>"$STUB_LOG.args"
 out=
 while [ $# -gt 1 ]; do
     case "$1" in -o) out=$2; shift ;; esac
@@ -5089,13 +5091,11 @@ while [ $# -gt 1 ]; do
 done
 echo "$1" >>"$STUB_LOG"
 case "$1" in
-    https://api.github.com/*)
-        [ -n "${STUB_API:-}" ] || exit 22
-        cp "$STUB_API" "$out"
-        exit 0
-        ;;
+    https://headwater.tools/releases.json) src=${STUB_INDEX:-} ;;
+    https://github.com/headwater-ai/headwater/releases/download/*)
+        src="$STUB_REL/${1#https://github.com/headwater-ai/headwater/releases/download/}" ;;
+    *) exit 22 ;;
 esac
-src="$STUB_REL/${1#https://github.com/headwater-ai/headwater/releases/download/}"
 [ -f "$src" ] || exit 22
 cp "$src" "$out"
 STUB
@@ -5108,11 +5108,12 @@ chmod +x "$ih/stub/uname" "$ih/stub/curl"
 # this checkout it would find this repository's own.
 mkdir -p "$ih/nowhere"
 install_run() {
-    rm -rf "$ih/home" "$ih/tmp" "$ih/log"
+    rm -rf "$ih/home" "$ih/tmp" "$ih/log" "$ih/log.args"
     mkdir -p "$ih/home" "$ih/tmp"
     : >"$ih/log"
     ir_out=$(cd "${IR_CWD:-$ih/nowhere}" && HOME="$ih/home" TMPDIR="$ih/tmp" PATH="$ih/stub:$PATH" \
         STUB_OS="$1" STUB_ARCH="$2" STUB_LOG="$ih/log" STUB_REL="$ih/rel" \
+        GH_TOKEN=planted-token GITHUB_TOKEN=planted-token \
         HEADWATER_VERSION="${3:-}" sh "$install_script" 2>&1)
     ir_status=$?
     ir_bin=no
@@ -5176,8 +5177,8 @@ same "  and the script's last line is the one call to its body" 'main "$@"' \
 # 11h, run inside a corpus that states the engine it asks for (#1600). The
 #      corpus is a scratch tree, and the script runs two directories below its
 #      root, so the case also holds the walk up. `v0.4.1` is planted as a
-#      release; `v0.4.2` is listed and has no archive, so the script must go
-#      on to the next release in the range rather than stop at it.
+#      release; `v0.4.2` is listed in the index with no archive, so the script
+#      must take the next release in the range and never ask for that one.
 mkdir -p "$ih/rel/v0.4.1" "$ih/rel/v0.4.11" "$ih/rel/v0.5.9" "$ih/rel/v0.5.10" "$ih/rel/v98.9.0" "$ih/rel/v99.0.0" "$ih/rel/v99.1.0-rc1" "$ih/rel/v99.0.0+b1" "$ih/corpus/.headwater" "$ih/corpus/docs/deep"
 for ih_rel in v0.4.1 v0.4.11 v0.5.9 v0.5.10 v98.9.0 v99.0.0 v99.1.0-rc1 v99.0.0+b1; do
     for target in x86_64-unknown-linux-musl aarch64-apple-darwin; do
@@ -5186,26 +5187,51 @@ for ih_rel in v0.4.1 v0.4.11 v0.5.9 v0.5.10 v98.9.0 v99.0.0 v99.1.0-rc1 v99.0.0+
         (cd "$ih/rel/$ih_rel" && sha256sum "$ih_archive" >"$ih_archive.sha256")
     done
 done
-printf '[{"tag_name":"v9.0.0","assets":[]},{"tag_name":"taxonomy/headwater-standard/v0.4.9","assets":[]},{"tag_name":"%s","assets":[]},\n  {"tag_name": "v0.4.2", "assets": []},\n  {"tag_name": "v0.4.1", "assets": []}]\n' "$site_tag" >"$ih/releases.json"
-ih_api="https://api.github.com/repos/headwater-ai/headwater/releases?per_page=100"
+# release_index VERSION... — print a release index with one engine entry for each
+# VERSION, in the order given. An entry states each archive planted above for
+# that version, with its true digest, so a version with nothing planted has an
+# empty `targets`. The package stream states a version inside the range below.
+release_index() {
+    python3 -c 'import hashlib, json, os, sys
+rel, engine = sys.argv[1], []
+base = "https://github.com/headwater-ai/headwater/releases/download"
+for version in sys.argv[2:]:
+    folder, targets = os.path.join(rel, "v" + version), {}
+    for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+        if name.endswith(".tar.gz"):
+            with open(os.path.join(folder, name), "rb") as archive:
+                digest = hashlib.sha256(archive.read()).hexdigest()
+            targets[name[len("headwater-v" + version) + 1:-len(".tar.gz")]] = {
+                "location": "%s/v%s/%s" % (base, version, name), "sha256": digest}
+    engine.append({"version": version, "targets": targets})
+package = {"version": "0.4.9", "location": "https://example.org/headwater-standard-0.4.9.zip", "digest": "sha256:" + "2" * 64}
+print(json.dumps({"format": 1, "engine": engine, "packages": {"headwater/standard": [package]}}, indent=2))' "$ih/rel" "$@"
+}
+release_index 9.0.0 "${site_tag#v}" 0.4.2 0.4.1 >"$ih/releases.json"
+ih_index="https://headwater.tools/releases.json"
 ih_old="https://github.com/headwater-ai/headwater/releases/download/v0.4.1/headwater-v0.4.1-x86_64-unknown-linux-musl.tar.gz"
-ih_gone="https://github.com/headwater-ai/headwater/releases/download/v0.4.2/headwater-v0.4.2-x86_64-unknown-linux-musl.tar.gz"
-STUB_API="$ih/releases.json"
-export STUB_API
+STUB_INDEX="$ih/releases.json"
+export STUB_INDEX
 IR_CWD="$ih/corpus/docs/deep"
 
 printf 'version: 1\nengine: ">=0.4 <0.5"\n' >"$ih/corpus/.headwater/taxonomy.yml"
 r=$(install_run Linux x86_64)
 same "the install script inside a corpus that pins an older release installs that release, not its default" \
-    "0|yes|0|$ih_api $ih_gone $ih_old $ih_old.sha256" "$(printf '%s' "$r" | cut -d'|' -f1-4)"
+    "0|yes|0|$ih_index $ih_old $ih_old.sha256" "$(printf '%s' "$r" | cut -d'|' -f1-4)"
 same "  and it says which file's requirement chose the version" yes \
     "$(printf '%s' "$r" | grep -q "$ih/corpus/.headwater/taxonomy.yml asks for engine \">=0.4 <0.5\", so this installs v0.4.1" && echo yes || echo no)"
+same "  and no request it made carries a credential" "" \
+    "$(grep -E -e 'planted-token|[Aa]uthorization|(^| )-H' "$ih/log.args")"
+same "  and the request for the index is held to https and bounded in time and size" 5 \
+    "$(for flag in "--proto =https" "--proto-redir =https" "--connect-timeout 10" "--max-time 30" "--max-filesize 4194304"; do
+        grep "$ih_index\$" "$ih/log.args" | grep -oF -e "$flag"
+    done | wc -l | tr -d ' ')"
 
 # A byte order mark before line 1 does not hide the range (#1755).
 printf '\357\273\277engine: ">=0.4 <0.5"\n' >"$ih/corpus/.headwater/taxonomy.yml"
 r=$(install_run Linux x86_64)
 same "  and a range behind a byte order mark installs the release it admits" \
-    "0|yes|0|$ih_api $ih_gone $ih_old $ih_old.sha256" "$(printf '%s' "$r" | cut -d'|' -f1-4)"
+    "0|yes|0|$ih_index $ih_old $ih_old.sha256" "$(printf '%s' "$r" | cut -d'|' -f1-4)"
 printf 'version: 1\n\357\273\277engine: ">=0.4 <0.5"\n' >"$ih/corpus/.headwater/taxonomy.yml"
 r=$(install_run Linux x86_64)
 same "  and a mark on a later line hides the key there, as it does in the engine" \
@@ -5213,13 +5239,13 @@ same "  and a mark on a later line hides the key there, as it does in the engine
 
 printf "engine: '>=0.1'  # any release will do\n" >"$ih/corpus/.headwater/taxonomy.yml"
 r=$(install_run Linux x86_64)
-same "  and a range that admits the default installs the default with no call to the release list" \
+same "  and a range that admits the default installs the default with no call to the index" \
     "0|yes|0|$ih_linux $ih_linux.sha256" "$(printf '%s' "$r" | cut -d'|' -f1-4)"
 
 printf 'engine: ">=9 <9.0.0"\n' >"$ih/corpus/.headwater/taxonomy.yml"
 r=$(install_run Linux x86_64)
 same "  and a range no release satisfies installs nothing and downloads no archive" \
-    "1|no|0|$ih_api" "$(printf '%s' "$r" | cut -d'|' -f1-4)"
+    "1|no|0|$ih_index" "$(printf '%s' "$r" | cut -d'|' -f1-4)"
 same "  and the refusal names the range and the file" yes \
     "$(printf '%s' "$r" | grep -q "satisfies the engine range \">=9 <9.0.0\" that $ih/corpus/.headwater/taxonomy.yml asks for" && echo yes || echo no)"
 
@@ -5246,45 +5272,45 @@ same "  and an engine key that is not at the top level states no range" \
 printf 'engine: ">=0.4\302\240<0.5"\n' >"$ih/corpus/.headwater/taxonomy.yml"
 r=$(install_run Linux x86_64)
 same "  and a range split by a no-break space is read as the engine reads it" \
-    "0|yes|0|$ih_api $ih_gone $ih_old $ih_old.sha256" "$(printf '%s' "$r" | cut -d'|' -f1-4)"
+    "0|yes|0|$ih_index $ih_old $ih_old.sha256" "$(printf '%s' "$r" | cut -d'|' -f1-4)"
 
 # A list whose order is not the version order (#1756): the older line's patch
 # release `v0.4.11` sits first, then `v0.5.10`, then `v0.5.9`, and all three
 # have an archive. The range stops below the default release, so the list is
 # read. The script installs the highest version in the range, by number and
 # not by the text of the tag, and it downloads nothing of the other two.
-printf '[{"tag_name":"v0.4.11","assets":[]},{"tag_name":"v0.5.10","assets":[]},{"tag_name":"v0.5.9","assets":[]}]\n' >"$ih/releases-unordered.json"
+release_index 0.4.11 0.5.10 0.5.9 >"$ih/releases-unordered.json"
 ih_new="https://github.com/headwater-ai/headwater/releases/download/v0.5.10/headwater-v0.5.10-x86_64-unknown-linux-musl.tar.gz"
-STUB_API="$ih/releases-unordered.json"
+STUB_INDEX="$ih/releases-unordered.json"
 printf 'engine: ">=0.4 <0.6"\n' >"$ih/corpus/.headwater/taxonomy.yml"
 r=$(install_run Linux x86_64)
 same "  and a list out of version order installs the highest release in the range, not the first" \
-    "0|yes|0|$ih_api $ih_new $ih_new.sha256" "$(printf '%s' "$r" | cut -d'|' -f1-4)"
+    "0|yes|0|$ih_index $ih_new $ih_new.sha256" "$(printf '%s' "$r" | cut -d'|' -f1-4)"
 # The major part outranks the minor part: `v98.9.0` sits before `v99.0.0`, and
 # a sort that read the minor part first would install it. The majors sit far
 # above any default release, so the range never admits the default.
-printf '[{"tag_name":"v98.9.0","assets":[]},{"tag_name":"v99.0.0","assets":[]}]\n' >"$ih/releases-unordered.json"
+release_index 98.9.0 99.0.0 >"$ih/releases-unordered.json"
 ih_new="https://github.com/headwater-ai/headwater/releases/download/v99.0.0/headwater-v99.0.0-x86_64-unknown-linux-musl.tar.gz"
 printf 'engine: ">=98.9 <99.1"\n' >"$ih/corpus/.headwater/taxonomy.yml"
 r=$(install_run Linux x86_64)
 same "  and the major part of a version outranks the minor part" \
-    "0|yes|0|$ih_api $ih_new $ih_new.sha256" "$(printf '%s' "$r" | cut -d'|' -f1-4)"
+    "0|yes|0|$ih_index $ih_new $ih_new.sha256" "$(printf '%s' "$r" | cut -d'|' -f1-4)"
 # The tag of an engine pre-release or of a build sits first, with an archive,
 # above every release (HW-DR-0157). The script passes over both, with a range
 # that does not name the pre-release and with one that does.
-printf '[{"tag_name":"v99.1.0-rc1","assets":[]},{"tag_name":"v99.0.0+b1","assets":[]},{"tag_name":"v98.9.0","assets":[]}]\n' >"$ih/releases-unordered.json"
+release_index 99.1.0-rc1 99.0.0+b1 98.9.0 >"$ih/releases-unordered.json"
 ih_new="https://github.com/headwater-ai/headwater/releases/download/v98.9.0/headwater-v98.9.0-x86_64-unknown-linux-musl.tar.gz"
 printf 'engine: ">=98.9 <99.2"\n' >"$ih/corpus/.headwater/taxonomy.yml"
 r=$(install_run Linux x86_64)
 same "  and a pre-release or a build of the engine is never what a range picks" \
-    "0|yes|0|$ih_api $ih_new $ih_new.sha256" "$(printf '%s' "$r" | cut -d'|' -f1-4)"
+    "0|yes|0|$ih_index $ih_new $ih_new.sha256" "$(printf '%s' "$r" | cut -d'|' -f1-4)"
 printf 'engine: ">=99.1.0-rc1 <99.2"\n' >"$ih/corpus/.headwater/taxonomy.yml"
 r=$(install_run Linux x86_64)
 same "  and a range that names the pre-release installs nothing rather than the pre-release" \
-    "1|no|0|$ih_api" "$(printf '%s' "$r" | cut -d'|' -f1-4)"
+    "1|no|0|$ih_index" "$(printf '%s' "$r" | cut -d'|' -f1-4)"
 same "  and that refusal says a pre-release is installed by its name" yes \
     "$(printf '%s' "$r" | grep -q 'A pre-release is installed only when HEADWATER_VERSION names it' && echo yes || echo no)"
-STUB_API="$ih/releases.json"
+STUB_INDEX="$ih/releases.json"
 
 printf 'engine: ">=0.4 <0.5"\n' >"$ih/corpus/.headwater/taxonomy.yml"
 r=$(install_run Linux x86_64 "$site_tag")
@@ -5296,13 +5322,280 @@ r=$(install_run Linux x86_64 v0.4.1)
 same "  and a HEADWATER_VERSION inside the range says nothing about the range" no \
     "$(printf '%s' "$r" | grep -q 'outside the engine range' && echo yes || echo no)"
 
-STUB_API=''
+# 11h, over an index that cannot be trusted (#1607). The range is the one
+#      above, and `v0.4.1` has a real archive with a correct `.sha256` beside
+#      it in every case, so only what the index states can refuse it.
+#
+# index_with CODE [VERSION...] — write $ih/releases-bad.json: the index of the
+# versions, by default the one above, changed by the Python statements CODE,
+# where `d` is the document, `e` its engine stream and `t` the archives of the
+# last entry.
+STUB_INDEX="$ih/releases-bad.json"
+index_with() {
+    iw_code=$1
+    shift
+    [ $# -gt 0 ] || set -- 9.0.0 "${site_tag#v}" 0.4.2 0.4.1
+    release_index "$@" | python3 -c 'import json, sys
+d = json.load(sys.stdin); e = d["engine"]; t = e[-1]["targets"]; musl = "x86_64-unknown-linux-musl"
+exec(sys.argv[1])
+print(json.dumps(d))' "$iw_code" >"$ih/releases-bad.json"
+}
+index_with 't[musl]["sha256"] = "1" * 64'
 r=$(install_run Linux x86_64)
-same "  and a release list that cannot be read installs nothing and says so" \
-    "1|no|0|$ih_api" "$(printf '%s' "$r" | cut -d'|' -f1-4)"
-same "  and that refusal names the range" yes \
-    "$(printf '%s' "$r" | grep -q 'asks for engine ">=0.4 <0.5", which the default .* is outside, and the release list' && echo yes || echo no)"
-unset STUB_API IR_CWD
+same "the install script refuses an archive that its index entry states another digest for, with a correct .sha256 beside it" \
+    "1|no|0|$ih_index $ih_old $ih_old.sha256" "$(printf '%s' "$r" | cut -d'|' -f1-4)"
+same "  and the refusal names the index" yes \
+    "$(printf '%s' "$r" | grep -q "does not match the digest that the release index at $ih_index states" && echo yes || echo no)"
+# The other digest: the index states the one of the archive, and the `.sha256`
+# beside the archive states another.
+index_with 'pass'
+ih_beside="$ih/rel/v0.4.1/headwater-v0.4.1-x86_64-unknown-linux-musl.tar.gz.sha256"
+cp "$ih_beside" "$ih/beside"
+sed 's/^[0-9a-f]*/1111111111111111111111111111111111111111111111111111111111111111/' "$ih/beside" >"$ih_beside"
+r=$(install_run Linux x86_64)
+cp "$ih/beside" "$ih_beside"
+same "  and one whose .sha256 beside it states another digest, with the true digest in the index" \
+    "1|no|0|$ih_index $ih_old $ih_old.sha256" "$(printf '%s' "$r" | cut -d'|' -f1-4)"
+same "  and that refusal names the published checksum" yes \
+    "$(printf '%s' "$r" | grep -q 'does not match its published checksum' && echo yes || echo no)"
+index_with 'pass'
+same "  and the same index with the true digest installs" \
+    "0|yes|0|$ih_index $ih_old $ih_old.sha256" "$(install_run Linux x86_64 | cut -d'|' -f1-4)"
+# With `shasum` alone on PATH, as on macOS, both digests are still checked.
+# `command -v` must not find `sha256sum`, so PATH is a directory of links.
+mkdir -p "$ih/mac"
+for ih_tool in sh awk sed sort head tr cut wc grep mkdir rm cp cat dirname tar gzip env python3; do
+    ih_path=$(command -v "$ih_tool") && ln -sf "$ih_path" "$ih/mac/$ih_tool"
+done
+cp "$ih/stub/uname" "$ih/stub/curl" "$ih/mac/"
+printf '#!/bin/sh\nshift 2\nexec %s "$@"\n' "$(command -v sha256sum)" >"$ih/mac/shasum"
+chmod +x "$ih/mac/shasum"
+mac_run() {
+    rm -rf "$ih/home" "$ih/tmp"
+    mkdir -p "$ih/home" "$ih/tmp"
+    mr_out=$(cd "$IR_CWD" && HOME="$ih/home" TMPDIR="$ih/tmp" PATH="$ih/mac" STUB_OS=Linux STUB_ARCH=x86_64 \
+        STUB_LOG="$ih/log" STUB_REL="$ih/rel" HEADWATER_VERSION='' sh "$install_script" 2>&1)
+    printf '%s|%s|%s\n' "$?" "$([ -x "$ih/home/.local/bin/headwater" ] && echo yes || echo no)" "$(printf '%s' "$mr_out" | tr '\n' ' ')"
+}
+same "  and with shasum in place of sha256sum it installs too" "0|yes" "$(mac_run | cut -d'|' -f1-2)"
+index_with 't[musl]["sha256"] = "1" * 64'
+same "  and refuses the other digest too" "1|no" "$(mac_run | cut -d'|' -f1-2)"
+
+# refuses_index NAME REASON — the script asks for the index and for nothing
+# else, installs nothing, and says in one line which index, why and what to do.
+# With a third argument the script runs with SIGPIPE ignored.
+refuses_index() {
+    r=$(
+        [ $# -lt 3 ] || trap '' PIPE
+        install_run Linux x86_64
+    )
+    same "$1" "1|no|0|$ih_index|yes" "$(printf '%s' "$r" | cut -d'|' -f1-4)|$(
+        printf '%s' "$r" | cut -d'|' -f5- | grep -q "^headwater install: the release index at $ih_index cannot be used: [^|]*$2[^|]*HEADWATER_VERSION[^|]*\$" && echo yes || echo no
+    )"
+}
+index_with 'del t[musl]["sha256"]' 0.4.1 0.4.11
+refuses_index "an index whose chosen entry has no digest is refused, and an older release is not taken" "states no sha256 for"
+for ih_bad in '"1" * 63' '"1" * 65' '"A" * 64' '"g" * 64' '"1" * 64 + "\n"' '"\"" + "1" * 63' None 7; do
+    index_with "t[musl]['sha256'] = $ih_bad" 0.4.1 0.4.11
+    refuses_index "  and so is a digest of the wrong form, $ih_bad" "states no sha256 for"
+done
+index_with 't[musl] = None' 0.4.1 0.4.11
+refuses_index "  and so is a target that is no object" "states no sha256 for"
+# The value of the right form at the right name, and of another type.
+index_with 't[musl]["sha256"] = int("1" * 64)' 0.4.1 0.4.11
+refuses_index "  and so is a digest of 64 digits that is a number" "states no sha256 for"
+index_with 't[musl]["sha256"] = [t[musl]["sha256"]]' 0.4.1
+refuses_index "  and so is the true digest inside a list" "states no sha256 for"
+index_with 'pass' 0.4.1 0.4.11 0.4.11
+refuses_index "  and so is a chosen version that the index lists twice" "twice"
+index_with 'e[0]["version"] = "0.4.011"' 0.4.1 0.4.11
+refuses_index "  and so is one listed twice in two spellings" "twice"
+index_with 'e[0]["targets"] = {}' 0.4.11 0.4.11
+refuses_index "  and so is one whose second entry has no archive" "twice"
+printf '<html>not found</html>\n' >"$ih/releases-bad.json"
+refuses_index "  and so is a body that is not JSON" "it is not JSON"
+: >"$ih/releases-bad.json"
+refuses_index "  and so is an empty body" "it is not JSON"
+release_index 0.4.1 | sed '$d' >"$ih/releases-bad.json"
+refuses_index "  and so is an index cut off before its last line" "it is not JSON"
+{ release_index 0.4.1; echo '{}'; } >"$ih/releases-bad.json"
+refuses_index "  and so is an index with text after it" "it is not JSON"
+release_index 0.4.1 | sed 's/"format": 1,/"format": 1/' >"$ih/releases-bad.json"
+refuses_index "  and so is an index with a comma missing" "it is not JSON"
+# Each text below stands where the value of an unknown member does.
+printf '%s\n' 'wrong' '1 wrong' '01' '"\q"' '"\q"more"' '"\u12"' '"a	b"' '[1}' '[},{]' '[1,]' '[1,,2]' '[,1]' ': 1' '[1 2]' '["a" "b"]' '{"a"}' '{1: 2}' '{"a": 1,}' '1, "b"' >"$ih/not-json"
+while IFS= read -r ih_bad; do
+    release_index 0.4.1 | IH_BAD="$ih_bad" python3 -c 'import os, sys
+print(sys.stdin.read().replace("\"format\": 1,", "\"format\": 1, \"new\": " + os.environ["IH_BAD"] + ","))' >"$ih/releases-bad.json"
+    refuses_index "  and so is an index with \`$ih_bad\` for a value" "it is not JSON"
+done <"$ih/not-json"
+# What follows the document, or stands inside a string, and is no text of JSON.
+# Each index is the one that installs `v0.4.1`, with a few bytes more.
+printf '%s\n' '"' '"\' '"a' '\' >"$ih/not-json"
+while IFS= read -r ih_bad; do
+    { release_index 0.4.1; printf '%s' "$ih_bad"; } >"$ih/releases-bad.json"
+    refuses_index "  and so is an index with \`$ih_bad\` as its last bytes" "it is not JSON"
+done <"$ih/not-json"
+{ release_index 0.4.1 | tr -d '\n'; printf '"'; } >"$ih/releases-bad.json"
+refuses_index "  and so is a minified index with a quote as its last byte" "it is not JSON"
+# bytes_index FORMAT — the index of `v0.4.1` with a string that no reader knows,
+# whose bytes are those that `printf FORMAT` writes.
+bytes_index() {
+    release_index 0.4.1 >"$ih/releases-bytes.json"
+    { printf '{"new": "'; printf "$1"; printf '",'; tail -c +2 "$ih/releases-bytes.json"; } >"$ih/releases-bad.json"
+}
+for ih_bad in '\000' 'a\000b' '\200' '\277a' '\302' '\302a\251' '\301\277' '\340\237\277' '\342\202' '\355\240\200' '\360\217\277\277' '\361\200\200' '\364\220\200\200' '\365\200\200\200' '\377'; do
+    bytes_index "$ih_bad"
+    refuses_index "  and so is an index whose string holds the bytes$(printf '%s' "$ih_bad" | tr '\\' ' '), which are no text" "it is not JSON"
+done
+# A refusal is one line where SIGPIPE is ignored too, as it is in a job of
+# GitHub Actions: a program that writes to a reader which has stopped then says
+# so on standard error. The defect is at the start and 2 MB follow it, so a
+# writer is never done when the reader refuses.
+release_index 0.4.1 | IH_BYTES="$ih/releases-bad.json" python3 -c 'import os, sys
+text = sys.stdin.read()
+for name, defect in (("text", b"wrong "), ("bytes", b"\"\xff\" ")):
+    with open(os.environ["IH_BYTES"] + "." + name, "wb") as out:
+        out.write(defect + text.encode() + ("\u00e9a" * 700000).encode())'
+for ih_bad in text bytes; do
+    mv "$ih/releases-bad.json.$ih_bad" "$ih/releases-bad.json"
+    refuses_index "  and so is a long index with a defect in its first $ih_bad" "it is not JSON"
+    refuses_index "  and the refusal of those $ih_bad is one line where SIGPIPE is ignored" "it is not JSON" ignored
+done
+# Text outside a string is read 4096 characters at a time, so a word sits at
+# every place around that edge here.
+index_with 'd["new"] = [True] * 6000 + [-12.5e-3] * 6000; d["deep"] = 1
+for _ in range(63): d["deep"] = [d["deep"]]'
+same "  and an index with a long run of words, and one nested 64 deep, is read" \
+    "0|yes|0|$ih_index $ih_old $ih_old.sha256" "$(install_run Linux x86_64 | cut -d'|' -f1-4)"
+index_with 'd["deep"] = 1
+for _ in range(64): d["deep"] = [d["deep"]]'
+refuses_index "  and one nested 65 deep is refused, as the engine refuses it" "it nests more than 64"
+release_index 0.4.1 | sed "s/\"format\": 1,/\"format\": 1, \"new\": $(head -c 9000 /dev/zero | tr '\0' 1),/" >"$ih/releases-bad.json"
+refuses_index "  and one with a number of 9000 digits is refused, which keeps the reading linear" "a number of more than 4096 digits"
+index_with 'd = [d]'
+refuses_index "  and so is a JSON array" "it is not a JSON object"
+index_with 'del d["format"]'
+refuses_index "  and so is an index that states no format" "it does not state format 1"
+for ih_bad in 2 0 '"1"' True 1.0 None; do
+    index_with "d['format'] = $ih_bad"
+    refuses_index "  and so is an index of format $ih_bad" "it does not state format 1"
+done
+index_with 'del d["engine"]'
+refuses_index "  and so is an index with no engine stream" "it has no engine stream"
+index_with 'd["engine"] = {}'
+refuses_index "  and so is an engine stream that is no list" "it has no engine stream"
+index_with 'e.append("0.4.0")'
+refuses_index "  and so is an engine entry that is no object" "an engine entry has no version or no targets"
+index_with 'del e[0]["version"]'
+refuses_index "  and so is an engine entry with no version" "an engine entry has no version or no targets"
+index_with 'del e[0]["targets"]'
+refuses_index "  and so is an engine entry with no targets" "an engine entry has no version or no targets"
+# A reader that took the wrong type would pass over each entry below, and
+# install `v0.4.1` in its place.
+index_with 'e[-1]["targets"] = []' 0.4.1 0.4.11
+refuses_index "  and so is an engine entry whose targets are a list" "an engine entry has no version or no targets"
+index_with 'e[-1]["version"] = 0.5' 0.4.1 0.4.11
+refuses_index "  and so is an engine entry whose version is a number" "an engine entry has no version or no targets"
+release_index 0.4.1 | sed 's/"version": "0.4.1"/"version": "0.4.1", "version": "0.4.1"/' >"$ih/releases-bad.json"
+refuses_index "  and so is an object that states one member twice" "it states one member of an object twice"
+# The stub serves the file whatever `--max-filesize` says, as an older curl
+# does for a body that states no length.
+release_index 0.4.1 >"$ih/releases-bad.json"
+ih_size=$(wc -c <"$ih/releases-bad.json" | tr -d ' ')
+head -c $((4194305 - ih_size)) /dev/zero | tr '\0' ' ' >>"$ih/releases-bad.json"
+refuses_index "  and so is an index one byte past the 4 MiB bound" "it is larger than 4 MiB"
+release_index 0.4.1 >"$ih/releases-bad.json"
+head -c $((4194304 - ih_size)) /dev/zero | tr '\0' ' ' >>"$ih/releases-bad.json"
+same "  and one of exactly 4 MiB is read" \
+    "0|yes|0|$ih_index $ih_old $ih_old.sha256" "$(install_run Linux x86_64 | cut -d'|' -f1-4)"
+rm "$ih/releases-bad.json"
+refuses_index "  and so is an index that does not download" "it did not download"
+
+# What the contract says a reader takes, and what the script passes over. Each
+# index lists `v0.4.1` as the highest release in the range for this machine.
+# reads_index NAME
+reads_index() {
+    same "$1" "0|yes|0|$ih_index $ih_old $ih_old.sha256" "$(install_run Linux x86_64 | cut -d'|' -f1-4)"
+}
+release_index 9.0.0 0.4.2 0.4.1 | python3 -c 'import json, sys; print(json.dumps(json.load(sys.stdin), separators=(",", ":")), end="")' >"$ih/releases-bad.json"
+reads_index "the install script reads a minified index"
+{ printf '\357\273\277'; release_index 0.4.1; } >"$ih/releases-bad.json"
+reads_index "  and one behind a byte order mark"
+release_index 0.4.1 | sed 's/$/\r/' >"$ih/releases-bad.json"
+reads_index "  and one with Windows line ends"
+index_with 'd["engine"] = [dict(reversed(list(x.items()))) for x in e]; d = dict(reversed(list(d.items())))'
+reads_index "  and one whose members are in another order, with targets before version"
+index_with 's = "\"version\": \"0.4.8\", {[ \\"; n = {"version": "0.4.8", s: [s, {}, [], -1.5e3, True, None]}
+d["new"] = n; e[-1]["note"] = s; e[-1]["new"] = [n]; t["new"] = n; t[musl]["new"] = {"sha256": s, "version": "0.4.8", "targets": n}
+for name in ("other", "x\"version", "x\"targets"): e[-1][name] = {musl: {"sha256": "2" * 64}}
+e[-1]["y\"version"] = "0.4.8"; t[musl]["y\"sha256"] = "2" * 64'
+reads_index "  and one with a member it does not know at each level, a string with escaped quotes among them"
+bytes_index '\302\200\337\277\340\240\200\341\200\200\354\277\277\355\237\277\356\200\200\357\277\277\360\220\200\200\361\200\200\200\363\277\277\277\364\217\277\277 a\303\251'
+reads_index "  and one whose string holds the first and the last character of each length of UTF-8"
+# JSON lets a writer put any character as an escape, so a version, a name and a
+# digest are read through one. In each index the older release has no escape, so
+# a reader that passed over the escaped one would install it.
+# escaped_index SED [VERSION...]
+escaped_index() {
+    ei_sed=$1
+    shift
+    release_index "$@" | sed "$ei_sed" >"$ih/releases-bad.json"
+}
+escaped_index 's/"0\.4\.1"/"0.4\\u002e1"/' 0.4.0 0.4.1
+reads_index "  and a version written with an escape is the version that it stands for"
+escaped_index 's/"0\.4\.1"/"\\u0030\\u002E4\\u002e1"/' 0.4.0 0.4.1
+reads_index "  and so is one with several, in either case"
+escaped_index 's/"0\.4\.11"/"0.4\\\\u002e11"/' 0.4.1 0.4.11
+reads_index "  and an escaped backslash before \`u002e\` is no escape of a dot, so that version is passed over"
+escaped_index 's/"version"/"\\u0076ersion"/; s/"targets"/"target\\u0073"/; s/"sha256"/"sha\\u003256"/; s/"engine"/"\\u0065ngine"/; s/"format"/"forma\\u0074"/; s/"x86_64-/"x86\\u005f64-/' 0.4.1
+reads_index "  and a member name written with an escape is the name that it stands for"
+escaped_index 's/"0\.4\.11"/"0.4.11\\u0026"/' 0.4.1 0.4.11
+reads_index "  and an escaped ampersand is an ampersand, so that version is passed over"
+release_index 0.4.1 | sed 's/"version": "0.4.1"/"version": "0.4.1", "\\u0076ersion": "0.4.0"/' >"$ih/releases-bad.json"
+refuses_index "  and a member stated twice, once with an escape, is refused" "it states one member of an object twice"
+release_index 0.4.1 | sed 's/"format": 1,/"format": 1, "a\\u005c": 1, "a\\\\": 1,/' >"$ih/releases-bad.json"
+refuses_index "  and so is one whose name ends in a backslash, written in two ways" "it states one member of an object twice"
+release_index 0.4.1 | sed 's|"format": 1,|"format": 1, "a\\/": 1, "a/": 1,|' >"$ih/releases-bad.json"
+refuses_index "  and so is one whose name ends in a slash, written in two ways" "it states one member of an object twice"
+release_index 0.4.1 | sed 's/"format": 1,/"format": 1, "a\\u0022": 1, "a": 1, "a\\\\u0022": 1, "a\\u005cu0022b": 1,/' >"$ih/releases-bad.json"
+reads_index "  and names that differ by an escaped quote are different names"
+release_index 0.4.1 | sed 's/"format": 1,/"a\\"b": 1, "": 1, "c\\"d": 1, "format": 1,/' >"$ih/releases-bad.json"
+reads_index "  and so are the empty name and two that hold a quote, before every member that is read"
+# A version of four numbers has no form that a tag has, so it is not a second
+# entry of the version that its first three numbers make.
+index_with 'e[1]["version"] = "0.4.1.5"' 0.4.1 0.4.11
+reads_index "  and a version of four numbers is passed over, and is no second entry of its first three"
+# A name that this script reads, at a place where it means nothing.
+index_with 't[musl]["format"] = 2; d["packages"]["format"] = 2; e[-1]["format"] = 2'
+reads_index "  and one with a member \`format\` at other levels, each of another number"
+index_with 'd["x"] = {"engine": [e.pop(1)]}' 0.4.1 0.4.11
+reads_index "  and one with a second \`engine\` list inside a member it does not know"
+index_with 'del e[1]["targets"][musl]' 0.4.1 0.4.11
+r=$(install_run Darwin arm64)
+same "  and a release with no archive for this machine is passed over, though another machine has one" \
+    "0|yes|0|$ih_index $ih_old $ih_old.sha256" "$(install_run Linux x86_64 | cut -d'|' -f1-4)"
+same "  and that other machine gets it" yes \
+    "$(printf '%s' "$r" | grep -q 'so this installs v0.4.11' && echo yes || echo no)"
+index_with 'e[0]["version"] = " 0.4.8"; e[1]["version"] = "+0.4.8"; e[2]["version"] = "0.4.8/x"; e[3]["version"] = "0.4.8\n"; e[4]["version"] = "0.4.18446744073709551616"' 0.4.11 0.4.11 0.4.11 0.4.11 0.4.11 0.4.1
+reads_index "  and a version that is not three plain numbers, or that no range reads, is passed over"
+index_with 'del e[0]["targets"][musl]["sha256"]' 0.5.9 0.5.10 0.5.10 0.4.1
+reads_index "  and a bad digest or a second entry outside the range changes nothing"
+# The index says which release has an archive, so one that does not download is
+# a refusal and never a silent older install.
+mv "$ih/rel/v0.4.11" "$ih/rel/away"
+index_with 'e[0]["targets"] = t' 0.4.11 0.4.1
+r=$(install_run Linux x86_64)
+mv "$ih/rel/away" "$ih/rel/v0.4.11"
+same "  and an archive that the index lists and that does not download is refused, with no older one in its place" \
+    "1|no|0|$ih_index https://github.com/headwater-ai/headwater/releases/download/v0.4.11/headwater-v0.4.11-x86_64-unknown-linux-musl.tar.gz" \
+    "$(printf '%s' "$r" | cut -d'|' -f1-4)"
+# A location in the index is not followed: the address is built from the tag.
+index_with 't[musl]["location"] = "https://example.org/other.tar.gz"'
+reads_index "  and the location that the index states is not followed"
+same "the install script names the address of the index once and the GitHub API nowhere" "1 0" \
+    "$(grep -c 'https://headwater\.tools/releases\.json' "$install_script") $(grep -c 'api\.github\.com' "$install_script")"
+unset STUB_INDEX IR_CWD
 
 # The awk reading of the range inside the script, against every row of the
 # engine's own table, so the script cannot read a range otherwise than the
