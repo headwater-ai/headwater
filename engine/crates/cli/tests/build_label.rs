@@ -152,7 +152,7 @@ fn the_version_flag_prints_the_version_alone_on_either_build() {
         assert_eq!(version.code, Some(0), "{flag}: {version:?}");
         assert_eq!(
             version.out,
-            format!("{}\n", env!("CARGO_PKG_VERSION")),
+            format!("{}\n", headwater_resolve::release::ENGINE),
             "{flag}"
         );
         assert_eq!(version.err, "", "{flag}");
@@ -189,7 +189,7 @@ fn a_strict_check_passes_only_on_the_build_that_the_corpus_asks_for() {
         let expected = format!(
             "headwater: this corpus asks for engine build {asked:?} in .headwater/taxonomy.yml, \
              and this is engine {} {}",
-            env!("CARGO_PKG_VERSION"),
+            headwater_resolve::release::ENGINE,
             this_build()
         );
         for run in [&strict, &advisory] {

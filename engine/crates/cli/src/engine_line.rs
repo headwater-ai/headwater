@@ -35,7 +35,7 @@ pub fn once(range: Option<&str>, label: Option<&str>) -> Option<String> {
 /// `range` and `label` are what the corpus asks for and this engine does not
 /// meet, and `carried` is the label of this engine. The build of this engine
 /// is named only where the corpus asks for a label, so the line of a range
-/// alone is the one that every engine since 0.6 writes.
+/// alone is the one that an engine before the key writes.
 ///
 /// Each value is written escaped, so the report stays on one line even when a
 /// YAML escape put a newline inside a range that still reads.

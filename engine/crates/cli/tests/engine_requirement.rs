@@ -595,7 +595,7 @@ fn a_corpus_range_with_build_metadata_is_refused_and_names_the_label_key() {
             assert!(
                 ran.err.contains(&format!("engine: {range:?}"))
                     && ran.err.contains(&format!("`{term}`"))
-                    && ran.err.contains("`engine_label`"),
+                    && ran.err.contains("`engine_label: "),
                 "{range} {verb:?}: {}",
                 ran.err
             );
