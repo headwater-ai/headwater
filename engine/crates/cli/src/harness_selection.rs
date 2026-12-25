@@ -681,6 +681,33 @@ pub fn configs_for(tool: Option<Tool>) -> &'static [Config] {
     }
 }
 
+/// The line for a `lib.local.sh` that the hooks of the selection do not read,
+/// or `None` where there is no such file.
+///
+/// Under `copilot-cli` the entry and the verb read the file beside the hook
+/// file, and never the one in the folder of Claude Code (#2692). No release
+/// writes, moves or removes that file, so the step says where the hooks read
+/// and leaves the rest to its owner. The line prints while the file is there.
+pub fn local_file_not_read(root: &Path, tool: Option<Tool>) -> Option<String> {
+    if tool != Some(Tool::CopilotCli) {
+        return None;
+    }
+    let (old, new) = (
+        format!("{}/lib.local.sh", crate::harness::local_folder(None)),
+        format!(
+            "{}/lib.local.sh",
+            crate::harness::local_folder(Some(Tool::CopilotCli.name()))
+        ),
+    );
+    root.join(&old).is_file().then(|| {
+        format!(
+            "{old} is there, and the hooks of `{}` do not read it: they read {new}. The step \
+             moves no file of yours, so put what it defines there",
+            Tool::CopilotCli.name()
+        )
+    })
+}
+
 /// Whether a component of `path` under `root` is a link, the last one too. A
 /// component that cannot be read counts as one, because the step then does not
 /// know what it would remove.

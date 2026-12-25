@@ -434,8 +434,12 @@ pub const SESSION: &str = "session";
 /// `lib.local.sh` and what comes before the call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Place<'a> {
-    /// An entry that a repository commits.
+    /// An entry that a repository commits in `.claude/settings.json`.
     Repository,
+    /// An entry that a repository commits in `.github/hooks/headwater.json`,
+    /// which is a repository that selects the Copilot CLI alone. It names no
+    /// folder of another tool (#2692).
+    Copilot,
     /// An entry of the agent plugin that the engine of this version writes.
     Plugin(&'a str),
 }
@@ -447,8 +451,41 @@ impl Place<'_> {
     fn hooks(self) -> &'static str {
         match self {
             Place::Repository => "${CLAUDE_PROJECT_DIR:-.}/.claude/hooks",
+            Place::Copilot => "${CLAUDE_PROJECT_DIR:-.}/.github/hooks",
             Place::Plugin(_) => "$CLAUDE_PLUGIN_ROOT/hooks",
         }
+    }
+
+    /// What the entry puts before the call of the verb, which is how the verb
+    /// learns the folder that the entry read. The settings form puts nothing,
+    /// so its text is the text of each release since 0.17.0, and the verb then
+    /// reads `.claude/hooks`. The value is the name of a tool and never a
+    /// path: it selects one of two folders that the engine names.
+    fn with(self) -> String {
+        match self {
+            Place::Copilot => format!("{FOR}={COPILOT} "),
+            Place::Repository | Place::Plugin(_) => String::new(),
+        }
+    }
+
+    /// How an entry of this place calls the verb for `moment`.
+    fn call(self, moment: &str) -> String {
+        CALL.replace("WITH", &self.with()).replace("MOMENT", moment)
+    }
+}
+
+/// The variable that the entry of a hook file of the Copilot CLI sets on its
+/// call of the verb, and the one value that the verb reads there.
+pub const FOR: &str = "HEADWATER_HOOK_FOR";
+pub const COPILOT: &str = "copilot-cli";
+
+/// The folder under the project that holds `lib.local.sh` for the verb, from
+/// the value of [`FOR`]. Each other value, and none, is the folder of the
+/// settings form.
+pub fn local_folder(tool: Option<&str>) -> &'static str {
+    match tool {
+        Some(COPILOT) => ".github/hooks",
+        _ => ".claude/hooks",
     }
 }
 
@@ -473,6 +510,24 @@ const NOT_COMMITTED: &str = concat!(
     r#"case $hw_x in *'"command"'*headwater*' hook MOMENT '*|"#,
     r#"*'"command"'*'/.claude/hooks/MOMENT.sh'*) exit 0;; esac; done < "$hw_c"; fi; "#,
 );
+
+/// What an entry of the plugin does after [`NOT_COMMITTED`], or after
+/// [`SESSION_COMMITTED`], with `ENTRY` for the pattern of a line that holds the
+/// entry. Under the Copilot CLI it ends the entry where the hook file of the
+/// project holds that line. No other tool reads that file, so with no
+/// `COPILOT_CLI` the plugin is the one that runs (#2692).
+const COPILOT_COMMITTED: &str = concat!(
+    r#"if [ -n "${COPILOT_CLI:-}" ]; then hw_c="${CLAUDE_PROJECT_DIR:-}/.github/hooks/headwater.json"; "#,
+    r#"if [ -f "$hw_c" ] && [ -r "$hw_c" ]; then while IFS= read -r hw_x || [ -n "$hw_x" ]; do "#,
+    r#"case $hw_x in ENTRY) exit 0;; esac; done < "$hw_c"; fi; fi; "#,
+);
+
+/// The pattern of a line that holds an entry which calls a moment, with
+/// `MOMENT` for the moment.
+const AN_ENTRY: &str = r#"*'"command"'*headwater*' hook MOMENT '*"#;
+
+/// The pattern of a line that holds the entry on `SessionStart`.
+const A_SESSION_ENTRY: &str = r#"*'"command"'*'UNDONE'*"#;
 
 /// What the entry of the plugin on `SessionStart` does before it says that no
 /// engine was found. It ends the entry where the settings file of the project
@@ -499,10 +554,11 @@ const FIND: &str = concat!(
     r#"else hw_e=$(command -v headwater 2>/dev/null) || hw_e=; fi; "#,
 );
 
-/// How an entry calls the verb, with `MOMENT` for the moment. It passes on 0
-/// and 2, each with the output of the verb, and goes on for each other end.
+/// How an entry calls the verb, with `MOMENT` for the moment and `WITH` for
+/// [`Place::with`]. It passes on 0 and 2, each with the output of the verb,
+/// and goes on for each other end.
 const CALL: &str = concat!(
-    r#"if [ -n "$hw_e" ]; then { hw_m=$("$hw_e" hook MOMENT 2>&1 >&3); hw_s=$?; } 3>&1; "#,
+    r#"if [ -n "$hw_e" ]; then { hw_m=$(WITH"$hw_e" hook MOMENT 2>&1 >&3); hw_s=$?; } 3>&1; "#,
     r#"case $hw_s in 0|2) [ -z "$hw_m" ] || printf '%s\n' "$hw_m" >&2; exit "$hw_s";; esac; fi; "#,
 );
 
@@ -634,7 +690,7 @@ const SAY_0_17: &str = concat!(
 /// the plugin it opens with [`IN_A_PROJECT`] and then `before`.
 fn finding(place: Place, before: &str) -> String {
     let first = match place {
-        Place::Repository => String::new(),
+        Place::Repository | Place::Copilot => String::new(),
         Place::Plugin(version) => IN_A_PROJECT.replace("VERSION", version),
     };
     format!("{first}{before}{}", FIND.replace("HOOKS", place.hooks()))
@@ -660,7 +716,8 @@ pub fn version_command(version: &str) -> String {
     format!(
         "{}if [ -z \"$hw_e\" ]; then {}{}; fi; {}",
         finding(Place::Plugin(version), ""),
-        SESSION_COMMITTED.replace("UNDONE", SESSION_UNDONE),
+        (SESSION_COMMITTED.to_string() + &COPILOT_COMMITTED.replace("ENTRY", A_SESSION_ENTRY))
+            .replace("UNDONE", SESSION_UNDONE),
         say_at_the_start(),
         compare.replace("VERSION", version)
     )
@@ -683,7 +740,7 @@ impl HookEntry {
     pub fn command_in(&self, place: Place) -> String {
         if self.hook == SESSION {
             return match place {
-                Place::Repository => format!(
+                Place::Repository | Place::Copilot => format!(
                     "{}[ -z \"$hw_e\" ] || exit 0; {}",
                     finding(place, ""),
                     say_at_the_start()
@@ -692,11 +749,13 @@ impl HookEntry {
             };
         }
         let before = match place {
-            Place::Repository => String::new(),
-            Place::Plugin(_) => NOT_COMMITTED.replace("MOMENT", self.hook),
+            Place::Repository | Place::Copilot => String::new(),
+            Place::Plugin(_) => (NOT_COMMITTED.to_string()
+                + &COPILOT_COMMITTED.replace("ENTRY", AN_ENTRY))
+                .replace("MOMENT", self.hook),
         };
         let find = finding(place, &before);
-        let call = CALL.replace("MOMENT", self.hook);
+        let call = place.call(self.hook);
         let say = match self.spoken() {
             Some((undone, copilot, other)) => say(undone, copilot, other),
             None => String::new(),
@@ -731,7 +790,7 @@ impl HookEntry {
             return None;
         }
         let find = finding(Place::Repository, "");
-        let call = CALL.replace("MOMENT", self.hook);
+        let call = Place::Repository.call(self.hook);
         let say = match self.spoken() {
             Some((undone, copilot, other)) => SAY_0_17
                 .replace("UNDONE", undone)
@@ -755,6 +814,24 @@ impl HookEntry {
         let mut earlier = vec![self.retired_command()];
         earlier.extend(self.command_0_17().filter(|was| *was != now));
         earlier
+    }
+
+    /// The command of this entry in `config`, and each other command of the
+    /// step for it, which [`merge`] replaces there and a selection that does
+    /// not read the file removes.
+    ///
+    /// The other commands are those of an earlier release and the form of the
+    /// other file. A hook file can hold the settings form, because the step
+    /// wrote that form there before the hook file had one of its own (#2692),
+    /// and one file can stand behind both paths.
+    pub fn commands_in(&self, config: Config) -> (String, Vec<String>) {
+        let (now, other) = match config {
+            Config::Hooks => (Place::Copilot, Place::Repository),
+            Config::Settings | Config::Mcp => (Place::Repository, Place::Copilot),
+        };
+        let mut others = self.earlier_commands();
+        others.push(self.command_in(other));
+        (self.command_in(now), others)
     }
 
     /// The command that each release from 0.7.0 to 0.16.1 wrote for this
@@ -875,10 +952,10 @@ pub fn merge(config: Config, existing: Option<&[u8]>) -> Merged {
     };
     let mut versioned = false;
     let merged = match config {
-        Config::Settings => merge_settings(&mut members),
+        Config::Settings => merge_settings(config, &mut members),
         Config::Hooks => merge_version(&mut members).and_then(|added| {
             versioned = added;
-            merge_settings(&mut members)
+            merge_settings(config, &mut members)
         }),
         Config::Mcp => merge_mcp(&mut members).map(|added| (added, 0)),
     };
@@ -931,8 +1008,8 @@ pub fn without_hook_entries(config: Config, existing: &[u8]) -> Option<(Option<S
     };
     let mut removed = 0;
     for entry in HOOK_ENTRIES {
-        let mut ours = entry.earlier_commands();
-        ours.push(entry.command());
+        let (now, mut ours) = entry.commands_in(config);
+        ours.push(now);
         let Some(place) = events.iter().position(|(name, _)| name == entry.event) else {
             continue;
         };
@@ -1051,6 +1128,7 @@ fn member<'a>(
 /// An entry that an earlier release wrote keeps its place and its timeout. A
 /// second one for the same hook goes, because two would run the hook twice.
 fn merge_settings(
+    config: Config,
     root: &mut Vec<(String, headwater_yaml::json::Json)>,
 ) -> Result<(usize, usize), String> {
     use headwater_yaml::json::Json;
@@ -1065,7 +1143,7 @@ fn merge_settings(
                 entry.event
             ));
         };
-        let (command, earlier) = (entry.command(), entry.earlier_commands());
+        let (command, earlier) = entry.commands_in(config);
         let mut ours: Vec<&mut Vec<Json>> = Vec::new();
         for group in groups.iter_mut() {
             let Json::Object(members) = group else {
@@ -1506,7 +1584,9 @@ mod tests {
     }
 
     /// #2692: the hook file of the Copilot CLI is `version` and then the
-    /// entries of the settings file, member for member.
+    /// entries of the settings file, member for member. A command differs in
+    /// two places and no other: the folder of `lib.local.sh`, and the name of
+    /// that folder on the call of the verb.
     #[test]
     fn the_hook_file_of_the_copilot_cli_is_the_version_and_the_entries_of_the_settings_file() {
         let Merged::Write {
@@ -1525,33 +1605,70 @@ mod tests {
             panic!("{:?}", merge(Config::Hooks, None));
         };
         assert_eq!(added, HOOK_ENTRIES.len());
-        // The settings file, with one member before `hooks`.
-        assert_eq!(
-            bytes,
-            settings.replacen("{\n", "{\n  \"version\": 1,\n", 1),
-            "{bytes}"
-        );
+        // The settings file, with one member before `hooks`, the folder of
+        // the hook file, and that folder named on each call of the verb.
+        assert!(!settings.contains(".github") && !settings.contains(FOR));
+        let moved = settings
+            .replacen("{\n", "{\n  \"version\": 1,\n", 1)
+            .replace(
+                "hw_hooks=\\\"${CLAUDE_PROJECT_DIR:-.}/.claude/hooks\\\"; ",
+                "hw_hooks=\\\"${CLAUDE_PROJECT_DIR:-.}/.github/hooks\\\"; ",
+            )
+            .replace(
+                "hw_m=$(\\\"$hw_e\\\" hook ",
+                "hw_m=$(HEADWATER_HOOK_FOR=copilot-cli \\\"$hw_e\\\" hook ",
+            );
+        assert_eq!(bytes, moved, "{bytes}");
+        assert_eq!(bytes.matches(".github/hooks").count(), HOOK_ENTRIES.len());
+        assert_eq!(bytes.matches(FOR).count(), HOOK_ENTRIES.len() - 1);
+        assert!(!bytes.contains(".claude"), "{bytes}");
         assert_eq!(
             merge(Config::Hooks, Some(bytes.as_bytes())),
             Merged::Current
         );
 
-        // A file that lacks the member gets it first, and keeps the rest.
-        let Merged::Write {
-            bytes: again,
-            absent: false,
-            added: 0,
-            replaced: 0,
-        } = merge(Config::Hooks, Some(settings.as_bytes()))
-        else {
-            panic!("{:?}", merge(Config::Hooks, Some(settings.as_bytes())));
-        };
-        assert_eq!(again, bytes);
-        // The settings file takes no such member.
+        // A hook file that holds the settings form is one that the step wrote
+        // before the hook file had a form of its own. Each of its 7 commands
+        // is replaced, the member is added where the file lacks it, and each
+        // entry keeps its place.
+        let slice_2 = settings.replacen("{\n", "{\n  \"version\": 1,\n", 1);
+        for was in [&settings, &slice_2] {
+            let Merged::Write {
+                bytes: again,
+                absent: false,
+                added: 0,
+                replaced,
+            } = merge(Config::Hooks, Some(was.as_bytes()))
+            else {
+                panic!("{:?}", merge(Config::Hooks, Some(was.as_bytes())));
+            };
+            assert_eq!(replaced, HOOK_ENTRIES.len());
+            assert_eq!(again, bytes);
+        }
+        // The settings file takes no such member, and it gives the form of the
+        // hook file its own form in the same way.
         assert_eq!(
             merge(Config::Settings, Some(settings.as_bytes())),
             Merged::Current
         );
+        let Merged::Write {
+            bytes: back,
+            added: 0,
+            replaced,
+            ..
+        } = merge(Config::Settings, Some(bytes.as_bytes()))
+        else {
+            panic!("{:?}", merge(Config::Settings, Some(bytes.as_bytes())));
+        };
+        assert_eq!((back, replaced), (slice_2.clone(), HOOK_ENTRIES.len()));
+        // Each form goes from each file where the selection leaves it out.
+        for config in [Config::Settings, Config::Hooks] {
+            for held in [&bytes, &slice_2] {
+                let left = without_hook_entries(config, held.as_bytes());
+                let (_, removed) = left.expect("the entries of the step");
+                assert_eq!(removed, HOOK_ENTRIES.len(), "{config:?}");
+            }
+        }
 
         // Another version is a form that this release does not write.
         for other in ["2", "\"1\"", "1.0", "null", "[1]"] {
@@ -1589,8 +1706,21 @@ mod tests {
 
     #[test]
     fn each_entry_is_one_line_that_calls_a_moment_and_names_no_file_of_this_corpus() {
-        for entry in HOOK_ENTRIES {
-            let command = entry.command();
+        let places = [
+            (Place::Repository, "$(\"$hw_e\"", ".claude/hooks", ".github"),
+            (
+                Place::Copilot,
+                "$(HEADWATER_HOOK_FOR=copilot-cli \"$hw_e\"",
+                ".github/hooks",
+                ".claude",
+            ),
+        ];
+        for (entry, (place, calls, folder, other)) in HOOK_ENTRIES
+            .iter()
+            .flat_map(|entry| places.map(|place| (entry, place)))
+        {
+            let command = entry.command_in(place);
+            assert_eq!(command == entry.command(), place == Place::Repository);
             let is_a_moment = crate::hook::MOMENTS
                 .iter()
                 .any(|moment| moment.name == entry.hook);
@@ -1601,7 +1731,21 @@ mod tests {
                 command.contains(&format!("\"$hw_e\" hook {} ", entry.hook)),
                 is_a_moment
             );
-            assert_eq!(command.contains("$(\"$hw_e\""), is_a_moment, "{command}");
+            assert_eq!(command.contains(calls), is_a_moment, "{command}");
+            // Only the form of the hook file names its folder to the verb.
+            assert_eq!(
+                command.contains(FOR),
+                is_a_moment && place == Place::Copilot,
+                "{command}"
+            );
+            let hooks = format!("hw_hooks=\"${{CLAUDE_PROJECT_DIR:-.}}/{folder}\"; ");
+            assert_eq!(command.matches(&hooks).count(), 1, "{command}");
+            assert!(!command.contains(other), "{command}");
+            assert_eq!(local_folder(Some(COPILOT)), ".github/hooks");
+            for none in [None, Some(""), Some("claude-code"), Some("copilot-cli ")] {
+                assert_eq!(local_folder(none), ".claude/hooks", "{none:?}");
+            }
+            assert!(!command.contains("WITH") && !command.contains("ENTRY"));
             assert!(!command.contains('\n') && command.ends_with("exit 0"));
             for left in [
                 "MOMENT",

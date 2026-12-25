@@ -133,7 +133,7 @@ Three JSON files hold no record line: `.claude/settings.json`, `.mcp.json` and `
 
 [`headwater hook`](../interfaces/headwater-hook.md) answers a moment of an agent harness. `cli/src/hook.rs` holds `LIB` and the five entries of `MOMENTS`, which `include_str!` reads from the `hooks` directory of `engine/crates/cli/harness/`. `text_of` puts the library before the moment and cuts each line that is a comment alone. `run` gives that text to `sh` in an environment variable, with the three streams of the process. The `sh` of Git for Windows changes a backslash in an argument and leaves a variable as it is. `status_of` turns every status other than 2 into 0.
 
-The entry that calls the verb is `HookEntry::command` in `cli/src/harness.rs`. It finds the engine and it holds the line for a session that has none, because an absent binary cannot print that line.
+The entry that calls the verb is `HookEntry::command_in` in `cli/src/harness.rs`, which gives one form for each file that holds an entry. It finds the engine and it holds the line for a session that has none, because an absent binary cannot print that line.
 
 ### The releases verb
 
