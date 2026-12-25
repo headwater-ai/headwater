@@ -13,6 +13,10 @@
 //! the argument, because `vendor` printed a normalized copy too: `x:/h/a?..`
 //! for `x://h/a?..`.
 //!
+//! #2735 widened the rule to `taxonomy publish`, to a stray argument, to
+//! `--root` and to the names that `releases` takes. The last three cases hold
+//! those, in both directions.
+//!
 //! `no_fetch.rs` holds the rows of `vendor` and `releases` again, in the build
 //! without the `fetch` feature. No row here opens a connection.
 
@@ -98,6 +102,9 @@ fn an_address_that_is_read_as_a_path_is_refused_and_no_part_of_it_is_printed() {
         "u:SEC@h",
         " https://h.test/a?sig=SEC",
         "file/h.test/a?sig=SEC",
+        "SEC@h.test/a",
+        "x://SEC@h.test/a",
+        "x://SEC@h.test",
     ] {
         for verb in VERBS {
             let (code, stdout, stderr) = run(&root, verb, argument, false);
@@ -196,14 +203,21 @@ fn the_refusal_names_the_way_to_have_a_path_named_in_full() {
 #[test]
 fn a_real_path_and_an_explicit_path_are_named_in_full() {
     let root = scratch("path");
-    let mut real = vec!["real#f"];
-    let mut named = vec!["./no#x", "../no#x", "plain", "dist/@acme/pkg@1.2"];
+    let mut real = vec!["real#f", "u@h/a"];
+    let mut named = vec![
+        "./no#x",
+        "../no#x",
+        "plain",
+        "dist/@acme/pkg@1.2",
+        "@acme/pkg",
+        "pkg@1.2",
+    ];
     if cfg!(unix) {
         real.extend(["real?q=1#f", "u:q@h"]);
         named.extend(["./no?x", "/no-such-root/no?x"]);
     }
     for path in &real {
-        std::fs::create_dir(root.join(path)).expect("the directory is made");
+        std::fs::create_dir_all(root.join(path)).expect("the directory is made");
     }
     for argument in real.into_iter().chain(named) {
         for verb in VERBS {
@@ -214,5 +228,175 @@ fn a_real_path_and_an_explicit_path_are_named_in_full() {
                 "{verb} does not name {argument:?}:\n{stderr}"
             );
         }
+    }
+}
+
+/// Run the binary in `root` with `arguments` and no `--root` of its own.
+fn told(root: &Path, arguments: &[&str]) -> (Option<i32>, String, String) {
+    let output = Command::new(env!("CARGO_BIN_EXE_headwater"))
+        .current_dir(root)
+        .args(arguments)
+        .output()
+        .expect("the binary runs");
+    (
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
+}
+
+/// A release index that opens and lists one package with no release.
+fn an_index(root: &Path) {
+    std::fs::write(
+        root.join("index.json"),
+        r#"{"format":1,"engine":[],"packages":{"a/b":[]}}"#,
+    )
+    .expect("the index writes");
+}
+
+/// #2735: `{}` in each row is the argument. Every row is run with each address,
+/// and every offender is collected before the assertion.
+#[test]
+fn no_argument_of_the_shape_of_an_address_is_printed_by_publish_the_parser_or_the_root() {
+    let root = scratch("every-verb");
+    an_index(&root);
+    let rows = [
+        "taxonomy publish --out out --from {}",
+        "taxonomy publish --out out --assembly {}",
+        "taxonomy publish --out out --package {}",
+        "taxonomy publish --out out --clear-killed --from {}",
+        "taxonomy publish --check --from {}",
+        "taxonomy publish --out out --assembly x --from {}",
+        "taxonomy publish --out out --package a/b --root {}",
+        "check {}",
+        "taxonomy vendor a {}",
+        "check --{}",
+        "check -- -{}",
+        "{}",
+        "{} more",
+        "taxonomy {}",
+        "taxonomy {} more",
+        "hook {}",
+        "probe {}",
+        "sweep {}",
+        "json {}",
+        "help {}",
+        "help taxonomy {}",
+        "check --now {}",
+        "check --strict={}",
+        "completions {}",
+        "check --root {}",
+        "taxonomy resolve --root {}",
+        "mcp --root {}",
+        "releases {} --index index.json",
+        "releases a/b --index index.json --range {}",
+    ];
+    let mut printed = Vec::new();
+    for row in rows {
+        for address in [
+            "https:/h.test/a?sig=SEC",
+            "https://h.test/a?sig=SEC",
+            "SEC@h.test/a",
+            "x://SEC@h.test/a",
+            // `clap` drops an escape sequence from the text that it renders,
+            // and a refusal is split at a newline.
+            "https:/h.test/\u{1b}[31ma\nb?sig=SEC",
+        ] {
+            let arguments: Vec<String> = row
+                .split(' ')
+                .map(|word| word.replace("{}", address))
+                .collect();
+            let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
+            let (code, stdout, stderr) = told(&root, &arguments);
+            assert_eq!(code, Some(1), "{arguments:?}:\n{stderr}");
+            assert_eq!(stdout, "", "{arguments:?}");
+            assert!(!stderr.is_empty(), "{arguments:?} says nothing");
+            if ["SEC", "sig", "h.test"]
+                .iter()
+                .any(|part| stderr.contains(part))
+            {
+                printed.push(format!("{arguments:?}:\n{stderr}"));
+            }
+        }
+    }
+    assert!(
+        printed.is_empty(),
+        "{} runs printed a part of the argument:\n{}",
+        printed.len(),
+        printed.join("\n")
+    );
+    assert!(!root.join("out").exists(), "a refused publish wrote");
+}
+
+/// The opposite direction of the case above: the rest of each refusal stays,
+/// and a value that cannot be an address is named in full.
+#[test]
+fn an_ordinary_argument_is_named_by_publish_the_parser_and_the_root() {
+    let root = scratch("ordinary");
+    an_index(&root);
+    std::fs::create_dir_all(root.join("r#1/.headwater")).expect("the root is made");
+    for (row, says) in [
+        ("check docs", "'docs'"),
+        ("check --nonsense", "'--nonsense'"),
+        ("check --now soon", "'soon'"),
+        ("check --now h/a?sig=SEC", "for '--now <"),
+        ("check --now h/a?sig=SEC", "a date written `YYYY-MM-DD`"),
+        ("chekc", "`chekc` is not a verb"),
+        ("taxonomy reslove", "`taxonomy reslove` is not a verb"),
+        ("hook wirte", "`hook wirte` is not a verb"),
+        ("help chekc", "`chekc` is not a verb"),
+        ("taxonomy publish --out out --from absent", "absent"),
+        ("taxonomy publish --out out --from ./no#x", "./no#x"),
+        ("taxonomy publish --out out --assembly ./no#x", "./no#x"),
+        ("taxonomy publish --check --from ./no#x", "./no#x"),
+        ("check --root absent", "absent"),
+        ("check --root ./no#x", "./no#x"),
+        // Something is at this root, so a message names it.
+        ("taxonomy resolve --root r#1", "r#1"),
+        ("releases no/such --index index.json", "`no/such`"),
+        ("releases a/b --index index.json --range soon", "soon"),
+    ] {
+        let arguments: Vec<&str> = row.split(' ').collect();
+        let (code, _, stderr) = told(&root, &arguments);
+        assert_eq!(code, Some(1), "{row}:\n{stderr}");
+        assert!(
+            stderr.contains(says),
+            "{row} does not say {says}:\n{stderr}"
+        );
+    }
+}
+
+/// `--root` is refused by a verb that reads it. A verb that reads no root
+/// answers as it did, because a hook that fails must not stop its session.
+#[test]
+fn a_verb_that_reads_no_root_is_not_refused_for_an_absent_one() {
+    let root = scratch("no-root");
+    an_index(&root);
+    for row in [
+        "completions bash",
+        "help check",
+        "hook intent",
+        "hook read",
+        "hook write",
+        "hook touch",
+        "hook review",
+        "derived",
+        "releases --index index.json",
+    ] {
+        let mut arguments: Vec<&str> = row.split(' ').collect();
+        arguments.extend(["--root", "absent#SEC"]);
+        let (code, _, stderr) = told(&root, &arguments);
+        assert_eq!(code, Some(0), "{row}:\n{stderr}");
+        assert!(!stderr.contains("SEC"), "{row}:\n{stderr}");
+    }
+    // These two refuse for a reason of their own, and not for the root.
+    for row in ["json field", "nonsense", "merge-driver o a b nothing.md"] {
+        let mut arguments: Vec<&str> = row.split(' ').collect();
+        arguments.extend(["--root", "absent#SEC"]);
+        let (_, _, stderr) = told(&root, &arguments);
+        assert!(
+            !stderr.contains("SEC") && !stderr.contains("`--root` takes"),
+            "{row}:\n{stderr}"
+        );
     }
 }
