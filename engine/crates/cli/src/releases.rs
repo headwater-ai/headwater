@@ -21,6 +21,10 @@
 //!   `tests/releases.rs` holds a tampered entry that this verb prints and
 //!   `taxonomy vendor` refuses.
 //!
+//! A refusal quotes text of the index, and the caller does not always control
+//! the index. [`run`] is the one exit of every refusal, and it escapes each
+//! character that a terminal obeys. No sentence below escapes for itself.
+//!
 //! The parse is here and the request is in `headwater-fetch`, which returns a
 //! bounded body and knows nothing of the format. The reader of the document
 //! is [`crate::strict_json`], which reads JSON as RFC 8259 writes it. The YAML
@@ -72,6 +76,46 @@ pub enum Refusal {
     Fact(String),
 }
 
+impl Refusal {
+    /// The refusal with no character that a terminal obeys, whatever text of
+    /// the index or of the command line its sentence quotes.
+    fn escaped(self) -> Self {
+        match self {
+            Self::Grammar(why) => Self::Grammar(escaped(&why)),
+            Self::Fact(why) => Self::Fact(escaped(&why)),
+        }
+    }
+}
+
+/// `text` with each character that [`obeyed`] names written as its escape,
+/// `\u{1b}` for the escape character. The cost is linear in `text`, because an
+/// index can hold a version of megabytes.
+fn escaped(text: &str) -> String {
+    let mut printed = String::with_capacity(text.len());
+    for character in text.chars() {
+        if obeyed(character) {
+            printed.extend(character.escape_unicode());
+        } else {
+            printed.push(character);
+        }
+    }
+    printed
+}
+
+/// Whether a terminal obeys `character` and does not print it: a control, a
+/// line or paragraph separator, or a bidirectional formatting character.
+///
+/// It is the set of `headwater_fetch::shown`, which escapes an address. It is
+/// written again here because a build without the `fetch` feature does not link
+/// that crate, and a unit test below holds the two sets equal.
+fn obeyed(character: char) -> bool {
+    character.is_control()
+        || matches!(
+            character,
+            '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
+        )
+}
+
 /// One entry of a stream that passed every check of its shape.
 struct Entry {
     text: String,
@@ -98,12 +142,18 @@ pub fn told<T>(
     }
 }
 
-/// Run the verb: the JSON document for standard output, or the refusal.
+/// Run the verb: the JSON document for standard output, or the refusal, in
+/// which no character is one that a terminal obeys.
 ///
 /// # Errors
 ///
 /// A [`Refusal`] for each exit 1 that the contract states.
 pub fn run(ask: &ReleasesArgs) -> Result<String, Refusal> {
+    read(ask).map_err(Refusal::escaped)
+}
+
+/// [`run`], with the text that a refusal quotes as it was written.
+fn read(ask: &ReleasesArgs) -> Result<String, Refusal> {
     let Some(index) = ask.index.as_deref() else {
         return Err(Refusal::Grammar(
             "`releases` takes `--index <path-or-location>`, the release index to read. No \
@@ -396,6 +446,26 @@ mod tests {
     use super::*;
 
     const A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
+    /// The two sets of characters are one set. `shown` cuts an address at a `?`
+    /// and a `#`, and prints nothing before an `@`, for a reason that is not
+    /// this one, so those three are left out by name.
+    #[cfg(feature = "fetch")]
+    #[test]
+    fn a_refusal_escapes_the_characters_that_a_shown_address_escapes() {
+        let mut compared = 0;
+        let mut differ = Vec::new();
+        for character in (char::MIN..=char::MAX).filter(|c| !['?', '#', '@'].contains(c)) {
+            let address = format!("https://h/{character}");
+            compared += 1;
+            if escaped(&address) != headwater_fetch::shown(&address) {
+                differ.push(character);
+            }
+        }
+        // Every scalar value but the three.
+        assert_eq!(compared, 0x11_0000 - 0x800 - 3);
+        assert!(differ.is_empty(), "{differ:?}");
+    }
 
     #[test]
     fn a_digest_is_sixty_four_lower_case_hexadecimal_digits_and_nothing_else() {

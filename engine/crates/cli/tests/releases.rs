@@ -916,11 +916,12 @@ const OBEYED: &[(char, &str)] = &[
 /// case that forges a line of the engine's own.
 #[test]
 fn a_refusal_escapes_the_text_of_the_index_that_it_quotes() {
-    // `@` stands for the character, written as a JSON escape.
+    // `@` stands for the character, written as a JSON escape. It opens no
+    // version, because the reader of a version trims white space.
     let quoted: &[(&str, String, &[&str])] = &[
         (
             "a version that does not read",
-            "{\"format\": 1, \"engine\": [{\"version\": \"@[2Jx\", \"targets\": {}}]}".to_string(),
+            "{\"format\": 1, \"engine\": [{\"version\": \"x@[2Jx\", \"targets\": {}}]}".to_string(),
             &[],
         ),
         (
