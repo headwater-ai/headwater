@@ -1875,6 +1875,10 @@ mod tests {
         assert!(!error.contains("is not an ancestor"), "{error}");
         assert!(!refused.0.exists(), "a refusal wrote into the directory");
 
+        // An ancestor that the shallow clone does show is still a base.
+        let shown = clone.out("shallow-clone-head");
+        produce(&clone.at, "HEAD", &shown, &[], &[]).expect("HEAD is a base");
+
         clone.git(&["fetch", "-q", "--unshallow", &url, "trunk"]);
         let out = clone.out("shallow-clone-whole");
         let manifest = produce(&clone.at, &base, &out, &[], &[]).expect("it writes");
