@@ -50,6 +50,10 @@ const FORMAT: &str = "headwater change 1";
 /// subdirectory of a larger repository still anchors every path this function
 /// writes at the repository root rather than at the subdirectory.
 ///
+/// `base` must be an ancestor of `HEAD`, or `HEAD` itself. Any other revision
+/// is refused before anything is written, and the message names the merge base
+/// where git finds one (#2614).
+///
 /// `verified` names each document the author states they re-read in this
 /// change, and each one is written as a `verified\t<path>` line, as given. A
 /// path need not be in the diff, because an author can re-read a document and
@@ -149,6 +153,7 @@ pub fn produce_with(
              shallow clone is the usual cause."
         ));
     }
+    require_ancestor(&toplevel, base)?;
 
     let prior_dir = out.join("prior");
     fs::create_dir_all(&prior_dir).map_err(|error| format!("{}: {error}", prior_dir.display()))?;
@@ -512,6 +517,59 @@ fn commit_exists(root: &Path, base: &str) -> bool {
         .output()
         .map(|output| output.status.success())
         .unwrap_or(false)
+}
+
+/// Refuse a `base` that git does not show to be an ancestor of `HEAD`, or
+/// `HEAD` itself (#2614).
+///
+/// `git diff <base>` against a revision that holds commits the tree does not
+/// have shows those commits in reverse, so a document that only the base
+/// deleted would read as one the tree adds. The refusal names the merge base
+/// rather than measuring from it, because the manifest records no base and a
+/// caller may run commands of its own against the revision it passed.
+///
+/// `git merge-base` exits 1 with no output for two unrelated histories, and
+/// also for a true ancestor whose link to `HEAD` a shallow clone does not
+/// hold, so that refusal does not say which of the two it met. An exit other
+/// than 0 or 1 is no answer, and it is refused in git's own words.
+fn require_ancestor(root: &Path, base: &str) -> Result<(), String> {
+    let commit = format!("{base}^{{commit}}");
+    let merge_base = |arguments: &[&str]| {
+        let output = Command::new("git")
+            .arg("-C")
+            .arg(root)
+            .arg("merge-base")
+            .args(arguments)
+            .args([commit.as_str(), "HEAD"])
+            .output()
+            .map_err(|error| format!("git did not run: {error}"))?;
+        match output.status.code() {
+            Some(0) => Ok(Some(
+                String::from_utf8_lossy(&output.stdout).trim().to_string(),
+            )),
+            Some(1) => Ok(None),
+            _ => Err(format!(
+                "git could not compare `{base}` with `HEAD`: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            )),
+        }
+    };
+
+    if merge_base(&["--is-ancestor"])?.is_some() {
+        return Ok(());
+    }
+    Err(match merge_base(&[])? {
+        Some(shared) => format!(
+            "`{base}` is not an ancestor of `HEAD`, so a manifest measured from it would name the \
+             base's own changes as changes of the working tree. Pass the merge base instead: \
+             {shared}"
+        ),
+        None => format!(
+            "git found no merge base of `{base}` and `HEAD`, so it does not show that the base is \
+             an ancestor of the working tree. A shallow clone is one cause: fetch the history \
+             between the two. Two unrelated histories are the other."
+        ),
+    })
 }
 
 fn show(root: &Path, base: &str, path: &str) -> Option<Vec<u8>> {

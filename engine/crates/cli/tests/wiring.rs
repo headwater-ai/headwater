@@ -577,7 +577,11 @@ fn a_base_ahead_of_the_tree_is_refused_and_its_merge_base_stamps_nothing() {
     let manifest = manifest.display().to_string();
     let ran = root.run(&["check", "--no-cache", "--fix", "--change", &manifest]);
     assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
-    assert_eq!(recorded(&root), None, "a document nobody re-read is stamped");
+    assert_eq!(
+        recorded(&root),
+        None,
+        "a document nobody re-read is stamped"
+    );
 }
 
 /// #1520 through the binary: the governed file moved in an earlier change, so
