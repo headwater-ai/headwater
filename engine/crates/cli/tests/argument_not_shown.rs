@@ -1,0 +1,194 @@
+// SPDX-License-Identifier: Apache-2.0
+//! #2719: a verb that finds nothing at an argument does not print the argument
+//! where it can be a signed address.
+//!
+//! `taxonomy vendor`, `taxonomy diff`, `taxonomy migrate` and `releases
+//! --index` each read an argument as a path unless it is a location that the
+//! verb takes, and a message about a path names the path whole. The query of a
+//! signed address is a credential, and an address with a mistyped scheme is
+//! read as a path.
+//!
+//! The first table holds the addresses and the second table holds the paths.
+//! Each row of the first is read for the parts of the argument and not for
+//! the argument, because `vendor` printed a normalized copy too: `x:/h/a?..`
+//! for `x://h/a?..`.
+//!
+//! `no_fetch.rs` holds the rows of `vendor` and `releases` again, in the build
+//! without the `fetch` feature. No row here opens a connection.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+/// A digest of the right shape, so that `vendor` reaches its argument.
+const PIN: &str = "sha256:0000000000000000000000000000000000000000000000000000000000000000";
+
+const VERBS: [&str; 4] = ["vendor", "diff", "migrate", "releases"];
+
+/// A scratch path that is removed when this value is dropped, so a test that
+/// panics leaves no tree in the temporary directory (#2164).
+struct Scratch(PathBuf);
+
+impl std::ops::Deref for Scratch {
+    type Target = Path;
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// A new, empty directory for one case. Each case passes its own label,
+/// because cargo runs the cases as threads of one process.
+fn scratch(label: &str) -> Scratch {
+    let dir =
+        Scratch(std::env::temp_dir().join(format!("hw-argument-{label}-{}", std::process::id())));
+    let _ = std::fs::remove_dir_all(&*dir);
+    std::fs::create_dir_all(&*dir).expect("the scratch directory is made");
+    dir
+}
+
+/// Run `verb` on `argument` in `root`: the exit code and the two streams.
+fn run(root: &Path, verb: &str, argument: &str, json: bool) -> (Option<i32>, String, String) {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_headwater"));
+    command.current_dir(root);
+    match verb {
+        "vendor" => command.args(["taxonomy", "vendor", argument, "--expect", PIN]),
+        "releases" => command.args(["releases", "--index", argument]),
+        _ => command.args(["taxonomy", verb, argument]),
+    };
+    if json {
+        command.arg("--json");
+    }
+    let output = command
+        .arg("--root")
+        .arg(root)
+        .output()
+        .expect("the binary runs");
+    (
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
+}
+
+/// Every address with nothing at it is refused by each verb, and no stream
+/// holds a part of it. The first two rows are the two that the issue names.
+#[test]
+fn an_address_that_is_read_as_a_path_is_refused_and_no_part_of_it_is_printed() {
+    let root = scratch("address");
+    let mut printed = Vec::new();
+    for argument in [
+        "ftp://h.test/a?sig=SEC",
+        "https:/h.test/a?sig=SEC",
+        "ftp:/h.test/a?sig=SEC",
+        "//h.test/a?sig=SEC",
+        "x://h.test/a?sig=SEC",
+        "https//h.test/a?sig=SEC",
+        "https:h.test/a#SEC",
+        "h.test/a?sig=SEC",
+        "https:/u:SEC@h.test/a",
+        "u:SEC@h.test/a",
+        " https://h.test/a?sig=SEC",
+    ] {
+        for verb in VERBS {
+            let (code, stdout, stderr) = run(&root, verb, argument, false);
+            assert_eq!(code, Some(1), "{verb} {argument:?}:\n{stderr}");
+            assert_eq!(stdout, "", "{verb} {argument:?}");
+            if ["SEC", "sig", "h.test"]
+                .iter()
+                .any(|part| stderr.contains(part))
+            {
+                printed.push(format!("{verb} {argument:?}:\n{stderr}"));
+            }
+        }
+    }
+    assert!(
+        printed.is_empty(),
+        "{} runs printed a part of the argument:\n{}",
+        printed.len(),
+        printed.join("\n")
+    );
+}
+
+/// `diff` and `migrate` take no location, so a well-formed `https://` address
+/// is refused there as every other address is. `vendor` and `releases` fetch
+/// it, and `vendor_fetch.rs` and `releases.rs` hold what they print.
+#[test]
+fn a_well_formed_location_is_not_printed_by_a_verb_that_takes_none() {
+    let root = scratch("location");
+    for argument in ["https://h.test/a?sig=SEC", "HTTP://u:SEC@h.test/a"] {
+        for verb in ["diff", "migrate"] {
+            // A refusal under `--json` writes no document (HW-DR-0043).
+            for json in [false, true] {
+                let (code, stdout, stderr) = run(&root, verb, argument, json);
+                assert_eq!(code, Some(1), "{verb} {argument:?}:\n{stderr}");
+                assert_eq!(stdout, "", "{verb} {argument:?}");
+                for part in ["SEC", "sig", "h.test"] {
+                    assert!(
+                        !stderr.contains(part),
+                        "{verb} {argument:?} printed {part:?}:\n{stderr}"
+                    );
+                }
+                assert!(
+                    stderr.contains("takes a directory") && stderr.contains("and no location"),
+                    "the refusal does not say what the verb takes:\n{stderr}"
+                );
+            }
+        }
+    }
+}
+
+/// The refusal says why the argument is absent from it, and how to have a path
+/// named.
+#[test]
+fn the_refusal_names_the_way_to_have_a_path_named_in_full() {
+    let root = scratch("remedy");
+    for verb in VERBS {
+        let (_, _, stderr) = run(&root, verb, "h.test/a?sig=SEC", false);
+        for part in [
+            "nothing opens at this argument",
+            "it can be a signed address",
+            "open the path with `./`",
+        ] {
+            assert!(
+                stderr.contains(part),
+                "{verb} does not say {part:?}:\n{stderr}"
+            );
+        }
+        assert!(
+            !stderr.contains("release.yml") && !stderr.contains("does not open"),
+            "{verb} read the argument as a path:\n{stderr}"
+        );
+    }
+}
+
+/// The opposite direction: a path that something is at is named in full, and
+/// so is an absent path that opens with `./`. A Windows file name cannot hold
+/// a `?`, so the rows that hold one run on Unix alone.
+#[test]
+fn a_real_path_and_an_explicit_path_are_named_in_full() {
+    let root = scratch("path");
+    let mut real = vec!["real#f"];
+    let mut named = vec!["./no#x", "../no#x", "plain", "dist/@acme/pkg@1.2"];
+    if cfg!(unix) {
+        real.extend(["real?q=1#f", "u:q@h"]);
+        named.extend(["./no?x", "/no-such-root/no?x"]);
+    }
+    for path in &real {
+        std::fs::create_dir(root.join(path)).expect("the directory is made");
+    }
+    for argument in real.into_iter().chain(named) {
+        for verb in VERBS {
+            let (code, _, stderr) = run(&root, verb, argument, false);
+            assert_eq!(code, Some(1), "{verb} {argument:?}:\n{stderr}");
+            assert!(
+                stderr.contains(argument),
+                "{verb} does not name {argument:?}:\n{stderr}"
+            );
+        }
+    }
+}

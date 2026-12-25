@@ -189,6 +189,66 @@ fn a_binary_without_the_fetch_still_reads_a_path_that_holds_a_scheme() {
     }
 }
 
+/// #2719: an address that this build reads as a path is refused where nothing
+/// is at it, and no stream holds a part of it. A path that opens with `./`
+/// and a path that something is at are named in full. The well-formed location
+/// gets the refusal of a build without the fetch.
+#[test]
+fn a_binary_without_the_fetch_does_not_print_an_address_that_it_reads_as_a_path() {
+    let root = scratch("not-shown");
+    std::fs::create_dir(root.join("real#f")).expect("the directory is made");
+    let run = |verb: &str, argument: &str| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_headwater"));
+        command.current_dir(&*root);
+        match verb {
+            "vendor" => command.args(["taxonomy", "vendor", argument, "--expect", PIN]),
+            _ => command.args(["releases", "--index", argument]),
+        };
+        let output = command
+            .arg("--root")
+            .arg(&*root)
+            .output()
+            .expect("the binary runs");
+        assert_eq!(output.status.code(), Some(1), "{verb} {argument:?}");
+        assert!(output.stdout.is_empty(), "{verb} {argument:?}");
+        String::from_utf8_lossy(&output.stderr).into_owned()
+    };
+    for verb in ["vendor", "releases"] {
+        for (argument, says) in [
+            ("https:/h.test/a?sig=SEC", "nothing opens at this argument"),
+            ("ftp:/h.test/a?sig=SEC", "nothing opens at this argument"),
+            ("//h.test/a?sig=SEC", "nothing opens at this argument"),
+            ("h.test/a#SEC", "nothing opens at this argument"),
+            ("https:/u:SEC@h.test/a", "nothing opens at this argument"),
+            (
+                "https://h.test/a?sig=SEC",
+                "built without the `fetch` feature",
+            ),
+        ] {
+            let stderr = run(verb, argument);
+            assert!(stderr.contains(says), "{verb} {argument:?}:\n{stderr}");
+            for part in ["SEC", "sig", "h.test"] {
+                assert!(
+                    !stderr.contains(part),
+                    "{verb} {argument:?} printed {part:?}:\n{stderr}"
+                );
+            }
+        }
+        for argument in ["real#f", "./no#x"] {
+            let stderr = run(verb, argument);
+            assert!(
+                stderr.contains(argument),
+                "{verb} does not name {argument:?}:\n{stderr}"
+            );
+        }
+    }
+    let stderr = run("releases", "ftp://h.test/a?sig=SEC");
+    assert!(
+        stderr.contains("nothing opens at this argument") && !stderr.contains("h.test"),
+        "{stderr}"
+    );
+}
+
 /// A location that the declaration states is refused with the same line as one
 /// that a person typed (#2577).
 #[test]
