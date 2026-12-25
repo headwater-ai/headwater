@@ -20,6 +20,10 @@
 //! to the overlap of the corpus range and the package range. A fourth case
 //! holds a byte order mark before the first line to the same verdict as the
 //! file without it (#1755).
+//!
+//! The cases under *the build label* hold the twin key, `engine_label`, on an
+//! engine with no such label (#2734). `tests/build_label.rs` holds both keys on
+//! an engine that was built with one.
 
 use headwater_resolve::release::{self, satisfies};
 use std::path::{Path, PathBuf};
@@ -180,6 +184,48 @@ fn set_engine(at: &Path, range: Option<&str>) {
         );
     }
     std::fs::write(&path, kept).expect("the declaration writes");
+}
+
+/// Replace the top-level `engine_label:` line of the declaration with one that
+/// holds `value` as it is written here, or remove it. [`set_engine`] leaves
+/// the line alone.
+fn set_label(at: &Path, value: Option<&str>) {
+    let path = at.join(".headwater/taxonomy.yml");
+    let text = std::fs::read_to_string(&path).expect("the declaration reads");
+    let mut kept: String = text
+        .lines()
+        .filter(|line| !line.starts_with("engine_label:"))
+        .map(|line| format!("{line}\n"))
+        .collect();
+    if let Some(value) = value {
+        kept = kept.replacen(
+            "\ncorpus:",
+            &format!("\nengine_label: {value}\n\ncorpus:"),
+            1,
+        );
+        assert!(
+            kept.contains("\nengine_label: "),
+            "the declaration has a corpus block"
+        );
+    }
+    std::fs::write(&path, kept).expect("the declaration writes");
+}
+
+/// A label that the engine under test does not carry, whatever label the
+/// environment of this run gave the build.
+fn another_label() -> &'static str {
+    match release::BUILD_LABEL {
+        Some("case-a") => "case-b",
+        _ => "case-a",
+    }
+}
+
+/// How the report names the build of this engine.
+fn this_build() -> String {
+    match release::BUILD_LABEL {
+        Some(label) => format!("with the build label {label:?}"),
+        None => "with no build label".to_string(),
+    }
 }
 
 /// The caret range of this engine, built by the rule `init` writes.
@@ -519,6 +565,162 @@ fn an_unmet_engine_is_reported_before_a_later_refusal_of_the_same_load() {
             engine = release::ENGINE,
         )
     );
+}
+
+// ----------------------------------------------------------- the build label
+
+/// A range that names a build after a `+` is refused, on each comparator
+/// (#2734). SemVer gives that text no part in an order, so the range held for
+/// every build of the version and the corpus believed that it named one.
+#[test]
+fn a_corpus_range_with_build_metadata_is_refused_and_names_the_label_key() {
+    let root = Root::new("engine-requirement-metadata");
+    for (range, term) in [
+        (
+            format!("={}+acme", release::ENGINE),
+            format!("={}+acme", release::ENGINE),
+        ),
+        (
+            format!(">={}+acme <99", release::ENGINE),
+            format!(">={}+acme", release::ENGINE),
+        ),
+        (">=0.1 <99.0.0+acme".into(), "<99.0.0+acme".into()),
+        ("=0.17.0+acme".into(), "=0.17.0+acme".into()),
+    ] {
+        set_engine(&root.at, Some(&range));
+        for verb in [&["check"][..], &["taxonomy", "resolve"][..]] {
+            let ran = root.run(verb);
+            assert_eq!(ran.code, Some(1), "{range} {verb:?}: {ran:?}");
+            assert_eq!(ran.out, "", "{range} {verb:?}");
+            assert!(
+                ran.err.contains(&format!("engine: {range:?}"))
+                    && ran.err.contains(&format!("`{term}`"))
+                    && ran.err.contains("`engine_label`"),
+                "{range} {verb:?}: {}",
+                ran.err
+            );
+        }
+    }
+    // A pre-release names no build, so it stays a range.
+    set_engine(&root.at, Some(">=0.1.0-acme <99"));
+    let admitted = root.run(&["check", "--strict"]);
+    assert_eq!(admitted.code, Some(0), "{admitted:?}");
+}
+
+/// The decisive case of the key. A corpus that asks for a label this engine
+/// does not carry hears it on every run, and a strict check fails, cold and
+/// warm. Standard output does not move.
+#[test]
+fn an_engine_without_the_label_the_corpus_asks_for_is_reported_and_fails_a_strict_check() {
+    let root = Root::new("engine-requirement-label");
+    let plain = root.run(&["check", "--strict"]);
+    assert_eq!(plain.code, Some(0), "the fixture is clean: {plain:?}");
+
+    set_label(&root.at, Some(another_label()));
+    let expected = format!(
+        "headwater: this corpus asks for engine build {:?} in .headwater/taxonomy.yml, and this \
+         is engine {} {}",
+        another_label(),
+        release::ENGINE,
+        this_build()
+    );
+    for (arguments, code) in [
+        (&["check", "--strict"][..], 1),
+        (&["check", "--strict"][..], 1),
+        (&["check"][..], 0),
+        (&["check", "--fix"][..], 0),
+        (&["taxonomy", "resolve"][..], 0),
+        (&["route", "the engine range"][..], 0),
+    ] {
+        let ran = root.run(arguments);
+        assert_eq!(ran.code, Some(code), "{arguments:?}: {ran:?}");
+        assert_eq!(
+            reports(&ran.err),
+            vec![expected.as_str()],
+            "{arguments:?}: one line"
+        );
+        if arguments == ["check", "--strict"] {
+            assert_eq!(
+                without_declaration_digest(&ran.out),
+                without_declaration_digest(&plain.out),
+                "standard output does not move"
+            );
+        }
+    }
+}
+
+/// A corpus outside the range and with another label says both in one line,
+/// because each hook, the commit gate and the editor client forward the first
+/// such line and nothing after it. The line of a range alone keeps its bytes.
+#[test]
+fn an_unmet_range_and_an_unmet_label_are_one_line() {
+    let root = Root::new("engine-requirement-label-and-range");
+    set_engine(&root.at, Some(">=99"));
+    let range = root.run(&["check", "--strict"]);
+    assert_eq!(
+        reports(&range.err),
+        vec![format!(
+            "headwater: this corpus asks for engine \">=99\" in .headwater/taxonomy.yml, and \
+             this is engine {}",
+            release::ENGINE
+        )]
+    );
+    set_label(&root.at, Some(another_label()));
+    let both = root.run(&["check", "--strict"]);
+    assert_eq!(both.code, Some(1), "{both:?}");
+    assert_eq!(
+        reports(&both.err),
+        vec![format!(
+            "headwater: this corpus asks for engine \">=99\" and engine build {:?} in \
+             .headwater/taxonomy.yml, and this is engine {} {}",
+            another_label(),
+            release::ENGINE,
+            this_build()
+        )]
+    );
+}
+
+/// A value that no build can carry is refused by the name of the key, and is
+/// never read as no label.
+#[test]
+fn an_engine_label_that_is_not_one_label_is_refused() {
+    let root = Root::new("engine-requirement-label-shapes");
+    let long = "a".repeat(65);
+    for value in [
+        "[acme-r3]",
+        "{name: acme-r3}",
+        "",
+        "~",
+        "null",
+        "\"\"",
+        "acme r3",
+        "acme_r3",
+        "acme+r3",
+        "\"acme-r3\\n\"",
+        "acm\u{e9}",
+        &long,
+    ] {
+        set_label(&root.at, Some(value));
+        for verb in [&["check"][..], &["taxonomy", "resolve"][..]] {
+            let ran = root.run(verb);
+            assert_eq!(ran.code, Some(1), "{value:?} {verb:?}: {ran:?}");
+            assert_eq!(ran.out, "", "{value:?} {verb:?}");
+            assert!(
+                ran.err.contains("`engine_label` is one label on one line"),
+                "{value:?} {verb:?}: {}",
+                ran.err
+            );
+        }
+    }
+    // The longest label, one that reads as a number, and a quoted `null` are
+    // labels.
+    for value in ["a".repeat(64).as_str(), "0.10", "\"null\""] {
+        set_label(&root.at, Some(value));
+        let ran = root.run(&["check"]);
+        assert_eq!(ran.code, Some(0), "{value:?}: {ran:?}");
+        let named = format!("engine build {:?} in", value.trim_matches('"'));
+        assert!(ran.err.contains(&named), "{value:?}: {}", ran.err);
+    }
 }
 
 // ---------------------------------------------------------------- in process

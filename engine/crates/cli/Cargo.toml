@@ -11,9 +11,9 @@ repository.workspace = true
 # One test executable for the crate, and `tests/main.rs` names each file of
 # `tests/` with a `mod` line. Cargo compiles a test file only when that root
 # names it, and `tools/engine/build-declaration-fixtures.sh` fails a file
-# that it does not name (#2637). Nine files are not modules of that root:
-# `tests/no_fetch.rs` and the eight `tests/probe_oracle_*.rs` files, each a
-# `[[test]]` below.
+# that it does not name (#2637). Ten files are not modules of that root:
+# `tests/no_fetch.rs`, `tests/build_label.rs` and the eight
+# `tests/probe_oracle_*.rs` files, each a `[[test]]` below.
 autotests = false
 
 [[bin]]
@@ -69,6 +69,14 @@ path = "tests/main.rs"
 [[test]]
 name = "no_fetch"
 path = "tests/no_fetch.rs"
+
+# CI runs this file a second time on an engine built with
+# `HEADWATER_BUILD_LABEL` set (#2734). It is a target of its own for the
+# reason `no_fetch` is: the second run compiles this file and not every test
+# of the crate.
+[[test]]
+name = "build_label"
+path = "tests/build_label.rs"
 
 # `tools/probe/seal.sh` removes each of these eight files from every probe
 # workspace. A `mod` line for a removed file does not compile, so none of

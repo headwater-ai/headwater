@@ -127,6 +127,19 @@ pub const ENGINE: &str = env!("CARGO_PKG_VERSION");
 /// `None` here, by design and not by failure.
 pub const BUILD_COMMIT: Option<&str> = option_env!("HEADWATER_BUILD_DESCRIBE");
 
+/// The label that the person who built this engine gave the build, from the
+/// variable `HEADWATER_BUILD_LABEL` of the build, or `None` where it was unset.
+///
+/// [HW-DR-0195](../../../../docs/decisions/)
+/// rules on it. It is a third fact beside [`ENGINE`] and [`BUILD_COMMIT`], and
+/// no string joins two of them. It says which build a builder says this is,
+/// and it proves nothing about the bytes.
+///
+/// `option_env!` is what makes a changed variable build this crate again.
+/// Do not add `cargo:rerun-if-env-changed` to `build.rs` for it: one such line
+/// turns off the rerun on a changed file, and [`BUILD_COMMIT`] then goes stale.
+pub const BUILD_LABEL: Option<&str> = option_env!("HEADWATER_BUILD_LABEL");
+
 /// The shape of the JSON document `taxonomy publish --json` writes, which a
 /// consumer of that document pins rather than [`ENGINE`].
 ///
