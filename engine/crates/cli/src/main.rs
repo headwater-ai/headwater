@@ -2362,16 +2362,24 @@ fn publish(
 /// a pin opens no socket. A binary built without the `fetch` feature refuses a
 /// location with one line that names the path form.
 fn vendor(root: &Path, argument: Option<&str>, expect: Option<&str>) -> ExitCode {
-    use headwater_resolve::package::{CONSUMER, LOCATION};
+    use headwater_cli::setup;
+    use headwater_resolve::package::CONSUMER;
     let mode = headwater_cli::paint::stdout_color();
     let read = headwater_resolve::package::consumer(root);
     // With no argument, the declaration is the one thing that can name the
     // artifact. So one that is there and does not read is refused for its own
     // reason, and never reported as a key that is not there.
-    if let (None, Err(errors), true) = (argument, &read, root.join(CONSUMER).exists()) {
+    let unread = match &read {
+        Err(errors) if root.join(CONSUMER).exists() => Some(render_errors(errors)),
+        _ => None,
+    };
+    let nothing = |text: &str| {
         eprintln!("headwater: {}", err("nothing was vendored"));
-        eprint!("{}", indent(&err(&render_errors(errors))));
-        return ExitCode::FAILURE;
+        eprint!("{}", indent(&err(text)));
+        ExitCode::FAILURE
+    };
+    if let (None, Some(unread)) = (argument, &unread) {
+        return nothing(unread);
     }
     let consumer = read.ok();
     let Some(source) = argument.map(str::to_string).or_else(|| {
@@ -2379,27 +2387,23 @@ fn vendor(root: &Path, argument: Option<&str>, expect: Option<&str>) -> ExitCode
             .as_ref()
             .and_then(|consumer| consumer.location.clone())
     }) else {
-        return fail(&format!(
-            "`taxonomy vendor` takes the path of an artifact somebody already fetched, or the \
-             https:// location of a published artifact zip. With no argument it reads the \
-             location from `{LOCATION}` in `{CONSUMER}`, and no location is there"
-        ));
+        return fail(&setup::no_location());
     };
     let source = source.as_str();
     let declared = consumer
         .as_ref()
         .and_then(|consumer| consumer.digest.clone());
     let Some(pinned) = expect.map(str::to_string).or_else(|| declared.clone()) else {
+        // A declaration that does not read is refused with the resolver's own
+        // text, and never as a pin that is absent (#2595).
+        if let Some(unread) = &unread {
+            return nothing(&format!("{unread}{}", setup::UNREAD_PIN));
+        }
         // Stays at `fail` (#455): `--expect` reaches past this on the command
         // line, which is the whole test, and a caller who does not know the
         // flag exists is the caller the grammar pointer is for. The consumer
         // declaration being incomplete pulls the other way and loses to that.
-        return fail(
-            "nothing pins this artifact. A digest the engine took from the artifact in front of \
-             it is a pin against itself, so this refuses rather than records what it received. \
-             Write the publisher's digest as `taxonomy.digest` in `.headwater/taxonomy.yml`, or \
-             pass it with `--expect`",
-        );
+        return fail(setup::NO_PIN);
     };
 
     // Held until the end of this function: the temporary directory is removed
@@ -2414,6 +2418,14 @@ fn vendor(root: &Path, argument: Option<&str>, expect: Option<&str>) -> ExitCode
     // A location is printed with no password and no query.
     let named = fetched.as_ref().map_or(source, |fetched| fetched.source());
 
+    // `--expect` over a declared location of another package writes nothing
+    // (#2595). `setup::other_package` says why this is before the install.
+    if let (None, Some(_), Some(consumer)) = (argument, expect, &consumer) {
+        if let Some(text) = setup::other_package(&consumer.package, from, &pinned) {
+            return nothing(&text);
+        }
+    }
+
     let vendored = match headwater_resolve::package::vendor(root, from, &pinned) {
         Ok(vendored) => vendored,
         Err(errors) => {
@@ -2424,9 +2436,7 @@ fn vendor(root: &Path, argument: Option<&str>, expect: Option<&str>) -> ExitCode
             if from != Path::new(source) {
                 text = headwater_resolve::spelling::replace_path(&text, from, named);
             }
-            eprintln!("headwater: {}", err("nothing was vendored"));
-            eprint!("{}", indent(&err(&text)));
-            return ExitCode::FAILURE;
+            return nothing(&text);
         }
     };
     let record = &vendored.release;
@@ -2482,17 +2492,9 @@ fn vendor(root: &Path, argument: Option<&str>, expect: Option<&str>) -> ExitCode
         .map(|_| record.version.as_str());
     if pin.is_some() || version.is_some() {
         if let Err(reason) = headwater_cli::setup::record(root, pin, version) {
-            let mut lines = Vec::new();
-            lines.extend(pin.map(|pin| format!("`digest: {pin}`")));
-            lines.extend(version.map(|version| format!("`version: {version}`")));
             eprintln!(
                 "headwater: {}",
-                err(&format!(
-                    "the package is installed, and {CONSUMER} was not edited: {reason}. Write \
-                     {} under `taxonomy:` there by hand",
-                    lines.join(" and "),
-                    CONSUMER = headwater_resolve::package::CONSUMER
-                ))
+                err(&setup::not_edited(&reason, pin, version))
             );
             return ExitCode::FAILURE;
         }
@@ -2512,15 +2514,8 @@ fn vendor(root: &Path, argument: Option<&str>, expect: Option<&str>) -> ExitCode
     // left would be the command that just ran, and it would never end.
     if let (None, Some(consumer)) = (argument, &consumer) {
         if consumer.package != record.package {
-            eprintln!(
-                "headwater: {}",
-                err(&format!(
-                    "`{CONSUMER}` names {} at `taxonomy.package`, and the artifact at its \
-                     `{LOCATION}` is {}. The artifact is installed. Correct the key that is \
-                     wrong",
-                    consumer.package, record.package
-                ))
-            );
+            let text = setup::installed_other(&consumer.package, &record.package);
+            eprintln!("headwater: {}", err(&text));
             return ExitCode::FAILURE;
         }
     }
