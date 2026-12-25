@@ -289,6 +289,20 @@ fn a_corpus_root_below_the_top_of_the_repository_gives_the_same_lists() {
     assert!(!tree.has_ignore_file(), "both paths are tracked");
 }
 
+/// The `.gitignore` of a folder between the top of the repository and the
+/// corpus root is the repository's own, so its pattern stops the line.
+#[test]
+fn a_gitignore_between_the_top_and_the_corpus_root_decides() {
+    let tree = Tree::repository_below("between", "apps/a");
+    std::fs::write(tree.top.join("apps/.gitignore"), "*.jsonl\n").expect("it writes");
+    let said = tree.ok(&["init"]);
+    assert!(
+        said.contains(&format!("apps/.gitignore already decides {LOG}")),
+        "the step names the file that decides:\n{said}"
+    );
+    assert!(!tree.has_ignore_file(), "no line is owed:\n{said}");
+}
+
 /// A repository that commits both files today sees no change, whichever of
 /// the two the declaration speaks of.
 #[test]
@@ -472,6 +486,27 @@ fn outside_a_repository_the_file_is_written_and_read_by_hand() {
         ("hand-comment", IGNORE, "#/capture-cost.jsonl\n", true),
         ("hand-other", ".gitignore", "/capture-cost.jsonl\n", true),
         ("hand-positive-glob", ".gitignore", "*.log\n", true),
+        // git skips one byte-order mark at the start of the file.
+        (
+            "hand-mark-path",
+            ".gitignore",
+            "\u{feff}!.headwater/capture-cost.jsonl\n",
+            false,
+        ),
+        ("hand-mark-glob", ".gitignore", "\u{feff}!*.jsonl\n", false),
+        (
+            "hand-mark-own",
+            IGNORE,
+            "\u{feff}!/capture-cost.jsonl\n",
+            false,
+        ),
+        ("hand-mark-kept", IGNORE, "\u{feff}/other\n", true),
+        (
+            "hand-mark-twice",
+            IGNORE,
+            "\u{feff}\u{feff}!/capture-cost.jsonl\n",
+            true,
+        ),
     ] {
         let tree = Tree::at(&base, label, "");
         tree.write(at, line);
@@ -481,7 +516,11 @@ fn outside_a_repository_the_file_is_written_and_read_by_hand() {
         assert_eq!(said.contains(&named), !owed, "{said}");
         // The comment tells a line of the step from the person's own.
         let written = tree.has_ignore_file() && tree.read(IGNORE).contains("# Written by");
-        assert_eq!(written, owed, "`{}` in {at}", line.trim_end());
+        assert_eq!(written, owed, "{label}: `{}` in {at}", line.trim_end());
+        assert!(
+            tree.read(at).starts_with(line),
+            "{label}: the line is kept byte for byte"
+        );
     }
 }
 
