@@ -2694,8 +2694,9 @@ jobs:
 
   deploy:
     # The one deploy path of https://headwater.tools/ since #1273. The job
-    # lives in `deploy-site.yml`, which this job and a job of `release.yml`
-    # call, so both callers run one job definition in one concurrency group.
+    # lives in `deploy-site.yml`, which this job, a job of `release.yml` and a
+    # job of `release-taxonomy.yml` call, so the three callers run one job
+    # definition in one concurrency group.
     # This call is not a required check (the `Protect main` ruleset requires
     # `Engine tests` and `headwater check (advisory)`), it runs on a push to `main` and on no other event of this
     # workflow, and it waits for both gating jobs of that push. So a pull

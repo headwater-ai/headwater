@@ -3,7 +3,7 @@ id: HW-DR-0187
 status: current
 status_since: 2026-12-23
 summary: "`headwater releases` may read the release index from an `https://` location, through `headwater-fetch` and with no credential. The index names what the bytes must be and proves nothing about them, so the verb that fetches the bytes still checks them."
-last_verified: 2026-12-23
+last_verified: 2026-12-25
 title: "A second verb may read a location, and the release index is the one thing it reads"
 provenance:
   warrant: asserted
@@ -49,6 +49,8 @@ The argument of HW-DR-0075 holds for this verb as it held for `vendor`. The prop
 ## Consequences
 
 **The verb has no default location until the index is live.** #1607 lands in three changes. The first is the format and the verb, and `--index` is required there. The second publishes the index and gives the verb its default location. The third moves the two installers to the index. Until the second change, a caller names a path or a location.
+
+**On 2026-12-25 the three changes became four.** The adjudication of that day cut the second change in two. The second change now publishes the index and gives the verb nothing. The site build writes the index with `tools/site/release-index.py`, and the built engine reads it before the deploy. Each release workflow then reads the live index for its own tag. The third change gives the verb its default location. It also makes a refusal escape the control characters of the index text that it prints. The fourth change moves the two installers to the index. Until the third change, a caller still names a path or a location.
 
 **A third verb that fetches needs a record of its own.** This record permits one verb and one thing to fetch. It does not make the network a general capability of the binary.
 
