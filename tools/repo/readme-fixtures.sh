@@ -5003,6 +5003,12 @@ awk '{ sub(/ It never asks for root\./, "") } { print }
 apt_planted "  a README that says it only below the first fence is refused" "$readme" "$scratch/site/readme-root-below.md" \
     "the paragraph above the one-line installer does not say \`It never asks for root.\`, and the install page does" \
     "$(root_claim_judge "$scratch/site/readme-root-below.md" "$site_index")"
+awk '{ sub(/ It never asks for root\./, "") } { print }
+    /^## / { s = ($0 == "## Install") }
+    s && /^```/ && ++n == 1 { print "# It never asks for root." }' "$readme" >"$scratch/site/readme-root-fence.md"
+apt_planted "  and so is one that says it only inside that fence" "$readme" "$scratch/site/readme-root-fence.md" \
+    "the paragraph above the one-line installer does not say \`It never asks for root.\`, and the install page does" \
+    "$(root_claim_judge "$scratch/site/readme-root-fence.md" "$site_index")"
 sed 's/, and never asks for root//' "$site_index" >"$scratch/site/page-root.html"
 apt_planted "  an install page that says nothing about root is refused, and is not agreement" "$site_index" "$scratch/site/page-root.html" \
     "the script paragraph of the install page says nothing about root, so there are no words to hold the README to" \
@@ -7254,6 +7260,9 @@ same "  one that names the script under a level-three heading is red" \
 same "  one that names it after a fence that holds a \`## \` line is red" \
     "the install section names the retired bootstrap script, \`headwater-bootstrap\`" \
     "$(history_plant '```\n## a comment\n```\n\n`tools/headwater-bootstrap.sh` is here.')"
+same "  and so is one that names it after a tilde fence that holds one" \
+    "the install section names the retired bootstrap script, \`headwater-bootstrap\`" \
+    "$(history_plant '~~~\n## a comment\n~~~\n\n`tools/headwater-bootstrap.sh` is here.')"
 same "  one that names the retired bootstrap script is red" \
     "the install section names the retired bootstrap script, \`headwater-bootstrap\`" \
     "$(history_plant '`tools/headwater-bootstrap.sh` fetches nothing any more.')"
