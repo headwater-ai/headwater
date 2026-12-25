@@ -1778,6 +1778,12 @@ mod tests {
         assert!(error.contains(&fork), "{error}");
         assert!(!refused.0.exists(), "a refusal wrote into the directory");
 
+        // A commit gate leaves untracked files out, and the base it passes is
+        // held to the same condition.
+        let error = produce_flat(&repo.at, "ahead", &refused, &[], &[], true).unwrap_err();
+        assert!(error.contains(&fork), "--tracked-only: {error}");
+        assert!(!refused.0.exists(), "a refusal wrote into the directory");
+
         let out = repo.out("diverged-base-merge-base");
         let manifest = produce(&repo.at, &fork, &out, &[], &[]).expect("it writes");
         assert_eq!(
@@ -1786,9 +1792,9 @@ mod tests {
         );
     }
 
-    /// Where git finds no merge base, the refusal says so, names a shallow
-    /// clone as a cause, and does not state that the base is no ancestor: a
-    /// shallow clone answers the same way about a true ancestor.
+    /// Where two whole histories share no commit, the refusal says that git
+    /// found no merge base, says that the clone is not the shallow one that
+    /// answers the same way, and prints no empty revision.
     #[test]
     fn a_base_with_no_merge_base_is_refused_without_naming_one() {
         let repo = Repo::new("unrelated-base");
@@ -1805,6 +1811,54 @@ mod tests {
         assert!(!error.contains("is not an ancestor"), "{error}");
         assert!(!error.contains("``"), "an empty revision: {error}");
         assert!(!out.0.exists(), "a refusal wrote into the directory");
+    }
+
+    /// A shallow clone can hold a true ancestor of `HEAD` and an older common
+    /// commit, and not the link between the ancestor and `HEAD`. `git
+    /// merge-base` then names the older commit, and a manifest measured from
+    /// it would name the base's own change. So the refusal names no commit to
+    /// pass and does not state that the base is no ancestor. With the whole
+    /// history, the same base is accepted.
+    #[test]
+    fn a_shallow_clone_that_cannot_show_ancestry_names_no_merge_base() {
+        let origin = Repo::new("shallow-origin");
+        origin.git(&["checkout", "-q", "-b", "trunk"]);
+        origin.write("a.md", "a\n");
+        let older = origin.commit("the older common commit");
+        origin.write("doc.md", "doc\n");
+        let base = origin.commit("the base's own change");
+        for step in ["one", "two", "three"] {
+            origin.write("a.md", step);
+            origin.commit(step);
+        }
+        origin.git(&["checkout", "-q", "-b", "side", &older]);
+        origin.write("side.md", "side\n");
+        origin.commit("side");
+        origin.git(&["checkout", "-q", "trunk"]);
+        origin.git(&["merge", "-q", "--no-edit", "side"]);
+        origin.git(&["config", "uploadpack.allowAnySHA1InWant", "true"]);
+
+        let clone = Repo::new("shallow-clone");
+        let url = format!("file://{}", origin.at.display());
+        clone.git(&["fetch", "-q", "--depth", "3", &url, "trunk"]);
+        clone.git(&["checkout", "-q", "-b", "trunk", "FETCH_HEAD"]);
+        clone.git(&["fetch", "-q", "--depth", "2", &url, &base]);
+        // The premise: git answers with the older commit, and not with the base.
+        assert_eq!(clone.git(&["merge-base", &base, "HEAD"]), older);
+
+        let refused = clone.out("shallow-clone");
+        let error = produce(&clone.at, &base, &refused, &[], &[]).unwrap_err();
+        assert!(error.contains("shallow"), "{error}");
+        assert!(!error.contains(&older), "it names a false base: {error}");
+        assert!(!error.contains("is not an ancestor"), "{error}");
+        assert!(!refused.0.exists(), "a refusal wrote into the directory");
+
+        clone.git(&["fetch", "-q", "--unshallow", &url, "trunk"]);
+        let out = clone.out("shallow-clone-whole");
+        let manifest = produce(&clone.at, &base, &out, &[], &[]).expect("it writes");
+        let written = fs::read_to_string(manifest).expect("it reads");
+        assert!(written.contains("added\tside.md\n"), "{written}");
+        assert!(!written.contains("doc.md"), "{written}");
     }
 
     /// Where git cannot answer the ancestry question, the refusal carries
