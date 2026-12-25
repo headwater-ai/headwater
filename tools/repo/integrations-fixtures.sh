@@ -17,12 +17,14 @@
 # each action say that the action runs on Linux x86_64 runners, and none of
 # the three says that the project publishes one binary.
 #
-# It also holds `resolve-latest.py` against the three release shapes that
-# matter, with no network reachable and no corpus built: an engine release
-# with the asset this action needs, a `taxonomy/…` release (a distinct
-# stream, and never a match), and an engine release with no release object
-# at all — `v0.1.1`, a real collision this repository's own history carries,
-# not a hypothetical one.
+# It also holds `resolve-latest.py` against the release index (#1607), with no
+# network reachable and no corpus built: an engine release with the archive
+# this action needs, a taxonomy release (a distinct stream, and never a
+# match), and an engine release with no archive at all, which is `v0.1.1`, a
+# real collision this repository's own history carries. An index that cannot
+# be trusted is a refusal there. It then runs `resolve-version.sh` and
+# `install.sh` in turn over a planted archive, and an index entry whose digest
+# is not the archive's installs nothing.
 #
 # It also holds `assert-no-inline-expression-in-run.py` against the real
 # `action.yml` and against a reintroduced copy of the exact injection a
@@ -252,223 +254,252 @@ for refuse_pair in "headwater-check|$action" "headwater-upkeep|$upkeep_action"; 
     refuse_runs "$refuse_label" "$refuse_file" Windows X64 stop
 done
 
-printf '\n# resolve-latest.py, against the three release shapes that matter\n'
+printf '\n# resolve-latest.py, against the release index and the shapes that matter\n'
 
-# Shape 1: the ordinary case. Newest first, an engine release with both files.
-json1='[
-  {"tag_name": "v0.1.2", "assets": [
-    {"name": "headwater-v0.1.2-x86_64-unknown-linux-gnu.tar.gz"},
-    {"name": "headwater-v0.1.2-x86_64-unknown-linux-gnu.tar.gz.sha256"}
-  ]},
-  {"tag_name": "v0.1.0", "assets": [
-    {"name": "headwater-v0.1.0-x86_64-unknown-linux-gnu.tar.gz"},
-    {"name": "headwater-v0.1.0-x86_64-unknown-linux-gnu.tar.gz.sha256"}
-  ]}
-]'
-same 'the newest engine release with both files wins' 'v0.1.2' \
+# engine_index ENTRY... — print a release index with one engine entry for each
+# ENTRY, in the order given, and one package stream beside them. `0.5.0`
+# states the archive this action needs with a digest, `0.5.0:none` states no
+# archive at all, `0.5.0:nodigest` states the archive and no digest, and
+# `0.5.0:other` states an archive for another target alone.
+ei_sha=1111111111111111111111111111111111111111111111111111111111111111
+engine_index() {
+    printf '{"format": 1, "engine": ['
+    ei_sep=''
+    for ei_entry in "$@"; do
+        ei_version=${ei_entry%%:*}
+        ei_location="https://github.com/headwater-ai/headwater/releases/download/v$ei_version/a.tar.gz"
+        case "$ei_entry" in
+            *:none) ei_targets='' ;;
+            *:nodigest) ei_targets="\"x86_64-unknown-linux-gnu\": {\"location\": \"$ei_location\"}" ;;
+            *:other) ei_targets="\"aarch64-apple-darwin\": {\"location\": \"$ei_location\", \"sha256\": \"$ei_sha\"}" ;;
+            *) ei_targets="\"x86_64-unknown-linux-gnu\": {\"location\": \"$ei_location\", \"sha256\": \"$ei_sha\"}" ;;
+        esac
+        printf '%s\n  {"version": "%s", "targets": {%s}}' "$ei_sep" "$ei_version" "$ei_targets"
+        ei_sep=','
+    done
+    printf '],\n "packages": {"headwater/standard": [{"version": "99.0.0", "location": "https://example.org/headwater-standard-99.0.0.zip", "digest": "sha256:%s"}]}}\n' "$ei_sha"
+}
+# latest_of INDEX [ARGUMENT...] — the version the resolver chose, alone. Its
+# answer is `<tag> <sha256>`.
+latest_of() {
+    lo_index=$1
+    shift
+    printf '%s' "$lo_index" | python3 "$resolver" "$@" | cut -d' ' -f1
+}
+
+# Shape 1: the ordinary case. Newest first, an engine release with the archive.
+json1=$(engine_index 0.1.2 0.1.0)
+same 'the newest engine release with the archive wins' 'v0.1.2' "$(latest_of "$json1")"
+same '  and the digest the index states for it comes with it' "v0.1.2 $ei_sha" \
     "$(printf '%s' "$json1" | python3 "$resolver")"
 
-# Shape 2: a taxonomy release, newer by publish order, must not win over the
-# engine release beneath it. This is the exact skew this repository's own
-# release history carries: `taxonomy/headwater-standard/v4.2.0` published two
-# hours before `v0.1.2`.
-json2='[
-  {"tag_name": "taxonomy/headwater-standard/v4.2.0", "assets": [
-    {"name": "headwater-standard-4.2.0.zip"}
-  ]},
-  {"tag_name": "v0.1.2", "assets": [
-    {"name": "headwater-v0.1.2-x86_64-unknown-linux-gnu.tar.gz"},
-    {"name": "headwater-v0.1.2-x86_64-unknown-linux-gnu.tar.gz.sha256"}
-  ]}
-]'
-same 'a taxonomy release ahead of it in the list is skipped, never picked' 'v0.1.2' \
-    "$(printf '%s' "$json2" | python3 "$resolver")"
+# Shape 2: a package release of a higher version must not win over the engine
+# release. The two streams are apart in the index, and `99.0.0` is in the
+# package stream of every index here.
+json2=$(engine_index 0.1.2)
+same 'a taxonomy release of a higher version is never picked' 'v0.1.2' "$(latest_of "$json2")"
 
-# Shape 3: a tag with no release object at all, so it carries no assets —
-# `v0.1.1`'s own real shape. Newest by list order, and it must be skipped for
-# the newest one that actually carries the archive.
-json3='[
-  {"tag_name": "v0.1.1", "assets": []},
-  {"tag_name": "v0.1.0", "assets": [
-    {"name": "headwater-v0.1.0-x86_64-unknown-linux-gnu.tar.gz"},
-    {"name": "headwater-v0.1.0-x86_64-unknown-linux-gnu.tar.gz.sha256"}
-  ]}
-]'
-same 'a tag with no asset at all is skipped, never picked' 'v0.1.0' \
-    "$(printf '%s' "$json3" | python3 "$resolver")"
+# Shape 3: a release with no archive at all: `v0.1.1`'s own real shape. It is
+# skipped for the newest one that carries the archive.
+json3=$(engine_index 0.1.1:none 0.1.0)
+same 'a release with no archive at all is skipped, never picked' 'v0.1.0' "$(latest_of "$json3")"
+same '  and so is one with an archive for another target alone' 'v0.1.0' \
+    "$(latest_of "$(engine_index 0.1.1:other 0.1.0)")"
 
-# Shape 4: nothing in the v* stream carries the asset. The resolver prints
-# nothing and exits 0; the refusal is `resolve-version.sh`'s to write, not
-# this script's, and this case holds that the resolver does not invent one.
-json4='[
-  {"tag_name": "taxonomy/headwater-standard/v4.2.0", "assets": [
-    {"name": "headwater-standard-4.2.0.zip"}
-  ]}
-]'
-got=$(printf '%s' "$json4" | python3 "$resolver")
-same 'no matching release prints nothing rather than a wrong tag' '' "$got"
+# Shape 4: nothing in the engine stream carries the archive. The resolver
+# prints nothing and exits 0. The refusal is `resolve-version.sh`'s to write,
+# and this case holds that the resolver does not invent one.
+json4=$(engine_index)
+got=$(printf '%s' "$json4" | python3 "$resolver"; printf '|%s' "$?")
+same 'no matching release prints nothing rather than a wrong tag' '|0' "$got"
 
 # Shape 5 (#1600): a corpus that pins an older release. The corpus states
 # `engine: ">=0.4 <0.5"`, so the newest release is the wrong engine, and
 # `latest` must answer with the newest release the range admits.
-json5='[
-  {"tag_name": "v0.6.0", "assets": [
-    {"name": "headwater-v0.6.0-x86_64-unknown-linux-gnu.tar.gz"},
-    {"name": "headwater-v0.6.0-x86_64-unknown-linux-gnu.tar.gz.sha256"}
-  ]},
-  {"tag_name": "v0.5.0", "assets": [
-    {"name": "headwater-v0.5.0-x86_64-unknown-linux-gnu.tar.gz"},
-    {"name": "headwater-v0.5.0-x86_64-unknown-linux-gnu.tar.gz.sha256"}
-  ]},
-  {"tag_name": "v0.4.1", "assets": [
-    {"name": "headwater-v0.4.1-x86_64-unknown-linux-gnu.tar.gz"},
-    {"name": "headwater-v0.4.1-x86_64-unknown-linux-gnu.tar.gz.sha256"}
-  ]}
-]'
+json5=$(engine_index 0.6.0 0.5.0 0.4.1)
 same 'a corpus range picks the newest release it admits, not the newest release' 'v0.4.1' \
-    "$(printf '%s' "$json5" | python3 "$resolver" --range '>=0.4 <0.5')"
-same '  and with no range the newest release still wins' 'v0.6.0' \
-    "$(printf '%s' "$json5" | python3 "$resolver")"
+    "$(latest_of "$json5" --range '>=0.4 <0.5')"
+same '  and with no range the newest release still wins' 'v0.6.0' "$(latest_of "$json5")"
 same '  and a range no release satisfies prints nothing rather than the newest' '' \
-    "$(printf '%s' "$json5" | python3 "$resolver" --range '>=9')"
+    "$(latest_of "$json5" --range '>=9')"
 printf '%s' "$json5" | python3 "$resolver" --range '~0.4' >/dev/null 2>&1
 same '  and a range this syntax cannot read exits 2' 2 "$?"
 printf '%s' "$json5" | python3 "$resolver" --range '>=0.4 ~0.5' >/dev/null 2>&1
 same '  and so does one whose second comparator cannot be read' 2 "$?"
 
-# Shape 6: the tag of a pre-release carries the assets and sits first. It is a
-# version that a range can name, and it is skipped by its form, because a
-# person installs an engine pre-release by naming its tag (HW-DR-0157).
-json6='[
-  {"tag_name": "v0.6.0-rc1", "assets": [
-    {"name": "headwater-v0.6.0-rc1-x86_64-unknown-linux-gnu.tar.gz"},
-    {"name": "headwater-v0.6.0-rc1-x86_64-unknown-linux-gnu.tar.gz.sha256"}
-  ]},
-  {"tag_name": "v0.4.1", "assets": [
-    {"name": "headwater-v0.4.1-x86_64-unknown-linux-gnu.tar.gz"},
-    {"name": "headwater-v0.4.1-x86_64-unknown-linux-gnu.tar.gz.sha256"}
-  ]}
-]'
-same '  and a pre-release is never what a range picks' 'v0.4.1' \
-    "$(printf '%s' "$json6" | python3 "$resolver" --range '>=0.4')"
+# Shape 6: a pre-release carries the archive and sits first. It is a version
+# that a range can name, and it is skipped by its form, because a person
+# installs an engine pre-release by naming its tag (HW-DR-0157).
+json6=$(engine_index 0.6.0-rc1 0.4.1)
+same '  and a pre-release is never what a range picks' 'v0.4.1' "$(latest_of "$json6" --range '>=0.4')"
 same '  and a range that names the pre-release does not pick it either' '' \
-    "$(printf '%s' "$json6" | python3 "$resolver" --range '>=0.6.0-rc1')"
+    "$(latest_of "$json6" --range '>=0.6.0-rc1')"
 same '  and the range does admit it, so the skip is what decides' yes \
     "$(python3 "$resolver" --satisfies '>=0.6.0-rc1' 0.6.0-rc1)"
-same '  and a tag with build metadata is skipped in the same way' 'v0.4.1' \
-    "$(printf '%s' "$json6" | sed 's/-rc1/+b1/g' | python3 "$resolver" --range '>=0.4')"
+same '  and a version with build metadata is skipped in the same way' 'v0.4.1' \
+    "$(latest_of "$(engine_index 0.6.0+b1 0.4.1)" --range '>=0.4')"
+# `satisfies` trims a blank and takes a leading `+`, and a tag holds neither.
+same '  and a version that only the range reader takes is skipped by its form' 'v0.4.1' \
+    "$(latest_of "$(engine_index ' 0.6.0' +0.6.1 0.6.2/x 0.4.1)" --range '>=0.4')"
+same '  and with no range as well' 'v0.4.1' \
+    "$(latest_of "$(engine_index ' 0.6.0' +0.6.1 '0.6.2\n' 0.4.1)")"
 
 # Shape 7 (#1756): the list order is not the version order. A patch release of
 # an older line, published after a newer line, sits first. The answer is the
 # highest version that qualifies, wherever it sits in the list.
-json7='[
-  {"tag_name": "v0.4.2", "assets": [
-    {"name": "headwater-v0.4.2-x86_64-unknown-linux-gnu.tar.gz"},
-    {"name": "headwater-v0.4.2-x86_64-unknown-linux-gnu.tar.gz.sha256"}
-  ]},
-  {"tag_name": "v0.5.0", "assets": [
-    {"name": "headwater-v0.5.0-x86_64-unknown-linux-gnu.tar.gz"},
-    {"name": "headwater-v0.5.0-x86_64-unknown-linux-gnu.tar.gz.sha256"}
-  ]},
-  {"tag_name": "v0.4.1", "assets": [
-    {"name": "headwater-v0.4.1-x86_64-unknown-linux-gnu.tar.gz"},
-    {"name": "headwater-v0.4.1-x86_64-unknown-linux-gnu.tar.gz.sha256"}
-  ]}
-]'
+json7=$(engine_index 0.4.2 0.5.0 0.4.1)
 same 'a range picks the highest version it admits, not the first in the list' 'v0.5.0' \
-    "$(printf '%s' "$json7" | python3 "$resolver" --range '>=0.4')"
+    "$(latest_of "$json7" --range '>=0.4')"
 same '  and a narrower range picks the highest inside it' 'v0.4.2' \
-    "$(printf '%s' "$json7" | python3 "$resolver" --range '>=0.4 <0.5')"
-same '  and with no range the highest version wins, not the first' 'v0.5.0' \
-    "$(printf '%s' "$json7" | python3 "$resolver")"
-json7b='[
-  {"tag_name": "v0.6.0-rc1", "assets": [
-    {"name": "headwater-v0.6.0-rc1-x86_64-unknown-linux-gnu.tar.gz"},
-    {"name": "headwater-v0.6.0-rc1-x86_64-unknown-linux-gnu.tar.gz.sha256"}
-  ]},
-  {"tag_name": "v0.5.0", "assets": [
-    {"name": "headwater-v0.5.0-x86_64-unknown-linux-gnu.tar.gz"},
-    {"name": "headwater-v0.5.0-x86_64-unknown-linux-gnu.tar.gz.sha256"}
-  ]}
-]'
+    "$(latest_of "$json7" --range '>=0.4 <0.5')"
+same '  and with no range the highest version wins, not the first' 'v0.5.0' "$(latest_of "$json7")"
 same '  and with no range a pre-release is never the answer' 'v0.5.0' \
-    "$(printf '%s' "$json7b" | python3 "$resolver")"
-json7c='[
-  {"tag_name": "v0.5.1", "assets": []},
-  {"tag_name": "v0.5.0", "assets": [
-    {"name": "headwater-v0.5.0-x86_64-unknown-linux-gnu.tar.gz"},
-    {"name": "headwater-v0.5.0-x86_64-unknown-linux-gnu.tar.gz.sha256"}
-  ]}
-]'
+    "$(latest_of "$(engine_index 0.6.0-rc1 0.5.0)")"
 same '  and the highest version with no archive is passed over' 'v0.5.0' \
-    "$(printf '%s' "$json7c" | python3 "$resolver" --range '>=0.5')"
-json7e='[
-  {"tag_name": "v0.5.1", "assets": [
-    {"name": "headwater-v0.5.1-x86_64-unknown-linux-gnu.tar.gz"}
-  ]},
-  {"tag_name": "v0.5.0", "assets": [
-    {"name": "headwater-v0.5.0-x86_64-unknown-linux-gnu.tar.gz"},
-    {"name": "headwater-v0.5.0-x86_64-unknown-linux-gnu.tar.gz.sha256"}
-  ]}
-]'
-same '  and the highest version with an archive and no checksum is passed over' 'v0.5.0' \
-    "$(printf '%s' "$json7e" | python3 "$resolver")"
-json7d='[
-  {"tag_name": "v0.4.9", "assets": [
-    {"name": "headwater-v0.4.9-x86_64-unknown-linux-gnu.tar.gz"},
-    {"name": "headwater-v0.4.9-x86_64-unknown-linux-gnu.tar.gz.sha256"}
-  ]},
-  {"tag_name": "v0.4.10", "assets": [
-    {"name": "headwater-v0.4.10-x86_64-unknown-linux-gnu.tar.gz"},
-    {"name": "headwater-v0.4.10-x86_64-unknown-linux-gnu.tar.gz.sha256"}
-  ]}
-]'
+    "$(latest_of "$(engine_index 0.5.1:none 0.5.0)" --range '>=0.5')"
 same '  and versions compare by number, not by the text of the tag' 'v0.4.10' \
-    "$(printf '%s' "$json7d" | python3 "$resolver")"
-json7f='[
-  {"tag_name": "v0.9.0", "assets": [
-    {"name": "headwater-v0.9.0-x86_64-unknown-linux-gnu.tar.gz"},
-    {"name": "headwater-v0.9.0-x86_64-unknown-linux-gnu.tar.gz.sha256"}
-  ]},
-  {"tag_name": "v1.0.0", "assets": [
-    {"name": "headwater-v1.0.0-x86_64-unknown-linux-gnu.tar.gz"},
-    {"name": "headwater-v1.0.0-x86_64-unknown-linux-gnu.tar.gz.sha256"}
-  ]}
-]'
+    "$(latest_of "$(engine_index 0.4.9 0.4.10)")"
 same '  and the major part of a version outranks the minor part' 'v1.0.0' \
-    "$(printf '%s' "$json7f" | python3 "$resolver")"
+    "$(latest_of "$(engine_index 0.9.0 1.0.0)")"
 
-# The same choice through resolve-version.sh, the script both actions run: a
-# stub `curl` on PATH serves shape 5 as the release list, and a scratch
-# corpus states the range in the line an adopter writes.
+# Shape 8 (#1607): an index that cannot be trusted. Each one exits 3, apart
+# from 2 for the range of the corpus, and prints why and no tag. The entry
+# below the chosen one is good in most cases, so a reader that passed the bad
+# one over would print it.
+#
+# index_with CODE [ENTRY...] — an index changed by the Python statements CODE,
+# where `d` is the document and `e` its engine stream.
+index_with() {
+    iw_code=$1
+    shift
+    engine_index "$@" | python3 -c 'import json, sys
+d = json.load(sys.stdin); e = d["engine"]
+exec(sys.argv[1])
+print(json.dumps(d))' "$iw_code"
+}
+gnu='["targets"]["x86_64-unknown-linux-gnu"]'
+# untrusted NAME INDEX [ARGUMENT...]
+untrusted() {
+    ut_name=$1 ut_index=$2
+    shift 2
+    ut_got=$(printf '%s' "$ut_index" | python3 "$resolver" "$@" 2>/dev/null)
+    ut_status=$?
+    case "$ut_got" in
+        v[0-9]* | '') ut_got="an answer of [$ut_got]" ;;
+        *) ut_got=refused ;;
+    esac
+    same "$ut_name" "3 refused" "$ut_status $ut_got"
+}
+untrusted 'an index whose chosen entry has no digest is refused, and an older release is not taken' \
+    "$(engine_index 0.5.1:nodigest 0.5.0)"
+untrusted '  and so is one inside a range' "$(engine_index 0.5.1:nodigest 0.5.0)" --range '>=0.5'
+for ut_bad in '"1" * 63' '"1" * 65' '"A" * 64' '"g" * 64' '"1" * 64 + "\n"' 'None' '7'; do
+    untrusted "  and so is a digest of the wrong form, $ut_bad" \
+        "$(index_with "e[0]$gnu['sha256'] = $ut_bad" 0.5.1 0.5.0)"
+done
+untrusted '  and so is a target that is no object' "$(index_with "e[0]$gnu = None" 0.5.1 0.5.0)"
+untrusted '  and so is a chosen version that the index lists twice' "$(engine_index 0.5.0 0.5.0 0.4.1)"
+untrusted '  and so is one listed twice in two spellings' "$(engine_index 0.5.0 0.5 0.4.1)"
+untrusted '  and so is one whose second entry has no archive' "$(engine_index 0.5.0 0.5.0:none 0.4.1)"
+untrusted '  and so is a body that is not JSON' '<html>not found</html>'
+untrusted '  and so is an empty body' ''
+untrusted '  and so is an index cut off part way' "$(engine_index 0.5.0 | head -n 2)"
+untrusted '  and so is a JSON array' '[]'
+untrusted '  and so is an index that states no format' "$(index_with 'del d["format"]' 0.5.0)"
+for ut_bad in 2 0 '"1"' True 1.0 None; do
+    untrusted "  and so is an index of format $ut_bad" "$(index_with "d['format'] = $ut_bad" 0.5.0)"
+done
+untrusted '  and so is an index with no engine stream' "$(index_with 'del d["engine"]' 0.5.0)"
+untrusted '  and so is an engine stream that is no list' "$(index_with 'd["engine"] = {}' 0.5.0)"
+untrusted '  and so is an engine entry that is no object' "$(index_with 'e.append("0.4.0")' 0.5.0)"
+untrusted '  and so is an engine entry with no version' "$(index_with 'del e[1]["version"]' 0.5.0 0.4.1)"
+untrusted '  and so is an engine entry with no targets' "$(index_with 'del e[1]["targets"]' 0.5.0 0.4.1)"
+untrusted '  and so is an object that states one member twice' \
+    "$(engine_index 0.5.0 | sed "s/\"sha256\": \"$ei_sha\"}}/\"sha256\": \"$ei_sha\", \"sha256\": \"$ei_sha\"}}/")"
+same '  and a bad digest or a second entry outside the range changes nothing' 'v0.4.1' \
+    "$(latest_of "$(engine_index 0.6.0:nodigest 0.5.0 0.5.0 0.4.1)" --range '>=0.4 <0.5')"
+
+# What the contract says a reader takes: any layout, any order of members, a
+# byte order mark, and an unknown member at each level, one of them a string
+# that holds the text of another entry.
+same 'a minified index is read' 'v0.5.0' \
+    "$(latest_of "$(engine_index 0.5.0 0.4.1 | python3 -c 'import json, sys; print(json.dumps(json.load(sys.stdin), separators=(",", ":")), end="")')")"
+same '  and one indented as the site writes it' 'v0.5.0' \
+    "$(latest_of "$(engine_index 0.5.0 0.4.1 | python3 -m json.tool --indent 2)")"
+same '  and one behind a byte order mark' 'v0.5.0' \
+    "$(latest_of "$(printf '\357\273\277'; engine_index 0.5.0)")"
+same '  and one whose members are in another order' 'v0.5.0' \
+    "$(latest_of "$(index_with 'd["engine"] = [dict(reversed(list(x.items()))) for x in e]; d = dict(reversed(list(d.items())))' 0.5.0 0.4.1)")"
+same '  and one with a member this reader does not know at each level' 'v0.5.0' \
+    "$(latest_of "$(index_with "t = '\"version\": \"9.9.9\", \\\\'; d['new'] = [1, {'version': '9.9.9'}]; e[0]['note'] = t; e[0]['targets']['new'] = [t]; e[0]$gnu['new'] = {'sha256': t}" 0.5.0 0.4.1)")"
+
+# The same choice through resolve-version.sh, the script both actions run, and
+# then install.sh, which runs after it. A stub `curl` on PATH serves shape 5 as
+# the index at its one address and the planted archives at theirs, and exits 22
+# for every other address. A scratch corpus states the range in the line an
+# adopter writes.
 rv=$(mktemp -d) || exit 1
 trap 'rm -rf "$rv"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-mkdir -p "$rv/stub" "$rv/corpus/.headwater" "$rv/bare"
+mkdir -p "$rv/stub" "$rv/corpus/.headwater" "$rv/bare" "$rv/rel/v0.4.1" "$rv/bin"
+rv_index="https://headwater.tools/releases.json"
 printf '%s' "$json5" >"$rv/releases.json"
-printf '#!/bin/sh\necho "$*" >>"%s/curl.log"\ncat "%s/releases.json"\n' "$rv" "$rv" >"$rv/stub/curl"
-chmod +x "$rv/stub/curl"
+cat >"$rv/stub/curl" <<'STUB'
+#!/bin/sh
+echo "$*" >>"$STUB_DIR/curl.args"
+out=/dev/stdout
+while [ $# -gt 1 ]; do
+    case "$1" in -o) out=$2; shift ;; esac
+    shift
+done
+echo "$1" >>"$STUB_DIR/curl.log"
+case "$1" in
+    https://headwater.tools/releases.json) src="$STUB_DIR/releases.json" ;;
+    https://github.com/headwater-ai/headwater/releases/download/*)
+        src="$STUB_DIR/rel/${1#https://github.com/headwater-ai/headwater/releases/download/}" ;;
+    *) exit 22 ;;
+esac
+[ -f "$src" ] || exit 22
+cat "$src" >"$out"
+STUB
+printf '#!/bin/sh\ncase "$1" in -s) echo "${STUB_OS:-Linux}" ;; -m) echo "${STUB_ARCH:-x86_64}" ;; esac\n' >"$rv/stub/uname"
+printf '#!/bin/sh\necho 9.9.9-planted\n' >"$rv/bin/headwater"
+chmod +x "$rv/stub/curl" "$rv/stub/uname" "$rv/bin/headwater"
+STUB_DIR="$rv"
+export STUB_DIR
 # resolve_version REQUESTED ROOT — prints `<status>|<GITHUB_OUTPUT>|<stderr>`.
+# It plants a token in each variable that a runner could carry one in.
 resolve_version() {
     : >"$rv/out"
-    rv_err=$(PATH="$rv/stub:$PATH" REQUESTED="$1" ROOT="$2" GITHUB_OUTPUT="$rv/out" GH_TOKEN='' \
+    : >"$rv/curl.log"
+    : >"$rv/curl.args"
+    rm -rf "$rv/tmp"
+    mkdir "$rv/tmp"
+    rv_err=$(PATH="$rv/stub:$PATH" REQUESTED="$1" ROOT="$2" GITHUB_OUTPUT="$rv/out" TMPDIR="$rv/tmp" \
+        GH_TOKEN=planted-token GITHUB_TOKEN=planted-token \
         sh "$root/integrations/headwater-check/resolve-version.sh" 2>&1 >/dev/null)
     rv_status=$?
     printf '%s|%s|%s\n' "$rv_status" "$(tr '\n' ' ' <"$rv/out" | sed 's/ $//')" "$(printf '%s' "$rv_err" | tr '\n' ' ')"
 }
 printf 'version: 1\nengine: ">=0.4 <0.5"\n' >"$rv/corpus/.headwater/taxonomy.yml"
-same 'resolve-version.sh resolves latest to the release the corpus range admits' '0|tag=v0.4.1' \
+same 'resolve-version.sh resolves latest to the release the corpus range admits, with its digest' "0|tag=v0.4.1 sha256=$ei_sha" \
     "$(resolve_version latest "$rv/corpus" | cut -d'|' -f1-2)"
-same '  and it asks GitHub for 100 releases a page' yes \
-    "$(grep -q 'releases?per_page=100' "$rv/curl.log" && echo yes || echo no)"
-same '  and a tag named in version is installed as named' '0|tag=v0.6.0' \
+same '  and it asks for the index and for nothing else' "$rv_index" "$(cat "$rv/curl.log")"
+same '  and that request carries no credential' '' "$(grep -E -e 'planted-token|[Aa]uthorization|(^| )-H' "$rv/curl.args")"
+same '  and it is held to https and bounded in time and size' 5 \
+    "$(for flag in "--proto =https" "--proto-redir =https" "--connect-timeout 10" "--max-time 30" "--max-filesize 4194304"; do
+        grep -oF -e "$flag" "$rv/curl.args"
+    done | wc -l | tr -d ' ')"
+same '  and it leaves no temporary file' '' "$(ls "$rv/tmp")"
+same '  and a tag named in version is installed as named, with no digest' '0|tag=v0.6.0' \
     "$(resolve_version v0.6.0 "$rv/corpus" | cut -d'|' -f1-2)"
+same '  and asks for nothing' '' "$(cat "$rv/curl.log")"
 printf "engine: '>=0.5 <0.6'  # the release line this corpus was written for\n" >"$rv/corpus/.headwater/taxonomy.yml"
-same '  and a single-quoted range with a comment after it is read' '0|tag=v0.5.0' \
+same '  and a single-quoted range with a comment after it is read' "0|tag=v0.5.0 sha256=$ei_sha" \
     "$(resolve_version latest "$rv/corpus" | cut -d'|' -f1-2)"
 printf 'engine: <0.5\n' >"$rv/corpus/.headwater/taxonomy.yml"
-same '  and so is an unquoted one' '0|tag=v0.4.1' \
+same '  and so is an unquoted one' "0|tag=v0.4.1 sha256=$ei_sha" \
     "$(resolve_version latest "$rv/corpus" | cut -d'|' -f1-2)"
 printf 'engine: ">=9"\n' >"$rv/corpus/.headwater/taxonomy.yml"
 r=$(resolve_version latest "$rv/corpus")
@@ -480,22 +511,120 @@ printf '\357\273\277engine: ">=9"\n' >"$rv/corpus/.headwater/taxonomy.yml"
 same '  and a range behind a byte order mark that no release satisfies fails and writes no tag' '1|' \
     "$(resolve_version latest "$rv/corpus" | cut -d'|' -f1-2)"
 printf '\357\273\277engine: ">=0.4 <0.5"\n' >"$rv/corpus/.headwater/taxonomy.yml"
-same '  and a range behind a byte order mark resolves as it does without one' '0|tag=v0.4.1' \
+same '  and a range behind a byte order mark resolves as it does without one' "0|tag=v0.4.1 sha256=$ei_sha" \
     "$(resolve_version latest "$rv/corpus" | cut -d'|' -f1-2)"
 printf 'version: 1\n\357\273\277engine: ">=0.4 <0.5"\n' >"$rv/corpus/.headwater/taxonomy.yml"
-same '  and a mark on a later line hides the key there, as it does in the engine' '0|tag=v0.6.0' \
+same '  and a mark on a later line hides the key there, as it does in the engine' "0|tag=v0.6.0 sha256=$ei_sha" \
     "$(resolve_version latest "$rv/corpus" | cut -d'|' -f1-2)"
 printf 'engine: "~0.4"\n' >"$rv/corpus/.headwater/taxonomy.yml"
 r=$(resolve_version latest "$rv/corpus")
 same '  and a range this syntax cannot read fails and says so' '1|' "$(printf '%s' "$r" | cut -d'|' -f1-2)"
 same '  and that refusal names the range' yes \
     "$(printf '%s' "$r" | grep -q '::error::the engine range "~0.4" .*cannot be read' && echo yes || echo no)"
-same '  and a corpus with no taxonomy file gets the newest release, as before' '0|tag=v0.6.0' \
+same '  and a corpus with no taxonomy file gets the newest release, as before' "0|tag=v0.6.0 sha256=$ei_sha" \
     "$(resolve_version latest "$rv/bare" | cut -d'|' -f1-2)"
 printf 'version: 1\n  engine: ">=0.4 <0.5"\n' >"$rv/corpus/.headwater/taxonomy.yml"
-same '  and an engine key that is not at the top level states no range' '0|tag=v0.6.0' \
+same '  and an engine key that is not at the top level states no range' "0|tag=v0.6.0 sha256=$ei_sha" \
     "$(resolve_version latest "$rv/corpus" | cut -d'|' -f1-2)"
+
+# An index the script cannot trust is not the adopter's range (#1607): the
+# refusal names the index and the remedy, blames no range, and writes no tag.
+printf 'engine: ">=0.4 <0.5"\n' >"$rv/corpus/.headwater/taxonomy.yml"
+# refuses_index NAME [ROOT]
+refuses_index() {
+    r=$(resolve_version latest "${2:-$rv/corpus}")
+    same "$1" '1||yes' "$(printf '%s' "$r" | cut -d'|' -f1-2)|$(
+        printf '%s' "$r" | grep -v 'the engine range' | grep -q "::error::.*$rv_index.*[Pp]in 'version' to a tag" && echo yes || echo no
+    )"
+}
+engine_index 0.4.2:nodigest 0.4.1 >"$rv/releases.json"
+refuses_index 'resolve-version.sh refuses an index whose chosen entry has no digest, names the index and writes no tag'
+refuses_index '  and with no range too' "$rv/bare"
+printf '<html></html>' >"$rv/releases.json"
+refuses_index '  and an index that is not JSON'
+rm "$rv/releases.json"
+refuses_index '  and an index that does not download'
+same '  and asks nothing else for a list' "$rv_index" "$(cat "$rv/curl.log")"
+refuses_index '  and with no range too' "$rv/bare"
+# One byte past the bound that `headwater releases` reads, and then the bound
+# itself. The stub serves the file whatever `--max-filesize` says, as an older
+# curl does for a body that states no length.
+index_of_size() {
+    engine_index 0.4.1 >"$rv/releases.json"
+    ios_size=$(wc -c <"$rv/releases.json" | tr -d ' ')
+    head -c $(($1 - ios_size)) /dev/zero | tr '\0' ' ' >>"$rv/releases.json"
+}
+index_of_size 4194305
+refuses_index '  and an index one byte past the 4 MiB bound'
+index_of_size 4194304
+same '  and one of exactly 4 MiB is read' "0|tag=v0.4.1 sha256=$ei_sha" \
+    "$(resolve_version latest "$rv/corpus" | cut -d'|' -f1-2)"
+
+# The archive is checked against two digests (#1607): the `.sha256` beside it,
+# and the one the index states. In both arms below the `.sha256` is right, so
+# the index check alone can refuse the second.
+rv_target=x86_64-unknown-linux-gnu
+rv_archive="headwater-v0.4.1-$rv_target.tar.gz"
+tar -czf "$rv/rel/v0.4.1/$rv_archive" -C "$rv/bin" headwater
+(cd "$rv/rel/v0.4.1" && sha256sum "$rv_archive" >"$rv_archive.sha256")
+rv_sha=$(cut -d' ' -f1 <"$rv/rel/v0.4.1/$rv_archive.sha256")
+# install_engine TAG SHA256 — runs install.sh in a fresh stage and prints
+# `<status>|<binary: yes or no>|<on the path: yes or no>|<curl calls>|<output>`.
+install_engine() {
+    rm -rf "$rv/stage"
+    : >"$rv/path"
+    : >"$rv/curl.log"
+    ie_out=$(PATH="$rv/stub:$PATH" TAG="$1" SHA256="$2" STAGE="$rv/stage" GITHUB_PATH="$rv/path" \
+        sh "$root/integrations/headwater-check/install.sh" 2>&1)
+    ie_status=$?
+    printf '%s|%s|%s|%s|%s\n' "$ie_status" "$([ -e "$rv/stage/headwater" ] && echo yes || echo no)" \
+        "$([ -s "$rv/path" ] && echo yes || echo no)" "$(tr '\n' ' ' <"$rv/curl.log" | sed 's/ $//')" \
+        "$(printf '%s' "$ie_out" | tr '\n' ' ')"
+}
+# through_the_index — resolve `latest`, then install what it wrote, as the two
+# steps of the action do.
+through_the_index() {
+    resolve_version latest "$rv/corpus" >/dev/null
+    install_engine "$(sed -n 's/^tag=//p' "$rv/out")" "$(sed -n 's/^sha256=//p' "$rv/out")"
+}
+rv_base="https://github.com/headwater-ai/headwater/releases/download/v0.4.1/$rv_archive"
+engine_index 0.4.1 | sed "s/$ei_sha/$rv_sha/" >"$rv/releases.json"
+same 'an archive that matches the digest of its index entry is installed by the two scripts in turn' \
+    "0|yes|yes|$rv_base $rv_base.sha256" "$(through_the_index | cut -d'|' -f1-4)"
+engine_index 0.4.1 >"$rv/releases.json"
+r=$(through_the_index)
+same '  and one that does not match it is refused, with a correct .sha256 beside the archive' \
+    "1|no|no|$rv_base $rv_base.sha256" "$(printf '%s' "$r" | cut -d'|' -f1-4)"
+same '  and the refusal names the index' yes \
+    "$(printf '%s' "$r" | grep -q '::error::.*release index' && echo yes || echo no)"
+same '  and with no digest from the index the archive is checked as before' '0|yes|yes' \
+    "$(install_engine v0.4.1 '' | cut -d'|' -f1-3)"
+printf '%s  %s\n' "$ei_sha" "$rv_archive" >"$rv/rel/v0.4.1/$rv_archive.sha256"
+same '  and a wrong .sha256 is refused whatever the index states' '1|no|no' \
+    "$(install_engine v0.4.1 "$rv_sha" | cut -d'|' -f1-3)"
+(cd "$rv/rel/v0.4.1" && sha256sum "$rv_archive" >"$rv_archive.sha256")
+# The digest is the one of the x86_64 glibc archive, so on another platform it
+# is a refusal and never a check that is skipped.
+STUB_OS=Darwin STUB_ARCH=arm64
+export STUB_OS STUB_ARCH
+r=$(install_engine v0.4.1 "$rv_sha")
+same '  and a digest given on another platform is refused before any download' '1|no|no|' \
+    "$(printf '%s' "$r" | cut -d'|' -f1-4)"
+unset STUB_OS STUB_ARCH STUB_DIR
 rm -rf "$rv"
+
+# Both actions hand the digest from the first script to the second through
+# `env:`, and neither hands a token to the step that reads the index.
+for pair in "headwater-check|$action" "headwater-upkeep|$upkeep_action"; do
+    same "${pair%%|*} gives install.sh the digest and gives the resolve step no token" \
+        '["REQUESTED", "ROOT"] ${{ steps.resolve.outputs.sha256 }}' \
+        "$(python3 -c 'import json, sys, yaml
+steps = {s["name"]: s for s in yaml.safe_load(open(sys.argv[1], encoding="utf-8"))["runs"]["steps"]}
+print(json.dumps(sorted(steps["Resolve the release tag"]["env"])),
+      steps["Download the release archive and verify its checksum"]["env"].get("SHA256"))' "${pair#*|}")"
+done
+same 'no script of either action names the GitHub API' '' \
+    "$(grep -rl 'api\.github\.com' "$root/integrations/headwater-check" "$root/integrations/headwater-upkeep")"
 
 # Every row of the engine's own range table through the Python reading of
 # it, so that reading cannot drift from `release::satisfies` unwatched.
