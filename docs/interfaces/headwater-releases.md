@@ -123,7 +123,7 @@ No release publishes an index yet, so this verb has no default location, and `--
 |---|---|
 | `<package>` | The name of one package, as the index writes it. Without it the verb answers the engine stream. |
 | `--range <range>` | Keep only the versions that satisfy this requirement range. A range is a list of comparators with a space between them, such as `>=5.6 <6`. |
-| `--index <path-or-location>` | The index to read. A value that opens with `https://` or `http://` is a location. Any other value is a path. The verb fetches over https, and over plain http only from this machine. It follows at most 10 redirects under the same rule. It reads at most 4 MiB from a location, and a path has no bound. The time to read an index is linear in its size, apart from the sort of the answer. The bound on the size of a fetch is thus also a bound on the work. A connection must open within 10 s, and the whole fetch must end within 30 s. It sends no credential. |
+| `--index <path-or-location>` | The index to read. A value that opens with `https://` or `http://` is a location. Any other value is a path, and [Exit status](#exit-status) says when a refusal does not print it. The verb fetches over https, and over plain http only from this machine. It follows at most 10 redirects under the same rule. It reads at most 4 MiB from a location, and a path has no bound. The time to read an index is linear in its size, apart from the sort of the answer. The bound on the size of a fetch is thus also a bound on the work. A connection must open within 10 s, and the whole fetch must end within 30 s. It sends no credential. |
 | `--root <path>` | Accepted for the global parser. This verb reads nothing under it. |
 | `--no-color` | Force plain text on both streams. The artifact carries no color at any setting. |
 | `--no-banner` | Accepted and does nothing, since only the root help screen prints a masthead. |
@@ -136,6 +136,8 @@ No release publishes an index yet, so this verb has no default location, and `--
 **1** when `--index` is absent, and one line names the flag. **1** when `--range` does not read as a requirement range, and the refusal names the range.
 
 **1** when the index cannot be read. That is a path that does not open, a location that the fetch refuses, and a location that does not answer in time. It is also a body that is not UTF-8 text. **1** when the binary was built without the `fetch` feature and `--index` names a location. One line then names `headwater releases --index <path>` as the remedy.
+
+A refusal names the path that does not open, unless the value can be a signed address ([#2719](https://github.com/headwater-ai/headwater/issues/2719)). A value can be one when it holds a `?` or a `#`, or a `:` before its last `@`. The `:` of a drive, as in `C:\x@1`, does not count. The refusal then prints no part of the value, because the query of a signed address is a credential. So `ftp://h/a?sig=…` does not put its query in a log. A path that something is at is named in full, whatever characters it holds. So is an absent path that opens with `./`, `../`, `.\`, `..\`, `\` or one `/`.
 
 **1** when the index is not JSON, and the refusal states the reason and the byte. **1** when the index is JSON and not an object, and when it states no format or a format other than `1`. **1** when the stream that the caller asked for is absent. **1** when an entry of that stream lacks a member that this page requires, states a digest of the wrong shape, or repeats a version.
 

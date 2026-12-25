@@ -2390,7 +2390,7 @@ fn vendor(root: &Path, argument: Option<&str>, expect: Option<&str>) -> ExitCode
         return fail(&setup::no_location());
     };
     let source = source.as_str();
-    // An address with another scheme is never read as a path (#2701).
+    // An address that this verb does not take is not printed (#2701, #2719).
     if let Some(refusal) = headwater_cli::vendor_argument::refusal(source) {
         return fail(&refusal);
     }
@@ -2632,6 +2632,10 @@ fn artifact(
     fetched: &Path,
     to: Option<&str>,
 ) -> Result<headwater_resolve::release::Release, ExitCode> {
+    let takes = "this verb takes a directory that somebody fetched and no location";
+    if let Some(refusal) = headwater_cli::vendor_argument::not_shown(fetched, takes) {
+        return Err(fail(&refusal));
+    }
     let record = match headwater_resolve::release::at(fetched) {
         Ok(record) => record,
         Err(error) => {

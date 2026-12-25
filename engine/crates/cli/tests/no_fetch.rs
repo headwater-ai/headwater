@@ -215,11 +215,11 @@ fn a_binary_without_the_fetch_does_not_print_an_address_that_it_reads_as_a_path(
     };
     for verb in ["vendor", "releases"] {
         for (argument, says) in [
-            ("https:/h.test/a?sig=SEC", "nothing opens at this argument"),
-            ("ftp:/h.test/a?sig=SEC", "nothing opens at this argument"),
-            ("//h.test/a?sig=SEC", "nothing opens at this argument"),
-            ("h.test/a#SEC", "nothing opens at this argument"),
-            ("https:/u:SEC@h.test/a", "nothing opens at this argument"),
+            ("https:/h.test/a?sig=SEC", "Nothing opens at this argument"),
+            ("ftp:/h.test/a?sig=SEC", "Nothing opens at this argument"),
+            ("//h.test/a?sig=SEC", "Nothing opens at this argument"),
+            ("h.test/a#SEC", "Nothing opens at this argument"),
+            ("https:/u:SEC@h.test/a", "Nothing opens at this argument"),
             (
                 "https://h.test/a?sig=SEC",
                 "built without the `fetch` feature",
@@ -244,7 +244,7 @@ fn a_binary_without_the_fetch_does_not_print_an_address_that_it_reads_as_a_path(
     }
     let stderr = run("releases", "ftp://h.test/a?sig=SEC");
     assert!(
-        stderr.contains("nothing opens at this argument") && !stderr.contains("h.test"),
+        stderr.contains("Nothing opens at this argument") && !stderr.contains("h.test"),
         "{stderr}"
     );
 }

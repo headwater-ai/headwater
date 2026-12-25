@@ -150,8 +150,8 @@ fn the_refusal_names_the_way_to_have_a_path_named_in_full() {
     for verb in VERBS {
         let (_, _, stderr) = run(&root, verb, "h.test/a?sig=SEC", false);
         for part in [
-            "nothing opens at this argument",
-            "it can be a signed address",
+            "Nothing opens at this argument",
+            "an address can hold a credential",
             "open the path with `./`",
         ] {
             assert!(
