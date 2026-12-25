@@ -425,6 +425,8 @@ fn a_pattern_of_one_clone_does_not_stop_the_line() {
     let tree = Tree::repository("clone-excludes");
     let elsewhere = tree.top.join(".git/.gitignore");
     std::fs::write(&elsewhere, "*.jsonl\n").expect("it writes");
+    // Git for Windows refuses the `\\?\` form that `canonicalize` gives.
+    let elsewhere = headwater_census::walk::canonical(&elsewhere).expect("it resolves");
     tree.git(&["config", "core.excludesFile", &elsewhere.to_string_lossy()]);
     tree.ok(&["init"]);
     assert_eq!(tree.lines(), [LOG_LINE]);
@@ -524,6 +526,19 @@ fn an_ignore_file_that_does_not_read_is_refused_and_the_git_step_still_runs() {
         });
         assert!(!tree.root.join(".headwater/elsewhere").exists());
     }
+}
+
+/// A run that binds and takes the git step carries the refusal of the ignore
+/// step to its exit status, after both of the others did their work.
+#[test]
+fn a_refusal_while_the_run_binds_is_the_exit_status_of_the_git_step_too() {
+    let tree = Tree::repository("bind-refused");
+    std::fs::create_dir(tree.root.join(IGNORE)).expect("the directory is made");
+    let (code, _, stderr) = tree.run(&["init", "--git"]);
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(stderr.contains(IGNORE), "{stderr}");
+    assert!(tree.root.join(".headwater/taxonomy.yml").exists());
+    assert!(tree.read(".gitattributes").contains("taxonomy.lock -merge"));
 }
 
 /// A `descriptor` block that is refused writes nothing, because the step
