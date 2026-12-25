@@ -680,6 +680,36 @@ fn an_unmet_range_and_an_unmet_label_are_one_line() {
     );
 }
 
+/// A label that this engine does not carry is reported before a refusal that
+/// comes later in the same load, at either depth of the load, as an engine
+/// outside the range is.
+#[test]
+fn an_unmet_label_is_reported_before_a_later_refusal_of_the_same_load() {
+    let root = Root::new("engine-requirement-label-then-refused");
+    set_label(&root.at, Some(another_label()));
+    let path = root.at.join(headwater_resolve::package::CONSUMER);
+    let text = std::fs::read_to_string(&path).expect("the declaration reads");
+    std::fs::write(&path, format!("{text}\nharvests: 3\n")).expect("the declaration writes");
+    for arguments in [&["check"][..], &["route", "the engine range"][..]] {
+        let ran = root.run(arguments);
+        assert_eq!(ran.code, Some(1), "{arguments:?}: {ran:?}");
+        let mut lines = ran.err.lines();
+        assert!(
+            lines
+                .next()
+                .is_some_and(|line| line
+                    .contains(&format!("asks for engine build {:?} in", another_label()))),
+            "{arguments:?}: {}",
+            ran.err
+        );
+        assert_eq!(
+            lines.next(),
+            Some("headwater: the pinned export declarations did not read"),
+            "{arguments:?}"
+        );
+    }
+}
+
 /// A value that no build can carry is refused by the name of the key, and is
 /// never read as no label.
 #[test]
