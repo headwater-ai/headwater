@@ -587,8 +587,15 @@ done
 name=headwater-v0.18.0-x86_64-pc-windows-msvc.zip
 echo "$(sha "$name")  $name" > "$sums/$name.sha256"
 echo "not a checksum of an archive" > "$sums/headwater_0.18.0_amd64.deb"
+# check [--settle N] ... — every row states how long it waits, and one second
+# is the wait of a row that states none. The 240 seconds of the script itself
+# would hold a red run of this suite for four minutes at each row.
 check() {
-    python3 "$generator" check "$@" 2>&1
+    if [ "$1" = --settle ]; then
+        python3 "$generator" check "$@" 2>&1
+    else
+        python3 "$generator" check --settle 1 "$@" 2>&1
+    fi
 }
 location="$base/releases.json"
 cp "$scratch/whole.json" "$live/releases.json"
