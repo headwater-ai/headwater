@@ -99,7 +99,7 @@ if [ -n "${FAKE_CARGO_ENV:-}" ]; then
 fi
 if [ -n "${FAKE_CARGO_TEST:-}" ]; then
     # shellcheck disable=SC2086
-    ${CARGO_TARGET_FAKE_V1_5_LINUX_GNU_RUNNER:-} "$FAKE_CARGO_TEST"
+    ${CARGO_TARGET_FAKE_V1_5_LINUX_GNU_RUNNER:-} "$FAKE_CARGO_TEST" ${FAKE_CARGO_ARG:+"$FAKE_CARGO_ARG"}
     exit $?
 fi
 if [ -n "${FAKE_CARGO_SLEEP:-}" ]; then sleep "$FAKE_CARGO_SLEEP"; fi
@@ -1100,21 +1100,42 @@ EOF
         HOG="$scratch/hog" PARENT_SAW="$scratch/parent-saw"
     expect "a child of the test binary that passes the cap is killed, and the test binary lives to say so" \
         grep -qx 'child 137' "$scratch/parent-saw"
+    # `systemd-run` from version 254 on expands variables in the arguments of
+    # the command it runs. NOPE is set nowhere.
+    for word in 'x${NOPE}y' '${HOME}' '$HOME' 'a$$b' '^end$' '%h'; do
+        rm -f "$scratch/said"
+        cat >"$scratch/say" <<EOF
+#!/bin/sh
+printf '%s\\n' "\$1" >"$scratch/said"
+EOF
+        chmod +x "$scratch/say"
+        test_build HW_CARGO_TEST_MEMORY=64M FAKE_CARGO_TEST="$scratch/say" FAKE_CARGO_ARG="$word"
+        expect "a program under the cap is handed \`$word\` as it was typed" grep -qxF -e "$word" "$scratch/said"
+    done
 else
     echo "  skip  no systemd user session here enforces MemoryMax, so no hog ran under a real cap"
 fi
 
 # A stub that writes its arguments down, answers the tool's probe with
-# STUB_READBACK, and runs anything else as `systemd-run --scope` does.
+# STUB_READBACK, and runs anything else as `systemd-run --scope` does. The
+# probe ends in an argument that comes back as the program would read it.
+# STUB_AGE=253 refuses `--expand-environment`, which systemd 254 added, and
+# expands nothing. STUB_AGE=expands refuses it too, and expands all the same.
 stubbin="$scratch/stubbin"
 mkdir -p "$stubbin"
 cat >"$stubbin/systemd-run" <<'EOF'
 #!/bin/sh
 echo "$*" >>"$STUB_LOG"
+if [ -n "${STUB_AGE:-}" ]; then
+    case "$*" in *--expand-environment*) echo "systemd-run: unrecognized option" >&2; exit 1 ;; esac
+fi
 while [ "$#" -gt 0 ] && [ "$1" != -- ]; do shift; done
 shift
 if [ "$1" = sh ]; then
+    for last; do :; done
+    [ "${STUB_AGE:-}" != expands ] || last='$'
     echo "$STUB_READBACK"
+    echo "$last"
     exit 0
 fi
 exec "$@"
@@ -1130,7 +1151,7 @@ capped() {
     return "$capped_status"
 }
 props() {
-    echo "systemd-run --user --scope --quiet --collect -p MemoryMax=$1 -p MemorySwapMax=0 -p OOMPolicy=continue --"
+    echo "systemd-run --user --scope --quiet --collect ${2---expand-environment=no }-p MemoryMax=$1 -p MemorySwapMax=0 -p OOMPolicy=continue --"
 }
 no_cap_once() {
     [ "$(grep -c 'no memory cap is in force' "$scratch/err")" -eq 1 ] && ! grep -q 'is capped at' "$scratch/err"
@@ -1158,6 +1179,17 @@ capped STUB_READBACK=4096 HW_CARGO_TEST_MEMORY=5K
 expect "a value in K that the kernel rounds down to a page is in force" grep -qxF "runner=$(props 5K)" "$scratch/cargo-env"
 capped STUB_READBACK=8192 HW_CARGO_TEST_MEMORY=8K
 expect "K is 1024 bytes" grep -qxF "runner=$(props 8K)" "$scratch/cargo-env"
+for size in 9999999 10000000 16777216 33554432 99999999; do
+    capped STUB_READBACK=$((size * 1024)) HW_CARGO_TEST_MEMORY="${size}K"
+    expect "a size of ${#size} digits in K, ${size}K, reaches the runner" \
+        grep -qxF "runner=$(props "${size}K")" "$scratch/cargo-env"
+done
+capped STUB_READBACK=9223370937343148032 HW_CARGO_TEST_MEMORY=8388607T
+expect "the largest size reaches the runner" grep -qxF "runner=$(props 8388607T)" "$scratch/cargo-env"
+capped STUB_READBACK=8589934592 STUB_AGE=253
+expect "a systemd-run older than --expand-environment still holds the cap" \
+    grep -qxF "runner=$(props 8G '')" "$scratch/cargo-env"
+expect "and one line states it" cap_once 8G
 capped STUB_READBACK=8589934592 HW_CARGO_TEST_MEMORY=
 expect "an empty value is the default" grep -qxF "runner=$(props 8G)" "$scratch/cargo-env"
 capped STUB_READBACK=8589934592 CARGO_TARGET_FAKE_V1_5_LINUX_GNU_RUNNER=
@@ -1184,6 +1216,10 @@ capped STUB_READBACK=17179869184
 expect "a scope that reads back a limit over the cap hands over no runner" grep -qx 'runner=unset' "$scratch/cargo-env"
 capped STUB_READBACK=
 expect "a scope that reads back nothing hands over no runner" grep -qx 'runner=unset' "$scratch/cargo-env"
+capped STUB_READBACK=8589934592 STUB_AGE=expands
+expect "a systemd-run that rewrites an argument, with no way to stop it, is no runner" \
+    grep -qx 'runner=unset' "$scratch/cargo-env"
+expect "and one line says no cap is in force" no_cap_once
 capped STUB_READBACK=8589934592 CARGO_TARGET_FAKE_V1_5_LINUX_GNU_RUNNER='my runner'
 expect "a runner the caller set passes through" grep -qx 'runner=my runner' "$scratch/cargo-env"
 expect "and one line says no cap of this tool is in force" no_cap_once
@@ -1229,7 +1265,9 @@ expect "and is handed no runner" grep -qx 'runner=unset' "$scratch/cargo-env"
 expect "and one line says no cap is in force" no_cap_once
 
 echo "a value that is no size is refused before anything is made"
-for bad in banana 8 G 8g -1G 0G 08G 8GB '8 G' 99999999K 9000000T; do
+# The last ones pass 2^63 bytes. 18014398509481985K wraps to 1024 bytes in the
+# arithmetic of a shell, so a sum that is not checked reads it as a cap.
+for bad in banana 8 G 8g -1G 0G 08G 8GB '8 G' 8388608T 9000000T 9007199254740992K 18014398509481985K 99999999999999999999999K; do
     rm -rf "$pool"
     rm -f "$scratch/cargo-ran"
     capped STUB_READBACK=8589934592 HW_CARGO_TEST_MEMORY="$bad" FAKE_CARGO_MARK="$scratch/cargo-ran"

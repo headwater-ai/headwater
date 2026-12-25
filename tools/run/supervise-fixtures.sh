@@ -381,7 +381,11 @@ printf '\n# --service runs the loop as a unit of its own, which outlives the kil
 # The stub writes its arguments down, one on a line, and runs what follows
 # `--` with its output on the file the properties name, as the service manager
 # does. STUB_UNIT=dies stands for a unit that is stopped before the loop says
-# why, STUB_UNIT=quiet for one that ends clean and says nothing, and STUB_UNIT=none for a host with no user session.
+# why, STUB_UNIT=fails for one that ends with status 3 and says nothing,
+# STUB_UNIT=quiet for one that ends clean and says nothing, STUB_UNIT=stops for
+# one that says why and ends with status 4, STUB_UNIT=active for a run whose
+# unit is running, STUB_UNIT=race for a unit that starts between the check and
+# the start, and STUB_UNIT=none for a host with no user session.
 unitbin="$scratch/unitbin"
 mkdir -p "$unitbin"
 cat > "$unitbin/systemd-run" <<'EOF'
@@ -389,16 +393,25 @@ cat > "$unitbin/systemd-run" <<'EOF'
 printf '%s\n' "$@" > "$STUB/unit-args"
 [ "${STUB_UNIT:-}" != none ] || { echo 'Failed to connect to user scope bus' >&2; exit 1; }
 [ "${STUB_UNIT:-}" != dies ] || exit 1
+[ "${STUB_UNIT:-}" != fails ] || exit 3
 [ "${STUB_UNIT:-}" != quiet ] || exit 0
+case ${STUB_UNIT:-} in active | race) echo 'Failed to start transient service unit: Unit was already loaded' >&2; exit 1 ;; esac
 out=
 while [ "$1" != -- ]; do
     case $1 in StandardOutput=append:*) out=${1#StandardOutput=append:} ;; esac
     shift
 done
 shift
+case $out in /*) ;; *) echo "Path $out is not absolute." >&2; exit 1 ;; esac
+[ "${STUB_UNIT:-}" != stops ] || { echo 'STOPPED: a reason' >> "$out"; exit 4; }
 "$@" >> "$out" 2>&1
 EOF
-chmod u+x "$unitbin/systemd-run"
+cat > "$unitbin/systemctl" <<'EOF'
+#!/bin/sh
+[ "${STUB_UNIT:-}" != none ] || { echo 'Failed to connect to user scope bus' >&2; exit 1; }
+case " $* " in *' is-active '*) [ "${STUB_UNIT:-}" = active ] || exit 3 ;; esac
+EOF
+chmod u+x "$unitbin/systemd-run" "$unitbin/systemctl"
 served() { PATH="$unitbin:$PATH" sh "$tool" --service "$@"; }
 fresh served
 printf 'STOPPED: an older loop\n' > "$scratch/older"
@@ -411,6 +424,7 @@ same '  and it wakes its caller on the stop line of this loop alone' 'STOPPED: s
     "$(printf '%s\n' "$out" | grep '^STOPPED')"
 same '  and the loop wrote its output to the file and not to the client' '1|0' \
     "$(grep -c '^SESSION: 1' "$RUN/supervise/service.log")|$(printf '%s\n' "$out" | grep -c '^SESSION: 1')"
+same '  and the older line is still in the file' 1 "$(grep -cx 'STOPPED: an older loop' "$RUN/supervise/service.log")"
 unit_has() { grep -cxF -e "$1" "$STUB/unit-args"; }
 same '  and the unit outlives the kill of a child' 1 "$(unit_has 'OOMPolicy=continue')"
 same '  and it is named for the run' 1 "$(unit_has '--unit=hw-supervise-served')"
@@ -429,6 +443,24 @@ same 'a unit that ends with no stop line is said, and the older stop line is not
     "$status|$(printf '%s\n' "$out" | grep -c 'no STOPPED line')|$(printf '%s\n' "$out" | grep -c '^STOPPED')"
 STUB_UNIT=quiet served served > /dev/null 2>&1; status=$?
 same '  and a clean exit with no stop line is still a failure' 1 "$status"
+out=$(STUB_UNIT=fails served served 2>&1); status=$?
+same '  and a unit that fails with no stop line hands its status on' 3 "$status"
+same '  and a host that has a user session is not told to start a second loop' 0 "$(printf '%s\n' "$out" | grep -c 'without --service')"
+out=$(STUB_UNIT=stops served served 2>&1); status=$?
+same 'a unit that says why it stopped and fails hands on both' '4|STOPPED: a reason' "$status|$(printf '%s\n' "$out" | grep '^STOPPED')"
+fresh twice
+rm -f "$STUB/unit-args"
+out=$(STUB_UNIT=active served twice 2>&1); status=$?
+same 'a run whose unit is running is refused, and no unit starts' '2|1|0' \
+    "$status|$(printf '%s\n' "$out" | grep -c 'hw-supervise-twice is already running')|$(ls "$STUB" | grep -c unit-args)"
+same '  and nothing names the way without --service, which would be a second loop' 0 "$(printf '%s\n' "$out" | grep -c 'without --service')"
+out=$(STUB_UNIT=race served twice 2>&1); status=$?
+same '  and neither does a start that lost to another' '1|0' "$status|$(printf '%s\n' "$out" | grep -c 'without --service')"
+fresh relative
+printf 'call 1 1000\nmerge 10\n' > "$STUB/1.sh"
+out=$(cd "$HEADWATER_RUN_ROOT/.." && HEADWATER_RUN_ROOT=$(basename "$HEADWATER_RUN_ROOT") served relative 2>&1); status=$?
+same 'a relative HEADWATER_RUN_ROOT is taken, as the plain loop takes it' '0|STOPPED: session, session 1 exited without a drain' \
+    "$status|$(printf '%s\n' "$out" | grep '^STOPPED')"
 fresh nosession
 out=$(STUB_UNIT=none served nosession 2>&1); status=$?
 same 'a host with no user session runs no session, and the way without --service is named' '1|1|0' \
