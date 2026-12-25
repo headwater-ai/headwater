@@ -158,6 +158,7 @@ mod tests {
             "u:SEC@h/a",
             "1:/SEC@h/a",
             "u:a@b@h",
+            "u@b.test:SEC@h/a",
             "C:/x:SEC@h",
             ".h/a?sig=SEC",
             "\u{e9}:SEC@h/a",
@@ -207,6 +208,24 @@ mod tests {
             ))
         );
         assert_eq!(not_shown("no-such-directory/a".as_ref(), "x"), None);
+    }
+
+    /// A link to nothing has nothing at it, because no verb can open it.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_that_leads_nowhere_is_an_absent_path() {
+        struct Link(std::path::PathBuf);
+        impl Drop for Link {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_file(&self.0);
+            }
+        }
+        // The working directory of a unit test is the crate, and an absolute
+        // path is explicit, so the link is named by a path that climbs to `/`.
+        let link = Link(std::env::temp_dir().join(format!("hw-link-{}#x", std::process::id())));
+        std::os::unix::fs::symlink("no-such-target", &link.0).expect("the link is made");
+        let relative = format!("src/{}{}", "../".repeat(40), link.0.display());
+        assert!(not_shown(relative.as_ref(), "x").is_some());
     }
 
     #[test]
