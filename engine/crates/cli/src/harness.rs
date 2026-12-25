@@ -1056,6 +1056,30 @@ pub fn merge(config: Config, existing: Option<&[u8]>) -> Merged {
     }
 }
 
+/// The bytes to write at `path`, where the step decided on `decided`.
+///
+/// Two JSON paths of the step can be one file, where one is a symbolic link to
+/// the other (#2717). The step decides every path before it writes one, so
+/// each decision holds the entries of its own path alone, and the second write
+/// took out what the first one put there. So a JSON file is read again just
+/// before its write, and the step merges into what is there now. No path is
+/// compared with another, so a link that leads to no file yet needs no case of
+/// its own. The two merges touch different members, so the second one refuses
+/// only a file that somebody else changed since the decision.
+pub fn to_write(root: &std::path::Path, path: &str, decided: &str) -> Result<Vec<u8>, String> {
+    let Some(&config) = CONFIGS_OF_ANY.iter().find(|config| config.path() == path) else {
+        return Ok(decided.as_bytes().to_vec());
+    };
+    let existing = read(root, path)?;
+    match merge(config, existing.as_deref()) {
+        Merged::Write { bytes, .. } => Ok(bytes.into_bytes()),
+        Merged::Current => Ok(existing.unwrap_or_default()),
+        Merged::Foreign(why) => Err(format!(
+            "cannot write {path}: it changed during the step, and {why}"
+        )),
+    }
+}
+
 /// Put the `version` member of a hook file of the Copilot CLI first, where the
 /// file lacks it, and say whether it was added.
 ///
@@ -1421,6 +1445,51 @@ mod tests {
             assert_eq!(blocked(&root, absent), None, "{absent}");
             assert_eq!(read(&root, absent), Ok(None), "{absent}");
         }
+    }
+
+    /// The bytes of a JSON path come from the file as it is at the write, and
+    /// those of each other path are the decided ones (#2717).
+    #[test]
+    fn a_json_file_is_merged_again_at_its_write_and_no_other_file_is() {
+        let root =
+            std::env::temp_dir().join(format!("headwater-cli-to-write-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let _gone = Gone(root.clone());
+        std::fs::create_dir_all(&root).expect("the root is made");
+        let path = Config::Mcp.path();
+        let on_disk = |text: &str| std::fs::write(root.join(path), text).expect("writes");
+        let text = |bytes: Result<Vec<u8>, String>| {
+            String::from_utf8(bytes.expect("the step writes")).expect("text")
+        };
+
+        on_disk("{\"hooks\":{}}");
+        let merged = text(to_write(&root, path, "decided"));
+        assert!(merged.contains("\"hooks\": {}"), "{merged}");
+        assert!(merged.contains("\"headwater\": {"), "{merged}");
+
+        // Another process put the entry there first, in a form of its own.
+        let current = format!("{merged}\n\n");
+        on_disk(&current);
+        assert_eq!(text(to_write(&root, path, "decided")), current);
+
+        on_disk("[]");
+        assert_eq!(
+            to_write(&root, path, "decided"),
+            Err(format!(
+                "cannot write {path}: it changed during the step, and it is not one JSON object"
+            ))
+        );
+
+        for config in CONFIGS_OF_ANY {
+            let at = root.join(config.path());
+            std::fs::create_dir_all(at.parent().expect("a parent")).expect("made");
+            std::fs::write(&at, "{\"other\":1}").expect("writes");
+            let merged = text(to_write(&root, config.path(), "decided"));
+            assert!(merged.contains("\"other\": 1"), "{config:?}: {merged}");
+        }
+
+        std::fs::write(root.join("a.md"), "on disk").expect("writes");
+        assert_eq!(text(to_write(&root, "a.md", "decided")), "decided");
     }
 
     /// The step finds the place of the policy block by the shipped text. An
