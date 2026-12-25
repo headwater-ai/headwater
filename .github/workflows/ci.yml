@@ -875,7 +875,8 @@ jobs:
         # the run-time line of its `report` verb. Static cases read this file
         # for the rule's other half: `engine` hosted with no `needs:`, no
         # `merge_group` trigger, `routed_at` out of `route`, and the report
-        # step last in `headwater`. A runner without `jq` skips with a
+        # step last in `build`, `headwater` and `site`. A runner without `jq`
+        # skips with a
         # warning. It writes only under a temporary directory.
         if: steps.merge_gate.outputs.tools != 'false'
         run: |
@@ -961,8 +962,9 @@ jobs:
       - name: Two suites start here and run at the same time
         # These two suites took 175 seconds of this job, one after another
         # (medians of 143 and 32 seconds over 55 self-hosted runs,
-        # 2026-11-02 to 2026-11-19), and on a push to `main` this job is the
-        # longer of the two required jobs. They run at the same time as each
+        # 2026-11-02 to 2026-11-19), when one job held every step of the
+        # check and was the longer of the two required jobs on a push to
+        # `main`. They run at the same time as each
         # other, and the two steps below read their verdicts in turn. Each
         # keeps the step that carries its name, and that step fails when the
         # suite fails: `tools/ci/beside.sh wait` exits with the status of the
@@ -1433,8 +1435,9 @@ jobs:
         # `HEADWATER_FIXTURES_REQUIRE_ENGINE` makes a skipped case fail here.
         # Most cases in that suite call the engine, and the suite skips them
         # rather than failing when there is none, so this job passed green on
-        # the strength of a `cargo build` a thousand lines above it that nothing
-        # tied it to. Move or drop that build and this step now says so.
+        # the strength of an engine binary that nothing tied it to. The
+        # binary is now the one this job downloads from `build`. Drop that
+        # download and this step now says so.
         #
         # It runs on `main` after the merge, and a branch push and a pull
         # request skip it (the merge gate, #2630). `tools/run/pre-pr.sh` runs
@@ -1641,7 +1644,7 @@ jobs:
         # values and the bundle selection are read out of the declarations.
         #
         # It runs `awk`, `sed` and `comm` over the release binary this job
-        # already built, and writes only under a temporary directory.
+        # downloaded, and writes only under a temporary directory.
         run: sh tools/repo/diataxis-facet-fixtures.sh
       - name: The diataxis-site entry still resolves, and its worked corpus still reports what it records
         # `tools/repo/diataxis-fixtures.sh`, which nothing ran until this step.
@@ -2913,7 +2916,8 @@ jobs:
     # call, so both callers run one job definition in one concurrency group.
     # This call is not a required check (the `Protect main` ruleset requires
     # `Engine tests` and `headwater check (advisory)`), it runs on a push to `main` and on no other event of this
-    # workflow, and it waits for both gating jobs of that push. So a pull
+    # workflow, and it waits for `engine` and for each job of the second
+    # check of that push. So a pull
     # request never runs it, and a failure here turns this job red and nothing else.
     #
     # Cloudflare Workers Builds deployed the site before; it cannot wait for

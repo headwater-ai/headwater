@@ -16,7 +16,7 @@ relations:
     - HW-PD-0018
   governs:
     - to: .github/workflows/ci.yml
-      verified_revision: sha256:2020f803a3696ec4b08e23d90bbba8ce66f6aacdaaac8079609b5b51224f4841
+      verified_revision: sha256:4021e223e3e423a23b442b6f361da06784c87a191ffaaa4a5df4929d55936ce1
     - to: tools/ci/route.sh
       verified_revision: sha256:ab58be4323a0223a0c100468e7585aad5152fc7b267f31f8bc7f42992ab2faaf
     - to: tools/ci/route-fixtures.sh

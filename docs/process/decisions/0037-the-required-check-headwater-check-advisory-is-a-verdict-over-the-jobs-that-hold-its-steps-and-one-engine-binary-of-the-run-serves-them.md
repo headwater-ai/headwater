@@ -3,7 +3,7 @@ id: HW-PD-0037
 status: current
 status_since: 2026-12-24
 summary: "The verdict job carries the required name headwater check (advisory) and is green only when build, headwater and site each ended in success. The build job alone can use the pool, and the other two download its binary on hosted runners."
-last_verified: 2026-12-24
+last_verified: 2026-12-25
 title: "The required check headwater check (advisory) is a verdict over the jobs that hold its steps, and one engine binary of the run serves them"
 provenance:
   warrant: asserted
@@ -18,7 +18,7 @@ relations:
     - HW-PD-0019
   governs:
     - to: .github/workflows/ci.yml
-      verified_revision: sha256:2020f803a3696ec4b08e23d90bbba8ce66f6aacdaaac8079609b5b51224f4841
+      verified_revision: sha256:4021e223e3e423a23b442b6f361da06784c87a191ffaaa4a5df4929d55936ce1
     - to: tools/ci/verdict.sh
       verified_revision: sha256:69a07cf2b1035960cf499ef28f4cd2b830954a722f0c16bd023e1fd5b397b4e5
     - to: tools/ci/verdict-fixtures.sh
