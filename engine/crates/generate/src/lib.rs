@@ -3899,9 +3899,12 @@ fn run(root: &Path, plan: &Plan, mode: Mode) -> Report {
         // with no read permission, or one that is not UTF-8 and so shows no
         // marker. Only the first is a path this run may write (#2603): a
         // failed read taken for an absent file wrote over an authored file.
+        // A path below a regular file is the second too, and Windows reports
+        // it as not found, so the error kind alone does not answer.
         let unread = match &read {
             Err(error) if error.kind() != std::io::ErrorKind::NotFound => Some(error.to_string()),
-            _ => None,
+            Err(_) => below_a_file(&path),
+            Ok(_) => None,
         };
         let committed = read.ok();
         let verdict = match (unread, &committed, checking) {
@@ -4260,6 +4263,80 @@ pub(crate) fn label(pointer: &Pointer) -> String {
 /// written and cannot reach it.
 pub(crate) fn shelf_label(shelf: &headwater_census::shelves::Shelf) -> String {
     shelf.title.clone().unwrap_or_else(|| shelf.name.clone())
+}
+
+/// Why a path that the operating system reports as not found is still not a
+/// path this run can write: a file is where one of its directories belongs.
+///
+/// Linux gives the read of such a path its own error kind. Windows gives the
+/// kind of an absent file (#2603), and a write there fails after the run has
+/// written its other files. So `run` asks this for every absent output, and
+/// the usual answer costs one read of the parent directory's metadata.
+fn below_a_file(path: &Path) -> Option<String> {
+    for above in path.ancestors().skip(1) {
+        match std::fs::metadata(above) {
+            Ok(found) if found.is_dir() => return None,
+            Ok(_) => return Some("a file is where a directory of this path belongs".to_string()),
+            // Neither says what is higher up: Windows gives the first for a
+            // path below a file, and Linux gives the second.
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+                ) => {}
+            Err(_) => return None,
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod below_a_file_tests {
+    use super::below_a_file;
+
+    /// A scratch directory of this case alone, removed first and last.
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let at = std::env::temp_dir().join(format!(
+            "headwater-generate-below-a-file-{}-{name}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&at);
+        std::fs::create_dir_all(&at).expect("the scratch directory is made");
+        at
+    }
+
+    /// The answer does not read the error kind of the platform, so this case
+    /// holds on Linux what the read gives only on Windows.
+    #[test]
+    fn a_path_below_a_regular_file_is_named_at_each_depth() {
+        let root = scratch("file");
+        std::fs::write(root.join("exports"), "a file\n").expect("the file is written");
+        for path in ["exports/control.json", "exports/deep/er/control.json"] {
+            let said = below_a_file(&root.join(path));
+            assert_eq!(
+                said.as_deref(),
+                Some("a file is where a directory of this path belongs"),
+                "{path}"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// An absent file in a directory, and one whose directories are absent
+    /// too, are paths a run writes.
+    #[test]
+    fn an_absent_path_below_directories_is_not() {
+        let root = scratch("absent");
+        std::fs::create_dir(root.join("exports")).expect("the directory is made");
+        for path in [
+            "exports/control.json",
+            "exports/deep/er/control.json",
+            "new/a.json",
+        ] {
+            assert_eq!(below_a_file(&root.join(path)), None, "{path}");
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }
 
 #[cfg(test)]
