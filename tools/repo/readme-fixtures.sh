@@ -5346,6 +5346,18 @@ same "the install script refuses an archive that its index entry states another 
     "1|no|0|$ih_index $ih_old $ih_old.sha256" "$(printf '%s' "$r" | cut -d'|' -f1-4)"
 same "  and the refusal names the index" yes \
     "$(printf '%s' "$r" | grep -q "does not match the digest that the release index at $ih_index states" && echo yes || echo no)"
+# The other digest: the index states the one of the archive, and the `.sha256`
+# beside the archive states another.
+index_with 'pass'
+ih_beside="$ih/rel/v0.4.1/headwater-v0.4.1-x86_64-unknown-linux-musl.tar.gz.sha256"
+cp "$ih_beside" "$ih/beside"
+sed 's/^[0-9a-f]*/1111111111111111111111111111111111111111111111111111111111111111/' "$ih/beside" >"$ih_beside"
+r=$(install_run Linux x86_64)
+cp "$ih/beside" "$ih_beside"
+same "  and one whose .sha256 beside it states another digest, with the true digest in the index" \
+    "1|no|0|$ih_index $ih_old $ih_old.sha256" "$(printf '%s' "$r" | cut -d'|' -f1-4)"
+same "  and that refusal names the published checksum" yes \
+    "$(printf '%s' "$r" | grep -q 'does not match its published checksum' && echo yes || echo no)"
 index_with 'pass'
 same "  and the same index with the true digest installs" \
     "0|yes|0|$ih_index $ih_old $ih_old.sha256" "$(install_run Linux x86_64 | cut -d'|' -f1-4)"
@@ -5371,8 +5383,12 @@ same "  and refuses the other digest too" "1|no" "$(mac_run | cut -d'|' -f1-2)"
 
 # refuses_index NAME REASON — the script asks for the index and for nothing
 # else, installs nothing, and says in one line which index, why and what to do.
+# With a third argument the script runs with SIGPIPE ignored.
 refuses_index() {
-    r=$(install_run Linux x86_64)
+    r=$(
+        [ $# -lt 3 ] || trap '' PIPE
+        install_run Linux x86_64
+    )
     same "$1" "1|no|0|$ih_index|yes" "$(printf '%s' "$r" | cut -d'|' -f1-4)|$(
         printf '%s' "$r" | cut -d'|' -f5- | grep -q "^headwater install: the release index at $ih_index cannot be used: [^|]*$2[^|]*HEADWATER_VERSION[^|]*\$" && echo yes || echo no
     )"
@@ -5426,6 +5442,20 @@ bytes_index() {
 for ih_bad in '\000' 'a\000b' '\200' '\277a' '\302' '\302a\251' '\301\277' '\340\237\277' '\342\202' '\355\240\200' '\360\217\277\277' '\361\200\200' '\364\220\200\200' '\365\200\200\200' '\377'; do
     bytes_index "$ih_bad"
     refuses_index "  and so is an index whose string holds the bytes$(printf '%s' "$ih_bad" | tr '\\' ' '), which are no text" "it is not JSON"
+done
+# A refusal is one line where SIGPIPE is ignored too, as it is in a job of
+# GitHub Actions: a program that writes to a reader which has stopped then says
+# so on standard error. The defect is at the start and 2 MB follow it, so a
+# writer is never done when the reader refuses.
+release_index 0.4.1 | IH_BYTES="$ih/releases-bad.json" python3 -c 'import os, sys
+text = sys.stdin.read()
+for name, defect in (("text", b"wrong "), ("bytes", b"\"\xff\" ")):
+    with open(os.environ["IH_BYTES"] + "." + name, "wb") as out:
+        out.write(defect + text.encode() + ("\u00e9a" * 700000).encode())'
+for ih_bad in text bytes; do
+    mv "$ih/releases-bad.json.$ih_bad" "$ih/releases-bad.json"
+    refuses_index "  and so is a long index with a defect in its first $ih_bad" "it is not JSON"
+    refuses_index "  and the refusal of those $ih_bad is one line where SIGPIPE is ignored" "it is not JSON" ignored
 done
 # Text outside a string is read 4096 characters at a time, so a word sits at
 # every place around that edge here.
@@ -5525,6 +5555,11 @@ reads_index "  and so are the empty name and two that hold a quote, before every
 # entry of the version that its first three numbers make.
 index_with 'e[1]["version"] = "0.4.1.5"' 0.4.1 0.4.11
 reads_index "  and a version of four numbers is passed over, and is no second entry of its first three"
+# A name that this script reads, at a place where it means nothing.
+index_with 't[musl]["format"] = 2; d["packages"]["format"] = 2; e[-1]["format"] = 2'
+reads_index "  and one with a member \`format\` at other levels, each of another number"
+index_with 'd["x"] = {"engine": [e.pop(1)]}' 0.4.1 0.4.11
+reads_index "  and one with a second \`engine\` list inside a member it does not know"
 index_with 'del e[1]["targets"][musl]' 0.4.1 0.4.11
 r=$(install_run Darwin arm64)
 same "  and a release with no archive for this machine is passed over, though another machine has one" \
