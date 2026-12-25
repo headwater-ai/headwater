@@ -2529,6 +2529,11 @@ same "  one whose zip is of another version than its tag is red" \
 same "  one whose release has no tag in this clone is red, and says to fetch it" \
     "the tag taxonomy/headwater-standard/v99.0.0 is not in this clone, so nothing says what its zip holds. Fetch it, or set \`fetch-tags: true\` on the checkout" \
     "$(vendor_edit "s|$vendor_version|99.0.0|g")"
+# The tree of v4.2.0 has its package at the root that #792 moved, and a tag's
+# tree does not change, so this arm is a real tag with no package at the path.
+same "  one whose tag has no package at the vendored root is red, and does not say to fetch it" \
+    "the tree of the tag taxonomy/headwater-standard/v4.2.0 has no \`.headwater/packages/headwater-standard/release.yml\`, so the vendored package root moved and this judge was not told where" \
+    "$(vendor_edit "s|$vendor_version|4.2.0|g")"
 : >"$scratch/vendor-arms/empty.md"
 same "  an empty page is red, and is not a page with nothing wrong" \
     "the page states no \`taxonomy vendor\` invocation" \
