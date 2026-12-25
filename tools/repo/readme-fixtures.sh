@@ -5515,6 +5515,8 @@ release_index 0.4.1 | sed 's/"version": "0.4.1"/"version": "0.4.1", "\\u0076ersi
 refuses_index "  and a member stated twice, once with an escape, is refused" "it states one member of an object twice"
 release_index 0.4.1 | sed 's/"format": 1,/"format": 1, "a\\u005c": 1, "a\\\\": 1,/' >"$ih/releases-bad.json"
 refuses_index "  and so is one whose name ends in a backslash, written in two ways" "it states one member of an object twice"
+release_index 0.4.1 | sed 's|"format": 1,|"format": 1, "a\\/": 1, "a/": 1,|' >"$ih/releases-bad.json"
+refuses_index "  and so is one whose name ends in a slash, written in two ways" "it states one member of an object twice"
 release_index 0.4.1 | sed 's/"format": 1,/"format": 1, "a\\u0022": 1, "a": 1, "a\\\\u0022": 1, "a\\u005cu0022b": 1,/' >"$ih/releases-bad.json"
 reads_index "  and names that differ by an escaped quote are different names"
 # A version of four numbers has no form that a tag has, so it is not a second
