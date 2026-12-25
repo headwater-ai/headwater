@@ -13,9 +13,9 @@
 //!
 //! [`produce`] is the whole of what moves. It is the git plumbing the shell
 //! script ran, carried into a library so `headwater change` can be the verb
-//! that runs it, and the git commands it shells out to are exactly the ones
-//! the hook already ran: `rev-parse`, `diff --name-status`, `show`,
-//! `ls-files`. Nothing here reads a corpus, resolves a taxonomy, or parses a
+//! that runs it, and the git commands it shells out to are the ones the hook
+//! already ran, `rev-parse`, `diff --name-status`, `show` and `ls-files`, and
+//! `merge-base`, which refuses a base that is ahead of the tree. Nothing here reads a corpus, resolves a taxonomy, or parses a
 //! document; that reading happens once the manifest this crate writes reaches
 //! `headwater_check::change::Unbound::at`.
 //!
