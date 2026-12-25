@@ -49,11 +49,19 @@ None. The command tree is available in the binary.
 
 The global `--help`, `--version` and `--build-label` flags are answered before this command runs. The global `--root`, `--wide`, `--no-color` and `--no-banner` flags are accepted when the parser reaches this command. An option that belongs to another verb is refused.
 
+**The refusals below do not print a value that can be a signed address** ([#2735](https://github.com/headwater-ai/headwater/issues/2735)). [`headwater taxonomy`](headwater-taxonomy.md) states the three cases of such a value. This applies to each verb, in these places:
+
+- An extra argument, an unknown option, and an option value that the parser refuses, such as the one of `--now`. `[not shown]` replaces the text, and the rest of the refusal stays. An ordinary word is named, as in `check docs`.
+- A first or second word that is not a verb. `[not shown]` replaces the word.
+- An absent `--root`. A verb refuses it before it runs. A root that something is at is named in full, and so is an absent one that opens with `./`. These verbs do not refuse one, because they read no root: `hook`, `help`, `completions`, `releases`, `json` and `merge-driver`. None of them prints the root.
+
+The rule of this section does not reach an operand or an option value that the parser accepts and the verb then refuses. The verb prints that value, unless the page of the verb says that it does not. For example, `explain`, `import`, `sweep report`, `probe record`, `json field` and `gate --read-set` name what they do not find. `export --format` and `probe plan --arm` name a value that is not in their set. `route` prints its task.
+
 ## Exit status
 
 **0** when the selected command node exists and its help is printed. This includes the root screen.
 
-**1** when a requested verb or second word does not exist, or when the command line has an invalid option or extra word. The refusal names the word and points to `headwater --help`. It renders in the error role when standard error is a terminal, and plainly otherwise, the rule every command follows.
+**1** when a requested verb or second word does not exist, or when the command line has an invalid option or extra word. The refusal names the word, unless the word can be a signed address, and points to `headwater --help`. It renders in the error role when standard error is a terminal, and plainly otherwise, the rule every command follows.
 
 Help output goes to standard output. A successful run writes nothing to standard error. A refusal writes its message to standard error and writes no help screen.
 

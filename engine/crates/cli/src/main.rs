@@ -288,6 +288,10 @@ fn entered() -> ExitCode {
         return fail("no verb. Try `headwater check`");
     };
 
+    if let Some(why) = headwater_cli::vendor_argument::before_the_verb(&root, &verb) {
+        return fail(&why);
+    }
+
     dispatch(&root, verb)
 }
 
@@ -722,7 +726,7 @@ fn dispatch(root: &Path, verb: Verb) -> ExitCode {
             Some(TaxonomyWord::Kinds { json }) => taxonomy_kinds(root, json),
             Some(TaxonomyWord::Other(words)) => fail(&format!(
                 "`taxonomy {}` is not a verb this binary carries yet. It carries {}",
-                words.first().map(String::as_str).unwrap_or_default(),
+                headwater_cli::vendor_argument::first_word(&words),
                 headwater_verbs::words_of("taxonomy")
             )),
         },
@@ -731,7 +735,7 @@ fn dispatch(root: &Path, verb: Verb) -> ExitCode {
         // carry rather than with the one `clap` thought was closest.
         Verb::Other(words) => fail(&format!(
             "`{}` is not a verb this binary carries yet. It carries {}",
-            words.first().map(String::as_str).unwrap_or_default(),
+            headwater_cli::vendor_argument::first_word(&words),
             headwater_verbs::listed()
         )),
     }
@@ -853,7 +857,8 @@ fn print_help_for(words: &[String]) -> ExitCode {
         let Some(next) = cursor.find_subcommand(word.as_str()) else {
             if at == 0 {
                 return fail(&format!(
-                    "`{word}` is not a verb this binary carries yet. It carries {}",
+                    "`{}` is not a verb this binary carries yet. It carries {}",
+                    headwater_cli::vendor_argument::shown(word),
                     headwater_verbs::listed()
                 ));
             }
@@ -1066,7 +1071,7 @@ fn descend<'a>(command: &'a mut clap::Command, words: &[String]) -> Option<&'a m
 fn no_such_second_word(verb: &str, words: &[String]) -> ExitCode {
     fail(&format!(
         "`{verb} {}` is not a verb this binary carries. It carries {}",
-        words.first().map(String::as_str).unwrap_or_default(),
+        headwater_cli::vendor_argument::first_word(words),
         headwater_verbs::words_of(verb)
     ))
 }
@@ -2236,7 +2241,9 @@ fn publish(
         Ok(done) => done,
         Err(errors) => {
             eprintln!("headwater: {}", err("nothing was published"));
-            eprint!("{}", indent(&err(&render_errors(&errors))));
+            let errors = render_errors(&errors);
+            let errors = headwater_cli::vendor_argument::without_the_recipe(&errors, assembly);
+            eprint!("{}", indent(&err(&errors)));
             advise_recipe(root, package, from, assembly);
             return ExitCode::FAILURE;
         }
