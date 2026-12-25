@@ -3,7 +3,7 @@ id: HW-PD-0029
 status: current
 status_since: 2026-12-16
 summary: "Engine tests always runs hosted, so a push run asks the self-hosted pool for one slot and keeps none. The router knows a push and nothing else, writes routed_at, and the advisory job reports its time since the route."
-last_verified: 2026-12-16
+last_verified: 2026-12-25
 title: "Engine tests always runs hosted, and a push run's advisory job overflows to a hosted runner only on a full pool"
 provenance:
   warrant: asserted
@@ -16,11 +16,11 @@ relations:
     - HW-PD-0018
   governs:
     - to: .github/workflows/ci.yml
-      verified_revision: sha256:fe387a6fa610ec6a02362fac798765fe8cc052ca3a1d7b683c6a5302c26d9603
+      verified_revision: sha256:2020f803a3696ec4b08e23d90bbba8ce66f6aacdaaac8079609b5b51224f4841
     - to: tools/ci/route.sh
-      verified_revision: sha256:24f1206dfbf67e9e976f7de36ec75663c807fd0c562804a4e2232f45f980129a
+      verified_revision: sha256:ab58be4323a0223a0c100468e7585aad5152fc7b267f31f8bc7f42992ab2faaf
     - to: tools/ci/route-fixtures.sh
-      verified_revision: sha256:957056a749447b18bd5b17379747e9c491fa17a9d699daf883154e5d1357a8ee
+      verified_revision: sha256:6da790d46360ace4f4188c3b37e9da8b3e8c63cc4c98b9c0702e5483f9b5d85a
 ---
 
 # Engine tests always runs hosted, and a push run's advisory job overflows to a hosted runner only on a full pool
@@ -65,3 +65,5 @@ At the default pool of 3, three push runs can run their advisory jobs self-hoste
 The `merge_group` trigger is gone from `.github/workflows/ci.yml`, so no run reaches the router as a merge group. The text of `ci.yml` and of the process records that still describes the merge queue is the subject of #2478.
 
 Open this decision again in two cases. The first is an advisory job that waits for a slot for longer than a hosted runner takes. The second is a warning past 90 minutes on a run that waited for a runner.
+
+**Amended 2026-12-25: the job that the router sends is `build` ([#2680](https://github.com/headwater-ai/headwater/issues/2680)).** [HW-PD-0037](0037-the-required-check-headwater-check-advisory-is-a-verdict-over-the-jobs-that-hold-its-steps-and-one-engine-binary-of-the-run-serves-them.md) cuts the advisory check into three jobs. `build` builds the engine binary, and it is the job that `needs: route` and the `runs-on` expression of this record apply to. `headwater` and `site` download that binary and always run hosted. So a push run still asks the pool for one slot, and it holds the slot for the build alone. At the default pool of 3, three push runs can build self-hosted at the same time. Each of the three jobs writes its start time and reports its time since the route. The `if:` of each opens with `!cancelled()`. The `verdict` job carries the name `headwater check (advisory)` and runs on `always()`, for the reason the Consequences give for a skipped job. Where this record says "the advisory job" or "`headwater`" about the pool, read `build`.

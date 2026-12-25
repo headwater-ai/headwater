@@ -17,9 +17,12 @@ relations:
     - HW-PD-0029
     - HW-PD-0019
   governs:
-    - .github/workflows/ci.yml
-    - tools/ci/verdict.sh
-    - tools/ci/verdict-fixtures.sh
+    - to: .github/workflows/ci.yml
+      verified_revision: sha256:2020f803a3696ec4b08e23d90bbba8ce66f6aacdaaac8079609b5b51224f4841
+    - to: tools/ci/verdict.sh
+      verified_revision: sha256:69a07cf2b1035960cf499ef28f4cd2b830954a722f0c16bd023e1fd5b397b4e5
+    - to: tools/ci/verdict-fixtures.sh
+      verified_revision: sha256:d4cc5085cb593efa20316ba085e0ee15bfda2f7766df3e2302d746916f3b513b
 ---
 
 # The required check headwater check (advisory) is a verdict over the jobs that hold its steps, and one engine binary of the run serves them
