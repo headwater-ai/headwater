@@ -108,9 +108,18 @@
 #                              this checkout, then `headwater` on the PATH.
 #   HW_SKILL_LOAD_COPILOT      the agent tool. Default: `copilot`.
 #   HW_SKILL_LOAD_MODEL        passed as `--model`. Default: none, so the tool
-#                              picks. Pin it after the pilot names the model.
+#                              picks. Do not pin the name that a transcript
+#                              states. Copilot CLI 1.0.129 names `gpt-6-luna`
+#                              in `session.auto_mode_resolved` and refuses that
+#                              name as `--model`: `Execution failed: Model
+#                              "gpt-6-luna" is not available.` The 60 sessions
+#                              of 2026-12-24 ran with no `--model`. Read the
+#                              model from `chosenModel` of each transcript.
 #   HW_SKILL_LOAD_MAX_CREDITS  the bound of one session in AI credits.
-#                              Default: 100.
+#                              Default: 100. Copilot CLI 1.0.129 refuses a
+#                              value under 30: `Invalid value for
+#                              --max-ai-credits: "3". Use at least 30 AI
+#                              credits.`
 #   HW_SKILL_LOAD_ARMS         default: `policy paragraph`.
 #   HW_SKILL_LOAD_TIMEOUT      seconds for one session. Default: 900.
 #
