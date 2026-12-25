@@ -2,10 +2,11 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # What holds `tools/ci/merge-gate.sh` (#2630), and what holds each place of
-# `.github/workflows/ci.yml` that reads one of its two outputs. The gate
+# `.github/workflows/ci.yml` that reads one of its three outputs. The gate
 # moves four suites of the `headwater` job from every branch push to the push
-# run on `main`, and it skips fourteen script suites on a change that names no
-# path of the tools run set.
+# run on `main`. It skips fourteen script suites on a change that names no
+# path of the tools run set, and the JDK and the JetBrains suite on a change
+# that names no path of the JetBrains run set (#2714).
 #
 #     sh tools/ci/merge-gate-fixtures.sh
 #
@@ -16,13 +17,18 @@
 # ran, because it reads the conclusion of a run and not its steps
 # (HW-PD-0036).
 #
-# The decisive case of the path output is a branch whose first commit changes
+# The decisive case of the path outputs is a branch whose first commit changes
 # `tools/run/x.sh` and whose head commit changes only `docs/a.md`. A push to
 # that branch must write `tools=true`. A gate that reads the last push, or
 # `HEAD^`, and not the merge base with `origin/main`, writes `false` there,
 # and a change to a script merges with its suite unrun. The cases beside it
 # hold that a push to `main` reads no path, that each path of the run set runs
 # the suites, that a look-alike path does not, and that each error runs them.
+#
+# The decisive case of `jetbrains` is one commit that names one document. A
+# push of it to `main` must write `jetbrains=true`, and a push of it to a
+# branch must write `jetbrains=false`. A skipped step leaves the check green,
+# so a gate that writes `false` on `main` takes the suite away in silence.
 #
 # The last table reads the workflow with PyYAML, because a branch never
 # takes the path of `main` in its own CI: the tree passes, and a copy with one
@@ -32,9 +38,11 @@
 # `color-fixtures` that the gate skips, beside a wait that it does not, fails
 # the job, because a wait on a name that nothing started fails
 # (`tools/ci/beside.sh`). A sixth step with the condition takes away a check
-# that nobody ruled on. For the path output the edits are a `tools` condition
+# that nobody ruled on. For the path outputs the edits are a `tools` condition
 # on a step that this suite does not declare, and a step of the `engine` job
-# that reads the gate.
+# that reads the gate. For `jetbrains` they are also a JDK step and a suite
+# step that disagree: with no JDK step, the suite runs on whatever Java the
+# runner has.
 #
 # No step of the `engine` job reads the gate. An `engine` output that skipped
 # the engine steps by path was built and removed on 2026-12-24, and the header
@@ -168,18 +176,18 @@ gate_in() {
 
 # `gate <event> <ref>`: the gate in a directory that is no git repository.
 # Every case of the first table runs there, so each one also holds that the
-# gate writes `true` for the path output when it can read no history.
+# gate writes `true` for each path output when it can read no history.
 gate() { gate_in "$scratch/empty" "$1" "$2"; }
 
-# `row <case> <event> <ref> <true|false>`: the gate exits 0, writes the two
-# output lines, prints two lines, and writes the summary line of the four
-# suites only on `false`. It writes no summary line for the path output,
-# because it is `true` where there is no history.
+# `row <case> <event> <ref> <true|false>`: the gate exits 0, writes the three
+# output lines, prints three lines, and writes the summary line of the four
+# suites only on `false`. It writes no summary line for a path output,
+# because each is `true` where there is no history.
 row() {
   gate "$2" "$3"
   same "$1: exit 0" 0 "$status"
-  same "$1: writes after_merge=$4, the path output true, and no other line" "after_merge=$4 tools=true" "$got"
-  same "$1: prints one line for each output" 2 "$(printf '%s\n' "$log" | grep -c .)"
+  same "$1: writes after_merge=$4, each path output true, and no other line" "after_merge=$4 tools=true jetbrains=true" "$got"
+  same "$1: prints one line for each output" 3 "$(printf '%s\n' "$log" | grep -c .)"
   if [ "$4" = true ]; then
     same "$1: writes no summary line" '' "$summary"
   else
@@ -218,10 +226,10 @@ printf '# the gate appends, and it does not need the two files\n'
 gate push refs/heads/some-branch
 printf 'other=1\n' >"$out"
 (cd "$scratch/empty" && EVENT=push GITHUB_REF=refs/heads/some-branch GITHUB_OUTPUT="$out" GITHUB_STEP_SUMMARY="$sum" sh "$tool") >/dev/null 2>&1
-same 'a line another writer put in the output file stays' 'other=1 after_merge=false tools=true' "$(tr '\n' ' ' <"$out" | sed 's/ $//')"
+same 'a line another writer put in the output file stays' 'other=1 after_merge=false tools=true jetbrains=true' "$(tr '\n' ' ' <"$out" | sed 's/ $//')"
 log=$(cd "$scratch/empty" && EVENT=push GITHUB_REF=refs/heads/some-branch GITHUB_OUTPUT= GITHUB_STEP_SUMMARY= sh "$tool" 2>&1)
 same 'with no GITHUB_OUTPUT and no GITHUB_STEP_SUMMARY the gate still exits 0' 0 "$?"
-same '  and it prints its two lines and no error' 2 "$(printf '%s\n' "$log" | grep -c .)"
+same '  and it prints its three lines and no error' 3 "$(printf '%s\n' "$log" | grep -c .)"
 same 'the gate leaves no file in the directory it runs in' '' "$(ls -A "$scratch/empty")"
 
 # --- the paths of a change ---------------------------------------------------
@@ -260,8 +268,8 @@ commit engine/crates/x/src/lib.rs base
 commit docs/a.md base
 git update-ref refs/remotes/origin/main HEAD
 
-# `paths <case> <branch> <event> <ref> <after_merge> <tools>`: the gate on
-# <branch> of the repository above exits 0 and writes the two lines.
+# `paths <case> <branch> <event> <ref> <after_merge> <tools> <jetbrains>`: the
+# gate on <branch> of the repository above exits 0 and writes the three lines.
 paths() {
   git checkout --quiet "$2" || {
     failed=$((failed + 1))
@@ -270,7 +278,7 @@ paths() {
   }
   gate_in "$repo" "$3" "$4"
   same "$1: exit 0" 0 "$status"
-  same "$1" "after_merge=$5 tools=$6" "$got"
+  same "$1" "after_merge=$5 tools=$6 jetbrains=$7" "$got"
 }
 
 # The decisive shape: a tools path changed in the first commit of the branch,
@@ -293,15 +301,15 @@ git rm --quiet tools/run/x.sh
 git commit --quiet -m 'delete a script'
 
 printf '# the decisive case of the paths: a tools path in an earlier commit of the branch\n'
-paths 'a tools path in the first commit and a document in the head commit, on a push' tools-then-docs push refs/heads/tools-then-docs false true
+paths 'a tools path in the first commit and a document in the head commit, on a push' tools-then-docs push refs/heads/tools-then-docs false true false
 same '  the line of the tools output names the path' 1 "$(printf '%s\n' "$log" | grep -c -F ' tools/run/x.sh ')"
 same '  no summary line says that the script suites did not run' 0 "$(printf '%s\n' "$summary" | grep -c -F 'script suites')"
-paths 'the same branch on a pull request event' tools-then-docs pull_request refs/pull/7/merge false true
+paths 'the same branch on a pull request event' tools-then-docs pull_request refs/pull/7/merge false true false
 
 printf '# a push to main reads no path, whatever the change is\n'
-paths 'a push to refs/heads/main whose change names one document' docs-only push refs/heads/main true true
-paths 'a push to refs/heads/main whose change names no path' at-main push refs/heads/main true true
-paths 'a workflow_dispatch run on a branch that changes one document' docs-only workflow_dispatch refs/heads/docs-only true true
+paths 'a push to refs/heads/main whose change names one document' docs-only push refs/heads/main true true true
+paths 'a push to refs/heads/main whose change names no path' at-main push refs/heads/main true true true
+paths 'a workflow_dispatch run on a branch that changes one document' docs-only workflow_dispatch refs/heads/docs-only true true true
 mkdir "$scratch/bin"
 real_git=$(command -v git)
 cat >"$scratch/bin/git" <<WRAPPER
@@ -316,67 +324,68 @@ same 'a push to main runs no git command' 0 "$(grep -c . "$scratch/git-calls")"
 (PATH="$scratch/bin:$PATH" EVENT=push GITHUB_REF=refs/heads/docs-only GITHUB_OUTPUT="$out" sh "$tool") >/dev/null 2>&1
 same 'a push to a branch runs git twice, so the case above can see a call' 2 "$(grep -c . "$scratch/git-calls")"
 
-printf '# a change that names no path of the tools run set skips the script suites\n'
-paths 'a branch that changes one document' docs-only push refs/heads/docs-only false false
-same '  it prints one line for each output' 2 "$(printf '%s\n' "$log" | grep -c .)"
-same '  it writes one summary line for each output' 2 "$(printf '%s\n' "$summary" | grep -c .)"
+printf '# a change that names no path of a run set skips the steps of that set\n'
+paths 'a branch that changes one document' docs-only push refs/heads/docs-only false false false
+same '  it prints one line for each output' 3 "$(printf '%s\n' "$log" | grep -c .)"
+same '  it writes one summary line for each output' 3 "$(printf '%s\n' "$summary" | grep -c .)"
 same '  one summary line names the script suites' 1 "$(printf '%s\n' "$summary" | grep -c -F 'script suites')"
 same '  no summary line names the required check Engine tests' 0 "$(printf '%s\n' "$summary" | grep -c -F 'Engine tests')"
-same '  each of the two says where the steps run' 2 "$(printf '%s\n' "$summary" | grep -c -F 'The push run on `main` runs them')"
-paths 'the same branch on a pull request event' docs-only pull_request refs/pull/7/merge false false
-paths 'a branch with no commit of its own' at-main push refs/heads/at-main false false
-paths 'a rename of a file out of tools/' rename-out push refs/heads/rename-out false true
-paths 'a file deleted under tools/' delete-tools push refs/heads/delete-tools false true
+same '  one summary line names the JetBrains suite' 1 "$(printf '%s\n' "$summary" | grep -c -F 'JetBrains')"
+same '  each of the three says where the steps run' 3 "$(printf '%s\n' "$summary" | grep -c -F 'The push run on `main` runs them')"
+paths 'the same branch on a pull request event' docs-only pull_request refs/pull/7/merge false false false
+paths 'a branch with no commit of its own' at-main push refs/heads/at-main false false false
+paths 'a rename of a file out of tools/' rename-out push refs/heads/rename-out false true false
+paths 'a file deleted under tools/' delete-tools push refs/heads/delete-tools false true false
 
 # The gate reads commits, from the merge base to `HEAD`. A file that is
 # changed in the work tree and not committed is no part of what merges.
 git checkout --quiet docs-only
 echo 'not committed' >>tools/run/x.sh
 gate_in "$repo" push refs/heads/docs-only
-same 'a tools path changed in the work tree and not committed, on a branch that changes one document' 'after_merge=false tools=false' "$got"
+same 'a tools path changed in the work tree and not committed, on a branch that changes one document' 'after_merge=false tools=false jetbrains=false' "$got"
 git checkout --quiet -- tools/run/x.sh
 
 printf '# each path of the tools run set runs the script suites, and no other path does\n'
 n=0
-while read -r path tools; do
+while read -r path tools jetbrains; do
   n=$((n + 1))
   change "p-$n" "$path"
-  paths "a change to $path" "p-$n" push "refs/heads/p-$n" false "$tools"
-  [ "$tools" = false ] || same "  the line of the tools output names $path" 1 "$(printf '%s\n' "$log" | grep -c -F " $path ")"
+  paths "a change to $path" "p-$n" push "refs/heads/p-$n" false "$tools" "$jetbrains"
+  [ "$tools" = false ] || same "  the line of the tools output names $path" 1 "$(printf '%s\n' "$log" | grep -c -F "the script suites run, because this change names $path ")"
 done <<'ROWS'
-tools/ci/toolchain.sh true
-tools/hw-cargo true
-tools/run/run-dir.sh true
-tools/X.sh true
-tools/.x true
-tools/probe/arms/hooks/.claude/settings.json true
-.githooks/merge-regenerate true
-.claude/agents/hw-build.md true
-.claude/settings.json true
-.github/workflows/ci.yml true
-.github/ISSUE_TEMPLATE/issue.md true
-engine/Cargo.toml false
-engine/crates/x/src/lib.rs false
-docs/spec/check-layer.md false
-docs/tools/ci/x.md false
-.headwater/ids/pd/HW-PD-0001 false
-.headwater/taxonomy.lock false
-.gitattributes false
-.agents/skills/a/SKILL.md false
-.codex/hooks.json false
-AGENTS.md false
-README.md false
-mkdocs.yml false
-site/index.html false
-taxonomy-source/a/bundle.yml false
-integrations/vscode/package.json false
+tools/ci/toolchain.sh true false
+tools/hw-cargo true false
+tools/run/run-dir.sh true false
+tools/X.sh true false
+tools/.x true false
+tools/probe/arms/hooks/.claude/settings.json true false
+.githooks/merge-regenerate true false
+.claude/agents/hw-build.md true false
+.claude/settings.json true false
+.github/workflows/ci.yml true true
+.github/ISSUE_TEMPLATE/issue.md true false
+engine/Cargo.toml false false
+engine/crates/x/src/lib.rs false false
+docs/spec/check-layer.md false false
+docs/tools/ci/x.md false false
+.headwater/ids/pd/HW-PD-0001 false false
+.headwater/taxonomy.lock false false
+.gitattributes false false
+.agents/skills/a/SKILL.md false false
+.codex/hooks.json false false
+AGENTS.md false false
+README.md false false
+mkdocs.yml false false
+site/index.html false false
+taxonomy-source/a/bundle.yml false false
+integrations/vscode/package.json false false
 ROWS
 git checkout --quiet -b docs-then-tools origin/main
 commit docs/a.md 'a document'
 commit docs/z.md 'another'
 commit tools/run/x.sh 'a script'
 commit tools/run/y.sh 'another script'
-paths 'two documents and two scripts' docs-then-tools push refs/heads/docs-then-tools false true
+paths 'two documents and two scripts' docs-then-tools push refs/heads/docs-then-tools false true false
 same '  the line of the tools output names the first script, as git orders them' 1 "$(printf '%s\n' "$log" | grep -c -F ' tools/run/x.sh ')"
 
 printf '# a path that only looks like a path of the tools run set skips the script suites\n'
@@ -384,7 +393,7 @@ n=0
 while read -r path; do
   n=$((n + 1))
   change "l-$n" "$path"
-  paths "a change to $path" "l-$n" push "refs/heads/l-$n" false false
+  paths "a change to $path" "l-$n" push "refs/heads/l-$n" false false false
 done <<'ROWS'
 xtools/a
 TOOLS/a
@@ -404,13 +413,81 @@ xclaude/a
 xgithooks/a
 ROWS
 
+printf '# the JetBrains run set: the plugin, the server that it asks, and the workflow file\n'
+# The decisive case: one commit that names one document, on `main` and on a
+# branch. A skipped step leaves the check green, so nothing else shows it.
+paths 'a document pushed to main runs the JDK and the JetBrains suite' docs-only push refs/heads/main true true true
+paths 'the same commit pushed to a branch skips both' docs-only push refs/heads/docs-only false false false
+n=0
+while read -r path tools jetbrains; do
+  n=$((n + 1))
+  change "j-$n" "$path"
+  paths "a change to $path" "j-$n" push "refs/heads/j-$n" false "$tools" "$jetbrains"
+  same "  the line of the jetbrains output says so for $path" 1 "$(printf '%s\n' "$log" | if [ "$jetbrains" = true ]; then grep -c -F "the JDK and the JetBrains suite run, because this change names $path "; else grep -c -F 'the JDK and the JetBrains suite do not run'; fi)"
+  same "  a summary line names the JetBrains suite only when it skips, for $path" "$([ "$jetbrains" = true ] && echo 0 || echo 1)" "$(printf '%s\n' "$summary" | grep -c -F 'JetBrains')"
+done <<'ROWS'
+integrations/jetbrains/test/ClientTest.java false true
+integrations/jetbrains/README.md false true
+integrations/jetbrains/.x false true
+engine/crates/query/src/mcp.rs false true
+engine/crates/query/src/a/b.rs false true
+engine/crates/api/src/lib.rs false true
+engine/crates/api/src/live.rs false true
+integrations/jetbrainsx/a false false
+integrations/jetbrains.md false false
+integrations/JetBrains/a false false
+xintegrations/jetbrains/a false false
+docs/integrations/jetbrains/a false false
+engine/crates/query/Cargo.toml false false
+engine/crates/query/fixtures/x false false
+engine/crates/query/tests/mcp.rs false false
+engine/crates/queryx/src/a.rs false false
+engine/crates/query/srcx/a.rs false false
+engine/crates/api/fixtures/x false false
+engine/crates/apix/src/a.rs false false
+engine/crates/api/srcx/a.rs false false
+engine/crates/cli/src/main.rs false false
+docs/engine/crates/query/src/x.rs false false
+docs/engine/crates/api/src/x.rs false false
+.github/workflows/integrations-jetbrains.yml true false
+.github/workflows/ci.yml.bak true false
+.github/workflows/ci-yml true false
+xgithub/workflows/ci.yml false false
+docs/.github/workflows/ci.yml false false
+ROWS
+git checkout --quiet -b plugin-then-docs origin/main
+commit integrations/jetbrains/a 'first commit'
+commit docs/a.md 'head commit'
+paths 'a plugin path in the first commit and a document in the head commit, on a push' plugin-then-docs push refs/heads/plugin-then-docs false false true
+paths 'the same branch on a pull request event' plugin-then-docs pull_request refs/pull/7/merge false false true
+git checkout --quiet -b plugin-and-tools origin/main
+commit integrations/jetbrains/a 'a plugin file'
+commit tools/run/x.sh 'a script'
+paths 'a plugin path and a tools path' plugin-and-tools push refs/heads/plugin-and-tools false true true
+
+# A move and a delete need the file on `origin/main`, so these two branches
+# leave from a base of their own.
+git checkout --quiet -b plugin-base origin/main
+commit integrations/jetbrains/a base
+main_was=$(git rev-parse refs/remotes/origin/main)
+git update-ref refs/remotes/origin/main HEAD
+git checkout --quiet -b plugin-rename origin/main
+git mv integrations/jetbrains/a docs/plugin.md
+git commit --quiet -m 'move a file out of the plugin'
+paths 'a rename of a file out of integrations/jetbrains/' plugin-rename push refs/heads/plugin-rename false false true
+git checkout --quiet -b plugin-delete origin/main
+git rm --quiet integrations/jetbrains/a
+git commit --quiet -m 'delete a file of the plugin'
+paths 'a file deleted under integrations/jetbrains/' plugin-delete push refs/heads/plugin-delete false false true
+git update-ref refs/remotes/origin/main "$main_was"
+
 printf '# a name git quotes is read as a path of the set, and a non-ASCII name is read as it is\n'
 change always-quoted 'docs/a"b.md'
-paths 'a name with a double quote, which the gate cannot read' always-quoted push refs/heads/always-quoted false true
+paths 'a name with a double quote, which the gate cannot read' always-quoted push refs/heads/always-quoted false true true
 change plain-non-ascii "docs/$(printf '\303\251').md"
-paths 'a non-ASCII name under docs/' plain-non-ascii push refs/heads/plain-non-ascii false false
+paths 'a non-ASCII name under docs/' plain-non-ascii push refs/heads/plain-non-ascii false false false
 change tools-non-ascii "tools/$(printf '\303\251').sh"
-paths 'a non-ASCII name under tools/' tools-non-ascii push refs/heads/tools-non-ascii false true
+paths 'a non-ASCII name under tools/' tools-non-ascii push refs/heads/tools-non-ascii false true false
 
 printf '# a name that is not valid UTF-8 is read as its bytes, in a UTF-8 locale too\n'
 # In a UTF-8 locale GNU grep takes a line that is not valid UTF-8 for binary
@@ -423,27 +500,28 @@ had_locale=${LC_ALL-unset}
 LC_ALL=C.UTF-8
 export LC_ALL
 same 'this host has the locale C.UTF-8, so the three cases below can fail' UTF-8 "$(locale charmap 2>/dev/null)"
-paths 'a name under tools/ that is not valid UTF-8, in a UTF-8 locale' tools-not-utf8 push refs/heads/tools-not-utf8 false true
-paths 'that name and an ordinary tools path after it, in a UTF-8 locale' tools-not-utf8-and-plain push refs/heads/tools-not-utf8-and-plain false true
-paths 'a name under docs/ that is not valid UTF-8, in a UTF-8 locale' docs-not-utf8 push refs/heads/docs-not-utf8 false false
+paths 'a name under tools/ that is not valid UTF-8, in a UTF-8 locale' tools-not-utf8 push refs/heads/tools-not-utf8 false true false
+paths 'that name and an ordinary tools path after it, in a UTF-8 locale' tools-not-utf8-and-plain push refs/heads/tools-not-utf8-and-plain false true false
+paths 'a name under docs/ that is not valid UTF-8, in a UTF-8 locale' docs-not-utf8 push refs/heads/docs-not-utf8 false false false
 if [ "$had_locale" = unset ]; then unset LC_ALL; else LC_ALL=$had_locale; fi
 
 printf '# the gate decides the same from a list of paths on standard input, and writes no output file\n'
 # `sh tools/ci/merge-gate.sh --paths` is how a count over many commits is
 # made. It reads no event and no history.
-listed() { (cd "$scratch/empty" && printf '%s\n' "$@" | GITHUB_OUTPUT="$out" GITHUB_STEP_SUMMARY="$sum" sh "$tool" --paths 2>&1); }
+listed() { (cd "$scratch/empty" && printf '%s\n' "$@" | GITHUB_OUTPUT="$out" GITHUB_STEP_SUMMARY="$sum" sh "$tool" --paths 2>&1 | tr '\n' ' ' | sed 's/ $//'); }
 : >"$out"
 : >"$sum"
-same 'one document' 'tools=false' "$(listed docs/a.md)"
-same 'a document and a tools path' 'tools=true' "$(listed docs/a.md tools/run/run-dir.sh)"
-same 'an engine source' 'tools=false' "$(listed engine/crates/x/src/lib.rs)"
-same 'a name that git quoted, which the gate cannot read' 'tools=true' "$(listed '"docs/a\"b.md"')"
-same 'no path at all' 'tools=false' "$(cd "$scratch/empty" && sh "$tool" --paths </dev/null 2>&1)"
+same 'one document' 'tools=false jetbrains=false' "$(listed docs/a.md)"
+same 'a document and a tools path' 'tools=true jetbrains=false' "$(listed docs/a.md tools/run/run-dir.sh)"
+same 'an engine source' 'tools=false jetbrains=false' "$(listed engine/crates/x/src/lib.rs)"
+same 'a document and a plugin path' 'tools=false jetbrains=true' "$(listed docs/a.md integrations/jetbrains/a)"
+same 'a name that git quoted, which the gate cannot read' 'tools=true jetbrains=true' "$(listed '"docs/a\"b.md"')"
+same 'no path at all' 'tools=false jetbrains=false' "$(cd "$scratch/empty" && sh "$tool" --paths </dev/null 2>&1 | tr '\n' ' ' | sed 's/ $//')"
 same 'the list mode wrote no line to the output file or the summary' '' "$(cat "$out" "$sum")"
 
 # A `git diff` that fails. The wrapper passes every other call to git, so the
 # merge base is found and the diff alone fails.
-printf '# each error runs the script suites\n'
+printf '# each error runs the steps of both path outputs\n'
 cat >"$scratch/bin/git" <<WRAPPER
 #!/bin/sh
 for a in "\$@"; do
@@ -454,7 +532,7 @@ WRAPPER
 git checkout --quiet docs-only
 : >"$out"
 (PATH="$scratch/bin:$PATH" EVENT=push GITHUB_REF=refs/heads/docs-only GITHUB_OUTPUT="$out" sh "$tool") >/dev/null 2>&1
-same 'a git diff that fails runs them' 'after_merge=false tools=true' "$(tr '\n' ' ' <"$out" | sed 's/ $//')"
+same 'a git diff that fails runs them' 'after_merge=false tools=true jetbrains=true' "$(tr '\n' ' ' <"$out" | sed 's/ $//')"
 
 bare="$scratch/no-origin"
 fresh "$bare"
@@ -462,9 +540,9 @@ commit docs/a.md base
 git checkout --quiet -b feature
 commit docs/a.md 'a change'
 gate_in "$bare" push refs/heads/feature
-same 'a repository with no origin/main runs them' 'after_merge=false tools=true' "$got"
+same 'a repository with no origin/main runs them' 'after_merge=false tools=true jetbrains=true' "$got"
 same '  and the gate exits 0' 0 "$status"
-same '  and it writes no summary line for the path output' 1 "$(printf '%s\n' "$summary" | grep -c .)"
+same '  and it writes no summary line for a path output' 1 "$(printf '%s\n' "$summary" | grep -c .)"
 
 unrelated="$scratch/unrelated"
 fresh "$unrelated"
@@ -474,7 +552,7 @@ git checkout --quiet --orphan stranger
 git rm --quiet -r --cached . >/dev/null
 commit docs/z.md 'no shared history'
 gate_in "$unrelated" push refs/heads/stranger
-same 'a branch with no merge base runs them' 'after_merge=false tools=true' "$got"
+same 'a branch with no merge base runs them' 'after_merge=false tools=true jetbrains=true' "$got"
 cd "$root" || exit 1
 
 # --- the workflow ------------------------------------------------------------
@@ -505,6 +583,8 @@ START = "sh tools/ci/beside.sh start color-fixtures sh tools/engine/color-fixtur
 GUARD = "if [ \"$AFTER_MERGE\" != false ]; then"
 COND_T = "steps.merge_gate.outputs.tools != \x27false\x27"
 TOOLS = sys.argv[2].split()
+COND_J = "steps.merge_gate.outputs.jetbrains != \x27false\x27"
+JAVA = "java integrations/jetbrains/test/RunTests.java"
 REQUIRED = (("engine", "Format"), ("engine", "Lint"), ("engine", "Test"), ("build", "Build the engine"), ("headwater", "The committed lock is what the sources resolve to"), ("headwater", "Every projection is what this corpus produces"), ("headwater", "Check this corpus"))
 try:
     with open(sys.argv[1]) as f:
@@ -702,6 +782,29 @@ for run in TOOLS:
         print("the step that runs `sh " + run + "` sets `status` again after the suite or does not end on `exit \"$status\"`, so the status of the suite is discarded")
     if gate_at is not None and at[0] < gate_at:
         print("the step that runs `sh " + run + "` comes before the `merge_gate` step, so it reads an output that nothing wrote yet")
+# The JDK and the suite that runs on it skip together. Each is found by what
+# it does, so a renamed step passes.
+allowed_jetbrains = []
+jdk = [i for i, st in enumerate(steps) if str(st.get("uses", "")).startswith("actions/setup-java@")]
+java = [i for i, st in enumerate(steps) if run_of(st) == JAVA]
+for at, what in ((jdk, "the JDK step"), (java, "the JetBrains suite step")):
+    if len(at) != 1:
+        print(str(len(at)) + " steps of the `headwater` job are " + what + "; one step sets up a JDK, and one runs `" + JAVA + "` and nothing else")
+        continue
+    st = steps[at[0]]
+    allowed_jetbrains.append(id(st))
+    if "if" not in st:
+        print(what + " carries no condition, so it runs on a change that names no path of the JetBrains run set")
+    elif st.get("if") != COND_J:
+        print(what + " skips on `" + str(st.get("if")) + "` and not on `" + COND_J + "`, so it can skip on `main` or run without the other")
+    if "continue-on-error" in st:
+        print(what + " carries `continue-on-error`, so it can fail on `main` and the run stays green")
+    if "shell" in st:
+        print(what + " carries `shell`, and a shell of its own can discard its status")
+    if gate_at is not None and at[0] < gate_at:
+        print(what + " comes before the `merge_gate` step, so it reads an output that nothing wrote yet")
+if len(jdk) == 1 and len(java) == 1 and java[0] < jdk[0]:
+    print("the JetBrains suite step comes before the JDK step, so the suite runs on the Java of the runner")
 allowed = []
 for run in MOVED:
     at = [i for i, st in enumerate(steps) if run_of(st) == run]
@@ -762,7 +865,10 @@ for job in jobs:
         if id(st) not in allowed_tools and "outputs.tools" in text:
             said = True
             print(where + "the `tools` output of the merge gate, and it runs no script suite that tools/ci/merge-gate-fixtures.sh declares for that output")
-        if not said and "merge_gate" in text and id(st) not in allowed and id(st) not in allowed_tools:
+        if id(st) not in allowed_jetbrains and "outputs.jetbrains" in text:
+            said = True
+            print(where + "the `jetbrains` output of the merge gate, and it is not the JDK step or the JetBrains suite step")
+        if not said and "merge_gate" in text and id(st) not in allowed + allowed_tools + allowed_jetbrains:
             print(where + "the merge gate, and it is not one of the places that do")
 for job, name in REQUIRED:
     at = [st for st in steps_of(job) if st.get("name") == name]
@@ -788,8 +894,34 @@ nth() {
 }
 cond_re='^        if: steps\.merge_gate\.outputs\.after_merge != .false.$'
 cond_t_re='^        if: steps\.merge_gate\.outputs\.tools != .false.$'
+cond_j_re='^        if: steps\.merge_gate\.outputs\.jetbrains != .false.$'
 job_if_re='^    if: \$\{\{ !cancelled\(\) && \(github\.event_name == .push. \|\| github\.event_name == .merge_group. '
 q="'"
+
+# `early <1|2>`: the JDK step or the JetBrains suite step moves to the front
+# of the `headwater` job. `swap_py`: the two steps change places. Each step is
+# cut at the next line that opens a step.
+move_py='
+import sys
+s = sys.stdin.read()
+def cut(s, mark):
+    a = s.rindex("\n      - ", 0, s.index(mark)) + 1
+    b = s.index("\n      - ", a) + 1
+    return a, b
+JDK = "        uses: actions/setup-java@v4\n"
+SUITE = "        run: java integrations/jetbrains/test/RunTests.java\n"
+'
+early() {
+  python3 -c "$move_py"'
+a, b = cut(s, (JDK, SUITE)[int(sys.argv[1]) - 1])
+step, s = s[a:b], s[:a] + s[b:]
+at = s.index("    steps:\n", s.index("\n  headwater:\n")) + len("    steps:\n")
+sys.stdout.write(s[:at] + step + s[at:])' "$1"
+}
+swap_py="$move_py"'
+a, b = cut(s, JDK)
+c, d = cut(s, SUITE)
+sys.stdout.write(s[:a] + s[c:d] + s[a:b] + s[d:])'
 
 # `broken <case> <pattern> <filter...>`: the copy that <filter> writes is
 # refused, and a line of the refusal matches <pattern>.
@@ -833,6 +965,7 @@ tools_count=$(printf '%s\n' $tools_suites | grep -c .)
 same 'no line of ci.yml reads an engine output of the gate' 0 "$(grep -c -F 'outputs.engine' "$workflow")"
 same 'one step of ci.yml has the id merge_gate' 1 "$(grep -c -E '^        id: merge_gate$' "$workflow")"
 same 'one step of ci.yml for each declared script suite carries the tools condition as text' "$tools_count" "$(grep -c -E "$cond_t_re" "$workflow")"
+same 'two steps of ci.yml carry the jetbrains condition as text' 2 "$(grep -c -E "$cond_j_re" "$workflow")"
 same 'three jobs of ci.yml carry the job-level condition as text' 3 "$(grep -c -E "$job_if_re" "$workflow")"
 same 'one job of ci.yml carries the name of the advisory check as text' 1 "$(grep -c -x -F '    name: headwater check (advisory)' "$workflow")"
 same 'the declared site checks are 34' 34 "$(printf '%s\n' "$site_checks" | grep -c .)"
@@ -923,6 +1056,45 @@ broken 'a script suite whose step does not end on its status' 'the step that run
   sed '/^          sh tools\/run\/supervise-fixtures\.sh || status=\$?$/,/^          exit "\$status"$/s/^          exit "\$status"$/          exit 0/'
 broken 'a declared script suite that no step runs' '0 steps of the `headwater` job run `sh tools/ci/beside-fixtures.sh`' \
   sed 's/^        run: sh tools\/ci\/beside-fixtures\.sh$/        run: true/'
+
+printf '# the JDK step and the JetBrains suite step skip together, on the literal false alone\n'
+passes 'the two steps renamed, because each is found by what it does' \
+  sed -e "s/^      - name: The JDK the JetBrains client's suite runs on\$/      - name: A JDK/" -e 's/^      - name: The JetBrains client reads .*$/      - name: The plugin/'
+n=0
+for what in 'the JDK step' 'the JetBrains suite step'; do
+  n=$((n + 1))
+  broken "$what with no condition" "$what carries no condition" nth "$n" "$cond_j_re"
+  broken "$what on == 'true', which skips on main when the gate wrote nothing" "$what skips on \`steps.merge_gate.outputs.jetbrains == 'true'\`" \
+    nth "$n" "$cond_j_re" "        if: steps.merge_gate.outputs.jetbrains == 'true'"
+  broken "$what on a condition that skips it on main" "$what skips on \`github.ref != 'refs/heads/main'\`" \
+    nth "$n" "$cond_j_re" "        if: github.ref != 'refs/heads/main'"
+  broken "$what on the gate and a condition that skips it on main" "$what skips on \`steps.merge_gate.outputs.jetbrains != 'false' && github.ref != 'refs/heads/main'\`" \
+    nth "$n" "$cond_j_re" "        if: steps.merge_gate.outputs.jetbrains != 'false' && github.ref != 'refs/heads/main'"
+  broken "$what on the tools output" "$what skips on \`steps.merge_gate.outputs.tools != 'false'\`" \
+    nth "$n" "$cond_j_re" "        if: steps.merge_gate.outputs.tools != 'false'"
+  broken "$what with continue-on-error" "$what carries \`continue-on-error\`" \
+    nth "$n" "$cond_j_re" "        if: steps.merge_gate.outputs.jetbrains != 'false'
+        continue-on-error: true"
+  broken "$what with a shell of its own" "$what carries \`shell\`" \
+    nth "$n" "$cond_j_re" "        if: steps.merge_gate.outputs.jetbrains != 'false'
+        shell: sh {0} || true"
+  broken "$what before the gate step" "$what comes before the \`merge_gate\` step" \
+    early "$n"
+done
+broken 'the JetBrains suite ahead of its JDK' 'the JetBrains suite step comes before the JDK step' \
+  python3 -c "$swap_py"
+broken 'no JDK step' '0 steps of the `headwater` job are the JDK step' \
+  sed 's/^        uses: actions\/setup-java@v4$/        uses: actions\/setup-node@v4/'
+broken 'a second JDK step, which downloads one on every change' '2 steps of the `headwater` job are the JDK step' \
+  sed 's/^      - name: Check this corpus$/      - uses: actions\/setup-java@v4\n&/'
+broken 'a JetBrains suite that no step runs' '0 steps of the `headwater` job are the JetBrains suite step' \
+  sed 's/^        run: java integrations\/jetbrains\/test\/RunTests\.java$/        run: true/'
+broken 'a JetBrains suite whose failure is discarded' '0 steps of the `headwater` job are the JetBrains suite step' \
+  sed 's/^        run: java integrations\/jetbrains\/test\/RunTests\.java$/& || true/'
+broken 'a third step that reads the jetbrains output' 'of the job `headwater` reads the `jetbrains` output of the merge gate' \
+  sed "s/^        run: sh tools\\/ci\\/probe-gate-fixtures\\.sh\$/        if: steps.merge_gate.outputs.jetbrains != ${q}false${q}\\n&/"
+broken 'a script suite on the jetbrains output' "the step that runs \`sh tools/run/run-dir-fixtures.sh\` skips on \`steps.merge_gate.outputs.jetbrains != 'false'\`" \
+  nth 1 "$cond_t_re" "        if: steps.merge_gate.outputs.jetbrains != 'false'"
 
 printf '# the start and the wait of color-fixtures read one output\n'
 broken 'the start outside the guard while the wait is conditioned' 'the start of `color-fixtures` is outside the guard' \

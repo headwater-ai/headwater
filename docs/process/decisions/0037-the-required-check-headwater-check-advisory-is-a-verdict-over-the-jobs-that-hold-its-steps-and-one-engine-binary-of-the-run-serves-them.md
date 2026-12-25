@@ -19,7 +19,7 @@ relations:
     - HW-PD-0030
   governs:
     - to: .github/workflows/ci.yml
-      verified_revision: sha256:38818e51436d0c44423afefa27b28d0daaa10ad22c778d9f51c1052a5445e6b5
+      verified_revision: sha256:e131ea05a52bfc5fd9b628f9cd7543cb3f55ecda498cccc07542200e0972128d
     - to: tools/ci/verdict.sh
       verified_revision: sha256:d6d6106ae6c3a50f79beea6594b2def38cd456a343f31df1a0985dfd7c6c463b
     - to: tools/ci/verdict-fixtures.sh
@@ -54,6 +54,10 @@ Run 51661766282 tested the one unknown. A release binary that the pool built aga
 **The name belongs to a verdict job.** Exactly one job of `ci.yml` is named `headwater check (advisory)`: the job `verdict`. It runs no check of its own. Its one step runs `tools/ci/verdict-wait.sh` and names every job that holds a step of the check, each by its key and its name. That script reads the jobs of the run until each named job is complete, and then it runs `tools/ci/verdict.sh`. The verdict exits 0 only when the result of each job is the literal `success` and each named job has a result. `failure`, `cancelled` and `skipped` are each red. A job that did not complete in 100 minutes is red, and so is a run whose jobs the script cannot read.
 
 **The verdict job has no `needs`, and it starts with the run.** A job that waits in `needs` has no check run until the jobs it needs end. Until then, the one check run of the required name on the commit is the skipped one of the `pull_request` run. A skipped job reports success to a required check, as [HW-PD-0030](0030-merges-are-direct-squash-merges-of-a-head-whose-required-checks-passed-with-no-merge-queue.md) records. So a pull request was able to merge while `site` or `headwater` still ran, or after one of them failed. The first form of this decision had that defect. The verifier of pull request #2711 measured it on the head `3b7890f27`: `Engine tests` passed 291 s before the check run of the verdict existed. The verdict job now starts in the first seconds of the run, so its check run is pending while the three jobs run. Its `if:` is the `if:` of `engine`. So the `pull_request` run of a branch of this repository skips the verdict, as it skips every job. A cancelled run cancels the verdict job while it waits, and a cancelled check is not a success.
+
+**A re-run of one work job alone does not change the verdict.** GitHub re-runs the job that a person selects and each job that needs it. The verdict job has no `needs`, so it does not run again, and the new attempt keeps its earlier conclusion. Workflow run 51748585160 gave the measurement on 2026-12-25. `Site` was green and was re-run alone, and the re-run was cancelled. In attempt 2, `Site` ended in `cancelled` and `headwater check (advisory)` still read `success`, with the start and end times of attempt 1. So a green `Site` that is re-run and fails cannot turn the required check red. The check run of `Site` and the conclusion of the run show the failure, and the ruleset reads neither. The release gate reads the conclusion of the run, so it refuses such a commit on `main`.
+
+The same rule applies in the other direction. When `Site` is red and is re-run alone, the required check stays red after `Site` passes. Use **Re-run failed jobs**, which includes the red verdict job, or re-run the whole run. This paragraph follows from the measurement above, and no run has shown it yet.
 
 **Three jobs hold the steps.** `build` builds the release binary and uploads it as the artifact `engine-binary`. `headwater` holds each step that reads the corpus, the tools or the integrations. `site` builds the site and holds each step that reads the built or the assembled site. `headwater` and `site` download the binary into `engine/target/release`, set its executable bit, and print its version.
 
