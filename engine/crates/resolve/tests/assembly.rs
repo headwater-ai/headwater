@@ -462,12 +462,12 @@ fn one_file_publisher(scratch: &Scratch, contents: &str, rest: &str) {
 
 /// A source with no doctrine and no templates publishes one file, and the
 /// rules come from the file that `contents.conformance` names. The source here
-/// also has a `conformance:` block that no verb reads.
+/// also has a block under each of the three keys that no verb reads.
 #[test]
 fn a_recipe_with_one_file_publishes_the_manifest_alone_with_the_rules_the_source_names() {
     const RULES: &str = "conformance:\n  format: 1\n  # a comment\n  rules: [the-file]\n";
     let scratch = Scratch::new("one-manifest");
-    let stale = "conformance:\n  rules: [the-block]\n";
+    let stale = "conformance:\n  rules: [the-block]\ntaxonomy:\n  a: b\nrelease:\n  a: b\n";
     one_file_publisher(&scratch, "  conformance: rules.yml\n", stale);
     scratch.write(
         ".headwater/packages/acme-fixture/rules.yml",
@@ -477,6 +477,21 @@ fn a_recipe_with_one_file_publishes_the_manifest_alone_with_the_rules_the_source
     publish_starter(&scratch, &out).unwrap_or_else(|why| panic!("{why}"));
     assert_eq!(files(&out), ["package.yml"]);
     let manifest = package::manifest_at(&out).expect("the manifest reads");
+    let mut keys: Vec<&str> = manifest.iter().map(|at| at.key.value.as_str()).collect();
+    keys.sort_unstable();
+    assert_eq!(
+        keys,
+        [
+            "conformance",
+            "contents",
+            "distribution",
+            "package",
+            "release",
+            "requires_engine",
+            "taxonomy",
+            "version"
+        ]
+    );
     let contents = value_at(&manifest, "contents");
     for key in ["taxonomy", "conformance"] {
         let line = format!("{key}: package.yml");
