@@ -275,7 +275,7 @@ fn a_corpus_root_below_the_top_of_the_repository_gives_the_same_lists() {
     let listed: Vec<String> = tree
         .status()
         .iter()
-        .map(|line| line.replace("\"", "").replace("apps/a [b]/", ""))
+        .map(|line| line.replace('"', "").replace("apps/a [b]/", ""))
         .collect();
     assert_eq!(listed, COMMITTED);
 
@@ -505,11 +505,11 @@ fn an_ignore_file_that_does_not_read_is_refused_and_the_git_step_still_runs() {
         tree
     };
     let tree = holds("directory", &|path| {
-        std::fs::create_dir(path).expect("it is made")
+        std::fs::create_dir(path).expect("it is made");
     });
     assert!(tree.root.join(IGNORE).is_dir());
     let tree = holds("not-utf8", &|path| {
-        std::fs::write(path, b"\xff\xfe").expect("it writes")
+        std::fs::write(path, b"\xff\xfe").expect("it writes");
     });
     assert_eq!(
         std::fs::read(tree.root.join(IGNORE)).expect("it reads"),
@@ -520,7 +520,7 @@ fn an_ignore_file_that_does_not_read_is_refused_and_the_git_step_still_runs() {
     #[cfg(unix)]
     {
         let tree = holds("link", &|path| {
-            std::os::unix::fs::symlink("elsewhere", path).expect("the link is made")
+            std::os::unix::fs::symlink("elsewhere", path).expect("the link is made");
         });
         assert!(!tree.root.join(".headwater/elsewhere").exists());
     }

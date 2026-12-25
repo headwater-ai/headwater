@@ -167,7 +167,9 @@ pub fn standing(root: &Path, paths: &[&str]) -> Result<Vec<Standing>, Unlisted> 
         .iter()
         .map(|path| {
             let source = decided
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .find(|fields| fields[3] == *path)
                 .map(|fields| fields[0].clone())
                 .ok_or_else(|| {
