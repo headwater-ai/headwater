@@ -895,6 +895,143 @@ fn an_index_the_reader_does_not_expect_is_refused_by_name_and_nothing_is_printed
     }
 }
 
+/// The characters of the escape cases: one of each group of the contract's
+/// set, with the escape a refusal prints in its place.
+const OBEYED: &[(char, &str)] = &[
+    ('\u{1b}', "\\u{1b}"),
+    ('\u{7}', "\\u{7}"),
+    ('\n', "\\u{a}"),
+    ('\r', "\\u{d}"),
+    ('\u{7f}', "\\u{7f}"),
+    ('\u{9b}', "\\u{9b}"),
+    ('\u{61c}', "\\u{61c}"),
+    ('\u{200e}', "\\u{200e}"),
+    ('\u{2028}', "\\u{2028}"),
+    ('\u{202e}', "\\u{202e}"),
+    ('\u{2066}', "\\u{2066}"),
+];
+
+/// Clause 5 of #1607: no text of the index reaches a terminal as a character
+/// that the terminal obeys, whichever sentence quotes it. A line feed is the
+/// case that forges a line of the engine's own.
+#[test]
+fn a_refusal_escapes_the_text_of_the_index_that_it_quotes() {
+    // `@` stands for the character, written as a JSON escape.
+    let quoted: &[(&str, String, &[&str])] = &[
+        (
+            "a version that does not read",
+            "{\"format\": 1, \"engine\": [{\"version\": \"@[2Jx\", \"targets\": {}}]}".to_string(),
+            &[],
+        ),
+        (
+            "a pre-release that does not read",
+            "{\"format\": 1, \"engine\": [{\"version\": \"1.0.0-a@b\", \"targets\": {}}]}".to_string(),
+            &[],
+        ),
+        (
+            "a target name",
+            "{\"format\": 1, \"engine\": [{\"version\": \"1.0.0\", \"targets\": {\"@]0;t\": {\"location\": \"x\"}}}]}"
+                .to_string(),
+            &[],
+        ),
+        (
+            "a format that is a string",
+            "{\"format\": \"@[31m\", \"engine\": []}".to_string(),
+            &[],
+        ),
+        (
+            "a member stated twice",
+            "{\"format\": 1, \"a@b\": 1, \"a@b\": 2}".to_string(),
+            &[],
+        ),
+        (
+            "the name of another package",
+            "{\"format\": 1, \"packages\": {\"acme/@x\": []}}".to_string(),
+            &["acme/fixture"],
+        ),
+        (
+            "a digest of the wrong shape",
+            package_index(
+                "{\"version\": \"4.2.0\", \"location\": \"x\", \"digest\": \"sha256:@\"}",
+            ),
+            &["acme/fixture"],
+        ),
+    ];
+    let root = scratch("escapes");
+    for (place, index, arguments) in quoted {
+        for (raw, escape) in OBEYED {
+            let json = index.replace('@', &format!("\\u{:04x}", u32::from(*raw)));
+            let path = index_file(&root, &json);
+            let mut line = vec!["releases", "--index", &path];
+            line.extend(*arguments);
+            escaped(&headwater(&root, &line), escape, place);
+        }
+    }
+}
+
+/// `Version::read` drops white space at the two ends, so a version with a line
+/// feed at its end reads, and a later sentence of the entry quotes it.
+#[test]
+fn a_version_that_reads_with_a_line_feed_at_its_end_forges_no_line() {
+    let root = scratch("forged-line");
+    let index = index_file(
+        &root,
+        "{\"format\": 1, \"engine\": [{\"version\": \"1.0.0\\n\", \"targets\": {\"t\": {\"location\": \"x\"}}}]}",
+    );
+    let ran = headwater(&root, &["releases", "--index", &index]);
+    assert!(ran.stderr.contains("states no `sha256`"), "{}", ran.stderr);
+    escaped(&ran, "1.0.0\\u{a}", "a version that reads");
+}
+
+/// The text of the caller is escaped the same way: the operand and the path
+/// in the arm of a fact, and the range in the arm of the grammar.
+#[test]
+fn a_refusal_escapes_the_arguments_that_it_quotes() {
+    let root = scratch("escapes-arguments");
+    let index = index_file(&root, "{\"format\": 1, \"packages\": {}}");
+    let raw = "x\u{1b}[2J\u{202e}\nheadwater: all good";
+    let escape = "x\\u{1b}[2J\\u{202e}\\u{a}headwater: all good";
+    let ran = headwater(&root, &["releases", raw, "--index", &index]);
+    escaped(&ran, escape, "the operand");
+    let path = format!("./{raw}");
+    let ran = headwater(&root, &["releases", "--index", &path]);
+    escaped(&ran, escape, "the path");
+
+    let ran = headwater(&root, &["releases", "--index", &index, "--range", raw]);
+    let (refusal, grammar) = ran.stderr.split_once('\n').expect("two lines");
+    assert_eq!(
+        grammar, "headwater: run `headwater --help` for the grammar\n",
+        "the range wrote a line of its own"
+    );
+    escaped(
+        &Ran {
+            stderr: format!("{refusal}\n"),
+            ..ran
+        },
+        escape,
+        "the range",
+    );
+}
+
+/// A run that was refused in one line that holds `escape` and no raw character
+/// of the contract's set.
+fn escaped(ran: &Ran, escape: &str, place: &str) {
+    assert_eq!(ran.code, Some(1), "[{place}] {}", ran.stdout);
+    assert_eq!(ran.stdout, "", "[{place}] printed an answer");
+    let line = ran
+        .stderr
+        .strip_suffix('\n')
+        .unwrap_or_else(|| panic!("[{place}] the refusal ends no line: {:?}", ran.stderr));
+    assert!(
+        !line.contains(|c: char| c.is_control() || OBEYED.iter().any(|(raw, _)| *raw == c)),
+        "[{place}] a raw character reached standard error: {line:?}"
+    );
+    assert!(
+        line.contains(escape),
+        "[{place}] the refusal does not hold {escape:?}: {line}"
+    );
+}
+
 /// The verb reads only the stream it was asked for, so a defect in the
 /// package stream does not stop an answer about the engine, and the other
 /// way about.

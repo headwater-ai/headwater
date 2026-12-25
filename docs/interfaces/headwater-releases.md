@@ -143,6 +143,8 @@ A refusal names the path that does not open, unless the value can be a signed ad
 
 On every exit 1, standard output is empty. A refusal is one or more English sentences on standard error and never a JSON document ([HW-DR-0043](../decisions/0043-q43-whether-a-refusal-under-json-is-a-json-document.md)).
 
+**A refusal prints no character that a terminal obeys.** A refusal can quote text of the index, and the caller does not always control the index. The verb prints the escape of such a character in its place, `\u{1b}` for the escape character. The set is each control character of C0 and C1 with the delete character, `U+2028`, `U+2029`, and the twelve bidirectional formatting characters. Those twelve are `U+061C`, `U+200E`, `U+200F`, `U+202A` to `U+202E` and `U+2066` to `U+2069`. A line feed is in the set, so text of the index never starts a line of its own. The rule covers the whole of the refusal, and thus also a path, a range and a package name that the caller gave.
+
 **1**, and never 101, when standard output or standard error cannot be written.
 
 ## Environment
