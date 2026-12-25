@@ -3,7 +3,7 @@ id: HW-DR-0088
 status: current
 status_since: 2026-09-27
 summary: "An engine tag matches v* and a taxonomy tag matches taxonomy/headwater-standard/v*, so neither release waits on the other and requires_engine is the only link."
-last_verified: 2026-12-02
+last_verified: 2026-12-25
 title: "88 — An engine release and a taxonomy release have disjoint tag namespaces and are cut independently"
 provenance:
   warrant: asserted
@@ -43,7 +43,9 @@ The taxonomy release has its own workflow file and is not a job in `release.yml`
 
 ## Consequences
 
-An adopter can pin a fixed `headwater/standard` version as soon as its maintainer publishes it, with no engine release. `README.md` tells the adopter that an engine tag carries the package version that shipped with it. That version can be older than the newest one.
+An adopter can pin a fixed `headwater/standard` version as soon as its maintainer publishes it, with no engine release. An engine tag carries the package version that shipped with it. That version can be older than the newest one, and the notes of the engine release name it.
+
+**Corrected 2026-12-25: this record and the release notes state the consequence above, and `README.md` does not.** Until that day its install section told the adopter which package version an engine tag carries. [#2620](https://github.com/headwater-ai/headwater/issues/2620) removed the taxonomy release from that section.
 
 A tag in a third namespace starts no release workflow. `tools/repo/release-guide-fixtures.sh` holds the tag patterns of each release workflow against the table in [Cut a release](../process/how-to/cut-a-release.md). It reads in both directions.
 

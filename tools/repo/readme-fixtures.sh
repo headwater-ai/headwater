@@ -24,14 +24,16 @@
 # opens with an `echo` line that names what it holds, and those lines are the
 # list. Some groups make a different KIND of claim from the rest:
 # Groups 1 to 5 read the page and judge what it says. Group 6 takes a command
-# the page tells a newcomer to run, runs it against the engine, and reads what
-# that newcomer would see. The defect it closes was a command that always exited
-# 1 and printed the same refusal whether the reader's digest matched or not, and
+# that fetches the taxonomy, runs it against the engine, and reads what a
+# newcomer would see. The defect it closes was a command that always exited 1
+# and printed the same refusal whether the reader's digest matched or not, and
 # no gate here or anywhere else in this repository saw it, because every gate
-# read the page and none of them ran it.
+# read the page and none of them ran it. The README stated that command until
+# #2620, and step 3 of the tutorial states it now, so the group reads it there.
 #
-# Group 7 is a third kind again: it reads the page against ANOTHER FILE. The
-# page offers a stranger a download by name, and `.github/workflows/release.yml`
+# Group 7 is a third kind again: it reads one file against ANOTHER. The
+# install page and the archive fence of the README offer a stranger a download
+# by name, and `.github/workflows/release.yml`
 # uploads a file by name, and until this group existed nothing compared the two
 # strings. Nothing could, either — that workflow triggers on a tag, a pull
 # request pushes no tag, so the whole file is unexercised until somebody cuts a
@@ -48,7 +50,7 @@
 # `gh release upload` line changes no name; passing the checksum and not the
 # archive changes no name. So one judge resolves the operands that command is
 # actually handed, through the shell assignments the file makes, and compares
-# THOSE with the page. The other reads for a shell option: GitHub's default
+# THOSE with the offer. The other reads for a shell option: GitHub's default
 # `run:` shell on Linux is `bash -e {0}` and not `bash -eo pipefail {0}`, so
 # `x=$(binary | filter)` takes the filter's status, and the version guard in
 # that workflow passed for every tag on a binary that refused to run. Both
@@ -6959,6 +6961,8 @@ echo "the page states the problem before an install route or a status"
 #     opens with three backticks or three tildes after any indent, a `<pre`
 #     line is read as a block of commands, and a blockquote line may be
 #     indented.
+#   - THE SECOND DECISIVE CASE: the install section names no taxonomy release
+#     and no release history. Its judge stands below the plants of the first.
 #   - the one line that opens `**Start here: ` stands below
 #     `## The three commitments` and above `## Install`, and the page has one
 #     such line and no second.
