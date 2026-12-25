@@ -547,6 +547,14 @@ refuses_index 'resolve-version.sh refuses an index whose chosen entry has no dig
 refuses_index '  and with no range too' 'states no sha256 for' "$rv/bare"
 printf '<html></html>' >"$rv/releases.json"
 refuses_index '  and an index that is not JSON' 'it is not JSON'
+# A reader that stops for a reason of its own, as a python3 with a broken
+# library does, gives no answer, and no answer is not an empty list. The bare
+# corpus states no range, so the read of the index is the only call.
+engine_index 0.4.1 >"$rv/releases.json"
+printf '#!/bin/sh\nexit 1\n' >"$rv/stub/python3"
+chmod +x "$rv/stub/python3"
+refuses_index '  and an index whose reader stopped with a status of its own' 'resolve-latest.py stopped with status 1' "$rv/bare"
+rm "$rv/stub/python3"
 rm "$rv/releases.json"
 refuses_index '  and an index that does not download' 'it did not download'
 same '  and asks nothing else for a list' "$rv_index" "$(cat "$rv/curl.log")"

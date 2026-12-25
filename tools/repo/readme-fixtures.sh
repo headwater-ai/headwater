@@ -5408,6 +5408,25 @@ while IFS= read -r ih_bad; do
 print(sys.stdin.read().replace("\"format\": 1,", "\"format\": 1, \"new\": " + os.environ["IH_BAD"] + ","))' >"$ih/releases-bad.json"
     refuses_index "  and so is an index with \`$ih_bad\` for a value" "it is not JSON"
 done <"$ih/not-json"
+# What follows the document, or stands inside a string, and is no text of JSON.
+# Each index is the one that installs `v0.4.1`, with a few bytes more.
+printf '%s\n' '"' '"\' '"a' '\' >"$ih/not-json"
+while IFS= read -r ih_bad; do
+    { release_index 0.4.1; printf '%s' "$ih_bad"; } >"$ih/releases-bad.json"
+    refuses_index "  and so is an index with \`$ih_bad\` as its last bytes" "it is not JSON"
+done <"$ih/not-json"
+{ release_index 0.4.1 | tr -d '\n'; printf '"'; } >"$ih/releases-bad.json"
+refuses_index "  and so is a minified index with a quote as its last byte" "it is not JSON"
+# bytes_index FORMAT — the index of `v0.4.1` with a string that no reader knows,
+# whose bytes are those that `printf FORMAT` writes.
+bytes_index() {
+    release_index 0.4.1 >"$ih/releases-bytes.json"
+    { printf '{"new": "'; printf "$1"; printf '",'; tail -c +2 "$ih/releases-bytes.json"; } >"$ih/releases-bad.json"
+}
+for ih_bad in '\000' 'a\000b' '\200' '\277a' '\302' '\302a\251' '\301\277' '\340\237\277' '\342\202' '\355\240\200' '\360\217\277\277' '\361\200\200' '\364\220\200\200' '\365\200\200\200' '\377'; do
+    bytes_index "$ih_bad"
+    refuses_index "  and so is an index whose string holds the bytes$(printf '%s' "$ih_bad" | tr '\\' ' '), which are no text" "it is not JSON"
+done
 # Text outside a string is read 4096 characters at a time, so a word sits at
 # every place around that edge here.
 index_with 'd["new"] = [True] * 6000 + [-12.5e-3] * 6000; d["deep"] = 1
@@ -5471,6 +5490,37 @@ d["new"] = n; e[-1]["note"] = s; e[-1]["new"] = [n]; t["new"] = n; t[musl]["new"
 for name in ("other", "x\"version", "x\"targets"): e[-1][name] = {musl: {"sha256": "2" * 64}}
 e[-1]["y\"version"] = "0.4.8"; t[musl]["y\"sha256"] = "2" * 64'
 reads_index "  and one with a member it does not know at each level, a string with escaped quotes among them"
+bytes_index '\302\200\337\277\340\240\200\341\200\200\354\277\277\355\237\277\356\200\200\357\277\277\360\220\200\200\361\200\200\200\363\277\277\277\364\217\277\277 a\303\251'
+reads_index "  and one whose string holds the first and the last character of each length of UTF-8"
+# JSON lets a writer put any character as an escape, so a version, a name and a
+# digest are read through one. In each index the older release has no escape, so
+# a reader that passed over the escaped one would install it.
+# escaped_index SED [VERSION...]
+escaped_index() {
+    ei_sed=$1
+    shift
+    release_index "$@" | sed "$ei_sed" >"$ih/releases-bad.json"
+}
+escaped_index 's/"0\.4\.1"/"0.4\\u002e1"/' 0.4.0 0.4.1
+reads_index "  and a version written with an escape is the version that it stands for"
+escaped_index 's/"0\.4\.1"/"\\u0030\\u002E4\\u002e1"/' 0.4.0 0.4.1
+reads_index "  and so is one with several, in either case"
+escaped_index 's/"0\.4\.11"/"0.4\\\\u002e11"/' 0.4.1 0.4.11
+reads_index "  and an escaped backslash before \`u002e\` is no escape of a dot, so that version is passed over"
+escaped_index 's/"version"/"\\u0076ersion"/; s/"targets"/"target\\u0073"/; s/"sha256"/"sha\\u003256"/; s/"engine"/"\\u0065ngine"/; s/"format"/"forma\\u0074"/; s/"x86_64-/"x86\\u005f64-/' 0.4.1
+reads_index "  and a member name written with an escape is the name that it stands for"
+escaped_index 's/"0\.4\.11"/"0.4.11\\u0026"/' 0.4.1 0.4.11
+reads_index "  and an escaped ampersand is an ampersand, so that version is passed over"
+release_index 0.4.1 | sed 's/"version": "0.4.1"/"version": "0.4.1", "\\u0076ersion": "0.4.0"/' >"$ih/releases-bad.json"
+refuses_index "  and a member stated twice, once with an escape, is refused" "it states one member of an object twice"
+release_index 0.4.1 | sed 's/"format": 1,/"format": 1, "a\\u005c": 1, "a\\\\": 1,/' >"$ih/releases-bad.json"
+refuses_index "  and so is one whose name ends in a backslash, written in two ways" "it states one member of an object twice"
+release_index 0.4.1 | sed 's/"format": 1,/"format": 1, "a\\u0022": 1, "a": 1, "a\\\\u0022": 1, "a\\u005cu0022b": 1,/' >"$ih/releases-bad.json"
+reads_index "  and names that differ by an escaped quote are different names"
+# A version of four numbers has no form that a tag has, so it is not a second
+# entry of the version that its first three numbers make.
+index_with 'e[1]["version"] = "0.4.1.5"' 0.4.1 0.4.11
+reads_index "  and a version of four numbers is passed over, and is no second entry of its first three"
 index_with 'del e[1]["targets"][musl]' 0.4.1 0.4.11
 r=$(install_run Darwin arm64)
 same "  and a release with no archive for this machine is passed over, though another machine has one" \
