@@ -2193,9 +2193,10 @@ fn a_pair(text: &str) -> Result<(String, String), String> {
 ///
 /// The message text is `clap`'s, which is the whole reason for taking the
 /// crate: it names the offending word, and it enumerates the legal values of a
-/// flag that has a closed set.
+/// flag that has a closed set. A word that can be a signed address is not named
+/// (#2735).
 pub fn headline(error: &clap::Error) -> String {
-    let rendered = error.render().to_string();
+    let rendered = vendor_argument::refused_by_the_parser(error);
     let head: Vec<String> = rendered
         .lines()
         .take_while(|line| !line.starts_with("Usage:") && !line.starts_with("For more information"))

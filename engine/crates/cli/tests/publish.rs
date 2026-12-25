@@ -470,6 +470,64 @@ fn a_named_assembly_publishes_one_flattened_package() {
     assert!(out.join("templates/starter/decision.md").is_file());
 }
 
+/// A recipe directory can be named `x#1`, which has the shape of an address
+/// with a fragment, and it publishes by name. A name that no recipe has is not
+/// printed in the refusal, and an ordinary one is (#2735).
+#[test]
+fn a_recipe_name_of_the_shape_of_an_address_publishes_and_an_absent_one_is_not_printed() {
+    let root = Root::scratch("assembly-odd-name");
+    let source = assembly_source(&root, Arm::Sound);
+    std::fs::rename(
+        source.join("assemblies/starter"),
+        source.join("assemblies/x#1"),
+    )
+    .expect("the recipe is renamed");
+    let at = source.join("assemblies/x#1/assembly.yml");
+    let text = std::fs::read_to_string(&at).expect("the recipe reads");
+    write(
+        &at,
+        &text.replacen("assembly: starter\n", "assembly: \"x#1\"\n", 1),
+    );
+    let publish = |name: &str, out: &Path| {
+        let output = Command::new(env!("CARGO_BIN_EXE_headwater"))
+            .args(["taxonomy", "publish", "--assembly", name, "--from"])
+            .arg(&source)
+            .arg("--out")
+            .arg(out)
+            .arg("--root")
+            .arg(root.path())
+            .output()
+            .expect("the binary runs");
+        (
+            output.status.code(),
+            String::from_utf8_lossy(&output.stderr).into_owned(),
+        )
+    };
+    let out = root.path().join("release");
+    let (code, stderr) = publish("x#1", &out);
+    assert_eq!(code, Some(0), "{stderr}");
+    assert!(out.join("release.yml").is_file(), "nothing was published");
+
+    let refused = root.path().join("refused");
+    for name in ["nosuch#SEC", "?sig=SEC", "u:SEC@h.test"] {
+        let (code, stderr) = publish(name, &refused);
+        assert_eq!(code, Some(1), "{name}: {stderr}");
+        for part in ["SEC", "sig", "h.test", "nosuch"] {
+            assert!(!stderr.contains(part), "{name} printed {part}: {stderr}");
+        }
+        // The reason differs by host: Windows reads the `u:` of the last name
+        // as a drive, so there it is not one directory name.
+        assert!(
+            stderr.contains("`[not shown]` is not") && stderr.contains("`contents.assemblies`"),
+            "{stderr}"
+        );
+    }
+    let (code, stderr) = publish("nosuch", &refused);
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(stderr.contains("`nosuch`"), "{stderr}");
+    assert!(!refused.exists(), "a refused publish wrote");
+}
+
 /// A version the engine cannot order is refused at publish, with and without
 /// `--assembly` (#2396, owner ruling of 2026-12-14). No range selects it, so a
 /// release of it could never be resolved, migrated to or required.

@@ -220,6 +220,7 @@ fn a_binary_without_the_fetch_does_not_print_an_address_that_it_reads_as_a_path(
             ("//h.test/a?sig=SEC", "Nothing opens at this argument"),
             ("h.test/a#SEC", "Nothing opens at this argument"),
             ("https:/u:SEC@h.test/a", "Nothing opens at this argument"),
+            ("SEC@h.test/a", "Nothing opens at this argument"),
             (
                 "https://h.test/a?sig=SEC",
                 "built without the `fetch` feature",
