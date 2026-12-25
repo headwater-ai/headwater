@@ -1689,9 +1689,10 @@ fn vendor_with_expect_keeps_every_comment_it_does_not_own() {
 
 /// An edit that does not read back as this pin is undone, byte for byte.
 ///
-/// `digest: []` declares no pin that `vendor` can read, so the run goes ahead
-/// on `--expect` and adds a second `digest` key. The read-back refuses that
-/// file, and the verb puts the original bytes back rather than leave it.
+/// The version here is one quoted value that crosses a blank line. The edit is
+/// by line, so it puts the pin after the first line of that value and inside
+/// it. The file then reads back with no pin, and the verb puts the original
+/// bytes back rather than leave it.
 #[test]
 fn a_pin_that_does_not_read_back_leaves_the_declaration_byte_identical() {
     let root = Root::over("vendor-expect-restore");
@@ -1700,7 +1701,11 @@ fn a_pin_that_does_not_read_back_leaves_the_declaration_byte_identical() {
     root.init();
     let before = root
         .read(".headwater/taxonomy.yml")
-        .replace("  version: 0.0.0\n", "  version: 0.0.0\n  digest: []\n");
+        .replace("  version: 0.0.0\n", "  version: \"1.0\n\n    .0\"\n")
+        .replace(
+            "  # digest: sha256:<the digest the publisher printed>\n",
+            "",
+        );
     root.write(".headwater/taxonomy.yml", &before);
 
     let (code, stderr) = root.run(
@@ -1716,6 +1721,58 @@ fn a_pin_that_does_not_read_back_leaves_the_declaration_byte_identical() {
         stderr.contains("restored"),
         "the refusal says the file was put back:\n{stderr}"
     );
+    assert_eq!(
+        root.read(".headwater/taxonomy.yml"),
+        before,
+        "the declaration is byte for byte what it was"
+    );
+}
+
+/// A pin written as a list is a declaration that does not read (#2730), so
+/// `vendor` with `--expect` installs, says so and edits nothing, and without
+/// `--expect` it names the key rather than say that nothing pins the artifact.
+#[test]
+fn vendor_over_a_pin_of_a_wrong_shape_reads_no_key_and_edits_nothing() {
+    let root = Root::over("vendor-digest-list");
+    let artifact = root.beside("artifact");
+    let digest = publish_maintained_source_into(&artifact);
+    root.init();
+    let before = root
+        .read(".headwater/taxonomy.yml")
+        .replace("  version: 0.0.0\n", "  version: 0.0.0\n  digest: []\n");
+    root.write(".headwater/taxonomy.yml", &before);
+    let installed = root.at.join(".headwater/packages/headwater-standard");
+
+    let (code, stderr) = root.run(&["taxonomy", "vendor"], Some(&artifact));
+    assert_eq!(code, Some(1), "no digest is given:\n{stderr}");
+    assert!(
+        stderr.contains("`taxonomy.digest` takes one `sha256:` digest"),
+        "the refusal names the key:\n{stderr}"
+    );
+    assert!(!installed.exists(), "nothing is installed");
+
+    let output = Command::new(env!("CARGO_BIN_EXE_headwater"))
+        .args(["taxonomy", "vendor", "--expect", digest.as_str()])
+        .arg(&artifact)
+        .arg("--root")
+        .arg(&root.at)
+        .output()
+        .expect("the binary runs");
+    let report = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "the command line gives the pin:\n{report}{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        report.contains(
+            ".headwater/taxonomy.yml does not read as a consumer declaration, so nothing was \
+             written there"
+        ),
+        "it says that the declaration does not read:\n{report}"
+    );
+    assert!(installed.exists(), "it is installed");
     assert_eq!(
         root.read(".headwater/taxonomy.yml"),
         before,
