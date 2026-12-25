@@ -1862,6 +1862,7 @@ fn a_policy_value_that_is_not_one_path_under_the_root_is_refused_and_nothing_mov
         ),
         ("\"docs/a.md \"", "a space in front or behind"),
         ("\"\\u00a0~/x\"", "a space in front or behind"),
+        ("\"docs/a.md\\u00a0\"", "a space in front or behind"),
         ("\"/abs \"", "a space in front or behind"),
         ("|-\n  docs/a.md ", "a space in front or behind"),
         ("\" a`b.md\"", "backtick"),
@@ -1869,6 +1870,8 @@ fn a_policy_value_that_is_not_one_path_under_the_root_is_refused_and_nothing_mov
         ("$HOME/x.md", "shell variable"),
         ("${HOME}/x.md", "shell variable"),
         ("\"$HOME\\\\x.md\"", "shell variable"),
+        ("$PWD/x.md", "shell variable"),
+        ("$/x.md", "shell variable"),
         ("$HOME/../x.md", "shell variable"),
         ("$HOME/", "shell variable"),
     ] {
