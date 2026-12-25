@@ -384,6 +384,20 @@ fn a_block_that_appears_or_goes_is_a_stale_lock() {
     assert!(found[1].1.contains(selects), "{found:?}");
 }
 
+/// Every source of the lock is there and the selection resolves to nothing, so
+/// no other finding says it, and the one on the declaration does.
+#[test]
+fn a_selection_that_does_not_resolve_beside_a_block_is_a_stale_lock() {
+    let corpus = corpus("unresolved", &block(OPERATIONS));
+    corpus.passes(&["taxonomy", "resolve"]);
+    edit(&corpus, "  overlay:\n", "  bundles: [absent]\n  overlay:\n");
+    let message = one_stale(&corpus, "a bundle that the package does not hold");
+    assert!(
+        message.contains("the sources it selects do not resolve: ") && message.contains("absent"),
+        "{message}"
+    );
+}
+
 /// The digest is over the operations and not over their spelling, so CRLF line
 /// ends, a comment and another place in the file are no edit.
 #[test]
