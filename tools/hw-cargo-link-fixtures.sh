@@ -33,6 +33,11 @@
 # contents rather than reading cargo's freshness, so it neither causes nor
 # hides this defect, and a server it started would outlive the suite.
 #
+# The last case holds the memory cap (#2722) against the real `cargo`: a test
+# binary that passes the cap dies of signal 9, and the next test binary of the
+# same command passes. It needs a systemd user session that enforces
+# `MemoryMax`, and the suite prints `skip` where its own probe finds none.
+#
 # Nothing inside this checkout is written.
 
 set -u
@@ -42,6 +47,9 @@ set -u
 # (#2638). A suite that inherited either would build, prune and clean in that
 # real root and read the host's cap as the default, so both are dropped here.
 unset HW_CARGO_POOL_RESERVED HW_CARGO_RESERVED_SLOTS
+# An inherited cap decides no case either, and neither does a runner that a
+# `tools/hw-cargo` above this suite exported (#2722).
+unset HW_CARGO_TEST_MEMORY $(env | sed -n 's/^\(CARGO_TARGET_[A-Z0-9_]*_RUNNER\)=.*/\1/p')
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 tool="$root/tools/hw-cargo"
@@ -148,6 +156,61 @@ else
     failed=$((failed + 1))
     echo "  FAIL  b linked code that is not its own (a exit $a_status, b exit $b_status, b printed '$printed')"
     sed 's/^/        /' "$base/b.err"
+fi
+
+echo "hw-cargo: a test binary that allocates without bound fails as one test"
+# Three targets of one crate: a test that allocates without bound, a test that
+# passes, and a doctest that prints the limit it runs under. The hog stops
+# itself at 1G and passes there, so a run with no cap neither takes the host's
+# memory nor looks like a kill.
+base="$scratch/capped"
+mkdir -p "$base/src" "$base/tests"
+printf '[package]\nname = "toy"\nversion = "0.1.0"\nedition = "2021"\n\n[workspace]\n' >"$base/Cargo.toml"
+cat >"$base/src/lib.rs" <<'EOF'
+/// ```
+/// let own = std::fs::read_to_string("/proc/self/cgroup").unwrap();
+/// let path = own.trim().rsplit(':').next().unwrap().to_string();
+/// let max = std::fs::read_to_string(format!("/sys/fs/cgroup{path}/memory.max")).unwrap();
+/// assert_eq!(max.trim(), "67108864", "a doctest runs under the cap");
+/// ```
+pub fn documented() {}
+EOF
+cat >"$base/tests/a_hog.rs" <<'EOF'
+#[test]
+fn hog() {
+    let mut held = Vec::new();
+    for _ in 0..64 {
+        held.push(vec![1u8; 16 << 20]);
+    }
+    assert_eq!(held.len(), 64);
+}
+EOF
+printf '#[test]\nfn good() {}\n' >"$base/tests/b_good.rs"
+real=$(systemd-run --user --scope --quiet --collect -p MemoryMax=64M -- \
+    sh -c 'cat "/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)/memory.max"' 2>/dev/null) || real=
+if [ "$real" = 67108864 ]; then
+    status=0
+    HW_CARGO_POOL="$scratch/hwcargo/pool" HW_CARGO_SLOT=shared HW_CARGO_TEST_MEMORY=64M sh "$tool" test --no-fail-fast \
+        --manifest-path "$base/Cargo.toml" >"$base/out" 2>"$base/err" || status=$?
+    if [ "$status" -eq 101 ] && [ "$(grep -c '(signal: 9, SIGKILL' "$base/err")" -eq 1 ] \
+        && grep -q '^test good \.\.\. ok' "$base/out"; then
+        passed=$((passed + 1))
+        echo "  ok    cargo names signal 9 for the hog, exits 101, and the next test binary passes"
+    else
+        failed=$((failed + 1))
+        echo "  FAIL  the hog did not fail alone (exit $status)"
+        sed 's/^/        /' "$base/out" "$base/err"
+    fi
+    if grep -q '^test src/lib.rs - documented (line 1) \.\.\. ok' "$base/out"; then
+        passed=$((passed + 1))
+        echo "  ok    a doctest runs under the cap too"
+    else
+        failed=$((failed + 1))
+        echo "  FAIL  a doctest did not run under the cap"
+        sed 's/^/        /' "$base/out"
+    fi
+else
+    echo "  skip  no systemd user session here enforces MemoryMax, so no test binary ran under a real cap"
 fi
 
 echo "$passed passed; $failed failed"

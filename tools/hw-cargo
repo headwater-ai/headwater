@@ -6,8 +6,9 @@
 # own target directory, and runs the cargo command you gave it. Nothing in this
 # repository and nothing in CI requires it.
 #
-# It solves two problems, both measured on this eight core host on 2026-09-11
-# while fifteen worktrees were live:
+# It also caps the memory of each test binary, which the paragraph on the
+# memory cap below states. It was written for two problems, both measured on
+# this eight core host on 2026-09-11 while fifteen worktrees were live:
 #
 #   Oversubscription. Nine cargo invocations were running at once, the run
 #   queue sat at 34 against 8 cores, and CPU pressure `some avg300` read 75%.
@@ -126,11 +127,63 @@
 #                   cannot open the file it probes and exits 2. The tokens are
 #                   `reserved.<n>.token` under HW_CARGO_POOL, on descriptor 7.
 #                   A numbered slot takes none.
+#   HW_CARGO_TEST_MEMORY  the memory cap of one test binary, default 8G
+#                   (#2722). It takes a number and K, M, G or T, under 2^63
+#                   bytes, or `infinity` for no cap; anything else exits 2
+#                   before a slot is taken.
+#                   To raise it for one call:
+#                     HW_CARGO_TEST_MEMORY=16G tools/hw-cargo test -p <crate>
+#                   The paragraph on the cap below states the measurement.
 #   HW_CARGO_PRUNE_BELOW  free G on a root's volume under which the tool
 #                   prunes that root before it builds, default 60; 0 turns it
 #                   off
 #   HW_CARGO_IDLE_MIN  minutes a reserved slot's target must be unchanged
 #                   before the prune removes it whole, default 120
+#
+# The memory cap. On 2026-12-24 one test binary, `headwater_doc-*` of a branch
+# under construction, reached 23.4, 24.4 and 25.3 GB on this host of 30 GiB,
+# and each time the kernel's kill ended the session above it with it. So the
+# tool sets cargo's `runner` for the host triple, and each test binary runs in
+# a systemd scope of its own, with its children:
+#
+#   MemoryMax=<cap>     the kernel kills in that scope alone at the cap. Cargo
+#                       prints `signal: 9, SIGKILL` for that binary, and
+#                       `--no-fail-fast` goes on to the next one.
+#   MemorySwapMax=0     without it a runaway fills the host's swap first.
+#   OOMPolicy=continue  the default, `stop`, also ends the test binary when
+#                       the kernel killed a child of it, and hides which.
+#   --expand-environment=no  systemd-run expands `$HOME`, `${HOME}` and `$$` in
+#                       the arguments of the program without it. A systemd
+#                       before 254 has no such option and expands nothing in
+#                       a scope, so the tool leaves the option out there.
+#
+# Measured on this host on 2026-12-25 at 5534efd5d, with the `memory.peak` of
+# each scope over `test --workspace`: of 59 test binaries, 8 of them doctests,
+# the largest was `main` of headwater-cli at 1.42 GiB, and the next was
+# `readings` of headwater-audit at 0.69 GiB. The figure counts the files a test
+# writes under /tmp, which is tmpfs here. 8G is over five times the largest,
+# and one runaway at 8G leaves 22 GiB of the host. It bounds one test binary
+# and never the sum: five calls run at once at the defaults, and five runaways
+# would pass 30 GiB together.
+#
+# What the runner covers and does not cover:
+#
+#   - `cargo run`, `cargo bench`, a doctest, and the `cargo test` that `cargo
+#     mutants` starts all use it. A compiler, a linker and a build script do
+#     not, so the sccache server a build starts never sits under a cap.
+#   - A `--target` other than the host triple has no cap, although the line
+#     says one is in force.
+#   - A runner the caller exports wins, and the line says no cap is in force.
+#     A runner in a cargo configuration file loses to this one.
+#   - Stopping the unit that called the tool does not stop a test binary that
+#     is running, because its scope is outside that unit.
+#
+# Every build prints one line: the cap, or that none is in force and why. The
+# tool first starts a scope that reads its own limit back, which took 15 ms,
+# because a user session with no memory controller accepts the property and
+# enforces nothing. The same scope says whether an argument arrives as it was
+# typed. With no systemd user session, as on macOS or in most
+# containers, cargo runs as it did before the cap.
 #
 # The prune. A slot's target grows with every test binary a build links, and
 # no age test finds it: on 2026-12-16 one slot held 1042 executables in 34.6G,
@@ -176,6 +229,34 @@ prune_below=${HW_CARGO_PRUNE_BELOW:-60}
 idle_min=${HW_CARGO_IDLE_MIN:-120}
 cap=${HW_CARGO_RESERVED_SLOTS:-2}
 case "$cap" in '' | *[!0-9]*) cap=2 ;; esac
+
+# The memory cap of a test binary, which the header states. A value that is no
+# size is refused here, before the pool is made or a slot is taken, because a
+# typing error that read as `no cap` would be found by the next runaway. The
+# count of bytes is a signed 64-bit number, which wraps and says nothing, so
+# the size is held against the largest one before it is multiplied. Eighteen
+# digits always fit the comparison.
+memory=${HW_CARGO_TEST_MEMORY:-8G}
+memory_bytes=0
+if [ "$memory" != infinity ]; then
+    size=${memory%[KMGT]}
+    case "$size" in
+    "$memory" | '' | 0* | *[!0-9]* | ???????????????????*) ;;
+    *)
+        case "$memory" in
+        *K) unit=1024 ;;
+        *M) unit=1048576 ;;
+        *G) unit=1073741824 ;;
+        *T) unit=1099511627776 ;;
+        esac
+        if [ "$size" -le $((9223372036854775807 / unit)) ]; then memory_bytes=$((size * unit)); fi
+        ;;
+    esac
+    if [ "$memory_bytes" -eq 0 ]; then
+        echo "hw-cargo: HW_CARGO_TEST_MEMORY is \`$memory\`, and it takes a size such as 8G (K, M, G or T), at most 8388607T, or infinity" >&2
+        exit 2
+    fi
+fi
 
 mkdir -p "$pool"
 
@@ -503,6 +584,45 @@ export CARGO_TARGET_DIR CARGO_BUILD_JOBS
 # value wins, and an empty one is no value.
 CARGO_PROFILE_TEST_DEBUG=${CARGO_PROFILE_TEST_DEBUG:-false}
 export CARGO_PROFILE_TEST_DEBUG
+
+# The memory cap in the header. Sets `uncapped` to the reason when no cap can
+# hold, and otherwise exports the runner. The scope reads its own `memory.max`
+# back, because a host whose user session has no memory controller accepts
+# MemoryMax, exits 0 and enforces nothing. The kernel rounds the figure down
+# to a page, so a figure at or under the cap is the cap in force. The scope
+# also prints an argument of two dollar signs, which a systemd-run that expands
+# variables hands over as one.
+cap_tests() {
+    uncapped='HW_CARGO_TEST_MEMORY=infinity turned it off'
+    [ "$memory" != infinity ] || return 0
+    uncapped='this host has no systemd-run'
+    command -v systemd-run >/dev/null 2>&1 || return 0
+    uncapped='rustc -vV names no host triple'
+    triple=$(rustc -vV 2>/dev/null | sed -n 's/^host: //p' | tr 'a-z.-' 'A-Z__')
+    case "$triple" in '' | *[!A-Z0-9_]*) return 0 ;; esac
+    runner_name=CARGO_TARGET_${triple}_RUNNER
+    uncapped="the caller set $runner_name"
+    eval "[ -z \"\${$runner_name:-}\" ]" || return 0
+    uncapped='systemd-run could start no scope that enforces MemoryMax and hands over arguments as typed, which takes a systemd user session'
+    for verbatim in '--expand-environment=no ' ''; do
+        runner="systemd-run --user --scope --quiet --collect ${verbatim}-p MemoryMax=$memory -p MemorySwapMax=0 -p OOMPolicy=continue --"
+        # shellcheck disable=SC2016,SC2086
+        held=$($runner sh -c 'echo "$(cat "/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)/memory.max") $1"' sh '$$' 2>/dev/null) || continue
+        # shellcheck disable=SC2016
+        held=${held%' $$'}
+        case "$held" in '' | *[!0-9]*) continue ;; esac
+        [ "$held" -le "$memory_bytes" ] || continue
+        export "$runner_name=$runner"
+        uncapped=
+        return 0
+    done
+}
+cap_tests
+if [ -z "$uncapped" ]; then
+    echo "hw-cargo: each test binary is capped at $memory of memory, and \`signal: 9, SIGKILL\` means that it passed the cap (HW_CARGO_TEST_MEMORY raises it for one call)" >&2
+else
+    echo "hw-cargo: no memory cap is in force on a test binary: $uncapped" >&2
+fi
 
 echo "hw-cargo: slot $slot, target $CARGO_TARGET_DIR, $(date -u +%H:%M:%S)Z" >&2
 
