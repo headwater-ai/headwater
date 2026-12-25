@@ -1134,8 +1134,7 @@ shift
 if [ "$1" = sh ]; then
     for last; do :; done
     [ "${STUB_AGE:-}" != expands ] || last='$'
-    echo "$STUB_READBACK"
-    echo "$last"
+    echo "$STUB_READBACK $last"
     exit 0
 fi
 exec "$@"
@@ -1274,6 +1273,7 @@ for bad in banana 8 G 8g -1G 0G 08G 8GB '8 G' 8388608T 9000000T 9007199254740992
     status=$?
     expect "\`$bad\` exits 2, names the variable, runs no cargo and makes no pool" \
         test "$status" -eq 2 -a "$(grep -c HW_CARGO_TEST_MEMORY "$scratch/err")" -eq 1 \
+        -a "$(wc -l <"$scratch/err")" -eq 1 \
         -a ! -e "$scratch/cargo-ran" -a ! -e "$pool"
 done
 

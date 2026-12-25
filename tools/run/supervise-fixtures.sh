@@ -409,7 +409,7 @@ EOF
 cat > "$unitbin/systemctl" <<'EOF'
 #!/bin/sh
 [ "${STUB_UNIT:-}" != none ] || { echo 'Failed to connect to user scope bus' >&2; exit 1; }
-case " $* " in *' is-active '*) [ "${STUB_UNIT:-}" = active ] || exit 3 ;; esac
+case " $* " in *' is-active hw-supervise-twice.service '*) [ "${STUB_UNIT:-}" = active ] || exit 3 ;; *' is-active '*) exit 3 ;; esac
 EOF
 chmod u+x "$unitbin/systemd-run" "$unitbin/systemctl"
 served() { PATH="$unitbin:$PATH" sh "$tool" --service "$@"; }

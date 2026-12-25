@@ -105,6 +105,8 @@
 #     session. A test binary runs in a scope of its own, so it runs on.
 #   - It survives the kill of a child of a session. When the kernel kills
 #     `claude` itself, the loop stops on `claude, session <n> exited`.
+#   - A second start on a run whose unit is running is refused and exits 2,
+#     because two loops on one run would each start a parent.
 #   - On a host with no systemd user session it says so and exits 1. Run the
 #     same command without `--service` there, and the loop has no protection.
 #
@@ -175,7 +177,13 @@ mkdir -p "$run/supervise"
 # The form the header states: this same script, with no --service, as a unit.
 if [ -n "$service" ]; then
     unit="hw-supervise-$id"
-    out="$run/supervise/service.log"
+    if systemctl --user --quiet is-active "$unit.service" 2>/dev/null; then
+        echo "supervise: $unit is already running the loop of this run, and a run has one loop. \`systemctl --user status $unit\` shows it." >&2
+        exit 2
+    fi
+    # The service manager takes an absolute path alone, and the root of the
+    # runs can be a relative one.
+    out="$(cd "$run" && pwd)/supervise/service.log"
     : >> "$out"
     from=$(($(wc -l < "$out") + 1))
     set --
@@ -194,7 +202,11 @@ if [ -n "$service" ]; then
         tail -n "+$from" "$out" | sed -n '/^STOPPED: /,$p'
         exit "$status"
     fi
-    echo "supervise: $unit ended with status $status and no STOPPED line. Read $out. On a host with no systemd user session, run this command without --service." >&2
+    echo "supervise: $unit ended with status $status and no STOPPED line. Read $out." >&2
+    # The advice is for a host that cannot start any unit. Where one can start,
+    # the loop of this run may be alive, and the plain form would be a second.
+    systemctl --user show -p Version >/dev/null 2>&1 \
+        || echo "supervise: this host has no systemd user session, so run this command without --service." >&2
     [ "$status" -ne 0 ] || status=1
     exit "$status"
 fi
