@@ -321,6 +321,9 @@ fn every_entry_answers_a_declared_project_and_is_silent_in_every_other_one() {
         (&declared, ".claude/hooks/lib.local.sh"),
         (&stranger, ".github/hooks/lib.local.sh"),
         (&declared, ".github/hooks/lib.local.sh"),
+        // The folder of the plugin has one place for the file, whatever the
+        // environment names.
+        (&plugin, ".github/hooks/lib.local.sh"),
     ] {
         put(&project.0, at, &format!("echo ran >> '{}'\n", shell(&mark)));
     }
