@@ -15,9 +15,9 @@ provenance:
 relations:
   governs:
     - to: .github/workflows/release.yml
-      verified_revision: sha256:85f8b3e1633295e4a237306636a19025d9c3be7671e8285a5efc92a9ccad7f85
+      verified_revision: sha256:b94ad76be6a4ab9648d84629e9ce4fc4bde635a3e64b92f05f440746105c3b68
     - to: .github/workflows/release-taxonomy.yml
-      verified_revision: sha256:cc62f8db1425466922c618475983155ec51572a77c846a4634a730e18a804ae4
+      verified_revision: sha256:66147cbd37ca38352be28ad61979062fa8ed75964b2f41b2592691e6fd08fd7d
     - to: .github/workflows/publish-crates.yml
       verified_revision: sha256:7cd391c5765c05030db6ff23f9957c6f7b9bbca73a0c8a2c8faed3651a0cad52
 ---

@@ -6,12 +6,13 @@
 # checkout built, and reads the exit status and what the run left behind.
 # `wrangler` is never reached: `npx` is a stub on `PATH` that writes its
 # arguments to a log, so "the stub was called once" and "the log is empty"
-# are the two outcomes a case reads. Three steps of `tools/site/deploy-site.sh`
+# are the two outcomes a case reads. Four steps of `tools/site/deploy-site.sh`
 # are also stubs in the scratch copy, and each one has fixtures of its own:
 # `mkdocs build` (a module on `PYTHONPATH`), `tools/site/assemble-site.sh`
 # (copies `site/` into the assembled directory; the CI step "The two halves of
-# the site compose into one served directory" holds the real one) and
-# `tools/site/fetch-apt.sh` (`tools/site/fetch-apt-fixtures.sh`). What is real
+# the site compose into one served directory" holds the real one),
+# `tools/site/fetch-apt.sh` (`tools/site/fetch-apt-fixtures.sh`) and
+# `tools/site/release-index.py` (`tools/site/release-index-fixtures.sh`). What is real
 # is the order the deploy script runs them in, `refresh-figures.sh`,
 # `check-site-figures.sh` and the engine.
 #
@@ -74,6 +75,18 @@ mkdir -p "$1/apt/dists/stable"
 echo "a planted Release" >"$1/apt/dists/stable/Release"
 echo "a planted InRelease" >"$1/apt/dists/stable/InRelease"
 echo "the planted fetch-apt: $1/apt"
+STUB
+# The planted generator writes a whole index of one release in each stream,
+# which the real engine then reads in `build-site.sh`.
+cat > "$tree/tools/site/release-index.py" <<'STUB'
+import sys
+digest = "0" * 64
+open(sys.argv[2], "w").write(
+    '{"format": 1, "engine": [{"version": "0.18.0", "targets": {"x86_64-unknown-linux-gnu": '
+    '{"location": "https://example.org/a.tar.gz", "sha256": "%s"}}}], "packages": {"headwater/standard": '
+    '[{"version": "5.12.2", "location": "https://example.org/a.zip", "digest": "sha256:%s"}]}}\n' % (digest, digest)
+)
+print("the planted release-index: " + sys.argv[2])
 STUB
 cp "$tree/tools/site/fetch-apt.sh" "$scratch/fetch-apt.planted"
 cp -R "$tree/site" "$scratch/site.pristine"

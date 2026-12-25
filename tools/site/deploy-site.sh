@@ -5,11 +5,13 @@
 # WHO RUNS THIS
 #
 #   The `Deploy the site` job of `.github/workflows/deploy-site.yml`, which
-#   two workflows call: `ci.yml` on a push to `main`, after every gating job
-#   of that push is green, and `release.yml` with `ref: main` after it
-#   creates a release, so `apt/` serves that release (#1316). Nobody runs it
-#   by hand. It reads `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` from
-#   the environment, which only that job holds.
+#   three workflows call: `ci.yml` on a push to `main`, after every gating
+#   job of that push is green, `release.yml` with `ref: main` after it
+#   creates a release, so `apt/` serves that release (#1316), and
+#   `release-taxonomy.yml` in the same way, so the release index lists that
+#   release (#1607). Nobody runs it by hand. It reads `CLOUDFLARE_API_TOKEN`,
+#   `CLOUDFLARE_ACCOUNT_ID` and `GH_TOKEN` from the environment, which only
+#   that job holds.
 #
 #   Until #1273 Cloudflare Workers Builds deployed the site from the committed
 #   pages, and the committed pages carried the figures. Workers Builds starts
@@ -23,7 +25,10 @@
 #   1. `tools/site/build-site.sh`, which renders the generated half, composes
 #      the two halves into `.headwater/site-deploy`, measures the figures into
 #      the copies, adds the signed APT repository, and refuses a tree with no
-#      APT repository or a blank figure. That script lists its steps and the
+#      APT repository or a blank figure. It also writes the release index,
+#      `releases.json`, from the list of releases, with the token in
+#      `GH_TOKEN`, and refuses a tree with no index or with one that the
+#      engine does not read (#1607). That script lists its steps and the
 #      incident behind each refusal.
 #   2. `npx wrangler deploy`, at the pinned version below.
 #
