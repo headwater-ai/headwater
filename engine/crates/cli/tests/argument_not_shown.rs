@@ -362,6 +362,11 @@ fn an_ordinary_argument_is_named_by_publish_the_parser_and_the_root() {
         // Something is at this root, so a message names it.
         ("taxonomy resolve --root r#1", "r#1"),
         ("releases no/such --index index.json", "`no/such`"),
+        // A `\` ends the segment after `//`, so the `@` is not in its place.
+        (
+            "releases dir//a\\pkg@1.2 --index index.json",
+            "`dir//a\\pkg@1.2`",
+        ),
         ("releases a/b --index index.json --range soon", "soon"),
         // The space after the colon opens the reason.
         (
