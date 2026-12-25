@@ -94,12 +94,15 @@ fn a_setting_of_another_shape_is_refused_by_key_and_never_repeated() {
         ("bundles", "SECRET", bundles, other),
         ("bundles", "\"\"", bundles, other),
         ("bundles", "{SECRET: true}", bundles, other),
+        ("bundles", "{}", bundles, other),
         ("bundles", "", bundles, bare),
         ("bundles", "~", bundles, bare),
+        ("bundles", "null", bundles, bare),
         ("bundles", "[one, {name: SECRET}]", bundles, item),
         ("bundles", "[one, [SECRET]]", bundles, item),
         ("exclude", "SECRET/**", exclude, other),
         ("exclude", "{path: SECRET, reason: x}", exclude, other),
+        ("exclude", "{}", exclude, other),
         ("exclude", "", exclude, bare),
     ] {
         let line = format!("  {key}: {value}\n");
