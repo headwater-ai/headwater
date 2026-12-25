@@ -6808,7 +6808,8 @@ fn init_harness(
     selection: &headwater_cli::harness_selection::Selection,
     check: bool,
 ) -> ExitCode {
-    use headwater_cli::harness::{classify, earlier, files_for, merge, Config, Found, Merged};
+    use headwater_cli::harness::{classify, earlier, files_for, merge, to_write};
+    use headwater_cli::harness::{Config, Found, Merged};
     use headwater_cli::harness_selection::{configs_for, left_out, remove, Fate};
     /// One path of the step, decided.
     struct Planned {
@@ -6987,7 +6988,11 @@ fn init_harness(
                 return refuse(&format!("cannot create {}: {error}", parent.display()));
             }
         }
-        if let Err(error) = std::fs::write(&at, &planned.bytes) {
+        let bytes = match to_write(root, &planned.path, &planned.bytes) {
+            Ok(bytes) => bytes,
+            Err(why) => return refuse(&why),
+        };
+        if let Err(error) = std::fs::write(&at, bytes) {
             return refuse(&format!("cannot write {}: {error}", planned.path));
         }
         println!("{}", planned.wrote);
