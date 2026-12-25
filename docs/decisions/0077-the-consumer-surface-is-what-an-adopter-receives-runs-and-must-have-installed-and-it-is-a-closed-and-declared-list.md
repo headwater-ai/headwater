@@ -114,4 +114,6 @@ The record is not superseded, and the other clauses do not change.
 
 The record is not superseded, and the other clauses do not change.
 
+**Amended 2026-12-25: a repository that selects `copilot-cli` alone gets its hook entries in `.github/hooks/headwater.json`.** [HW-DR-0192](0192-a-repository-that-selects-the-copilot-cli-alone-gets-the-agent-and-the-hook-entries-at-the-paths-of-that-tool.md) records the ruling of the owner of 2026-12-24 on [#2692](https://github.com/headwater-ai/headwater/issues/2692). It changes one sentence of the amendment of 2026-12-23: "The Copilot CLI reads the entries in `.claude/settings.json`". That sentence stays true of a repository with no `harness` line and of one that selects `claude-code`. Under `harness: copilot-cli`, the step writes the same entries to `.github/hooks/headwater.json` and the agent to `.github/agents/`, and it writes no file under `.claude/`. The entries still call `headwater hook`, so no script body ships. The record is not superseded, and the other clauses do not change.
+
 **Whether `headwater neighbors` ships at all is a separate decision.** Its only caller is `.claude/hooks/lib.local.sh`, which is local to this repository. The shipped intent moment does not call it. This record places the verb among the companions and rules nothing more about it.

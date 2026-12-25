@@ -2922,6 +2922,16 @@ pub enum Verdict {
         kind: Kind,
         declared: Option<String>,
     },
+    /// Something is at the path, and this engine cannot read it: a file that
+    /// is not UTF-8, a directory, or a file with no read permission (#2603).
+    /// The engine read no marker, so it does not know whose the content is,
+    /// and it will not destroy it. `error` is the reason that the read failed.
+    /// `kind` and `declared` are as in `Occupied`.
+    Unread {
+        kind: Kind,
+        declared: Option<String>,
+        error: String,
+    },
     /// `--check` only: committed bytes differ from what this corpus produces.
     Differs,
     /// `--check` only: nothing is committed at the path.
@@ -2991,6 +3001,7 @@ impl Verdict {
         matches!(
             self,
             Verdict::Occupied { .. }
+                | Verdict::Unread { .. }
                 | Verdict::Differs
                 | Verdict::Missing
                 | Verdict::MarkerUnread
@@ -3018,6 +3029,27 @@ impl Verdict {
                     None => format!(
                         "{held}. The engine defines this path itself, and no \
                          declaration names it: move the authored file"
+                    ),
+                }
+            }
+            Verdict::Unread {
+                kind,
+                declared,
+                error,
+            } => {
+                let held = format!(
+                    "something is there that this engine cannot read ({error}), so this engine \
+                     will not write over it"
+                );
+                match declared {
+                    Some(declared) => format!(
+                        "{held}. The `{}` declaration with output `{declared}` owns this path: \
+                         change that `output`, or move what is there",
+                        kind.name()
+                    ),
+                    None => format!(
+                        "{held}. The engine defines this path itself, and no \
+                         declaration names it: move what is there"
                     ),
                 }
             }
@@ -3200,7 +3232,9 @@ impl Report {
     /// (#1466 for `generate`, #1510 for `headwater export`).
     ///
     /// These are the seven terms of [`Report::has_errors`] that a run knows
-    /// before it writes a file. The other six are not here: `producer`,
+    /// before it writes a file. A path that the engine cannot read (`Unread`,
+    /// #2603) is one of the verdicts that a run gives before it writes, so it
+    /// adds no term. The other six are not here: `producer`,
     /// `Differs` and `Missing` are `--check` only, and a `Failed` write, an
     /// unsettled run and a refusal on a later pass can only follow a write, as
     /// [`write_settled`] says. A refusal whose state releases it is not a
@@ -3215,6 +3249,7 @@ impl Report {
                 matches!(
                     wrote.verdict,
                     Verdict::Occupied { .. }
+                        | Verdict::Unread { .. }
                         | Verdict::MarkerUnread
                         | Verdict::Escapes
                         | Verdict::RegionRefused { .. }
@@ -3862,35 +3897,42 @@ fn run(root: &Path, plan: &Plan, mode: Mode) -> Report {
         // Nothing at the path is one answer, and something there that this
         // engine cannot read is another. The second is a directory, a file
         // with no read permission, or one that is not UTF-8 and so shows no
-        // marker. An uncommitted descriptor passes the gate on the first alone.
+        // marker. Only the first is a path this run may write (#2603): a
+        // failed read taken for an absent file wrote over an authored file.
+        // A path below a regular file is the second too, and Windows reports
+        // it as not found, so the error kind alone does not answer.
         let unread = match &read {
             Err(error) if error.kind() != std::io::ErrorKind::NotFound => Some(error.to_string()),
-            _ => None,
+            Err(_) => below_a_file(&path),
+            Ok(_) => None,
         };
         let committed = read.ok();
-        let verdict = match (&committed, checking) {
-            (Some(text), _) if text == &output.bytes => Verdict::Unchanged,
+        let verdict = match (unread, &committed, checking) {
+            // The failed read decides before everything else does, and under
+            // every declaration: no arm below may take it for an absent file.
+            (Some(error), _, _) => Verdict::Unread {
+                kind: output.kind,
+                declared: output.declared.clone(),
+                error,
+            },
+            (None, Some(text), _) if text == &output.bytes => Verdict::Unchanged,
             // The marker decides before the difference does. A file that is
             // there and unmarked is authored, and reporting it as drift would
             // tell a reader to run the verb that destroys it.
-            (Some(text), _) if !headwater_mark::carries_marker(&output.path, text) => {
+            (None, Some(text), _) if !headwater_mark::carries_marker(&output.path, text) => {
                 Verdict::Occupied {
                     kind: output.kind,
                     declared: output.declared.clone(),
                 }
             }
-            (Some(_), true) if descriptor && !output.committed => Verdict::DescriptorNotCurrent,
-            (None, true) if descriptor && !output.committed => match unread {
-                Some(error) => Verdict::Failed(format!(
-                    "something is there that this engine cannot read as a generated file \
-                     ({error}). Move it, and then run `headwater generate`"
-                )),
-                None => Verdict::DescriptorAbsent,
-            },
-            (Some(_), true) => Verdict::Differs,
-            (None, true) => Verdict::Missing,
-            (Some(_), false) => Verdict::Rewritten,
-            (None, false) => Verdict::Written,
+            (None, Some(_), true) if descriptor && !output.committed => {
+                Verdict::DescriptorNotCurrent
+            }
+            (None, None, true) if descriptor && !output.committed => Verdict::DescriptorAbsent,
+            (None, Some(_), true) => Verdict::Differs,
+            (None, None, true) => Verdict::Missing,
+            (None, Some(_), false) => Verdict::Rewritten,
+            (None, None, false) => Verdict::Written,
         };
         if matches!(verdict, Verdict::Written | Verdict::Rewritten) {
             pending.push((report.wrote.len(), path, &output.bytes));
@@ -4024,8 +4066,9 @@ fn run(root: &Path, plan: &Plan, mode: Mode) -> Report {
         }
     }
     // A digest names a file that holds the plan's bytes. An occupied path
-    // holds authored bytes, and a write that was withheld or failed left no
-    // such file.
+    // holds authored bytes, a path that the engine cannot read holds bytes
+    // that are not the plan's, and a write that was withheld or failed left
+    // no such file.
     for wrote in &mut report.wrote {
         if !matches!(
             wrote.verdict,
@@ -4220,6 +4263,88 @@ pub(crate) fn label(pointer: &Pointer) -> String {
 /// written and cannot reach it.
 pub(crate) fn shelf_label(shelf: &headwater_census::shelves::Shelf) -> String {
     shelf.title.clone().unwrap_or_else(|| shelf.name.clone())
+}
+
+/// Why a path that the operating system reports as not found is still not a
+/// path this run can write: a file is where one of its directories belongs.
+///
+/// Linux gives the read of such a path its own error kind. Windows gives the
+/// kind of an absent file (#2603), and a write there fails after the run has
+/// written its other files. So `run` asks this for every absent output, and
+/// the usual answer costs one read of the parent directory's metadata.
+fn below_a_file(path: &Path) -> Option<String> {
+    for above in path.ancestors().skip(1) {
+        match std::fs::metadata(above) {
+            Ok(found) if found.is_dir() => return None,
+            Ok(_) => return Some("a file is where a directory of this path belongs".to_string()),
+            // Neither says what is higher up: Windows gives the first for a
+            // path below a file, and Linux gives the second.
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+                ) => {}
+            Err(_) => return None,
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod below_a_file_tests {
+    use super::below_a_file;
+
+    /// A scratch directory of one case, removed when this value is dropped.
+    struct Scratch(std::path::PathBuf);
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn scratch(name: &str) -> Scratch {
+        let at = std::env::temp_dir().join(format!(
+            "headwater-generate-below-a-file-{}-{name}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&at);
+        std::fs::create_dir_all(&at).expect("the scratch directory is made");
+        Scratch(at)
+    }
+
+    /// The answer does not read the error kind of the platform, so this case
+    /// holds on Linux what the read gives only on Windows.
+    #[test]
+    fn a_path_below_a_regular_file_is_named_at_each_depth() {
+        let scratch = scratch("file");
+        let root = &scratch.0;
+        std::fs::write(root.join("exports"), "a file\n").expect("the file is written");
+        for path in ["exports/control.json", "exports/deep/er/control.json"] {
+            let said = below_a_file(&root.join(path));
+            assert_eq!(
+                said.as_deref(),
+                Some("a file is where a directory of this path belongs"),
+                "{path}"
+            );
+        }
+    }
+
+    /// An absent file in a directory, and one whose directories are absent
+    /// too, are paths a run writes.
+    #[test]
+    fn an_absent_path_below_directories_is_not() {
+        let scratch = scratch("absent");
+        let root = &scratch.0;
+        std::fs::create_dir(root.join("exports")).expect("the directory is made");
+        for path in [
+            "exports/control.json",
+            "exports/deep/er/control.json",
+            "new/a.json",
+        ] {
+            assert_eq!(below_a_file(&root.join(path)), None, "{path}");
+        }
+    }
 }
 
 #[cfg(test)]
