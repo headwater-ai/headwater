@@ -403,7 +403,10 @@ fn a_run_that_binds_and_takes_the_git_step_writes_one_line_one_time() {
 /// that pattern hides the whole folder, which is where git stops reading.
 #[test]
 fn a_pattern_of_one_clone_does_not_stop_the_line() {
-    for (label, pattern) in [("clone-glob", "*.jsonl\n"), ("clone-folder", ".headwater/\n")] {
+    for (label, pattern) in [
+        ("clone-glob", "*.jsonl\n"),
+        ("clone-folder", ".headwater/\n"),
+    ] {
         let tree = Tree::repository(label);
         std::fs::create_dir_all(tree.top.join(".git/info")).expect("the directory is made");
         std::fs::write(tree.top.join(".git/info/exclude"), pattern).expect("it writes");
@@ -455,8 +458,8 @@ fn outside_a_repository_the_file_is_written_and_read_by_hand() {
         let tree = Tree::at(&base, label, "");
         tree.write(at, line);
         tree.ok(&["init"]);
-        let written = tree.has_ignore_file()
-            && tree.lines().last().map(String::as_str) == Some(LOG_LINE);
+        let written =
+            tree.has_ignore_file() && tree.lines().last().map(String::as_str) == Some(LOG_LINE);
         assert_eq!(written, owed, "`{}` in {at}", line.trim_end());
     }
 }

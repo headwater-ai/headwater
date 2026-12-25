@@ -117,6 +117,100 @@ pub fn ignores(top: &Path, paths: &[String]) -> Vec<String> {
     }
 }
 
+/// What git says of one path that a caller may write an ignore line for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Standing {
+    /// The index lists the path, so an ignore line would name a file that the
+    /// repository commits.
+    pub tracked: bool,
+    /// The `.gitignore` of the work tree whose pattern decides the path,
+    /// ignored or negated, from the top of the work tree.
+    pub decided_by: Option<String>,
+}
+
+/// The [`Standing`] of each of `paths`, which are relative to `root`, in order.
+///
+/// Three answers of git are kept apart that [`ignores`] folds into one. A
+/// negated pattern is an answer, because it states that the path is committed.
+/// A pattern of `info/exclude` or of `core.excludesFile` is one clone's and
+/// not the repository's, so it is not one. And a git that refuses is an error,
+/// never "no pattern".
+pub fn standing(root: &Path, paths: &[&str]) -> Result<Vec<Standing>, Unlisted> {
+    let answer = |args: &[&str], input: &[u8], last: i32| {
+        let output = ask(root, args, input).map_err(|e| refusal(root, e.to_string().as_bytes()))?;
+        match output.status.code() {
+            Some(code) if code <= last => Ok(output.stdout),
+            _ => Err(refusal(root, &output.stderr)),
+        }
+    };
+    let prefix = answer(&["rev-parse", "--show-prefix"], b"", 0)?;
+    let prefix = String::from_utf8_lossy(&prefix).into_owned();
+    // One newline ends the answer, and a directory name can hold another.
+    let prefix = prefix.strip_suffix('\n').unwrap_or(&prefix);
+
+    // Both answers name a path from `root`. A pathspec with no magic is read
+    // as the name it is.
+    let mut listing = vec!["--literal-pathspecs", "ls-files", "-z", "--"];
+    listing.extend(paths);
+    let listed = crate::split_nul(&answer(&listing, b"", 0)?);
+
+    // Under `-v -n` each path answers with four fields: the source, the line,
+    // the pattern and the path. The first three are empty where no pattern
+    // decides. `check-ignore` exits 1 when no path matched, which is an answer.
+    let input = format!("{}\0", paths.join("\0"));
+    let matching = ["check-ignore", "-v", "-n", "-z", "--no-index", "--stdin"];
+    let decided = answer(&matching, input.as_bytes(), 1)?;
+    let decided: Vec<String> = decided
+        .split(|byte| *byte == 0)
+        .map(|field| String::from_utf8_lossy(field).into_owned())
+        .collect();
+    paths
+        .iter()
+        .map(|path| {
+            let source = decided
+                .chunks_exact(4)
+                .find(|fields| fields[3] == *path)
+                .map(|fields| fields[0].clone())
+                .ok_or_else(|| {
+                    Unlisted::Refused(format!("git check-ignore gave no answer for {path}"))
+                })?;
+            Ok(Standing {
+                tracked: listed.iter().any(|listed| listed == path),
+                decided_by: Some(source)
+                    .filter(|source| is_a_gitignore_above(source, &format!("{prefix}{path}"))),
+            })
+        })
+        .collect()
+}
+
+/// Whether `source` is the `.gitignore` of a directory that holds `path`, both
+/// from the top of the work tree. git reads no other `.gitignore` for the path,
+/// so every other source is a setting of the clone or of the machine.
+fn is_a_gitignore_above(source: &str, path: &str) -> bool {
+    source
+        .strip_suffix(".gitignore")
+        .is_some_and(|dir| dir.is_empty() || (dir.ends_with('/') && path.starts_with(dir)))
+}
+
+/// Run git in `root` with `input` on its standard input.
+fn ask(root: &Path, args: &[&str], input: &[u8]) -> std::io::Result<std::process::Output> {
+    use std::io::Write;
+    use std::process::Stdio;
+    let mut child = Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    // A git that refuses closes its input first, and its status says why.
+    if let Some(mut stdin) = child.stdin.take() {
+        let _ = stdin.write_all(input);
+    }
+    child.wait_with_output()
+}
+
 /// git refused: no repository where git's own search finds none, and git's
 /// message where it finds one and still refuses.
 fn refusal(root: &Path, stderr: &[u8]) -> Unlisted {
@@ -131,4 +225,33 @@ fn refusal(root: &Path, stderr: &[u8]) -> Unlisted {
         .collect::<Vec<_>>()
         .join(" ");
     Unlisted::Refused(said)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_a_gitignore_above;
+
+    /// The source of a pattern is the repository's own only where it is the
+    /// `.gitignore` of a directory above the path.
+    #[test]
+    fn a_source_outside_the_directories_of_the_path_is_not_the_repository_s() {
+        let path = "apps/a/.headwater/corpus.json";
+        for source in [
+            ".gitignore",
+            "apps/.gitignore",
+            "apps/a/.headwater/.gitignore",
+        ] {
+            assert!(is_a_gitignore_above(source, path), "{source}");
+        }
+        for source in [
+            "",
+            ".git/info/exclude",
+            "/home/a/.gitignore",
+            "conf/.gitignore",
+            "app.gitignore",
+            "apps/a/my.gitignore",
+        ] {
+            assert!(!is_a_gitignore_above(source, path), "{source}");
+        }
+    }
 }

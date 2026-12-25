@@ -78,6 +78,7 @@ pub mod harness_plugin;
 pub mod harness_retired;
 pub mod harness_selection;
 pub mod hook;
+pub mod ignore_file;
 pub mod moving;
 pub mod paint;
 pub mod propose;
