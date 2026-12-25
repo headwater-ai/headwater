@@ -624,7 +624,11 @@ contains "a record that governs ./.github/workflows/ci.yml and is not cited ther
 #     that calls the deploy, carries no `if:`, and checks out with no `ref`,
 #     because the commit of an older tag has no such script. The job of
 #     `release-taxonomy.yml` reads the digest from an output of `artifact`,
-#     which is the value that `publish` printed (#1607).
+#     which is the value that `publish` printed (#1607). The step of the
+#     check carries no `if:` and no `shell:`, and it waits 240 seconds or more
+#     for the edge. The `publish` step writes `digest=` to `GITHUB_OUTPUT`,
+#     and the job of `release.yml` reads its checksum files from the `path`
+#     of a `download-artifact` step of the same job.
 #   - `deploy-site.yml` checks out `inputs.ref`, so the `ref: main` a caller
 #     passes reaches the checkout, and each caller passes `secrets`, without
 #     which the deploy has no Cloudflare token.
@@ -871,6 +875,12 @@ for name, deployers, stream in (("release.yml", rel, "engine"), ("release-taxono
                           if isinstance(s, dict) and "tools/site/release-index.py check" in str(s.get("run", ""))]
         if "continue-on-error" in body or any("continue-on-error" in s for s in steps_of_check):
             out.append("%s job %s has continue-on-error, so a check that fails leaves the run green" % (name, job))
+        # The step runs whenever the job does, and in the shell of the runner:
+        # an `if:` can skip it, and a `shell:` can end in a command of its own.
+        if any("if" in s for s in steps_of_check):
+            out.append("%s job %s has an if: on the step of the check, so the step can be skipped and the run stays green" % (name, job))
+        if any("shell" in s for s in steps_of_check):
+            out.append("%s job %s names a shell for the step of the check, so its exit status can be lost" % (name, job))
         for run in index_runs(body):
             if len(run.strip().splitlines()) != 1 or any(mark in run for mark in ("|", ";", "&")) \
                     or not run.strip().startswith("python3 tools/site/release-index.py check "):
@@ -886,6 +896,22 @@ for name, deployers, stream in (("release.yml", rel, "engine"), ("release-taxono
                 out.append("%s job %s does not read https://headwater.tools/releases.json" % (name, job))
             if (" %s " % stream) not in " ".join(words):
                 out.append("%s job %s does not check the stream %s" % (name, job, stream))
+            # The edge can serve the index of the deploy before for a time, so
+            # a check that states its wait states the 240 seconds of the
+            # script or more.
+            if "--settle" in words:
+                stated = (words[words.index("--settle") + 1:] + [""])[0]
+                if not re.fullmatch(r"[0-9]+", stated) or int(stated) < 240:
+                    out.append("%s job %s waits less than 240 seconds for the edge, so it can read the index of the deploy before" % (name, job))
+            # The engine check reads the checksum files of this run, and they
+            # are where a download-artifact step of the job put them.
+            if name == "release.yml":
+                paths = [str(s["with"].get("path", "")) for s in as_list(body.get("steps"))
+                         if isinstance(s, dict) and str(s.get("uses", "")).startswith("actions/download-artifact@")
+                         and isinstance(s.get("with"), dict)]
+                after = words[words.index("engine") + 1:] if "engine" in words else []
+                if len(after) > 1 and after[1].rstrip(";") not in paths:
+                    out.append("release.yml job %s reads its checksum files from a directory that no download-artifact step of the job writes" % job)
         if name == "release-taxonomy.yml":
             envs = [s.get("env") for s in as_list(body.get("steps")) if isinstance(s, dict) and isinstance(s.get("env"), dict)]
             if not any(str(e.get("DIGEST", "")).replace(" ", "") == "${{needs.artifact.outputs.digest}}" for e in envs):
@@ -896,6 +922,9 @@ for name, deployers, stream in (("release.yml", rel, "engine"), ("release-taxono
             outputs = artifact.get("outputs") if isinstance(artifact.get("outputs"), dict) else {}
             if str(outputs.get("digest", "")).replace(" ", "") != "${{steps.publish.outputs.digest}}":
                 out.append("release-taxonomy.yml job artifact has no output digest from its publish step, so the index is compared with nothing")
+            publishes = [str(s.get("run", "")) for s in as_list(artifact.get("steps")) if isinstance(s, dict) and s.get("id") == "publish"]
+            if not any(re.search(r"^\s*echo \"digest=\$\w+\"\s*>>\s*\"\$GITHUB_OUTPUT\"\s*$", run, re.M) for run in publishes):
+                out.append("release-taxonomy.yml job artifact has no publish step that writes digest= to GITHUB_OUTPUT, so the output that the index is compared with is empty")
 
 # `fetch-apt.sh` reads `releases/latest`, so that release must be an engine
 # release. A taxonomy release carries only its zip, and when one became
@@ -1282,6 +1311,14 @@ for index_wf in release.yml release-taxonomy.yml; do
         "$index_wf job index runs the check inside another command, so its exit status can be lost"
     index_arm "di22-$index_wf" "$index_wf" "s = doc['jobs']['index']['steps'][-1]; s['run'] = s['run'] + '; true'" \
         "$index_wf job index runs the check inside another command, so its exit status can be lost"
+    index_arm "di23-$index_wf" "$index_wf" "doc['jobs']['index']['steps'][-1]['if'] = False" \
+        "$index_wf job index has an if: on the step of the check, so the step can be skipped and the run stays green"
+    index_arm "di24-$index_wf" "$index_wf" "doc['jobs']['index']['steps'][-1]['shell'] = 'bash {0}; true'" \
+        "$index_wf job index names a shell for the step of the check, so its exit status can be lost"
+    index_arm "di25-$index_wf" "$index_wf" "s = doc['jobs']['index']['steps'][-1]; s['run'] = s['run'].replace('--settle 240', '--settle 0')" \
+        "$index_wf job index waits less than 240 seconds for the edge, so it can read the index of the deploy before"
+    index_arm "di26-$index_wf" "$index_wf" "s = doc['jobs']['index']['steps'][-1]; s['run'] = s['run'].replace('--settle 240', '--settle 239')" \
+        "$index_wf job index waits less than 240 seconds for the edge, so it can read the index of the deploy before"
 done
 index_arm di10 release.yml "s = doc['jobs']['index']['steps'][-1]; s['run'] = s['run'].replace(' engine ', ' package ')" \
     'release.yml job index does not check the stream engine'
@@ -1291,6 +1328,10 @@ index_arm di12 release-taxonomy.yml "doc['jobs']['index']['steps'][-1]['env']['D
     'release-taxonomy.yml job index does not read the digest from the output of artifact, so it compares the index with nothing that publish printed'
 index_arm di13 release-taxonomy.yml "doc['jobs']['artifact'].pop('outputs')" \
     'release-taxonomy.yml job artifact has no output digest from its publish step, so the index is compared with nothing'
+index_arm di27 release-taxonomy.yml "s = [s for s in doc['jobs']['artifact']['steps'] if s.get('id') == 'publish'][0]; s['run'] = s['run'].replace('echo \"digest=', 'echo \"sum=')" \
+    'release-taxonomy.yml job artifact has no publish step that writes digest= to GITHUB_OUTPUT, so the output that the index is compared with is empty'
+index_arm di28 release.yml "[s for s in doc['jobs']['index']['steps'] if 'download-artifact' in str(s.get('uses', ''))][0]['with']['path'] = 'elsewhere'" \
+    'release.yml job index reads its checksum files from a directory that no download-artifact step of the job writes'
 index_arm di14 release-taxonomy.yml "doc['jobs']['index']['needs'] = ['tag', 'deploy-site']" \
     'release-taxonomy.yml job index does not need artifact, so the output it reads is empty'
 
