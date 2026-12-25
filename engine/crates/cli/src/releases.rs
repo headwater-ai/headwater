@@ -41,6 +41,10 @@ type Members = [(String, Value)];
 /// The format version of the index that this engine reads.
 pub const FORMAT: i64 = 1;
 
+/// The location that a run with no `--index` reads. A released engine keeps
+/// the address it was built with, so the site must continue to answer here.
+pub const LOCATION: &str = "https://headwater.tools/releases.json";
+
 /// The operands and flags of `headwater releases`.
 #[derive(clap::Args, Debug)]
 pub struct ReleasesArgs {
@@ -60,9 +64,9 @@ pub struct ReleasesArgs {
     #[arg(
         long,
         value_name = "path-or-location",
-        help = "the release index to read: a file, or an https:// location. The fetch is bounded \
-                in size and in time and carries no credential. No release publishes an index \
-                yet, so this flag is required"
+        help = "the release index to read: a file, or an https:// location. Without it the verb \
+                reads https://headwater.tools/releases.json. The fetch is bounded in size and in \
+                time and carries no credential"
     )]
     pub index: Option<String>,
 }
@@ -70,7 +74,8 @@ pub struct ReleasesArgs {
 /// Why a run printed no answer. The sentence is the whole of it.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Refusal {
-    /// Another command line gets past it: a flag is absent or does not read.
+    /// Another command line gets past it: a flag does not read, or this binary
+    /// takes no location.
     Grammar(String),
     /// A fact about the index or about the place it is read from.
     Fact(String),
@@ -153,14 +158,12 @@ pub fn run(ask: &ReleasesArgs) -> Result<String, Refusal> {
 }
 
 /// [`run`], with the text that a refusal quotes as it was written.
+///
+/// [`LOCATION`] stands in for an absent `--index` before anything is read, so
+/// it has the bounds and the refusals of a location that the caller names. An
+/// empty value is not an absent one.
 fn read(ask: &ReleasesArgs) -> Result<String, Refusal> {
-    let Some(index) = ask.index.as_deref() else {
-        return Err(Refusal::Grammar(
-            "`releases` takes `--index <path-or-location>`, the release index to read. No \
-             release publishes an index yet, so there is no default location"
-                .to_string(),
-        ));
-    };
+    let index = ask.index.as_deref().unwrap_or(LOCATION);
     let (bytes, source) = match fetched(index)? {
         Some(read) => read,
         None => {

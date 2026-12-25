@@ -79,7 +79,7 @@ Two passes found the decisions. The first read each arm of `dispatch` and the fu
 | `hook touch` | It passes the word `collect` on | covered | `hook_verb.rs` `touch_collect_removes_the_record_of_a_session_that_ended_as_the_script_did` |
 | `hook review` | It gives the text of the moment to `sh`, and it turns every status other than 2 into 0 | covered | `hook_verb.rs` `the_verb_answers_every_payload_as_the_scripts_of_0_16_1_did` |
 | `hook <other>` | none | decides nothing | It refuses with exit status 1 |
-| `releases` | It adds the line that names the grammar to a refusal that another command line repairs, and to no other refusal | covered | `releases.rs`, and `printed.rs` lines `releases-no-index` and `releases-no-digest` |
+| `releases` | It adds the line that names the grammar to a refusal that another command line repairs, and to no other refusal | covered | `releases.rs`, and `printed.rs` lines `releases-unreadable-range` and `releases-no-digest` |
 | `help` | It finds the command that the words name and prints its help | covered | `help.rs` `every_command_line_answers_both_help_flags_through_the_binary` |
 | `completions` | none | decides nothing | It gives the shell to `clap_complete`. `completions.rs` holds the output |
 | `taxonomy`, with no second word | none | decides nothing | It refuses and names the second words, with exit status 1 |
