@@ -1221,6 +1221,89 @@ fn a_layer_that_does_not_load_stops_no_entry_that_bash_runs() {
     }
 }
 
+/// The `sh` of several hosts is `bash` in its POSIX mode. It ends an entry and
+/// the verb on each failure, and after a syntax error under `set -e` it runs
+/// the trap with standard output still on `/dev/null`. So the line goes to
+/// descriptor 6 there. `bash` before release 4 ends that load with status 0,
+/// which no trap can tell from an `exit 0`, so this case does not read it.
+#[cfg(unix)]
+#[test]
+fn a_layer_that_does_not_load_is_named_where_sh_is_bash() {
+    let path = std::env::var_os("PATH").expect("a PATH");
+    let bash = std::env::split_paths(&path)
+        .map(|directory| directory.join("bash"))
+        .find(|candidate| candidate.is_file());
+    let new_enough = |bash: &PathBuf| {
+        std::process::Command::new(bash)
+            .args(["-c", "[ \"${BASH_VERSINFO[0]}\" -ge 4 ]"])
+            .status()
+            .is_ok_and(|status| status.success())
+    };
+    let Some(bash) = bash.filter(new_enough) else {
+        eprintln!("this host has no bash of release 4 or later");
+        return;
+    };
+    for (new, commands, layer) in the_two_forms("bash-sh") {
+        let root = &new.0;
+        let first = root.join("bash-as-sh");
+        std::fs::create_dir_all(&first).expect("made");
+        let sh = first.join("sh");
+        std::os::unix::fs::symlink(&bash, &sh).expect("links");
+        let path = format!("{}:{}", posix(&first), path_with_the_binary());
+        let settings = layer.ends_with(".claude/hooks/lib.local.sh");
+        for (why, layer_text) in LAYERS_THAT_DO_NOT_LOAD {
+            std::fs::write(&layer, layer_text).expect("writes");
+            for (hook, command) in &commands {
+                let payload = payload_for(root, hook);
+                let line = said_of_a_layer_that_does_not_load(hook, false);
+                let what = format!("{hook}, {why}");
+                let run =
+                    |command: &str| run_command_in(&sh, root, command, &payload, &path, &[], &[]);
+                said(&run(command), &line, &what);
+                if settings && *hook != "session" {
+                    let verb = format!("'{}' hook {hook}", shell(Path::new(binary())));
+                    said(&run(&verb), &line, &format!("the verb, {what}"));
+                }
+            }
+        }
+    }
+}
+
+/// A harness can hold descriptor 6 open and can have a variable with a name
+/// that the guard uses. Neither one hides the line.
+#[test]
+fn a_descriptor_and_a_variable_of_the_harness_do_not_hide_a_layer_that_does_not_load() {
+    for (new, commands, layer) in the_two_forms("inherits") {
+        let root = &new.0;
+        let settings = layer.ends_with(".claude/hooks/lib.local.sh");
+        std::fs::write(&layer, "exit 1\n").expect("writes");
+        for (hook, command) in &commands {
+            let verb = format!("'{}' hook {hook}", shell(Path::new(binary())));
+            let is_a_verb = settings && *hook != "session";
+            for command in [Some(command), is_a_verb.then_some(&verb)]
+                .into_iter()
+                .flatten()
+            {
+                let output = run_command(
+                    root,
+                    &format!("exec 6>other; {command}"),
+                    &payload_for(root, hook),
+                    &path_with_the_binary(),
+                    &[],
+                    &[("hw_ok", "1"), ("hw_s", "0")],
+                );
+                said(
+                    &output,
+                    &said_of_a_layer_that_does_not_load(hook, false),
+                    hook,
+                );
+                let other = std::fs::read_to_string(root.join("other")).expect("reads");
+                assert_eq!(other, "", "{hook}");
+            }
+        }
+    }
+}
+
 /// The other side of the rule: a file that loads extends the hooks, whatever
 /// the status of its last line is, and its own `EXIT` trap still runs. A file
 /// that ends with 0 turns each hook off and says nothing.
