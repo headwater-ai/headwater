@@ -118,7 +118,7 @@ The model reads each output of this table, with one exception: the person reads 
 
 ### The output when the extension does not load
 
-**A `lib.local.sh` that does not load stops nothing, and each hook says so.** The file does not load when it ends the shell with a status other than 0 before its last line ran ([#2605](https://github.com/headwater-ai/headwater/issues/2605)). Examples are a command that fails under `set -e`, a syntax error, and a file that `.` cannot find. An unset variable under `set -u` and an `exit 1` are two more. Before this rule, the entry passed that status on. A 1 denied each edit under the Copilot CLI, and a 2 blocked in each harness.
+**A `lib.local.sh` that does not load stops nothing, and each hook says so.** The file does not load when the shell ends with a status other than 0 before the load is complete ([#2605](https://github.com/headwater-ai/headwater/issues/2605)). Examples are a command that fails under `set -e`, a syntax error, and a file that `.` cannot find. An unset variable under `set -u` and an `exit 1` are two more. Before this rule, the entry passed that status on. A 1 denied each edit under the Copilot CLI, and a 2 blocked in each harness.
 
 The entry then prints one line on standard output and exits 0. It does not call the engine, because the verb reads the same file, and `hw_engine` can be in it. When `headwater hook <moment>` runs with no entry, it gives the same output and the same exit status for the same file.
 
@@ -136,10 +136,10 @@ The entry then prints one line on standard output and exits 0. It does not call 
 Five cases are not in this rule:
 
 - A file that ends with status 0 is silent. An `exit 0` on its top level turns each hook off, and it can be deliberate.
-- A file whose last command fails, or that ends on `return 1`, loads. The status of the file alone is not a failure.
+- A file whose last command fails, or that ends on `return 1`, loads. The status of the file alone is not a failure. The exception is a file that sets `set -e` and leaves it on. That option ends the shell on the status of the file, so the file does not load and the hook prints the line.
 - A file that sets an `EXIT` trap of its own and then fails replaces the trap that prints the line. The entry then ends with the status that this trap leaves.
 - `bash` 3.2 ends with status 0 after a syntax error or a missing file under `set -e`. No hook can tell that end from an `exit 0`, so the entry is silent there, and it stops nothing.
-- `bash` outside its POSIX mode goes on after a syntax error or a missing file, when the file did not set `-e` first. In its POSIX mode, `bash` 3.2 does the same after a syntax error. An entry in that shell also goes on. The verb that it calls runs `sh`, which prints the line. With no engine, the entry gives [the output with no engine](#the-output-with-no-engine).
+- `bash` outside its POSIX mode goes on after a syntax error or a missing file, when the file did not set `-e` first. In its POSIX mode, `bash` 3.2 does the same after most syntax errors. In that mode, `bash` 5.3 does the same after a quote or a `${` that nothing closes. An entry in such a shell also goes on. With no engine, it gives [the output with no engine](#the-output-with-no-engine). With an engine, the verb runs `sh`. When that `sh` stops at the error, as `dash` does, the verb prints the line. When that `sh` is a `bash` that goes on, neither the entry nor the verb prints the line. The error then blocks nothing, and the exit status is 0.
 
 ### The entry
 
