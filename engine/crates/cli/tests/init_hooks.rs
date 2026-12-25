@@ -1221,6 +1221,28 @@ fn a_layer_that_does_not_load_stops_no_entry_that_bash_runs() {
     }
 }
 
+/// The file can leave `set -e` on, and then a line that the guard cannot write
+/// would end it with 1, which the Copilot CLI reads as a refusal.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_layer_that_does_not_load_stops_nothing_where_the_line_cannot_be_written() {
+    for (new, commands, layer) in the_two_forms("full") {
+        let root = &new.0;
+        std::fs::write(&layer, "set -e\nfalse\n").expect("writes");
+        for (hook, command) in &commands {
+            let output = run_command(
+                root,
+                &format!("exec >/dev/full; {command}"),
+                &payload_for(root, hook),
+                &path_with_the_binary(),
+                &[],
+                &[("COPILOT_CLI", "1")],
+            );
+            said(&output, "", hook);
+        }
+    }
+}
+
 /// The `sh` of several hosts is `bash` in its POSIX mode. It ends an entry and
 /// the verb on each failure, and after a syntax error under `set -e` it runs
 /// the trap with standard output still on `/dev/null`. So the line goes to
