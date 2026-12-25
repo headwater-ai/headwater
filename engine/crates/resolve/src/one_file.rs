@@ -61,6 +61,23 @@ pub fn declared(manifest: &Mapping) -> bool {
     release::text_of(&contents_of(manifest), TAXONOMY).is_some_and(names_the_manifest)
 }
 
+/// Whether a manifest has any mark of a package in this form, or of one that
+/// was in it before somebody edited the manifest.
+///
+/// A reader that has verified nothing asks this and not [`declared`], because
+/// one byte on the `contents.taxonomy` line makes `declared` false. The marks
+/// are that line, either block of the form, and a line that names no file. A
+/// package that lost its `release.yml` still names its taxonomy file, so it has
+/// none of them.
+pub fn marked(dir: &Path, manifest: &Mapping) -> bool {
+    let contents = contents_of(manifest);
+    let named = release::text_of(&contents, TAXONOMY);
+    declared(manifest)
+        || manifest.get(TAXONOMY).is_some()
+        || manifest.get(BLOCK).is_some()
+        || !named.is_some_and(|named| dir.join(named).is_file())
+}
+
 /// Whether anything has the name of the record file in `dir`. A link that
 /// leads nowhere counts, so that a walk which leaves that name out leaves out
 /// nothing that the form does not see.
@@ -316,6 +333,28 @@ mod tests {
         }
         for path in ["taxonomy.yml", "sub/package.yml", "../package.yml", ""] {
             assert!(!names_the_manifest(path), "{path}");
+        }
+    }
+
+    /// Each mark of the form is one with none of the others beside it, and a
+    /// package that only lost its record file has none.
+    #[test]
+    fn each_mark_of_the_form_is_enough_alone() {
+        // The directory of this crate, which holds a `Cargo.toml`.
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let there = "contents: {taxonomy: Cargo.toml}\n";
+        for (text, expected) in [
+            (there.to_string(), false),
+            ("contents: {taxonomy: package.yml}\n".to_string(), true),
+            (format!("{there}taxonomy: {{}}\n"), true),
+            (format!("{there}release: {{}}\n"), true),
+            ("contents: {taxonomy: Cargo.tomm}\n".to_string(), true),
+            ("contents: {taxonomy: src}\n".to_string(), true),
+            ("contents: {}\n".to_string(), true),
+        ] {
+            let loaded = headwater_yaml::load(&text).expect("it loads");
+            let manifest = loaded.value.as_map().expect("a mapping");
+            assert_eq!(marked(dir, manifest), expected, "{text}");
         }
     }
 
