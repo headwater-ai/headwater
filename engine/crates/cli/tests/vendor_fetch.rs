@@ -686,6 +686,9 @@ fn an_argument_with_another_scheme_is_refused_and_no_part_of_it_is_printed() {
         ),
         ("f?SEC://h/a", None, &["SEC", "?"]),
         ("FTP://h/a?sig=SEC", Some("FTP"), &["SEC", "sig", "?"]),
+        // A space before `https` makes another scheme, and not a location
+        // that the fetch takes or a path.
+        (" https://h/a?sig=SEC", None, &["SEC", "sig", "?"]),
     ] {
         let root = scratch("another-scheme");
         let (code, stdout, stderr) = vendor_streams(&root, argument);
