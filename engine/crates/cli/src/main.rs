@@ -6940,9 +6940,13 @@ fn init_harness(
         Ok(retired) => retired,
         Err(why) => return refuse(&why),
     };
+    let local = headwater_cli::harness_selection::local_file_not_read(root, selection.tool);
     if check {
         for copy in &left {
             println!("{}", copy.line(true));
+        }
+        if let Some(line) = &local {
+            println!("{line}");
         }
         if writes.is_empty()
             && foreign.is_empty()
@@ -7030,6 +7034,9 @@ fn init_harness(
         println!("removed {path}, a hook script of an earlier release");
     }
     for line in &retired.kept {
+        println!("{line}");
+    }
+    if let Some(line) = &local {
         println!("{line}");
     }
     let settled =
