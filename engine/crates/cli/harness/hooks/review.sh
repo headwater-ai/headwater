@@ -114,7 +114,7 @@ report=$("$engine" check --strict --no-color --root "$hw_root" 2>"${errors:-/dev
     hw_end_turn
 }
 # The line the engine writes when it is outside the range the corpus asks
-# for. The hook matches the engine's words and parses no range itself.
+# for, or without the build label it asks for. The hook matches the engine's words and parses no range itself.
 engine_line=
 if [ -n "$errors" ]; then
     engine_line=$(grep -F 'this corpus asks for engine' "$errors" 2>/dev/null | head -n 1)
@@ -176,7 +176,7 @@ findings=$(printf '%s\n' "$report" | awk -v list="$touched" '
 message=
 if [ -n "$engine_line" ]; then
     message="$engine_line
-Headwater: \`headwater check --strict\` fails because this engine is outside the range that \`.headwater/taxonomy.yml\` asks for. Run an engine in that range, or move the \`engine\` line on purpose."
+Headwater: \`headwater check --strict\` fails because this engine is not the one that \`.headwater/taxonomy.yml\` asks for. Run an engine that it asks for, or change its \`engine\` or \`engine_label\` line on purpose."
 fi
 if [ -n "$findings" ]; then
     [ -n "$message" ] && message="$message
