@@ -16,6 +16,13 @@
 //! `check --strict` then makes of an edit that nobody resolved, and what a
 //! report says. The merge itself is held by `corpus_namespace.rs` in the
 //! resolver crate.
+//!
+//! # The settings of a wrong shape
+//!
+//! The last cases are about four other keys of the same file (#2730). A list
+//! under `taxonomy.digest`, or one name under `taxonomy.bundles`, was read as
+//! no value, and every command exited 0. So a pin stopped holding its package
+//! with no message. Each case writes the shape and drives the three verbs.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -376,6 +383,268 @@ fn a_declared_namespace_that_is_not_one_value_is_refused_by_name() {
             "{label}: {text}"
         );
     }
+}
+
+/// A declaration of four settings, each one line or more that a case replaces.
+///
+/// The bundles are a pair that resolves together, so a refusal here is about
+/// the shape of a value and never about what a bundle needs.
+struct Settings<'a> {
+    bundles: &'a str,
+    digest: &'a str,
+    overlay: &'a str,
+    exclude: &'a str,
+}
+
+const SOUND: Settings<'static> = Settings {
+    bundles: "  bundles: [design-spec, evidence-and-obligation]\n",
+    digest: "",
+    overlay: "  overlay: .headwater/overlay.yml\n",
+    exclude: "  exclude:\n    - path: docs/old/**\n      reason: An archive.\n",
+};
+
+impl Corpus {
+    /// Write a declaration that holds `settings`, over the package that is
+    /// vendored here.
+    fn settle(&self, settings: &Settings) {
+        self.declare(Some("ACME"), false);
+        let Settings {
+            bundles,
+            digest,
+            overlay,
+            exclude,
+        } = settings;
+        let text = self.read(DECLARATION).replacen(
+            "corpus:\n",
+            &format!("{bundles}{digest}{overlay}corpus:\n"),
+            1,
+        );
+        self.write(DECLARATION, &format!("{text}{exclude}"));
+    }
+
+    /// The four sound settings, their overlay file, and the lock of them.
+    fn settled(label: &str) -> Corpus {
+        let corpus = Corpus::new(label, Some("ACME"), Some("namespace: ACME\n"));
+        corpus.settle(&SOUND);
+        corpus.passes(&["taxonomy", "resolve"]);
+        corpus
+    }
+}
+
+/// The digest that this repository pins its own vendored package at, read from
+/// its declaration, because each release of the package moves it.
+fn pinned() -> String {
+    std::fs::read_to_string(repository().join(DECLARATION))
+        .expect("this repository has a declaration")
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("digest: "))
+        .expect("this repository pins its package")
+        .to_string()
+}
+
+/// A pin written as a list or as a mapping does not let a changed package pass.
+///
+/// The scalar form is the control: the same change fails on the pin there. Read
+/// as no pin, the list exited 0 with no finding.
+#[test]
+fn a_changed_package_under_a_digest_of_a_wrong_shape_does_not_pass_the_strict_check() {
+    let corpus = Corpus::settled("digest-shape");
+    let digest = pinned();
+    let scalar = format!("  digest: {digest}\n");
+    corpus.settle(&Settings {
+        digest: &scalar,
+        ..SOUND
+    });
+    corpus.passes(&["taxonomy", "resolve"]);
+    corpus.passes(&["check", "--strict"]);
+
+    let page = format!("{STANDARD}/doctrine/starter.md");
+    let changed = format!("{}\n", corpus.read(&page));
+    corpus.write(&page, &changed);
+    let ran = corpus.run(&["check", "--strict"]);
+    assert_eq!(ran.code, Some(1), "{}", ran.flat());
+    assert!(
+        ran.flat().contains("taxonomy.pin.diverged"),
+        "{}",
+        ran.flat()
+    );
+
+    for written in [format!("[{digest}]"), format!("{{value: \"{digest}\"}}")] {
+        let line = format!("  digest: {written}\n");
+        corpus.settle(&Settings {
+            digest: &line,
+            ..SOUND
+        });
+        // A lock of the new declaration, wherever the engine writes one, so a
+        // stale lock is never what fails the check below.
+        corpus.run(&["taxonomy", "resolve"]);
+        let ran = corpus.run(&["check", "--strict"]);
+        let text = ran.flat();
+        assert_eq!(ran.code, Some(1), "{written}: {text}");
+        assert!(text.contains("`taxonomy.digest`"), "{written}: {text}");
+        assert!(!text.contains(&digest), "no message repeats it: {text}");
+    }
+}
+
+/// Each setting of a wrong shape is refused by the name of its key, by each
+/// verb that reads the declaration, and the lock keeps its bytes.
+#[test]
+#[allow(clippy::too_many_lines)]
+fn a_setting_of_a_wrong_shape_is_refused_by_name() {
+    const OVERLAY_IS: &str = "`taxonomy.overlay` takes the path of one overlay file";
+    const DIGEST_IS: &str = "`taxonomy.digest` takes one `sha256:` digest";
+    const BUNDLES_ARE: &str = "`taxonomy.bundles` takes a list of bundle names";
+    const EXCLUDE_IS: &str = "`corpus.exclude` takes a list of exclusions";
+    let taxonomy = |bundles, digest, overlay| Settings {
+        bundles,
+        digest,
+        overlay,
+        ..SOUND
+    };
+    let bundles = |line| taxonomy(line, SOUND.digest, SOUND.overlay);
+    let digest = |line| taxonomy(SOUND.bundles, line, SOUND.overlay);
+    let overlay = |line| taxonomy(SOUND.bundles, SOUND.digest, line);
+    let exclude = |line| Settings {
+        exclude: line,
+        ..SOUND
+    };
+    let rows = [
+        (
+            "overlay list",
+            overlay("  overlay: [zq-value]\n"),
+            OVERLAY_IS,
+            "is a list or a mapping",
+        ),
+        (
+            "overlay empty list",
+            overlay("  overlay: []\n"),
+            OVERLAY_IS,
+            "is a list or a mapping",
+        ),
+        (
+            "overlay mapping",
+            overlay("  overlay:\n    namespace: zq-value\n"),
+            OVERLAY_IS,
+            "is a list or a mapping",
+        ),
+        (
+            "digest list",
+            digest("  digest: [\"sha256:zq-value\"]\n"),
+            DIGEST_IS,
+            "is a list or a mapping",
+        ),
+        (
+            "digest mapping",
+            digest("  digest: {sha256: zq-value}\n"),
+            DIGEST_IS,
+            "is a list or a mapping",
+        ),
+        (
+            "bundles one name",
+            bundles("  bundles: zq-value\n"),
+            BUNDLES_ARE,
+            "is not a list",
+        ),
+        (
+            "bundles mapping",
+            bundles("  bundles: {zq-value: true}\n"),
+            BUNDLES_ARE,
+            "is not a list",
+        ),
+        (
+            "bundles bare",
+            bundles("  bundles:\n"),
+            BUNDLES_ARE,
+            "is missing",
+        ),
+        (
+            "bundles item mapping",
+            bundles("  bundles: [design-spec, evidence-and-obligation, {name: zq-value}]\n"),
+            BUNDLES_ARE,
+            "holds an item that is a list or a mapping",
+        ),
+        (
+            "bundles item list",
+            bundles("  bundles: [design-spec, evidence-and-obligation, [zq-value]]\n"),
+            BUNDLES_ARE,
+            "holds an item that is a list or a mapping",
+        ),
+        (
+            "exclude one path",
+            exclude("  exclude: zq-value/**\n"),
+            EXCLUDE_IS,
+            "is not a list",
+        ),
+        (
+            "exclude mapping",
+            exclude("  exclude: {path: zq-value/**, reason: An archive.}\n"),
+            EXCLUDE_IS,
+            "is not a list",
+        ),
+        (
+            "exclude bare",
+            exclude("  exclude:\n"),
+            EXCLUDE_IS,
+            "is missing",
+        ),
+    ];
+
+    let corpus = Corpus::settled("setting-shape");
+    let lock = corpus.read(LOCK);
+    let mut wrong = Vec::new();
+    for (label, settings, is, why) in rows {
+        corpus.settle(&settings);
+        for verb in [
+            &["taxonomy", "validate"][..],
+            &["taxonomy", "resolve"],
+            &["check"],
+        ] {
+            corpus.write(LOCK, &lock);
+            let ran = corpus.run(verb);
+            let text = ran.flat();
+            if ran.code != Some(1)
+                || !text.contains(is)
+                || !text.contains(why)
+                || text.contains("zq-value")
+                || corpus.read(LOCK) != lock
+            {
+                wrong.push(format!("{label}, {}: {:?} {text}", verb.join(" "), ran.code));
+            }
+        }
+        std::fs::remove_file(corpus.0.join(LOCK)).expect("the lock goes");
+        corpus.run(&["taxonomy", "resolve"]);
+        if corpus.0.join(LOCK).exists() {
+            wrong.push(format!("{label}: `resolve` wrote a lock"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// An empty list is a statement and not a defect: it takes no bundle and no
+/// exclusion, as an absent key does, and the lock is the same.
+#[test]
+fn an_empty_list_of_bundles_or_exclusions_reads_as_the_absent_key() {
+    let corpus = Corpus::settled("empty-list");
+    let selected = corpus.read(LOCK);
+    let absent = Settings {
+        bundles: "",
+        digest: "",
+        overlay: "",
+        exclude: "",
+    };
+    corpus.settle(&absent);
+    corpus.passes(&["taxonomy", "resolve"]);
+    let none = corpus.read(LOCK);
+    assert_ne!(none, selected, "the two bundles reach the lock");
+    corpus.settle(&Settings {
+        bundles: "  bundles: []\n",
+        exclude: "  exclude: []\n",
+        ..absent
+    });
+    corpus.passes(&["taxonomy", "validate"]);
+    corpus.passes(&["taxonomy", "resolve"]);
+    corpus.passes(&["check", "--strict"]);
+    assert_eq!(corpus.read(LOCK), none);
 }
 
 /// `new` mints under the declared prefix, and the document it wrote passes.
