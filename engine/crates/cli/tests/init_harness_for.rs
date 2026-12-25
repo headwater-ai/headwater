@@ -1226,6 +1226,87 @@ fn nothing_is_removed_through_a_symbolic_link() {
     }
 }
 
+/// `codex` selects neither JSON file. Where one of the two is a link to the
+/// other, the step takes its hook entries out through neither path: not
+/// through the link, and not through the real path of the one file.
+#[cfg(unix)]
+#[test]
+fn under_codex_one_json_file_behind_a_link_keeps_its_hook_entries() {
+    use std::os::unix::fs::symlink;
+    for (first, link, target, real) in [
+        (
+            "claude-code",
+            CLAUDE_HOOKS,
+            "../.github/hooks/headwater.json",
+            COPILOT_HOOKS,
+        ),
+        (
+            "copilot-cli",
+            COPILOT_HOOKS,
+            "../../.claude/settings.json",
+            CLAUDE_HOOKS,
+        ),
+    ] {
+        // With and without a member of the adopter: with none, a file that
+        // lost its entries held `version` alone, and the step deleted it.
+        for start in [
+            "{\"version\":1}\n",
+            "{\"version\":1,\"permissions\":{\"allow\":[\"Bash(ls)\"]}}\n",
+        ] {
+            let label = format!("codex-one-json-{first}-{}", start.len());
+            let scratch = Scratch::bound(&label);
+            scratch.write(real, start);
+            std::fs::create_dir_all(scratch.0.join(link).parent().expect("a parent"))
+                .expect("made");
+            symlink(target, scratch.0.join(link)).expect("linked");
+            scratch.select(first);
+            succeeded(&scratch.run(&["init", "--harness"]), first);
+            assert_eq!(commands(&scratch.read(real)).len(), 7, "{first}");
+
+            scratch.select("codex");
+            let lines = [
+                format!(
+                    "kept {link}, which the selection leaves out: the path goes through a \
+                     symbolic link"
+                ),
+                format!(
+                    "kept {real}, which the selection leaves out: a path that is a symbolic link \
+                     leads to the same file"
+                ),
+            ];
+            for run in 1..=2 {
+                let ran = scratch.run(&["init", "--harness"]);
+                succeeded(&ran, &format!("codex after {first}, run {run}"));
+                for line in &lines {
+                    assert_eq!(
+                        out(&ran).lines().filter(|printed| *printed == line).count(),
+                        1,
+                        "{first}, run {run}: {line}: {}",
+                        out(&ran)
+                    );
+                }
+                assert!(
+                    !out(&ran).contains("hook entries"),
+                    "{first}, run {run}: {}",
+                    out(&ran)
+                );
+                assert!(scratch.0.join(link).is_symlink(), "{first}, run {run}");
+                assert!(scratch.0.join(real).is_file(), "{first}, run {run}");
+                let held = scratch.read(real);
+                assert_eq!(commands(&held).len(), 7, "{first}, run {run}: {held}");
+                assert_eq!(scratch.read(link), held, "{first}, run {run}");
+                let checked = scratch.check();
+                succeeded(&checked, &format!("{first}, the check after run {run}"));
+                assert!(
+                    !out(&checked).contains("removes"),
+                    "{first}, run {run}: {}",
+                    out(&checked)
+                );
+            }
+        }
+    }
+}
+
 /// The JSON file of the selection is a link to the JSON file that the
 /// selection leaves out, so the two paths are one file. The step merges its
 /// hook entries through the selected path, and it does not take them out
@@ -1292,6 +1373,27 @@ fn a_json_file_that_the_selected_path_also_leads_to_keeps_its_hook_entries() {
         succeeded(&scratch.run(&["init", "--harness"]), tool);
         assert_eq!(scratch.tree(), before, "{tool}: a stable tree moved");
     }
+
+    // The left-out path is itself the link to the selected file. Both reasons
+    // are true of it, and the run gives the one about the path.
+    let scratch = Scratch::bound("one-json-left-out-link");
+    scratch.write(CLAUDE_HOOKS, "{}\n");
+    std::fs::create_dir_all(scratch.0.join(".github/hooks")).expect("made");
+    symlink("../../.claude/settings.json", scratch.0.join(COPILOT_HOOKS)).expect("linked");
+    scratch.select("claude-code");
+    succeeded(&scratch.run(&["init", "--harness"]), "claude-code");
+    let ran = scratch.run(&["init", "--harness"]);
+    succeeded(&ran, "claude-code, the second run");
+    let line = format!(
+        "kept {COPILOT_HOOKS}, which the selection leaves out: the path goes through a symbolic \
+         link"
+    );
+    assert!(
+        out(&ran).lines().any(|printed| printed == line),
+        "{}",
+        out(&ran)
+    );
+    assert_eq!(commands(&scratch.read(CLAUDE_HOOKS)).len(), 7);
 }
 
 /// On an unbound repository the step runs after the declaration is written.
