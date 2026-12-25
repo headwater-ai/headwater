@@ -595,7 +595,7 @@ cap_tests() {
     runner="systemd-run --user --scope --quiet --collect -p MemoryMax=$memory -p MemorySwapMax=0 -p OOMPolicy=continue --"
     uncapped='systemd-run could start no scope that enforces MemoryMax, which takes a systemd user session'
     # shellcheck disable=SC2016,SC2086
-    held=$($runner sh -c 'cat "/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)/memory.max"' 2>/dev/null 9>&- 7>&-) || return 0
+    held=$($runner sh -c 'cat "/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)/memory.max"' 2>/dev/null) || return 0
     case "$held" in '' | *[!0-9]*) return 0 ;; esac
     [ "$held" -le "$memory_bytes" ] || return 0
     export "$runner_name=$runner"

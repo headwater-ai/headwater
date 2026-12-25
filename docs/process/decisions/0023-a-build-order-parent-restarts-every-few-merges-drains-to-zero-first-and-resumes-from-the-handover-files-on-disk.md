@@ -3,7 +3,7 @@ id: HW-PD-0023
 status: current
 status_since: 2026-09-28
 summary: "A loop script restarts the build-order parent when a call of the parent passes 130k tokens of context or the session reaches four merges. The parent drains to zero before it exits, and the next session resumes from the handover file of each issue."
-last_verified: 2026-12-24
+last_verified: 2026-12-25
 title: "A build-order parent restarts every few merges, drains to zero first, and resumes from the handover files on disk"
 provenance:
   warrant: asserted
@@ -14,9 +14,9 @@ provenance:
 relations:
   governs:
     - to: tools/run/supervise.sh
-      verified_revision: sha256:e798d42b24c4197e65f6fcc8d3a8100525d410162bc77a721e3f3db609e9777b
+      verified_revision: sha256:f645b81a399bd37d9380524bee996d6b3c53c9dc8d5ca8eab24495f2875f4231
     - to: tools/run/supervise-fixtures.sh
-      verified_revision: sha256:3ef54c3a5f20a23ac5ae850f41d0938bf3497e52f6df1a3a4cfc9f23cdd3c2d8
+      verified_revision: sha256:96005b5fab4908c10cd0e357eb9a0dfb07e3574c7f17c5772e866922dc075aa7
 ---
 
 # A build-order parent restarts every few merges, drains to zero first, and resumes from the handover files on disk

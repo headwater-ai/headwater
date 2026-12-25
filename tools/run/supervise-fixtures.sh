@@ -381,7 +381,7 @@ printf '\n# --service runs the loop as a unit of its own, which outlives the kil
 # The stub writes its arguments down, one on a line, and runs what follows
 # `--` with its output on the file the properties name, as the service manager
 # does. STUB_UNIT=dies stands for a unit that is stopped before the loop says
-# why, and STUB_UNIT=none for a host with no user session.
+# why, STUB_UNIT=quiet for one that ends clean and says nothing, and STUB_UNIT=none for a host with no user session.
 unitbin="$scratch/unitbin"
 mkdir -p "$unitbin"
 cat > "$unitbin/systemd-run" <<'EOF'
@@ -389,6 +389,7 @@ cat > "$unitbin/systemd-run" <<'EOF'
 printf '%s\n' "$@" > "$STUB/unit-args"
 [ "${STUB_UNIT:-}" != none ] || { echo 'Failed to connect to user scope bus' >&2; exit 1; }
 [ "${STUB_UNIT:-}" != dies ] || exit 1
+[ "${STUB_UNIT:-}" != quiet ] || exit 0
 out=
 while [ "$1" != -- ]; do
     case $1 in StandardOutput=append:*) out=${1#StandardOutput=append:} ;; esac
@@ -404,7 +405,7 @@ printf 'STOPPED: an older loop\n' > "$scratch/older"
 mkdir -p "$RUN/supervise"
 cp "$scratch/older" "$RUN/supervise/service.log"
 printf 'call 1 1000\nmerge 10\n' > "$STUB/1.sh"
-out=$(HW_CARGO_SLOTS=5 HEADWATER_SCRATCH="$scratch/s" OTHER_VALUE=x served served 7 2>&1); status=$?
+out=$(XDG_CACHE_HOME="$scratch/c" CLAUDE_CONFIG_DIR="$scratch/d" CLAUDE_JOB_DIR="$scratch/j" HW_CARGO_SLOTS=5 HEADWATER_SCRATCH="$scratch/s" OTHER_VALUE=x served served 7 2>&1); status=$?
 same 'the client exits 0 when the loop stops' 0 "$status"
 same '  and it wakes its caller on the stop line of this loop alone' 'STOPPED: session, session 1 exited without a drain' \
     "$(printf '%s\n' "$out" | grep '^STOPPED')"
@@ -416,7 +417,8 @@ same '  and it is named for the run' 1 "$(unit_has '--unit=hw-supervise-served')
 same '  and the client waits for it in the user manager' '1|1|1' "$(unit_has --user)|$(unit_has --wait)|$(unit_has --collect)"
 same '  and it runs in the directory of the caller' 1 "$(unit_has --same-dir)"
 same '  and standard error goes to the file too' 1 "$(unit_has "StandardError=append:$RUN/supervise/service.log")"
-for name in PATH HW_SUPERVISE_TREE HW_SUPERVISE_CLAUDE HW_CARGO_SLOTS HEADWATER_RUN_ROOT HEADWATER_SCRATCH; do
+for name in PATH HW_SUPERVISE_TREE HW_SUPERVISE_CLAUDE HW_CARGO_SLOTS HEADWATER_RUN_ROOT HEADWATER_SCRATCH \
+    XDG_CACHE_HOME CLAUDE_CONFIG_DIR CLAUDE_JOB_DIR; do
     same "  and it is handed $name" 1 "$(unit_has "--setenv=$name")"
 done
 same '  and nothing the loop does not read' 0 "$(grep -c 'OTHER_VALUE\|--setenv=HOME' "$STUB/unit-args")"
@@ -425,6 +427,8 @@ same '  and the loop is the script with the run id and N, and no --service' "$to
 out=$(STUB_UNIT=dies served served 2>&1); status=$?
 same 'a unit that ends with no stop line is said, and the older stop line is not read as its own' '1|1|0' \
     "$status|$(printf '%s\n' "$out" | grep -c 'no STOPPED line')|$(printf '%s\n' "$out" | grep -c '^STOPPED')"
+STUB_UNIT=quiet served served > /dev/null 2>&1; status=$?
+same '  and a clean exit with no stop line is still a failure' 1 "$status"
 fresh nosession
 out=$(STUB_UNIT=none served nosession 2>&1); status=$?
 same 'a host with no user session runs no session, and the way without --service is named' '1|1|0' \

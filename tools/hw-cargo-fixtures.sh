@@ -1156,6 +1156,8 @@ capped STUB_READBACK=67108864 HW_CARGO_TEST_MEMORY=64M
 expect "a value in M reaches the runner" grep -qxF "runner=$(props 64M)" "$scratch/cargo-env"
 capped STUB_READBACK=4096 HW_CARGO_TEST_MEMORY=5K
 expect "a value in K that the kernel rounds down to a page is in force" grep -qxF "runner=$(props 5K)" "$scratch/cargo-env"
+capped STUB_READBACK=8192 HW_CARGO_TEST_MEMORY=8K
+expect "K is 1024 bytes" grep -qxF "runner=$(props 8K)" "$scratch/cargo-env"
 capped STUB_READBACK=8589934592 HW_CARGO_TEST_MEMORY=
 expect "an empty value is the default" grep -qxF "runner=$(props 8G)" "$scratch/cargo-env"
 capped STUB_READBACK=8589934592 CARGO_TARGET_FAKE_V1_5_LINUX_GNU_RUNNER=
@@ -1177,6 +1179,7 @@ expect "and nothing was probed" test ! -s "$scratch/stub-log"
 capped STUB_READBACK=max
 expect "a scope that reads back no limit hands over no runner" grep -qx 'runner=unset' "$scratch/cargo-env"
 expect "and one line says no cap is in force" no_cap_once
+expect "and the shell compares no word with a number" sh -c '! grep -qi "illegal number\|integer" "$1"' sh "$scratch/err"
 capped STUB_READBACK=17179869184
 expect "a scope that reads back a limit over the cap hands over no runner" grep -qx 'runner=unset' "$scratch/cargo-env"
 capped STUB_READBACK=
@@ -1217,6 +1220,7 @@ without "$fakebin:$bare"
 expect "with no systemd-run on PATH cargo passes" test "$?" -eq 0
 expect "and is handed no runner" grep -qx 'runner=unset' "$scratch/cargo-env"
 expect "and one line says no cap is in force" no_cap_once
+expect "and the line names what is absent" grep -q 'this host has no systemd-run' "$scratch/err"
 mkdir -p "$scratch/norustc"
 cp "$fakebin/cargo" "$stubbin/systemd-run" "$scratch/norustc/"
 without "$scratch/norustc:$bare"
