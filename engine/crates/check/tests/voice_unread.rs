@@ -17,7 +17,9 @@ use headwater_census::census;
 use headwater_census::shelves::Taxonomy;
 use headwater_census::walk::Corpus;
 use headwater_check::paint::ColorMode;
-use headwater_check::{Cache, Context, Date, Declared, Detail, Outcome, Register, Run, Shape};
+use headwater_check::{
+    Cache, Context, Date, Declared, Detail, Grain, Outcome, Register, Run, Shape,
+};
 use headwater_graph::anchors::Resolvers;
 use headwater_graph::declarations::Declarations;
 use headwater_graph::{Config, Graph};
@@ -175,6 +177,23 @@ fn a_page_with_nothing_to_report_still_names_each_unread_category() {
         "{:?}",
         findings(&run)
     );
+}
+
+/// The skip covers the one document it names. A skip at the grain of the corpus
+/// would put the voice rule among the barriers of the read set.
+#[test]
+fn each_voice_instance_covers_one_document() {
+    let run = run();
+    assert_eq!(outcomes(&run, "mixed/clean.md"), ["ran", PARTIAL]);
+    for instance in run.instances.iter().filter(|found| found.rule == RULE) {
+        assert_eq!(
+            instance.grain,
+            Grain::Document,
+            "{:?} over {:?}",
+            instance.outcome,
+            instance.reads
+        );
+    }
 }
 
 /// A regime with no readable category already skips the whole instance, so it
