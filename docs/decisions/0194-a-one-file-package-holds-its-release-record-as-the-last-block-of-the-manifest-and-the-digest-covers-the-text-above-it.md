@@ -2,7 +2,7 @@
 id: HW-DR-0194
 status: current
 status_since: 2026-12-25
-summary: "A package can be one `package.yml` that ends in a `release:` block. The member digest of the manifest is over the text above that block, and the reader refuses a block that differs by one byte from its own rendering."
+summary: "A package can be one `package.yml` that ends in a `release:` block. The digest covers the text above that block, and the reader refuses any other spelling of it."
 last_verified: 2026-12-25
 title: "A one-file package holds its release record as the last block of the manifest, and the digest covers the text above it"
 provenance:
@@ -30,11 +30,11 @@ The release record is what makes this hard. It holds the digest that a consumer 
 
 ## Decision
 
-**The manifest selects the form, and no flag does.** `contents.taxonomy` names `package.yml`, with each `.` in the path left out, and the directory holds no `release.yml`. The taxonomy is then the top-level `taxonomy:` block of the manifest, as `contents.conformance: package.yml` makes the rules the `conformance:` block. A directory that holds a `release.yml` is read by the rule for `release.yml`, whatever its manifest says.
+**The manifest selects the form, and no flag does.** `contents.taxonomy` names `package.yml`, with each `.` in the path left out, and the directory holds no `release.yml`. The taxonomy is then the top-level `taxonomy:` block of the manifest, as `contents.conformance: package.yml` makes the rules the `conformance:` block. The rule for `release.yml` applies to a directory that holds one, whatever its manifest says.
 
 **The record is the top-level `release:` block, and it is the last block of the file.** `headwater taxonomy publish` appends it to the text of the source. It holds `format: 2`, the release digest, and the path and digest of each member. It does not repeat the package, the version or the engine range. A reader takes those from the manifest, so no header can disagree with them.
 
-**The member digest of `package.yml` is over the text above the line `release:`.** Every other file is hashed whole, as in the form with a `release.yml`. The release digest is over the member list, by the same function as before. Each digest reads a CRLF line ending as LF.
+**The member digest of `package.yml` is over the text above the line `release:`.** Every other file is hashed whole, as in the form with a `release.yml`. The release digest is over the member list, by the function that a `release.yml` uses. Each digest reads a CRLF line ending as LF.
 
 **The reader holds every byte of the block, because the digest does not.** It reads the values, renders the block again, and refuses the package when the two texts differ. So it refuses a comment, a space, a quotation mark or a key that somebody adds to the block, and a key that follows it. It refuses a release digest that is not the digest of the member list. A line ending of CRLF for LF is the one difference that it accepts. Each byte of the file is therefore held by the member digest or by the block that states it, and the pin holds both.
 
@@ -45,7 +45,7 @@ sed '/^release:$/,$d' package.yml | sha256sum
 printf 'package.yml\tsha256:%s\n' <the first result> | sha256sum
 ```
 
-**A publish in this form states its engine floor.** An engine before 0.19.0 cannot read the form. So a publish refuses a source in this form when `requires_engine` is absent, or when it admits an engine before 0.19.0. An engine that calls itself by an earlier version and can read the form asks for its own version. That is the state of a build from the main branch before the release.
+**A publish in this form states its engine floor.** An engine before 0.19.0 cannot read the form. So a publish refuses a source in this form when `requires_engine` is absent, or when it admits an engine before 0.19.0. An engine that can read the form under a lower version number asks for its own version. That is the state of a build from the main branch before the release.
 
 **The lock lists `package.yml` as the source of the taxonomy, with a digest of the whole file.** A position in a message is then a line of the file that a person opens. The cost falls on a repository that maintains such a package in place, with no pin. An edit of a conformance rule there makes its lock stale, although no declaration moved.
 
@@ -61,9 +61,9 @@ Four alternatives were refused:
 ## Consequences
 
 - A package with no doctrine, template, bundle or migration payload is one file in the repository that installs it. Each of those stays a file or a directory of its own.
-- A package that keeps `release.yml` publishes the same bytes as before.
+- The bytes of a package that keeps `release.yml` do not move.
 - An edit above the block leaves the record readable. So `headwater taxonomy vendor` over the pinned artifact repairs an installed manifest that a person edited there. An edit in the block makes the record unreadable, and `vendor` then refuses the installed directory by name. The adopter deletes that directory and runs `vendor` again.
 - `headwater check` reports an edited block as `taxonomy.pin.diverged`, although the digest of the members is still the pin.
 - An engine before 0.19.0 refuses the form at `vendor` with the message that the artifact carries no `release.yml`. It does not name the floor, because it looks for the record first. Its `resolve` reads the manifest first, and it names the floor.
-- An assembly of a one-file source publishes a `release.yml` and a `taxonomy.yml` of its own, as before. The flattened manifest does not carry the `taxonomy:` block of its source.
+- An assembly of a one-file source publishes a `release.yml` and a `taxonomy.yml` of its own. The flattened manifest does not carry the `taxonomy:` block of its source.
 - The digest still authenticates the pin and not the publisher ([HW-OBL-0115](../obligations/0115-a-pinned-digest-authenticates-the-pin-and-never-the-publisher.md)).
