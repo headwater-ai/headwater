@@ -750,6 +750,46 @@ fn an_option_that_the_layer_of_the_repository_sets_changes_no_answer() {
     }
 }
 
+/// The verb reads `lib.local.sh` again, so it meets the same failure where the
+/// entry went on past it. A 2 of the shell there was a block of the harness.
+/// The verb prints what the entry prints, and it exits 0 (#2605).
+#[test]
+fn a_layer_that_does_not_load_blocks_nothing_from_the_verb_and_the_verb_names_the_file() {
+    let new = an_adopter("verb-fails");
+    let root = &new.0;
+    for (folder, tool) in [
+        (".claude/hooks", &[][..]),
+        (
+            ".github/hooks",
+            &[("HEADWATER_HOOK_FOR", "copilot-cli")][..],
+        ),
+    ] {
+        std::fs::create_dir_all(root.join(folder)).expect("made");
+        let layer = root.join(folder).join("lib.local.sh");
+        for (why, layer_text) in LAYERS_THAT_DO_NOT_LOAD {
+            std::fs::write(&layer, layer_text).expect("writes");
+            for moment in ["intent", "read", "write", "touch", "review"] {
+                for copilot in [&[][..], &[("COPILOT_CLI", "1")][..]] {
+                    let output = run_command(
+                        root,
+                        &format!("'{}' hook {moment}", shell(Path::new(binary()))),
+                        &payload_for(root, moment),
+                        &path_with_the_binary(),
+                        &[],
+                        &[tool, copilot].concat(),
+                    );
+                    said(
+                        &output,
+                        &said_of_a_layer_that_does_not_load(moment, !copilot.is_empty()),
+                        &format!("{moment}, {why}, {copilot:?}, {folder}"),
+                    );
+                }
+            }
+        }
+        std::fs::remove_file(&layer).expect("removes");
+    }
+}
+
 /// A harness can start a hook from a directory below the project, and a
 /// program that a moment starts gets no variable that carries the text.
 #[test]

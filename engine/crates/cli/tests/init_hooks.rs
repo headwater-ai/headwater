@@ -1120,6 +1120,151 @@ fn a_hook_with_no_binary_on_the_path_says_so_once_and_lets_the_session_go_on() {
     }
 }
 
+/// The two repositories that hold a `lib.local.sh` in this file: one with the
+/// settings file, and one with the hook file of the Copilot CLI. Each comes
+/// with its 7 entries and with the path of its `lib.local.sh`.
+#[allow(clippy::type_complexity)]
+fn the_two_forms(label: &str) -> [(Scratch, Vec<(&'static str, String)>, PathBuf); 2] {
+    [
+        ("claude-code", ".claude/settings.json", ".claude/hooks"),
+        (
+            "copilot-cli",
+            ".github/hooks/headwater.json",
+            ".github/hooks",
+        ),
+    ]
+    .map(|(tool, file, folder)| {
+        let new = an_adopter(&format!("{label}-{tool}"));
+        succeeded(
+            &headwater(&new.0, &["init", "--harness", "--for", tool]),
+            tool,
+        );
+        let written = std::fs::read_to_string(new.0.join(file)).expect("the step wrote the file");
+        std::fs::create_dir_all(new.0.join(folder)).expect("made");
+        let layer = new.0.join(folder).join("lib.local.sh");
+        (new, commands_of(&written), layer)
+    })
+}
+
+/// #2605, the decisive case: a `lib.local.sh` that does not load gave each
+/// entry a status of its own. The Copilot CLI reads a 1 before an edit as a
+/// refusal, and each harness reads a 2 as a block. Now each of the 7 entries
+/// exits 0 and prints one line that names the file, in the settings form and
+/// in the form of the hook file, for each harness, with an engine and with an
+/// empty `PATH`.
+#[test]
+fn a_layer_of_the_repository_that_does_not_load_stops_no_entry_and_each_entry_names_the_file() {
+    for (new, commands, layer) in the_two_forms("fails") {
+        let root = &new.0;
+        let empty = root.join("empty-path");
+        std::fs::create_dir_all(&empty).expect("made");
+        for (why, layer_text) in LAYERS_THAT_DO_NOT_LOAD {
+            std::fs::write(&layer, layer_text).expect("writes");
+            for (hook, command) in &commands {
+                for path in [path_with_the_binary(), posix(&empty)] {
+                    for copilot in [&[][..], &[("COPILOT_CLI", "1")][..]] {
+                        let payload = payload_for(root, hook);
+                        let output = run_command(root, command, &payload, &path, &[], copilot);
+                        said(
+                            &output,
+                            &said_of_a_layer_that_does_not_load(hook, !copilot.is_empty()),
+                            &format!("{hook}, {why}, {copilot:?}, PATH {path}"),
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// `bash` outside its POSIX mode goes on after a syntax error and after a
+/// missing file, so the entry goes on too and the verb prints the line. No
+/// entry gives another status than 0, with an engine or without one.
+#[cfg(unix)]
+#[test]
+fn a_layer_that_does_not_load_stops_no_entry_that_bash_runs() {
+    let path = std::env::var_os("PATH").expect("a PATH");
+    let Some(bash) = std::env::split_paths(&path)
+        .map(|directory| directory.join("bash"))
+        .find(|candidate| candidate.is_file())
+    else {
+        eprintln!("this host has no bash");
+        return;
+    };
+    for (new, commands, layer) in the_two_forms("bash") {
+        let root = &new.0;
+        let empty = root.join("empty-path");
+        std::fs::create_dir_all(&empty).expect("made");
+        for (why, layer_text) in LAYERS_THAT_DO_NOT_LOAD {
+            std::fs::write(&layer, layer_text).expect("writes");
+            let goes_on = ["a syntax error", "a file that is not there"].contains(&why);
+            for (hook, command) in &commands {
+                for copilot in [&[][..], &[("COPILOT_CLI", "1")][..]] {
+                    let payload = payload_for(root, hook);
+                    let run = |path: &str| {
+                        run_command_in(&bash, root, command, &payload, path, &[], copilot)
+                    };
+                    let what = format!("{hook}, {why}, {copilot:?}");
+                    let line = said_of_a_layer_that_does_not_load(hook, !copilot.is_empty());
+                    // This entry calls no verb, so nothing prints the line.
+                    let silent = goes_on && *hook == "session";
+                    let expected = if silent { "" } else { &line };
+                    said(&run(&path_with_the_binary()), expected, &what);
+                    let without = run(&posix(&empty));
+                    assert_eq!(without.status.code(), Some(0), "{what}: {without:?}");
+                    if !goes_on {
+                        said(&without, &line, &what);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The other side of the rule: a file that loads extends the hooks, whatever
+/// the status of its last line is, and its own `EXIT` trap still runs. A file
+/// that ends with 0 turns each hook off and says nothing.
+#[test]
+fn a_layer_whose_last_line_fails_loads_and_one_that_exits_0_is_silent() {
+    for (new, commands, layer) in the_two_forms("loads") {
+        let root = &new.0;
+        let engine = shell(Path::new(binary()));
+        let path = path_with_the_binary();
+        let review = &commands.iter().find(|(hook, _)| *hook == "review");
+        let (_, review) = review.expect("the review");
+        for end in [
+            "true",
+            "false",
+            "return 1",
+            "return 2",
+            "set -e",
+            "trap 'echo ours >> \"$hw_root/ran-trap\"' EXIT",
+        ] {
+            let text_of_layer = format!(
+                "hw_engine() {{ printf '%s' '{engine}'; }}\n\
+                 hw_local_review() {{ echo 'the reason' >&2; return 2; }}\n{end}\n"
+            );
+            std::fs::write(&layer, text_of_layer).expect("writes");
+            let output = run_command(root, review, &payload_for(root, "review"), &path, &[], &[]);
+            assert_eq!(output.status.code(), Some(2), "{end}: {output:?}");
+            assert_eq!(text(&output.stderr), "the reason\n", "{end}");
+            assert_eq!(text(&output.stdout), "", "{end}");
+        }
+        // The entry and the verb each load the file.
+        let ran = std::fs::read_to_string(root.join("ran-trap")).expect("the trap ran");
+        assert_eq!(ran, "ours\nours\n");
+
+        std::fs::write(&layer, "exit 0\n").expect("writes");
+        for (hook, command) in &commands {
+            for copilot in [&[][..], &[("COPILOT_CLI", "1")][..]] {
+                let payload = payload_for(root, hook);
+                let output = run_command(root, command, &payload, &path, &[], copilot);
+                said(&output, "", hook);
+            }
+        }
+    }
+}
+
 /// A script at `at` that runs `tool` with its arguments, which a `PATH` entry
 /// can hold where a symbolic link is not available.
 fn write_a_wrapper(at: &Path, tool: &Path) {
