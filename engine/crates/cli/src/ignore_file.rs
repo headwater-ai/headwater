@@ -62,16 +62,19 @@ fn append(root: &Path) -> Result<Vec<String>, String> {
     }
     let paths: Vec<&str> = stores.iter().map(|(path, _)| *path).collect();
     let mut text = own_text(root)?;
+    // A reading by hand expands no pattern, so it never claims that one matched.
+    let mut decides = "already decides";
     let standings: Vec<Standing> = match standing(root, &paths) {
         Ok(standings) => standings,
         // No repository tracks nothing, and `git init` often comes later. The
         // two files a person would write a line in are read by hand.
         Err(Unlisted::NotARepository) => {
+            decides = "can already decide";
             let top = std::fs::read_to_string(root.join(".gitignore")).unwrap_or_default();
             let by_hand = |path: &str| -> Option<String> {
                 let read = [(".gitignore", &top, path), (IGNORE, &text, below(path))];
                 read.iter()
-                    .find(|(_, text, path)| names(text, path) || a_negated_glob(text))
+                    .find(|(_, text, path)| names(text, path) || a_negated_glob(text, path))
                     .map(|(file, ..)| (*file).to_string())
             };
             let hand = |path: &&str| Standing {
@@ -96,7 +99,7 @@ fn append(root: &Path) -> Result<Vec<String>, String> {
             ));
         } else if let Some(file) = standing.decided_by {
             said.push(format!(
-                "{file} already decides {path}, so the step wrote no line"
+                "{file} {decides} {path}, so the step wrote no line"
             ));
         // git reads no file in a folder that one clone excludes, so a line that
         // is there already is looked for by hand too.
@@ -168,9 +171,21 @@ fn names(text: &str, path: &str) -> bool {
     })
 }
 
-/// Whether a line of `text` negates a pattern this reader cannot expand. Such a
-/// line can state that the repository commits the path, so it is not overridden.
-fn a_negated_glob(text: &str) -> bool {
-    text.lines()
-        .any(|line| line.starts_with('!') && line.contains(['*', '?', '[']))
+/// Whether a line of `text` negates a pattern this reader cannot expand and
+/// cannot rule out for `path`. Such a line can state that the repository
+/// commits the path, so it is not overridden. The text before the first glob
+/// character is literal, so a pattern that starts as neither the path nor its
+/// file name does is ruled out.
+fn a_negated_glob(text: &str, path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    text.lines().any(|line| {
+        let Some(pattern) = line.strip_prefix('!') else {
+            return false;
+        };
+        let pattern = pattern.strip_prefix('/').unwrap_or(pattern);
+        pattern
+            .find(['*', '?', '[', '\\'])
+            .map(|at| &pattern[..at])
+            .is_some_and(|start| path.starts_with(start) || name.starts_with(start))
+    })
 }

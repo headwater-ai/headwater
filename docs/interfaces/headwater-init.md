@@ -79,7 +79,7 @@ Each pattern is relative to `.headwater/`, so a corpus root in a folder of the r
 
 The step keeps every other line byte for byte, and a second run writes nothing. The step never deletes a line. It refuses a `.headwater/.gitignore` that is a directory, a symbolic link or not UTF-8, and leaves it as it was. It also writes nothing where the declaration does not load or its `descriptor` block is refused. Each refusal is on standard error. The rest of the command still runs, and the exit status is 1.
 
-The step asks `git ls-files` and `git check-ignore`. Outside a git repository, it reads the root `.gitignore` and `.headwater/.gitignore` by hand. It expands no pattern there, so a negated line with a glob character counts as a line for the path. Inside a repository where git does not answer, the step writes no line, names the reason on standard error and exits 1.
+The step asks `git ls-files` and `git check-ignore`. Outside a git repository, it reads the root `.gitignore` and `.headwater/.gitignore` by hand. It expands no pattern there. So a negated pattern with a glob character counts as a line for the path, unless the text before that character rules it out. A machine with no git gets the same result there. Inside a repository where git does not answer, or is not installed, the step writes no line, names the reason on standard error and exits 1.
 
 `.headwater/cache/.gitignore` is a separate file. [`headwater check`](headwater-check.md#files) writes it, also in a tree where `init` never ran.
 

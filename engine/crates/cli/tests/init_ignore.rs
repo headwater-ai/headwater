@@ -456,6 +456,18 @@ fn outside_a_repository_the_file_is_written_and_read_by_hand() {
             false,
         ),
         ("hand-glob", ".gitignore", "!*.jsonl\n", false),
+        (
+            "hand-path-glob",
+            ".gitignore",
+            "!/.headwater/*.jsonl\n",
+            false,
+        ),
+        ("hand-name-glob", ".gitignore", "!capture-*\n", false),
+        ("hand-one", IGNORE, "!/capture-cos?.jsonl\n", false),
+        ("hand-class", IGNORE, "!/capture-[c]ost.jsonl\n", false),
+        ("hand-escape", IGNORE, "!/capture\\-cost.jsonl\n", false),
+        // A negated glob that starts as another name does cannot be the log.
+        ("hand-env", ".gitignore", ".env*\n!.env.*.example\n", true),
         ("hand-spaces", IGNORE, "/capture-cost.jsonl  \n", false),
         ("hand-comment", IGNORE, "#/capture-cost.jsonl\n", true),
         ("hand-other", ".gitignore", "/capture-cost.jsonl\n", true),
@@ -463,11 +475,42 @@ fn outside_a_repository_the_file_is_written_and_read_by_hand() {
     ] {
         let tree = Tree::at(&base, label, "");
         tree.write(at, line);
-        tree.ok(&["init"]);
+        let said = tree.ok(&["init"]);
+        // The reader expands no pattern, so it does not say that one matched.
+        let named = format!("{at} can already decide {LOG}");
+        assert_eq!(said.contains(&named), !owed, "{said}");
         // The comment tells a line of the step from the person's own.
         let written = tree.has_ignore_file() && tree.read(IGNORE).contains("# Written by");
         assert_eq!(written, owed, "`{}` in {at}", line.trim_end());
     }
+}
+
+/// A machine with no git: `init` binds outside every repository as before and
+/// writes the line, and inside one it says that git did not answer.
+#[test]
+fn a_machine_with_no_git_gets_the_line_outside_a_repository_alone() {
+    let Some(base) = outside_base() else {
+        return;
+    };
+    let init = |tree: &Tree| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_headwater"));
+        command.args(["init", "--root"]).arg(&tree.root);
+        command.env("PATH", tree.root.join("docs"));
+        fence(&mut command, &tree.top);
+        let output = command.output().expect("the program runs");
+        let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+        (output.status.code(), stderr)
+    };
+    let tree = Tree::at(&base, "no-git", "");
+    let (code, stderr) = init(&tree);
+    assert_eq!(code, Some(0), "{stderr}");
+    assert_eq!(tree.lines(), [LOG_LINE]);
+
+    let tree = Tree::repository("no-git-inside");
+    let (code, stderr) = init(&tree);
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(stderr.contains("git did not say"), "{stderr}");
+    assert!(!tree.has_ignore_file());
 }
 
 /// Where a repository is there and git refuses to read it, no line is written,
