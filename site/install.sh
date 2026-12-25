@@ -396,7 +396,7 @@ index_engines() {
         }
         function open(type) {
             value(type, "")
-            depth++
+            if (++depth > 64) refuse("it nests more than 64 objects and lists")
             kind[depth] = type
             key[depth] = ""
             object[depth] = ++objects
@@ -441,9 +441,27 @@ index_engines() {
         {
             text = $0
             if (NR == 1 && substr(text, 1, 3) == "\357\273\277") text = substr(text, 4)
-            gsub(/\r/, " ", text)
-            gsub(/[{}:,]|\[|\]/, " & ", text)
-            count = split(text, tokens, " ")
+            inside = 1
+            escaped = 0
+            # A piece at a time, because the time of `gsub` grows faster than
+            # its text in some awks. A word that a piece cuts goes on in the next.
+            word = ""
+            for (at = 1; at <= length(text); at += 4096) {
+                piece = word substr(text, at, 4096)
+                word = ""
+                if (at + 4096 <= length(text) && match(piece, /[-+.0-9A-Za-z]+$/)) {
+                    word = substr(piece, RSTART)
+                    piece = substr(piece, 1, RSTART - 1)
+                    if (length(word) > 4096) refuse("it holds a number of more than 4096 digits")
+                }
+                read(piece)
+            }
+            next
+        }
+        function read(piece,    count, i, token) {
+            gsub(/\r/, " ", piece)
+            gsub(/[{}:,]|\[|\]/, " & ", piece)
+            count = split(piece, tokens, " ")
             for (i = 1; i <= count; i++) {
                 token = tokens[i]
                 if (token == "{") open("object")
@@ -455,8 +473,6 @@ index_engines() {
                 else if (token ~ /^(true|false|null|-?(0|[1-9][0-9]*)([.][0-9]+)?([eE][-+]?[0-9]+)?)$/) value("word", token)
                 else not_json()
             }
-            inside = 1
-            escaped = 0
         }
         END {
             if (refused) exit

@@ -5407,6 +5407,17 @@ release_index 0.4.1 | sed 's/"format": 1,/"format": 1, "new": "\\q",/' >"$ih/rel
 refuses_index "  and so is an index with an escape that JSON does not have" "it is not JSON"
 release_index 0.4.1 | sed 's/"format": 1,/"format": 1, "new": [},/' >"$ih/releases-bad.json"
 refuses_index "  and so is an index whose brackets do not match" "it is not JSON"
+# Text outside a string is read 4096 characters at a time, so a word sits at
+# every place around that edge here.
+index_with 'd["new"] = [True] * 6000 + [-12.5e-3] * 6000; d["deep"] = 1
+for _ in range(63): d["deep"] = [d["deep"]]'
+same "  and an index with a long run of words, and one nested 64 deep, is read" \
+    "0|yes|0|$ih_index $ih_old $ih_old.sha256" "$(install_run Linux x86_64 | cut -d'|' -f1-4)"
+index_with 'd["deep"] = 1
+for _ in range(64): d["deep"] = [d["deep"]]'
+refuses_index "  and one nested 65 deep is refused, as the engine refuses it" "it nests more than 64"
+release_index 0.4.1 | sed "s/\"format\": 1,/\"format\": 1, \"new\": $(head -c 9000 /dev/zero | tr '\0' 1),/" >"$ih/releases-bad.json"
+refuses_index "  and one with a number of 9000 digits is refused, which keeps the reading linear" "a number of more than 4096 digits"
 index_with 'd = [d]'
 refuses_index "  and so is a JSON array" "it is not a JSON object"
 index_with 'del d["format"]'
