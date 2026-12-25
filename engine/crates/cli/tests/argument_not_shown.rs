@@ -95,6 +95,7 @@ fn an_address_that_is_read_as_a_path_is_refused_and_no_part_of_it_is_printed() {
         "h.test/a?sig=SEC",
         "https:/u:SEC@h.test/a",
         "u:SEC@h.test/a",
+        "u:SEC@h",
         " https://h.test/a?sig=SEC",
         "file/h.test/a?sig=SEC",
     ] {
@@ -116,6 +117,25 @@ fn an_address_that_is_read_as_a_path_is_refused_and_no_part_of_it_is_printed() {
         printed.len(),
         printed.join("\n")
     );
+    // `--to` does not move the refusal: it is decided before a version is read.
+    for verb in ["diff", "migrate"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_headwater"))
+            .current_dir(&*root)
+            .args(["taxonomy", verb, "https:/h.test/a?sig=SEC", "--to", ">=1"])
+            .arg("--root")
+            .arg(&*root)
+            .output()
+            .expect("the binary runs");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{verb} --to:\n{stderr}");
+        assert!(output.stdout.is_empty(), "{verb} --to printed an answer");
+        for part in ["SEC", "sig", "h.test"] {
+            assert!(
+                !stderr.contains(part),
+                "{verb} --to printed {part:?}:\n{stderr}"
+            );
+        }
+    }
 }
 
 /// `diff` and `migrate` take no location, so a well-formed `https://` address
