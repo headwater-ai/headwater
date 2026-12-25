@@ -111,7 +111,7 @@ A `Caveat` is a fact about one comparison that the run cannot settle. It is neve
 
 - `Front` is a front matter key that holds the value. A writer changes that value and nothing else.
 - `Placement` is a document whose shelf carries the kind. No byte of the document holds the kind, so the remedy is to move the file. The arm carries the shelf, so a report says why it writes nothing.
-- `Overlay` is one operation of the adopter's overlay that addresses the path of the step. The overlay file is outside the corpus root and in no census row, so `sites` reads the overlay beside the census.
+- `Overlay` is one operation of the adopter's overlay that addresses the path of the step. The overlay is a file, or a block of `.headwater/taxonomy.yml`. Each is outside the corpus root and in no census row, so `sites` reads the overlay beside the census.
 
 `transition` reads the two versions of the lock header and the artifact, and of two readable versions it accepts only one that is strictly greater. A version that does not parse is not its refusal. The range reader of the payload refuses the same string and names the file to edit. The lock digest does not cover the header, so this is the one place that holds the version pair. It is not a currency check. `taxonomy migrate` runs in a tree where the candidate already replaced the source of the lock, so `taxonomy resolve --check` would refuse every correct run.
 

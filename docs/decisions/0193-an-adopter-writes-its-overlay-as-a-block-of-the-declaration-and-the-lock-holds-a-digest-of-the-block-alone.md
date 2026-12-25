@@ -29,11 +29,11 @@ The same record refused to make the declaration a source of the lock. Each edit 
 
 ## Decision
 
-**`taxonomy.overlay` takes the path of a file, or a mapping.** The mapping is what an overlay file holds at its top level. The same meta-schema reads it, and it may hold whatever the file may, `namespace` included. A list stays refused, and the message names both forms.
+**`taxonomy.overlay` takes the path of a file, or a mapping.** The mapping is what an overlay file holds at its top level. The same meta-schema reads it, and it may hold whatever the file may, `namespace` included. HW-DR-0185 has a refusal of two namespaces name both files. With a block there is one file, so the message names the two keys in it. A list stays refused, and the message names both forms.
 
 **One key holds both forms, so a declaration cannot state the two.** The loader refuses a second `overlay` key as a duplicate. A `path` key in the block is refused, because it is not an overlay operation. Nothing states how a block and a file combine, because they never do.
 
-**The lock lists the block under `.headwater/taxonomy.yml`, and its digest is over the block alone.** An edit in the block with no resolve is a stale lock, as an edit of the file is. An edit of `corpus.exclude`, of the pin or of an `x-` key is silent, as HW-DR-0185 requires. A lock of a corpus with an overlay file does not change by one byte. The path is not ambiguous. The declaration as a whole can never be an overlay file, because its `corpus` key is no operation.
+**The lock lists the block under `.headwater/taxonomy.yml`, and its digest is over the block alone.** An edit in the block with no resolve is a stale lock, as an edit of the file is. An edit of `corpus.exclude`, of `taxonomy.location` or of an `x-` key is no stale lock, as HW-DR-0185 requires. A lock of a corpus with an overlay file does not change by one byte. The path is not ambiguous. The declaration as a whole can never be an overlay file, because its `corpus` key is no operation.
 
 **The digest is over a canonical text of the values, and not over a slice of the file.** The parser puts the end of a block at the next key or after a comment. So a slice changes with text that is not in the block. The canonical text holds each key, each value, the order, and whether a scalar is plain. It holds no comment, no indentation and no line ending. So a comment in the block is not an edit, where a comment in an overlay file is one.
 
