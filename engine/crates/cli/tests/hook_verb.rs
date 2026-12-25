@@ -769,7 +769,12 @@ fn a_layer_that_does_not_load_blocks_nothing_from_the_verb_and_the_verb_names_th
         for (why, layer_text) in LAYERS_THAT_DO_NOT_LOAD {
             std::fs::write(&layer, layer_text).expect("writes");
             for moment in ["intent", "read", "write", "touch", "review"] {
-                for copilot in [&[][..], &[("COPILOT_CLI", "1")][..]] {
+                // An empty variable is not the Copilot CLI.
+                for (copilot, is_copilot) in [
+                    (&[][..], false),
+                    (&[("COPILOT_CLI", "")][..], false),
+                    (&[("COPILOT_CLI", "1")][..], true),
+                ] {
                     let output = run_command(
                         root,
                         &format!("'{}' hook {moment}", shell(Path::new(binary()))),
@@ -780,7 +785,7 @@ fn a_layer_that_does_not_load_blocks_nothing_from_the_verb_and_the_verb_names_th
                     );
                     said(
                         &output,
-                        &said_of_a_layer_that_does_not_load(moment, !copilot.is_empty()),
+                        &said_of_a_layer_that_does_not_load(moment, is_copilot),
                         &format!("{moment}, {why}, {copilot:?}, {folder}"),
                     );
                 }
