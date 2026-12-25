@@ -2,8 +2,8 @@
 #
 # CI for `integrations/jetbrains`, #498's plugin. The client suite runs in the
 # `headwater` job of `ci.yml` against the engine that the `build` job builds, on
-a push to `main` and on a change that names a path of the JetBrains run set
-(`tools/ci/merge-gate.sh`). This workflow
+# a push to `main` and on a change that names a path of the JetBrains run set
+# (`tools/ci/merge-gate.sh`). This workflow
 # does the one thing that suite cannot: it compiles the glue classes against
 # the IntelliJ Platform and packages the plugin, so a glue class that calls an
 # API the platform does not have fails here and not on an adopter's machine.
