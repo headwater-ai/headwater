@@ -55,7 +55,7 @@ The global `--help` and `--version` flags are answered before this command runs.
 - A first or second word that is not a verb. `[not shown]` replaces the word.
 - An absent `--root`. A verb refuses it before it runs. A root that something is at is named in full, and so is an absent one that opens with `./`. These verbs do not refuse one, because they read no root or answer without it: `hook`, `help`, `completions`, `releases`, `json`, `derived` and `merge-driver`. None of them prints the root.
 
-The rule of this section does not reach an operand that the parser accepts. `explain`, `show`, `sweep report`, `probe grade`, `probe compare` and `gate --read-set` still name the value that they do not find. `route` prints its task. The options `--to` and `--expect` and the base of `change` also name their value. So does an option that the verb decides and not the parser: `--format` of `export`, `capture` and `sweep report`, and `--arm` of `probe plan`.
+The rule of this section does not reach an operand or an option value that the parser accepts and the verb then refuses. The verb prints that value, unless the page of the verb says that it does not. For example, `explain`, `import`, `sweep report`, `probe record`, `json field` and `gate --read-set` name what they do not find. `export --format` and `probe plan --arm` name a value that is not in their set. `route` prints its task.
 
 ## Exit status
 

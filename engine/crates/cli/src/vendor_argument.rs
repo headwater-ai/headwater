@@ -317,6 +317,8 @@ mod tests {
             "SEC@h/a",
             "SEC@h\\a",
             "SEC@h/a//b",
+            "x://SEC@h/a//b",
+            "@SEC@h/a",
             "x://SEC@h/a",
             "x://SEC@h",
             "x:///SEC@h/a",
@@ -525,6 +527,9 @@ mod tests {
         ] {
             assert_eq!(without_the_recipe(errors, assembly), text);
         }
+        // A `:` with no `@` after it is not a mark of an address.
+        let colon = "assembly `a:b` is not a directory";
+        assert_eq!(without_the_recipe(colon, Some("a:b")), colon);
         // A path that something is at is named in full.
         let path = "a `./x#SEC` b";
         assert_eq!(without_the_recipe(path, Some("./x#SEC")), path);

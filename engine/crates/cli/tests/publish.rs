@@ -515,8 +515,10 @@ fn a_recipe_name_of_the_shape_of_an_address_publishes_and_an_absent_one_is_not_p
         for part in ["SEC", "sig", "h.test", "nosuch"] {
             assert!(!stderr.contains(part), "{name} printed {part}: {stderr}");
         }
+        // The reason differs by host: Windows reads the `u:` of the last name
+        // as a drive, so there it is not one directory name.
         assert!(
-            stderr.contains("`[not shown]` is not a directory inside `contents.assemblies`"),
+            stderr.contains("`[not shown]` is not") && stderr.contains("`contents.assemblies`"),
             "{stderr}"
         );
     }

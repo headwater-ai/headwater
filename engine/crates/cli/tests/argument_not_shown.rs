@@ -288,6 +288,7 @@ fn no_argument_of_the_shape_of_an_address_is_printed_by_publish_the_parser_or_th
         "check --root {}",
         "taxonomy resolve --root {}",
         "mcp --root {}",
+        "init --root {}",
         "releases {} --index index.json",
         "releases a/b --index index.json --range {}",
     ];
