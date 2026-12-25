@@ -114,6 +114,12 @@ pub fn run(ask: &ReleasesArgs) -> Result<String, Refusal> {
     let (bytes, source) = match fetched(index)? {
         Some(read) => read,
         None => {
+            // A location is taken above, so this value is read as a path, and
+            // an address with a mistyped scheme is not printed (#2719).
+            let takes = "`--index` takes a path or an `https://` location";
+            if let Some(why) = crate::vendor_argument::not_shown(index.as_ref(), takes) {
+                return Err(Refusal::Fact(why));
+            }
             let bytes = std::fs::read(index).map_err(|error| {
                 Refusal::Fact(format!(
                     "the release index at `{index}` does not open: {error}"
