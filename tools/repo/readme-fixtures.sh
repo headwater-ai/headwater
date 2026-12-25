@@ -5401,12 +5401,13 @@ refuses_index "  and so is an index cut off before its last line" "it is not JSO
 refuses_index "  and so is an index with text after it" "it is not JSON"
 release_index 0.4.1 | sed 's/"format": 1,/"format": 1/' >"$ih/releases-bad.json"
 refuses_index "  and so is an index with a comma missing" "it is not JSON"
-release_index 0.4.1 | sed 's/"format": 1,/"format": 1, "new": wrong,/' >"$ih/releases-bad.json"
-refuses_index "  and so is an index with a word that is no JSON value" "it is not JSON"
-release_index 0.4.1 | sed 's/"format": 1,/"format": 1, "new": "\\q",/' >"$ih/releases-bad.json"
-refuses_index "  and so is an index with an escape that JSON does not have" "it is not JSON"
-release_index 0.4.1 | sed 's/"format": 1,/"format": 1, "new": [},/' >"$ih/releases-bad.json"
-refuses_index "  and so is an index whose brackets do not match" "it is not JSON"
+# Each text below stands where the value of an unknown member does.
+printf '%s\n' 'wrong' '1 wrong' '01' '"\q"' '"\q"more"' '"\u12"' '"a	b"' '[1}' '[},{]' '[1,]' '[1,,2]' '[,1]' ': 1' '[1 2]' '["a" "b"]' '{"a"}' '{1: 2}' '{"a": 1,}' '1, "b"' >"$ih/not-json"
+while IFS= read -r ih_bad; do
+    release_index 0.4.1 | IH_BAD="$ih_bad" python3 -c 'import os, sys
+print(sys.stdin.read().replace("\"format\": 1,", "\"format\": 1, \"new\": " + os.environ["IH_BAD"] + ","))' >"$ih/releases-bad.json"
+    refuses_index "  and so is an index with \`$ih_bad\` for a value" "it is not JSON"
+done <"$ih/not-json"
 # Text outside a string is read 4096 characters at a time, so a word sits at
 # every place around that edge here.
 index_with 'd["new"] = [True] * 6000 + [-12.5e-3] * 6000; d["deep"] = 1
@@ -5466,7 +5467,9 @@ reads_index "  and one with Windows line ends"
 index_with 'd["engine"] = [dict(reversed(list(x.items()))) for x in e]; d = dict(reversed(list(d.items())))'
 reads_index "  and one whose members are in another order, with targets before version"
 index_with 's = "\"version\": \"0.4.8\", {[ \\"; n = {"version": "0.4.8", s: [s, {}, [], -1.5e3, True, None]}
-d["new"] = n; e[-1]["note"] = s; e[-1]["new"] = [n]; t["new"] = n; t[musl]["new"] = {"sha256": s, "version": "0.4.8", "targets": n}'
+d["new"] = n; e[-1]["note"] = s; e[-1]["new"] = [n]; t["new"] = n; t[musl]["new"] = {"sha256": s, "version": "0.4.8", "targets": n}
+for name in ("other", "x\"version", "x\"targets"): e[-1][name] = {musl: {"sha256": "2" * 64}}
+e[-1]["y\"version"] = "0.4.8"; t[musl]["y\"sha256"] = "2" * 64'
 reads_index "  and one with a member it does not know at each level, a string with escaped quotes among them"
 index_with 'del e[1]["targets"][musl]' 0.4.1 0.4.11
 r=$(install_run Darwin arm64)
@@ -5474,8 +5477,8 @@ same "  and a release with no archive for this machine is passed over, though an
     "0|yes|0|$ih_index $ih_old $ih_old.sha256" "$(install_run Linux x86_64 | cut -d'|' -f1-4)"
 same "  and that other machine gets it" yes \
     "$(printf '%s' "$r" | grep -q 'so this installs v0.4.11' && echo yes || echo no)"
-index_with 'e[0]["version"] = " 0.4.8"; e[1]["version"] = "+0.4.8"; e[2]["version"] = "0.4.8/x"; e[3]["version"] = "0.4.8\n"' 0.4.11 0.4.11 0.4.11 0.4.11 0.4.1
-reads_index "  and a version that only the range reader takes is passed over by its form"
+index_with 'e[0]["version"] = " 0.4.8"; e[1]["version"] = "+0.4.8"; e[2]["version"] = "0.4.8/x"; e[3]["version"] = "0.4.8\n"; e[4]["version"] = "0.4.18446744073709551616"' 0.4.11 0.4.11 0.4.11 0.4.11 0.4.11 0.4.1
+reads_index "  and a version that is not three plain numbers, or that no range reads, is passed over"
 index_with 'del e[0]["targets"][musl]["sha256"]' 0.5.9 0.5.10 0.5.10 0.4.1
 reads_index "  and a bad digest or a second entry outside the range changes nothing"
 # The index says which release has an archive, so one that does not download is

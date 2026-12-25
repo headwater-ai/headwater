@@ -384,10 +384,7 @@ index_engines() {
             if (depth == 1 && key[1] == "format") format = type " " text
             if (depth == 1 && key[1] == "engine") stream = type
             if (key[1] != "engine") return
-            if (depth == 2) {
-                entries++
-                if (type != "object") misshapen = 1
-            }
+            if (depth == 2) entries++
             if (depth == 3 && key[3] == "version" && type == "string") version[entries] = "v" text
             if (depth == 3 && key[3] == "targets" && type == "object") targets[entries] = 1
             if (depth < 4 || key[3] != "targets" || key[4] != target) return
@@ -408,7 +405,8 @@ index_engines() {
             depth--
             want = depth ? "next" : "end"
         }
-        # A string ends. It is the name of a member or a value.
+        # A string ends. It is the name of a member or a value, and its text is
+        # empty when it holds an escape.
         function string(text) {
             if (want != "name" && want != "first name") {
                 value("string", text)
@@ -416,7 +414,7 @@ index_engines() {
             }
             if (!escaped && (object[depth], text) in stated) refuse("it states one member of an object twice")
             if (!escaped) stated[object[depth], text] = 1
-            key[depth] = escaped ? "" : text
+            key[depth] = text
             want = "colon"
         }
         BEGIN {
@@ -481,7 +479,7 @@ index_engines() {
             if (format != "word 1") refuse("it does not state format 1, the one format this script reads")
             if (stream != "list") refuse("it has no engine stream")
             for (i = 1; i <= entries; i++)
-                if (misshapen || !(i in version) || !(i in targets)) refuse("an engine entry has no version or no targets")
+                if (!(i in version) || !(i in targets)) refuse("an engine entry has no version or no targets")
             for (i = 1; i <= entries; i++) {
                 if (version[i] !~ /^v[0-9]+([.][0-9]+)?([.][0-9]+)?$/) continue
                 numbers = ""
@@ -489,11 +487,8 @@ index_engines() {
                 for (n = 1; n <= 3; n++) {
                     number = n <= parts ? "" part[n] : "0"
                     sub(/^0+/, "", number)
-                    if (length(number) > 20) break
                     numbers = numbers (n > 1 ? "." : "") (number == "" ? "0" : number)
                 }
-                # No range reads a number of more than 20 digits.
-                if (n <= 3) continue
                 line[i] = numbers
                 same[numbers]++
             }

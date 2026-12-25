@@ -343,6 +343,8 @@ same '  and a version that only the range reader takes is skipped by its form' '
     "$(latest_of "$(engine_index ' 0.6.0' +0.6.1 0.6.2/x 0.4.1)" --range '>=0.4')"
 same '  and with no range as well' 'v0.4.1' \
     "$(latest_of "$(engine_index ' 0.6.0' +0.6.1 '0.6.2\n' 0.4.1)")"
+same '  and a version with a number past 2^64, which no range reads, is passed over' 'v0.4.1' \
+    "$(latest_of "$(engine_index 0.6.18446744073709551616 0.4.1)")"
 
 # Shape 7 (#1756): the list order is not the version order. A patch release of
 # an older line, published after a newer line, sits first. The answer is the
@@ -404,6 +406,9 @@ untrusted '  and so is one whose second entry has no archive' 'twice' "$(engine_
 untrusted '  and so is a body that is not JSON' 'it is not JSON' '<html>not found</html>'
 untrusted '  and so is an empty body' 'it is not JSON' ''
 untrusted '  and so is an index cut off part way' 'it is not JSON' "$(engine_index 0.5.0 | head -n 2)"
+untrusted '  and so is one with a word that Python reads and JSON does not have' 'it is not JSON' \
+    "$(index_with 'd["new"] = float("nan")' 0.5.0)"
+untrusted '  and so is one nested deeper than the parser goes' 'it is not JSON' "$(head -c 200000 /dev/zero | tr '\0' '[')"
 untrusted '  and so is a JSON array' 'it is not a JSON object' '[]'
 untrusted '  and so is an index that states no format' 'it does not state format 1' "$(index_with 'del d["format"]' 0.5.0)"
 for ut_bad in 2 0 '"1"' True 1.0 None; do
