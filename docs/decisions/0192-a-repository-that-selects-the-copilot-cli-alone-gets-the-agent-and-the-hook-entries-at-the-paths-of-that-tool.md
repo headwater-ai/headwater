@@ -3,7 +3,7 @@ id: HW-DR-0192
 status: current
 status_since: 2026-12-24
 summary: "Under `harness: copilot-cli`, `init --harness` writes the agent to `.github/agents/headwater-maintainer.agent.md` and the hook entries to `.github/hooks/headwater.json`, and no file under `.claude/`. Every other repository keeps the paths of Claude Code."
-last_verified: 2026-12-24
+last_verified: 2026-12-25
 title: "A repository that selects the Copilot CLI alone gets the agent and the hook entries at the paths of that tool"
 provenance:
   warrant: asserted
@@ -16,6 +16,7 @@ relations:
     - HW-DR-0077
   traces_to:
     - engine/crates/cli/tests/init_harness_for.rs
+    - engine/crates/cli/tests/hook_verb.rs
 ---
 
 # A repository that selects the Copilot CLI alone gets the agent and the hook entries at the paths of that tool
@@ -40,7 +41,7 @@ Two paths can hold the hook entries of the Copilot CLI: `.github/hooks/headwater
 
 **The agent goes to `.github/agents/headwater-maintainer.agent.md`.** It holds the bytes, the record line and the digest of the file that another repository gets at `.claude/agents/headwater-maintainer.md`. One text has two places, and one repository never gets both from the step.
 
-**The hook entries go to `.github/hooks/headwater.json`.** The file is one JSON object: `"version": 1`, and then `hooks`, which holds the seven entries under the event names of Claude Code. Each `command` is the command of the settings file, byte for byte. That is the form that the adopter measured. The step merges into this file as it merges into the settings file, so an entry of the adopter stays.
+**The hook entries go to `.github/hooks/headwater.json`.** The file is one JSON object: `"version": 1`, and then `hooks`, which holds the seven entries under the event names of Claude Code. Each `command` was the command of the settings file, byte for byte, until the amendment of 2026-12-25 below. That is the form that the adopter measured. The step merges into this file as it merges into the settings file, so an entry of the adopter stays.
 
 **Every other repository keeps the ruling of 2026-12-17.** With no `harness` line, with `claude-code` and with `codex`, the step writes the paths that it wrote before. A repository that uses Claude Code and the Copilot CLI selects `claude-code`, and the Copilot CLI reads those files under `.claude/`.
 
@@ -52,11 +53,15 @@ A team that uses the Copilot CLI alone holds no folder with the name of another 
 
 A `copilot-cli` repository runs `headwater init --harness` one time after the upgrade. The step writes the two files under `.github/`. It removes the two copies under `.claude/`. `init --harness --check` fails until then, because it reads the new paths.
 
-Three things do not move with this record, and the interface contract states each one:
+One thing does not move with this record, and the interface contract states it: `.mcp.json` stays at the root under every selection. The amendment of 2026-12-25 below moved the two other things that this list held.
 
-- `.mcp.json` stays at the root under every selection.
-- A hook command still names `.claude/hooks/lib.local.sh` as the place of the file that extends the hooks. A `copilot-cli` repository that keeps such a file keeps that one folder.
-- An entry of the agent plugin ends where `.claude/settings.json` calls the same moment. It does not read `.github/hooks/headwater.json`. So a `copilot-cli` repository that commits the set and also enables the plugin runs each moment two times.
+**Amended 2026-12-25: the file that extends the hooks moves too, and the plugin reads the hook file.** [#2692](https://github.com/headwater-ai/headwater/issues/2692) asked for both, and the build of that issue made three choices that no owner ruling states. Each one has its reason here.
+
+1. **The place is `.github/hooks/lib.local.sh`.** It is the directory of the file that holds the entries, so the line "define hw_engine in lib.local.sh beside these hooks" is true as written. The Copilot CLI reads `.github/hooks/*.json`. One session of Copilot CLI 1.0.129 on 2026-12-25 ran the entries with a `lib.local.sh` in that directory. The tool printed no warning about the file.
+2. **Each selection has one place, and there is no second one to fall back to.** Under `copilot-cli`, the entry and the verb read `.github/hooks/lib.local.sh` and never `.claude/hooks/lib.local.sh`. A second place would keep a `.claude` path in each command of the hook file. So each `command` of the hook file now differs from the command of the settings file in two places. One is the directory. The other is `HEADWATER_HOOK_FOR=copilot-cli` on the call of the verb, which tells the verb the directory that the entry read. A `copilot-cli` repository that keeps the file under `.claude/hooks/` must move it. The step and the check each print one line while that file is there, and the step never moves it.
+3. **An entry of the plugin reads `.github/hooks/headwater.json` only where `COPILOT_CLI` has a value.** Claude Code does not read that file. A person can open a `copilot-cli` repository in Claude Code with the plugin enabled, and the hooks of the plugin must run there. Under the Copilot CLI, the entry ends where the hook file calls the same moment, so each moment runs one time.
+
+No release held the hook file before this amendment. So no released command of the hook file names `.claude/hooks`, and the step replaces the commands that a build between the two changes wrote.
 
 The Codex configuration that HW-OBL-0232 owes meets the same rule. A file of one tool goes to the path that this tool documents as its own. A repository with no selection is the exception that the ruling of 2026-12-17 keeps.
 
