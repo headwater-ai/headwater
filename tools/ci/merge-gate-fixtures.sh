@@ -432,6 +432,7 @@ integrations/jetbrains/.x false true
 engine/crates/query/src/mcp.rs false true
 engine/crates/query/src/a/b.rs false true
 engine/crates/api/src/lib.rs false true
+engine/crates/api/src/live.rs false true
 integrations/jetbrainsx/a false false
 integrations/jetbrains.md false false
 integrations/JetBrains/a false false
