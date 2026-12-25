@@ -13,8 +13,10 @@ provenance:
   evidence_basis: evidenced
 relations:
   governs:
-    - tools/site/release-index.py
-    - tools/site/release-index-fixtures.sh
+    - to: tools/site/release-index.py
+      verified_revision: sha256:5a62c73bedec67c5aeb70d208e4f9a9f6289a219b04f821aaa00d3ea84ba1890
+    - to: tools/site/release-index-fixtures.sh
+      verified_revision: sha256:3c839f36ae2ffba30a1e801082a9dfc45ff29e643fea5928e693663f0f972a4a
   constrains:
     - HW-DR-0075
   traces_to:

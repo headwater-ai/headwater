@@ -23,13 +23,13 @@ relations:
     - to: tools/site/refresh-figures.sh
       verified_revision: sha256:7408acc04eb80e92801ee2037319fd873f65522cb8b6d5a7c0f0a1a206a388c7
     - to: tools/site/deploy-site.sh
-      verified_revision: sha256:047119caad486cd1f94a5f0ba25a0768a2fea1f4e223a32c83bc029f06c6b111
+      verified_revision: sha256:5b2a49a1082dfd1662ec072fa36418ee705e3a7fc52fd59adea9b4a71259c040
     - to: tools/site/check-site-figures.sh
       verified_revision: sha256:52ae77f1c1c66f68649935759cb305401f8608cf1b9320b4f69aac207ae88974
     - to: tools/site/figures-fixtures.sh
-      verified_revision: sha256:17601803a83d702cfd5334ac29bb651a4f3064f8ff61d86cfe1a0283f2c35705
+      verified_revision: sha256:3bb6e2c353ed5263a7c7377feeb483476f2d2ef01c301f93bec8080ec6264e28
     - to: .github/workflows/deploy-site.yml
-      verified_revision: sha256:c950d1a2863a05d888d81c7ea6bfac412b3cf2c341585825dcf4db19ff52f5a9
+      verified_revision: sha256:cf905f85dc428b7f9382c86d8af05d7f6c650831a3581c8213fb3f8746eac5e9
 ---
 
 # 97 — A figure on a hand-built page is measured when the site is published, and the committed page carries none
