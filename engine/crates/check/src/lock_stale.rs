@@ -291,14 +291,15 @@ impl Stale {
         }
         // The read set keeps the raw digest, as every other read-set input
         // does, so a gate still sees a change of line endings.
-        // An overlay block is a part of the declaration, which is there already
-        // under its own digest, and a gate compares digests of files.
-        for source in self.sources.iter().filter(|it| it.path != CONSUMER) {
+        for source in &self.sources {
             out.push(Input::new(
                 source.path.clone(),
                 source.raw.as_deref().or(source.computed.as_deref()),
             ));
         }
+        // A gate compares digests of files. An overlay block has the path of the
+        // declaration, which was pushed first, so the stable sort and this
+        // dedup keep the digest of the file and drop the digest of the block.
         out.sort_by(|a, b| a.path.cmp(&b.path));
         out.dedup_by(|a, b| a.path == b.path);
         out
@@ -517,6 +518,19 @@ mod tests {
             .iter()
             .any(|input| input.path == ".headwater/overlay.yml"
                 && input.digest.as_deref() == Some("sha256:raw")));
+    }
+
+    /// A gate compares digests of files, so the digest of an overlay block is no
+    /// input, and the declaration is one input under its own (#2731).
+    #[test]
+    fn an_overlay_block_is_no_input_beside_its_declaration() {
+        let block = source(CONSUMER, "sha256:block", Some("sha256:block"));
+        let inputs = stale(vec![block], None, false).inputs();
+        let read: Vec<_> = inputs
+            .iter()
+            .map(|input| (input.path.as_str(), input.digest.as_deref()))
+            .collect();
+        assert_eq!(read, [(CONSUMER, Some("sha256:decl"))]);
     }
 
     #[test]

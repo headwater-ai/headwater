@@ -451,6 +451,17 @@ fn diff_and_conformance_read_the_block_and_not_the_declaration() {
         text.contains("lock.current gap") && text.contains("1 source moved"),
         "{text}"
     );
+
+    // An overlay file keeps what it had: CRLF line ends alone move no source.
+    let corpus = self::corpus("readers-file", &path());
+    corpus.write(OVERLAY, OPERATIONS);
+    corpus.passes(&["taxonomy", "resolve"]);
+    corpus.write(OVERLAY, &OPERATIONS.replace('\n', "\r\n"));
+    let text = diff(&corpus);
+    assert!(text.contains("resolved to the same text"), "{text}");
+    assert!(!text.contains("whose sources have moved"), "{text}");
+    let text = conformance(&corpus);
+    assert!(text.contains("lock.current met"), "{text}");
 }
 
 /// A gate compares the digest of a file, so the read set holds the declaration
