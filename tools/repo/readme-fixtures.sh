@@ -130,12 +130,14 @@
 # Three claims on that page have no authority inside this tree, and no case
 # below pretends otherwise.
 #
-#   The Status blockquote NAMES the open milestones. Case group 5 refuses a
-#   COUNT of them, because a count is what went stale once and a count has no
-#   in-tree source to be checked against. A milestone that closes with no edit
-#   to this page leaves the names wrong and this suite silent. The authority
-#   for that is the GitHub API, and a gate here does not open a socket — the
-#   same posture `headwater probe` takes. Two shapes that went stale on
+#   The Status blockquote names NO open milestone since #2620: it links the
+#   milestones page of the repository, so a milestone that closes leaves no
+#   name wrong on this page. Case group 5 still refuses a COUNT of them,
+#   because a count is what went stale once and a count has no in-tree source
+#   to be checked against. What the suite cannot hold is the link: whether the
+#   milestones page answers, and what it lists. The authority for that is the
+#   GitHub API, and a gate here does not open a socket — the same posture
+#   `headwater probe` takes. Two shapes that went stale on
 #   2026-09-30 do have an in-tree authority, and case group 5 holds both on
 #   the README and on the three public pages under `site/` (the home page,
 #   `proof/` and `compare/`), the one place this suite reads beyond the README:
@@ -4973,6 +4975,32 @@ site_panel_of "$scratch/site/home-url.html" >"$scratch/site/home-url.md"
 apt_planted "  a front page that fetches another script is refused" "$scratch/site/home.md" "$scratch/site/home-url.md" \
     "the panel runs \`curl -fsSL https://headwater.tools/install.bash | sh\`, and the install line is \`$install_line\`" \
     "$(oneliner_judge "$scratch/site/home-url.md")"
+# The README's `## Install` opens with the same line since the owner's ruling
+# of 2026-12-24 on #2620. It is read through the `installer` route of the
+# extractor, the route `install-routes.yml` runs, and it is held to the one
+# string above, so the README and the two site pages cannot name two scripts.
+# readme_line_of README — the fence the `installer` route reads, as a panel.
+readme_line_of() {
+    echo '```'
+    sh "$root/tools/repo/readme-install-block.sh" "$1" installer 2>/dev/null
+    echo '```'
+}
+readme_line_of "$readme" >"$scratch/site/readme-line.md"
+same "  and the README's install section opens with the same line" ok \
+    "$(oneliner_judge "$scratch/site/readme-line.md")"
+same "  and that fence is the first fence of the README's install section" \
+    "$install_line" \
+    "$(awk '/^## / { s = ($0 == "## Install"); next } !s { next } /^[ \t]*```/ { if (f) exit; f = 1; next } f' "$readme" | tr '\n' ';' | sed 's/;$//')"
+sed 's|headwater.tools/install.sh|headwater.tools/install.bash|' "$readme" >"$scratch/site/readme-url.md"
+readme_line_of "$scratch/site/readme-url.md" >"$scratch/site/readme-url-line.md"
+apt_planted "  a README that fetches another script is refused" "$scratch/site/readme-line.md" "$scratch/site/readme-url-line.md" \
+    "the panel runs \`curl -fsSL https://headwater.tools/install.bash | sh\`, and the install line is \`$install_line\`" \
+    "$(oneliner_judge "$scratch/site/readme-url-line.md")"
+awk '{ print } /^curl -fsSL https:\/\/headwater\.tools\/install\.sh \| sh$/ { print "headwater --version" }' "$readme" >"$scratch/site/readme-two.md"
+readme_line_of "$scratch/site/readme-two.md" >"$scratch/site/readme-two-line.md"
+apt_planted "  a README whose one-line fence has a second line is refused" "$scratch/site/readme-line.md" "$scratch/site/readme-two-line.md" \
+    "the panel runs \`curl -fsSL https://headwater.tools/install.sh | sh;headwater --version\`, and the install line is \`$install_line\`" \
+    "$(oneliner_judge "$scratch/site/readme-two-line.md")"
 
 # 11g. The script installs the release the page installs. Step 9 of the
 #      release guide moves its default tag with the README's, and this is
@@ -5896,7 +5924,9 @@ echo "every install route the page documents runs on a schedule, and a failure o
 #     and `x86_64-apple-darwin`) and the Debian 11 file
 #     (`apt-get install ./headwater_<version>_...deb`). Each is a route of
 #     `tools/repo/readme-install-block.sh`, and a job calls the extractor for
-#     it, or calls `readme-apt.yml` for the APT fence.
+#     it, or calls `readme-apt.yml` for the APT fence. Since #2620 the first
+#     fence of the section is the one line that pipes the install script of
+#     the site into `sh`, and it is the `installer` route, the tenth.
 #   - a failure that opens nothing: the report job needs every route job, hands
 #     the script each one's result, runs on `failure()` and may write issues,
 #     and no job can pass when its route fails.
@@ -6175,9 +6205,37 @@ same "every install route of the page is a job of install-routes.yml, and a fail
     "$(install_routes_judge "$readme" "$routes_job" "$routes_extractor" | routes_joined)"
 routes_count=$(install_routes_needed "$readme" "$routes_extractor" | grep -vc '^unmatched ')
 more_than "  the page documents more than four install routes" 4 "$routes_count"
-same "  the routes the page documents are the nine the extractor reads" \
-    "apt archive archive-linux-arm archive-macos archive-macos-intel cargo deb-file source windows" \
+same "  the routes the page documents are the ten the extractor reads" \
+    "apt archive archive-linux-arm archive-macos archive-macos-intel cargo deb-file installer source windows" \
     "$(install_routes_needed "$readme" "$routes_extractor" | sort | tr '\n' ' ' | sed 's/ $//')"
+
+# 14a, the one-line installer (#2620). The tenth route is the first fence of
+# the section. Its job is deleted here, and then its fence is given a paragraph
+# that no route reads, so each half of the pair is seen to be read.
+if [ -f "$routes_job" ]; then
+    awk '/^  installer:[ \t]*$/ { skip = 1; next } skip && /^  [A-Za-z0-9_-]+:[ \t]*$/ { skip = 0 } !skip' \
+        "$routes_job" >"$scratch/routes/no-installer.yml"
+else
+    : >"$scratch/routes/no-installer.yml"
+fi
+apt_planted "  a workflow with the installer job deleted is red, and names the installer route" \
+    "$routes_job" "$scratch/routes/no-installer.yml" \
+    "the page's installer route is run by no job of no-installer.yml" \
+    "$(install_routes_judge "$readme" "$scratch/routes/no-installer.yml" "$routes_extractor" | routes_joined)"
+sed 's/^\*\*One line installs the binary/**A script installs the binary/' "$readme" >"$scratch/routes/installer-renamed.md"
+apt_planted "  a page whose one-line fence stands under a paragraph that no route reads is red, and names it" \
+    "$readme" "$scratch/routes/installer-renamed.md" \
+    "the page's paragraph \`**A script installs the binary on Linux and macOS, on x86_64 and ARM.**\` has a fence of commands, and no route of readme-install-block.sh reads it" \
+    "$(install_routes_judge "$scratch/routes/installer-renamed.md" "$routes_job" "$routes_extractor" | routes_joined)"
+# The job runs the line with HOME set to a directory it has just made, and it
+# compares the version with the release route, because the line names no tag.
+same "  the installer job sets an empty home before it runs the line, and reads the release route" \
+    "home line release" \
+    "$(install_routes_block "$routes_job" installer | awk '
+        /readme-install-block\.sh README\.md release\)/ { r = "release" }
+        /^ *export HOME="\$RUNNER_TEMP\/home"$/ { h = "home" }
+        /^ *sh -e "\$route"$/ { if (h != "") l = "line" }
+        END { print h, l, r }')"
 
 # 14b. THE DECISIVE CASE. A copy of the workflow with the cargo job deleted.
 if [ -f "$routes_job" ]; then
@@ -6474,6 +6532,23 @@ routes_refused() {
 grep -v '^\*\*Download the binary' "$readme" >"$scratch/routes/no-archive.md"
 routes_refused "  the archive route on a page with no archive paragraph prints nothing and exits 1" \
     "$scratch/routes/no-archive.md" archive
+# The installer route (#2620): one line, the first fence of the section. The
+# release route still reads the archive fence, because the line names no tag.
+same "  the installer route prints the one line of the page's first install fence" \
+    "1|$install_line" \
+    "$(sh "$routes_extractor" "$readme" installer 2>/dev/null | awk '{ l = $0 } END { print NR "|" l }')"
+same "  --routes prints the installer route and its opening words" \
+    "installer **One line installs the binary" \
+    "$(sh "$routes_extractor" --routes | grep '^installer ')"
+grep -v '^\*\*One line installs the binary' "$readme" >"$scratch/routes/no-installer.md"
+routes_refused "  the installer route on a page with no one-line paragraph prints nothing and exits 1" \
+    "$scratch/routes/no-installer.md" installer
+same "  and the release route on that page still names the release of the archive fence" \
+    "$routes_release" "$(sh "$routes_extractor" "$scratch/routes/no-installer.md" release 2>/dev/null)"
+awk '/^\*\*One line installs the binary/ { print; skip = 1; next } skip && /^```/ { n++; if (n == 2) skip = 0; next } !skip' \
+    "$readme" >"$scratch/routes/no-installer-fence.md"
+routes_refused "  the installer route on a page whose one-line fence is gone prints nothing, not the archive fence, and exits 1" \
+    "$scratch/routes/no-installer-fence.md" installer
 sed 's/put `aarch64-apple-darwin` where the block says/use `aarch64-apple-darwin` in place of/' "$readme" >"$scratch/routes/no-subst.md"
 routes_refused "  the macOS route on a page that states no substitution prints nothing and exits 1" \
     "$scratch/routes/no-subst.md" archive-macos
@@ -7177,6 +7252,128 @@ grep -v '^- Two actions gained' "$counts_eval" >"$scratch/order/evaluation-none.
 same "  a count that neither the Status nor the evaluation states is red, not equal" \
     "gained: Status says \`\`, and the summary of the evaluation says \`\`" \
     "$(status_counts_judge "$scratch/order/counts-none.md" "$scratch/order/evaluation-none.md")"
+
+# The five mutants that the last verify of PR #2670 left alive (#2620). Each
+# case below is red on one of them, and the comment above it names the mutant.
+
+# 1. `'Install'` changed to `'License'` in the error message of an action. The
+#    page has a `## License` heading, so `named_section_judge` passes it. The
+#    message sends an adopter to the install section, so the name is held.
+# named_sections FILE — each section of the README that FILE names, one to a
+# line, in the three shapes that named_section_judge reads.
+named_sections() {
+    sed -e 's|</*em>|*|g' -e "s/README\.md's '\([^']*\)'/the README's *\1* section/g" "$1" | grep -o "the README's \*[^*]*\* section" | sed -e "s/^the README's \*//" -e 's/\* section$//' | sort -u
+}
+same "  the error message of the headwater-upkeep action names the Install section and no other" \
+    "Install" "$(named_sections "$named_upkeep")"
+same "  the error message of the headwater-check action names the Install section and no other" \
+    "Install" "$(named_sections "$named_action")"
+sed "s/README\.md's 'Install'/README.md's 'License'/" "$named_upkeep" >"$scratch/order/upkeep-license.yml"
+apt_planted "  an upkeep action whose message names License is read as License, which the page has and the message does not mean" \
+    "$named_upkeep" "$scratch/order/upkeep-license.yml" \
+    "License|" "$(named_sections "$scratch/order/upkeep-license.yml")|$(named_section_judge "$scratch/order/upkeep-license.yml" "$readme")"
+
+# 2. The `<pre` pattern of order_judge anchored at column one.
+same "  an indented <pre> block above the problem is red" \
+    "$order_problem: a \`<pre>\` block$order_above" "$(order_plant indented-pre '  <pre>' '  headwater check' '  </pre>')"
+
+# 3. The `s && /^## / { exit }` of status_counts_judge removed, so that a
+#    bullet of a later section is read as a bullet of the Summary.
+{
+    grep -v '^- Two actions gained' "$counts_eval"
+    printf '%s\n' '' '## A later section' '' '- Two actions gained: move a document, +2.1 points, and add a document, +1.0 points.'
+} >"$scratch/order/evaluation-later.md"
+apt_planted "  a gained bullet below the Summary section is not the Summary's" \
+    "$counts_eval" "$scratch/order/evaluation-later.md" \
+    "gained: Status says \`two\`, and the summary of the evaluation says \`\`" \
+    "$(status_counts_judge "$readme" "$scratch/order/evaluation-later.md")"
+
+# 4. "about twenty minutes" on the Start here line. The tutorial states the
+#    time once, in the list under *Before you start*, and the two are compared
+#    without case.
+#
+# minutes_judge README TUTORIAL — nothing when the two state one time.
+minutes_judge() {
+    _readme_minutes=$(grep '^\*\*Start here: ' "$1" | grep -oiE 'about [a-z]+ minutes' | head -n 1 | tr 'A-Z' 'a-z')
+    _tutorial_minutes=$(grep -iE '^- about [a-z]+ minutes' "$2" | grep -oiE 'about [a-z]+ minutes' | head -n 1 | tr 'A-Z' 'a-z')
+    [ -n "$_readme_minutes" ] && [ "$_readme_minutes" = "$_tutorial_minutes" ] ||
+        echo "the Start here line says \`$_readme_minutes\`, and the tutorial says \`$_tutorial_minutes\`"
+}
+same "  the Start here line and the tutorial state one time" "" "$(minutes_judge "$readme" "$named_doc")"
+sed 's/^\(\*\*Start here: .*\)about twenty minutes/\1about five minutes/' "$readme" >"$scratch/order/five-minutes.md"
+apt_planted "  a Start here line that says about five minutes is red" \
+    "$readme" "$scratch/order/five-minutes.md" \
+    "the Start here line says \`about five minutes\`, and the tutorial says \`about twenty minutes\`" \
+    "$(minutes_judge "$scratch/order/five-minutes.md" "$named_doc")"
+sed 's/^\(\*\*Start here: .*\)about twenty minutes/\1About Twenty minutes/' "$readme" >"$scratch/order/capital-minutes.md"
+apt_planted "  a Start here line that states the same time with capitals is equal" \
+    "$readme" "$scratch/order/capital-minutes.md" \
+    "" "$(minutes_judge "$scratch/order/capital-minutes.md" "$named_doc")"
+sed 's/^- About twenty minutes\.$/- About forty minutes./' "$named_doc" >"$scratch/order/forty-minutes.md"
+apt_planted "  a tutorial that says about forty minutes is red" \
+    "$named_doc" "$scratch/order/forty-minutes.md" \
+    "the Start here line says \`about twenty minutes\`, and the tutorial says \`about forty minutes\`" \
+    "$(minutes_judge "$readme" "$scratch/order/forty-minutes.md")"
+sed 's/^\(\*\*Start here: .*\) and about twenty minutes/\1/' "$readme" >"$scratch/order/no-minutes.md"
+grep -v '^- About twenty minutes\.$' "$named_doc" >"$scratch/order/no-minutes-tutorial.md"
+same "  a page and a tutorial that both state no time are red, not equal" \
+    "the Start here line says \`\`, and the tutorial says \`\`" \
+    "$(minutes_judge "$scratch/order/no-minutes.md" "$scratch/order/no-minutes-tutorial.md")"
+
+# 5. "both of them changes to code" in Status. The Summary of the evaluation
+#    names each action that gained, in its "gained" bullet. Two actions of the
+#    eleven change code: `change governed code` and `refactor across files`, and
+#    the evaluation calls them the code rows. So Status may say "changes to
+#    code" only while every action of that bullet is one of the two.
+#
+# gained_actions EVALUATION — each action the "gained" bullet of the Summary
+# names, one to a line, with its points removed.
+gained_actions() {
+    awk '/^## Summary[ \t]*$/ { s = 1; next } s && /^## / { exit } s' "$1" |
+        grep -iE '^- [a-z]+ actions? gained: ' | head -n 1 |
+        sed -e 's/^[^:]*: //' -e 's/\.[ \t]*$//' -e 's/, [+-][0-9.]* points//g' -e 's/, and /|/g' -e 's/ and /|/g' -e 's/, /|/g' |
+        tr '|' '\n' | grep .
+}
+
+# gained_kind_judge README EVALUATION — nothing when Status says that the kinds
+# that gained are changes to code and every action that gained is a code row.
+gained_kind_judge() {
+    _kind=$(status_lines "$1" | sed -n 's/.*helped on [a-z]* kinds, both of them changes to \([a-z]*\)\..*/\1/p' | head -n 1)
+    _gained=$(gained_actions "$2")
+    if [ -z "$_gained" ]; then
+        echo "the summary of the evaluation names no action that gained"
+        return
+    fi
+    if [ "$_kind" != code ]; then
+        echo "Status says the kinds that gained are changes to \`$_kind\`, and the judge knows the code rows alone"
+        return
+    fi
+    printf '%s\n' "$_gained" | grep -vxF -e 'change governed code' -e 'refactor across files' | while IFS= read -r _action; do
+        echo "Status says the kinds that gained are changes to code, and the summary of the evaluation says \`$_action\` gained, which is not a code row"
+    done
+}
+same "  the gained bullet of the evaluation names two actions" \
+    "refactor across files|change governed code" "$(gained_actions "$counts_eval" | routes_joined)"
+same "  Status calls the kinds that gained changes to code, and each action that gained is a code row" \
+    "" "$(gained_kind_judge "$readme" "$counts_eval")"
+sed '/^> /s/both of them changes to code\./both of them changes to prose./' "$readme" >"$scratch/order/prose.md"
+apt_planted "  a Status that calls them changes to prose is red" \
+    "$readme" "$scratch/order/prose.md" \
+    "Status says the kinds that gained are changes to \`prose\`, and the judge knows the code rows alone" \
+    "$(gained_kind_judge "$scratch/order/prose.md" "$counts_eval")"
+sed 's/^- Two actions gained: refactor across files,/- Two actions gained: move a document,/' "$counts_eval" >"$scratch/order/evaluation-moved.md"
+apt_planted "  an evaluation whose gained bullet names another action is red, and names it" \
+    "$counts_eval" "$scratch/order/evaluation-moved.md" \
+    "Status says the kinds that gained are changes to code, and the summary of the evaluation says \`move a document\` gained, which is not a code row" \
+    "$(gained_kind_judge "$readme" "$scratch/order/evaluation-moved.md")"
+sed '/^> /s/both of them changes to code\./both of them in code./' "$readme" >"$scratch/order/kind-none.md"
+apt_planted "  a Status that no longer says what the kinds are changes to is red" \
+    "$readme" "$scratch/order/kind-none.md" \
+    "Status says the kinds that gained are changes to \`\`, and the judge knows the code rows alone" \
+    "$(gained_kind_judge "$scratch/order/kind-none.md" "$counts_eval")"
+same "  an evaluation whose gained bullet stands below the Summary is red" \
+    "the summary of the evaluation names no action that gained" \
+    "$(gained_kind_judge "$readme" "$scratch/order/evaluation-later.md")"
 
 echo
 echo "$passed passed, $failed failed"

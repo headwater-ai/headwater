@@ -13,6 +13,8 @@
 # The routes, each the first fence after the paragraph whose opening words are
 # given, unless the line says otherwise:
 #
+#   installer      `**One line installs the binary`, the one line that pipes
+#                  the install script of the site into `sh` (#2620)
 #   archive        `**Download the binary`
 #   archive-macos  the archive fence, with the substitution the archive
 #                  paragraph states for it: "put `aarch64-apple-darwin` where
@@ -47,6 +49,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 
 routes() {
     printf '%s\n' \
+        'installer **One line installs the binary' \
         'archive **Download the binary' \
         'windows **On Windows, download the zip with PowerShell' \
         'apt **Install it with apt' \
@@ -138,7 +141,7 @@ substituted() {
 }
 
 case $route in
-    archive | cargo | source | windows)
+    installer | archive | cargo | source | windows)
         block=$(fence "$(opener_of "$route")")
         nonempty "$block" || refuse "no fence with commands after the paragraph that opens \`$(opener_of "$route")\`"
         printf '%s\n' "$block"
@@ -173,7 +176,7 @@ case $route in
         printf '%s\n' "$dir"
         ;;
     *)
-        echo "readme-install-block: no route \`$route\`; the routes are archive, archive-macos, archive-linux-arm, archive-macos-intel, windows, apt, deb-file, cargo, source and release" >&2
+        echo "readme-install-block: no route \`$route\`; the routes are installer, archive, archive-macos, archive-linux-arm, archive-macos-intel, windows, apt, deb-file, cargo, source and release" >&2
         exit 2
         ;;
 esac

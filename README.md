@@ -28,6 +28,12 @@ Headwater's premise: **make the structure of the corpus a machine-readable contr
 
 ## Install
 
+**One line installs the binary on Linux and macOS, on x86_64 and ARM.** [The script](https://headwater.tools/install.sh) downloads the release archive for your machine and unpacks the binary into `~/.local/bin`. It checks the archive against the checksum published beside it when `sha256sum` or `shasum` is present. It never asks for root. To read the script before you run it, open that link. [The install page](https://headwater.tools/install/) has the routes for Windows, apt and cargo, and for a build from source. The steps below do the same download by hand, so that you can check the archive yourself.
+
+```
+curl -fsSL https://headwater.tools/install.sh | sh
+```
+
 **Download the binary. You need no Rust toolchain.** The release carries a static Linux archive for x86_64 and for ARM, a macOS archive for Apple silicon and for Intel, and a Windows zip. The block below installs `v0.18.0` on Linux x86_64 into `~/.local/bin`. On ARM Linux, put `aarch64-unknown-linux-musl` where the block says `x86_64-unknown-linux-musl`. On macOS on Apple silicon, put `aarch64-apple-darwin` where the block says `x86_64-unknown-linux-musl`. On macOS on Intel, put `x86_64-apple-darwin` where the block says `x86_64-unknown-linux-musl`. On Windows, use the PowerShell block below.
 
 ```
