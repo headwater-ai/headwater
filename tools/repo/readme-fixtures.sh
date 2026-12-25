@@ -5519,6 +5519,8 @@ release_index 0.4.1 | sed 's|"format": 1,|"format": 1, "a\\/": 1, "a/": 1,|' >"$
 refuses_index "  and so is one whose name ends in a slash, written in two ways" "it states one member of an object twice"
 release_index 0.4.1 | sed 's/"format": 1,/"format": 1, "a\\u0022": 1, "a": 1, "a\\\\u0022": 1, "a\\u005cu0022b": 1,/' >"$ih/releases-bad.json"
 reads_index "  and names that differ by an escaped quote are different names"
+release_index 0.4.1 | sed 's/"format": 1,/"a\\"b": 1, "": 1, "c\\"d": 1, "format": 1,/' >"$ih/releases-bad.json"
+reads_index "  and so are the empty name and two that hold a quote, before every member that is read"
 # A version of four numbers has no form that a tag has, so it is not a second
 # entry of the version that its first three numbers make.
 index_with 'e[1]["version"] = "0.4.1.5"' 0.4.1 0.4.11
