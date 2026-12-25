@@ -786,6 +786,19 @@ fn a_layer_that_does_not_load_blocks_nothing_from_the_verb_and_the_verb_names_th
                 }
             }
         }
+        // A file that ends with 0 is an off switch, and the verb is silent too.
+        std::fs::write(&layer, "exit 0\n").expect("writes");
+        for moment in ["intent", "read", "write", "touch", "review"] {
+            let output = run_command(
+                root,
+                &format!("'{}' hook {moment}", shell(Path::new(binary()))),
+                &payload_for(root, moment),
+                &path_with_the_binary(),
+                &[],
+                tool,
+            );
+            said(&output, "", &format!("{moment}, exit 0, {folder}"));
+        }
         std::fs::remove_file(&layer).expect("removes");
     }
 }
