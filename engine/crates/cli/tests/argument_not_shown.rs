@@ -76,10 +76,13 @@ fn run(root: &Path, verb: &str, argument: &str, json: bool) -> (Option<i32>, Str
 }
 
 /// Every address with nothing at it is refused by each verb, and no stream
-/// holds a part of it. The first two rows are the two that the issue names.
+/// holds a part of it. The first two rows are the two that the issue names. The
+/// last row goes through a file, so on Unix the error is not that nothing was
+/// found.
 #[test]
 fn an_address_that_is_read_as_a_path_is_refused_and_no_part_of_it_is_printed() {
     let root = scratch("address");
+    std::fs::write(root.join("file"), "").expect("the file writes");
     let mut printed = Vec::new();
     for argument in [
         "ftp://h.test/a?sig=SEC",
@@ -93,6 +96,7 @@ fn an_address_that_is_read_as_a_path_is_refused_and_no_part_of_it_is_printed() {
         "https:/u:SEC@h.test/a",
         "u:SEC@h.test/a",
         " https://h.test/a?sig=SEC",
+        "file/h.test/a?sig=SEC",
     ] {
         for verb in VERBS {
             let (code, stdout, stderr) = run(&root, verb, argument, false);
