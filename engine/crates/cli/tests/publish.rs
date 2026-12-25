@@ -953,7 +953,10 @@ fn diff_and_migrate_and_publish_check_read_a_package_that_is_one_file() {
     let later = root.path().join("release-2");
     let (code, _stdout, stderr) = publish_plain_from(root.path(), &next, &later);
     assert_eq!(code, Some(0), "{stderr}");
-    let mut files = relative_files(&later);
+    let mut files: Vec<String> = relative_files(&later)
+        .iter()
+        .map(|file| file.replace('\\', "/"))
+        .collect();
     files.sort();
     assert_eq!(files, ["migrations/1-to-2.yml", "package.yml"]);
     let later_text = later.to_str().expect("the path is UTF-8");

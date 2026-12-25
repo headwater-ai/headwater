@@ -5738,7 +5738,6 @@ mod tests {
 
     /// A scratch directory that removes itself, so a failed case leaves
     /// nothing in the temporary directory.
-    #[cfg(unix)]
     struct Gone(std::path::PathBuf);
 
     impl Drop for Gone {
