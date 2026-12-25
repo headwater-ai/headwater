@@ -25,6 +25,7 @@ mod require_when;
 mod requires;
 mod section_require_when;
 mod selection;
+mod setting_shapes;
 mod shelf_overridable;
 mod shelf_root;
 mod site_nav_sections;
