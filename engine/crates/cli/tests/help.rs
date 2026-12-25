@@ -285,6 +285,24 @@ fn the_long_description_of_every_command_line_is_what_the_table_carries() {
     }
 }
 
+/// The help of `taxonomy vendor` names the two variables that give a fetch its
+/// credential, and says when the verb reads them (#2595).
+///
+/// The names are text here and in the table, and not the constants of
+/// `headwater-fetch`, because a binary built without the `fetch` feature
+/// prints the same help. `tests/publish.rs` holds the constants to this text.
+#[test]
+fn the_help_of_vendor_names_the_two_credential_variables() {
+    let rendered = flat(&help_of(&["taxonomy", "vendor"]));
+    for needle in [
+        "`HEADWATER_VENDOR_AUTHORIZATION`",
+        "`HEADWATER_VENDOR_ORIGIN`",
+        "It reads two environment variables only when it fetches a location",
+    ] {
+        assert!(rendered.contains(needle), "no {needle}:\n{rendered}");
+    }
+}
+
 /// Every global flag gets one line on the first screen, and the table covers
 /// every one of them.
 ///
