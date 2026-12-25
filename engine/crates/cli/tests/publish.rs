@@ -562,6 +562,188 @@ fn a_flattened_package_carries_the_conformance_rule_set_its_source_declared() {
     }
 }
 
+/// The conformance rules of `acme/fixture`, as a block, with a title the caller
+/// chooses. The title is what says which file a verb read.
+fn rules_titled(title: &str) -> String {
+    format!(
+        "conformance:\n  format: 1\n  rules:\n    - name: pin.current\n      title: {title}\n      decided_by: tree\n      statement: The pin names the installed artifact.\n      remediation: Vendor the published artifact.\n  levels:\n    - name: L0\n      title: Pointed at\n      rules: [pin.current]\n"
+    )
+}
+
+/// Title of the rule that only the manifest of the source holds.
+const MANIFEST_RULE: &str = "The rule the manifest holds";
+
+/// Title of the rule that only `conformance.yml` of the source holds.
+const FILE_RULE: &str = "The rule the named file holds";
+
+/// `acme/fixture` with a `conformance:` block in its `package.yml`, and with
+/// `line` as its `contents.conformance` line, or with none.
+fn rules_in_the_manifest(root: &Root, line: &str) -> PathBuf {
+    let source = assembly_source(root, Arm::Sound);
+    write(
+        &source.join("package.yml"),
+        &format!(
+            "package: acme/fixture\nversion: 1.0.0\ncontents:\n  taxonomy: taxonomy.yml\n{line}  bundles: bundles\n  assemblies: assemblies\n{}",
+            rules_titled(MANIFEST_RULE)
+        ),
+    );
+    write(&source.join("conformance.yml"), &rules_titled(FILE_RULE));
+    source
+}
+
+/// Install `artifact` by its digest, resolve, and run `headwater conformance`.
+///
+/// `bundles` is the selection the consumer writes. A plain `acme/fixture` needs
+/// its two, because its shelves name kinds that only the bundles declare.
+///
+/// Each verb before the last one has to exit 0 here, so a case reads the result
+/// of `conformance` alone.
+fn conformance_of_the_installed(
+    consumer: &Path,
+    package: &str,
+    version: &str,
+    bundles: &str,
+    artifact: &Path,
+) -> (Option<i32>, String, String) {
+    let digest = record_at(artifact).digest;
+    write(
+        &consumer.join(".headwater/taxonomy.yml"),
+        &format!(
+            "taxonomy:\n  package: {package}\n  version: {version}\n  digest: {digest}\n  bundles: {bundles}\ncorpus:\n  root: docs\n"
+        ),
+    );
+    let (code, _stdout, stderr) = vendor_expecting(consumer, artifact, &digest);
+    assert_eq!(code, Some(0), "the artifact does not install: {stderr}");
+    let (code, _stdout, stderr) = consumer_run(consumer, &["taxonomy", "resolve"]);
+    assert_eq!(code, Some(0), "{stderr}");
+    consumer_run(consumer, &["conformance", "--level", "L0"])
+}
+
+/// `contents.conformance: package.yml` on the flattening publish path (#2732).
+///
+/// The generated manifest already carries the block. Before this case, the
+/// source `package.yml` also traveled as the member the key names, and it
+/// replaced the generated one. The publish exited 0, and `vendor` then refused
+/// an artifact whose manifest and release record named two packages.
+#[test]
+fn an_assembly_whose_source_holds_the_conformance_rules_in_its_manifest_installs_and_conformance_reads_them(
+) {
+    for (label, named) in [("bare", "package.yml"), ("dotted", "./package.yml")] {
+        let root = Root::scratch(&format!("assembly-rules-in-manifest-{label}"));
+        let source = rules_in_the_manifest(&root, &format!("  conformance: {named}\n"));
+        let out = root.path().join("release");
+        let (code, _stdout, stderr) = publish_assembly_from(root.path(), &source, &out);
+        assert_eq!(code, Some(0), "{named}: {stderr}");
+
+        let (code, stdout, stderr) = conformance_of_the_installed(
+            &root.path().join("consumer"),
+            "acme/starter",
+            "2.0.0",
+            "[]",
+            &out,
+        );
+        assert_eq!(code, Some(0), "{named}: {stderr}");
+        assert!(stdout.contains(MANIFEST_RULE), "{named}: {stdout}");
+
+        let manifest = std::fs::read_to_string(out.join("package.yml")).expect("it reads");
+        for line in [
+            "package: acme/starter\n",
+            "version: 2.0.0\n",
+            "  conformance: package.yml\n",
+        ] {
+            assert!(manifest.contains(line), "{named}: {line:?}: {manifest}");
+        }
+        let mut files = relative_files(&out);
+        files.sort();
+        assert_eq!(files, ["package.yml", "release.yml", "taxonomy.yml"]);
+    }
+}
+
+/// `contents.conformance: package.yml` on the plain publish path (#2732).
+///
+/// The source has no bundle and no assembly, so the artifact is the smallest
+/// one: the manifest that holds the rules, the taxonomy and the release record.
+#[test]
+fn a_package_that_holds_the_conformance_rules_in_its_manifest_installs_as_three_files() {
+    let root = Root::scratch("plain-rules-in-manifest");
+    let source = root.path().join("source/acme-fixture");
+    write(
+        &source.join("package.yml"),
+        &format!(
+            "package: acme/fixture\nversion: 1.0.0\ncontents:\n  taxonomy: taxonomy.yml\n  conformance: package.yml\n{}",
+            rules_titled(MANIFEST_RULE)
+        ),
+    );
+    write(
+        &source.join("taxonomy.yml"),
+        "taxonomy: acme/fixture\nversion: 1.0.0\npurposes:\n  rationale: {intent: explain why a choice was made and what it forecloses}\nkinds:\n  memo: {purpose: rationale}\nshelves:\n  memos: {path: docs/memos/**, homogeneous: true, kind: memo}\n",
+    );
+    let out = root.path().join("release");
+    let (code, _stdout, stderr) = publish_plain_from(root.path(), &source, &out);
+    assert_eq!(code, Some(0), "{stderr}");
+    let mut files = relative_files(&out);
+    files.sort();
+    assert_eq!(files, ["package.yml", "release.yml", "taxonomy.yml"]);
+
+    let (code, stdout, stderr) = conformance_of_the_installed(
+        &root.path().join("consumer"),
+        "acme/fixture",
+        "1.0.0",
+        "[]",
+        &out,
+    );
+    assert_eq!(code, Some(0), "{stderr}");
+    assert!(stdout.contains(MANIFEST_RULE), "{stdout}");
+}
+
+/// The `contents.conformance` line decides whether a verb reads the block.
+///
+/// With no line, `conformance` refuses and names the key. With a line that
+/// names another file, that file decides. Both hold on both publish paths, and
+/// no publish says a word about the block that nothing reads.
+#[test]
+fn a_conformance_block_in_the_manifest_is_read_only_where_the_contents_line_names_it() {
+    for (label, line) in [
+        ("absent", ""),
+        ("other", "  conformance: conformance.yml\n"),
+    ] {
+        for assembly in [false, true] {
+            let case = format!("rules-line-{label}-{assembly}");
+            let root = Root::scratch(&case);
+            let source = rules_in_the_manifest(&root, line);
+            let out = root.path().join("release");
+            let ((code, _stdout, stderr), package, version, bundles) = if assembly {
+                let run = publish_assembly_from(root.path(), &source, &out);
+                (run, "acme/starter", "2.0.0", "[]")
+            } else {
+                let run = publish_plain_from(root.path(), &source, &out);
+                (run, "acme/fixture", "1.0.0", "[alpha, beta]")
+            };
+            assert_eq!(code, Some(0), "{case}: {stderr}");
+            assert!(!stderr.contains("conformance"), "{case}: {stderr}");
+
+            let (code, stdout, stderr) = conformance_of_the_installed(
+                &root.path().join("consumer"),
+                package,
+                version,
+                bundles,
+                &out,
+            );
+            if line.is_empty() {
+                assert_eq!(code, Some(1), "{case}: {stdout}");
+                assert!(
+                    stderr.contains("`contents.conformance`"),
+                    "{case}: {stderr}"
+                );
+            } else {
+                assert_eq!(code, Some(0), "{case}: {stderr}");
+                assert!(stdout.contains(FILE_RULE), "{case}: {stdout}");
+                assert!(!stdout.contains(MANIFEST_RULE), "{case}: {stdout}");
+            }
+        }
+    }
+}
+
 /// A declared directory with no file in it is the case a correct stager still
 /// produces, and it is why the guard is general rather than a second key check.
 ///
