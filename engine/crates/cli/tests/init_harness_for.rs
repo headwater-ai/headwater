@@ -1862,6 +1862,9 @@ fn a_policy_value_that_is_not_one_path_under_the_root_is_refused_and_nothing_mov
         ),
         ("\"docs/a.md \"", "a space in front or behind"),
         ("\"\\u00a0~/x\"", "a space in front or behind"),
+        ("\"/abs \"", "a space in front or behind"),
+        ("|-\n  docs/a.md ", "a space in front or behind"),
+        ("\" a`b.md\"", "backtick"),
         // A shell reads `$HOME` as a home folder, as it reads `~` (#2683).
         ("$HOME/x.md", "shell variable"),
         ("${HOME}/x.md", "shell variable"),
@@ -1920,6 +1923,7 @@ fn a_policy_value_that_is_not_one_path_under_the_root_is_refused_and_nothing_mov
         ("1:policy.md", "1:policy.md"),
         ("\"null\"", "null"),
         ("docs/policy.md  # ours", "docs/policy.md"),
+        ("  docs/policy.md  ", "docs/policy.md"),
     ] {
         scratch.write(CONSUMER, format!("{DECLARATION}harness_policy: {value}\n"));
         succeeded(&scratch.run(&["init", "--harness"]), value);
