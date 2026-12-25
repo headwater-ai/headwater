@@ -7281,7 +7281,7 @@ same "  an indented <pre> block above the problem is red" \
 #    bullet of a later section is read as a bullet of the Summary.
 {
     grep -v '^- Two actions gained' "$counts_eval"
-    printf '%s\n' '' '## A later section' '' '- Two actions gained in a table that the Summary does not state.'
+    printf '%s\n' '' '## A later section' '' '- Two actions gained: move a document, +2.1 points, and add a document, +1.0 points.'
 } >"$scratch/order/evaluation-later.md"
 apt_planted "  a gained bullet below the Summary section is not the Summary's" \
     "$counts_eval" "$scratch/order/evaluation-later.md" \
@@ -7305,6 +7305,10 @@ apt_planted "  a Start here line that says about five minutes is red" \
     "$readme" "$scratch/order/five-minutes.md" \
     "the Start here line says \`about five minutes\`, and the tutorial says \`about twenty minutes\`" \
     "$(minutes_judge "$scratch/order/five-minutes.md" "$named_doc")"
+sed 's/^\(\*\*Start here: .*\)about twenty minutes/\1About Twenty minutes/' "$readme" >"$scratch/order/capital-minutes.md"
+apt_planted "  a Start here line that states the same time with capitals is equal" \
+    "$readme" "$scratch/order/capital-minutes.md" \
+    "" "$(minutes_judge "$scratch/order/capital-minutes.md" "$named_doc")"
 sed 's/^- About twenty minutes\.$/- About forty minutes./' "$named_doc" >"$scratch/order/forty-minutes.md"
 apt_planted "  a tutorial that says about forty minutes is red" \
     "$named_doc" "$scratch/order/forty-minutes.md" \
