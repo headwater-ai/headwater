@@ -105,7 +105,7 @@ A second action writes an upkeep report for each pull request. It needs no model
           version: v0.18.0
 ```
 
-The action measures the change from the merge base of the pull request, so the checkout needs the full history. Set `base` to measure from a different revision. The report goes to the job summary. To post it on the pull request as a comment, set `comment: "true"` and give the job `pull-requests: write`.
+The action measures the change from the merge base of the pull request, so the checkout needs the full history. Set `base` to measure from a different revision, which must be an ancestor of `HEAD`. The report goes to the job summary. To post it on the pull request as a comment, set `comment: "true"` and give the job `pull-requests: write`.
 
 The report has four parts:
 

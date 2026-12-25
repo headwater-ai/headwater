@@ -13,9 +13,9 @@
 //!
 //! [`produce`] is the whole of what moves. It is the git plumbing the shell
 //! script ran, carried into a library so `headwater change` can be the verb
-//! that runs it, and the git commands it shells out to are exactly the ones
-//! the hook already ran: `rev-parse`, `diff --name-status`, `show`,
-//! `ls-files`. Nothing here reads a corpus, resolves a taxonomy, or parses a
+//! that runs it, and the git commands it shells out to are the ones the hook
+//! already ran, `rev-parse`, `diff --name-status`, `show` and `ls-files`, and
+//! `merge-base`, which refuses a base that is ahead of the tree. Nothing here reads a corpus, resolves a taxonomy, or parses a
 //! document; that reading happens once the manifest this crate writes reaches
 //! `headwater_check::change::Unbound::at`.
 //!
@@ -49,6 +49,10 @@ const FORMAT: &str = "headwater change 1";
 /// resolved it from its own working directory, so a `--root` that names a
 /// subdirectory of a larger repository still anchors every path this function
 /// writes at the repository root rather than at the subdirectory.
+///
+/// `base` must be an ancestor of `HEAD`, or `HEAD` itself. Any other revision
+/// is refused before anything is written, and the message names the merge base
+/// where git finds one in a history that is not shallow (#2614).
 ///
 /// `verified` names each document the author states they re-read in this
 /// change, and each one is written as a `verified\t<path>` line, as given. A
@@ -149,6 +153,7 @@ pub fn produce_with(
              shallow clone is the usual cause."
         ));
     }
+    require_ancestor(&toplevel, base)?;
 
     let prior_dir = out.join("prior");
     fs::create_dir_all(&prior_dir).map_err(|error| format!("{}: {error}", prior_dir.display()))?;
@@ -512,6 +517,81 @@ fn commit_exists(root: &Path, base: &str) -> bool {
         .output()
         .map(|output| output.status.success())
         .unwrap_or(false)
+}
+
+/// Refuse a `base` that git does not show to be an ancestor of `HEAD`, or
+/// `HEAD` itself (#2614).
+///
+/// `git diff <base>` against a revision that holds commits the tree does not
+/// have shows those commits in reverse, so a document that only the base
+/// deleted would read as one the tree adds. The refusal names the merge base
+/// rather than measuring from it, because the manifest records no base and a
+/// caller may run commands of its own against the revision it passed.
+///
+/// A shallow clone can hold a true ancestor and not its link to `HEAD`. `git
+/// merge-base` then finds nothing, or an older common commit from which a
+/// manifest would name the base's own changes. So in a shallow clone the
+/// refusal says neither that the base is no ancestor nor which commit to
+/// pass. An exit other than 0 or 1 is no answer, and it is refused in git's
+/// own words.
+fn require_ancestor(root: &Path, base: &str) -> Result<(), String> {
+    let commit = format!("{base}^{{commit}}");
+    let merge_base = |arguments: &[&str]| {
+        let output = Command::new("git")
+            .arg("-C")
+            .arg(root)
+            .arg("merge-base")
+            .args(arguments)
+            .args([commit.as_str(), "HEAD"])
+            .output()
+            .map_err(|error| format!("git did not run: {error}"))?;
+        match output.status.code() {
+            Some(0) => Ok(Some(
+                String::from_utf8_lossy(&output.stdout).trim().to_string(),
+            )),
+            Some(1) => Ok(None),
+            _ => Err(format!(
+                "git could not compare `{base}` with `HEAD`: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            )),
+        }
+    };
+
+    if merge_base(&["--is-ancestor"])?.is_some() {
+        return Ok(());
+    }
+    if is_shallow(root) {
+        return Err(format!(
+            "this clone is shallow, so git cannot show whether `{base}` is an ancestor of `HEAD`, \
+             or find their merge base. Fetch the full history, for example with `git fetch \
+             --unshallow`, and run this again."
+        ));
+    }
+    Err(match merge_base(&[])? {
+        Some(shared) => format!(
+            "`{base}` is not an ancestor of `HEAD`, so a manifest measured from it would name the \
+             base's own changes as changes of the working tree. Pass the merge base instead: \
+             {shared}"
+        ),
+        None => format!(
+            "git found no merge base of `{base}` and `HEAD`. This is not a shallow clone, so the \
+             two histories share no commit, and no base measures one against the other."
+        ),
+    })
+}
+
+/// Whether the history this clone holds is cut off. Anything but a plain
+/// `false` counts as shallow, because a git that does not know the question
+/// echoes it back, and a merge base is named only where git can be trusted to
+/// have found the true one.
+fn is_shallow(root: &Path) -> bool {
+    Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(["rev-parse", "--is-shallow-repository"])
+        .output()
+        .map(|output| String::from_utf8_lossy(&output.stdout).trim() != "false")
+        .unwrap_or(true)
 }
 
 fn show(root: &Path, base: &str, path: &str) -> Option<Vec<u8>> {
@@ -1691,6 +1771,161 @@ mod tests {
         assert!(error.contains("does not hold"), "{error}");
         let _ = fs::remove_dir_all(&out);
         let _ = fs::remove_dir_all(&repo.at);
+    }
+
+    /// #2614: a base that holds a commit the tree does not have is refused, and
+    /// the message names the merge base. A diff against such a base shows the
+    /// base's own changes in reverse. From the merge base, the manifest names
+    /// what the tree changed and nothing that only the base changed.
+    #[test]
+    fn a_base_that_diverged_from_the_tree_is_refused_with_the_merge_base_named() {
+        let repo = Repo::new("diverged-base");
+        repo.write("a.md", "a\n");
+        repo.write("b.md", "b\n");
+        let fork = repo.commit("the fork point");
+        repo.git(&["checkout", "-q", "-b", "ahead"]);
+        fs::remove_file(repo.at.join("a.md")).expect("it is removed");
+        repo.write("b.md", "b, on the base\n");
+        repo.commit("the base's own change");
+        repo.git(&["checkout", "-q", "-b", "tree", &fork]);
+        repo.write("c.md", "c\n");
+        repo.commit("the tree's own change");
+
+        let refused = repo.out("diverged-base");
+        let error = produce(&repo.at, "ahead", &refused, &[], &[]).unwrap_err();
+        assert!(
+            error.contains("`ahead` is not an ancestor of `HEAD`"),
+            "{error}"
+        );
+        assert!(error.contains(&fork), "{error}");
+        assert!(!refused.0.exists(), "a refusal wrote into the directory");
+
+        // A commit gate leaves untracked files out, and the base it passes is
+        // held to the same condition.
+        let error = produce_flat(&repo.at, "ahead", &refused, &[], &[], true).unwrap_err();
+        assert!(error.contains(&fork), "--tracked-only: {error}");
+        assert!(!refused.0.exists(), "a refusal wrote into the directory");
+
+        let out = repo.out("diverged-base-merge-base");
+        let manifest = produce(&repo.at, &fork, &out, &[], &[]).expect("it writes");
+        assert_eq!(
+            fs::read_to_string(manifest).expect("it reads"),
+            "headwater change 1\nadded\tc.md\n"
+        );
+    }
+
+    /// Where two whole histories share no commit, the refusal says that git
+    /// found no merge base, says that the clone is not the shallow one that
+    /// answers the same way, and prints no empty revision.
+    #[test]
+    fn a_base_with_no_merge_base_is_refused_without_naming_one() {
+        let repo = Repo::new("unrelated-base");
+        repo.write("a.md", "a\n");
+        let base = repo.commit("one history");
+        repo.git(&["checkout", "-q", "--orphan", "other"]);
+        repo.write("b.md", "b\n");
+        repo.commit("a second history");
+
+        let out = repo.out("unrelated-base");
+        let error = produce(&repo.at, &base, &out, &[], &[]).unwrap_err();
+        assert!(error.contains("no merge base"), "{error}");
+        assert!(error.contains("shallow clone"), "{error}");
+        assert!(!error.contains("is not an ancestor"), "{error}");
+        assert!(!error.contains("``"), "an empty revision: {error}");
+        assert!(!out.0.exists(), "a refusal wrote into the directory");
+    }
+
+    /// A shallow clone can hold a true ancestor of `HEAD` and an older common
+    /// commit, and not the link between the ancestor and `HEAD`. `git
+    /// merge-base` then names the older commit, and a manifest measured from
+    /// it would name the base's own change. So the refusal names no commit to
+    /// pass and does not state that the base is no ancestor. With the whole
+    /// history, the same base is accepted.
+    #[test]
+    fn a_shallow_clone_that_cannot_show_ancestry_names_no_merge_base() {
+        let origin = Repo::new("shallow-origin");
+        origin.git(&["checkout", "-q", "-b", "trunk"]);
+        origin.write("a.md", "a\n");
+        let older = origin.commit("the older common commit");
+        origin.write("doc.md", "doc\n");
+        let base = origin.commit("the base's own change");
+        for step in ["one", "two", "three"] {
+            origin.write("a.md", step);
+            origin.commit(step);
+        }
+        origin.git(&["checkout", "-q", "-b", "side", &older]);
+        origin.write("side.md", "side\n");
+        origin.commit("side");
+        origin.git(&["checkout", "-q", "trunk"]);
+        origin.git(&["merge", "-q", "--no-edit", "side"]);
+        origin.git(&["config", "uploadpack.allowAnySHA1InWant", "true"]);
+
+        let clone = Repo::new("shallow-clone");
+        let url = format!("file://{}", origin.at.display());
+        clone.git(&["fetch", "-q", "--depth", "3", &url, "trunk"]);
+        clone.git(&["checkout", "-q", "-b", "trunk", "FETCH_HEAD"]);
+        clone.git(&["fetch", "-q", "--depth", "2", &url, &base]);
+        // The premise: git answers with the older commit, and not with the base.
+        assert_eq!(clone.git(&["merge-base", &base, "HEAD"]), older);
+
+        let refused = clone.out("shallow-clone");
+        let error = produce(&clone.at, &base, &refused, &[], &[]).unwrap_err();
+        assert!(error.contains("shallow"), "{error}");
+        assert!(!error.contains(&older), "it names a false base: {error}");
+        assert!(!error.contains("is not an ancestor"), "{error}");
+        assert!(!refused.0.exists(), "a refusal wrote into the directory");
+
+        // An ancestor that the shallow clone does show is still a base.
+        let shown = clone.out("shallow-clone-head");
+        produce(&clone.at, "HEAD", &shown, &[], &[]).expect("HEAD is a base");
+
+        clone.git(&["fetch", "-q", "--unshallow", &url, "trunk"]);
+        let out = clone.out("shallow-clone-whole");
+        let manifest = produce(&clone.at, &base, &out, &[], &[]).expect("it writes");
+        let written = fs::read_to_string(manifest).expect("it reads");
+        assert!(written.contains("added\tside.md\n"), "{written}");
+        assert!(!written.contains("doc.md"), "{written}");
+    }
+
+    /// Where git cannot answer the ancestry question, the refusal carries
+    /// git's own words, and it is read neither as an ancestor nor as a base
+    /// that diverged. A `HEAD` with no commit is the case git exits 128 on.
+    #[test]
+    fn an_ancestry_question_git_cannot_answer_is_refused_in_its_words() {
+        let repo = Repo::new("unborn-head");
+        repo.write("a.md", "a\n");
+        let base = repo.commit("base");
+        repo.git(&["checkout", "-q", "--orphan", "unborn"]);
+
+        let out = repo.out("unborn-head");
+        let error = produce(&repo.at, &base, &out, &[], &[]).unwrap_err();
+        assert!(error.contains("fatal:"), "{error}");
+        assert!(!error.contains("is not an ancestor"), "{error}");
+        assert!(!error.contains("no merge base"), "{error}");
+        assert!(!out.0.exists(), "a refusal wrote into the directory");
+    }
+
+    /// An ancestor older than `HEAD` is a base, and so is a tag onto one.
+    #[test]
+    fn an_older_ancestor_and_a_tag_onto_it_are_bases() {
+        let repo = Repo::new("older-ancestor");
+        repo.write("a.md", "a\n");
+        let base = repo.commit("base");
+        repo.git(&["tag", "-a", "marked", "-m", "marked"]);
+        repo.write("b.md", "b\n");
+        repo.commit("second");
+        repo.write("c.md", "c\n");
+        repo.commit("third");
+
+        for (base, label) in [(base.as_str(), "older-sha"), ("marked", "older-tag")] {
+            let out = repo.out(label);
+            let manifest = produce(&repo.at, base, &out, &[], &[]).expect("it writes");
+            assert_eq!(
+                fs::read_to_string(manifest).expect("it reads"),
+                "headwater change 1\nadded\tb.md\nadded\tc.md\n",
+                "{label}"
+            );
+        }
     }
 
     /// A path a manifest line cannot carry is refused before anything is

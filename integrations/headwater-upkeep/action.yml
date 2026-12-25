@@ -66,7 +66,9 @@ inputs:
       The revision to measure the change from. Empty (the default) means the
       merge base of the pull request's base commit and `HEAD`, which needs a
       checkout with the history to find it (`fetch-depth: 0`). Outside a
-      pull request, set it.
+      pull request, set it. A revision you set must be an ancestor of
+      `HEAD`: `headwater change` refuses any other one, and with the full
+      history it names the merge base to pass.
     required: false
     default: ""
   report-path:
