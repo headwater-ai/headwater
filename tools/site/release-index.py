@@ -98,7 +98,9 @@ THE CHECK, AND HOW LONG IT CAN RUN
 
   `wrangler deploy` returns before the edge serves the new files, so `check`
   asks again every five seconds until the index carries the version, for at
-  most `--settle` seconds (240 by default). A digest that differs is final at
+  most `--settle` seconds (240 by default). The last time it asks can be at
+  the end of that wait, so the check ends at most one
+  `HEADWATER_RELEASES_MAX_TIME` after it. A digest that differs is final at
   once. It reads at most 8 MiB of the index and waits at most
   `HEADWATER_RELEASES_MAX_TIME` seconds for each answer, to its last byte,
   because the cost of a document from a location is otherwise the location's
