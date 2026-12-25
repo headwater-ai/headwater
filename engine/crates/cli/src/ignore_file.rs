@@ -161,11 +161,17 @@ fn own_text(root: &Path) -> Result<String, String> {
     }
 }
 
+/// The lines of `text` as git reads them: git skips one byte-order mark at the
+/// start of an ignore file. The bytes that the step writes back keep it.
+fn patterns(text: &str) -> std::str::Lines<'_> {
+    text.strip_prefix('\u{feff}').unwrap_or(text).lines()
+}
+
 /// Whether a line of `text` is `path` itself or its file name, ignored or
 /// negated. This reader expands no pattern.
 fn names(text: &str, path: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or(path);
-    text.lines().any(|line| {
+    patterns(text).any(|line| {
         let pattern = line.strip_prefix('!').unwrap_or(line).trim_end();
         pattern == name || pattern.strip_prefix('/').unwrap_or(pattern) == path
     })
@@ -178,7 +184,7 @@ fn names(text: &str, path: &str) -> bool {
 /// file name does is ruled out.
 fn a_negated_glob(text: &str, path: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or(path);
-    text.lines().any(|line| {
+    patterns(text).any(|line| {
         let Some(pattern) = line.strip_prefix('!') else {
             return false;
         };
