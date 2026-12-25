@@ -104,11 +104,14 @@ STUB
 # server answers that path as it answers `/api/releases`. `api/page-N.hang`
 # makes page N accept the request and never answer. `api/page-N.drip` makes
 # page N answer its headers and then one byte of its body every 0.2 seconds.
-# `api/page-N.stall` makes page N answer half of its body, one byte 3.5
+# A body that is sent so ends after 60 bytes, short of its stated length, so
+# that a generator with no limit makes a red run of this suite and not a long
+# one. `api/page-N.stall` makes page N answer half of its body, one byte 3.5
 # seconds later, and nothing after it. `api/page-N.elsewhere` holds the
 # address that the `Link` header of page N names, with `PORT` for the port of
-# this server, and `/other/releases` answers an empty list. `api/flaky` holds a number, and
-# that many requests answer 503 first. `/api/redirect` answers 302 to
+# this server, and `/other/releases` answers an empty list. `api/flaky`
+# holds a number, and that many requests answer 503 first. `/api/redirect`
+# answers 302 to
 # `/api/releases`. `/releases.json` answers `live/releases.json`, and
 # `live/drip` makes it answer one byte every 0.2 seconds. Every request is
 # one line of `requests.log`.
@@ -139,7 +142,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         try:
-            for at in range(len(body)):
+            for at in range(min(len(body), 60)):
                 self.wfile.write(body[at:at + 1])
                 self.wfile.flush()
                 time.sleep(0.2)

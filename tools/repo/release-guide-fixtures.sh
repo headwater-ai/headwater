@@ -1278,6 +1278,8 @@ for index_wf in release.yml release-taxonomy.yml; do
         "$index_wf job index runs the check inside another command, so its exit status can be lost"
     index_arm "di21-$index_wf" "$index_wf" "s = doc['jobs']['index']['steps'][-1]; s['run'] = '! ' + s['run']" \
         "$index_wf job index runs the check inside another command, so its exit status can be lost"
+    index_arm "di22-$index_wf" "$index_wf" "s = doc['jobs']['index']['steps'][-1]; s['run'] = s['run'] + '; true'" \
+        "$index_wf job index runs the check inside another command, so its exit status can be lost"
 done
 index_arm di10 release.yml "s = doc['jobs']['index']['steps'][-1]; s['run'] = s['run'].replace(' engine ', ' package ')" \
     'release.yml job index does not check the stream engine'

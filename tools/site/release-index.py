@@ -284,10 +284,9 @@ def number(name, default):
         raise Stop("%s is not a number of seconds" % name)
 
 
-def request_once(url, headers, timeout, limit, stop_at):
-    """One request, in the thread that `read_body` starts. `read1` returns
-    after one read of the socket, so the clock is read between two reads and
-    this thread ends soon after its time when the server still sends."""
+def request_once(url, headers, timeout, limit):
+    """One request, in the thread that `read_body` starts. `timeout` is the
+    silence of the server that ends it. Nothing here reads the clock."""
     request = urllib.request.Request(url, headers=headers)
     try:
         answer = OPENER.open(request, timeout=timeout)
@@ -297,9 +296,7 @@ def request_once(url, headers, timeout, limit, stop_at):
     with answer:
         pieces, size = [], 0
         while True:
-            if time.monotonic() > stop_at:
-                raise TimeoutError("the answer did not end in time")
-            piece = answer.read1(65536)
+            piece = answer.read(65536)
             if not piece:
                 return answer.status, b"".join(pieces), answer.headers.get("Link")
             pieces.append(piece)
@@ -316,15 +313,15 @@ def read_body(url, headers, timeout, limit, stop_at):
     The timeout of a socket restarts at each read, so it bounds the silence
     of a server and not the length of its answer. The request therefore runs
     in a thread, and this function waits for the thread no longer than the
-    time it was given. A thread that it leaves is a daemon: it ends at its
-    own reading of the clock or at the socket's timeout, and it never holds
-    the exit of the script."""
+    time it was given. A thread that it leaves is a daemon: it ends when
+    the server ends its answer or is silent for `timeout` seconds, and it
+    never holds the exit of the script, which is at most four tries away."""
     ends_at = min(stop_at, time.monotonic() + timeout)
     result = []
 
     def work():
         try:
-            result.append((True, request_once(url, headers, timeout, limit, ends_at)))
+            result.append((True, request_once(url, headers, timeout, limit)))
         except BaseException as error:
             result.append((False, error))
 
@@ -391,12 +388,13 @@ def fetch(api, token, deadline, max_time):
                 if status not in RETRIED:
                     raise Stop("page %d of the list of releases answered HTTP %d" % (page, status))
                 failure = "HTTP %d" % status
+            left = stop_at - time.monotonic()
+            if left <= 0:
+                raise Stop("the deadline passed before page %d of the list of releases was read" % page)
             if attempt == TRIES:
-                if stop_at - time.monotonic() <= 0:
-                    raise Stop("the deadline passed before page %d of the list of releases was read" % page)
                 raise Stop("page %d of the list of releases could not be read after %d tries (%s)" % (page, TRIES, failure))
             attempt += 1
-            time.sleep(1)
+            time.sleep(min(1.0, left))
         try:
             listed = json.loads(body.decode("utf-8"))
         except ValueError:
