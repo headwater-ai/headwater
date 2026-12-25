@@ -128,7 +128,12 @@ const ROWS: &[Row] = &[
         input: Some("{\"a\":1}\n"),
     },
     row("hook", At::Nowhere, &["hook"]),
-    row("releases", At::Nowhere, &["releases"]),
+    // A run with no `--index` asks a live host, so this row names a path.
+    row(
+        "releases",
+        At::Nowhere,
+        &["releases", "--index", "no-such-index.json"],
+    ),
     row("help", At::Nowhere, &["help"]),
     row("help", At::Nowhere, &["help", "explain"]),
     row("completions", At::Nowhere, &["completions", "zsh"]),

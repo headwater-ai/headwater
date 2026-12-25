@@ -505,7 +505,7 @@ pub const VERBS: &[Verb] = &[
         name: "releases",
         group: "Reading a wire format, and no corpus",
         summary: "the versions a release index lists, with each location and digest",
-        description: "Read a release index and answer, as one JSON object on standard output, the versions of the engine or of one named package, highest first, with the location and the digest of each. `--range` keeps the versions that satisfy a requirement range. `--index` names the index as a file or an https:// location. This verb reads no corpus and writes no file. An entry of the index with no digest is refused by name and never answered. The digest is never the only check: `taxonomy vendor --expect` still compares the artifact it fetches, and an installer still hashes the archive it downloads.",
+        description: "Read a release index and answer, as one JSON object on standard output, the versions of the engine or of one named package, highest first, with the location and the digest of each. `--range` keeps the versions that satisfy a requirement range. `--index` names the index as a file or an https:// location. With no `--index` the verb reads https://headwater.tools/releases.json, where the site publishes the index. This verb reads no corpus and writes no file. An entry of the index with no digest is refused by name and never answered. The digest is never the only check: `taxonomy vendor --expect` still compares the artifact it fetches, and an installer still hashes the archive it downloads.",
         words: &[],
     },
     // `help` is a verb of this table and a variant of the parser, rather than

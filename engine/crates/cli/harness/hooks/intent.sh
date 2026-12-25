@@ -36,7 +36,9 @@
 # hooks reference does not document it (#2455).
 #
 # It also records the base revision of the session: the commit that `HEAD`
-# names at the first prompt, once for each work tree (#2652). The review hook
+# names at the first moment that can record it, once for each work tree
+# (#2652). That moment is this hook, or the read or the touch hook in a work
+# tree that the session entered after its prompt (#2715). The review hook
 # reads the changed set against that commit, so a change that the session
 # committed is still a change at the stop. The record is written before the
 # hook decides whether the prompt is a task, because a prompt that gets no

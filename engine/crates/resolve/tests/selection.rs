@@ -203,7 +203,8 @@ fn consumer(bundles: &[&str], overlay: Option<&str>) -> Consumer {
         bundles: bundles.iter().map(|name| name.to_string()).collect(),
         digest: None,
         location: None,
-        overlay: overlay.map(|path| path.to_string()),
+        overlay: overlay
+            .map(|path| headwater_resolve::declared_overlay::Overlay::File(path.to_string())),
         corpus_roots: vec!["docs".to_string()],
         namespace: None,
         exclusions: Vec::new(),

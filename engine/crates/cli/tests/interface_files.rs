@@ -134,8 +134,9 @@ const CASES: &[Case] = &[
         "an empty payload has no answer",
     ),
     stops(
-        &["releases"],
-        "it reads a release index and no corpus, and with no `--index` it refuses first",
+        &["releases", "--index", "no-such-index.json"],
+        "it reads a release index and no corpus, and a path that does not open keeps it off \
+         the network that a run with no `--index` reads",
     ),
     stops(&["help"], "it prints the grammar alone"),
     stops(&["completions", "bash"], "it prints a script alone"),

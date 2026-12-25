@@ -87,12 +87,18 @@ pub fn corpus(
         }
         if let (Some(scalar), Some(declared)) = (entry.value.value.as_scalar(), declared) {
             if scalar.text != declared.value.text {
+                // The overlay can be a block of the declaration (#2731), and
+                // then both values are in one file.
+                let (at, neither) = match source.name == CONSUMER {
+                    true => ("the `overlay` block".to_string(), "neither value"),
+                    false => (format!("`{}`", source.name), "neither file"),
+                };
                 errors.push(ResolveError::new(
                     ResolveErrorKind::SourceRefused(format!(
-                        "states `{}` in `{}`, and `{NAMESPACE}` in `{CONSUMER}` states `{}`. One \
-                         corpus has one namespace, so neither file wins. Give both the same \
+                        "states `{}` in {at}, and `{NAMESPACE}` in `{CONSUMER}` states `{}`. One \
+                         corpus has one namespace, so {neither} wins. Give both the same \
                          value, or remove one of the two lines",
-                        scalar.text, source.name, declared.value.text
+                        scalar.text, declared.value.text
                     )),
                     &source.name,
                     KEY,

@@ -4,7 +4,7 @@
 //!
 //! [Distribution and federation](../../../../docs/spec/distribution-and-federation.md#consuming)
 //! gives the consumer declaration its shape — what this repository takes, which
-//! bundles it selects, and where its overlay is — and
+//! bundles it selects, and what its overlay is — and
 //! [Publishing](../../../../docs/spec/distribution-and-federation.md#publishing)
 //! gives the manifest its shape. This module reads both and hands the resolver
 //! an ordered list of sources.
@@ -36,6 +36,7 @@
 //!
 //! [`crate::release`] holds the record and argues what its digest proves.
 
+use crate::declared_overlay::Overlay;
 use crate::error::{ResolveError, ResolveErrorKind};
 use crate::operation::{self, Operation};
 use crate::release::{self, Release, ReleaseError};
@@ -179,7 +180,9 @@ pub struct Consumer {
     /// the lock is resolved from are named by the digest and not by the place
     /// they came from.
     pub location: Option<String>,
-    pub overlay: Option<String>,
+    /// The adopter's overlay, as the path of a file or as the operations
+    /// themselves (#2731), and `None` where the declaration states neither.
+    pub overlay: Option<Overlay>,
     /// The corpus roots, each in its normal form ([`crate::roots::normal`]),
     /// relative to the repository root, in the order the declaration lists
     /// them. The repository root is the empty string, and
@@ -362,7 +365,7 @@ const NOT_ONE_VALUE: &str = "is a list or a mapping";
 /// One value of the `taxonomy:` block, or the refusal of a list or a mapping.
 ///
 /// `takes` says what `key` takes, for the message. [`text`] reads a list or a
-/// mapping as an absent key, and an absent pin or overlay is a declaration
+/// mapping as an absent key, and an absent pin is a declaration
 /// that resolves, so a pin written as a list held its package to nothing and
 /// no command said so (#2730). The message never repeats the value.
 fn one_value(taxonomy: &Mapping, key: &str, takes: &str) -> Result<Option<String>, String> {
@@ -371,6 +374,22 @@ fn one_value(taxonomy: &Mapping, key: &str, takes: &str) -> Result<Option<String
             "`taxonomy.{key}` takes {takes}, and this value {NOT_ONE_VALUE}"
         )),
         _ => Ok(text(taxonomy, key)),
+    }
+}
+
+/// The `overlay` key of the `taxonomy:` block: the path of a file, or a
+/// mapping, which is the operations themselves. The meta-schema holds the
+/// mapping as it holds a file, so no key of it is read here.
+fn overlay(taxonomy: &Mapping) -> Result<Option<Overlay>, String> {
+    match taxonomy.get("overlay") {
+        Some(node) if node.value.as_map().is_some() => Ok(Some(Overlay::Block(node.clone()))),
+        Some(node) if node.value.as_seq().is_some() => Err(
+            "`taxonomy.overlay` takes the path of one overlay file, as in `overlay: \
+             .headwater/overlay.yml`, or a mapping of overlay operations, and this value is a \
+             list. Write the path, or write each operation under its key, as in `add:`"
+                .to_string(),
+        ),
+        _ => Ok(text(taxonomy, "overlay").map(Overlay::File)),
     }
 }
 
@@ -464,12 +483,7 @@ pub fn consumer(root: &Path) -> Result<Consumer, Vec<ResolveError>> {
         "one `sha256:` digest, the pin of the package",
     )
     .map_err(|why| refusal(name, &why))?;
-    let overlay = one_value(
-        taxonomy,
-        "overlay",
-        "the path of one overlay file, as in `overlay: .headwater/overlay.yml`",
-    )
-    .map_err(|why| refusal(name, &why))?;
+    let overlay = overlay(taxonomy).map_err(|why| refusal(name, &why))?;
 
     let location = location(taxonomy).map_err(|why| refusal(name, &why))?;
 
@@ -945,19 +959,20 @@ fn selected(
     }
 
     if let Some(overlay) = &consumer.overlay {
-        let path = root.join(overlay);
         // A declared file that is gone stays refused, because every override
         // it held would otherwise drop out of the lock with no message.
-        if matches!(path.try_exists(), Ok(false)) {
-            return Err(refusal(
-                CONSUMER,
-                &format!(
-                    "`taxonomy.overlay` names `{overlay}`, and that file is not there. Restore \
-                     the file, or remove the `overlay:` line if this corpus has no overlay"
-                ),
-            ));
+        if let Overlay::File(file) = overlay {
+            if matches!(root.join(file).try_exists(), Ok(false)) {
+                return Err(refusal(
+                    CONSUMER,
+                    &format!(
+                        "`taxonomy.overlay` names `{file}`, and that file is not there. Restore \
+                         the file, or remove the `overlay:` line if this corpus has no overlay"
+                    ),
+                ));
+            }
         }
-        out.push(Source::read(&path, overlay, Role::Overlay)?.adopter());
+        out.push(overlay.source(root)?.adopter());
     }
 
     Ok(out)
@@ -1249,7 +1264,8 @@ pub fn maximal(root: &Path, directory: &Path) -> Result<crate::Resolution, Vec<R
 ///
 /// # Why the bundles are not here
 ///
-/// A migration rewrites the addresses of the file this repository owns. A
+/// A migration rewrites the addresses of the file this repository owns, which
+/// is the declaration where that holds the operations (#2731). A
 /// bundle is package content, and
 /// [distribution and federation](../../../../docs/spec/distribution-and-federation.md#waivers)
 /// gives the reason a local edit to package content does not survive:
@@ -1264,10 +1280,10 @@ pub fn adopted(root: &Path, consumer: &Consumer) -> Result<Adopted, Vec<ResolveE
     let Some(declared) = &consumer.overlay else {
         return Ok(Adopted::None);
     };
-    let source = Source::read(&root.join(declared), declared, Role::Overlay)?;
-    let operations = operation::read(0, declared, &source.root)?;
+    let source = declared.source(root)?;
+    let operations = operation::read(0, &source.name, &source.root)?;
     Ok(Adopted::Declared {
-        at: declared.clone(),
+        at: source.name,
         operations,
     })
 }
@@ -1281,7 +1297,8 @@ pub fn adopted(root: &Path, consumer: &Consumer) -> Result<Adopted, Vec<ResolveE
 #[derive(Clone, Debug)]
 pub enum Adopted {
     Declared {
-        /// The path, as the consumer declaration writes it.
+        /// The file the operations are written in: the path, as the consumer
+        /// declaration writes it, or the declaration where it holds them.
         at: String,
         operations: Vec<Operation>,
     },
