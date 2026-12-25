@@ -2364,12 +2364,14 @@ fn a_linked_work_tree_has_a_base_of_its_own() {
         .to_string_lossy()
         .into_owned();
 
-    // No base of the linked work tree yet: the review there reads against
-    // `HEAD`, and `lib/b.rs` is no change of this work tree.
+    // No moment that records a base ran in the linked work tree yet: the
+    // review there reads against `HEAD`, and `lib/b.rs` is no change of this
+    // work tree. The review records no base itself.
     silent(
         &review(linked, "moves", false),
-        "a linked work tree with no base",
+        "a linked work tree where no moment recorded a base",
     );
+    assert!(!sessions.join(format!("base.{name}")).exists());
     intent(linked, "moves", "and here");
     assert_eq!(
         std::fs::read_to_string(sessions.join(format!("base.{name}"))).expect("recorded"),
@@ -2397,6 +2399,129 @@ fn a_linked_work_tree_has_a_base_of_its_own() {
             &linked.display().to_string(),
         ],
     );
+}
+
+/// Run the `read` or the `touch` entry with `payload`. Neither one blocks a
+/// tool call, and neither prints anything on standard error.
+fn before_a_tool(root: &Path, moment: &str, payload: &str) -> String {
+    let settings = new_settings(root);
+    let output = run_command(
+        root,
+        &command_of(&settings, moment),
+        payload,
+        &path_with_the_binary(),
+        &[],
+        &[],
+    );
+    assert_eq!(output.status.code(), Some(0), "{moment}");
+    assert!(output.stderr.is_empty(), "{}", text(&output.stderr));
+    text(&output.stdout)
+}
+
+/// The decisive case of #2715. A session sends its one prompt in the main work
+/// tree, enters a linked one, and commits a governed file there. No `intent`
+/// runs in the linked work tree, so the first `read` or `touch` there records
+/// the base, and the review names the file. Each moment has a session of its
+/// own, because the first one that records hides a second one that does not.
+#[test]
+fn a_work_tree_that_the_session_enters_after_its_prompt_has_a_base() {
+    let scratch = a_committed_adopter("review-entered");
+    let root = &scratch.0;
+    let outside = root.join("lib/a.rs").display().to_string();
+    // A `touch` puts its path in the changed set, so no `touch` here names
+    // the file that is committed: the line can come from the base alone. A
+    // path outside the work tree records the base too.
+    let cases = [
+        ("read", "Read", "lib/a.rs"),
+        ("read", "Read", outside.as_str()),
+        ("touch", "Edit", "_lib/a.rs"),
+        ("touch", "Write", outside.as_str()),
+    ];
+    let main_base = head_of(root);
+    for at in 0..cases.len() {
+        intent(root, &format!("enters-{at}"), "what is next");
+    }
+    // The main work tree moves on, and the linked one starts from there.
+    std::fs::write(root.join("lib/b.rs"), "fn b() { a() }\n").expect("writes");
+    commit(root);
+    let side = Scratch::new("review-entered-side");
+    let linked = &side.0;
+    let at = linked.display().to_string();
+    git(root, &["worktree", "add", "--quiet", "-b", "side", &at]);
+    let name = linked
+        .file_name()
+        .expect("a name")
+        .to_string_lossy()
+        .into_owned();
+
+    for (at, (moment, tool, path)) in cases.into_iter().enumerate() {
+        let session = format!("enters-{at}");
+        let label = format!("{moment} of {path}");
+        let sessions = root.join(".git/headwater-session").join(&session);
+        let record = sessions.join(format!("base.{name}"));
+        let payload = tool_payload(linked, "PreToolUse", tool, &session, path);
+        let entered = format!("{}\n", head_of(linked));
+
+        before_a_tool(linked, moment, &payload);
+        assert_eq!(
+            std::fs::read_to_string(&record).ok(),
+            Some(entered.clone()),
+            "{label} records the base"
+        );
+        assert_eq!(
+            std::fs::read_to_string(sessions.join("base")).expect("reads"),
+            format!("{main_base}\n"),
+            "{label} leaves the base of the main work tree"
+        );
+
+        // A plain write, so no entry runs for it, and then a commit.
+        std::fs::write(linked.join("lib/a.rs"), format!("fn a() {{ {at} }}\n")).expect("writes");
+        commit(linked);
+        // A later call of the same moment does not move the base.
+        before_a_tool(linked, moment, &payload);
+        assert_eq!(
+            std::fs::read_to_string(&record).expect("reads"),
+            entered,
+            "{label} records once"
+        );
+        // One line: `lib/b.rs`, which changed between the two work trees, is
+        // no change of this session.
+        let out = advisory(&review(linked, &session, false), false);
+        assert!(
+            out.contains("lib/a.rs — docs/answers/wild.md"),
+            "{label}: {out}"
+        );
+        assert_eq!(out.matches(" — ").count(), 1, "{label}: {out}");
+    }
+    git(root, &["worktree", "remove", "--force", &at]);
+}
+
+/// The record of the base changes nothing that `read` prints: with a session,
+/// with none, and with a directory of the session that it cannot write
+/// (#2715). With no session it records nothing.
+#[test]
+fn a_read_prints_the_same_with_a_session_and_with_none() {
+    let scratch = a_committed_adopter("read-no-session");
+    let root = &scratch.0;
+    let sessions = root.join(".git/headwater-session");
+    let named = tool_payload(root, "PreToolUse", "Read", "reads", "lib/a.rs");
+    let bare = named.replace("\"session_id\":\"reads\",", "");
+    assert_ne!(named, bare);
+
+    let without = before_a_tool(root, "read", &bare);
+    assert!(without.contains("docs/answers/wild.md"), "{without}");
+    assert!(!sessions.exists(), "no session, so no record");
+
+    assert_eq!(before_a_tool(root, "read", &named), without);
+    assert_eq!(
+        std::fs::read_to_string(sessions.join("reads/base")).expect("recorded"),
+        format!("{}\n", head_of(root))
+    );
+
+    std::fs::write(sessions.join("blocked"), "a file where a directory goes\n").expect("writes");
+    let blocked = named.replace("\"reads\"", "\"blocked\"");
+    assert_ne!(named, blocked);
+    assert_eq!(before_a_tool(root, "read", &blocked), without);
 }
 
 /// Each way a path changes, and each limit the contract states for the read.
