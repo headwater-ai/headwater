@@ -22,7 +22,8 @@
 //!
 //! **A JSON file carries no record, so the step merges into it.** The hook
 //! entries in `.claude/settings.json` and the server in `.mcp.json` sit beside
-//! entries the adopter wrote. [`merge`] adds each entry the file lacks, and it
+//! entries the adopter wrote. A repository that selects the Copilot CLI alone
+//! holds the hook entries in `.github/hooks/headwater.json` instead (#2692). [`merge`] adds each entry the file lacks, and it
 //! changes one entry only: one whose command is, byte for byte, the command an
 //! earlier release wrote. [`crate::harness_retired`] decides what becomes of
 //! the scripts those commands called.
@@ -88,6 +89,12 @@ impl Member {
     /// the agent file nor the hooks. The Copilot CLI reads all of these, and
     /// it searches `.agents/skills/` before `.claude/skills/`. So its one copy
     /// of a skill is the first it finds, and no older copy can win over it.
+    ///
+    /// The agent of a repository that selects the Copilot CLI alone goes to
+    /// `.github/agents/<name>.agent.md`, the path that this tool documents as
+    /// its own, and such a repository gets no file under `.claude/` (#2692).
+    /// With no tool, the agent has the one path of Claude Code and never that
+    /// one: a repository that selects nothing gets no file under `.github/`.
     pub fn paths(&self, tool: Option<Tool>) -> Vec<String> {
         match (self.form, tool) {
             (Form::Skill, None) => [Tool::ClaudeCode, Tool::Codex]
@@ -101,7 +108,12 @@ impl Member {
                 vec![format!(".agents/skills/{}/SKILL.md", self.name)]
             }
             (Form::Agent, Some(Tool::Codex)) => Vec::new(),
-            (Form::Agent, _) => vec![format!(".claude/agents/{}.md", self.name)],
+            (Form::Agent, Some(Tool::CopilotCli)) => {
+                vec![format!(".github/agents/{}.agent.md", self.name)]
+            }
+            (Form::Agent, None | Some(Tool::ClaudeCode)) => {
+                vec![format!(".claude/agents/{}.md", self.name)]
+            }
         }
     }
 }
@@ -244,6 +256,24 @@ pub fn files_for(tool: Option<Tool>, policy: Option<&str>) -> Vec<File> {
         .collect()
 }
 
+/// Every file that some selection writes, each path one time: the files of no
+/// selection, and then the files that one tool alone holds.
+///
+/// A selection leaves out each of these that it does not hold. The files of
+/// no selection are not all of them, because the agent of the Copilot CLI has
+/// a path that no other selection writes.
+pub fn files_of_any(policy: Option<&str>) -> Vec<File> {
+    let mut every = files_for(None, policy);
+    for tool in [Tool::ClaudeCode, Tool::CopilotCli, Tool::Codex] {
+        for file in files_for(Some(tool), policy) {
+            if !every.iter().any(|other| other.path == file.path) {
+                every.push(file);
+            }
+        }
+    }
+    every
+}
+
 /// What the step found at one path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Found {
@@ -332,7 +362,9 @@ pub fn recorded(bytes: &[u8], open: &str, close: &str) -> Option<bool> {
     Some(digest == headwater_hash::digest(above.as_bytes()))
 }
 
-/// One hook entry that the step adds to `.claude/settings.json`.
+/// One hook entry that the step adds to `.claude/settings.json`, or to
+/// `.github/hooks/headwater.json` for a repository that selects the Copilot
+/// CLI alone.
 #[derive(Debug, Clone, Copy)]
 pub struct HookEntry {
     /// The event of Claude Code the entry answers.
@@ -346,6 +378,7 @@ pub struct HookEntry {
 }
 
 /// The hook entries, in the order a fresh `.claude/settings.json` holds them.
+/// A fresh `.github/hooks/headwater.json` holds the same entries in that order.
 pub const HOOK_ENTRIES: [HookEntry; 7] = [
     HookEntry {
         event: "UserPromptSubmit",
@@ -741,18 +774,35 @@ impl HookEntry {
 pub enum Config {
     /// `.claude/settings.json`, which holds the hook entries.
     Settings,
+    /// `.github/hooks/headwater.json`, which holds the same hook entries for a
+    /// repository that selects the Copilot CLI alone (#2692). It is one
+    /// object with [`HOOK_FILE_VERSION`] and then `hooks`.
+    Hooks,
     /// `.mcp.json`, which holds the `headwater` MCP server.
     Mcp,
 }
 
-/// Both JSON files, in the order the step decides them.
+/// Both JSON files of a repository that selects no tool, in the order the
+/// step decides them.
 pub const CONFIGS: [Config; 2] = [Config::Settings, Config::Mcp];
+
+/// The JSON files of a repository that selects the Copilot CLI.
+pub const COPILOT_CONFIGS: [Config; 2] = [Config::Hooks, Config::Mcp];
+
+/// Every JSON file that some selection writes. A selection leaves out each
+/// one that it does not hold.
+pub const CONFIGS_OF_ANY: [Config; 3] = [Config::Settings, Config::Hooks, Config::Mcp];
+
+/// The name and the value of the member that opens a hook file of the Copilot
+/// CLI. The tool reads a file of this form, and the step writes no other.
+pub const HOOK_FILE_VERSION: (&str, &str) = ("version", "1");
 
 impl Config {
     /// Relative to the repository root.
     pub fn path(self) -> &'static str {
         match self {
             Config::Settings => ".claude/settings.json",
+            Config::Hooks => ".github/hooks/headwater.json",
             Config::Mcp => ".mcp.json",
         }
     }
@@ -774,7 +824,9 @@ pub enum Merged {
     /// The file holds every entry of this release, so the step writes nothing.
     Current,
     /// The step writes these bytes: the file was absent, or it lacked this
-    /// many entries, or it held this many of an earlier release.
+    /// many entries, or it held this many of an earlier release. With no
+    /// entry added or replaced, a hook file of the Copilot CLI lacked its
+    /// `version` member.
     Write {
         bytes: String,
         absent: bool,
@@ -783,6 +835,16 @@ pub enum Merged {
     },
     /// The step cannot merge, and says why.
     Foreign(String),
+}
+
+/// What the step says of a hook file of the Copilot CLI at `path` that holds
+/// every entry and lacks its `version` member: the words of `--check` after
+/// the path, and the line of a run that added the member.
+pub fn version_added(path: &str) -> (&'static str, String) {
+    (
+        "lacks the `version` member",
+        format!("added the `version` member to {path}, and kept every entry it held"),
+    )
 }
 
 /// The members of the one JSON object in `bytes`, and none for an empty file.
@@ -811,13 +873,18 @@ pub fn merge(config: Config, existing: Option<&[u8]>) -> Merged {
         Ok(members) => members,
         Err(why) => return Merged::Foreign(why.to_string()),
     };
+    let mut versioned = false;
     let merged = match config {
         Config::Settings => merge_settings(&mut members),
+        Config::Hooks => merge_version(&mut members).and_then(|added| {
+            versioned = added;
+            merge_settings(&mut members)
+        }),
         Config::Mcp => merge_mcp(&mut members).map(|added| (added, 0)),
     };
     match merged {
         Err(why) => Merged::Foreign(why),
-        Ok((0, 0)) if existing.is_some() => Merged::Current,
+        Ok((0, 0)) if existing.is_some() && !versioned => Merged::Current,
         Ok((added, replaced)) => Merged::Write {
             bytes: headwater_yaml::json::Json::Object(members).render_pretty(),
             absent: existing.is_none(),
@@ -827,14 +894,35 @@ pub fn merge(config: Config, existing: Option<&[u8]>) -> Merged {
     }
 }
 
-/// A `.claude/settings.json` without the hook entries of the step, and how
-/// many it held, for a selection that does not read the file. `None` where it
-/// holds none. The text is `None` where nothing is left of the file.
+/// Put the `version` member of a hook file of the Copilot CLI first, where the
+/// file lacks it, and say whether it was added.
+///
+/// A `version` that is not 1 is a form that this release does not write, so
+/// the step cannot say what an entry means there, and it refuses the file.
+fn merge_version(root: &mut Vec<(String, headwater_yaml::json::Json)>) -> Result<bool, String> {
+    use headwater_yaml::json::Json;
+    let (name, value) = HOOK_FILE_VERSION;
+    match root.iter().find(|(member, _)| member == name) {
+        Some((_, Json::Raw(text))) if text == value => Ok(false),
+        Some(_) => Err(format!("its `{name}` member is not {value}")),
+        None => {
+            root.insert(0, (name.to_string(), Json::Raw(value.to_string())));
+            Ok(true)
+        }
+    }
+}
+
+/// A `.claude/settings.json` or a `.github/hooks/headwater.json` without the
+/// hook entries of the step, and how many it held, for a selection that does
+/// not read the file. `None` where it holds none. The text is `None` where
+/// nothing is left of the file.
 ///
 /// An entry of the step is one whose command this release or an earlier one
 /// writes, under the event and the matcher it writes it for. A group, an event
-/// and `hooks` go with their last entry.
-pub fn without_hook_entries(existing: &[u8]) -> Option<(Option<String>, usize)> {
+/// and `hooks` go with their last entry. In the hook file of the Copilot CLI,
+/// the `version` member is the step's too, so nothing is left of a file that
+/// holds that member alone.
+pub fn without_hook_entries(config: Config, existing: &[u8]) -> Option<(Option<String>, usize)> {
     use headwater_yaml::json::Json;
     let mut root = members_of(existing).ok()?;
     let at = root.iter().position(|(name, _)| name == "hooks")?;
@@ -878,7 +966,9 @@ pub fn without_hook_entries(existing: &[u8]) -> Option<(Option<String>, usize)> 
     if events.is_empty() {
         root.remove(at);
     }
-    let left = (!root.is_empty()).then(|| Json::Object(root).render_pretty());
+    let ours = |name: &str| config == Config::Hooks && name == HOOK_FILE_VERSION.0;
+    let nothing = root.iter().all(|(name, _)| ours(name));
+    let left = (!nothing).then(|| Json::Object(root).render_pretty());
     Some((left, removed))
 }
 
@@ -1361,6 +1451,142 @@ mod tests {
         }
     }
 
+    /// #2692: the two files of the Copilot CLI are paths of that selection
+    /// alone. The mutant that puts either into the set of no selection, or
+    /// that leaves either out of the paths a selection can leave out, fails
+    /// here.
+    #[test]
+    fn the_paths_under_the_folder_of_github_belong_to_the_copilot_cli_alone() {
+        let under = |tool: Option<Tool>| -> Vec<String> {
+            let configs: &[Config] = match tool {
+                Some(Tool::CopilotCli) => &COPILOT_CONFIGS,
+                Some(Tool::Codex) => &[],
+                _ => &CONFIGS,
+            };
+            files_for(tool, None)
+                .into_iter()
+                .map(|file| file.path)
+                .chain(configs.iter().map(|config| config.path().to_string()))
+                .filter(|path| path.starts_with(".github/"))
+                .collect()
+        };
+        assert_eq!(
+            under(Some(Tool::CopilotCli)),
+            [
+                ".github/agents/headwater-maintainer.agent.md",
+                ".github/hooks/headwater.json"
+            ]
+        );
+        for tool in [None, Some(Tool::ClaudeCode), Some(Tool::Codex)] {
+            assert_eq!(under(tool), [""; 0], "{tool:?}");
+        }
+        // No file of the Copilot CLI is under `.claude/`.
+        assert!(!files_for(Some(Tool::CopilotCli), None)
+            .iter()
+            .any(|file| file.path.starts_with(".claude/")));
+        assert!(!COPILOT_CONFIGS.contains(&Config::Settings));
+
+        // Every path of each selection is a path that a selection can leave
+        // out, and each such path is there one time.
+        let any: Vec<String> = files_of_any(None).into_iter().map(|f| f.path).collect();
+        assert_eq!(any.len(), 10, "{any:?}");
+        assert_eq!(
+            any[..9],
+            files().into_iter().map(|f| f.path).collect::<Vec<_>>()[..]
+        );
+        for tool in [Tool::ClaudeCode, Tool::CopilotCli, Tool::Codex] {
+            for file in files_for(Some(tool), None) {
+                assert_eq!(any.iter().filter(|path| **path == file.path).count(), 1);
+            }
+        }
+        assert_eq!(CONFIGS_OF_ANY.len(), 3);
+        for config in CONFIGS.iter().chain(&COPILOT_CONFIGS) {
+            assert!(CONFIGS_OF_ANY.contains(config));
+        }
+    }
+
+    /// #2692: the hook file of the Copilot CLI is `version` and then the
+    /// entries of the settings file, member for member.
+    #[test]
+    fn the_hook_file_of_the_copilot_cli_is_the_version_and_the_entries_of_the_settings_file() {
+        let Merged::Write {
+            bytes: settings, ..
+        } = merge(Config::Settings, None)
+        else {
+            panic!("a fresh settings file is written");
+        };
+        let Merged::Write {
+            bytes,
+            absent: true,
+            added,
+            replaced: 0,
+        } = merge(Config::Hooks, None)
+        else {
+            panic!("{:?}", merge(Config::Hooks, None));
+        };
+        assert_eq!(added, HOOK_ENTRIES.len());
+        // The settings file, with one member before `hooks`.
+        assert_eq!(
+            bytes,
+            settings.replacen("{\n", "{\n  \"version\": 1,\n", 1),
+            "{bytes}"
+        );
+        assert_eq!(
+            merge(Config::Hooks, Some(bytes.as_bytes())),
+            Merged::Current
+        );
+
+        // A file that lacks the member gets it first, and keeps the rest.
+        let Merged::Write {
+            bytes: again,
+            absent: false,
+            added: 0,
+            replaced: 0,
+        } = merge(Config::Hooks, Some(settings.as_bytes()))
+        else {
+            panic!("{:?}", merge(Config::Hooks, Some(settings.as_bytes())));
+        };
+        assert_eq!(again, bytes);
+        // The settings file takes no such member.
+        assert_eq!(
+            merge(Config::Settings, Some(settings.as_bytes())),
+            Merged::Current
+        );
+
+        // Another version is a form that this release does not write.
+        for other in ["2", "\"1\"", "1.0", "null", "[1]"] {
+            let text = bytes.replacen("\"version\": 1", &format!("\"version\": {other}"), 1);
+            assert_eq!(
+                merge(Config::Hooks, Some(text.as_bytes())),
+                Merged::Foreign("its `version` member is not 1".to_string()),
+                "{other}"
+            );
+        }
+
+        // Without the entries of the step, the member alone is nothing, and a
+        // member of the adopter is something. The settings file keeps a
+        // `version` member, which is the adopter's there.
+        assert_eq!(
+            without_hook_entries(Config::Hooks, bytes.as_bytes()),
+            Some((None, HOOK_ENTRIES.len()))
+        );
+        let theirs = bytes.replacen("{\n", "{\n  \"mine\": true,\n", 1);
+        assert_eq!(
+            without_hook_entries(Config::Hooks, theirs.as_bytes()),
+            Some((
+                Some("{\n  \"mine\": true,\n  \"version\": 1\n}\n".to_string()),
+                HOOK_ENTRIES.len()
+            ))
+        );
+        assert_eq!(
+            without_hook_entries(Config::Settings, bytes.as_bytes()),
+            Some((
+                Some("{\n  \"version\": 1\n}\n".to_string()),
+                HOOK_ENTRIES.len()
+            ))
+        );
+    }
+
     #[test]
     fn each_entry_is_one_line_that_calls_a_moment_and_names_no_file_of_this_corpus() {
         for entry in HOOK_ENTRIES {
@@ -1489,7 +1715,7 @@ mod tests {
             Merged::Current
         );
         assert_eq!(
-            without_hook_entries(frozen.as_bytes()),
+            without_hook_entries(Config::Settings, frozen.as_bytes()),
             Some((None, 6)),
             "a selection that leaves the settings out removes each one"
         );

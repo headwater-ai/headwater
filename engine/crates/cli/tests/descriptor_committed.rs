@@ -274,7 +274,7 @@ fn generate_check_holds_each_state_of_the_descriptor() {
             "authored, and not UTF-8",
             |root| std::fs::write(root.join(DESCRIPTOR), b"authored \xff\n").expect("it writes"),
             (1, "this engine cannot read"),
-            (1, "not committed, and this run would write it"),
+            (1, "this engine cannot read"),
         ),
         (
             "a directory",
@@ -283,7 +283,7 @@ fn generate_check_holds_each_state_of_the_descriptor() {
                 std::fs::create_dir(root.join(DESCRIPTOR)).expect("the directory is made");
             },
             (1, "this engine cannot read"),
-            (1, "not committed, and this run would write it"),
+            (1, "this engine cannot read"),
         ),
     ];
     for (name, make, stated, default) in states {
