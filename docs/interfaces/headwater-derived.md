@@ -117,7 +117,7 @@ The verb takes no option of its own. It computes one answer about one tree, and 
 
 **1** means that at least one of those disagrees. Five things give this status. A producer output carries no attribute. A declared path has no producer. A shape carries an attribute that is not its treatment. Outside a git repository, a merge attribute is one this verb cannot read. Inside one, git did not give the merge attributes, because it refused, did not run, or could not find the repository. The report prints the whole answer, on standard output, under either status.
 
-**1** also when nothing opens at `--root` and its value can be a signed address. The verb then prints no report, and one sentence on standard error says so without the value ([`headwater help`](headwater-help.md#exit-status), [#2735](https://github.com/headwater-ai/headwater/issues/2735)).
+**1** also when nothing opens at `--root` and its value can be a signed address. The verb then prints no report, and one sentence on standard error says so without the value ([`headwater help`](headwater-help.md#options), [#2735](https://github.com/headwater-ai/headwater/issues/2735)).
 
 **1**, and never 101, when standard output or standard error cannot be written, and one sentence on standard error names a failed standard output.
 
