@@ -1505,8 +1505,8 @@ fn under_codex_one_json_file_behind_a_link_keeps_its_hook_entries() {
     // The link can be the third JSON path of the step, which holds no hook
     // entry. `.mcp.json` is a link to the settings file, and the entries of
     // the settings file still stay under `codex`. The link is made after the
-    // install, because an install through the link writes the server over
-    // the hook entries, and this case is about what `codex` then leaves.
+    // install, so the file holds the hook entries alone. The case below holds
+    // an install through the link.
     let scratch = Scratch::bound("codex-one-json-mcp-link");
     scratch.write(
         CLAUDE_HOOKS,
@@ -1625,6 +1625,157 @@ fn a_json_file_that_the_selected_path_also_leads_to_keeps_its_hook_entries() {
         out(&ran)
     );
     assert_eq!(commands(&scratch.read(CLAUDE_HOOKS)).len(), 7);
+}
+
+/// How many `headwater` servers a JSON text of the step holds.
+fn servers(text: &str) -> usize {
+    text.lines()
+        .filter(|line| line.trim() == "\"headwater\": {")
+        .count()
+}
+
+/// #2717, the decisive case: `.mcp.json` and the file of the hook entries are
+/// both selected, and one is a link to the other. One run leaves the entries
+/// of both in the one file. It decided each path from the bytes on disk before
+/// either write, so the second write took out what the first one put there,
+/// after a line that said the entries were added.
+///
+/// The case looks after ONE run, because a second run repaired the file.
+#[cfg(unix)]
+#[test]
+fn one_run_leaves_the_hook_entries_and_the_server_in_one_json_file_behind_two_selected_paths() {
+    use std::os::unix::fs::symlink;
+    let adopter = "{\"permissions\":{\"allow\":[\"Bash(ls)\"]}}\n";
+    let mut layouts = 0;
+    for (tool, hooks, to_hooks, to_server) in [
+        ("claude-code", CLAUDE_HOOKS, CLAUDE_HOOKS, "../.mcp.json"),
+        ("none", CLAUDE_HOOKS, CLAUDE_HOOKS, "../.mcp.json"),
+        (
+            "copilot-cli",
+            COPILOT_HOOKS,
+            COPILOT_HOOKS,
+            "../../.mcp.json",
+        ),
+    ] {
+        for (link, target, real) in [
+            (".mcp.json", to_hooks, hooks),
+            (hooks, to_server, ".mcp.json"),
+        ] {
+            // With no start, the link leads to a file that is not there yet.
+            for start in [Some(adopter), None] {
+                layouts += 1;
+                let label = format!("{tool}, {link} -> {real}, dangling {}", start.is_none());
+                let scratch = Scratch::bound(&format!("one-json-server-{layouts}"));
+                if let Some(start) = start {
+                    scratch.write(real, start);
+                }
+                let at = scratch.0.join(link);
+                std::fs::create_dir_all(at.parent().expect("a parent")).expect("made");
+                symlink(target, &at).expect("linked");
+                if tool != "none" {
+                    scratch.select(tool);
+                }
+
+                let ran = scratch.run(&["init", "--harness"]);
+                succeeded(&ran, &label);
+                let held = scratch.read(real);
+                // The seven hook entries, and the command of the server.
+                assert_eq!(commands(&held).len(), 7 + 1, "{label}: {held}");
+                assert_eq!(servers(&held), 1, "{label}: {held}");
+                assert_eq!(held.contains("Bash(ls)"), start.is_some(), "{label}");
+                assert_eq!(
+                    held.contains("\"version\": 1"),
+                    tool == "copilot-cli",
+                    "{label}: {held}"
+                );
+                assert!(at.is_symlink(), "{label}");
+                assert!(!scratch.0.join(real).is_symlink(), "{label}");
+                assert_eq!(scratch.read(link), held, "{label}");
+
+                let printed: Vec<String> = out(&ran)
+                    .lines()
+                    .filter(|line| line.contains(".json"))
+                    .map(str::to_string)
+                    .collect();
+                let line = |count: &str, path: &str| match start {
+                    Some(_) => format!(
+                        "added {count} of this release to {path}, and kept every entry it held"
+                    ),
+                    None => format!("wrote {path}"),
+                };
+                assert_eq!(
+                    printed,
+                    [line("7 entries", hooks), line("1 entry", ".mcp.json")],
+                    "{label}"
+                );
+
+                succeeded(&scratch.check(), &format!("{label}, the check"));
+                let before = scratch.tree();
+                succeeded(&scratch.run(&["init", "--harness"]), &label);
+                assert_eq!(scratch.tree(), before, "{label}: a stable tree moved");
+            }
+        }
+    }
+    assert_eq!(layouts, 12);
+}
+
+/// `copilot-cli` leaves the settings file out and selects `.mcp.json`. Where
+/// one is a link to the other, the settings file keeps the entries of an
+/// earlier `claude-code` install, and the run says why.
+#[cfg(unix)]
+#[test]
+fn a_left_out_settings_file_that_the_server_file_shares_keeps_its_hook_entries() {
+    use std::os::unix::fs::symlink;
+    for (link, target, real, why) in [
+        (
+            ".mcp.json",
+            CLAUDE_HOOKS,
+            CLAUDE_HOOKS,
+            "a selected path leads to the same file",
+        ),
+        (
+            CLAUDE_HOOKS,
+            "../.mcp.json",
+            ".mcp.json",
+            "the path goes through a symbolic link",
+        ),
+    ] {
+        let scratch = Scratch::bound(&format!("one-json-left-out-{}", link.len()));
+        scratch.write(
+            CLAUDE_HOOKS,
+            "{\"permissions\":{\"allow\":[\"Bash(ls)\"]}}\n",
+        );
+        scratch.select("claude-code");
+        succeeded(&scratch.run(&["init", "--harness"]), "claude-code");
+        // The settings file of the install becomes the one file.
+        let installed = scratch.read(CLAUDE_HOOKS);
+        assert_eq!(commands(&installed).len(), 7);
+        std::fs::remove_file(scratch.0.join(".mcp.json")).expect("the step wrote it");
+        std::fs::remove_file(scratch.0.join(CLAUDE_HOOKS)).expect("the step wrote it");
+        scratch.write(real, &installed);
+        symlink(target, scratch.0.join(link)).expect("linked");
+
+        scratch.select("copilot-cli");
+        let line = format!("kept {CLAUDE_HOOKS}, which the selection leaves out: {why}");
+        for run in 1..=2 {
+            let label = format!("{link} -> {real}, run {run}");
+            let ran = scratch.run(&["init", "--harness"]);
+            succeeded(&ran, &label);
+            assert_eq!(
+                out(&ran).lines().filter(|printed| *printed == line).count(),
+                1,
+                "{label}: {}",
+                out(&ran)
+            );
+            assert!(scratch.0.join(link).is_symlink(), "{label}");
+            let held = scratch.read(real);
+            assert_eq!(commands(&held).len(), 7 + 1, "{label}: {held}");
+            assert_eq!(servers(&held), 1, "{label}: {held}");
+            assert!(held.contains("Bash(ls)"), "{label}: {held}");
+            assert_eq!(commands(&scratch.read(COPILOT_HOOKS)).len(), 7, "{label}");
+            succeeded(&scratch.check(), &format!("{label}, the check"));
+        }
+    }
 }
 
 /// On an unbound repository the step runs after the declaration is written.
