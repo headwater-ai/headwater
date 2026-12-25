@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The other half of a migration that writes: one overlay address, re-addressed
-//! in place, in the file this repository owns.
+//! in place, in the file this repository owns: its overlay file, or the
+//! `overlay` block of its consumer declaration (#2731).
 //!
 //! [The taxonomy model](../../../../docs/spec/taxonomy-model.md#versioning-by-measured-compatibility):
 //! "The payload migrates overlays, not only documents… `headwater taxonomy
@@ -38,8 +39,9 @@
 //! shape back, and refuses anything else rather than guessing.
 
 use crate::tree::Composed;
-use headwater_resolve::{OpKind, Operation};
-use headwater_yaml::Span;
+use headwater_resolve::package::CONSUMER;
+use headwater_resolve::{declared_overlay, OpKind, Operation};
+use headwater_yaml::{Entry, Mapping, Span, Spanned, Value};
 use std::path::Path;
 
 /// One address a migration step moves, in one overlay.
@@ -160,6 +162,17 @@ pub fn compose(
     }
 
     recognizable(path, &before, &patched, moves)?;
+    if path == CONSUMER
+        && !headwater_resolve::merge::same(
+            &beside_the_block(path, &source)?,
+            &beside_the_block(path, &patched)?,
+        )
+    {
+        return Err(Refused::Unrecognizable {
+            path: path.to_string(),
+            why: "a key outside the `overlay` block is not the value it was".to_string(),
+        });
+    }
     Ok(Some((
         Composed {
             path: path.to_string(),
@@ -169,16 +182,49 @@ pub fn compose(
     )))
 }
 
-/// Every operation of one overlay text, as the resolver reads them.
+/// Every operation of one overlay text, as the resolver reads them. The text of
+/// the consumer declaration holds them as a block (#2731), and the spans of a
+/// block are positions in the declaration.
 fn read(path: &str, text: &str) -> Result<Vec<Operation>, Refused> {
-    let loaded = headwater_yaml::load(text).map_err(|errors| Refused::Unparsed {
-        path: path.to_string(),
-        why: headwater_yaml::error::render(&errors),
-    })?;
-    headwater_resolve::operation::read(0, path, &loaded).map_err(|errors| Refused::Unparsed {
+    let loaded = load(path, text)?;
+    let overlay = match path == CONSUMER {
+        true => declared_overlay::block(&loaded.value).ok_or_else(|| Refused::Unparsed {
+            path: path.to_string(),
+            why: "`taxonomy.overlay` holds no operations".to_string(),
+        })?,
+        false => &loaded,
+    };
+    headwater_resolve::operation::read(0, path, overlay).map_err(|errors| Refused::Unparsed {
         path: path.to_string(),
         why: headwater_resolve::render_errors(&errors).trim().to_string(),
     })
+}
+
+fn load(path: &str, text: &str) -> Result<Spanned<Value>, Refused> {
+    headwater_yaml::load(text).map_err(|errors| Refused::Unparsed {
+        path: path.to_string(),
+        why: headwater_yaml::error::render(&errors),
+    })
+}
+
+/// The declaration with its `overlay` block taken out, for the read back: a
+/// rewrite of the block leaves this value as it was.
+fn beside_the_block(path: &str, text: &str) -> Result<Value, Refused> {
+    let without = |map: &Mapping, key: &str| -> Vec<Entry> {
+        map.iter()
+            .filter(|entry| entry.key.value != key)
+            .cloned()
+            .collect()
+    };
+    let loaded = load(path, text)?.value;
+    let Some(map) = loaded.as_map() else {
+        return Ok(loaded);
+    };
+    let mut rest = without(map, "taxonomy");
+    if let Some(taxonomy) = map.get("taxonomy").and_then(|node| node.value.as_map()) {
+        rest.extend(without(taxonomy, "overlay"));
+    }
+    Ok(Value::Map(Mapping::new(rest)))
 }
 
 /// The replacement bytes, in the shape the source wrote the old address in.
@@ -458,5 +504,51 @@ mod tests {
         )];
         let refused = compose(dir.path(), "nowhere.yml", &moves).expect_err("it refuses");
         assert!(matches!(refused, Refused::Unreadable { .. }), "{refused}");
+    }
+
+    /// The declaration, whose overlay is a block (#2731), and a move whose span
+    /// is a key beside the block. The operations read back as they were, so only
+    /// the comparison of the rest of the file refuses it.
+    #[test]
+    fn a_splice_beside_the_block_of_a_declaration_is_refused() {
+        const DECLARATION: &str = "taxonomy:\n  package: p\n  overlay:\n    add:\n      \
+                                   kinds.old.voice: declarative\ncorpus:\n  root: docs\n";
+        let dir = Dir::with("declaration", "");
+        std::fs::create_dir_all(dir.path().join(".headwater")).expect("the directory");
+        std::fs::write(dir.path().join(CONSUMER), DECLARATION).expect("the declaration");
+        let loaded = headwater_yaml::load(DECLARATION).expect("it loads");
+        let block = declared_overlay::block(&loaded.value).expect("a block");
+        let operation =
+            &headwater_resolve::operation::read(0, CONSUMER, block).expect("it reads")[0];
+        let inside = Move {
+            at: operation.at(),
+            address: "kinds.old.voice".to_string(),
+            to: "kinds.new.voice".to_string(),
+            span: operation.span,
+        };
+        let (composed, count) = compose(dir.path(), CONSUMER, std::slice::from_ref(&inside))
+            .expect("it composes")
+            .expect("one move");
+        assert_eq!(count, 1);
+        assert_eq!(composed.text, DECLARATION.replace(".old.", ".new."));
+
+        let beside = |key: &str, map: &Mapping| Move {
+            at: "none".to_string(),
+            address: key.to_string(),
+            to: format!("{key}s"),
+            span: map.key_span(key).expect("the key"),
+        };
+        let top = loaded.value.as_map().expect("a mapping");
+        let taxonomy = top.get("taxonomy").and_then(|node| node.value.as_map());
+        for moving in [
+            beside("corpus", top),
+            beside("package", taxonomy.expect("a mapping")),
+        ] {
+            let refused = compose(dir.path(), CONSUMER, &[moving]).expect_err("it refuses");
+            assert!(
+                refused.to_string().contains("outside the `overlay` block"),
+                "{refused}"
+            );
+        }
     }
 }

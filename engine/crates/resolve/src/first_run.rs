@@ -266,8 +266,8 @@ pub fn before_init(root: &Path, package: &str) -> Vec<Step> {
     steps
 }
 
-/// Whether neither file states the corpus namespace: not the declaration, and
-/// not the overlay it names, where it names one. An overlay file that the
+/// Whether nothing states the corpus namespace: not the declaration, and
+/// not the overlay it names or holds, where it has one. An overlay file that the
 /// declaration does not name is read by no resolve, so its line answers
 /// nothing. An overlay that is named and does not read is left to the resolve,
 /// which names the defect: the namespace may be in it.
@@ -278,10 +278,11 @@ fn namespace_open(root: &Path, consumer: &Consumer) -> bool {
     let Some(overlay) = &consumer.overlay else {
         return true;
     };
-    crate::source::load(&root.join(overlay))
+    overlay
+        .source(root)
         .ok()
-        .and_then(|loaded| {
-            let map = loaded.value.as_map()?;
+        .and_then(|source| {
+            let map = source.root.value.as_map()?;
             Some(map.get(crate::namespace::KEY).is_none())
         })
         .unwrap_or(false)

@@ -6,6 +6,7 @@
 //! What each verb does with a refusal is held over the binary, by
 //! `declared_namespace.rs` in the CLI crate.
 
+use headwater_resolve::declared_overlay::Overlay;
 use headwater_resolve::package::{self, Consumer};
 use headwater_resolve::render_errors;
 use std::path::PathBuf;
@@ -56,7 +57,10 @@ fn each_setting_of_its_own_shape_is_read_as_written() {
         )
         .expect("it reads");
     assert_eq!(consumer.digest.as_deref(), Some("sha256:00"));
-    assert_eq!(consumer.overlay.as_deref(), Some(".headwater/overlay.yml"));
+    assert_eq!(
+        consumer.overlay,
+        Some(Overlay::File(".headwater/overlay.yml".to_string()))
+    );
     assert_eq!(consumer.bundles, ["one", "two"]);
     assert_eq!(
         consumer.exclusions,
@@ -78,7 +82,8 @@ fn each_setting_of_its_own_shape_is_read_as_written() {
 fn a_setting_of_another_shape_is_refused_by_key_and_never_repeated() {
     let tree = Scratch::new("refused");
     let digest = "`taxonomy.digest` takes one `sha256:` digest";
-    let overlay = "`taxonomy.overlay` takes the path of one overlay file";
+    let overlay = "`taxonomy.overlay` takes the path of one overlay file, as in `overlay: \
+                   .headwater/overlay.yml`, or a mapping of overlay operations";
     let bundles = "`taxonomy.bundles` takes a list of bundle names";
     let exclude = "`corpus.exclude` takes a list of exclusions";
     let nested = "this value is a list or a mapping";
@@ -89,8 +94,8 @@ fn a_setting_of_another_shape_is_refused_by_key_and_never_repeated() {
         ("digest", "[SECRET]", digest, nested),
         ("digest", "[]", digest, nested),
         ("digest", "{sha256: SECRET}", digest, nested),
-        ("overlay", "[SECRET]", overlay, nested),
-        ("overlay", "{add: SECRET}", overlay, nested),
+        ("overlay", "[SECRET]", overlay, "this value is a list."),
+        ("overlay", "[]", overlay, "this value is a list."),
         ("bundles", "SECRET", bundles, other),
         ("bundles", "\"\"", bundles, other),
         ("bundles", "{SECRET: true}", bundles, other),
@@ -119,5 +124,34 @@ fn a_setting_of_another_shape_is_refused_by_key_and_never_repeated() {
         );
         assert!(!message.contains("SECRET"), "`{key}: {value}`: {message}");
         assert!(!message.contains('~'), "`{key}: {value}`: {message}");
+    }
+}
+
+/// A mapping under `overlay` is the operations themselves. The value keeps its
+/// place in the declaration, and the shape of what it holds is the
+/// meta-schema's to judge.
+#[test]
+fn a_mapping_under_overlay_is_read_as_the_operations() {
+    let tree = Scratch::new("block");
+    for (value, keys) in [
+        ("{}\n", &[][..]),
+        ("{add: {}, namespace: A}\n", &["add", "namespace"][..]),
+        ("\n    add: {}\n", &["add"][..]),
+    ] {
+        let consumer = tree
+            .read(&format!("  overlay: {value}"), "")
+            .expect("it reads");
+        let Some(Overlay::Block(block)) = consumer.overlay else {
+            panic!("`{value}` is a block")
+        };
+        let found: Vec<_> = block
+            .value
+            .as_map()
+            .expect("a mapping")
+            .iter()
+            .map(|entry| entry.key.value.as_str())
+            .collect();
+        assert_eq!(found, keys);
+        assert!(block.span.start.line >= 4, "{:?}", block.span);
     }
 }

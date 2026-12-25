@@ -2039,6 +2039,41 @@ fn apply_rewrites_the_overlay_address_beside_the_document() {
     );
 }
 
+/// The same step over an overlay that is a block of the declaration (#2731).
+///
+/// The declaration is the file the step writes. One key of the block moves, and
+/// every other byte of the file is the byte it was.
+#[test]
+fn apply_rewrites_the_address_in_a_block_of_the_declaration() {
+    let root = Root::new("address-apply-block");
+    root.addresses(ENTRY);
+    crate::overlay_block::into_a_block(&root.at);
+    let resolved = root.run(&["taxonomy", "resolve"]);
+    assert_eq!(resolved.code, Some(0), "{resolved:?}");
+    assert_eq!(root.publish("1.0.0").code, Some(0));
+    root.candidate_of(&address(), Some(&addresses()));
+    assert_eq!(root.publish("2.0.0").code, Some(0));
+    let before = root.read(".headwater/taxonomy.yml");
+    let was = "\n      kinds.specification.identifier: {scheme: spec_id}\n";
+    assert_eq!(before.matches(was).count(), 1, "the entry is in the block");
+
+    let ran = root.migrate("2.0.0", &["--apply"]);
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+    assert!(ran.out.contains("wrote 2 values in 3 files"), "{ran:?}");
+    assert!(
+        ran.out.contains(
+            ".headwater/taxonomy.yml  add.kinds.specification.identifier  becomes \
+                      `kinds.norm.identifier`"
+        ),
+        "{ran:?}"
+    );
+    assert_eq!(
+        root.read(".headwater/taxonomy.yml"),
+        before.replacen(was, "\n      kinds.norm.identifier: {scheme: spec_id}\n", 1)
+    );
+    assert!(!root.at.join(".headwater/overlay.yml").exists());
+}
+
 /// The property #186 built, over a set that holds an overlay and a document.
 ///
 /// The overlay is read-only. `headwater_scaffold::tree::Reserved` opens every

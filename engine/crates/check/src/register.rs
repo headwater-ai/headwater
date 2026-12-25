@@ -247,9 +247,8 @@ impl Provenance {
         let overlay = consumer
             .overlay
             .as_ref()
-            .and_then(|path| std::fs::read_to_string(root.join(path)).ok())
-            .and_then(|source| headwater_yaml::load(&source).ok())
-            .and_then(|loaded| loaded.value.as_map().map(Self::overlay_mechanisms))
+            .and_then(|overlay| overlay.source(root).ok())
+            .and_then(|source| source.root.value.as_map().map(Self::overlay_mechanisms))
             .unwrap_or_default();
         let path = directory.join(headwater_resolve::package::MANIFEST);
         let manifest_input = path.strip_prefix(root).ok().map(|relative| {
