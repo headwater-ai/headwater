@@ -1012,6 +1012,20 @@ broken 'a verdict step that can fail and pass' 'a step of the job `verdict` carr
   sed "s/$vrun_re/        continue-on-error: true\n&/"
 broken 'a verdict step with a condition' 'a step of the job `verdict` carries `if`' \
   sed "s/$vrun_re/        if: success()\n&/"
+broken 'a workflow whose default shell discards the failure of the verdict step' 'ci.yml carries `defaults` at the level of the workflow' \
+  sed 's/^jobs:$/defaults:\n  run:\n    shell: sh {0} || true\n&/'
+broken 'a verdict job whose default shell discards the failure of its step' 'the job `verdict` carries `defaults`' \
+  sed 's/^    name: headwater check (advisory)$/&\n    defaults:\n      run:\n        shell: sh {0} || true/'
+broken 'a workflow whose env gives the wait a command of its own' 'the `env` of the workflow sets `VERDICT_JOBS_CMD`' \
+  sed 's/^jobs:$/env:\n  VERDICT_JOBS_CMD: cat green.json\n&/'
+broken 'a verdict job whose env gives the wait a command of its own' 'the job `verdict` carries `env`' \
+  sed 's/^    name: headwater check (advisory)$/&\n    env:\n      VERDICT_JOBS_CMD: cat green.json/'
+broken 'a workflow whose env sets a bound of the wait' 'the `env` of the workflow sets `VERDICT_WAIT_SECONDS`' \
+  sed 's/^jobs:$/env:\n  VERDICT_WAIT_SECONDS: 1\n&/'
+passes 'a workflow whose env sets a variable that the wait does not read' \
+  sed 's/^jobs:$/env:\n  CARGO_TERM_COLOR: always\n&/'
+broken 'the site job with a matrix, so the jobs API names it `Site (1)` and the wait never finds `Site`' 'the job `site` carries `strategy`' \
+  sed 's/^    name: Site$/&\n    strategy:\n      matrix:\n        shard: [1, 2]/'
 broken 'a second job with the name of the check' 'more than one job of ci.yml is named `headwater check (advisory)`' \
   sed 's/^    name: Site$/    name: headwater check (advisory)/'
 broken 'the verdict job on the self-hosted pool' 'the job `verdict` does not run on the literal `ubuntu-latest`' \
