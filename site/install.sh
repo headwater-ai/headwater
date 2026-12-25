@@ -365,10 +365,18 @@ readable() {
 # reader, so any layout and any order of members is read, and a member that it
 # does not know is ignored. A record ends at a double quote, so the records are
 # in turn text outside a string and text inside one, and the work grows with
-# the size of the index and no faster. A member name written with an escape is
-# one that it does not know.
+# the size of the index and no faster.
+#
+# awk gets one line end after the file, because it does not say whether the
+# last record ended at a quote: a quote as the last byte then opens a string
+# with a line end in it. It gets each NUL as another control character, which is
+# text of JSON nowhere, because an awk can drop a NUL or stop at it.
 index_engines() {
-    HW_TARGET=$1 LC_ALL=C awk '
+    if ! utf8 "$2"; then
+        echo "refuse it is not JSON"
+        return 0
+    fi
+    { LC_ALL=C tr '\000' '\001' <"$2"; echo; } | HW_TARGET=$1 LC_ALL=C awk '
         function refuse(why) {
             refused = 1
             print "refuse " why
@@ -405,15 +413,29 @@ index_engines() {
             depth--
             want = depth ? "next" : "end"
         }
-        # A string ends. It is the name of a member or a value, and its text is
-        # empty when it holds an escape.
+        # The text of a string with each escape of an ASCII character as that
+        # character, so a name or a version reads the same in each spelling. A
+        # quote and a backslash become the control characters 2 and 1, which no
+        # string holds, and every other escape stays as it is written. Each turn
+        # of the loop takes one escape out everywhere, so the turns are few.
+        function plain(text,    code) {
+            gsub(/\\\\/, "\001", text)
+            gsub(/\\\//, "/", text)
+            while (match(text, /\\u00[2-7][0-9a-fA-F]/)) {
+                code = substr(text, RSTART + 2, 4)
+                gsub("\\\\u" code, ascii[tolower(code)], text)
+            }
+            return text
+        }
+        # A string ends. It is the name of a member or a value. Its text is empty
+        # when a quote stands in it, and no name that is read here has one.
         function string(text) {
             if (want != "name" && want != "first name") {
                 value("string", text)
                 return
             }
-            if (!escaped && (object[depth], text) in stated) refuse("it states one member of an object twice")
-            if (!escaped) stated[object[depth], text] = 1
+            if (!quoted && (object[depth], text) in stated) refuse("it states one member of an object twice")
+            if (!quoted) stated[object[depth], text] = 1
             key[depth] = text
             want = "colon"
         }
@@ -421,6 +443,10 @@ index_engines() {
             RS = "\""
             target = ENVIRON["HW_TARGET"]
             want = "value"
+            for (at = 32; at < 128; at++) ascii[sprintf("%04x", at)] = sprintf("%c", at)
+            ascii["0022"] = "\002"
+            ascii["0026"] = "\\&"
+            ascii["005c"] = "\001"
         }
         inside {
             rest = $0
@@ -430,17 +456,19 @@ index_engines() {
             gone = gsub(/\\([\\\/bfnrt]|u[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F])/, "", rest)
             at = index(rest, "\\")
             if (at && at < length(rest)) not_json()
-            if (gone || at) escaped = 1
-            if (at) next
+            if (at) {
+                quoted = 1
+                next
+            }
             inside = 0
-            string(escaped ? "" : $0)
+            string(quoted ? "" : gone ? plain($0) : $0)
             next
         }
         {
             text = $0
             if (NR == 1 && substr(text, 1, 3) == "\357\273\277") text = substr(text, 4)
             inside = 1
-            escaped = 0
+            quoted = 0
             # A piece at a time, because the time of `gsub` grows faster than
             # its text in some awks. A word that a piece cuts goes on in the next.
             word = ""
@@ -494,7 +522,17 @@ index_engines() {
             }
             for (i = 1; i <= entries; i++)
                 if (i in line) print line[i], substr(version[i], 2), same[line[i]], (i in digest ? digest[i] : "none")
-        }' "$2"
+        }'
+}
+
+# utf8 FILE: whether FILE is UTF-8, which JSON is. Each run of ASCII becomes a
+# line end and each other byte a letter for its place in the table of RFC 3629,
+# so grep reads letters, whatever the locale: `b`, `c` and `d` follow a first
+# byte, `2` to `8` are the first bytes, and `x` is in no character.
+utf8() {
+    ! LC_ALL=C tr -s '\000-\177' '\n' <"$1" |
+        LC_ALL=C tr '\200-\377' 'bbbbbbbbbbbbbbbbccccccccccccccccddddddddddddddddddddddddddddddddxx222222222222222222222222222222344444444444454467778xxxxxxxxxxx' |
+        grep -Eqv '^(2[bcd]|3d[bcd]|4[bcd][bcd]|5[bc][bcd]|6[cd][bcd][bcd]|7[bcd][bcd][bcd]|8b[bcd][bcd])*$'
 }
 
 # Install the release with the highest version that the range admits and that
