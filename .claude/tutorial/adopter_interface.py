@@ -64,7 +64,7 @@ ever needs it.
 `curl -fsSL https://headwater.tools/install.sh | sh` passes, as a pipeline of
 those two pieces and nothing else. The install script is a declared member of
 the consumer surface, and the owner ruled on 2026-12-24 that the README may
-state the line the install page carries (#2620, and the amendment of that date
+state the line the install page carries (#2620, and the amendment of 2026-12-25
 in HW-DR-0077). The two pieces are decided together, where the pipeline is
 whole: the `curl` with no `sh` after it, the `sh` with any other input, another
 host, another shell, an argument, an option or a third piece reports every
@@ -1242,6 +1242,10 @@ README_REGRESSION_CASES = [
      _readme_fence('curl -fsSL https://headwater.tools/install.sh | sh'), 0),
     ('the same pipe from another host is refused, both pieces',
      _readme_fence('curl -fsSL https://evil.example/install.sh | sh'), 2),
+    ('the install script from raw.githubusercontent.com is refused, both pieces',
+     _readme_fence('curl -fsSL https://raw.githubusercontent.com/headwater-ai/headwater/main/site/install.sh | sh'), 2),
+    ('the install script piped into sh with a variable set before it is refused, both pieces',
+     _readme_fence('curl -fsSL https://headwater.tools/install.sh | HEADWATER_VERSION=v0.18.0 sh'), 2),
     ('the install script over http is refused, both pieces',
      _readme_fence('curl -fsSL http://headwater.tools/install.sh | sh'), 2),
     ('another script of the same host piped into sh is refused, both pieces',

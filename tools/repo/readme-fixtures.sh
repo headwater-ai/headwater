@@ -5002,6 +5002,32 @@ apt_planted "  a README whose one-line fence has a second line is refused" "$scr
     "the panel runs \`curl -fsSL https://headwater.tools/install.sh | sh;headwater --version\`, and the install line is \`$install_line\`" \
     "$(oneliner_judge "$scratch/site/readme-two-line.md")"
 
+# The paragraph above that fence says that the script never asks for root, in
+# the words of the install page (#2620, the class of #1815). The words are read
+# from the install page, so the two pages cannot promise two things.
+#
+# root_claim_judge README PAGE — nothing when the paragraph above the first
+# fence of the install section says what PAGE says about root.
+root_claim_judge() {
+    _claim=$(grep -F 'href="/install.sh">The script</a>' "$2" | sed -n 's/.*, and \(never [^.,]*\)\..*/\1/p' | head -n 1)
+    if [ -z "$_claim" ]; then
+        echo "the script paragraph of the install page says nothing about root, so there are no words to hold the README to"
+        return
+    fi
+    awk '/^## / { s = ($0 == "## Install"); next } !s { next } /^[ \t]*```/ { exit } { print }' "$1" | grep -qF "It $_claim." ||
+        echo "the paragraph above the one-line installer does not say \`It $_claim.\`, and the install page does"
+}
+same "  and the paragraph above that fence says what the install page says about root" "" \
+    "$(root_claim_judge "$readme" "$site_index")"
+sed 's/ It never asks for root\.//' "$readme" >"$scratch/site/readme-root.md"
+apt_planted "  a README that no longer says the script never asks for root is refused" "$readme" "$scratch/site/readme-root.md" \
+    "the paragraph above the one-line installer does not say \`It never asks for root.\`, and the install page does" \
+    "$(root_claim_judge "$scratch/site/readme-root.md" "$site_index")"
+sed 's/, and never asks for root//' "$site_index" >"$scratch/site/page-root.html"
+apt_planted "  an install page that says nothing about root is refused, and is not agreement" "$site_index" "$scratch/site/page-root.html" \
+    "the script paragraph of the install page says nothing about root, so there are no words to hold the README to" \
+    "$(root_claim_judge "$readme" "$scratch/site/page-root.html")"
+
 # 11g. The script installs the release the page installs. Step 9 of the
 #      release guide moves its default tag with the README's, and this is
 #      the case that refuses a release that moved one and not the other.
@@ -6164,6 +6190,16 @@ install_routes_judge() {
     if printf '%s\n' "$_code" | grep -qE '\|\|[ ]*(true|:)|continue-on-error'; then
         echo "$_wf has a step or a job that can pass when its route fails"
     fi
+    # A skipped job is not a failed one, so `if: failure()` of the report job
+    # opens no issue for it. A job with an `if:`, or a step with one, can skip
+    # its route and leave the run green. The report job is the one job that
+    # needs an `if:`, and the check below holds it to `failure()`.
+    printf '%s\n' "$_code" | awk -v wf="$_wf" '
+        /^jobs:/ { on = 1; next }
+        on && /^  [A-Za-z0-9_-]+:[ \t]*$/ { id = $1; sub(/:$/, "", id); next }
+        on && id != "report" && /^ +(- +)?["\047]?if["\047]?[ \t]*:/ && !said[id]++ {
+            print "the job " id " of " wf " has an `if:`, and a skipped route opens no issue"
+        }'
     if printf '%s\n' "$_code" | grep -qE 'runs-on:.*self-hosted'; then
         echo "$_wf runs on the self-hosted runner, where a scheduled job competes with the merge queue"
     fi
@@ -6312,6 +6348,20 @@ install_routes_provoke "a report job that does not hand over the cargo result is
 install_routes_provoke "a report job that runs on always() is red" \
     's/^    if: failure()$/    if: always()/' \
     "the report job of install-routes.yml does not run on failure()"
+# #2620, from the last verify of PR #2712. A route job that an `if:` skips
+# never fails, so no issue opens for it.
+install_routes_provoke "an installer job that carries if: false is red" \
+    '/^  installer:$/a\
+    if: false' \
+    "the job installer of install-routes.yml has an \`if:\`, and a skipped route opens no issue"
+install_routes_provoke "an archive job that carries if: false is red" \
+    '/^  archive:$/a\
+    if: false' \
+    "the job archive of install-routes.yml has an \`if:\`, and a skipped route opens no issue"
+install_routes_provoke "an installer job whose steps each carry if: false is red" \
+    '/^  installer:$/,/^  archive:$/s/^      - name: .*$/&\
+        if: false/' \
+    "the job installer of install-routes.yml has an \`if:\`, and a skipped route opens no issue"
 install_routes_provoke "a report job that hands gh no token is red" \
     '/^          GH_TOKEN: /d' \
     "the report job of install-routes.yml hands gh no GH_TOKEN"
@@ -7124,6 +7174,83 @@ same "  a <pre> block above the problem is red" \
     printf '%s\n' '' '### A note' '' '~~~' '## Not a heading' '~~~' '' '<pre>headwater check</pre>'
 } >"$scratch/order/below.md"
 same "  below the problem, a level-three heading, a tilde fence and a <pre> block pass" "" "$(order_judge "$scratch/order/below.md")"
+
+# THE SECOND DECISIVE CASE OF THIS GROUP (#2620). The install section carries
+# no release history and no taxonomy release. Until 2026-12-25 it ended in nine
+# lines on the tag of `headwater/standard`, its digest, the file that states the
+# digest, a script that was retired and what each engine release had carried.
+# Each release edited them, so they grew. Each of those has another home:
+# HW-DR-0088 for the two tag namespaces, HW-DR-0090 for the digest in the
+# notes, step 3 of the tutorial for the `vendor` command, and the install page
+# for the archives. So a line of this section that names one of them is red.
+#
+# release_history_judge FILE — one line for each thing of that history that
+# stands in the `## Install` section of FILE, a fence included, and nothing for
+# a section that has none. A page with no such section is red.
+release_history_judge() {
+    awk '
+        BEGIN {
+            n = 0
+            name[++n] = "the package source";       re[n] = "taxonomy-source"
+            name[++n] = "the field of a release record"; re[n] = "release\\.digest"
+            name[++n] = "a taxonomy release tag";    re[n] = "taxonomy/headwater-standard"
+            name[++n] = "a digest";                  re[n] = "sha256:[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]"
+            name[++n] = "the retired bootstrap script"; re[n] = "headwater-bootstrap"
+            name[++n] = "a link to an issue";        re[n] = "issues/[0-9]"
+            name[++n] = "the history of the archives"; re[n] = "[Ww]hat each engine release carries"
+            name[++n] = "a block by its place on the page"; re[n] = "the first block above"
+        }
+        /^[ \t]*(```|~~~)/ { fence = !fence }
+        !fence && /^## / { on = ($0 == "## Install"); if (on) seen = 1; next }
+        on {
+            for (i = 1; i <= n; i++)
+                if (match($0, re[i])) print NR ": the install section names " name[i] ", `" substr($0, RSTART, RLENGTH) "`"
+        }
+        END { if (!seen) print "no `## Install` heading, so there is no install section to read" }
+    ' "$1"
+}
+same "  the install section carries no taxonomy release and no release history" "" "$(release_history_judge "$readme")"
+
+# Provoked, one plant at a time, each on a line of its own at the end of the
+# section of the real page. history_plant LINE — the verdict on that page with
+# its line numbers cut off.
+history_plant() {
+    awk -v l="$1" '/^## Status$/ { print l; print "" } { print }' "$readme" >"$scratch/order/history.md"
+    release_history_judge "$scratch/order/history.md" | sed 's/^[0-9]*: //'
+}
+same "  an install section that names \`taxonomy-source\` is red" \
+    "the install section names the package source, \`taxonomy-source\`" \
+    "$(history_plant 'It does not get you `taxonomy-source`.')"
+same "  one that names \`release.digest\` is red" \
+    "the install section names the field of a release record, \`release.digest\`" \
+    "$(history_plant 'The notes state the `release.digest`.')"
+same "  one that names a taxonomy tag is red" \
+    "the install section names a taxonomy release tag, \`taxonomy/headwater-standard\`" \
+    "$(history_plant 'Fetch `taxonomy/headwater-standard/v5.12.2`.')"
+same "  one that carries a taxonomy digest is red" \
+    "the install section names a digest, \`sha256:f4b48957\`" \
+    "$(history_plant 'Pass `sha256:f4b48957648fbe75693e01421dd2be353513c94e90fc88d185c6ca191248fd97`.')"
+same "  one that names the retired bootstrap script is red" \
+    "the install section names the retired bootstrap script, \`headwater-bootstrap\`" \
+    "$(history_plant '`tools/headwater-bootstrap.sh` fetches nothing any more.')"
+same "  one that links an issue is red" \
+    "the install section names a link to an issue, \`issues/7\`" \
+    "$(history_plant '[The gap](https://github.com/headwater-ai/headwater/issues/757) is open.')"
+same "  one that says what each engine release carries is red" \
+    "the install section names the history of the archives, \`What each engine release carries\`" \
+    "$(history_plant '**What each engine release carries.** Six archives.')"
+same "  one that names a block by its place on the page is red" \
+    "the install section names a block by its place on the page, \`the first block above\`" \
+    "$(history_plant 'The tutorial installs from the same release as the first block above.')"
+awk '/^## Status$/ { print "```"; print "tools/headwater-bootstrap.sh"; print "```"; print "" } { print }' "$readme" >"$scratch/order/history-fence.md"
+same "  one that runs the retired script in a fence is red" \
+    "the install section names the retired bootstrap script, \`headwater-bootstrap\`" \
+    "$(release_history_judge "$scratch/order/history-fence.md" | sed 's/^[0-9]*: //')"
+{ cat "$readme"; printf '%s\n' '' 'See `taxonomy-source` and issues/757.'; } >"$scratch/order/history-below.md"
+same "  the same words below the install section pass" "" "$(release_history_judge "$scratch/order/history-below.md")"
+same "  a page with no install section is red, not empty" \
+    "no \`## Install\` heading, so there is no install section to read" \
+    "$(release_history_judge "$scratch/order/renamed.md")"
 
 # The tutorial names the install section of this page by its heading, in the
 # document and in the page of the site that is built from it by hand. A rename
