@@ -11,6 +11,12 @@
 //! output, one standard error, one exit status and one record of the paths the
 //! session wrote. So the change of form is no change of behavior.
 //!
+//! One answer departs from release 0.16.1, by the ruling of the owner on
+//! #2684: with an engine, `write` prints one line for a payload that it
+//! cannot read, where 0.16.1 printed nothing. The decisive case holds that
+//! departure to the 8 runs that the ruling names, and a case of its own holds
+//! the line.
+//!
 //! `docs/interfaces/headwater-hook.md` is the contract, and the case over its
 //! table of outputs reads that page.
 
@@ -158,6 +164,11 @@ fn paths() -> [(&'static str, String); 2] {
 
 /// The decisive case: 144 runs = 18 pairs x engine or none x `COPILOT_CLI` or
 /// not x a clean tree or an edited document whose link is broken.
+///
+/// 136 runs match release 0.16.1. The other 8 are the departure that #2684
+/// rules: `write` on the 2 payloads that are no JSON document, with the engine
+/// on the `PATH`, x `COPILOT_CLI` or not x the 2 trees. There 0.16.1 printed
+/// nothing, and the verb prints the line for a payload that it cannot read.
 #[test]
 fn the_verb_answers_every_payload_as_the_scripts_of_0_16_1_did() {
     let old = an_old_adopter("parity-old");
@@ -173,6 +184,7 @@ fn the_verb_answers_every_payload_as_the_scripts_of_0_16_1_did() {
 
     let mut runs = 0;
     let mut differ = Vec::new();
+    let mut departures = 0;
     let (mut exit_two, mut decision_block) = (0, 0);
     for tree in ["clean", "a broken link"] {
         if tree != "clean" {
@@ -211,7 +223,36 @@ fn the_verb_answers_every_payload_as_the_scripts_of_0_16_1_did() {
                     let (moment, what, _) = pairs(&old.0, &session).swap_remove(at);
                     exit_two += u32::from(after.code == Some(2));
                     decision_block += u32::from(after.out.contains("\"decision\":\"block\""));
-                    if before != after {
+                    let unreadable = moment == "write"
+                        && matches!(what, "not JSON" | "empty")
+                        && reach == "the engine on PATH";
+                    if unreadable {
+                        // The departure from 0.16.1: silence then, the line
+                        // now, and nothing else moves.
+                        let silent = Seen {
+                            out: String::new(),
+                            err: String::new(),
+                            code: Some(0),
+                            touched: None,
+                        };
+                        let line = unreadable_line(&after.out, copilot);
+                        if before == silent
+                            && after
+                                == (Seen {
+                                    out: after.out.clone(),
+                                    ..silent
+                                })
+                            && line.is_some()
+                        {
+                            departures += 1;
+                        } else {
+                            differ.push(format!(
+                                "{moment} on {what}, {reach}, COPILOT_CLI {copilot}, {tree}, \
+                                 where 0.16.1 is silent and the verb prints the line:\n  \
+                                 0.16.1 {before:?}\n  now    {after:?}"
+                            ));
+                        }
+                    } else if before != after {
                         differ.push(format!(
                             "{moment} on {what}, {reach}, COPILOT_CLI {copilot}, {tree}:\n  \
                              0.16.1 {before:?}\n  now    {after:?}"
@@ -229,9 +270,218 @@ fn the_verb_answers_every_payload_as_the_scripts_of_0_16_1_did() {
         differ.join("\n")
     );
     assert_eq!(runs, 144);
+    assert_eq!(
+        departures, 8,
+        "8 of {runs} runs depart from 0.16.1 by the ruling of #2684"
+    );
     // The comparison is no comparison of silence with silence.
     assert!(exit_two >= 1, "no run blocks with exit 2");
     assert!(decision_block >= 1, "no run blocks with a decision");
+}
+
+/// The two parts of the object that `write` prints for a payload it cannot
+/// read, around `<line>`, as the contract states them for that harness.
+fn unreadable_shape(copilot: bool) -> (String, String) {
+    let page =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../docs/interfaces/headwater-hook.md");
+    let page = std::fs::read_to_string(&page).expect("the contract reads");
+    let section = page
+        .split("### The output for a payload that the verb cannot read")
+        .nth(1)
+        .and_then(|rest| rest.split("\n### ").next())
+        .expect("the section is there");
+    let harness = if copilot {
+        "Copilot CLI"
+    } else {
+        "Claude Code and Codex"
+    };
+    let rows: Vec<Vec<&str>> = section
+        .lines()
+        .filter(|line| line.starts_with("| `"))
+        .map(|line| {
+            line.trim_matches('|')
+                .split(" | ")
+                .map(|cell| cell.trim().trim_matches('`'))
+                .collect()
+        })
+        .collect();
+    assert_eq!(rows.len(), 2, "one moment, two forms: {rows:?}");
+    let row = rows
+        .iter()
+        .find(|row| row[..2] == ["write", harness])
+        .unwrap_or_else(|| panic!("the section has a row of `write` for {harness}"));
+    let (open, close) = row[2].split_once("<line>").expect("the shape holds <line>");
+    (open.to_string(), close.to_string())
+}
+
+/// The line inside `out`, when `out` is the one object that the contract
+/// states for a payload that `write` cannot read, and the line is one that a
+/// JSON string holds as it is.
+fn unreadable_line(out: &str, copilot: bool) -> Option<String> {
+    let (open, close) = unreadable_shape(copilot);
+    let line = out
+        .strip_suffix('\n')?
+        .strip_prefix(open.as_str())?
+        .strip_suffix(close.as_str())?;
+    let plain = line.starts_with("Headwater: ")
+        && !line.contains('"')
+        && !line.contains('\\')
+        && !line.chars().any(char::is_control);
+    plain.then(|| line.to_string())
+}
+
+/// A `Write` of a new document before the edit, whose `content` member holds
+/// `content` as it is written here, with no escape added.
+fn write_payload(root: &Path, session: &str, content: &str) -> String {
+    format!(
+        "{{\"session_id\":{},\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Write\",\"cwd\":{},\"tool_input\":{{\"file_path\":{},\"content\":\"{content}\"}}}}",
+        quoted(session),
+        quoted(&root.display().to_string()),
+        quoted(&root.join("docs/answers/new.md").display().to_string())
+    )
+}
+
+/// The ruling of #2684: with an engine, `write` prints one line for a payload
+/// that it cannot read, and the edit goes on. One lone half of a surrogate
+/// pair in the text of a new document makes such a payload, and without the
+/// half the same payload is the new document that `write` refuses.
+#[test]
+fn write_prints_one_line_for_a_payload_that_it_cannot_read_and_denies_nothing() {
+    let scratch = an_adopter("unreadable");
+    let root = &scratch.0;
+    let settings = new_settings(root);
+    let path = path_with_the_binary();
+    // The six characters of the escape, and no character that Rust made.
+    let half = ["\\", "ud83d"].concat();
+    assert_eq!(half.len(), 6);
+    let readable = write_payload(root, "u", "zebra quagga");
+    let unreadable = write_payload(root, "u", &format!("zebra {half}quagga"));
+    assert_eq!(unreadable.len(), readable.len() + 6);
+
+    for copilot in [false, true] {
+        let environment: &[(&str, &str)] = if copilot {
+            &[("COPILOT_CLI", "1")]
+        } else {
+            &[]
+        };
+        let run = |moment: &str, payload: &str| {
+            let output = run_command(
+                root,
+                &command_of(&settings, moment),
+                payload,
+                &path,
+                &[],
+                environment,
+            );
+            seen(root, "u", &output)
+        };
+        let silent = Seen {
+            out: String::new(),
+            err: String::new(),
+            code: Some(0),
+            touched: None,
+        };
+
+        // Without the half, this is the document that the hook refuses.
+        let refused = run("write", &readable);
+        assert!(
+            refused.out.contains("\"permissionDecision\":\"deny\""),
+            "the readable payload is a new document that `write` refuses: {refused:?}"
+        );
+
+        // With the half: the line, and no refusal.
+        let answer = run("write", &unreadable);
+        assert_eq!(
+            (answer.code, answer.err.as_str(), &answer.touched),
+            (Some(0), "", &None),
+            "COPILOT_CLI {copilot}: {answer:?}"
+        );
+        assert!(
+            !answer.out.contains("permissionDecision"),
+            "an unreadable payload denies nothing: {answer:?}"
+        );
+        let line = unreadable_line(&answer.out, copilot).unwrap_or_else(|| {
+            panic!(
+                "COPILOT_CLI {copilot}: `write` prints {:?}, and the page states {:?}",
+                answer.out,
+                unreadable_shape(copilot)
+            )
+        });
+        assert_eq!(answer.out.lines().count(), 1, "one line: {answer:?}");
+        // The harness is the next reader, and it reads the object as JSON.
+        let steps: &[&str] = if copilot {
+            &["additionalContext"]
+        } else {
+            &["hookSpecificOutput", "additionalContext"]
+        };
+        let steps: Vec<String> = steps.iter().map(|step| step.to_string()).collect();
+        assert_eq!(
+            headwater_yaml::json::field(&answer.out, &steps).as_deref(),
+            Some(line.as_str()),
+            "the object is JSON that holds the line: {answer:?}"
+        );
+        for said in ["could not read", "not checked", "could not refuse"] {
+            assert!(line.contains(said), "the line says `{said}`: {line}");
+        }
+        // The line holds no text of the payload.
+        for kept in ["ud83d", "zebra", "quagga", "new.md"] {
+            assert!(!line.contains(kept), "the line holds `{kept}`: {line}");
+        }
+
+        // The hook cannot read the event or the tool of such a payload, so
+        // neither changes the answer: the same object after an edit, and
+        // the same object for an `Edit` of a document that is there.
+        let after_the_edit = unreadable.replace("\"PreToolUse\"", "\"PostToolUse\"");
+        let an_edit = unreadable
+            .replace("\"tool_name\":\"Write\"", "\"tool_name\":\"Edit\"")
+            .replace("new.md", "main.md");
+        assert!(after_the_edit.contains("\"hook_event_name\":\"PostToolUse\""));
+        assert!(an_edit.contains("\"tool_name\":\"Edit\"") && an_edit.contains("main.md"));
+        assert!(root.join("docs/answers/main.md").is_file());
+        for (what, payload) in [("after the edit", &after_the_edit), ("an edit", &an_edit)] {
+            assert!(payload.contains(&half), "{what} holds the half");
+            assert_eq!(
+                run("write", payload),
+                answer,
+                "`write` on the unreadable payload of {what} prints the same object"
+            );
+        }
+
+        // Each payload on which the root count fails is unreadable: a
+        // document that does not parse, and a root that is a scalar.
+        for payload in ["", "this is not JSON {", "\"x\"", "7", "null"] {
+            let answer = run("write", payload);
+            assert!(
+                unreadable_line(&answer.out, copilot).is_some(),
+                "`write` on {payload:?} prints the line: {answer:?}"
+            );
+            assert_eq!((answer.code, answer.err.as_str()), (Some(0), ""));
+        }
+
+        // A payload that parses and lacks a member stays silent.
+        let no_path = format!(
+            "{{\"session_id\":\"u\",\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Write\",\"cwd\":{},\"tool_input\":{{}}}}",
+            quoted(&root.display().to_string())
+        );
+        let outside = tool_payload(Path::new("/nowhere"), "PreToolUse", "Write", "u", "a.md");
+        for payload in ["{}", "[]", no_path.as_str(), outside.as_str()] {
+            assert_eq!(
+                run("write", payload),
+                silent,
+                "`write` on {payload} stays silent"
+            );
+        }
+
+        // The other moments that read a path or a prompt stay silent, and
+        // `touch` records no path.
+        for moment in ["read", "touch", "intent"] {
+            assert_eq!(
+                run(moment, &unreadable),
+                silent,
+                "`{moment}` on the unreadable payload stays silent"
+            );
+        }
+    }
 }
 
 /// A `lib.local.sh` that defines the three functions of the extension. Each

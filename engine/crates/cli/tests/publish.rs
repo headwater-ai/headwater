@@ -4603,6 +4603,227 @@ fn a_declared_location_of_another_package_names_both_and_prints_no_step() {
     assert!(!stdout.contains("headwater taxonomy vendor"), "{stdout}");
 }
 
+/// The other half of the case above, which #2595 must not move: the
+/// declaration states the digest and no `--expect` is given, so the artifact
+/// is installed before the run exits 1, and the message says so.
+#[cfg(feature = "fetch")]
+#[test]
+fn a_declared_pin_of_another_package_is_installed_before_the_exit() {
+    let root = Root::scratch("vendor-declared-pin-other-package");
+    let (artifact, record) = published_fixture(&root);
+    let location = format!("{}/x.zip", serve_artifact(zipped(&artifact)));
+    let adopter = root.path().join("adopter");
+    write(
+        &adopter.join(package::CONSUMER),
+        &format!(
+            "taxonomy:\n  package: acme/typo\n  version: 4.2.0\n  digest: {}\n  location: {location}\ncorpus:\n  root: docs\n",
+            record.digest
+        ),
+    );
+    let (code, stdout, stderr) = consumer_run(&adopter, &["taxonomy", "vendor"]);
+    assert_eq!(code, Some(1), "{stdout}\n{stderr}");
+    assert!(stderr.contains("The artifact is installed"), "{stderr}");
+    assert!(adopter
+        .join(package::PACKAGES)
+        .join("acme-fixture/package.yml")
+        .is_file());
+}
+
+/// An argument names the artifact, so nothing compares its package with the
+/// one the declaration names, with `--expect` as without it. #2595 put a
+/// comparison before the install for the declared location alone.
+#[cfg(feature = "fetch")]
+#[test]
+fn an_argument_with_expect_installs_a_package_the_declaration_does_not_name() {
+    let root = Root::scratch("vendor-argument-expect-other-package");
+    let (artifact, record) = published_fixture(&root);
+    let adopter = root.path().join("adopter");
+    write(
+        &adopter.join(package::CONSUMER),
+        "taxonomy:\n  package: acme/typo\n  version: 4.2.0\ncorpus:\n  root: docs\n",
+    );
+    let artifact = artifact.to_str().expect("the path is UTF-8");
+    let (code, stdout, stderr) = consumer_run(
+        &adopter,
+        &["taxonomy", "vendor", artifact, "--expect", &record.digest],
+    );
+    assert_eq!(code, Some(0), "{stdout}\n{stderr}");
+    assert!(adopter
+        .join(package::PACKAGES)
+        .join("acme-fixture/package.yml")
+        .is_file());
+}
+
+/// Every file under a directory with its bytes, by path from that directory.
+#[cfg(feature = "fetch")]
+fn tree_bytes(under: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
+    fn walk(at: &Path, under: &Path, out: &mut std::collections::BTreeMap<PathBuf, Vec<u8>>) {
+        let Ok(entries) = std::fs::read_dir(at) else {
+            return;
+        };
+        for entry in entries {
+            let path = entry.expect("the entry reads").path();
+            if path.is_dir() {
+                out.insert(
+                    path.strip_prefix(under).expect("under").to_path_buf(),
+                    Vec::new(),
+                );
+                walk(&path, under, out);
+            } else {
+                let bytes = std::fs::read(&path).expect("the file reads");
+                out.insert(
+                    path.strip_prefix(under).expect("under").to_path_buf(),
+                    bytes,
+                );
+            }
+        }
+    }
+    let mut out = std::collections::BTreeMap::new();
+    walk(under, under, &mut out);
+    out
+}
+
+/// `--expect` gives the digest, and the artifact at the declared location is of
+/// another package than the declaration names. The digest is the caller's and
+/// not the declaration's, so nothing says that these bytes are the ones this
+/// repository wants: the run exits 1 before it writes anything (#2595).
+#[cfg(feature = "fetch")]
+#[test]
+fn expect_over_a_declared_location_of_another_package_leaves_nothing() {
+    let root = Root::scratch("vendor-expect-other-package");
+    let (artifact, record) = published_fixture(&root);
+    let expect = ["taxonomy", "vendor", "--expect", record.digest.as_str()];
+    let refused = |adopter: &Path| {
+        let (code, stdout, stderr) = consumer_run(adopter, &expect);
+        assert_eq!(code, Some(1), "{stdout}\n{stderr}");
+        for needle in ["acme/typo", "acme/fixture", "`taxonomy.package`"] {
+            assert!(stderr.contains(needle), "no {needle}:\n{stderr}");
+        }
+        (stdout, stderr)
+    };
+    // Read after the tree, so that a run that wrote fails on what it wrote.
+    let quiet = |(stdout, stderr): (String, String)| {
+        assert!(!stderr.contains("is installed"), "{stderr}");
+        assert!(!stdout.contains("vendored"), "{stdout}");
+    };
+
+    // No package folder before, and none after. The declaration states no
+    // digest, which is where the run before #2595 wrote one.
+    let adopter = root.path().join("adopter");
+    let at = adopter.join(package::CONSUMER);
+    let location = format!("{}/x.zip", serve_artifact(zipped(&artifact)));
+    let declaration = format!(
+        "taxonomy:\n  package: acme/typo\n  version: 4.2.0\n  location: {location}\ncorpus:\n  root: docs\n"
+    );
+    write(&at, &declaration);
+    let printed = refused(&adopter);
+    assert!(!adopter.join(package::PACKAGES).exists());
+    assert_eq!(
+        std::fs::read_to_string(&at).expect("the declaration reads"),
+        declaration
+    );
+    quiet(printed);
+
+    // A package folder that holds something keeps its file list and its bytes.
+    let second = root.path().join("second");
+    let at = second.join(package::CONSUMER);
+    let location = format!("{}/x.zip", serve_artifact(zipped(&artifact)));
+    let declaration = format!(
+        "taxonomy:\n  package: acme/typo\n  version: 0.0.0\n  location: {location}\ncorpus:\n  root: docs\n"
+    );
+    write(&at, &declaration);
+    let packages = second.join(package::PACKAGES);
+    write(&packages.join("acme-other/keep.txt"), "kept\n");
+    let before = tree_bytes(&packages);
+    assert_eq!(before.len(), 2, "{before:?}");
+    let printed = refused(&second);
+    assert_eq!(tree_bytes(&packages), before);
+    assert_eq!(
+        std::fs::read_to_string(&at).expect("the declaration reads"),
+        declaration
+    );
+    quiet(printed);
+
+    // The declaration states the digest too. `--expect` still gave the one
+    // this run holds the artifact to, so the run still writes nothing.
+    let third = root.path().join("third");
+    let at = third.join(package::CONSUMER);
+    let location = format!("{}/x.zip", serve_artifact(zipped(&artifact)));
+    let declaration = format!(
+        "taxonomy:\n  package: acme/typo\n  version: 4.2.0\n  digest: {}\n  location: {location}\ncorpus:\n  root: docs\n",
+        record.digest
+    );
+    write(&at, &declaration);
+    let printed = refused(&third);
+    assert!(!third.join(package::PACKAGES).exists());
+    assert_eq!(
+        std::fs::read_to_string(&at).expect("the declaration reads"),
+        declaration
+    );
+    quiet(printed);
+}
+
+/// The help of `vendor` names each variable as `headwater-fetch` spells it.
+/// The help holds the names as text, so that a binary built without the
+/// `fetch` feature prints them, and this case is what ties the text to the
+/// constants (#2595).
+#[cfg(feature = "fetch")]
+#[test]
+fn the_help_of_vendor_names_the_variables_that_the_fetch_reads() {
+    let root = Root::scratch("vendor-help-variables");
+    std::fs::create_dir_all(root.path()).expect("the root is made");
+    let (code, stdout, stderr) = consumer_run(root.path(), &["taxonomy", "vendor", "--help"]);
+    assert_eq!(code, Some(0), "{stderr}");
+    for name in [headwater_fetch::AUTHORIZATION, headwater_fetch::ORIGIN] {
+        assert!(
+            stdout.contains(&format!("`{name}`")),
+            "no {name}:\n{stdout}"
+        );
+    }
+}
+
+/// An argument names the artifact and nothing gives a digest, over a
+/// declaration that is there and does not read. The pin cannot be read, which
+/// is not the same as a pin that is absent, so the refusal names the file and
+/// its defect (#2595). It opens no connection, and the secret in the
+/// declaration is on neither stream.
+#[cfg(feature = "fetch")]
+#[test]
+fn an_argument_with_no_pin_names_the_defect_of_a_declaration_that_does_not_read() {
+    let root = Root::scratch("vendor-unread-declaration-no-pin");
+    let (artifact, record) = published_fixture(&root);
+    let adopter = root.path().join("adopter");
+    let at = adopter.join(package::CONSUMER);
+    let declaration = format!(
+        "taxonomy:\n  package: acme/fixture\n  version: 4.2.0\n  digest: {}\n  location: https://user:SECRETPW@example.invalid/x.zip\ncorpus:\n  root: docs\n",
+        record.digest
+    );
+    write(&at, &declaration);
+    let artifact = artifact.to_str().expect("the path is UTF-8");
+    let (code, stdout, stderr) = consumer_run(&adopter, &["taxonomy", "vendor", artifact]);
+    assert_eq!(code, Some(1), "{stdout}\n{stderr}");
+    for needle in [
+        package::CONSUMER,
+        "`taxonomy.location`",
+        "user information",
+        "`--expect`",
+    ] {
+        assert!(stderr.contains(needle), "no {needle}:\n{stderr}");
+    }
+    assert_eq!(
+        stderr.matches(package::CONSUMER).count(),
+        1,
+        "the file is named once:\n{stderr}"
+    );
+    assert!(!stderr.contains("nothing pins this artifact"), "{stderr}");
+    assert!(!format!("{stdout}{stderr}").contains("SECRETPW"));
+    assert!(!adopter.join(package::PACKAGES).exists());
+    assert_eq!(
+        std::fs::read_to_string(&at).expect("the declaration reads"),
+        declaration
+    );
+}
+
 /// An argument names the artifact, so `vendor` installs it over a declaration
 /// that does not read, and it writes nothing there. With no argument the same
 /// declaration is refused.
