@@ -18,14 +18,14 @@
 //! value set states them." So the names are an open set in the language and a
 //! closed set in this engine, and the two disagree by construction.
 //!
-//! A regime whose every category is outside this engine's set is therefore not
-//! ignored. The instance **skips with a reason that names each category**,
-//! which is the same posture [`crate::participation`] takes toward a window it
-//! cannot read. A regime that forbids one category this engine reads and one
-//! it does not is the other case, and there the engine reports on the first
-//! and prints nothing about the second. So an engine before edition eight
-//! reads a `declarative` regime that forbids `agent_passive`, reports its three
-//! phrase categories, and gives no line for the fourth.
+//! A category outside this engine's set is therefore not ignored. Each document
+//! of the kind gets an instance that **skips with a reason that names each such
+//! category**, which is the same posture [`crate::participation`] takes toward
+//! a window it cannot read. Where the regime also forbids a category this
+//! engine reads, that skip stands beside the instance that reports on it
+//! ([`DocumentCheck::unread`], #2666). Where it forbids none, the skip is the
+//! one instance of the document. An engine released before #2666 wrote the skip
+//! in the second case alone.
 //!
 //! # One category is a shape and no list
 //!
@@ -480,6 +480,22 @@ struct Bound {
     unknown: Vec<String>,
 }
 
+impl Bound {
+    /// Why the categories in `unknown` reached no verdict. One text for the
+    /// regime this engine cannot read at all and for the one it reads in part.
+    fn no_pattern_set(&self) -> String {
+        format!(
+            "`{}` forbids {}, and this engine has no pattern set for {}",
+            self.regime,
+            self.unknown.join(", "),
+            match self.unknown.len() {
+                1 => "it",
+                _ => "any of them",
+            }
+        )
+    }
+}
+
 impl Voice {
     /// The generation step, in full.
     pub fn over(shape: &Shape) -> Self {
@@ -650,18 +666,9 @@ impl DocumentCheck for Voice {
         };
         // A regime whose every category is outside this engine's set decides
         // nothing, and says so. A regime with one readable category reports on
-        // that one: a skip would lose the finding, and a silent pass would
-        // claim the unreadable categories held.
+        // that one here, and `unread` names the rest beside it.
         if bound.known.is_empty() {
-            return Outcome::Skipped(format!(
-                "`{}` forbids {}, and this engine has no pattern set for {}",
-                bound.regime,
-                bound.unknown.join(", "),
-                match bound.unknown.len() {
-                    1 => "it",
-                    _ => "any of them",
-                }
-            ));
+            return Outcome::Skipped(bound.no_pattern_set());
         }
         let body = view.body();
         let scent = self
@@ -737,6 +744,14 @@ impl DocumentCheck for Voice {
         // offends. Two categories in one sentence are two things to fix.
         findings.sort_by_key(|finding| (finding.line, finding.column));
         Outcome::failed(findings)
+    }
+
+    /// The categories a partly readable regime forbids and this engine does
+    /// not know. A regime with none it knows is the skip `evaluate` returns.
+    fn unread(&self, kind: &str) -> Option<String> {
+        self.bound_to(kind)
+            .filter(|bound| !bound.known.is_empty() && !bound.unknown.is_empty())
+            .map(Bound::no_pattern_set)
     }
 }
 

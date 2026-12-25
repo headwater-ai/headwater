@@ -393,3 +393,92 @@ fn a_set_is_counted_only_where_a_binding_reads_it() {
         report.out
     );
 }
+
+/// Add `hedging`, a category this engine has no pattern set for, to the
+/// package's `declarative` voice regime and resolve the lock again.
+fn forbid_hedging(root: &Root) {
+    let overlay = root.at.join(".headwater/overlay.yml");
+    let text = std::fs::read_to_string(&overlay).expect("the overlay reads");
+    assert!(
+        text.contains("\nadd_to:\n"),
+        "the overlay has an add_to block"
+    );
+    let text = text.replacen(
+        "\nadd_to:\n",
+        "\nadd_to:\n  regimes.voice.declarative.forbid: [hedging]\n",
+        1,
+    );
+    std::fs::write(&overlay, text).expect("the overlay writes");
+    let resolved = root.run(&["taxonomy", "resolve"]);
+    assert_eq!(
+        resolved.code,
+        Some(0),
+        "the lock resolves again: {resolved:?}"
+    );
+}
+
+/// The count of the skip class whose reason is `reason`, read from the
+/// `coverage.skips` of a JSON report, and nothing where no class has it.
+fn json_skip(report: &str, reason: &str) -> Option<usize> {
+    let report = headwater_yaml::load(report).expect("the report parses");
+    let coverage = member(&report.value, "coverage").expect("a coverage member");
+    member(&coverage, "skips")
+        .expect("a skips member")
+        .as_seq()
+        .expect("skips is a list")
+        .iter()
+        .find(|skip| scalar(member(&skip.value, "reason")) == reason)
+        .map(|skip| {
+            scalar(member(&skip.value, "instances"))
+                .parse()
+                .expect("a count")
+        })
+}
+
+/// A regime that forbids a category this engine reads and one it does not
+/// names the second in the text report and in `coverage.skips` of the JSON
+/// report. It keeps each finding of the first, and a strict run exits as it did
+/// (#2666).
+#[test]
+fn an_unread_category_beside_a_readable_one_is_named_in_each_report() {
+    const REASON: &str = "`declarative` forbids hedging, and this engine has no pattern set for it";
+    let root = Root::new("saturation-unread");
+    // The copied decision holds no claim on its identifier, which is an error,
+    // and a strict run that fails on it would say nothing about the skip.
+    let claims = root.at.join(".headwater/ids/decision_id");
+    std::fs::create_dir_all(&claims).expect("the claim directory");
+    std::fs::write(claims.join("HW-DR-0001"), format!("{DECISION}\n")).expect("the claim writes");
+    write_future(&root, None);
+    let findings = voice_on_decision(&root);
+    assert!(
+        !findings.is_empty(),
+        "the fixture sentence produces a finding"
+    );
+    let strict = root.run(&["check", "--strict"]);
+    let json = root.run(&["check", "--format", "json"]);
+    assert_eq!(json_skip(&json.out, REASON), None);
+
+    forbid_hedging(&root);
+    let report = root.run(&["check"]);
+    let json = root.run(&["check", "--format", "json"]);
+    let count = json_skip(&json.out, REASON)
+        .unwrap_or_else(|| panic!("the JSON report names `hedging`:\n{}", json.out));
+    assert!(count > 0);
+    assert!(
+        flat(&report.out).contains(&format!("{count} skipped: {REASON}")),
+        "the text report names `hedging`:\n{}",
+        report.out
+    );
+    assert_eq!(
+        voice_on_decision(&root),
+        findings,
+        "the unread category moves no finding"
+    );
+    let after = root.run(&["check", "--strict"]);
+    assert_eq!(strict.code, Some(0), "{}", strict.out);
+    assert_eq!(
+        after.code, strict.code,
+        "a strict run does not fail on the skip:\n{}",
+        after.out
+    );
+}

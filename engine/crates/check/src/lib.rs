@@ -44,8 +44,9 @@
 //! sense the others are, and two of them meet a limit the language puts there.
 //! `voice_regime.forbid` names categories and states no set of them, and
 //! `language_regime.controlled` names a language and states no set either. So
-//! the engine holds a closed set of each, and an instance that meets a name
-//! outside it skips with that name in the reason rather than passing.
+//! the engine holds a closed set of each, and a name outside it gives a skipped
+//! instance with that name in the reason, beside the verdict on the names the
+//! engine does hold.
 //!
 //! # What is deliberately absent, and where each piece goes
 //!

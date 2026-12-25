@@ -389,10 +389,12 @@ impl Cache {
     /// A skip is never stored, so there is nothing here to key and nothing to
     /// serve. It is accounted anyway, because `hits + misses + unkeyed` is the
     /// instance count of a run, and an instance in none of the three is one
-    /// that a reader who checks the arithmetic cannot find. The two callers are
-    /// the two skips [`crate::scope`] decides before a view exists: a typed row
-    /// that carries no document, and a prior-reading rule in a run with no
-    /// change.
+    /// that a reader who checks the arithmetic cannot find. The callers
+    /// are the skips that [`crate::scope`] writes itself. Two kinds are decided
+    /// before a view exists: a row that carries no document, and a
+    /// prior-reading rule in a run with no change. The third kind stands beside
+    /// a verdict: what a rule says it cannot read
+    /// ([`crate::scope::DocumentCheck::unread`]).
     pub(crate) fn undecided(&mut self) {
         self.report.unkeyed += 1;
     }
