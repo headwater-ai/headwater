@@ -209,11 +209,12 @@ fn past_the_host(location: &str) -> &str {
 /// printed. Where that `@` is in a query or a fragment, the text after it can
 /// be a part of a signature, and it is not printed either.
 ///
-/// A control character or a bidirectional formatting character in what is
-/// left is printed as its escape, `\u{202e}` for a right-to-left override,
-/// because a terminal or a log viewer obeys the raw character: an escape
-/// sequence moves the cursor, a line feed starts a line that the message did
-/// not write, and an override reorders the text a reader sees.
+/// A control character, a line separator, a paragraph separator or a
+/// bidirectional formatting character in what is left is printed as its
+/// escape, `\u{202e}` for a right-to-left override, because a terminal or a
+/// log viewer obeys the raw character: an escape sequence moves the cursor, a
+/// line feed or a separator starts a line that the message did not write, and
+/// an override reorders the text a reader sees.
 #[must_use]
 pub fn shown(location: &str) -> String {
     let mut printed = String::new();
@@ -228,14 +229,16 @@ pub fn shown(location: &str) -> String {
 }
 
 /// Whether a terminal obeys `character` and does not print it: a C0 or C1
-/// control, or one of the twelve bidirectional formatting characters (the
-/// Arabic letter mark, the two directional marks, the five embeddings and
-/// overrides with their pop, and the four isolates with theirs).
+/// control, the line separator or the paragraph separator, or one of the
+/// twelve bidirectional formatting characters (the Arabic letter mark, the
+/// two directional marks, the five embeddings and overrides with their pop,
+/// and the four isolates with theirs). The two separators are in neither of
+/// the other groups, and a viewer that honors one starts a line.
 fn moves_the_line(character: char) -> bool {
     character.is_control()
         || matches!(
             character,
-            '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
+            '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
         )
 }
 
@@ -413,6 +416,11 @@ mod tests {
                 "https://h\\u{2066}.example/x",
             ),
             ("ht\u{200f}tp://h/x", "ht\\u{200f}tp://h/x"),
+            ("https://h/a\u{2028}b?sig=SEC", "https://h/a\\u{2028}b"),
+            (
+                "https://h\u{2029}.example/x",
+                "https://h\\u{2029}.example/x",
+            ),
             ("https://h/\u{85}\u{7f}\0", "https://h/\\u{85}\\u{7f}\\u{0}"),
             ("https://h/caf\u{e9}/\u{5d0}", "https://h/caf\u{e9}/\u{5d0}"),
         ] {
@@ -421,12 +429,14 @@ mod tests {
     }
 
     /// Each character that moves the text of a line, or the cursor, is one
-    /// that a message prints as an escape, and no other character is.
+    /// that a message prints as an escape, and no other character is. The
+    /// line separator and the paragraph separator are neither a control nor a
+    /// bidirectional mark, and a viewer that honors them starts a line.
     #[test]
-    fn a_shown_address_escapes_each_control_and_each_bidirectional_mark() {
+    fn a_shown_address_escapes_each_control_each_bidirectional_mark_and_each_separator() {
         let marks = [
-            '\u{61c}', '\u{200e}', '\u{200f}', '\u{202a}', '\u{202b}', '\u{202c}', '\u{202d}',
-            '\u{202e}', '\u{2066}', '\u{2067}', '\u{2068}', '\u{2069}',
+            '\u{61c}', '\u{200e}', '\u{200f}', '\u{2028}', '\u{2029}', '\u{202a}', '\u{202b}',
+            '\u{202c}', '\u{202d}', '\u{202e}', '\u{2066}', '\u{2067}', '\u{2068}', '\u{2069}',
         ];
         let controls = ('\0'..='\u{9f}').filter(|c| c.is_control());
         let mut escaped = 0;
@@ -440,9 +450,9 @@ mod tests {
             );
             escaped += 1;
         }
-        assert_eq!(escaped, 65 + 12);
+        assert_eq!(escaped, 65 + 14);
         for kept in [
-            ' ', '~', '\u{a0}', '\u{61b}', '\u{61d}', '\u{200d}', '\u{2010}', '\u{2029}',
+            ' ', '~', '\u{a0}', '\u{61b}', '\u{61d}', '\u{200d}', '\u{2010}', '\u{2027}',
             '\u{202f}', '\u{2065}', '\u{206a}',
         ] {
             let written = format!("https://h/a{kept}b");
