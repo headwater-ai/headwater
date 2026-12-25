@@ -277,3 +277,87 @@ fn export_into_leaves_a_file_that_is_not_utf_8_as_it_was() {
     );
     holds_the_refusal(&said, DECLARED, "export --into");
 }
+
+/// A file with no read permission is something the engine cannot read, and
+/// it is not an absent file. A process that reads the file anyway, as root
+/// does, skips the case.
+#[cfg(unix)]
+#[test]
+fn generate_refuses_a_file_with_no_read_permission_before_it_writes() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = generated();
+    let at = root.join(DECLARED);
+    std::fs::write(&at, "mine\n").expect("the file is written");
+    std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o000)).expect("the mode is set");
+    if std::fs::read(&at).is_ok() {
+        return;
+    }
+    std::fs::remove_file(root.join(OTHER)).expect("the other file goes");
+
+    let said = exits(&root, &["generate"], 1);
+    holds_the_refusal(&said, DECLARED, "no read permission");
+    assert!(!root.join(OTHER).exists(), "the run wrote {OTHER}:\n{said}");
+    let said = exits(&root, &["generate", "--check"], 1);
+    holds_the_refusal(&said, DECLARED, "no read permission, under --check");
+}
+
+/// A regular file where the directory of an output belongs gives a read
+/// error that is not an absent file, and `--check` does not call the output
+/// `not committed`.
+#[test]
+fn generate_check_names_an_output_below_a_regular_file_as_unread() {
+    let root = generated();
+    std::fs::remove_dir_all(root.join("exports")).expect("the directory goes");
+    std::fs::write(root.join("exports"), "a file, and not a directory\n")
+        .expect("the file is written");
+
+    let said = exits(&root, &["generate", "--check"], 1);
+    holds_the_refusal(&said, DECLARED, "below a regular file, under --check");
+}
+
+/// The line names the declaration that owns the path by its own kind and by
+/// its `output` as the taxonomy writes it, which for a shelf index is a
+/// template and not the path.
+#[test]
+fn the_refusal_names_a_shelf_index_by_its_kind_and_its_template() {
+    const INDEX: &str = "docs/answers/README.md";
+    let root = scratch();
+    copy_tree(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/answered-export"),
+        &root,
+    );
+    std::fs::rename(root.join("packages"), root.join(".headwater/packages"))
+        .expect("the package moves");
+    let package = root.join(".headwater/packages/acme-answered-export/taxonomy.yml");
+    let declared = std::fs::read_to_string(&package).expect("the package reads");
+    assert!(declared.contains("projections:\n"), "{declared}");
+    let with_index = declared.replace(
+        "projections:\n",
+        "projections:\n  - {kind: shelf_index, for: [answers], output: \"{shelf}/README.md\"}\n",
+    );
+    std::fs::write(&package, with_index).expect("the package is written");
+    exits(&root, &["taxonomy", "resolve"], 0);
+    exits(&root, &["generate"], 0);
+    assert!(root.join(INDEX).is_file(), "the fixture has no shelf index");
+    std::fs::write(root.join(INDEX), LATIN_1).expect("the bytes are written");
+
+    let said = exits(&root, &["generate"], 1);
+    assert_eq!(
+        std::fs::read(root.join(INDEX)).expect("the path still reads as bytes"),
+        LATIN_1,
+        "the run wrote over the file:\n{said}"
+    );
+    let line = under(&said, INDEX);
+    assert!(
+        line.contains("this engine cannot read"),
+        "{line:?}:\n{said}"
+    );
+    assert!(
+        line.contains("The `shelf_index` declaration"),
+        "the line names another kind: {line:?}"
+    );
+    assert!(
+        line.contains("with output `{shelf}/README.md`"),
+        "the line does not name the output as the taxonomy writes it: {line:?}"
+    );
+}
