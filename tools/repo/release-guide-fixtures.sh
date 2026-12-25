@@ -600,7 +600,7 @@ contains "a record that governs ./.github/workflows/ci.yml and is not cited ther
 #
 #   - `deploy-site.yml` is started by `workflow_call` alone, and it is the one
 #     workflow whose steps run `tools/site/deploy-site.sh` or `wrangler
-#     deploy`, so two callers share one job and one concurrency group
+#     deploy`, so its callers share one job and one concurrency group
 #     (HW-DR-0097's one deploy job).
 #   - `ci.yml` has a job that calls it.
 #   - `release.yml` has a job that calls it, that `needs` `publish`, that
@@ -609,14 +609,20 @@ contains "a record that governs ./.github/workflows/ci.yml and is not cited ther
 #     back to the tagged tree. With no `if:`, a skipped or failed `publish`
 #     skips the deploy, and an `if: always()` would deploy on a
 #     `publish: false` hand run.
+#   - `release-taxonomy.yml` has a job that calls it, held as the job of
+#     `release.yml` is: it `needs` `artifact`, which creates the release, it
+#     passes `ref: main`, and it carries no `if:`. Without this call the
+#     release index of the site lists a taxonomy release only after the next
+#     push to `main` (#1607).
 #   - `deploy-site.yml` checks out `inputs.ref`, so the `ref: main` a caller
 #     passes reaches the checkout, and each caller passes `secrets`, without
 #     which the deploy has no Cloudflare token.
 #   - A step outside `deploy-site.yml` that uses `cloudflare/wrangler-action`
 #     or `cloudflare/pages-action` in any letter case, or runs `wrangler` and
 #     `deploy` or `publish` on one line after backslash continuations are
-#     joined, is a second deploy path, and no workflow but `ci.yml` and
-#     `release.yml` calls `deploy-site.yml` (#1342).
+#     joined, is a second deploy path, and no workflow but `ci.yml`,
+#     `release.yml` and `release-taxonomy.yml` calls `deploy-site.yml`
+#     (#1342, #1607).
 #   - `deploy-site.yml` declares a `ref` input whose default is empty, so a
 #     push to `main` deploys its own commit, and the `ci.yml` caller passes no
 #     `ref` (#1342).
@@ -630,8 +636,8 @@ contains "a record that governs ./.github/workflows/ci.yml and is not cited ther
 #     another event (#1342).
 #   - The deploy job of `deploy-site.yml` has one constant concurrency group
 #     with `cancel-in-progress: false`, a workflow-level concurrency, if any,
-#     is held the same way, and neither caller has a concurrency of its own,
-#     so both calls share one queue (#1342).
+#     is held the same way, and no caller has a concurrency of its own,
+#     so every call shares one queue (#1342).
 #   - No file that describes the APT route says that a build service of
 #     Cloudflare deploys it, by any of the names that service goes by (#1339,
 #     #1408). HW-DR-0097 moved the deploy into `deploy-site.yml`,
@@ -741,7 +747,7 @@ if "deploy-site.yml" in docs:
                             for s in checkouts):
         out.append("deploy-site.yml checks out a tree other than inputs.ref, so a caller cannot name main")
 
-for name in ("ci.yml", "release.yml"):
+for name in ("ci.yml", "release.yml", "release-taxonomy.yml"):
     for job, body in sorted(callers(name).items()):
         # deploy-site.yml declares no secrets, so only inherit delivers the
         # token; a mapping such as {} passes the key and no token (#1342).
@@ -752,12 +758,13 @@ for name in ("ci.yml", "release.yml"):
         if "concurrency" in body:
             out.append("%s job %s has a concurrency of its own, so its deploy does not wait in the one deploy-site queue alone" % (name, job))
 
-# Two workflows call the deploy (HW-DR-0097). A third caller is held by
-# none of the clauses here, so it could deploy any ref (#1342 verify round 2).
+# Three workflows call the deploy (HW-DR-0097, and #1607 for the third). A
+# fourth caller is held by none of the clauses here, so it could deploy any
+# ref (#1342 verify round 2).
 for name in sorted(docs):
-    if name not in ("ci.yml", "release.yml", "deploy-site.yml"):
+    if name not in ("ci.yml", "release.yml", "release-taxonomy.yml", "deploy-site.yml"):
         for job in sorted(callers(name)):
-            out.append("%s job %s calls deploy-site.yml, so a third caller deploys a tree that nothing here holds" % (name, job))
+            out.append("%s job %s calls deploy-site.yml, so a fourth caller deploys a tree that nothing here holds" % (name, job))
 
 if not callers("ci.yml"):
     out.append("ci.yml has no job that calls deploy-site.yml, so a push to main deploys nothing")
@@ -801,6 +808,21 @@ for job, body in sorted(rel.items()):
         out.append("release.yml job %s does not pass ref: main, so it deploys the tagged tree" % job)
     if "if" in body:
         out.append("release.yml job %s has an if:, so it can deploy when publish did not run" % job)
+
+# The third caller, held as the second is (#1607). The site build writes the
+# release index from the list of releases, so a taxonomy release reaches the
+# index only through a deploy that runs after `artifact` created it.
+tax = callers("release-taxonomy.yml")
+if not tax:
+    out.append("release-taxonomy.yml has no job that calls deploy-site.yml, so the release index lists a taxonomy release only after the next push to main")
+for job, body in sorted(tax.items()):
+    if "artifact" not in as_list(body.get("needs")):
+        out.append("release-taxonomy.yml job %s does not need artifact, so it can deploy before the release exists" % job)
+    w = body.get("with")
+    if not isinstance(w, dict) or w.get("ref") != "main":
+        out.append("release-taxonomy.yml job %s does not pass ref: main, so it deploys the tagged tree" % job)
+    if "if" in body:
+        out.append("release-taxonomy.yml job %s has an if:, so it can deploy when artifact did not run" % job)
 
 # `fetch-apt.sh` reads `releases/latest`, so that release must be an engine
 # release. A taxonomy release carries only its zip, and when one became
@@ -1076,6 +1098,73 @@ else
         "none, so the arms d1 to d4, d7, d16, d41 and d43 have no job to edit"
 fi
 
+# The same eight arms for the caller in release-taxonomy.yml (#1607).
+tax_job=$(python3 -c '
+import sys, yaml
+jobs = yaml.safe_load(open(sys.argv[1] + "/.github/workflows/release-taxonomy.yml", encoding="utf-8"))["jobs"]
+print(" ".join(k for k, v in jobs.items() if isinstance(v, dict) and v.get("uses") == "./.github/workflows/deploy-site.yml"))
+' "$root" 2>/dev/null)
+if [ -n "$tax_job" ]; then
+    # dt1. The deploy job is deleted from release-taxonomy.yml.
+    copy_tree "$scratch/dt1"
+    edit_wf "$scratch/dt1" release-taxonomy.yml "del doc['jobs']['$tax_job']; [j.__setitem__('needs', [n for n in (j['needs'] if isinstance(j['needs'], list) else [j['needs']]) if n != '$tax_job']) for j in doc['jobs'].values() if 'needs' in j]"
+    same "a taxonomy release with no deploy job is red" \
+        "release-taxonomy.yml has no job that calls deploy-site.yml, so the release index lists a taxonomy release only after the next push to main" \
+        "$(deploys "$scratch/dt1" | tr '\n' '|' | sed 's/|$//')"
+
+    # dt2. The deploy no longer waits for artifact, so it races the release.
+    copy_tree "$scratch/dt2"
+    edit_wf "$scratch/dt2" release-taxonomy.yml "doc['jobs']['$tax_job']['needs'] = [n for n in (doc['jobs']['$tax_job']['needs'] if isinstance(doc['jobs']['$tax_job']['needs'], list) else [doc['jobs']['$tax_job']['needs']]) if n != 'artifact'] or ['tag']"
+    same "a taxonomy deploy that does not need artifact is red" \
+        "release-taxonomy.yml job $tax_job does not need artifact, so it can deploy before the release exists" \
+        "$(deploys "$scratch/dt2" | tr '\n' '|' | sed 's/|$//')"
+
+    # dt3. The deploy checks out the caller's ref, which is the tag.
+    copy_tree "$scratch/dt3"
+    edit_wf "$scratch/dt3" release-taxonomy.yml "doc['jobs']['$tax_job']['with'].pop('ref')"
+    same "a taxonomy deploy with no ref: main is red" \
+        "release-taxonomy.yml job $tax_job does not pass ref: main, so it deploys the tagged tree" \
+        "$(deploys "$scratch/dt3" | tr '\n' '|' | sed 's/|$//')"
+
+    # dt4. An if: always() deploys when artifact failed or gate refused.
+    copy_tree "$scratch/dt4"
+    edit_wf "$scratch/dt4" release-taxonomy.yml "doc['jobs']['$tax_job']['if'] = 'always()'"
+    same "a taxonomy deploy with if: always() is red" \
+        "release-taxonomy.yml job $tax_job has an if:, so it can deploy when artifact did not run" \
+        "$(deploys "$scratch/dt4" | tr '\n' '|' | sed 's/|$//')"
+
+    # dt5. The caller passes no secrets, so the deploy fails on the token.
+    copy_tree "$scratch/dt5"
+    edit_wf "$scratch/dt5" release-taxonomy.yml "doc['jobs']['$tax_job'].pop('secrets')"
+    same "a taxonomy deploy that passes no secrets is red" \
+        "release-taxonomy.yml job $tax_job passes no secrets, so the deploy has no Cloudflare token" \
+        "$(deploys "$scratch/dt5" | tr '\n' '|' | sed 's/|$//')"
+
+    # dt6. An empty secrets mapping delivers no token.
+    copy_tree "$scratch/dt6"
+    edit_wf "$scratch/dt6" release-taxonomy.yml "doc['jobs']['$tax_job']['secrets'] = {}"
+    same "a taxonomy deploy that passes secrets: {} is red" \
+        "release-taxonomy.yml job $tax_job passes secrets other than inherit, so the deploy has no Cloudflare token" \
+        "$(deploys "$scratch/dt6" | tr '\n' '|' | sed 's/|$//')"
+
+    # dt7. A mapping that names the token is still not inherit.
+    copy_tree "$scratch/dt7"
+    edit_wf "$scratch/dt7" release-taxonomy.yml "doc['jobs']['$tax_job']['secrets'] = {'CLOUDFLARE_API_TOKEN': '\${{ secrets.CLOUDFLARE_API_TOKEN }}'}"
+    same "a taxonomy deploy that passes the token as a mapping is red" \
+        "release-taxonomy.yml job $tax_job passes secrets other than inherit, so the deploy has no Cloudflare token" \
+        "$(deploys "$scratch/dt7" | tr '\n' '|' | sed 's/|$//')"
+
+    # dt8. The caller with a queue of its own.
+    copy_tree "$scratch/dt8"
+    edit_wf "$scratch/dt8" release-taxonomy.yml "doc['jobs']['$tax_job']['concurrency'] = {'group': 'taxonomy-deploy'}"
+    same "a taxonomy deploy with a concurrency of its own is red" \
+        "release-taxonomy.yml job $tax_job has a concurrency of its own, so its deploy does not wait in the one deploy-site queue alone" \
+        "$(deploys "$scratch/dt8" | tr '\n' '|' | sed 's/|$//')"
+else
+    fail "release-taxonomy.yml has a job that calls deploy-site.yml" \
+        "none, so the arms dt1 to dt8 have no job to edit"
+fi
+
 # d12. A taxonomy release created without --latest=false can become GitHub's
 # "latest" release, and fetch-apt.sh then finds no InRelease (#1449).
 copy_tree "$scratch/d12"
@@ -1158,13 +1247,13 @@ same "a wrangler pages publish step in release.yml is red" \
     "release.yml job wpub runs the deploy itself, so the site has two deploy paths" \
     "$(deploys "$scratch/d56" | tr '\n' '|' | sed 's/|$//')"
 
-# d57. A third workflow that calls the deploy, by hand, with a tag.
+# d57. A fourth workflow that calls the deploy, by hand, with a tag.
 copy_tree "$scratch/d57"
 printf '%s\n' 'name: Redeploy' 'on: workflow_dispatch' 'jobs:' '  redeploy:' \
     '    uses: ./.github/workflows/deploy-site.yml' '    with:' '      ref: v0.1.0' \
     '    secrets: inherit' > "$scratch/d57/.github/workflows/redeploy.yml"
-same "a third workflow that calls deploy-site.yml is red" \
-    "redeploy.yml job redeploy calls deploy-site.yml, so a third caller deploys a tree that nothing here holds" \
+same "a fourth workflow that calls deploy-site.yml is red" \
+    "redeploy.yml job redeploy calls deploy-site.yml, so a fourth caller deploys a tree that nothing here holds" \
     "$(deploys "$scratch/d57" | tr '\n' '|' | sed 's/|$//')"
 
 # d47. The wrangler command continued onto a second line is one command to
