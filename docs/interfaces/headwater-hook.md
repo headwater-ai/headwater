@@ -49,11 +49,11 @@ The command reads the JSON payload of an agent harness on standard input, and it
 
 **The intent moment** answers only a prompt that a person wrote. It is silent when the route has no pointer. When the engine is outside the range that `.headwater/taxonomy.yml` asks for, it prints the line of the engine about the range first.
 
-**The intent, read and touch moments also record the base revision of the session** ([#2652](https://github.com/headwater-ai/headwater/issues/2652)). The base revision is the commit that `HEAD` names at the first of these moments that can record it. That moment writes it once, and a later moment of the session does not move it. A linked work tree has a `HEAD` of its own, so the session has one record for each work tree where one of these moments ran.
+**The intent, read and touch moments also record the base revision of the session** ([#2652](https://github.com/headwater-ai/headwater/issues/2652)). The base revision is the commit that `HEAD` names at the first of these moments that can record it. That moment writes it once, and a later moment of the session does not move it. A linked work tree has a `HEAD` of its own. So the session has one record for each work tree where one of these moments ran.
 
 **A work tree that the session enters after its last prompt gets its base from `read` or `touch`** ([#2715](https://github.com/headwater-ai/headwater/issues/2715)). No `intent` runs there, so the first Read, Write or Edit in that work tree records the base. The path can be outside the work tree, because the `cwd` of the payload names the work tree. A commit that is older than that first moment is not a change of the session.
 
-**The record changes nothing that a moment prints.** The intent moment records the base for each prompt that names a session, also for a prompt that no person wrote. The read moment records none when the payload names no path. When the payload names no session, or the repository has no commit, or the moment cannot write the file, the moment records nothing and says nothing.
+**The record changes nothing that a moment prints.** The intent moment records the base for each prompt that names a session, also for a prompt that no person wrote. The read moment records none when the payload names no path. When the payload names no session, or the repository has no commit, or the moment cannot write the file, the moment records nothing. It also says nothing about it.
 
 **The write moment** gives one advisory with up to three parts. On an edit to a source of the lock, it names `headwater taxonomy resolve` and gives the count of the documents that govern the path. For a path that a producer writes, it names the command that rebuilds the path.
 
