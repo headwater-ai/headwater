@@ -52,7 +52,7 @@ const FORMAT: &str = "headwater change 1";
 ///
 /// `base` must be an ancestor of `HEAD`, or `HEAD` itself. Any other revision
 /// is refused before anything is written, and the message names the merge base
-/// where git finds one (#2614).
+/// where git finds one in a history that is not shallow (#2614).
 ///
 /// `verified` names each document the author states they re-read in this
 /// change, and each one is written as a `verified\t<path>` line, as given. A
@@ -528,10 +528,12 @@ fn commit_exists(root: &Path, base: &str) -> bool {
 /// rather than measuring from it, because the manifest records no base and a
 /// caller may run commands of its own against the revision it passed.
 ///
-/// `git merge-base` exits 1 with no output for two unrelated histories, and
-/// also for a true ancestor whose link to `HEAD` a shallow clone does not
-/// hold, so that refusal does not say which of the two it met. An exit other
-/// than 0 or 1 is no answer, and it is refused in git's own words.
+/// A shallow clone can hold a true ancestor and not its link to `HEAD`. `git
+/// merge-base` then finds nothing, or an older common commit from which a
+/// manifest would name the base's own changes. So in a shallow clone the
+/// refusal says neither that the base is no ancestor nor which commit to
+/// pass. An exit other than 0 or 1 is no answer, and it is refused in git's
+/// own words.
 fn require_ancestor(root: &Path, base: &str) -> Result<(), String> {
     let commit = format!("{base}^{{commit}}");
     let merge_base = |arguments: &[&str]| {
@@ -558,6 +560,13 @@ fn require_ancestor(root: &Path, base: &str) -> Result<(), String> {
     if merge_base(&["--is-ancestor"])?.is_some() {
         return Ok(());
     }
+    if is_shallow(root) {
+        return Err(format!(
+            "this clone is shallow, so git cannot show whether `{base}` is an ancestor of `HEAD`, \
+             or find their merge base. Fetch the full history, for example with `git fetch \
+             --unshallow`, and run this again."
+        ));
+    }
     Err(match merge_base(&[])? {
         Some(shared) => format!(
             "`{base}` is not an ancestor of `HEAD`, so a manifest measured from it would name the \
@@ -565,11 +574,24 @@ fn require_ancestor(root: &Path, base: &str) -> Result<(), String> {
              {shared}"
         ),
         None => format!(
-            "git found no merge base of `{base}` and `HEAD`, so it does not show that the base is \
-             an ancestor of the working tree. A shallow clone is one cause: fetch the history \
-             between the two. Two unrelated histories are the other."
+            "git found no merge base of `{base}` and `HEAD`. This is not a shallow clone, so the \
+             two histories share no commit, and no base measures one against the other."
         ),
     })
+}
+
+/// Whether the history this clone holds is cut off. Anything but a plain
+/// `false` counts as shallow, because a git that does not know the question
+/// echoes it back, and a merge base is named only where git can be trusted to
+/// have found the true one.
+fn is_shallow(root: &Path) -> bool {
+    Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(["rev-parse", "--is-shallow-repository"])
+        .output()
+        .map(|output| String::from_utf8_lossy(&output.stdout).trim() != "false")
+        .unwrap_or(true)
 }
 
 fn show(root: &Path, base: &str, path: &str) -> Option<Vec<u8>> {
