@@ -190,6 +190,137 @@ fn a_flattened_assembly_has_its_own_identity_and_the_same_declarations() {
     }
 }
 
+/// A `contents` key that names the source manifest is answered by the generated
+/// one, so no asset may travel to `package.yml` and replace it (#2732).
+///
+/// The last arm is a neighbor: a file with the same name in a subdirectory is
+/// not the manifest, and it travels as every other member does.
+#[test]
+fn a_contents_key_that_names_the_manifest_carries_no_asset_over_the_generated_one() {
+    for (case, named, declared, travels) in [
+        ("bare", "package.yml", "package.yml", false),
+        ("dotted", "./package.yml", "package.yml", false),
+        ("nested", "rules/package.yml", "rules/package.yml", true),
+    ] {
+        let scratch = Scratch::new(&format!("manifest-member-{case}"));
+        publisher(&scratch);
+        scratch.write(
+            ".headwater/packages/acme-fixture/package.yml",
+            &format!("{PACKAGE}  conformance: {named}\nconformance:\n  format: 1\n"),
+        );
+        scratch.write(
+            ".headwater/packages/acme-fixture/rules/package.yml",
+            "conformance:\n  format: 1\n",
+        );
+        let directory = scratch.package();
+        let manifest = package::manifest_at(&directory).expect("the manifest reads");
+        let recipe =
+            assembly::read(&scratch.0, &directory, &manifest, "starter").expect("the recipe reads");
+        let flattened = flatten::materialize(&scratch.0, &directory, &manifest, &recipe)
+            .expect("it materializes");
+
+        assert!(flattened.manifest.get("conformance").is_some(), "{case}");
+        assert_eq!(
+            flattened
+                .manifest
+                .get("contents")
+                .and_then(|value| value.value.as_map())
+                .and_then(|contents| contents.get("conformance"))
+                .and_then(|value| value.value.as_scalar())
+                .map(|value| value.text.as_str()),
+            Some(declared),
+            "{case}"
+        );
+        let carried: Vec<&str> = flattened
+            .assets
+            .iter()
+            .map(|asset| asset.path.as_str())
+            .filter(|path| path.ends_with("package.yml"))
+            .collect();
+        assert_eq!(
+            carried,
+            if travels { vec![declared] } else { vec![] },
+            "{case}"
+        );
+    }
+}
+
+/// What the flattened manifest declares for `key`, and the path of each asset,
+/// for a source whose manifest ends with the line `key: named`.
+fn flattened_member(scratch: &Scratch, key: &str, named: &str) -> (String, Vec<String>) {
+    scratch.write(
+        ".headwater/packages/acme-fixture/package.yml",
+        &format!("{PACKAGE}  {key}: {named}\nconformance:\n  format: 1\n"),
+    );
+    let directory = scratch.package();
+    let manifest = package::manifest_at(&directory).expect("the manifest reads");
+    let recipe =
+        assembly::read(&scratch.0, &directory, &manifest, "starter").expect("the recipe reads");
+    let flattened =
+        flatten::materialize(&scratch.0, &directory, &manifest, &recipe).expect("it materializes");
+    let declared = flattened
+        .manifest
+        .get("contents")
+        .and_then(|value| value.value.as_map())
+        .and_then(|contents| contents.get(key))
+        .and_then(|value| value.value.as_scalar())
+        .map(|value| value.text.clone())
+        .expect("the generated manifest declares the key");
+    let assets = flattened.assets.into_iter().map(|asset| asset.path);
+    (declared, assets.collect())
+}
+
+/// The arm for the manifest reads the path and not the key, so a key that no
+/// table in this engine names takes it too.
+#[test]
+fn a_key_no_table_names_that_names_the_manifest_carries_no_asset_either() {
+    let scratch = Scratch::new("manifest-member-glossary");
+    publisher(&scratch);
+    let (declared, assets) = flattened_member(&scratch, "glossary", "./package.yml");
+    assert_eq!(declared, "package.yml");
+    assert!(
+        !assets.iter().any(|path| path.ends_with("package.yml")),
+        "{assets:?}"
+    );
+}
+
+/// The arm reads the path as written and not the file it reaches, so a link to
+/// the manifest under another name still travels as a copy under that name.
+#[cfg(unix)]
+#[test]
+fn a_link_to_the_manifest_under_another_name_travels_under_that_name() {
+    let scratch = Scratch::new("manifest-member-link");
+    publisher(&scratch);
+    std::os::unix::fs::symlink("package.yml", scratch.package().join("rules.yml"))
+        .expect("the link is made");
+    let (declared, assets) = flattened_member(&scratch, "conformance", "rules.yml");
+    assert_eq!(declared, "rules.yml");
+    assert!(assets.iter().any(|path| path == "rules.yml"), "{assets:?}");
+}
+
+/// The manifest is a file, so a key whose reader lists a directory is refused
+/// for its kind, and the arm for the manifest does not run ahead of that check.
+#[test]
+fn a_directory_valued_key_that_names_the_manifest_is_refused_for_its_kind() {
+    let scratch = Scratch::new("manifest-as-doctrine");
+    publisher(&scratch);
+    scratch.write(
+        ".headwater/packages/acme-fixture/package.yml",
+        &PACKAGE.replace("doctrine: doctrine", "doctrine: package.yml"),
+    );
+    let directory = scratch.package();
+    let manifest = package::manifest_at(&directory).expect("the manifest reads");
+    let recipe =
+        assembly::read(&scratch.0, &directory, &manifest, "starter").expect("the recipe reads");
+    let refused = flatten::materialize(&scratch.0, &directory, &manifest, &recipe)
+        .expect_err("a file is not a directory of doctrine");
+    let message = format!("{refused:?}");
+    assert!(
+        message.contains("`contents.doctrine` path `package.yml` is a file"),
+        "{message}"
+    );
+}
+
 #[test]
 fn equivalence_refuses_a_flattened_taxonomy_with_a_changed_declaration() {
     let scratch = Scratch::new("equivalence");
