@@ -91,6 +91,7 @@ pub mod split;
 pub mod strict_json;
 pub mod survey;
 pub mod taxonomy_graph;
+pub mod vendor_argument;
 
 /// What every output-target help says about a run that refuses.
 ///

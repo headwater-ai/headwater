@@ -2386,11 +2386,6 @@ fn vendor(root: &Path, argument: Option<&str>, expect: Option<&str>) -> ExitCode
         ));
     };
     let source = source.as_str();
-    // Before the pin and before any path is read: an address with another
-    // scheme is never printed as a path (#2701).
-    if let Some(scheme) = other_scheme(source) {
-        return refuse_other_scheme(scheme);
-    }
     let declared = consumer
         .as_ref()
         .and_then(|consumer| consumer.digest.clone());
@@ -2543,55 +2538,6 @@ fn vendor(root: &Path, argument: Option<&str>, expect: Option<&str>) -> ExitCode
         headwater_cli::setup::after_vendor(root, &record.package, expect)
     );
     ExitCode::SUCCESS
-}
-
-/// The scheme of an argument of `taxonomy vendor` that is an address with a
-/// scheme other than `http` or `https`, or `None` where the argument is a
-/// path or a location that this verb takes (#2701).
-///
-/// An argument is an address when the text before its first `://` is not
-/// empty, holds no `/` and no `\`, and is not one ASCII letter. `./ftp://h/a`
-/// and `dir/ftp://h/a` stay paths, and so does `C://dir`, which is a spelling
-/// of a Windows path. The text is not held to the grammar of a scheme, because
-/// `ht<U+200F>tp://h/x?sig=...` is an address that somebody signed and not a
-/// directory.
-///
-/// `vendor` refuses such an argument and does not read it as a path, because
-/// a message about a path prints the path whole, and the query of a signed
-/// address is a credential.
-fn other_scheme(argument: &str) -> Option<&str> {
-    let (scheme, _) = argument.split_once("://")?;
-    let one_letter = scheme.len() == 1 && scheme.starts_with(|c: char| c.is_ascii_alphabetic());
-    if scheme.is_empty()
-        || scheme.contains(['/', '\\'])
-        || one_letter
-        || scheme.eq_ignore_ascii_case("https")
-        || scheme.eq_ignore_ascii_case("http")
-    {
-        return None;
-    }
-    Some(scheme)
-}
-
-/// The refusal of an argument that [`other_scheme`] names. It prints the
-/// scheme alone, and only one that holds nothing but ASCII letters, digits,
-/// `+`, `-` and `.`, so no part of the argument that can be a credential or
-/// can move the line reaches a stream. The build without the `fetch` feature
-/// has no `headwater_fetch::shown`, and this needs none.
-fn refuse_other_scheme(scheme: &str) -> ExitCode {
-    let plain = scheme
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'));
-    let has = if plain {
-        format!("the scheme `{scheme}`")
-    } else {
-        "another scheme".to_string()
-    };
-    fail(&format!(
-        "`taxonomy vendor` takes a directory or an `https://` location, and this argument has \
-         {has}. Fetch the artifact by other means, unpack it, and pass the directory. To pass a \
-         directory whose name holds `://`, open the path with `./`"
-    ))
 }
 
 /// Resolve a location to a temporary directory, or pass a path through as
