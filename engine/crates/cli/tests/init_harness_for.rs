@@ -1305,6 +1305,41 @@ fn under_codex_one_json_file_behind_a_link_keeps_its_hook_entries() {
             }
         }
     }
+
+    // The link can be the third JSON path of the step, which holds no hook
+    // entry. `.mcp.json` is a link to the settings file, and the entries of
+    // the settings file still stay under `codex`. The link is made after the
+    // install, because an install through the link writes the server over
+    // the hook entries, and this case is about what `codex` then leaves.
+    let scratch = Scratch::bound("codex-one-json-mcp-link");
+    scratch.write(
+        CLAUDE_HOOKS,
+        "{\"permissions\":{\"allow\":[\"Bash(ls)\"]}}\n",
+    );
+    scratch.select("claude-code");
+    succeeded(&scratch.run(&["init", "--harness"]), "claude-code");
+    assert_eq!(commands(&scratch.read(CLAUDE_HOOKS)).len(), 7);
+    std::fs::remove_file(scratch.0.join(".mcp.json")).expect("the step wrote it");
+    symlink(CLAUDE_HOOKS, scratch.0.join(".mcp.json")).expect("linked");
+
+    scratch.select("codex");
+    let line = format!(
+        "kept {CLAUDE_HOOKS}, which the selection leaves out: a path that is a symbolic link \
+         leads to the same file"
+    );
+    for run in 1..=2 {
+        let ran = scratch.run(&["init", "--harness"]);
+        succeeded(&ran, &format!("codex after claude-code, run {run}"));
+        assert_eq!(
+            out(&ran).lines().filter(|printed| *printed == line).count(),
+            1,
+            "run {run}: {line}: {}",
+            out(&ran)
+        );
+        assert!(scratch.0.join(".mcp.json").is_symlink(), "run {run}");
+        let held = scratch.read(CLAUDE_HOOKS);
+        assert_eq!(commands(&held).len(), 7, "run {run}: {held}");
+    }
 }
 
 /// The JSON file of the selection is a link to the JSON file that the
