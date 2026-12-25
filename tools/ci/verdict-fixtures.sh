@@ -297,6 +297,7 @@ w3 "EXIT1,$all_green"
 same 'a read that prints three green jobs and exits 1 is a failed read, and is red' 1 "$status"
 w3 GARBAGE
 same 'a read that prints no JSON is a failed read, and is red' 1 "$status"
+same '  and the wait stops at the fifth such read, and does not wait for the limit' 5 "$reads"
 w3 FAIL FAIL FAIL FAIL 'Engine binary:in_progress:' FAIL FAIL FAIL FAIL "$all_green"
 same 'a good read between failed reads starts the count again' 0 "$status"
 

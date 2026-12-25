@@ -23,7 +23,7 @@ relations:
     - to: tools/ci/verdict.sh
       verified_revision: sha256:69a07cf2b1035960cf499ef28f4cd2b830954a722f0c16bd023e1fd5b397b4e5
     - to: tools/ci/verdict-fixtures.sh
-      verified_revision: sha256:eaee2166a0691a729b323649d2ecfc6831dce3f2869e9d78429615e16e00a22f
+      verified_revision: sha256:702f959b2c75db06fa729d336b269b4fb4dac5d9aaea00f9c802954b9cd19952
     - to: tools/ci/verdict-wait.sh
 ---
 
