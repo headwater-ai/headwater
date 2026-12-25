@@ -6,8 +6,9 @@
 # own target directory, and runs the cargo command you gave it. Nothing in this
 # repository and nothing in CI requires it.
 #
-# It solves two problems, both measured on this eight core host on 2026-09-11
-# while fifteen worktrees were live:
+# It also caps the memory of each test binary, which the paragraph on the
+# memory cap below states. It was written for two problems, both measured on
+# this eight core host on 2026-09-11 while fifteen worktrees were live:
 #
 #   Oversubscription. Nine cargo invocations were running at once, the run
 #   queue sat at 34 against 8 cores, and CPU pressure `some avg300` read 75%.
