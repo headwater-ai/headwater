@@ -40,6 +40,15 @@
 # `CARGO_PROFILE_TEST_DEBUG=false`, which the fake `cargo` writes to the file
 # in `FAKE_CARGO_ENV`, unless the caller set a value of its own.
 #
+# The cases after those hold the memory cap of a test binary (#2722). The fake
+# `cargo` runs the program in `FAKE_CARGO_TEST` through the runner it was
+# handed, as the real one runs a test executable, and one program allocates
+# without bound. That case needs a systemd user session that enforces
+# `MemoryMax`, which the suite decides with a probe of its own, and it prints
+# `skip` where there is none. The other cases put a stub `systemd-run` on
+# `PATH`, so the arguments are held on every host. That the real `cargo` reads
+# the variable is held by `tools/hw-cargo-link-fixtures.sh`.
+#
 # Every worktree is a real `git init` under `mktemp -d`, and nothing inside
 # this checkout is written.
 
@@ -50,6 +59,9 @@ set -u
 # (#2638). A suite that inherited either would build, prune and clean in that
 # real root and read the host's cap as the default, so both are dropped here.
 unset HW_CARGO_POOL_RESERVED HW_CARGO_RESERVED_SLOTS
+# A cap raised for the call that runs this suite, and a runner of the fake
+# triple below, decide no case either (#2722).
+unset HW_CARGO_TEST_MEMORY CARGO_TARGET_FAKE_V1_5_LINUX_GNU_RUNNER
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 tool="$root/tools/hw-cargo"
@@ -82,11 +94,25 @@ if [ -n "${FAKE_CARGO_ENV:-}" ]; then
     {
         echo "debug=${CARGO_PROFILE_TEST_DEBUG-unset}"
         echo "split=${CARGO_PROFILE_TEST_SPLIT_DEBUGINFO-unset}"
+        echo "runner=${CARGO_TARGET_FAKE_V1_5_LINUX_GNU_RUNNER-unset}"
     } >"$FAKE_CARGO_ENV"
+fi
+if [ -n "${FAKE_CARGO_TEST:-}" ]; then
+    # shellcheck disable=SC2086
+    ${CARGO_TARGET_FAKE_V1_5_LINUX_GNU_RUNNER:-} "$FAKE_CARGO_TEST" ${FAKE_CARGO_ARG:+"$FAKE_CARGO_ARG"}
+    exit $?
 fi
 if [ -n "${FAKE_CARGO_SLEEP:-}" ]; then sleep "$FAKE_CARGO_SLEEP"; fi
 EOF
 chmod +x "$fakebin/cargo"
+# The tool reads the host triple from `rustc -vV`. This one carries a `.`,
+# which cargo turns into `_` in the name of the runner variable.
+cat >"$fakebin/rustc" <<'EOF'
+#!/bin/sh
+echo "rustc 1.0.0 (fake)"
+echo "host: fake-v1.5-linux-gnu"
+EOF
+chmod +x "$fakebin/rustc"
 
 # The prune reads the pool's free space with `df -P -k`. This fake prints 10G
 # free while the path in FAKE_DF_GONE exists and FAKE_DF_K KiB otherwise, so a
@@ -1038,6 +1064,227 @@ expect "a subcommand that is not test is handed the setting too" grep -qx 'debug
 test_build HW_CARGO_SLOT=verify-7
 expect "a reserved slot is handed the setting too" grep -qx 'debug=false' "$scratch/cargo-env"
 
+echo "a test binary that allocates without bound is killed alone, and the shell that called the tool goes on"
+# The hog bounds its own address space at 1G first. Where the tool hands over
+# no cap, it ends there on a failed allocation, with a status that is not 137,
+# so a red run of this case does not take the host's memory.
+cat >"$scratch/hog" <<'EOF'
+#!/bin/sh
+ulimit -v 1048576
+exec awk 'BEGIN { s = "x"; while (1) s = s s }'
+EOF
+chmod +x "$scratch/hog"
+# The suite's own probe, and never the tool's message: a scope of 64M whose
+# own `memory.max` reads 64M.
+real=$(systemd-run --user --scope --quiet --collect -p MemoryMax=64M -- \
+    sh -c 'cat "/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)/memory.max"' 2>/dev/null) || real=
+rm -rf "$pool"
+if [ "$real" = 67108864 ]; then
+    rm -f "$scratch/went-on"
+    (
+        test_build HW_CARGO_TEST_MEMORY=64M FAKE_CARGO_TEST="$scratch/hog"
+        echo "$?" >"$scratch/went-on"
+    )
+    expect "the hog is killed by signal 9, the tool returns that, and its caller runs the next statement" \
+        grep -qx 137 "$scratch/went-on"
+    test_build HW_CARGO_TEST_MEMORY=64M FAKE_CARGO_TEST=/bin/true
+    expect "a test binary under the cap passes" test "$?" -eq 0
+    cat >"$scratch/parent" <<'EOF'
+#!/bin/sh
+"$HOG"
+echo "child $?" >"$PARENT_SAW"
+EOF
+    chmod +x "$scratch/parent"
+    rm -f "$scratch/parent-saw"
+    test_build HW_CARGO_TEST_MEMORY=64M FAKE_CARGO_TEST="$scratch/parent" \
+        HOG="$scratch/hog" PARENT_SAW="$scratch/parent-saw"
+    expect "a child of the test binary that passes the cap is killed, and the test binary lives to say so" \
+        grep -qx 'child 137' "$scratch/parent-saw"
+    # `systemd-run` from version 254 on expands variables in the arguments of
+    # the command it runs. NOPE is set nowhere.
+    for word in 'x${NOPE}y' '${HOME}' '$HOME' 'a$$b' '^end$' '%h'; do
+        rm -f "$scratch/said"
+        cat >"$scratch/say" <<EOF
+#!/bin/sh
+printf '%s\\n' "\$1" >"$scratch/said"
+EOF
+        chmod +x "$scratch/say"
+        test_build HW_CARGO_TEST_MEMORY=64M FAKE_CARGO_TEST="$scratch/say" FAKE_CARGO_ARG="$word"
+        expect "a program under the cap is handed \`$word\` as it was typed" grep -qxF -e "$word" "$scratch/said"
+    done
+else
+    echo "  skip  no systemd user session here enforces MemoryMax, so no hog ran under a real cap"
+fi
+
+# A stub that writes its arguments down, answers the tool's probe with
+# STUB_READBACK, and runs anything else as `systemd-run --scope` does. The
+# probe ends in an argument that comes back as the program would read it.
+# STUB_AGE=253 refuses `--expand-environment`, which systemd 254 added, and
+# expands nothing. STUB_AGE=expands refuses it too, and expands all the same.
+stubbin="$scratch/stubbin"
+mkdir -p "$stubbin"
+cat >"$stubbin/systemd-run" <<'EOF'
+#!/bin/sh
+echo "$*" >>"$STUB_LOG"
+if [ -n "${STUB_AGE:-}" ]; then
+    case "$*" in *--expand-environment*) echo "systemd-run: unrecognized option" >&2; exit 1 ;; esac
+fi
+while [ "$#" -gt 0 ] && [ "$1" != -- ]; do shift; done
+shift
+if [ "$1" = sh ]; then
+    for last; do :; done
+    [ "${STUB_AGE:-}" != expands ] || last='$'
+    echo "$STUB_READBACK $last"
+    exit 0
+fi
+exec "$@"
+EOF
+chmod +x "$stubbin/systemd-run"
+fakebin_was=$fakebin
+capped() {
+    : >"$scratch/stub-log"
+    fakebin="$stubbin:$fakebin_was"
+    test_build STUB_LOG="$scratch/stub-log" "$@"
+    capped_status=$?
+    fakebin=$fakebin_was
+    return "$capped_status"
+}
+props() {
+    echo "systemd-run --user --scope --quiet --collect ${2---expand-environment=no }-p MemoryMax=$1 -p MemorySwapMax=0 -p OOMPolicy=continue --"
+}
+no_cap_once() {
+    [ "$(grep -c 'no memory cap is in force' "$scratch/err")" -eq 1 ] && ! grep -q 'is capped at' "$scratch/err"
+}
+cap_once() {
+    [ "$(grep -c "each test binary is capped at $1 " "$scratch/err")" -eq 1 ] && ! grep -q 'no memory cap' "$scratch/err"
+}
+
+echo "the cap is a runner that cargo is handed, with each property the header names"
+capped STUB_READBACK=8589934592
+expect "the default is 8G, with no swap and a scope that outlives a kill" \
+    grep -qxF "runner=$(props 8G)" "$scratch/cargo-env"
+expect "the probe asks for the same properties" \
+    grep -qF -- "$(props 8G | cut -d' ' -f2-) sh -c" "$scratch/stub-log"
+expect "one line states the cap" cap_once 8G
+expect "and names the variable that raises it" grep -q 'capped at 8G .*HW_CARGO_TEST_MEMORY' "$scratch/err"
+capped STUB_READBACK=17179869184 HW_CARGO_TEST_MEMORY=16G
+expect "a raised value reaches the runner" grep -qxF "runner=$(props 16G)" "$scratch/cargo-env"
+expect "and the line states it" cap_once 16G
+capped STUB_READBACK=1099511627776 HW_CARGO_TEST_MEMORY=1T
+expect "a value in T reaches the runner" grep -qxF "runner=$(props 1T)" "$scratch/cargo-env"
+capped STUB_READBACK=67108864 HW_CARGO_TEST_MEMORY=64M
+expect "a value in M reaches the runner" grep -qxF "runner=$(props 64M)" "$scratch/cargo-env"
+capped STUB_READBACK=4096 HW_CARGO_TEST_MEMORY=5K
+expect "a value in K that the kernel rounds down to a page is in force" grep -qxF "runner=$(props 5K)" "$scratch/cargo-env"
+capped STUB_READBACK=8192 HW_CARGO_TEST_MEMORY=8K
+expect "K is 1024 bytes" grep -qxF "runner=$(props 8K)" "$scratch/cargo-env"
+for size in 9999999 10000000 16777216 33554432 99999999; do
+    capped STUB_READBACK=$((size * 1024)) HW_CARGO_TEST_MEMORY="${size}K"
+    expect "a size of ${#size} digits in K, ${size}K, reaches the runner" \
+        grep -qxF "runner=$(props "${size}K")" "$scratch/cargo-env"
+done
+capped STUB_READBACK=9223370937343148032 HW_CARGO_TEST_MEMORY=8388607T
+expect "the largest size reaches the runner" grep -qxF "runner=$(props 8388607T)" "$scratch/cargo-env"
+capped STUB_READBACK=8589934592 STUB_AGE=253
+expect "a systemd-run older than --expand-environment still holds the cap" \
+    grep -qxF "runner=$(props 8G '')" "$scratch/cargo-env"
+expect "and one line states it" cap_once 8G
+capped STUB_READBACK=8589934592 HW_CARGO_TEST_MEMORY=
+expect "an empty value is the default" grep -qxF "runner=$(props 8G)" "$scratch/cargo-env"
+capped STUB_READBACK=8589934592 CARGO_TARGET_FAKE_V1_5_LINUX_GNU_RUNNER=
+expect "an empty runner of the caller is no runner" grep -qxF "runner=$(props 8G)" "$scratch/cargo-env"
+rm -f "$scratch/cargo-env"
+(
+    cd "$worktree_b" || exit 1
+    PATH="$stubbin:$fakebin:$PATH" HW_CARGO_POOL="$pool" FAKE_CARGO_ENV="$scratch/cargo-env" \
+        STUB_LOG="$scratch/stub-log" STUB_READBACK=8589934592 sh "$tool" mutants --in-place
+) >"$scratch/out" 2>"$scratch/err"
+expect "cargo mutants, which starts cargo test itself, is handed the runner too" \
+    grep -qxF "runner=$(props 8G)" "$scratch/cargo-env"
+
+echo "where no cap can hold, cargo runs as before and one line says so"
+capped STUB_READBACK=8589934592 HW_CARGO_TEST_MEMORY=infinity
+expect "infinity hands over no runner" grep -qx 'runner=unset' "$scratch/cargo-env"
+expect "and one line says no cap is in force" no_cap_once
+expect "and nothing was probed" test ! -s "$scratch/stub-log"
+capped STUB_READBACK=max
+expect "a scope that reads back no limit hands over no runner" grep -qx 'runner=unset' "$scratch/cargo-env"
+expect "and one line says no cap is in force" no_cap_once
+expect "and the shell compares no word with a number" sh -c '! grep -qi "illegal number\|integer" "$1"' sh "$scratch/err"
+capped STUB_READBACK=17179869184
+expect "a scope that reads back a limit over the cap hands over no runner" grep -qx 'runner=unset' "$scratch/cargo-env"
+capped STUB_READBACK=
+expect "a scope that reads back nothing hands over no runner" grep -qx 'runner=unset' "$scratch/cargo-env"
+capped STUB_READBACK=8589934592 STUB_AGE=expands
+expect "a systemd-run that rewrites an argument, with no way to stop it, is no runner" \
+    grep -qx 'runner=unset' "$scratch/cargo-env"
+expect "and one line says no cap is in force" no_cap_once
+capped STUB_READBACK=8589934592 CARGO_TARGET_FAKE_V1_5_LINUX_GNU_RUNNER='my runner'
+expect "a runner the caller set passes through" grep -qx 'runner=my runner' "$scratch/cargo-env"
+expect "and one line says no cap of this tool is in force" no_cap_once
+
+test_build -u DBUS_SESSION_BUS_ADDRESS -u XDG_RUNTIME_DIR
+expect "with no user session cargo passes" test "$?" -eq 0
+expect "and is handed no runner" grep -qx 'runner=unset' "$scratch/cargo-env"
+expect "and one line says no cap is in force" no_cap_once
+cat >"$scratch/fails-7" <<'EOF'
+#!/bin/sh
+exit 7
+EOF
+chmod +x "$scratch/fails-7"
+test_build -u DBUS_SESSION_BUS_ADDRESS -u XDG_RUNTIME_DIR FAKE_CARGO_TEST="$scratch/fails-7"
+expect "and a failure of cargo keeps its status" test "$?" -eq 7
+
+# Every tool of this host but the one under test, so the tool cannot find it.
+bare="$scratch/bare"
+mkdir -p "$bare"
+for dir in /usr/bin /bin; do
+    ln -s "$dir"/* "$bare/" 2>/dev/null
+done
+rm -f "$bare/systemd-run" "$bare/rustc" "$bare/cargo"
+without() {
+    rm -f "$scratch/cargo-env"
+    (
+        cd "$worktree_b" || exit 1
+        PATH="$1" HW_CARGO_POOL="$pool" FAKE_CARGO_ENV="$scratch/cargo-env" \
+            STUB_LOG="$scratch/stub-log" STUB_READBACK=8589934592 \
+            sh "$tool" test -p headwater-cli --locked
+    ) >"$scratch/out" 2>"$scratch/err"
+}
+without "$fakebin:$bare"
+expect "with no systemd-run on PATH cargo passes" test "$?" -eq 0
+expect "and is handed no runner" grep -qx 'runner=unset' "$scratch/cargo-env"
+expect "and one line says no cap is in force" no_cap_once
+expect "and the line names what is absent" grep -q 'this host has no systemd-run' "$scratch/err"
+mkdir -p "$scratch/norustc"
+cp "$fakebin/cargo" "$stubbin/systemd-run" "$scratch/norustc/"
+without "$scratch/norustc:$bare"
+expect "with no rustc on PATH, whose triple names the variable, cargo passes" test "$?" -eq 0
+expect "and is handed no runner" grep -qx 'runner=unset' "$scratch/cargo-env"
+expect "and one line says no cap is in force" no_cap_once
+
+echo "a value that is no size is refused before anything is made"
+# The last ones pass 2^63 bytes. 18014398509481985K wraps to 1024 bytes in the
+# arithmetic of a shell, so a sum that is not checked reads it as a cap.
+for bad in banana 8 G 8g -1G 0G 08G 8GB '8 G' 8388608T 9000000T 9007199254740992K 18014398509481985K 99999999999999999999999K; do
+    rm -rf "$pool"
+    rm -f "$scratch/cargo-ran"
+    capped STUB_READBACK=8589934592 HW_CARGO_TEST_MEMORY="$bad" FAKE_CARGO_MARK="$scratch/cargo-ran"
+    status=$?
+    expect "\`$bad\` exits 2, names the variable, runs no cargo and makes no pool" \
+        test "$status" -eq 2 -a "$(grep -c HW_CARGO_TEST_MEMORY "$scratch/err")" -eq 1 \
+        -a "$(wc -l <"$scratch/err")" -eq 1 \
+        -a ! -e "$scratch/cargo-ran" -a ! -e "$pool"
+done
+
+echo "a call that builds nothing starts no scope"
+for verb in --trim --status --prune; do
+    : >"$scratch/stub-log"
+    PATH="$stubbin:$fakebin:$PATH" HW_CARGO_POOL="$pool" STUB_LOG="$scratch/stub-log" STUB_READBACK=8589934592 \
+        sh "$tool" "$verb" >"$scratch/out" 2>"$scratch/err"
+    expect "$verb starts no scope" test ! -s "$scratch/stub-log"
+done
+
 echo "a suite that inherits the second root and a cap from its host uses neither"
 # The owner of a host exports both for a run. Each suite drops them, so it
 # stays inside its own scratch pool: a target planted in the inherited root
@@ -1057,6 +1304,8 @@ expect "and nothing was built there" test "$(ls "$outer" | wc -l)" -eq 3
 for suite in tools/hw-cargo-fixtures.sh tools/hw-cargo-link-fixtures.sh; do
     expect "$suite drops both before it runs the tool" \
         grep -qx 'unset HW_CARGO_POOL_RESERVED HW_CARGO_RESERVED_SLOTS' "$root/$suite"
+    expect "$suite drops an inherited memory cap" \
+        grep -q '^unset HW_CARGO_TEST_MEMORY ' "$root/$suite"
 done
 
 echo "$passed passed; $failed failed"

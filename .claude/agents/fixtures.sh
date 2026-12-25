@@ -1197,6 +1197,9 @@ handover_misses() {
     fi
     case $bullet in *'tools/run/supervise.sh'*) ;; *) printf ' the handover does not name tools/run/supervise.sh' ;; esac
     printf '%s\n' "$bullet" | grep -qE 'first session[^.]* start' || printf ' the handover does not say the first session starts it'
+    # A loop that is a plain child of the session ends with it when the kernel
+    # kills any process of the session's unit (#2722).
+    case $bullet in *'tools/run/supervise.sh --service '*) ;; *) printf ' the handover does not start the loop with --service' ;; esac
     case $bullet in *HW_SUPERVISE_TREE*) ;; *) printf ' the handover does not name HW_SUPERVISE_TREE' ;; esac
     printf '%s\n' "$bullet" | grep -qE 'drains? to zero' || printf ' the handover does not drain to zero first'
     # The steps, not only the words: the lead states the starter, the loop runs
@@ -1251,12 +1254,17 @@ esac
 # The verifier's mutants of round 1: a lead that reverses the step, a loop in
 # the foreground, and a first session that fills slots, each beside a body that
 # otherwise holds; and a handover that never wakes on the stop line.
-handover_good='It drains to zero, then starts `HW_SUPERVISE_TREE=<tree> sh tools/run/supervise.sh <run-id>` with `run_in_background: true`. Then the first session starts nothing else: it fills no slot, ends its turn, and wakes on the `STOPPED: <reason>` line.'
+handover_good='It drains to zero, then starts `HW_SUPERVISE_TREE=<tree> sh tools/run/supervise.sh --service <run-id>` with `run_in_background: true`. Then the first session starts nothing else: it fills no slot, ends its turn, and wakes on the `STOPPED: <reason>` line.'
 case $(handover_arm "  - **The first session starts the loop, and nothing else does.** $handover_good
 ") in
     '') pass 'and a handover that holds every step passes' ;;
     *) fail 'a handover that holds every step passes' "reported: \`$(handover_arm "  - **The first session starts the loop, and nothing else does.** $handover_good
 ")\`" ;;
+esac
+case $(handover_arm "  - **The first session starts the loop, and nothing else does.** $(printf '%s' "$handover_good" | sed 's/ --service//')
+") in
+    *'with --service'*) pass 'and a loop started as a child of the session is reported' ;;
+    *) fail 'a loop started as a child of the session is reported' 'the handover passed it' ;;
 esac
 case $(handover_arm "  - **The first session may skip the loop.** $handover_good
 ") in
