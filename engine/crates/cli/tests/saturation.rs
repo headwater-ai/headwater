@@ -443,6 +443,11 @@ fn json_skip(report: &str, reason: &str) -> Option<usize> {
 fn an_unread_category_beside_a_readable_one_is_named_in_each_report() {
     const REASON: &str = "`declarative` forbids hedging, and this engine has no pattern set for it";
     let root = Root::new("saturation-unread");
+    // The copied decision holds no claim on its identifier, which is an error,
+    // and a strict run that fails on it would say nothing about the skip.
+    let claims = root.at.join(".headwater/ids/decision_id");
+    std::fs::create_dir_all(&claims).expect("the claim directory");
+    std::fs::write(claims.join("HW-DR-0001"), format!("{DECISION}\n")).expect("the claim writes");
     write_future(&root, None);
     let findings = voice_on_decision(&root);
     assert!(
