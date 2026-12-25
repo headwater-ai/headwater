@@ -922,7 +922,7 @@ pub fn reading(name: &str, subject: &Subject<'_>) -> Verdict {
 /// pinned digest names an artifact nobody publishes any more.
 ///
 /// **The pin names the record, and this rule now holds the record to the bytes
-/// on disk too.** `release::at` reads `release.yml`'s own declared digest,
+/// on disk too.** `release::at` reads the record's own declared digest,
 /// which is a number the file states about itself, and it is never a re-hash
 /// of a member file. So a `pinned == record.digest` comparison alone answers
 /// "is this the release the consumer took" and says nothing about whether a

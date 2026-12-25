@@ -45,6 +45,9 @@
 //! [#297](https://github.com/headwater-ai/headwater/issues/297) it believed the
 //! header, and the header named the directory it deleted.
 //!
+//! That is about a `release.yml`. A one-file package has no header that states
+//! an identity, and [`crate::one_file`] says what holds the bytes of its record.
+//!
 //! **It is not harmless everywhere, and the scope of that sentence is one
 //! verb.** `taxonomy diff` and `taxonomy migrate` reach a record through [`at`]
 //! rather than through [`verify`], gate on its `package` field against the

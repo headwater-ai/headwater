@@ -5026,7 +5026,8 @@ pub struct Vendored {
 /// documents for the artifact's own record, read from the other end: an
 /// installed record edited by hand can state a version that is not its own, and
 /// this refusal then does not run. The adopter who can rewrite that record can
-/// also replace the bytes.
+/// also replace the bytes. A one-file package has the same seam: its version
+/// is in the manifest, and this comparison hashes no installed file.
 ///
 /// Versions compare as whole text, so `1.0.0+a` and `1.0.0+b` are two versions
 /// (HW-DR-0157). The package name is settled above this by
