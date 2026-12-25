@@ -2593,18 +2593,19 @@ fn stage_flattened(
             )
         })?
         .permissions();
-    let mut staged = vec![
-        Staged {
-            path: MANIFEST.to_string(),
-            bytes: crate::render::render(&flattened.manifest).into_bytes(),
-            mode: mode.clone(),
-        },
-        Staged {
+    let mut staged = vec![Staged {
+        path: MANIFEST.to_string(),
+        bytes: crate::render::render(&flattened.manifest).into_bytes(),
+        mode: mode.clone(),
+    }];
+    // A manifest that names itself holds the taxonomy.
+    if !one_file::declared(&flattened.manifest) {
+        staged.push(Staged {
             path: "taxonomy.yml".to_string(),
             bytes: flattened.taxonomy.as_bytes().to_vec(),
             mode: mode.clone(),
-        },
-    ];
+        });
+    }
     staged.extend(flattened.assets.iter().map(|asset| Staged {
         path: asset.path.clone(),
         bytes: asset.bytes.clone(),
