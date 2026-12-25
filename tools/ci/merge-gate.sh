@@ -2,13 +2,13 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # The merge gate: decides which steps of `.github/workflows/ci.yml` run before
-# a merge (#2630). The `headwater` job runs it, and it writes two outputs.
+# a merge (#2630). The `headwater` job runs it, and it writes three outputs.
 #
 #     sh tools/ci/merge-gate.sh
 #     sh tools/ci/merge-gate.sh --paths <list-of-paths
 #
 # It reads `EVENT`, `GITHUB_REF`, `GITHUB_OUTPUT` and `GITHUB_STEP_SUMMARY`
-# from the environment. It appends two lines to `$GITHUB_OUTPUT`, one for
+# from the environment. It appends three lines to `$GITHUB_OUTPUT`, one for
 # each output, and prints one line for each that says why. It exits 0 always,
 # because a gate that fails a job grants nothing, and a gate that says skip on
 # a value it cannot read takes away a check that was owed (HW-PD-0015). The
@@ -48,6 +48,25 @@
 #
 # The tools run set is `tools/`, `.githooks/`, `.claude/` and `.github/`.
 #
+# `jetbrains` decides two steps of the `headwater` job (#2714): the one that
+# downloads a JDK and the suite of `integrations/jetbrains`, which is all that
+# uses it. The download is 232 MB for a suite of 4 seconds, and a download
+# that fails turns a required check red. The output follows the rules of
+# `tools`: `true` with no git command where `after_merge` is `true`, and
+# otherwise `false` only when the same diff succeeded and names no path of the
+# JetBrains run set.
+#
+# The JetBrains run set is `integrations/jetbrains/`,
+# `engine/crates/query/src/`, `engine/crates/api/src/` and
+# `.github/workflows/ci.yml`. The plugin starts `headwater mcp` and calls
+# `route` and `governing_docs_for_path`. The server, the two tools and the
+# shape of their answers are in the `query` crate, and the walk that they
+# answer from is in the `api` crate. The set is not every crate that `query`
+# depends on. On the 150 first-parent commits of `main` to `a601d3025` that
+# closure would run the two steps on 102, and this set runs them on 34. So a
+# change in another crate, or in a document that governs a path the suite asks
+# about, can merge with the suite unrun, and the push run on `main` runs it.
+#
 # The gate decides no step of the `engine` job. An `engine` output was built
 # and then removed on 2026-12-24. The engine suite reads this repository
 # widely, by name and by walk: workflow files, hooks, probe specs, the files
@@ -60,15 +79,15 @@
 # their own is what #2631 asks for.
 #
 # With `--paths` the gate reads a list of changed paths on standard input in
-# place of the event and the history, prints one line `tools=<value>`, and
-# writes no output and no summary. A count over many commits uses it.
+# place of the event and the history, prints one line `tools=<value>` and one
+# line `jetbrains=<value>`, and writes no output and no summary. A count over many commits uses it.
 #
 # Each path is read as git wrote it, with two settings. `--no-renames` prints
 # both sides of a rename, so a move out of `tools/` names the old path.
 # `core.quotepath=off` prints a non-ASCII name as it is. A name git still has
 # to quote, one with a quote, a backslash or a control character, opens with
-# `"`, and the gate reads it as a path of the tools run set, because it
-# cannot read it.
+# `"`, and the gate reads it as a path of both run sets, because it cannot
+# read it.
 #
 # `tools/ci/merge-gate-fixtures.sh` holds each sentence above, and it holds
 # which steps of the workflow read each output.
@@ -97,15 +116,17 @@ say() {
   after_merge=$2
 }
 
-# `run <reason>`: the path output is `true`, and the gate ends.
+# `run <reason>`: each path output is `true`, and the gate ends.
 run() {
   echo "merge-gate: the script suites run, because $1"
   output tools true
+  echo "merge-gate: the JDK and the JetBrains suite run, because $1"
+  output jetbrains true
   exit 0
 }
 
 # `hit <pattern>...`: the first changed path that matches one pattern, or
-# nothing. A name that opens with `"` matches the set. The match is on bytes,
+# nothing. A name that opens with `"` matches every set. The match is on bytes,
 # with `LC_ALL=C`: in a UTF-8 locale GNU grep takes a name that is not valid
 # UTF-8 for binary data, prints no path and stops, and the gate would write
 # `false` for a tools path.
@@ -118,12 +139,22 @@ tools_path() {
   path=$(hit -e '^tools/' -e '^\.githooks/' -e '^\.claude/' -e '^\.github/')
 }
 
+# `jetbrains_path`: sets `path` to the first changed path of the JetBrains run
+# set.
+jetbrains_path() {
+  path=$(hit -e '^integrations/jetbrains/' -e '^engine/crates/query/src/' -e '^engine/crates/api/src/' -e '^\.github/workflows/ci\.yml$')
+}
+
 if [ "${1:-}" = --paths ]; then
   changed=$(cat)
   tools_path
   tools=false
   [ -z "$path" ] || tools=true
   echo "tools=$tools"
+  jetbrains_path
+  jetbrains=false
+  [ -z "$path" ] || jetbrains=true
+  echo "jetbrains=$jetbrains"
   exit 0
 fi
 
@@ -159,5 +190,15 @@ else
   echo "merge-gate: the script suites do not run, because this change names no path of the tools run set since its merge base with origin/main"
   output tools false
   summary "The script suites of \`headwater check (advisory)\` that read only \`tools/\`, \`.githooks/\`, \`.claude/\` and \`.github/\` did not run, because this change names no path of the tools run set since its merge base with \`origin/main\`. The push run on \`main\` runs them after the merge."
+fi
+
+jetbrains_path
+if [ -n "$path" ]; then
+  echo "merge-gate: the JDK and the JetBrains suite run, because this change names $path since its merge base with origin/main"
+  output jetbrains true
+else
+  echo "merge-gate: the JDK and the JetBrains suite do not run, because this change names no path of the JetBrains run set since its merge base with origin/main"
+  output jetbrains false
+  summary "The JDK download and the JetBrains suite, \`integrations/jetbrains/test/RunTests.java\`, did not run, because this change names no path of the JetBrains run set since its merge base with \`origin/main\`: \`integrations/jetbrains/\`, \`engine/crates/query/src/\`, \`engine/crates/api/src/\` and \`.github/workflows/ci.yml\`. The push run on \`main\` runs them after the merge."
 fi
 exit 0
