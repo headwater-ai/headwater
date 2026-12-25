@@ -536,6 +536,11 @@ fn a_source_that_the_one_file_form_cannot_hold_is_refused_and_nothing_is_written
             "a member at `release.yml`",
         ),
         (
+            "record-directory",
+            "  extra: release.yml\n",
+            "a member at `release.yml`",
+        ),
+        (
             "rules",
             "  conformance: norules.yml\n",
             "names `norules.yml`, and that file has no top-level `conformance:` block",
@@ -543,7 +548,12 @@ fn a_source_that_the_one_file_form_cannot_hold_is_refused_and_nothing_is_written
     ] {
         let scratch = Scratch::new(&format!("one-refused-{label}"));
         one_file_publisher(&scratch, contents, "");
-        for file in ["release.yml", "norules.yml"] {
+        // A directory of that name puts a file below it into the artifact.
+        let record = match label {
+            "record-directory" => "release.yml/note.md",
+            _ => "release.yml",
+        };
+        for file in [record, "norules.yml"] {
             scratch.write(
                 &format!(".headwater/packages/acme-fixture/{file}"),
                 "note: a file\n",
