@@ -312,6 +312,12 @@ fn no_argument_of_the_shape_of_an_address_is_printed_by_publish_the_parser_or_th
             assert_eq!(code, Some(1), "{arguments:?}:\n{stderr}");
             assert_eq!(stdout, "", "{arguments:?}");
             assert!(!stderr.is_empty(), "{arguments:?} says nothing");
+            // `init` refuses an absent root and does not print it, so the text
+            // alone says that the guard decided and not the verb.
+            assert!(
+                !row.contains("--root") || stderr.contains("`--root` takes"),
+                "{arguments:?} reached the verb:\n{stderr}"
+            );
             if ["SEC", "sig", "h.test"]
                 .iter()
                 .any(|part| stderr.contains(part))
