@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: Apache-2.0
 #
-# The CI router: decides whether a `push` run's `headwater` job goes to the
+# The CI router: decides whether a `push` run's `build` job goes to the
 # self-hosted pool or overflows to a hosted runner (HW-PD-0029).
 #
 #     sh tools/ci/route.sh
@@ -16,7 +16,7 @@
 # alone. It knows two events: a `push`, which it measures, and every other
 # event, which never reaches self-hosted.
 #
-# The last step of the `headwater` job runs `report`. It reads `ROUTED_AT`,
+# The last step of `build`, of `headwater` and of `site` runs `report`. It reads `ROUTED_AT`,
 # `STARTED_AT` and `NOW` (epoch seconds; `NOW` defaults to the clock),
 # prints one line on how long the run took since the route, and appends it
 # to `$GITHUB_STEP_SUMMARY` when that is set. From 90 minutes on, it prints a

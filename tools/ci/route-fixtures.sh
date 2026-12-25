@@ -236,7 +236,7 @@ contains "gh fails: says so" "falling back" "$log"
 same "gh fails: exits 0" 0 "$status"
 
 # `routed_at` is the second output, written on every path, so that the last
-# step of `headwater` can say how long the run took from the route.
+# step of each job of the check can say how long the run took from the route.
 route empty push 3
 numeric "routed_at on a self-hosted route is a count of seconds" "$routed_at"
 route full push 3
@@ -303,29 +303,44 @@ else
 fi
 same "ci.yml: route outputs routed_at" '${{ steps.measure.outputs.routed_at }}' "$(grep -E "^route	      routed_at:" "$scratch/jobs.tsv" | cut -f2- | sed 's/^ *routed_at: *//')"
 same "ci.yml: route has no if: of its own" "" "$(job_key route if)"
-case $(job_key headwater if) in
-    '${{ !cancelled() && '*) pass "ci.yml: headwater's if: opens with !cancelled()" ;;
-    *) fail "ci.yml: headwater's if: opens with !cancelled()" "if: $(job_key headwater if)" ;;
-esac
-same "ci.yml: headwater needs route" "route" "$(job_key headwater needs)"
-# The report step: last in `headwater`, on every run that was not cancelled,
-# never failing the job, fed by `routed_at` and the job's start time, which
-# a step before it writes.
-hw=$(grep -E "^headwater	" "$scratch/jobs.tsv" | cut -f2- | grep -vE '^ *#')
-start_line=$(printf '%s\n' "$hw" | grep -nF 'echo "HW_JOB_STARTED_AT=$(date +%s)" >> "$GITHUB_ENV"' | cut -d: -f1)
-report_line=$(printf '%s\n' "$hw" | grep -nF 'run: sh tools/ci/route.sh report' | cut -d: -f1)
-last_step=$(printf '%s\n' "$hw" | grep -nE '^      - ' | tail -1 | cut -d: -f1)
-report_step=$(printf '%s\n' "$hw" | sed -n "${last_step:-1},\$p")
-if [ -n "$start_line" ] && [ -n "$report_line" ] && [ "$start_line" -lt "$report_line" ]; then
-    pass "ci.yml: headwater writes its start time before the report step"
-else
-    fail "ci.yml: headwater writes its start time before the report step" "start line '${start_line}', report line '${report_line}'"
-fi
-contains "ci.yml: the report step is the last step of headwater" "run: sh tools/ci/route.sh report" "$report_step"
-contains "ci.yml: the report step runs unless the run was cancelled" 'if: ${{ !cancelled() }}' "$report_step"
-contains "ci.yml: the report step never fails the job" "continue-on-error: true" "$report_step"
-contains "ci.yml: the report step reads routed_at" 'ROUTED_AT: ${{ needs.route.outputs.routed_at }}' "$report_step"
-contains "ci.yml: the report step reads the start time" 'STARTED_AT: ${{ env.HW_JOB_STARTED_AT }}' "$report_step"
+# The check `headwater check (advisory)` runs in three jobs (HW-PD-0037).
+# `build` is the one job of a run that the router can send to the pool, and
+# each of the two jobs that take its binary runs hosted, so a push run still
+# asks the pool for one slot.
+for job in build headwater site; do
+    case $(job_key "$job" if) in
+        '${{ !cancelled() && '*) pass "ci.yml: the if: of $job opens with !cancelled()" ;;
+        *) fail "ci.yml: the if: of $job opens with !cancelled()" "if: $(job_key "$job" if)" ;;
+    esac
+done
+same "ci.yml: build needs route" "route" "$(job_key build needs)"
+same "ci.yml: build runs where the router sends it" '${{ (github.event_name == '"'push'"' || github.event_name == '"'merge_group'"') && needs.route.outputs.overflow != '"'true'"' && fromJSON(vars.CI_RUNNER || '"'"'["ubuntu-latest"]'"'"') || fromJSON('"'"'["ubuntu-latest"]'"'"') }}' "$(job_key build runs-on)"
+for job in headwater site; do
+    same "ci.yml: $job needs route and build" "[route, build]" "$(job_key "$job" needs)"
+    same "ci.yml: $job always runs hosted" "ubuntu-latest" "$(job_key "$job" runs-on)"
+done
+same "ci.yml: the verdict job always runs hosted" "ubuntu-latest" "$(job_key verdict runs-on)"
+same "ci.yml: one job reads the overflow of the router" 1 "$(grep -c 'needs\.route\.outputs\.overflow' "$scratch/jobs.tsv")"
+# The report step: last in each of the three jobs, on every run that was not
+# cancelled, never failing the job, fed by `routed_at` and the job's start
+# time, which a step before it writes.
+for job in build headwater site; do
+    hw=$(grep -E "^$job	" "$scratch/jobs.tsv" | cut -f2- | grep -vE '^ *#')
+    start_line=$(printf '%s\n' "$hw" | grep -nF 'echo "HW_JOB_STARTED_AT=$(date +%s)" >> "$GITHUB_ENV"' | cut -d: -f1)
+    report_line=$(printf '%s\n' "$hw" | grep -nF 'run: sh tools/ci/route.sh report' | cut -d: -f1)
+    last_step=$(printf '%s\n' "$hw" | grep -nE '^      - ' | tail -1 | cut -d: -f1)
+    report_step=$(printf '%s\n' "$hw" | sed -n "${last_step:-1},\$p")
+    if [ -n "$start_line" ] && [ -n "$report_line" ] && [ "$start_line" -lt "$report_line" ]; then
+        pass "ci.yml: $job writes its start time before the report step"
+    else
+        fail "ci.yml: $job writes its start time before the report step" "start line '${start_line}', report line '${report_line}'"
+    fi
+    contains "ci.yml: the report step is the last step of $job" "run: sh tools/ci/route.sh report" "$report_step"
+    contains "ci.yml: the report step of $job runs unless the run was cancelled" 'if: ${{ !cancelled() }}' "$report_step"
+    contains "ci.yml: the report step of $job never fails the job" "continue-on-error: true" "$report_step"
+    contains "ci.yml: the report step of $job reads routed_at" 'ROUTED_AT: ${{ needs.route.outputs.routed_at }}' "$report_step"
+    contains "ci.yml: the report step of $job reads the start time" 'STARTED_AT: ${{ env.HW_JOB_STARTED_AT }}' "$report_step"
+done
 
 printf '\n%d passed, %d failed\n' "$passed" "$failed"
 [ "$failed" -eq 0 ]
