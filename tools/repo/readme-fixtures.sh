@@ -2533,6 +2533,14 @@ same "  one whose release has no tag in this clone is red, and says to fetch it"
 same "  an empty page is red, and is not a page with nothing wrong" \
     "the page states no \`taxonomy vendor\` invocation" \
     "$(vendor_page_judge "$scratch/vendor-arms/empty.md")"
+# The run itself is held, and not only what the page says: `true` accepts each
+# digest and prints nothing, so an engine that checks no digest is named.
+same "  an engine that accepts a wrong digest is red" \
+    "\`$vendor_url\`: a wrong digest is accepted; the two reports are byte-identical; the arm carrying the stated digest printed: " \
+    "$(engine=true; vendor_page_judge "$vendor_tutorial")"
+same "  and with no engine the command is red, not passed by" \
+    "no engine is built, so \`$vendor_line\` was not run" \
+    "$(engine=; vendor_page_judge "$vendor_tutorial")"
 printf '%s\n' 'Then `headwater taxonomy vendor` fetches it.' >"$scratch/vendor-arms/pointer.md"
 same "  a code span that names the verb alone is a pointer and not an invocation" "" \
     "$(vendor_invocations_of "$scratch/vendor-arms/pointer.md")"
