@@ -27,13 +27,16 @@
 # and the `headwater` binary, and the binary is what reads JSON.
 #
 # A repository can extend the hooks. When `.claude/hooks/lib.local.sh` is
-# there, it is read last. It can define `hw_engine` to find a binary that is
+# there, it is read last. A repository that selects `copilot-cli` keeps the
+# file in `.github/hooks/`, and that one is read in its place (#2692). It can define `hw_engine` to find a binary that is
 # not on the `PATH`, which the hook entry also calls, `hw_no_engine_line` to
 # replace the line below, `hw_local_intent` to run after each route, and
 # `hw_local_review` to replace the review at the end of a turn.
 
 # The directory that can hold `lib.local.sh`. The binary sets `$0` to a path
-# in `.claude/hooks/`, and a script that reads this file by its path is there.
+# in `.claude/hooks/`, or in `.github/hooks/` when the entry of a hook file of
+# the Copilot CLI called it. A script that reads this file by its path is in
+# the first.
 case $0 in
     */*) hw_hooks=${0%/*} ;;
     *) hw_hooks=. ;;

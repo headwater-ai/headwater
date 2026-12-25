@@ -350,8 +350,10 @@ fn every_entry_answers_a_declared_project_and_is_silent_in_every_other_one() {
     let mut silent = 0;
     for (engine, path) in &engines {
         for copilot in [false, true] {
+            // The name of a folder of the project, which the entry of a hook
+            // file sets for the verb, selects nothing under the plugin.
             let more: &[(&str, &str)] = if copilot {
-                &[("COPILOT_CLI", "1")]
+                &[("COPILOT_CLI", "1"), ("HEADWATER_HOOK_FOR", "copilot-cli")]
             } else {
                 &[]
             };
