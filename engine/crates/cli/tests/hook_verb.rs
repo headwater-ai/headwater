@@ -428,6 +428,25 @@ fn write_prints_one_line_for_a_payload_that_it_cannot_read_and_denies_nothing() 
             assert!(!line.contains(kept), "the line holds `{kept}`: {line}");
         }
 
+        // The hook cannot read the event or the tool of such a payload, so
+        // neither changes the answer: the same object after an edit, and
+        // the same object for an `Edit` of a document that is there.
+        let after_the_edit = unreadable.replace("\"PreToolUse\"", "\"PostToolUse\"");
+        let an_edit = unreadable
+            .replace("\"tool_name\":\"Write\"", "\"tool_name\":\"Edit\"")
+            .replace("new.md", "main.md");
+        assert!(after_the_edit.contains("\"hook_event_name\":\"PostToolUse\""));
+        assert!(an_edit.contains("\"tool_name\":\"Edit\"") && an_edit.contains("main.md"));
+        assert!(root.join("docs/answers/main.md").is_file());
+        for (what, payload) in [("after the edit", &after_the_edit), ("an edit", &an_edit)] {
+            assert!(payload.contains(&half), "{what} holds the half");
+            assert_eq!(
+                run("write", payload),
+                answer,
+                "`write` on the unreadable payload of {what} prints the same object"
+            );
+        }
+
         // Each payload on which the root count fails is unreadable: a
         // document that does not parse, and a root that is a scalar.
         for payload in ["", "this is not JSON {", "\"x\"", "7", "null"] {
