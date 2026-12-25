@@ -126,11 +126,57 @@
 #                   cannot open the file it probes and exits 2. The tokens are
 #                   `reserved.<n>.token` under HW_CARGO_POOL, on descriptor 7.
 #                   A numbered slot takes none.
+#   HW_CARGO_TEST_MEMORY  the memory cap of one test binary, default 8G
+#                   (#2722). It takes a number and K, M, G or T, or `infinity`
+#                   for no cap; anything else exits 2 before a slot is taken.
+#                   To raise it for one call:
+#                     HW_CARGO_TEST_MEMORY=16G tools/hw-cargo test -p <crate>
+#                   The paragraph on the cap below states the measurement.
 #   HW_CARGO_PRUNE_BELOW  free G on a root's volume under which the tool
 #                   prunes that root before it builds, default 60; 0 turns it
 #                   off
 #   HW_CARGO_IDLE_MIN  minutes a reserved slot's target must be unchanged
 #                   before the prune removes it whole, default 120
+#
+# The memory cap. On 2026-12-24 one test binary, `headwater_doc-*` of a branch
+# under construction, reached 23.4, 24.4 and 25.3 GB on this host of 30 GiB,
+# and each time the kernel's kill ended the session above it with it. So the
+# tool sets cargo's `runner` for the host triple, and each test binary runs in
+# a systemd scope of its own, with its children:
+#
+#   MemoryMax=<cap>     the kernel kills in that scope alone at the cap. Cargo
+#                       prints `signal: 9, SIGKILL` for that binary, and
+#                       `--no-fail-fast` goes on to the next one.
+#   MemorySwapMax=0     without it a runaway fills the host's swap first.
+#   OOMPolicy=continue  the default, `stop`, also ends the test binary when
+#                       the kernel killed a child of it, and hides which.
+#
+# Measured on this host on 2026-12-25 at 5534efd5d, with the `memory.peak` of
+# each scope over `test --workspace`: of 59 test binaries, 8 of them doctests,
+# the largest was `main` of headwater-cli at 1.42 GiB, and the next was
+# `readings` of headwater-audit at 0.69 GiB. The figure counts the files a test
+# writes under /tmp, which is tmpfs here. 8G is over five times the largest,
+# and one runaway at 8G leaves 22 GiB of the host. It bounds one test binary
+# and never the sum: five calls run at once at the defaults, and five runaways
+# would pass 30 GiB together.
+#
+# What the runner covers and does not cover:
+#
+#   - `cargo run`, `cargo bench`, a doctest, and the `cargo test` that `cargo
+#     mutants` starts all use it. A compiler, a linker and a build script do
+#     not, so the sccache server a build starts never sits under a cap.
+#   - A `--target` other than the host triple has no cap, although the line
+#     says one is in force.
+#   - A runner the caller exports wins, and the line says no cap is in force.
+#     A runner in a cargo configuration file loses to this one.
+#   - Stopping the unit that called the tool does not stop a test binary that
+#     is running, because its scope is outside that unit.
+#
+# Every build prints one line: the cap, or that none is in force and why. The
+# tool first starts a scope that reads its own limit back, which took 15 ms,
+# because a user session with no memory controller accepts the property and
+# enforces nothing. With no systemd user session, as on macOS or in most
+# containers, cargo runs as it did before the cap.
 #
 # The prune. A slot's target grows with every test binary a build links, and
 # no age test finds it: on 2026-12-16 one slot held 1042 executables in 34.6G,

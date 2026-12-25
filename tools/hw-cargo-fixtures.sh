@@ -1071,7 +1071,7 @@ echo "a test binary that allocates without bound is killed alone, and the shell 
 cat >"$scratch/hog" <<'EOF'
 #!/bin/sh
 ulimit -v 1048576
-exec tail /dev/zero
+exec awk 'BEGIN { s = "x"; while (1) s = s s }'
 EOF
 chmod +x "$scratch/hog"
 # The suite's own probe, and never the tool's message: a scope of 64M whose

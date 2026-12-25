@@ -429,8 +429,9 @@ fresh nosession
 out=$(STUB_UNIT=none served nosession 2>&1); status=$?
 same 'a host with no user session runs no session, and the way without --service is named' '1|1|0' \
     "$status|$(printf '%s\n' "$out" | grep -c 'without --service')|$(cat "$STUB/count" 2>/dev/null || echo 0)"
+rm -f "$STUB/unit-args"
 out=$(served no-such-run 2>&1); status=$?
-same 'a run that does not exist is refused before a unit starts' '2|0' "$status|$(ls "$STUB" | grep -c unit-args | sed 's/1/0/')"
+same 'a run that does not exist is refused before a unit starts' '2|0' "$status|$(ls "$STUB" | grep -c unit-args)"
 
 # The unit for real. Session 1 caps its own unit at 64M, so that the kernel
 # kills the child that passes it, and it stays alive for three seconds after:
@@ -446,7 +447,7 @@ if [ "$real" = 67108864 ]; then
     chmod u+x "$scratch/bin/claude-unit"
     cat > "$STUB/1.sh" <<EOF
 systemctl --user set-property --runtime hw-supervise-$oom.service MemoryMax=64M MemorySwapMax=0
-sh -c 'ulimit -v 1048576; exec tail /dev/zero'
+sh -c 'ulimit -v 1048576; exec awk "BEGIN { s = \\"x\\"; while (1) s = s s }"'
 echo "child \$?" > "\$STUB/child"
 sleep 3
 merge 10
