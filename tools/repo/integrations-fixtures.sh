@@ -500,6 +500,8 @@ same '  and it leaves no temporary file' '' "$(ls "$rv/tmp")"
 same '  and a tag named in version is installed as named, with no digest' '0|tag=v0.6.0' \
     "$(resolve_version v0.6.0 "$rv/corpus" | cut -d'|' -f1-2)"
 same '  and asks for nothing' '' "$(cat "$rv/curl.log")"
+same '  and a variable sha256 in the environment is no digest of it' '0|tag=v0.6.0' \
+    "$(export sha256=x; resolve_version v0.6.0 "$rv/corpus" | cut -d'|' -f1-2)"
 printf "engine: '>=0.5 <0.6'  # the release line this corpus was written for\n" >"$rv/corpus/.headwater/taxonomy.yml"
 same '  and a single-quoted range with a comment after it is read' "0|tag=v0.5.0 sha256=$ei_sha" \
     "$(resolve_version latest "$rv/corpus" | cut -d'|' -f1-2)"

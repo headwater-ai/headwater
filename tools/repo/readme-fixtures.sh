@@ -5401,6 +5401,11 @@ for ih_bad in '"1" * 63' '"1" * 65' '"A" * 64' '"g" * 64' '"1" * 64 + "\n"' '"\"
 done
 index_with 't[musl] = None' 0.4.1 0.4.11
 refuses_index "  and so is a target that is no object" "states no sha256 for"
+# The value of the right form at the right name, and of another type.
+index_with 't[musl]["sha256"] = int("1" * 64)' 0.4.1 0.4.11
+refuses_index "  and so is a digest of 64 digits that is a number" "states no sha256 for"
+index_with 't[musl]["sha256"] = [t[musl]["sha256"]]' 0.4.1
+refuses_index "  and so is the true digest inside a list" "states no sha256 for"
 index_with 'pass' 0.4.1 0.4.11 0.4.11
 refuses_index "  and so is a chosen version that the index lists twice" "twice"
 index_with 'e[0]["version"] = "0.4.011"' 0.4.1 0.4.11
@@ -5486,6 +5491,12 @@ index_with 'del e[0]["version"]'
 refuses_index "  and so is an engine entry with no version" "an engine entry has no version or no targets"
 index_with 'del e[0]["targets"]'
 refuses_index "  and so is an engine entry with no targets" "an engine entry has no version or no targets"
+# A reader that took the wrong type would pass over each entry below, and
+# install `v0.4.1` in its place.
+index_with 'e[-1]["targets"] = []' 0.4.1 0.4.11
+refuses_index "  and so is an engine entry whose targets are a list" "an engine entry has no version or no targets"
+index_with 'e[-1]["version"] = 0.5' 0.4.1 0.4.11
+refuses_index "  and so is an engine entry whose version is a number" "an engine entry has no version or no targets"
 release_index 0.4.1 | sed 's/"version": "0.4.1"/"version": "0.4.1", "version": "0.4.1"/' >"$ih/releases-bad.json"
 refuses_index "  and so is an object that states one member twice" "it states one member of an object twice"
 # The stub serves the file whatever `--max-filesize` says, as an older curl
