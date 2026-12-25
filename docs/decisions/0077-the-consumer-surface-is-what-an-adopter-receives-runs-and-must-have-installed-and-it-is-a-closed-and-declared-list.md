@@ -3,7 +3,7 @@ id: HW-DR-0077
 status: current
 status_since: 2026-09-20
 summary: "An adopter needs the binary, a data-only package, Git, `sh`, `curl`, `tar`, eight POSIX utilities, the four APT programs and, on Windows, five PowerShell cmdlets, and nothing else. Every other program reaches Headwater through a verb that the binary configures on request, and no adopter-facing page instructs this repository's own tooling."
-last_verified: 2026-12-03
+last_verified: 2026-12-25
 title: "77 — The consumer surface is what an adopter receives, runs and must have installed, and it is a closed and declared list"
 relations:
   constrains:
@@ -113,5 +113,7 @@ The record is not superseded, and the other clauses do not change.
 - The prerequisites of the agent harness point do not change. The verb still runs `sh`, `git`, `awk`, `sed` and `cat`. The Copilot CLI reads the entries in `.claude/settings.json`, so only the configuration for Codex is still owed.
 
 The record is not superseded, and the other clauses do not change.
+
+**Amended 2026-12-25: the README states the one line of the install script, and the check passes that pipeline and no other pipe into a shell.** Since the amendment of 2026-10-01, the site tells an adopter to run `curl -fsSL https://headwater.tools/install.sh | sh`. The owner ruled on [#2620](https://github.com/headwater-ai/headwater/issues/2620) on 2026-12-24 that the install section of the README may open with the same line. The ruling keeps the steps that download the archive by hand directly below that line, so a reader can still check the archive first. `.claude/tutorial/adopter_interface.py` passes the line only as a whole pipeline of those two pieces. It still refuses each piece alone, and it refuses another host, another shell, an argument, an option and a third piece. The line is not the release download, so `cargo` does not pass after it. `tools/repo/readme-fixtures.sh` holds the line of the README to the line of the install page, and `.github/workflows/install-routes.yml` runs it each day. `sh`, `curl` and `uname` are already in `surface.commands` in `.headwater/overlay.yml`, so that list does not change. The record is not superseded, and the other clauses do not change.
 
 **Whether `headwater neighbors` ships at all is a separate decision.** Its only caller is `.claude/hooks/lib.local.sh`, which is local to this repository. The shipped intent moment does not call it. This record places the verb among the companions and rules nothing more about it.
