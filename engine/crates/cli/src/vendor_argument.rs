@@ -151,8 +151,8 @@ fn can_be_signed(argument: &str) -> bool {
         _ => argument,
     };
     let separators = ['/', '\\'];
-    let first = after_drive.split_once(separators).map(|(first, _)| first);
-    let host = after_drive.split_once("//").map(|(_, rest)| {
+    let first = argument.split_once(separators).map(|(first, _)| first);
+    let host = argument.split_once("//").map(|(_, rest)| {
         let rest = rest.trim_start_matches('/');
         rest.split_once(separators).map_or(rest, |(host, _)| host)
     });
@@ -500,6 +500,16 @@ mod tests {
             assert!(!text.contains("h/"), "{argument:?}:\n{text}");
             assert_eq!(text.matches("[not shown]").count(), 3, "{text}");
         }
+        // No level of this grammar refuses an unknown word in `clap` today, so
+        // the kind is held over a grammar that does.
+        let error = clap::Command::new("x")
+            .subcommand(clap::Command::new("a"))
+            .try_get_matches_from(["x", "SEC@h/a"])
+            .expect_err("`x` has no such word");
+        assert_eq!(error.kind(), clap::error::ErrorKind::InvalidSubcommand);
+        let text = refused_by_the_parser(&error);
+        assert!(text.contains("[not shown]"), "{text}");
+        assert!(!text.contains("SEC"), "{text}");
     }
 
     #[test]

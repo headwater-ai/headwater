@@ -383,16 +383,17 @@ fn a_verb_that_reads_no_root_is_not_refused_for_an_absent_one() {
         "derived",
         "releases --index index.json",
     ] {
-        let mut arguments: Vec<&str> = row.split(' ').collect();
-        arguments.extend(["--root", "absent#SEC"]);
+        let mut arguments = vec!["--root", "absent#SEC"];
+        arguments.extend(row.split(' '));
         let (code, _, stderr) = told(&root, &arguments);
         assert_eq!(code, Some(0), "{row}:\n{stderr}");
         assert!(!stderr.contains("SEC"), "{row}:\n{stderr}");
     }
-    // These two refuse for a reason of their own, and not for the root.
+    // These refuse for a reason of their own, and not for the root. `--root` is
+    // first in each row, because an unknown word takes every word after it.
     for row in ["json field", "nonsense", "merge-driver o a b nothing.md"] {
-        let mut arguments: Vec<&str> = row.split(' ').collect();
-        arguments.extend(["--root", "absent#SEC"]);
+        let mut arguments = vec!["--root", "absent#SEC"];
+        arguments.extend(row.split(' '));
         let (_, _, stderr) = told(&root, &arguments);
         assert!(
             !stderr.contains("SEC") && !stderr.contains("`--root` takes"),
