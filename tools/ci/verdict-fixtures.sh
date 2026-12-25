@@ -264,9 +264,18 @@ limit=0
 w3 'Engine binary:queued:success,Site:completed:success,Corpus and tools:completed:success'
 limit=60
 same 'a job with a conclusion and a status that is not completed is not read as complete' 1 "$status"
+limit=0
+w3 'Engine binary:completed:success,Site preview:completed:success,Corpus and tools:completed:success'
+limit=60
+same 'a green job whose name opens with the name of a named job does not stand for it' 1 "$status"
+said '  and the wait names the job that the run does not list' 'these jobs did not complete: site'
+limit=0
+w3 'Engine binary:completed:success,site:completed:success,Corpus and tools:completed:success'
+limit=60
+same 'a green job whose name differs from the name of a named job by case does not stand for it' 1 "$status"
 
 printf '# the wait: each conclusion that is not success\n'
-for conclusion in failure cancelled skipped timed_out; do
+for conclusion in failure cancelled skipped timed_out neutral action_required stale; do
   w3 "Engine binary:completed:success,Site:completed:$conclusion,Corpus and tools:in_progress:" "$all_green"
   same "a job that ended in $conclusion is red" 1 "$status"
   same "  and the wait stops at the first read, with a job still running" 1 "$reads"
@@ -320,6 +329,47 @@ said '  and the verdict counts two' 'green, each of 2 jobs ended in `success`'
 log=$(PATH=/nonexistent /bin/sh "$wait_tool" 'build=Engine binary' 2>&1)
 status=$?
 same 'a runner with no python3 is red' 127 "$status"
+
+# The workflow sets no `VERDICT_JOBS_CMD`, so the read there is `gh api`. The
+# stub below stands for `gh`: it writes its arguments, one to a line, and
+# prints three green jobs whatever it is asked. So each case reads what the
+# wait asked for, and a wait that asks for the first attempt of a run that was
+# run again, or for one job to a page, gets the same green answer and is red
+# here on the question alone.
+printf '# the wait: the read that the workflow makes\n'
+mkdir "$scratch/bin"
+cat > "$scratch/bin/gh" <<'GH'
+#!/bin/sh
+printf '%s\n' "$@" >> "$GH_ASKED"
+printf '%s\n' '{"jobs":[{"name":"Engine binary","status":"completed","conclusion":"success"},{"name":"Site","status":"completed","conclusion":"success"},{"name":"Corpus and tools","status":"completed","conclusion":"success"}]}'
+GH
+chmod +x "$scratch/bin/gh"
+# `asked <attempt>` runs the wait with the stub first on `PATH` and with no
+# `VERDICT_JOBS_CMD`, in run 77 of `owner/repo`. An empty <attempt> leaves
+# `GITHUB_RUN_ATTEMPT` unset. It sets `log`, `status`, and `asked` to the
+# arguments of each call of the stub.
+asked() {
+  rm -f "$scratch/asked"
+  log=$(
+    unset VERDICT_JOBS_CMD GITHUB_RUN_ATTEMPT
+    [ -z "$1" ] || { GITHUB_RUN_ATTEMPT=$1; export GITHUB_RUN_ATTEMPT; }
+    PATH="$scratch/bin:$PATH" GH_ASKED="$scratch/asked" GITHUB_REPOSITORY=owner/repo GITHUB_RUN_ID=77 \
+      VERDICT_POLL_SECONDS=0 VERDICT_WAIT_SECONDS=0 VERDICT_FETCH_FAILURES=1 \
+      sh "$wait_tool" 'build=Engine binary' 'site=Site' 'headwater=Corpus and tools' 2>&1
+  )
+  status=$?
+  asked=$(cat "$scratch/asked" 2>/dev/null)
+}
+asked 2
+same 'with no VERDICT_JOBS_CMD the wait asks gh, and three green jobs are green' 0 "$status"
+same '  and it asks once, for the jobs of attempt 2 of the run, 100 to a page' 'api
+repos/owner/repo/actions/runs/77/attempts/2/jobs?per_page=100' "$asked"
+asked 3
+same '  and attempt 3 is asked for as attempt 3' 'api
+repos/owner/repo/actions/runs/77/attempts/3/jobs?per_page=100' "$asked"
+asked ''
+same '  and a run with no GITHUB_RUN_ATTEMPT is asked for as attempt 1' 'api
+repos/owner/repo/actions/runs/77/attempts/1/jobs?per_page=100' "$asked"
 
 printf '\n%s passed, %s failed\n' "$passed" "$failed"
 [ "$failed" -eq 0 ]
