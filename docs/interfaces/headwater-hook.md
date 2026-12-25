@@ -78,9 +78,9 @@ The payload is one JSON object. The verb reads these members and ignores each ot
 | `stop_hook_active` | `review` |
 | `cwd` | all five, to find the work tree that the session is in |
 
-A payload that is empty, that is not JSON, or that lacks a member gives no output and exit status 0. The advisory of `review` is the one exception, because it reads git and needs no member of the payload.
+A payload that is empty, that is not JSON, or that lacks a member gives no output and exit status 0. There are two exceptions. The advisory of `review` is the first, because it reads git and needs no member of the payload. The second is `write` on a payload that it cannot read, and [its section](#the-output-for-a-payload-that-the-verb-cannot-read) states it.
 
-**The string form of `tool_input` is the one input that the verb answers and release 0.16.1 did not.** The Copilot CLI sends it when the model edits with a patch. Release 0.16.1 gave no answer, so it refused no new document in such a patch and recorded no path for the review ([#2576](https://github.com/headwater-ai/headwater/issues/2576)). In a patch of several files, each moment reads the first path alone.
+**The verb answers two inputs that release 0.16.1 did not: the string form of `tool_input`, and a payload that `write` cannot read.** The Copilot CLI sends the string form when the model edits with a patch. Release 0.16.1 gave no answer to that form, so it refused no new document in such a patch and recorded no path for the review ([#2576](https://github.com/headwater-ai/headwater/issues/2576)). In a patch of several files, each moment reads the first path alone.
 
 ### The output
 
@@ -98,6 +98,23 @@ The Copilot CLI sets `COPILOT_CLI` in the environment of a hook, and the verb th
 | `review`, an advisory | `{"systemMessage": …}` | `{"type":"progress","message": …}` |
 
 The model reads each output of this table, with one exception: the person reads the advisory of `review`. Each output that the model reads at a stop continues the turn, and the advisory must not. Nothing measured what Codex does with a `systemMessage` at a stop, so that cell states the form of Claude Code.
+
+### The output for a payload that the verb cannot read
+
+**When `write` cannot read its payload, it prints one line and the edit goes on.** The owner ruled this on 2026-12-24 ([#2684](https://github.com/headwater-ai/headwater/issues/2684)). Before the ruling, `write` printed nothing, and a new document passed the guard with no sign.
+
+`write` cannot read a payload when [`headwater json count`](headwater-json.md) with no step fails on it. That is input that is not text, a document that does not parse, or a document whose root is a scalar. Examples are empty input, text that is not JSON, and a string that holds one half of a surrogate pair. A payload that parses and lacks a member is not such a payload, and `write` prints nothing for it.
+
+| Moment | Harness | What the verb prints on standard output |
+|---|---|---|
+| `write` | Claude Code and Codex | `{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"<line>"}}` |
+| `write` | Copilot CLI | `{"additionalContext":"<line>"}` |
+
+`<line>` starts with `Headwater: `. It says that the hook could not read the payload and that the edit was not checked. It also says that the hook could not refuse a new document. It holds no text of the payload. The exit status is 0, standard error is empty, and the object never holds a `permissionDecision` member, so this answer denies no edit.
+
+`write` cannot read `hook_event_name` in such a payload. So it prints the same object before and after an edit, as it does [with no engine](#the-output-with-no-engine), and each harness drops one of the two. With no engine, the line of that section comes first.
+
+**The `read`, `touch` and `intent` moments print nothing for such a payload.** They run on each read, each edit or each prompt, and only `write` refuses. `touch` then records no path, so the review reads the change from git alone. The `review` moment does what it did before.
 
 ### The entry
 
