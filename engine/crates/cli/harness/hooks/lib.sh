@@ -449,8 +449,8 @@ hw_touched_file() {
 }
 
 # The file of the base revision of one session in the work tree of `hw_root`,
-# beside the record of the touched paths. The intent hook writes it, and the
-# review hook reads it. Each linked work tree has a file of its own, with the
+# beside the record of the touched paths. The intent, read and touch hooks
+# write it, and the review hook reads it. Each linked work tree has a file of its own, with the
 # name that git gave the work tree, because each one has a `HEAD` of its own:
 # a session that starts in one work tree and moves to another would otherwise
 # read each commit between the two as its own change.
@@ -465,7 +465,7 @@ hw_base_file() {
 }
 
 # Record the commit that `HEAD` names as the base revision of the session
-# `$1`, once: a file that is there stays as it is, so a later prompt of the
+# `$1`, once: a file that is there stays as it is, so a later moment of the
 # session does not move the base. It prints nothing and it always succeeds.
 # With no session, no git directory, no commit or no directory that it can
 # write, it leaves no record, and the review then reads against `HEAD`.
@@ -476,7 +476,7 @@ hw_record_base() {
     _head=$(git -C "$hw_root" rev-parse --verify --quiet 'HEAD^{commit}' 2>/dev/null) || return 0
     [ -n "$_head" ] || return 0
     mkdir -p "${_file%/*}" 2>/dev/null || return 0
-    # `set -C` refuses a file that another prompt wrote in the meantime.
+    # `set -C` refuses a file that another moment wrote in the meantime.
     ( set -C && printf '%s\n' "$_head" > "$_file" ) 2>/dev/null
     return 0
 }
