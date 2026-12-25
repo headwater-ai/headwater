@@ -5369,76 +5369,76 @@ same "  and with shasum in place of sha256sum it installs too" "0|yes" "$(mac_ru
 index_with 't[musl]["sha256"] = "1" * 64'
 same "  and refuses the other digest too" "1|no" "$(mac_run | cut -d'|' -f1-2)"
 
-# refuses_index NAME — the script asks for the index and for nothing else,
-# installs nothing, and says in one line which index and what to do.
+# refuses_index NAME REASON — the script asks for the index and for nothing
+# else, installs nothing, and says in one line which index, why and what to do.
 refuses_index() {
     r=$(install_run Linux x86_64)
     same "$1" "1|no|0|$ih_index|yes" "$(printf '%s' "$r" | cut -d'|' -f1-4)|$(
-        printf '%s' "$r" | cut -d'|' -f5- | grep -q "^headwater install: the release index at $ih_index cannot be used: [^|]*HEADWATER_VERSION[^|]*\$" && echo yes || echo no
+        printf '%s' "$r" | cut -d'|' -f5- | grep -q "^headwater install: the release index at $ih_index cannot be used: [^|]*$2[^|]*HEADWATER_VERSION[^|]*\$" && echo yes || echo no
     )"
 }
 index_with 'del t[musl]["sha256"]' 0.4.1 0.4.11
-refuses_index "an index whose chosen entry has no digest is refused, and an older release is not taken"
-for ih_bad in '"1" * 63' '"1" * 65' '"A" * 64' '"g" * 64' '"1" * 64 + "\n"' '"\\"" + "1" * 63' None 7; do
+refuses_index "an index whose chosen entry has no digest is refused, and an older release is not taken" "states no sha256 for"
+for ih_bad in '"1" * 63' '"1" * 65' '"A" * 64' '"g" * 64' '"1" * 64 + "\n"' '"\"" + "1" * 63' None 7; do
     index_with "t[musl]['sha256'] = $ih_bad" 0.4.1 0.4.11
-    refuses_index "  and so is a digest of the wrong form, $ih_bad"
+    refuses_index "  and so is a digest of the wrong form, $ih_bad" "states no sha256 for"
 done
 index_with 't[musl] = None' 0.4.1 0.4.11
-refuses_index "  and so is a target that is no object"
+refuses_index "  and so is a target that is no object" "states no sha256 for"
 index_with 'pass' 0.4.1 0.4.11 0.4.11
-refuses_index "  and so is a chosen version that the index lists twice"
+refuses_index "  and so is a chosen version that the index lists twice" "twice"
 index_with 'e[0]["version"] = "0.4.011"' 0.4.1 0.4.11
-refuses_index "  and so is one listed twice in two spellings"
+refuses_index "  and so is one listed twice in two spellings" "twice"
 index_with 'e[0]["targets"] = {}' 0.4.11 0.4.11
-refuses_index "  and so is one whose second entry has no archive"
+refuses_index "  and so is one whose second entry has no archive" "twice"
 printf '<html>not found</html>\n' >"$ih/releases-bad.json"
-refuses_index "  and so is a body that is not JSON"
+refuses_index "  and so is a body that is not JSON" "it is not JSON"
 : >"$ih/releases-bad.json"
-refuses_index "  and so is an empty body"
+refuses_index "  and so is an empty body" "it is not JSON"
 release_index 0.4.1 | sed '$d' >"$ih/releases-bad.json"
-refuses_index "  and so is an index cut off before its last line"
+refuses_index "  and so is an index cut off before its last line" "it is not JSON"
 { release_index 0.4.1; echo '{}'; } >"$ih/releases-bad.json"
-refuses_index "  and so is an index with text after it"
+refuses_index "  and so is an index with text after it" "it is not JSON"
 release_index 0.4.1 | sed 's/"format": 1,/"format": 1/' >"$ih/releases-bad.json"
-refuses_index "  and so is an index with a comma missing"
+refuses_index "  and so is an index with a comma missing" "it is not JSON"
 release_index 0.4.1 | sed 's/"format": 1,/"format": 1, "new": wrong,/' >"$ih/releases-bad.json"
-refuses_index "  and so is an index with a word that is no JSON value"
+refuses_index "  and so is an index with a word that is no JSON value" "it is not JSON"
 release_index 0.4.1 | sed 's/"format": 1,/"format": 1, "new": "\\q",/' >"$ih/releases-bad.json"
-refuses_index "  and so is an index with an escape that JSON does not have"
+refuses_index "  and so is an index with an escape that JSON does not have" "it is not JSON"
 release_index 0.4.1 | sed 's/"format": 1,/"format": 1, "new": [},/' >"$ih/releases-bad.json"
-refuses_index "  and so is an index whose brackets do not match"
+refuses_index "  and so is an index whose brackets do not match" "it is not JSON"
 index_with 'd = [d]'
-refuses_index "  and so is a JSON array"
+refuses_index "  and so is a JSON array" "it is not a JSON object"
 index_with 'del d["format"]'
-refuses_index "  and so is an index that states no format"
+refuses_index "  and so is an index that states no format" "it does not state format 1"
 for ih_bad in 2 0 '"1"' True 1.0 None; do
     index_with "d['format'] = $ih_bad"
-    refuses_index "  and so is an index of format $ih_bad"
+    refuses_index "  and so is an index of format $ih_bad" "it does not state format 1"
 done
 index_with 'del d["engine"]'
-refuses_index "  and so is an index with no engine stream"
+refuses_index "  and so is an index with no engine stream" "it has no engine stream"
 index_with 'd["engine"] = {}'
-refuses_index "  and so is an engine stream that is no list"
+refuses_index "  and so is an engine stream that is no list" "it has no engine stream"
 index_with 'e.append("0.4.0")'
-refuses_index "  and so is an engine entry that is no object"
+refuses_index "  and so is an engine entry that is no object" "an engine entry has no version or no targets"
 index_with 'del e[0]["version"]'
-refuses_index "  and so is an engine entry with no version"
+refuses_index "  and so is an engine entry with no version" "an engine entry has no version or no targets"
 index_with 'del e[0]["targets"]'
-refuses_index "  and so is an engine entry with no targets"
+refuses_index "  and so is an engine entry with no targets" "an engine entry has no version or no targets"
 release_index 0.4.1 | sed 's/"version": "0.4.1"/"version": "0.4.1", "version": "0.4.1"/' >"$ih/releases-bad.json"
-refuses_index "  and so is an object that states one member twice"
+refuses_index "  and so is an object that states one member twice" "it states one member of an object twice"
 # The stub serves the file whatever `--max-filesize` says, as an older curl
 # does for a body that states no length.
 release_index 0.4.1 >"$ih/releases-bad.json"
 ih_size=$(wc -c <"$ih/releases-bad.json" | tr -d ' ')
 head -c $((4194305 - ih_size)) /dev/zero | tr '\0' ' ' >>"$ih/releases-bad.json"
-refuses_index "  and so is an index one byte past the 4 MiB bound"
+refuses_index "  and so is an index one byte past the 4 MiB bound" "it is larger than 4 MiB"
 release_index 0.4.1 >"$ih/releases-bad.json"
 head -c $((4194304 - ih_size)) /dev/zero | tr '\0' ' ' >>"$ih/releases-bad.json"
 same "  and one of exactly 4 MiB is read" \
     "0|yes|0|$ih_index $ih_old $ih_old.sha256" "$(install_run Linux x86_64 | cut -d'|' -f1-4)"
 rm "$ih/releases-bad.json"
-refuses_index "  and so is an index that does not download"
+refuses_index "  and so is an index that does not download" "it did not download"
 
 # What the contract says a reader takes, and what the script passes over. Each
 # index lists `v0.4.1` as the highest release in the range for this machine.

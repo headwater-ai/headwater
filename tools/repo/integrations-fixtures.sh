@@ -378,43 +378,43 @@ exec(sys.argv[1])
 print(json.dumps(d))' "$iw_code"
 }
 gnu='["targets"]["x86_64-unknown-linux-gnu"]'
-# untrusted NAME INDEX [ARGUMENT...]
+# untrusted NAME REASON INDEX [ARGUMENT...]
 untrusted() {
-    ut_name=$1 ut_index=$2
-    shift 2
+    ut_name=$1 ut_reason=$2 ut_index=$3
+    shift 3
     ut_got=$(printf '%s' "$ut_index" | python3 "$resolver" "$@" 2>/dev/null)
     ut_status=$?
     case "$ut_got" in
-        v[0-9]* | '') ut_got="an answer of [$ut_got]" ;;
-        *) ut_got=refused ;;
+        v[0-9]*) ut_got="an answer of [$ut_got]" ;;
+        *"$ut_reason"*) ut_got=refused ;;
     esac
     same "$ut_name" "3 refused" "$ut_status $ut_got"
 }
-untrusted 'an index whose chosen entry has no digest is refused, and an older release is not taken' \
+untrusted 'an index whose chosen entry has no digest is refused, and an older release is not taken' 'states no sha256 for' \
     "$(engine_index 0.5.1:nodigest 0.5.0)"
-untrusted '  and so is one inside a range' "$(engine_index 0.5.1:nodigest 0.5.0)" --range '>=0.5'
+untrusted '  and so is one inside a range' 'states no sha256 for' "$(engine_index 0.5.1:nodigest 0.5.0)" --range '>=0.5'
 for ut_bad in '"1" * 63' '"1" * 65' '"A" * 64' '"g" * 64' '"1" * 64 + "\n"' 'None' '7'; do
-    untrusted "  and so is a digest of the wrong form, $ut_bad" \
+    untrusted "  and so is a digest of the wrong form, $ut_bad" 'states no sha256 for' \
         "$(index_with "e[0]$gnu['sha256'] = $ut_bad" 0.5.1 0.5.0)"
 done
-untrusted '  and so is a target that is no object' "$(index_with "e[0]$gnu = None" 0.5.1 0.5.0)"
-untrusted '  and so is a chosen version that the index lists twice' "$(engine_index 0.5.0 0.5.0 0.4.1)"
-untrusted '  and so is one listed twice in two spellings' "$(engine_index 0.5.0 0.5 0.4.1)"
-untrusted '  and so is one whose second entry has no archive' "$(engine_index 0.5.0 0.5.0:none 0.4.1)"
-untrusted '  and so is a body that is not JSON' '<html>not found</html>'
-untrusted '  and so is an empty body' ''
-untrusted '  and so is an index cut off part way' "$(engine_index 0.5.0 | head -n 2)"
-untrusted '  and so is a JSON array' '[]'
-untrusted '  and so is an index that states no format' "$(index_with 'del d["format"]' 0.5.0)"
+untrusted '  and so is a target that is no object' 'states no sha256 for' "$(index_with "e[0]$gnu = None" 0.5.1 0.5.0)"
+untrusted '  and so is a chosen version that the index lists twice' 'twice' "$(engine_index 0.5.0 0.5.0 0.4.1)"
+untrusted '  and so is one listed twice in two spellings' 'twice' "$(engine_index 0.5.0 0.5 0.4.1)"
+untrusted '  and so is one whose second entry has no archive' 'twice' "$(engine_index 0.5.0 0.5.0:none 0.4.1)"
+untrusted '  and so is a body that is not JSON' 'it is not JSON' '<html>not found</html>'
+untrusted '  and so is an empty body' 'it is not JSON' ''
+untrusted '  and so is an index cut off part way' 'it is not JSON' "$(engine_index 0.5.0 | head -n 2)"
+untrusted '  and so is a JSON array' 'it is not a JSON object' '[]'
+untrusted '  and so is an index that states no format' 'it does not state format 1' "$(index_with 'del d["format"]' 0.5.0)"
 for ut_bad in 2 0 '"1"' True 1.0 None; do
-    untrusted "  and so is an index of format $ut_bad" "$(index_with "d['format'] = $ut_bad" 0.5.0)"
+    untrusted "  and so is an index of format $ut_bad" 'it does not state format 1' "$(index_with "d['format'] = $ut_bad" 0.5.0)"
 done
-untrusted '  and so is an index with no engine stream' "$(index_with 'del d["engine"]' 0.5.0)"
-untrusted '  and so is an engine stream that is no list' "$(index_with 'd["engine"] = {}' 0.5.0)"
-untrusted '  and so is an engine entry that is no object' "$(index_with 'e.append("0.4.0")' 0.5.0)"
-untrusted '  and so is an engine entry with no version' "$(index_with 'del e[1]["version"]' 0.5.0 0.4.1)"
-untrusted '  and so is an engine entry with no targets' "$(index_with 'del e[1]["targets"]' 0.5.0 0.4.1)"
-untrusted '  and so is an object that states one member twice' \
+untrusted '  and so is an index with no engine stream' 'it has no engine stream' "$(index_with 'del d["engine"]' 0.5.0)"
+untrusted '  and so is an engine stream that is no list' 'it has no engine stream' "$(index_with 'd["engine"] = {}' 0.5.0)"
+untrusted '  and so is an engine entry that is no object' 'an engine entry has no version or no targets' "$(index_with 'e.append("0.4.0")' 0.5.0)"
+untrusted '  and so is an engine entry with no version' 'an engine entry has no version or no targets' "$(index_with 'del e[1]["version"]' 0.5.0 0.4.1)"
+untrusted '  and so is an engine entry with no targets' 'an engine entry has no version or no targets' "$(index_with 'del e[1]["targets"]' 0.5.0 0.4.1)"
+untrusted '  and so is an object that states one member twice' 'it states one member of an object twice' \
     "$(engine_index 0.5.0 | sed "s/\"sha256\": \"$ei_sha\"}}/\"sha256\": \"$ei_sha\", \"sha256\": \"$ei_sha\"}}/")"
 same '  and a bad digest or a second entry outside the range changes nothing' 'v0.4.1' \
     "$(latest_of "$(engine_index 0.6.0:nodigest 0.5.0 0.5.0 0.4.1)" --range '>=0.4 <0.5')"
@@ -530,22 +530,22 @@ same '  and an engine key that is not at the top level states no range' "0|tag=v
 # An index the script cannot trust is not the adopter's range (#1607): the
 # refusal names the index and the remedy, blames no range, and writes no tag.
 printf 'engine: ">=0.4 <0.5"\n' >"$rv/corpus/.headwater/taxonomy.yml"
-# refuses_index NAME [ROOT]
+# refuses_index NAME REASON [ROOT]
 refuses_index() {
-    r=$(resolve_version latest "${2:-$rv/corpus}")
+    r=$(resolve_version latest "${3:-$rv/corpus}")
     same "$1" '1||yes' "$(printf '%s' "$r" | cut -d'|' -f1-2)|$(
-        printf '%s' "$r" | grep -v 'the engine range' | grep -q "::error::.*$rv_index.*[Pp]in 'version' to a tag" && echo yes || echo no
+        printf '%s' "$r" | grep -v 'the engine range' | grep -q "::error::.*$rv_index cannot be used: .*$2.*Pin 'version' to a tag" && echo yes || echo no
     )"
 }
 engine_index 0.4.2:nodigest 0.4.1 >"$rv/releases.json"
-refuses_index 'resolve-version.sh refuses an index whose chosen entry has no digest, names the index and writes no tag'
-refuses_index '  and with no range too' "$rv/bare"
+refuses_index 'resolve-version.sh refuses an index whose chosen entry has no digest, names the index and writes no tag' 'states no sha256 for'
+refuses_index '  and with no range too' 'states no sha256 for' "$rv/bare"
 printf '<html></html>' >"$rv/releases.json"
-refuses_index '  and an index that is not JSON'
+refuses_index '  and an index that is not JSON' 'it is not JSON'
 rm "$rv/releases.json"
-refuses_index '  and an index that does not download'
+refuses_index '  and an index that does not download' 'it did not download'
 same '  and asks nothing else for a list' "$rv_index" "$(cat "$rv/curl.log")"
-refuses_index '  and with no range too' "$rv/bare"
+refuses_index '  and with no range too' 'it did not download' "$rv/bare"
 # One byte past the bound that `headwater releases` reads, and then the bound
 # itself. The stub serves the file whatever `--max-filesize` says, as an older
 # curl does for a body that states no length.
@@ -555,7 +555,7 @@ index_of_size() {
     head -c $(($1 - ios_size)) /dev/zero | tr '\0' ' ' >>"$rv/releases.json"
 }
 index_of_size 4194305
-refuses_index '  and an index one byte past the 4 MiB bound'
+refuses_index '  and an index one byte past the 4 MiB bound' 'it is larger than 4 MiB'
 index_of_size 4194304
 same '  and one of exactly 4 MiB is read' "0|tag=v0.4.1 sha256=$ei_sha" \
     "$(resolve_version latest "$rv/corpus" | cut -d'|' -f1-2)"
