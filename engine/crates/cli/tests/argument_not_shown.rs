@@ -289,6 +289,7 @@ fn no_argument_of_the_shape_of_an_address_is_printed_by_publish_the_parser_or_th
         "taxonomy resolve --root {}",
         "mcp --root {}",
         "init --root {}",
+        "derived --root {}",
         "releases {} --index index.json",
         "releases a/b --index index.json --range {}",
     ];
@@ -362,6 +363,11 @@ fn an_ordinary_argument_is_named_by_publish_the_parser_and_the_root() {
         ("taxonomy resolve --root r#1", "r#1"),
         ("releases no/such --index index.json", "`no/such`"),
         ("releases a/b --index index.json --range soon", "soon"),
+        // The space after the colon opens the reason.
+        (
+            "releases a/b --index index.json --range zz",
+            "`--range zz` does not read as a requirement range: ",
+        ),
     ] {
         let arguments: Vec<&str> = row.split(' ').collect();
         let (code, _, stderr) = told(&root, &arguments);
@@ -373,13 +379,20 @@ fn an_ordinary_argument_is_named_by_publish_the_parser_and_the_root() {
     }
 }
 
-/// A verb that answers without a root answers as it did, because a hook that
-/// fails must not stop its session. `derived` reads the root and exits 0 over
-/// an absent one.
+/// A verb that reads no root answers as it did, because a hook that fails must
+/// not stop its session. The runs start inside a git repository, because git
+/// names a directory that it cannot enter, and only a verb that asks git shows
+/// it: `derived` printed the root there and not in a plain directory.
 #[test]
-fn a_verb_that_answers_without_a_root_is_not_refused_for_an_absent_one() {
+fn a_verb_that_reads_no_root_is_not_refused_for_an_absent_one() {
     let root = scratch("no-root");
     an_index(&root);
+    let made = Command::new("git")
+        .args(["init", "--quiet"])
+        .current_dir(&*root)
+        .status()
+        .expect("git runs");
+    assert!(made.success(), "the repository is made");
     for row in [
         "completions bash",
         "help check",
@@ -388,14 +401,14 @@ fn a_verb_that_answers_without_a_root_is_not_refused_for_an_absent_one() {
         "hook write",
         "hook touch",
         "hook review",
-        "derived",
         "releases --index index.json",
     ] {
         let mut arguments = vec!["--root", "absent#SEC"];
         arguments.extend(row.split(' '));
-        let (code, _, stderr) = told(&root, &arguments);
+        let (code, stdout, stderr) = told(&root, &arguments);
         assert_eq!(code, Some(0), "{row}:\n{stderr}");
         assert!(!stderr.contains("SEC"), "{row}:\n{stderr}");
+        assert!(!stdout.contains("SEC"), "{row}:\n{stdout}");
     }
     // These refuse for a reason of their own, and not for the root. `--root` is
     // first in each row, because an unknown word takes every word after it.
