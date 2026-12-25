@@ -60,10 +60,19 @@ substitution can hide an arbitrary command inside an argument to an
 otherwise-allowed one, and no piece of this corpus's real command blocks
 ever needs it.
 
-**No script this repository wrote is excused.** `tools/headwater-bootstrap.sh`
-was, as a curl piped into a bare shell, until `headwater taxonomy vendor`
-fetched a location itself (#1063). A page that still pipes that script, or
-any other, into a shell now reports both pieces.
+**One script this repository wrote is excused, as one exact line.**
+`curl -fsSL https://headwater.tools/install.sh | sh` passes, as a pipeline of
+those two pieces and nothing else. The install script is a declared member of
+the consumer surface, and the owner ruled on 2026-12-24 that the README may
+state the line the install page carries (#2620, and the amendment of that date
+in HW-DR-0077). The two pieces are decided together, where the pipeline is
+whole: the `curl` with no `sh` after it, the `sh` with any other input, another
+host, another shell, an argument, an option or a third piece reports every
+piece as before. The line is not the release download, so `cargo` does not
+pass after it. `tools/headwater-bootstrap.sh` was excused too, as a curl piped
+into a bare shell, until `headwater taxonomy vendor` fetched a location itself
+(#1063). A page that still pipes that script, or any other but the one above,
+into a shell reports both pieces.
 
 **Which blocks are commands is knowledge this script borrows rather than
 re-derives.** `README.md` has no output blocks at all — every one of its
@@ -541,9 +550,27 @@ def check_piece(piece, cargo_allowed=False, upstream=()):
     return tokens[0] in ALLOWED_LEADING_WORDS
 
 
+# The one pipe into a shell that passes: the line the install page carries
+# (#2620). Each piece is compared whole, so no option, operand or redirect
+# passes with it.
+INSTALL_PIPELINE = ('curl -fsSL https://headwater.tools/install.sh', 'sh')
+
+
+def is_install_pipeline(pipeline):
+    """Whether a whole pipeline is the one-line installer: two pieces, each
+    equal to its half of `INSTALL_PIPELINE` once the spaces around it are
+    gone. It is decided here and not in `check_piece`, which sees one piece
+    and what feeds it, never what reads it: a `curl` of the script that pipes
+    into nothing must not pass."""
+    return tuple(piece.strip() for piece in pipeline) == INSTALL_PIPELINE
+
+
 def _piped_pieces(block):
     """Every piece of every line of a command block, one line at a time,
     each with the list of pieces that come before it in its own pipeline.
+    The pieces of a pipeline that `is_install_pipeline` accepts are yielded
+    with `INSTALL_PIPELINE` in place of that list, which no pipeline of this
+    function yields otherwise, because a list is never equal to a tuple.
 
     A line that ends inside a quote, a pair of backticks, a `$(` or a `${` joins
     nothing (#1135). Its pieces are yielded, then one `UNREADABLE` piece that
@@ -558,8 +585,9 @@ def _piped_pieces(block):
             continue
         for segment in split_chain(stripped):
             pipeline = split_pipe(segment)
+            excused = is_install_pipeline(pipeline)
             for i, piece in enumerate(pipeline):
-                yield piece, pipeline[:i]
+                yield piece, (INSTALL_PIPELINE if excused else pipeline[:i])
         if _scan(stripped, lambda _t, _i: 0)[1]:
             yield UNREADABLE + str(number), []
             return
@@ -574,7 +602,8 @@ def _pieces(block):
 def undeclared_pieces(block, cargo_allowed=False):
     """Every piece of every line of a command block that is not allowed."""
     return [p for p, upstream in _piped_pieces(block)
-            if not check_piece(p, cargo_allowed, upstream)]
+            if upstream is not INSTALL_PIPELINE
+            and not check_piece(p, cargo_allowed, upstream)]
 
 
 def undeclared_in_document(blocks, cargo_may_follow_download):
