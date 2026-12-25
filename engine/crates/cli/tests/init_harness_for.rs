@@ -1851,6 +1851,29 @@ fn a_policy_value_that_is_not_one_path_under_the_root_is_refused_and_nothing_mov
         ("docs/", "names a folder"),
         ("docs/.", "names a folder"),
         ("\"docs\\\\\"", "names a folder"),
+        // One space in front walks around the home and the absolute test, and
+        // one behind walks around the folder test (#2683).
+        ("\" ~/x\"", "a space in front or behind in \" ~/x\""),
+        ("\" /abs\"", "a space in front or behind in \" /abs\""),
+        ("\"docs/ \"", "a space in front or behind in \"docs/ \""),
+        (
+            "\" docs/a.md\"",
+            "a space in front or behind in \" docs/a.md\"",
+        ),
+        ("\"docs/a.md \"", "a space in front or behind"),
+        ("\"\\u00a0~/x\"", "a space in front or behind"),
+        ("\"docs/a.md\\u00a0\"", "a space in front or behind"),
+        ("\"/abs \"", "a space in front or behind"),
+        ("|-\n  docs/a.md ", "a space in front or behind"),
+        ("\" a`b.md\"", "backtick"),
+        // A shell reads `$HOME` as a home folder, as it reads `~` (#2683).
+        ("$HOME/x.md", "shell variable"),
+        ("${HOME}/x.md", "shell variable"),
+        ("\"$HOME\\\\x.md\"", "shell variable"),
+        ("$PWD/x.md", "shell variable"),
+        ("$/x.md", "shell variable"),
+        ("$HOME/../x.md", "shell variable"),
+        ("$HOME/", "shell variable"),
     ] {
         scratch.write(CONSUMER, format!("{DECLARATION}harness_policy: {value}\n"));
         let before = scratch.tree();
@@ -1878,14 +1901,19 @@ fn a_policy_value_that_is_not_one_path_under_the_root_is_refused_and_nothing_mov
     // name that a number and a colon open, and a quoted word that a plain
     // scalar would read as no value. The step reads the text of the value
     // and never the disk (HW-DR-0188), so `docs` passes where `docs` is a
-    // folder. One part that `~` opens is a legal name of a file, a `./` in
-    // front is the root, and a scheme with no `://` after it is a name. A
-    // scheme opens with a letter, so `1://policy.md` is a path.
+    // folder. One part that `~` or `$` opens is a legal name of a file, and so
+    // is a later part that either one opens. A `./` in front is the root, and
+    // a scheme with no `://` after it is a name. A scheme opens with a letter,
+    // so `1://policy.md` is a path.
     std::fs::create_dir_all(scratch.0.join("docs")).expect("creates");
     assert!(scratch.0.join("docs").is_dir());
     for (value, path) in [
         ("docs", "docs"),
         ("~draft.md", "~draft.md"),
+        ("$draft.md", "$draft.md"),
+        ("$HOME", "$HOME"),
+        ("docs/$HOME/x.md", "docs/$HOME/x.md"),
+        ("./$HOME/x.md", "./$HOME/x.md"),
         ("./docs/agent-policy.md", "./docs/agent-policy.md"),
         ("docs/~/policy.md", "docs/~/policy.md"),
         ("https:policy.md", "https:policy.md"),
@@ -1898,6 +1926,7 @@ fn a_policy_value_that_is_not_one_path_under_the_root_is_refused_and_nothing_mov
         ("1:policy.md", "1:policy.md"),
         ("\"null\"", "null"),
         ("docs/policy.md  # ours", "docs/policy.md"),
+        ("  docs/policy.md  ", "docs/policy.md"),
     ] {
         scratch.write(CONSUMER, format!("{DECLARATION}harness_policy: {value}\n"));
         succeeded(&scratch.run(&["init", "--harness"]), value);
