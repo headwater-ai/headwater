@@ -265,17 +265,60 @@ pub fn publishable(directory: &Path, manifest: &Mapping) -> Result<(), String> {
     sealed(&text, &[]).map(|_| ())
 }
 
-/// Refuse a range that admits an engine which cannot read the form.
+/// The lowest version that a package in this form may ask for.
 ///
-/// The floor is [`FIRST_ENGINE`], or the version of `engine` where that is
-/// lower. An engine that runs this code reads the form whatever it calls
-/// itself, and a build from the main branch has the version of the last
-/// release until the next one.
-fn floor(range: Option<&str>, engine: &str) -> Result<(), String> {
+/// It is [`FIRST_ENGINE`], or the version of `engine` where that is lower. An
+/// engine that runs this code reads the form whatever it calls itself, and a
+/// build from the main branch has the version of the last release until the
+/// next one.
+fn first(engine: &str) -> Result<&str, String> {
     let earlier = Version::read(engine)?
         .precedence(&Version::read(FIRST_ENGINE)?)
         .is_lt();
-    let first = if earlier { engine } else { FIRST_ENGINE };
+    Ok(if earlier { engine } else { FIRST_ENGINE })
+}
+
+/// The range that a generated manifest in this form states, from the range of
+/// the package it is generated from.
+///
+/// A plain publish refuses a low range, because its publisher can write another
+/// one. The publisher of an assembly cannot edit the manifest of upstream, so
+/// the engine adds the floor to the range. A range holds only where each of its
+/// comparators holds, so the result admits what both of them admit.
+///
+/// A range that leaves no engine is an error here. A publish does not reach it,
+/// because it refuses a source whose range does not admit the engine that runs,
+/// and that engine is not below the floor.
+pub fn raised(range: Option<&str>) -> Result<String, String> {
+    raise(range, release::ENGINE)
+}
+
+fn raise(range: Option<&str>, engine: &str) -> Result<String, String> {
+    let first = first(engine)?;
+    let Some(range) = range else {
+        return Ok(format!(">={first}"));
+    };
+    let admits = |bound: String| {
+        release::overlap(range, &bound)
+            .map_err(|why| format!("its `requires_engine: \"{range}\"` cannot be read: {why}"))
+    };
+    if !admits(format!(">={first}"))? {
+        return Err(format!(
+            "it states `requires_engine: \"{range}\"`, which admits no engine from {first}, and \
+             {first} is the first engine that reads such a package"
+        ));
+    }
+    match admits(format!("<{first}"))? {
+        true => Ok(format!("{range} >={first}")),
+        false => Ok(range.to_string()),
+    }
+}
+
+/// Refuse a range that admits an engine which cannot read the form.
+///
+/// [`first`] is the floor.
+fn floor(range: Option<&str>, engine: &str) -> Result<(), String> {
+    let first = first(engine)?;
     let says = match range {
         None => "states no `requires_engine`".to_string(),
         Some(range) => {
@@ -323,6 +366,46 @@ mod tests {
             }
         }
         let why = floor(Some("soon"), "0.19.0").expect_err("no range");
+        assert!(why.contains("cannot be read"), "{why}");
+    }
+
+    /// The range of a generated manifest: what upstream admits, less each engine
+    /// that cannot read the form. [`floor`] takes each result, so an assembly
+    /// ships no range that a plain publish refuses.
+    #[test]
+    fn a_range_is_raised_to_the_first_engine_that_reads_the_form() {
+        for (range, at_18, at_19) in [
+            (None, Some(">=0.18.0"), Some(">=0.19.0")),
+            (
+                Some(">=0.16.0 <2"),
+                Some(">=0.16.0 <2 >=0.18.0"),
+                Some(">=0.16.0 <2 >=0.19.0"),
+            ),
+            (
+                Some(">=0.19.0 <2"),
+                Some(">=0.19.0 <2"),
+                Some(">=0.19.0 <2"),
+            ),
+            (Some("<2"), Some("<2 >=0.18.0"), Some("<2 >=0.19.0")),
+            (Some(">=0.18.0 <0.19"), Some(">=0.18.0 <0.19"), None),
+            (Some("<0.18"), None, None),
+        ] {
+            for (engine, expected) in [("0.18.0", at_18), ("0.19.0", at_19), ("0.20.0", at_19)] {
+                let read = raise(range, engine);
+                match expected {
+                    Some(expected) => {
+                        assert_eq!(read.as_deref(), Ok(expected), "{engine} {range:?}");
+                        assert_eq!(floor(Some(expected), engine), Ok(()), "{engine} {range:?}");
+                    }
+                    None => {
+                        let why = read.expect_err("no engine is left");
+                        let named = range.expect("a range");
+                        assert!(why.contains(named), "{engine} {range:?}: {why}");
+                    }
+                }
+            }
+        }
+        let why = raise(Some("soon"), "0.19.0").expect_err("no range");
         assert!(why.contains("cannot be read"), "{why}");
     }
 

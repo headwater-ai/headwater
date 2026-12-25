@@ -11,19 +11,28 @@ use crate::assembly::{self, Assembly};
 use crate::error::{ResolveError, ResolveErrorKind};
 use crate::merge;
 use crate::one_file;
-use crate::package::{self, ASSEMBLIES, BUNDLES};
+use crate::package::{self, ASSEMBLIES, BUNDLES, REQUIRES_ENGINE};
+use crate::release;
 use crate::source::Source;
 use crate::Resolution;
 use headwater_hash::digest;
 use headwater_yaml::{Entry, Mapping, Scalar, Span, Spanned, Style, Value};
 use std::path::{Component, Path, PathBuf};
 
+/// The `contents` key that names the conformance rules, and the top-level key
+/// that holds them in the file it names.
+const CONFORMANCE: &str = "conformance";
+
 /// The material a flattened package contains before publication writes it.
 #[derive(Clone, Debug)]
 pub struct Flattened {
     /// The generated `package.yml` tree.
     pub manifest: Mapping,
-    /// The generated `taxonomy.yml` in the resolver's canonical form.
+    /// The flattened taxonomy in the resolver's canonical form.
+    ///
+    /// It is the text of the generated `taxonomy.yml`. Where the recipe states
+    /// `one_file: true` there is no such file, and the `taxonomy:` block of
+    /// [`Flattened::manifest`] has the same declarations.
     pub taxonomy: String,
     /// Package-owned prose and templates, under assembly-namespaced paths.
     pub assets: Vec<Asset>,
@@ -75,9 +84,14 @@ pub fn materialize(
     let resolution = assembly::resolve(root, directory, source_manifest, recipe)?;
     let sources = assembly_sources(root, directory, source_manifest, recipe)?;
     let contents = members(directory, source_manifest, recipe, &recipe.at)?;
-    let manifest = manifest(source_manifest, recipe, &sources, &contents.members)?;
-    let taxonomy = taxonomy(&resolution, recipe);
+    let named = rewrite_identity(&resolution.taxonomy, &recipe.package, &recipe.version);
+    let taxonomy = crate::render::render(&named);
     let assets = assets(&contents.members, &recipe.at)?;
+    let mut manifest = manifest(source_manifest, recipe, &sources, &contents.members)?;
+    if recipe.one_file {
+        no_record_file(&assets, &recipe.at)?;
+        manifest = one_manifest(manifest, contents.rules, named, recipe)?;
+    }
     let flattened = Flattened {
         manifest,
         taxonomy,
@@ -130,12 +144,109 @@ fn assembly_sources(
     Ok(sources)
 }
 
-fn taxonomy(resolution: &Resolution, recipe: &Assembly) -> String {
-    crate::render::render(&rewrite_identity(
-        &resolution.taxonomy,
-        &recipe.package,
-        &recipe.version,
-    ))
+/// The generated manifest with the taxonomy and the conformance rules in it,
+/// and with an engine range that admits only an engine that reads the form.
+///
+/// [`crate::package::write_artifact`] adds the release record under it, because
+/// `contents.taxonomy` names `package.yml`.
+///
+/// A source can state each of the three blocks itself, and can state one that
+/// no verb reads, such as a `conformance:` block beside
+/// `contents.conformance: conformance.yml`. So none of them is copied from the
+/// source, whatever the form of the source is.
+fn one_manifest(
+    generated: Mapping,
+    rules: Option<Value>,
+    taxonomy: Mapping,
+    recipe: &Assembly,
+) -> Result<Mapping, Vec<ResolveError>> {
+    let refused = |why: String| {
+        refusal(
+            &recipe.at,
+            &format!(
+                "`{}: true` puts {} into one manifest, and {why}",
+                assembly::ONE_FILE,
+                recipe.package
+            ),
+        )
+    };
+    let range = one_file::raised(release::text_of(&generated, REQUIRES_ENGINE)).map_err(|why| {
+        refused(format!(
+            "{} cannot be read there: {why}",
+            recipe.from.package
+        ))
+    })?;
+    let replaced = [
+        REQUIRES_ENGINE,
+        CONFORMANCE,
+        one_file::TAXONOMY,
+        one_file::BLOCK,
+    ];
+    let mut entries: Vec<Entry> = generated
+        .entries()
+        .iter()
+        .filter(|entry| !replaced.contains(&entry.key.value.as_str()))
+        .cloned()
+        .collect();
+    // Under the identity, which `manifest` puts in the first two places.
+    entries.insert(2, entry(REQUIRES_ENGINE, scalar(&range)));
+    entries.extend(rules.map(|rules| entry(CONFORMANCE, rules)));
+    entries.push(entry(one_file::TAXONOMY, Value::Map(taxonomy)));
+    let manifest = Mapping::new(entries);
+    // The writer seals the same text. A text that takes no record is refused
+    // here, before anything at `--out` is read or moved.
+    one_file::sealed(&crate::render::render(&manifest), &[]).map_err(refused)?;
+    Ok(manifest)
+}
+
+/// Refuse a member at the path of the record file.
+///
+/// A `contents` key can name a file `release.yml`, and a vendored upstream has
+/// one. Beside a manifest in this form, that file makes every reader take the
+/// artifact for one in the other form ([`one_file::has_a_record_file`]).
+fn no_record_file(assets: &[Asset], at: &Path) -> Result<(), Vec<ResolveError>> {
+    let first = |path: &str| {
+        Path::new(path)
+            .components()
+            .find(|part| !matches!(part, Component::CurDir))
+            .map(|part| part.as_os_str().to_owned())
+    };
+    match assets
+        .iter()
+        .any(|asset| first(&asset.path).is_some_and(|name| name == release::RECORD))
+    {
+        false => Ok(()),
+        true => Err(refusal(
+            at,
+            &format!(
+                "`{}: true` puts the release record into `package.yml`, and the source package \
+                 declares a member at `{}`. An artifact with a file of that name is read as one \
+                 that has its record there",
+                assembly::ONE_FILE,
+                release::RECORD
+            ),
+        )),
+    }
+}
+
+/// The conformance rules of the source: the `conformance:` block of the file
+/// that `contents.conformance` names.
+///
+/// `headwater conformance` reads that block and nothing else of the file, so
+/// nothing else of it is carried.
+fn rules(from: &Path, declared: &str, at: &Path) -> Result<Value, Vec<ResolveError>> {
+    let loaded = crate::source::load(from)?;
+    let block = loaded.value.as_map().and_then(|map| map.get(CONFORMANCE));
+    match block {
+        Some(block) => Ok(block.value.clone()),
+        None => Err(refusal(
+            at,
+            &format!(
+                "`contents.{CONFORMANCE}` of the source package names `{declared}`, and that file \
+                 has no top-level `{CONFORMANCE}:` block to put into the manifest"
+            ),
+        )),
+    }
 }
 
 fn manifest(
@@ -160,7 +271,7 @@ fn manifest(
         // is nothing.
         .filter(|entry| entry.key.value != package::RECORDED_REFERENCES)
         // The blocks of a one-file source. The artifact holds the flattened
-        // taxonomy and a record of its own, each in its own file.
+        // taxonomy and a record of its own, wherever its own form puts them.
         .filter(|entry| {
             !(one_file && [one_file::TAXONOMY, one_file::BLOCK].contains(&entry.key.value.as_str()))
         })
@@ -241,6 +352,8 @@ pub const DROPPED: [(&str, Fate); 3] = [
 /// and what it leaves behind.
 struct Contents {
     members: Vec<Member>,
+    /// The conformance rules, where the recipe puts them into the manifest.
+    rules: Option<Value>,
     dropped: Vec<String>,
 }
 
@@ -267,10 +380,16 @@ struct Member {
 /// flattened `headwater/standard` declared a conformance rule set it did not
 /// carry and `headwater conformance` failed for whoever vendored it.
 ///
-/// Five arms, and each one states what it rests on.
+/// Six arms, and each one states what it rests on.
 ///
 /// - **`taxonomy` is declared at the artifact root and has no source file.**
 ///   [`crate::package::stage_flattened`] writes the rendered resolution there.
+///   Where the recipe states `one_file: true`, the declared path is
+///   `package.yml` and [`one_manifest`] puts the resolution into it.
+/// - **`conformance` is declared as `package.yml` where the recipe states
+///   `one_file: true`, and has no source file.** [`rules`] reads the block that
+///   the source names, in whichever file it is. Without that line this key is
+///   under one of the last two arms.
 /// - **Every key in [`DROPPED`] is dropped, and recorded as dropped.** That
 ///   constant carries the reason and the consequence. The key goes onto
 ///   [`Contents::dropped`] rather than being skipped in silence, because a
@@ -309,9 +428,13 @@ fn members(
     let mut out = Contents {
         members: vec![Member {
             key: "taxonomy".to_string(),
-            declared: "taxonomy.yml".to_string(),
+            declared: match recipe.one_file {
+                true => package::MANIFEST.to_string(),
+                false => "taxonomy.yml".to_string(),
+            },
             from: None,
         }],
+        rules: None,
         dropped: Vec::new(),
     };
     for found in source_contents {
@@ -337,7 +460,11 @@ fn members(
             continue;
         }
         let from = contained(directory, key, declared, at)?;
-        if one_file::names_the_manifest(declared) {
+        let to_the_manifest = recipe.one_file && key == CONFORMANCE;
+        if to_the_manifest {
+            out.rules = Some(rules(&from, declared, at)?);
+        }
+        if to_the_manifest || one_file::names_the_manifest(declared) {
             out.members.push(Member {
                 key: key.to_string(),
                 declared: package::MANIFEST.to_string(),
