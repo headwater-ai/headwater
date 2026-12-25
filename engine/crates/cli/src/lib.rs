@@ -564,8 +564,8 @@ pub enum Verb {
             value_name = "base-rev",
             help = "the revision to compare the working tree against. The check layer fixes two: the \
                     committed `HEAD` for a working-tree hook, and the merge base of a proposed \
-                    change for a CI job. This verb runs no history walk beyond `git diff` and \
-                    `git show` against this one revision"
+                    change for a CI job. It must be an ancestor of `HEAD`: this verb refuses \
+                    any other revision and names the merge base to pass"
         )]
         base: Option<String>,
         #[arg(

@@ -1693,6 +1693,103 @@ mod tests {
         let _ = fs::remove_dir_all(&repo.at);
     }
 
+    /// #2614: a base that holds a commit the tree does not have is refused, and
+    /// the message names the merge base. A diff against such a base shows the
+    /// base's own changes in reverse. From the merge base, the manifest names
+    /// what the tree changed and nothing that only the base changed.
+    #[test]
+    fn a_base_that_diverged_from_the_tree_is_refused_with_the_merge_base_named() {
+        let repo = Repo::new("diverged-base");
+        repo.write("a.md", "a\n");
+        repo.write("b.md", "b\n");
+        let fork = repo.commit("the fork point");
+        repo.git(&["checkout", "-q", "-b", "ahead"]);
+        fs::remove_file(repo.at.join("a.md")).expect("it is removed");
+        repo.write("b.md", "b, on the base\n");
+        repo.commit("the base's own change");
+        repo.git(&["checkout", "-q", "-b", "tree", &fork]);
+        repo.write("c.md", "c\n");
+        repo.commit("the tree's own change");
+
+        let refused = repo.out("diverged-base");
+        let error = produce(&repo.at, "ahead", &refused, &[], &[]).unwrap_err();
+        assert!(
+            error.contains("`ahead` is not an ancestor of `HEAD`"),
+            "{error}"
+        );
+        assert!(error.contains(&fork), "{error}");
+        assert!(!refused.0.exists(), "a refusal wrote into the directory");
+
+        let out = repo.out("diverged-base-merge-base");
+        let manifest = produce(&repo.at, &fork, &out, &[], &[]).expect("it writes");
+        assert_eq!(
+            fs::read_to_string(manifest).expect("it reads"),
+            "headwater change 1\nadded\tc.md\n"
+        );
+    }
+
+    /// Where git finds no merge base, the refusal says so, names a shallow
+    /// clone as a cause, and does not state that the base is no ancestor: a
+    /// shallow clone answers the same way about a true ancestor.
+    #[test]
+    fn a_base_with_no_merge_base_is_refused_without_naming_one() {
+        let repo = Repo::new("unrelated-base");
+        repo.write("a.md", "a\n");
+        let base = repo.commit("one history");
+        repo.git(&["checkout", "-q", "--orphan", "other"]);
+        repo.write("b.md", "b\n");
+        repo.commit("a second history");
+
+        let out = repo.out("unrelated-base");
+        let error = produce(&repo.at, &base, &out, &[], &[]).unwrap_err();
+        assert!(error.contains("no merge base"), "{error}");
+        assert!(error.contains("shallow clone"), "{error}");
+        assert!(!error.contains("is not an ancestor"), "{error}");
+        assert!(!error.contains("``"), "an empty revision: {error}");
+        assert!(!out.0.exists(), "a refusal wrote into the directory");
+    }
+
+    /// Where git cannot answer the ancestry question, the refusal carries
+    /// git's own words, and it is read neither as an ancestor nor as a base
+    /// that diverged. A `HEAD` with no commit is the case git exits 128 on.
+    #[test]
+    fn an_ancestry_question_git_cannot_answer_is_refused_in_its_words() {
+        let repo = Repo::new("unborn-head");
+        repo.write("a.md", "a\n");
+        let base = repo.commit("base");
+        repo.git(&["checkout", "-q", "--orphan", "unborn"]);
+
+        let out = repo.out("unborn-head");
+        let error = produce(&repo.at, &base, &out, &[], &[]).unwrap_err();
+        assert!(error.contains("fatal:"), "{error}");
+        assert!(!error.contains("is not an ancestor"), "{error}");
+        assert!(!error.contains("no merge base"), "{error}");
+        assert!(!out.0.exists(), "a refusal wrote into the directory");
+    }
+
+    /// An ancestor older than `HEAD` is a base, and so is a tag onto one.
+    #[test]
+    fn an_older_ancestor_and_a_tag_onto_it_are_bases() {
+        let repo = Repo::new("older-ancestor");
+        repo.write("a.md", "a\n");
+        let base = repo.commit("base");
+        repo.git(&["tag", "-a", "marked", "-m", "marked"]);
+        repo.write("b.md", "b\n");
+        repo.commit("second");
+        repo.write("c.md", "c\n");
+        repo.commit("third");
+
+        for (base, label) in [(base.as_str(), "older-sha"), ("marked", "older-tag")] {
+            let out = repo.out(label);
+            let manifest = produce(&repo.at, base, &out, &[], &[]).expect("it writes");
+            assert_eq!(
+                fs::read_to_string(manifest).expect("it reads"),
+                "headwater change 1\nadded\tb.md\nadded\tc.md\n",
+                "{label}"
+            );
+        }
+    }
+
     /// A path a manifest line cannot carry is refused before anything is
     /// written, the same way the shell script refused it.
     // Windows refuses a tab in a file name, so the path this case refuses cannot be made.
