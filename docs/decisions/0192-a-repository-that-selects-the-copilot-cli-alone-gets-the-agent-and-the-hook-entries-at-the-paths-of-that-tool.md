@@ -64,6 +64,14 @@ One thing does not move with this record, and the interface contract states it: 
 
 No release held the hook file before this amendment. So no released command of the hook file names `.claude/hooks`, and the step replaces the commands that a build between the two changes wrote.
 
+**Amended 2026-12-26: three sentences of this record assume that each path is a file of its own.** A repository can make two of the JSON paths one file, with a symbolic link. [#2717](https://github.com/headwater-ai/headwater/issues/2717) found that layout, and the build of that issue supports it. No owner ruling states the choice. Where a link joins the paths, read the three sentences with these limits:
+
+- "No file under `.claude/`": the step makes no such file. But a selected path can be a link to the settings file, and the step then writes through the link.
+- "It also takes its hook entries out of `.claude/settings.json`": the entries stay where that path is a link. They also stay where a selected path leads to the same file.
+- "Claude Code does not read that file": it reads the hook file where the settings path is one file with it.
+
+[The interface contract](../interfaces/headwater-init.md#the-harness-step) states the layout and what a person does about it.
+
 The Codex configuration that HW-OBL-0232 owes meets the same rule. A file of one tool goes to the path that this tool documents as its own. A repository with no selection is the exception that the ruling of 2026-12-17 keeps.
 
 A release of the Copilot CLI that stops reading one of the two paths reopens this record. `engine/crates/cli/tests/init_harness_for.rs` holds what the step writes, and no test holds what the tool reads.

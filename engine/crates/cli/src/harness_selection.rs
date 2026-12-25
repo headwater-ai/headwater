@@ -574,7 +574,8 @@ pub fn rest_of<'a>(left: &'a [LeftOut], path: &str) -> Option<Option<&'a [u8]>> 
 /// **The settings file loses the hook entries of the step and nothing else**,
 /// and so does the hook file of the Copilot CLI. An MCP server entry stays.
 /// Where one of the two is a link to the other, the one file keeps its
-/// entries under every selection.
+/// entries under every selection. The same is so where one of the two and
+/// `.mcp.json` are one file (#2717).
 /// [`crate::harness_retired`] decides the scripts of an earlier release, with
 /// a selection or without one.
 ///
