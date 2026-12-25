@@ -603,7 +603,7 @@ cap_tests() {
     runner_name=CARGO_TARGET_${triple}_RUNNER
     uncapped="the caller set $runner_name"
     eval "[ -z \"\${$runner_name:-}\" ]" || return 0
-    uncapped='systemd-run could start no scope that enforces MemoryMax, which takes a systemd user session'
+    uncapped='systemd-run could start no scope that enforces MemoryMax and hands over arguments as typed, which takes a systemd user session'
     for verbatim in '--expand-environment=no ' ''; do
         runner="systemd-run --user --scope --quiet --collect ${verbatim}-p MemoryMax=$memory -p MemorySwapMax=0 -p OOMPolicy=continue --"
         # shellcheck disable=SC2016,SC2086

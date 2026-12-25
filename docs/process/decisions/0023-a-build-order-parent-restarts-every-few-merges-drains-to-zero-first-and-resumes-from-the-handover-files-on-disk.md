@@ -14,7 +14,7 @@ provenance:
 relations:
   governs:
     - to: tools/run/supervise.sh
-      verified_revision: sha256:89837e2a0262f45cb6a40e76097a657bf4bf257117014180b4f9691fd878469f
+      verified_revision: sha256:c61aecd9235ec510f20a0f99869f1067cfda87b953066dcc0dc15f34f9ff178b
     - to: tools/run/supervise-fixtures.sh
       verified_revision: sha256:1dd0231e77ea6a69e1f7190f00e0d3ff157ee907fe598d3cc2f6b86ce877fa43
 ---

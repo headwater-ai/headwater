@@ -105,8 +105,9 @@
 #     session. A test binary runs in a scope of its own, so it runs on.
 #   - It survives the kill of a child of a session. When the kernel kills
 #     `claude` itself, the loop stops on `claude, session <n> exited`.
-#   - A second start on a run whose unit is running is refused and exits 2,
-#     because two loops on one run would each start a parent.
+#   - A second `--service` start on a run whose unit is running is refused and
+#     exits 2, because two loops on one run would each start a parent. A loop
+#     started without `--service`, or in a unit of another name, is not seen.
 #   - On a host with no systemd user session it says so and exits 1. Run the
 #     same command without `--service` there, and the loop has no protection.
 #
