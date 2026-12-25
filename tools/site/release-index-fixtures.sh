@@ -98,12 +98,19 @@ STUB
 
 # The server. `/api/releases` answers page N from `api/page-N.json`, with a
 # `Link` header to the next page when one is planted, and only to a request
-# that carries the fixture's token. `api/page-N.hang` makes page N accept the
-# request and never answer. `api/page-N.elsewhere` makes the `Link` header of
-# page N name `/other/releases`, which answers an empty list. `api/flaky`
-# holds a number, and that many requests answer 503 first. `/api/redirect`
-# answers 302 to `/api/releases`. `/releases.json` answers
-# `live/releases.json`. Every request is one line of `requests.log`.
+# that carries the fixture's token. The header has the form GitHub writes: it
+# names the repository by number, `/repositories/1327498871/releases`, and
+# not the path that was asked (read from api.github.com on 2026-12-25). The
+# server answers that path as it answers `/api/releases`. `api/page-N.hang`
+# makes page N accept the request and never answer. `api/page-N.drip` makes
+# page N answer its headers and then one byte of its body every 0.2 seconds.
+# `api/page-N.elsewhere` makes the `Link` header of page N name
+# `/other/releases` on the host `localhost`, which is this server under
+# another name and answers an empty list. `api/flaky` holds a number, and
+# that many requests answer 503 first. `/api/redirect` answers 302 to
+# `/api/releases`. `/releases.json` answers `live/releases.json`, and
+# `live/drip` makes it answer one byte every 0.2 seconds. Every request is
+# one line of `requests.log`.
 cat > "$scratch/server.py" <<'PY'
 import http.server
 import os
@@ -126,6 +133,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def drip(self, body):
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        try:
+            for at in range(len(body)):
+                self.wfile.write(body[at:at + 1])
+                self.wfile.flush()
+                time.sleep(0.2)
+        except OSError:
+            pass
+
     def do_GET(self):
         with open(os.path.join(scratch, "requests.log"), "a") as record:
             record.write("%s %s\n" % (self.path, self.headers.get("Authorization") or "-"))
@@ -139,7 +158,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.answer(404, b"not found\n")
                 return
             with open(path, "rb") as source:
-                self.answer(200, source.read())
+                if os.path.exists(os.path.join(scratch, "live", "drip")):
+                    self.drip(source.read())
+                else:
+                    self.answer(200, source.read())
             return
         host = self.headers.get("Host")
         if parts.path == "/api/redirect":
@@ -148,7 +170,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if parts.path == "/other/releases":
             self.answer(200, b"[]")
             return
-        if parts.path != "/api/releases":
+        if parts.path not in ("/api/releases", "/repositories/1327498871/releases"):
             self.answer(404, b"not found\n")
             return
         flaky = os.path.join(scratch, "api", "flaky")
@@ -169,17 +191,25 @@ class Handler(http.server.BaseHTTPRequestHandler):
             time.sleep(60)
             return
         path = os.path.join(scratch, "api", "page-%d.json" % page)
+        if os.path.exists(os.path.join(scratch, "api", "page-%d.drip" % page)):
+            path = os.path.join(scratch, "api", "page-%d.drip" % page)
         if not os.path.exists(path):
             self.answer(404, b'{"message": "Not Found"}\n')
             return
         headers = []
         following = os.path.join(scratch, "api", "page-%d" % (page + 1))
         if os.path.exists(os.path.join(scratch, "api", "page-%d.elsewhere" % page)):
-            headers.append(("Link", '<http://%s/other/releases?per_page=100&page=%d>; rel="next"' % (host, page + 1)))
-        elif os.path.exists(following + ".json") or os.path.exists(following + ".hang"):
-            headers.append(("Link", '<http://%s/api/releases?per_page=100&page=%d>; rel="next"' % (host, page + 1)))
+            elsewhere = "localhost:%s" % host.rsplit(":", 1)[1]
+            headers.append(("Link", '<http://%s/other/releases?per_page=100&page=%d>; rel="next"' % (elsewhere, page + 1)))
+        elif os.path.exists(following + ".json") or os.path.exists(following + ".hang") or os.path.exists(following + ".drip"):
+            headers.append(
+                ("Link", '<http://%s/repositories/1327498871/releases?per_page=100&page=%d>; rel="next"' % (host, page + 1))
+            )
         with open(path, "rb") as source:
-            self.answer(200, source.read(), headers)
+            if os.path.exists(os.path.join(scratch, "api", "page-%d.drip" % page)):
+                self.drip(source.read())
+            else:
+                self.answer(200, source.read(), headers)
 
 
 server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
@@ -307,6 +337,15 @@ elif scenario == "not-a-list":
     first, second = {"message": "API rate limit exceeded"}, None
 elif scenario == "second-page-silent":
     second = "hang"
+elif scenario == "second-page-slow":
+    slow = second
+    second = "drip"
+elif scenario == "pre-release":
+    candidate = engine("v0.19.0-rc.1", ["x86_64-unknown-linux-gnu"])
+    candidate["prerelease"] = True
+    second.append(candidate)
+elif scenario == "crlf-notes":
+    second[1]["body"] = "release.digest: sha256:%s\r\n\r\nPass this value to `headwater taxonomy vendor`.\r\n" % sha("release 5.6.1")
 else:
     sys.exit("plant.py: no scenario " + scenario)
 
@@ -316,6 +355,9 @@ with open(os.path.join(api, "page-1.json"), "w") as out:
     json.dump(first, out)
 if second == "hang":
     open(os.path.join(api, "page-2.hang"), "w").close()
+elif second == "drip":
+    with open(os.path.join(api, "page-2.drip"), "w") as out:
+        json.dump(slow, out)
 elif second is not None:
     with open(os.path.join(api, "page-2.json"), "w") as out:
         json.dump(second, out)
@@ -476,6 +518,24 @@ cmp -s "$scratch/whole.json" "$scratch/folded.json"; judge 'the fold of the join
 first_version=$(grep -m1 '"version"' "$scratch/whole.json")
 judge 'the highest engine version is written first' 0 0 '"0.18.0"' "$first_version"
 
+# 4a. An engine pre-release is a release, and the index lists it. Notes whose
+#     lines end in CR LF state their digest as the others do.
+plant pre-release
+out=$(fold "$scratch/candidate.json"); status=$?
+judge 'a list with an engine pre-release folds' 0 "$status" '' "$out"
+answer=$("$engine" releases --index "$scratch/candidate.json" 2>&1); status=$?
+judge 'and the engine reads the pre-release from the index' 0 "$status" '"version": "0.19.0-rc.1"' "$answer"
+judge 'and the pre-release carries the digest of its asset' 0 0 \
+    "\"sha256\": \"$(sha headwater-v0.19.0-rc.1-x86_64-unknown-linux-gnu.tar.gz)\"" "$answer"
+judge 'and the engine stream has three versions' 3 "$(printf '%s\n' "$answer" | grep -c '"version"')" '' ''
+lacks 'and the fold does not name the pre-release as skipped' 'skips v0.19.0-rc.1' "$out"
+plant crlf-notes
+out=$(fold "$scratch/crlf.json"); status=$?
+judge 'notes whose lines end in CR LF fold' 0 "$status" '' "$out"
+cmp -s "$scratch/whole.json" "$scratch/crlf.json"; judge 'and they give the bytes that notes with LF give' 0 $? '' ''
+answer=$("$engine" releases headwater/standard --index "$scratch/crlf.json" 2>&1); status=$?
+judge 'and 5.6.1 carries the digest of its notes' 0 "$status" "\"digest\": \"sha256:$(sha 'release 5.6.1')\"" "$answer"
+
 # 5. Each release that cannot give a whole entry stops the fold, by name, and
 #    no file is written. An index that existed before stays as it was.
 refuses() {
@@ -515,6 +575,23 @@ spent=$(( $(date +%s) - start ))
 judge 'a second page that never answers stops the generator' 1 "$status" 'the deadline passed' "$out"
 [ ! -e "$scratch/silent.json" ]; judge 'and it writes no file' 0 $? '' ''
 [ "$spent" -le 12 ]; judge "and it stops inside the deadline (it took ${spent}s of a 4s deadline)" 0 $? '' ''
+# A second page whose body arrives one byte at a time. Each byte arrives
+# inside the wait of one read, so only a limit on the whole answer stops it.
+plant second-page-slow
+reset
+start=$(date +%s)
+out=$(deadline=4 generate "$scratch/slow.json"); status=$?
+spent=$(( $(date +%s) - start ))
+judge 'a second page whose body arrives a byte at a time stops the generator' 1 "$status" 'the deadline passed' "$out"
+[ ! -e "$scratch/slow.json" ]; judge 'and it writes no file' 0 $? '' ''
+[ "$spent" -le 9 ]; judge "and it stops inside the deadline (it took ${spent}s of a 4s deadline)" 0 $? '' ''
+reset
+start=$(date +%s)
+out=$(HEADWATER_RELEASES_MAX_TIME=1 generate "$scratch/slow.json"); status=$?
+spent=$(( $(date +%s) - start ))
+judge 'and one try of that page ends at the time of one try' 1 "$status" 'after 4 tries (the answer did not end in time)' "$out"
+judge 'and the page was asked four times' 5 "$(asked)" '' ''
+[ "$spent" -le 12 ]; judge "and the four tries took ${spent}s of four tries of 1s and three waits of 1s" 0 $? '' ''
 plant empty
 rm -f "$api/page-1.json"
 reset
@@ -530,8 +607,8 @@ plant whole
 : > "$api/page-1.elsewhere"
 reset
 out=$(generate "$scratch/elsewhere.json"); status=$?
-judge 'a next page at another address stops the generator' 1 "$status" 'another address' "$out"
-judge 'and the token went to no second address' 0 "$(grep -c '^/other/' "$requests")" '' ''
+judge 'a next page on another host stops the generator' 1 "$status" 'another host' "$out"
+judge 'and the token went to no second host' 0 "$(grep -c '^/other/' "$requests")" '' ''
 [ ! -e "$scratch/elsewhere.json" ]; judge 'and it writes no file' 0 $? '' ''
 plant whole
 reset
@@ -656,6 +733,14 @@ spent=$(( $(date +%s) - start ))
 judge 'a location that never answers fails the check' 1 "$status" 'did not answer' "$out"
 [ "$spent" -le 10 ]; judge "and the check stops inside its bound (${spent}s)" 0 $? '' ''
 rm "$live/hang"
+cp "$scratch/whole.json" "$live/releases.json"
+: > "$live/drip"
+start=$(date +%s)
+out=$(HEADWATER_RELEASES_MAX_TIME=2 check --settle 3 "$location" engine 0.18.0 "$sums"); status=$?
+spent=$(( $(date +%s) - start ))
+judge 'an index whose body arrives a byte at a time fails the check' 1 "$status" 'did not answer (the answer did not end in time)' "$out"
+[ "$spent" -le 10 ]; judge "and the check stops inside its bound (${spent}s)" 0 $? '' ''
+rm -f "$live/drip" "$live/releases.json"
 (sleep 3; cp "$scratch/whole.json" "$live/releases.json.tmp"; mv "$live/releases.json.tmp" "$live/releases.json") &
 out=$(check --settle 30 "$location" engine 0.18.0 "$sums"); status=$?
 wait $!

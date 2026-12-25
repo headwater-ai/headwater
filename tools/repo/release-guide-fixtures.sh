@@ -862,6 +862,17 @@ for name, deployers, stream in (("release.yml", rel, "engine"), ("release-taxono
             out.append("%s job %s does not need the job that deploys the site, so it reads the index of the deploy before" % (name, job))
         if "if" in body:
             out.append("%s job %s has an if:, so it can run when the deploy did not" % (name, job))
+        # A check that fails must turn the run red, so neither the job nor the
+        # step may continue on an error, and the run of the step is the check
+        # and nothing after it.
+        steps_of_check = [s for s in as_list(body.get("steps"))
+                          if isinstance(s, dict) and "tools/site/release-index.py check" in str(s.get("run", ""))]
+        if "continue-on-error" in body or any("continue-on-error" in s for s in steps_of_check):
+            out.append("%s job %s has continue-on-error, so a check that fails leaves the run green" % (name, job))
+        for run in index_runs(body):
+            if len(run.strip().splitlines()) != 1 or any(mark in run for mark in ("|", ";", "&")) \
+                    or not run.strip().startswith("python3 tools/site/release-index.py check "):
+                out.append("%s job %s runs the check inside another command, so its exit status can be lost" % (name, job))
         checkouts = [s for s in as_list(body.get("steps")) if isinstance(s, dict) and str(s.get("uses", "")).startswith("actions/checkout@")]
         if not checkouts:
             out.append("%s job %s checks out nothing, so it has no release-index.py to run" % (name, job))
@@ -1253,6 +1264,16 @@ for index_wf in release.yml release-taxonomy.yml; do
         "$index_wf job index checks out nothing, so it has no release-index.py to run"
     index_arm "di9-$index_wf" "$index_wf" "s = doc['jobs']['index']['steps'][-1]; s['run'] = s['run'].replace('https://headwater.tools/releases.json', 'https://example.org/releases.json')" \
         "$index_wf job index does not read https://headwater.tools/releases.json"
+    index_arm "di15-$index_wf" "$index_wf" "s = doc['jobs']['index']['steps'][-1]; s['run'] = s['run'] + ' || true'" \
+        "$index_wf job index runs the check inside another command, so its exit status can be lost"
+    index_arm "di16-$index_wf" "$index_wf" "s = doc['jobs']['index']['steps'][-1]; s['run'] = s['run'] + '\necho done'" \
+        "$index_wf job index runs the check inside another command, so its exit status can be lost"
+    index_arm "di17-$index_wf" "$index_wf" "s = doc['jobs']['index']['steps'][-1]; s['run'] = 'if ! ' + s['run'] + '; then echo absent; fi'" \
+        "$index_wf job index runs the check inside another command, so its exit status can be lost"
+    index_arm "di18-$index_wf" "$index_wf" "doc['jobs']['index']['continue-on-error'] = True" \
+        "$index_wf job index has continue-on-error, so a check that fails leaves the run green"
+    index_arm "di19-$index_wf" "$index_wf" "doc['jobs']['index']['steps'][-1]['continue-on-error'] = True" \
+        "$index_wf job index has continue-on-error, so a check that fails leaves the run green"
 done
 index_arm di10 release.yml "s = doc['jobs']['index']['steps'][-1]; s['run'] = s['run'].replace(' engine ', ' package ')" \
     'release.yml job index does not check the stream engine'
