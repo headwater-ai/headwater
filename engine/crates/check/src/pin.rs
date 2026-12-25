@@ -107,9 +107,13 @@ impl Pin {
         }
         if let (Some(directory), Some(reading)) = (&self.directory, &self.reading) {
             for member in &reading.members {
+                // The digest of the file, where the member digest is over the
+                // text above the record that the file holds (HW-DR-0194).
+                let whole = (reading.manifest.as_ref())
+                    .filter(|_| member.path == headwater_resolve::package::MANIFEST);
                 out.push(Input::new(
                     format!("{directory}/{}", member.path),
-                    Some(&member.digest),
+                    Some(whole.unwrap_or(&member.digest)),
                 ));
             }
         }
@@ -266,6 +270,38 @@ mod tests {
             "{}",
             found[0].message
         );
+    }
+
+    /// A manifest that holds its release record is an input under the digest of
+    /// the whole file, so an edit of the record moves the read set too.
+    #[test]
+    fn a_one_file_manifest_is_an_input_under_the_digest_of_its_file() {
+        let dir = package("one-file");
+        let rest: Vec<_> = release::members(&dir)
+            .expect("the members read")
+            .into_iter()
+            .filter(|member| member.path != "package.yml")
+            .collect();
+        let source = "package: acme/pkg\nversion: 1.0.0\ncontents: {taxonomy: package.yml}\n";
+        let (text, record) = headwater_resolve::one_file::sealed(source, &rest).expect("sealed");
+        std::fs::write(dir.join("package.yml"), &text).expect("manifest");
+        let input = || {
+            let read = pin(
+                Some(release::pinned(Some(&*dir), &record.digest)),
+                Some("p"),
+            );
+            let found = findings(Some(&read)).len();
+            let of = |path: &str| {
+                let at = read.inputs().into_iter().find(|input| input.path == path);
+                at.expect("the member is an input").digest
+            };
+            (found, of("p/package.yml"), of("p/doctrine/a.md"))
+        };
+        let whole = |text: &str| Some(headwater_hash::digest(text.as_bytes()));
+        assert_eq!(input(), (0, whole(&text), whole("one\n")));
+        let edited = format!("{text}# a note\n");
+        std::fs::write(dir.join("package.yml"), &edited).expect("the edit");
+        assert_eq!(input(), (1, whole(&edited), whole("one\n")));
     }
 
     /// A member that a clone checked out with CRLF line endings meets a pin
