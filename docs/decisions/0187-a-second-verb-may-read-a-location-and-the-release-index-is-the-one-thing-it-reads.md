@@ -13,6 +13,7 @@ provenance:
   evidence_basis: evidenced
 relations:
   governs:
+    - tools/site/release-index.py
     - tools/site/release-index-fixtures.sh
   constrains:
     - HW-DR-0075

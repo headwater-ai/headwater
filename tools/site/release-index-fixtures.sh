@@ -469,9 +469,9 @@ refuses no-notes-digest 'taxonomy/headwater-standard/v5.6.1' 'do not open with a
 refuses malformed-notes-digest 'taxonomy/headwater-standard/v5.6.1' 'do not open with a release.digest'
 refuses no-notes 'taxonomy/headwater-standard/v5.6.1' 'do not open with a release.digest'
 refuses no-package-zip 'taxonomy/headwater-standard/v5.6.1' 'no asset headwater-standard-5.6.1.zip'
-refuses asset-no-digest 'v0.18.0' 'headwater-v0.18.0-aarch64-apple-darwin.tar.gz has no sha256 digest'
-refuses asset-null-digest 'v0.18.0' 'headwater-v0.18.0-aarch64-apple-darwin.tar.gz has no sha256 digest'
-refuses asset-malformed-digest 'v0.18.0' 'headwater-v0.18.0-aarch64-apple-darwin.tar.gz has no sha256 digest'
+refuses asset-no-digest 'headwater-v0.18.0-aarch64-apple-darwin.tar.gz of the release v0.18.0' 'has no sha256 digest'
+refuses asset-null-digest 'headwater-v0.18.0-aarch64-apple-darwin.tar.gz of the release v0.18.0' 'has no sha256 digest'
+refuses asset-malformed-digest 'headwater-v0.18.0-aarch64-apple-darwin.tar.gz of the release v0.18.0' 'has no sha256 digest'
 refuses no-archive 'v0.1.0' 'has no archive'
 refuses two-archives-one-target 'v0.18.0' 'two archives for x86_64-unknown-linux-gnu'
 refuses location-not-https 'v0.18.0' 'no https location'
@@ -553,11 +553,14 @@ check() {
 location="$base/releases.json"
 cp "$scratch/whole.json" "$live/releases.json"
 out=$(check "$location" engine 0.18.0 "$sums"); status=$?
-judge 'the live index carries the six digests this run built' 0 "$status" 'six' "$out"
+judge 'the live index carries the six digests this run built' 0 "$status" 'with the 6 digests' "$out"
 out=$(check "$location" package headwater/standard 5.12.2 "sha256:$(sha 'release 5.12.2')"); status=$?
 judge 'the live index carries the digest that publish printed' 0 "$status" '5.12.2' "$out"
 
-out=$(check --settle 2 "$location" engine 0.20.0 "$sums"); status=$?
+mkdir -p "$scratch/later"
+name=headwater-v0.20.0-x86_64-unknown-linux-gnu.tar.gz
+echo "$(sha "$name")  $name" > "$scratch/later/$name.sha256"
+out=$(check --settle 2 "$location" engine 0.20.0 "$scratch/later"); status=$?
 judge 'an engine version the index lacks fails the check' 1 "$status" 'no engine release 0.20.0' "$out"
 out=$(check --settle 2 "$location" package headwater/standard 5.13.0 "sha256:$(sha x)"); status=$?
 judge 'a package version the index lacks fails the check' 1 "$status" 'no release 5.13.0 of headwater/standard' "$out"
@@ -600,22 +603,22 @@ judge 'an index that never arrives fails the check' 1 "$status" 'HTTP 404' "$out
 start=$(date +%s)
 out=$(HEADWATER_RELEASES_MAX_TIME=2 check --settle 3 "$location" engine 0.18.0 "$sums"); status=$?
 spent=$(( $(date +%s) - start ))
-judge 'a location that never answers fails the check' 1 "$status" 'no engine release 0.18.0' "$out"
+judge 'a location that never answers fails the check' 1 "$status" 'did not answer' "$out"
 [ "$spent" -le 10 ]; judge "and the check stops inside its bound (${spent}s)" 0 $? '' ''
 rm "$live/hang"
 (sleep 3; cp "$scratch/whole.json" "$live/releases.json.tmp"; mv "$live/releases.json.tmp" "$live/releases.json") &
 out=$(check --settle 30 "$location" engine 0.18.0 "$sums"); status=$?
 wait $!
-judge 'an index that arrives inside the wait passes the check' 0 "$status" 'six' "$out"
+judge 'an index that arrives inside the wait passes the check' 0 "$status" 'with the 6 digests' "$out"
 python3 -c 'import sys; sys.stdout.write("{\"format\": 1, \"pad\": \"" + "x" * (9 * 1024 * 1024) + "\"}")' > "$live/releases.json"
 out=$(check "$location" engine 0.18.0 "$sums"); status=$?
 judge 'an index past the size bound fails the check' 1 "$status" 'more than' "$out"
 printf '{"format": 1, "engine": [], "engine": []}' > "$live/releases.json"
-out=$(check "$location" engine 0.18.0 "$sums"); status=$?
-judge 'an index that states a member twice fails the check' 1 "$status" 'engine' "$out"
+out=$(check --settle 1 "$location" engine 0.18.0 "$sums"); status=$?
+judge 'an index that states a member twice fails the check' 1 "$status" 'the member engine is stated twice' "$out"
 printf '{"format": 2, "engine": []}' > "$live/releases.json"
-out=$(check "$location" engine 0.18.0 "$sums"); status=$?
-judge 'an index of another format fails the check' 1 "$status" 'format' "$out"
+out=$(check --settle 1 "$location" engine 0.18.0 "$sums"); status=$?
+judge 'an index of another format fails the check' 1 "$status" 'not an index of format 1' "$out"
 out=$(check "$location" engine); status=$?
 judge 'a check with too few arguments prints the usage' 2 "$status" 'usage' "$out"
 out=$(python3 "$generator" 2>&1); status=$?

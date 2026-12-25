@@ -23,7 +23,10 @@
 #   1. `tools/site/build-site.sh`, which renders the generated half, composes
 #      the two halves into `.headwater/site-deploy`, measures the figures into
 #      the copies, adds the signed APT repository, and refuses a tree with no
-#      APT repository or a blank figure. That script lists its steps and the
+#      APT repository or a blank figure. It also writes the release index,
+#      `releases.json`, from the list of releases, with the token in
+#      `GH_TOKEN`, and refuses a tree with no index or with one that the
+#      engine does not read (#1607). That script lists its steps and the
 #      incident behind each refusal.
 #   2. `npx wrangler deploy`, at the pinned version below.
 #
