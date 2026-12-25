@@ -4973,6 +4973,32 @@ site_panel_of "$scratch/site/home-url.html" >"$scratch/site/home-url.md"
 apt_planted "  a front page that fetches another script is refused" "$scratch/site/home.md" "$scratch/site/home-url.md" \
     "the panel runs \`curl -fsSL https://headwater.tools/install.bash | sh\`, and the install line is \`$install_line\`" \
     "$(oneliner_judge "$scratch/site/home-url.md")"
+# The README's `## Install` opens with the same line since the owner's ruling
+# of 2026-12-24 on #2620. It is read through the `installer` route of the
+# extractor, the route `install-routes.yml` runs, and it is held to the one
+# string above, so the README and the two site pages cannot name two scripts.
+# readme_line_of README — the fence the `installer` route reads, as a panel.
+readme_line_of() {
+    echo '```'
+    sh "$root/tools/repo/readme-install-block.sh" "$1" installer 2>/dev/null
+    echo '```'
+}
+readme_line_of "$readme" >"$scratch/site/readme-line.md"
+same "  and the README's install section opens with the same line" ok \
+    "$(oneliner_judge "$scratch/site/readme-line.md")"
+same "  and that fence is the first fence of the README's install section" \
+    "$install_line" \
+    "$(awk '/^## / { s = ($0 == "## Install"); next } !s { next } /^[ \t]*```/ { if (f) exit; f = 1; next } f' "$readme" | tr '\n' ';' | sed 's/;$//')"
+sed 's|headwater.tools/install.sh|headwater.tools/install.bash|' "$readme" >"$scratch/site/readme-url.md"
+readme_line_of "$scratch/site/readme-url.md" >"$scratch/site/readme-url-line.md"
+apt_planted "  a README that fetches another script is refused" "$scratch/site/readme-line.md" "$scratch/site/readme-url-line.md" \
+    "the panel runs \`curl -fsSL https://headwater.tools/install.bash | sh\`, and the install line is \`$install_line\`" \
+    "$(oneliner_judge "$scratch/site/readme-url-line.md")"
+awk '{ print } /^curl -fsSL https:\/\/headwater\.tools\/install\.sh \| sh$/ { print "headwater --version" }' "$readme" >"$scratch/site/readme-two.md"
+readme_line_of "$scratch/site/readme-two.md" >"$scratch/site/readme-two-line.md"
+apt_planted "  a README whose one-line fence has a second line is refused" "$scratch/site/readme-line.md" "$scratch/site/readme-two-line.md" \
+    "the panel runs \`curl -fsSL https://headwater.tools/install.sh | sh;headwater --version\`, and the install line is \`$install_line\`" \
+    "$(oneliner_judge "$scratch/site/readme-two-line.md")"
 
 # 11g. The script installs the release the page installs. Step 9 of the
 #      release guide moves its default tag with the README's, and this is
@@ -6175,8 +6201,8 @@ same "every install route of the page is a job of install-routes.yml, and a fail
     "$(install_routes_judge "$readme" "$routes_job" "$routes_extractor" | routes_joined)"
 routes_count=$(install_routes_needed "$readme" "$routes_extractor" | grep -vc '^unmatched ')
 more_than "  the page documents more than four install routes" 4 "$routes_count"
-same "  the routes the page documents are the nine the extractor reads" \
-    "apt archive archive-linux-arm archive-macos archive-macos-intel cargo deb-file source windows" \
+same "  the routes the page documents are the ten the extractor reads" \
+    "apt archive archive-linux-arm archive-macos archive-macos-intel cargo deb-file installer source windows" \
     "$(install_routes_needed "$readme" "$routes_extractor" | sort | tr '\n' ' ' | sed 's/ $//')"
 
 # 14b. THE DECISIVE CASE. A copy of the workflow with the cargo job deleted.
