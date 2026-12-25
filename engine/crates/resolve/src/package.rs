@@ -38,6 +38,7 @@
 
 use crate::declared_overlay::Overlay;
 use crate::error::{ResolveError, ResolveErrorKind};
+use crate::one_file;
 use crate::operation::{self, Operation};
 use crate::release::{self, Release, ReleaseError};
 use crate::source::{Role, Source};
@@ -716,8 +717,45 @@ fn taxonomy_source(
     directory: &Path,
     contents: &Mapping,
 ) -> Result<Source, Vec<ResolveError>> {
+    let declared = text(contents, one_file::TAXONOMY);
+    if declared.is_some_and(|declared| one_file::names_the_manifest(&declared)) {
+        return taxonomy_block(root, directory);
+    }
     let taxonomy = directory.join(text(contents, "taxonomy").unwrap_or_default());
     Source::read(&taxonomy, &display(root, &taxonomy), Role::Taxonomy)
+}
+
+/// The taxonomy source of a one-file package: the `taxonomy:` block of its
+/// manifest (HW-DR-0194).
+///
+/// The text stays the whole file, so the lock records the manifest under its
+/// own path with a digest of that file, and a span is a position in it.
+fn taxonomy_block(root: &Path, directory: &Path) -> Result<Source, Vec<ResolveError>> {
+    let name = manifest_name(root, directory);
+    let block = one_file::TAXONOMY;
+    if one_file::has_a_record_file(directory) {
+        return Err(refusal(
+            &name,
+            &format!(
+                "`contents.{block}` names this manifest, and the package also holds a {}. A \
+                 package whose manifest holds the taxonomy holds its release record in the \
+                 manifest too. Remove that file, or name a taxonomy file",
+                release::RECORD
+            ),
+        ));
+    }
+    let mut source = Source::read(&directory.join(MANIFEST), &name, Role::Taxonomy)?;
+    let Some(node) = source.root.value.as_map().and_then(|map| map.get(block)) else {
+        return Err(refusal(
+            &name,
+            &format!(
+                "`contents.{block}` names this manifest, and the manifest holds no top-level \
+                 `{block}:` block. Write the taxonomy under that key, or name a taxonomy file"
+            ),
+        ));
+    };
+    source.root = node.clone();
+    Ok(source)
 }
 
 /// The `contents` block of a manifest, empty where it declares none.
@@ -806,6 +844,12 @@ fn agrees(manifest: &str, declaration: &Mapping, source: &Source) -> Result<(), 
         return Ok(());
     };
     let mut refused = Vec::new();
+    // A one-file package has both declarations in one file, so the file name
+    // alone does not say which of the two a message means.
+    let called = match source.name == manifest {
+        true => format!("the `{}:` block of {manifest}", one_file::TAXONOMY),
+        false => source.name.clone(),
+    };
 
     let named = text(declaration, "package");
     let carries = text(root, "taxonomy");
@@ -817,12 +861,12 @@ fn agrees(manifest: &str, declaration: &Mapping, source: &Source) -> Result<(), 
                 "this declares `package: {a}` and the taxonomy source it names, {}, declares \
                  `taxonomy: {b}`. One package states two names of itself, and each of them \
                  is what some reader downstream takes the package to be",
-                source.name
+                called
             ),
         )),
         (declaration_value, source_value) => refused.extend(absent(
             manifest,
-            &source.name,
+            &called,
             "name",
             "package",
             declaration_value,
@@ -841,12 +885,12 @@ fn agrees(manifest: &str, declaration: &Mapping, source: &Source) -> Result<(), 
                 "this declares version `{a}` and the taxonomy source it names, {}, \
                  declares `{b}`. One package states two versions of itself, and each of \
                  them is what some reader downstream takes the package to be",
-                source.name
+                called
             ),
         )),
         (declaration_value, source_value) => refused.extend(absent(
             manifest,
-            &source.name,
+            &called,
             "version",
             "version",
             declaration_value,
@@ -2196,6 +2240,11 @@ fn publish_at(
 
     let source = taxonomy_source(root, directory, &contents)?;
     agrees(&declared, manifest, &source)?;
+    // Before `--out` is observed, so a manifest that cannot take its record is
+    // a refusal with nothing written.
+    if one_file::declared(manifest) {
+        one_file::publishable(directory, manifest).map_err(|why| refusal(&declared, &why))?;
+    }
     // Before any reader compares the version with a range, so that a payload
     // range is never blamed for a version that no range can read (#2396).
     if let Some(version) = text(manifest, "version") {
@@ -4246,6 +4295,9 @@ fn write_artifact(
     staged: &[Staged],
     manifest: &Mapping,
 ) -> Result<Release, Vec<ResolveError>> {
+    if one_file::declared(manifest) {
+        return write_one_file(named, at, staged);
+    }
     put(at, staged).map_err(|why| refusal(named, &why))?;
     let record =
         release::compute(at, manifest).map_err(|error| release::as_error(named, &error))?;
@@ -4254,8 +4306,36 @@ fn write_artifact(
     Ok(record)
 }
 
+/// Write the staged set of a one-file package at `at`, with the release record
+/// in its manifest.
+///
+/// The manifest goes last and in one write, block included. So a complete
+/// record at `at` still means a complete artifact, which is what
+/// [`found::held`] and [`clear_killed`] read in a directory that a killed run
+/// wrote into.
+fn write_one_file(named: &str, at: &Path, staged: &[Staged]) -> Result<Release, Vec<ResolveError>> {
+    let (manifest, rest): (Vec<&Staged>, Vec<&Staged>) =
+        staged.iter().partition(|file| file.path == MANIFEST);
+    let refused = |why: String| refusal(named, &why);
+    let Some(manifest) = manifest.first() else {
+        return Err(refused("the package carries no manifest".to_string()));
+    };
+    put(at, rest).map_err(refused)?;
+    let members = release::members(at).map_err(|error| release::as_error(named, &error))?;
+    let source = std::str::from_utf8(&manifest.bytes)
+        .map_err(|_| refused("the manifest is not text".to_string()))?;
+    let (text, record) = one_file::sealed(source, &members).map_err(refused)?;
+    let sealed = Staged {
+        path: manifest.path.clone(),
+        bytes: text.into_bytes(),
+        mode: manifest.mode.clone(),
+    };
+    put(at, [&sealed]).map_err(refused)?;
+    Ok(record)
+}
+
 /// Write the staged set into `out`, creating what it needs.
-fn put(out: &Path, staged: &[Staged]) -> Result<(), String> {
+fn put<'a>(out: &Path, staged: impl IntoIterator<Item = &'a Staged>) -> Result<(), String> {
     std::fs::create_dir_all(out).map_err(|error| format!("cannot create it: {error}"))?;
     for file in staged {
         let at = out.join(&file.path);
@@ -5550,6 +5630,37 @@ mod tests {
     use super::names_a_package;
     use super::{carries_a_mount, Delivery, Direct};
 
+    /// The manifest of a one-file package goes last, because it holds the
+    /// release record, and a complete record means a complete artifact.
+    ///
+    /// The last of the other files cannot be written: it is a file where the
+    /// one before it needs a directory.
+    #[test]
+    fn a_write_that_stops_leaves_no_manifest_of_a_one_file_package() {
+        let at =
+            std::env::temp_dir().join(format!("headwater-resolve-last-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&at);
+        let _gone = Gone(at.clone());
+        std::fs::create_dir_all(&at).expect("the directory is made");
+        let mode = std::fs::metadata(&at).expect("it is there").permissions();
+        let staged = |path: &str, text: &str| super::Staged {
+            path: path.to_string(),
+            bytes: text.as_bytes().to_vec(),
+            mode: mode.clone(),
+        };
+        let manifest = "package: a/b\ncontents:\n  taxonomy: package.yml\n";
+        let loaded = headwater_yaml::load(manifest).expect("it loads");
+        let map = loaded.value.as_map().expect("a mapping");
+        let mut files = vec![staged("package.yml", manifest), staged("z/a", "a\n")];
+        super::write_artifact("dist", &at, &files, map).expect("the set is written");
+        assert!(at.join("package.yml").is_file());
+
+        std::fs::remove_file(at.join("package.yml")).expect("it is removed");
+        files.push(staged("z", "a file\n"));
+        super::write_artifact("dist", &at, &files, map).expect_err("the last file is refused");
+        assert!(at.join("z/a").is_file() && !at.join("package.yml").exists());
+    }
+
     /// A clear of a marked staging directory that stops part-way leaves the
     /// marker, so the next publish still knows the directory as its own.
     ///
@@ -5631,7 +5742,6 @@ mod tests {
     #[cfg(unix)]
     struct Gone(std::path::PathBuf);
 
-    #[cfg(unix)]
     impl Drop for Gone {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);

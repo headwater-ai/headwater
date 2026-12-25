@@ -856,6 +856,14 @@ fn a_package_that_is_one_file_is_refused_when_one_byte_of_any_block_moves() {
     let consumer = one_file_consumer(&root, &out, &digest);
     let installed = installed_manifest(&consumer);
     assert_eq!(std::fs::read_to_string(&installed).expect("it reads"), text);
+    // The lock names the manifest as the source, with a digest of the file.
+    let lock =
+        std::fs::read_to_string(consumer.join(".headwater/taxonomy.lock")).expect("the lock reads");
+    assert!(
+        lock.contains(".headwater/packages/acme-fixture/package.yml")
+            && lock.contains(&headwater_hash::digest(text.as_bytes())),
+        "{lock}"
+    );
     assert_eq!(
         relative_files(installed.parent().expect("it has a parent")),
         ["package.yml"]
@@ -899,7 +907,7 @@ fn a_package_that_is_one_file_is_refused_when_one_byte_of_any_block_moves() {
 }
 
 /// The payload of the major version that the next case moves to.
-const ONE_FILE_PAYLOAD: &str = "migration:\n  format: 1\n  from: \">=1 <2\"\n  to: \">=2 <3\"\n\nsteps:\n  - subject: kind\n    from: memo\n    to: note\n    because: the word names what the document is\n";
+const ONE_FILE_PAYLOAD: &str = "migration:\n  format: 1\n  from: \">=1 <2\"\n  to: \">=2 <3\"\n\nsteps:\n  - subject: kind\n    from: memo\n    to: [note]\n    because: the word names what the document is\n";
 
 /// `taxonomy diff`, `taxonomy migrate` and `publish --check` read the form.
 ///
@@ -912,7 +920,7 @@ fn diff_and_migrate_and_publish_check_read_a_package_that_is_one_file() {
     let consumer = one_file_consumer(&root, &out, &digest);
     write(
         &consumer.join("docs/memos/one.md"),
-        "# One\n\nThe reason for the choice.\n",
+        "---\ntitle: One\n---\n\n# One\n\nThe reason for the choice.\n",
     );
 
     let next = one_file_source(&root, "2.0.0", "  migrations: migrations\n");
@@ -938,7 +946,11 @@ fn diff_and_migrate_and_publish_check_read_a_package_that_is_one_file() {
         &["taxonomy", "diff", later_text, "--to", ">=2 <3"],
     );
     assert_eq!(code, Some(0), "{stdout}{stderr}");
-    assert!(stdout.contains("docs/memos/one.md"), "{stdout}{stderr}");
+    assert!(stdout.contains("2.0.0 (the artifact)"), "{stdout}{stderr}");
+    assert!(
+        stdout.contains("kind  memo") || stdout.contains("kind memo"),
+        "{stdout}{stderr}"
+    );
     let (code, stdout, stderr) = consumer_run(&consumer, &["taxonomy", "migrate", later_text]);
     assert_eq!(code, Some(0), "{stdout}{stderr}");
     assert!(stdout.contains("memo"), "{stdout}{stderr}");
@@ -993,8 +1005,8 @@ fn an_unknown_key_in_the_taxonomy_block_is_refused_at_its_line_of_the_manifest()
     let out = root.path().join("release");
     let (code, _stdout, stderr) = publish_plain_from(root.path(), &source, &out);
     assert_eq!(code, Some(1), "{stderr}");
-    assert!(stderr.contains("kindz"), "{stderr}");
-    assert!(stderr.contains(&format!("package.yml:{line}:")), "{stderr}");
+    let place = format!("package.yml `kindz` ({line}:3)");
+    assert!(stderr.contains(&place), "{stderr}");
     assert!(!out.exists(), "{stderr}");
 }
 

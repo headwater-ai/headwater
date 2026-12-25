@@ -55,6 +55,7 @@
 use headwater_census::census::{no_front_matter_message, Census, Outcome, Untyped};
 use headwater_check::context::Date;
 use headwater_lock::Lock;
+use headwater_resolve::one_file;
 use headwater_resolve::package::Consumer;
 use headwater_resolve::release::{self, Divergence, ReleaseError};
 use headwater_yaml::Mapping;
@@ -355,12 +356,21 @@ pub fn at(root: &Path, consumer: &Consumer) -> Result<RuleSet, SetError> {
     // adopter who has never vendored anything carries no release record here,
     // and `release::at` answering `Err` is silent on purpose — that gap is
     // `pin_current`'s to report, not this function's to refuse over.
-    if let Ok(record) = release::at(&directory) {
-        if let Ok(divergences) = release::diverged(&directory, &record) {
-            if !divergences.is_empty() {
-                return Err(SetError::Diverged(divergences));
-            }
+    //
+    // A package that holds its record in the manifest is held to more. The
+    // record is then in the file that the rules can be in, so a record this
+    // run cannot read is a refusal and not a gap (HW-DR-0194).
+    let held = release::at(&directory).and_then(|record| release::diverged(&directory, &record));
+    match held {
+        Ok(divergences) if !divergences.is_empty() => {
+            return Err(SetError::Diverged(divergences));
         }
+        Err(error)
+            if !matches!(error, ReleaseError::Absent(_)) && one_file::declared(&manifest) =>
+        {
+            return Err(SetError::Unreadable(error.to_string()));
+        }
+        _ => {}
     }
 
     let named = manifest

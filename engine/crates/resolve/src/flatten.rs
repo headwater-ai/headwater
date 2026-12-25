@@ -10,6 +10,7 @@
 use crate::assembly::{self, Assembly};
 use crate::error::{ResolveError, ResolveErrorKind};
 use crate::merge;
+use crate::one_file;
 use crate::package::{self, ASSEMBLIES, BUNDLES};
 use crate::source::Source;
 use crate::Resolution;
@@ -143,6 +144,7 @@ fn manifest(
     sources: &[Source],
     members: &[Member],
 ) -> Result<Mapping, Vec<ResolveError>> {
+    let one_file = one_file::declared(source);
     let mut entries: Vec<Entry> = source
         .entries()
         .iter()
@@ -157,6 +159,11 @@ fn manifest(
         // recipe's own artifact records what its own publish finds, which today
         // is nothing.
         .filter(|entry| entry.key.value != package::RECORDED_REFERENCES)
+        // The blocks of a one-file source. The artifact holds the flattened
+        // taxonomy and a record of its own, each in its own file.
+        .filter(|entry| {
+            !(one_file && [one_file::TAXONOMY, one_file::BLOCK].contains(&entry.key.value.as_str()))
+        })
         .cloned()
         .collect();
     entries.insert(0, entry("package", scalar(&recipe.package)));
@@ -330,7 +337,7 @@ fn members(
             continue;
         }
         let from = contained(directory, key, declared, at)?;
-        if names_the_manifest(declared) {
+        if one_file::names_the_manifest(declared) {
             out.members.push(Member {
                 key: key.to_string(),
                 declared: package::MANIFEST.to_string(),
@@ -349,17 +356,6 @@ fn members(
         });
     }
     Ok(out)
-}
-
-/// Whether a declared path is the package's own manifest, with each `.` left out.
-///
-/// The test reads the path as written and not the file it reaches, so a link
-/// with another name still travels as a copy under that name.
-fn names_the_manifest(declared: &str) -> bool {
-    Path::new(declared)
-        .components()
-        .filter(|part| !matches!(part, Component::CurDir))
-        .eq(Path::new(package::MANIFEST).components())
 }
 
 fn contents(members: &[Member]) -> Mapping {
