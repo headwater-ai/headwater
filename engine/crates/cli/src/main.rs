@@ -2632,57 +2632,15 @@ fn artifact(
     fetched: &Path,
     to: Option<&str>,
 ) -> Result<headwater_resolve::release::Release, ExitCode> {
-    let takes = "this verb takes a directory that somebody fetched and no location";
-    if let Some(refusal) = headwater_cli::vendor_argument::not_shown(fetched, takes) {
-        return Err(fail(&refusal));
-    }
-    let record = match headwater_resolve::release::at(fetched) {
-        Ok(record) => record,
-        Err(error) => {
-            eprintln!(
-                "headwater: {}",
-                err(&format!(
-                    "{} is not a published artifact this engine can read",
-                    fetched.display()
-                ))
-            );
-            eprintln!("{}", indent(&err(&error.to_string())));
-            return Err(ExitCode::FAILURE);
+    use headwater_cli::published::{read, Refused};
+    read(fetched, to).map_err(|refused| match refused {
+        Refused::Argument(message) => fail(&message),
+        Refused::Artifact(headline, detail) => {
+            eprintln!("headwater: {}", err(&headline));
+            eprintln!("{}", indent(&err(&detail)));
+            ExitCode::FAILURE
         }
-    };
-    // A member that cannot be read is not a divergence from the record, so
-    // it is not reported as one (#1567).
-    let diverged = match headwater_resolve::release::diverged(fetched, &record) {
-        Ok(diverged) => diverged,
-        Err(error) => {
-            eprintln!(
-                "headwater: {}",
-                err(&format!("{} cannot be read", fetched.display()))
-            );
-            eprintln!("{}", indent(&err(&error.to_string())));
-            return Err(ExitCode::FAILURE);
-        }
-    };
-    if !diverged.is_empty() {
-        eprintln!(
-            "headwater: {}",
-            err("the artifact is not what its own release record says it is")
-        );
-        let entries = diverged
-            .iter()
-            .map(|entry| entry.to_string())
-            .collect::<Vec<_>>()
-            .join("\n");
-        eprintln!("{}", indent(&err(&entries)));
-        return Err(ExitCode::FAILURE);
-    }
-
-    if let Some(range) = to {
-        if let Err(why) = headwater_resolve::release::expected(range, &record.version) {
-            return Err(fail(&format!("`--to {range}` {why}")));
-        }
-    }
-    Ok(record)
+    })
 }
 
 /// `taxonomy migrate`: the half of a migration that writes.
