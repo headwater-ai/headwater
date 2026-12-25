@@ -281,15 +281,16 @@ def read_body(url, headers, timeout, limit, stop_at):
         refused.close()
         return refused.code, b"", None
     with answer:
-        body = b""
+        pieces, size = [], 0
         while True:
             if time.monotonic() > stop_at:
                 raise TimeoutError("the answer did not end in time")
             piece = answer.read(65536)
             if not piece:
-                return answer.status, body, answer.headers.get("Link")
-            body += piece
-            if len(body) > limit:
+                return answer.status, b"".join(pieces), answer.headers.get("Link")
+            pieces.append(piece)
+            size += len(piece)
+            if size > limit:
                 raise Stop("%s answered with more than %d bytes" % (url, limit))
 
 

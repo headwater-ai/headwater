@@ -99,8 +99,11 @@ STUB
 # The server. `/api/releases` answers page N from `api/page-N.json`, with a
 # `Link` header to the next page when one is planted, and only to a request
 # that carries the fixture's token. `api/page-N.hang` makes page N accept the
-# request and never answer. `/releases.json` answers `live/releases.json`.
-# Every request is one line of `requests.log`.
+# request and never answer. `api/page-N.elsewhere` makes the `Link` header of
+# page N name `/other/releases`, which answers an empty list. `api/flaky`
+# holds a number, and that many requests answer 503 first. `/api/redirect`
+# answers 302 to `/api/releases`. `/releases.json` answers
+# `live/releases.json`. Every request is one line of `requests.log`.
 cat > "$scratch/server.py" <<'PY'
 import http.server
 import os
@@ -138,9 +141,25 @@ class Handler(http.server.BaseHTTPRequestHandler):
             with open(path, "rb") as source:
                 self.answer(200, source.read())
             return
+        host = self.headers.get("Host")
+        if parts.path == "/api/redirect":
+            self.answer(302, b"", [("Location", "http://%s/api/releases?per_page=100" % host)])
+            return
+        if parts.path == "/other/releases":
+            self.answer(200, b"[]")
+            return
         if parts.path != "/api/releases":
             self.answer(404, b"not found\n")
             return
+        flaky = os.path.join(scratch, "api", "flaky")
+        if os.path.exists(flaky):
+            with open(flaky) as count:
+                left = int(count.read())
+            if left > 0:
+                with open(flaky, "w") as count:
+                    count.write(str(left - 1))
+                self.answer(503, b"busy\n")
+                return
         if self.headers.get("Authorization") != "Bearer fixture-token":
             self.answer(401, b'{"message": "Bad credentials"}\n')
             return
@@ -155,8 +174,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         headers = []
         following = os.path.join(scratch, "api", "page-%d" % (page + 1))
-        if os.path.exists(following + ".json") or os.path.exists(following + ".hang"):
-            host = self.headers.get("Host")
+        if os.path.exists(os.path.join(scratch, "api", "page-%d.elsewhere" % page)):
+            headers.append(("Link", '<http://%s/other/releases?per_page=100&page=%d>; rel="next"' % (host, page + 1)))
+        elif os.path.exists(following + ".json") or os.path.exists(following + ".hang"):
             headers.append(("Link", '<http://%s/api/releases?per_page=100&page=%d>; rel="next"' % (host, page + 1)))
         with open(path, "rb") as source:
             self.answer(200, source.read(), headers)
@@ -502,6 +522,26 @@ reset
 out=$(GH_TOKEN=fixture-token HEADWATER_RELEASES_API="http://127.0.0.1:1/api/releases" HEADWATER_RELEASES_DEADLINE=30 \
     python3 "$generator" generate "$scratch/refused.json" 2>&1); status=$?
 judge 'a server that refuses the connection stops the generator after four tries' 1 "$status" 'after 4 tries' "$out"
+
+plant whole
+: > "$api/page-1.elsewhere"
+reset
+out=$(generate "$scratch/elsewhere.json"); status=$?
+judge 'a next page at another address stops the generator' 1 "$status" 'another address' "$out"
+judge 'and the token went to no second address' 0 "$(grep -c '^/other/' "$requests")" '' ''
+[ ! -e "$scratch/elsewhere.json" ]; judge 'and it writes no file' 0 $? '' ''
+plant whole
+reset
+out=$(GH_TOKEN=fixture-token HEADWATER_RELEASES_API="$base/api/redirect" python3 "$generator" generate "$scratch/redirected.json" 2>&1); status=$?
+judge 'a redirect is a final answer' 1 "$status" 'HTTP 302' "$out"
+judge 'and the generator did not follow it' 1 "$(asked)" '' ''
+plant whole
+echo 2 > "$api/flaky"
+reset
+out=$(generate "$scratch/flaky.json"); status=$?
+judge 'a page that answers 503 twice is read on the third try' 0 "$status" '' "$out"
+judge 'and the list took four requests' 4 "$(asked)" '' ''
+cmp -s "$scratch/whole.json" "$scratch/flaky.json"; judge 'and the index is the same bytes' 0 $? '' ''
 
 # 7. The two reads of the engine in build-site.sh. A planted generator writes
 #    an index that the engine refuses in one stream, and a third one writes

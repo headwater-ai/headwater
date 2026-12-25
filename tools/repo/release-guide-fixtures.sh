@@ -614,6 +614,17 @@ contains "a record that governs ./.github/workflows/ci.yml and is not cited ther
 #     passes `ref: main`, and it carries no `if:`. Without this call the
 #     release index of the site lists a taxonomy release only after the next
 #     push to `main` (#1607).
+#   - The step of `deploy-site.yml` that runs `tools/site/deploy-site.sh`, and
+#     the step of `preview-site.yml` that runs `tools/site/preview-site.sh`,
+#     each pass `GH_TOKEN: ${{ github.token }}`. The build reads the list of
+#     releases with it and stops without it (#1607).
+#   - `release.yml` and `release-taxonomy.yml` each have a job that runs
+#     `tools/site/release-index.py check` against the live index, for the
+#     engine stream and for `headwater/standard`. The job `needs` the job
+#     that calls the deploy, carries no `if:`, and checks out with no `ref`,
+#     because the commit of an older tag has no such script. The job of
+#     `release-taxonomy.yml` reads the digest from an output of `artifact`,
+#     which is the value that `publish` printed (#1607).
 #   - `deploy-site.yml` checks out `inputs.ref`, so the `ref: main` a caller
 #     passes reaches the checkout, and each caller passes `secrets`, without
 #     which the deploy has no Cloudflare token.
@@ -823,6 +834,55 @@ for job, body in sorted(tax.items()):
         out.append("release-taxonomy.yml job %s does not pass ref: main, so it deploys the tagged tree" % job)
     if "if" in body:
         out.append("release-taxonomy.yml job %s has an if:, so it can deploy when artifact did not run" % job)
+
+# The build writes the release index from the list of releases, and it reads
+# that list with the token of the job. Without the token the build stops, so
+# each step that runs the build passes it, and passes no stronger one (#1607).
+for name, script in (("deploy-site.yml", "tools/site/deploy-site.sh"), ("preview-site.yml", "tools/site/preview-site.sh")):
+    for job, body in sorted(jobs(name).items()):
+        for s in as_list(body.get("steps")):
+            if isinstance(s, dict) and script in str(s.get("run", "")):
+                env = s.get("env") if isinstance(s.get("env"), dict) else {}
+                if str(env.get("GH_TOKEN", "")).replace(" ", "") != "${{github.token}}":
+                    out.append("%s job %s runs %s without GH_TOKEN: ${{ github.token }}, so the build cannot read the list of releases" % (name, job, script))
+
+# Each release reads the live index for its own tag, after the deploy that
+# follows it, and the run is red when the index lacks the release or states
+# another digest (#1607).
+for name, deployers, stream in (("release.yml", rel, "engine"), ("release-taxonomy.yml", tax, "package headwater/standard")):
+    def index_runs(body):
+        return [str(s.get("run", "")) for s in as_list(body.get("steps"))
+                if isinstance(s, dict) and "tools/site/release-index.py check" in str(s.get("run", ""))]
+    checks = {job: body for job, body in jobs(name).items() if index_runs(body)}
+    if not checks:
+        out.append("%s has no job that runs release-index.py check, so a release that the live index lacks leaves the run green" % name)
+    for job, body in sorted(checks.items()):
+        # With no deployer at all, the line above for the missing caller says it.
+        if deployers and not set(map(str, as_list(body.get("needs")))) & set(deployers):
+            out.append("%s job %s does not need the job that deploys the site, so it reads the index of the deploy before" % (name, job))
+        if "if" in body:
+            out.append("%s job %s has an if:, so it can run when the deploy did not" % (name, job))
+        checkouts = [s for s in as_list(body.get("steps")) if isinstance(s, dict) and str(s.get("uses", "")).startswith("actions/checkout@")]
+        if not checkouts:
+            out.append("%s job %s checks out nothing, so it has no release-index.py to run" % (name, job))
+        if any(isinstance(s.get("with"), dict) and s["with"].get("ref") for s in checkouts):
+            out.append("%s job %s checks out a ref, and the commit of an older tag has no release-index.py" % (name, job))
+        for run in index_runs(body):
+            words = run.split()
+            if "https://headwater.tools/releases.json" not in words:
+                out.append("%s job %s does not read https://headwater.tools/releases.json" % (name, job))
+            if (" %s " % stream) not in " ".join(words):
+                out.append("%s job %s does not check the stream %s" % (name, job, stream))
+        if name == "release-taxonomy.yml":
+            envs = [s.get("env") for s in as_list(body.get("steps")) if isinstance(s, dict) and isinstance(s.get("env"), dict)]
+            if not any(str(e.get("DIGEST", "")).replace(" ", "") == "${{needs.artifact.outputs.digest}}" for e in envs):
+                out.append("release-taxonomy.yml job %s does not read the digest from the output of artifact, so it compares the index with nothing that publish printed" % job)
+            if "artifact" not in as_list(body.get("needs")):
+                out.append("release-taxonomy.yml job %s does not need artifact, so the output it reads is empty" % job)
+            artifact = jobs(name).get("artifact", {})
+            outputs = artifact.get("outputs") if isinstance(artifact.get("outputs"), dict) else {}
+            if str(outputs.get("digest", "")).replace(" ", "") != "${{steps.publish.outputs.digest}}":
+                out.append("release-taxonomy.yml job artifact has no output digest from its publish step, so the index is compared with nothing")
 
 # `fetch-apt.sh` reads `releases/latest`, so that release must be an engine
 # release. A taxonomy release carries only its zip, and when one became
@@ -1164,6 +1224,46 @@ else
     fail "release-taxonomy.yml has a job that calls deploy-site.yml" \
         "none, so the arms dt1 to dt8 have no job to edit"
 fi
+
+# The token of the build, and the check of the live index (#1607). Each arm
+# names the one line it expects.
+index_arm() {
+    # index_arm <name> <file> <python> <expected line>
+    copy_tree "$scratch/$1"
+    edit_wf "$scratch/$1" "$2" "$3"
+    same "$1: $4" "$4" "$(deploys "$scratch/$1" | tr '\n' '|' | sed 's/|$//')"
+}
+step_env="[s for j in doc['jobs'].values() for s in j.get('steps', []) if 'tools/site/%s' in str(s.get('run', ''))][0]['env']"
+index_arm di1 deploy-site.yml "$(printf "$step_env" deploy-site.sh).pop('GH_TOKEN')" \
+    'deploy-site.yml job deploy runs tools/site/deploy-site.sh without GH_TOKEN: ${{ github.token }}, so the build cannot read the list of releases'
+index_arm di2 deploy-site.yml "$(printf "$step_env" deploy-site.sh)['GH_TOKEN'] = '\${{ secrets.RELEASE_PAT }}'" \
+    'deploy-site.yml job deploy runs tools/site/deploy-site.sh without GH_TOKEN: ${{ github.token }}, so the build cannot read the list of releases'
+index_arm di3 preview-site.yml "$(printf "$step_env" preview-site.sh).pop('GH_TOKEN')" \
+    'preview-site.yml job preview runs tools/site/preview-site.sh without GH_TOKEN: ${{ github.token }}, so the build cannot read the list of releases'
+for index_wf in release.yml release-taxonomy.yml; do
+    index_arm "di4-$index_wf" "$index_wf" "del doc['jobs']['index']" \
+        "$index_wf has no job that runs release-index.py check, so a release that the live index lacks leaves the run green"
+    index_arm "di5-$index_wf" "$index_wf" "doc['jobs']['index']['needs'] = [n for n in doc['jobs']['index']['needs'] if n != 'deploy-site']" \
+        "$index_wf job index does not need the job that deploys the site, so it reads the index of the deploy before"
+    index_arm "di6-$index_wf" "$index_wf" "doc['jobs']['index']['if'] = 'always()'" \
+        "$index_wf job index has an if:, so it can run when the deploy did not"
+    index_arm "di7-$index_wf" "$index_wf" "doc['jobs']['index']['steps'][0]['with'] = {'ref': '\${{ needs.tag.outputs.tag }}'}" \
+        "$index_wf job index checks out a ref, and the commit of an older tag has no release-index.py"
+    index_arm "di8-$index_wf" "$index_wf" "doc['jobs']['index']['steps'].pop(0)" \
+        "$index_wf job index checks out nothing, so it has no release-index.py to run"
+    index_arm "di9-$index_wf" "$index_wf" "s = doc['jobs']['index']['steps'][-1]; s['run'] = s['run'].replace('https://headwater.tools/releases.json', 'https://example.org/releases.json')" \
+        "$index_wf job index does not read https://headwater.tools/releases.json"
+done
+index_arm di10 release.yml "s = doc['jobs']['index']['steps'][-1]; s['run'] = s['run'].replace(' engine ', ' package ')" \
+    'release.yml job index does not check the stream engine'
+index_arm di11 release-taxonomy.yml "s = doc['jobs']['index']['steps'][-1]; s['run'] = s['run'].replace(' package headwater/standard ', ' package headwater/other ')" \
+    'release-taxonomy.yml job index does not check the stream package headwater/standard'
+index_arm di12 release-taxonomy.yml "doc['jobs']['index']['steps'][-1]['env']['DIGEST'] = '\${{ needs.tag.outputs.version }}'" \
+    'release-taxonomy.yml job index does not read the digest from the output of artifact, so it compares the index with nothing that publish printed'
+index_arm di13 release-taxonomy.yml "doc['jobs']['artifact'].pop('outputs')" \
+    'release-taxonomy.yml job artifact has no output digest from its publish step, so the index is compared with nothing'
+index_arm di14 release-taxonomy.yml "doc['jobs']['index']['needs'] = ['tag', 'deploy-site']" \
+    'release-taxonomy.yml job index does not need artifact, so the output it reads is empty'
 
 # d12. A taxonomy release created without --latest=false can become GitHub's
 # "latest" release, and fetch-apt.sh then finds no InRelease (#1449).
