@@ -124,7 +124,7 @@ A fix also writes front matter with three shapes. `Patch::Facets` replaces the v
 
 ### The two writing halves of a migration
 
-[The taxonomy model](../spec/taxonomy-model.md) splits a migration payload into the steps that the engine applies and the steps that need judgment. `migrate.rs` and `overlay.rs` apply the first set. `migrate.rs` replaces one front-matter value in a document. `overlay.rs` changes one address in `.headwater/overlay.yml`, which has no front matter and no census row. The two writers guard different files, and neither one reaches the file of the other.
+[The taxonomy model](../spec/taxonomy-model.md) splits a migration payload into the steps that the engine applies and the steps that need judgment. `migrate.rs` and `overlay.rs` apply the first set. `migrate.rs` replaces one front-matter value in a document. `overlay.rs` changes one address in the overlay, which has no front matter and no census row. The overlay is a file, or a block of `.headwater/taxonomy.yml`. For a block, the read back also refuses a change of any key beside it. The two writers guard different files, and neither one reaches the file of the other.
 
 Each writer reads its result back against a different reading. `migrate.rs` compares the body byte for byte and compares every front-matter scalar by key path. `overlay.rs` reads the result with `headwater_resolve::operation::read`, which is the reader that the resolver uses. Each operation must keep its position, its kind and its value. Both writers keep the quotes of the value that they replace, and they refuse a site that they cannot read.
 
