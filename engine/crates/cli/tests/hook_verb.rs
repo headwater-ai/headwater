@@ -2432,12 +2432,15 @@ fn a_work_tree_that_the_session_enters_after_its_prompt_has_a_base() {
     let outside = root.join("lib/a.rs").display().to_string();
     // A `touch` puts its path in the changed set, so no `touch` here names
     // the file that is committed: the line can come from the base alone. A
-    // path outside the work tree records the base too.
+    // path outside the work tree records the base too, and so does a path that
+    // no document governs. The empty path stands for an empty `tool_input`.
     let cases = [
         ("read", "Read", "lib/a.rs"),
         ("read", "Read", outside.as_str()),
+        ("read", "Read", "_lib/a.rs"),
         ("touch", "Edit", "_lib/a.rs"),
         ("touch", "Write", outside.as_str()),
+        ("touch", "Write", ""),
     ];
     let main_base = head_of(root);
     for at in 0..cases.len() {
@@ -2461,7 +2464,11 @@ fn a_work_tree_that_the_session_enters_after_its_prompt_has_a_base() {
         let label = format!("{moment} of {path}");
         let sessions = root.join(".git/headwater-session").join(&session);
         let record = sessions.join(format!("base.{name}"));
-        let payload = tool_payload(linked, "PreToolUse", tool, &session, path);
+        let mut payload = tool_payload(linked, "PreToolUse", tool, &session, path);
+        if path.is_empty() {
+            let (open, _) = payload.split_once("\"tool_input\":").expect("a member");
+            payload = format!("{open}\"tool_input\":{{}}}}");
+        }
         let entered = format!("{}\n", head_of(linked));
 
         before_a_tool(root, moment, &payload);
