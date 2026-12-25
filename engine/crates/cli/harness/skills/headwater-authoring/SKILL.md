@@ -25,7 +25,7 @@ It writes the file, prints the origin of every value, and prints the relations t
 
 The verb never overwrites. To change a title after the fact, edit the `title` facet and rename the file yourself, because no rule reads a shelf layout after a document is born.
 
-**Every run that writes a document also appends one capture-cost reading, and that is why the verb matters beyond convenience.** The line goes to `.headwater/capture-cost.jsonl`, it holds counts and no prose, and it names no person and no agent. Commit it with the document it names: the two arrive in one working tree, and a reading whose document is not on the tree is reported as resolving to nothing. A document you write by any other route carries no reading at all, and `headwater capture` then reports a lower reach rather than the same one. A run that exits non-zero because the reading did not land prints the line to append by hand.
+**Every run that writes a document also appends one capture-cost reading, and that is why the verb matters beyond convenience.** The line goes to `.headwater/capture-cost.jsonl`, it holds counts and no prose, and it names no person and no agent. Git ignores that file unless the repository chose to commit it. Where `git status` lists the file, commit it with the document it names, because a reading whose document is not on the tree is reported as resolving to nothing. Where git ignores it, leave it, and never add it with `git add -f`. A document you write by any other route carries no reading at all, and `headwater capture` then reports a lower reach rather than the same one. A run that exits non-zero because the reading did not land prints the line to append by hand.
 
 ## What the run leaves you, and how to fill each one
 

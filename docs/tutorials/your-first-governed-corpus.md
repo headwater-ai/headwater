@@ -81,6 +81,8 @@ headwater init
 ```
 wrote .headwater/taxonomy.yml
 wrote .headwater/overlay.yml
+wrote .headwater/.gitignore
+  /capture-cost.jsonl
 
 what this read off the tree
   corpus root docs
@@ -100,7 +102,7 @@ A package directory copied into `.headwater/packages/` takes the place of the `v
 Then answer the questions in .headwater/overlay.yml, and run `headwater infer`.
 ```
 
-**Check.** `ls .headwater` prints `overlay.yml` and `taxonomy.yml`.
+**Check.** `ls .headwater` prints `overlay.yml` and `taxonomy.yml`. The name `.gitignore` starts with a dot, so `ls` does not print it. Step 8 says what its line does.
 
 The first heading names what a tree states about itself: the **corpus** is `docs`, because that directory holds the most Markdown. The second heading names three questions that no tree answers. This tutorial leaves them unanswered, and nothing below depends on them.
 
@@ -321,11 +323,11 @@ git add -A
 git commit -m "A first governed corpus"
 ```
 
-**Check.** `git log --oneline` prints one line that ends in `A first governed corpus`. `git ls-files .headwater ':!.headwater/packages'` prints six files. You have met three of them: `overlay.yml`, `taxonomy.yml` and `taxonomy.lock`. `headwater check` writes the `.gitignore` inside `.headwater/cache/`, and the paragraphs below the block introduce the other two. The exclusion leaves out the package that you vendored at step 3. That package is a publisher's artifact and not a file you wrote, and `ls .headwater/packages/headwater-standard` already showed it to you.
+**Check.** `git log --oneline` prints one line that ends in `A first governed corpus`. `git ls-files .headwater ':!.headwater/packages'` prints six files. You have met four of them: `.gitignore`, `overlay.yml`, `taxonomy.yml` and `taxonomy.lock`. `headwater check` writes the `.gitignore` inside `.headwater/cache/`, and the paragraph below the block introduces the file under `ids/`. The exclusion leaves out the package that you vendored at step 3. That package is a publisher's artifact and not a file you wrote, and `ls .headwater/packages/headwater-standard` already showed it to you.
 
 ```
+.headwater/.gitignore
 .headwater/cache/.gitignore
-.headwater/capture-cost.jsonl
 .headwater/ids/decision_id/ACME-DR-0001
 .headwater/overlay.yml
 .headwater/taxonomy.lock
@@ -334,7 +336,7 @@ git commit -m "A first governed corpus"
 
 **The file under `ids/` is the claim on the identifier that `headwater new` minted.** `decision_id` allocates reconcile-first, so the verb reads the tree for the highest value already spent. A tree tells it nothing about the branch somebody else holds. The claim file says the number is taken, and it holds the path of the document that took it. Two branches that mint one number add one path with two different contents, so the merge refuses and names both documents. Commit it with the document, and never write over one.
 
-`.headwater/capture-cost.jsonl` is the one that takes a decision rather than a rule. It holds one reading per document that `headwater new` wrote, and it names no person and no agent. Headwater's own repository commits it, so that `headwater capture` can trend it. Keep it or ignore it, and know that you chose.
+**One file is on your disk and not in that list: `.headwater/capture-cost.jsonl`.** It holds one reading per document that `headwater new` wrote, and it names no person and no agent. `headwater init` wrote the line in `.headwater/.gitignore` that keeps it out of the commit. Headwater's own repository commits it, so that `headwater capture` can trend it. To do the same, write `!/capture-cost.jsonl` in place of that line.
 
 ### Step 9 — Declare an edge between two documents
 
