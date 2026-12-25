@@ -961,6 +961,39 @@ jobs:
       ref: main
     secrets: inherit
 
+  index:
+    name: The release index of the site lists this release
+    # `deploy-site` has just built `https://headwater.tools/releases.json`
+    # from the list of releases, this one included (#1607, HW-DR-0187).
+    # `tools/site/release-index.py check` reads the live index and compares
+    # the `sha256` of each target with the `.sha256` file that the `build`
+    # job of this run wrote. So the index is checked against what this run
+    # built, and not against the record of GitHub that the index was written
+    # from. It waits for the edge, reads a bounded number of bytes, and its
+    # header states both bounds.
+    #
+    # A failure here turns this run red and takes nothing back. The release
+    # exists by now and is immutable (HW-PD-0009), so the remedy is in
+    # `docs/process/how-to/cut-a-release.md`. It waits for `deploy-site`, so a
+    # run that skips the deploy skips this too. Give it no `if:`, for the
+    # reason `deploy-site` gives.
+    #
+    # The checkout is the commit this workflow runs from, with no `ref`, as
+    # in the `gate` job, because the commit of an older tag has no such
+    # script.
+    needs: [tag, deploy-site]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: built
+          merge-multiple: true
+      - name: The release index of the site lists this release
+        env:
+          TAG: ${{ needs.tag.outputs.tag }}
+        run: python3 tools/site/release-index.py check --settle 240 https://headwater.tools/releases.json engine "${TAG#v}" built
+
   readme-apt:
     name: The README APT block installs this release from the site
     # `deploy-site` has just put this release under `apt/`, so the block of
