@@ -563,6 +563,8 @@ pub fn rest_of<'a>(left: &'a [LeftOut], path: &str) -> Option<Option<&'a [u8]>> 
 ///
 /// **The settings file loses the hook entries of the step and nothing else**,
 /// and so does the hook file of the Copilot CLI. An MCP server entry stays.
+/// Where one of the two is a link to the other, the one file keeps its
+/// entries under every selection.
 /// [`crate::harness_retired`] decides the scripts of an earlier release, with
 /// a selection or without one.
 ///
@@ -630,10 +632,20 @@ pub fn left_out(root: &Path, tool: Option<Tool>, policy: Option<&str>) -> Vec<Le
         let Some(bytes) = crate::harness::read(root, &path).ok().flatten() else {
             continue;
         };
-        let aliased = root
-            .join(&path)
-            .canonicalize()
-            .is_ok_and(|at| merged.contains(&at));
+        let at = root.join(&path).canonicalize().ok();
+        let aliased = at.as_ref().is_some_and(|at| merged.contains(at));
+        // Another JSON path of the step is a link to this file. `codex` selects
+        // neither file, so nothing is merged there, and the entries still stay:
+        // the step takes nothing out of a file that a link names (#2692).
+        // Two paths with no link in them never lead to one file, so the other
+        // path is the link.
+        let linked = at.as_ref().is_some_and(|at| {
+            CONFIGS_OF_ANY
+                .iter()
+                .map(|other| other.path())
+                .filter(|other| *other != path)
+                .any(|other| root.join(other).canonicalize().ok().as_ref() == Some(at))
+        });
         let fate = match config {
             Config::Settings | Config::Hooks => match without_hook_entries(*config, &bytes) {
                 None => continue,
@@ -642,6 +654,9 @@ pub fn left_out(root: &Path, tool: Option<Tool>, policy: Option<&str>) -> Vec<Le
                 }
                 Some(_) if aliased => {
                     Fate::Kept("a selected path leads to the same file".to_string())
+                }
+                Some(_) if linked => {
+                    Fate::Kept("a path that is a symbolic link leads to the same file".to_string())
                 }
                 Some((rest, count)) => Fate::Without(count, rest),
             },

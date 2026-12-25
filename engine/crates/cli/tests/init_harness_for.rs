@@ -1298,7 +1298,7 @@ fn under_codex_one_json_file_behind_a_link_keeps_its_hook_entries() {
                 let checked = scratch.check();
                 succeeded(&checked, &format!("{first}, the check after run {run}"));
                 assert!(
-                    !out(&checked).contains("removes"),
+                    !out(&checked).contains("hook entries"),
                     "{first}, run {run}: {}",
                     out(&checked)
                 );
