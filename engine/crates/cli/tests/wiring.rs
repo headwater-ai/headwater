@@ -566,6 +566,20 @@ fn a_base_ahead_of_the_tree_is_refused_and_its_merge_base_stamps_nothing() {
     assert!(ran.err.contains(&fork), "no merge base in: {}", ran.err);
     assert!(!refused.exists(), "a refusal wrote into the directory");
 
+    // A stated re-reading does not lift the condition on the base, in either
+    // form, and it is the route on which a wrong manifest would stamp.
+    for stated in [
+        &["--verified", GOVERNING][..],
+        &["--verified-edge", GOVERNING, "tools/run.sh"][..],
+    ] {
+        let mut arguments = vec!["change", "ahead", refused.to_str().expect("a UTF-8 path")];
+        arguments.extend(stated);
+        let ran = root.run(&arguments);
+        assert_eq!(ran.code, Some(1), "{stated:?}: {}", ran.err);
+        assert!(ran.err.contains(&fork), "{stated:?}: {}", ran.err);
+        assert!(!refused.exists(), "{stated:?} wrote into the directory");
+    }
+
     let out = out_dir("base-ahead-merge-base");
     let ran = root.run(&["change", &fork, out.to_str().expect("a UTF-8 path")]);
     assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
