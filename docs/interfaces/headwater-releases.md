@@ -115,7 +115,7 @@ The answer is one JSON object, indented, with a newline at the end.
 
 The index is a file that the caller names, or a location that answers with the index. The binary reads a location only when it was built with the `fetch` feature, which is the default.
 
-No release publishes an index yet, so this verb has no default location, and `--index` is required.
+The site publishes the index at `https://headwater.tools/releases.json`. Each deploy of the site writes it from the list of releases. This verb still has no default location, so `--index` is required.
 
 ## Options
 
