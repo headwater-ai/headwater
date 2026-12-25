@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The arguments that a verb refuses and does not print, because each can be a
-//! signed address (#2701, #2719).
+//! signed address (#2701, #2719, #2735).
 //!
-//! Two rules are here. [`other_scheme`] is about `taxonomy vendor` alone, and
+//! Two rules about a path are here. [`other_scheme`] is about `taxonomy vendor` alone, and
 //! it reads the text of the argument. [`not_shown`] is about each verb that
 //! reads a path where a person can paste an address, which are `taxonomy
-//! vendor`, `taxonomy diff`, `taxonomy migrate` and `releases --index`. It
-//! also reads the disk, because the disk is what tells a real path from an
+//! vendor`, `taxonomy diff`, `taxonomy migrate`, `taxonomy publish`,
+//! `releases --index` and each verb that reads `--root`. It also reads the disk, because the disk is what tells a real path from an
 //! address with a mistyped scheme: a real path has something at it.
 //!
 //! `vendor` takes a directory or an `https://` location. An argument with
@@ -15,11 +15,24 @@
 //! is a credential, so such an argument is refused before any path is read,
 //! and the refusal prints the scheme alone.
 //!
+//! The text of an argument that is not a path gets [`shown`], which reads no
+//! disk: a word that is no verb, a name, a range, and through
+//! [`refused_by_the_parser`] each value that `clap` refuses. [`before_the_verb`]
+//! is the one place that decides for `--root` and the flags of `publish`.
+//!
 //! This module is in the library and not in `main.rs`, and it calls nothing
 //! in `headwater-fetch`, so the build without the `fetch` feature refuses the
 //! same arguments with the same line.
 
 use std::path::Path;
+
+use clap::error::{ContextKind, ContextValue};
+use headwater_resolve::assembly::recipe_directory;
+
+use crate::{TaxonomyWord, Verb};
+
+/// What a refusal prints in place of a value that can be a signed address.
+const NOT_SHOWN: &str = "[not shown]";
 
 /// The scheme of an argument that is an address with a scheme other than
 /// `http` or `https`, or `None` where the argument is a path or a location
@@ -110,15 +123,21 @@ pub fn not_shown(argument: &Path, takes: &str) -> Option<String> {
 }
 
 /// Whether the text of an argument can hold a credential of an address: a
-/// query, a fragment, or user information with a password or after a scheme.
+/// query, a fragment, or user information.
 ///
 /// An argument that opens with an explicit path form cannot: `./`, `../`,
 /// `.\`, `..\`, `\`, or one `/` that no second `/` follows. A person who types
 /// one of these means a path.
 ///
-/// User information is a `:` before the last `@`, so `dist/@acme/pkg@1.2` has
-/// none. The `:` of a drive, as in `C:\x@1`, does not count. A drive is one
+/// User information with a password is a `:` before the last `@`. The `:` of a drive, as in `C:\x@1`, does not count. A drive is one
 /// ASCII letter, `:` and then a separator, so `u:PW@h/a` has a password.
+///
+/// User information with no `:` is an `@` with text before it in the place of
+/// a host: the first segment where a separator ends it, or the segment after
+/// the first `//`, which needs no separator after it. So `dist/@acme/pkg@1.2`
+/// has none. `TOKEN@h`, `dir/TOKEN@h/a` and `x:/TOKEN@h/a` have none either,
+/// because each is also the form of an ordinary path, and
+/// `docs/interfaces/headwater-taxonomy.md` says so.
 fn can_be_signed(argument: &str) -> bool {
     let explicit = ["./", "../", ".\\", "..\\", "\\"]
         .iter()
@@ -131,15 +150,144 @@ fn can_be_signed(argument: &str) -> bool {
         [letter, b':', b'/' | b'\\', ..] if letter.is_ascii_alphabetic() => &argument[2..],
         _ => argument,
     };
+    let separators = ['/', '\\'];
+    let first = after_drive.split_once(separators).map(|(first, _)| first);
+    let host = after_drive.split_once("//").map(|(_, rest)| {
+        let rest = rest.trim_start_matches('/');
+        rest.split_once(separators).map_or(rest, |(host, _)| host)
+    });
     argument.contains(['?', '#'])
         || after_drive
             .rsplit_once('@')
             .is_some_and(|(before, _)| before.contains(':'))
+        || [first, host]
+            .into_iter()
+            .flatten()
+            .any(|segment| segment.rfind('@').is_some_and(|at| at > 0))
+}
+
+/// The text of an argument that is not a path as a refusal prints it: the text
+/// itself, or `[not shown]` where it can be a signed address.
+#[must_use]
+pub fn shown(text: &str) -> &str {
+    match can_be_signed(text) {
+        true => NOT_SHOWN,
+        false => text,
+    }
+}
+
+/// The first of the words that no verb took, as a refusal prints it.
+#[must_use]
+pub fn first_word(words: &[String]) -> &str {
+    words.first().map_or("", |word| shown(word))
+}
+
+/// The text that `clap` renders for a refusal, with `[not shown]` in place of
+/// each value that it refused and that can be a signed address.
+///
+/// The replacement is over the whole text, because a `tip:` line repeats the
+/// value. It is before `clap` drops the escape sequences of the text and
+/// before a caller splits it into lines, because either one breaks a value
+/// that holds an escape or a newline into parts that no search finds.
+#[must_use]
+pub fn refused_by_the_parser(error: &clap::Error) -> String {
+    let mut text = error.render().ansi().to_string();
+    for (kind, value) in error.context() {
+        if let (
+            ContextKind::InvalidArg | ContextKind::InvalidValue | ContextKind::InvalidSubcommand,
+            ContextValue::String(value),
+        ) = (kind, value)
+        {
+            if can_be_signed(value) {
+                text = text.replace(value.as_str(), NOT_SHOWN);
+            }
+        }
+    }
+    clap::builder::StyledStr::from(text).to_string()
+}
+
+/// The refusal of `--root` or of a flag of `taxonomy publish` that can be a
+/// signed address, decided before the verb reads or removes anything.
+///
+/// A verb that reads no root does not refuse one. `hook` is the reason that
+/// this is a list: a hook that fails stops a session. A new verb is not on the
+/// list, so its root is guarded until somebody puts it here.
+#[must_use]
+pub fn before_the_verb(root: &Path, verb: &Verb) -> Option<String> {
+    let reads_no_root = matches!(
+        verb,
+        Verb::Hook { .. }
+            | Verb::Help { .. }
+            | Verb::Completions { .. }
+            | Verb::Releases(_)
+            | Verb::Json { .. }
+            | Verb::Derived {}
+            | Verb::MergeDriver { .. }
+            | Verb::Other(_)
+    );
+    if !reads_no_root {
+        if let Some(why) = not_shown(root, "`--root` takes the path of a repository") {
+            return Some(why);
+        }
+    }
+    match verb {
+        Verb::Taxonomy {
+            word:
+                Some(TaxonomyWord::Publish {
+                    package,
+                    from,
+                    assembly,
+                    ..
+                }),
+        } => publish(package.as_deref(), from.as_deref(), assembly.as_deref()),
+        _ => None,
+    }
+}
+
+/// The refusal of the three flags of `publish` that name what it reads.
+///
+/// A package is a name, and no name that `package.yml` can declare is one that
+/// [`can_be_signed`] accepts, so no package is lost. A recipe that is named
+/// and not located by a path can be a directory such as `x#1`, so it is tried,
+/// and [`without_the_recipe`] reads the refusal.
+fn publish(package: Option<&str>, from: Option<&Path>, assembly: Option<&str>) -> Option<String> {
+    if package.is_some_and(can_be_signed) {
+        return Some(
+            "`--package` takes the name of a package, which holds ASCII letters, digits, `.`, \
+             `-`, `_` and `/` alone. The argument is not shown, because an address can hold a \
+             credential"
+                .to_string(),
+        );
+    }
+    from.and_then(|path| not_shown(path, "`--from` takes the directory of a package"))
+        .or_else(|| {
+            let recipe = recipe_directory(assembly?)?;
+            not_shown(
+                &recipe,
+                "`--assembly` takes the name of a recipe or the path of its directory",
+            )
+        })
+}
+
+/// The errors of a publish that failed, with `[not shown]` in place of a bare
+/// recipe name that can be a signed address. A path is unchanged, because
+/// [`before_the_verb`] refused one that nothing opens at.
+#[must_use]
+pub fn without_the_recipe(errors: &str, assembly: Option<&str>) -> String {
+    match assembly {
+        Some(name) if can_be_signed(name) && recipe_directory(name).is_none() => {
+            errors.replace(name, NOT_SHOWN)
+        }
+        _ => errors.to_string(),
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{can_be_signed, not_shown, other_scheme, refusal};
+    use super::{
+        can_be_signed, first_word, not_shown, other_scheme, refusal, refused_by_the_parser, shown,
+        without_the_recipe,
+    };
 
     #[test]
     fn an_argument_with_a_query_a_fragment_or_user_information_can_be_signed() {
@@ -162,6 +310,20 @@ mod tests {
             "C:/x:SEC@h",
             ".h/a?sig=SEC",
             "\u{e9}:SEC@h/a",
+            // User information with no `:`, before a separator or after `//`.
+            "SEC@h/a",
+            "SEC@h\\a",
+            "SEC@h/a//b",
+            "x://SEC@h/a",
+            "x://SEC@h",
+            "x:///SEC@h/a",
+            "//SEC@h/a",
+            "https//SEC@h/a",
+            "dir/x://SEC@h/a",
+            // The cost: each of these is also a path, and `./` names it.
+            "pkg@1.2/dir",
+            "dir//pkg@1.2",
+            "C://x@1/y",
         ] {
             assert!(can_be_signed(argument), "{argument:?}");
         }
@@ -187,6 +349,19 @@ mod tests {
             "\\\\?\\C:\\x",
             "/no?x",
             "/u:x@h",
+            "@acme/pkg",
+            "@acme",
+            "//@acme/pkg",
+            "pkg@1.2",
+            "C:\\x@1\\y",
+            "z:/x@1/y",
+            "./TOKEN@h/a",
+            "/x@1/y",
+            // An address and an ordinary path have each of these forms, so the
+            // contract says that a verb can print them.
+            "TOKEN@h",
+            "dir/TOKEN@h/a",
+            "x:/TOKEN@h/a",
         ] {
             assert!(!can_be_signed(argument), "{argument:?}");
         }
@@ -296,5 +471,49 @@ mod tests {
         ] {
             assert_eq!(refusal(argument), Some(line(has)), "{argument:?}");
         }
+    }
+
+    #[test]
+    fn a_word_is_shown_unless_it_can_be_signed() {
+        assert_eq!(shown("chekc"), "chekc");
+        assert_eq!(shown("h/a?sig=SEC"), "[not shown]");
+        assert_eq!(first_word(&[]), "");
+        assert_eq!(first_word(&["SEC@h/a".to_string()]), "[not shown]");
+        assert_eq!(first_word(&["a".to_string(), "b".to_string()]), "a");
+    }
+
+    /// `clap` offers a tip that repeats an option it does not know, and it
+    /// drops an escape sequence that the option holds.
+    #[test]
+    fn a_refusal_of_the_parser_holds_the_value_nowhere() {
+        let told = |argument: &str| {
+            let error = crate::command()
+                .try_get_matches_from(["headwater", "explain", argument])
+                .expect_err("`explain` has no such option");
+            refused_by_the_parser(&error)
+        };
+        let ordinary = told("--nosuch");
+        assert_eq!(ordinary.matches("--nosuch").count(), 3, "{ordinary}");
+        for argument in ["--h/a?SEC", "--SEC@h/a", "--h/\u{1b}[31ma\n?SEC"] {
+            let text = told(argument);
+            assert!(!text.contains("SEC"), "{argument:?}:\n{text}");
+            assert!(!text.contains("h/"), "{argument:?}:\n{text}");
+            assert_eq!(text.matches("[not shown]").count(), 3, "{text}");
+        }
+    }
+
+    #[test]
+    fn the_errors_of_a_publish_hold_no_recipe_name_that_can_be_signed() {
+        let errors = "assembly `x#SEC` is not a directory";
+        for (assembly, text) in [
+            (Some("x#SEC"), "assembly `[not shown]` is not a directory"),
+            (Some("x"), errors),
+            (None, errors),
+        ] {
+            assert_eq!(without_the_recipe(errors, assembly), text);
+        }
+        // A path that something is at is named in full.
+        let path = "a `./x#SEC` b";
+        assert_eq!(without_the_recipe(path, Some("./x#SEC")), path);
     }
 }

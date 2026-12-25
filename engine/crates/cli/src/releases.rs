@@ -32,6 +32,7 @@
 //! JSON and reads some text that is not JSON.
 
 use crate::strict_json::{self, get, Value};
+use crate::vendor_argument::shown;
 use headwater_resolve::release::{self, Version};
 use headwater_yaml::json::Json;
 
@@ -231,8 +232,14 @@ pub fn answer(
 ) -> Result<String, Refusal> {
     if let Some(range) = range {
         release::readable(range).map_err(|why| {
+            // The reason quotes parts of the range, so it goes with the range.
+            let why = match shown(range) == range {
+                true => format!(": {why}"),
+                false => String::new(),
+            };
+            let range = shown(range);
             Refusal::Grammar(format!(
-                "`--range {range}` does not read as a requirement range: {why}"
+                "`--range {range}` does not read as a requirement range{why}"
             ))
         })?;
     }
@@ -309,7 +316,8 @@ fn stream(text: &str, source: &str, package: Option<&str>) -> Result<Vec<Entry>,
                     .map(|(listed, _)| format!("`{listed}`"))
                     .collect();
                 return Err(format!(
-                    "{source} lists no package `{name}`. It lists {}",
+                    "{source} lists no package `{}`. It lists {}",
+                    shown(name),
                     match names.is_empty() {
                         true => "no package".to_string(),
                         false => names.join(", "),
