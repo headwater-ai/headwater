@@ -383,7 +383,7 @@ printf '\n# --service runs the loop as a unit of its own, which outlives the kil
 # does. STUB_UNIT=dies stands for a unit that is stopped before the loop says
 # why, STUB_UNIT=fails for one that ends with status 3 and says nothing,
 # STUB_UNIT=quiet for one that ends clean and says nothing, STUB_UNIT=stops for
-# one that says why and ends with status 4, STUB_UNIT=active for a run whose
+# one that says why, adds a context line and ends with status 4, STUB_UNIT=active for a run whose
 # unit is running, STUB_UNIT=race for a unit that starts between the check and
 # the start, and STUB_UNIT=none for a host with no user session.
 unitbin="$scratch/unitbin"
@@ -403,7 +403,7 @@ while [ "$1" != -- ]; do
 done
 shift
 case $out in /*) ;; *) echo "Path $out is not absolute." >&2; exit 1 ;; esac
-[ "${STUB_UNIT:-}" != stops ] || { echo 'STOPPED: a reason' >> "$out"; exit 4; }
+[ "${STUB_UNIT:-}" != stops ] || { printf 'STOPPED: a reason\ncontext: a line after it\n' >> "$out"; exit 4; }
 "$@" >> "$out" 2>&1
 EOF
 cat > "$unitbin/systemctl" <<'EOF'
@@ -429,6 +429,7 @@ unit_has() { grep -cxF -e "$1" "$STUB/unit-args"; }
 same '  and the unit outlives the kill of a child' 1 "$(unit_has 'OOMPolicy=continue')"
 same '  and it is named for the run' 1 "$(unit_has '--unit=hw-supervise-served')"
 same '  and the client waits for it in the user manager' '1|1|1' "$(unit_has --user)|$(unit_has --wait)|$(unit_has --collect)"
+same '  and systemd-run adds no line of its own to what the caller reads' 1 "$(unit_has --quiet)"
 same '  and it runs in the directory of the caller' 1 "$(unit_has --same-dir)"
 same '  and standard error goes to the file too' 1 "$(unit_has "StandardError=append:$RUN/supervise/service.log")"
 for name in PATH HW_SUPERVISE_TREE HW_SUPERVISE_CLAUDE HW_CARGO_SLOTS HEADWATER_RUN_ROOT HEADWATER_SCRATCH \
@@ -448,6 +449,8 @@ same '  and a unit that fails with no stop line hands its status on' 3 "$status"
 same '  and a host that has a user session is not told to start a second loop' 0 "$(printf '%s\n' "$out" | grep -c 'without --service')"
 out=$(STUB_UNIT=stops served served 2>&1); status=$?
 same 'a unit that says why it stopped and fails hands on both' '4|STOPPED: a reason' "$status|$(printf '%s\n' "$out" | grep '^STOPPED')"
+same '  and the lines after the stop line reach the caller too' 'STOPPED: a reason|context: a line after it' \
+    "$(printf '%s\n' "$out" | sed -n '/^STOPPED: /,$p' | paste -sd '|' -)"
 fresh twice
 rm -f "$STUB/unit-args"
 out=$(STUB_UNIT=active served twice 2>&1); status=$?
