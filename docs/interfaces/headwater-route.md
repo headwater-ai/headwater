@@ -75,7 +75,7 @@ A call must give a task description or one `--path`. A call with neither is refu
 | `--no-color` | Force plain text on both streams: bold and dim weight plus glyphs, no escape sequence. The default already senses whether each stream is a terminal, and renders color only there. |
 | `--no-banner` | Suppress the masthead: the line naming this binary and its version, that the root help screen alone prints. It is accepted here and does nothing, since only the root screen prints one. |
 
-`--format` is not an option of this verb. `--wide` is refused because the verb prints no help layout. Global `--help`, `--version` and `--no-banner` are answered before the verb runs.
+`--format` is not an option of this verb. `--wide` is refused because the verb prints no help layout. Global `--help`, `--version`, `--build-label` and `--no-banner` are answered before the verb runs.
 
 ## Exit status
 

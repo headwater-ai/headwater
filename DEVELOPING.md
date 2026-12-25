@@ -351,7 +351,7 @@ Every rule in `CLAUDE.md` is a check that `headwater check` runs, and the taxono
 
 | Position | Moment | What it does |
 |---|---|---|
-| `UserPromptSubmit` | `hook intent` | `headwater route` on your prompt, and nothing at all when the route is silent and the engine is in the range the corpus asks for. The engine's line about an engine outside that range comes first |
+| `UserPromptSubmit` | `hook intent` | `headwater route` on your prompt, and nothing at all when the route is silent and the engine is the one the corpus asks for. The engine's line about an engine outside the range, or without the build label, comes first |
 | `PreToolUse` on `Read` | `hook read` | names the documents that declare `governs` over the path you are about to read. Context only, and it blocks nothing |
 | `PreToolUse` on `Write`/`Edit` | `hook write` | refuses a raw write of a document that does not exist yet, and names `headwater new`. Every other call gets the documents that declare `governs` over the path you are about to change. Advisory, and it blocks nothing |
 | `PostToolUse` on `Write`/`Edit` | `hook write` | nothing yet. [#952](https://github.com/headwater-ai/headwater/issues/952) gives it one line: the edges the edit made suspect |

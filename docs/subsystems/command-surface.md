@@ -45,7 +45,7 @@ The subsystem has four parts:
 - `verbs` holds the list of every verb and every second word, with the words that a caller reads about each one.
 - `cli` holds the parser, the help, the color and width of the text, the body of each verb, and the Mermaid renderer of `headwater taxonomy graph`.
 - `paint` holds the palette and the pure functions that apply it.
-- `api` holds one load of a corpus as a value, with no `clap` and no `headwater-fetch`. `cli` calls it for each verb whose body loads a corpus. It returns a refusal and an unmet engine range as values, and `cli` prints them.
+- `api` holds one load of a corpus as a value, with no `clap` and no `headwater-fetch`. `cli` calls it for each verb whose body loads a corpus. It returns a refusal, an unmet engine range and an unmet build label as values, and `cli` prints them.
 
 Other documents state what a caller gets, and this spec does not repeat them:
 
