@@ -4294,22 +4294,31 @@ fn below_a_file(path: &Path) -> Option<String> {
 mod below_a_file_tests {
     use super::below_a_file;
 
-    /// A scratch directory of this case alone, removed first and last.
-    fn scratch(name: &str) -> std::path::PathBuf {
+    /// A scratch directory of one case, removed when this value is dropped.
+    struct Scratch(std::path::PathBuf);
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn scratch(name: &str) -> Scratch {
         let at = std::env::temp_dir().join(format!(
             "headwater-generate-below-a-file-{}-{name}",
             std::process::id()
         ));
         let _ = std::fs::remove_dir_all(&at);
         std::fs::create_dir_all(&at).expect("the scratch directory is made");
-        at
+        Scratch(at)
     }
 
     /// The answer does not read the error kind of the platform, so this case
     /// holds on Linux what the read gives only on Windows.
     #[test]
     fn a_path_below_a_regular_file_is_named_at_each_depth() {
-        let root = scratch("file");
+        let scratch = scratch("file");
+        let root = &scratch.0;
         std::fs::write(root.join("exports"), "a file\n").expect("the file is written");
         for path in ["exports/control.json", "exports/deep/er/control.json"] {
             let said = below_a_file(&root.join(path));
@@ -4319,14 +4328,14 @@ mod below_a_file_tests {
                 "{path}"
             );
         }
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// An absent file in a directory, and one whose directories are absent
     /// too, are paths a run writes.
     #[test]
     fn an_absent_path_below_directories_is_not() {
-        let root = scratch("absent");
+        let scratch = scratch("absent");
+        let root = &scratch.0;
         std::fs::create_dir(root.join("exports")).expect("the directory is made");
         for path in [
             "exports/control.json",
@@ -4335,7 +4344,6 @@ mod below_a_file_tests {
         ] {
             assert_eq!(below_a_file(&root.join(path)), None, "{path}");
         }
-        let _ = std::fs::remove_dir_all(&root);
     }
 }
 
