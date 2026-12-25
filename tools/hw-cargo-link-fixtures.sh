@@ -192,7 +192,7 @@ if [ "$real" = 67108864 ]; then
     status=0
     HW_CARGO_POOL="$scratch/hwcargo/pool" HW_CARGO_SLOT=shared HW_CARGO_TEST_MEMORY=64M sh "$tool" test --no-fail-fast \
         --manifest-path "$base/Cargo.toml" >"$base/out" 2>"$base/err" || status=$?
-    if [ "$status" -eq 101 ] && [ "$(grep -c 'signal: 9, SIGKILL' "$base/err")" -eq 1 ] \
+    if [ "$status" -eq 101 ] && [ "$(grep -c '(signal: 9, SIGKILL' "$base/err")" -eq 1 ] \
         && grep -q '^test good \.\.\. ok' "$base/out"; then
         passed=$((passed + 1))
         echo "  ok    cargo names signal 9 for the hog, exits 101, and the next test binary passes"

@@ -177,6 +177,32 @@ idle_min=${HW_CARGO_IDLE_MIN:-120}
 cap=${HW_CARGO_RESERVED_SLOTS:-2}
 case "$cap" in '' | *[!0-9]*) cap=2 ;; esac
 
+# The memory cap of a test binary, which the header states. A value that is no
+# size is refused here, before the pool is made or a slot is taken, because a
+# typing error that read as `no cap` would be found by the next runaway. Seven
+# digits hold every size in K a host has, and the multiplication below turns
+# negative for a figure in T that no 64-bit count holds.
+memory=${HW_CARGO_TEST_MEMORY:-8G}
+memory_bytes=0
+if [ "$memory" != infinity ]; then
+    size=${memory%[KMGT]}
+    case "$size" in
+    "$memory" | '' | 0* | *[!0-9]* | ????????*) ;;
+    *)
+        case "$memory" in
+        *K) memory_bytes=$((size * 1024)) ;;
+        *M) memory_bytes=$((size * 1048576)) ;;
+        *G) memory_bytes=$((size * 1073741824)) ;;
+        *T) memory_bytes=$((size * 1099511627776)) ;;
+        esac
+        ;;
+    esac
+    if [ "$memory_bytes" -le 0 ]; then
+        echo "hw-cargo: HW_CARGO_TEST_MEMORY is \`$memory\`, and it takes a size such as 8G (K, M, G or T) or infinity" >&2
+        exit 2
+    fi
+fi
+
 mkdir -p "$pool"
 
 # The second root, for the reserved slots. It is used as it is found and never
@@ -503,6 +529,38 @@ export CARGO_TARGET_DIR CARGO_BUILD_JOBS
 # value wins, and an empty one is no value.
 CARGO_PROFILE_TEST_DEBUG=${CARGO_PROFILE_TEST_DEBUG:-false}
 export CARGO_PROFILE_TEST_DEBUG
+
+# The memory cap in the header. Sets `uncapped` to the reason when no cap can
+# hold, and otherwise exports the runner. The scope reads its own `memory.max`
+# back, because a host whose user session has no memory controller accepts
+# MemoryMax, exits 0 and enforces nothing. The kernel rounds the figure down
+# to a page, so a figure at or under the cap is the cap in force.
+cap_tests() {
+    uncapped='HW_CARGO_TEST_MEMORY=infinity turned it off'
+    [ "$memory" != infinity ] || return 0
+    uncapped='this host has no systemd-run'
+    command -v systemd-run >/dev/null 2>&1 || return 0
+    uncapped='rustc -vV names no host triple'
+    triple=$(rustc -vV 2>/dev/null | sed -n 's/^host: //p' | tr 'a-z.-' 'A-Z__')
+    case "$triple" in '' | *[!A-Z0-9_]*) return 0 ;; esac
+    runner_name=CARGO_TARGET_${triple}_RUNNER
+    uncapped="the caller set $runner_name"
+    eval "[ -z \"\${$runner_name:-}\" ]" || return 0
+    runner="systemd-run --user --scope --quiet --collect -p MemoryMax=$memory -p MemorySwapMax=0 -p OOMPolicy=continue --"
+    uncapped='systemd-run could start no scope that enforces MemoryMax, which takes a systemd user session'
+    # shellcheck disable=SC2016,SC2086
+    held=$($runner sh -c 'cat "/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)/memory.max"' 2>/dev/null 9>&- 7>&-) || return 0
+    case "$held" in '' | *[!0-9]*) return 0 ;; esac
+    [ "$held" -le "$memory_bytes" ] || return 0
+    export "$runner_name=$runner"
+    uncapped=
+}
+cap_tests
+if [ -z "$uncapped" ]; then
+    echo "hw-cargo: each test binary is capped at $memory of memory, and \`signal: 9, SIGKILL\` means that it passed the cap (HW_CARGO_TEST_MEMORY raises it for one call)" >&2
+else
+    echo "hw-cargo: no memory cap is in force on a test binary: $uncapped" >&2
+fi
 
 echo "hw-cargo: slot $slot, target $CARGO_TARGET_DIR, $(date -u +%H:%M:%S)Z" >&2
 

@@ -7,7 +7,9 @@
 # appends merges to the run's log, and it records its arguments, its pid and
 # whether `drain` existed when it started. Every stop condition is provoked
 # once, the drain is provoked on each of its two triggers, and a signal to the
-# loop is held to leave no session behind.
+# loop is held to leave no session behind. The last cases hold `--service`
+# (#2722): its unit with a stub `systemd-run`, and the kill of a child inside a
+# real unit where the host has a systemd user session.
 #
 # Run it from anywhere:
 #     sh tools/run/supervise-fixtures.sh
@@ -374,6 +376,90 @@ else
     pass '  and the session it started is gone'
 fi
 same '  and no stream pipe is left in the run' 0 "$(ls -A "$RUN/supervise" | grep -c '^\.stream')"
+
+printf '\n# --service runs the loop as a unit of its own, which outlives the kill of a child (#2722)\n'
+# The stub writes its arguments down, one on a line, and runs what follows
+# `--` with its output on the file the properties name, as the service manager
+# does. STUB_UNIT=dies stands for a unit that is stopped before the loop says
+# why, and STUB_UNIT=none for a host with no user session.
+unitbin="$scratch/unitbin"
+mkdir -p "$unitbin"
+cat > "$unitbin/systemd-run" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$@" > "$STUB/unit-args"
+[ "${STUB_UNIT:-}" != none ] || { echo 'Failed to connect to user scope bus' >&2; exit 1; }
+[ "${STUB_UNIT:-}" != dies ] || exit 1
+out=
+while [ "$1" != -- ]; do
+    case $1 in StandardOutput=append:*) out=${1#StandardOutput=append:} ;; esac
+    shift
+done
+shift
+"$@" >> "$out" 2>&1
+EOF
+chmod u+x "$unitbin/systemd-run"
+served() { PATH="$unitbin:$PATH" sh "$tool" --service "$@"; }
+fresh served
+printf 'STOPPED: an older loop\n' > "$scratch/older"
+mkdir -p "$RUN/supervise"
+cp "$scratch/older" "$RUN/supervise/service.log"
+printf 'call 1 1000\nmerge 10\n' > "$STUB/1.sh"
+out=$(HW_CARGO_SLOTS=5 HEADWATER_SCRATCH="$scratch/s" OTHER_VALUE=x served served 7 2>&1); status=$?
+same 'the client exits 0 when the loop stops' 0 "$status"
+same '  and it wakes its caller on the stop line of this loop alone' 'STOPPED: session, session 1 exited without a drain' \
+    "$(printf '%s\n' "$out" | grep '^STOPPED')"
+same '  and the loop wrote its output to the file and not to the client' '1|0' \
+    "$(grep -c '^SESSION: 1' "$RUN/supervise/service.log")|$(printf '%s\n' "$out" | grep -c '^SESSION: 1')"
+unit_has() { grep -cxF -e "$1" "$STUB/unit-args"; }
+same '  and the unit outlives the kill of a child' 1 "$(unit_has 'OOMPolicy=continue')"
+same '  and it is named for the run' 1 "$(unit_has '--unit=hw-supervise-served')"
+same '  and the client waits for it in the user manager' '1|1|1' "$(unit_has --user)|$(unit_has --wait)|$(unit_has --collect)"
+same '  and it runs in the directory of the caller' 1 "$(unit_has --same-dir)"
+same '  and standard error goes to the file too' 1 "$(unit_has "StandardError=append:$RUN/supervise/service.log")"
+for name in PATH HW_SUPERVISE_TREE HW_SUPERVISE_CLAUDE HW_CARGO_SLOTS HEADWATER_RUN_ROOT HEADWATER_SCRATCH; do
+    same "  and it is handed $name" 1 "$(unit_has "--setenv=$name")"
+done
+same '  and nothing the loop does not read' 0 "$(grep -c 'OTHER_VALUE\|--setenv=HOME' "$STUB/unit-args")"
+same '  and the loop is the script with the run id and N, and no --service' "$tool|served|7" \
+    "$(sed -n '/^--$/,$p' "$STUB/unit-args" | sed 1,2d | paste -sd '|' -)"
+out=$(STUB_UNIT=dies served served 2>&1); status=$?
+same 'a unit that ends with no stop line is said, and the older stop line is not read as its own' '1|1|0' \
+    "$status|$(printf '%s\n' "$out" | grep -c 'no STOPPED line')|$(printf '%s\n' "$out" | grep -c '^STOPPED')"
+fresh nosession
+out=$(STUB_UNIT=none served nosession 2>&1); status=$?
+same 'a host with no user session runs no session, and the way without --service is named' '1|1|0' \
+    "$status|$(printf '%s\n' "$out" | grep -c 'without --service')|$(cat "$STUB/count" 2>/dev/null || echo 0)"
+out=$(served no-such-run 2>&1); status=$?
+same 'a run that does not exist is refused before a unit starts' '2|0' "$status|$(ls "$STUB" | grep -c unit-args | sed 's/1/0/')"
+
+# The unit for real. Session 1 caps its own unit at 64M, so that the kernel
+# kills the child that passes it, and it stays alive for three seconds after:
+# the default OOMPolicy, `stop`, ends the unit inside them. The hog bounds its
+# address space at 1G, so it takes no host's memory if the cap does not hold.
+real=$(systemd-run --user --scope --quiet --collect -p MemoryMax=64M -- \
+    sh -c 'cat "/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)/memory.max"' 2>/dev/null) || real=
+if [ "$real" = 67108864 ]; then
+    oom="fixture-oom-$$"
+    fresh "$oom"
+    # The unit is handed neither STUB nor RUN, so the stub is named with both.
+    printf '#!/bin/sh\nexport STUB=%s RUN=%s\nexec %s "$@"\n' "$STUB" "$RUN" "$HW_SUPERVISE_CLAUDE" > "$scratch/bin/claude-unit"
+    chmod u+x "$scratch/bin/claude-unit"
+    cat > "$STUB/1.sh" <<EOF
+systemctl --user set-property --runtime hw-supervise-$oom.service MemoryMax=64M MemorySwapMax=0
+sh -c 'ulimit -v 1048576; exec tail /dev/zero'
+echo "child \$?" > "\$STUB/child"
+sleep 3
+merge 10
+call 1 140000
+EOF
+    printf 'call 2 1000\n' > "$STUB/2.sh"
+    out=$(HW_SUPERVISE_CLAUDE="$scratch/bin/claude-unit" sh "$tool" --service "$oom" 2>&1); status=$?
+    same 'a child of session 1 is killed at the cap of the unit' 'child 137' "$(cat "$STUB/child" 2>/dev/null)"
+    same '  and the loop goes on to session 2 and stops by itself' '0|2|STOPPED: session, session 2 exited without a drain' \
+        "$status|$(cat "$STUB/count" 2>/dev/null)|$(printf '%s\n' "$out" | grep '^STOPPED')"
+else
+    printf 'skip no systemd user session here enforces MemoryMax, so no child of a real unit was killed\n'
+fi
 
 printf '\n%s passed, %s failed\n' "$passed" "$failed"
 [ "$failed" -eq 0 ]
