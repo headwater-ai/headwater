@@ -47,10 +47,11 @@
 #    output of `tools/ci/merge-gate.sh` moves four suites of the `headwater`
 #    job to the push run on `main`: a branch push and a pull request skip
 #    them, and the release gate passes no commit whose run on `main` is not
-#    green. One more output of that script skips steps by path, on a branch
+#    green. Two more outputs of that script skip steps by path, on a branch
 #    push and a pull request only: `tools` skips fourteen script suites of
 #    the `headwater` job when the change names no path of the tools run
-#    set. No step of the `engine` job reads the gate. A push to `main` runs
+#    set, and `jetbrains` skips the JDK and the JetBrains suite of that job
+#    when it names no path of the JetBrains run set. No step of the `engine` job reads the gate. A push to `main` runs
 #    every step. Each place that reads an output skips on the literal
 #    `false` alone, and `tools/ci/merge-gate-fixtures.sh` declares each
 #    place and refuses any other.
@@ -676,6 +677,13 @@ jobs:
         # suite that reads the corpus, the built site or a built engine is
         # not one of them.
         #
+        # The third output, `jetbrains`, decides the JDK step and the
+        # JetBrains suite step at the end of this job (#2714). It is `false`
+        # when a branch push or a pull request names no path under
+        # `integrations/jetbrains/`, `engine/crates/query/src/` or
+        # `engine/crates/api/src/`, and does not name this file. The header
+        # of the script says how the set was derived and what it accepts.
+        #
         # What this accepts: a change to `.githooks/`, `.claude/hooks/`, the
         # painter or `tools/site/` can merge with its own suite unrun, and the
         # push run on `main` is then the first run of it. A red `main` is
@@ -929,14 +937,16 @@ jobs:
         # that is late or has no event, and a required job whose name or
         # condition changed.
         #
-        # The suite also holds the path output, `tools`. Over scratch
+        # The suite also holds the path outputs, `tools` and `jetbrains`. Over scratch
         # repositories it holds that the gate reads the change from the
         # merge base with `origin/main`: a branch whose first commit changes
         # a tools path and whose head commit changes one document still runs
         # the script suites. In this file it holds that the `tools`
         # condition is on the declared script suites and on no other step,
-        # and that no step of the `engine` job reads the gate. It writes
-        # only under a temporary directory.
+        # and that no step of the `engine` job reads the gate. It holds that
+        # the JDK step and the JetBrains suite step carry the `jetbrains`
+        # condition, and it refuses a copy where a push to `main` can skip
+        # one of them. It writes only under a temporary directory.
         run: sh tools/ci/merge-gate-fixtures.sh
       - name: The verdict of this check is red for every result of a job but success
         # `tools/ci/verdict-wait.sh` is the one step of the `verdict` job,
@@ -1618,6 +1628,12 @@ jobs:
         # this is all the suite below needs: no Gradle, no JUnit and no
         # IntelliJ Platform. Pinned to one major version so the hosted and the
         # self-hosted runner run the same launcher.
+        #
+        # The download is 232 MB, and one that fails turns the required check
+        # red. So this step and the suite skip on a branch push and on a pull
+        # request that name no path of the JetBrains run set (#2714). A push
+        # to `main` runs both.
+        if: steps.merge_gate.outputs.jetbrains != 'false'
         uses: actions/setup-java@v4
         with:
           distribution: zulu
@@ -1634,6 +1650,9 @@ jobs:
         # cases replay recorded sessions. It writes only under a temporary
         # directory. `integrations-jetbrains.yml` compiles the glue classes
         # against the IntelliJ Platform, on a change to the plugin alone.
+        # The condition is the one of the JDK step above, so the suite never
+        # runs on the Java that a runner happens to have.
+        if: steps.merge_gate.outputs.jetbrains != 'false'
         env:
           HEADWATER_BIN: ${{ github.workspace }}/engine/target/release/headwater
         run: java integrations/jetbrains/test/RunTests.java
