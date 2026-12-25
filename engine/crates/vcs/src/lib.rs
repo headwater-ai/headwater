@@ -1399,7 +1399,8 @@ mod tests {
         let root = repo.at.join("apps/a [b]");
         repo.write("apps/a [b]/tracked.txt", "one\n");
         repo.write("apps/a [b]/loose.txt", "one\n");
-        repo.git(&["add", "apps/a [b]/tracked.txt"]);
+        repo.write("apps/a [b]/both.top", "one\n");
+        repo.git(&["add", "apps/a [b]/tracked.txt", "apps/a [b]/both.top"]);
         repo.write("apps/a [b]/sub/.gitignore", "/named.log\n!/kept.log\n");
         repo.write(".gitignore", "*.top\n");
         repo.write(".git/info/exclude", "*.clone\n");
@@ -1409,6 +1410,7 @@ mod tests {
             "sub/named.log",
             "sub/kept.log",
             "x.top",
+            "both.top",
             "x.clone",
         ];
         let standing = tracked::standing(&root, &paths).expect("git answers");
@@ -1425,6 +1427,7 @@ mod tests {
                 (false, sub),
                 (false, sub),
                 (false, Some(".gitignore")),
+                (true, Some(".gitignore")),
                 (false, None),
             ]
         );
@@ -1444,6 +1447,19 @@ mod tests {
         match tracked::standing(&repo.at, &["a"]) {
             Err(tracked::Unlisted::Refused(why)) => assert!(why.contains("config"), "{why}"),
             other => panic!("git refused, and the answer is {other:?}"),
+        }
+        // `ls-files` answers here and `check-ignore` alone refuses, with why.
+        #[cfg(unix)]
+        {
+            let repo = Repo::new("standing-link");
+            repo.write("real/a", "one\n");
+            std::os::unix::fs::symlink("real", repo.at.join("link")).expect("the link is made");
+            match tracked::standing(&repo.at, &["link/a"]) {
+                Err(tracked::Unlisted::Refused(why)) => {
+                    assert!(why.contains("symbolic link"), "{why}");
+                }
+                other => panic!("git refused, and the answer is {other:?}"),
+            }
         }
         let Some(base) = outside_base() else {
             return;

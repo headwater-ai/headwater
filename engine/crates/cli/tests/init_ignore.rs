@@ -372,10 +372,13 @@ fn the_step_appends_and_a_second_run_changes_no_byte() {
         tree.ok(&["init"]);
         let first = tree.read(IGNORE);
         assert!(first.starts_with(mine), "every byte is kept:\n{first}");
-        if !mine.is_empty() {
-            let rest = &first[mine.len()..];
-            assert!(rest.starts_with('\n'), "the last line stays a line: {rest}");
-        }
+        // The last line stays a line, and one blank line follows it.
+        let between = match mine {
+            "" => "# Written",
+            text if text.ends_with('\n') => "\n# Written",
+            _ => "\n\n# Written",
+        };
+        assert!(first[mine.len()..].starts_with(between), "{first}");
         assert_eq!(tree.lines().last().map(String::as_str), Some(LOG_LINE));
 
         // A file that cannot be opened for writing holds the second run to
@@ -451,6 +454,7 @@ fn outside_a_repository_the_file_is_written_and_read_by_hand() {
             false,
         ),
         ("hand-glob", ".gitignore", "!*.jsonl\n", false),
+        ("hand-spaces", IGNORE, "/capture-cost.jsonl  \n", false),
         ("hand-comment", IGNORE, "#/capture-cost.jsonl\n", true),
         ("hand-other", ".gitignore", "/capture-cost.jsonl\n", true),
         ("hand-positive-glob", ".gitignore", "*.log\n", true),
@@ -458,8 +462,8 @@ fn outside_a_repository_the_file_is_written_and_read_by_hand() {
         let tree = Tree::at(&base, label, "");
         tree.write(at, line);
         tree.ok(&["init"]);
-        let written =
-            tree.has_ignore_file() && tree.lines().last().map(String::as_str) == Some(LOG_LINE);
+        // The comment tells a line of the step from the person's own.
+        let written = tree.has_ignore_file() && tree.read(IGNORE).contains("# Written by");
         assert_eq!(written, owed, "`{}` in {at}", line.trim_end());
     }
 }

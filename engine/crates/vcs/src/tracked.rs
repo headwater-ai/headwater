@@ -148,9 +148,8 @@ pub fn standing(root: &Path, paths: &[&str]) -> Result<Vec<Standing>, Unlisted> 
     // One newline ends the answer, and a directory name can hold another.
     let prefix = prefix.strip_suffix('\n').unwrap_or(&prefix);
 
-    // Both answers name a path from `root`. A pathspec with no magic is read
-    // as the name it is.
-    let mut listing = vec!["--literal-pathspecs", "ls-files", "-z", "--"];
+    // This answer and the next both name a path from `root`.
+    let mut listing = vec!["ls-files", "-z", "--"];
     listing.extend(paths);
     let listed = crate::split_nul(&answer(&listing, b"", 0)?);
 
