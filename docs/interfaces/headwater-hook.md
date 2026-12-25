@@ -131,14 +131,15 @@ The entry then prints one line on standard output and exits 0. It does not call 
 
 `<line>` names `lib.local.sh`, the hook that did not run, and what to do. It holds no path and no text of the file. No object holds a `permissionDecision` or a `decision` member. The entry has not read the payload, so `write` prints the same object before and after an edit.
 
-**What the file prints while it loads reaches nobody.** The entry and the verb drop its standard output and its standard error, whether it loads or not. The diagnostic of the shell is on that stream too. To read it, run `sh` on the file.
+**What the file prints while it loads reaches nobody.** The entry and the verb drop its standard output and its standard error, whether it loads or not. The diagnostic of the shell is on that stream too. To read it, run `sh` on the file. File descriptor 6 is in use while the file loads, so a file that keeps a descriptor open uses another number.
 
-Four files are not in this rule:
+Five cases are not in this rule:
 
 - A file that ends with status 0 is silent. An `exit 0` on its top level turns each hook off, and it can be deliberate.
 - A file whose last command fails, or that ends on `return 1`, loads. The status of the file alone is not a failure.
 - A file that sets an `EXIT` trap of its own and then fails replaces the trap that prints the line. The entry then ends with the status that this trap leaves.
-- `bash` outside its POSIX mode goes on after a syntax error or a missing file, unless the file set `-e` first. An entry in that shell also goes on. The verb that it calls runs `sh`, which prints the line. With no engine, the entry gives [the output with no engine](#the-output-with-no-engine).
+- `bash` 3.2 ends with status 0 after a syntax error or a missing file under `set -e`. No hook can tell that end from an `exit 0`, so the entry is silent there, and it stops nothing.
+- `bash` outside its POSIX mode goes on after a syntax error or a missing file, when the file did not set `-e` first. An entry in that shell also goes on. The verb that it calls runs `sh`, which prints the line. With no engine, the entry gives [the output with no engine](#the-output-with-no-engine).
 
 ### The entry
 

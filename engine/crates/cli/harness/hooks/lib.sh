@@ -636,8 +636,38 @@ $_anchor
     return 0
 }
 
+# What the hook says when `lib.local.sh` ends the shell while it loads, such
+# as a command that fails under `set -e` or a syntax error (#2605). The status
+# of the shell is then 1 or 2, and 2 blocks. So this trap prints one line and
+# exits 0. After the load it does nothing, and it stays set, because to clear
+# it would clear a trap of the file. The hook entry holds the same guard, and
+# a test holds the two outputs to one text.
+hw_not_loaded() {
+    set +eu
+    if [ -z "$hw_ok" ] && [ "$hw_s" != 0 ]; then
+        # A `bash` that met a syntax error under `set -e` still has standard
+        # output on /dev/null here, and the first one is descriptor 6.
+        (: >&6) && exec >&6
+        hw_m=${0##*/} hw_m=${hw_m%.sh}
+        hw_f='{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"%s"}}'
+        case $hw_m${COPILOT_CLI:+-copilot} in
+            review) hw_f='{"systemMessage":"%s"}' ;;
+            review-*) hw_f='{"type":"progress","message":"%s"}' ;;
+            *-copilot) hw_f='{"additionalContext":"%s"}' ;;
+            intent) hw_f=%s ;;
+        esac
+        printf "$hw_f\n" "Headwater: lib.local.sh beside these hooks did not load, so the $hw_m hook did not run. Correct that file or remove it."
+        exit 0
+    fi
+}
+
 # The extension of this repository, read last so that it can replace any
-# function above.
+# function above. What it prints while it loads reaches nobody, as in the hook
+# entry.
 if [ -r "$hw_hooks/lib.local.sh" ]; then
-    . "$hw_hooks/lib.local.sh"
+    hw_ok=
+    exec 6>&-
+    trap '{ hw_s=$?; hw_not_loaded; } 2>/dev/null' EXIT
+    . "$hw_hooks/lib.local.sh" 6>&1 >/dev/null 2>&1
+    hw_ok=1
 fi
