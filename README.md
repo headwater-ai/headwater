@@ -28,7 +28,7 @@ Headwater's premise: **make the structure of the corpus a machine-readable contr
 
 ## Install
 
-**One line installs the binary on Linux and macOS, on x86_64 and ARM.** [The script](https://headwater.tools/install.sh) downloads the release archive for your machine, checks it against the checksum published beside it, and unpacks the binary into `~/.local/bin`. It never asks for root. To read the script before you run it, open that link. [The install page](https://headwater.tools/install/) has the routes for Windows, apt and cargo, and for a build from source. The steps below do the same download by hand, so that you can check the archive yourself.
+**One line installs the binary on Linux and macOS, on x86_64 and ARM.** [The script](https://headwater.tools/install.sh) downloads the release archive for your machine and unpacks the binary into `~/.local/bin`. It checks the archive against the checksum published beside it when `sha256sum` or `shasum` is present. It never asks for root. To read the script before you run it, open that link. [The install page](https://headwater.tools/install/) has the routes for Windows, apt and cargo, and for a build from source. The steps below do the same download by hand, so that you can check the archive yourself.
 
 ```
 curl -fsSL https://headwater.tools/install.sh | sh
