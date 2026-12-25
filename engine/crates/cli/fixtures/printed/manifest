@@ -742,6 +742,13 @@ tree = next
 setup = headwater taxonomy publish --root . --from .next/acme-printed --out artifact
 run = taxonomy vendor --root . artifact --expect sha256:1111
 
+# The help page names the two variables that give a fetch its credential
+# (#2595). It is text, so a binary with no `fetch` feature prints the same page.
+[taxonomy-vendor-help]
+row = headwater taxonomy vendor
+outcome = pass
+run = taxonomy vendor --help
+
 [taxonomy-diff-to-next-major]
 row = headwater taxonomy diff
 outcome = pass

@@ -33,6 +33,8 @@ JSON writes a character outside the basic plane as two `\u` escapes, a high surr
 
 `count` prints how many elements the array or the object at that path holds. It is the read `field` cannot do. An empty array and an absent member both give a caller nothing back through `field`, and they are different facts about a message.
 
+`count` with no step counts the members of the root. It prints `0` for `{}` and for `[]`. It fails, as for any path, when the document does not parse or when the root is a scalar. The `write` moment of [`headwater hook`](headwater-hook.md#the-output-for-a-payload-that-the-verb-cannot-read) uses this read to learn whether it can read its payload. It reads the exit status alone, and never standard error.
+
 `quote` reads standard input whole and writes it back as one JSON string literal. A caller needs it to put a path or a report inside the object it writes to a harness. It reads text and not JSON, so it resolves no escape. The six characters `\ud83d` on standard input are an escaped backslash and five characters in the literal.
 
 The reader is the YAML loader of this engine, because JSON is a subset of the YAML 1.2 core schema that the loader implements. A `\u` escape of that loader names a code point, so it refuses a surrogate. `field` and `count` therefore put the character in the place of each surrogate pair before the loader reads the document. They do this only inside a double-quoted string, and they change no other escape. The writer is the one that every JSON this engine emits is written with.
