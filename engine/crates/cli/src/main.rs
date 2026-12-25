@@ -2390,6 +2390,10 @@ fn vendor(root: &Path, argument: Option<&str>, expect: Option<&str>) -> ExitCode
         return fail(&setup::no_location());
     };
     let source = source.as_str();
+    // An address with another scheme is never read as a path (#2701).
+    if let Some(refusal) = headwater_cli::vendor_argument::refusal(source) {
+        return fail(&refusal);
+    }
     let declared = consumer
         .as_ref()
         .and_then(|consumer| consumer.digest.clone());
