@@ -143,7 +143,7 @@ Five cases are not in this rule:
 
 ### The entry
 
-Each entry is one line of `sh` that a harness runs. The six entries that call a moment differ only in the moment and in the line that they print when no engine answers. A seventh entry, on `SessionStart`, calls no moment, and [the output with no engine](#the-output-with-no-engine) states it. An entry that calls a moment does these steps in order:
+Each entry is one line of `sh` that a harness runs. The six entries that call a moment differ in three things only. They are the moment, the line for no engine, and the output for an extension that does not load. A seventh entry, on `SessionStart`, calls no moment, and [the output with no engine](#the-output-with-no-engine) states it. An entry that calls a moment does these steps in order:
 
 1. It sets `hw_hooks` to the `.claude/hooks` directory of the project. An entry in `.github/hooks/headwater.json` sets it to the `.github/hooks` directory of the project. An entry of the plugin sets it to the `hooks` directory of the plugin. It sets `hw_root` to `HEADWATER_HOOK_ROOT`, or to the project when that variable has no value. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=the directory of the file that an adopter writes to extend the hooks -->
 2. It reads `lib.local.sh` in that directory, when the file is there. It then takes back `set -e`, which that file can set. The verb reads the file again, and there the option stays. When the file does not load, the entry stops there, and [its section](#the-output-when-the-extension-does-not-load) states what it prints.
@@ -154,6 +154,8 @@ Each entry is one line of `sh` that a harness runs. The six entries that call a 
 **An engine that is older than this verb stops nothing.** Release 0.16.1 and each earlier release answer `hook` with exit status 1. Under the Copilot CLI, a hook that fails before an edit denies the edit. So the entry never passes that status on. The moments that ask about a path call `headwater route --path` ([#2649](https://github.com/headwater-ai/headwater/issues/2649)). Release 0.18.0 and each earlier release refuse that option. The `hw_engine` of [the extension](#the-extension-of-a-repository) can find such an engine. Then the read and write moments say nothing about the path, and the review prints no advisory. Each moment still blocks what it blocked before.
 
 ### The output with no engine
+
+This section is about an extension that loads or is absent. For one that does not load, [its section](#the-output-when-the-extension-does-not-load) gives the output, with an engine and with none.
 
 The `write` and `review` entries say in one line that the engine did not run. The `intent`, `read` and `touch` entries print nothing, because they run on each prompt, each read or each edit. With no engine, the entry uses only commands that are built into `sh`, so an empty `PATH` causes no error.
 
