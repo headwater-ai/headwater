@@ -14,9 +14,9 @@ provenance:
 relations:
   governs:
     - to: tools/site/release-index.py
-      verified_revision: sha256:5a62c73bedec67c5aeb70d208e4f9a9f6289a219b04f821aaa00d3ea84ba1890
+      verified_revision: sha256:1e080d4976e05aa2ccf512abacf163aba2da86aa732078db354c1c50c2c3379b
     - to: tools/site/release-index-fixtures.sh
-      verified_revision: sha256:3c839f36ae2ffba30a1e801082a9dfc45ff29e643fea5928e693663f0f972a4a
+      verified_revision: sha256:1d04a3642da851764373855c22207b4981b3c75d1dd378a6530f0462ea313e93
   constrains:
     - HW-DR-0075
   traces_to:

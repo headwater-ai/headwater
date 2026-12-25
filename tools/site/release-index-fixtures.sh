@@ -295,6 +295,8 @@ elif scenario == "engine-version-unread":
     second[0]["tag_name"] = "v0.1.0.0"
 elif scenario == "package-version-unread":
     second[1]["tag_name"] = "taxonomy/headwater-standard/vnext"
+elif scenario == "tag-twice":
+    second.append(package("5.12.2"))
 elif scenario == "no-engine":
     first, second = [package("5.12.2"), draft, other], [package("5.6.1")]
 elif scenario == "no-package":
@@ -498,6 +500,7 @@ refuses location-not-https 'v0.18.0' 'no https location'
 refuses location-with-control 'v0.18.0' 'no https location'
 refuses engine-version-unread 'v0.1.0.0' 'not a version'
 refuses package-version-unread 'taxonomy/headwater-standard/vnext' 'not a version'
+refuses tag-twice 'taxonomy/headwater-standard/v5.12.2' 'twice'
 refuses no-engine 'no engine release' 'the list'
 refuses no-package 'no release of headwater/standard' 'the list'
 refuses empty 'the list of releases is empty' 'the list'

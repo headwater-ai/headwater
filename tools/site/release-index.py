@@ -56,6 +56,9 @@ WHAT IS SKIPPED, AND WHAT STOPS THE BUILD
   the live site, which is what `tools/site/fetch-apt.sh` does for `apt/`. A
   list with no engine release or no release of `headwater/standard`, an empty
   list, and a list that the API did not answer in full stop it the same way.
+  So does a list that states one tag twice: a release that somebody creates
+  or deletes between two pages moves the pages, and the same move can lose a
+  release, which nothing in the list shows.
 
   If a release that nobody can repair ever stops the deploy, the remedy is a
   named list of tags to skip in this file, each with its reason.
@@ -216,11 +219,14 @@ def fold(releases):
         raise Stop("the list of releases is not a list")
     if not releases:
         raise Stop("the list of releases is empty")
-    engine, package = [], []
+    engine, package, tags = [], [], set()
     for release in releases:
         tag = release.get("tag_name") if isinstance(release, dict) else None
         if not isinstance(tag, str):
             raise Stop("the list of releases holds an entry with no tag_name")
+        if tag in tags:
+            raise Stop("the list of releases states the tag %s twice" % tag)
+        tags.add(tag)
         if release.get("draft"):
             note("skips %s, a draft" % tag)
         elif tag.startswith(PACKAGE_TAG):
