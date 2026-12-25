@@ -205,3 +205,28 @@ fn a_strict_check_passes_only_on_the_build_that_the_corpus_asks_for() {
         }
     }
 }
+
+/// A load that is refused after the declaration read compares the label too.
+/// The engine that carries the label says nothing about it beside the refusal,
+/// and every other one reports it.
+#[test]
+fn a_later_refusal_of_the_load_reports_the_label_only_where_it_is_unmet() {
+    let root = Root::new("refused");
+    for asked in ["acme-r3", "acme-r4"] {
+        root.declare(&format!("engine_label: {asked}\n\nharvests: 3"));
+        let refused = root.check(&[]);
+        assert_eq!(refused.code, Some(1), "{asked}: {refused:?}");
+        assert!(
+            refused
+                .err
+                .contains("the pinned export declarations did not read"),
+            "{asked}: {refused:?}"
+        );
+        assert_eq!(
+            refused.err.contains("this corpus asks for engine"),
+            label().as_deref() != Some(asked),
+            "{asked}: {}",
+            refused.err
+        );
+    }
+}
