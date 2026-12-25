@@ -61,7 +61,8 @@ pub struct Asset {
 /// layer by digest. Assets declared as doctrine or templates move below a directory
 /// named for the assembly, so two flattened packages can live side by side.
 /// Every other declared member travels at the relative path the source names,
-/// unchanged, except the keys [`DROPPED`] names. [`members`] is the one
+/// unchanged, except the keys [`DROPPED`] names and a key that names
+/// `package.yml`, which the generated manifest answers. [`members`] is the one
 /// enumeration the generated manifest, the carried bytes and
 /// [`Flattened::dropped`] all come from, and its doc comment carries the arms.
 pub fn materialize(

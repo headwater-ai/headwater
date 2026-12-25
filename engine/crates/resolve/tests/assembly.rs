@@ -190,6 +190,61 @@ fn a_flattened_assembly_has_its_own_identity_and_the_same_declarations() {
     }
 }
 
+/// A `contents` key that names the source manifest is answered by the generated
+/// one, so no asset may travel to `package.yml` and replace it (#2732).
+///
+/// The last arm is a neighbor: a file with the same name in a subdirectory is
+/// not the manifest, and it travels as every other member does.
+#[test]
+fn a_contents_key_that_names_the_manifest_carries_no_asset_over_the_generated_one() {
+    for (case, named, declared, travels) in [
+        ("bare", "package.yml", "package.yml", false),
+        ("dotted", "./package.yml", "package.yml", false),
+        ("nested", "rules/package.yml", "rules/package.yml", true),
+    ] {
+        let scratch = Scratch::new(&format!("manifest-member-{case}"));
+        publisher(&scratch);
+        scratch.write(
+            ".headwater/packages/acme-fixture/package.yml",
+            &format!("{PACKAGE}  conformance: {named}\nconformance:\n  format: 1\n"),
+        );
+        scratch.write(
+            ".headwater/packages/acme-fixture/rules/package.yml",
+            "conformance:\n  format: 1\n",
+        );
+        let directory = scratch.package();
+        let manifest = package::manifest_at(&directory).expect("the manifest reads");
+        let recipe =
+            assembly::read(&scratch.0, &directory, &manifest, "starter").expect("the recipe reads");
+        let flattened = flatten::materialize(&scratch.0, &directory, &manifest, &recipe)
+            .expect("it materializes");
+
+        assert!(flattened.manifest.get("conformance").is_some(), "{case}");
+        assert_eq!(
+            flattened
+                .manifest
+                .get("contents")
+                .and_then(|value| value.value.as_map())
+                .and_then(|contents| contents.get("conformance"))
+                .and_then(|value| value.value.as_scalar())
+                .map(|value| value.text.as_str()),
+            Some(declared),
+            "{case}"
+        );
+        let carried: Vec<&str> = flattened
+            .assets
+            .iter()
+            .map(|asset| asset.path.as_str())
+            .filter(|path| path.ends_with("package.yml"))
+            .collect();
+        assert_eq!(
+            carried,
+            if travels { vec![declared] } else { vec![] },
+            "{case}"
+        );
+    }
+}
+
 #[test]
 fn equivalence_refuses_a_flattened_taxonomy_with_a_changed_declaration() {
     let scratch = Scratch::new("equivalence");
