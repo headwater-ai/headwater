@@ -1091,16 +1091,19 @@ impl Lock {
     ///
     /// A source reads unmoved where its recorded digest is either form of its
     /// bytes: [`headwater_hash::content_digest`], or the raw digest a lock
-    /// written before #2224 holds. That is the read-compatibly rule.
+    /// written before #2224 holds. That is the read-compatibly rule. An overlay
+    /// that is a block of the declaration is read as that block alone (#2731).
     pub fn moved(&self, root: &Path) -> Vec<String> {
         self.sources
             .iter()
-            .filter(|source| match std::fs::read(root.join(&source.path)) {
-                Ok(bytes) => {
-                    headwater_hash::content_digest(&bytes) != source.digest
-                        && headwater_hash::digest(&bytes) != source.digest
+            .filter(|source| {
+                match headwater_resolve::declared_overlay::source_bytes(root, &source.path) {
+                    Some(bytes) => {
+                        headwater_hash::content_digest(&bytes) != source.digest
+                            && headwater_hash::digest(&bytes) != source.digest
+                    }
+                    None => true,
                 }
-                Err(_) => true,
             })
             .map(|source| source.path.clone())
             .collect()

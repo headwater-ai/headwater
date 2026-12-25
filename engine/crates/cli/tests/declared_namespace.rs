@@ -27,10 +27,10 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const DECLARATION: &str = ".headwater/taxonomy.yml";
-const OVERLAY: &str = ".headwater/overlay.yml";
-const LOCK: &str = ".headwater/taxonomy.lock";
-const STANDARD: &str = ".headwater/packages/headwater-standard";
+pub(crate) const DECLARATION: &str = ".headwater/taxonomy.yml";
+pub(crate) const OVERLAY: &str = ".headwater/overlay.yml";
+pub(crate) const LOCK: &str = ".headwater/taxonomy.lock";
+pub(crate) const STANDARD: &str = ".headwater/packages/headwater-standard";
 
 fn repository() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -40,7 +40,7 @@ fn repository() -> PathBuf {
 }
 
 /// A scratch corpus that removes itself, named for the case that made it.
-struct Corpus(PathBuf);
+pub(crate) struct Corpus(pub(crate) PathBuf);
 
 impl Drop for Corpus {
     fn drop(&mut self) {
@@ -48,16 +48,16 @@ impl Drop for Corpus {
     }
 }
 
-struct Ran {
-    code: Option<i32>,
-    out: String,
-    err: String,
+pub(crate) struct Ran {
+    pub(crate) code: Option<i32>,
+    pub(crate) out: String,
+    pub(crate) err: String,
 }
 
 impl Ran {
     /// Both streams, each run of whitespace folded to one space, so a sentence
     /// reads as one wherever a report wrapped it.
-    fn flat(&self) -> String {
+    pub(crate) fn flat(&self) -> String {
         format!("{} {}", self.out, self.err)
             .split_whitespace()
             .collect::<Vec<_>>()
@@ -67,7 +67,7 @@ impl Ran {
 
 impl Corpus {
     /// An empty scratch directory.
-    fn scratch(label: &str) -> Corpus {
+    pub(crate) fn scratch(label: &str) -> Corpus {
         let at = std::env::temp_dir().join(format!(
             "headwater-cli-declared-namespace-{}-{label}",
             std::process::id()
@@ -82,7 +82,7 @@ impl Corpus {
     /// `declared` is the text after `namespace: ` in the `corpus:` block, and
     /// `overlay` is the text of the overlay file. With no overlay, the
     /// declaration has no `overlay:` line and the file is not there.
-    fn new(label: &str, declared: Option<&str>, overlay: Option<&str>) -> Corpus {
+    pub(crate) fn new(label: &str, declared: Option<&str>, overlay: Option<&str>) -> Corpus {
         let corpus = Corpus::scratch(label);
         copy(&repository().join(STANDARD), &corpus.0.join(STANDARD));
         corpus.write("docs/a.md", "# A page\n\nOne page of prose.\n");
@@ -113,17 +113,17 @@ impl Corpus {
         );
     }
 
-    fn write(&self, path: &str, text: &str) {
+    pub(crate) fn write(&self, path: &str, text: &str) {
         let to = self.0.join(path);
         std::fs::create_dir_all(to.parent().expect("it has a parent")).expect("the parent is made");
         std::fs::write(to, text).expect("the file writes");
     }
 
-    fn read(&self, path: &str) -> String {
+    pub(crate) fn read(&self, path: &str) -> String {
         std::fs::read_to_string(self.0.join(path)).expect("the file reads")
     }
 
-    fn run(&self, arguments: &[&str]) -> Ran {
+    pub(crate) fn run(&self, arguments: &[&str]) -> Ran {
         let output = Command::new(env!("CARGO_BIN_EXE_headwater"))
             .args(arguments)
             .arg("--root")
@@ -138,7 +138,7 @@ impl Corpus {
     }
 
     /// Run a command that has to exit 0.
-    fn passes(&self, arguments: &[&str]) -> Ran {
+    pub(crate) fn passes(&self, arguments: &[&str]) -> Ran {
         let ran = self.run(arguments);
         assert_eq!(
             ran.code,
@@ -491,7 +491,7 @@ fn a_changed_package_under_a_digest_of_a_wrong_shape_does_not_pass_the_strict_ch
 #[test]
 #[allow(clippy::too_many_lines)]
 fn a_setting_of_a_wrong_shape_is_refused_by_name() {
-    const OVERLAY_IS: &str = "`taxonomy.overlay` takes the path of one overlay file";
+    const OVERLAY_IS: &str = "`taxonomy.overlay` takes the path of one overlay file, as in `overlay: .headwater/overlay.yml`, or a mapping of overlay operations";
     const DIGEST_IS: &str = "`taxonomy.digest` takes one `sha256:` digest";
     const BUNDLES_ARE: &str = "`taxonomy.bundles` takes a list of bundle names";
     const EXCLUDE_IS: &str = "`corpus.exclude` takes a list of exclusions";
@@ -513,19 +513,13 @@ fn a_setting_of_a_wrong_shape_is_refused_by_name() {
             "overlay list",
             overlay("  overlay: [zq-value]\n"),
             OVERLAY_IS,
-            "is a list or a mapping",
+            "is a list",
         ),
         (
             "overlay empty list",
             overlay("  overlay: []\n"),
             OVERLAY_IS,
-            "is a list or a mapping",
-        ),
-        (
-            "overlay mapping",
-            overlay("  overlay:\n    namespace: zq-value\n"),
-            OVERLAY_IS,
-            "is a list or a mapping",
+            "is a list",
         ),
         (
             "digest list",

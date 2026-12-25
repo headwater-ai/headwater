@@ -128,6 +128,23 @@ fn resolve(root: &Root) {
     assert_eq!(resolved.code, Some(0), "the root resolves: {resolved:?}");
 }
 
+/// A control in an overlay that is a block of the declaration is the adopter's
+/// as well, so its finding never blames the package (#2731).
+#[test]
+fn a_control_in_a_block_of_the_declaration_keeps_the_text_of_an_overlay_control() {
+    let root = Root::new("mechanism-block");
+    add_overlay_control(&root.at, "CT-UP-2", "check:no.such.rule.either");
+    crate::overlay_block::into_a_block(&root.at);
+    resolve(&root);
+    let found = findings(&root);
+    let control = on(&found, "CT-UP-2");
+    assert_eq!(control.remediation, OVERLAY_REMEDIATION);
+    assert!(
+        !control.message.contains("headwater/standard"),
+        "{control:?}"
+    );
+}
+
 /// The decisive case. A package control names the package, this engine's
 /// version and the package's range, and its remediation puts a later engine
 /// before any edit. An overlay control keeps today's remediation exactly.

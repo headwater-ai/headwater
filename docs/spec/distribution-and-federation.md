@@ -196,9 +196,28 @@ x-acme:
   owner: platform-team
 ```
 
-**`corpus.namespace` states the namespace of this corpus.** Every identifier scheme that states none of its own takes it. A top-level `namespace` key in the overlay states the same fact ([the taxonomy model](taxonomy-model.md#the-immutable-core)). With `corpus.namespace`, a repository that changes nothing in its package needs no overlay file and no `overlay` line. Where both files state a namespace, the two values must be equal, with their case. The resolver refuses two that differ, and it names both values and both files. `headwater taxonomy resolve` records the declared value in the lock, so an edit of it with no resolve is a stale lock. An engine before the release that added this key ignores it. The `resolve` of that engine refuses a corpus that states its namespace here alone, and its `check` reads the lock and passes. A corpus that depends on the key states an `engine` range that begins at that release ([HW-DR-0185](../decisions/0185-the-consumer-declaration-states-the-corpus-namespace-and-an-x-key-belongs-to-the-adopter.md)).
+**`corpus.namespace` states the namespace of this corpus.** Every identifier scheme that states none of its own takes it. A top-level `namespace` key in the overlay states the same fact ([the taxonomy model](taxonomy-model.md#the-immutable-core)). With `corpus.namespace`, a repository that changes nothing in its package needs no overlay file and no `overlay` line. Where both state a namespace, the two values must be equal, with their case. The resolver refuses two that differ, and it names both values and the place of each. `headwater taxonomy resolve` records the declared value in the lock, so an edit of it with no resolve is a stale lock. An engine before the release that added this key ignores it. The `resolve` of that engine refuses a corpus that states its namespace here alone, and its `check` reads the lock and passes. A corpus that depends on the key states an `engine` range that begins at that release ([HW-DR-0185](../decisions/0185-the-consumer-declaration-states-the-corpus-namespace-and-an-x-key-belongs-to-the-adopter.md)).
 
-**A setting that is written in another shape is refused.** `taxonomy.overlay` takes the path of one file, and `taxonomy.digest` takes one `sha256:` digest. A list or a mapping under either key is refused, so the operations of an overlay go in the file and not in the declaration. `taxonomy.bundles` takes a list, and each item is one bundle name. `corpus.exclude` takes a list of exclusions. An empty list under either of these two takes nothing, as an absent key does. Either of the two with no value after the colon is refused. The message names the key and does not repeat the value. `headwater taxonomy validate`, `headwater taxonomy resolve` and `headwater check` exit 1, and `resolve` writes no lock. An engine before the release that added this refusal reads each such value as absent. Where the digest is a list, `headwater check --strict` of that engine passes over a changed package.
+**The `overlay` key takes the path of a file, or the operations themselves.** A repository that changes little can keep its overlay in the declaration, and it then has no second file:
+
+```yaml
+taxonomy:
+  package: acme/headwater-taxonomy
+  version: 3.2.0
+  overlay:
+    add:
+      kinds.runbook: {purpose: procedure}
+    override:
+      shelves.decisions.path: docs/adr/**
+
+engine: ">=0.19 <0.20"
+```
+
+The block holds what the file holds at its top level: `add`, `override`, `remove`, `add_to`, `remove_from`, `namespace` and the label keys. It resolves to the same taxonomy. A message about an operation names `.headwater/taxonomy.yml` and the line of the operation. The two forms are two values of one key, so a declaration holds one of them and the two never combine. A second `overlay` key is refused, and so is a `path` key in the block. The lock lists the block as a source under `.headwater/taxonomy.yml`, and its digest is over the block alone. So an edit in the block with no resolve is a stale lock. An edit beside the block does not move that digest, and an exclusion or an `x-` key can change with no resolve. A comment or a change of layout in the block is not an edit. `headwater taxonomy migrate --apply` rewrites an address in the block as it does in a file.
+
+Engine 0.19.0 is the first release that reads the block. An engine before it drops the block with no message, and its `resolve` writes a lock with none of the operations. Its `check` reports a lock that a later engine wrote as stale. A corpus that uses the block states an `engine` range that begins at 0.19, as the example does ([HW-DR-0193](../decisions/0193-an-adopter-writes-its-overlay-as-a-block-of-the-declaration-and-the-lock-holds-a-digest-of-the-block-alone.md)).
+
+**A setting that is written in another shape is refused.** `taxonomy.overlay` takes a path or a mapping, and a list under it is refused. `taxonomy.digest` takes one `sha256:` digest, and a list or a mapping under it is refused. `taxonomy.bundles` takes a list, and each item is one bundle name. `corpus.exclude` takes a list of exclusions. An empty list under either of these two takes nothing, as an absent key does. Either of the two with no value after the colon is refused. The message names the key and does not repeat the value. `headwater taxonomy validate`, `headwater taxonomy resolve` and `headwater check` exit 1, and `resolve` writes no lock. An engine before the release that added this refusal reads each such value as absent. Where the digest is a list, `headwater check --strict` of that engine passes over a changed package.
 
 **A top-level key that starts with `x-` belongs to the adopter.** Your own tools can keep their settings there, beside the declaration they are about. The engine never reads the content of such a key, never warns about it and never refuses it. No later engine gives one a meaning. Three limits bound this promise:
 

@@ -133,6 +133,7 @@ mod new_reads_claims_on_refs;
 mod new_symmetric_far_half;
 mod new_withdraws_its_claim;
 mod observe;
+mod overlay_block;
 mod overlay_shelf_index;
 mod overrides_scope_fix;
 mod placeholder_unwritten;

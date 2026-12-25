@@ -1,0 +1,580 @@
+// SPDX-License-Identifier: Apache-2.0
+//! The operations of an adopter overlay, written as a block of
+//! `.headwater/taxonomy.yml` in place of a file of their own (#2731).
+//!
+//! # The two failures this file exists for
+//!
+//! The block has to mean what the file means, so the lock of the two forms
+//! holds one taxonomy. And the block has to be held to the lock on its own. A
+//! digest over the whole declaration would make the lock stale on each edit of
+//! an exclusion or of an adopter's own key, which HW-DR-0185 refuses. A block
+//! that no digest covers would let `check --strict` pass over a taxonomy that
+//! nobody resolved. The first two cases are that pair.
+//!
+//! `migration.rs` holds `taxonomy migrate --apply` over a block.
+
+use crate::common::Root;
+use crate::declared_namespace::{Corpus, DECLARATION, LOCK, OVERLAY, STANDARD};
+use std::path::Path;
+
+/// All five operations. The last value is a block scalar, because the end of
+/// the last value is where a digest over the wrong bytes shows first.
+const OPERATIONS: &str = "\
+add:
+  # A specification has a number of its own here.
+  identifier_schemes.specification_id:
+    pattern: \"{namespace}-SP-{seq:04d}\"
+    allocation: reconcile-first
+  kinds.specification.identifier: {scheme: specification_id}
+remove: [relations.constrains]
+remove_from:
+  kinds.decision.sections.require: [Consequences]
+add_to:
+  kinds.decision.sections.require: [Alternatives]
+override:
+  shelves.decisions.path: \"docs/adr/**\"
+  kinds.decision.write_when: |
+    a choice between alternatives was made
+    and a later reader would question it
+";
+
+/// What each of [`OPERATIONS`] leaves in the lock, and what it takes out.
+const PRESENT: [&str; 5] = [
+    "{namespace}-SP-{seq:04d}",
+    "docs/adr/**",
+    "- Alternatives",
+    "a later reader would question it",
+    "conflicts_with:",
+];
+const ABSENT: [&str; 3] = ["constrains:", "docs/decisions/**", "- Consequences"];
+
+/// `operations` as the value of `overlay:`, each line four spaces in.
+fn block(operations: &str) -> String {
+    let mut out = "  overlay:\n".to_string();
+    for line in operations.lines() {
+        out.push_str(&match line {
+            "" => "\n".to_string(),
+            line => format!("    {line}\n"),
+        });
+    }
+    out
+}
+
+/// Move the overlay file of a copy of this repository into its declaration.
+pub(crate) fn into_a_block(at: &Path) {
+    let (file, declaration) = (at.join(OVERLAY), at.join(DECLARATION));
+    let operations = std::fs::read_to_string(&file).expect("the overlay reads");
+    let text = std::fs::read_to_string(&declaration).expect("the declaration reads");
+    assert_eq!(text.matches(&path()).count(), 1, "it names the overlay");
+    std::fs::write(&declaration, text.replacen(&path(), &block(&operations), 1))
+        .expect("the declaration writes");
+    std::fs::remove_file(&file).expect("the overlay goes");
+}
+
+fn path() -> String {
+    format!("  overlay: {OVERLAY}\n")
+}
+
+/// A corpus of one page over `headwater/standard`, whose declaration holds
+/// `overlay` with a sibling key after it, an exclusion and an adopter's key.
+fn corpus(label: &str, overlay: &str) -> Corpus {
+    let corpus = Corpus::new(&format!("block-{label}"), Some("ACME"), None);
+    let bare = corpus.read(DECLARATION);
+    let text = bare.replacen(
+        "corpus:\n",
+        &format!("{overlay}  location: https://acme.example/one.zip\ncorpus:\n"),
+        1,
+    );
+    assert_ne!(text, bare);
+    corpus.write(
+        DECLARATION,
+        &format!(
+            "{text}  exclude:\n    - {{path: docs/old/**, reason: An archive.}}\nx-acme:\n  \
+             owner: platform\n"
+        ),
+    );
+    corpus
+}
+
+/// One edit of the declaration, with `from` there exactly once.
+fn edit(corpus: &Corpus, from: &str, to: &str) {
+    let text = corpus.read(DECLARATION);
+    assert_eq!(text.matches(from).count(), 1, "`{from}` is there once");
+    corpus.write(DECLARATION, &text.replacen(from, to, 1));
+}
+
+/// The `taxonomy.lock.stale` errors of a strict run, as `(path, message)`.
+fn stale(corpus: &Corpus) -> Vec<(String, String)> {
+    let ran = corpus.run(&["check", "--strict", "--format", "json"]);
+    let report = headwater_yaml::load(&ran.out).expect("the report is JSON");
+    let findings = report
+        .value
+        .as_map()
+        .and_then(|map| map.get("findings"))
+        .and_then(|node| node.value.as_seq())
+        .expect("the report lists findings");
+    let field = |finding: &headwater_yaml::Mapping, key: &str| {
+        finding
+            .get(key)
+            .and_then(|node| node.value.as_scalar())
+            .map(|scalar| scalar.text.clone())
+            .unwrap_or_default()
+    };
+    let found: Vec<_> = findings
+        .iter()
+        .filter_map(|node| node.value.as_map())
+        .filter(|finding| field(finding, "rule") == "taxonomy.lock.stale")
+        .map(|finding| {
+            assert_eq!(field(finding, "severity"), "error");
+            (field(finding, "path"), field(finding, "message"))
+        })
+        .collect();
+    let code = i32::from(!found.is_empty());
+    assert_eq!(ran.code, Some(code), "{found:?} {}", ran.out);
+    found
+}
+
+/// The one stale-lock error of a strict run, which is on the declaration.
+fn one_stale(corpus: &Corpus, why: &str) -> String {
+    let found = stale(corpus);
+    assert_eq!(found.len(), 1, "{why}: {found:?}");
+    assert_eq!(found[0].0, DECLARATION, "{why}: {found:?}");
+    found[0].1.clone()
+}
+
+/// A lock with its last source, which is the overlay, replaced by one word, and
+/// the paths of all its sources.
+fn halves(lock: &str) -> (String, Vec<&str>) {
+    let paths: Vec<&str> = lock
+        .lines()
+        .filter_map(|line| line.strip_prefix("    - path: "))
+        .collect();
+    let entry = format!("    - path: {}\n      digest: ", paths.last().expect("one"));
+    let (before, rest) = lock.split_once(&entry).expect("the last source");
+    let (_, after) = rest.split_once('\n').expect("a digest is one line");
+    (format!("{before}OVERLAY\n{after}"), paths)
+}
+
+/// **The decisive case.** The two forms of one overlay give one taxonomy, byte
+/// for byte, and the operations took effect in both.
+#[test]
+fn a_block_and_a_file_of_the_same_operations_give_one_taxonomy() {
+    let file = corpus("same-file", &path());
+    file.write(OVERLAY, OPERATIONS);
+    file.passes(&["taxonomy", "resolve"]);
+    let block = corpus("same-block", &block(OPERATIONS));
+    assert!(!block.0.join(OVERLAY).exists());
+    block.passes(&["taxonomy", "resolve"]);
+
+    let (file, block) = (file.read(LOCK), block.read(LOCK));
+    let (from_file, file_sources) = halves(&file);
+    let (from_block, block_sources) = halves(&block);
+    assert_eq!(
+        from_file, from_block,
+        "the digest and the resolved taxonomy"
+    );
+    let package = format!("{STANDARD}/taxonomy.yml");
+    assert_eq!(file_sources, [package.as_str(), OVERLAY]);
+    assert_eq!(block_sources, [package.as_str(), DECLARATION]);
+    for present in PRESENT {
+        assert!(from_block.contains(present), "{present}");
+    }
+    for absent in ABSENT {
+        assert!(!from_block.contains(absent), "{absent}");
+    }
+}
+
+/// An edit in the block that nobody resolved is one error on the declaration,
+/// until `resolve` runs. An edit of the declaration outside it is silent.
+#[test]
+fn an_edit_in_the_block_is_a_stale_lock_and_an_edit_beside_it_is_not() {
+    let corpus = corpus("edits", &block(OPERATIONS));
+    corpus.passes(&["taxonomy", "resolve"]);
+    corpus.passes(&["check", "--strict"]);
+
+    for (from, to) in [
+        // The first value, one in the middle, and the last one of the block.
+        ("-SP-", "-SPEC-"),
+        ("docs/adr/**", "docs/ruled/**"),
+        ("would question it", "would doubt it"),
+    ] {
+        edit(&corpus, from, to);
+        let message = one_stale(&corpus, from);
+        assert!(
+            message.contains("the `overlay` block of `.headwater/taxonomy.yml` hashes to"),
+            "{message}"
+        );
+        let checked = corpus.run(&["taxonomy", "resolve", "--check"]);
+        assert_eq!(checked.code, Some(1), "{}", checked.err);
+        assert!(
+            checked
+                .err
+                .contains("  .headwater/taxonomy.yml has changed since the lock was written"),
+            "{}",
+            checked.err
+        );
+        corpus.passes(&["taxonomy", "resolve"]);
+        assert!(stale(&corpus).is_empty(), "a resolve clears it: {from}");
+    }
+
+    let lock = corpus.read(LOCK);
+    for (from, to) in [
+        ("An archive.", "A closed archive."),
+        ("owner: platform", "owner: docs-team"),
+        (
+            "https://acme.example/one.zip",
+            "https://acme.example/two.zip",
+        ),
+        ("taxonomy:\n", "# A note of this team.\n\ntaxonomy:\n"),
+    ] {
+        edit(&corpus, from, to);
+        assert!(stale(&corpus).is_empty(), "{from}: {:?}", stale(&corpus));
+        corpus.passes(&["taxonomy", "resolve", "--check"]);
+        corpus.passes(&["taxonomy", "resolve"]);
+        assert_eq!(corpus.read(LOCK), lock, "the lock keeps its bytes: {from}");
+    }
+}
+
+/// The overlay of this repository, whole, in either form: its lock keeps its
+/// digest and its taxonomy.
+#[test]
+fn the_overlay_of_this_repository_gives_its_own_lock_as_a_block() {
+    let root = Root::new("block-own-overlay");
+    let lock = || std::fs::read_to_string(root.at.join(LOCK)).expect("the lock reads");
+    let before = lock();
+    into_a_block(&root.at);
+    let ran = root.run(&["taxonomy", "resolve"]);
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+    let after = lock();
+    let ((was, from), (now, to)) = (halves(&before), halves(&after));
+    assert!(was == now, "one digest and one taxonomy");
+    assert_eq!(from.last(), Some(&OVERLAY));
+    assert_eq!(to.last(), Some(&DECLARATION));
+    assert_eq!(from[..from.len() - 1], to[..to.len() - 1]);
+}
+
+/// A message about an operation names the declaration, and the line and the
+/// column of the operation in it: one that the meta-schema refuses, one that
+/// the merge refuses, and a key that is no operation.
+#[test]
+fn a_message_about_an_operation_names_the_declaration_and_its_line() {
+    for (label, operation, address, says) in [
+        (
+            "schema",
+            "add: {nosuch.x: 1}",
+            "add.nosuch.x",
+            "names nothing the meta-schema declares",
+        ),
+        (
+            "merge",
+            "remove: [facets.nosuch]",
+            "remove.facets.nosuch",
+            "is not declared, so there is nothing to remove",
+        ),
+        ("path", "path: x", "path", "is not an overlay operation"),
+    ] {
+        let corpus = corpus(
+            &format!("message-{label}"),
+            &block(&format!("# A note.\n{operation}\n")),
+        );
+        let text = corpus.read(DECLARATION);
+        let line = 1 + text
+            .lines()
+            .position(|line| line.trim() == operation)
+            .expect("the operation is there");
+        // Four spaces of indentation, then the key, or the item in its list.
+        let column = 5 + operation.find(['{', '[']).map_or(0, |at| at + 1);
+        for verb in ["validate", "resolve"] {
+            let ran = corpus.run(&["taxonomy", verb]);
+            assert_eq!(ran.code, Some(1), "{label}, {verb}: {}", ran.flat());
+            let named = format!("{DECLARATION} `{address}` ({line}:{column}): ");
+            assert!(
+                ran.err.contains(&named) && ran.err.contains(says),
+                "{label}, {verb} names {named}: {}",
+                ran.err
+            );
+        }
+        assert!(!corpus.0.join(LOCK).exists(), "{label}: no lock is written");
+    }
+}
+
+/// One key holds either form, so a declaration that states both is refused,
+/// and so is a declaration that names itself.
+#[test]
+fn a_block_beside_a_path_is_refused() {
+    let named_inside = "  overlay:\n    path: .headwater/overlay.yml\n    add: {}\n";
+    let itself = format!("  overlay: {DECLARATION}\n");
+    for (label, overlay, says) in [
+        (
+            "twice",
+            format!("{}{}", path(), block("add: {}")),
+            "overlay",
+        ),
+        (
+            "inside",
+            named_inside.to_string(),
+            "`path` is not an overlay operation; the operations are `add`",
+        ),
+        ("itself", itself, "`corpus` is not an overlay operation"),
+    ] {
+        let corpus = corpus(&format!("both-{label}"), &overlay);
+        corpus.write(OVERLAY, "add: {}\n");
+        let ran = corpus.run(&["taxonomy", "resolve"]);
+        assert_eq!(ran.code, Some(1), "{label}: {}", ran.flat());
+        assert!(ran.err.contains(DECLARATION), "{label}: {}", ran.err);
+        assert!(ran.err.contains(says), "{label}: {}", ran.err);
+        assert!(!corpus.0.join(LOCK).exists(), "{label}");
+    }
+}
+
+/// A block with no operation is an overlay with none, as a file of `{}` is.
+#[test]
+fn an_empty_block_resolves_as_an_empty_file_does() {
+    let file = corpus("empty-file", &path());
+    file.write(OVERLAY, "{}\n");
+    file.passes(&["taxonomy", "resolve"]);
+    let block = corpus("empty-block", "  overlay: {}\n");
+    block.passes(&["taxonomy", "resolve"]);
+    block.passes(&["check", "--strict"]);
+    assert_eq!(halves(&file.read(LOCK)).0, halves(&block.read(LOCK)).0);
+}
+
+/// The overlay moves between the two forms, or goes, with no resolve: each is
+/// an error on the declaration, and its text is true of the tree.
+#[test]
+fn a_block_that_appears_or_goes_is_a_stale_lock() {
+    let block_of = block(OPERATIONS);
+    let gone = "`.headwater/taxonomy.yml` holds no `overlay` block now, and \
+                `.headwater/taxonomy.lock` was resolved from one, at sha256:";
+
+    let corpus_of_block = corpus("goes", &block_of);
+    corpus_of_block.passes(&["taxonomy", "resolve"]);
+    let whole = corpus_of_block.read(DECLARATION);
+    edit(&corpus_of_block, &block_of, "");
+    let message = one_stale(&corpus_of_block, "the block is deleted");
+    assert!(message.contains(gone), "{message}");
+    let checked = corpus_of_block.run(&["taxonomy", "resolve", "--check"]);
+    assert_eq!(checked.code, Some(1), "{}", checked.err);
+
+    corpus_of_block.write(DECLARATION, &whole);
+    assert!(stale(&corpus_of_block).is_empty());
+    corpus_of_block.write(OVERLAY, OPERATIONS);
+    edit(&corpus_of_block, &block_of, &path());
+    let message = one_stale(&corpus_of_block, "a path replaces the block");
+    assert!(message.contains(gone), "{message}");
+
+    let selects = "it selects 2 source(s) now, in this order: \
+                   `.headwater/packages/headwater-standard/taxonomy.yml`, the `overlay` block of \
+                   `.headwater/taxonomy.yml`; and the lock was resolved from 2: \
+                   `.headwater/packages/headwater-standard/taxonomy.yml`, \
+                   `.headwater/overlay.yml`";
+    let corpus = corpus("comes", &path());
+    corpus.write(OVERLAY, OPERATIONS);
+    corpus.passes(&["taxonomy", "resolve"]);
+    edit(&corpus, &path(), &block_of);
+    let message = one_stale(&corpus, "a block replaces the path");
+    assert!(message.contains(selects), "{message}");
+
+    // The usual next step deletes the file, and the declaration keeps its
+    // finding beside the one on the file.
+    std::fs::remove_file(corpus.0.join(OVERLAY)).expect("the overlay goes");
+    let found = stale(&corpus);
+    let on: Vec<&str> = found.iter().map(|(path, _)| path.as_str()).collect();
+    assert_eq!(on, [OVERLAY, DECLARATION], "{found:?}");
+    assert!(found[1].1.contains(selects), "{found:?}");
+}
+
+/// Every source of the lock is there and the selection resolves to nothing, so
+/// no other finding says it, and the one on the declaration does.
+#[test]
+fn a_selection_that_does_not_resolve_beside_a_block_is_a_stale_lock() {
+    let corpus = corpus("unresolved", &block(OPERATIONS));
+    corpus.passes(&["taxonomy", "resolve"]);
+    edit(&corpus, "  overlay:\n", "  bundles: [absent]\n  overlay:\n");
+    let message = one_stale(&corpus, "a bundle that the package does not hold");
+    assert!(
+        message.contains("the sources it selects do not resolve: ") && message.contains("absent"),
+        "{message}"
+    );
+}
+
+/// The digest is over the operations and not over their spelling, so CRLF line
+/// ends, a comment and another place in the file are no edit.
+#[test]
+fn a_block_that_is_written_another_way_is_not_stale() {
+    let corpus = corpus("spelling", &block(OPERATIONS));
+    corpus.passes(&["taxonomy", "resolve"]);
+    let lock = corpus.read(LOCK);
+    let lf = corpus.read(DECLARATION);
+    let sibling = "  location: https://acme.example/one.zip\n";
+    let before = lf.replacen(sibling, "", 1);
+    let last = before.replacen("  overlay:\n", &format!("{sibling}  overlay:\n"), 1);
+    let trailing = lf.replacen(sibling, &format!("\n    # The end.\n\n{sibling}"), 1);
+    for (label, text) in [
+        ("CRLF", lf.replace('\n', "\r\n")),
+        ("the block last", last),
+        ("a comment after it", trailing),
+        ("another indentation", lf.replace("\n    ", "\n      ")),
+    ] {
+        assert_ne!(text, lf, "{label}");
+        corpus.write(DECLARATION, &text);
+        assert!(stale(&corpus).is_empty(), "{label}: {:?}", stale(&corpus));
+        corpus.passes(&["taxonomy", "resolve", "--check"]);
+        corpus.passes(&["taxonomy", "resolve"]);
+        assert_eq!(corpus.read(LOCK), lock, "{label}");
+    }
+}
+
+/// `taxonomy diff` and `headwater conformance` hold the same digest: an edit
+/// beside the block moves no source for either, and an edit in it does.
+#[test]
+fn diff_and_conformance_read_the_block_and_not_the_declaration() {
+    let corpus = corpus("readers", &block(OPERATIONS));
+    corpus.passes(&["taxonomy", "resolve"]);
+    let package = corpus.0.join(STANDARD);
+    let package = package.to_str().expect("utf-8");
+    let diff = |corpus: &Corpus| corpus.run(&["taxonomy", "diff", package]).flat();
+    let conformance = |corpus: &Corpus| corpus.run(&["conformance"]).flat();
+
+    edit(&corpus, "An archive.", "A closed archive.");
+    let text = diff(&corpus);
+    assert!(text.contains("resolved to the same text"), "{text}");
+    assert!(!text.contains("whose sources have moved"), "{text}");
+    let text = conformance(&corpus);
+    assert!(text.contains("lock.current met"), "{text}");
+
+    edit(&corpus, "docs/adr/**", "docs/ruled/**");
+    let text = diff(&corpus);
+    assert!(text.contains("moved .headwater/taxonomy.yml"), "{text}");
+    let text = conformance(&corpus);
+    assert!(
+        text.contains("lock.current gap") && text.contains("1 source moved"),
+        "{text}"
+    );
+
+    // An overlay file keeps what it had: CRLF line ends alone move no source.
+    let corpus = self::corpus("readers-file", &path());
+    corpus.write(OVERLAY, OPERATIONS);
+    corpus.passes(&["taxonomy", "resolve"]);
+    corpus.write(OVERLAY, &OPERATIONS.replace('\n', "\r\n"));
+    let text = diff(&corpus);
+    assert!(text.contains("resolved to the same text"), "{text}");
+    assert!(!text.contains("whose sources have moved"), "{text}");
+    let text = conformance(&corpus);
+    assert!(text.contains("lock.current met"), "{text}");
+}
+
+/// A gate compares the digest of a file, so the read set holds the declaration
+/// under the digest of its own bytes, once.
+#[test]
+fn the_read_set_holds_the_declaration_and_not_the_block() {
+    let corpus = corpus("read-set", &block(OPERATIONS));
+    corpus.passes(&["taxonomy", "resolve"]);
+    let at = corpus.0.join("clean.readset");
+    let at = at.to_str().expect("utf-8");
+    corpus.passes(&["check", "--strict", "--read-set", at]);
+    let recorded = corpus.read("clean.readset");
+    let lines: Vec<&str> = recorded
+        .lines()
+        .filter(|line| line.contains(DECLARATION))
+        .collect();
+    let digest = headwater_hash::digest(corpus.read(DECLARATION).as_bytes());
+    assert_eq!(lines, [format!("input {DECLARATION} {digest}")]);
+}
+
+/// The block holds what the file may hold, so it can state the namespace of
+/// the corpus. The setup steps then ask for none, and a second value in
+/// `corpus.namespace` is refused with a sentence that names one file.
+#[test]
+fn a_block_states_the_namespace_as_the_file_does() {
+    let corpus = Corpus::new("block-namespace", None, None);
+    let bare = corpus.read(DECLARATION);
+    let with = |namespace: &str| {
+        bare.replacen(
+            "corpus:\n",
+            &format!("  overlay:\n    namespace: ACME\n    add: {{}}\ncorpus:\n{namespace}"),
+            1,
+        )
+    };
+    let asks = "namespace: ACME";
+    let steps = corpus.run(&["check"]).flat();
+    assert!(steps.contains(asks), "with no namespace: {steps}");
+    corpus.write(DECLARATION, &with(""));
+    let steps = corpus.run(&["check"]).flat();
+    assert!(steps.contains("taxonomy resolve"), "{steps}");
+    assert!(!steps.contains(asks), "the block states it: {steps}");
+    corpus.passes(&["taxonomy", "resolve"]);
+    corpus.passes(&["check", "--strict"]);
+
+    corpus.write(DECLARATION, &with("  namespace: BETA\n"));
+    let ran = corpus.run(&["taxonomy", "resolve"]);
+    let text = ran.flat();
+    assert_eq!(ran.code, Some(1), "{text}");
+    assert!(
+        text.contains(
+            "states `ACME` in the `overlay` block, and `corpus.namespace` in \
+             `.headwater/taxonomy.yml` states `BETA`. One corpus has one namespace, so neither \
+             value wins."
+        ),
+        "{text}"
+    );
+}
+
+/// The verbs that edit the declaration for another key leave the block as it
+/// is: `vendor --expect` with a `version:` and a `digest:` nested in the
+/// block, `init --harness`, and an `init` that refuses.
+#[test]
+fn a_verb_that_edits_the_declaration_keeps_the_bytes_of_the_block() {
+    let nested = "  overlay:\n    override:\n      kinds.decision.write_when: |\n        \
+                  version: 0.0.0\n        digest: sha256:none\n        # digest: sha256:<the \
+                  digest the publisher printed>\n";
+    // Before the pin and after it, because the verb writes beside `version:`.
+    for (label, before) in [("before", true), ("after", false)] {
+        let corpus = Corpus::new(&format!("block-writers-{label}"), Some("ACME"), None);
+        let bare = corpus.read(DECLARATION);
+        let version = bare
+            .lines()
+            .find(|line| line.starts_with("  version: "))
+            .expect("the pin")
+            .to_string();
+        let placed = match before {
+            true => format!("{nested}  version: 0.0.0\n"),
+            false => format!("  version: 0.0.0\n{nested}"),
+        };
+        let text = bare.replacen(&format!("{version}\n"), &placed, 1);
+        corpus.write(DECLARATION, &text);
+
+        let artifact = corpus.0.join("artifact");
+        std::fs::rename(corpus.0.join(STANDARD), &artifact).expect("the artifact moves");
+        let release = corpus.read("artifact/release.yml");
+        let digest = release
+            .lines()
+            .find_map(|line| line.trim().strip_prefix("digest: "))
+            .expect("the release states its digest")
+            .to_string();
+        let artifact = artifact.to_str().expect("utf-8");
+        corpus.passes(&["taxonomy", "vendor", artifact, "--expect", &digest]);
+        assert_eq!(
+            corpus.read(DECLARATION),
+            text.replacen(
+                "\n  version: 0.0.0\n",
+                &format!("\n{version}\n  digest: {digest}\n"),
+                1
+            ),
+            "{label}"
+        );
+        corpus.passes(&["taxonomy", "resolve"]);
+        assert!(corpus.read(LOCK).contains("version: 0.0.0"), "{label}");
+
+        let pinned = corpus.read(DECLARATION);
+        let refused = corpus.run(&["init", "--package", "headwater/standard"]);
+        assert_ne!(refused.code, Some(0), "{}", refused.flat());
+        assert_eq!(corpus.read(DECLARATION), pinned, "{label}: init");
+        assert!(!corpus.0.join(OVERLAY).exists(), "{label}: init");
+
+        corpus.passes(&["init", "--harness", "--for", "codex"]);
+        let after = corpus.read(DECLARATION);
+        assert!(after.starts_with(&pinned) && after != pinned, "{after}");
+        assert!(stale(&corpus).is_empty(), "{label}: {:?}", stale(&corpus));
+    }
+}

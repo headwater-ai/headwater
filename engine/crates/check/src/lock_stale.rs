@@ -13,7 +13,9 @@
 //!
 //! This rule makes the cheap half of `taxonomy resolve --check` on every run,
 //! and takes no declaration from the sources. It hashes each source the lock
-//! records against the digest recorded for it, and it compares the package,
+//! records against the digest recorded for it. An overlay that is a block of
+//! `.headwater/taxonomy.yml` is a source under that path, and its digest is
+//! over the block alone (#2731). The rule also compares the package,
 //! the version and the source list that `.headwater/taxonomy.yml` selects now,
 //! in the order a resolve applies it (bundles in name order, each after every
 //! bundle its `requires` names, `headwater_resolve::order`), with the ones the
@@ -91,7 +93,11 @@ pub const SCOPE: Scope = Scope::taxonomy();
 ///
 /// 5: a `corpus.namespace` that is not the one the lock records from the
 /// declaration, in either direction, is a stale lock (#2579).
-pub const VERSION: u32 = 5;
+///
+/// 6: an overlay that is a block of the declaration is hashed on its own, and
+/// a selection that changed is reported beside a source file that is gone
+/// (#2731).
+pub const VERSION: u32 = 6;
 
 /// Empty: a front-matter schema has no instance to hold this against.
 pub const EXPORTABLE_AS: crate::scope::ExportTargets = &[];
@@ -165,12 +171,13 @@ impl Stale {
         recorded_namespace: Option<&str>,
     ) -> Option<Stale> {
         headwater_resolve::package::located(root, &consumer.package)?;
-        let declaration =
-            hashed(&root.join(CONSUMER)).map(|(computed, raw)| raw.unwrap_or(computed));
+        let declaration = std::fs::read(root.join(CONSUMER))
+            .ok()
+            .map(|bytes| headwater_hash::digest(&bytes));
         let sources: Vec<Source> = recorded
             .iter()
             .map(|(path, digest)| {
-                let (computed, raw) = match hashed(&root.join(path)) {
+                let (computed, raw) = match hashed(root, path) {
                     Some((computed, raw)) => (Some(computed), raw),
                     None => (None, None),
                 };
@@ -189,10 +196,13 @@ impl Stale {
             engine: None,
             ..consumer.clone()
         };
-        let selection = if sources.iter().any(|source| source.computed.is_none()) {
-            // A source that does not read is already one finding, and the
-            // resolver would read the same file again, so the selection waits
-            // for the next run.
+        let gone = |source: &Source| source.computed.is_none();
+        let selection = if sources
+            .iter()
+            .any(|source| gone(source) && source.path == CONSUMER)
+        {
+            // A block that is gone is already one finding on the declaration,
+            // and it says all that a second one would.
             None
         } else if consumer.package != package || consumer.version != version {
             Some(format!(
@@ -201,6 +211,10 @@ impl Stale {
             ))
         } else {
             match headwater_resolve::package::sources(root, consumer).and_then(applied) {
+                // A source that does not read is already one finding, and the
+                // resolver read the same file again, so the selection waits
+                // for the next run.
+                Err(_) if sources.iter().any(gone) => None,
                 Err(errors) => Some(format!(
                     "the sources it selects do not resolve: {}",
                     errors
@@ -283,21 +297,20 @@ impl Stale {
                 source.raw.as_deref().or(source.computed.as_deref()),
             ));
         }
+        // A gate compares digests of files. An overlay block has the path of the
+        // declaration, which was pushed first, so the stable sort and this
+        // dedup keep the digest of the file and drop the digest of the block.
         out.sort_by(|a, b| a.path.cmp(&b.path));
         out.dedup_by(|a, b| a.path == b.path);
         out
     }
 }
 
-/// The content digest of one file, where it is a regular file that reads, and
-/// its raw digest where that differs. A named pipe or a device is refused
-/// before it is opened, as the lock reader refuses one, so a run never waits
-/// on it (#1366).
-fn hashed(path: &Path) -> Option<(String, Option<String>)> {
-    if !std::fs::metadata(path).ok()?.is_file() {
-        return None;
-    }
-    std::fs::read(path).ok().map(|bytes| {
+/// The content digest of one source, where it reads, and its raw digest where
+/// that differs. An overlay block is hashed on its own
+/// ([`headwater_resolve::declared_overlay::source_bytes`]).
+fn hashed(root: &Path, path: &str) -> Option<(String, Option<String>)> {
+    headwater_resolve::declared_overlay::source_bytes(root, path).map(|bytes| {
         let computed = headwater_hash::content_digest(&bytes);
         let raw = headwater_hash::digest(&bytes);
         let raw = (raw != computed).then_some(raw);
@@ -321,12 +334,21 @@ fn applied(
         .collect())
 }
 
+/// A source as a message names it. The path of the declaration names its
+/// `overlay` block, because the declaration as a whole is no source.
+fn named(path: &str) -> String {
+    match path == CONSUMER {
+        true => format!("the `overlay` block of `{CONSUMER}`"),
+        false => format!("`{path}`"),
+    }
+}
+
 fn listed(paths: &[&str]) -> String {
     match paths.is_empty() {
         true => "none".to_string(),
         false => paths
             .iter()
-            .map(|path| format!("`{path}`"))
+            .map(|path| named(path))
             .collect::<Vec<_>>()
             .join(", "),
     }
@@ -364,9 +386,15 @@ pub fn findings(stale: Option<&Stale>) -> Vec<Finding> {
         }
         let what = match &source.computed {
             Some(computed) => format!(
-                "`{}` hashes to {computed}, and `.headwater/taxonomy.lock` was resolved from \
+                "{} hashes to {computed}, and `.headwater/taxonomy.lock` was resolved from \
                  bytes that hash to {}",
-                source.path, source.recorded
+                named(&source.path),
+                source.recorded
+            ),
+            None if source.path == CONSUMER => format!(
+                "`{CONSUMER}` holds no `overlay` block now, and `.headwater/taxonomy.lock` was \
+                 resolved from one, at {}",
+                source.recorded
             ),
             None => format!(
                 "`{}` is a source `.headwater/taxonomy.lock` was resolved from, at {}, and it \
@@ -490,6 +518,19 @@ mod tests {
             .iter()
             .any(|input| input.path == ".headwater/overlay.yml"
                 && input.digest.as_deref() == Some("sha256:raw")));
+    }
+
+    /// A gate compares digests of files, so the digest of an overlay block is no
+    /// input, and the declaration is one input under its own (#2731).
+    #[test]
+    fn an_overlay_block_is_no_input_beside_its_declaration() {
+        let block = source(CONSUMER, "sha256:block", Some("sha256:block"));
+        let inputs = stale(vec![block], None, false).inputs();
+        let read: Vec<_> = inputs
+            .iter()
+            .map(|input| (input.path.as_str(), input.digest.as_deref()))
+            .collect();
+        assert_eq!(read, [(CONSUMER, Some("sha256:decl"))]);
     }
 
     #[test]

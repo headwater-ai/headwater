@@ -73,6 +73,7 @@ pub mod assembly;
 pub mod confluence;
 pub mod containment;
 pub mod core;
+pub mod declared_overlay;
 pub mod delivered;
 pub mod descriptor;
 pub mod error;
