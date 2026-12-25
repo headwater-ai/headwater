@@ -43,7 +43,7 @@ It refuses to overwrite a file that lacks the generated-file marker. A stale pro
 - a refused transcript whose state holds the refusal
 - a marked file that no declaration writes and that no `delivered` entry names
 - a `delivered` entry that the tree does not bear out
-- an unmarked file at an output path, except the output `{dir}/AGENTS.md`, which yields to it
+- an unmarked file at an output path, or something there that the command cannot read, except the output `{dir}/AGENTS.md`, which yields to each
 - an output whose marker the census does not read
 
 The report lists each output that it did not write with the line `not written, because the run refused before it wrote this file`. A refused transcript whose state releases the refusal is not a refusal of the run, so the command writes its result and continues.
@@ -83,6 +83,8 @@ A `consumer_surface` declaration writes one page from the `surface` block of the
 ### The generated-file marker
 
 **The marker is the record of the previous run.** The command reads the bytes on disk rather than a manifest, because a manifest beside the file is a second statement of one fact ([principle 2](../spec/vision-and-scope.md#design-principles)). It writes a path that holds nothing. It overwrites a file that carries the marker. It refuses anything else and names the path, so a projection cannot silently destroy an authored document. The one exception is a `shelf_sections` that states `region`. It writes between two marker lines of an authored file, and never the whole file ([A region of an authored document](#a-region-of-an-authored-document)). The refusal also names the declaration that owns the path, by its kind and by its `output` as the taxonomy writes it. It says that you can change that `output` or move the authored file. [HW-DR-0135](../decisions/0135-a-refusal-of-init-check-or-generate-names-the-front-matter-the-directive-or-the-declaration-that-caused-it.md) gives the reason: a refusal names the declaration that caused it, because the author can act only on what the message names. The corpus descriptor has a path that the engine defines and that no declaration names, so its refusal tells you to move the authored file.
+
+**The command also refuses a whole-file output whose path holds something it cannot read.** That is a file that is not UTF-8, a directory, a file with no read permission, or a path below a regular file. The command read no marker there, so it does not know who wrote the content, and it leaves the content as it is. The line under the path gives the reason that the read failed. It names the declaration that owns the path, as the refusal of an unmarked file does. Move what is there, or change that `output`. `headwater generate --check` prints the same line and exits 1, and it does not report the path as not committed.
 
 **The census gives a marked file an outcome of its own, and judges nothing about it.** A shelf index lands on the shelf it indexes and has no front matter. Without its own outcome, each run would report the index as an untyped document of that shelf. The census row names what holds the file, as an excluded path names the rule that excluded it. No check reads a generated document, for two reasons. Its content is a function of the emitter, and an author cannot repair it in the file. `generate --check` holds it to the bytes its emitter produces now.
 
@@ -219,7 +221,7 @@ descriptor:
 
 Then add `.headwater/corpus.json` to `.gitignore`, and run `git rm --cached .headwater/corpus.json`. The command does not ask git about the file, so a copy that git still tracks goes stale and no gate fails on it. With no `descriptor` block, or with `committed: true`, the file is committed and compared like any other projection.
 
-**Without `--check`, the command writes the file, with the same bytes as without the statement.** An agent opens the file in the tree, so a work tree that needs it runs `headwater generate` once.
+**Without `--check`, the command writes the file, with the same bytes as without the statement.** An agent opens the file in the tree, so a work tree that needs it runs `headwater generate` once. When the path holds something that the command cannot read, the command refuses, as it does for every output.
 
 **With `--check`, the result depends on what is at the path:**
 

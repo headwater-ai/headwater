@@ -83,6 +83,7 @@ mod freshness;
 mod front_matter_missing;
 mod gate_expiries;
 mod gate_paths;
+mod generate_unreadable;
 mod generated_unclaimed;
 mod governed_paths;
 mod governed_pipe;

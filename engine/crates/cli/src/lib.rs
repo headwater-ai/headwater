@@ -91,6 +91,7 @@ pub mod split;
 pub mod strict_json;
 pub mod survey;
 pub mod taxonomy_graph;
+pub mod vendor_argument;
 
 /// What every output-target help says about a run that refuses.
 ///
@@ -1077,7 +1078,8 @@ pub enum Verb {
                     `.claude/agents/`, the hook entries in `.claude/settings.json` that call \
                     `headwater hook`, and the `headwater` MCP server in `.mcp.json`. Where \
                     the line `harness: <tool>` of `.headwater/taxonomy.yml` names one tool, only \
-                    the files that tool reads are written. A file \
+                    the files that tool reads are written, and `copilot-cli` gets the agent \
+                    and the hook entries under `.github/` and nothing under `.claude/`. A file \
                     the step did not write is refused and never overwritten, a JSON file gains \
                     each entry it lacks and keeps every entry of yours, and a second run writes \
                     nothing. It removes each hook script that an earlier release wrote and nobody \

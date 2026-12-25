@@ -2390,6 +2390,10 @@ fn vendor(root: &Path, argument: Option<&str>, expect: Option<&str>) -> ExitCode
         return fail(&setup::no_location());
     };
     let source = source.as_str();
+    // An address with another scheme is never read as a path (#2701).
+    if let Some(refusal) = headwater_cli::vendor_argument::refusal(source) {
+        return fail(&refusal);
+    }
     let declared = consumer
         .as_ref()
         .and_then(|consumer| consumer.digest.clone());
@@ -6892,6 +6896,7 @@ fn init_harness(
                 };
                 let (state, wrote) = match (absent, replaced) {
                     (true, _) => ("is absent", format!("wrote {path}")),
+                    (false, 0) if added == 0 => headwater_cli::harness::version_added(path),
                     (false, 0) => (
                         "lacks an entry of this release",
                         format!(
@@ -6929,12 +6934,7 @@ fn init_harness(
         .iter()
         .find(|planned| planned.path == settings)
         .map(|planned| Some(planned.bytes.as_bytes()))
-        .or_else(|| {
-            left.iter().find_map(|copy| match &copy.fate {
-                Fate::Without(_, rest) => Some(rest.as_deref().map(str::as_bytes)),
-                _ => None,
-            })
-        })
+        .or_else(|| headwater_cli::harness_selection::rest_of(&left, settings))
         .unwrap_or(before.as_deref());
     let retired = match headwater_cli::harness_retired::plan(root, before.as_deref(), after) {
         Ok(retired) => retired,
@@ -7029,8 +7029,7 @@ fn init_harness(
         }
         println!("removed {path}, a hook script of an earlier release");
     }
-    // The kept scripts, and then where the Copilot CLI reads the agent (#2692).
-    for line in retired.kept.iter().chain(&selection.reads()) {
+    for line in &retired.kept {
         println!("{line}");
     }
     let settled =
