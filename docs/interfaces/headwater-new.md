@@ -130,7 +130,7 @@ The command reads the system date when `--now` is absent. When `--drafted-by` is
 | The target document of a scaffold-created relation | Written with the far half of a required relation when the new document does not open at an initial state. Not written while the far half is owed, not written for a symmetric relation, and never written with a state. |
 | `.headwater/ids/<scheme>/<identifier>` | Written before the document, for a scheme that allocates `reconcile-first`. It holds the path of the document, and it is never written twice. This verb never modifies it. After a folder move, [`headwater check --fix`](headwater-check.md) re-points it to the new path of its document, which is the one exception that the owner ruled in HW-DR-0054. |
 | the claim-store paths of every local branch and every remote-tracking ref | Read, with no network, to raise the bound of a `reconcile-first` allocator. Outside a git work tree, or where git cannot read the refs, not read, and the report says so. |
-| `.headwater/capture-cost.jsonl` | Appended with one reading after the document write. |
+| `.headwater/capture-cost.jsonl` | Appended with one reading after the document write. Git ignores it in a new repository, and [`headwater init`](headwater-init.md#the-files-that-git-ignores) says how a repository commits it. |
 | `.headwater/overlay.yml` | Never read or written. A refusal for a kind with no identifier scheme names it as the file to edit. |
 
 ## See also

@@ -772,6 +772,16 @@ impl Tree {
 /// that each run it conflict there without it.
 const UNION: &str = ".headwater/capture-cost.jsonl merge=union\n";
 
+/// The statement that a repository commits the capture-cost store. `init`
+/// ignores the store in git by default (#2733), and a case that merges two
+/// versions of it measures nothing where neither branch commits one.
+fn commit_the_store(tree: &Tree) {
+    let ignore = tree.read(".headwater/.gitignore");
+    let stated = ignore.replace("\n/capture-cost.jsonl\n", "\n!/capture-cost.jsonl\n");
+    assert_ne!(ignore, stated, "`init` ignores the store:\n{ignore}");
+    tree.write(".headwater/.gitignore", &stated);
+}
+
 /// A specification needs an identifier before `headwater new` writes one, and
 /// the standard package declares none, so the adopted tree declares it.
 const SPEC_ID: &str = "  identifier_schemes.spec_id: {pattern: \"{namespace}-SPEC-{slug}\", namespace: ACME, allocation: minted-once}\n  kinds.specification.identifier: {scheme: spec_id}\n";
@@ -783,6 +793,7 @@ const SPEC_ID: &str = "  identifier_schemes.spec_id: {pattern: \"{namespace}-SPE
 /// initialized before #1263 that never followed the how-to.
 fn governed_tree(label: &str, projections: &str, union: bool) -> Tree {
     let tree = Tree::adopted(label);
+    commit_the_store(&tree);
     let overlay = tree.read(".headwater/overlay.yml");
     // Appended to the `add` block `Tree::adopted` left at the end of the file.
     // A comment above it quotes the namespace line too, so the block is found
@@ -1497,6 +1508,7 @@ const ADOPTION: &str = ".headwater/adoption.jsonl";
 #[test]
 fn two_branches_that_each_run_new_merge_the_capture_cost_store_without_a_conflict() {
     let tree = Tree::adopted("two-news");
+    commit_the_store(&tree);
     tree.headwater_ok(&["init", "--git"]);
     tree.git(&["add", "-A"]);
     tree.git(&["commit", "-q", "-m", "adopted"]);

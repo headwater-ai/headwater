@@ -73,9 +73,10 @@
 //!
 //! [`STORE`], which is under `.headwater/` and therefore outside the corpus
 //! root. No census row covers it, no language regime binds it, and no rule
-//! reads it — the same boundary a taxonomy source sits on. It is committed
-//! plain text, so every reader of the repository recomputes each aggregate from
-//! it. A capture-cost number that a reader cannot recompute is a number nobody
+//! reads it — the same boundary a taxonomy source sits on. It is plain
+//! text. `headwater init` makes git ignore it unless the repository chose to
+//! commit it (#2733), and where it is committed every reader of the repository
+//! recomputes each aggregate from it. A capture-cost number that a reader cannot recompute is a number nobody
 //! should cite.
 //!
 //! # What makes a reading hard to fake

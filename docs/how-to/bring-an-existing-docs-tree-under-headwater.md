@@ -58,7 +58,7 @@ Do these five things, in this order:
 4. Run `headwater taxonomy resolve`.
 5. Run `headwater infer`.
 
-`headwater init` writes `.headwater/taxonomy.yml` and `.headwater/overlay.yml`. It proposes a directory named `docs`, `doc` or `documentation` as the corpus root, and otherwise the directory with the most Markdown files. It prints the other directories that it found, with their counts. Then it prints the steps that are left, with their numbers.
+`headwater init` writes `.headwater/taxonomy.yml` and `.headwater/overlay.yml`. It also writes `.headwater/.gitignore`, which [keeps the files you do not commit](../interfaces/headwater-init.md#the-files-that-git-ignores) out of `git status`. It proposes a directory named `docs`, `doc` or `documentation` as the corpus root, and otherwise the directory with the most Markdown files. It prints the other directories that it found, with their counts. Then it prints the steps that are left, with their numbers.
 
 `headwater taxonomy vendor` installs the package and writes its digest into `.headwater/taxonomy.yml`. Look at the `version` line under `taxonomy:` in that file. If it still says `0.0.0`, write there the version that `vendor` printed. With no network, get the zip another way, unpack it outside the repository, and give `vendor` the directory in place of the address. `headwater taxonomy resolve` then writes `.headwater/taxonomy.lock`, and every other verb reads that lock.
 

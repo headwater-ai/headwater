@@ -110,6 +110,7 @@ mod init_harness_for;
 mod init_harness_plugin;
 mod init_harness_retired;
 mod init_hooks;
+mod init_ignore;
 mod interface_contract;
 mod interface_files;
 mod interface_options;
