@@ -744,6 +744,260 @@ fn a_conformance_block_in_the_manifest_is_read_only_where_the_contents_line_name
     }
 }
 
+/// The source of a package that is one file: the manifest holds the taxonomy
+/// and the conformance rules, and `extra` is more `contents` lines.
+///
+/// The engine floor is this engine, which is the highest that a publish of the
+/// form asks for (HW-DR-0194).
+fn one_file_source(root: &Root, version: &str, extra: &str) -> PathBuf {
+    let source = root.path().join(format!("source-{version}/acme-fixture"));
+    write(
+        &source.join("package.yml"),
+        &format!(
+            "# The package of the acme hub.\npackage: acme/fixture\nversion: {version}\nrequires_engine: \">={}\"\ncontents:\n  taxonomy: package.yml\n  conformance: package.yml\n{extra}{ONE_FILE_TAXONOMY}{}",
+            headwater_resolve::release::ENGINE,
+            rules_titled(MANIFEST_RULE)
+        )
+        .replace("{version}", version),
+    );
+    source
+}
+
+const ONE_FILE_TAXONOMY: &str = "taxonomy:\n  taxonomy: acme/fixture\n  version: {version}\n  purposes:\n    rationale: {intent: explain why a choice was made and what it forecloses}\n  kinds:\n    memo: {purpose: rationale}\n  shelves:\n    memos: {path: docs/memos/**, homogeneous: true, kind: memo}\n";
+
+/// Publish a one-file source, and give the directory and the digest it states.
+fn one_file_release(root: &Root, version: &str, extra: &str) -> (PathBuf, String) {
+    let source = one_file_source(root, version, extra);
+    let out = root.path().join(format!("release-{version}"));
+    let (code, _stdout, stderr) = publish_plain_from(root.path(), &source, &out);
+    assert_eq!(code, Some(0), "{stderr}");
+    let record = headwater_resolve::release::at(&out).expect("the published record reads");
+    (out, record.digest)
+}
+
+/// The installed manifest of `acme/fixture` in `consumer`.
+fn installed_manifest(consumer: &Path) -> PathBuf {
+    consumer.join(".headwater/packages/acme-fixture/package.yml")
+}
+
+/// A consumer that pins and installs the one-file release, resolves it, and
+/// passes `check --strict` and `conformance --level L0`.
+fn one_file_consumer(root: &Root, artifact: &Path, digest: &str) -> PathBuf {
+    let consumer = root.path().join("consumer");
+    write(
+        &consumer.join(".headwater/taxonomy.yml"),
+        &format!(
+            "taxonomy:\n  package: acme/fixture\n  version: 1.0.0\n  digest: {digest}\n  bundles: []\ncorpus:\n  root: docs\n"
+        ),
+    );
+    std::fs::create_dir_all(consumer.join("docs")).expect("the corpus root is made");
+    let (code, _stdout, stderr) = vendor_expecting(&consumer, artifact, digest);
+    assert_eq!(code, Some(0), "{stderr}");
+    let (code, _stdout, stderr) = consumer_run(&consumer, &["taxonomy", "resolve"]);
+    assert_eq!(code, Some(0), "{stderr}");
+    let (code, stdout, stderr) = consumer_run(&consumer, &["check", "--strict"]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    let (code, stdout, stderr) = consumer_run(&consumer, &["conformance", "--level", "L0"]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    assert!(stdout.contains(MANIFEST_RULE), "{stdout}");
+    consumer
+}
+
+/// The edits of the decisive case: a name, the text to find, and the text that
+/// replaces its last occurrence.
+fn one_byte_edits(text: &str) -> Vec<(&'static str, String)> {
+    let last = |needle: &str, with: &str| {
+        let at = text.rfind(needle).unwrap_or_else(|| panic!("{needle:?}"));
+        let mut edited = text.to_string();
+        edited.replace_range(at..at + needle.len(), with);
+        edited
+    };
+    // The first hexadecimal digit of the last digest under `after`.
+    let digit = |after: &str| {
+        let from = text.rfind(after).unwrap_or_else(|| panic!("{after:?}"));
+        let start = from + text[from..].find("sha256:").expect("a digest follows") + 7;
+        let mut edited = text.to_string();
+        let old = &text[start..=start];
+        edited.replace_range(start..=start, if old == "0" { "1" } else { "0" });
+        edited
+    };
+    vec![
+        ("a comment of the manifest", last("acme hub.", "acme hub!")),
+        ("the taxonomy", last("explain why", "explain whY")),
+        ("the conformance rules", last("Vendor the", "Vendor thE")),
+        ("the release digest", digit("\n  digest: ")),
+        ("a member digest", digit("\n      digest: ")),
+        (
+            "a space in the record",
+            last("  members:\n", "  members: \n"),
+        ),
+    ]
+}
+
+/// The decisive case of HW-DR-0194: a package that is one file, and one byte
+/// changed in each of its three blocks and in the lines of the manifest.
+///
+/// `vendor` refuses the changed file as an artifact. `check --strict` and
+/// `conformance` refuse it as an installed package. The record block is inside
+/// the file that states the digest, so three of the edits are in it.
+#[test]
+fn a_package_that_is_one_file_is_refused_when_one_byte_of_any_block_moves() {
+    let root = Root::scratch("one-file");
+    let (out, digest) = one_file_release(&root, "1.0.0", "");
+    assert_eq!(relative_files(&out), ["package.yml"]);
+
+    // The text of the source is there byte for byte, with the block under it.
+    let source = std::fs::read_to_string(root.path().join("source-1.0.0/acme-fixture/package.yml"))
+        .expect("the source reads");
+    let text = std::fs::read_to_string(out.join("package.yml")).expect("the artifact reads");
+    let block = text.strip_prefix(&source).expect("the source text is kept");
+    assert!(block.starts_with("release:\n  format: 2\n"), "{block}");
+
+    let consumer = one_file_consumer(&root, &out, &digest);
+    let installed = installed_manifest(&consumer);
+    assert_eq!(std::fs::read_to_string(&installed).expect("it reads"), text);
+    assert_eq!(
+        relative_files(installed.parent().expect("it has a parent")),
+        ["package.yml"]
+    );
+
+    for (what, edited) in one_byte_edits(&text) {
+        let fetched = root.path().join("fetched");
+        write(&fetched.join("package.yml"), &edited);
+        let adopter = root.path().join("adopter");
+        let (code, _stdout, stderr) = vendor_expecting(&adopter, &fetched, &digest);
+        assert_eq!(code, Some(1), "vendor took an edit of {what}: {stderr}");
+        assert!(!installed_manifest(&adopter).exists(), "{what}: {stderr}");
+
+        write(&installed, &edited);
+        let (code, stdout, stderr) = consumer_run(&consumer, &["check", "--strict"]);
+        assert_eq!(code, Some(1), "check passed an edit of {what}: {stderr}");
+        assert!(
+            stdout.contains("taxonomy.pin.diverged"),
+            "{what}: {stdout}{stderr}"
+        );
+        let (code, stdout, stderr) = consumer_run(&consumer, &["conformance", "--level", "L0"]);
+        assert_eq!(code, Some(1), "conformance passed an edit of {what}");
+        // The run ends before a rule is read out of a file nobody verified.
+        assert!(!stdout.contains(MANIFEST_RULE), "{what}: {stdout}{stderr}");
+        write(&installed, &text);
+    }
+
+    // A file beside the manifest that the record names no member for.
+    let beside = installed.with_file_name("extra.md");
+    write(&beside, "a note\n");
+    let (code, stdout, _stderr) = consumer_run(&consumer, &["check", "--strict"]);
+    assert_eq!(code, Some(1), "{stdout}");
+    assert!(stdout.contains("extra.md"), "{stdout}");
+    let (code, _stdout, stderr) = consumer_run(&consumer, &["conformance"]);
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(stderr.contains("extra.md"), "{stderr}");
+    std::fs::remove_file(&beside).expect("the note is removed");
+
+    let (code, stdout, stderr) = consumer_run(&consumer, &["check", "--strict"]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+}
+
+/// The payload of the major version that the next case moves to.
+const ONE_FILE_PAYLOAD: &str = "migration:\n  format: 1\n  from: \">=1 <2\"\n  to: \">=2 <3\"\n\nsteps:\n  - subject: kind\n    from: memo\n    to: note\n    because: the word names what the document is\n";
+
+/// `taxonomy diff`, `taxonomy migrate` and `publish --check` read the form.
+///
+/// The later version declares a migration payload, so its artifact is two
+/// files: a payload is a file of its own in this form too.
+#[test]
+fn diff_and_migrate_and_publish_check_read_a_package_that_is_one_file() {
+    let root = Root::scratch("one-file-verbs");
+    let (out, digest) = one_file_release(&root, "1.0.0", "");
+    let consumer = one_file_consumer(&root, &out, &digest);
+    write(
+        &consumer.join("docs/memos/one.md"),
+        "# One\n\nThe reason for the choice.\n",
+    );
+
+    let next = one_file_source(&root, "2.0.0", "  migrations: migrations\n");
+    let manifest = next.join("package.yml");
+    let text = std::fs::read_to_string(&manifest).expect("the source reads");
+    write(
+        &manifest,
+        &text
+            .replace("    memo: {purpose", "    note: {purpose")
+            .replace("kind: memo}", "kind: note}"),
+    );
+    write(&next.join("migrations/1-to-2.yml"), ONE_FILE_PAYLOAD);
+    let later = root.path().join("release-2");
+    let (code, _stdout, stderr) = publish_plain_from(root.path(), &next, &later);
+    assert_eq!(code, Some(0), "{stderr}");
+    let mut files = relative_files(&later);
+    files.sort();
+    assert_eq!(files, ["migrations/1-to-2.yml", "package.yml"]);
+    let later_text = later.to_str().expect("the path is UTF-8");
+
+    let (code, stdout, stderr) = consumer_run(
+        &consumer,
+        &["taxonomy", "diff", later_text, "--to", ">=2 <3"],
+    );
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    assert!(stdout.contains("docs/memos/one.md"), "{stdout}{stderr}");
+    let (code, stdout, stderr) = consumer_run(&consumer, &["taxonomy", "migrate", later_text]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    assert!(stdout.contains("memo"), "{stdout}{stderr}");
+
+    // An edited record is refused by both, with no pin to compare it with.
+    let edited = std::fs::read_to_string(later.join("package.yml"))
+        .expect("it reads")
+        .replace("  members:\n", "  members: \n");
+    write(&later.join("package.yml"), &edited);
+    for verb in ["diff", "migrate"] {
+        let (code, stdout, _stderr) = consumer_run(&consumer, &["taxonomy", verb, later_text]);
+        assert_ne!(code, Some(0), "{verb} read an edited record: {stdout}");
+    }
+
+    let source = root.path().join("source-1.0.0/acme-fixture");
+    let compare = |expected: i32| {
+        let (code, stdout, stderr) = consumer_run(
+            &consumer,
+            &[
+                "taxonomy",
+                "publish",
+                "--check",
+                "--from",
+                source.to_str().expect("the path is UTF-8"),
+            ],
+        );
+        assert_eq!(code, Some(expected), "{stdout}{stderr}");
+        format!("{stdout}{stderr}")
+    };
+    assert!(compare(0).contains(&digest));
+    let manifest = source.join("package.yml");
+    let text = std::fs::read_to_string(&manifest).expect("the source reads");
+    write(&manifest, &text.replace("acme hub.", "acme hub!"));
+    assert!(compare(1).contains("package.yml"));
+}
+
+/// A key that no taxonomy declares is refused inside the `taxonomy:` block, at
+/// its line of `package.yml`.
+#[test]
+fn an_unknown_key_in_the_taxonomy_block_is_refused_at_its_line_of_the_manifest() {
+    let root = Root::scratch("one-file-unknown-key");
+    let source = one_file_source(&root, "1.0.0", "");
+    let manifest = source.join("package.yml");
+    let text = std::fs::read_to_string(&manifest)
+        .expect("the source reads")
+        .replace("  kinds:\n", "  kindz: {}\n  kinds:\n");
+    write(&manifest, &text);
+    let line = 1 + text
+        .lines()
+        .position(|line| line == "  kindz: {}")
+        .expect("the key is there");
+    let out = root.path().join("release");
+    let (code, _stdout, stderr) = publish_plain_from(root.path(), &source, &out);
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(stderr.contains("kindz"), "{stderr}");
+    assert!(stderr.contains(&format!("package.yml:{line}:")), "{stderr}");
+    assert!(!out.exists(), "{stderr}");
+}
+
 /// A declared directory with no file in it is the case a correct stager still
 /// produces, and it is why the guard is general rather than a second key check.
 ///

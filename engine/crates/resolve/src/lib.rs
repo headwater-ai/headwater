@@ -82,6 +82,7 @@ pub mod flatten;
 pub mod merge;
 pub mod migration;
 pub mod namespace;
+pub mod one_file;
 pub mod operation;
 pub mod order;
 pub mod package;
