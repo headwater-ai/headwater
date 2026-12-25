@@ -370,13 +370,21 @@ readable() {
 # awk gets one line end after the file, because it does not say whether the
 # last record ended at a quote: a quote as the last byte then opens a string
 # with a line end in it. It gets each NUL as another control character, which is
-# text of JSON nowhere, because an awk can drop a NUL or stop at it.
+# text of JSON nowhere, because an awk can drop a NUL or stop at it. That text
+# is a file and not a pipe, because awk stops at the first refusal, and a writer
+# to a pipe that nobody reads says so on standard error where SIGPIPE is ignored,
+# as it is in a job of GitHub Actions.
+#
+# An object that states one member twice is refused, except where its name holds
+# a quote, or spells in two ways a control character or one outside ASCII. No
+# name that is read here holds any of these.
 index_engines() {
     if ! utf8 "$2"; then
         echo "refuse it is not JSON"
         return 0
     fi
-    { LC_ALL=C tr '\000' '\001' <"$2"; echo; } | HW_TARGET=$1 LC_ALL=C awk '
+    { LC_ALL=C tr '\000' '\001' <"$2"; echo; } >"$2.text"
+    HW_TARGET=$1 LC_ALL=C awk '
         function refuse(why) {
             refused = 1
             print "refuse " why
@@ -522,17 +530,19 @@ index_engines() {
             }
             for (i = 1; i <= entries; i++)
                 if (i in line) print line[i], substr(version[i], 2), same[line[i]], (i in digest ? digest[i] : "none")
-        }'
+        }' "$2.text"
 }
 
 # utf8 FILE: whether FILE is UTF-8, which JSON is. Each run of ASCII becomes a
 # line end and each other byte a letter for its place in the table of RFC 3629,
 # so grep reads letters, whatever the locale: `b`, `c` and `d` follow a first
-# byte, `2` to `8` are the first bytes, and `x` is in no character.
+# byte, `2` to `8` are the first bytes, and `x` is in no character. grep counts
+# the lines that are no text, and does not stop at the first, so no writer is
+# left with a closed pipe.
 utf8() {
-    ! LC_ALL=C tr -s '\000-\177' '\n' <"$1" |
+    [ "$(LC_ALL=C tr -s '\000-\177' '\n' <"$1" |
         LC_ALL=C tr '\200-\377' 'bbbbbbbbbbbbbbbbccccccccccccccccddddddddddddddddddddddddddddddddxx222222222222222222222222222222344444444444454467778xxxxxxxxxxx' |
-        grep -Eqv '^(2[bcd]|3d[bcd]|4[bcd][bcd]|5[bc][bcd]|6[cd][bcd][bcd]|7[bcd][bcd][bcd]|8b[bcd][bcd])*$'
+        grep -Ecv '^(2[bcd]|3d[bcd]|4[bcd][bcd]|5[bc][bcd]|6[cd][bcd][bcd]|7[bcd][bcd][bcd]|8b[bcd][bcd])*$')" = 0 ]
 }
 
 # Install the release with the highest version that the range admits and that
