@@ -139,7 +139,7 @@ Five cases are not in this rule:
 - A file whose last command fails, or that ends on `return 1`, loads. The status of the file alone is not a failure.
 - A file that sets an `EXIT` trap of its own and then fails replaces the trap that prints the line. The entry then ends with the status that this trap leaves.
 - `bash` 3.2 ends with status 0 after a syntax error or a missing file under `set -e`. No hook can tell that end from an `exit 0`, so the entry is silent there, and it stops nothing.
-- `bash` outside its POSIX mode goes on after a syntax error or a missing file, when the file did not set `-e` first. An entry in that shell also goes on. The verb that it calls runs `sh`, which prints the line. With no engine, the entry gives [the output with no engine](#the-output-with-no-engine).
+- `bash` outside its POSIX mode goes on after a syntax error or a missing file, when the file did not set `-e` first. In its POSIX mode, `bash` 3.2 does the same after a syntax error. An entry in that shell also goes on. The verb that it calls runs `sh`, which prints the line. With no engine, the entry gives [the output with no engine](#the-output-with-no-engine).
 
 ### The entry
 
