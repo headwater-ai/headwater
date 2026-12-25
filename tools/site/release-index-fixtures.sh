@@ -1,0 +1,626 @@
+#!/bin/sh
+# What holds that the site publishes a release index that carries each release
+# with the digest the release states, or publishes nothing (#1607).
+#
+# The index is `releases.json` at the root of https://headwater.tools/.
+# `tools/site/release-index.py` writes it from the list of releases, and
+# `tools/site/build-site.sh` then reads it with the built engine before
+# `wrangler` runs. `docs/interfaces/headwater-releases.md` states the format.
+#
+# THE TWO CASES THE ISSUE EXISTS FOR
+#
+#   They run through `tools/site/deploy-site.sh`, with `wrangler` stubbed, in
+#   the form of `tools/site/figures-fixtures.sh`. A local server answers the
+#   list of releases in two pages.
+#
+#   1. A whole list: two engine releases, two releases of `headwater/standard`,
+#      one draft and one release with a tag in neither namespace. The served
+#      tree holds `releases.json`, `wrangler` ran once, and `headwater
+#      releases` answers each version with the digest the list states. One
+#      release of each stream is on the second page, so a generator that reads
+#      one page fails here.
+#   2. A taxonomy release whose notes state no `release.digest`. The generator
+#      exits 1 and names the tag, the served tree holds no `releases.json`,
+#      and `wrangler` never ran.
+#
+# THE ROWS AFTER THEM
+#
+#   Each refusal of the fold and of the fetch, the two reads of the engine in
+#   `build-site.sh`, and the check that a release workflow runs against the
+#   live index (`release-index.py check`).
+#
+# What is real: `build-site.sh`, `deploy-site.sh`, `release-index.py`,
+# `check-site-figures.sh`, `check-site-asset-size.sh` and the engine. What is
+# a stub in the scratch tree: `npx`, `mkdocs`, `export-site-src.sh`,
+# `assemble-site.sh`, `refresh-figures.sh` and `fetch-apt.sh`, and each of
+# those has fixtures of its own.
+#
+# Needs `python3` and a built engine of either profile. It writes only under a
+# temporary directory, and its server listens on the loopback address alone.
+
+set -u
+
+root=$(cd "$(dirname "$0")/../.." && pwd)
+engine=
+for candidate in "$root/engine/target/release/headwater" "$root/engine/target/dev-release/headwater"; do
+    if [ -x "$candidate" ] && { [ -z "$engine" ] || [ "$candidate" -nt "$engine" ]; }; then
+        engine=$candidate
+    fi
+done
+if [ -z "$engine" ]; then
+    echo "release-index-fixtures.sh: no built engine under $root/engine/target" >&2
+    echo "  build it: cargo build --profile dev-release -p headwater-cli --manifest-path engine/Cargo.toml --locked" >&2
+    exit 1
+fi
+
+scratch=$(mktemp -d) || exit 1
+server_pid=
+cleanup() {
+    [ -z "$server_pid" ] || kill "$server_pid" 2>/dev/null
+    rm -rf "$scratch"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+tree="$scratch/tree"
+log="$scratch/wrangler.log"
+api="$scratch/api"
+live="$scratch/live"
+requests="$scratch/requests.log"
+mkdir -p "$tree/tools" "$tree/engine/target/dev-release" "$scratch/bin" "$scratch/py/mkdocs" "$api" "$live"
+cp -R "$root/tools/site" "$tree/tools/site"
+cp -p "$engine" "$tree/engine/target/dev-release/headwater"
+generator="$tree/tools/site/release-index.py"
+cp "$generator" "$scratch/release-index.real" 2>/dev/null || : > "$scratch/release-index.real"
+
+cat > "$scratch/bin/npx" <<STUB
+#!/bin/sh
+printf '%s\n' "\$*" >> "$log"
+STUB
+chmod +x "$scratch/bin/npx"
+: > "$scratch/py/mkdocs/__init__.py"
+printf 'print("the planted mkdocs: nothing rendered")\n' > "$scratch/py/mkdocs/__main__.py"
+printf '#!/bin/sh\necho "the planted export-site-src: nothing written"\n' > "$tree/tools/site/export-site-src.sh"
+printf '#!/bin/sh\necho "the planted refresh-figures: nothing measured"\n' > "$tree/tools/site/refresh-figures.sh"
+cat > "$tree/tools/site/assemble-site.sh" <<'STUB'
+#!/bin/sh
+set -eu
+rm -rf .headwater/site-deploy
+mkdir -p .headwater/site-deploy
+echo '<!doctype html><title>a planted page</title>' > .headwater/site-deploy/index.html
+STUB
+cat > "$tree/tools/site/fetch-apt.sh" <<'STUB'
+#!/bin/sh
+set -eu
+mkdir -p "$1/apt/dists/stable"
+echo "a planted Release" >"$1/apt/dists/stable/Release"
+echo "a planted InRelease" >"$1/apt/dists/stable/InRelease"
+STUB
+
+# The server. `/api/releases` answers page N from `api/page-N.json`, with a
+# `Link` header to the next page when one is planted, and only to a request
+# that carries the fixture's token. `api/page-N.hang` makes page N accept the
+# request and never answer. `/releases.json` answers `live/releases.json`.
+# Every request is one line of `requests.log`.
+cat > "$scratch/server.py" <<'PY'
+import http.server
+import os
+import sys
+import time
+import urllib.parse
+
+scratch = sys.argv[1]
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def answer(self, status, body, headers=()):
+        self.send_response(status)
+        for name, value in headers:
+            self.send_header(name, value)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        with open(os.path.join(scratch, "requests.log"), "a") as record:
+            record.write("%s %s\n" % (self.path, self.headers.get("Authorization") or "-"))
+        parts = urllib.parse.urlsplit(self.path)
+        if parts.path == "/releases.json":
+            if os.path.exists(os.path.join(scratch, "live", "hang")):
+                time.sleep(60)
+                return
+            path = os.path.join(scratch, "live", "releases.json")
+            if not os.path.exists(path):
+                self.answer(404, b"not found\n")
+                return
+            with open(path, "rb") as source:
+                self.answer(200, source.read())
+            return
+        if parts.path != "/api/releases":
+            self.answer(404, b"not found\n")
+            return
+        if self.headers.get("Authorization") != "Bearer fixture-token":
+            self.answer(401, b'{"message": "Bad credentials"}\n')
+            return
+        query = urllib.parse.parse_qs(parts.query)
+        page = int(query.get("page", ["1"])[0])
+        if os.path.exists(os.path.join(scratch, "api", "page-%d.hang" % page)):
+            time.sleep(60)
+            return
+        path = os.path.join(scratch, "api", "page-%d.json" % page)
+        if not os.path.exists(path):
+            self.answer(404, b'{"message": "Not Found"}\n')
+            return
+        headers = []
+        following = os.path.join(scratch, "api", "page-%d" % (page + 1))
+        if os.path.exists(following + ".json") or os.path.exists(following + ".hang"):
+            host = self.headers.get("Host")
+            headers.append(("Link", '<http://%s/api/releases?per_page=100&page=%d>; rel="next"' % (host, page + 1)))
+        with open(path, "rb") as source:
+            self.answer(200, source.read(), headers)
+
+
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+server.daemon_threads = True
+with open(os.path.join(scratch, "port.tmp"), "w") as port:
+    port.write(str(server.server_address[1]))
+os.replace(os.path.join(scratch, "port.tmp"), os.path.join(scratch, "port"))
+server.serve_forever()
+PY
+
+# The list of releases, in the shape `GET /repos/<owner>/<repo>/releases`
+# answers. `plant <scenario>` writes it as `api/page-1.json` and
+# `api/page-2.json`, and `all.json` beside them holds both pages joined, for
+# the rows that run the fold alone. Each digest is the SHA-256 of the name of
+# its asset, so every one is different and a row can state it.
+cat > "$scratch/plant.py" <<'PY'
+import hashlib
+import json
+import os
+import sys
+
+api, scenario = sys.argv[1], sys.argv[2]
+download = "https://github.com/headwater-ai/headwater/releases/download"
+
+
+def sha(text):
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def asset(tag, name):
+    return {
+        "name": name,
+        "state": "uploaded",
+        "browser_download_url": "%s/%s/%s" % (download, tag, name),
+        "digest": "sha256:" + sha(name),
+    }
+
+
+def engine(tag, targets, draft=False):
+    assets = []
+    for target in targets:
+        suffix = ".zip" if "windows" in target else ".tar.gz"
+        name = "headwater-%s-%s%s" % (tag, target, suffix)
+        assets.append(asset(tag, name))
+        assets.append(asset(tag, name + ".sha256"))
+    assets.append(asset(tag, "headwater_%s_amd64.deb" % tag[1:]))
+    for name in ("Packages", "Release", "InRelease", "Release.gpg"):
+        assets.append(asset(tag, name))
+    notes = "release.digest: sha256:%s\n\nThis value is the digest of the vendored package." % sha("vendored " + tag)
+    return {"tag_name": tag, "draft": draft, "prerelease": False, "body": notes, "assets": assets}
+
+
+def package(version):
+    tag = "taxonomy/headwater-standard/v" + version
+    notes = "release.digest: sha256:%s\n\nPass this value to `headwater taxonomy vendor`." % sha("release " + version)
+    return {
+        "tag_name": tag,
+        "draft": False,
+        "prerelease": False,
+        "body": notes,
+        "assets": [asset(tag, "headwater-standard-%s.zip" % version)],
+    }
+
+
+six = [
+    "x86_64-unknown-linux-gnu",
+    "x86_64-unknown-linux-musl",
+    "aarch64-apple-darwin",
+    "aarch64-unknown-linux-musl",
+    "x86_64-apple-darwin",
+    "x86_64-pc-windows-msvc",
+]
+draft = engine("v0.19.0", [], draft=True)
+other = {
+    "tag_name": "nightly-2026-12-01",
+    "draft": False,
+    "prerelease": True,
+    "body": "a nightly build",
+    "assets": [asset("nightly-2026-12-01", "headwater-nightly-2026-12-01-x86_64-unknown-linux-gnu.tar.gz")],
+}
+first = [engine("v0.18.0", six), package("5.12.2"), draft, other]
+second = [engine("v0.1.0", ["x86_64-unknown-linux-gnu"]), package("5.6.1")]
+
+if scenario == "whole":
+    pass
+elif scenario == "reordered":
+    first, second = list(reversed(second)), list(reversed(first))
+    for release in first + second:
+        release["assets"].reverse()
+elif scenario == "no-notes-digest":
+    second[1]["body"] = "Notes that state no digest.\n\nrelease.digest: sha256:%s" % sha("too late")
+elif scenario == "malformed-notes-digest":
+    second[1]["body"] = "release.digest: sha256:%s\n" % sha("release 5.6.1").upper()
+elif scenario == "no-notes":
+    second[1]["body"] = None
+elif scenario == "no-package-zip":
+    second[1]["assets"][0]["name"] = "headwater-standard-5.6.0.zip"
+elif scenario == "asset-no-digest":
+    del first[0]["assets"][4]["digest"]
+elif scenario == "asset-null-digest":
+    first[0]["assets"][4]["digest"] = None
+elif scenario == "asset-malformed-digest":
+    first[0]["assets"][4]["digest"] = "sha512:" + sha("x")
+elif scenario == "no-archive":
+    second[0]["assets"] = [a for a in second[0]["assets"] if not a["name"].endswith(".tar.gz")]
+elif scenario == "two-archives-one-target":
+    first[0]["assets"].append(asset("v0.18.0", "headwater-v0.18.0-x86_64-unknown-linux-gnu.zip"))
+elif scenario == "location-not-https":
+    first[0]["assets"][0]["browser_download_url"] = "http://github.com/headwater-ai/headwater/a.tar.gz"
+elif scenario == "location-with-control":
+    first[0]["assets"][0]["browser_download_url"] += "\u001b[2J"
+elif scenario == "engine-version-unread":
+    second[0]["tag_name"] = "v0.1.0.0"
+elif scenario == "package-version-unread":
+    second[1]["tag_name"] = "taxonomy/headwater-standard/vnext"
+elif scenario == "no-engine":
+    first, second = [package("5.12.2"), draft, other], [package("5.6.1")]
+elif scenario == "no-package":
+    first, second = [engine("v0.18.0", six), draft, other], [engine("v0.1.0", ["x86_64-unknown-linux-gnu"])]
+elif scenario == "empty":
+    first, second = [], None
+elif scenario == "not-a-list":
+    first, second = {"message": "API rate limit exceeded"}, None
+elif scenario == "second-page-silent":
+    second = "hang"
+else:
+    sys.exit("plant.py: no scenario " + scenario)
+
+for name in os.listdir(api):
+    os.remove(os.path.join(api, name))
+with open(os.path.join(api, "page-1.json"), "w") as out:
+    json.dump(first, out)
+if second == "hang":
+    open(os.path.join(api, "page-2.hang"), "w").close()
+elif second is not None:
+    with open(os.path.join(api, "page-2.json"), "w") as out:
+        json.dump(second, out)
+    with open(os.path.join(api, "all.json"), "w") as out:
+        json.dump(first + second, out)
+else:
+    with open(os.path.join(api, "all.json"), "w") as out:
+        json.dump(first, out)
+PY
+
+python3 "$scratch/server.py" "$scratch" &
+server_pid=$!
+waited=0
+while [ ! -f "$scratch/port" ]; do
+    waited=$((waited + 1))
+    if [ "$waited" -gt 100 ]; then
+        echo "release-index-fixtures.sh: the local server did not start" >&2
+        exit 1
+    fi
+    sleep 0.1
+done
+port=$(cat "$scratch/port")
+base="http://127.0.0.1:$port"
+
+pass=0
+fail=0
+judge() {
+    # judge <name> <expected-status> <actual-status> <needle> <haystack>
+    if [ "$2" = "$3" ] && { [ -z "$4" ] || printf '%s' "$5" | grep -qF -- "$4"; }; then
+        pass=$((pass + 1))
+        echo "ok   $1"
+    else
+        fail=$((fail + 1))
+        echo "FAIL $1 (expected $2, got $3; wanted '$4')"
+        printf '%s\n' "$5" | sed 's/^/     /'
+    fi
+}
+# lacks <name> <needle> <haystack> — the haystack must not hold the needle.
+lacks() {
+    if printf '%s' "$3" | grep -qF -- "$2"; then
+        fail=$((fail + 1))
+        echo "FAIL $1 (found '$2')"
+    else
+        pass=$((pass + 1))
+        echo "ok   $1"
+    fi
+}
+sha() {
+    printf '%s' "$1" | sha256sum | cut -d' ' -f1
+}
+plant() {
+    python3 "$scratch/plant.py" "$api" "$1" || exit 1
+}
+reset() {
+    rm -rf "$tree/.headwater/site-deploy"
+    : > "$log"
+    : > "$requests"
+}
+calls() {
+    wc -l < "$log" | tr -d ' '
+}
+asked() {
+    wc -l < "$requests" | tr -d ' '
+}
+deploy() {
+    (cd "$tree" && PATH="$scratch/bin:$PATH" PYTHONPATH="$scratch/py" GH_TOKEN=fixture-token \
+        HEADWATER_RELEASES_API="$base/api/releases" HEADWATER_RELEASES_DEADLINE="${deadline:-30}" \
+        sh tools/site/deploy-site.sh 2>&1)
+}
+generate() {
+    GH_TOKEN=fixture-token HEADWATER_RELEASES_API="$base/api/releases" \
+        HEADWATER_RELEASES_DEADLINE="${deadline:-30}" python3 "$generator" generate "$1" 2>&1
+}
+fold() {
+    python3 "$generator" fold "$api/all.json" "$1" 2>&1
+}
+served="$tree/.headwater/site-deploy/releases.json"
+
+# 1. The whole list. The deploy serves an index, and the engine answers each
+#    version with the digest the list states.
+plant whole
+reset
+out=$(deploy); status=$?
+judge 'a whole list: the deploy exits 0' 0 "$status" 'deploy-site.sh: done' "$out"
+judge 'and it calls wrangler once' 1 "$(calls)" '' ''
+[ -f "$served" ]; judge 'and the served tree holds releases.json' 0 $? '' ''
+judge 'and the generator read two pages' 2 "$(asked)" '' ''
+judge 'and each request carried the token' 2 "$(grep -c 'Bearer fixture-token$' "$requests")" '' ''
+judge 'and the draft is named as skipped' 0 0 'skips v0.19.0, a draft' "$out"
+judge 'and the tag in neither namespace is named as skipped' 0 0 'skips nightly-2026-12-01' "$out"
+answer=$("$engine" releases --index "$served" 2>&1); status=$?
+judge 'the engine reads the engine stream' 0 "$status" '"version": "0.18.0"' "$answer"
+judge 'and it answers the release of the second page' 0 0 '"version": "0.1.0"' "$answer"
+for target in x86_64-unknown-linux-gnu x86_64-unknown-linux-musl aarch64-apple-darwin aarch64-unknown-linux-musl x86_64-apple-darwin; do
+    judge "and v0.18.0 $target carries the digest of its asset" 0 0 \
+        "\"sha256\": \"$(sha "headwater-v0.18.0-$target.tar.gz")\"" "$answer"
+done
+judge 'and the zip of v0.18.0 carries the digest of its asset' 0 0 \
+    "\"sha256\": \"$(sha headwater-v0.18.0-x86_64-pc-windows-msvc.zip)\"" "$answer"
+judge 'and v0.1.0 carries the digest of its one asset' 0 0 \
+    "\"sha256\": \"$(sha headwater-v0.1.0-x86_64-unknown-linux-gnu.tar.gz)\"" "$answer"
+judge 'and a location is the download address of the asset' 0 0 \
+    '"location": "https://github.com/headwater-ai/headwater/releases/download/v0.1.0/headwater-v0.1.0-x86_64-unknown-linux-gnu.tar.gz"' "$answer"
+judge 'and the engine stream has seven targets' 7 "$(printf '%s\n' "$answer" | grep -c '"sha256"')" '' ''
+judge 'and two versions' 2 "$(printf '%s\n' "$answer" | grep -c '"version"')" '' ''
+answer=$("$engine" releases headwater/standard --index "$served" 2>&1); status=$?
+judge 'the engine reads the package stream' 0 "$status" '"version": "5.12.2"' "$answer"
+judge 'and it answers the release of the second page' 0 0 '"version": "5.6.1"' "$answer"
+judge 'and 5.12.2 carries the digest of its notes' 0 0 "\"digest\": \"sha256:$(sha 'release 5.12.2')\"" "$answer"
+judge 'and 5.6.1 carries the digest of its notes' 0 0 "\"digest\": \"sha256:$(sha 'release 5.6.1')\"" "$answer"
+judge 'and a location is the download address of the zip' 0 0 \
+    '"location": "https://github.com/headwater-ai/headwater/releases/download/taxonomy/headwater-standard/v5.6.1/headwater-standard-5.6.1.zip"' "$answer"
+judge 'and two versions' 2 "$(printf '%s\n' "$answer" | grep -c '"version"')" '' ''
+index=$(cat "$served" 2>/dev/null)
+lacks 'the digest in the notes of an engine release is not in the index' "$(sha 'vendored v0.18.0')" "$index"
+lacks 'a .sha256 asset is not a target' "$(sha headwater-v0.18.0-x86_64-unknown-linux-gnu.tar.gz.sha256)" "$index"
+lacks 'the Debian package is not a target' "$(sha headwater_0.18.0_amd64.deb)" "$index"
+lacks 'the draft is not in the index' '0.19.0' "$index"
+lacks 'the tag in neither namespace is not in the index' 'nightly' "$index"
+cp "$served" "$scratch/whole.json" 2>/dev/null
+
+# 2. A taxonomy release whose notes state no digest on their first line. It
+#    is on the second page. Nothing is served.
+plant no-notes-digest
+reset
+out=$(deploy); status=$?
+judge 'notes with no release.digest stop the deploy' 1 "$status" 'taxonomy/headwater-standard/v5.6.1' "$out"
+judge 'and the line says what is missing' 1 "$status" 'do not open with a release.digest' "$out"
+[ ! -e "$served" ]; judge 'and the served tree holds no releases.json' 0 $? '' ''
+judge 'and wrangler is never called' 0 "$(calls)" '' ''
+
+# 3. No token. The generator asks nothing, and never falls back to a call
+#    with no credential.
+plant whole
+reset
+out=$(cd "$tree" && PATH="$scratch/bin:$PATH" PYTHONPATH="$scratch/py" GH_TOKEN='' \
+    HEADWATER_RELEASES_API="$base/api/releases" sh tools/site/deploy-site.sh 2>&1); status=$?
+judge 'no GH_TOKEN stops the deploy' 1 "$status" 'GH_TOKEN' "$out"
+judge 'and no request was made' 0 "$(asked)" '' ''
+judge 'and wrangler is never called' 0 "$(calls)" '' ''
+reset
+out=$(GH_TOKEN=another-token HEADWATER_RELEASES_API="$base/api/releases" python3 "$generator" generate "$scratch/out.json" 2>&1); status=$?
+judge 'a token the server refuses stops the generator' 1 "$status" 'HTTP 401' "$out"
+[ ! -e "$scratch/out.json" ]; judge 'and it writes no file' 0 $? '' ''
+judge 'and it asked once, because 401 is final' 1 "$(asked)" '' ''
+
+# 4. The same list gives the same bytes, in whatever order the list comes.
+plant whole
+out=$(generate "$scratch/again.json"); status=$?
+judge 'the generator alone exits 0' 0 "$status" '' "$out"
+cmp -s "$scratch/whole.json" "$scratch/again.json"; judge 'the same list twice gives the same bytes' 0 $? '' ''
+plant reordered
+out=$(generate "$scratch/reordered.json"); status=$?
+cmp -s "$scratch/whole.json" "$scratch/reordered.json"; judge 'the list in another order gives the same bytes' 0 $? '' "$out"
+plant whole
+out=$(fold "$scratch/folded.json"); status=$?
+cmp -s "$scratch/whole.json" "$scratch/folded.json"; judge 'the fold of the joined pages gives the same bytes' 0 $? '' "$out"
+first_version=$(grep -m1 '"version"' "$scratch/whole.json")
+judge 'the highest engine version is written first' 0 0 '"0.18.0"' "$first_version"
+
+# 5. Each release that cannot give a whole entry stops the fold, by name, and
+#    no file is written. An index that existed before stays as it was.
+refuses() {
+    # refuses <scenario> <needle> <second needle>
+    plant "$1"
+    echo "the index of the build before" > "$scratch/kept.json"
+    out=$(fold "$scratch/kept.json"); status=$?
+    judge "$1 stops the fold" 1 "$status" "$2" "$out"
+    judge "$1: the line says what is missing" 1 "$status" "$3" "$out"
+    judge "$1: the file of the build before is not touched" 0 0 'the index of the build before' "$(cat "$scratch/kept.json")"
+}
+refuses no-notes-digest 'taxonomy/headwater-standard/v5.6.1' 'do not open with a release.digest'
+refuses malformed-notes-digest 'taxonomy/headwater-standard/v5.6.1' 'do not open with a release.digest'
+refuses no-notes 'taxonomy/headwater-standard/v5.6.1' 'do not open with a release.digest'
+refuses no-package-zip 'taxonomy/headwater-standard/v5.6.1' 'no asset headwater-standard-5.6.1.zip'
+refuses asset-no-digest 'v0.18.0' 'headwater-v0.18.0-aarch64-apple-darwin.tar.gz has no sha256 digest'
+refuses asset-null-digest 'v0.18.0' 'headwater-v0.18.0-aarch64-apple-darwin.tar.gz has no sha256 digest'
+refuses asset-malformed-digest 'v0.18.0' 'headwater-v0.18.0-aarch64-apple-darwin.tar.gz has no sha256 digest'
+refuses no-archive 'v0.1.0' 'has no archive'
+refuses two-archives-one-target 'v0.18.0' 'two archives for x86_64-unknown-linux-gnu'
+refuses location-not-https 'v0.18.0' 'no https location'
+refuses location-with-control 'v0.18.0' 'no https location'
+refuses engine-version-unread 'v0.1.0.0' 'not a version'
+refuses package-version-unread 'taxonomy/headwater-standard/vnext' 'not a version'
+refuses no-engine 'no engine release' 'the list'
+refuses no-package 'no release of headwater/standard' 'the list'
+refuses empty 'the list of releases is empty' 'the list'
+refuses not-a-list 'is not a list' 'the list'
+
+# 6. A list the server does not answer in full.
+plant second-page-silent
+reset
+start=$(date +%s)
+out=$(deadline=4 generate "$scratch/silent.json"); status=$?
+spent=$(( $(date +%s) - start ))
+judge 'a second page that never answers stops the generator' 1 "$status" 'the deadline passed' "$out"
+[ ! -e "$scratch/silent.json" ]; judge 'and it writes no file' 0 $? '' ''
+[ "$spent" -le 12 ]; judge "and it stops inside the deadline (it took ${spent}s of a 4s deadline)" 0 $? '' ''
+plant empty
+rm -f "$api/page-1.json"
+reset
+out=$(generate "$scratch/gone.json"); status=$?
+judge 'a list that answers 404 stops the generator' 1 "$status" 'HTTP 404' "$out"
+judge 'and 404 is asked once' 1 "$(asked)" '' ''
+reset
+out=$(GH_TOKEN=fixture-token HEADWATER_RELEASES_API="http://127.0.0.1:1/api/releases" HEADWATER_RELEASES_DEADLINE=30 \
+    python3 "$generator" generate "$scratch/refused.json" 2>&1); status=$?
+judge 'a server that refuses the connection stops the generator after four tries' 1 "$status" 'after 4 tries' "$out"
+
+# 7. The two reads of the engine in build-site.sh. A planted generator writes
+#    an index that the engine refuses in one stream, and a third one writes
+#    nothing and exits 0.
+bad_index() {
+    cat > "$generator" <<STUB
+import sys
+open(sys.argv[2], "w").write('''$1''')
+STUB
+}
+whole_engine='"engine": [{"version": "0.18.0", "targets": {"t": {"location": "https://example.org/a", "sha256": "'$(sha a)'"}}}]'
+whole_package='"packages": {"headwater/standard": [{"version": "5.6.1", "location": "https://example.org/b", "digest": "sha256:'$(sha b)'"}]}'
+bad_index "{\"format\": 1, \"engine\": [{\"version\": \"0.18.0\", \"targets\": {\"t\": {\"location\": \"https://example.org/a\"}}}], $whole_package}"
+reset
+out=$(deploy); status=$?
+judge 'an index whose engine stream the engine refuses stops the deploy' 1 "$status" 'sha256' "$out"
+judge 'and wrangler is never called' 0 "$(calls)" '' ''
+[ ! -e "$served" ]; judge 'and the refused index is not left in the served tree' 0 $? '' ''
+bad_index "{\"format\": 1, $whole_engine, \"packages\": {\"headwater/standard\": [{\"version\": \"5.6.1\", \"location\": \"https://example.org/b\"}]}}"
+reset
+out=$(deploy); status=$?
+judge 'an index whose package stream the engine refuses stops the deploy' 1 "$status" 'digest' "$out"
+judge 'and wrangler is never called' 0 "$(calls)" '' ''
+[ ! -e "$served" ]; judge 'and the refused index is not left in the served tree' 0 $? '' ''
+bad_index "{\"format\": 1, $whole_engine, $whole_package}"
+reset
+out=$(deploy); status=$?
+judge 'the same planted index, whole, deploys' 0 "$status" 'deploy-site.sh: done' "$out"
+printf 'print("the planted generator: nothing written")\n' > "$generator"
+reset
+out=$(deploy); status=$?
+judge 'a served tree with no releases.json stops the deploy' 1 "$status" 'has no releases.json' "$out"
+judge 'and wrangler is never called' 0 "$(calls)" '' ''
+cp "$scratch/release-index.real" "$generator"
+
+# 8. The check a release workflow runs against the live index.
+sums="$scratch/sums"
+mkdir -p "$sums"
+for target in x86_64-unknown-linux-gnu x86_64-unknown-linux-musl aarch64-apple-darwin aarch64-unknown-linux-musl x86_64-apple-darwin; do
+    name="headwater-v0.18.0-$target.tar.gz"
+    echo "$(sha "$name")  $name" > "$sums/$name.sha256"
+done
+name=headwater-v0.18.0-x86_64-pc-windows-msvc.zip
+echo "$(sha "$name")  $name" > "$sums/$name.sha256"
+echo "not a checksum of an archive" > "$sums/headwater_0.18.0_amd64.deb"
+check() {
+    python3 "$generator" check "$@" 2>&1
+}
+location="$base/releases.json"
+cp "$scratch/whole.json" "$live/releases.json"
+out=$(check "$location" engine 0.18.0 "$sums"); status=$?
+judge 'the live index carries the six digests this run built' 0 "$status" 'six' "$out"
+out=$(check "$location" package headwater/standard 5.12.2 "sha256:$(sha 'release 5.12.2')"); status=$?
+judge 'the live index carries the digest that publish printed' 0 "$status" '5.12.2' "$out"
+
+out=$(check --settle 2 "$location" engine 0.20.0 "$sums"); status=$?
+judge 'an engine version the index lacks fails the check' 1 "$status" 'no engine release 0.20.0' "$out"
+out=$(check --settle 2 "$location" package headwater/standard 5.13.0 "sha256:$(sha x)"); status=$?
+judge 'a package version the index lacks fails the check' 1 "$status" 'no release 5.13.0 of headwater/standard' "$out"
+out=$(check --settle 2 "$location" package headwater/other 5.12.2 "sha256:$(sha 'release 5.12.2')"); status=$?
+judge 'a package the index lacks fails the check' 1 "$status" 'no release 5.12.2 of headwater/other' "$out"
+out=$(check "$location" package headwater/standard 5.12.2 "sha256:$(sha 'another digest')"); status=$?
+judge 'a package digest that differs fails the check' 1 "$status" 'and this release states' "$out"
+
+name=headwater-v0.18.0-aarch64-apple-darwin.tar.gz
+echo "$(sha 'another archive')  $name" > "$sums/$name.sha256"
+out=$(check "$location" engine 0.18.0 "$sums"); status=$?
+judge 'one digest that differs fails the check' 1 "$status" 'aarch64-apple-darwin' "$out"
+judge 'and the line states both digests' 1 "$status" "$(sha 'another archive')" "$out"
+echo "$(sha "$name")  $name" > "$sums/$name.sha256"
+mv "$sums/$name.sha256" "$scratch/held.sha256"
+out=$(check "$location" engine 0.18.0 "$sums"); status=$?
+judge 'a target of the index that this run did not build fails the check' 1 "$status" 'aarch64-apple-darwin' "$out"
+mv "$scratch/held.sha256" "$sums/$name.sha256"
+name=headwater-v0.18.0-riscv64gc-unknown-linux-gnu.tar.gz
+echo "$(sha "$name")  $name" > "$sums/$name.sha256"
+out=$(check "$location" engine 0.18.0 "$sums"); status=$?
+judge 'an archive of this run that the index lacks fails the check' 1 "$status" 'riscv64gc-unknown-linux-gnu' "$out"
+rm "$sums/$name.sha256"
+mkdir -p "$scratch/nosums"
+out=$(check "$location" engine 0.18.0 "$scratch/nosums"); status=$?
+judge 'a directory with no checksum file fails the check' 1 "$status" 'holds no headwater-v0.18.0-' "$out"
+: > "$sums/headwater-v0.18.0-x86_64-apple-darwin.tar.gz.sha256"
+out=$(check "$location" engine 0.18.0 "$sums"); status=$?
+judge 'an empty checksum file fails the check' 1 "$status" 'states no SHA-256' "$out"
+name=headwater-v0.18.0-x86_64-apple-darwin.tar.gz
+echo "$(sha "$name")  $name" > "$sums/$name.sha256"
+
+rm "$live/releases.json"
+start=$(date +%s)
+out=$(check --settle 3 "$location" engine 0.18.0 "$sums"); status=$?
+spent=$(( $(date +%s) - start ))
+judge 'an index that never arrives fails the check' 1 "$status" 'HTTP 404' "$out"
+[ "$spent" -ge 3 ] && [ "$spent" -le 10 ]; judge "and the check waited as long as it was told and no longer (${spent}s of 3s)" 0 $? '' ''
+: > "$live/hang"
+start=$(date +%s)
+out=$(HEADWATER_RELEASES_MAX_TIME=2 check --settle 3 "$location" engine 0.18.0 "$sums"); status=$?
+spent=$(( $(date +%s) - start ))
+judge 'a location that never answers fails the check' 1 "$status" 'no engine release 0.18.0' "$out"
+[ "$spent" -le 10 ]; judge "and the check stops inside its bound (${spent}s)" 0 $? '' ''
+rm "$live/hang"
+(sleep 3; cp "$scratch/whole.json" "$live/releases.json.tmp"; mv "$live/releases.json.tmp" "$live/releases.json") &
+out=$(check --settle 30 "$location" engine 0.18.0 "$sums"); status=$?
+wait $!
+judge 'an index that arrives inside the wait passes the check' 0 "$status" 'six' "$out"
+python3 -c 'import sys; sys.stdout.write("{\"format\": 1, \"pad\": \"" + "x" * (9 * 1024 * 1024) + "\"}")' > "$live/releases.json"
+out=$(check "$location" engine 0.18.0 "$sums"); status=$?
+judge 'an index past the size bound fails the check' 1 "$status" 'more than' "$out"
+printf '{"format": 1, "engine": [], "engine": []}' > "$live/releases.json"
+out=$(check "$location" engine 0.18.0 "$sums"); status=$?
+judge 'an index that states a member twice fails the check' 1 "$status" 'engine' "$out"
+printf '{"format": 2, "engine": []}' > "$live/releases.json"
+out=$(check "$location" engine 0.18.0 "$sums"); status=$?
+judge 'an index of another format fails the check' 1 "$status" 'format' "$out"
+out=$(check "$location" engine); status=$?
+judge 'a check with too few arguments prints the usage' 2 "$status" 'usage' "$out"
+out=$(python3 "$generator" 2>&1); status=$?
+judge 'no mode prints the usage' 2 "$status" 'usage' "$out"
+
+echo
+echo "$pass passed, $fail failed"
+[ "$fail" -eq 0 ]

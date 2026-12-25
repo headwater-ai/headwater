@@ -12,6 +12,8 @@ provenance:
   activity: draft
   evidence_basis: evidenced
 relations:
+  governs:
+    - tools/site/release-index-fixtures.sh
   constrains:
     - HW-DR-0075
   traces_to:
