@@ -3,7 +3,7 @@ id: HW-OBL-0232
 status: current
 status_since: 2026-10-02
 summary: "The harness step writes hook entries that call `headwater hook`, and Claude Code and the Copilot CLI read them. It still writes no hook registration for Codex."
-last_verified: 2026-12-23
+last_verified: 2026-12-24
 title: "headwater init --harness ships no hook and no hook configuration for any harness"
 waiting_on: build
 provenance:
@@ -12,6 +12,7 @@ relations:
   traces_to:
     - HW-DR-0077
     - HW-IFACE-headwater-init
+    - HW-DR-0192
 ---
 
 # headwater init --harness ships no hook and no hook configuration for any harness
@@ -36,6 +37,8 @@ The owner ruled again on 2026-10-28 and 2026-10-29, in the body of epic [#1868](
 On 2026-12-16 an adopter measured that the Copilot CLI runs the Claude Code hook entries of `.claude/settings.json`. The GitHub hooks reference says that it reads them. Since [#2455](https://github.com/headwater-ai/headwater/issues/2455), the intent hook writes the form that the Copilot CLI reads, as the review hook already did. The step still writes no `.github/hooks/hooks.json` and no configuration for Codex.
 
 The owner ruled on 2026-12-17, on [#1648](https://github.com/headwater-ai/headwater/issues/1648), that the entries in `.claude/settings.json` are the Copilot configuration, because the Copilot CLI reads them. So no `.github/hooks/hooks.json` is owed. On 2026-12-23 the first slice of #1648 replaced the six scripts with [`headwater hook`](../interfaces/headwater-hook.md), and it amended both rulings that the list above gives. Only Codex is left.
+
+The owner ruled on 2026-12-24, on [#2692](https://github.com/headwater-ai/headwater/issues/2692), and [HW-DR-0192](../decisions/0192-a-repository-that-selects-the-copilot-cli-alone-gets-the-agent-and-the-hook-entries-at-the-paths-of-that-tool.md) records it. A repository that selects `copilot-cli` alone now gets the same entries in `.github/hooks/headwater.json`, and no file under `.claude/`. The sentence above stands: no `.github/hooks/hooks.json` is owed, and every other repository keeps the entries in `.claude/settings.json`. Codex is still the one harness with no configuration.
 
 ## Obligation
 

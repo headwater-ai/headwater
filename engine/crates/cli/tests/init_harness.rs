@@ -77,8 +77,12 @@ fn succeeded(output: &Output, what: &str) {
     );
 }
 
-/// The paths the contract's table under "The harness step" names: the last
-/// code span of each body row.
+/// The paths the contract's table under "The harness step" names for a
+/// repository that selects no tool: the last code span of each body row.
+///
+/// A row that `copilot-cli` alone holds is a path of that selection, and this
+/// file runs the step with no selection, so the row is not read here.
+/// `init_harness_for.rs` holds those two rows (#2692).
 fn the_paths_the_contract_names() -> BTreeSet<String> {
     let contract = std::fs::read_to_string(repository().join("docs/interfaces/headwater-init.md"))
         .expect("the contract reads");
@@ -93,6 +97,9 @@ fn the_paths_the_contract_names() -> BTreeSet<String> {
         .filter(|line| !line.starts_with("| File "))
         .filter_map(|line| {
             let cells: Vec<&str> = line.trim_matches('|').split('|').collect();
+            if spans(cells.get(1)?) == ["copilot-cli"] {
+                return None;
+            }
             // The first code span of the last cell. A cell may close with a
             // directive comment, which is not part of the path.
             spans(cells.last()?).first().map(|path| (*path).to_string())
