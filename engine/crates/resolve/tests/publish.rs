@@ -4541,6 +4541,7 @@ fn hand_editing_the_vendored_taxonomy_source_moves_the_digest_a_lock_would_hold(
         exclusions: Vec::new(),
         sites: Vec::new(),
         engine: None,
+        engine_label: None,
         descriptor_committed: true,
         delivered: Vec::new(),
     };
@@ -5017,6 +5018,7 @@ fn two_directories_declaring_one_name_are_caught_by_sources_too() {
         exclusions: Vec::new(),
         sites: Vec::new(),
         engine: None,
+        engine_label: None,
         descriptor_committed: true,
         delivered: Vec::new(),
     };

@@ -140,6 +140,36 @@ pub const BUILD_COMMIT: Option<&str> = option_env!("HEADWATER_BUILD_DESCRIBE");
 /// turns off the rerun on a changed file, and [`BUILD_COMMIT`] then goes stale.
 pub const BUILD_LABEL: Option<&str> = option_env!("HEADWATER_BUILD_LABEL");
 
+/// A build with a label outside the grammar fails here. The empty string is
+/// one, so a script whose variable expanded to nothing does not produce an
+/// engine without a label in silence.
+const _: () = assert!(
+    match BUILD_LABEL {
+        Some(label) => is_build_label(label),
+        None => true,
+    },
+    "HEADWATER_BUILD_LABEL is not a build label. A build label is 1 to 64 characters, and each \
+     one is an ASCII letter, a digit, `-` or `.`. Unset the variable to build an engine with no \
+     label"
+);
+
+/// Whether `text` is a build label: 1 to 64 characters, each an ASCII letter,
+/// a digit, `-` or `.`.
+///
+/// The build and the `engine_label` key of the consumer declaration both read
+/// this, so a corpus can state every label that a build can carry.
+pub const fn is_build_label(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    let mut at = 0;
+    while at < bytes.len() {
+        if !(bytes[at].is_ascii_alphanumeric() || bytes[at] == b'-' || bytes[at] == b'.') {
+            return false;
+        }
+        at += 1;
+    }
+    !bytes.is_empty() && bytes.len() <= 64
+}
+
 /// The shape of the JSON document `taxonomy publish --json` writes, which a
 /// consumer of that document pins rather than [`ENGINE`].
 ///
@@ -1135,6 +1165,17 @@ pub fn readable(range: &str) -> Result<(), String> {
     comparators(range).map(|_| ())
 }
 
+/// The first comparator of a range whose version carries build metadata, as
+/// the range writes it.
+///
+/// No comparison reads that text, so a range that states it names no build.
+/// Only the `engine` key of the consumer declaration is refused for it.
+pub fn names_a_build(range: &str) -> Option<&str> {
+    range.split_whitespace().find(|term| {
+        Comparator::read(term).is_ok_and(|comparator| comparator.bound.build().is_some())
+    })
+}
+
 /// Every comparator of a range, so a range with one that cannot be read is
 /// refused wherever it stands.
 fn comparators(range: &str) -> Result<Vec<Comparator>, String> {
@@ -1809,6 +1850,38 @@ mod tests {
             assert!(!describe.is_empty());
             assert_eq!(describe, describe.trim());
             assert!(!describe.chars().any(char::is_whitespace));
+        }
+    }
+
+    /// The grammar of a build label, at each of its edges. The build and the
+    /// `engine_label` key read this one function.
+    #[test]
+    fn a_build_label_is_letters_digits_hyphens_and_dots_and_at_most_64_of_them() {
+        for label in [
+            "a",
+            "Z",
+            "0",
+            "-",
+            ".",
+            "acme-r3",
+            "2026.12.26",
+            &"a".repeat(64),
+        ] {
+            assert!(is_build_label(label), "{label:?}");
+        }
+        for text in [
+            "",
+            " ",
+            "acme r3",
+            "acme_r3",
+            "acme+r3",
+            "acme/r3",
+            "acme:r3",
+            "r3\n",
+            "r\u{e9}",
+            &"a".repeat(65),
+        ] {
+            assert!(!is_build_label(text), "{text:?}");
         }
     }
 }

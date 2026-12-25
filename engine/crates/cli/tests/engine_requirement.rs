@@ -758,6 +758,49 @@ fn an_engine_outside_the_corpus_range_is_a_value_on_every_session_opened_in_one_
     }
 }
 
+/// The label the corpus asks for is a value on every session too, and it is
+/// read apart from the range. The comparison takes the label of the engine as
+/// an argument, so both sides of it are read here with one build.
+#[test]
+fn an_unmet_build_label_is_a_value_on_every_session_opened_in_one_process() {
+    let root = Root::new("engine-requirement-session-label");
+    set_label(&root.at, Some(another_label()));
+    for open in ["first", "second"] {
+        match opened(&root.at) {
+            Ok(session) => {
+                assert_eq!(session.build_label_unmet(), Some(another_label()), "{open}");
+                assert_eq!(session.engine_unmet(), None, "{open}");
+            }
+            Err(error) => panic!("the {open} open loads: {error}"),
+        }
+    }
+    match headwater_api::Session::open_front_matter(&root.at) {
+        Ok(session) => assert_eq!(session.build_label_unmet(), Some(another_label())),
+        Err(error) => panic!("the front matter loads: {error}"),
+    }
+
+    let read = || headwater_resolve::package::consumer(&root.at).expect("the declaration reads");
+    let asks = read();
+    let longer = format!("{}-2", another_label());
+    for (carried, unmet) in [
+        (Some(another_label()), None),
+        (Some("CASE-A"), Some(another_label())),
+        (Some(longer.as_str()), Some(another_label())),
+        (None, Some(another_label())),
+    ] {
+        assert_eq!(
+            headwater_api::build_label_unmet(&asks, carried),
+            unmet,
+            "{carried:?}"
+        );
+    }
+    set_label(&root.at, None);
+    let silent = read();
+    for carried in [None, Some("acme-r3")] {
+        assert_eq!(headwater_api::build_label_unmet(&silent, carried), None);
+    }
+}
+
 /// The in-process twin of `an_unreadable_corpus_range_is_refused`.
 #[test]
 fn an_unreadable_corpus_range_is_a_consumer_refusal_in_process() {
@@ -848,12 +891,14 @@ fn an_engine_value_that_is_not_one_range_is_a_consumer_refusal_in_process() {
 fn a_later_refusal_of_the_load_carries_the_unmet_range_and_a_missing_lock_carries_none() {
     let root = Root::new("engine-requirement-then-refused-in-process");
     set_engine(&root.at, Some(">=99"));
+    set_label(&root.at, Some(another_label()));
     let path = root.at.join(headwater_resolve::package::CONSUMER);
     let text = std::fs::read_to_string(&path).expect("the declaration reads");
     std::fs::write(&path, format!("{text}\nharvests: 3\n")).expect("the declaration writes");
     match opened(&root.at) {
         Err(error @ headwater_api::LoadError::Harvests { .. }) => {
             assert_eq!(error.engine_unmet(), Some(">=99"), "{error}");
+            assert_eq!(error.build_label_unmet(), Some(another_label()), "{error}");
         }
         Err(error) => panic!("a pinned-export refusal, not: {error}"),
         Ok(_) => panic!("a scalar `harvests` is refused"),
@@ -863,6 +908,7 @@ fn a_later_refusal_of_the_load_carries_the_unmet_range_and_a_missing_lock_carrie
     match opened(&root.at) {
         Err(error @ headwater_api::LoadError::Lock(_)) => {
             assert_eq!(error.engine_unmet(), None, "{error}");
+            assert_eq!(error.build_label_unmet(), None, "{error}");
         }
         Err(error) => panic!("a lock refusal, not: {error}"),
         Ok(_) => panic!("a corpus with no lock is refused"),
@@ -886,6 +932,7 @@ fn base_asking_for_another_engine(label: &str) -> Root {
     );
     let root = Root { at };
     set_engine(&root.at, Some(">=99"));
+    set_label(&root.at, Some(another_label()));
     root
 }
 
@@ -921,6 +968,11 @@ fn every_refusal_past_the_consumer_declaration_carries_the_unmet_range() {
             ("imports", Err(error @ headwater_api::LoadError::Imports { .. }))
             | ("ambiguous", Err(error @ headwater_api::LoadError::AmbiguousResolvers { .. })) => {
                 assert_eq!(error.engine_unmet(), Some(">=99"), "{case}: {error}");
+                assert_eq!(
+                    error.build_label_unmet(),
+                    Some(another_label()),
+                    "{case}: {error}"
+                );
             }
             (_, Err(error)) => panic!("{case}: another refusal: {error}"),
             (_, Ok(_)) => panic!("{case}: the load is refused"),
@@ -950,6 +1002,7 @@ fn every_refusal_past_the_consumer_declaration_carries_the_unmet_range() {
             },
         ) => {
             assert_eq!(error.engine_unmet(), Some(">=99"), "{error}");
+            assert_eq!(error.build_label_unmet(), Some(another_label()), "{error}");
         }
         Err(error) => panic!("a refusal of the taxonomy, not: {error}"),
         Ok(_) => panic!("a taxonomy that does not read is refused"),

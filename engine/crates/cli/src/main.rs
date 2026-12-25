@@ -74,6 +74,7 @@ use headwater_query::mcp::{serve as mcp_serve, Session as McpSession, Walk, Writ
 use headwater_query::Budget;
 use headwater_resolve::assembly::recipe_directory;
 use headwater_resolve::package::publish_recipe;
+use headwater_resolve::release::BUILD_LABEL;
 use headwater_resolve::{render_errors, selection};
 use headwater_sweep::governs::Asked as GovernsAsked;
 // The graph reads have a `Surface` of their own, and this one is the entry
@@ -264,6 +265,14 @@ fn entered() -> ExitCode {
     // after a verb as well as before one.
     if cli.version {
         println!("{}", headwater_resolve::release::ENGINE);
+        return ExitCode::SUCCESS;
+    }
+    // A second fact and never a part of the first (HW-DR-0195).
+    if cli.build_label {
+        match BUILD_LABEL {
+            Some(label) => println!("{label}"),
+            None => eprintln!("headwater: this engine was built with no build label"),
+        }
         return ExitCode::SUCCESS;
     }
 
@@ -1373,7 +1382,10 @@ fn resolve(root: &Path, check_only: bool) -> ExitCode {
     ) {
         eprint!("{block}");
     }
-    report_engine(headwater_api::engine_unmet(&repository.consumer));
+    report_engine(
+        headwater_api::engine_unmet(&repository.consumer),
+        headwater_api::build_label_unmet(&repository.consumer, BUILD_LABEL),
+    );
     let sources = match headwater_resolve::package::sources(root, &repository.consumer) {
         Ok(sources) => sources,
         Err(errors) => {
@@ -3469,35 +3481,10 @@ fn run_of(root: &Path, loaded: &Session, ctx: &Context) -> headwater_check::Run 
     loaded.check(root, &loaded.declared(), ctx, &mut Cache::disabled())
 }
 
-/// Say once, on standard error, that this engine is outside the range the
-/// corpus asks for (#1600).
-///
-/// Every verb that reads the corpus passes through here, and `mcp` and `lsp`
-/// load more than once in one process, so the line prints once per process:
-/// standard error is the operator's log there. The exit status is not this
-/// function's to decide. `check --strict` fails on it, and every other verb
-/// exits as it did.
-///
-/// The once-per-process guard is here and not in `headwater-api`, because the
-/// library hands the range back on every session it opens (#1959). An
-/// in-process caller decides for itself how often to say so.
-///
-/// The range is written escaped, so the report stays on one line even when a
-/// YAML escape put a newline inside a range that still reads. The hooks, the
-/// commit gate and the editor client forward one line and nothing after it.
-fn report_engine(range: Option<&str>) {
-    static REPORTED: std::sync::Once = std::sync::Once::new();
-    if let Some(range) = range {
-        REPORTED.call_once(|| {
-            eprintln!(
-                "headwater: {}",
-                err(&format!(
-                    "this corpus asks for engine {range:?} in {}, and this is engine {}",
-                    headwater_resolve::package::CONSUMER,
-                    headwater_resolve::release::ENGINE
-                ))
-            );
-        });
+/// Write the line of [`headwater_cli::engine_line`], where there is one to say.
+fn report_engine(range: Option<&str>, label: Option<&str>) {
+    if let Some(line) = headwater_cli::engine_line::once(range, label) {
+        eprintln!("headwater: {}", err(&line));
     }
 }
 
@@ -3510,11 +3497,11 @@ fn report_engine(range: Option<&str>) {
 fn shown(opened: Result<Session, LoadError>) -> Result<Session, ExitCode> {
     match opened {
         Ok(session) => {
-            report_engine(session.engine_unmet());
+            report_engine(session.engine_unmet(), session.build_label_unmet());
             Ok(session)
         }
         Err(error) => {
-            report_engine(error.engine_unmet());
+            report_engine(error.engine_unmet(), error.build_label_unmet());
             print_refusal(&error);
             Err(ExitCode::FAILURE)
         }
@@ -3577,11 +3564,11 @@ fn route(root: &Path, task: &str, paths: &[String], budget: Option<usize>, json:
     // its load with the `check` tool, reads at full depth.
     let loaded = match Session::open_front_matter(root) {
         Ok(loaded) => {
-            report_engine(loaded.engine_unmet());
+            report_engine(loaded.engine_unmet(), loaded.build_label_unmet());
             loaded
         }
         Err(error) => {
-            report_engine(error.engine_unmet());
+            report_engine(error.engine_unmet(), error.build_label_unmet());
             print_refusal(&error);
             return ExitCode::FAILURE;
         }
@@ -6026,10 +6013,11 @@ fn checked(root: &Path, asked: Asked) -> Result<ExitCode, ExitCode> {
         Err(code) => return Ok(code),
     };
     headwater_check::phase::mark("load");
-    // An engine outside the range the corpus asks for. `opened` already said so
-    // on standard error, and a strict run fails on it below, after the report,
-    // so the findings still reach a reader who runs the wrong engine.
-    let engine_unmet = loaded.engine_unmet().is_some();
+    // An engine outside the range the corpus asks for, or of another build
+    // label. `opened` already said so on standard error, and a strict run fails
+    // on it below, after the report, so the findings still reach a reader who
+    // runs the wrong engine.
+    let engine_unmet = loaded.engine_unmet().is_some() || loaded.build_label_unmet().is_some();
     let Session {
         bound,
         consumer: _,

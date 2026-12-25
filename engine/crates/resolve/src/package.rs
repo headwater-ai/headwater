@@ -218,6 +218,12 @@ pub struct Consumer {
     /// [`release::engine_range`] gives: an unreadable range read as no range is
     /// a dropped claim.
     pub engine: Option<String>,
+    /// The build label this corpus asks for, from the top-level
+    /// `engine_label:` key, in the grammar of [`release::is_build_label`].
+    ///
+    /// It is a second key and not a part of the range, because a label is no
+    /// version and no comparison of a range can read one (HW-DR-0195).
+    pub engine_label: Option<String>,
     /// Whether this repository commits `.headwater/corpus.json`, from the
     /// top-level `descriptor:` block, and `true` where there is none. It is not
     /// a source of the lock. See [`crate::descriptor`].
@@ -231,6 +237,9 @@ pub struct Consumer {
 
 /// The top-level key of the consumer declaration that states the engine range.
 pub const ENGINE: &str = "engine";
+
+/// The top-level key of the consumer declaration that states the build label.
+pub const ENGINE_LABEL: &str = "engine_label";
 
 /// The key of the consumer declaration that states where the pinned package is.
 pub const LOCATION: &str = "taxonomy.location";
@@ -391,6 +400,30 @@ fn overlay(taxonomy: &Mapping) -> Result<Option<Overlay>, String> {
                 .to_string(),
         ),
         _ => Ok(text(taxonomy, "overlay").map(Overlay::File)),
+    }
+}
+
+/// The build label that the top-level `engine_label` key states.
+///
+/// Each value that no build can carry is refused, a key with no value
+/// included, because a label read as no label is a dropped claim and a strict
+/// run would then pass on any build. The message does not repeat the value.
+fn engine_label(map: &Mapping) -> Result<Option<String>, String> {
+    let Some(node) = map.get(ENGINE_LABEL) else {
+        return Ok(None);
+    };
+    match node.value.as_scalar() {
+        Some(scalar)
+            if !headwater_yaml::core_schema::as_null(scalar)
+                && release::is_build_label(&scalar.text) =>
+        {
+            Ok(Some(scalar.text.clone()))
+        }
+        _ => Err(format!(
+            "`{ENGINE_LABEL}` is one label on one line, such as `{ENGINE_LABEL}: acme-r3`, and \
+             this value is not one. A label is 1 to 64 characters, and each one is an ASCII \
+             letter, a digit, `-` or `.`"
+        )),
     }
 }
 
@@ -569,7 +602,21 @@ pub fn consumer(root: &Path) -> Result<Consumer, Vec<ResolveError>> {
                 &format!("`engine: \"{range}\"` is not a range this engine reads: {why}"),
             ));
         }
+        // The range held for every build of the version, and the corpus
+        // believed that it named one (#2734).
+        if let Some(term) = release::names_a_build(range) {
+            return Err(refusal(
+                name,
+                &format!(
+                    "`engine: {range:?}` names a build in `{term}`, and no comparison of a range \
+                     reads the text after the `+`. Take that text out of the range, and state \
+                     the label of the build on a line of its own, as in \
+                     `{ENGINE_LABEL}: acme-r3`"
+                ),
+            ));
+        }
     }
+    let engine_label = engine_label(map).map_err(|why| refusal(name, &why))?;
 
     let descriptor_committed =
         crate::descriptor::committed(map).map_err(|why| refusal(name, &why))?;
@@ -596,6 +643,7 @@ pub fn consumer(root: &Path) -> Result<Consumer, Vec<ResolveError>> {
         exclusions,
         sites,
         engine,
+        engine_label,
         descriptor_committed,
         delivered,
     })
