@@ -371,7 +371,23 @@ fn a_copilot_cli_selection_over_a_full_install_leaves_nothing_under_the_folder_o
         "{hooks}"
     );
     assert_eq!(hooks.matches("\"command\": ").count(), 7, "{hooks}");
-    assert_eq!(commands(&hooks), commands(&settings));
+    // Each command is the command of the settings file but for its folder,
+    // which is the folder of the hook file, and the name of that folder on
+    // the call of the verb. So no command names a folder of another tool.
+    let moved: Vec<String> = commands(&settings)
+        .iter()
+        .map(|command| {
+            command
+                .replace("/.claude/hooks\\\"; ", "/.github/hooks\\\"; ")
+                .replace(
+                    "hw_m=$(\\\"$hw_e\\\" hook ",
+                    "hw_m=$(HEADWATER_HOOK_FOR=copilot-cli \\\"$hw_e\\\" hook ",
+                )
+        })
+        .collect();
+    assert_eq!(commands(&hooks), moved);
+    assert!(!hooks.contains(".claude"), "{hooks}");
+    assert_eq!(hooks.matches("/.github/hooks\\\"; ").count(), 7, "{hooks}");
     assert_eq!(scratch.harness_files(), set_of("copilot-cli"));
 
     // One line for each copy that went, and none that says where the tool reads.
@@ -1063,6 +1079,186 @@ fn the_hook_file_of_the_copilot_cli_takes_the_merge_of_the_settings_file() {
         }
         assert_eq!(scratch.tree(), before, "{why}");
     }
+}
+
+/// The hook file that the step wrote before the hook file had a form of its
+/// own: `version`, and each command of the settings file.
+fn hook_file_of_the_settings_form() -> String {
+    let scratch = Scratch::installed("settings-form");
+    scratch
+        .read(CLAUDE_HOOKS)
+        .replacen("{\n", "{\n  \"version\": 1,\n", 1)
+}
+
+/// #2692: a hook file with the commands of the settings file is one of the
+/// step, so the check names it and the step gives each entry the command of
+/// the hook file. An entry of the adopter and an entry that somebody edited
+/// stay. The check is a gate in three directions.
+#[test]
+fn a_hook_file_with_the_commands_of_the_settings_file_gets_the_commands_of_its_own_form() {
+    let fresh = Scratch::bound("hook-file-fresh");
+    succeeded(
+        &fresh.run(&["init", "--harness", "--for", "copilot-cli"]),
+        "a fresh hook file",
+    );
+    let now = fresh.read(COPILOT_HOOKS);
+
+    let scratch = Scratch::bound("hook-file-of-slice-2");
+    scratch.select("copilot-cli");
+    scratch.write(COPILOT_HOOKS, hook_file_of_the_settings_form());
+    let before = scratch.tree();
+    let checked = scratch.check();
+    refused(
+        &checked,
+        "a hook file with the commands of the settings file",
+    );
+    assert!(
+        err(&checked).contains(&format!(
+            "{COPILOT_HOOKS} holds a hook entry of an earlier release"
+        )),
+        "{}",
+        err(&checked)
+    );
+    assert_eq!(scratch.tree(), before, "a check writes nothing");
+    let ran = scratch.run(&["init", "--harness"]);
+    succeeded(&ran, "the step over the settings form");
+    assert!(
+        out(&ran).lines().any(|line| line
+            == format!(
+                "replaced 7 entries of an earlier release in {COPILOT_HOOKS}, and kept every \
+                 other entry it held"
+            )),
+        "{}",
+        out(&ran)
+    );
+    assert_eq!(scratch.read(COPILOT_HOOKS), now);
+    succeeded(&scratch.check(), "the check after the step");
+    let settled = scratch.tree();
+    assert!(out(&scratch.run(&["init", "--harness"])).contains("nothing was written"));
+    assert_eq!(scratch.tree(), settled);
+
+    // A member that is not an entry of the step moves no answer.
+    scratch.write(
+        COPILOT_HOOKS,
+        now.replacen("{\n", "{\n  \"mine\": true,\n", 1),
+    );
+    succeeded(&scratch.check(), "the check with a member of the adopter");
+    // One command back at the folder of the settings form fails the check.
+    let one_back = now
+        .replacen("/.github/hooks\\\"; ", "/.claude/hooks\\\"; ", 1)
+        .replacen(
+            "hw_m=$(HEADWATER_HOOK_FOR=copilot-cli \\\"$hw_e\\\"",
+            "hw_m=$(\\\"$hw_e\\\"",
+            1,
+        );
+    assert_ne!(one_back, now);
+    assert!(commands(&hook_file_of_the_settings_form()).contains(&commands(&one_back)[0]));
+    scratch.write(COPILOT_HOOKS, &one_back);
+    refused(&scratch.check(), "one command of the settings form");
+    let ran = scratch.run(&["init", "--harness"]);
+    assert!(
+        out(&ran).contains(&format!(
+            "replaced 1 entry of an earlier release in {COPILOT_HOOKS}"
+        )),
+        "{}",
+        out(&ran)
+    );
+    assert_eq!(scratch.read(COPILOT_HOOKS), now);
+
+    // An entry of the adopter, and an entry of the step that somebody edited,
+    // are not the step's: both stay, and the 7 of the settings form go.
+    let edited = hook_file_of_the_settings_form()
+        .replacen("exit 0\"", "exit 0 # edited\"", 1)
+        .replacen(
+            "\"hooks\": {\n",
+            "\"hooks\": {\n    \"SubagentStop\": [{\"hooks\": [{\"type\": \"command\", \"command\": \"mine\"}]}],\n",
+            1,
+        );
+    let scratch = Scratch::bound("hook-file-edited");
+    scratch.select("copilot-cli");
+    scratch.write(COPILOT_HOOKS, &edited);
+    succeeded(&scratch.run(&["init", "--harness"]), "an edited entry");
+    let merged = scratch.read(COPILOT_HOOKS);
+    assert_eq!(commands(&merged).len(), 9, "{merged}");
+    assert!(merged.contains("\"command\": \"mine\"") && merged.contains("exit 0 # edited\""));
+    assert_eq!(
+        commands(&merged)
+            .iter()
+            .filter(|command| commands(&now).contains(command))
+            .count(),
+        7,
+        "{merged}"
+    );
+    succeeded(&scratch.check(), "the check");
+}
+
+/// #2692: under `copilot-cli` the hooks read `lib.local.sh` beside the hook
+/// file. Where the folder of Claude Code still holds one, the step and the
+/// check each say so in one line, and the step leaves the file as it is.
+#[test]
+fn a_local_file_at_the_place_of_another_selection_is_named_and_never_moved() {
+    const OLD: &str = ".claude/hooks/lib.local.sh";
+    const NEW: &str = ".github/hooks/lib.local.sh";
+    let line = format!(
+        "{OLD} is there, and the hooks of `copilot-cli` do not read it: they read {NEW}. The \
+         step moves no file of yours, so put what it defines there"
+    );
+    let named = |output: &Output| {
+        out(output)
+            .lines()
+            .filter(|printed| **printed == line)
+            .count()
+    };
+    let scratch = Scratch::bound("local-file");
+    scratch.write(OLD, "hw_engine() { echo mine; }\n");
+    // No selection, and each other selection, read the file where it is.
+    for tool in [None, Some("claude-code"), Some("codex")] {
+        if let Some(tool) = tool {
+            scratch.select(tool);
+        }
+        let ran = scratch.run(&["init", "--harness"]);
+        succeeded(&ran, "the step");
+        let checked = scratch.check();
+        succeeded(&checked, "the check");
+        assert_eq!((named(&ran), named(&checked)), (0, 0), "{tool:?}");
+        assert!(!out(&ran).contains("lib.local.sh") && !out(&checked).contains("lib.local.sh"));
+    }
+    scratch.select("copilot-cli");
+    for new_too in [false, true] {
+        if new_too {
+            scratch.write(NEW, "hw_engine() { echo theirs; }\n");
+        }
+        let checked = scratch.check();
+        assert_eq!(named(&checked), 1, "{}", out(&checked));
+        let ran = scratch.run(&["init", "--harness"]);
+        succeeded(&ran, "the step under `copilot-cli`");
+        assert_eq!(named(&ran), 1, "{}", out(&ran));
+        // A second run wrote nothing, and still says it.
+        let before = scratch.tree();
+        let again = scratch.run(&["init", "--harness"]);
+        succeeded(&again, "the second run");
+        assert_eq!(named(&again), 1, "{}", out(&again));
+        assert!(
+            out(&again).contains("nothing was written"),
+            "{}",
+            out(&again)
+        );
+        let checked = scratch.check();
+        succeeded(&checked, "the check, whose status the line does not change");
+        assert_eq!(named(&checked), 1, "{}", out(&checked));
+        assert_eq!(scratch.tree(), before);
+        assert_eq!(scratch.read(OLD), "hw_engine() { echo mine; }\n");
+        assert_eq!(scratch.0.join(NEW).exists(), new_too);
+    }
+    // With the file gone, nothing names it.
+    std::fs::remove_file(scratch.0.join(OLD)).expect("removes");
+    for output in [scratch.run(&["init", "--harness"]), scratch.check()] {
+        succeeded(&output, "no file at the earlier place");
+        assert!(!out(&output).contains("lib.local.sh"), "{}", out(&output));
+    }
+    // A folder of that name is no file that a hook read.
+    std::fs::create_dir_all(scratch.0.join(OLD)).expect("made");
+    assert_eq!(named(&scratch.check()), 0);
 }
 
 /// #2692: the stub that this repository keeps at the agent path of the Copilot

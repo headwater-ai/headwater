@@ -487,11 +487,17 @@ fn write_prints_one_line_for_a_payload_that_it_cannot_read_and_denies_nothing() 
 /// A `lib.local.sh` that defines the three functions of the extension. Each
 /// one leaves a file, so a function that never ran is not one that agreed.
 fn an_extension(root: &Path, engine: Option<&str>, review: &str) {
+    an_extension_in(root, ".claude/hooks", engine, review);
+}
+
+/// [`an_extension`] in `folder`, the place of the file under one selection.
+fn an_extension_in(root: &Path, folder: &str, engine: Option<&str>, review: &str) {
     let engine = engine.map_or(String::new(), |body| {
         format!("hw_engine() {{\n{body}\n}}\n")
     });
+    std::fs::create_dir_all(root.join(folder)).expect("made");
     std::fs::write(
-        root.join(".claude/hooks/lib.local.sh"),
+        root.join(folder).join("lib.local.sh"),
         format!(
             "{engine}hw_local_intent() {{\n    printf '%s|%s' \"$task\" \"$injected\" > \"$hw_root/ran-intent\"\n}}\n\
              hw_local_review() {{\n    printf ran > \"$hw_root/ran-review\"\n{review}\n}}\n"
@@ -561,6 +567,101 @@ fn a_repository_extends_the_verb_with_the_file_that_extended_the_scripts() {
     );
     assert_eq!(output.status.code(), Some(0));
     assert!(new.0.join("ran-review").exists(), "hw_local_review ran");
+}
+
+/// #2692, the decisive case of the place: a repository that selects the
+/// Copilot CLI alone keeps `lib.local.sh` beside the hook file, and holds no
+/// folder of another tool. The entry and the verb read that one file, with and
+/// without `COPILOT_CLI`, and neither reads a file under `.claude/hooks/`.
+#[test]
+fn a_copilot_cli_repository_extends_the_entry_and_the_verb_from_the_folder_of_its_hook_file() {
+    let new = an_adopter("extension-copilot");
+    succeeded(
+        &headwater(&new.0, &["init", "--harness", "--for", "copilot-cli"]),
+        "`headwater init --harness --for copilot-cli`",
+    );
+    assert!(!new.0.join(".claude").exists(), "no folder of another tool");
+    let hooks = std::fs::read_to_string(new.0.join(".github/hooks/headwater.json")).expect("reads");
+    let commands: Vec<&str> = hooks
+        .lines()
+        .filter(|line| line.trim_start().starts_with("\"command\": "))
+        .collect();
+    assert_eq!(commands.len(), 7, "{hooks}");
+    for command in &commands {
+        assert!(!command.contains(".claude"), "{command}");
+        assert!(
+            command.contains("hw_hooks=\\\"${CLAUDE_PROJECT_DIR:-.}/.github/hooks\\\"; "),
+            "{command}"
+        );
+    }
+    assert!(!hooks.contains(".claude"), "{hooks}");
+
+    let engine = format!("    printf '%s' '{}'", shell(Path::new(binary())));
+    let ran = |moment: &str| new.0.join(format!("ran-{moment}"));
+    let run = |moment: &str, session: &str, copilot: &[(&str, &str)]| {
+        let payload = match moment {
+            "intent" => prompt(&new.0, session, "change src/main.rs"),
+            _ => stop_payload(&new.0, session, false),
+        };
+        run_command(
+            &new.0,
+            &command_of(&hooks, moment),
+            &payload,
+            &no_engine(),
+            &[],
+            copilot,
+        )
+    };
+    for (at, copilot) in [&[][..], &[("COPILOT_CLI", "1")][..]]
+        .into_iter()
+        .enumerate()
+    {
+        for (status, now) in [(2, 2), (0, 0), (1, 0)] {
+            let review =
+                format!("    echo 'the review of the repository' >&2\n    return {status}");
+            an_extension_in(&new.0, ".github/hooks", Some(&engine), &review);
+            let session = format!("c{at}{status}");
+            let routed = run("intent", &session, copilot);
+            assert!(
+                !routed.stdout.is_empty(),
+                "`hw_engine` of the new place found the engine, so the route has pointers: {}",
+                text(&routed.stderr)
+            );
+            assert!(ran("intent").exists(), "hw_local_intent ran: {copilot:?}");
+            let reviewed = run("review", &session, copilot);
+            assert!(ran("review").exists(), "hw_local_review ran: {copilot:?}");
+            assert_eq!(
+                reviewed.status.code(),
+                Some(now),
+                "a review that returns {status}"
+            );
+            for moment in ["intent", "review"] {
+                std::fs::remove_file(ran(moment)).expect("removes");
+            }
+        }
+    }
+
+    // A file at the place of another selection is not read: not by the entry,
+    // whose engine it would hide, and not by the verb.
+    std::fs::create_dir_all(new.0.join(".claude/hooks")).expect("made");
+    std::fs::write(
+        new.0.join(".claude/hooks/lib.local.sh"),
+        "printf loaded >> \"$hw_root/ran-other\"\n\
+         hw_engine() {\n    printf entry >> \"$hw_root/ran-other\"\n    return 1\n}\n\
+         hw_local_intent() {\n    printf intent >> \"$hw_root/ran-other\"\n}\n\
+         hw_local_review() {\n    printf review >> \"$hw_root/ran-other\"\n}\n",
+    )
+    .expect("writes");
+    for copilot in [&[][..], &[("COPILOT_CLI", "1")][..]] {
+        assert!(!run("intent", "other", copilot).stdout.is_empty());
+        run("review", "other", copilot);
+        assert!(ran("intent").exists() && ran("review").exists());
+        assert!(
+            !ran("other").exists(),
+            "{:?}",
+            std::fs::read_to_string(ran("other"))
+        );
+    }
 }
 
 /// `lib.local.sh` loads in the shell of the entry, so an option that it sets

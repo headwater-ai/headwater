@@ -319,6 +319,8 @@ fn every_entry_answers_a_declared_project_and_is_silent_in_every_other_one() {
         (&stranger, ".claude/hooks/lib.local.sh"),
         (&stranger, "hooks/lib.local.sh"),
         (&declared, ".claude/hooks/lib.local.sh"),
+        (&stranger, ".github/hooks/lib.local.sh"),
+        (&declared, ".github/hooks/lib.local.sh"),
     ] {
         put(&project.0, at, &format!("echo ran >> '{}'\n", shell(&mark)));
     }
@@ -562,6 +564,79 @@ fn a_moment_that_the_project_commits_is_not_run_a_second_time() {
     assert!(!speaks("write", &with));
     assert!(speaks("read", &with));
     assert!(speaks("intent", &with));
+}
+
+/// #2692: under the Copilot CLI, a moment that the hook file of the project
+/// calls is not run a second time by the plugin. Claude Code does not read
+/// that file, so with no `COPILOT_CLI` the same project gets the hooks of the
+/// plugin, and an empty value is not the Copilot CLI.
+#[test]
+fn a_moment_that_the_hook_file_commits_is_not_run_a_second_time_under_the_copilot_cli() {
+    let plugin = a_plugin("plugin-twice-copilot");
+    let project = an_adopter("plugin-committed-copilot");
+    succeeded(
+        &headwater(&project.0, &["init", "--harness", "--for", "copilot-cli"]),
+        "`headwater init --harness --for copilot-cli`",
+    );
+    assert!(!project.0.join(".claude").exists(), "no settings file");
+    let hooks = project.0.join(".github/hooks/headwater.json");
+    let shipped = std::fs::read_to_string(&hooks).expect("reads");
+    let entries = entries(&plugin.0);
+    let speaks = |moment: &str, path: &str, more: &[(&str, &str)]| {
+        let entry = entries.iter().find(|entry| entry.moment == moment);
+        let entry = entry.expect("an entry");
+        let payload = payload_of(&project.0, entry, "t");
+        let output = run_entry(&plugin.0, &project.0, entry, &payload, path, more);
+        assert_eq!(output.status.code(), Some(0));
+        !output.stdout.is_empty()
+    };
+    let (with, without) = (path_with_the_binary(), without_the_engine());
+    let copilot = [("COPILOT_CLI", "1")];
+    for moment in ["intent", "read", "write"] {
+        assert!(!speaks(moment, &with, &copilot), "{moment}, committed");
+    }
+    assert!(
+        !speaks("write", &without, &copilot),
+        "the committed entry says it"
+    );
+    assert!(
+        !speaks("version", &without, &copilot),
+        "the committed entry says it"
+    );
+    // Another tool does not read the hook file, so the plugin is all it has.
+    for other in [&[][..], &[("COPILOT_CLI", "")][..]] {
+        for moment in ["intent", "read", "write"] {
+            assert!(speaks(moment, &with, other), "{moment}, {other:?}");
+        }
+        assert!(speaks("write", &without, other), "{other:?}");
+        assert!(speaks("version", &without, other), "{other:?}");
+    }
+    // The settings file ends the entry under both tools, as it did.
+    let settings = project.0.join(".claude/settings.json");
+    put(&project.0, ".claude/settings.json", &shipped);
+    for more in [&[][..], &copilot[..]] {
+        assert!(!speaks("read", &with, more), "{more:?}");
+        assert!(!speaks("version", &without, more), "{more:?}");
+    }
+    std::fs::remove_file(&settings).expect("removes");
+
+    // The words of the entry on a line that is no command are no entry.
+    std::fs::write(
+        &hooks,
+        "{\"note\":\"the hooks of this session check nothing until an engine is installed\",\n\"hooks\":{}}",
+    )
+    .expect("writes");
+    assert!(speaks("version", &without, &copilot), "a note is no entry");
+    // One moment is committed, and the others are not.
+    std::fs::write(
+        &hooks,
+        "{\"version\":1,\"note\":[\"Bash(headwater hook read :*)\"],\n\"hooks\":{\"PreToolUse\":[{\"matcher\":\"Write|Edit\",\"hooks\":[\n{\"type\":\"command\",\"command\":\"headwater hook write || exit 0\"}]}]}}",
+    )
+    .expect("writes");
+    assert!(!speaks("write", &with, &copilot));
+    assert!(speaks("write", &with, &[]));
+    assert!(speaks("read", &with, &copilot));
+    assert!(speaks("intent", &with, &copilot));
 }
 
 /// `HEADWATER_HOOK_ROOT` names the repository to answer for, and it wins over
