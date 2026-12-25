@@ -218,7 +218,11 @@ The value is the path of the file from the repository root, with `/` between its
 
 **The step also refuses three values that cannot be a file under the root** ([#2661](https://github.com/headwater-ai/headwater/issues/2661)). The first is a path under a home folder. The value is `~`, or its first part starts with `~` and another part follows it, as in `~/policy.md` and `~user/policy.md`. A value of one part that starts with `~`, such as `~draft.md`, is the name of a file and passes. The second is a URL. The value starts with a scheme and `://`, as in `https://example.com/policy.md` and `file:///etc/policy.md`. The third is a folder. The last part of the value is empty or is `.`, as in `docs/`, `./` and `.`.
 
+**Two more values are refused, because a tool can read each one as another path** ([#2683](https://github.com/headwater-ai/headwater/issues/2683)). The first is a value with a space in front or behind, as in `" ~/policy.md"` and `"docs/policy.md "`. The step does not remove the space, because the result is a path that the author did not write. Only a quoted value can hold such a space, because YAML drops the spaces around a value with no quotes. The second is a path that a shell variable opens. Its first part starts with `$` and another part follows it, as in `$HOME/policy.md` and `${HOME}/policy.md`. A value of one part that starts with `$`, such as `$draft.md`, is the name of a file and passes. A later part that starts with `$` passes too, as in `docs/$draft/policy.md`.
+
 **Each test reads the text of the value and never the disk.** So the value `docs` passes where `docs` is a folder, as a path with no file passes. The paragraph on the file above states that limit. A session that finds no file at the path is the only report of it.
+
+**The tests follow no link.** So a path that passes can lead through a symlink to a file outside the repository, and the step does not report it.
 
 **`--for` keeps the line, and the plugin holds no reference.** `--for <tool>` adds its `harness` line and keeps every other byte of the declaration, and the selected copy of the skill holds the paragraph. [The agent plugin](#the-agent-plugin) is one text for every repository, so `--plugin` writes the skill without the paragraph.
 

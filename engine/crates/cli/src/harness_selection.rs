@@ -362,12 +362,16 @@ fn recorded(path: &Path) -> Result<(Option<Tool>, Option<String>), String> {
 /// names a file under the root: not empty and not spaces alone, not absolute,
 /// not under a home folder, not a URL, not a folder, with no `..` part, and
 /// with no backtick and no control character, either of which would end the
-/// code span or the line.
+/// code span or the line. It also has no space in front or behind, which would
+/// hide the rest of the path from the tests after it, and no first part that a
+/// shell reads as a variable (#2683). A space is refused and not trimmed,
+/// because a trim would write a path that the author did not.
 ///
 /// Each test reads the text of the value and nothing else (#2661). The step
 /// never opens the file and never tests that it exists (HW-DR-0188), so a
 /// folder is a value whose last part is empty or is `.`, and `docs` passes
-/// where `docs` is a folder on the disk.
+/// where `docs` is a folder on the disk. A path that a symlink leads out of
+/// the root passes too.
 fn policy(value: &Value) -> Result<String, String> {
     let found = match value {
         Value::Scalar(scalar) => {
@@ -381,6 +385,8 @@ fn policy(value: &Value) -> Result<String, String> {
             // `~` alone, or `~` or `~name` with a part after it. One part
             // that only starts with `~` is a legal name of a file.
             let home = first == "~" || (first.starts_with('~') && last.is_some());
+            // One part that only starts with `$` is a legal name too.
+            let variable = first.starts_with('$') && last.is_some();
             let folder = matches!(last.unwrap_or(first), "" | ".");
             if text.trim().is_empty() || null {
                 "holds no value".to_string()
@@ -388,12 +394,16 @@ fn policy(value: &Value) -> Result<String, String> {
                 "holds a line break or another control character".to_string()
             } else if text.contains('`') {
                 format!("holds a backtick in {text:?}")
+            } else if text != text.trim() {
+                format!("holds a space in front or behind in {text:?}")
             } else if text.starts_with(['/', '\\']) || drive {
                 format!("holds the absolute path `{text}`")
             } else if url(text) {
                 format!("holds the URL `{text}`")
             } else if home {
                 format!("holds `{text}`, which a shell reads as a path under a home folder")
+            } else if variable {
+                format!("holds `{text}`, which opens with a shell variable")
             } else if text.split(['/', '\\']).any(|part| part == "..") {
                 format!("holds `{text}`, which has a `..` part")
             } else if folder {
