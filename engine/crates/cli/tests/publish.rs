@@ -869,7 +869,9 @@ fn a_package_that_is_one_file_is_refused_when_one_byte_of_any_block_moves() {
         ["package.yml"]
     );
 
-    for (what, edited) in one_byte_edits(&text) {
+    let mut edits = one_byte_edits(&text);
+    edits.push(("the whole block, which is cut", source.clone()));
+    for (what, edited) in edits {
         let fetched = root.path().join("fetched");
         write(&fetched.join("package.yml"), &edited);
         let adopter = root.path().join("adopter");
@@ -904,6 +906,21 @@ fn a_package_that_is_one_file_is_refused_when_one_byte_of_any_block_moves() {
 
     let (code, stdout, stderr) = consumer_run(&consumer, &["check", "--strict"]);
     assert_eq!(code, Some(0), "{stdout}{stderr}");
+
+    // A package maintained in place has no record and no pin, and its rules
+    // are read.
+    let declaration = consumer.join(".headwater/taxonomy.yml");
+    let pinned = std::fs::read_to_string(&declaration).expect("the declaration reads");
+    let unpinned: String = pinned
+        .lines()
+        .filter(|line| !line.contains(&digest))
+        .map(|line| format!("{line}\n"))
+        .collect();
+    write(&declaration, &unpinned);
+    write(&installed, &source);
+    let (code, stdout, stderr) = consumer_run(&consumer, &["conformance"]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    assert!(stdout.contains(MANIFEST_RULE), "{stdout}{stderr}");
 }
 
 /// The payload of the major version that the next case moves to.

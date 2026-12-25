@@ -359,14 +359,16 @@ pub fn at(root: &Path, consumer: &Consumer) -> Result<RuleSet, SetError> {
     //
     // A package that holds its record in the manifest is held to more. The
     // record is then in the file that the rules can be in, so a record this
-    // run cannot read is a refusal and not a gap (HW-DR-0194).
+    // run cannot read is a refusal and not a gap (HW-DR-0194). So is a record
+    // that is not there, where a pin says that the package was published.
     let held = release::at(&directory).and_then(|record| release::diverged(&directory, &record));
     match held {
         Ok(divergences) if !divergences.is_empty() => {
             return Err(SetError::Diverged(divergences));
         }
         Err(error)
-            if !matches!(error, ReleaseError::Absent(_)) && one_file::declared(&manifest) =>
+            if one_file::declared(&manifest)
+                && (consumer.digest.is_some() || !matches!(error, ReleaseError::Absent(_))) =>
         {
             return Err(SetError::Unreadable(error.to_string()));
         }

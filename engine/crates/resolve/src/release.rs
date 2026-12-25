@@ -261,9 +261,10 @@ impl std::fmt::Display for ReleaseError {
         match self {
             ReleaseError::Absent(path) => write!(
                 f,
-                "{} carries no {RECORD}, so it is not a published package. \
-                 `headwater taxonomy publish` writes one",
-                path.display()
+                "{} carries no {RECORD}, and no `{}:` block ends a {MANIFEST} in it, so it is not \
+                 a published package. `headwater taxonomy publish` writes the record",
+                path.display(),
+                one_file::BLOCK
             ),
             ReleaseError::Unreadable(why) => write!(f, "the release record cannot be read: {why}"),
             ReleaseError::Member(why) => {

@@ -858,10 +858,9 @@ fn agrees(manifest: &str, declaration: &Mapping, source: &Source) -> Result<(), 
         (Some(a), Some(b)) => refused.extend(refusal(
             manifest,
             &format!(
-                "this declares `package: {a}` and the taxonomy source it names, {}, declares \
+                "this declares `package: {a}` and the taxonomy source it names, {called}, declares \
                  `taxonomy: {b}`. One package states two names of itself, and each of them \
-                 is what some reader downstream takes the package to be",
-                called
+                 is what some reader downstream takes the package to be"
             ),
         )),
         (declaration_value, source_value) => refused.extend(absent(
@@ -882,10 +881,9 @@ fn agrees(manifest: &str, declaration: &Mapping, source: &Source) -> Result<(), 
         (Some(a), Some(b)) => refused.extend(refusal(
             manifest,
             &format!(
-                "this declares version `{a}` and the taxonomy source it names, {}, \
+                "this declares version `{a}` and the taxonomy source it names, {called}, \
                  declares `{b}`. One package states two versions of itself, and each of \
-                 them is what some reader downstream takes the package to be",
-                called
+                 them is what some reader downstream takes the package to be"
             ),
         )),
         (declaration_value, source_value) => refused.extend(absent(

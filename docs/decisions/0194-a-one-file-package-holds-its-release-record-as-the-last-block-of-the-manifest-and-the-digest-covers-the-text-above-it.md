@@ -62,8 +62,8 @@ Four alternatives were refused:
 
 - A package with no doctrine, template, bundle or migration payload is one file in the repository that installs it. Each of those stays a file or a directory of its own.
 - The bytes of a package that keeps `release.yml` do not move.
-- An edit above the block leaves the record readable. So `headwater taxonomy vendor` over the pinned artifact repairs an installed manifest that a person edited there. An edit in the block makes the record unreadable, and `vendor` then refuses the installed directory by name. The adopter deletes that directory and runs `vendor` again.
-- `headwater check` reports an edited block as `taxonomy.pin.diverged`, although the digest of the members is still the pin.
+- An edit above the block leaves the record readable. So `headwater taxonomy vendor` over the pinned artifact repairs an installed manifest that a person edited there. An edit in the block makes the record unreadable, and a cut of the block removes it. In both cases, `vendor` refuses the installed directory by name. The adopter deletes that directory and runs `vendor` again.
+- `headwater check` reports an edited block as `taxonomy.pin.diverged`, although the digest of the members is still the pin. `headwater conformance` reads no rule out of such a file. Where a pin is declared, a file with no block is the same refusal.
 - An engine before 0.19.0 refuses the form at `vendor` with the message that the artifact carries no `release.yml`. It does not name the floor, because it looks for the record first. Its `resolve` reads the manifest first, and it names the floor.
 - An assembly of a one-file source publishes a `release.yml` and a `taxonomy.yml` of its own. The flattened manifest does not carry the `taxonomy:` block of its source.
 - The digest still authenticates the pin and not the publisher ([HW-OBL-0115](../obligations/0115-a-pinned-digest-authenticates-the-pin-and-never-the-publisher.md)).
