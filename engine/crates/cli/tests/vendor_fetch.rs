@@ -671,7 +671,12 @@ fn an_argument_with_another_scheme_is_refused_and_no_part_of_it_is_printed() {
             &["SEC", "X-Amz", "?"],
         ),
         ("file:///tmp/x?sig=SEC", Some("file"), &["SEC", "sig", "?"]),
-        ("git+ssh://u:PW@h/a", Some("git+ssh"), &["PW", "@"]),
+        ("git+ssh-2.0://u:PW@h/a", Some("git+ssh-2.0"), &["PW", "@"]),
+        // One digit is not a drive letter, so it is a scheme.
+        ("1://h/a?sig=SEC", Some("1"), &["SEC", "sig", "?"]),
+        // A letter outside ASCII is in no scheme, so it is not printed.
+        ("ft\u{e9}://h/a?sig=SEC", None, &["SEC", "\u{e9}", "?"]),
+        ("f_p://h/a?sig=SEC", None, &["SEC", "f_p", "?"]),
         // No scheme that RFC 3986 allows, so the scheme is not printed
         // either: a mark in it would reorder the line.
         (
@@ -757,6 +762,30 @@ fn an_argument_that_spells_a_path_is_still_read_as_a_path() {
         assert!(
             !stderr.contains("scheme") && stderr.contains("release.yml"),
             "{argument:?} was not read as a path:\n{stderr}"
+        );
+    }
+}
+
+/// The rule leaves `https` and `http` to the fetch, in any case of the
+/// letters: the argument is fetched, and the message that says so holds no
+/// query. Nothing listens on port 1, so the fetch fails at once.
+#[test]
+fn an_https_argument_is_still_fetched_and_not_refused_for_its_scheme() {
+    for (argument, shown) in [
+        ("https://127.0.0.1:1/a?sig=SEC", "https://127.0.0.1:1/a"),
+        ("HTTPS://127.0.0.1:1/a?sig=SEC", "HTTPS://127.0.0.1:1/a"),
+        ("HTTP://127.0.0.1:1/a?sig=SEC", "HTTP://127.0.0.1:1/a"),
+    ] {
+        let root = scratch("https-kept");
+        let (code, stdout, stderr) = vendor_streams(&root, argument);
+        assert_eq!(code, Some(1), "{argument:?}:\n{stderr}");
+        assert!(
+            !stderr.contains("scheme") && stderr.contains(&format!("fetching {shown} failed")),
+            "{argument:?} was not fetched:\n{stderr}"
+        );
+        assert!(
+            !stdout.contains("SEC") && !stderr.contains("SEC"),
+            "{argument:?} printed its query:\n{stdout}\n{stderr}"
         );
     }
 }
