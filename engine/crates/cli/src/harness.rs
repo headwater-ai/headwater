@@ -1480,6 +1480,14 @@ mod tests {
             ))
         );
 
+        for config in CONFIGS_OF_ANY {
+            let at = root.join(config.path());
+            std::fs::create_dir_all(at.parent().expect("a parent")).expect("made");
+            std::fs::write(&at, "{\"other\":1}").expect("writes");
+            let merged = text(to_write(&root, config.path(), "decided"));
+            assert!(merged.contains("\"other\": 1"), "{config:?}: {merged}");
+        }
+
         std::fs::write(root.join("a.md"), "on disk").expect("writes");
         assert_eq!(text(to_write(&root, "a.md", "decided")), "decided");
     }
