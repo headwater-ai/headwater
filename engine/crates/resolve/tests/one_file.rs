@@ -165,6 +165,10 @@ fn vendoring_again_repairs_a_manifest_that_a_person_edited_above_the_record() {
         .drift
         .expect("an edited manifest is drift");
     assert!(
+        drift.to_string().contains("the vendored bytes hash to"),
+        "{drift}"
+    );
+    assert!(
         drift.to_string().contains("package.yml was published as"),
         "{drift}"
     );
@@ -326,6 +330,21 @@ fn a_crlf_checkout_of_a_one_file_package_meets_its_pin() {
     };
     let raw = release::pinned(Some(directory(&installed)), &release::digest_of(&[member]));
     assert!(!raw.legacy && raw.drift.is_some());
+}
+
+/// The pin over raw bytes still holds a package with a `release.yml`, and only
+/// the pin that is over them (#2224).
+#[test]
+fn a_pin_over_raw_bytes_holds_a_crlf_package_with_a_record_file() {
+    let scratch = Scratch::new("legacy");
+    let file = scratch.write("package/package.yml", "package: a/b\r\nversion: 1.0.0\r\n");
+    let digest = headwater_hash::digest(read(&file).as_bytes());
+    let path = "package.yml".to_string();
+    let raw = release::digest_of(&[release::Member { path, digest }]);
+    let reading = release::pinned(Some(directory(&file)), &raw);
+    assert!(reading.legacy && reading.drift.is_none());
+    let reading = release::pinned(Some(directory(&file)), "sha256:another");
+    assert!(!reading.legacy && reading.drift.is_some());
 }
 
 /// A manifest that cannot take a block under it is refused before a byte is

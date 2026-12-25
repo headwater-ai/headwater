@@ -210,7 +210,6 @@ pub fn sealed(source: &str, rest: &[Member]) -> Result<(String, Release), String
     if !text.ends_with('\n') {
         text.push('\n');
     }
-    let above = text.len();
     let mut members = rest.to_vec();
     members.push(Member {
         path: MANIFEST.to_string(),
@@ -234,7 +233,7 @@ pub fn sealed(source: &str, rest: &[Member]) -> Result<(String, Release), String
     let release = read
         .record(Path::new(MANIFEST))
         .map_err(|error| refused(error.to_string()))?;
-    if read.above().len() != above || release.members != members {
+    if release.members != members {
         return Err(refused("it states another record".to_string()));
     }
     Ok((read.text, release))

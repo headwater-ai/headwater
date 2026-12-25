@@ -840,6 +840,52 @@ fn stripping_a_rule_out_of_its_own_level_does_not_let_the_level_pass() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A record that this run cannot read stops it where the record is in the
+/// manifest, and a cut record does under a pin. A `release.yml` that cannot be
+/// read is still a gap for `pin.current` to report (HW-DR-0194).
+#[test]
+fn a_record_that_does_not_read_is_a_refusal_in_a_one_file_package_alone() {
+    let (root, dir) = diverged_package_root("one-file-record");
+    let mut consumer = taxonomy_consumer();
+    let mut held = |pinned: bool| {
+        consumer.digest = pinned.then(|| "sha256:pinned".to_string());
+        headwater_conformance::at(&root, &consumer).map(|_| ())
+    };
+    let record = dir.join("release.yml");
+    std::fs::write(&record, "release: none\n").expect("the record is damaged");
+    assert!(held(true).is_ok() && held(false).is_ok(), "a damaged file");
+    std::fs::remove_file(&record).expect("the record is removed");
+    assert!(held(true).is_ok() && held(false).is_ok(), "no file");
+
+    let rules = std::fs::read_to_string(dir.join("conformance.yml")).expect("the rules read");
+    let source = format!(
+        "package: acme/taxonomy\nversion: 1.0.0\ncontents:\n  taxonomy: package.yml\n  \
+         conformance: package.yml\n{rules}"
+    );
+    std::fs::remove_file(dir.join("conformance.yml")).expect("one file");
+    std::fs::remove_file(dir.join("taxonomy.yml")).expect("one file");
+    let (sealed, _) = headwater_resolve::one_file::sealed(&source, &[]).expect("it seals");
+    let manifest = dir.join("package.yml");
+    let write = |text: &str| std::fs::write(&manifest, text).expect("the manifest is written");
+
+    write(&sealed);
+    assert!(
+        held(true).is_ok() && held(false).is_ok(),
+        "the record holds"
+    );
+    write(&source);
+    assert!(held(false).is_ok(), "a maintained package has no record");
+    for (text, pinned) in [
+        (source.clone(), true),
+        (format!("{sealed}# a note\n"), true),
+        (format!("{sealed}# a note\n"), false),
+    ] {
+        write(&text);
+        let refused = held(pinned).expect_err("no rule is read");
+        assert!(matches!(refused, SetError::Unreadable(_)), "{refused}");
+    }
+}
+
 /// The format guard on a rule set is a string inequality on the raw token. It
 /// establishes what the file says, and never who published it or when. An
 /// earlier token reaches the same arm as a later one, and a hand edit reaches it
