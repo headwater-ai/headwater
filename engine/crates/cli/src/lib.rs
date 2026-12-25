@@ -81,6 +81,7 @@ pub mod hook;
 pub mod moving;
 pub mod paint;
 pub mod propose;
+pub mod published;
 pub mod refusals;
 pub mod releases;
 pub mod route;
