@@ -2159,10 +2159,6 @@ jobs:
           # `git merge-base origin/main HEAD`, and a shallow clone holds no
           # merge base.
           fetch-depth: 0
-      - name: A step that fails on purpose (throwaway, reverted before the pull request)
-        run: |
-          echo "this step fails so that one run shows the required check red on a red site job (#2680, item 8 of the bar)"
-          exit 1
       - name: The pip cache, on a hosted runner only
         # For the `mkdocs` and `pymdown-extensions` install below, which is
         # pinned and is the only pip step here heavy enough to be worth a
