@@ -3820,8 +3820,8 @@ esac
 # digest in place of the v4.13.0 digest in each of four files, left the version
 # alone, and the whole suite stayed green for three of them. The fourth was
 # `README.md`, which named the version and the digest until #2620. It names
-# neither now, and `release_history_judge` of group 16 refuses both in its
-# install section.
+# neither now, and `release_history_judge` of group 16 refuses both anywhere on
+# that page.
 #
 # The population is every `sha256:<hex>` in the three files below. On the day
 # this was written the only such value in them was the standard's digest, so
@@ -4997,6 +4997,12 @@ sed 's/ It never asks for root\.//' "$readme" >"$scratch/site/readme-root.md"
 apt_planted "  a README that no longer says the script never asks for root is refused" "$readme" "$scratch/site/readme-root.md" \
     "the paragraph above the one-line installer does not say \`It never asks for root.\`, and the install page does" \
     "$(root_claim_judge "$scratch/site/readme-root.md" "$site_index")"
+awk '{ sub(/ It never asks for root\./, "") } { print }
+    /^## / { s = ($0 == "## Install") }
+    s && /^```/ && ++n == 2 { print ""; print "It never asks for root." }' "$readme" >"$scratch/site/readme-root-below.md"
+apt_planted "  a README that says it only below the first fence is refused" "$readme" "$scratch/site/readme-root-below.md" \
+    "the paragraph above the one-line installer does not say \`It never asks for root.\`, and the install page does" \
+    "$(root_claim_judge "$scratch/site/readme-root-below.md" "$site_index")"
 sed 's/, and never asks for root//' "$site_index" >"$scratch/site/page-root.html"
 apt_planted "  an install page that says nothing about root is refused, and is not agreement" "$site_index" "$scratch/site/page-root.html" \
     "the script paragraph of the install page says nothing about root, so there are no words to hold the README to" \
@@ -6167,12 +6173,16 @@ install_routes_judge() {
     # A skipped job is not a failed one, so `if: failure()` of the report job
     # opens no issue for it. A job with an `if:`, or a step with one, can skip
     # its route and leave the run green. The report job is the one job that
-    # needs an `if:`, and the check below holds it to `failure()`.
+    # needs an `if:` of its own, and the check below holds it to `failure()`.
+    # A step of it needs none.
     printf '%s\n' "$_code" | awk -v wf="$_wf" '
         /^jobs:/ { on = 1; next }
         on && /^  [A-Za-z0-9_-]+:[ \t]*$/ { id = $1; sub(/:$/, "", id); next }
-        on && id != "report" && /^ +(- +)?["\047]?if["\047]?[ \t]*:/ && !said[id]++ {
-            print "the job " id " of " wf " has an `if:`, and a skipped route opens no issue"
+        !on || !/^ +(- +)?["\047]?if["\047]?[ \t]*:/ { next }
+        id == "report" && /^    [^ -]/ { next }
+        !said[id]++ {
+            if (id == "report") print "a step of the report job of " wf " has an `if:`, and a skipped report opens no issue"
+            else print "the job " id " of " wf " has an `if:`, and a skipped route opens no issue"
         }'
     if printf '%s\n' "$_code" | grep -qE 'runs-on:.*self-hosted'; then
         echo "$_wf runs on the self-hosted runner, where a scheduled job competes with the merge queue"
@@ -6336,6 +6346,14 @@ install_routes_provoke "an installer job whose steps each carry if: false is red
     '/^  installer:$/,/^  archive:$/s/^      - name: .*$/&\
         if: false/' \
     "the job installer of install-routes.yml has an \`if:\`, and a skipped route opens no issue"
+install_routes_provoke "an installer job whose steps each open with - if: false is red" \
+    '/^  installer:$/,/^  archive:$/s/^      - name: \(.*\)$/      - if: false\
+        name: \1/' \
+    "the job installer of install-routes.yml has an \`if:\`, and a skipped route opens no issue"
+install_routes_provoke "a report job whose step carries if: false is red" \
+    '/^  report:$/,$s/^      - name: .*$/&\
+        if: false/' \
+    "a step of the report job of install-routes.yml has an \`if:\`, and a skipped report opens no issue"
 install_routes_provoke "a report job that hands gh no token is red" \
     '/^          GH_TOKEN: /d' \
     "the report job of install-routes.yml hands gh no GH_TOKEN"
@@ -7162,7 +7180,9 @@ same "  below the problem, a level-three heading, a tilde fence and a <pre> bloc
 #
 # release_history_judge FILE — one line for each thing of that history that
 # stands in the `## Install` section of FILE, a fence included, and nothing for
-# a section that has none. A page with no such section is red.
+# a section that has none. A page with no such section is red. A version of
+# `headwater/standard` and a digest are red on every line of FILE: until #2620
+# group 8 read the whole page for both, and nothing moves them at a release now.
 release_history_judge() {
     awk '
         BEGIN {
@@ -7170,17 +7190,18 @@ release_history_judge() {
             name[++n] = "the package source";       re[n] = "taxonomy-source"
             name[++n] = "the field of a release record"; re[n] = "release\\.digest"
             name[++n] = "a taxonomy release tag";    re[n] = "taxonomy/headwater-standard"
-            name[++n] = "a digest";                  re[n] = "sha256:[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]"
+            name[++n] = "a taxonomy version";        re[n] = "headwater[-/]standard[^0-9A-Za-z.,;]*(version )?[^0-9A-Za-z.,;]*v?[0-9]+\\.[0-9]+\\.[0-9]+"; page[n] = 1
+            name[++n] = "a digest";                  re[n] = "sha256:[0-9A-Fa-f]+"; page[n] = 1
             name[++n] = "the retired bootstrap script"; re[n] = "headwater-bootstrap"
             name[++n] = "a link to an issue";        re[n] = "issues/[0-9]"
             name[++n] = "the history of the archives"; re[n] = "[Ww]hat each engine release carries"
             name[++n] = "a block by its place on the page"; re[n] = "the first block above"
         }
         /^[ \t]*(```|~~~)/ { fence = !fence }
-        !fence && /^## / { on = ($0 == "## Install"); if (on) seen = 1; next }
-        on {
+        !fence && /^## / { on = ($0 == "## Install"); if (on) seen = 1 }
+        {
             for (i = 1; i <= n; i++)
-                if (match($0, re[i])) print NR ": the install section names " name[i] ", `" substr($0, RSTART, RLENGTH) "`"
+                if ((on || page[i]) && match($0, re[i])) print NR ": the " (on ? "install section" : "page") " names " name[i] ", `" substr($0, RSTART, RLENGTH) "`"
         }
         END { if (!seen) print "no `## Install` heading, so there is no install section to read" }
     ' "$1"
@@ -7201,11 +7222,38 @@ same "  one that names \`release.digest\` is red" \
     "the install section names the field of a release record, \`release.digest\`" \
     "$(history_plant 'The notes state the `release.digest`.')"
 same "  one that names a taxonomy tag is red" \
-    "the install section names a taxonomy release tag, \`taxonomy/headwater-standard\`" \
+    "the install section names a taxonomy release tag, \`taxonomy/headwater-standard\`
+the install section names a taxonomy version, \`headwater-standard/v5.12.2\`" \
     "$(history_plant 'Fetch `taxonomy/headwater-standard/v5.12.2`.')"
 same "  one that carries a taxonomy digest is red" \
-    "the install section names a digest, \`sha256:f4b48957\`" \
+    "the install section names a digest, \`sha256:f4b48957648fbe75693e01421dd2be353513c94e90fc88d185c6ca191248fd97\`" \
     "$(history_plant 'Pass `sha256:f4b48957648fbe75693e01421dd2be353513c94e90fc88d185c6ca191248fd97`.')"
+same "  one that names a taxonomy zip by its version is red" \
+    "the install section names a taxonomy version, \`headwater-standard-4.9.1\`" \
+    "$(history_plant 'Fetch `headwater-standard-4.9.1.zip` by hand.')"
+same "  one that names \`headwater/standard <version>\` in prose is red" \
+    "the install section names a taxonomy version, \`headwater/standard 4.9.1\`" \
+    "$(history_plant 'This is headwater/standard 4.9.1 today.')"
+same "  one that names it in a code span with the version outside is red" \
+    "the install section names a taxonomy version, \`headwater/standard\` v4.9.1\`" \
+    "$(history_plant 'The tutorial pins `headwater/standard` v4.9.1.')"
+same "  one that puts the word version between the two is red" \
+    "the install section names a taxonomy version, \`headwater/standard\` version 4.9.1\`" \
+    "$(history_plant 'It fetches `headwater/standard` version 4.9.1.')"
+same "  one that names the package and no version passes" "" \
+    "$(history_plant 'The archive holds no `headwater/standard`. 0.18.0 is the engine.')"
+{ cat "$readme"; printf '%s\n' '' '## headwater-standard-4.9.1' '' 'This is headwater/standard 4.9.1 today, `sha256:F4b4`.'; } >"$scratch/order/version-below.md"
+same "  a version or a digest below the install section is red too" \
+    "the page names a taxonomy version, \`headwater-standard-4.9.1\`
+the page names a taxonomy version, \`headwater/standard 4.9.1\`
+the page names a digest, \`sha256:F4b4\`" \
+    "$(release_history_judge "$scratch/order/version-below.md" | sed 's/^[0-9]*: //')"
+same "  one that names the script under a level-three heading is red" \
+    "the install section names the retired bootstrap script, \`headwater-bootstrap\`" \
+    "$(history_plant '### A note\n\n`tools/headwater-bootstrap.sh` is here.')"
+same "  one that names it after a fence that holds a \`## \` line is red" \
+    "the install section names the retired bootstrap script, \`headwater-bootstrap\`" \
+    "$(history_plant '```\n## a comment\n```\n\n`tools/headwater-bootstrap.sh` is here.')"
 same "  one that names the retired bootstrap script is red" \
     "the install section names the retired bootstrap script, \`headwater-bootstrap\`" \
     "$(history_plant '`tools/headwater-bootstrap.sh` fetches nothing any more.')"
