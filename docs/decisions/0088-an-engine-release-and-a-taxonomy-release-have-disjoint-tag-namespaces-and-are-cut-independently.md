@@ -45,7 +45,7 @@ The taxonomy release has its own workflow file and is not a job in `release.yml`
 
 An adopter can pin a fixed `headwater/standard` version as soon as its maintainer publishes it, with no engine release. An engine tag carries the package version that shipped with it. That version can be older than the newest one, and the notes of the engine release name it.
 
-**Corrected 2026-12-25: this record and the release notes state the consequence above, and `README.md` does not.** Until that day its install section told the adopter which package version an engine tag carries. [#2620](https://github.com/headwater-ai/headwater/issues/2620) removed the taxonomy release from that section.
+**Corrected 2026-12-25: this record states the consequence above, and `README.md` does not.** Until that day its install section told the adopter which package version an engine tag carries. [#2620](https://github.com/headwater-ai/headwater/issues/2620) removed the taxonomy release from that section.
 
 A tag in a third namespace starts no release workflow. `tools/repo/release-guide-fixtures.sh` holds the tag patterns of each release workflow against the table in [Cut a release](../process/how-to/cut-a-release.md). It reads in both directions.
 
