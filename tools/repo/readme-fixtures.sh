@@ -24,14 +24,16 @@
 # opens with an `echo` line that names what it holds, and those lines are the
 # list. Some groups make a different KIND of claim from the rest:
 # Groups 1 to 5 read the page and judge what it says. Group 6 takes a command
-# the page tells a newcomer to run, runs it against the engine, and reads what
-# that newcomer would see. The defect it closes was a command that always exited
-# 1 and printed the same refusal whether the reader's digest matched or not, and
+# that fetches the taxonomy, runs it against the engine, and reads what a
+# newcomer would see. The defect it closes was a command that always exited 1
+# and printed the same refusal whether the reader's digest matched or not, and
 # no gate here or anywhere else in this repository saw it, because every gate
-# read the page and none of them ran it.
+# read the page and none of them ran it. The README stated that command until
+# #2620, and step 3 of the tutorial states it now, so the group reads it there.
 #
-# Group 7 is a third kind again: it reads the page against ANOTHER FILE. The
-# page offers a stranger a download by name, and `.github/workflows/release.yml`
+# Group 7 is a third kind again: it reads one file against ANOTHER. The
+# install page and the archive fence of the README offer a stranger a download
+# by name, and `.github/workflows/release.yml`
 # uploads a file by name, and until this group existed nothing compared the two
 # strings. Nothing could, either — that workflow triggers on a tag, a pull
 # request pushes no tag, so the whole file is unexercised until somebody cuts a
@@ -48,7 +50,7 @@
 # `gh release upload` line changes no name; passing the checksum and not the
 # archive changes no name. So one judge resolves the operands that command is
 # actually handed, through the shell assignments the file makes, and compares
-# THOSE with the page. The other reads for a shell option: GitHub's default
+# THOSE with the offer. The other reads for a shell option: GitHub's default
 # `run:` shell on Linux is `bash -e {0}` and not `bash -eo pipefail {0}`, so
 # `x=$(binary | filter)` takes the filter's status, and the version guard in
 # that workflow passed for every tag on a binary that refused to run. Both
@@ -916,6 +918,44 @@ oneline() {
     printf '%s\n' "$1" | tr '\n' ' ' | sed -e 's/  *$//' -e 's/^ *//'
 }
 
+# release_offer_of INSTALL-PAGE README — what the two pages offer for download,
+# as a page the `page` mode of the readers above reads: one fence that holds the
+# tag the install page checks out, the text of the install page with its
+# comments and tags removed, and the README's own archive fence, which
+# `readme-install-block.sh` prints for the `archive` route.
+#
+# The install page is where the archives are listed (#2620). It names each
+# archive, and it names the checksum of a tarball by one sentence for all of
+# them, `Each archive has a .sha256 file beside it`. So that sentence is what
+# puts `<name>.sha256` in the offer for each tarball, and an install page that
+# loses it offers none. The Windows lines name their checksum themselves.
+release_offer_of() {
+    echo '```'
+    awk '
+        {
+            s = $0
+            while (1) {
+                if (incom) {
+                    i = index(s, "-->")
+                    if (i == 0) { s = ""; break }
+                    s = substr(s, i + 3); incom = 0
+                }
+                i = index(s, "<!--")
+                if (i == 0) break
+                printf "%s", substr(s, 1, i - 1)
+                s = substr(s, i + 4); incom = 1
+            }
+            print s
+        }
+    ' "$1" | sed -e 's/<[^>]*>//g' -e 's/&gt;/>/g' -e 's/^[ \t]*\$ //' -e 's/^[ \t]*PS> //' >"$scratch/offer.text"
+    cat "$scratch/offer.text"
+    if grep -qF 'Each archive has a .sha256 file beside it' "$scratch/offer.text"; then
+        grep -oE 'headwater-[A-Za-z0-9._-]+\.tar\.gz' "$scratch/offer.text" | sort -u | sed 's/$/.sha256/'
+    fi
+    sh "$root/tools/repo/readme-install-block.sh" "$2" archive 2>/dev/null
+    echo '```'
+}
+
 # release_asset_judge PAGE WORKFLOW — the coupling this group exists for, as one
 # word or one sentence.
 #
@@ -1640,10 +1680,12 @@ taxonomy_asset_judge() {
 
 # vendor_invocations_of FILE — every `headwater taxonomy vendor …` invocation
 # the page carries, one per line, read out of the page rather than written here.
-# An inline code span carries it today and the paste block could carry it
-# tomorrow, so both are read and a page that moves the command into the fence is
-# still judged. An empty result is red at the call site: a judge whose
-# population went empty is a judge that reports green for the wrong reason.
+# A fence and an inline code span can each carry one, so both are read. A code
+# span that holds the three words and nothing after them names the verb and
+# runs nothing, so it is not an invocation. The same three words on a line of a
+# fence are a command somebody pastes, so there they are one, with no operand.
+# An empty result is red at the call site: a judge whose population went empty
+# is a judge that reports green for the wrong reason.
 vendor_invocations_of() {
     awk '
         function spans(s,   i, run, open, rest, j, body) {
@@ -1656,7 +1698,7 @@ vendor_invocations_of() {
                 j = index(rest, open)
                 if (j == 0) return
                 body = substr(rest, 1, j - 1)
-                if (body ~ /^headwater taxonomy vendor([ \t]|$)/) print body
+                if (body ~ /^headwater taxonomy vendor[ \t]+[^ \t]/) print body
                 s = substr(rest, j + run)
             }
         }
@@ -1727,145 +1769,11 @@ release_version_of() {
     ' "$1"
 }
 
-# digest_paragraph_of FILE — the paragraph that tells a reader where the digest
-# they pass to `--expect` comes from: the first paragraph outside a fence that
-# names `release.digest`. It is read out of the page rather than named by line
-# number, because a line number is the thing every edit above it moves.
-digest_paragraph_of() {
-    awk '
-        /^[ \t]*```/ { fence = 1 - fence; next }
-        fence { next }
-        /^[ \t]*$/ { if (hit) exit; para = ""; next }
-        { para = para $0 "\n"; if ($0 ~ /release\.digest/) hit = 1 }
-        END { if (hit) printf "%s", para }
-    ' "$1"
-}
-
-# release_tags_in TEXT — every tag a `releases/tag/<tag>` URL in TEXT names, in
-# the order they stand. A tag may carry slashes, which is why the taxonomy
-# namespace exists at all, so the match runs to the closing delimiter of the
-# link rather than to the next slash.
-release_tags_in() {
-    printf '%s' "$1" | awk '
-        {
-            s = $0
-            while ((i = index(s, "/releases/tag/")) > 0) {
-                s = substr(s, i + 14)
-                t = s
-                sub(/[)>"'"'"' \t].*$/, "", t)
-                if (t != "") print t
-            }
-        }
-    '
-}
-
-# digest_of_tag TAG — the `release.digest` of the vendored base package in the
-# tree THAT TAG names, or the empty string when the tag object is not in this
-# clone. This is the value a reader following the page's route actually
-# receives, and reading it out of the tag rather than out of the working tree is
-# the whole point: a digest read from the checkout a reader is verifying
-# authenticates the pin and never the publisher (HW-OBL-0115).
-digest_of_tag() {
-    if tag_record_readable "$1"; then
-        release_digest_of "$scratch/tag-release.yml"
-    fi
-}
-
-# tag_record_readable TAG — writes the record at TAG to the scratch file and
-# answers whether it could be read at all. The judge needs this apart from the
-# digest, because an absent TAG and a record stating no top-level digest are two
-# different findings with two different remedies, and one empty string cannot
-# say which happened. A tag that is in this clone and carries the record at
-# neither root is a third, and `tag_object_present` is what tells it from the
-# first.
-tag_record_readable() {
-    git_show_tag_release "$1" >"$scratch/tag-release.yml" 2>/dev/null
-}
-
-# tag_object_present TAG — whether the tag itself is in this clone.
-#
-# `tag_record_readable` answers false under two conditions that ask for
-# opposite remedies: the tag was never fetched, and the tag is here and holds
-# the release record at neither root. Fetching fixes the first and nothing
-# fetches away the second. Without this function the judge reported both as
-# "not in this clone", which is a check that cannot run reading as one that
-# passes the moment a path moves.
+# tag_object_present TAG — whether the tag itself is in this clone. A tag that
+# was never fetched and a tag whose tree has no package at the path below ask
+# for opposite remedies, so the two are two findings.
 tag_object_present() {
     git -C "$root" rev-parse -q --verify "$1^{tree}" >/dev/null 2>&1
-}
-
-# git_show_tag_release TAG — one `git show` of the release record in TAG's own
-# tree, kept in its own function so that the redirection above reads a file
-# this suite wrote under `mktemp -d`.
-#
-# Two roots, newest read first. #792 moved the vendored package root to
-# `.headwater/packages/`, and every tag cut before that carries the record at
-# `packages/` and always will, because a tag's tree does not move. A reader
-# verifying an older release follows the older path, so this reads both rather
-# than declaring half the published tags unreadable.
-git_show_tag_release() {
-    git -C "$root" show "$1:.headwater/packages/headwater-standard/release.yml" 2>/dev/null ||
-        git -C "$root" show "$1:packages/headwater-standard/release.yml"
-}
-
-# digest_route_judge FILE PINNED_TAG — `ok`, or the sentence that says how the
-# route the digest paragraph sends a reader down contradicts itself.
-#
-# The property, stated once: THE DIGEST A READER IS SENT TO READ MUST BELONG TO
-# THE TREE THE SAME PARAGRAPH SENDS THEM TO FETCH. Two routes satisfy it and
-# nothing else does. An engine release page states the digest of the package in
-# that engine tag's tree, so it is honest only when its tag is the tag the fence
-# pins. A taxonomy release page states the digest of its own tag's tree, which
-# the reader fetches by that tag, so it is honest only when the literal standing
-# beside it in the paragraph is that tree's digest.
-#
-# Case 6f, which runs the page's command, can see none of this: it reads the
-# digest out of the working tree beside it and then vendors a copy of that same
-# tree, so both sides of its comparison come from one file and it stays green
-# with the link deleted outright. This judge opens no socket and is handed no
-# literal: every value below comes out of the page or out of a tag.
-digest_route_judge() {
-    drj_para=$(digest_paragraph_of "$1")
-    if [ -z "$drj_para" ]; then
-        echo "no paragraph outside a fence names \`release.digest\`, so nothing on the page says where the digest a reader passes to \`--expect\` comes from"
-        return 0
-    fi
-    drj_tags=$(release_tags_in "$drj_para")
-    if [ -z "$drj_tags" ]; then
-        echo "the digest paragraph links no release page, so the digest it tells a reader to pass has no stated source"
-        return 0
-    fi
-    drj_sentence=
-    for drj_tag in $drj_tags; do
-        case $drj_tag in
-            taxonomy/*)
-                if tag_record_readable "$drj_tag"; then
-                    drj_want=$(release_digest_of "$scratch/tag-release.yml")
-                else
-                    drj_want=
-                fi
-                if ! tag_record_readable "$drj_tag" && ! tag_object_present "$drj_tag"; then
-                    drj_sentence="$drj_sentence; the tag $drj_tag is not in this clone, so the digest it publishes cannot be read. Fetch it, or set \`fetch-tags: true\` on the checkout"
-                elif ! tag_record_readable "$drj_tag"; then
-                    drj_sentence="$drj_sentence; the tag $drj_tag is in this clone and its tree carries a release record at neither \`.headwater/packages/headwater-standard/\` nor \`packages/headwater-standard/\`, so the vendored package root moved again and this reader has not been told where. Fetching changes nothing here"
-                elif [ -z "$drj_want" ]; then
-                    drj_sentence="$drj_sentence; the record at $drj_tag states no top-level \`release.digest\`, so nothing there can authorize the literal this paragraph quotes"
-                elif ! printf '%s' "$drj_para" | grep -q -- "$drj_want"; then
-                    drj_sentence="$drj_sentence; the paragraph links the release page for $drj_tag and does not state that tag's digest $drj_want beside it"
-                fi
-                ;;
-            *)
-                if [ "$drj_tag" != "$2" ]; then
-                    drj_sentence="$drj_sentence; the paragraph sends a reader to the release page for $drj_tag for a digest, and the fence pins ${2:-no tag}"
-                fi
-                ;;
-        esac
-    done
-    if [ -n "$drj_sentence" ]; then
-        printf '%s\n' "${drj_sentence#; }"
-    else
-        echo ok
-    fi
 }
 
 # vendor_corpus DIR OPERAND — the part of a checkout the page's command reads:
@@ -1889,7 +1797,7 @@ vendor_corpus() {
 vendor_arm() {
     va_args=${2#headwater }
     va_args=$(printf '%s' "$va_args" | sed "s|--expect [^ ]*|--expect $3|")
-    ( set -f; cd "$1" || exit 127; exec "$engine" $va_args ) >"$4" 2>&1
+    ( set -f; cd "$1" || exit 127; exec "$engine" $va_args ) >"$4" 2>&1 </dev/null
     echo $?
 }
 
@@ -1927,6 +1835,97 @@ vendor_judge() {
     else
         echo ok
     fi
+}
+
+# vendor_tag_corpus DIR TAG — the pin and the vendored package as the tree of
+# TAG holds them, written under DIR. The zip of a taxonomy release is built
+# from that tree, so its package is what a reader who fetches the zip gets, and
+# reading it from git opens no socket.
+vendor_tag_corpus() {
+    rm -rf "$1"
+    mkdir -p "$1" || return 1
+    git -C "$root" archive "$2" .headwater/taxonomy.yml .headwater/packages/headwater-standard 2>/dev/null |
+        tar -xf - -C "$1" 2>/dev/null
+    [ -f "$1/.headwater/packages/headwater-standard/release.yml" ]
+}
+
+# vendor_expect_of INVOCATION — the value after `--expect`, or nothing.
+vendor_expect_of() {
+    printf '%s\n' "$1" | awk '{ for (i = 4; i < NF; i++) if ($i == "--expect") { print $(i + 1); exit } }'
+}
+
+# vendor_cmd_judge INVOCATION — nothing when the invocation, run as the page
+# states it, does what a reader needs, or the line that says how it does not.
+#
+# An invocation that names the `https://` zip of a taxonomy release is run over
+# the package in the tree of that release's tag: its operand is replaced with
+# the directory, and nothing else is. So the version in the location, the digest
+# after `--expect` and the package are three values from two sources, and a
+# digest of another release is refused although every page may agree on it.
+# Until 2026-12-25 a judge of one README paragraph held that property (#775).
+vendor_cmd_judge() {
+    vc_op=$(vendor_operand_of "$1")
+    vc_digest=$(vendor_expect_of "$1")
+    vc_dir=.headwater/packages/headwater-standard
+    if [ -z "$vc_op" ]; then
+        echo "\`$1\` names no package, and \`docs/interfaces/headwater-taxonomy.md\` states the grammar as \`vendor <dir> [--expect <digest>]\`"
+        return
+    fi
+    if [ -z "$vc_digest" ]; then
+        echo "\`$1\` carries no \`--expect\`, so it checks no digest"
+        return
+    fi
+    if [ -z "$engine" ]; then
+        echo "no engine is built, so \`$1\` was not run"
+        return
+    fi
+    rm -rf "$scratch/vendor-page"
+    case $vc_op in
+        https://*)
+            vc_version=$(printf '%s\n' "$vc_op" | sed -n 's|^https://github\.com/headwater-ai/headwater/releases/download/taxonomy/headwater-standard/v\([0-9][0-9.]*\)/headwater-standard-\1\.zip$|\1|p')
+            if [ -z "$vc_version" ]; then
+                echo "\`$vc_op\` is not the zip of one taxonomy release of this repository"
+                return
+            fi
+            vc_tag="taxonomy/headwater-standard/v$vc_version"
+            if ! tag_object_present "$vc_tag"; then
+                echo "the tag $vc_tag is not in this clone, so nothing says what its zip holds. Fetch it, or set \`fetch-tags: true\` on the checkout"
+                return
+            fi
+            if ! vendor_tag_corpus "$scratch/vendor-page" "$vc_tag"; then
+                echo "the tree of the tag $vc_tag has no \`$vc_dir/release.yml\`, so the vendored package root moved and this judge was not told where"
+                return
+            fi ;;
+        *)
+            vc_dir=$vc_op
+            if [ ! -f "$root/$vc_dir/release.yml" ]; then
+                echo "no directory \`$vc_op\` at the root of this repository holds a release record"
+                return
+            fi
+            vendor_corpus "$scratch/vendor-page" "$vc_dir" || { echo "\`$vc_op\` could not be copied"; return; } ;;
+    esac
+    vc_want=$(release_digest_of "$scratch/vendor-page/$vc_dir/release.yml")
+    if [ "$vc_digest" != "$vc_want" ]; then
+        echo "\`$vc_op\` is passed \`--expect $vc_digest\`, and that release states ${vc_want:-no digest}"
+        return
+    fi
+    vc_verdict=$(vendor_judge "$scratch/vendor-page" "${1%%"$vc_op"*}$vc_dir${1#*"$vc_op"}" "$vc_want")
+    [ "$vc_verdict" = ok ] ||
+        echo "\`$vc_op\`: $vc_verdict; the arm carrying the stated digest printed: $(head -1 "$scratch/vendor.match")"
+}
+
+# vendor_page_judge FILE — vendor_cmd_judge over every invocation FILE states.
+# A page that states none is red here. A page that may state none is asked
+# first at the call site.
+vendor_page_judge() {
+    vp_cmds=$(vendor_invocations_of "$1")
+    if [ -z "$vp_cmds" ]; then
+        echo "the page states no \`taxonomy vendor\` invocation"
+        return
+    fi
+    printf '%s\n' "$vp_cmds" | while IFS= read -r vp_cmd; do
+        vendor_cmd_judge "$vp_cmd"
+    done
 }
 
 slug=$(repo_slug "$(git -C "$root" remote get-url origin 2>/dev/null)")
@@ -2447,11 +2446,19 @@ printf '%s\n' \
 same "  a figure with no linked evaluation is refused" "3: 99 of 145$sf_hit" \
     "$(status_figure_judge "$scratch/sf/README.md" | tr '\n' '|')"
 
-echo "the command the page tells a newcomer to run"
+echo "the command that fetches the taxonomy, run"
 
-# The first group here that RUNS a command out of the page. Every group above
-# reads the page and judges what it says; this one takes the invocation the page
+# The first group here that RUNS a command out of a page. Every group above
+# reads a page and judges what it says; this one takes the invocation the page
 # states, hands it to the engine, and reads what a reader would see.
+#
+# The page is the tutorial. Until 2026-12-25 it was the README, whose install
+# section stated the command. #2620 took it out of that section, and step 3 of
+# `docs/tutorials/your-first-governed-corpus.md` is where a newcomer meets it.
+# The tutorial's own walk runs the same command against a published engine and
+# the network. This group opens no socket: vendor_cmd_judge runs the command
+# over the package in the tree of the tag that the location names. When the
+# README states an invocation again, it is judged in the same way.
 #
 # The contract it holds is published, not invented here:
 # `docs/interfaces/headwater-taxonomy.md` states the grammar as
@@ -2466,13 +2473,15 @@ echo "the command the page tells a newcomer to run"
 # `Refusal::Unpinned` and `Refusal::NoChannel` from
 # `engine/crates/import/src/lib.rs:420-435`, which are refusals about the
 # declaration rather than a missing operand and differ from a digest mismatch.
-# The page names `import` nowhere, so no case below reads it.
+# Neither page names `import`, so no case below reads it.
+vendor_tutorial="$root/docs/tutorials/your-first-governed-corpus.md"
+good_digest=$(release_digest_of "$root/.headwater/packages/headwater-standard/release.yml")
+bad_digest="${good_digest%%:*}:$(printf '%064d' 0)"
 
-# 6a. The population, read out of the page. Delete the invocation and every case
-#     below it would otherwise judge nothing and pass.
-vendor_cmds=$(vendor_invocations_of "$readme")
-vendor_count=$(printf '%s' "$vendor_cmds" | grep -c . || true)
-more_than "the page states a \`taxonomy vendor\` invocation" 0 "$vendor_count"
+# 6a. The population, read out of the tutorial. Delete the invocation and every
+#     case below it would otherwise judge nothing and pass.
+more_than "the tutorial states a \`taxonomy vendor\` invocation" 0 \
+    "$(vendor_invocations_of "$vendor_tutorial" | grep -c .)"
 
 # 6b. An engine, or red. This suite ran none until this group, and the CI step
 #     that runs it sits in the job that builds one.
@@ -2483,102 +2492,119 @@ else
         "neither \`engine/target/release/headwater\` nor \`engine/target/dev-release/headwater\` is executable, so the arms below are undecided rather than passing. Build one with \`cargo build --profile dev-release -p headwater-cli --manifest-path engine/Cargo.toml --locked\`"
 fi
 
-# The arms below run the invocation offline, over a scratch copy of this
-# checkout, so they judge the first one that names a directory. An invocation
-# whose operand is an `https://` location (#1063) fetches over the network, and
-# 6i holds it to the one property this suite can read without running it.
-vendor_cmd=$(printf '%s\n' "$vendor_cmds" | while IFS= read -r cmd; do
-    case $(vendor_operand_of "$cmd") in
-        https://*) ;;
-        *) printf '%s\n' "$cmd"; break ;;
-    esac
-done)
-operand=$(vendor_operand_of "$vendor_cmd")
-good_digest=$(release_digest_of "$root/.headwater/packages/headwater-standard/release.yml")
-bad_digest="${good_digest%%:*}:$(printf '%064d' 0)"
+# 6c. THE DECISIVE CASE OF THIS GROUP: each invocation names a package and a
+#     digest, the package is the one that digest names, the stated digest is
+#     accepted, a wrong one is refused, and the two reports differ.
+same "  it names a package and that release's own digest, a wrong digest is refused, and the two reports differ" "" \
+    "$(vendor_page_judge "$vendor_tutorial")"
 
-# 6c. The grammar the interface contract publishes. This is the syntactic half,
-#     and 6f is the half that runs.
-if [ -n "$operand" ]; then
-    pass "  and it names a directory operand ($operand)"
-else
-    fail "  and it names a directory operand" \
-        "\`$vendor_cmd\` names none, and \`docs/interfaces/headwater-taxonomy.md\` states the grammar as \`vendor <dir> [--expect <digest>]\`"
-fi
-
-# 6d. A reader who has run the four lines of the paste block has the directory
-#     the page then names, or the command is unrunnable for a second reason.
-if [ -n "$operand" ] && [ -d "$root/$operand" ]; then
-    pass "  and that directory is in the checkout the paste block produced"
-else
-    fail "  and that directory is in the checkout the paste block produced" \
-        "no directory \`$operand\` at the root of this repository"
-fi
-
-# 6e. The digest the reader pastes has somewhere to go.
-case " $vendor_cmd " in
-    *" --expect "*) pass "  and it passes the stated digest through \`--expect\`" ;;
-    *) fail "  and it passes the stated digest through \`--expect\`" \
-        "\`$vendor_cmd\` carries no \`--expect\`, so the digest the paragraph above it tells the reader to paste is not checked" ;;
-esac
-
-# 6f. The three properties that fail together, run over a scratch copy of the
-#     checkout. The digest is read from the release record rather than written
-#     here, so a republished package moves this case with it.
-if [ -n "$engine" ] && [ -n "$operand" ] && [ -d "$root/$operand" ] && [ -n "$good_digest" ]; then
-    if [ "$good_digest" = "$bad_digest" ]; then
-        fail "  the stated digest is accepted, a wrong one is refused, and the two reports differ" \
-            "the corrupted digest equals the stated one, so the comparison below would prove nothing"
-    else
-        vendor_corpus "$scratch/vendor-real" "$operand" || exit 1
-        verdict=$(vendor_judge "$scratch/vendor-real" "$vendor_cmd" "$good_digest")
-        if [ "$verdict" = ok ]; then
-            pass "  the stated digest is accepted, a wrong one is refused, and the two reports differ"
-        else
-            fail "  the stated digest is accepted, a wrong one is refused, and the two reports differ" \
-                "$verdict — the arm carrying the stated digest printed: $(head -1 "$scratch/vendor.match")"
-        fi
-    fi
-else
-    fail "  the stated digest is accepted, a wrong one is refused, and the two reports differ" \
-        "the arms did not run: engine \`${engine:-none}\`, operand \`${operand:-none}\`, digest \`${good_digest:-none}\`"
-fi
-
-# 6i. An invocation that names a location carries the digest too. `vendor`
-#     fetches it and checks it only against `--expect`, so a location with no
-#     digest installs whatever the far end served. This suite does not run it:
-#     that would reach the network, and the tutorial's step 3 already does.
-location_cmds=$(printf '%s\n' "$vendor_cmds" | while IFS= read -r cmd; do
-    case $(vendor_operand_of "$cmd") in
-        https://*) printf '%s\n' "$cmd" ;;
-    esac
-done)
-unpinned=$(printf '%s\n' "$location_cmds" | while IFS= read -r cmd; do
-    [ -n "$cmd" ] || continue
-    case " $cmd " in
-        *" --expect "*) ;;
-        *) printf '%s\n' "$cmd" ;;
-    esac
-done)
-if [ -z "$unpinned" ]; then
-    pass "  and every invocation that names a location passes \`--expect\` too"
-else
-    fail "  and every invocation that names a location passes \`--expect\` too" \
-        "\`$(printf '%s' "$unpinned" | head -1)\` fetches over the network and checks no digest"
-fi
-
-# 6g-6h. The judge, provoked, in the two shapes it refuses. A gate that refuses
-#        everything is as useless as one that refuses nothing, and each red arm
-#        carries its own sentence so the verdict says which way the page went
-#        wrong. 6g is the state this page was in: no operand, so the engine
-#        refuses on the grammar before it reads `--expect`, and a reader with a
-#        correct digest and a reader with a mistyped one see the same bytes.
-#
-#        Both arms name their own invocation, so neither reads the page and
-#        both stay green while 6f is red. That is deliberate: a page that breaks
-#        6f must still leave a working judge behind, or the failure above cannot
-#        be told from a judge that stopped working.
+# 6d. The same judge over copies of the tutorial, each with one edit to step 3.
 mkdir -p "$scratch/vendor-arms"
+# vendor_edit SED — the verdict on the tutorial after one edit to the line of
+# the command in its fence. An edit that changes nothing gives the verdict of
+# the real page, which is empty, so it is red at the call.
+vendor_edit() {
+    sed "/^headwater taxonomy vendor /$1" "$vendor_tutorial" >"$scratch/vendor-arms/tutorial.md"
+    vendor_page_judge "$scratch/vendor-arms/tutorial.md"
+}
+vendor_line=$(grep '^headwater taxonomy vendor ' "$vendor_tutorial" | head -n 1)
+vendor_url=$(vendor_operand_of "$vendor_line")
+vendor_digest=$(vendor_expect_of "$vendor_line")
+vendor_version=$(printf '%s\n' "$vendor_url" | sed -n 's|.*/v\([0-9.]*\)/.*|\1|p')
+same "  a tutorial whose command names no package is red" \
+    "\`headwater taxonomy vendor --expect $vendor_digest\` names no package, and \`docs/interfaces/headwater-taxonomy.md\` states the grammar as \`vendor <dir> [--expect <digest>]\`" \
+    "$(vendor_edit 's|https://[^ ]* ||')"
+same "  and so is one whose fence has the verb and nothing after it" \
+    "\`headwater taxonomy vendor \` names no package, and \`docs/interfaces/headwater-taxonomy.md\` states the grammar as \`vendor <dir> [--expect <digest>]\`" \
+    "$(vendor_edit 's|https://.*||')"
+same "  one whose command has no \`--expect\` is red" \
+    "\`headwater taxonomy vendor $vendor_url\` carries no \`--expect\`, so it checks no digest" \
+    "$(vendor_edit 's| --expect .*||')"
+same "  one whose digest is not the digest of that release is red" \
+    "\`$vendor_url\` is passed \`--expect $bad_digest\`, and that release states $vendor_digest" \
+    "$(vendor_edit "s|--expect .*|--expect $bad_digest|")"
+same "  one whose zip is of another version than its tag is red" \
+    "\`$(printf '%s' "$vendor_url" | sed 's|standard-[0-9.]*\.zip|standard-4.9.1.zip|')\` is not the zip of one taxonomy release of this repository" \
+    "$(vendor_edit 's|standard-[0-9.]*\.zip|standard-4.9.1.zip|')"
+same "  one whose release has no tag in this clone is red, and says to fetch it" \
+    "the tag taxonomy/headwater-standard/v99.0.0 is not in this clone, so nothing says what its zip holds. Fetch it, or set \`fetch-tags: true\` on the checkout" \
+    "$(vendor_edit "s|$vendor_version|99.0.0|g")"
+# The tree of v4.2.0 has its package at the root that #792 moved, and a tag's
+# tree does not change, so this arm is a real tag with no package at the path.
+same "  one whose tag has no package at the vendored root is red, and does not say to fetch it" \
+    "the tree of the tag taxonomy/headwater-standard/v4.2.0 has no \`.headwater/packages/headwater-standard/release.yml\`, so the vendored package root moved and this judge was not told where" \
+    "$(vendor_edit "s|$vendor_version|4.2.0|g")"
+: >"$scratch/vendor-arms/empty.md"
+same "  an empty page is red, and is not a page with nothing wrong" \
+    "the page states no \`taxonomy vendor\` invocation" \
+    "$(vendor_page_judge "$scratch/vendor-arms/empty.md")"
+# The run itself is held, and not only what the page says: `true` accepts each
+# digest and prints nothing, so an engine that checks no digest is named.
+same "  an engine that accepts a wrong digest is red" \
+    "\`$vendor_url\`: a wrong digest is accepted; the two reports are byte-identical; the arm carrying the stated digest printed: " \
+    "$(engine=true; vendor_page_judge "$vendor_tutorial")"
+same "  and with no engine the command is red, not passed by" \
+    "no engine is built, so \`$vendor_line\` was not run" \
+    "$(engine=; vendor_page_judge "$vendor_tutorial")"
+printf '%s\n' 'Then `headwater taxonomy vendor` fetches it.' >"$scratch/vendor-arms/pointer.md"
+same "  a code span that names the verb alone is a pointer and not an invocation" "" \
+    "$(vendor_invocations_of "$scratch/vendor-arms/pointer.md")"
+printf '%s\n' "Run \`headwater taxonomy vendor .headwater/packages/headwater-standard --expect $good_digest\`." >"$scratch/vendor-arms/directory.md"
+same "  a page that names the vendored directory and its digest in a code span passes" "" \
+    "$(vendor_page_judge "$scratch/vendor-arms/directory.md")"
+printf '%s\n' "Run \`headwater taxonomy vendor .headwater/packages/not-a-package --expect $good_digest\`." >"$scratch/vendor-arms/no-directory.md"
+same "  and one that names a directory that is not there is red" \
+    "no directory \`.headwater/packages/not-a-package\` at the root of this repository holds a release record" \
+    "$(vendor_page_judge "$scratch/vendor-arms/no-directory.md")"
+
+# 6e. The README. It states no invocation, and one that comes back is judged.
+#     The plant is the command the README had when this group was written.
+# readme_vendor_judge README — vendor_page_judge where the page states one.
+readme_vendor_judge() {
+    [ -z "$(vendor_invocations_of "$1")" ] || vendor_page_judge "$1"
+}
+same "the README states no command that fetches the taxonomy, or one that works" "" \
+    "$(readme_vendor_judge "$readme")"
+{ cat "$readme"; printf '%s\n' '' "Run \`headwater taxonomy vendor --expect $good_digest\`."; } >"$scratch/vendor-arms/readme.md"
+same "  a README whose command names no package is red" \
+    "\`headwater taxonomy vendor --expect $good_digest\` names no package, and \`docs/interfaces/headwater-taxonomy.md\` states the grammar as \`vendor <dir> [--expect <digest>]\`" \
+    "$(readme_vendor_judge "$scratch/vendor-arms/readme.md")"
+
+# 6f. What the README says in place of the command: the step of the tutorial
+#     that fetches the package, by its number (#2620).
+#
+# taxonomy_step_judge README TUTORIAL — nothing when the step that the install
+# section sends a reader to is the step whose text states the invocation.
+taxonomy_step_judge() {
+    ts_n=$(awk '/^## / { s = ($0 == "## Install") } s' "$1" |
+        sed -n 's|.*holds no taxonomy package, and \[step \([0-9][0-9]*\) of the tutorial\](https://headwater\.tools/tutorial/) fetches one\..*|\1|p' | head -n 1)
+    if [ -z "$ts_n" ]; then
+        echo "the install section does not say that the archive holds no taxonomy package, or which step of the tutorial fetches one"
+        return
+    fi
+    awk -v h="### Step $ts_n " '/^##+ / { s = (index($0, h) == 1) } s' "$2" >"$scratch/vendor-arms/step.md"
+    [ -n "$(vendor_invocations_of "$scratch/vendor-arms/step.md")" ] ||
+        echo "the install section sends a reader to step $ts_n of the tutorial for the taxonomy package, and that step states no \`taxonomy vendor\` invocation"
+}
+same "  and it sends a reader to the step of the tutorial that fetches the taxonomy" "" \
+    "$(taxonomy_step_judge "$readme" "$vendor_tutorial")"
+sed 's/\[step 3 of the tutorial\]/[step 4 of the tutorial]/' "$readme" >"$scratch/vendor-arms/step-four.md"
+same "  a README that names another step is red" \
+    "the install section sends a reader to step 4 of the tutorial for the taxonomy package, and that step states no \`taxonomy vendor\` invocation" \
+    "$(taxonomy_step_judge "$scratch/vendor-arms/step-four.md" "$vendor_tutorial")"
+sed 's/ It holds no taxonomy package, .*$//' "$readme" >"$scratch/vendor-arms/no-step.md"
+same "  a README that does not say the archive holds no taxonomy package is red" \
+    "the install section does not say that the archive holds no taxonomy package, or which step of the tutorial fetches one" \
+    "$(taxonomy_step_judge "$scratch/vendor-arms/no-step.md" "$vendor_tutorial")"
+
+# 6g-6h. vendor_judge on its own, provoked, in the shapes it refuses. A gate
+#        that refuses everything is as useless as one that refuses nothing, and
+#        each red arm carries its own sentence so the verdict says which way the
+#        page went wrong. The first is the state the README was in: no operand,
+#        so the engine refuses on the grammar before it reads `--expect`, and a
+#        reader with a correct digest and a reader with a mistyped one see the
+#        same bytes. vendor_cmd_judge refuses that shape before it runs it, so
+#        these arms are what holds the half that runs.
 if [ -n "$engine" ] && [ -n "$good_digest" ]; then
     vendor_corpus "$scratch/vendor-arms/corpus" .headwater/packages/headwater-standard || exit 1
     same "  an invocation with no directory refuses both digests in the same words" \
@@ -2595,34 +2621,15 @@ else
         "the arms did not run: engine \`${engine:-none}\`, digest \`${good_digest:-none}\`"
 fi
 
-# 6i. THE DECISIVE CASE OF THIS GROUP, and the one every case above it cannot
-#     reach. 6f runs the page's command, and it reads the digest out of the
-#     working tree and then vendors a copy of that same tree: both sides come
-#     from one file, the release page the prose links is never opened, and the
-#     tag the fence pins is never consulted. Delete the link outright and 6a-6h
-#     stay green. So the property this case holds is the one #775 is about —
-#     the digest a reader is sent to read has to belong to the tree the same
-#     paragraph sends them to fetch — and it is two values extracted from the
-#     page and from a tag and compared to each other, never a literal written
-#     down here.
-same "the digest paragraph's route to a digest is self-consistent" ok \
-    "$(digest_route_judge "$readme" "$tag")"
-
-# 6j-6m. The judge, provoked, in the four shapes it refuses. Each arm plants one
-#        paragraph and requires the verdict to name which way the route went
-#        wrong, so a judge that stopped working cannot be told from a page that
-#        is right by reading the case name alone.
-
 #        THE ARM THE VERIFIER OF #775 FOUND MISSING, and the defect it holds is
-#        in the extractor every route above ends in rather than in a judge. A
+#        in the extractor vendor_cmd_judge reads and not in a judge. A
 #        release record carries a top-level `release.digest` AND one `digest:`
 #        per member, at deeper indentation. An extractor matching the key name
 #        alone takes whichever comes first, so a record with no top-level digest
 #        yields a MEMBER's digest — a value `headwater taxonomy vendor` refuses.
-#        Fed into 6i that produced the one verdict this issue exists to make
+#        Fed into a judge that produced the one verdict this issue exists to make
 #        impossible: `ok` for a page quoting a value a reader would be turned
-#        away with, and that same member value printed as the authority in the
-#        refusal arm. The anchor is the fix, and these two arms are what keep it.
+#        away with. The anchor is the fix, and these two arms are what keep it.
 mkdir -p "$scratch/digest"
 printf '%s\n' \
     'release:' \
@@ -2650,73 +2657,16 @@ same "  and a record that states one yields that one and not the member below it
     "sha256:000000000000000000000000000000000000000000000000000000000000000a" \
     "$(release_digest_of "$scratch/digest/top-level-first.yml")"
 
-tax_release_tag=$(release_tags_in "$(digest_paragraph_of "$readme")" | grep '^taxonomy/' | head -1)
-
-printf '%s\n' 'Nothing here names the field.' '' 'Nor here.' >"$scratch/digest/no-paragraph.md"
-same "  a page whose prose never names \`release.digest\` is refused" \
-    "no paragraph outside a fence names \`release.digest\`, so nothing on the page says where the digest a reader passes to \`--expect\` comes from" \
-    "$(digest_route_judge "$scratch/digest/no-paragraph.md" "$tag")"
-
-printf '%s\n' 'Pass the `release.digest` field to `--expect`.' '' 'And that is all.' \
-    >"$scratch/digest/no-link.md"
-same "  a digest paragraph that links no release page at all is refused" \
-    "the digest paragraph links no release page, so the digest it tells a reader to pass has no stated source" \
-    "$(digest_route_judge "$scratch/digest/no-link.md" "$tag")"
-
-printf '%s\n' \
-    '[The release for `v0.0.1`](https://github.com/headwater-ai/headwater/releases/tag/v0.0.1) states the `release.digest` field.' \
-    '' 'And that is all.' >"$scratch/digest/other-engine-tag.md"
-same "  an engine release page for a tag the fence does not pin is refused" \
-    "the paragraph sends a reader to the release page for v0.0.1 for a digest, and the fence pins ${tag:-no tag}" \
-    "$(digest_route_judge "$scratch/digest/other-engine-tag.md" "$tag")"
-
-#        The state `origin/main` was in when #775 was filed, rebuilt here so the
-#        red stays reachable after the page is fixed: the paragraph cited the
-#        release page for one engine tag while the fence pinned another.
-if [ -n "$tag" ]; then
-    printf '%s\n' \
-        "[The release for \`v0.1.0\`](https://github.com/headwater-ai/headwater/releases/tag/v0.1.0) states one digest: the value of the \`release.digest\` field." \
-        '' 'And that is all.' >"$scratch/digest/filed-state.md"
-    if [ "$tag" = v0.1.0 ]; then
-        pass "  the state #775 was filed in is refused (the fence now pins v0.1.0, so this arm is vacuous)"
-    else
-        same "  the state #775 was filed in is refused" \
-            "the paragraph sends a reader to the release page for v0.1.0 for a digest, and the fence pins $tag" \
-            "$(digest_route_judge "$scratch/digest/filed-state.md" "$tag")"
-    fi
-else
-    fail "  the state #775 was filed in is refused" \
-        "the fence pins no tag, so the arm has nothing to differ from"
-fi
-
-#        A taxonomy release page is honest only with its own tag's digest
-#        standing beside it. This arm keeps the link and drops the literal.
-if [ -n "$tax_release_tag" ]; then
-    tax_release_digest=$(digest_of_tag "$tax_release_tag")
-    printf '%s\n' \
-        "[The release for \`$tax_release_tag\`](https://github.com/headwater-ai/headwater/releases/tag/$tax_release_tag) states the \`release.digest\` field." \
-        '' 'And that is all.' >"$scratch/digest/tax-no-literal.md"
-    if [ -n "$tax_release_digest" ]; then
-        same "  a taxonomy release page cited without its own tag's digest is refused" \
-            "the paragraph links the release page for $tax_release_tag and does not state that tag's digest $tax_release_digest beside it" \
-            "$(digest_route_judge "$scratch/digest/tax-no-literal.md" "$tag")"
-    else
-        fail "  a taxonomy release page cited without its own tag's digest is refused" \
-            "the tag $tax_release_tag is not in this clone, so no digest could be read out of it. The checkout that runs this suite needs \`fetch-tags: true\`"
-    fi
-else
-    pass "  the digest paragraph cites no taxonomy release page, so that arm has nothing to provoke"
-fi
-
 echo "the binary the page offers, and the run that uploads it"
 
 # The second group here that reads something other than the page, and it reads
 # it for the same reason group 6 runs a command: the claim is about a thing
 # outside this file, and a judge that only reads the page cannot see it.
 #
-# What it holds is one string in two places. `.github/workflows/release.yml`
-# names the asset it uploads; `README.md` names the asset it tells a stranger to
-# download. Nothing else compares them, and nothing else can: the workflow runs
+# What it holds is one string in three places. `.github/workflows/release.yml`
+# names the assets it uploads; `site/install/index.html` lists every archive a
+# stranger can download, and the archive fence of `README.md` downloads one of
+# them. Until 2026-12-25 the README had the whole list too (#2620). Nothing else compares them, and nothing else can: the workflow runs
 # on a tag and a tag is not pushed by a pull request, so the whole file is
 # unexercised until the day somebody cuts a release, and the reader who finds
 # the mismatch is the stranger following the page to a 404.
@@ -2725,6 +2675,10 @@ echo "the binary the page offers, and the run that uploads it"
 # tag exists, and each one is provoked in a scratch copy underneath.
 
 release_wf="$root/.github/workflows/release.yml"
+install_page="$root/site/install/index.html"
+mkdir -p "$scratch/release"
+offer="$scratch/release/offer.md"
+release_offer_of "$install_page" "$readme" >"$offer"
 
 # 7a. The population. A missing workflow is red rather than skipped, because
 #     every case below it would otherwise judge two empty sets and agree.
@@ -2735,11 +2689,11 @@ else
         "no such file, so the four cases below have nothing to compare the page against"
 fi
 
-# 7b-7e. The real page against the real workflow.
+# 7b-7e. The real offer against the real workflow.
 same "the page names the asset the workflow uploads" ok \
-    "$(release_asset_judge "$readme" "$release_wf")"
+    "$(release_asset_judge "$offer" "$release_wf")"
 same "  and the checksum beside it" ok \
-    "$(release_checksum_judge "$readme" "$release_wf")"
+    "$(release_checksum_judge "$offer" "$release_wf")"
 same "  and a tag of the form the fence pins starts that workflow" ok \
     "$(release_trigger_judge "$release_wf" "$tag")"
 same "  and the job that uploads may write to the release" ok \
@@ -2747,7 +2701,7 @@ same "  and the job that uploads may write to the release" ok \
 same "  and a tag already cut can be given one by hand" ok \
     "$(release_dispatch_judge "$release_wf")"
 same "  and the upload hands over exactly what the page offers" ok \
-    "$(release_upload_judge "$readme" "$release_wf")"
+    "$(release_upload_judge "$offer" "$release_wf")"
 same "  and the release waits on every job that runs an archive where it was not built" ok \
     "$(release_gate_judge "$release_wf")"
 more_than "  over the jobs that run an archive where it was not built" 1 \
@@ -2755,7 +2709,7 @@ more_than "  over the jobs that run an archive where it was not built" 1 \
 same "  and no step reads a command through an unguarded pipe" "" \
     "$(release_pipe_steps "$release_wf" offenders | tr '\n' '|')"
 more_than "  over the asset names the page carries" 0 \
-    "$(release_archives_of "$readme" page | grep -c .)"
+    "$(release_archives_of "$offer" page | grep -c .)"
 more_than "  and the asset names the workflow carries" 0 \
     "$(release_archives_of "$release_wf" workflow | grep -c .)"
 more_than "  and the names the upload command hands over" 0 \
@@ -2769,9 +2723,8 @@ more_than "  and the steps whose pipe is guarded" 0 \
 #        and the same substitution the mutation makes, so nothing here writes an
 #        asset name down: a page that ships a different triple tomorrow is
 #        judged against that triple.
-mkdir -p "$scratch/release"
 if [ -f "$release_wf" ]; then
-    real_name=$(release_archives_of "$readme" page)
+    real_name=$(release_archives_of "$offer" page)
     sed 's/x86_64/aarch64/g' "$release_wf" >"$scratch/release/other-arch.yml"
     if cmp -s "$release_wf" "$scratch/release/other-arch.yml"; then
         fail "  a workflow uploading a different triple is named on both sides" \
@@ -2779,11 +2732,11 @@ if [ -f "$release_wf" ]; then
     else
         same "  a workflow uploading a different triple is named on both sides" \
             "the page names $(oneline "$real_name") and the workflow uploads $(oneline "$(printf '%s\n' "$real_name" | sed 's/x86_64/aarch64/g' | LC_ALL=C sort -u)")" \
-            "$(release_asset_judge "$readme" "$scratch/release/other-arch.yml")"
+            "$(release_asset_judge "$offer" "$scratch/release/other-arch.yml")"
     fi
 
-    # The Windows fence downloads a zip, so the planted page drops it too.
-    grep -v -e 'tar\.gz' -e 'windows-msvc\.zip' "$readme" >"$scratch/release/no-download.md"
+    # The Windows lines download a zip, so the planted page drops it too.
+    grep -v -e 'tar\.gz' -e 'windows-msvc\.zip' "$offer" >"$scratch/release/no-download.md"
     same "  a page that offers no download is not agreement" \
         "the workflow uploads an asset and the page names none" \
         "$(release_asset_judge "$scratch/release/no-download.md" "$release_wf")"
@@ -2813,7 +2766,7 @@ if [ -f "$release_wf" ]; then
         '#   contents: write' >"$scratch/release/comments.yml"
     same "  a name that lives only in a comment uploads nothing" \
         "the page names an asset and the workflow uploads none" \
-        "$(release_asset_judge "$readme" "$scratch/release/comments.yml")"
+        "$(release_asset_judge "$offer" "$scratch/release/comments.yml")"
     same "  and a permission that lives only in a comment grants nothing" \
         "no job declares \`contents: write\`, so the upload runs with a read-only token" \
         "$(release_write_judge "$scratch/release/comments.yml")"
@@ -2825,7 +2778,7 @@ if [ -f "$release_wf" ]; then
     grep -v 'gh release create' "$release_wf" >"$scratch/release/no-upload.yml"
     same "  a workflow that declares the names and uploads neither is refused" \
         "no \`gh release upload\` or \`gh release create\` hands over an asset, so the tag gets nothing" \
-        "$(release_upload_judge "$readme" "$scratch/release/no-upload.yml")"
+        "$(release_upload_judge "$offer" "$scratch/release/no-upload.yml")"
 
     sed -e '/gh release create/s/ "\$gnu"//' -e '/gh release create/s/ "\$musl"//' \
         -e '/gh release create/s/ "\$darwin"//' \
@@ -2837,13 +2790,13 @@ if [ -f "$release_wf" ]; then
             "the planted edit changed nothing, so this case measured nothing"
     else
         same "  a workflow that uploads the checksum and not the archive is refused" \
-            "the page offers $(oneline "$(release_names_raw "$readme" page | LC_ALL=C sort -u)") and the upload attaches $(oneline "$(release_checksums_of "$readme" page)")" \
-            "$(release_upload_judge "$readme" "$scratch/release/checksum-only.yml")"
+            "the page offers $(oneline "$(release_names_raw "$offer" page | LC_ALL=C sort -u)") and the upload attaches $(oneline "$(release_checksums_of "$offer" page)")" \
+            "$(release_upload_judge "$offer" "$scratch/release/checksum-only.yml")"
     fi
 
     sed 's/create "\$TAG" "\$gnu"/create "$TAG" "$archive"/' \
         "$release_wf" >"$scratch/release/renamed-var.yml"
-    if [ "$(release_upload_judge "$readme" "$scratch/release/renamed-var.yml")" = ok ]; then
+    if [ "$(release_upload_judge "$offer" "$scratch/release/renamed-var.yml")" = ok ]; then
         fail "  an operand naming a variable nothing assigns is refused" \
             "the judge returned \`ok\` for an upload whose first operand resolves to nothing"
     else
@@ -2861,7 +2814,7 @@ if [ -f "$release_wf" ]; then
     else
         same "  a page offering an archive the workflow no longer builds is refused" \
             "the page names $(oneline "$real_name") and the workflow uploads $(oneline "$(printf '%s\n' "$real_name" | grep -v 'aarch64-apple-darwin')")" \
-            "$(release_asset_judge "$readme" "$scratch/release/no-darwin.yml")"
+            "$(release_asset_judge "$offer" "$scratch/release/no-darwin.yml")"
     fi
 
     # A smoke job the release does not wait on reports a broken archive after
@@ -2911,8 +2864,9 @@ if [ -f "$release_wf" ]; then
     # #975. A page that pins one tag in its checkout and downloads another
     # sends a reader to an archive the pinned source did not build. Only the
     # pinned tag reads as `<tag>`, so the other version is named.
-    sed '/^curl .*releases\/download\//s/v0\.[0-9]*\.[0-9]*/v0.0.9/g' "$readme" >"$scratch/release/other-version.md"
-    if cmp -s "$readme" "$scratch/release/other-version.md"; then
+    sed '/^curl .*releases\/download\//s/v0\.[0-9]*\.[0-9]*/v0.0.9/g' "$readme" >"$scratch/release/other-version.readme"
+    release_offer_of "$install_page" "$scratch/release/other-version.readme" >"$scratch/release/other-version.md"
+    if cmp -s "$offer" "$scratch/release/other-version.md"; then
         fail "  a download of a version the fence does not pin is refused" \
             "the planted edit changed nothing, so this case measured nothing"
     else
@@ -3008,22 +2962,39 @@ if [ -f "$release_wf" ]; then
     # also names, `headwater-standard-<version>.zip`, is not an engine asset,
     # so the zip is read by its `<tag>` prefix and never by its suffix alone.
     win_zip='headwater-<tag>-x86_64-pc-windows-msvc.zip'
-    # The page names the zip in paragraph 63 and in the lines of its
-    # PowerShell fence (#1601, slice 4), so the planted page drops both.
-    sed -e 's/`headwater-<tag>-x86_64-pc-windows-msvc\.zip[^`]*`//g' \
-        -e '/^Invoke-WebRequest .*windows-msvc\.zip/d' -e '/^if ((Get-FileHash .*windows-msvc\.zip/d' \
-        "$readme" >"$scratch/release/no-zip.md"
-    if cmp -s "$readme" "$scratch/release/no-zip.md"; then
-        fail "  a page that offers no Windows zip is refused" \
-            "the planted edit changed nothing, so this case measured nothing"
-    else
-        nz_page=$(release_archives_of "$scratch/release/no-zip.md" page)
-        same "  a page that offers no Windows zip is refused" \
-            "the page names $(oneline "$nz_page") and the workflow uploads $(oneline "$(printf '%s\n%s\n' "$nz_page" "$win_zip" | LC_ALL=C sort -u)")" \
-            "$(release_asset_judge "$scratch/release/no-zip.md" "$release_wf")"
-    fi
-    same "  and the taxonomy zip the page names is not read as an engine asset" "" \
-        "$(release_archives_of "$readme" page | grep 'headwater-standard')"
+    # The zip is dropped from the install page, and the README keeps its own
+    # PowerShell block, so an offer that read the zip out of the README is
+    # green here and red on the page that lost it.
+    sed 's/headwater-v[0-9.]*-x86_64-pc-windows-msvc\.zip//g' "$install_page" >"$scratch/release/no-zip.html"
+    release_offer_of "$scratch/release/no-zip.html" "$readme" >"$scratch/release/no-zip.md"
+    nz_page=$(release_archives_of "$scratch/release/no-zip.md" page)
+    same "  an install page that offers no Windows zip is refused" \
+        "the page names $(oneline "$(printf '%s\n' "$real_name" | grep -v -xF "$win_zip")") and the workflow uploads $(oneline "$real_name")" \
+        "$(release_asset_judge "$scratch/release/no-zip.md" "$release_wf")"
+    same "  and the taxonomy zip the tutorial names is not read as an engine asset" "headwater-standard-<version>.zip|" \
+        "$(taxonomy_asset_name_of "$vendor_tutorial")|$(release_archives_of "$vendor_tutorial" page | grep 'headwater-standard')"
+
+    # #2620. The install page is the list, so each way it can part from the
+    # workflow is planted on it.
+    sed 's/aarch64-apple-darwin/riscv64gc-unknown-linux-gnu/g' "$install_page" >"$scratch/release/riscv.html"
+    release_offer_of "$scratch/release/riscv.html" "$readme" >"$scratch/release/riscv.md"
+    same "  an install page that offers an archive the workflow does not build is refused" \
+        "the page names $(oneline "$(printf '%s\n' "$real_name" | sed 's/aarch64-apple-darwin/riscv64gc-unknown-linux-gnu/' | LC_ALL=C sort -u)") and the workflow uploads $(oneline "$real_name")" \
+        "$(release_asset_judge "$scratch/release/riscv.md" "$release_wf")"
+    sed 's/Each archive has a <code>\.sha256<\/code> file beside it/Each archive is/' "$install_page" >"$scratch/release/no-sums.html"
+    release_offer_of "$scratch/release/no-sums.html" "$readme" >"$scratch/release/no-sums.md"
+    same "  an install page that no longer says each archive has a checksum is refused" \
+        "the page names $win_zip.sha256 and the workflow writes $(oneline "$(release_checksums_of "$release_wf" workflow)")" \
+        "$(release_checksum_judge "$scratch/release/no-sums.md" "$release_wf")"
+    sed 's/x86_64-unknown-linux-musl/x86_64-unknown-freebsd/g' "$readme" >"$scratch/release/bsd.readme"
+    release_offer_of "$install_page" "$scratch/release/bsd.readme" >"$scratch/release/bsd.md"
+    same "  and so is a README whose own fence downloads an archive the workflow does not build" \
+        "the page names $(oneline "$(printf '%s\n%s\n' "$real_name" 'headwater-<tag>-x86_64-unknown-freebsd.tar.gz' | LC_ALL=C sort -u)") and the workflow uploads $(oneline "$real_name")" \
+        "$(release_asset_judge "$scratch/release/bsd.md" "$release_wf")"
+    { printf '%s\n' '<!-- once,' 'headwater-v0.0.9-riscv64gc-unknown-linux-gnu.tar.gz -->'; cat "$install_page"; } >"$scratch/release/comment.html"
+    release_offer_of "$scratch/release/comment.html" "$readme" >"$scratch/release/comment.md"
+    same "  and a name in a comment of the install page is not an offer" ok \
+        "$(release_asset_judge "$scratch/release/comment.md" "$release_wf")"
 
     # #1601. The Windows row runs on no host but its builder unless a smoke
     # job downloads its zip.
@@ -3430,8 +3401,15 @@ fi
 # 8b-8i. The real page against the real workflow, and the tag namespaces
 # against each other.
 if [ -f "$tax_wf" ]; then
-    same "the page names the same artifact this workflow builds" ok \
-        "$(taxonomy_asset_judge "$readme" "$tax_wf")"
+    same "the tutorial names the same artifact this workflow builds" ok \
+        "$(taxonomy_asset_judge "$vendor_tutorial" "$tax_wf")"
+    sed 's/headwater-standard-\([0-9][0-9.]*\)\.zip/headwater-standard-v\1.zip/g' "$vendor_tutorial" >"$scratch/release/other-zip.md"
+    same "  a tutorial that names another file is refused" \
+        "the page names $(taxonomy_asset_name_of "$scratch/release/other-zip.md") and the workflow builds $(taxonomy_asset_name_of "$tax_wf")" \
+        "$(taxonomy_asset_judge "$scratch/release/other-zip.md" "$tax_wf")"
+    same "  and so is a page that names no artifact" \
+        "the workflow builds an artifact and the page names none" \
+        "$(taxonomy_asset_judge "$scratch/vendor-arms/empty.md" "$tax_wf")"
     same "  a tag of the taxonomy package's own version starts this workflow" ok \
         "$(release_trigger_judge "$tax_wf" "$tax_tag")"
     same "  and the job that uploads may write to the release" ok \
@@ -3471,10 +3449,10 @@ fi
 # 8j-8n. The version a newcomer is sent to fetch is the newest one published,
 # or the one before it.
 #
-# `digest_route_judge` above holds that the digest a reader is sent to read
-# belongs to the tree the same paragraph sends them to fetch. This extends it by
+# Group 6 holds that the digest the tutorial passes to `--expect` belongs to
+# the release its command fetches. This extends it by
 # one clause: AND THAT TREE IS THE NEWEST TAG'S. #1341 found the tutorial, its
-# rendered site page, this page, the demo tape and the tutorial's driver all on
+# rendered site page, the README, the demo tape and the tutorial's driver all on
 # `v4.9.1` after `v4.12.0` was cut, and every case above stayed green, because
 # each one compares a page with a tag the page itself names. None of them asks
 # the clone which tag is newest.
@@ -3492,7 +3470,7 @@ fi
 # pin, and step 4 of the tutorial names it as the line to change. No tag carries
 # it, so it can never be the stale half of a comparison.
 #
-# The five files name ONE version, and that version is the newest release tag
+# The four files name ONE version, and that version is the newest release tag
 # or the one before it (#2431), as group 13b rules for the engine tag. One
 # behind is the window between taxonomy step 3 of
 # `docs/process/how-to/cut-a-release.md`, which pushes the tag, and step 5,
@@ -3504,7 +3482,6 @@ fi
 # only when the NEXT taxonomy tag is pushed.
 standard_pin_files=".claude/tutorial/drive.py
 .github/assets/headwater-demo.tape
-README.md
 docs/tutorials/your-first-governed-corpus.md
 site/tutorial/index.html"
 
@@ -3541,7 +3518,7 @@ standard_pinned_version() {
 }
 
 # standard_pinned_of ROOT — the version the tutorial of the corpus at ROOT
-# pins. The tutorial is the page the other five follow.
+# pins. The tutorial is the page the other three files follow.
 standard_pinned_of() {
     standard_pinned_version "$1/docs/tutorials/your-first-governed-corpus.md"
 }
@@ -3629,10 +3606,10 @@ for f in $standard_pin_files; do
     fi
 done
 
-# The five files are the population, and each one is on disk. awk skips a file
-# it cannot open and the judge below then reads four as `ok`, so a page that
+# The four files are the population, and each one is on disk. awk skips a file
+# it cannot open and the judge below then reads three as `ok`, so a page that
 # moved, or a name dropped from the list above, would pass without this count.
-same "the five files that name a headwater/standard version are all on disk" 5 "$standard_present"
+same "the four files that name a headwater/standard version are all on disk" 4 "$standard_present"
 
 # 8j. The population: the clone carries a tag to compare with.
 if [ -n "$standard_newest" ]; then
@@ -3642,11 +3619,11 @@ else
         "none, so the case below compares the pages with nothing"
 fi
 
-# 8k. THE DECISIVE CASE: the five files a newcomer follows, or that follow them,
+# 8k. THE DECISIVE CASE: the four files a newcomer follows, or that follow them,
 #     name the version the tutorial pins and no other, and that version is the
 #     newest release or the one before it.
 # shellcheck disable=SC2086
-same "the tutorial, its site page, this page, the demo tape and the tutorial driver name one headwater/standard (v${standard_pinned:-none})" ok \
+same "the tutorial, its site page, the demo tape and the tutorial driver name one headwater/standard (v${standard_pinned:-none})" ok \
     "$(standard_pin_judge "$standard_pinned" $standard_paths | tr '\n' '|' | sed 's/|$//')"
 same "  and that version is the newest release tag or the one before it" ok \
     "$(standard_window_judge "$standard_pinned" "$root")"
@@ -3723,7 +3700,7 @@ same "  and a stale 0.9.0 beside the newest version is still reported" \
     "$scratch/standard/zero-nine.md:1: headwater/standard 0.9.0" \
     "$(standard_pin_judge 99.0.0 "$scratch/standard/zero-nine.md")"
 
-# 8m, continued. The shape the five files actually use puts the tag path and
+# 8m, continued. The shape the files actually use puts the tag path and
 # the zip name on ONE line, so a judge that read only the first match on a
 # line passed a current tag path beside a stale zip name. 8l counts lines and
 # the cases above put one shape on each, so neither could see it. A `v` before
@@ -3737,7 +3714,7 @@ same "  a \`headwater/standard v<version>\` in prose naming another version fail
     "$scratch/standard/vprose.md:1: headwater/standard v4.9.1" \
     "$(standard_pin_judge 99.0.0 "$scratch/standard/vprose.md")"
 
-# 8m, continued. The judge reads EVERY file it is handed. 8k hands it five, and
+# 8m, continued. The judge reads EVERY file it is handed. 8k hands it four, and
 # a judge that read only the first, or that was handed one path that does not
 # exist, reported `ok` over pages it never opened. So: three files with the
 # stale one last, and three files with a missing one among them.
@@ -3841,14 +3818,12 @@ esac
 # 8j-8o hold the version a page names, and a version is only half of a pin: a
 # reader copies the digest beside it into `--expect`. #1444 put the v4.12.0
 # digest in place of the v4.13.0 digest in each of four files, left the version
-# alone, and the whole suite stayed green for three of them. The fourth,
-# `README.md`, was held by `digest_route_judge` alone, and only in part: that
-# judge reads the one paragraph that names `release.digest`, and it asks
-# whether the right digest is IN it. So a stale digest beside the right one
-# passed, and a stale digest in any other paragraph or fence of the page was
-# never read.
+# alone, and the whole suite stayed green for three of them. The fourth was
+# `README.md`, which named the version and the digest until #2620. It names
+# neither now, and `release_history_judge` of group 16 refuses both anywhere on
+# that page.
 #
-# The population is every `sha256:<hex>` in the four files below. On the day
+# The population is every `sha256:<hex>` in the three files below. On the day
 # this was written the only such value in them was the standard's digest, so
 # every digest and the digest beside the version are the same set. A page that
 # comes to quote a second, unrelated digest is red here, and the remedy is to
@@ -3865,7 +3840,6 @@ esac
 # 8p holds that the vendored `release.version` is not older than the newest
 # version 8j read, so a branch that vendored an older release is red.
 standard_digest_files=".github/assets/headwater-demo.tape
-README.md
 docs/tutorials/your-first-governed-corpus.md
 site/tutorial/index.html"
 
@@ -3974,7 +3948,7 @@ for f in $standard_digest_files; do
         standard_digest_present=$((standard_digest_present + 1))
     fi
 done
-same "the four files that name the headwater/standard digest are all on disk" 4 "$standard_digest_present"
+same "the three files that name the headwater/standard digest are all on disk" 3 "$standard_digest_present"
 
 # 8p. The record the digest is read from is the newest release's record.
 same "the vendored release record is the newest tag's release or a later one (v${standard_newest:-none})" ok \
@@ -4017,9 +3991,9 @@ same "  a record with no version fails" \
     "the vendored release record states no \`release.version\`, so nothing says which release its digest belongs to" \
     "$(standard_record_judge 4.13.0 "$scratch/record/unversioned.yml")"
 
-# 8q. THE DECISIVE CASE: the four files name the record's digest and no other.
+# 8q. THE DECISIVE CASE: the three files name the record's digest and no other.
 # shellcheck disable=SC2086
-same "the tutorial, its site page, this page and the demo tape name the pinned headwater/standard release's digest" ok \
+same "the tutorial, its site page and the demo tape name the pinned headwater/standard release's digest" ok \
     "$(standard_digest_judge "$page_digest" $standard_digest_paths | tr '\n' '|' | sed 's/|$//')"
 
 # 8q, continued. The setup steps of the engine are not a page, and they follow
@@ -4082,7 +4056,7 @@ else
         "the arms did not run: the newest tag's record gives digest \`${page_digest:-none}\`"
 fi
 
-# 8r, continued. The gap `digest_route_judge` leaves: the right digest beside
+# 8r, continued. The right digest beside
 #     a stale one on one line is read to the end, not stopped at the first.
 #     A file that names no digest is not a file that names the right one. And a
 #     file the judge cannot open is not read as `ok`.
@@ -5001,6 +4975,44 @@ readme_line_of "$scratch/site/readme-two.md" >"$scratch/site/readme-two-line.md"
 apt_planted "  a README whose one-line fence has a second line is refused" "$scratch/site/readme-line.md" "$scratch/site/readme-two-line.md" \
     "the panel runs \`curl -fsSL https://headwater.tools/install.sh | sh;headwater --version\`, and the install line is \`$install_line\`" \
     "$(oneliner_judge "$scratch/site/readme-two-line.md")"
+
+# The paragraph above that fence says that the script never asks for root, in
+# the words of the install page (#2620, the class of #1815). The words are read
+# from the install page, so the two pages cannot promise two things.
+#
+# root_claim_judge README PAGE — nothing when the paragraph above the first
+# fence of the install section says what PAGE says about root.
+root_claim_judge() {
+    _claim=$(grep -F 'href="/install.sh">The script</a>' "$2" | sed -n 's/.*, and \(never [^.,]*\)\..*/\1/p' | head -n 1)
+    if [ -z "$_claim" ]; then
+        echo "the script paragraph of the install page says nothing about root, so there are no words to hold the README to"
+        return
+    fi
+    awk '/^## / { s = ($0 == "## Install"); next } !s { next } /^[ \t]*```/ { exit } { print }' "$1" | grep -qF "It $_claim." ||
+        echo "the paragraph above the one-line installer does not say \`It $_claim.\`, and the install page does"
+}
+same "  and the paragraph above that fence says what the install page says about root" "" \
+    "$(root_claim_judge "$readme" "$site_index")"
+sed 's/ It never asks for root\.//' "$readme" >"$scratch/site/readme-root.md"
+apt_planted "  a README that no longer says the script never asks for root is refused" "$readme" "$scratch/site/readme-root.md" \
+    "the paragraph above the one-line installer does not say \`It never asks for root.\`, and the install page does" \
+    "$(root_claim_judge "$scratch/site/readme-root.md" "$site_index")"
+awk '{ sub(/ It never asks for root\./, "") } { print }
+    /^## / { s = ($0 == "## Install") }
+    s && /^```/ && ++n == 2 { print ""; print "It never asks for root." }' "$readme" >"$scratch/site/readme-root-below.md"
+apt_planted "  a README that says it only below the first fence is refused" "$readme" "$scratch/site/readme-root-below.md" \
+    "the paragraph above the one-line installer does not say \`It never asks for root.\`, and the install page does" \
+    "$(root_claim_judge "$scratch/site/readme-root-below.md" "$site_index")"
+awk '{ sub(/ It never asks for root\./, "") } { print }
+    /^## / { s = ($0 == "## Install") }
+    s && /^```/ && ++n == 1 { print "# It never asks for root." }' "$readme" >"$scratch/site/readme-root-fence.md"
+apt_planted "  and so is one that says it only inside that fence" "$readme" "$scratch/site/readme-root-fence.md" \
+    "the paragraph above the one-line installer does not say \`It never asks for root.\`, and the install page does" \
+    "$(root_claim_judge "$scratch/site/readme-root-fence.md" "$site_index")"
+sed 's/, and never asks for root//' "$site_index" >"$scratch/site/page-root.html"
+apt_planted "  an install page that says nothing about root is refused, and is not agreement" "$site_index" "$scratch/site/page-root.html" \
+    "the script paragraph of the install page says nothing about root, so there are no words to hold the README to" \
+    "$(root_claim_judge "$readme" "$scratch/site/page-root.html")"
 
 # 11g. The script installs the release the page installs. Step 9 of the
 #      release guide moves its default tag with the README's, and this is
@@ -6164,6 +6176,20 @@ install_routes_judge() {
     if printf '%s\n' "$_code" | grep -qE '\|\|[ ]*(true|:)|continue-on-error'; then
         echo "$_wf has a step or a job that can pass when its route fails"
     fi
+    # A skipped job is not a failed one, so `if: failure()` of the report job
+    # opens no issue for it. A job with an `if:`, or a step with one, can skip
+    # its route and leave the run green. The report job is the one job that
+    # needs an `if:` of its own, and the check below holds it to `failure()`.
+    # A step of it needs none.
+    printf '%s\n' "$_code" | awk -v wf="$_wf" '
+        /^jobs:/ { on = 1; next }
+        on && /^  [A-Za-z0-9_-]+:[ \t]*$/ { id = $1; sub(/:$/, "", id); next }
+        !on || !/^ +(- +)?["\047]?if["\047]?[ \t]*:/ { next }
+        id == "report" && /^    [^ -]/ { next }
+        !said[id]++ {
+            if (id == "report") print "a step of the report job of " wf " has an `if:`, and a skipped report opens no issue"
+            else print "the job " id " of " wf " has an `if:`, and a skipped route opens no issue"
+        }'
     if printf '%s\n' "$_code" | grep -qE 'runs-on:.*self-hosted'; then
         echo "$_wf runs on the self-hosted runner, where a scheduled job competes with the merge queue"
     fi
@@ -6312,6 +6338,28 @@ install_routes_provoke "a report job that does not hand over the cargo result is
 install_routes_provoke "a report job that runs on always() is red" \
     's/^    if: failure()$/    if: always()/' \
     "the report job of install-routes.yml does not run on failure()"
+# #2620, from the last verify of PR #2712. A route job that an `if:` skips
+# never fails, so no issue opens for it.
+install_routes_provoke "an installer job that carries if: false is red" \
+    '/^  installer:$/a\
+    if: false' \
+    "the job installer of install-routes.yml has an \`if:\`, and a skipped route opens no issue"
+install_routes_provoke "an archive job that carries if: false is red" \
+    '/^  archive:$/a\
+    if: false' \
+    "the job archive of install-routes.yml has an \`if:\`, and a skipped route opens no issue"
+install_routes_provoke "an installer job whose steps each carry if: false is red" \
+    '/^  installer:$/,/^  archive:$/s/^      - name: .*$/&\
+        if: false/' \
+    "the job installer of install-routes.yml has an \`if:\`, and a skipped route opens no issue"
+install_routes_provoke "an installer job whose steps each open with - if: false is red" \
+    '/^  installer:$/,/^  archive:$/s/^      - name: \(.*\)$/      - if: false\
+        name: \1/' \
+    "the job installer of install-routes.yml has an \`if:\`, and a skipped route opens no issue"
+install_routes_provoke "a report job whose step carries if: false is red" \
+    '/^  report:$/,$s/^      - name: .*$/&\
+        if: false/' \
+    "a step of the report job of install-routes.yml has an \`if:\`, and a skipped report opens no issue"
 install_routes_provoke "a report job that hands gh no token is red" \
     '/^          GH_TOKEN: /d' \
     "the report job of install-routes.yml hands gh no GH_TOKEN"
@@ -6950,6 +6998,8 @@ echo "the page states the problem before an install route or a status"
 #     opens with three backticks or three tildes after any indent, a `<pre`
 #     line is read as a block of commands, and a blockquote line may be
 #     indented.
+#   - THE SECOND DECISIVE CASE: the install section names no taxonomy release
+#     and no release history. Its judge stands below the plants of the first.
 #   - the one line that opens `**Start here: ` stands below
 #     `## The three commitments` and above `## Install`, and the page has one
 #     such line and no second.
@@ -7124,6 +7174,116 @@ same "  a <pre> block above the problem is red" \
     printf '%s\n' '' '### A note' '' '~~~' '## Not a heading' '~~~' '' '<pre>headwater check</pre>'
 } >"$scratch/order/below.md"
 same "  below the problem, a level-three heading, a tilde fence and a <pre> block pass" "" "$(order_judge "$scratch/order/below.md")"
+
+# THE SECOND DECISIVE CASE OF THIS GROUP (#2620). The install section carries
+# no release history and no taxonomy release. Until 2026-12-25 it ended in nine
+# lines on the tag of `headwater/standard`, its digest, the file that states the
+# digest, a script that was retired and what each engine release had carried.
+# Each release edited them, so they grew. Each of those has another home:
+# HW-DR-0088 for the two tag namespaces, HW-DR-0090 for the digest in the
+# notes, step 3 of the tutorial for the `vendor` command, and the install page
+# for the archives. So a line of this section that names one of them is red.
+#
+# release_history_judge FILE — one line for each thing of that history that
+# stands in the `## Install` section of FILE, a fence included, and nothing for
+# a section that has none. A page with no such section is red. A version of
+# `headwater/standard` and a digest are red on every line of FILE: until #2620
+# group 8 read the whole page for both, and nothing moves them at a release now.
+release_history_judge() {
+    awk '
+        BEGIN {
+            n = 0
+            name[++n] = "the package source";       re[n] = "taxonomy-source"
+            name[++n] = "the field of a release record"; re[n] = "release\\.digest"
+            name[++n] = "a taxonomy release tag";    re[n] = "taxonomy/headwater-standard"
+            name[++n] = "a taxonomy version";        re[n] = "headwater[-/]standard[^0-9A-Za-z.,;]*(version )?[^0-9A-Za-z.,;]*v?[0-9]+\\.[0-9]+\\.[0-9]+"; page[n] = 1
+            name[++n] = "a digest";                  re[n] = "sha256:[0-9A-Fa-f]+"; page[n] = 1
+            name[++n] = "the retired bootstrap script"; re[n] = "headwater-bootstrap"
+            name[++n] = "a link to an issue";        re[n] = "issues/[0-9]"
+            name[++n] = "the history of the archives"; re[n] = "[Ww]hat each engine release carries"
+            name[++n] = "a block by its place on the page"; re[n] = "the first block above"
+        }
+        /^[ \t]*(```|~~~)/ { fence = !fence }
+        !fence && /^## / { on = ($0 == "## Install"); if (on) seen = 1 }
+        {
+            for (i = 1; i <= n; i++)
+                if ((on || page[i]) && match($0, re[i])) print NR ": the " (on ? "install section" : "page") " names " name[i] ", `" substr($0, RSTART, RLENGTH) "`"
+        }
+        END { if (!seen) print "no `## Install` heading, so there is no install section to read" }
+    ' "$1"
+}
+same "  the install section carries no taxonomy release and no release history" "" "$(release_history_judge "$readme")"
+
+# Provoked, one plant at a time, each on a line of its own at the end of the
+# section of the real page. history_plant LINE — the verdict on that page with
+# its line numbers cut off.
+history_plant() {
+    awk -v l="$1" '/^## Status$/ { print l; print "" } { print }' "$readme" >"$scratch/order/history.md"
+    release_history_judge "$scratch/order/history.md" | sed 's/^[0-9]*: //'
+}
+same "  an install section that names \`taxonomy-source\` is red" \
+    "the install section names the package source, \`taxonomy-source\`" \
+    "$(history_plant 'It does not get you `taxonomy-source`.')"
+same "  one that names \`release.digest\` is red" \
+    "the install section names the field of a release record, \`release.digest\`" \
+    "$(history_plant 'The notes state the `release.digest`.')"
+same "  one that names a taxonomy tag is red" \
+    "the install section names a taxonomy release tag, \`taxonomy/headwater-standard\`
+the install section names a taxonomy version, \`headwater-standard/v5.12.2\`" \
+    "$(history_plant 'Fetch `taxonomy/headwater-standard/v5.12.2`.')"
+same "  one that carries a taxonomy digest is red" \
+    "the install section names a digest, \`sha256:f4b48957648fbe75693e01421dd2be353513c94e90fc88d185c6ca191248fd97\`" \
+    "$(history_plant 'Pass `sha256:f4b48957648fbe75693e01421dd2be353513c94e90fc88d185c6ca191248fd97`.')"
+same "  one that names a taxonomy zip by its version is red" \
+    "the install section names a taxonomy version, \`headwater-standard-4.9.1\`" \
+    "$(history_plant 'Fetch `headwater-standard-4.9.1.zip` by hand.')"
+same "  one that names \`headwater/standard <version>\` in prose is red" \
+    "the install section names a taxonomy version, \`headwater/standard 4.9.1\`" \
+    "$(history_plant 'This is headwater/standard 4.9.1 today.')"
+same "  one that names it in a code span with the version outside is red" \
+    "the install section names a taxonomy version, \`headwater/standard\` v4.9.1\`" \
+    "$(history_plant 'The tutorial pins `headwater/standard` v4.9.1.')"
+same "  one that puts the word version between the two is red" \
+    "the install section names a taxonomy version, \`headwater/standard\` version 4.9.1\`" \
+    "$(history_plant 'It fetches `headwater/standard` version 4.9.1.')"
+same "  one that names the package and no version passes" "" \
+    "$(history_plant 'The archive holds no `headwater/standard`. 0.18.0 is the engine.')"
+{ cat "$readme"; printf '%s\n' '' '## headwater-standard-4.9.1' '' 'This is headwater/standard 4.9.1 today, `sha256:F4b4`.'; } >"$scratch/order/version-below.md"
+same "  a version or a digest below the install section is red too" \
+    "the page names a taxonomy version, \`headwater-standard-4.9.1\`
+the page names a taxonomy version, \`headwater/standard 4.9.1\`
+the page names a digest, \`sha256:F4b4\`" \
+    "$(release_history_judge "$scratch/order/version-below.md" | sed 's/^[0-9]*: //')"
+same "  one that names the script under a level-three heading is red" \
+    "the install section names the retired bootstrap script, \`headwater-bootstrap\`" \
+    "$(history_plant '### A note\n\n`tools/headwater-bootstrap.sh` is here.')"
+same "  one that names it after a fence that holds a \`## \` line is red" \
+    "the install section names the retired bootstrap script, \`headwater-bootstrap\`" \
+    "$(history_plant '```\n## a comment\n```\n\n`tools/headwater-bootstrap.sh` is here.')"
+same "  and so is one that names it after a tilde fence that holds one" \
+    "the install section names the retired bootstrap script, \`headwater-bootstrap\`" \
+    "$(history_plant '~~~\n## a comment\n~~~\n\n`tools/headwater-bootstrap.sh` is here.')"
+same "  one that names the retired bootstrap script is red" \
+    "the install section names the retired bootstrap script, \`headwater-bootstrap\`" \
+    "$(history_plant '`tools/headwater-bootstrap.sh` fetches nothing any more.')"
+same "  one that links an issue is red" \
+    "the install section names a link to an issue, \`issues/7\`" \
+    "$(history_plant '[The gap](https://github.com/headwater-ai/headwater/issues/757) is open.')"
+same "  one that says what each engine release carries is red" \
+    "the install section names the history of the archives, \`What each engine release carries\`" \
+    "$(history_plant '**What each engine release carries.** Six archives.')"
+same "  one that names a block by its place on the page is red" \
+    "the install section names a block by its place on the page, \`the first block above\`" \
+    "$(history_plant 'The tutorial installs from the same release as the first block above.')"
+awk '/^## Status$/ { print "```"; print "tools/headwater-bootstrap.sh"; print "```"; print "" } { print }' "$readme" >"$scratch/order/history-fence.md"
+same "  one that runs the retired script in a fence is red" \
+    "the install section names the retired bootstrap script, \`headwater-bootstrap\`" \
+    "$(release_history_judge "$scratch/order/history-fence.md" | sed 's/^[0-9]*: //')"
+{ cat "$readme"; printf '%s\n' '' 'See `taxonomy-source` and issues/757.'; } >"$scratch/order/history-below.md"
+same "  the same words below the install section pass" "" "$(release_history_judge "$scratch/order/history-below.md")"
+same "  a page with no install section is red, not empty" \
+    "no \`## Install\` heading, so there is no install section to read" \
+    "$(release_history_judge "$scratch/order/renamed.md")"
 
 # The tutorial names the install section of this page by its heading, in the
 # document and in the page of the site that is built from it by hand. A rename

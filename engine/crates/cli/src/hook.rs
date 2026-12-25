@@ -17,7 +17,7 @@
 //! [`HookEntry::command`](crate::harness::HookEntry::command) is the line that
 //! calls the verb.
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::process::{Command, ExitCode, ExitStatus};
 
 /// What the moments share: the functions every moment calls. It reads
@@ -112,6 +112,10 @@ fn status_of(code: Option<i32>) -> u8 {
 /// `$0`. For the plugin that path is in the folder of the plugin, and with no
 /// such folder nothing runs: a plugin loads in every repository of a person,
 /// so it never runs a file of the project.
+///
+/// For a repository the folder is the one that the entry read, which the
+/// entry of a hook file of the Copilot CLI names on its call (#2692). The
+/// plugin ignores that name.
 fn start(moment: &Moment, words: &[&str]) -> Option<ExitStatus> {
     let engine = std::env::current_exe().ok()?;
     let set = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
@@ -119,7 +123,9 @@ fn start(moment: &Moment, words: &[&str]) -> Option<ExitStatus> {
         Some(_) => (set("CLAUDE_PLUGIN_ROOT")?, "hooks"),
         None => (
             set("CLAUDE_PROJECT_DIR").unwrap_or_else(|| OsString::from(".")),
-            ".claude/hooks",
+            crate::harness::local_folder(
+                set(crate::harness::FOR).as_deref().and_then(OsStr::to_str),
+            ),
         ),
     };
     script.push(format!("/{hooks}/{}.sh", moment.name));

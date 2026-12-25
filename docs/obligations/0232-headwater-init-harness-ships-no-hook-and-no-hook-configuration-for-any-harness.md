@@ -38,7 +38,7 @@ On 2026-12-16 an adopter measured that the Copilot CLI runs the Claude Code hook
 
 The owner ruled on 2026-12-17, on [#1648](https://github.com/headwater-ai/headwater/issues/1648), that the entries in `.claude/settings.json` are the Copilot configuration, because the Copilot CLI reads them. So no `.github/hooks/hooks.json` is owed. On 2026-12-23 the first slice of #1648 replaced the six scripts with [`headwater hook`](../interfaces/headwater-hook.md), and it amended both rulings that the list above gives. Only Codex is left.
 
-The owner ruled on 2026-12-24, on [#2692](https://github.com/headwater-ai/headwater/issues/2692), and [HW-DR-0192](../decisions/0192-a-repository-that-selects-the-copilot-cli-alone-gets-the-agent-and-the-hook-entries-at-the-paths-of-that-tool.md) records it. A repository that selects `copilot-cli` alone now gets the same entries in `.github/hooks/headwater.json`, and no file under `.claude/`. The sentence above stands: no `.github/hooks/hooks.json` is owed, and every other repository keeps the entries in `.claude/settings.json`. Codex is still the one harness with no configuration.
+The owner ruled on 2026-12-24, on [#2692](https://github.com/headwater-ai/headwater/issues/2692), and [HW-DR-0192](../decisions/0192-a-repository-that-selects-the-copilot-cli-alone-gets-the-agent-and-the-hook-entries-at-the-paths-of-that-tool.md) records it. A repository that selects `copilot-cli` alone now gets entries for the same events in `.github/hooks/headwater.json`, and no file under `.claude/`. The sentence above stands: no `.github/hooks/hooks.json` is owed, and every other repository keeps the entries in `.claude/settings.json`. Codex is still the one harness with no configuration.
 
 ## Obligation
 
