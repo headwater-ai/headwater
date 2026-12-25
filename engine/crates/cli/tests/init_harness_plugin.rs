@@ -642,6 +642,9 @@ fn a_moment_that_the_hook_file_commits_is_not_run_a_second_time_under_the_copilo
     assert!(speaks("write", &with, &[]));
     assert!(speaks("read", &with, &copilot));
     assert!(speaks("intent", &with, &copilot));
+    // The file holds no entry on `SessionStart`, so with no engine the entry
+    // of the plugin for that event still says so.
+    assert!(speaks("version", &without, &copilot));
 }
 
 /// `HEADWATER_HOOK_ROOT` names the repository to answer for, and it wins over
