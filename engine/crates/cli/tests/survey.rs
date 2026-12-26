@@ -1179,6 +1179,22 @@ fn records_and_groups_of_files_are_paired_one_line_each() {
             ],
         ),
         (
+            "two records that agree by a number with no zeros",
+            &[
+                ("adr/0001-a.md", "---\nsuperseded_by: 2\n---\n# A\n"),
+                ("adr/0002-b.md", "---\nsupersedes: 1\n---\n# B\n"),
+            ],
+            &[],
+        ),
+        (
+            "an id in the prose of the new file",
+            &[
+                ("login.md", "---\nid: X-1\n---\n# Login\n\nReplaced by [P](keys.md)\n"),
+                ("keys.md", "# P\n\nX-1 was slow.\n"),
+            ],
+            &[],
+        ),
+        (
             "an id with two holders",
             &[
                 ("a.md", "---\nid: X-1\n---\n# A\n"),
