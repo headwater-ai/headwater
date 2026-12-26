@@ -905,4 +905,40 @@ mod tests {
             assert_eq!(unnumbered(title, path), expected, "{path} {title}");
         }
     }
+
+    #[test]
+    fn a_header_reads_back_only_as_the_values_over_the_bytes_the_file_held() {
+        let block = "---\ntitle: \"A\"\nprovenance:\n  warrant: asserted\n---\n";
+        let written = |text: String| Header {
+            path: "a.md".to_string(),
+            kind: "decision".to_string(),
+            values: vec![Value {
+                key: "title".to_string(),
+                plain: "A".to_string(),
+                yaml: "\"A\"".to_string(),
+                source: "the heading",
+            }],
+            left: Vec::new(),
+            replaced: false,
+            block: block.to_string(),
+            text,
+        };
+        for (text, expected) in [
+            (format!("{block}\n# A\n"), true),
+            // Another value, one key more, other bytes below, and no block.
+            (format!("{}\n# A\n", block.replace("\"A\"", "\"B\"")), false),
+            (
+                format!("{}\n# A\n", block.replace("title", "id: X\ntitle")),
+                false,
+            ),
+            (format!("{block}\n# B\n"), false),
+            ("# A\n".to_string(), false),
+        ] {
+            assert_eq!(
+                reads_back(&written(text.clone()), "\n", "# A\n"),
+                expected,
+                "{text}"
+            );
+        }
+    }
 }

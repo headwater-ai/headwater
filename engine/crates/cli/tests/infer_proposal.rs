@@ -1298,6 +1298,7 @@ fn infer_headers_reads_the_taxonomy_and_no_name_of_its_own() {
             ("docs/guides/0002-b.md", "# B\n\nStatus: Proposed\n"),
             ("docs/mixed/0001-a.md", page),
             ("docs/mixed/0002-b.md", "---\ntier: nope\n---\n\n# B\n"),
+            ("docs/mixed/0003-c.md", "---\n---\n\n# C\n"),
             ("docs/loose/0001-a.md", page),
             ("docs/titled/host/a.md", page),
             (
@@ -1314,7 +1315,7 @@ fn infer_headers_reads_the_taxonomy_and_no_name_of_its_own() {
         )
     };
     root.overlay(&format!(
-        "  facets.tier: {{type: string, required: false, volatility: stable, values: [guides, decision], guidance: {{guides: a task page, decision: a choice that was made}}}}\n  purposes.guides:\n    intent: \"tell a reader how to do one task\"\n    answers: [\"guides\"]\n  kinds.guides:\n    is_a: governed_document\n    purpose: guides\n  shelves.guides:\n    title: \"Guides\"\n    path: \"docs/guides/*.md\"\n    homogeneous: true\n    kind: guides\n  shelves.scripts:\n    title: \"Scripts\"\n    path: \"docs/scripts/*.sh\"\n    homogeneous: true\n    kind: guides\n    comment: hash\n  shelves.titled:\n    title: \"Titled\"\n    path: \"docs/titled/{{title}}/*.md\"\n    homogeneous: true\n    kind: guides\n  kinds.bare:\n    purpose: guides\n    provenance: {{require: [evidence_basis]}}\n    facets:\n      require: [summary]\n      forbid: [title, status, status_since]\n      require_when:\n        team: {{status: current}}\n  facets.team:\n    type: string\n    required: false\n    volatility: stable\n  shelves.bare:\n    title: \"Bare\"\n    path: \"docs/bare/*.md\"\n    homogeneous: true\n    kind: bare\n{}{}",
+        "  facets.tier: {{type: string, required: false, volatility: stable, values: [guides, decision], guidance: {{guides: a task page, decision: a choice that was made}}}}\n  purposes.guides:\n    intent: \"tell a reader how to do one task\"\n    answers: [\"guides\"]\n  kinds.guides:\n    is_a: governed_document\n    purpose: guides\n    facets: {{forbid: [team]}}\n  shelves.guides:\n    title: \"Guides\"\n    path: \"docs/guides/*.md\"\n    homogeneous: true\n    kind: guides\n  shelves.scripts:\n    title: \"Scripts\"\n    path: \"docs/scripts/*.sh\"\n    homogeneous: true\n    kind: guides\n    comment: hash\n  shelves.titled:\n    title: \"Titled\"\n    path: \"docs/titled/{{title}}/*.md\"\n    homogeneous: true\n    kind: guides\n  kinds.bare:\n    purpose: guides\n    provenance: {{require: [evidence_basis]}}\n    facets:\n      require: [summary]\n      forbid: [title, status, status_since]\n      require_when:\n        team: {{status: current}}\n  facets.team:\n    type: string\n    required: false\n    volatility: stable\n  shelves.bare:\n    title: \"Bare\"\n    path: \"docs/bare/*.md\"\n    homogeneous: true\n    kind: bare\n{}{}",
         shelf("mixed", ""),
         shelf("defaulted", "    default_kind: guides\n"),
     ));
@@ -1366,9 +1367,11 @@ fn infer_headers_reads_the_taxonomy_and_no_name_of_its_own() {
         "{report}"
     );
     assert!(report.contains("  docs/loose/0001-a.md: "), "{report}");
+    // An empty block states nothing, and a header needs the kind.
+    assert!(report.contains("  docs/mixed/0003-c.md: "), "{report}");
     // `tier: nope` names no kind, and the page has front matter all the same.
     assert!(
-        report.contains("9 pages under docs\n  5 with a proposed header\n  1 with front matter already, not changed\n  3 left, named above with the reason\n\n"),
+        report.contains("10 pages under docs\n  5 with a proposed header\n  1 with front matter already, not changed\n  4 left, named above with the reason\n\n"),
         "{report}"
     );
 }
