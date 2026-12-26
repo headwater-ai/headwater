@@ -697,6 +697,363 @@ fn the_links_of_a_copy_resolve_with_the_declaration_removed() {
     assert_eq!(found, 1, "{}", text(&checked));
 }
 
+/// A note in a folder that holds neither a requirement nor the decision, so
+/// the path to it from a requirement is not the path to it from the decision.
+const NOTE: &str = "docs/requirements/notes/pump.md";
+
+/// The context of the first requirement for the two cases below: a reference
+/// link, a shortcut link and an external reference link, with their
+/// definitions after the paragraph.
+const REFERENCES: &str = " See [the pump note][r], [r] and [the RFC][x].\n\n[r]: notes/pump.md \"T\"\n[x]: https://www.rfc-editor.org/rfc/rfc9110";
+
+/// The count of `\n` bytes in `text` that no `\r` precedes.
+fn bare_line_feeds(text: &str) -> usize {
+    let bytes = text.as_bytes();
+    (0..bytes.len())
+        .filter(|at| bytes[*at] == b'\n' && (*at == 0 || bytes[*at - 1] != b'\r'))
+        .count()
+}
+
+/// The tree of the two cases below after one `generate`: the decision written
+/// with the line end `line_end` in every line, and the first requirement with
+/// [`REFERENCES`]. Returns the decision before and after the run.
+fn referenced(label: &str, line_end: &str) -> (Root, String, String) {
+    let root = root(label, &empty(), true, REFERENCES);
+    std::fs::create_dir_all(root.at.join(NOTE).parent().expect("it has a parent"))
+        .expect("the directory is made");
+    write(&root, NOTE, "# The pump\n\nA note.\n");
+    let before = read(&root, SPEC).replace('\n', line_end);
+    write(&root, SPEC, &before);
+    let generated = root.run(&["generate"]);
+    assert_eq!(generated.code, Some(0), "{}", text(&generated));
+    let after = read(&root, SPEC);
+    (root, before, after)
+}
+
+/// The decisive case of #2552, first half: a region takes the line end of its
+/// opening marker line. A file that is CRLF only stays CRLF only, `--check`
+/// holds the region it wrote, and the LF file gets the bytes it got before.
+#[test]
+fn a_region_of_a_crlf_file_is_written_with_crlf_and_held() {
+    let (root, before, after) = referenced("crlf", "\r\n");
+    assert_eq!(bare_line_feeds(&before), 0, "the case starts CRLF only");
+    assert_eq!(
+        bare_line_feeds(&after),
+        0,
+        "no line of the file ends in LF alone\n{after:?}"
+    );
+    assert!(after.len() > before.len() + 500, "the region is filled");
+    // `outside` cuts one byte after the opening marker, which is the `\r` of
+    // its line end here, on both sides of the comparison.
+    assert_eq!(
+        outside(&after),
+        outside(&before),
+        "no byte outside the region moves"
+    );
+    // The LF file holds the same lines, each with LF.
+    let (_, _, lf) = referenced("crlf-lf-twin", "\n");
+    assert_eq!(lf.matches('\r').count(), 0, "an LF file gains no CR");
+    assert_eq!(
+        after.replace("\r\n", "\n"),
+        lf,
+        "the two files hold the same lines"
+    );
+
+    // The region the run wrote is the region the next run expects.
+    let held = root.run(&["generate", "--check"]);
+    assert_eq!(held.code, Some(0), "{}", text(&held));
+    let again = root.run(&["generate"]);
+    assert_eq!(again.code, Some(0), "{}", text(&again));
+    assert_eq!(read(&root, SPEC), after, "a second run writes nothing");
+    assert!(
+        text(&again).contains(&format!("{SPEC}#requirements\n    unchanged")),
+        "{}",
+        text(&again)
+    );
+
+    // An edit outside the region is the author's, and never stale.
+    write(
+        &root,
+        SPEC,
+        &after.replace(
+            "The widget is a small pump.",
+            "The widget is a very small pump.",
+        ),
+    );
+    let outside_edit = root.run(&["generate", "--check"]);
+    assert_eq!(outside_edit.code, Some(0), "{}", text(&outside_edit));
+
+    // One LF line end inside the region is stale: the comparison is over the
+    // bytes, in the line end of the file.
+    let edited = read(&root, SPEC);
+    let room = edited
+        .find("floods the room.\r\n")
+        .expect("a line of the region");
+    let mixed = edited.replacen("floods the room.\r\n", "floods the room.\n", 1);
+    assert!(room > edited.find(OPEN).expect("the region opens"));
+    write(&root, SPEC, &mixed);
+    let mixed_check = root.run(&["generate", "--check"]);
+    assert_eq!(mixed_check.code, Some(1), "{}", text(&mixed_check));
+    write(&root, SPEC, &edited);
+
+    // A changed source makes the region stale, and a write follows it in CRLF.
+    write(
+        &root,
+        A,
+        &read(&root, A).replace("floods the room", "floods the plant room"),
+    );
+    let source_edit = root.run(&["generate", "--check"]);
+    assert_eq!(source_edit.code, Some(1), "{}", text(&source_edit));
+    assert!(
+        text(&source_edit).contains(&format!("{SPEC}#requirements")),
+        "{}",
+        text(&source_edit)
+    );
+    let regenerated = root.run(&["generate"]);
+    assert_eq!(regenerated.code, Some(0), "{}", text(&regenerated));
+    assert!(
+        text(&regenerated).contains(&format!("{SPEC}#requirements\n"))
+            && !text(&regenerated).contains(&format!("{SPEC}#requirements\n    unchanged")),
+        "{}",
+        text(&regenerated)
+    );
+    let followed = read(&root, SPEC);
+    assert!(followed.contains("floods the plant room"), "{followed}");
+    assert!(followed.contains("The widget is a very small pump."));
+    assert_eq!(bare_line_feeds(&followed), 0, "{followed:?}");
+}
+
+/// A file of mixed line ends: the region takes the line end of its opening
+/// marker line, and the lines outside it keep theirs.
+#[test]
+fn a_region_takes_the_line_end_of_its_opening_marker_line() {
+    for (marker_end, other_end) in [("\r\n", "\n"), ("\n", "\r\n")] {
+        let root = root(&format!("mixed-{}", marker_end.len()), &empty(), true, "");
+        let before = read(&root, SPEC).replace('\n', other_end).replacen(
+            &format!("{OPEN}{other_end}"),
+            &format!("{OPEN}{marker_end}"),
+            1,
+        );
+        write(&root, SPEC, &before);
+        let generated = root.run(&["generate"]);
+        assert_eq!(generated.code, Some(0), "{}", text(&generated));
+        let after = read(&root, SPEC);
+        let open = after.find(OPEN).expect("the region opens") + OPEN.len() + marker_end.len();
+        let close = after.find(CLOSE).expect("the region closes");
+        let region = &after[open..close];
+        assert!(region.len() > 500, "the region is filled");
+        match marker_end {
+            "\r\n" => assert_eq!(bare_line_feeds(region), 0, "{region:?}"),
+            _ => assert_eq!(region.matches('\r').count(), 0, "{region:?}"),
+        }
+        assert_eq!(
+            format!("{}{}", &after[..open], &after[close..]),
+            before,
+            "the lines outside the region keep their bytes"
+        );
+        let held = root.run(&["generate", "--check"]);
+        assert_eq!(held.code, Some(0), "{}", text(&held));
+    }
+}
+
+/// Each reference link of a copy is written inline with the title of its
+/// definition, and its path counts from the authored file, which is not the
+/// path the source wrote. Each definition stays where the source wrote it,
+/// and a relative destination in one counts from the authored file too.
+#[test]
+fn a_reference_definition_stays_in_a_copy_and_its_links_are_inline() {
+    let (root, _, filled) = referenced("definitions", "\n");
+    let region = region_of(&filled);
+    for link in [
+        "[the pump note](../requirements/notes/pump.md \"T\")",
+        "[r](../requirements/notes/pump.md \"T\")",
+        "[the RFC](https://www.rfc-editor.org/rfc/rfc9110)",
+    ] {
+        assert!(region.contains(link), "{link}\n{region}");
+    }
+    // The two definitions stand between the paragraph and the heading, as
+    // the source wrote them, and no line of the region reads `notes/pump.md`
+    // from the folder of the source.
+    assert!(
+        region.contains(
+            "and [the RFC](https://www.rfc-editor.org/rfc/rfc9110).\n\n[r]: ../requirements/notes/pump.md \"T\"\n[x]: https://www.rfc-editor.org/rfc/rfc9110\n\n###### Rationale\n"
+        ),
+        "{region}"
+    );
+    assert_eq!(
+        region.matches("notes/pump.md").count(),
+        region.matches("../requirements/notes/pump.md").count(),
+        "{region}"
+    );
+
+    let held = root.run(&["generate", "--check"]);
+    assert_eq!(held.code, Some(0), "{}", text(&held));
+
+    // With the declaration gone the region is the author's prose, and every
+    // link of it resolves.
+    let overlay = read(&root, ".headwater/overlay.yml");
+    write(
+        &root,
+        ".headwater/overlay.yml",
+        &overlay.replacen(DECLARED, "", 1),
+    );
+    let resolved = root.run(&["taxonomy", "resolve"]);
+    assert_eq!(resolved.code, Some(0), "{}", text(&resolved));
+    let checked = root.run(&["check"]);
+    let unresolved = findings_on(&checked, SPEC, "link.");
+    assert_eq!(unresolved, 0, "{}", text(&checked));
+    // The rule did read those links: the path the source wrote, which the
+    // copy held before #2552, does not resolve from the authored file.
+    write(
+        &root,
+        SPEC,
+        &filled.replacen(
+            "[r](../requirements/notes/pump.md \"T\")",
+            "[r](notes/pump.md \"T\")",
+            1,
+        ),
+    );
+    let checked = root.run(&["check"]);
+    let unresolved = findings_on(&checked, SPEC, "link.");
+    assert_eq!(unresolved, 1, "{}", text(&checked));
+}
+
+/// Two bodies that each define one label land in one file. Each entry links
+/// its own destination, because every link of a copy is inline and reads no
+/// definition. Each entry keeps its own definition, rewritten.
+#[test]
+fn two_bodies_that_define_one_label_each_link_their_own_destination() {
+    let root = root("one-label", &empty(), true, "");
+    for (path, other) in [
+        (A, "0002-the-widget-stops-at-low-level.md"),
+        (B, "0001-the-widget-starts-on-demand.md"),
+    ] {
+        let source = read(&root, path).replace(
+            "says why.",
+            &format!("says why. See [the other half][1].\n\n[1]: {other}"),
+        );
+        write(&root, path, &source);
+    }
+    let generated = root.run(&["generate"]);
+    assert_eq!(generated.code, Some(0), "{}", text(&generated));
+    let filled = read(&root, SPEC);
+    let region = region_of(&filled);
+    let defined: Vec<&str> = region
+        .lines()
+        .filter(|line| line.starts_with("[1]:"))
+        .collect();
+    assert_eq!(
+        defined,
+        [
+            "[1]: ../requirements/0002-the-widget-stops-at-low-level.md",
+            "[1]: ../requirements/0001-the-widget-starts-on-demand.md"
+        ],
+        "{region}"
+    );
+    let second = region
+        .find("\n### The widget stops at low level\n")
+        .expect("the second entry");
+    let (first, second) = region.split_at(second);
+    assert!(
+        first.contains("[the other half](../requirements/0002-the-widget-stops-at-low-level.md)"),
+        "{first}"
+    );
+    assert!(
+        second.contains("[the other half](../requirements/0001-the-widget-starts-on-demand.md)"),
+        "{second}"
+    );
+}
+
+/// A reference link in a row of a table keeps its row where the title of its
+/// definition holds a `|` or runs over two lines. Each definition stays as
+/// the source wrote it but for its destination, the second definition of a
+/// label and the title over two lines included.
+#[test]
+fn a_reference_link_in_a_table_keeps_its_row_and_each_definition_is_rewritten() {
+    let extra = "\n\n| A | B |\n|---|---|\n| [x][r] | two |\n| [y][s] | four |\n\n[r]: notes/pump.md \"Pump | Docs\"\n[R]: ./other.md\n[s]: notes/pump.md\n  \"Pump\n  docs\"";
+    let root = root("table", &empty(), true, extra);
+    std::fs::create_dir_all(root.at.join(NOTE).parent().expect("it has a parent"))
+        .expect("the directory is made");
+    write(&root, NOTE, "# The pump\n\nA note.\n");
+    let generated = root.run(&["generate"]);
+    assert_eq!(generated.code, Some(0), "{}", text(&generated));
+    let filled = read(&root, SPEC);
+    let region = region_of(&filled);
+    for row in [
+        "\n| [x](../requirements/notes/pump.md \"Pump \\| Docs\") | two |\n",
+        "\n| [y](../requirements/notes/pump.md \"Pump docs\") | four |\n",
+    ] {
+        assert!(region.contains(row), "{row}\n{region}");
+    }
+    assert!(
+        region.contains(
+            "| four |\n\n[r]: ../requirements/notes/pump.md \"Pump | Docs\"\n[R]: ../requirements/other.md\n[s]: ../requirements/notes/pump.md\n  \"Pump\n  docs\"\n\n###### Rationale\n"
+        ),
+        "{region}"
+    );
+    let held = root.run(&["generate", "--check"]);
+    assert_eq!(held.code, Some(0), "{}", text(&held));
+}
+
+/// The decisive case of #2552, second half: a copy keeps each reference
+/// definition where the source wrote it and rewrites its destination, and it
+/// removes no line and adds none. The body holds four shapes in which a
+/// definition is what parts two blocks: it opens a list item, it stands
+/// between two blocks of indented code, two of them stand between two lists,
+/// and one stands between a list and an indented paragraph. The entry equals
+/// the source byte for byte, except the destination of each definition and
+/// each reference link, which is written inline.
+#[test]
+fn a_copy_keeps_each_definition_where_it_stands_and_rewrites_its_destination() {
+    let shapes = |definition: &str, link: &str| {
+        format!(
+            "\n\n1. [a]: {definition}\n\n   first [x]{a}\n\n2. second\n\nShape two.\n\n    c1\n\n\
+             [b]: {definition}\n\n    c2\n\nShape three.\n\n1. one [y]{c}\n\n[c]: {definition}\n\n\
+             [d]: {definition}\n\n1. again\n\nShape four.\n\n- one\n\n [e]: {definition} \"T\"\n\n  para",
+            a = link.replace('@', "a"),
+            c = link.replace('@', "c"),
+        )
+    };
+    let source = shapes("notes/pump.md", "[@]");
+    let root = root("stands", &empty(), true, &source);
+    std::fs::create_dir_all(root.at.join(NOTE).parent().expect("it has a parent"))
+        .expect("the directory is made");
+    write(&root, NOTE, "# The pump\n\nA note.\n");
+    let generated = root.run(&["generate"]);
+    assert_eq!(generated.code, Some(0), "{}", text(&generated));
+    let filled = read(&root, SPEC);
+    let region = region_of(&filled);
+    let from = region.find("says why.").expect("the context") + "says why.".len();
+    let to = from
+        + region[from..]
+            .find("\n\n###### Rationale\n")
+            .expect("the heading after the context");
+    assert_eq!(
+        &region[from..to],
+        shapes(
+            "../requirements/notes/pump.md",
+            "(../requirements/notes/pump.md)"
+        ),
+        "the entry is the source with each destination rewritten"
+    );
+    let held = root.run(&["generate", "--check"]);
+    assert_eq!(held.code, Some(0), "{}", text(&held));
+
+    // With the declaration gone the region is the author's prose, and every
+    // link of it resolves.
+    let overlay = read(&root, ".headwater/overlay.yml");
+    write(
+        &root,
+        ".headwater/overlay.yml",
+        &overlay.replacen(DECLARED, "", 1),
+    );
+    let resolved = root.run(&["taxonomy", "resolve"]);
+    assert_eq!(resolved.code, Some(0), "{}", text(&resolved));
+    let checked = root.run(&["check"]);
+    let unresolved = findings_on(&checked, SPEC, "link.");
+    assert_eq!(unresolved, 0, "{}", text(&checked));
+}
+
 /// A region marker is not a suppression directive, whether a declaration
 /// names its region or not.
 #[test]

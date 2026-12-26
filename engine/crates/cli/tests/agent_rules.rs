@@ -651,7 +651,7 @@ fn a_relative_link_in_a_copied_section_resolves_from_the_rule_file() {
     let text = read(&standard)
         .replace(
             "breaks when somebody improves the wording.",
-            "breaks when somebody improves the wording. See [the logging baseline](logging-baseline.md#scope), [the scope](#scope), [the baseline][baseline] and [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110).",
+            "breaks when somebody improves the wording. See [the logging baseline](logging-baseline.md#scope), [the scope](#scope), [the baseline][baseline] and [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110). Read [the scope of the baseline][inside] and [the method][m].\n\n[inside]: ./logging-baseline.md#scope \"Scope\"\n[m]: https://www.rfc-editor.org/rfc/rfc9110#section-9 \"Methods\"",
         )
         .replace(
             "because no relation in this taxonomy carries a deviation.",
@@ -690,6 +690,27 @@ fn a_relative_link_in_a_copied_section_resolves_from_the_rule_file() {
     assert!(
         !rule.contains("](logging-baseline.md"),
         "no destination is left relative to the source\n{rule}"
+    );
+    // Two definitions stand inside the copied section (#2552). Each link
+    // that used one is inline, with the title, and so is the one whose
+    // destination stays as written. Each definition stays where the source
+    // wrote it: the relative one counts its path from the rule file, and the
+    // external one keeps its bytes.
+    for link in [
+        "[the scope of the baseline](../../docs/standards/logging-baseline.md#scope \"Scope\")",
+        "[the method](https://www.rfc-editor.org/rfc/rfc9110#section-9 \"Methods\")",
+    ] {
+        assert!(rule.contains(link), "the rule holds `{link}`\n{rule}");
+    }
+    assert!(
+        rule.contains(
+            "\n\n[inside]: ../../docs/standards/logging-baseline.md#scope \"Scope\"\n[m]: https://www.rfc-editor.org/rfc/rfc9110#section-9 \"Methods\"\n"
+        ),
+        "each definition stands where the source wrote it\n{rule}"
+    );
+    assert!(
+        !rule.contains("./logging-baseline.md"),
+        "no destination of a definition is left relative to the source\n{rule}"
     );
     let clean = run(&consumer, &["generate", "--check"]);
     assert_eq!(clean.code, Some(0), "{clean:?}");

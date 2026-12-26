@@ -378,6 +378,106 @@ fn options() -> Options {
     Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH
 }
 
+/// A reference definition of a body text, as [`definitions`] reads it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Defined {
+    /// Its bytes in the body text.
+    pub range: std::ops::Range<usize>,
+    /// Its label, as the parse wrote it.
+    pub label: String,
+    /// Its destination, as the parse read it.
+    pub destination: String,
+}
+
+/// Each reference definition of `body`, in the order they stand, for a writer
+/// that copies a stretch of the body and rewrites the destination of each
+/// definition in it (#2552). The scan does not call it, so a verb that copies
+/// nothing pays for no parse but its own.
+///
+/// `body` is the text [`scan`] was given, and the fence repair of the scan is
+/// applied here too, so each range is one the scan would report.
+///
+/// A parse reports one definition for each label, the first, and reads past
+/// any later definition of that label without a word. A copy of one section
+/// can hold the later one alone, and it is then the definition in force in
+/// the file the copy lands in. So this parses the text again with each known
+/// definition written as spaces: the next definition of each label is then
+/// the first, and the parse reports it. It stops at the parse that adds none.
+/// A text with no definition is parsed once, and a label defined twenty times
+/// costs twenty parses.
+///
+/// A later parse reads a text that the source does not hold, so it can read
+/// as a definition a line that the source reads as text. Two tests refuse
+/// such a line. Its label must be one the first parse reported, compared as
+/// that parse compares labels. And it may share no byte with anything that
+/// the first parse read, except a block quote, a list and a list item, which
+/// can hold a definition: no paragraph, no link, no text, no code and no HTML.
+/// A code span or an HTML tag can open on one line and hold the next, so the
+/// test reads the whole range of each and not where it starts. A refused line
+/// of a known label is written as spaces for the next parse, as a definition
+/// is, so that it does not hide a definition under it.
+pub fn definitions(body: &str) -> Vec<Defined> {
+    let mended = fences_mended(body);
+    let mut parser = Parser::new_ext(&mended, options()).into_offset_iter();
+    // The range of each thing the first parse read that cannot hold a
+    // definition: a paragraph, a link, text, code and HTML. A block quote, a
+    // list and a list item can hold one.
+    let read: Vec<std::ops::Range<usize>> = parser
+        .by_ref()
+        .filter(|(event, _)| {
+            !matches!(
+                event,
+                Event::Start(Tag::BlockQuote(_) | Tag::List(_) | Tag::Item) | Event::End(_)
+            )
+        })
+        .map(|(_, range)| range)
+        .collect();
+    let known = parser.reference_definitions();
+    let defined = |label: &str, range: &std::ops::Range<usize>, destination: &str| Defined {
+        range: range.clone(),
+        label: label.to_string(),
+        destination: destination.to_string(),
+    };
+    let mut all: Vec<Defined> = known
+        .iter()
+        .map(|(label, definition)| defined(label, &definition.span, &definition.dest))
+        .collect();
+    let mut bytes = mended.as_bytes().to_vec();
+    let mut found: Vec<std::ops::Range<usize>> =
+        all.iter().map(|known| known.range.clone()).collect();
+    while !found.is_empty() {
+        for range in &found {
+            for byte in bytes.get_mut(range.clone()).into_iter().flatten() {
+                if !matches!(*byte, b'\n' | b'\r') {
+                    *byte = b' ';
+                }
+            }
+        }
+        // Each range is whole characters, so the bytes are still UTF-8.
+        let Ok(blanked) = std::str::from_utf8(&bytes) else {
+            break;
+        };
+        // Each line of a known label that this parse reads as a definition
+        // is written as spaces for the next parse, a refused one included.
+        // A refused line left in the text is the first definition of its
+        // label in every later parse, and it hides each definition under it.
+        let later: Vec<Defined> = Parser::new_ext(blanked, options())
+            .reference_definitions()
+            .iter()
+            .filter(|(label, _)| known.get(label).is_some())
+            .map(|(label, definition)| defined(label, &definition.span, &definition.dest))
+            .collect();
+        found = later.iter().map(|later| later.range.clone()).collect();
+        all.extend(later.into_iter().filter(|later| {
+            !read
+                .iter()
+                .any(|read| read.start < later.range.end && later.range.start < read.end)
+        }));
+    }
+    all.sort_by_key(|defined| defined.range.start);
+    all
+}
+
 /// The body with each tab that ends a fence-only line turned into a space.
 ///
 /// CommonMark lets spaces or tabs follow a closing fence, and the parser this

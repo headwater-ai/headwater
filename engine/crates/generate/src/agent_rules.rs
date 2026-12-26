@@ -1391,8 +1391,30 @@ mod tests {
         assert_eq!(
             copied(escaped, "Rules").as_deref(),
             Some(
-                "## Rules\n\n[x](../../docs/a/c_d.md) [y](../../docs/a/c&d.md \"T\") [z](<../../docs/a/c\\>d.md>) [w](../../docs/a/c\\\\d.md) [r](../../docs/a/c_d.md)\n\n[e]: c\\_d.md"
+                "## Rules\n\n[x](../../docs/a/c_d.md) [y](../../docs/a/c&d.md \"T\") [z](<../../docs/a/c\\>d.md>) [w](../../docs/a/c\\\\d.md) [r](../../docs/a/c_d.md)\n\n[e]: ../../docs/a/c_d.md"
             )
+        );
+        // No link of a copy reads a definition (#2552), so a reference link
+        // whose destination stays as written is inline too, whether its
+        // definition stands inside the section or after it. Each definition
+        // inside the section stays where it stands, and one with a relative
+        // destination is rewritten, whether a link uses it or not.
+        let kept = "---\nid: X\n---\n\n## Rules\n\n[rfc][x], [x][], [x] and ![logo][l].\n\n[x]: https://x.example/c.md 'T'\n[unused]: c.md\n\nLast.\n\n## After\n\n[l]: /abs/p.png\n";
+        assert_eq!(
+            copied(kept, "Rules").as_deref(),
+            Some(
+                "## Rules\n\n[rfc](https://x.example/c.md 'T'), [x](https://x.example/c.md 'T'), [x](https://x.example/c.md 'T') and ![logo](/abs/p.png).\n\n[x]: https://x.example/c.md 'T'\n[unused]: ../../docs/a/c.md\n\nLast."
+            )
+        );
+        // A section that holds the second definition of a label and not the
+        // first: the parse reports the first alone, and the second is the
+        // one in force in the rule file. It is rewritten as the first would
+        // be, and the link of the section is inline with the destination of
+        // the first.
+        let second = "---\nid: X\n---\n\n## Before\n\n[r]: c.md\n\n## Rules\n\nSee [r].\n\n[R]: ../d/e.md \"T\"\n\n## After\n";
+        assert_eq!(
+            copied(second, "Rules").as_deref(),
+            Some("## Rules\n\nSee [r](../../docs/a/c.md).\n\n[R]: ../../docs/d/e.md \"T\"")
         );
         // An `href` in an `<a>` tag is rewritten the way a destination is,
         // inline in a paragraph and in an HTML block, in each quote style. An
@@ -1409,9 +1431,12 @@ mod tests {
 
     /// A relative link the copy cannot rewrite is returned as the source
     /// writes it, for the run to name: an `href` that holds a character
-    /// reference, a tag whose quote never closes, an inline destination with a
-    /// reference this does not decode, and an image inside a reference link,
-    /// which is written whole. An external one is left and not named.
+    /// reference, a tag whose quote never closes, and an inline destination
+    /// with a reference this does not decode. An external one is left and not
+    /// named. An image inside a reference link is rewritten and not named: the
+    /// text of the link stays as it is and the destination is written after
+    /// it, so the image is an edit of its own (#2552). A reference definition
+    /// whose destination the copy cannot find is named as a link is.
     #[test]
     fn a_relative_link_the_copy_cannot_rewrite_is_returned_to_be_named() {
         let source = "---\nid: X\n---\n\n## Rules\n\n<a href=\"c.md?a&amp;b\">a</a> <a href=\"https://x.example/?a&amp;b\">x</a> [n](c&nbsp;d.md) [![i](p.png)][ref] [ok](c.md)\n\n<p><a href=\"c.md>b</p>\n\n## After\n\n[ref]: c.md\n";
@@ -1428,11 +1453,31 @@ mod tests {
                 "href=\"c.md?a&amp;b\"",
                 "<a href=\"c.md>b</p>",
                 "[n](c&nbsp;d.md)",
-                "![i](p.png)",
             ],
             "{text}"
         );
+        assert!(
+            text.contains("[![i](../../docs/a/p.png)](../../docs/a/c.md)"),
+            "{text}"
+        );
         assert!(text.contains("[ok](../../docs/a/c.md)"), "{text}");
+
+        // A definition the copy cannot rewrite keeps its bytes and is named
+        // too: one in a block quote whose destination stands on the line
+        // after its label. Its link is still inline, at the new path.
+        let source = "---\nid: X\n---\n\n## Rules\n\nSee [q][quoted].\n\n> [quoted]:\n> c.md\n";
+        let document = headwater_doc::parse(source).expect("it parses");
+        let found = section(&document, "Rules").expect("the section is found");
+        let (text, left) = relinked(
+            &found,
+            "docs/a/b.md",
+            &placed(".github/instructions/x.md", ""),
+        );
+        assert_eq!(left, ["[quoted]:"], "{text}");
+        assert_eq!(
+            text,
+            "## Rules\n\nSee [q](../../docs/a/c.md).\n\n> [quoted]:\n> c.md"
+        );
 
         // A fragment alone becomes the source's path, and a space in that
         // path would end an `href` with no quotes, or a quote in it a quoted
