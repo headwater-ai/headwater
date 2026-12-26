@@ -54,13 +54,51 @@ WHAT IT LEAVES OUT, AND HOW IT KNOWS
   shelves took that meta. `tools/site/check-site-noindex.py` holds the
   assembled sitemap and `llms.txt` against every page that carries it.
 
+WHERE A `<lastmod>` COMES FROM, AND WHERE THERE IS NONE (#2388)
+
+  With `--lastmod`, a `<url>` carries the committer date of the last commit
+  that changed the source of its page. The source of a hand-built page is
+  `site/<path>/index.html`. The source of a generated page is the Markdown
+  file under `docs/` that MkDocs renders at that URL. One `git log` reads
+  every date, so the dates are the same on every clone of one commit.
+
+  A `<url>` carries no `<lastmod>` when no true date is known:
+
+    - the clone is shallow, where every file shows the date of the one commit
+      the clone holds, or the directory is in no git checkout at all
+    - the page has no tracked source, or its source has an uncommitted change
+    - the source is a pointer page, whose served text `headwater export`
+      writes from the whole shelf, so the pointer's own date is not the
+      page's date
+
+  A search engine reads a missing `<lastmod>` as "not stated" and a wrong one
+  as a reason to stop trusting the rest, so a missing date is the right
+  answer in each case. This never writes the date of the run, and never a
+  file mtime, which a fresh clone resets.
+
+  The date is the date of the source and not of the served bytes. The
+  figures that `tools/site/refresh-figures.sh` measures into a hand-built
+  page, and the footer and navigation of a generated page, can change with
+  no change to the source of that page.
+
+  HW-DR-0048 rules "`<loc>` and nothing else", on the ground that the only
+  dates were a file mtime and a date a person types. A commit date is neither
+  of the two, and HW-DR-0197 narrows that clause to admit it.
+
+  `tools/site/assemble-site.sh` passes `--lastmod`.
+  `tools/site/refresh-crawler-files.sh` does not: `site/sitemap.xml` is
+  committed, and a committed file cannot carry the date of the commit that
+  commits it.
+
 USAGE
 
-  python3 tools/site/sitemap.py <directory>     print the sitemap for a directory
+  python3 tools/site/sitemap.py <directory>             print the sitemap for a directory
+  python3 tools/site/sitemap.py <directory> --lastmod   the same, with each date git can state
 """
 
 import pathlib
 import re
+import subprocess
 import sys
 
 BASE = "https://headwater.tools"
@@ -102,13 +140,85 @@ def urls(directory, base=BASE):
     return sorted(found)
 
 
-def sitemap(directory, base=BASE):
+# A sentence of the pointer page that `headwater generate` writes. The copy
+# `mkdocs/hooks/published_indexes.py` reads is the same sentence.
+POINTER = "is built when the site is published, and this repository does not store it"
+
+
+def _git(repo, *args):
+    """The output of one git command in `repo`, or None when it fails."""
+    try:
+        done = subprocess.run(["git", "-C", str(repo)] + list(args),
+                              capture_output=True, text=True, check=False)
+    except OSError:
+        return None
+    return done.stdout if done.returncode == 0 else None
+
+
+def source_dates(repo, base=BASE):
+    """The date of the last commit to the source of each URL, as git states it.
+
+    Returns a mapping of URL to an ISO 8601 date with its offset, which is the
+    W3C form the sitemap protocol asks for. It is empty when `repo` is not a
+    full git checkout. The module docstring says which URLs it leaves out.
+    """
+    repo = pathlib.Path(repo)
+    if (_git(repo, "rev-parse", "--is-shallow-repository") or "").strip() != "false":
+        return {}
+    # One walk of the history. `%x00` marks a commit line, and the first
+    # commit that names a path is the last one that changed it.
+    log = _git(repo, "log", "--format=%x00%cI", "--name-only", "--", "docs", "site")
+    tracked = _git(repo, "ls-files", "-z", "--", "docs", "site")
+    dirty = _git(repo, "status", "--porcelain", "-z", "--", "docs", "site")
+    if log is None or tracked is None or dirty is None:
+        return {}
+    tracked = set(tracked.split("\0"))
+    changed = {entry[3:] for entry in dirty.split("\0") if entry}
+    last = {}
+    date = None
+    for line in log.splitlines():
+        if line.startswith("\0"):
+            date = line[1:]
+        elif line and date:
+            last.setdefault(line, date)
+
+    def url_of(path):
+        parts = pathlib.PurePosixPath(path).parts
+        if parts[0] == "site" and parts[-1] == "index.html":
+            inner = parts[1:-1]
+        elif parts[0] == "docs" and path.endswith(".md"):
+            # MkDocs serves `a/README.md` and `a/index.md` at `a/`, and
+            # `a/b.md` at `a/b/`.
+            stem = parts[-1][:-3]
+            inner = parts[1:-1] if stem in ("README", "index") else parts[1:-1] + (stem,)
+        else:
+            return None
+        return base + "/" + "".join(part + "/" for part in inner)
+
+    dates = {}
+    # `site/` sorts after `docs/`, so a hand-built page takes a URL that both
+    # halves carry, which is the rule `tools/site/assemble-site.sh` serves by.
+    for path in sorted(tracked):
+        url = url_of(path) if path in last and path not in changed else None
+        if url is None:
+            continue
+        if path.startswith("docs/"):
+            text = (repo / path).read_text(encoding="utf-8", errors="replace")
+            if POINTER in text:
+                continue
+        dates[url] = last[path]
+    return dates
+
+
+def sitemap(directory, base=BASE, dates=None):
     """The XML text of the sitemap for `directory`.
 
-    `<loc>` and nothing else. `<lastmod>` would need a date, and the only
-    dates available are a file mtime, which a fresh clone resets, and a date a
-    person types, which is what this module exists to refuse.
+    `<loc>`, and `<lastmod>` for each URL that `dates` names. `source_dates`
+    is the only maker of `dates`, and it reads git. The other dates available
+    are a file mtime, which a fresh clone resets, and a date a person types,
+    which is what this module exists to refuse.
     """
+    dates = dates or {}
     lines = [
         '<?xml version="1.0" encoding="UTF-8"?>',
         '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
@@ -116,18 +226,29 @@ def sitemap(directory, base=BASE):
     for url in urls(directory, base):
         lines.append("  <url>")
         lines.append("    <loc>%s</loc>" % url)
+        if url in dates:
+            lines.append("    <lastmod>%s</lastmod>" % dates[url])
         lines.append("  </url>")
     lines.append("</urlset>")
     return "\n".join(lines) + "\n"
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        sys.exit("usage: python3 tools/site/sitemap.py <directory>")
-    target = pathlib.Path(sys.argv[1])
+    args = [arg for arg in sys.argv[1:] if arg != "--lastmod"]
+    if len(args) != 1 or args[0].startswith("--"):
+        sys.exit("usage: python3 tools/site/sitemap.py <directory> [--lastmod]")
+    target = pathlib.Path(args[0])
     if not target.is_dir():
         sys.exit("sitemap.py: not a directory: %s" % target)
-    text = sitemap(target)
+    dates = None
+    if "--lastmod" in sys.argv[1:]:
+        # The checkout this file is in holds the sources, whichever directory
+        # is walked.
+        dates = source_dates(pathlib.Path(__file__).resolve().parents[2])
+        if not dates:
+            sys.stderr.write("sitemap.py: git states no date here (a shallow clone, or "
+                             "no checkout), so the sitemap carries no `<lastmod>`\n")
+    text = sitemap(target, dates=dates)
     if text.count("<loc>") == 0:
         sys.exit("sitemap.py: no `index.html` under %s, so the sitemap would "
                  "tell a crawler this site has no pages" % target)
