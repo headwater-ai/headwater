@@ -212,7 +212,7 @@ flowchart LR
 
 **Nothing tests the composition before a merge.** A branch that is only behind `main` merges as it is. A pull request that GitHub reports `CONFLICTING` goes back to the parent, and its builder merges `origin/main` into the branch. The run of CI on `main` after each merge is the test of the composition. A red `main` is fixed forward by a pull request that the parent rules first.
 
-**It builds nothing, and it does not move the shared checkout.** CI on `main` runs `headwater generate --check` on every push. So a derived artifact that a merge left stale shows as a red `main`, and a fix-forward pull request repairs it. `tools/run/fast-forward-main.sh` moves the shared checkout to `origin/main` before each parent session.
+**It builds nothing, and it does not move the shared checkout.** CI on `main` runs `headwater generate --check` on every push. So a derived artifact that a merge left stale shows as a red `main`, and a fix-forward pull request repairs it. `tools/run/fast-forward-main.sh` moves the shared checkout to `origin/main` before each parent session. The parent runs the same script after a merge, unless a pending commit touches `.claude/`, `.githooks/` or `tools/run/`. The owner ruled this on 2026-12-25 ([#1997](https://github.com/headwater-ai/headwater/issues/1997)).
 
 **It is one verb around one call.** `tools/run/integrate.sh next` runs each step and stops at the merge call, which it prints and never makes. The agent runs that command and calls the verb again. A refusal of the merge call is the owner's to lift, so the call stays with the agent ([HW-PD-0033](../decisions/0033-integration-is-one-verb-that-stops-at-the-merge-call-and-the-adjudicator-names-the-attacks.md)).
 
