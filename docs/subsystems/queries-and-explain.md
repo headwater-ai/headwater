@@ -64,7 +64,7 @@ The public Rust API of each crate is not in this spec ([HW-DR-0098](../decisions
 
 [The engine architecture](../spec/engine-architecture.md) also lists `headwater query <expression>`, and no document states what an expression is. Thus the crate has no `query` function. [HW-OBL-0029](../obligations/0029-what-headwater-query-takes.md) carries that gap, and the [`headwater query`](../interfaces/headwater-query.md) contract states the refusal.
 
-A read gives a `Pointer` and never a body. A pointer carries a path, an identifier, a kind, a name, a purpose, a summary and a warrant flag. The name comes from the facet in the `name` role, and the summary comes from the facet in the `scent` role. The crate reads a facet role and never a facet name, because `title` can mean something different in another taxonomy. A traversal gives a `Neighbour`: the far end of one edge and the cue at that end. Where the far end is an anchor, it also gives the reach of the anchor.
+A read gives a `Pointer` and never a body. A pointer carries a path, an identifier, a kind, a name, a purpose, a summary and a warrant flag. It also carries the state of the document and what replaced it. The name comes from the facet in the `name` role, and the summary comes from the facet in the `scent` role. `lifecycle.rs` reads the state and the replacement. It reads each replacement off the edges one time for a surface, and not one time for a pointer ([HW-DR-0198](../decisions/0198-every-answer-an-agent-reads-marks-a-document-that-is-not-in-force-and-names-what-replaced-it.md)). The crate reads a facet role and never a facet name, because `title` can mean something different in another taxonomy. A traversal gives a `Neighbour`: the far end of one edge and the cue at that end. Where the far end is an anchor, it also gives the reach of the anchor.
 
 ### Determinism
 
@@ -88,7 +88,7 @@ The crate reads no file. The verb gives `route_paths` a function that answers `E
 
 ### Explain
 
-`explain.rs` builds an `Explanation`. Its members hold the list that [the taxonomy model](../spec/taxonomy-model.md) gives for `headwater explain`: the derivation, the purpose, the required facets and sections, and the permitted relations. They also hold the summary, the warrant and the edges that the document already has. `Permitted` is one relation that the kind may declare, with the kinds that it may reach.
+`explain.rs` builds an `Explanation`. Its members hold the list that [the taxonomy model](../spec/taxonomy-model.md) gives for `headwater explain`: the derivation, the purpose, the required facets and sections, and the permitted relations. They also hold the summary, the warrant, the state and the edges that the document already has. `Permitted` is one relation that the kind may declare, with the kinds that it may reach.
 
 The derivation is the one that the census recorded, and `explain` does not resolve the kind again. A second resolution could give a different answer from the one that the run used. An untyped document also has an explanation, in the same shape, with no kind and so no requirements. A reader needs that case explained more than any other.
 

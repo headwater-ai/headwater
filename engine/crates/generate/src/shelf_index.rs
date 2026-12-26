@@ -748,6 +748,7 @@ mod tests {
                 summary: None,
                 unwarranted: false,
                 outside: None,
+                lifecycle: Default::default(),
             }],
             &std::collections::BTreeMap::new(),
             None,
@@ -790,6 +791,7 @@ mod tests {
             summary: Some("a summary".to_string()),
             unwarranted: true,
             outside: outside.map(str::to_string),
+            lifecycle: Default::default(),
         };
         let out = render(
             "decisions",

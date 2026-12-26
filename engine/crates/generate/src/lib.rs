@@ -4148,8 +4148,9 @@ pub(crate) fn shelf_of<'a>(
 /// [`headwater_check::lifecycle_state::StateFacet`], which is the one fold of
 /// the roles into live and terminal. So `deprecated` and `discharged` rows are
 /// marked too, and a taxonomy that renames every state is read unchanged. The
-/// mark writes the state as the document writes it. It is not a field of
-/// [`Pointer`], because that struct is a wire format of `route` and `explain`.
+/// mark writes the state as the document writes it. A [`Pointer`] carries the
+/// state too, with what replaced the document (#2775). A row of an index takes
+/// the state alone, as HW-DR-0180 rules, so it reads the facet here.
 pub(crate) fn terminal_marks(
     surface: &Surface<'_>,
     documents: &[Document<'_>],
@@ -4362,6 +4363,7 @@ mod label_tests {
             summary: None,
             unwarranted: false,
             outside: None,
+            lifecycle: Default::default(),
         }
     }
 

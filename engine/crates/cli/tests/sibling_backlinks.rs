@@ -379,7 +379,7 @@ fn explain_in_b_names_the_document_of_a_that_points_at_it_and_says_so_when_a_doe
     let json = tree.explain_json();
     assert_eq!(
         json.text(&["version"]).as_deref(),
-        Some("1.4"),
+        Some("1.5"),
         "{}",
         json.text
     );
