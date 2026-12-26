@@ -6,7 +6,7 @@ WHAT IT HOLDS
   A `site_nav` section that declares `noindex: true` writes the directory of
   each of its shelves under `extra.headwater_noindex` in `.headwater/nav.yml`,
   and `mkdocs/overrides/main.html` gives every page under one of those
-  directories `<meta name="robots" content="noindex">`. Four things can then
+  directories `<meta name="robots" content="noindex">`. Each of these can then
   go wrong, and this refuses each one:
 
     1. `sitemap.xml` lists a page that carries the meta.
@@ -14,9 +14,12 @@ WHAT IT HOLDS
     3. A page under a declared prefix does not carry the meta, which is the
        template dropping the line or the nav losing the list.
     3b. A page under a declared prefix does not carry the notice
-       (`class="hw-notice"`) that tells a reader the page is project process
-       and links back to the specification. The template writes the notice
-       under the same condition as the meta, so the two are held together.
+       (`class="hw-notice"`) that tells a reader what the page is and links
+       back to the specification. The template chooses the text by the shelf,
+       and it writes none for a shelf it does not know. So a new `noindex`
+       section fails here until somebody writes a true sentence for it.
+    3c. A page carries the notice of another shelf (HW-DR-0200). A probe page
+       that says "Project process" is false to the reader who opened it.
     4. The nav declares a prefix that no served page sits under, so the
        third test read nothing for it. That is refused rather than passed,
        one prefix at a time. The template marks a page whose source path
@@ -53,7 +56,14 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from sitemap import BASE, noindexed  # noqa: E402
 
-NOTICE = re.compile(r'class="hw-notice"')
+NOTICE = re.compile(r'class="hw-notice"[^>]*>\s*([^<]*)')
+
+# The opening words of each notice in `mkdocs/overrides/main.html`, and the
+# directories where those words are true.
+TRUE_FOR = {
+    "Project process": ("process/",),
+    "Experiment records": ("probes/", "probe-runs/", "probe-results/"),
+}
 
 ROOT = HERE.parent.parent
 
@@ -167,6 +177,11 @@ def main(argv):
     for path in pages:
         rel = path.relative_to(root).parent.as_posix()
         rel = "" if rel == "." else rel + "/"
+        notice = NOTICE.search(path.read_text(encoding="utf-8", errors="replace"))
+        for words, homes in TRUE_FOR.items():
+            if notice and notice.group(1).startswith(words) and not rel.startswith(homes):
+                findings.append("`%s` carries the \"%s\" notice, which is false there"
+                                % (path.relative_to(root).as_posix(), words))
         hits = [i for i, entry in enumerate(declared) if under(rel, entry)]
         for i in hits:
             reach[i] += 1
@@ -175,9 +190,9 @@ def main(argv):
             if path not in marked:
                 findings.append("`%s` is under a `noindex` section of the nav and carries no "
                                 "robots `noindex` meta" % path.relative_to(root).as_posix())
-            if not NOTICE.search(path.read_text(encoding="utf-8", errors="replace")):
+            if not notice:
                 findings.append("`%s` is under a `noindex` section of the nav and carries no "
-                                "project-process notice (`class=\"hw-notice\"`)"
+                                "notice (`class=\"hw-notice\"`)"
                                 % path.relative_to(root).as_posix())
     for prefix, count in zip(raw, reach):
         if count == 0:

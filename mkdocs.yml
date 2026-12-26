@@ -46,7 +46,7 @@ site_url: https://headwater.tools/
 # folds it in, with the generated file as the parent and this file as the child. This
 # file declares no `nav:` of its own, so the generated one survives the merge.
 # The generated file also carries `extra.headwater_noindex`, the directories of
-# the overlay's `noindex` section, which MkDocs merges into `extra` and
+# the overlay's `noindex` sections, which MkDocs merges into `extra` and
 # `mkdocs/overrides/main.html` reads. HW-DR-0107 amends HW-DR-0036's "`nav:`
 # alone" for that one derived key: nothing here restates a nav entry, no hand
 # edit touches the generated file, and no third file sits between them.

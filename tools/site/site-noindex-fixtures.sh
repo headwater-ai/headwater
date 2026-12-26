@@ -79,9 +79,14 @@ run() {
 }
 
 # page DIR RELATIVE-DIR noindex|plain [reversed|nonotice]
-# A noindex page carries the project-process notice, as the template writes
-# it, unless the fourth argument is `nonotice`.
+# A noindex page carries the notice of its shelf, as the template writes it,
+# unless the fourth argument is `nonotice`.
 page() {
+    case "$2/" in
+        process/*) _notice="Project process. These notes record it." ;;
+        probes/* | probe-runs/* | probe-results/*) _notice="Experiment records. These pages define it." ;;
+        *) _notice="Not listed in search." ;;
+    esac
     mkdir -p "$1/$2"
     {
         printf '<!DOCTYPE html>\n<html><head>\n'
@@ -92,7 +97,7 @@ page() {
         printf '<title>%s</title>\n</head><body>\n' "$2"
         case "$3:${4:-}" in
             noindex:nonotice) ;;
-            noindex:*) printf '<p class="hw-notice">Project process.</p>\n' ;;
+            noindex:*) printf '<p class="hw-notice">%s</p>\n' "$_notice" ;;
         esac
         printf '</body></html>\n'
     } >"$1/$2/index.html"
@@ -232,13 +237,79 @@ status=$(run "$t" "$scratch/glob.yml")
 report "a page under a file-name prefix with no meta is refused" 1 "$status" \
     "\`internal-notes/index.html\` is under a \`noindex\` section" "$scratch/err"
 
-# 7e. A noindex page that lost the project-process notice is refused.
+# 7e. A noindex page that lost its notice is refused.
 tree "$t"
 page "$t" process/decisions/0002-b noindex nonotice
 python3 "$sitemap" "$t" >"$t/sitemap.xml"
 status=$(run "$t" "$n")
 report "a page under a noindex prefix with no notice is refused" 1 "$status" \
-    "\`process/decisions/0002-b/index.html\` is under a \`noindex\` section of the nav and carries no project-process notice" "$scratch/err"
+    "\`process/decisions/0002-b/index.html\` is under a \`noindex\` section of the nav and carries no notice" "$scratch/err"
+
+# 7f. The probe shelves are a second `noindex` section, with a notice of their
+#     own (HW-DR-0200). Each tree below is a fresh directory.
+nav "$scratch/both.yml" "process/decisions/" "probes/" "probe-runs/" "probe-results/"
+
+# both : a fresh clean tree with a page of each `noindex` section, on stdout
+both() {
+    _d=$(mktemp -d "$scratch/both.XXXXXX") || exit 1
+    page "$_d" . plain
+    page "$_d" process/decisions/0001-a noindex
+    page "$_d" probes/p noindex
+    page "$_d" probe-runs/r noindex
+    page "$_d" probe-results/s noindex
+    python3 "$sitemap" "$_d" >"$_d/sitemap.xml"
+    echo "$_d"
+}
+
+b=$(both)
+status=$(run "$b" "$scratch/both.yml")
+report "a tree whose probe pages carry their own notice passes" 0 "$status"
+page "$b" probe-runs/r noindex nonotice
+status=$(run "$b" "$scratch/both.yml")
+report "a probe page with no notice is refused" 1 "$status" \
+    "\`probe-runs/r/index.html\` is under a \`noindex\` section of the nav and carries no notice" "$scratch/err"
+
+# 7g. A notice that is false for the shelf of its page is refused, by name.
+#     Each shelf that has a notice is tried, and a page of no section is too.
+# swap TREE PATH TEXT : the page at PATH says TEXT in its notice
+swap() {
+    printf '<html><head><meta name="robots" content="noindex"></head><body>\n<p class="hw-notice">%s</p>\n</body></html>\n' "$3" >"$1/$2/index.html"
+}
+for shelf in probes/p probe-runs/r probe-results/s; do
+    b=$(both)
+    swap "$b" "$shelf" "Project process. These notes record how Headwater itself is built and run."
+    status=$(run "$b" "$scratch/both.yml")
+    report "a page of $shelf that says it is project process is refused" 1 "$status" \
+        "\`$shelf/index.html\` carries the \"Project process\" notice, which is false there" "$scratch/err"
+done
+b=$(both)
+swap "$b" process/decisions/0001-a "Experiment records. These pages define the tests."
+status=$(run "$b" "$scratch/both.yml")
+report "a process page that says it is an experiment record is refused" 1 "$status" \
+    "\`process/decisions/0001-a/index.html\` carries the \"Experiment records\" notice, which is false there" "$scratch/err"
+b=$(both)
+page "$b" guide plain
+swap "$b" guide "Project process. These notes record how Headwater itself is built and run."
+python3 "$sitemap" "$b" >"$b/sitemap.xml"
+status=$(run "$b" "$scratch/both.yml")
+report "a page of no noindex section with a false notice is refused" 1 "$status" \
+    "\`guide/index.html\` carries the \"Project process\" notice, which is false there" "$scratch/err"
+
+# 7h. The same on a page with no robots meta, so the test is not one of marked
+#     pages alone.
+b=$(both)
+mkdir -p "$b/plain-guide"
+printf '<html><head></head><body>\n<p class="hw-notice">Project process.</p>\n</body></html>\n' >"$b/plain-guide/index.html"
+python3 "$sitemap" "$b" >"$b/sitemap.xml"
+status=$(run "$b" "$scratch/both.yml")
+report "a page with no robots meta and a false notice is refused" 1 "$status" \
+    "\`plain-guide/index.html\` carries the \"Project process\" notice, which is false there" "$scratch/err"
+
+# 7i. The opening words name the notice. A true notice may mention the other.
+b=$(both)
+swap "$b" probes/p "Experiment records. They are not the Project process notes."
+status=$(run "$b" "$scratch/both.yml")
+report "a true notice that mentions the words of another passes" 0 "$status"
 
 # 8. Input that cannot be read exits 2 rather than passing.
 mkdir -p "$scratch/empty"

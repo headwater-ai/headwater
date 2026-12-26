@@ -1624,11 +1624,12 @@ projections:
               - evaluations
               - obligations
               - reviews
-          - title: Probes
-            for:
-              - probes
-              - probe_runs
-              - probe_results
+      - title: Experiments
+        noindex: true
+        for:
+          - probes
+          - probe_runs
+          - probe_results
       - title: "Project process"
         noindex: true
         for:

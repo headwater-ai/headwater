@@ -1750,10 +1750,18 @@ add_to:
     # `shelf_index` with no `for` gives it, and an empty shelf is left out of
     # the written list rather than reported `Unwritten` for the whole file.
     #
-    # Two sections, and the order of every group and shelf below is the order
+    # Three sections, and the order of every group and shelf below is the order
     # the published site shows (#1681, owner ruling of 2026-10-04). "Reference"
     # orders its groups as a reader progresses: learn, then look up, then
-    # adopt, then audit. "Project process" holds the five process shelves,
+    # adopt, then audit. "Experiments" holds the probes, their runs and their
+    # results, which are the records of this project's own experiments. It is
+    # `noindex`, because a raw log is a poor first page for a new user, and
+    # its pages stay published. HW-DR-0200 records the ruling of 2026-12-27.
+    # `noindex` is a property of a section, so the probes are a section of
+    # their own and not a group of "Reference". The runs and the results are
+    # outside the corpus (#2227), so the nav lists the probes alone. The two
+    # names stay here because the `noindex` list reads this declaration.
+    # "Project process" holds the process shelves,
     # whose pages record how this repository is built and run. It is
     # `noindex`, so a search engine does not send an adopter to them, and they
     # stay published because public pages cite them and `mkdocs build
@@ -1788,8 +1796,9 @@ add_to:
               for: [library_doctrine]
             - title: Decisions and evidence
               for: [decisions, evaluations, obligations, reviews]
-            - title: Probes
-              for: [probes, probe_runs, probe_results]
+        - title: Experiments
+          noindex: true
+          for: [probes, probe_runs, probe_results]
         - title: Project process
           noindex: true
           for: [process_specs, process_decisions, process_evaluations, process_obligations, process_how_to, process_explanations]

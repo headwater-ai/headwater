@@ -139,7 +139,10 @@ jobs:
         # IndexNow is how Bing, Yandex, Seznam and Naver learn of a changed
         # page without a crawl. Google does not read it. The step sends the
         # URLs that are new, removed, or whose `<lastmod>` moved between the
-        # two sitemaps, and no request when there is none.
+        # two sitemaps, and no request when there is none. `--served` is the
+        # directory this job deployed. A page that is still in it and carries
+        # `noindex` left the sitemap and is not removed, so no engine is told
+        # (HW-DR-0200).
         # `tools/site/indexnow.py` states the rule and the four fields it
         # sends. This workflow is the production deploy only, and
         # `preview-site.yml` has no such step, so a preview tells no engine
@@ -147,4 +150,4 @@ jobs:
         # green, because the site is already live. `tools/site/site-indexnow-
         # fixtures.sh` holds the rule with `--dry-run`.
         continue-on-error: true
-        run: python3 tools/site/indexnow.py --before "$RUNNER_TEMP/sitemap-before.xml" --after .headwater/site-deploy/sitemap.xml
+        run: python3 tools/site/indexnow.py --before "$RUNNER_TEMP/sitemap-before.xml" --after .headwater/site-deploy/sitemap.xml --served .headwater/site-deploy

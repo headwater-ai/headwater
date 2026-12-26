@@ -28,13 +28,23 @@
 # Case 19: an earlier file that is XML and no sitemap, such as an error page
 # that answers 200. Read as "no page was served", it would send every URL.
 #
+# Case 34: the deploy that put `noindex` on the probe shelves (HW-DR-0200). It
+# runs the text of the step in `deploy-site.yml` over planted pages, and the
+# list must hold the deleted page and the changed page, and no page that is
+# still served with `noindex`. So an argument that the workflow lost fails it.
+#
+# Cases 35 to 38: the edges of that rule. No directory named, a directory with
+# no site in it, a gone page that is served and open to indexing, and a page
+# that lost its `noindex`.
+#
 # Cases 21 to 24: a submission that fails. They call the one function that
 # makes the request, and give it a stand-in for the opener, so no socket opens.
 #
 # # WHAT IT WRITES, AND WHAT IT SENDS
 #
 # Nothing inside this checkout, and nothing to any host. Every synthetic case
-# runs under `mktemp -d`.
+# runs under `mktemp -d`. Case 34 also names a proxy that no process listens
+# on, so a run that lost its `--dry-run` reaches nothing.
 
 set -u
 
@@ -185,10 +195,15 @@ map() {
     } >"$_file"
 }
 
+# The directory the deploy serves. It has a home page and nothing else, so each
+# URL below that left the sitemap has no page.
+mkdir -p "$scratch/served"
+echo '<html></html>' >"$scratch/served/index.html"
+
 map "$scratch/before.xml" same/=2026-01-01 moved/=2026-01-01 gone/=2026-01-01 undated/ gained-a-date/
 map "$scratch/after.xml" same/=2026-01-01 moved/=2026-02-02 new/ undated/ gained-a-date/=2026-02-02
 
-python3 "$tool" --before "$scratch/before.xml" --after "$scratch/after.xml" --dry-run >"$scratch/out" 2>"$scratch/err"
+python3 "$tool" --before "$scratch/before.xml" --after "$scratch/after.xml" --served "$scratch/served" --dry-run >"$scratch/out" 2>"$scratch/err"
 status=$?
 report "10 a page whose date moved is sent" 0 "$status" '"https://headwater.tools/moved/"' "$scratch/out"
 report "11 a new page and a removed page are sent" 0 "$status" '"https://headwater.tools/new/"' "$scratch/out"
@@ -207,35 +222,35 @@ absent "13 a page with the same date is not sent" '"https://headwater.tools/same
 absent "14 a page with no date on either side is not sent" '"https://headwater.tools/undated/"' "$scratch/out"
 absent "14 a page that gained a date is not sent" '"https://headwater.tools/gained-a-date/"' "$scratch/out"
 
-python3 "$tool" --before "$scratch/after.xml" --after "$scratch/after.xml" --dry-run >"$scratch/out" 2>"$scratch/err"
+python3 "$tool" --before "$scratch/after.xml" --after "$scratch/after.xml" --served "$scratch/served" --dry-run >"$scratch/out" 2>"$scratch/err"
 report "15 a deploy that changed no page sends no request" 0 $? "nothing sent, because no URL changed" "$scratch/out"
-python3 "$tool" --before "$scratch/absent.xml" --after "$scratch/after.xml" --dry-run >"$scratch/out" 2>"$scratch/err"
+python3 "$tool" --before "$scratch/absent.xml" --after "$scratch/after.xml" --served "$scratch/served" --dry-run >"$scratch/out" 2>"$scratch/err"
 report "16 no earlier sitemap sends nothing and exits 0" 0 $? "nothing sent, because a sitemap could not be read" "$scratch/out"
 echo 'not a sitemap' >"$scratch/broken.xml"
-python3 "$tool" --before "$scratch/broken.xml" --after "$scratch/after.xml" --dry-run >"$scratch/out" 2>"$scratch/err"
+python3 "$tool" --before "$scratch/broken.xml" --after "$scratch/after.xml" --served "$scratch/served" --dry-run >"$scratch/out" 2>"$scratch/err"
 report "17 an earlier sitemap that does not parse sends nothing and exits 0" 0 $? "nothing sent, because a sitemap could not be read" "$scratch/out"
 
 map "$scratch/live.xml" / install/ spec/ decisions/one/
 map "$scratch/dated.xml" /=2026-01-01 install/=2026-01-02 spec/=2026-01-03 decisions/one/=2026-01-04
-python3 "$tool" --before "$scratch/live.xml" --after "$scratch/dated.xml" --dry-run >"$scratch/out" 2>"$scratch/err"
+python3 "$tool" --before "$scratch/live.xml" --after "$scratch/dated.xml" --served "$scratch/served" --dry-run >"$scratch/out" 2>"$scratch/err"
 report "18 the first deploy with dates sends no page that was already served" 0 $? "nothing sent, because no URL changed" "$scratch/out"
-python3 "$tool" --before "$scratch/dated.xml" --after "$scratch/live.xml" --dry-run >"$scratch/out" 2>"$scratch/err"
+python3 "$tool" --before "$scratch/dated.xml" --after "$scratch/live.xml" --served "$scratch/served" --dry-run >"$scratch/out" 2>"$scratch/err"
 report "18 a deploy that loses its dates sends no page either" 0 $? "nothing sent, because no URL changed" "$scratch/out"
 echo '<html><body>Down for a moment</body></html>' >"$scratch/page.xml"
-python3 "$tool" --before "$scratch/page.xml" --after "$scratch/after.xml" --dry-run >"$scratch/out" 2>"$scratch/err"
+python3 "$tool" --before "$scratch/page.xml" --after "$scratch/after.xml" --served "$scratch/served" --dry-run >"$scratch/out" 2>"$scratch/err"
 report "19 an earlier file that is XML and no sitemap sends nothing" 0 $? "nothing sent, because a sitemap could not be read" "$scratch/out"
-python3 "$tool" --before "$scratch/before.xml" --after "$scratch/page.xml" --dry-run >"$scratch/out" 2>"$scratch/err"
+python3 "$tool" --before "$scratch/before.xml" --after "$scratch/page.xml" --served "$scratch/served" --dry-run >"$scratch/out" 2>"$scratch/err"
 report "20 a later file that is XML and no sitemap sends nothing" 0 $? "nothing sent, because a sitemap could not be read" "$scratch/out"
 
 # A date is the same date with white space around it.
 map "$scratch/spaced.xml" "same/= 2026-01-01 "
 map "$scratch/plain.xml" same/=2026-01-01
-python3 "$tool" --before "$scratch/spaced.xml" --after "$scratch/plain.xml" --dry-run >"$scratch/out" 2>"$scratch/err"
+python3 "$tool" --before "$scratch/spaced.xml" --after "$scratch/plain.xml" --served "$scratch/served" --dry-run >"$scratch/out" 2>"$scratch/err"
 report "29 white space around a date is not a change" 0 $? "nothing sent, because no URL changed" "$scratch/out"
 
 # The protocol answers 422 to a URL of another host.
 sed 's|</urlset>|<url><loc>https://example.invalid/x/</loc></url></urlset>|' "$scratch/after.xml" >"$scratch/foreign.xml"
-python3 "$tool" --before "$scratch/before.xml" --after "$scratch/foreign.xml" --dry-run >"$scratch/out" 2>"$scratch/err"
+python3 "$tool" --before "$scratch/before.xml" --after "$scratch/foreign.xml" --served "$scratch/served" --dry-run >"$scratch/out" 2>"$scratch/err"
 report "30 a new URL of this host is sent beside one of another host" 0 $? '"https://headwater.tools/new/"' "$scratch/out"
 absent "30 a URL of another host is not sent" "example.invalid" "$scratch/out"
 
@@ -296,7 +311,7 @@ report "24 an answer that is not HTTP is one line and no error" 0 $? "1 URLs not
 # a preview runs names the tool. It compares the file an earlier step fetched
 # with the sitemap of the deployed directory, in a job whose checkout has the
 # history that dates need.
-python3 - "$root" "$scratch/fetch.sh" >"$scratch/out" 2>"$scratch/err" <<'PY'
+python3 - "$root" "$scratch/fetch.sh" "$scratch/submit.sh" >"$scratch/out" 2>"$scratch/err" <<'PY'
 import pathlib, shlex, sys
 import yaml
 root = pathlib.Path(sys.argv[1])
@@ -309,6 +324,7 @@ calls = [(name, steps, index)
          for index, step in enumerate(steps) if "indexnow.py" in str(step.get("run"))]
 assert [name for name, _, _ in calls] == ["deploy-site.yml"], [name for name, _, _ in calls]
 _, steps, index = calls[0]
+pathlib.Path(sys.argv[3]).write_text(steps[index]["run"].rstrip() + " --dry-run\n", encoding="utf-8")
 assert steps[index].get("continue-on-error") is True, "a failed submission turns the deploy red"
 assert "--all" not in steps[index]["run"], "the deploy sends every URL"
 assert any("deploy-site.sh" in str(step.get("run")) for step in steps[:index]), "it runs before the deploy"
@@ -340,6 +356,84 @@ else
     status="no fetch step to run"
 fi
 report "32 a fetch that fails does not stop the deploy" 0 "$status" "no sitemap was read before this deploy" "$scratch/out"
+
+echo "a page that is still served with noindex"
+
+# sent NAME STATUS URL...: $scratch/out is a dry run whose whole list is URL...
+sent() {
+    _name=$1
+    _status=$2
+    shift 2
+    _want=$(printf 'https://headwater.tools/%s\n' "$@")
+    _got=$(sed 1d "$scratch/out" | python3 -c 'import json, sys; print("\n".join(json.load(sys.stdin)["urlList"]))' 2>>"$scratch/err")
+    if [ "$_status" = 0 ] && grep -q 'dry run' "$scratch/out" && [ "$_got" = "$_want" ]; then
+        passed=$((passed + 1))
+        echo "  ok    $_name"
+    else
+        failed=$((failed + 1))
+        echo "  FAIL  $_name"
+        echo "          exit $_status, and the list was:"
+        printf '%s\n' "$_got" | sed 's/^/            /'
+    fi
+}
+
+# plant DIR PATH plain|noindex: one served page
+plant() {
+    mkdir -p "$1/$2"
+    if [ "$3" = noindex ]; then
+        echo '<html><head><meta name="robots" content="noindex"></head></html>' >"$1/$2/index.html"
+    else
+        echo '<html><head></head></html>' >"$1/$2/index.html"
+    fi
+}
+
+work=$(mktemp -d "$scratch/deploy.XXXXXX") || exit 1
+ln -s "$root/tools" "$work/tools"
+mkdir -p "$work/runner"
+site="$work/.headwater/site-deploy"
+plant "$site" . plain
+plant "$site" moved plain
+plant "$site" probes/a noindex
+plant "$site" probe-runs/b noindex
+map "$work/runner/sitemap-before.xml" =2026-01-01 moved/=2026-01-01 probes/a/=2026-01-01 probe-runs/b/=2026-01-01 deleted/=2026-01-01
+python3 "$sitemap" "$site" >"$work/plain.xml"
+sed -e 's|<loc>https://headwater.tools/</loc>|&<lastmod>2026-01-01</lastmod>|' \
+    -e 's|<loc>https://headwater.tools/moved/</loc>|&<lastmod>2026-02-02</lastmod>|' "$work/plain.xml" >"$site/sitemap.xml"
+if [ -s "$scratch/submit.sh" ]; then
+    (cd "$work" && https_proxy=http://127.0.0.1:9 HTTPS_PROXY=http://127.0.0.1:9 RUNNER_TEMP="$work/runner" \
+        bash -e "$scratch/submit.sh") >"$scratch/out" 2>"$scratch/err"
+    status=$?
+else
+    : >"$scratch/out"
+    status="no step to run"
+fi
+sent "34 the deploy step tells no engine about a page that is still served with noindex" "$status" deleted/ moved/
+
+# The same rule with no directory to read, and with an empty one. Either could
+# read as "each page was deleted", which is the send that must not happen.
+python3 "$tool" --before "$scratch/before.xml" --after "$scratch/after.xml" --dry-run >"$scratch/out" 2>"$scratch/err"
+report "35 --before with no --served is a wrong argument" 2 $? "--before needs --served" "$scratch/err"
+mkdir -p "$scratch/no-site"
+python3 "$tool" --before "$scratch/before.xml" --after "$scratch/after.xml" --served "$scratch/no-site" --dry-run >"$scratch/out" 2>"$scratch/err"
+report "36 a served directory with no home page sends nothing and exits 0" 0 $? "nothing sent, because $scratch/no-site holds no index.html" "$scratch/out"
+absent "36 a served directory with no home page names no URL" "urlList" "$scratch/out"
+
+open=$(mktemp -d "$scratch/open.XXXXXX") || exit 1
+plant "$open" . plain
+plant "$open" stays plain
+# The word in the text of a page is not the robots meta.
+echo '<html><head></head><body>A page about noindex.</body></html>' >"$open/stays/index.html"
+map "$open/before.xml" =2026-01-01 stays/=2026-01-01
+map "$open/after.xml" =2026-01-01
+python3 "$tool" --before "$open/before.xml" --after "$open/after.xml" --served "$open" --dry-run >"$scratch/out" 2>"$scratch/err"
+sent "37 a page that left the sitemap and is served with no noindex is sent" $? stays/
+
+# A ruling that takes the meta away. The page is new to the sitemap.
+plant "$open" probes/a plain
+python3 "$sitemap" "$open" >"$open/after.xml"
+map "$open/before.xml" =2026-01-01 stays/=2026-01-01
+python3 "$tool" --before "$open/before.xml" --after "$open/after.xml" --served "$open" --dry-run >"$scratch/out" 2>"$scratch/err"
+sent "38 a page that lost its noindex is sent as a new page" $? probes/a/
 
 grep -E '^[^#]*sitemap\.py' "$root/tools/site/assemble-site.sh" >"$scratch/out"
 report "33 the assembly asks for the dates" 0 $? ' --lastmod' "$scratch/out"

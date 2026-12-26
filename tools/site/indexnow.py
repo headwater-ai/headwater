@@ -9,7 +9,8 @@ WHAT INDEXNOW IS, AND WHO READS IT (#2388)
   was submitted in Search Console on 6 September 2026.
   https://www.indexnow.org/documentation is the protocol, read on 2026-12-26,
   and each rule below is from that page.
-  HW-DR-0197 is the record that governs this file.
+  HW-DR-0197 is the record that governs this file, and HW-DR-0200 narrows
+  which URLs it sends.
 
 THE KEY, AND WHY IT IS COMMITTED
 
@@ -30,13 +31,23 @@ WHICH URLS IT SENDS
 
     - the new sitemap lists it and the old one did not
     - both list it with a `<lastmod>`, and the two dates differ
-    - the old sitemap listed it and the new one does not, so an engine drops it
+    - the old sitemap listed it, the new one does not, and the deploy serves
+      no page there that carries `noindex`, so an engine drops it
+
+  The exception in the last line is HW-DR-0200. A page that is still served
+  and carries the robots `noindex` meta left the sitemap because it asks not
+  to be listed. It is not gone, so no engine is told. `--served` names the
+  directory the deploy serves, and this reads the page there and no list of
+  paths. A `noindex` page that is deleted later is not sent either, because
+  the old sitemap did not list it.
 
   A URL with no `<lastmod>` on either side is not sent, because nothing says
   that it changed. So the first deploy after the dates appear sends new and
   removed pages only. A file with no URL in it is not a sitemap, so an error
-  page that answered 200 is refused and nothing is sent. `--all` sends every URL of the new sitemap, once, for
-  an owner who wants to start the engines off.
+  page that answered 200 is refused and nothing is sent. For the same reason a
+  `--served` directory with no `index.html` at its root sends nothing. Each
+  page would read as deleted. `--all` sends every URL of the new sitemap,
+  once, for an owner who wants to start the engines off.
 
 WHAT IT SENDS, AND WHAT IT NEVER DOES
 
@@ -52,12 +63,14 @@ WHAT IT SENDS, AND WHAT IT NEVER DOES
 
 USAGE
 
-  python3 tools/site/indexnow.py --before OLD.xml --after NEW.xml
-  python3 tools/site/indexnow.py --before OLD.xml --after NEW.xml --dry-run
+  python3 tools/site/indexnow.py --before OLD.xml --after NEW.xml --served DIR
+  python3 tools/site/indexnow.py --before OLD.xml --after NEW.xml --served DIR --dry-run
   python3 tools/site/indexnow.py --after NEW.xml --all --dry-run
 
   `--dry-run` prints the endpoint and the body, and sends nothing. Exit 2 is
-  a wrong argument or a key file that is not exactly one valid file.
+  a wrong argument or a key file that is not exactly one valid file. A
+  `--before` with no `--served` is a wrong argument, so that a caller who
+  forgot it sends nothing.
 """
 
 import argparse
@@ -70,13 +83,17 @@ import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
 
+HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from sitemap import noindexed  # noqa: E402
+
 HOST = "headwater.tools"
 ENDPOINT = "https://api.indexnow.org/indexnow"
 LIMIT = 10000
 KEY = re.compile(r"[A-Za-z0-9-]{8,128}")
 NS = "{http://www.sitemaps.org/schemas/sitemap/0.9}"
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]
+ROOT = HERE.parent.parent
 
 
 def key_of(site):
@@ -114,16 +131,21 @@ def entries(path):
     return out
 
 
-def changed(before, after):
+def changed(before, after, served):
     """The URLs to send, sorted. The module docstring states the rule."""
+    prefix = "https://%s/" % HOST
+
+    def hidden(loc):
+        page = pathlib.Path(served) / loc[len(prefix):] / "index.html"
+        return page.is_file() and noindexed(page)
+
     urls = set()
     for loc, date in after.items():
         if loc not in before:
             urls.add(loc)
         elif date and before[loc] and date != before[loc]:
             urls.add(loc)
-    urls.update(loc for loc in before if loc not in after)
-    prefix = "https://%s/" % HOST
+    urls.update(loc for loc in before if loc not in after and not hidden(loc))
     return sorted(url for url in urls if url.startswith(prefix))
 
 
@@ -154,17 +176,23 @@ def main():
     parser = argparse.ArgumentParser(description="Tell IndexNow which pages a deploy changed.")
     parser.add_argument("--before", help="the sitemap the site served before the deploy")
     parser.add_argument("--after", required=True, help="the sitemap the deploy serves")
+    parser.add_argument("--served", help="the directory the deploy serves, required with --before")
     parser.add_argument("--all", action="store_true", help="send every URL of --after")
     parser.add_argument("--dry-run", action="store_true", help="print the request and send nothing")
     parser.add_argument("--site", default=str(ROOT / "site"), help="the directory of the key file")
     args = parser.parse_args()
     if not args.all and not args.before:
         parser.error("give --before, or --all")
+    if args.before and not args.served:
+        parser.error("--before needs --served, the directory the deploy serves")
 
     key = key_of(args.site)
+    if not args.all and not (pathlib.Path(args.served) / "index.html").is_file():
+        print("indexnow.py: nothing sent, because %s holds no index.html" % args.served)
+        return 0
     try:
         after = entries(args.after)
-        urls = sorted(after) if args.all else changed(entries(args.before), after)
+        urls = sorted(after) if args.all else changed(entries(args.before), after, args.served)
     except (OSError, ValueError, ET.ParseError) as err:
         print("indexnow.py: nothing sent, because a sitemap could not be read: %s" % err)
         return 0

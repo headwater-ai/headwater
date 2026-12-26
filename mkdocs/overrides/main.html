@@ -283,11 +283,19 @@
     {#
       The notice every page of a `noindex` section opens with (#1681, owner
       ruling of 2026-10-04). A reader who arrives at one by a link from a
-      public page learns that it is a note on how this project is run, and
-      has one link back to what an adopter reads.
+      public page learns what it is, and has a link back to what an adopter
+      reads. The source path chooses the text, because the pages of the probe
+      runs and the probe results have no entry in the nav. A `noindex` page of
+      another shelf gets no notice, and `tools/site/check-site-noindex.py`
+      then fails the build until somebody writes a true sentence for it here
+      (HW-DR-0200).
     #}
     {% if page and page.file and hw_noindex(page.file.src_uri)|trim %}
+    {% if page.file.src_uri.startswith('process/') %}
     <p class="hw-notice">Project process. These notes record how Headwater itself is built and run. You do not need them to use Headwater. <a href="{{ 'spec/'|url }}">Back to the specification</a></p>
+    {% elif page.file.src_uri.startswith(('probes/', 'probe-runs/', 'probe-results/')) %}
+    <p class="hw-notice">Experiment records. These pages define the tests this project runs on Headwater, and keep their logs and results. Search engines are asked not to list them. See the <a href="{{ 'probes/'|url }}">probes</a>, the <a href="{{ 'probe-runs/'|url }}">logs of their runs</a> and the <a href="{{ 'probe-results/'|url }}">results</a>. <a href="{{ 'spec/'|url }}">Back to the specification</a></p>
+    {% endif %}
     {% endif %}
 
     {% include "content.html" %}
