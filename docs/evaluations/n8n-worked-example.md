@@ -61,7 +61,7 @@ The kind is right on its two declared grounds. The purpose of `design_spec` is `
 
 **n8n's architecture documents carry no sequence number, because a package is not a position in a series.** There is no number to write. No value was invented to make the run pass, and the run therefore reports `facet.required.missing` on all four documents.
 
-The entry assumed that a design specification belongs to a numbered series. A monorepo that keeps one architecture document per package is a corpus where the assumption is simply false. That is the finding, and criterion 4 exists to produce it.
+The entry assumed that a design specification belongs to a numbered series. A monorepo that keeps one architecture document per package is a corpus where the assumption is false. That is the finding, and criterion 4 exists to produce it.
 
 **headwater/standard 5.0.0 acted on the finding.** It deletes the `sequence` facet and names a part by its slug ([HW-DR-0117](../decisions/0117-the-specification-series-names-a-part-by-its-slug-and-carries-no-sequence.md)). The four findings went, and the counts below are the counts at 5.0.0.
 
@@ -227,7 +227,7 @@ Three errors per document, and the same three on every one. `section.required.mi
 
 This is the fourth Done-when bullet of #508, and it is a `headwater sweep` job rather than a check. **It is the first coherence sweep run and recorded anywhere in this repository.** There was no committed briefing, no return file and no report before this one. All three artifacts are committed under [`sweep/`](https://github.com/headwater-ai/headwater/tree/main/docs/taxonomies/standards-spec/fixtures/n8n/sweep) beside the corpus. `sweep plan` is byte-reproducible, and the return file is the only thing that lets a later reader reach the same verdict.
 
-`headwater sweep report` confirmed four things and no more. The return file names the lock this tree carries. Every path it names is a typed row of the census. Every quotation is really in the document it is attributed to. No proposed edge restates one the graph already declares. **3 findings carried, 0 refused, of 3 the file held.** It confirms nothing about whether a reading is right.
+`headwater sweep report` confirmed four things and no more. The return file names the lock this tree carries. Every path it names is a typed row of the census. Every quotation is in the document it is attributed to. No proposed edge restates one the graph already declares. **3 findings carried, 0 refused, of 3 the file held.** It confirms nothing about whether a reading is right.
 
 **The answer is that the model holds for the two cases the corpus declares, and a third case broke it that nobody noticed.**
 

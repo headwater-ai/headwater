@@ -520,7 +520,7 @@ That last property is [Q9](../spec/decisions.md#the-aggregator-authors-its-own-f
 
 ### N.4 CodeQL — the contradiction worth keeping in view
 
-A CodeQL database is created from source, uploaded as an artifact, and it *is* the query surface. That is a shipped design at very large scale, so the refusal in [the engine architecture](../spec/engine-architecture.md) is not a general truth.
+A CodeQL database is created from source, uploaded as an artifact, and it *is* the query surface. That is a shipped design at large scale, so the refusal in [the engine architecture](../spec/engine-architecture.md) is not a general truth.
 
 What CodeQL never does is treat the database as canonical for the code, and nobody reviews a database in a pull request. Headwater declines the pattern on its own stated constraints: offline, deterministic, and reviewable in a diff. It does not decline it on a claim that the pattern fails.
 
@@ -721,7 +721,7 @@ One further point serves Q18. A PROV record is itself an entity, so it may carry
 
 A license field in SPDX may hold `NONE` or `NOASSERTION`, and the two mean different things. `NONE` says that the document states there is no license. `NOASSERTION` says that no party made a claim either way. SPDX 3.0 goes further and puts `creationInfo` on every element with no exception.
 
-That settles what would otherwise be a coin toss. An unwarranted document carries a positive mark and never an absent field, because a consumer cannot tell an absent field from an unknown value. A standard with a very large installed base reached the same conclusion for the same reason.
+That settles what would otherwise be a coin toss. An unwarranted document carries a positive mark and never an absent field, because a consumer cannot tell an absent field from an unknown value. A standard with a large installed base reached the same conclusion for the same reason.
 
 > **Applied:** an absent warrant is a finding rather than a default ([the conceptual model](../spec/conceptual-model.md#warrant)).
 
@@ -753,7 +753,7 @@ One thing that Wikipedia does and this design declines. The `citation needed` ma
 
 [§J](#j-trustgraph--the-same-pitch-the-opposite-mechanism) records TrustGraph's per-fact receipts of source, ingestion timestamp and extraction method. Read against §P.1, a receipt is a derivation record and not an endorsement record. It supplies the shape of the provenance block and none of the warrant. It also works at per-fact grain, which §P.4 declines.
 
-[§L.5](#l5-onboarding-ships-the-synthesized-tier-and-marks-nothing) records the opposite failure in a tool with a very large installed base. Onboarding writes synthesized content into the same directory, in the same file shape, as memories that a human wrote. Nothing marks the difference. That is the outcome that a refusal to model the tier produces, observed rather than predicted.
+[§L.5](#l5-onboarding-ships-the-synthesized-tier-and-marks-nothing) records the opposite failure in a tool with a large installed base. Onboarding writes synthesized content into the same directory, in the same file shape, as memories that a human wrote. Nothing marks the difference. That is the outcome that a refusal to model the tier produces, observed rather than predicted.
 
 [§F.2](#f2-karpathys-llm-wiki) records ingest, query and lint as the operations of the pattern that raised Q15. Lint is a cohesion mechanism. It finds orphans, undefined concepts and contradictions between pages, and it establishes nothing about whether a page is true. So the pattern ships no warrant at all, which confirms the entry that it raised.
 
@@ -1011,7 +1011,7 @@ This reaches [Q16](../spec/decisions.md#q16--public-presence) through [principle
 
 **Sharpens.** The reason to prefer a permissive license here is not ideology and not popularity. It is [the engine architecture](../spec/engine-architecture.md#library)'s embedding requirement, [Q13](../spec/decisions.md#q13--linkml-and-shacl-as-substrate)'s external consumers, and the resolution of an overlay, which puts base content inside an adopter's own artifact.
 
-**Contradicts.** Two readings that this survey went in holding. That a relicensing simply kills a project, which the retrospective above refuses. And that a documented gradual-adoption mode belongs in the runner, which the sigil design refutes by shipping the alternative and keeping determinism.
+**Contradicts.** Two readings that this survey went in holding. That a relicensing kills a project, which the retrospective above refuses. And that a documented gradual-adoption mode belongs in the runner, which the sigil design refutes by shipping the alternative and keeping determinism.
 
 ## T — Policy as code: the engine evaluates data, and the producer supplies the structure
 

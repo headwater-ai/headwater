@@ -53,7 +53,7 @@ Six leak attempts, each the thing an author would actually reach for, and each r
 | `self.seen += 1` inside `evaluate` | `E0594` cannot assign behind `&` |
 | A `RefCell` field on a registered check | `E0277` `RefCell` is not `Sync` |
 
-Three positive controls compile: an ordinary document check, an edge check, and a corpus check that reads siblings legitimately. They matter as much as the failures, because without them a crate that simply did not build would score six out of six.
+Three positive controls compile: an ordinary document check, an edge check, and a corpus check that reads siblings legitimately. They matter as much as the failures, because without them a crate that did not build would score six out of six.
 
 **The design changed under the test, and this is the finding to carry back into [the check layer](../spec/check-layer.md).** [The check layer](../spec/check-layer.md) models scope as a value that a check returns from `scope()`. With one trait and a returned value, a check declares one scope and can still be handed a view that reads more. That is because nothing connects the declaration to the argument. The spike uses **one trait per scope** — `DocumentCheck`, `EdgeCheck`, `CorpusCheck` — so the declared scope *is* the argument type. A check that wants siblings has to implement `CorpusCheck`. That registers it in the bucket where the runner already keys the cache on the whole corpus. There is one fact instead of two, so the two cannot disagree. `Scope` survives as a reporting and cache-keying value derived from the trait, never supplied by the implementer.
 

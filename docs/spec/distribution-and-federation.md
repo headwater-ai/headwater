@@ -355,12 +355,12 @@ assembly: starter
 package: headwater/starter
 version: 0.1.0
 from:
-  package: headwater/standard@5.13.1
+  package: headwater/standard@5.14.0
   bundles: [design-spec, evidence-and-obligation, decision-record]
 ```
 
 ```text
-headwater/standard@5.13.1
+headwater/standard@5.14.0
 |-- base taxonomy
 |-- bundle: design-spec ---------------\
 |-- bundle: evidence-and-obligation ----+--> assembly: starter
@@ -755,7 +755,7 @@ Larger organizations use layers: a generic method, a divisional taxonomy that ex
 
 ### Across taxonomies, not under them
 
-A layered stack only helps organizations that share a root. Two divisions that adopted different taxonomies independently — after an acquisition, or simply because they arrived separately — have no common ancestor to build an overlay against. A merge of the two is a political project, not a technical one.
+A layered stack only helps organizations that share a root. Two divisions that adopted different taxonomies independently — after an acquisition, or because they arrived separately — have no common ancestor to build an overlay against. A merge of the two is a political project, not a technical one.
 
 They do not need to merge. They need **declared correspondences**: SKOS-style mapping relations between their concept schemes ([the taxonomy model](taxonomy-model.md#mapping-between-taxonomies)). `exactMatch` where two kinds are interchangeable, `closeMatch` where they are interchangeable for retrieval but not inference, `broadMatch` / `narrowMatch` where one is wider.
 

@@ -5,8 +5,8 @@
 //!
 //! No kind of the package binds the regime (HW-DR-0056), so the cases here
 //! write the line an adopter writes, `kinds.decision.language: default`, and
-//! read the findings through the binary. The list holds 39 terms: 15 name a
-//! replacement, so they are errors with a patch, and 24 do not, so they are
+//! read the findings through the binary. The list holds 39 terms: 14 name a
+//! replacement, so they are errors with a patch, and 25 do not, so they are
 //! warnings whose reason carries the suggested form.
 //!
 //! This repository binds its own regime, `ste_house`, and no reference can
@@ -102,7 +102,10 @@ fn one_overlay_line_turns_the_shipped_list_on() {
         [
             format!("{first} warn simply, rewrite the sentence without `simply`"),
             format!("{} error prior to, write `before`", first + 2),
-            format!("{} warn very, rewrite the sentence without `very`", first + 6),
+            format!(
+                "{} warn very, rewrite the sentence without `very`",
+                first + 6
+            ),
         ],
         "one finding for the filler word, one for the wordy phrase, one for the \
          sentence that writes both `the very` and `is very`, and none for \
@@ -135,12 +138,52 @@ fn an_overlay_turns_one_shipped_term_off() {
     assert!(found[0].starts_with(&format!("{} error prior to", first + 2)));
 }
 
+/// A patch finds its word again by itself, so a sentence that holds an exempt
+/// occurrence gets a finding and no patch. Without that, `--fix` writes `the
+/// beacon` for the occurrence that the entry exempts.
+#[test]
+fn a_fix_leaves_a_sentence_that_holds_an_exempt_occurrence() {
+    let root = Root::new("shipped-terms-exempt-fix");
+    let overlay = root.at.join(".headwater/overlay.yml");
+    let text = std::fs::read_to_string(&overlay).expect("the overlay reads");
+    let from = "    retired_terms:\n";
+    let entry = "      - {term: lighthouse, replacement: beacon, reason: a test retires it, not_after: [The]}\n";
+    assert!(text.contains(from), "the overlay lists retired terms");
+    std::fs::write(&overlay, text.replacen(from, &format!("{from}{entry}"), 1))
+        .expect("the overlay writes");
+    let resolved = root.run(&["taxonomy", "resolve"]);
+    assert_eq!(resolved.code, Some(0), "the lock resolves: {resolved:?}");
+
+    let decision = root.at.join(DECISION);
+    let text = std::fs::read_to_string(&decision).expect("the decision reads");
+    let mixed = "The lighthouse stands beside a lighthouse.";
+    std::fs::write(
+        &decision,
+        format!("{text}\n{mixed}\n\nThis page names a lighthouse.\n"),
+    )
+    .expect("the decision writes");
+
+    let report = root.run(&["check", "--no-cache"]).out;
+    assert_eq!(
+        report.matches("retires `lighthouse`").count(),
+        2,
+        "each sentence is one finding:\n{report}"
+    );
+    root.run(&["check", "--fix"]);
+    let after = std::fs::read_to_string(&decision).expect("the decision reads");
+    assert!(after.contains(mixed), "no patch lands there:\n{after}");
+    assert!(
+        after.contains("This page names a beacon."),
+        "the sentence with no exempt occurrence is fixed:\n{after}"
+    );
+}
+
 /// The entries of one regime in the committed lock of this repository.
 fn entries(regime: &str) -> Vec<Value> {
     let lock = common::repository().join(".headwater/taxonomy.lock");
     let text = std::fs::read_to_string(lock).expect("the lock reads");
     let lock = headwater_yaml::load(&text).expect("the lock parses");
-    ["taxonomy", "regimes", "language", regime, "retired_terms"]
+    ["resolved", "regimes", "language", regime, "retired_terms"]
         .iter()
         .try_fold(&lock.value, |at, key| member(at, key))
         .and_then(Value::as_seq)
@@ -167,7 +210,7 @@ fn row(entry: &Value) -> String {
 }
 
 #[test]
-fn the_package_ships_39_terms_and_15_of_them_name_a_replacement() {
+fn the_package_ships_39_terms_and_14_of_them_name_a_replacement() {
     let shipped = entries("default");
     let replaced: Vec<String> = shipped
         .iter()
@@ -177,7 +220,6 @@ fn the_package_ships_39_terms_and_15_of_them_name_a_replacement() {
     assert_eq!(
         replaced,
         [
-            "in order to -> to",
             "all of the -> all the",
             "due to the fact that -> because",
             "because of the fact that -> because",
@@ -192,6 +234,41 @@ fn the_package_ships_39_terms_and_15_of_them_name_a_replacement() {
             "on a regular basis -> regularly",
             "in close proximity to -> near",
             "take into account -> consider",
+        ]
+    );
+    let advisory: Vec<String> = shipped
+        .iter()
+        .filter(|entry| member(entry, "replacement").is_none())
+        .map(|entry| text(entry, "term"))
+        .collect();
+    assert_eq!(
+        advisory,
+        [
+            "simply",
+            "basically",
+            "really",
+            "very",
+            "quite",
+            "of course",
+            "essentially",
+            "needless to say",
+            "please note",
+            "it should be noted that",
+            "as a matter of fact",
+            "in order to",
+            "in the event that",
+            "at this point in time",
+            "with the exception of",
+            "as a result of",
+            "make use of",
+            "makes use of",
+            "the majority of",
+            "a majority of",
+            "a number of",
+            "for the purpose of",
+            "it is possible to",
+            "it is necessary to",
+            "there is no need to",
         ]
     );
     assert_eq!(shipped.len(), 39);

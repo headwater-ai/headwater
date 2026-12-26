@@ -141,6 +141,6 @@ Two things the results add to this document. The YAML cost is real and takes a s
 
 ## What stays reversible
 
-The CLI is a thin shell over a library, so almost all of the investment is in one crate rather than in a command-line program. Nothing in the specification depends on the language. [The check layer](../spec/check-layer.md) states this in its own opening: the signatures are pseudocode and nothing there depends on Q1.
+The CLI is a thin shell over a library, so almost all the investment is in one crate rather than in a command-line program. Nothing in the specification depends on the language. [The check layer](../spec/check-layer.md) states this in its own opening: the signatures are pseudocode and nothing there depends on Q1.
 
 The point of no return is the first release, because that is when adopters acquire installed binaries and editor integrations. Before it, a switch to Go costs the engine and keeps the taxonomy, the specification, the fixtures, and the corpus. That is the window the spike above runs inside.

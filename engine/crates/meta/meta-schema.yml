@@ -196,12 +196,17 @@ meta_schema: headwater/taxonomy
 # that wrote none declares none, and every section it requires stays
 # unconditional. HW-DR-0182 records why.
 #
+# 0.28.0 adds `not_after` to a retired term, the words after which the term
+# is not reported (#2633). It is a minor, because a source that wrote none
+# declares none, and every occurrence of its term is a finding as before.
+# HW-DR-0196 records why.
+#
 # No consumer compares this value against anything. `fixtures/schema.record`
 # carries it, so a bump shows up in a diff, and nothing refuses a source for
 # the version it was written against. So the position of a digit here is a
 # statement to a reader and never a gate: the removal above is refused at the
 # member and never at the version.
-version: 0.27.0
+version: 0.28.0
 
 # --- the root of a taxonomy source ------------------------------------------
 #
@@ -425,6 +430,9 @@ definitions:
       term: {scalar: string, required: true}
       reason: {scalar: string, required: true}
       replacement: {scalar: string}
+      # HW-DR-0196: an occurrence of the term is not reported when one of
+      # these words, in any case, is directly before it.
+      not_after: {seq: {scalar: string}}
 
   # --- the consumer surface ---------------------------------------------------
 
