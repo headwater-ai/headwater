@@ -1949,6 +1949,425 @@ fn the_review_names_a_governed_file_that_changed_without_its_document() {
     );
 }
 
+/// The sentence that the advisory of the review adds when one of its lines
+/// names a document that something replaced (#2790).
+const LEAVE_THE_REPLACED: &str = "Leave a document that is marked as replaced as it is. Review its replacement instead, unless the mark says that it is not in force.";
+
+/// An adopter whose taxonomy also declares a succession relation, committed
+/// with `docs/answers/main.md` in the state `old`. Each of `others` is a file,
+/// an identifier, a state and the block of its relations.
+fn an_adopter_of_answers(label: &str, old: &str, others: &[(&str, &str, &str, &str)]) -> Scratch {
+    an_adopter_of_answers_over(TAXONOMY, label, old, others)
+}
+
+/// [`an_adopter_of_answers`] over the package taxonomy `base`.
+fn an_adopter_of_answers_over(
+    base: &str,
+    label: &str,
+    old: &str,
+    others: &[(&str, &str, &str, &str)],
+) -> Scratch {
+    let relations = "relations:\n";
+    let taxonomy = base.replacen(
+        &format!("\n{relations}"),
+        &format!(
+            "\n{relations}  supersedes:\n    family: succession\n    from: [answer]\n    to: [answer]\n    cardinality: many\n    created_by: author\n    on_target: {{set_state: superseded}}\n"
+        ),
+        1,
+    );
+    assert!(taxonomy.contains("supersedes:"));
+    let scratch = an_adopter_with(label, &taxonomy);
+    let root = &scratch.0;
+    let state = |file: &str, state: &str| {
+        let at = root.join("docs/answers").join(file);
+        let body = std::fs::read_to_string(&at).expect("reads");
+        assert_eq!(body.matches("status: current\n").count(), 1, "{body}");
+        let body = body.replace("status: current\n", &format!("status: {state}\n"));
+        std::fs::write(&at, body).expect("writes");
+    };
+    state("main.md", old);
+    for (file, id, stands, relations) in others {
+        answer(
+            root,
+            file,
+            id,
+            Some(&format!("what {id} says of the program")),
+            relations,
+        );
+        state(file, stands);
+    }
+    succeeded(&headwater(root, &["generate"]), "`headwater generate`");
+    succeeded(
+        &headwater(root, &["check", "--strict"]),
+        "`headwater check --strict` over the answers",
+    );
+    commit(root);
+    scratch
+}
+
+/// The line of a review that names `document`, in any form of the output.
+fn review_line(said: &str, document: &str) -> String {
+    let said = said.replace("\\n", "\n");
+    let named = format!(" — {document}");
+    let lines: Vec<&str> = said.lines().filter(|line| line.contains(&named)).collect();
+    assert_eq!(lines.len(), 1, "one line names {document}: {said}");
+    lines[0].trim_end_matches(['"', '}']).to_string()
+}
+
+const REPLACES_AND_GOVERNS: &str =
+    "relations:\n  supersedes:\n    - AC-A-0001\n  governs:\n    - src/main.rs\n";
+const REPLACED_MARK: &str = "[superseded: replaced by AC-A-0002, docs/answers/next.md]";
+
+/// The decisive case of #2790: two documents govern one file, and the second
+/// replaces the first. The review lists both, marks the first with the text
+/// that `headwater route` prints, and says to leave it as it is.
+#[test]
+fn the_review_marks_a_replaced_document_and_names_its_replacement() {
+    let scratch = an_adopter_of_answers(
+        "review-replaced",
+        "superseded",
+        &[("next.md", "AC-A-0002", "current", REPLACES_AND_GOVERNS)],
+    );
+    let root = &scratch.0;
+    std::fs::write(root.join("src/main.rs"), "fn main() { run() }\n").expect("writes");
+
+    let route = headwater(root, &["route", "--path", "src/main.rs"]);
+    let route = text(&route.stdout);
+    let words = route.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(words.contains(REPLACED_MARK), "{route}");
+
+    let old = format!("  src/main.rs — docs/answers/main.md (AC-A-0001) {REPLACED_MARK}");
+    let new = "  src/main.rs — docs/answers/next.md (AC-A-0002)";
+    for copilot in [false, true] {
+        let out = advisory(&review(root, "replaced", copilot), copilot);
+        assert_eq!(review_line(&out, "docs/answers/main.md"), old, "{out}");
+        assert_eq!(review_line(&out, "docs/answers/next.md"), new, "{out}");
+        assert_eq!(out.matches(LEAVE_THE_REPLACED).count(), 1, "{out}");
+    }
+
+    // The check blocks the turn, and the model reads the same lines.
+    let page = root.join("docs/answers/broken.md");
+    answer(
+        root,
+        "broken.md",
+        "AC-A-0003",
+        Some("a page with a link that resolves to nothing"),
+        "",
+    );
+    let body = std::fs::read_to_string(&page).expect("reads");
+    std::fs::write(&page, format!("{body}\nSee [the other](gone.md).\n")).expect("writes");
+    let session = root.join(".git/headwater-session/held");
+    std::fs::create_dir_all(&session).expect("made");
+    std::fs::write(session.join("touched"), "docs/answers/broken.md\n").expect("writes");
+    for (copilot, status) in [(false, 2), (true, 0)] {
+        let output = review(root, "held", copilot);
+        assert_eq!(output.status.code(), Some(status));
+        let said = text(&output.stdout) + &text(&output.stderr);
+        assert!(said.contains("gone.md"), "the check blocks: {said}");
+        assert_eq!(said.contains("\"decision\":\"block\""), copilot, "{said}");
+        assert_eq!(review_line(&said, "docs/answers/main.md"), old, "{said}");
+        assert_eq!(said.matches(LEAVE_THE_REPLACED).count(), 1, "{said}");
+    }
+}
+
+/// The control of #2790: with each document live, the advisory is the text it
+/// was before the mark, to the byte.
+#[test]
+fn the_review_of_live_documents_has_no_mark_and_no_added_sentence() {
+    let scratch = an_adopter_of_answers(
+        "review-live",
+        "current",
+        &[(
+            "next.md",
+            "AC-A-0002",
+            "current",
+            "relations:\n  governs:\n    - src/main.rs\n",
+        )],
+    );
+    let root = &scratch.0;
+    std::fs::write(root.join("src/main.rs"), "fn main() { run() }\n").expect("writes");
+    let out = advisory(&review(root, "live", false), false);
+    assert_eq!(
+        out,
+        "{\"systemMessage\":\"Headwater: a file changed that a document governs, and the document did not change. Read each document, and change it where the file made it false.\\n  src/main.rs — docs/answers/main.md (AC-A-0001)\\n  src/main.rs — docs/answers/next.md (AC-A-0002)\"}\n"
+    );
+}
+
+/// The replacement does not always declare the files of the old document. The
+/// review then lists the old one, marked, and is never silent.
+#[test]
+fn the_review_lists_a_replaced_document_that_alone_governs_the_file() {
+    for (state, mark) in [
+        ("current", REPLACED_MARK.to_string()),
+        // Nothing live stands at the end of the chain.
+        ("superseded", REPLACED_MARK.replace(']', ", not in force]")),
+    ] {
+        let scratch = an_adopter_of_answers(
+            &format!("review-alone-{state}"),
+            "superseded",
+            &[(
+                "next.md",
+                "AC-A-0002",
+                state,
+                "relations:\n  supersedes:\n    - AC-A-0001\n",
+            )],
+        );
+        let root = &scratch.0;
+        std::fs::write(root.join("src/main.rs"), "fn main() { run() }\n").expect("writes");
+        let out = advisory(&review(root, "alone", false), false);
+        assert_eq!(
+            review_line(&out, "docs/answers/main.md"),
+            format!("  src/main.rs — docs/answers/main.md (AC-A-0001) {mark}"),
+        );
+        assert_eq!(out.matches(" — docs/answers/").count(), 1, "{out}");
+        assert_eq!(out.matches(LEAVE_THE_REPLACED).count(), 1, "{out}");
+    }
+}
+
+/// A document that nothing replaced gets its state and no added sentence: a
+/// draft is still owed the change. A live document beside it gets no mark.
+#[test]
+fn the_review_marks_a_document_that_nothing_replaced_and_adds_no_sentence() {
+    for state in ["draft", "superseded"] {
+        let scratch = an_adopter_of_answers(
+            &format!("review-unreplaced-{state}"),
+            state,
+            &[(
+                "next.md",
+                "AC-A-0002",
+                "current",
+                "relations:\n  governs:\n    - src/main.rs\n",
+            )],
+        );
+        let root = &scratch.0;
+        std::fs::write(root.join("src/main.rs"), "fn main() { run() }\n").expect("writes");
+        let out = advisory(&review(root, "unreplaced", false), false);
+        assert_eq!(
+            review_line(&out, "docs/answers/main.md"),
+            format!("  src/main.rs — docs/answers/main.md (AC-A-0001) [{state}: not live, and nothing replaced it]"),
+        );
+        assert!(!review_line(&out, "docs/answers/next.md").contains('['));
+        assert!(!out.contains(LEAVE_THE_REPLACED), "{out}");
+    }
+}
+
+/// The added sentence speaks of the lines that are printed. A replaced
+/// document whose every line is past the bound of 20 does not cause it, and
+/// the count of the lines that the list does not name does not change.
+#[test]
+fn a_replaced_document_past_the_bound_of_the_review_adds_no_sentence() {
+    let scratch = an_adopter_of_answers(
+        "review-replaced-bound",
+        "superseded",
+        &[(
+            "early.md",
+            "AC-A-0002",
+            "current",
+            "relations:\n  supersedes:\n    - AC-A-0001\n  governs:\n    - src/*.rs\n",
+        )],
+    );
+    let root = &scratch.0;
+    let write = |count: usize| {
+        for at in 0..count {
+            std::fs::write(root.join(format!("src/f{at:02}.rs")), "fn f() {}\n").expect("writes");
+        }
+    };
+    std::fs::write(root.join("src/main.rs"), "fn main() { run() }\n").expect("writes");
+
+    // The live document has one line for each file and one for `main.rs`.
+    write(18);
+    let out = advisory(&review(root, "within", false), false);
+    assert!(out.contains(" — docs/answers/main.md"), "{out}");
+    assert_eq!(out.matches(LEAVE_THE_REPLACED).count(), 1, "{out}");
+    assert!(!out.contains("more that this list"), "{out}");
+
+    write(19);
+    let out = advisory(&review(root, "past", false), false);
+    assert_eq!(out.matches(" — docs/answers/early.md").count(), 20, "{out}");
+    assert!(!out.contains("docs/answers/main.md"), "{out}");
+    assert!(!out.contains(LEAVE_THE_REPLACED), "{out}");
+    assert!(out.contains("and 1 more that this list"), "{out}");
+}
+
+/// The bound of 20 is on the lines that are printed, and not on the documents
+/// that `route` names. Twenty documents that changed too stand before the
+/// replaced one and print no line, so its line still has its name, its mark
+/// and the added sentence.
+#[test]
+fn a_replaced_document_behind_twenty_changed_ones_keeps_its_mark() {
+    let governs = "relations:\n  governs:\n    - src/main.rs\n";
+    let changed: Vec<(String, String)> = (0..20)
+        .map(|at| (format!("a{at:02}.md"), format!("AC-A-{:04}", at + 100)))
+        .collect();
+    let mut others: Vec<(&str, &str, &str, &str)> = changed
+        .iter()
+        .map(|(file, id)| (file.as_str(), id.as_str(), "current", governs))
+        .collect();
+    others.push((
+        "next.md",
+        "AC-A-0002",
+        "current",
+        "relations:\n  supersedes:\n    - AC-A-0001\n",
+    ));
+    let scratch = an_adopter_of_answers("review-replaced-behind", "superseded", &others);
+    let root = &scratch.0;
+
+    let route = headwater(root, &["route", "--json", "--path", "src/main.rs"]);
+    let route = text(&route.stdout);
+    let place = |file: &str| {
+        let path = format!("\"path\":\"docs/answers/{file}\"");
+        let route = route.replace("\": \"", "\":\"");
+        route
+            .find(&path)
+            .unwrap_or_else(|| panic!("`route` names {file}: {route}"))
+    };
+    for (file, _) in &changed {
+        assert!(place(file) < place("main.md"), "{file} stands first");
+    }
+
+    std::fs::write(root.join("src/main.rs"), "fn main() { run() }\n").expect("writes");
+    for (file, _) in &changed {
+        let at = root.join("docs/answers").join(file);
+        let body = std::fs::read_to_string(&at).expect("reads");
+        std::fs::write(&at, format!("{body}\nIt calls `run`.\n")).expect("writes");
+    }
+    let out = advisory(&review(root, "behind", false), false);
+    assert_eq!(
+        review_line(&out, "docs/answers/main.md"),
+        format!("  src/main.rs — docs/answers/main.md (AC-A-0001) {REPLACED_MARK}")
+    );
+    assert_eq!(out.matches(" — docs/answers/").count(), 1, "{out}");
+    assert_eq!(out.matches(LEAVE_THE_REPLACED).count(), 1, "{out}");
+}
+
+/// Two documents can replace one. The line names both, and the sentence is
+/// there once.
+#[test]
+fn the_review_names_each_of_two_replacements() {
+    let supersedes = "relations:\n  supersedes:\n    - AC-A-0001\n";
+    let scratch = an_adopter_of_answers(
+        "review-two-replacements",
+        "superseded",
+        &[
+            ("next.md", "AC-A-0002", "current", supersedes),
+            ("other.md", "AC-A-0003", "current", supersedes),
+        ],
+    );
+    let root = &scratch.0;
+    std::fs::write(root.join("src/main.rs"), "fn main() { run() }\n").expect("writes");
+    let out = advisory(&review(root, "two", false), false);
+    assert_eq!(
+        review_line(&out, "docs/answers/main.md"),
+        "  src/main.rs — docs/answers/main.md (AC-A-0001) [superseded: replaced by AC-A-0002, docs/answers/next.md; AC-A-0003, docs/answers/other.md]"
+    );
+    assert_eq!(out.matches(LEAVE_THE_REPLACED).count(), 1, "{out}");
+}
+
+/// The mark does not depend on the name: a replaced document whose kind gives
+/// it no name has its path and its mark.
+#[test]
+fn the_review_marks_a_replaced_document_that_has_no_name() {
+    let named = "    role: name\n    required: true\n";
+    assert_eq!(TAXONOMY.matches(named).count(), 1);
+    let scratch = an_adopter_of_answers_over(
+        &TAXONOMY.replace(named, "    required: true\n"),
+        "review-replaced-unnamed",
+        "superseded",
+        &[("next.md", "AC-A-0002", "current", REPLACES_AND_GOVERNS)],
+    );
+    let root = &scratch.0;
+    std::fs::write(root.join("src/main.rs"), "fn main() { run() }\n").expect("writes");
+    let out = advisory(&review(root, "unnamed", false), false);
+    assert_eq!(
+        review_line(&out, "docs/answers/main.md"),
+        format!("  src/main.rs — docs/answers/main.md {REPLACED_MARK}")
+    );
+    assert_eq!(out.matches(LEAVE_THE_REPLACED).count(), 1, "{out}");
+}
+
+/// The sentence stands beside the count of the paths past the bound of 100.
+#[test]
+fn the_review_adds_the_sentence_when_it_did_not_ask_about_each_path() {
+    let scratch = an_adopter_of_answers(
+        "review-replaced-skipped",
+        "superseded",
+        &[("next.md", "AC-A-0002", "current", REPLACES_AND_GOVERNS)],
+    );
+    let root = &scratch.0;
+    // Git reports the tracked file before the 101 new ones.
+    std::fs::write(root.join("src/main.rs"), "fn main() { run() }\n").expect("writes");
+    for at in 0..101 {
+        std::fs::write(root.join(format!("src/n{at:03}.rs")), "fn n() {}\n").expect("writes");
+    }
+    let out = advisory(&review(root, "skipped", false), false);
+    assert!(
+        review_line(&out, "docs/answers/main.md").ends_with(REPLACED_MARK),
+        "{out}"
+    );
+    assert_eq!(out.matches(LEAVE_THE_REPLACED).count(), 1, "{out}");
+    assert!(
+        out.contains("the review did not ask about 2 changed paths"),
+        "{out}"
+    );
+}
+
+/// A new link to a governed file makes `route` name the file, and the file did
+/// not change. Its replaced document gets no line, so it causes no sentence,
+/// neither for itself nor for the live document that `route` names after it.
+#[cfg(unix)]
+#[test]
+fn a_replaced_document_of_a_file_that_only_a_link_reaches_adds_no_sentence() {
+    let scratch = an_adopter_of_answers(
+        "review-replaced-link",
+        "superseded",
+        &[(
+            "next.md",
+            "AC-A-0002",
+            "current",
+            "relations:\n  supersedes:\n    - AC-A-0001\n  governs:\n    - src/other.rs\n",
+        )],
+    );
+    let root = &scratch.0;
+    std::os::unix::fs::symlink("main.rs", root.join("src/link.rs")).expect("the link is made");
+    std::fs::write(root.join("src/other.rs"), "fn other() { run() }\n").expect("writes");
+    // The review asks about a recorded path first, so the replaced document
+    // is the pointer before the live one.
+    let session = root.join(".git/headwater-session/link");
+    std::fs::create_dir_all(&session).expect("made");
+    std::fs::write(session.join("touched"), "src/link.rs\n").expect("writes");
+    let route = headwater(root, &["route", "--path", "src/link.rs"]);
+    let route = text(&route.stdout);
+    assert!(route.contains("docs/answers/main.md"), "{route}");
+    let out = advisory(&review(root, "link", false), false);
+    assert_eq!(
+        review_line(&out, "docs/answers/next.md"),
+        "  src/other.rs — docs/answers/next.md (AC-A-0002)"
+    );
+    assert!(!out.contains("docs/answers/main.md"), "{out}");
+    assert!(!out.contains(LEAVE_THE_REPLACED), "{out}");
+}
+
+/// A document whose kind gives it no name gets its path alone, and no empty
+/// brackets.
+#[test]
+fn the_review_names_a_document_with_no_name_by_its_path_alone() {
+    let named = "    role: name\n    required: true\n";
+    assert_eq!(TAXONOMY.matches(named).count(), 1);
+    let scratch = an_adopter_with(
+        "review-unnamed",
+        &TAXONOMY.replace(named, "    required: true\n"),
+    );
+    let root = &scratch.0;
+    commit(root);
+    std::fs::write(root.join("src/main.rs"), "fn main() { run() }\n").expect("writes");
+    let out = advisory(&review(root, "unnamed", false), false);
+    assert_eq!(
+        review_line(&out, "docs/answers/main.md"),
+        "  src/main.rs — docs/answers/main.md",
+        "{out}"
+    );
+}
+
 /// The decisive case of #2649: a hook hands the engine a path whole. A file
 /// whose name has a space is governed by one document, and the sibling whose
 /// name is the text before the space is governed by another. The read hook
