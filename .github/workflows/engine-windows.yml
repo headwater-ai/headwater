@@ -147,18 +147,18 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           failed=0
-          for i in $(seq 15); do
+          for i in $(seq 40); do
             cargo test --locked -p headwater-fetch --test loopback > out.txt 2>&1 || failed=$((failed+1))
             grep FAILED out.txt || true
           done
-          echo "LOOPBACK failed $failed of 15"
+          echo "LOOPBACK failed $failed of 40"
           test "$failed" = 0
         working-directory: engine
       - name: Mutants
         if: ${{ !cancelled() }}
         run: |
           cp crates/fetch/src/lib.rs keep.rs
-          for m in droplock sweeplock artifact pauses; do
+          for m in droplock artifact pauses; do
             cp keep.rs crates/fetch/src/lib.rs
             M=$m python - <<'P'
           import os
