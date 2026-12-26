@@ -48,10 +48,10 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - uses: headwater-ai/headwater/integrations/headwater-check@v0.18.0
+      - uses: headwater-ai/headwater/integrations/headwater-check@v0.19.0
         with:
           root: .
-          version: v0.18.0
+          version: v0.19.0
           strict: "true"
 ```
 
@@ -63,7 +63,7 @@ The step sets three inputs:
 | `version` | The engine binary that the action downloads and runs against your corpus. The action installs a tag that you name as you name it. `latest` reads the release index at `https://headwater.tools/releases.json`, and it resolves to the newest engine release that has the binary this action needs. It skips a pre-release and a release that has no such binary. When `.headwater/taxonomy.yml` under `root` has an `engine` line, `latest` resolves to the newest such tag that the range admits. When no release is in the range, the job fails and names the range. When the action cannot read the index, the job fails and names the index. A tag that you name needs no index. |
 | `strict` | `true` by default. The job fails on an error-severity finding from `headwater check`. It also fails when a committed projection, such as a shelf index or the graph export, disagrees with your corpus and your lock. It also fails when your taxonomy lock is not what your overlay and your vendored packages resolve to. |
 
-The workflow names two refs, and you move them together. `@v0.18.0` names the commit of the YAML and the scripts of the action that your workflow runs. `version: v0.18.0` names the engine binary that the action downloads. The action accepts a `version` that is not its own ref. But each engine release tag also tags the action, so the action at a tag is the one that its engine was released with. Pin the action at the release that you install, and change both refs in one commit.
+The workflow names two refs, and you move them together. `@v0.19.0` names the commit of the YAML and the scripts of the action that your workflow runs. `version: v0.19.0` names the engine binary that the action downloads. The action accepts a `version` that is not its own ref. But each engine release tag also tags the action, so the action at a tag is the one that its engine was released with. Pin the action at the release that you install, and change both refs in one commit.
 
 The action runs three checks, and you add no step of your own for the lock. `headwater check --strict` reads your documents against your lock. `headwater generate --check` compares each committed projection with what your corpus and your lock produce. `headwater taxonomy resolve --check` compares your lock with what your overlay and your vendored packages resolve to. Neither of the first two checks reads the overlay or the packages, so only the third check finds a lock that is out of date. When the lock fails, the job log and the job summary show the message of the engine, which names the source that changed.
 
@@ -99,10 +99,10 @@ A second action writes an upkeep report for each pull request. It needs no model
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: headwater-ai/headwater/integrations/headwater-upkeep@v0.18.0
+      - uses: headwater-ai/headwater/integrations/headwater-upkeep@v0.19.0
         with:
           root: .
-          version: v0.18.0
+          version: v0.19.0
 ```
 
 The action measures the change from the merge base of the pull request, so the checkout needs the full history. Set `base` to measure from a different revision, which must be an ancestor of `HEAD`. The report goes to the job summary. To post it on the pull request as a comment, set `comment: "true"` and give the job `pull-requests: write`.
