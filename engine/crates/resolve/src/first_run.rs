@@ -42,14 +42,14 @@ use crate::package::{self, Consumer};
 pub const STANDARD_PACKAGE: &str = "headwater/standard";
 
 /// The last released version of [`STANDARD_PACKAGE`].
-pub const STANDARD_VERSION: &str = "5.12.2";
+pub const STANDARD_VERSION: &str = "5.13.1";
 
 /// The address of the zip of [`STANDARD_VERSION`].
-pub const STANDARD_LOCATION: &str = "https://github.com/headwater-ai/headwater/releases/download/taxonomy/headwater-standard/v5.12.2/headwater-standard-5.12.2.zip";
+pub const STANDARD_LOCATION: &str = "https://github.com/headwater-ai/headwater/releases/download/taxonomy/headwater-standard/v5.13.1/headwater-standard-5.13.1.zip";
 
 /// The digest the publisher printed for [`STANDARD_LOCATION`].
 pub const STANDARD_DIGEST: &str =
-    "sha256:f4b48957648fbe75693e01421dd2be353513c94e90fc88d185c6ca191248fd97";
+    "sha256:c56d3c788e150bf38ea0c27251fd7d5e068445bff556648626c0cf27a8a75452";
 
 /// The version `headwater init` writes where no package is installed yet.
 pub const PLACEHOLDER_VERSION: &str = "0.0.0";
