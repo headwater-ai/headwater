@@ -29,7 +29,7 @@ relations:
 
 **[HW-DR-0107](0107-the-process-shelves-stay-published-in-a-labeled-section-of-the-site-that-a-search-engine-does-not-index.md) answered this question for the process shelves only.** They stay published, and each of their pages carries `noindex`. That record says nothing about the four shelves here, which are on the product side of the site.
 
-**What the four shelves hold.** The sitemap column counts the live file of 2026-12-26, and includes the index page of each shelf. The other columns count the tree at commit `83cd2e0e8`, and leave the index pages out of the record count and the median. A link is an inline Markdown link outside code. A product document is a file under `docs/` that is not on one of the four shelves, under `docs/process/` or under `docs/reviews/`. The decisions shelf is there for comparison, and its row leaves out the links from one decision record to another.
+**What the four shelves hold.** The sitemap column counts the live file of 2026-12-26, and includes the index page of each shelf. The other columns count the tree at commit `83cd2e0e8`, and leave the index pages out of the record count and the median. A link is an inline Markdown link outside code. A product document is a file under `docs/` that is not on one of the four shelves, under `docs/process/` or under `docs/reviews/`. The decisions shelf is there for comparison, and its row leaves out the links from one page of that shelf to another.
 
 | Shelf | Sitemap URLs, of 904 | Records | Links in from product documents | Documents that link | Pages linked | Median words |
 |---|---|---|---|---|---|---|
