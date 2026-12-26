@@ -37,7 +37,7 @@ pub struct SurveyArgs {
     pub exclude: Vec<String>,
     #[arg(
         long,
-        help = "print every finding with no limit, the findings in templates and test files, \
+        help = "print every finding and every replacement with no limit, the findings in templates and test files, \
                 and each link this command cannot judge with the reason"
     )]
     pub all: bool,

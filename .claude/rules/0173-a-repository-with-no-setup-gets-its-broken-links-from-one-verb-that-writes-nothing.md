@@ -2,6 +2,7 @@
 paths:
   - 'engine/crates/cli/src/survey.rs'
   - 'engine/crates/cli/src/survey/links.rs'
+  - 'engine/crates/cli/src/survey/records.rs'
   - 'engine/crates/cli/src/survey/statements.rs'
 "headwater:generated": "agent_rules. `headwater generate` writes this file, and `headwater generate --check` holds it. Edit the corpus, not this file."
 ---
