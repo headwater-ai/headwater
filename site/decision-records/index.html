@@ -173,7 +173,7 @@
 <header class="bar" style="padding-top: 4.5rem; padding-bottom: 3.5rem;">
   <p class="eyebrow">Decision records</p>
   <h1>How to supersede an ADR so that the old record and its replacement link to each other.</h1>
-  <p class="lede">A decision record (ADR) is a short document that states one decision and its reasons. When an old record says that another one superseded it, and the replacement does not mention it, <code>headwater survey</code> names the pair. It runs on any git repository with no setup. Headwater is an open-source command-line tool, under Apache-2.0, that checks the Markdown documentation in a git repository with no language model.</p>
+  <p class="lede">A decision record (ADR) is a short document that states one decision and its reasons. When an old record says "superseded by" near its top with a link to its replacement, and the replacement does not mention it, <code>headwater survey</code> names the pair. It runs on any git repository with no setup. Headwater is an open-source command-line tool, under Apache-2.0, that checks the Markdown documentation in a git repository with no language model.</p>
 </header>
 
 <section>
@@ -183,12 +183,14 @@
   <div class="bar pad split">
     <div>
       <h2 class="step"><span class="n">1 ·</span>Survey the records you have</h2>
-      <p style="max-width: 34rem;"><code>headwater survey</code> reads each Markdown file that git tracks, and it writes nothing. A file counts as a decision record when its name is <code>ADR</code> and a number, or when it is a numbered file in a folder such as <code>adr</code>, <code>decisions</code> or <code>decision-log</code>.</p>
-      <p style="max-width: 34rem;">Where a record says "superseded by" and names the replacement near its top, the replacement must name the old record by file name or by number. The same run reports each broken link and each dead <strong>heading link</strong>, a link to a heading that is not in the target file.</p>
-      <!-- True on engine 0.19.0 and on 0.20.0. #2778 makes the survey read
-           the new record as well as the old one, so a release that carries
-           it can say more here. -->
-      <p style="max-width: 34rem;">The survey reads the words that a record uses. So an old record that does not say it was replaced can pass it. The check in step 3 reads declared fields, and it holds both directions.</p>
+      <p style="max-width: 34rem;"><code>headwater survey</code> reads the Markdown files that git tracks, and it writes nothing. A file counts as a decision record when its name starts with <code>ADR</code> and a number, or when it is a numbered file in a folder such as <code>adr</code>, <code>decisions</code> or <code>decision-log</code>.</p>
+      <p style="max-width: 34rem;">Where a line near the top of a record says "superseded by" with a link to the replacement, or with its number, the replacement must mention the old record. Its file name counts as a mention, and so does its number as the file name writes it, such as <code>0001</code>.</p>
+      <p style="max-width: 34rem;">The survey looks for words. So it can miss an old record that says the same thing in another way, or that does not say it was replaced. The check in step 3 reads declared fields, and it holds both directions.</p>
+      <!-- The two paragraphs above hold on engine 0.19.0 and with #2778,
+           which makes the survey read the new record, the words "replaced by"
+           and front matter fields as well. A release that carries #2778 can
+           say more here. -->
+      <p style="max-width: 34rem;">The same run reports broken links and dead <strong>heading links</strong>, which are links to a heading that is not in the target file. It reads the links of the Markdown text, and it does not read images or HTML links.</p>
     </div>
     <pre class="block wrapped"><span class="dim" style="user-select: none;">$ </span><span class="key">headwater survey</span>
 1 broken link, 1 dead heading link.
@@ -230,7 +232,7 @@ wrote docs/decisions/0002-deliver-at-least-once.md</pre>
     <div>
       <h2 class="step"><span class="n">3 ·</span>The check holds both halves</h2>
       <p style="max-width: 34rem;"><code>headwater check</code> reports an error when the new record declares <code>supersedes</code> and the old one lacks <code>superseded_by</code>. That error starts when the new record leaves <code>draft</code>. It reports the opposite case too, and there it does not wait: the new record can still be a draft.</p>
-      <p style="max-width: 34rem;">When the new record is no longer a draft, <code>headwater check --fix</code> writes the missing half in the old one and sets the status of the old one to <code>superseded</code>. Read the diff before you commit it.</p>
+      <p style="max-width: 34rem;">When the new record is no longer a draft, <code>headwater check --fix</code> writes the missing half in the old one. If the status of the old one is <code>current</code>, it also changes that status to <code>superseded</code>. Read the diff before you commit it.</p>
     </div>
     <div style="min-width: 0;">
       <pre class="block wrapped"><span class="dim" style="user-select: none;">$ </span><span class="key">headwater check --fix</span>
@@ -239,7 +241,7 @@ headwater: fixed docs/decisions/0001-store-attempts-in-postgres.md (2 patches)
 relations:
   superseded_by:
     - ACME-DR-0002</pre>
-      <p class="sans" style="font-size: 0.8rem; color: var(--muted); margin: 0.8rem 0 0;">Output of the first command trimmed to the line that names the repair.</p>
+      <p class="sans" style="font-size: 0.8rem; color: var(--muted); margin: 0.8rem 0 0;">Output of the first command trimmed to the line that names the repair. The status of the old record was <code>current</code>.</p>
     </div>
   </div>
 </section>
