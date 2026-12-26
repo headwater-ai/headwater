@@ -20,7 +20,7 @@ Decision records (ADRs: files that say why a choice was made) and design documen
 
 You list the types of document you keep, the folder for each type and the fields it needs. That list is the **taxonomy**, and Headwater publishes a standard package that you can adapt. Start with one folder: a file with no front matter is a row in the report and does not fail the commit.
 
-`headwater generate` writes an index of your decision records, and `headwater generate --check` fails when it is out of date. With more setup, it also writes a documentation site's navigation and rule files for an AI coding agent. What an AI agent gains from Headwater was [measured](#status), and it is uneven.
+`headwater generate` writes an index of your decision records, and `headwater generate --check` fails when it is outdated. With more setup, it also writes a documentation site's navigation and rule files for an AI coding agent. On this repository, Headwater [helped an AI agent with some tasks and not with others](#status).
 
 **Start here: [Check your first decision records in a git repository](https://headwater.tools/tutorial/)** ([source in this repository](docs/tutorials/your-first-governed-corpus.md)). Fourteen steps and about twenty minutes, from an empty directory to a passing check. CI runs every command on that page against the release it installs. More documentation is at <https://headwater.tools/>, and [`docs/spec/README.md`](docs/spec/README.md) indexes the specification.
 

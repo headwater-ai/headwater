@@ -6027,7 +6027,7 @@ rw_case() {
     rw_out=$(rw_plant "$2")
     apt_planted "$1" "$readme" "$rw_page" "${3:+the page uses \`$3\` before it says what the word means}" "$rw_out"
 }
-rw_case "  a first use with no gloss is refused" 'Each facet is read.' facet
+rw_case "  a first use with no gloss is refused" 'Facets are read.' facet
 rw_case "  and so is one in a heading, in the plural" '### Two corpora' corpus
 rw_case "  and so is one in the text of a link" '[The shelves](docs/README.md) are folders.' shelf
 rw_case "  and so is one inside a bold sentence" '**Each kind is data.**' kind
@@ -6077,8 +6077,8 @@ PY
 op_home=$root/site/index.html
 op_limit="the opening does not say that the check does not read prose for meaning"
 same "the opening of the README has the limit and the first command of the front page" "" "$(opening_judge "$readme" "$op_home")"
-sed '1,/^## /s/`headwater survey`/`headwater`/' "$readme" >"$rw_page"
-apt_planted "  an opening with no first command is refused" "$readme" "$rw_page" \
+sed '1,/^## /s/`headwater survey`/headwater survey/' "$readme" >"$rw_page"
+apt_planted "  an opening that has the first command as no code span is refused" "$readme" "$rw_page" \
     "the opening does not name \`headwater survey\`" "$(opening_judge "$rw_page" "$op_home")"
 awk '{ l = $0 } /does not read prose for meaning/ { gsub(/does not read prose for meaning/, "reads prose", l) } { print l } END { print "\nIt does not read prose for meaning." }' "$readme" >"$rw_page"
 apt_planted "  an opening with no limit is refused, though the limit stands lower on the page" "$readme" "$rw_page" \
@@ -6092,8 +6092,8 @@ op_page=$scratch/words/home.html
 sed 's|</span> headwater survey</div>|</span> headwater look</div>|' "$op_home" >"$op_page"
 apt_planted "  a front page whose command moved leaves the README behind" "$op_home" "$op_page" \
     "the opening does not name \`headwater look\`" "$(opening_judge "$readme" "$op_page")"
-sed 's/class="install run"/class="install"/; s/does not read prose for meaning/reads prose/' "$op_home" >"$op_page"
-apt_planted "  and a front page with no such panel or limit is refused" "$op_home" "$op_page" \
+sed 's/class="install run"/class="install"/; s/does not read prose for meaning/<!-- & -->/' "$op_home" >"$op_page"
+apt_planted "  and a front page with no such panel, and the limit in a comment alone, is refused" "$op_home" "$op_page" \
     "the front page has no command in its \`install run\` panel
 the front page does not say that the check does not read prose for meaning" "$(opening_judge "$readme" "$op_page")"
 
