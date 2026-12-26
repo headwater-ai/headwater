@@ -414,6 +414,7 @@ A schema reads the front matter of one file, and nothing else. Keep `headwater c
 - **No body.** A missing `## Decision` section passes.
 - **No date and no identifier.** The schema of this package requires `status_since` and states nothing about its value, so `status_since: yesterday` passes. `headwater check` reports it as `facet.value.not_of_type`.
 - **No file without front matter.** The script and `remark` say nothing about such a file. `headwater check` lists it as `untyped`, or as a generated index.
+- **No hidden file.** The script skips a file or a folder whose name starts with a dot, and `remark` applies no schema to it. `headwater check` reads it.
 - **No file with an open block.** When the closing `---` is missing, `remark` says nothing, and the script reads the text to the end of the file as front matter. `headwater check` reports the file as `census.entry.unread`.
 - **No document that states no kind, on a shelf with more than one kind.** The schema of that shelf selects by the discriminator. When the front matter has no discriminator, the schema selects nothing, and a `status` of `bogus` passes. `headwater check` reports it as `shelf.discriminator.unresolved`.
 - **No exclusion.** `headwater:bindings` does not carry the `exclude` list of `corpus` in `.headwater/taxonomy.yml`. Exclude the same paths in each tool. The script takes globs as arguments, for example `check_front_matter.py 'docs/decisions/vendor/**'`. `remark` reads the same glob from a line of a `.remarkignore` file.
