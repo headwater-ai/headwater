@@ -173,7 +173,7 @@
 <header class="bar" style="padding-top: 4.5rem; padding-bottom: 3.5rem;">
   <p class="eyebrow">Decision records</p>
   <h1>How to supersede an ADR so that the old record and its replacement link to each other.</h1>
-  <p class="lede">A decision record (ADR) is a short document that states one decision and its reasons. When an old record says "superseded by" near its top with a link to its replacement, and the replacement does not mention it, <code>headwater survey</code> names the pair. It runs on any git repository with no setup. Headwater is an open-source command-line tool, under Apache-2.0, that checks the Markdown documentation in a git repository with no language model.</p>
+  <p class="lede">A decision record (ADR) is a short document that states one decision and its reasons. <code>headwater survey</code> looks for an old record that says "superseded by" near its top and links to a replacement that does not mention it. It runs on any git repository with no setup. Headwater is an open-source command-line tool, under Apache-2.0, that checks the Markdown documentation in a git repository with no language model.</p>
 </header>
 
 <section>
@@ -185,7 +185,7 @@
       <h2 class="step"><span class="n">1 ·</span>Survey the records you have</h2>
       <p style="max-width: 34rem;"><code>headwater survey</code> reads the Markdown files that git tracks, and it writes nothing. A file counts as a decision record when its name starts with <code>ADR</code> and a number, or when it is a numbered file in a folder such as <code>adr</code>, <code>decisions</code> or <code>decision-log</code>.</p>
       <p style="max-width: 34rem;">Where a line near the top of a record says "superseded by" with a link to the replacement, or with its number, the replacement must mention the old record. Its file name counts as a mention, and so does its number as the file name writes it, such as <code>0001</code>.</p>
-      <p style="max-width: 34rem;">The survey looks for words. So it can miss an old record that says the same thing in another way, or that does not say it was replaced. The check in step 3 reads declared fields, and it holds both directions.</p>
+      <p style="max-width: 34rem;">The survey looks for words. So it can miss an old record that says the same thing in another way, that writes the link in another form, or that does not say it was replaced. The check in step 3 reads declared fields, and it holds both directions.</p>
       <!-- The two paragraphs above hold on engine 0.19.0 and with #2778,
            which makes the survey read the new record, the words "replaced by"
            and front matter fields as well. A release that carries #2778 can
