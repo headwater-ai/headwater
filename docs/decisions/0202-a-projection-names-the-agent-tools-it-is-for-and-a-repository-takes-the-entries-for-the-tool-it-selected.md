@@ -62,7 +62,7 @@ The adjudication of the issue also measured two defaults that a package cannot t
 
 ## Consequences
 
-**No package states the member with this record.** The three entries of the standard package are a later change of the same issue, in a new version of the package.
+**No package states the member with this record.** The three entries of the standard package are a later change of the same issue, in a new version of the package. That change is [HW-DR-0203](0203-the-standard-package-reads-the-style-of-prose-and-writes-agent-rule-files-by-default-and-an-overlay-turns-each-one-off.md).
 
 **A change of the selection is a change of the resolved taxonomy.** After an edit of the line, a repository runs `headwater taxonomy resolve` and `headwater generate`. `headwater init --harness` prints that when the lock is for another tool. `generate` names each file of the earlier tool that is still there, and a person deletes it.
 

@@ -2842,7 +2842,8 @@ fn migrate(
             // thing to say, because its range is then the thing to change.
             return refuse(&format!(
                 "the artifact ships no migration payload for {from} to {to}.{passed_over} The taxonomy model makes a major \
-                 version ship one, and this verb applies a payload rather than deriving one. \
+                 version ship one, unless it only turns a default on, and this verb applies a \
+                 payload rather than deriving one. \
                  `headwater taxonomy diff {}` reports what moved. Where every break is a facet \
                  that became required, no payload can cover it — that is a break no subject of \
                  this vocabulary reaches — and `headwater infer --owner <name> --write` records \

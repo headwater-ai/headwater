@@ -30,7 +30,7 @@ add:
   # 5.0.0 deletes `facets.sequence`. It was an integer that the shelf layout
   # `{sequence:02d}-{slug}.md` read at birth and that no rule read after it, so
   # two parts could take one value and nothing said so (HW-OBL-0175).
-  # HW-DR-0117 records the removal, and `migrations/4-to-5.yml` in the package
+  # HW-DR-0117 records the removal, and `migrations/4-to-6.yml` in the package
   # names an adopter's overlay entry under the key.
 
   facets.doc_type:

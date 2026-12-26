@@ -51,8 +51,8 @@ const SAID: [(&str, &str, &str); 5] = [
     ("error", RETIRED, "`prior to`"),
 ];
 
-/// Bind the decision kind to the shipped `default` regime, turn its controlled
-/// language on, write `members` under `add:`, and resolve the lock again.
+/// Bind the decision kind to the shipped `default` regime, write `members`
+/// under `add:`, and resolve the lock again.
 /// Answers whether the lock resolved and what the run said on standard error.
 fn declare(root: &Root, members: &str) -> (Option<i32>, String) {
     let overlay = root.at.join(".headwater/overlay.yml");
@@ -61,10 +61,7 @@ fn declare(root: &Root, members: &str) -> (Option<i32>, String) {
     assert!(text.contains(from), "the overlay binds the decision kind");
     let to = format!("  kinds.decision.language: default\n{members}");
     let text = text.replacen(from, &to, 1);
-    let block = "\noverride:\n";
-    assert!(text.contains(block), "the overlay overrides something");
-    let on = format!("{block}  regimes.language.default.controlled: ste-house\n");
-    std::fs::write(&overlay, text.replacen(block, &on, 1)).expect("the overlay writes");
+    std::fs::write(&overlay, text).expect("the overlay writes");
     let ran = root.run(&["taxonomy", "resolve"]);
     (ran.code, format!("{}{}", ran.out, ran.err))
 }

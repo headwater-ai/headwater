@@ -107,9 +107,11 @@ add:
     allocation: reconcile-first
 
   # --- kinds ----------------------------------------------------------------
-  # No kind binds a language regime. A language regime is a house rule of one
-  # corpus, so the consumer writes `kinds.<kind>.language` in its overlay, and
-  # this repository binds `ste_house` on the first two.
+  # No kind here names a language regime, so each one inherits the `default`
+  # regime that the base binds on `governed_document` (HW-DR-0203). A house rule
+  # of one corpus is a regime of the consumer, who writes
+  # `kinds.<kind>.language` in its overlay, and this repository binds
+  # `ste_house` on the first two.
   #
   # `requirement-verified` names no `to_kind`, so any kind that `verified_by`
   # admits at its target end settles it: an acceptance criterion, a check rule,

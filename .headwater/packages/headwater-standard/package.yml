@@ -52,8 +52,8 @@
 # `requires_engine` states which engines this package is for.
 # `headwater_resolve::package::sources` reads it before it loads a single
 # source, and an engine outside the range is refused with both numbers in the
-# message. The floor is 0.1 because that is the release in which anything read
-# it at all. The ceiling is the next major, on the ordinary reading of a
+# message. The floor is 0.20 because that is the first release that reads the
+# `harness` member of a projection, which 6.0.0 states (HW-DR-0202). The ceiling is the next major, on the ordinary reading of a
 # breaking change.
 
 package: headwater/standard
@@ -83,8 +83,8 @@ package: headwater/standard
 # on load and before any comparison a consumer's pin makes, and the refusal
 # names both files and both numbers. Whether a taxonomy source should carry a
 # version at all is a meta-schema question that #212 leaves open.
-version: 5.14.0
-requires_engine: ">=0.19.0 <2"
+version: 6.0.0
+requires_engine: ">=0.20.0 <2"
 
 contents:
   taxonomy: taxonomy.yml
@@ -131,8 +131,10 @@ contents:
   # and `headwater taxonomy diff` selects the one whose two ranges hold the
   # version a consumer takes and the version the artifact declares
   # (distribution and federation, docs/spec/distribution-and-federation.md,
-  # The migration payload). `migrations/4-to-5.yml` is the first, and 5.0.0
-  # ships it with the removal of the `sequence` facet (HW-DR-0117).
+  # The migration payload). `migrations/4-to-6.yml` is the first. 5.0.0 shipped
+  # it as `4-to-5.yml` with the removal of the `sequence` facet (HW-DR-0117),
+  # and 6.0.0 moves its range to the 6.x line. There is no payload from 5.x,
+  # because 6.0.0 moves no address and no value (HW-DR-0203).
   migrations: migrations/
 
 # No `unresolved_references` key, and its absence is a ruling rather than an

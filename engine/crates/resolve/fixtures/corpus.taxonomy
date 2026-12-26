@@ -1,5 +1,5 @@
 taxonomy: headwater/standard
-version: 5.14.0
+version: 6.0.0
 purposes:
   rationale:
     intent: "explain why a choice was made and what it forecloses"
@@ -331,7 +331,7 @@ regimes:
   language:
     default:
       tag: en-US
-      controlled: none
+      controlled: ste-house
       retired_terms:
         - term: simply
           reason: "it adds nothing to the sentence"

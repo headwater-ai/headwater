@@ -532,7 +532,10 @@ impl Selection {
                 ),
                 true => format!(
                     "\nthe artifact ships no migration payload for {from} to {to}, and {documents} \
-                     stopped validating. The taxonomy model makes a major version ship one\n"
+                     stopped validating. The taxonomy model makes a major version ship one, unless it \
+                     only turns a default on. Then no address and no value moved: correct the \
+                     text, or record the errors as adoption debt with `headwater infer --owner \
+                     <name> --write`\n"
                 ),
             });
         }

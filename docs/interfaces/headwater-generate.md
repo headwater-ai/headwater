@@ -198,6 +198,60 @@ An `agent_rules` projection writes one rule file for each document that governs 
 
 **The command writes no rule past its budget.** It renders every rule first. A rule file past `per_file` is not written. The remaining rules stand in the derived reading precedence of their sources. A nucleus comes before its satellite, and a governing document comes before the document that it governs. The command keeps the longest head of that order that fits in `aggregate`, and it prunes the rest. So the rule of a satellite goes before the rule of its nucleus. Each rule that is not written is a line of "what this verb does not write, and why", with the size and the figure. A marked file can already be at the path of such a rule. An agent would keep loading it, so `--check` reports it as stale and the command removes it. The command changes no source document to fit a budget. `projection.budget.exceeded` in [`headwater check`](headwater-check.md) reports each rule that the budget withholds ([#2090](https://github.com/headwater-ai/headwater/issues/2090)).
 
+### Agent rules by default
+
+**From version 6.0.0, `headwater/standard` declares three `agent_rules` entries, so a repository on that package gets rule files with no declaration of its own.** A resolve keeps the entry for the tool that [the `harness:` line](headwater-init.md#one-agent-tool) selects, and it leaves the others out. A repository where no document has a `governs` edge gets no file. [HW-DR-0203](../decisions/0203-the-standard-package-reads-the-style-of-prose-and-writes-agent-rule-files-by-default-and-an-overlay-turns-each-one-off.md) records the ruling.
+
+| `harness:` line | the output | the budget, `per_file` and `aggregate` in bytes |
+|---|---|---|
+| `claude-code`, or no line | `.claude/rules/{id}.md` | 2048 and 196608 <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=a path an agent_rules declaration writes into the repository of the adopter --> |
+| `copilot-cli` | `.github/instructions/{id}.instructions.md` | 2048 and 196608 <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=a path an agent_rules declaration writes into the repository of the adopter --> |
+| `codex` | `{dir}/AGENTS.md` | 8192 and 196608 |
+
+Nobody ran an agent on these files, so their effect on an agent is unmeasured.
+
+**To turn the default off**, put this in the overlay. It removes all three entries, so the default stays off when you select another tool.
+
+<!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=a path an agent_rules declaration writes into the repository of the adopter -->
+```yaml
+remove_from:
+  projections:
+    - {kind: agent_rules, harness: [claude-code, unselected], budget: {per_file: 2048, aggregate: 196608}, output: ".claude/rules/{id}.md"}
+    - {kind: agent_rules, harness: [copilot-cli], budget: {per_file: 2048, aggregate: 196608}, output: ".github/instructions/{id}.instructions.md"}
+    - {kind: agent_rules, harness: [codex], budget: {per_file: 8192, aggregate: 196608}, output: "{dir}/AGENTS.md"}
+```
+
+An entry of `remove_from` must agree with the entry of the package in every member. `taxonomy resolve` refuses an entry that the list does not hold.
+
+**To change the budget**, remove the entry for your tool and add your own.
+
+<!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=a path an agent_rules declaration writes into the repository of the adopter -->
+```yaml
+remove_from:
+  projections:
+    - {kind: agent_rules, harness: [claude-code, unselected], budget: {per_file: 2048, aggregate: 196608}, output: ".claude/rules/{id}.md"}
+add_to:
+  projections:
+    - {kind: agent_rules, harness: [claude-code, unselected], budget: {per_file: 4096, aggregate: 65536}, output: ".claude/rules/{id}.md"}
+```
+
+**To write the Copilot form beside the Claude Code form**, add an entry with no `harness`. It writes its files for every selection. If you select `copilot-cli`, take this entry out again, because the package then writes the same output.
+
+<!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=a path an agent_rules declaration writes into the repository of the adopter -->
+```yaml
+add_to:
+  projections:
+    - {kind: agent_rules, budget: {per_file: 2048, aggregate: 196608}, output: ".github/instructions/{id}.instructions.md"}
+```
+
+Run `headwater taxonomy resolve` and then `headwater generate` after each of these changes. When the change takes a rule file out, this command names the file and writes nothing until you delete it.
+
+Three conditions of an existing repository need an action:
+
+- **Git ignores `.claude/`.** The command writes the files and git does not track them, so `headwater generate --check` fails in every other clone. Commit `.claude/rules/`, or turn the default off. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=a path an agent_rules declaration writes into the repository of the adopter -->
+- **The overlay already declares an `agent_rules`.** An entry with the output `.claude/rules/{name}.md` still applies, so each source then has two rule files. An entry with the output `.claude/rules/{id}.md` makes `taxonomy resolve` refuse, because two budgets would apply to one file. In both cases, put the entry of the package under `remove_from`, or take out your own. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=a path an agent_rules declaration writes into the repository of the adopter -->
+- **A file that a person wrote is at an output path.** The command does not overwrite it. It names the path, writes no file at all and exits 1. Move your file, or take the entry of the package out and declare another output. A hand-written `AGENTS.md` is different. The command leaves it, reports the path as yielded and writes the other files.
+
 ### A region of an authored document
 
 **A `shelf_sections` that states `region` fills one marked region of an authored file and leaves the rest as it is** ([HW-DR-0181](../decisions/0181-a-shelf-sections-projection-may-fill-a-marked-region-of-an-authored-document-with-the-full-text-of-each-document-on-its-shelf.md)). The author marks the region with two lines, `<!-- headwater:region <name> -->` and `<!-- headwater:endregion <name> -->`. The declaration names the file as its `output` and the name as its `region`. The marker grammar is the one that [HW-DR-0126](../decisions/0126-a-governs-edge-can-end-at-a-region-of-a-file-that-the-engine-s-own-headwater-region-markers-bound.md) states for a `governs` target. The engine owns the bytes between the two marker lines, and nothing else. The marker lines are not part of the region. An edit outside the region never makes the file stale, and an edit inside it always does.

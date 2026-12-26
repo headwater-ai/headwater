@@ -416,10 +416,10 @@ add:
     kind: probe_result
 
   # --- the controlled language of this repository ---------------------------
-  # The base declares `controlled: none`, and the design-spec entry declines to
-  # bind a language regime because RFCs are not written in Simplified Technical
-  # English. This repository does hold its specification prose to a profile, and
-  # this block is where it says so.
+  # From 6.0.0 the base binds its `default` regime on `governed_document`, and
+  # `remove:` near the end of this file takes that binding out (HW-DR-0203). Each
+  # kind that this repository holds to a writing profile names `ste_house`
+  # instead, and this block is where that regime stands.
   #
   # Three members, and they answer three different questions. `controlled` and
   # `profile` name the writing rules. `source_form` is about the file rather
@@ -1596,9 +1596,11 @@ add_to:
     # the limit." At 7725b4c1a the rules left 169 B of the old figure, and one
     # more rule costs about 870 B. At a46ad9a5c
     # this wrote 158 rules in 125,350 B with no `projection.budget.exceeded`.
-    # The package default of 600 / 8192 would withhold about 145 of them,
-    # because the body of a rule is mostly the label, the link and the summary
-    # of its source, and RULING 3 option A takes no compaction of that body.
+    # The package default has the same two figures from 6.0.0 (HW-DR-0202).
+    # The 600 / 8192 that HW-DR-0115 first suggested would withhold about 145 of
+    # them, because the body of a rule is mostly the label, the link and the
+    # summary of its source, and RULING 3 option A takes no compaction of that
+    # body.
     # If a rule comes past the budget, `headwater check` reports it, and the
     # remedy is a ruling on the figure, not a quiet raise.
     #
@@ -1608,6 +1610,10 @@ add_to:
     # 21 KB on `engine/crates/cli/src/lib.rs`). Nothing measures that per-edit
     # figure yet, so this aggregate is a bound on the size of the directory and
     # not on what one agent pays.
+    #
+    # **The entry of the package is taken out under `remove_from` below.** It
+    # writes `{id}.md` and this one writes `{name}.md`, so with both, each
+    # document would have two rule files.
     - kind: agent_rules
       output: ".claude/rules/{name}.md"
       budget: {per_file: 2048, aggregate: 196608}
@@ -1805,10 +1811,20 @@ add_to:
 # this, because the overlay alone changes. The block stands after `add_to`,
 # because a test inserts its own projection at the first `projections:` key of
 # this file.
+#
+# **The base's Claude Code entry is taken out because this file declares its
+# own**, with `{name}` in its output (HW-DR-0203). This repository selects no
+# agent tool, so a resolve leaves the other two entries of the base out.
 
 remove_from:
   projections:
     - {kind: shelf_index, for: [decisions, specifications], output: "{shelf}/README.md"}
+    - {kind: agent_rules, harness: [claude-code, unselected], budget: {per_file: 2048, aggregate: 196608}, output: ".claude/rules/{id}.md"}
+
+# This repository has its own language regime, `ste_house`, and names it on each
+# kind that it holds to it. A kind that names none is one that this repository
+# chose not to hold, so the default of the base comes out whole (HW-DR-0203).
+remove: [kinds.governed_document.language]
 
 # Two overrides. The first: `relation.scope.ungoverned` reports a file a change adds
 # inside the governed scope that no governance edge reaches, and a file in the

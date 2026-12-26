@@ -2,7 +2,7 @@
 id: HW-DR-0056
 status: current
 status_since: 2026-09-06
-summary: "No kind in the base package or in any bundle binds a language regime. A package that set the default value would change nothing, so the doctrine page of the starter kit carries the promise."
+summary: "A language regime reaches prose only through a kind, and the engine has no fallback. The doctrine page of the starter kit shows an adopter how to change it. HW-DR-0203 reverses the other half: from 6.0.0 the standard package binds a regime."
 last_verified: 2026-09-06
 title: "56 — A language regime reaches prose through a kind, so the starter kit's doctrine carries the writing profile"
 provenance:
@@ -56,3 +56,7 @@ The form that would turn the profile on is a full regime declaration plus one `l
 ## Amendment (2026-09-26)
 
 [HW-DR-0084](0084-a-language-rule-reaches-front-door-prose-outside-the-corpus-root-and-no-other-rule-does.md) adds a second route. A regime reaches prose inside the corpus root through a kind, as this record states. A regime also reaches a path outside the root that it lists under `outside_root`. The decision of this record stands: the doctrine page of the starter kit carries the writing profile, and no package does.
+
+## Amendment (2026-12-27)
+
+[HW-DR-0203](0203-the-standard-package-reads-the-style-of-prose-and-writes-agent-rule-files-by-default-and-an-overlay-turns-each-one-off.md) reverses the decision of this record. From version 6.0.0, `headwater/standard` binds its `default` regime on `governed_document` and sets `controlled: ste-house`, so the package carries a writing profile. The owner ruled that on 2026-12-26. Two parts of this record stand. A regime still reaches prose inside the corpus root only through a kind, and the engine still has no fallback. `headwater init` still writes no language declaration. The doctrine page of the starter kit now says what is on, and how an adopter turns it off or replaces it.
