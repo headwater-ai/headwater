@@ -1206,8 +1206,6 @@ fn references(value: &headwater_yaml::Value, into: &mut Vec<String>) {
 /// needs a download. The page states the versions that ran.
 #[test]
 fn the_splitter_the_guide_prints_writes_a_usable_schema_for_every_binding() {
-    use std::io::Write as _;
-
     let script = schema_guide_script("split_schema.py");
     let exported = run(&repository(), &["export", "--format", "jsonschema"]);
     let (code, said) = status(&exported);
@@ -1224,7 +1222,7 @@ fn the_splitter_the_guide_prints_writes_a_usable_schema_for_every_binding() {
     for (name, text) in [
         (
             "bindings.json",
-            "{\"schemas/gone.json\": [\"docs/gone/**\"]}\n",
+            "[{\"path\": \"docs/gone/**\", \"schema\": \"schemas/gone.json\"}]\n",
         ),
         ("gone.json", "{}\n"),
         ("mine.json", "{}\n"),
@@ -1232,38 +1230,10 @@ fn the_splitter_the_guide_prints_writes_a_usable_schema_for_every_binding() {
         std::fs::write(schemas.join(name), text).expect("the earlier file writes");
     }
 
-    // The absence of `python3` is a note, and `HEADWATER_JSON_ORACLE` makes it
-    // a failure, as `oracle` in `json.rs` does. A script that ran and refused
-    // is a failure on every host.
-    let required = std::env::var_os("HEADWATER_JSON_ORACLE").is_some();
-    let split = |into: &str| {
-        let mut child = Command::new("python3")
-            .args(["split_schema.py", into])
-            .current_dir(&work)
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
-            .spawn()?;
-        // A script that stops before it reads leaves a broken pipe here, and
-        // its own status below is the finding.
-        let _ = child
-            .stdin
-            .take()
-            .expect("the script has a standard input")
-            .write_all(&exported.stdout);
-        child.wait_with_output()
-    };
-    // The first run of a reader, into a directory that is not there yet.
-    let first = match split("fresh") {
-        Ok(output) => output,
-        Err(error) => {
-            assert!(
-                !required,
-                "HEADWATER_JSON_ORACLE is set and `python3` did not run: {error}"
-            );
-            eprintln!("note: `python3` did not run ({error}), so nothing ran the printed script");
-            return;
-        }
+    // The first run is that of a new reader, into a directory that is not there.
+    let split = |into: &str| printed_script(&work, &["split_schema.py", into], &exported.stdout);
+    let Some(first) = split("fresh") else {
+        return;
     };
     let later = split("schemas").expect("python3 ran a moment ago");
     for output in [&first, &later] {
@@ -1283,16 +1253,7 @@ fn the_splitter_the_guide_prints_writes_a_usable_schema_for_every_binding() {
         std::fs::read_to_string(work.join(name)).unwrap_or_else(|error| panic!("{name}: {error}"))
     };
     let map = json_value(&read("schemas/bindings.json"), "schemas/bindings.json");
-    let mut mapped: Vec<(String, String)> = Vec::new();
-    for entry in map.as_map().expect("the map is an object").entries() {
-        for path in entry.value.value.as_seq().expect("a list of globs") {
-            let path = path.value.as_scalar().expect("a glob is a string");
-            mapped.push((
-                headwater_yaml::core_schema::as_str(path).to_string(),
-                entry.key.value.clone(),
-            ));
-        }
-    }
+    let mapped = path_schema_pairs(&map);
 
     let export = json_value(&String::from_utf8_lossy(&exported.stdout), "the export");
     let bindings = export
@@ -1372,104 +1333,251 @@ fn the_splitter_the_guide_prints_writes_a_usable_schema_for_every_binding() {
     );
 }
 
-/// The check script that the how-to prints reads every file that has front
-/// matter, skips the globs it is given, and says where each error is (#2787).
-///
-/// `jsonschema` and `yaml` are stand-ins here, because the test hosts carry
-/// neither. The stand-in reports one error for each file that the script gives
-/// it, except where the front matter says `clean`. The verdicts of the real
-/// packages are the runs that the page states.
-#[test]
-fn the_check_script_the_guide_prints_reads_every_file_with_front_matter() {
-    let work = scratch();
-    for directory in ["schemas", "docs/sub", "docs/skipped"] {
-        std::fs::create_dir_all(work.join(directory)).expect("the directory is made");
-    }
-    let script = schema_guide_script("check_front_matter.py");
-    let stand_in = r#"class Draft202012Validator:
-    def __init__(self, schema):
-        pass
+/// Each `path` and `schema` of a list of bindings, in the order of the list.
+fn path_schema_pairs(list: &headwater_yaml::Value) -> Vec<(String, String)> {
+    list.as_seq()
+        .expect("the bindings are a list")
+        .iter()
+        .map(|one| {
+            (
+                text_member(&one.value, "path").expect("a binding has a path"),
+                text_member(&one.value, "schema").expect("a binding has a schema"),
+            )
+        })
+        .collect()
+}
 
-    def iter_errors(self, value):
-        self.message = value.strip()
-        self.path = ["relations", 0] if "located" in value else []
-        return [] if "clean" in value else [self]
-"#;
-    for (name, text) in [
-        ("check_front_matter.py", script.as_str()),
-        ("yaml.py", "def safe_load(text):\n    return text\n"),
-        ("jsonschema.py", stand_in),
-        ("schemas/one.json", "{}\n"),
-        (
-            "schemas/bindings.json",
-            "{\"schemas/one.json\": [\"docs/**\"]}\n",
-        ),
-        ("docs/plain.md", "---\nstatus: plain\n---\n\n# One\n"),
-        ("docs/mark.md", "\u{feff}---\nstatus: mark\n---\n\n# Two\n"),
-        (
-            "docs/crlf.md",
-            "---\r\nstatus: crlf\r\n---\r\n\r\n# Three\r\n",
-        ),
-        (
-            "docs/sub/nested.md",
-            "---\nstatus: located\n---\n\n# Four\n",
-        ),
-        ("docs/clean.md", "---\nstatus: clean\n---\n\n# Five\n"),
-        ("docs/none.md", "# Six\n"),
-        (
-            "docs/skipped/vendor.md",
-            "---\nstatus: vendor\n---\n\n# Seven\n",
-        ),
-    ] {
-        std::fs::write(work.join(name), text).expect("the file writes");
-    }
-    let check = |skipped: &[&str]| {
-        Command::new("python3")
-            .arg("check_front_matter.py")
-            .args(skipped)
-            .current_dir(&work)
-            .output()
-    };
-    let some = match check(&["docs/skipped/**"]) {
-        Ok(output) => output,
+/// `python3 <args>` in `work`, over `input`: `None` where no `python3` runs,
+/// which `HEADWATER_JSON_ORACLE` makes a failure.
+fn printed_script(work: &Path, args: &[&str], input: &[u8]) -> Option<std::process::Output> {
+    use std::io::Write as _;
+
+    let spawned = Command::new("python3")
+        .args(args)
+        .current_dir(work)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn();
+    match spawned {
+        Ok(mut child) => {
+            // A script that stops before it reads leaves a broken pipe here,
+            // and its own status is the finding.
+            let _ = child
+                .stdin
+                .take()
+                .expect("the script has a standard input")
+                .write_all(input);
+            Some(child.wait_with_output().expect("the script ends"))
+        }
         Err(error) => {
             assert!(
                 std::env::var_os("HEADWATER_JSON_ORACLE").is_none(),
                 "HEADWATER_JSON_ORACLE is set and `python3` did not run: {error}"
             );
             eprintln!("note: `python3` did not run ({error}), so nothing ran the printed script");
-            return;
+            None
         }
+    }
+}
+
+/// The splitter that the how-to prints lists the bindings from the least
+/// specific glob to the most specific, by the order of the engine (#2787).
+///
+/// The tools of the page take the last glob that matches a file, so this order
+/// is what gives a file of a nested shelf to the inner shelf alone. The list
+/// goes in reversed, and `Pattern::specificity` is the judge. Each neighbor in
+/// it is a pair that a simpler key gets wrong: the length of the glob, the
+/// number of its segments, or the count of its literal characters alone.
+#[test]
+fn the_splitter_the_guide_prints_orders_the_globs_as_the_engine_does() {
+    let ordered = [
+        "*/a-long-name-that-is-literal/**",
+        "docs/**",
+        "docs/*/**",
+        "docs/*/*/*/**",
+        "docs/**/a-long-name-that-is-literal/*.md",
+        "docs/*/contracts/**",
+        "docs/a/**",
+        "docs/decisions/**",
+        "docs/a/b/**",
+        "docs/decisions/proposals/**",
+    ];
+    let rank = |glob: &str| headwater_meta::pattern::Pattern::new(glob).specificity();
+    for pair in ordered.windows(2) {
+        assert!(
+            rank(pair[0]) <= rank(pair[1]),
+            "the engine does not rank {pair:?} in this order"
+        );
+    }
+    let bindings: Vec<String> = ordered
+        .iter()
+        .rev()
+        .map(|glob| format!("{{\"path\": \"{glob}\", \"schema\": \"#/$defs/one\"}}"))
+        .collect();
+    let export = format!(
+        "{{\"$defs\": {{\"one\": {{}}}}, \"headwater:bindings\": [{}]}}",
+        bindings.join(", ")
+    );
+
+    let work = scratch();
+    std::fs::create_dir_all(&work).expect("the scratch directory is made");
+    std::fs::write(
+        work.join("split_schema.py"),
+        schema_guide_script("split_schema.py"),
+    )
+    .expect("the script writes");
+    let Some(output) = printed_script(&work, &["split_schema.py", "schemas"], export.as_bytes())
+    else {
+        return;
     };
-    // Windows prints its own separator and its own line ending.
+    let (code, said) = status(&output);
+    assert_eq!(code, Some(0), "the script the guide prints failed\n{said}");
+    let text = std::fs::read_to_string(work.join("schemas/bindings.json")).expect("the list");
+    let written = path_schema_pairs(&json_value(&text, "schemas/bindings.json"));
+    assert_eq!(written.len(), ordered.len());
+    for pair in written.windows(2) {
+        assert!(
+            rank(&pair[0].0) <= rank(&pair[1].0),
+            "`{}` is before `{}`, and the engine ranks it higher",
+            pair[0].0,
+            pair[1].0
+        );
+    }
+}
+
+/// The check script that the how-to prints reads every file that has front
+/// matter, skips the globs it is given, and says where each error is (#2787).
+///
+/// `jsonschema` and `yaml` are stand-ins here, because the test hosts carry
+/// neither. The stand-in reports one error for each file that the script gives
+/// it, with the title of the schema. Front matter that says `clean` has no
+/// error, and front matter that says `twice` has two. The verdicts of the real
+/// packages are the runs that the page states.
+#[test]
+fn the_check_script_the_guide_prints_reads_every_file_with_front_matter() {
+    let work = scratch();
+    for directory in [
+        "schemas",
+        "docs/sub",
+        "docs/skipped",
+        "docs/deep/er",
+        "more",
+    ] {
+        std::fs::create_dir_all(work.join(directory)).expect("the directory is made");
+    }
+    let script = schema_guide_script("check_front_matter.py");
+    let yaml = r#"class YAMLError(Exception):
+    pass
+
+
+def safe_load(text):
+    if "unbuilt" in text:
+        raise ValueError("month must be in 1..12")
+    if "broken" in text:
+        raise YAMLError("mapping values\n  are not allowed here")
+    return text
+"#;
+    let jsonschema = r#"class Found:
+    def __init__(self, path, message):
+        self.path, self.message = path, message
+
+
+class Draft202012Validator:
+    def __init__(self, schema):
+        self.title = schema["title"]
+
+    def iter_errors(self, value):
+        if "clean" in value:
+            return []
+        path = ["relations", 0] if "located" in value else []
+        found = [Found(path, f"{self.title}: {value.strip()}")]
+        return found + [Found([], "again")] if "twice" in value else found
+"#;
+    let bindings = r#"[
+  {"path": "docs/**", "schema": "schemas/one.json"},
+  {"path": "more/**", "schema": "schemas/one.json"},
+  {"path": "docs/sub/**", "schema": "schemas/two.json"}
+]
+"#;
+    for (name, text) in [
+        ("check_front_matter.py", script.as_str()),
+        ("yaml.py", yaml),
+        ("jsonschema.py", jsonschema),
+        ("schemas/one.json", "{\"title\": \"one\"}\n"),
+        ("schemas/two.json", "{\"title\": \"two\"}\n"),
+        ("schemas/bindings.json", bindings),
+        ("docs/broken.md", "---\nstatus: broken\n---\n"),
+        ("docs/clean.md", "---\nstatus: clean\n---\n\n# One\n"),
+        (
+            "docs/crlf.md",
+            "---\r\nstatus: crlf\r\n---\r\n\r\n# Two\r\n",
+        ),
+        // The first line opens no block, so neither file has front matter.
+        ("docs/dashes.md", "----\nstatus: dashes\n---\n"),
+        ("docs/dashed.md", "--- x\nstatus: dashed\n---\n"),
+        ("docs/deep/er/deep.md", "---\nstatus: deep\n---\n"),
+        (
+            "docs/mark.md",
+            "\u{feff}---\nstatus: mark\n---\n\n# Three\n",
+        ),
+        ("docs/none.md", "# Four\n"),
+        ("docs/other.txt", "---\nstatus: text\n---\n"),
+        ("docs/skipped/vendor.md", "---\nstatus: vendor\n---\n"),
+        // Two globs match this file, and the most specific one is last.
+        ("docs/sub/nested.md", "---\nstatus: located\n---\n"),
+        ("docs/twice.md", "---\nstatus: twice\n---\n"),
+        ("docs/unbuilt.md", "---\ncreated: unbuilt\n---\n"),
+        ("more/second.md", "---\nstatus: second\n---\n"),
+    ] {
+        std::fs::write(work.join(name), text).expect("the file writes");
+    }
+    std::fs::write(work.join("docs/latin.md"), b"---\nstatus: \xff\n---\n").expect("it writes");
+
+    let check = |skipped: &[&str]| {
+        let args: Vec<&str> = ["check_front_matter.py"]
+            .iter()
+            .chain(skipped)
+            .copied()
+            .collect();
+        printed_script(&work, &args, b"")
+    };
+    // `lines` drops the carriage return that Windows writes.
     let lines = |output: &std::process::Output| -> Vec<String> {
         String::from_utf8_lossy(&output.stdout)
             .lines()
-            .map(|line| line.replace('\\', "/"))
+            .map(
+                |line| match line.split_once(": not readable: 'utf-8' codec") {
+                    Some((path, _)) => format!("{path}: not readable: 'utf-8' codec"),
+                    None => line.to_string(),
+                },
+            )
             .collect()
+    };
+    let Some(some) = check(&["docs/skipped/**"]) else {
+        return;
     };
     let (code, said) = status(&some);
     assert_eq!(code, Some(1), "an error fails the script\n{said}");
     assert_eq!(
         lines(&some),
         [
-            "docs/crlf.md: (root): status: crlf",
-            "docs/mark.md: (root): status: mark",
-            "docs/plain.md: (root): status: plain",
-            "docs/sub/nested.md: relations/0: status: located",
-            "5 files, 4 errors",
+            "docs/broken.md: not readable: mapping values are not allowed here",
+            "docs/crlf.md: (root): one: status: crlf",
+            "docs/deep/er/deep.md: (root): one: status: deep",
+            "docs/latin.md: not readable: 'utf-8' codec",
+            "docs/mark.md: (root): one: status: mark",
+            "docs/sub/nested.md: relations/0: two: status: located",
+            "docs/twice.md: (root): one: status: twice",
+            "docs/twice.md: (root): again",
+            "docs/unbuilt.md: not readable: month must be in 1..12",
+            "more/second.md: (root): one: status: second",
+            "9 files, 10 errors",
         ],
         "{said}"
     );
 
-    let none = check(&[
-        "docs/skipped/**",
-        "docs/sub/**",
-        "docs/plain.md",
-        "docs/mark.md",
-        "docs/crlf.md",
-    ])
-    .expect("python3 ran a moment ago");
+    let none = check(&["docs/[!c]*", "docs/crlf.md", "more/*"]).expect("python3 ran a moment ago");
     let (code, said) = status(&none);
     assert_eq!(code, Some(0), "no error passes the script\n{said}");
     assert_eq!(lines(&none), ["1 files, 0 errors"], "{said}");

@@ -64,6 +64,17 @@ No tool of this guide reads `headwater:bindings`, so a script turns it into file
 # split_schema.py
 import json, pathlib, sys
 
+
+def specificity(binding):
+    """How much of a path a glob fixes, as `headwater check` orders two shelves."""
+    parts = binding["path"].split("/")
+    fixed = parts[: parts.index("**")] if "**" in parts else parts
+    literal = [not set(part) & set("*?") for part in fixed]
+    while literal and not literal[-1]:
+        literal.pop()
+    return literal, sum(character not in "/*?" for character in binding["path"])
+
+
 export = json.load(sys.stdin)
 out = pathlib.Path(sys.argv[1])
 out.mkdir(parents=True, exist_ok=True)
@@ -71,9 +82,9 @@ index = out / "bindings.json"
 if index.exists():
     # Remove the schemas that the last run wrote, and no other file.
     for old in json.loads(index.read_text()):
-        (out / pathlib.Path(old).name).unlink(missing_ok=True)
-files = {}
-for binding in export["headwater:bindings"]:
+        (out / pathlib.Path(old["schema"]).name).unlink(missing_ok=True)
+bindings = []
+for binding in sorted(export["headwater:bindings"], key=specificity):
     pointer = binding["schema"]
     schema = {"$defs": export["$defs"]}
     if pointer == "#":
@@ -84,8 +95,8 @@ for binding in export["headwater:bindings"]:
         name = pointer.rsplit("/", 1)[1]
         schema["$ref"] = pointer
     (out / f"{name}.json").write_text(json.dumps(schema, indent=2) + "\n")
-    files.setdefault(f"{out.as_posix()}/{name}.json", []).append(binding["path"])
-index.write_text(json.dumps(files, indent=2) + "\n")
+    bindings.append({"path": binding["path"], "schema": f"{out.as_posix()}/{name}.json"})
+index.write_text(json.dumps(bindings, indent=2) + "\n")
 ```
 
 Run it from the root of your repository:
@@ -96,18 +107,22 @@ python3 split_schema.py schemas < export.json
 rm export.json
 ```
 
-`schemas/` now has three files: `decision.json`, `specification.json` and `bindings.json`. To validate one kind, use the file that has its name. `bindings.json` is the map from each schema to its globs, and each example below reads it:
+`schemas/` now has three files: `decision.json`, `specification.json` and `bindings.json`. To validate one kind, use the file that has its name. `bindings.json` gives each glob its schema, and each example below reads it:
 
 ```json
-{
-  "schemas/decision.json": [
-    "docs/decisions/**"
-  ],
-  "schemas/specification.json": [
-    "docs/specifications/**"
-  ]
-}
+[
+  {
+    "path": "docs/decisions/**",
+    "schema": "schemas/decision.json"
+  },
+  {
+    "path": "docs/specifications/**",
+    "schema": "schemas/specification.json"
+  }
+]
 ```
+
+The order of the list has a meaning. Your overlay can put one shelf in the folder of another shelf, and then two globs match one file. `headwater check` gives that file to the most specific shelf alone. The script puts the most specific glob last, and each example takes the last glob that matches.
 
 The script leaves out the `$schema` line of the export on purpose. The `remark` plugin of step 4 has a validator that does not know the 2020-12 dialect. With that line in a schema, it reports `JSON schema malformed` on each file, the correct files included.
 
@@ -144,30 +159,39 @@ This example ran with Python 3.12.3, `jsonschema` 4.26.0 and PyYAML 6.0.3. Make 
 
 ```python
 # check_front_matter.py
-import fnmatch, glob, json, sys
+import fnmatch, glob, json, pathlib, sys
 import yaml
 from jsonschema import Draft202012Validator
 
 skipped = sys.argv[1:]  # globs that this script does not read
+schema_of = {}
+for binding in json.load(open("schemas/bindings.json")):
+    # The most specific glob is last, so it decides for a file that two globs match.
+    for path in glob.glob(binding["path"], recursive=True):
+        schema_of[pathlib.Path(path).as_posix()] = binding["schema"]
 files = errors = 0
-for schema, globs in json.load(open("schemas/bindings.json")).items():
-    validator = Draft202012Validator(json.load(open(schema)))
-    for pattern in globs:
-        for path in sorted(glob.glob(pattern, recursive=True)):
-            if not path.endswith(".md") or any(fnmatch.fnmatch(path, s) for s in skipped):
-                continue
-            text = open(path, encoding="utf-8-sig").read()
-            if not text.startswith("---\n"):
-                continue
-            files += 1
-            front_matter = yaml.safe_load(text[4:].split("\n---", 1)[0])
-            for error in validator.iter_errors(front_matter):
-                errors += 1
-                where = "/".join(map(str, error.path)) or "(root)"
-                print(f"{path}: {where}: {error.message}")
+for path, schema in sorted(schema_of.items()):
+    if not path.endswith(".md") or any(fnmatch.fnmatch(path, s) for s in skipped):
+        continue
+    try:
+        text = open(path, encoding="utf-8-sig").read()
+        if not text.startswith("---\n"):
+            continue
+        files += 1
+        front_matter = yaml.safe_load(text[4:].split("\n---", 1)[0])
+    except (ValueError, yaml.YAMLError) as error:
+        errors += 1
+        print(f"{path}: not readable: {' '.join(str(error).split())}")
+        continue
+    for error in Draft202012Validator(json.load(open(schema))).iter_errors(front_matter):
+        errors += 1
+        where = "/".join(map(str, error.path)) or "(root)"
+        print(f"{path}: {where}: {error.message}")
 print(f"{files} files, {errors} errors")
 sys.exit(1 if errors else 0)
 ```
+
+The script reports a file that it cannot read, and it goes on to the next file. One case is stricter than `headwater check`. PyYAML refuses a date that is not in the calendar, such as `2026-13-45`, also under a key that your taxonomy does not declare.
 
 Install the two packages and run the script:
 
@@ -213,8 +237,12 @@ import { readFileSync } from 'node:fs';
 import frontmatter from 'remark-frontmatter';
 import schema from 'remark-lint-frontmatter-schema';
 
-const bindings = new URL('./schemas/bindings.json', import.meta.url);
-const schemas = JSON.parse(readFileSync(bindings, 'utf8'));
+const url = new URL('./schemas/bindings.json', import.meta.url);
+// The plugin takes the last glob that matches, and the most specific one is last.
+// Each './' makes a different key for the same file, so no glob loses its place.
+const schemas = Object.fromEntries(
+  JSON.parse(readFileSync(url, 'utf8')).map((one, i) => ['./'.repeat(i) + one.schema, [one.path]]),
+);
 
 export default { plugins: [frontmatter, [schema, { schemas }]] };
 ```
@@ -397,7 +425,7 @@ The export names its own omissions in its `loss_set` member, with a reason for e
 
 Do these three things in order, on a branch:
 
-1. Run the script of step 3, or `npx remark --frail --no-stdout docs`. On the good file of step 2, it exits with status 0. When it reports a file of your own that `headwater check` passes, read the two limits above on exclusions and accepted findings.
+1. Run the script of step 3, or `npx remark --frail --no-stdout docs`. On the good file of step 2, it exits with status 0. When it reports a file of your own that `headwater check` passes, read the limits above on exclusions and accepted findings. For the script, read also the case of the date in step 3.
 2. Change the `status` of one decision to `bogus`, and run it again. It exits with status 1 and names the file. Change the value back.
 3. Commit `schemas/`. Then change what a kind requires in `.headwater/overlay.yml`, for example with the two lines below in place of `add: {}`, and run `headwater taxonomy resolve`. Do step 1 again. `git diff --exit-code -- schemas` now exits with status 1 and shows the new required member.
 
