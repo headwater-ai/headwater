@@ -75,6 +75,7 @@ mod engine_architecture_overview;
 mod engine_requirement;
 mod entry_unread;
 mod evidence_required;
+mod exempt_check;
 mod explain_code_path;
 mod export;
 mod facet_type;
