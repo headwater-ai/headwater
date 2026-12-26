@@ -1606,6 +1606,29 @@ fn a_rule_file_redirects_once_the_edge_lands_and_warns_of_an_unaccepted_replacem
         "{agents}"
     );
 
+    // Two documents that divide one old rule are each named.
+    let second = consumer.join("docs/standards/api-errors.md");
+    write(
+        &second,
+        &read(&successor).replace("SCR-STD-api-contract", "SCR-STD-api-errors"),
+    );
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    let both = "[SCR-STD-api-contract](../../docs/standards/api-contract.md) (`docs/standards/api-contract.md`, which no person has accepted) and [SCR-STD-api-errors](../../docs/standards/api-errors.md) (`docs/standards/api-errors.md`, which no person has accepted) replaced it.";
+    let text = read(&consumer.join(RULE));
+    assert!(
+        text.ends_with(&format!(
+            " {both}\n\nRead the replacements before you edit these files.\n"
+        )),
+        "{text}"
+    );
+    let agents = read(&consumer.join(API_AGENTS));
+    assert!(
+        agents.ends_with(&format!(" {both} Read the replacements in its place.\n")),
+        "{agents}"
+    );
+    std::fs::remove_file(&second).expect("the second successor goes");
+
     // A draft successor replaces nothing, so the old rule stands whole.
     write(
         &successor,
