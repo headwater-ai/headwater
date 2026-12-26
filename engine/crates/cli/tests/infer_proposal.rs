@@ -1017,6 +1017,8 @@ fn infer_headers_leaves_out_each_value_a_page_does_not_state() {
         ("0058-s.md", page("~~**Accepted**~~", "~~2024-01-02~~"), &["status: the status names no one state"], &["status_since: 2024"]),
         ("0059-s.md", page("Accepted ~ 2 years ago", "2024-01-02"), &["status: current #"], &[]),
         ("0060-s.md", page("Accepted ~~*in* March~~", "2024-01-02"), &["status: the status names no one state"], &["# proposed, from the status"]),
+        ("0061-s.md", "# T\n\n~~Deciders: a\nStatus: Accepted\nDate: 2024-01-02~~\n".into(), &["status: the file has no status line"], &["status: current"]),
+        ("0062-s.md", "# T\n\n~~Deciders: *a*~~\nStatus: Accepted\n".into(), &["status: current #"], &[]),
         // The date.
         ("0050-d.md", page("Accepted", "2 January 2024"), &["status_since: the `Date:` line is not one `YYYY-MM-DD` date"], &["# proposed, from the date"]),
         ("0051-d.md", page("Accepted", "2024-02-31"), &["status_since: the `Date:` line is not one"], &["# proposed, from the date"]),

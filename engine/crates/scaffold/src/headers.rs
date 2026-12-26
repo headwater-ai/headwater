@@ -21,7 +21,7 @@ use headwater_census::shelves::Shelf;
 use headwater_check::lifecycle_state::{Standing, StateFacet};
 use headwater_check::shape::condition_holds_by;
 use headwater_check::Date;
-use headwater_doc::{Block, BlockKind, Body, Run};
+use headwater_doc::{Block, BlockKind, Body};
 use headwater_meta::identifier::{Needs, Template};
 use std::collections::BTreeMap;
 
@@ -394,7 +394,7 @@ fn facts(source: &str, body: &Body) -> Facts {
                     _ => match status {
                         Some(value) if value.is_empty() => Section::Status(false),
                         Some(mut value) => {
-                            if block.runs.iter().any(|run| struck(source, run)) {
+                            if lines(source, block).iter().any(|l| l.contains(STRUCK)) {
                                 value.push_str(STRUCK);
                             }
                             facts.statuses.push((value, Vec::new()));
@@ -460,33 +460,31 @@ fn facts(source: &str, body: &Body) -> Facts {
 /// drops the mark and struck text no longer states anything.
 const STRUCK: &str = "~~";
 
-/// Whether a strikethrough opens just before a run or closes just after it.
-fn struck(source: &str, run: &Run) -> bool {
-    let marks = ['*', '_', '[', '`'];
-    let before = source.get(..run.span.start.offset).unwrap_or_default();
-    let after = source.get(run.span.end.offset..).unwrap_or_default();
-    before.trim_end_matches(marks).ends_with('~')
-        || after.trim_start_matches(marks).starts_with('~')
-}
-
 /// The lines of a block as a reader sees them, one for each line of the
 /// source. [`Block::text`] joins them, and `Status:` over `Date:` with no
 /// blank line between is one paragraph.
 fn lines(source: &str, block: &Block) -> Vec<String> {
     let mut lines = vec![String::new()];
+    let marks = ['*', '_', '[', '`'];
+    let (mut struck, mut closed) = (false, false);
     for run in block.runs.iter().filter(|run| !run.is_inline_html()) {
+        let before = source.get(..run.span.start.offset).unwrap_or_default();
+        let after = source.get(run.span.end.offset..).unwrap_or_default();
+        struck |= !closed && before.trim_end_matches(marks).ends_with('~');
         let written = source.get(run.span.start.offset..run.span.end.offset);
         match run.text == " " && written.is_some_and(|text| text.contains(['\n', '\r'])) {
             true => lines.push(String::new()),
             false => {
                 if let Some(line) = lines.last_mut() {
-                    if struck(source, run) {
+                    if struck {
                         line.push_str(STRUCK);
                     }
                     line.push_str(&run.text);
                 }
             }
         }
+        closed = struck && after.trim_start_matches(marks).starts_with('~');
+        struck &= !closed;
     }
     lines.iter().map(|line| collapsed(line)).collect()
 }
