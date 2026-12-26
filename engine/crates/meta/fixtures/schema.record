@@ -1,4 +1,4 @@
-headwater/taxonomy 0.28.0
+headwater/taxonomy 0.29.0
 
 declarations
   taxonomy (required) scalar:string
@@ -39,6 +39,7 @@ declarations
             replacement scalar:string
             not_after seq of scalar:string
         spellings map of scalar:string
+        exempt seq of enum[sentence_length semicolon contraction spelling]
         outside_root seq of scalar:string
   relations map of members
       family (required) enum[succession derivation governance evidence composition association]

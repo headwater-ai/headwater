@@ -59,6 +59,13 @@
 //! contraction in [`EXPANSIONS`] carries a patch. One outside it carries the
 //! same error with remediation prose, and a person writes it out.
 //!
+//! # A regime exempts one check by name
+//!
+//! `exempt` on the regime lists the checks that it does not run, and [`Check`]
+//! holds the four names (#2794, HW-DR-0201). [`runs`] is the one place that
+//! decides which of the four a regime runs, so the scaffolder that reports what
+//! a document answers to reads the answer this rule acts on.
+//!
 //! # This rule does not retire `tools/ste-lint.py`, and the PR that added it
 //! says what still keeps the Python alive
 //!
@@ -174,6 +181,68 @@ pub fn known(controlled: &str, profile: Option<&str>) -> bool {
     })
 }
 
+/// One check of the controlled language, which a regime can exempt by name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Check {
+    SentenceLength,
+    Semicolon,
+    Contraction,
+    Spelling,
+}
+
+impl Check {
+    /// Every check, in the order a report names them.
+    const ALL: [Check; 4] = [
+        Check::SentenceLength,
+        Check::Semicolon,
+        Check::Contraction,
+        Check::Spelling,
+    ];
+
+    /// The name a regime writes under `exempt`, as the meta-schema closes it.
+    fn name(self) -> &'static str {
+        match self {
+            Check::SentenceLength => "sentence_length",
+            Check::Semicolon => "semicolon",
+            Check::Contraction => "contraction",
+            Check::Spelling => "spelling",
+        }
+    }
+
+    /// What the check reads, as a report names it to a person.
+    pub fn reads(self) -> &'static str {
+        match self {
+            Check::SentenceLength => "sentence length",
+            Check::Semicolon => "a semicolon in running prose",
+            Check::Contraction => "a contraction",
+            Check::Spelling => "a British spelling",
+        }
+    }
+}
+
+/// The checks that run over prose under `regime`: every one it does not
+/// exempt, where the engine knows the pair it declares. The spelling check
+/// also needs a table to read, which is the built-in one under `en-US` or the
+/// words the regime declares.
+pub fn runs(regime: &LanguageRegime) -> Vec<Check> {
+    let controlled = regime.controlled.as_deref().unwrap_or("none");
+    if !known(controlled, regime.profile.as_deref()) {
+        return Vec::new();
+    }
+    Check::ALL
+        .into_iter()
+        .filter(|check| !regime.exempt.iter().any(|name| name == check.name()))
+        .filter(|check| {
+            *check != Check::Spelling || is_american(&regime.tag) || !regime.spellings.is_empty()
+        })
+        .collect()
+}
+
+/// Whether a tag admits the built-in spelling table.
+fn is_american(tag: &str) -> bool {
+    tag.eq_ignore_ascii_case("en-US")
+}
+
 /// The check, generated from the language regimes and the kinds that bind them.
 pub struct Language {
     bound: Vec<Bound>,
@@ -201,6 +270,8 @@ struct Bound {
     /// them under any tag, because the author stated each one and nothing has
     /// to be inferred from the tag (#1471).
     spellings: Vec<(String, String)>,
+    /// The checks this regime runs. See [`runs`].
+    runs: Vec<Check>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -268,6 +339,7 @@ fn bind(kind: &str, regime: &LanguageRegime) -> Option<Bound> {
         },
         tag: regime.tag.clone(),
         spellings: regime.spellings.clone(),
+        runs: runs(regime),
     })
 }
 
@@ -333,8 +405,13 @@ impl DocumentCheck for Language {
     /// Only a path outside the corpus root that a language regime lists reaches this rule with no front matter. The file, the lock and the rule are all unchanged, so a warm cache from the previous engine would serve the old verdict.
     /// No recorded corpus of `tests/editions.rs` holds such a file, so this number alone holds the change (HW-OBL-0074).
     ///
+    /// **Edition eight, on 2026-12-26 ([#2794](https://github.com/headwater-ai/headwater/issues/2794)).**
+    /// A regime that lists a check under `exempt` gets no finding of that check.
+    /// An engine before this one ignores the member, so its cache holds the findings of an exempt check under the same lock and the same document.
+    /// No recorded corpus of `tests/editions.rs` exempts a check, so this number alone holds the change (HW-OBL-0074).
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 7;
+    const VERSION: u32 = 8;
     const NEEDS_BODY: bool = true;
 
     fn instantiates(&self, kind: &str) -> bool {
@@ -359,7 +436,8 @@ impl DocumentCheck for Language {
             .as_deref()
             .and_then(|facet| crate::frontmatter::Scent::of(view, facet));
 
-        let american = bound.tag.eq_ignore_ascii_case("en-US");
+        let american = is_american(&bound.tag);
+        let runs = |check| bound.runs.contains(&check);
         let mut findings = Vec::new();
         let prose = body
             .into_iter()
@@ -429,7 +507,10 @@ impl DocumentCheck for Language {
                 }
             };
 
-            if sentence.words > MAX_WORDS && !is_a_citation_line(&sentence.text) {
+            if runs(Check::SentenceLength)
+                && sentence.words > MAX_WORDS
+                && !is_a_citation_line(&sentence.text)
+            {
                 findings.push(at(
                     Severity::Warn,
                     format!(
@@ -439,7 +520,10 @@ impl DocumentCheck for Language {
                     "split the sentence, or move a clause into its own sentence".to_string(),
                 ));
             }
-            if runs_on(&sentence.authored) && is_running_prose(sentence.kind) {
+            if runs(Check::Semicolon)
+                && runs_on(&sentence.authored)
+                && is_running_prose(sentence.kind)
+            {
                 findings.push(at(
                     Severity::Warn,
                     format!(
@@ -449,7 +533,10 @@ impl DocumentCheck for Language {
                     "split the sentence in two, and let each half state one thing".to_string(),
                 ));
             }
-            if let Some(word) = contraction(&sentence.authored) {
+            if let Some(word) = runs(Check::Contraction)
+                .then(|| contraction(&sentence.authored))
+                .flatten()
+            {
                 // The expansion where the table holds one, and the prose where
                 // it does not. See the module comment: `it's` and `he'd` are
                 // the two endings a reader of the sentence has to settle.
@@ -468,7 +555,7 @@ impl DocumentCheck for Language {
                 finding.patch = expanded.and_then(|expanded| substitute(&word, &expanded));
                 findings.push(finding);
             }
-            if american || !bound.spellings.is_empty() {
+            if runs(Check::Spelling) {
                 if let Some((british, american)) =
                     spelling(&sentence.authored, &bound.spellings, american)
                 {
@@ -603,6 +690,63 @@ fn spelling(text: &str, declared: &[(String, String)], built_in: bool) -> Option
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The checks that run under a regime with `members`, as a report names
+    /// them.
+    fn reads(members: &str) -> Vec<&'static str> {
+        let source = format!("regimes:\n  language:\n    house: {{{members}}}\n");
+        let loaded = headwater_yaml::load(&source).expect("the source loads");
+        let root = loaded.value.as_map().expect("a mapping").clone();
+        let shape = Shape::read(&root).expect("the shape reads");
+        runs(&shape.language[0])
+            .into_iter()
+            .map(Check::reads)
+            .collect()
+    }
+
+    /// Each name exempts its own check, and the set the scaffolder prints is
+    /// the set that [`Language`] runs, because both read [`runs`].
+    #[test]
+    fn a_regime_runs_every_check_it_does_not_exempt() {
+        const LENGTH: &str = "sentence length";
+        const SEMICOLON: &str = "a semicolon in running prose";
+        const CONTRACTION: &str = "a contraction";
+        const SPELLING: &str = "a British spelling";
+        let house = |more: &str| reads(&format!("tag: en-US, controlled: ste-house{more}"));
+        assert_eq!(house(""), [LENGTH, SEMICOLON, CONTRACTION, SPELLING]);
+        assert_eq!(
+            house(", exempt: [sentence_length]"),
+            [SEMICOLON, CONTRACTION, SPELLING]
+        );
+        assert_eq!(
+            house(", exempt: [semicolon]"),
+            [LENGTH, CONTRACTION, SPELLING]
+        );
+        assert_eq!(
+            house(", exempt: [contraction]"),
+            [LENGTH, SEMICOLON, SPELLING]
+        );
+        assert_eq!(
+            house(", exempt: [spelling]"),
+            [LENGTH, SEMICOLON, CONTRACTION]
+        );
+    }
+
+    /// The spelling check runs only where it has a table to read, and a pair
+    /// the engine does not know runs nothing.
+    #[test]
+    fn a_regime_runs_the_spelling_check_only_where_it_has_a_table() {
+        let british = "tag: en-GB, controlled: ste-house";
+        assert_eq!(reads(british).len(), 3);
+        assert_eq!(
+            reads(&format!("{british}, spellings: {{merge: join}}")).len(),
+            4
+        );
+        assert_eq!(
+            reads("tag: en-US, controlled: ste-strict"),
+            Vec::<&str>::new()
+        );
+    }
 
     /// The distinction the rule exists to make. This corpus writes a possessive
     /// on nearly every page, and a rule that read one as a contraction would

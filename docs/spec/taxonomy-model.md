@@ -359,6 +359,17 @@ The language rule holds a built-in table of 24 British spellings, and it reads t
 
 **A package release that adds a spelling forces a major version**, for the reason that a retired term does. The new word makes checks that passed fail, and the migration state absorbs the existing text.
 
+### The language regime exempts one check by name
+
+The rule `language.controlled.not_met` is four checks. A regime runs them where the engine knows its `controlled` profile, and the spelling check also needs a table to read. `exempt` is a list of the checks that the regime does not run. The set is closed: `sentence_length`, `semicolon`, `contraction` and `spelling`. An absent member exempts nothing. This overlay turns off the semicolon check of a regime that a package declares:
+
+```yaml
+add:
+  regimes.language.default.exempt: [semicolon]
+```
+
+**`spelling` covers the built-in table and the `spellings` of the regime.** A retired term is not in the set, because an overlay turns one off when it removes the entry. [HW-DR-0201](../decisions/0201-a-language-regime-exempts-one-check-of-the-controlled-language-by-name-and-the-four-names-are-a-closed-set.md) records the four names and the reasons.
+
 ### A regime also reaches front-door prose outside the root
 
 The prose that a stranger reads first is usually outside the corpus root: a `README.md` at the repository root, or a contributing guide under `.github/`. Such a file has no front matter, and that is correct, so it does not belong in the root ([HW-DR-0029](../decisions/0029-q29-whether-a-corpus-root-may-contain-code-and-what-an-interface-contract-may-reach.md)). A language regime reaches it by a second route. The regime lists the paths it binds under `outside_root`, and the adopter writes that list in their own overlay.
