@@ -805,7 +805,7 @@ pub(crate) fn word_at(text: &str, pattern: &str) -> Option<usize> {
     None
 }
 
-fn is_word(c: char) -> bool {
+pub(crate) fn is_word(c: char) -> bool {
     c.is_alphanumeric() || c == '-'
 }
 

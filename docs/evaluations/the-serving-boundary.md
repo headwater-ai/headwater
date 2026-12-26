@@ -160,7 +160,7 @@ That is `counted` and `sealed`, legislated. It also corrects the shape of the to
 
 ### The systems that answer a question we never ask
 
-**Zanzibar, object capabilities and macaroons are recorded here as considered and declined**, so that nobody re-runs the comparison. A centralized authorization service models access as relation tuples with rewrite rules and answers at request time, at very large scale. Object capabilities make designation and authority one thing, so a holder cannot name what it may not reach. Attenuating bearer credentials let a holder narrow a token offline and let a service verify it with no callback. All three answer whether a principal may act on an object **now**. Under the destination model Headwater has no principal and no now.
+**Zanzibar, object capabilities and macaroons are recorded here as considered and declined**, so that nobody re-runs the comparison. A centralized authorization service models access as relation tuples with rewrite rules and answers at request time, at large scale. Object capabilities make designation and authority one thing, so a holder cannot name what it may not reach. Attenuating bearer credentials let a holder narrow a token offline and let a service verify it with no callback. All three answer whether a principal may act on an object **now**. Under the destination model Headwater has no principal and no now.
 
 Two of them leave a mark anyway, and both are objections rather than confirmations.
 
@@ -276,7 +276,7 @@ So the choice is a declared switch per profile, and not a compromise.
 
 **The reason comes from a closed set.** Free prose in a tombstone is a second channel, and a reason that quotes the withheld document is a leak wearing a label. The database rule for this is exact: a function that puts its arguments into an error message is not leakproof. Only the most privileged role may claim otherwise.
 
-**One thing no profile may declare is a view that presents as total.** That is the invariant, and it is refusable in every case because it leaks nothing. Under `sealed` a reader still knows to stop drawing conclusions from absence. That is what [AI integration](../spec/ai-integration.md) needs and what the entry's failure case is really about. An agent that traverses a filtered graph, finds nothing, and reports absence with confidence is the harm. The flag prevents it, and the count does not.
+**One thing no profile may declare is a view that presents as total.** That is the invariant, and it is refusable in every case because it leaks nothing. Under `sealed` a reader still knows to stop drawing conclusions from absence. That is what [AI integration](../spec/ai-integration.md) needs and what the entry's failure case is about. An agent that traverses a filtered graph, finds nothing, and reports absence with confidence is the harm. The flag prevents it, and the count does not.
 
 `sealed` is a narrow exception rather than an escape hatch, and the precedent says so. Courts accept a refusal to confirm or deny that a record exists. They accept it as an answer that must itself be justified in public. The itemized alternative is the older and more usual obligation. Our default follows the usual case, and `sealed` is stated in the taxonomy where a reviewer sees it.
 

@@ -232,6 +232,8 @@ pub struct RetiredTerm {
     pub term: String,
     pub reason: String,
     pub replacement: Option<String>,
+    /// The words that exempt an occurrence of the term directly after one.
+    pub not_after: Vec<String>,
 }
 
 /// A language regime: the tag, and the controlled language the prose is held to.
@@ -1390,6 +1392,7 @@ fn retired_terms(map: &Mapping) -> Vec<RetiredTerm> {
                 term: scalar(entry, "term")?,
                 reason: scalar(entry, "reason")?,
                 replacement: scalar(entry, "replacement"),
+                not_after: sequence(entry, "not_after"),
             })
         })
         .collect()

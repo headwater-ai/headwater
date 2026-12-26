@@ -427,13 +427,15 @@ add:
   # or blockquote paragraph, with a deliberate break written as a trailing
   # backslash. `retired_terms` is the house list of stock phrasing that CLAUDE.md
   # states in prose, moved to where a check reads it. Each entry states why the
-  # term is retired. None of them names a replacement, and that is the whole of
+  # term is retired. No entry of that list names a replacement, and that is the whole of
   # the judgment: a stock metaphor is repaired by naming the thing it stands in
   # for, and no substitution does that ([the taxonomy model](../docs/spec/taxonomy-model.md)).
   # The list also retires "spec 0" to "spec 17", the citation by number that
   # the specification series dropped (HW-DR-0117). No entry names a
   # replacement there either, because the phrase that replaces a number is the
   # title of the part the sentence means, and only the author knows which.
+  # The last 39 entries are the filler words and wordy phrases that the package
+  # ships, and 14 of those do name a replacement (HW-DR-0196).
   #
   # `spellings` adds British spellings to the 24 that the language rule holds
   # under `en-US` (#1471). Each key is the word the regime refuses and each
@@ -570,6 +572,102 @@ add:
         reason: the specification series names a part by its title and carries no number, so cite the part by a title link (HW-DR-0117)
       - term: spec 17
         reason: the specification series names a part by its title and carries no number, so cite the part by a title link (HW-DR-0117)
+      # The 39 terms of `regimes.language.default` in headwater/standard, copied
+      # because no reference shares a list between two regimes. Change one there
+      # first. `shipped_terms.rs` in the CLI crate fails when the two differ.
+      - term: simply
+        reason: it adds nothing to the sentence
+      - term: basically
+        reason: it adds nothing to the sentence
+      - term: really
+        reason: it adds nothing to the sentence
+      - term: very
+        reason: "it adds nothing to the measure or the property that the sentence states, and `the very` is another word"
+        not_after: [the]
+      - term: quite
+        reason: it adds nothing to the measure or the property that the sentence states
+      - term: of course
+        reason: it tells the reader that the statement is obvious
+      - term: essentially
+        reason: it hides how the statement is not exact, so state the difference
+      - term: needless to say
+        reason: the sentence then says it
+      - term: please note
+        reason: it announces the statement and does not make it
+      - term: it should be noted that
+        reason: it announces the statement and does not make it
+      - term: as a matter of fact
+        reason: it adds nothing to the sentence
+      - term: all of the
+        replacement: all the
+        reason: "`all the` says the same in fewer words"
+      - term: due to the fact that
+        replacement: because
+        reason: "`because` says the same in fewer words"
+      - term: because of the fact that
+        replacement: because
+        reason: "`because` says the same in fewer words"
+      - term: at the present time
+        replacement: now
+        reason: "`now` says the same in fewer words"
+      - term: prior to
+        replacement: before
+        reason: "`before` says the same in fewer words"
+      - term: subsequent to
+        replacement: after
+        reason: "`after` says the same in fewer words"
+      - term: in spite of the fact that
+        replacement: although
+        reason: "`although` says the same in fewer words"
+      - term: has the ability to
+        replacement: can
+        reason: "`can` says the same in fewer words"
+      - term: is able to
+        replacement: can
+        reason: "`can` says the same in fewer words"
+      - term: are able to
+        replacement: can
+        reason: "`can` says the same in fewer words"
+      - term: each and every
+        replacement: every
+        reason: "`every` says the same in fewer words"
+      - term: on a regular basis
+        replacement: regularly
+        reason: "`regularly` says the same in fewer words"
+      - term: in close proximity to
+        replacement: near
+        reason: "`near` says the same in fewer words"
+      - term: take into account
+        replacement: consider
+        reason: "`consider` says the same in fewer words"
+      - term: in order to
+        reason: "`to` often says the same in fewer words, and it is wrong after a verb that takes `to`, as in `the cast that the array needs in order to compile`"
+      - term: in the event that
+        reason: "`if` often says the same in fewer words, and it is wrong where the event is a noun of the subject, as in `the field in the event that the hook receives`"
+      - term: at this point in time
+        reason: "`now` often says the same in fewer words, and it is wrong for a point that is not the present, as in `the state at this point in time`"
+      - term: with the exception of
+        reason: "`except` often says the same in fewer words, and it is wrong where the exception is a thing, as in `it stops with the exception of the parser`"
+      - term: as a result of
+        reason: "`because of` often says the same in fewer words, and it is wrong where the result is a thing, as in `it is kept as a result of the query`"
+      - term: make use of
+        reason: "`use` often says the same in fewer words, and it is wrong where the use is a thing, as in `to make use of the tool easier`"
+      - term: makes use of
+        reason: "`uses` often says the same in fewer words, and it is wrong where the use is a thing, as in `this makes use of the tool easier`"
+      - term: the majority of
+        reason: "`most` often says the same in fewer words, and it needs `most of` before an article"
+      - term: a majority of
+        reason: "`most` often says the same in fewer words, and it needs `most of` before an article"
+      - term: a number of
+        reason: "`several` often says the same in fewer words, and it is wrong where the number is a value, as in `it prints a number of bytes`"
+      - term: for the purpose of
+        reason: "`to` often says the same in fewer words, and the verb after it then changes its form"
+      - term: it is possible to
+        reason: "`you can` often says the same in fewer words, and it is wrong where the reader is not the one who acts"
+      - term: it is necessary to
+        reason: "`you must` often says the same in fewer words, and it is wrong where the reader is not the one who acts"
+      - term: there is no need to
+        reason: "`you need not` often says the same in fewer words, and it is wrong where the reader is not the one who acts"
     # The front-door prose outside the corpus root, which HW-DR-0084 lets this
     # regime hold. Three rules read these paths and no other rule does, so
     # none of them owes front matter, and none joins the census. The four are

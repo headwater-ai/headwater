@@ -61,7 +61,7 @@ The kind is right on its two declared grounds. The purpose of `design_spec` is `
 
 **n8n's architecture documents carry no sequence number, because a package is not a position in a series.** There is no number to write. No value was invented to make the run pass, and the run therefore reports `facet.required.missing` on all four documents.
 
-The entry assumed that a design specification belongs to a numbered series. A monorepo that keeps one architecture document per package is a corpus where the assumption is simply false. That is the finding, and criterion 4 exists to produce it.
+The entry assumed that a design specification belongs to a numbered series. A monorepo that keeps one architecture document per package is a corpus where the assumption is false. That is the finding, and criterion 4 exists to produce it.
 
 **headwater/standard 5.0.0 acted on the finding.** It deletes the `sequence` facet and names a part by its slug ([HW-DR-0117](../decisions/0117-the-specification-series-names-a-part-by-its-slug-and-carries-no-sequence.md)). The four findings went, and the counts below are the counts at 5.0.0.
 
@@ -86,7 +86,7 @@ The run reported 8 findings until headwater/standard 4.0.0, which requires `titl
 
 ### Three advisory findings are about n8n's writing
 
-The base package declares `language: default: {tag: en-US, controlled: none}`. So no admitted entry of this library holds prose to a controlled language, a source form, a sentence length or a retired term. `voice.forbidden_construction` ran four instances. It reported nothing until headwater/standard 5.13.0, and it reports three sentences since then: "are guided by", "is ingested by" and "are invoked by". Each one is a passive whose sentence names the agent after "by" ([HW-DR-0190](../decisions/0190-a-passive-whose-sentence-names-the-agent-is-a-voice-category-that-reads-a-shape-and-the-declarative-regime-forbids-it.md)). `section.required.missing` never instantiated, because `design_spec` declares no required sections.
+The base package declares one language regime, `default`, with `controlled: none` and, since headwater/standard 5.14.0, a list of retired terms. No kind binds it. So no admitted entry of this library holds prose to a controlled language, a source form, a sentence length or a retired term. `voice.forbidden_construction` ran four instances. It reported nothing until headwater/standard 5.13.0, and it reports three sentences since then: "are guided by", "is ingested by" and "are invoked by". Each one is a passive whose sentence names the agent after "by" ([HW-DR-0190](../decisions/0190-a-passive-whose-sentence-names-the-agent-is-a-voice-category-that-reads-a-shape-and-the-declarative-regime-forbids-it.md)). `section.required.missing` never instantiated, because `design_spec` declares no required sections.
 
 **The canonical library, pointed at four real governing documents, says one thing about the prose in them: three sentences can name their agent first.** Each of the three is a warning, and no one of them fails a strict run. That is worth stating before any count, because a large finding total over somebody else's corpus is easy to mistake for a result.
 
@@ -227,7 +227,7 @@ Three errors per document, and the same three on every one. `section.required.mi
 
 This is the fourth Done-when bullet of #508, and it is a `headwater sweep` job rather than a check. **It is the first coherence sweep run and recorded anywhere in this repository.** There was no committed briefing, no return file and no report before this one. All three artifacts are committed under [`sweep/`](https://github.com/headwater-ai/headwater/tree/main/docs/taxonomies/standards-spec/fixtures/n8n/sweep) beside the corpus. `sweep plan` is byte-reproducible, and the return file is the only thing that lets a later reader reach the same verdict.
 
-`headwater sweep report` confirmed four things and no more. The return file names the lock this tree carries. Every path it names is a typed row of the census. Every quotation is really in the document it is attributed to. No proposed edge restates one the graph already declares. **3 findings carried, 0 refused, of 3 the file held.** It confirms nothing about whether a reading is right.
+`headwater sweep report` confirmed four things and no more. The return file names the lock this tree carries. Every path it names is a typed row of the census. Every quotation is in the document it is attributed to. No proposed edge restates one the graph already declares. **3 findings carried, 0 refused, of 3 the file held.** It confirms nothing about whether a reading is right.
 
 **The answer is that the model holds for the two cases the corpus declares, and a third case broke it that nobody noticed.**
 

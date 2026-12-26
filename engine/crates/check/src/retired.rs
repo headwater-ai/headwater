@@ -29,6 +29,13 @@
 //! substitution. An entry without one is advisory, because the remediation is a
 //! rewrite. Neither is a judgment this file makes about a particular word.
 //!
+//! # The words that exempt an occurrence
+//!
+//! An entry can carry `not_after`, a list of words. `very` is filler in `very
+//! long` and says which one in `the very page`, so the shipped entry carries
+//! `not_after: [the]`. The rule reads every occurrence in a sentence and
+//! reports the first one that no such word is directly before.
+//!
 //! # The list this rule moved
 //!
 //! `CLAUDE.md` carried the stock-phrase list in prose and `tools/ste-lint.py`
@@ -75,6 +82,60 @@ struct Term {
     term: String,
     reason: String,
     replacement: Option<String>,
+    /// In lower case, as the text it is compared with is.
+    not_after: Vec<String>,
+}
+
+impl Term {
+    /// Whether `text`, in lower case, writes this term where no word of
+    /// `not_after` exempts it, and whether it also writes it where one does.
+    ///
+    /// Every occurrence is read and not the first alone, because `the very
+    /// page is very long` writes an exempt one before a reported one.
+    fn occurrences(&self, text: &str) -> Occurrences {
+        let mut found = Occurrences::default();
+        let mut from = 0;
+        while let Some(offset) = crate::voice::word_at(&text[from..], &self.term) {
+            // `word_at` reads a slice, and a slice has no character before
+            // its start. Every slice here starts at the end of a whole word,
+            // where the next character is not part of one, so the boundary it
+            // finds is the boundary of the text.
+            let at = from + offset;
+            if self.exempt(&text[..at]) {
+                found.exempt = true;
+            } else if found.reported.is_none() {
+                found.reported = Some(at);
+            }
+            from = at + self.term.len();
+        }
+        found
+    }
+
+    /// Whether one word of `not_after` ends `before`, with one white-space
+    /// character between it and the term.
+    ///
+    /// One and not several: a code span or a quotation between the two leaves
+    /// the authored text with a space from each side of it, and the word is
+    /// then not directly before the term.
+    fn exempt(&self, before: &str) -> bool {
+        let Some(before) = before.strip_suffix(char::is_whitespace) else {
+            return false;
+        };
+        self.not_after.iter().any(|word| {
+            before.strip_suffix(word.as_str()).is_some_and(|rest| {
+                !word.is_empty() && !rest.chars().next_back().is_some_and(crate::voice::is_word)
+            })
+        })
+    }
+}
+
+/// What one sentence holds of one term.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Occurrences {
+    /// The byte offset of the first occurrence that is a finding.
+    reported: Option<usize>,
+    /// Whether a word of `not_after` exempted an occurrence.
+    exempt: bool,
 }
 
 impl Retired {
@@ -171,6 +232,11 @@ fn bind(kind: &str, regime: &LanguageRegime) -> Option<Bound> {
                 term: entry.term.to_lowercase(),
                 reason: entry.reason.clone(),
                 replacement: entry.replacement.clone(),
+                not_after: entry
+                    .not_after
+                    .iter()
+                    .map(|word| word.to_lowercase())
+                    .collect(),
             })
             .collect(),
     })
@@ -233,8 +299,12 @@ impl DocumentCheck for Retired {
     /// Only a path outside the corpus root that a language regime lists reaches this rule with no front matter. The file, the lock and the rule are all unchanged, so a warm cache from the previous engine would serve the old verdict.
     /// No recorded corpus of `tests/editions.rs` holds such a file, so this number alone holds the change (HW-OBL-0074).
     ///
+    /// **Edition eight, on 2026-12-26 ([#2633](https://github.com/headwater-ai/headwater/issues/2633)).**
+    /// An entry can carry `not_after`, and an occurrence directly after one of those words is not reported.
+    /// A lock can hold the member before the engine that reads it does, because a reader of a lock ignores a member it does not know. An older engine would then have written the finding for `the very` into the cache under edition seven, and a warm cache would serve it.
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 7;
+    const VERSION: u32 = 8;
     const NEEDS_BODY: bool = true;
 
     fn instantiates(&self, kind: &str) -> bool {
@@ -280,9 +350,10 @@ impl DocumentCheck for Retired {
             };
             let text = sentence.authored.to_lowercase();
             for term in &bound.terms {
-                if !crate::voice::contains_word(&text, &term.term) {
+                let occurrences = term.occurrences(&text);
+                let Some(at) = occurrences.reported else {
                     continue;
-                }
+                };
                 // The term as the author wrote it, which is what a patch has to
                 // replace and what decides the case the replacement takes. The
                 // match above was over the lowered text, so an offset into it
@@ -292,22 +363,27 @@ impl DocumentCheck for Retired {
                 // the guard is a length rather than an assumption.
                 let written = match text.len() == sentence.authored.len() {
                     false => None,
-                    true => crate::voice::word_at(&text, &term.term)
-                        .and_then(|at| sentence.authored.get(at..at + term.term.len()))
+                    true => sentence
+                        .authored
+                        .get(at..at + term.term.len())
                         .map(str::to_string),
                 };
                 // A sentence of front matter reaches no patch shape at all. The
                 // one this rule places replaces a byte range of a body, and
                 // HW-OBL-0103 records that nothing of this engine edits a
-                // mapping.
+                // mapping. A sentence that also holds an exempt occurrence reaches
+                // none either: `substitution` finds the word again by itself, and
+                // the first one it finds can be the exempt one.
                 let patch = match (&written, &term.replacement, in_body) {
-                    (Some(written), Some(replacement), Some(body)) => crate::patch::substitution(
-                        view.path(),
-                        body,
-                        &sentence,
-                        written,
-                        &crate::patch::matching_case(written, replacement),
-                    ),
+                    (Some(written), Some(replacement), Some(body)) if !occurrences.exempt => {
+                        crate::patch::substitution(
+                            view.path(),
+                            body,
+                            &sentence,
+                            written,
+                            &crate::patch::matching_case(written, replacement),
+                        )
+                    }
                     _ => None,
                 };
                 findings.push(Finding {
@@ -339,5 +415,60 @@ impl DocumentCheck for Retired {
         }
         findings.sort_by_key(|finding| (finding.line, finding.column));
         Outcome::failed(findings)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Occurrences, Term};
+
+    fn read(not_after: &[&str], text: &str) -> Occurrences {
+        Term {
+            term: "very".to_string(),
+            reason: String::new(),
+            replacement: None,
+            not_after: not_after.iter().map(|word| word.to_string()).collect(),
+        }
+        .occurrences(text)
+    }
+
+    #[test]
+    fn a_word_directly_before_the_term_exempts_that_occurrence_alone() {
+        for (text, reported, exempt) in [
+            ("the very page", None, true),
+            ("the\nvery page", None, true),
+            ("on the very page", None, true),
+            ("a very long page", Some(2), false),
+            ("very long", Some(0), false),
+            ("the very page is very long", Some(17), true),
+            ("a very long page and the very one", Some(2), true),
+            ("the very, very long page", Some(10), true),
+            // The word ends another word, or a character stands between.
+            ("bathe very often", Some(6), false),
+            ("the, very long", Some(5), false),
+            // A code span or a quotation stood between the two.
+            ("the  very", Some(5), false),
+            ("the every page", None, false),
+        ] {
+            assert_eq!(
+                read(&["the"], text),
+                Occurrences { reported, exempt },
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_term_with_no_such_word_is_reported_at_its_first_occurrence() {
+        for not_after in [&[][..], &[""][..]] {
+            assert_eq!(
+                read(not_after, "the very page is very long"),
+                Occurrences {
+                    reported: Some(4),
+                    exempt: false
+                }
+            );
+        }
+        assert_eq!(read(&["a", "the"], "the very page").reported, None);
     }
 }

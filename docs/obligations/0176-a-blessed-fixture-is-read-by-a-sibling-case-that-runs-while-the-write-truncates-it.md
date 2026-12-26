@@ -35,7 +35,7 @@ A scan for the pair found one instance. The shape is a file that reads `HEADWATE
 
 **A second instance used a shape that the scan did not match.** In `engine/crates/query/tests/mcp.rs`, `the_session_runs_to_the_recorded_transcript` writes `fixtures/query.mcp` under the variable. `a_session_writes_nothing_to_the_corpus_it_reads` did not call `read_to_string` on that name. It walked the whole fixture directory and compared every byte before and after a session. So the reader was a directory walk, and a scan for a fixture name did not find it.
 
-This instance was not only a truncation window. When the transcript really changed, the write changed the bytes of `query.mcp` between the two snapshots, and the case failed. On 2026-09-23, with `query.mcp` one byte stale before each run, 12 of 20 blessed runs failed and 7 of 20 failed on a second loop. With `query.mcp` already current, 1 of 90 failed. With no variable, 0 of 30 failed. Issue #1038 moved that case onto a private copy of the fixture tree, and after the change 0 of 20 stale-transcript runs failed. The `render.rs` pair above is still open.
+This instance was not only a truncation window. When the transcript changed, the write changed the bytes of `query.mcp` between the two snapshots, and the case failed. On 2026-09-23, with `query.mcp` one byte stale before each run, 12 of 20 blessed runs failed and 7 of 20 failed on a second loop. With `query.mcp` already current, 1 of 90 failed. With no variable, 0 of 30 failed. Issue #1038 moved that case onto a private copy of the fixture tree, and after the change 0 of 20 stale-transcript runs failed. The `render.rs` pair above is still open.
 
 ## Obligation
 

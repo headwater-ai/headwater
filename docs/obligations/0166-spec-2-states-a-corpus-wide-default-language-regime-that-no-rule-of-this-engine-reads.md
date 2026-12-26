@@ -26,7 +26,7 @@ Nothing binds it either. The base package at `taxonomy-source/headwater-standard
 
 **Measured end to end over this corpus on 2026-09-06.** An override of `regimes.language.default.controlled` to `ste-house` was appended to `.headwater/overlay.yml`, where an override is legal. `headwater taxonomy resolve` and `headwater check` each exited 0. The two reports differ on two lines of 73786 bytes, and both of those lines carry the lock digest. Each run reported 395 seen, 283 classified, 5194 check instances and 7 findings.
 
-**This is adopter-facing prose that misdescribes the model.** [The taxonomy model](../spec/taxonomy-model.md) is what an adopter reads in order to configure a corpus of their own. A reader who takes the sentence at its word sets one default and expects every kind to answer to it. No kind answers to it, and no finding reports the gap. That is more than housekeeping, and it is why this record exists rather than a note in a pull request.
+**This is adopter-facing prose that misdescribes the model.** [The taxonomy model](../spec/taxonomy-model.md) is what an adopter reads to configure a corpus of their own. A reader who takes the sentence at its word sets one default and expects every kind to answer to it. No kind answers to it, and no finding reports the gap. That is more than housekeeping, and it is why this record exists rather than a note in a pull request.
 
 [HW-DR-0056](../decisions/0056-a-language-regime-reaches-prose-through-a-kind-so-the-starter-kit-s-doctrine-carries-the-writing-profile.md) rules who carries the writing profile of the starter kit, and it rests on the measurement above. It rules nothing here, because the repair is a product decision about the taxonomy model.
 

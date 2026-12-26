@@ -169,6 +169,20 @@ taxonomy: headwater/standard
 # delete the line. A value that differs from a strictly bound folder was an
 # error before and is one now.
 #
+# 5.14.0 adds 39 retired terms to the `default` language regime: 11 filler
+# words and 28 wordy phrases (#2633, HW-DR-0196). 14 name a replacement, so
+# `language.retired_term.used` reports them as errors with a patch. 25 name
+# none, and the reason carries the shorter form, so they are warnings. No
+# kind of this package or of a bundle binds the regime (HW-DR-0056), so a
+# corpus that binds nothing to it gets no finding. No rule id is added or
+# removed, so it is a minor. `very` carries `not_after`, a member that engine
+# 0.19.0 refuses. `requires_engine` does not move in this source: the floor
+# can name the engine release that knows the member only once the workspace
+# carries that version, which is the release commit.
+# Migration: none for a corpus that binds no kind and no path to `default`. A
+# corpus that binds one gets the findings. `headwater check --fix` writes the
+# 14 replacements, and `remove_from` in the overlay turns a term off.
+#
 # 5.13.1 changes no declaration in this file. `package.yml` beside it raises
 # `requires_engine` from `>=0.16.0 <2` to `>=0.19.0 <2`, because an engine
 # from 0.16.0 to 0.18.0 installs 5.13.0 without refusal, reports nothing for
@@ -715,7 +729,7 @@ taxonomy: headwater/standard
 # each carries a recipe rather than a bare instruction. One package version
 # covers every content file it publishes, this one included, so the number
 # here moves with a change to either.
-version: 5.13.1
+version: 5.14.0
 
 purposes:
   rationale:
@@ -857,7 +871,109 @@ regimes:
   voice:
     declarative: {forbid: [future_intent, change_narration, phased_rollout, agent_passive]}
   language:
-    default: {tag: en-US, controlled: none}
+    # No kind of this package binds this regime, so its terms report nothing
+    # until an overlay binds a kind to it: `add: {kinds.decision.language:
+    # default}` (HW-DR-0056, HW-DR-0196). A term names a `replacement` only
+    # where the substitution keeps the meaning of the sentence, because that
+    # makes it an error that `--fix` writes. The other reasons say when the
+    # shorter form is wrong.
+    default:
+      tag: en-US
+      controlled: none
+      retired_terms:
+        - term: simply
+          reason: it adds nothing to the sentence
+        - term: basically
+          reason: it adds nothing to the sentence
+        - term: really
+          reason: it adds nothing to the sentence
+        - term: very
+          reason: "it adds nothing to the measure or the property that the sentence states, and `the very` is another word"
+          not_after: [the]
+        - term: quite
+          reason: it adds nothing to the measure or the property that the sentence states
+        - term: of course
+          reason: it tells the reader that the statement is obvious
+        - term: essentially
+          reason: it hides how the statement is not exact, so state the difference
+        - term: needless to say
+          reason: the sentence then says it
+        - term: please note
+          reason: it announces the statement and does not make it
+        - term: it should be noted that
+          reason: it announces the statement and does not make it
+        - term: as a matter of fact
+          reason: it adds nothing to the sentence
+        - term: all of the
+          replacement: all the
+          reason: "`all the` says the same in fewer words"
+        - term: due to the fact that
+          replacement: because
+          reason: "`because` says the same in fewer words"
+        - term: because of the fact that
+          replacement: because
+          reason: "`because` says the same in fewer words"
+        - term: at the present time
+          replacement: now
+          reason: "`now` says the same in fewer words"
+        - term: prior to
+          replacement: before
+          reason: "`before` says the same in fewer words"
+        - term: subsequent to
+          replacement: after
+          reason: "`after` says the same in fewer words"
+        - term: in spite of the fact that
+          replacement: although
+          reason: "`although` says the same in fewer words"
+        - term: has the ability to
+          replacement: can
+          reason: "`can` says the same in fewer words"
+        - term: is able to
+          replacement: can
+          reason: "`can` says the same in fewer words"
+        - term: are able to
+          replacement: can
+          reason: "`can` says the same in fewer words"
+        - term: each and every
+          replacement: every
+          reason: "`every` says the same in fewer words"
+        - term: on a regular basis
+          replacement: regularly
+          reason: "`regularly` says the same in fewer words"
+        - term: in close proximity to
+          replacement: near
+          reason: "`near` says the same in fewer words"
+        - term: take into account
+          replacement: consider
+          reason: "`consider` says the same in fewer words"
+        - term: in order to
+          reason: "`to` often says the same in fewer words, and it is wrong after a verb that takes `to`, as in `the cast that the array needs in order to compile`"
+        - term: in the event that
+          reason: "`if` often says the same in fewer words, and it is wrong where the event is a noun of the subject, as in `the field in the event that the hook receives`"
+        - term: at this point in time
+          reason: "`now` often says the same in fewer words, and it is wrong for a point that is not the present, as in `the state at this point in time`"
+        - term: with the exception of
+          reason: "`except` often says the same in fewer words, and it is wrong where the exception is a thing, as in `it stops with the exception of the parser`"
+        - term: as a result of
+          reason: "`because of` often says the same in fewer words, and it is wrong where the result is a thing, as in `it is kept as a result of the query`"
+        - term: make use of
+          reason: "`use` often says the same in fewer words, and it is wrong where the use is a thing, as in `to make use of the tool easier`"
+        - term: makes use of
+          reason: "`uses` often says the same in fewer words, and it is wrong where the use is a thing, as in `this makes use of the tool easier`"
+        - term: the majority of
+          reason: "`most` often says the same in fewer words, and it needs `most of` before an article"
+        - term: a majority of
+          reason: "`most` often says the same in fewer words, and it needs `most of` before an article"
+        - term: a number of
+          reason: "`several` often says the same in fewer words, and it is wrong where the number is a value, as in `it prints a number of bytes`"
+        - term: for the purpose of
+          reason: "`to` often says the same in fewer words, and the verb after it then changes its form"
+        - term: it is possible to
+          reason: "`you can` often says the same in fewer words, and it is wrong where the reader is not the one who acts"
+        - term: it is necessary to
+          reason: "`you must` often says the same in fewer words, and it is wrong where the reader is not the one who acts"
+        - term: there is no need to
+          reason: "`you need not` often says the same in fewer words, and it is wrong where the reader is not the one who acts"
 
 anchors:
   code_path: {resolver: source-tree}
