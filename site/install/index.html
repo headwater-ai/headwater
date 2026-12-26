@@ -265,7 +265,7 @@
   <p>The binary lands at <code>engine/target/release/headwater</code>.</p>
 
   <h2>Next</h2>
-  <p>At the top of a git repository, <code>headwater survey</code> needs no setup and writes nothing. It reads the Markdown files that git tracks, and reports the links to a file or a heading that is not there. It does not read images or HTML links, and it does not judge every link: one that starts with <code>/</code> can be an address on a built site.</p>
+  <p>At the top of a git repository, <code>headwater survey</code> needs no setup and writes nothing. It reads the Markdown files that git tracks, and reports links to a file or a heading that is not there. It does not read images, HTML links or links in a block quote. It does not judge every link that it reads: one that starts with <code>/</code> can be an address on a built site. <a href="https://github.com/headwater-ai/headwater/blob/main/docs/interfaces/headwater-survey.md">Its reference</a> gives every limit.</p>
   <p>The full check needs a <strong>taxonomy</strong>, the list of your document types and the fields each one must have, and the binary carries none. <a href="/tutorial/">The tutorial</a> fetches a published one in its third step, and takes you from an empty directory to a passing check. Every release, with its notes and archives, is on <a href="https://github.com/headwater-ai/headwater/releases">the releases page</a>.</p>
 
 </div>
