@@ -5972,6 +5972,143 @@ same "  three levels that stand as the package has them are a quote of it" "" \
 apt_planted "  and a line whose parent stands under another key is refused" "$scratch/site/quote/three.html" "$scratch/site/quote/grandparent.html" \
     "the package has no \`require: [Context]\` under \`rules:\`" "$(package_quote "$scratch/site/quote/grandparent.html" "$scratch/site/quote/three.yml")"
 
+# 11m. The same for the README, whose text is Markdown (#2784). The first use of
+#      a project word is a bold span that holds the word alone, with at most an
+#      article: `**taxonomy**`. A word inside a longer bold sentence is not a
+#      gloss, so the first use there is refused. Headings and link text are
+#      prose. A code block, a code span, an image, a link target and an HTML
+#      comment are not. Six of the words are read down to `## License`, whose text is a legal one. `kind` is read down
+#      to `## Status`, because "the eleven kinds of task" there is the ordinary
+#      word and a fixture above holds it.
+#
+# readme_words FILE — one line for each defect, and one for a page that lacks a
+# heading the reading stops at.
+readme_words() {
+    python3 - "$1" <<'PY'
+import re, sys
+WORDS = {"taxonomy": "taxonom(?:y|ies)", "kind": "kinds?", "facet": "facets?", "shelf": "shel(?:f|ves)",
+         "corpus": "corp(?:us|ora|uses)", "census": "census(?:es)?", "obligation": "obligations?"}
+text = open(sys.argv[1], encoding="utf-8").read()
+text = re.sub(r"^[ \t]*(```|~~~).*?^[ \t]*\1[^\n]*$", "", text, flags=re.S | re.M)
+text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
+text = re.sub(r"(`+)(?!`).*?(?<!`)\1(?!`)", "", text)
+text = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", text)
+text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)
+text = re.sub(r"<https?:[^>]*>", "", text)
+
+def down_to(heading):
+    found = re.search(r"^## %s$" % heading, text, re.M)
+    if not found:
+        print("the page has no `## %s`, where the reading stops" % heading)
+        return ""
+    return text[:found.start()]
+
+parts = {"Status": down_to("Status"), "License": down_to("License")}
+for word, forms in WORDS.items():
+    prose = parts["Status" if word == "kind" else "License"]
+    first = re.search(r"\b(?:%s)\b" % forms, prose, re.I)
+    alone = re.compile(r"(?:an? |the )?(?:%s)" % forms, re.I)
+    if first and not any(b.start() < first.start() < b.end() and alone.fullmatch(b.group(1))
+                         for b in re.finditer(r"\*\*(\S(?:[^\n]*?\S)?)\*\*", prose)):
+        print("the page uses `%s` before it says what the word means" % word)
+PY
+}
+same "the first use of a project word on the README is where the README explains it" "" "$(readme_words "$readme")"
+mkdir -p "$scratch/words"
+rw_page=$scratch/words/README.md
+# rw_plant LINE — the README with LINE planted above its second heading, so that
+# LINE holds the first use of a word that the README does not gloss above it.
+rw_plant() {
+    awk -v line="$1" '/^## / && ++n == 2 { print line; print "" } { print }' "$readme" >"$rw_page"
+    readme_words "$rw_page"
+}
+# rw_case NAME LINE WORD — LINE is refused for WORD, or admitted where WORD is empty.
+rw_case() {
+    rw_out=$(rw_plant "$2")
+    apt_planted "$1" "$readme" "$rw_page" "${3:+the page uses \`$3\` before it says what the word means}" "$rw_out"
+}
+rw_case "  a first use with no gloss is refused" 'Facets are read.' facet
+rw_case "  and so is one in a heading, in the plural" '### Two corpora' corpus
+rw_case "  and so is one in the text of a link" '[The shelves](docs/README.md) are folders.' shelf
+rw_case "  and so is one inside a bold sentence" '**Each kind is data.**' kind
+rw_case "  and so is one that opens a bold sentence" '**Facets are data.**' facet
+rw_case "  and so is one between two bold spans" '**One.**census**Two.**' census
+rw_case "  and so is a plural of obligation" 'Obligations are read.' obligation
+rw_case "  a first use that a gloss follows is refused" 'An obligation is a duty. An **obligation** is one.' obligation
+rw_case "  a bold word alone, with its article or without, admits the later ones" 'A folder is **a shelf**, and a field is a **facet**. Shelves and facets.' ""
+rw_case "  a code span, an image, a link target and a comment are not a use" \
+    'Read `census`, ``a `kind` ``, ![a shelf](x.png), [this](docs/corpus.md) <!-- facet --> and <https://example.invalid/obligation>.' ""
+rw_case "  a code span of two backticks can hold one, and is still no use" 'Read `` a ` facet ``.' ""
+rw_case "  a line of a block of tildes is not a use" '~~~
+each facet
+~~~' ""
+rw_out=$(rw_plant '```
+each facet
+```
+A list.')
+apt_planted "  and neither is a line of a code block" "$readme" "$rw_page" "" "$rw_out"
+awk '/^## License$/ { print "Each facet is read, of each kind.\n" } { print } /^## License$/ { print "\nEach shelf is read." }' "$readme" >"$rw_page"
+apt_planted "  the reading goes down to the License heading and not past it, and stops at Status for \`kind\`" "$readme" "$rw_page" \
+    "the page uses \`facet\` before it says what the word means" "$(readme_words "$rw_page")"
+sed 's/^## Status$/## State/; s/^## License$/## Terms/' "$readme" >"$rw_page"
+apt_planted "  a page with neither heading is refused, not read as clean" "$readme" "$rw_page" \
+    "the page has no \`## Status\`, where the reading stops
+the page has no \`## License\`, where the reading stops" "$(readme_words "$rw_page")"
+
+# 11n. The first screen of the README has the one limit of the check and the
+#      first command, as the front page of the site has them (#2784). The
+#      command is read from the `install run` panel of that page, so the two
+#      cannot name different ones, and the limit is a phrase that both hold.
+#
+# opening_judge README HOME — one line for each defect.
+opening_judge() {
+    python3 - "$@" <<'PY'
+import re, sys
+readme, home = (re.sub(r"<!--.*?-->", "", open(p, encoding="utf-8").read(), flags=re.S) for p in sys.argv[1:3])
+LIMIT, PROBLEM = "does not read prose for meaning", "\n## What problem this solves\n"
+if PROBLEM not in readme:
+    print("the page has no `## What problem this solves`, so it has no opening")
+opening = " ".join(readme.split(PROBLEM)[0].split()) if PROBLEM in readme else ""
+panel = re.search(r'<div class="install run">\s*<div><span class="dim">\$</span>([^<]*)</div>', home)
+command = panel.group(1).strip() if panel else ""
+if not command:
+    print("the front page has no command in its `install run` panel")
+elif "`%s`" % command not in opening:
+    print("the opening does not name `%s`" % command)
+for name, text in (("opening", opening), ("front page", " ".join(home.split()))):
+    if LIMIT not in text:
+        print("the %s does not say that the check %s" % (name, LIMIT))
+PY
+}
+op_home=$root/site/index.html
+op_limit="the opening does not say that the check does not read prose for meaning"
+same "the opening of the README has the limit and the first command of the front page" "" "$(opening_judge "$readme" "$op_home")"
+sed '1,/^## /s/`headwater survey`/headwater survey/' "$readme" >"$rw_page"
+apt_planted "  an opening that has the first command as no code span is refused" "$readme" "$rw_page" \
+    "the opening does not name \`headwater survey\`" "$(opening_judge "$rw_page" "$op_home")"
+awk '{ l = $0 } /does not read prose for meaning/ { gsub(/does not read prose for meaning/, "reads prose", l) } { print l } END { print "\nIt does not read prose for meaning." }' "$readme" >"$rw_page"
+apt_planted "  an opening with no limit is refused, though the limit stands lower on the page" "$readme" "$rw_page" \
+    "$op_limit" "$(opening_judge "$rw_page" "$op_home")"
+sed 's/does not read prose for meaning/<!-- & -->/' "$readme" >"$rw_page"
+apt_planted "  and so is an opening whose limit stands in a comment alone" "$readme" "$rw_page" \
+    "$op_limit" "$(opening_judge "$rw_page" "$op_home")"
+sed 's/^## What problem this solves$/## Why/' "$readme" >"$rw_page"
+apt_planted "  a page with no problem heading is refused, not read to its end" "$readme" "$rw_page" \
+    "the page has no \`## What problem this solves\`, so it has no opening
+the opening does not name \`headwater survey\`
+$op_limit" "$(opening_judge "$rw_page" "$op_home")"
+op_page=$scratch/words/home.html
+awk '{ gsub(/does not read prose for meaning/, "does not read\n   prose for meaning"); print }' "$op_home" >"$op_page"
+apt_planted "  a front page that breaks the line inside the limit still has it" "$op_home" "$op_page" \
+    "" "$(opening_judge "$readme" "$op_page")"
+sed 's|</span> headwater survey</div>|</span> headwater look</div>|' "$op_home" >"$op_page"
+apt_planted "  a front page whose command moved leaves the README behind" "$op_home" "$op_page" \
+    "the opening does not name \`headwater look\`" "$(opening_judge "$readme" "$op_page")"
+sed 's/class="install run"/class="install"/; s/does not read prose for meaning/<!-- & -->/' "$op_home" >"$op_page"
+apt_planted "  and a front page with no such panel, and the limit in a comment alone, is refused" "$op_home" "$op_page" \
+    "the front page has no command in its \`install run\` panel
+the front page does not say that the check does not read prose for meaning" "$(opening_judge "$readme" "$op_page")"
+
 echo
 echo "the APT block the page offers, against the job that runs it"
 
@@ -7586,13 +7723,13 @@ echo "the page states the problem before an install route or a status"
 #   - THE SECOND DECISIVE CASE: the install section names no taxonomy release
 #     and no release history. Its judge stands below the plants of the first.
 #   - the one line that opens `**Start here: ` stands below
-#     `## The three commitments` and above `## Install`, and the page has one
+#     `## What it checks` and above `## Install`, and the page has one
 #     such line and no second.
 #
 # A `## ` line inside a fence is text and not a heading. The judge is provoked
 # on scratch copies of the page itself, so a rewrite of a section cannot make a
 # provoked case pass for a reason that is not the order.
-order_want='## What problem this solves|## The three commitments|## Install|## Status|## License'
+order_want='## What problem this solves|## What it checks|## Install|## Status|## License'
 
 # order_judge FILE — one line for each way FILE breaks the order, and nothing
 # when it holds it.
@@ -7621,11 +7758,11 @@ order_judge() {
                 if (quote_at) print quote_at ": a blockquote line stands above `## What problem this solves`"
             }
             if (got != want) print "the `## ` headings are `" got "`, not `" want "`"
-            c = at["## The three commitments"]
+            c = at["## What it checks"]
             i = at["## Install"]
             if (!start) print "no line opens `**Start here: `"
             else if (!(start > c && start < i))
-                print start ": the Start here line does not stand below `## The three commitments` and above `## Install`"
+                print start ": the Start here line does not stand below `## What it checks` and above `## Install`"
             if (starts > 1) print starts " lines open `**Start here: `, and the page has one"
         }
     ' "$1"
@@ -7658,27 +7795,27 @@ same "  the section printer writes the page back when the order is the page's ow
 
 # The order of the page on 2026-12-23: the install section and the Status
 # section above the problem. The Start here line then stands below Install,
-# because it travels with the commitments.
-order_sections "$readme" '## Install|## Status|## What problem this solves|## The three commitments|## License' >"$scratch/order/old.md"
+# because it travels with the section it closes.
+order_sections "$readme" '## Install|## Status|## What problem this solves|## What it checks|## License' >"$scratch/order/old.md"
 order_above=' stands above `## What problem this solves`'
-order_start=': the Start here line does not stand below `## The three commitments` and above `## Install`'
+order_start=': the Start here line does not stand below `## What it checks` and above `## Install`'
 same "  the order of 2026-12-23 is red: each heading, the fence and the blockquote above the problem, the list and the Start here line" \
     "\`## Install\`$order_above
 \`## Status\`$order_above
 a fence$order_above
 a blockquote line$order_above
-the \`## \` headings are \`## Install|## Status|## What problem this solves|## The three commitments|## License\`, not \`$order_want\`
+the \`## \` headings are \`## Install|## Status|## What problem this solves|## What it checks|## License\`, not \`$order_want\`
 ${order_start#: }" \
     "$(order_judge "$scratch/order/old.md" | sed 's/^[0-9]*: //')"
 
 # Each plant below is one change to the page, and the judge names its line.
 order_problem=$(grep -n '^## What problem this solves$' "$readme" | cut -d: -f1)
 more_than "  the page has the problem heading that every plant below is placed against" 0 "${order_problem:-0}"
-order_sections "$readme" '## Status|## What problem this solves|## The three commitments|## Install|## License' >"$scratch/order/status-first.md"
+order_sections "$readme" '## Status|## What problem this solves|## What it checks|## Install|## License' >"$scratch/order/status-first.md"
 same "  the new order with Status moved above the problem is red" \
     "$order_problem: \`## Status\`$order_above
 $((order_problem + 2)): a blockquote line$order_above
-the \`## \` headings are \`## Status|## What problem this solves|## The three commitments|## Install|## License\`, not \`$order_want\`" \
+the \`## \` headings are \`## Status|## What problem this solves|## What it checks|## Install|## License\`, not \`$order_want\`" \
     "$(order_judge "$scratch/order/status-first.md")"
 awk '/^## What problem this solves$/ { print "```"; print "headwater check"; print "```"; print "" } { print }' "$readme" >"$scratch/order/fence.md"
 same "  a fence planted above the first heading is red" \
@@ -7696,13 +7833,13 @@ same "  a sixth heading is red" \
 order_start_at=$(grep -n '^\*\*Start here: ' "$readme" | cut -d: -f1)
 sed 's/^## Install$/## Obtaining a named version/' "$readme" >"$scratch/order/renamed.md"
 same "  the install heading under its name of 2026-12-23 is red" \
-    "the \`## \` headings are \`## What problem this solves|## The three commitments|## Obtaining a named version|## Status|## License\`, not \`$order_want\`
+    "the \`## \` headings are \`## What problem this solves|## What it checks|## Obtaining a named version|## Status|## License\`, not \`$order_want\`
 $order_start_at$order_start" \
     "$(order_judge "$scratch/order/renamed.md")"
 sed 's/^## What problem this solves$/## Why/' "$readme" >"$scratch/order/no-problem.md"
 same "  a page with no problem heading is red, and nothing is said to stand above it" \
     "no \`## What problem this solves\` heading, so nothing is known to stand below it
-the \`## \` headings are \`## Why|## The three commitments|## Install|## Status|## License\`, not \`$order_want\`" \
+the \`## \` headings are \`## Why|## What it checks|## Install|## Status|## License\`, not \`$order_want\`" \
     "$(order_judge "$scratch/order/no-problem.md")"
 
 # The Start here line, moved each way and removed. The copy without the line

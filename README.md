@@ -1,6 +1,6 @@
 ![Headwater. Documentation you can validate.](.github/assets/headwater-social-preview.png)
 
-**Check documentation on every commit, and AI agents get more tasks right.** Headwater is a command-line tool that checks your documentation as tests check code. It reports each missing field, broken link and unclassified file, with the repair. On held-out tasks in this repository, an AI agent with the documents and the engine passed 85% of sessions (56 of 66), against 20% (13 of 65) with neither. The check itself uses no language model.
+**Headwater is an open-source command-line tool that checks the Markdown documentation in a git repository.** Run it from a pre-commit hook or in CI, and a commit with an error fails. It checks Markdown links between files and the front matter (the short header at the top of a file), where a document states its status and what it replaces. It does not read prose for meaning, so a replaced document that nobody marked still passes. The check uses no language model. To start, [install it](#install) and run `headwater survey` at the top of your repository. It needs no setup, writes nothing and prints broken links.
 
 [![CI](https://github.com/headwater-ai/headwater/actions/workflows/ci.yml/badge.svg)](https://github.com/headwater-ai/headwater/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/headwater-ai/headwater)](https://github.com/headwater-ai/headwater/releases/latest) [![License](https://img.shields.io/github/license/headwater-ai/headwater)](LICENSE)
 
@@ -10,21 +10,21 @@
 
 ## What problem this solves
 
-Specs drift from code, rationale evaporates, standards multiply and contradict each other, and the AI assistants now reading that documentation as context inherit every one of those faults — silently, and at scale.
+Decision records (ADRs: files that say why a choice was made) and design documents tell a new hire or an AI coding agent why a system is as it is. That works only when the reader can tell which document is current. A style checker or a site generator does not tell them.
 
-The usual answers are a style guide (unenforced), a wiki (unstructured), or a static-site generator (renders whatever you feed it). None of them can answer *"is this corpus still true?"*, because none of them know what kind of document anything is.
+## What it checks
 
-Headwater's premise: **make the structure of the corpus a machine-readable contract**, then derive everything else from it — validation, navigation, templates, AI instruction context, publishing, and the evidence that the whole thing is working.
+You list the types of document you keep, the folder for each type and the fields it needs. That list is the **taxonomy**, and Headwater publishes a standard package that you can adapt. In each file of those folders that has front matter, the check reads:
 
-## The three commitments
+- Its status. If `supersedes` or `superseded_by` names another document, that document must name it back. A draft passes without this, and so does a `superseded` status that names no replacement.
+- The fields that its type of document requires.
+- Its Markdown links to files and headings, which must exist. It skips images, HTML links and block quotes.
 
-1. **Taxonomy is data.** What shelves exist, what document kinds live on them, what metadata they carry, what voice and lifecycle they obey, and how they may reference each other — all declared in one versioned schema. Two organizations with different documentation cultures run the same engine over different taxonomies. Customizing the taxonomy never means forking the tooling.
+A broken link in a file with no front matter does not fail the commit, so start with one folder.
 
-2. **The corpus is a graph.** Documents are typed nodes; front-matter references are typed edges. Every validation rule is a constraint on that graph, every query is a traversal of it, and every derived artifact (indexes, site navigation, AI rules, agent context) is a projection of it.
+`headwater generate` writes an index of your decision records, and `headwater generate --check` fails when it is outdated. With more setup, it writes a documentation site's navigation and rule files for an AI coding agent. On this repository, Headwater [helped an AI agent with some tasks and not with others](#status).
 
-3. **AI assistants are readers in their own right, and measured ones.** The corpus feeds agents at intent time, read time, write time, and review time — and the system probes whether that context actually changes agent behavior, rather than assuming it does.
-
-**Start here: [Your first governed corpus](https://headwater.tools/tutorial/)** ([source in this repository](docs/tutorials/your-first-governed-corpus.md)). Fourteen steps and about twenty minutes, from an empty directory to a passing check. CI runs every command on that page against the release it installs. The rest of the documentation is at <https://headwater.tools/>, and [`docs/spec/README.md`](docs/spec/README.md) indexes the specification.
+**Start here: [Check your first decision records in a git repository](https://headwater.tools/tutorial/)** ([source in this repository](docs/tutorials/your-first-governed-corpus.md)). Fourteen steps and about twenty minutes, from an empty directory to a passing check. CI runs every command on that page against the release it installs. More documentation is at <https://headwater.tools/>, and [`docs/spec/README.md`](docs/spec/README.md) indexes the specification.
 
 ## Install
 
@@ -89,9 +89,9 @@ The binary lands at `engine/target/release/headwater`, and `headwater --version`
 
 ## Status
 
-> **The engine runs, and what it adds for an AI agent has been measured.** This repository types its own corpus, checks it on every commit, and scaffolds, explains, routes, generates and exports it.
+> **The engine runs, and what it adds for an AI agent has been measured.** This repository checks its own documentation with the engine, the `headwater` program, on every commit.
 >
-> On tasks that were held out until the measurement, an AI agent passed 56 of 66 sessions with the documents and the engine, against 13 of 65 with neither. The gain is uneven across the eleven kinds of task that were measured. Compared with the documents alone, what `headwater init` installs helped on two kinds, both of them changes to code. It hurt on one, the replacement or retirement of a document. On seven it made no difference that the measurement could detect. The last kind cannot be done with the documents alone, so it has no comparison. Every session ran one model on this one repository, so the result says nothing yet about another model or another corpus. [The evaluation](docs/evaluations/what-the-additive-campaign-measured-for-the-eleven-actions-headwater-supports.md) gives each figure and how it was measured.
+> On tasks that were held out until the measurement, an AI agent passed 56 of 66 sessions with the documents and the engine, against 13 of 65 with neither. The gain is uneven across the eleven kinds of task that were measured. Compared with the documents alone, what `headwater init`, the setup command, installed at the time helped on two kinds, both of them changes to code. It hurt on one, the replacement or retirement of a document. On seven it made no difference that the measurement could detect. The last kind cannot be done with the documents alone, so it has no comparison. Every session ran one model on this one repository, so the result says nothing yet about another model or another repository. [The evaluation](docs/evaluations/what-the-additive-campaign-measured-for-the-eleven-actions-headwater-supports.md) gives each figure and how it was measured.
 >
 > The work still open is on [the milestones page](https://github.com/headwater-ai/headwater/milestones).
 
