@@ -181,6 +181,15 @@ An absent `to` and `to: []` are two different statements. A reader that made the
 
 **A facet that a kind starts to require has no subject either, and this absence sits inside a dimension that has one.** A `facet_value` step moves an old value to a new one. A facet that no document carried has no old value, so no step of this vocabulary reaches the break. The engine still measures it. `instance_validity` reports every document that stopped validating, and `headwater taxonomy diff` names them. What an adopter does with that list is what [first contact](#first-contact-adoption-is-a-migration-from-no-taxonomy) already defines. `headwater infer --owner <name> --write` records the pair set as adoption debt, and `headwater check` then reports each pair as `migration-pending`. An author supplies the value under an open task, which is the same shape as a re-statement step. The vocabulary holds no fourth subject for this class, and that is a ruling rather than an omission. Such a step names no old value, so it carries no target, and the engine reads a step with no target as a re-statement. `headwater taxonomy migrate --apply` writes only a mechanical step, so a fourth subject buys one sentence a publisher types and no run applies. Two measurements reopen the ruling. The first was a migration payload of any subject, written against a real upgrade. headwater/standard 5.0.0 ships the first one, `migrations/4-to-5.yml`, and its one step is an `overlay_address` step, so that upgrade needed no fourth subject ([HW-DR-0117](../decisions/0117-the-specification-series-names-a-part-by-its-slug-and-carries-no-sequence.md)). The second is another class of break that reaches no subject, because one such class is an absence and two are a gap ([#543](https://github.com/headwater-ai/headwater/issues/543)).
 
+**A default that a new major version turns on has no subject, so `headwater/standard` 6.0.0 ships no payload from 5.x.** That version reads the style of prose and writes agent rule files by default ([HW-DR-0203](../decisions/0203-the-standard-package-reads-the-style-of-prose-and-writes-agent-rule-files-by-default-and-an-overlay-turns-each-one-off.md)). No address moved and no value moved, so there is no step to write. `headwater taxonomy diff` names `instance_validity`, `consequence` and `projection` as broken, and says that the artifact ships no payload for the upgrade. `headwater taxonomy migrate` exits 1. An adopter on 5.x upgrades in these steps:
+
+1. Edit `version` and `digest` in `.headwater/taxonomy.yml`.
+2. Run `headwater taxonomy vendor <dir>`, `headwater taxonomy resolve` and `headwater generate`.
+3. Run `headwater check --fix` until it writes nothing more. One run writes one correction for each sentence.
+4. Run `headwater infer --owner <name> --write`, which records the errors that remain as adoption debt. Or add `remove: [kinds.governed_document.language]` to the overlay and resolve again. The overlay takes that line only after step 2, because 5.x has no such binding to remove.
+
+The payload from 4.x keeps its one step, and it moves to the version that ships. 6.0.0 carries it as `migrations/4-to-6.yml`.
+
 **The third subject names a path and not a value.** The `from` of an `overlay_address` step is an address, and so is every entry of its `to`. Both are read by the one path production this engine has ([the taxonomy model](taxonomy-model.md#the--reference-sublanguage)). A step covers each operation of the adopter's overlay whose own address it is a prefix of. The prefix is over segments and never over text, so a step over `kinds.play` covers `kinds.play.purpose` and misses `kinds.playbook`. `headwater taxonomy migrate --apply` rewrites the address of each entry it covers, and no byte beside it.
 
 **The overlay it writes is the adopter's own, and never a bundle.** A bundle is package content, and [`headwater taxonomy vendor`](#waivers) replaces a vendored package directory whole. An address rewritten inside a bundle is lost at the next upgrade, and the publisher of the bundle is who moves it. A bundle whose address stopped reaching a declaration reaches the consumer through the `addressability` dimension instead. An `add` over a path the new base no longer declares does not fail to address anything, and [the taxonomy model](taxonomy-model.md#customization-by-composition) states what it does instead.
@@ -355,12 +364,12 @@ assembly: starter
 package: headwater/starter
 version: 0.1.0
 from:
-  package: headwater/standard@5.14.0
+  package: headwater/standard@6.0.0
   bundles: [design-spec, evidence-and-obligation, decision-record]
 ```
 
 ```text
-headwater/standard@5.14.0
+headwater/standard@6.0.0
 |-- base taxonomy
 |-- bundle: design-spec ---------------\
 |-- bundle: evidence-and-obligation ----+--> assembly: starter

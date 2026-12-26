@@ -38,3 +38,8 @@ add:
     homogeneous: false
     discriminator: doc_type
     kinds: [design_spec]
+
+# From 6.0.0 the base reads the style of prose by default (HW-DR-0203). The
+# recorded figures of this fixture are about structure, and n8n wrote its pages
+# for other rules, so the default is off here.
+remove: [kinds.governed_document.language]

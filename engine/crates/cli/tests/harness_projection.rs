@@ -14,8 +14,8 @@
 //! Each claim is about a sequence of commands: which files `generate` writes
 //! after a resolve, what `check --strict` makes of a selection that moved with
 //! no resolve, and what `taxonomy diff` counts. The scratch package is the
-//! vendored `headwater/standard` with three more entries, because no published
-//! package states the member yet.
+//! vendored `headwater/standard` with its own `agent_rules` entries replaced by
+//! the ones of the case. `default_agent_rules.rs` holds the entries that ship.
 
 use crate::declared_namespace::{Corpus, DECLARATION, LOCK, OVERLAY, STANDARD};
 
@@ -45,14 +45,23 @@ fn governed(label: &str, entries: &[&str], overlay: Option<&str>) -> Corpus {
     corpus
 }
 
-/// Put `entries` at the end of the projections of the vendored package.
+/// Put `entries` in place of the `agent_rules` of the vendored package, after
+/// its other projections.
 fn package(corpus: &Corpus, entries: &[&str]) {
     let path = format!("{STANDARD}/taxonomy.yml");
     let text = corpus.read(&path);
     let (before, after) = text
         .split_once("\nprojections:\n")
         .expect("the package declares projections");
-    let (own, rest) = after.split_once("\n\n").expect("the block ends");
+    let (block, rest) = after.split_once("\n\n").expect("the block ends");
+    let shipped = |line: &&str| line.contains("kind: agent_rules");
+    assert_eq!(
+        block.lines().filter(shipped).count(),
+        3,
+        "the package ships one entry for each tool"
+    );
+    let own: Vec<&str> = block.lines().filter(|line| !shipped(line)).collect();
+    let own = own.join("\n");
     let more: String = entries
         .iter()
         .map(|entry| format!("\n  - {entry}"))
@@ -387,7 +396,7 @@ fn a_migrate_resolves_the_new_version_for_the_selection_of_the_repository() {
     let to = artifact.to_str().expect("the path is UTF-8");
     publisher.passes(&["taxonomy", "publish", "--out", to]);
 
-    // The shipped payload covers a step from 4 to 5, so the adopter takes the
+    // The shipped payload covers a step from 4 to 6, so the adopter takes the
     // same content at 4.9.9.
     let adopter = governed("migrate-from", &[], None);
     let version = adopter

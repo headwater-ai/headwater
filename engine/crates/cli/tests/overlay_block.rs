@@ -575,6 +575,10 @@ fn a_verb_that_edits_the_declaration_keeps_the_bytes_of_the_block() {
         corpus.passes(&["init", "--harness", "--for", "codex"]);
         let after = corpus.read(DECLARATION);
         assert!(after.starts_with(&pinned) && after != pinned, "{after}");
+        // The package has a projection for each tool (HW-DR-0203), so the line
+        // that `init` added is the one difference from the lock.
+        assert_eq!(stale(&corpus).len(), 1, "{label}: {:?}", stale(&corpus));
+        corpus.passes(&["taxonomy", "resolve"]);
         assert!(stale(&corpus).is_empty(), "{label}: {:?}", stale(&corpus));
     }
 }

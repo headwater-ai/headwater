@@ -42,12 +42,42 @@ Say that plainly, because the alternative is worse. The obligation record `HW-OB
 
 The two forms differ in who owns the upgrade and in nothing else the engine reads. Neither one forks you from the base, because a bundle is an overlay and customization is always by overlay.
 
+## What is on from the first run
+
+**The style of your prose.** From version 6.0.0, the base binds its `default` language regime on `governed_document`. Every kind that inherits from that one takes the binding, and so does a kind that you declare with `is_a: governed_document`. A kind with no `is_a` inherits nothing, so write `language: default` on it if you want it read.
+
+| `headwater check` reports | severity | the overlay that turns this one off, under `add:` |
+|---|---|---|
+| a sentence past 25 words | warning | `regimes.language.default.exempt: [sentence_length]` |
+| a semicolon in running prose | warning | `regimes.language.default.exempt: [semicolon]` |
+| a contraction | error | `regimes.language.default.exempt: [contraction]` |
+| a British spelling | error | `regimes.language.default.exempt: [spelling]` |
+| one of 39 retired terms: 11 filler words such as "simply", and 28 wordy phrases such as "prior to" | error for the 14 phrases whose shorter form always means the same, and warning for the rest | no `exempt` name. See below |
+
+An error fails `headwater check --strict`, and `headwater check --fix` writes the correction where it needs no judgment. A new document from `headwater new` gives none of these findings. An existing tree of documents gives many.
+
+To turn all of it off, put this in your overlay:
+
+```yaml
+remove: [kinds.governed_document.language]
+```
+
+To turn it off for one kind, bind that kind to a regime that checks nothing. This example does it for the decision kind:
+
+```yaml
+add:
+  regimes.language.unchecked: {tag: en-US, controlled: none}
+  kinds.decision.language: unchecked
+```
+
+To turn the retired terms off and keep the four checks, write `remove: [regimes.language.default.retired_terms]`. To turn one term off, copy its whole entry from the package into `remove_from:` at `regimes.language.default.retired_terms`. Run `headwater taxonomy resolve` after each change.
+
+**A rule file for your AI agent.** The base writes one small file for each document that governs code, in the form that your agent tool reads. The file points at the document. Nobody measured its effect on an agent. A corpus where no document has a `governs` edge gets no file. [The contract of `headwater generate`](https://github.com/headwater-ai/headwater/blob/main/docs/interfaces/headwater-generate.md#agent-rules-by-default) gives the overlay that turns it off.
+
 ## What this kit does not decide for you
 
 **Your identifier namespace.** No package can hold it. A package that named one would give the same namespace to every corpus that adopts it, and a stand-in such as `repo` names nobody. It is the one value the first-run interview asks for and no bundle supplies.
 
-**Your writing profile.** The base declares `en-US` with `controlled: none`, which turns the controlled-language rules off. This recipe changes that value nowhere, so a corpus that takes the kit gets the same setting. The repository that publishes the kit runs a house profile over its own prose, and it does that in its own overlay. If you want a controlled language, declare one the same way: add a regime under `regimes.language.<name>`, then tell it which prose to read. A regime has two routes to prose. The first route is a kind: add one `kinds.<kind>.language` line for each kind whose prose the regime should cover. The second route is `outside_root`: a list of path patterns on the regime, at `regimes.language.<name>.outside_root`. Each pattern resolves against the repository root, not the corpus root. Use it for front-door prose that sits outside the corpus root and that no kind can reach, for example your root `README.md`. A pattern that matches a path inside the corpus root is refused, because placement gives that path a kind. A path on this list is not a document, so it needs no front matter. Only three rules read it: controlled language, retired terms and source form. A regime that no kind binds and that lists no path is read by nothing, and no fallback to a regime named `default` exists. [The taxonomy model](https://github.com/headwater-ai/headwater/blob/main/docs/spec/taxonomy-model.md) of that repository names this page as the carrier of that promise, because no package can know which of your kinds and paths you want covered.
-
-**Whether the shipped word lists read your prose.** The `default` language regime of the base lists 39 retired terms: 11 filler words such as "simply", and 28 wordy phrases such as "prior to". No kind binds that regime, so the lists report nothing until you say which kind they read. One line in your overlay turns them on for the decision kind: `kinds.decision.language: default`, under `add:`. Write one such line for each kind. A phrase whose shorter form always means the same is an error, and `headwater check --fix` writes the shorter form. Every other term is a warning, and its reason says when the shorter form is wrong. To turn one term off, copy its whole entry from the package into `remove_from:` at `regimes.language.default.retired_terms`.
+**Your own writing rules.** The kit reads your prose against one short set of rules, which [the section above](#what-is-on-from-the-first-run) gives. A regime of your own replaces that set. Add it under `regimes.language.<name>`, then tell it which prose to read. A regime has two routes to prose. The first route is a kind: add one `kinds.<kind>.language: <name>` line for each kind that the regime covers. A kind answers to one regime, so the rules of the base no longer read a kind that names yours. The second route is `outside_root`: a list of path patterns on the regime, at `regimes.language.<name>.outside_root`. Each pattern resolves against the repository root, not the corpus root. Use it for front-door prose that sits outside the corpus root and that no kind can reach, for example your root `README.md`. A pattern that matches a path inside the corpus root is refused, because placement gives that path a kind. A path on this list is not a document, so it needs no front matter. Only three rules read it: controlled language, retired terms and source form. A regime that no kind binds and that lists no path is read by nothing.
 
 **What your documents are actually about.** Every bundle here models a tradition of writing, and none of them models your subject. The parts that carry your organization's own vocabulary belong in your overlay, and a day-thirty measurement of what you actually wrote is worth more than a day-one guess.

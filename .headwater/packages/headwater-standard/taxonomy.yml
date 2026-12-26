@@ -183,6 +183,38 @@ taxonomy: headwater/standard
 # corpus that binds one gets the findings. `headwater check --fix` writes the
 # 14 replacements, and `remove_from` in the overlay turns a term off.
 #
+# 6.0.0 turns two defaults on (HW-DR-0203). It follows 5.13.1 for an adopter:
+# 5.14.0 states a floor that is too low for `not_after`, so it was never
+# published.
+#
+# 1. The style of prose is read (#2794). `kinds.governed_document` binds the
+#    `default` language regime, every kind under it inherits the binding, and
+#    the regime states `controlled: ste-house`. So `headwater check` reports a
+#    sentence past 25 words, a semicolon, a contraction, a British spelling and
+#    the 39 retired terms. A contraction, a British spelling and 14 of the
+#    terms are errors, so text that passed `check --strict` can fail. A kind
+#    that binds its own regime keeps it. A kind with no `is_a` inherits none.
+# 2. Agent rule files are written (#2791). Three `agent_rules` projections
+#    write one pointer for each document that governs code, in the form of the
+#    tool that the `harness:` line selects.
+#
+# Both can make a command fail that passed, so it is a major. The `harness`
+# member needs engine 0.20.0, and `requires_engine` says so.
+#
+# Migration: no payload ships from 5.x, because no address and no value of an
+# adopter moves. The steps are these.
+#   a. Edit `version` and `digest` in `.headwater/taxonomy.yml`.
+#   b. Run `headwater taxonomy vendor <dir>`, `headwater taxonomy resolve` and
+#      `headwater generate`.
+#   c. Run `headwater check --fix`, which writes each correction that needs no
+#      judgment.
+#   d. For the text that still fails, run `headwater infer --owner <name>
+#      --write`, which records each finding as pending work. Or put
+#      `remove: [kinds.governed_document.language]` in the overlay, which turns
+#      the style checks off. The overlay takes that line only after step b,
+#      because 5.x has no such binding to remove.
+# `remove_from.projections` with the three entries turns the rule files off.
+#
 # 5.13.1 changes no declaration in this file. `package.yml` beside it raises
 # `requires_engine` from `>=0.16.0 <2` to `>=0.19.0 <2`, because an engine
 # from 0.16.0 to 0.18.0 installs 5.13.0 without refusal, reports nothing for
@@ -729,7 +761,7 @@ taxonomy: headwater/standard
 # each carries a recipe rather than a bare instruction. One package version
 # covers every content file it publishes, this one included, so the number
 # here moves with a change to either.
-version: 5.14.0
+version: 6.0.0
 
 purposes:
   rationale:
@@ -871,15 +903,18 @@ regimes:
   voice:
     declarative: {forbid: [future_intent, change_narration, phased_rollout, agent_passive]}
   language:
-    # No kind of this package binds this regime, so its terms report nothing
-    # until an overlay binds a kind to it: `add: {kinds.decision.language:
-    # default}` (HW-DR-0056, HW-DR-0196). A term names a `replacement` only
+    # `kinds.governed_document` binds this regime, so it reads the prose of
+    # every kind that inherits from that one and names no regime of its own
+    # (HW-DR-0203). `remove: [kinds.governed_document.language]` in an overlay
+    # turns all of it off, and `exempt` on this regime turns off one check
+    # (HW-DR-0201). It states no `profile`, because the engine reads
+    # `controlled` alone (HW-DR-0084). A term names a `replacement` only
     # where the substitution keeps the meaning of the sentence, because that
     # makes it an error that `--fix` writes. The other reasons say when the
     # shorter form is wrong.
     default:
       tag: en-US
-      controlled: none
+      controlled: ste-house
       retired_terms:
         - term: simply
           reason: it adds nothing to the sentence
@@ -982,6 +1017,7 @@ kinds:
   governed_document:
     abstract: true
     facets: {require: [status, status_since, last_verified, summary]}
+    language: default
   decision:
     is_a: governed_document
     purpose: rationale
@@ -1118,6 +1154,13 @@ core:
 
 projections:
   - {kind: shelf_index, for: [decisions, specifications], output: "{shelf}/README.md"}
+  # One rule file for each document that governs code, in the form of the tool
+  # that the `harness:` line of `.headwater/taxonomy.yml` selects (HW-DR-0202,
+  # HW-DR-0203). Each entry is one line, because an adopter copies it whole
+  # under `remove_from.projections` to turn it off.
+  - {kind: agent_rules, harness: [claude-code, unselected], budget: {per_file: 2048, aggregate: 196608}, output: ".claude/rules/{id}.md"}
+  - {kind: agent_rules, harness: [copilot-cli], budget: {per_file: 2048, aggregate: 196608}, output: ".github/instructions/{id}.instructions.md"}
+  - {kind: agent_rules, harness: [codex], budget: {per_file: 8192, aggregate: 196608}, output: "{dir}/AGENTS.md"}
 
 # The assurance model (docs/spec/assurance-model.md, Obligations are data) rules that every finding names the obligation it
 # serves, and the check layer (docs/spec/check-layer.md) makes that a required method on a check. An obligation is

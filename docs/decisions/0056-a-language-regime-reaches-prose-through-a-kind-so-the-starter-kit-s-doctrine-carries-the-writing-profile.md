@@ -56,3 +56,7 @@ The form that would turn the profile on is a full regime declaration plus one `l
 ## Amendment (2026-09-26)
 
 [HW-DR-0084](0084-a-language-rule-reaches-front-door-prose-outside-the-corpus-root-and-no-other-rule-does.md) adds a second route. A regime reaches prose inside the corpus root through a kind, as this record states. A regime also reaches a path outside the root that it lists under `outside_root`. The decision of this record stands: the doctrine page of the starter kit carries the writing profile, and no package does.
+
+## Amendment (2026-12-27)
+
+[HW-DR-0203](0203-the-standard-package-reads-the-style-of-prose-and-writes-agent-rule-files-by-default-and-an-overlay-turns-each-one-off.md) reverses the decision of this record. From version 6.0.0, `headwater/standard` binds its `default` regime on `governed_document` and sets `controlled: ste-house`, so the package carries a writing profile. The owner ruled that on 2026-12-26. Two parts of this record stand. A regime still reaches prose inside the corpus root only through a kind, and the engine still has no fallback. `headwater init` still writes no language declaration. The doctrine page of the starter kit now says what is on, and how an adopter turns it off or replaces it.

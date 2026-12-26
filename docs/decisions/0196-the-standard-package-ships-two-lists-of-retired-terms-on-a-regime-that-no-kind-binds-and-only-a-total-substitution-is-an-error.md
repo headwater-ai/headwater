@@ -95,3 +95,7 @@ Three facts shape the change:
 **These terms are not the constructions of [HW-OBL-0138](../obligations/0138-the-rest-of-the-editorial-pass-with-cli-src-main-rs-at-the-head-of-the-distribution.md).** That record keeps the counts of machine-written habits out of `retired_terms`. The 39 terms come from the trial and the ruling on #2633, and from none of those counts.
 
 **A replacement in the list still has a rare second reading.** "Assign a prior to each parameter" writes `prior to` where "prior" is a noun. A directive on the block is the exit for one sentence, and `remove_from` is the exit for a corpus of statistics. A phrase moves to a warning when an adopter shows that its second reading is ordinary.
+
+## Amendment (2026-12-27)
+
+[HW-DR-0203](0203-the-standard-package-reads-the-style-of-prose-and-writes-agent-rule-files-by-default-and-an-overlay-turns-each-one-off.md) turns the list on by default. From version 6.0.0, `governed_document` binds the `default` regime, so the 39 terms read every kind that inherits from it and names no other regime. The title and the decision of this record say that no kind binds the regime, and that is true of 5.14.0 alone. The rule for which entry names a `replacement` stands, and so do the 39 entries and `not_after`. Two consequences move. A new entry on this regime is now a major version. And the floor rises in 6.0.0 and not in a release commit, so 5.14.0 gets no tag at all.

@@ -1,9 +1,9 @@
 ---
 id: HW-OBL-0166
-status: current
-status_since: 2026-09-06
-summary: "The taxonomy model tells an adopter that a corpus declares one default language regime. The engine resolves a regime through a kind and implements no fallback, so the first half of that sentence describes nothing."
-last_verified: 2026-09-06
+status: discharged
+status_since: 2026-12-27
+summary: "Discharged by HW-DR-0203: the standard package binds its `default` language regime on `governed_document`, so a corpus has a default. The engine gained no fallback."
+last_verified: 2026-12-27
 title: "The taxonomy model states a corpus-wide default language regime that no rule of this engine reads"
 waiting_on: ruling
 provenance:
@@ -45,3 +45,9 @@ Neither is derivable from the measurement, and the second forecloses the first i
 **A decision record that takes one of the two futures.** That is the whole discharge, and the work that follows it is small in either direction. The first costs a change to one function, a major version and a migration payload. The second costs one sentence of [the taxonomy model](../spec/taxonomy-model.md) and one comment beside the declaration in the base package.
 
 **Nothing discharges this by making the sentence vaguer.** A sentence that names no mechanism leaves an adopter with the same question, and it removes the evidence that the question was asked.
+
+## What discharged it (2026-12-27)
+
+[HW-DR-0203](../decisions/0203-the-standard-package-reads-the-style-of-prose-and-writes-agent-rule-files-by-default-and-an-overlay-turns-each-one-off.md) takes the first of the two futures, through the package and not through the engine. `headwater/standard` 6.0.0 binds the `default` regime on `governed_document`, and [the taxonomy model](../spec/taxonomy-model.md#language-is-declared-not-assumed) names that mechanism. `Shape::language_of` did not change, so a kind with no ancestor that binds a regime still has none.
+
+The version is a major, as this record expected. It ships no migration payload from 5.x, which this record did expect. A payload moves an address or a value, and this change moves neither.

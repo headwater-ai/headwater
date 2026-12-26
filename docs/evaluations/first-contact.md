@@ -70,7 +70,7 @@ Three further rulings bear on the on-ramp.
 - [The assurance model](../spec/assurance-model.md#no-silent-passes-every-document-is-accounted-for) states three coverage obligations. Every file under the corpus root is classified or reported as unclassifiable, and every classified document is routed to at least one check. Every run reports what it saw, classified, checked and skipped, with reasons. A document that is not checked is a finding, never an omission.
 - [The engine architecture](../spec/engine-architecture.md#cli) already carries `headwater check --changed-only`, and it exists for the 200 ms commit-hook budget. It is a performance scope.
 - [The engine architecture](../spec/engine-architecture.md#cli) also states the posture in one sentence: the CLI is advisory by default. A tool that blocks on first contact is removed, and a removed tool catches nothing.
-- Q3 already applied the same instinct to content. The base package declares `controlled: none`. A controlled-language profile turned on by the *base* meets an adopted corpus of two hundred documents with a wall of findings on the first run.
+- Q3 already applied the same instinct to content. The base package declares `controlled: none`. A controlled-language profile turned on by the *base* meets an adopted corpus of two hundred documents with a wall of findings on the first run. (Note of 2026-12-27: headwater/standard 6.0.0 turns the profile on, and one overlay line turns it off. [HW-DR-0203](../decisions/0203-the-standard-package-reads-the-style-of-prose-and-writes-agent-rule-files-by-default-and-an-overlay-turns-each-one-off.md) is the ruling.)
 
 ### For Q16: Q14 handed this entry a definition, not only a task
 

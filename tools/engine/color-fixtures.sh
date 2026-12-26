@@ -318,21 +318,21 @@ fi
 # `taxonomy migrate` and the payload branch of `taxonomy diff` need an artifact
 # at a later major version that ships a payload covering the lock's version.
 # The candidate is this repository's own source with both version fields moved
-# to 6.0.0, `contents.bundles` pointed back at the library inside this tree
+# to 7.0.0, `contents.bundles` pointed back at the library inside this tree
 # (publishing refuses a bundle library outside the tree it reads), and one
-# payload of one step in place of the `4-to-5.yml` the source ships, which
-# answers to 5.x and not to the candidate (HW-DR-0117). The step names a kind no document carries, so it is a
+# payload of one step in place of the `4-to-6.yml` the source ships, which
+# answers to 6.x and not to the candidate (HW-DR-0117). The step names a kind no document carries, so it is a
 # no-op here and `migrate` without `--apply` reports it and writes nothing.
 # The payload has to have a step, because `publish` refuses an empty one.
 payload_source="$scratch/payload-source"
 cp -R taxonomy-source/headwater-standard "$payload_source"
 rm -rf "$payload_source/migrations"
-sed -i -e '/^  migrations: migrations\/$/d' -e 's/^version: .*/version: 6.0.0/' \
+sed -i -e '/^  migrations: migrations\/$/d' -e 's/^version: .*/version: 7.0.0/' \
     -e "s|^  bundles: ../../docs/taxonomies\$|  bundles: $root/docs/taxonomies\\
   migrations: migrations|" "$payload_source/package.yml"
-sed -i -e 's/^version: .*/version: 6.0.0/' "$payload_source/taxonomy.yml"
+sed -i -e 's/^version: .*/version: 7.0.0/' "$payload_source/taxonomy.yml"
 mkdir "$payload_source/migrations"
-printf '%s\n' 'migration:' '  format: 1' '  from: ">=5 <6"' '  to: ">=6 <7"' '' 'steps:' \
+printf '%s\n' 'migration:' '  format: 1' '  from: ">=6 <7"' '  to: ">=7 <8"' '' 'steps:' \
     '  - subject: kind' '    from: a_kind_no_document_carries' '    to: [decision]' \
     '    because: >-' '      A color fixture needs a payload with one step in it.' \
     >"$payload_source/migrations/5-to-6.yml"

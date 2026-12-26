@@ -212,6 +212,8 @@ They are two artifacts over one mechanism. `headwater/starter` is the base, a bu
 
 This also settles a smaller inconsistency. [The taxonomy model](../spec/taxonomy-model.md) states that the doctrine starter kit declares `en-US` with the STE house profile. A controlled-language profile that the *base* turns on meets an adopted corpus of two hundred documents with a wall of findings on the first run. That is the outcome Q3 exists to avoid. This walkthrough stated on 2026-08-10 that the declaration belongs to the starter kit, which is where [the taxonomy model](../spec/taxonomy-model.md) put it. It also stated that the base declares `controlled: none`. [HW-DR-0056](../decisions/0056-a-language-regime-reaches-prose-through-a-kind-so-the-starter-kit-s-doctrine-carries-the-writing-profile.md) settles the first half against that reading. No package carries the declaration, because a regime reaches prose only through the kinds that bind it. The carrier is the doctrine page of the kit. The base half stands. The two artifacts were never in conflict. The names were.
 
+**Note of 2026-12-27.** headwater/standard 6.0.0 reverses the base half. The base turns the controlled profile on for every kind under `governed_document`, on the owner's ruling of 2026-12-26 ([HW-DR-0203](../decisions/0203-the-standard-package-reads-the-style-of-prose-and-writes-agent-rule-files-by-default-and-an-overlay-turns-each-one-off.md)).
+
 ## Five first runs
 
 Each run asks the same two questions. How many lines does the adopter author before the first check, and how many lines does the adopter delete? The counts come from the drafted package above and are honest estimates of authored YAML, not measurements from a running tool.

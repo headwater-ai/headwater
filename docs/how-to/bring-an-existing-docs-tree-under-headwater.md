@@ -176,6 +176,21 @@ Also exclude each entry that is not a document and that the engine cannot read. 
 
 The census still counts each excluded file, and it prints each pattern once with its reason and its count. `headwater check --verbose` also prints a row for each excluded file, with its pattern. An exclusion changes what a row says, and never whether there is a row.
 
+#### Decide what the style checks do to old text
+
+From version 6.0.0, the standard package reads the style of your prose. An existing tree meets these checks on its first run. A contraction, a British spelling and 14 wordy phrases are errors. A long sentence and a semicolon are warnings. On a tree of 45 decision records that another team wrote, the checks gave 66 errors and 115 warnings.
+
+Run `headwater check --fix` first. It writes each correction that needs no judgment, one for each sentence in a run, so run it again until it writes nothing. Then use one of these two:
+
+- Keep the checks. [The next step](#record-the-rest-as-adoption-debt) records the errors that remain as debt, so a strict run fails on new text alone.
+- Turn the checks off. Put this line at the top level of `.headwater/overlay.yml`, and then run `headwater taxonomy resolve`:
+
+```yaml
+remove: [kinds.governed_document.language]
+```
+
+[The taxonomy model](../spec/taxonomy-model.md#language-is-declared-not-assumed) shows how to turn off one check or one kind.
+
 #### Record the rest as adoption debt
 
 A tree that has run for years has more findings than one change can fix. Run `headwater check --fix` before you record them. `infer --write` records a missing claim as debt, and `--fix` then writes no claim for that page. If `headwater check` reports links that work on your site, do [Declare how your site reads links](#declare-how-your-site-reads-links) first. If you do not, the run records those links as debt.
