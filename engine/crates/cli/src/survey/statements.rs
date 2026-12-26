@@ -96,7 +96,19 @@ const AFTER: [&str; 7] = [
 
 /// The words that say a file was replaced, wherever they stand and whatever is
 /// joined to them.
-const WAS_REPLACED: [&str; 4] = ["superseded", "replaced", "obsoleted", "replacement"];
+///
+/// `superceded` is a common misspelling, and `obsolete` also holds `obsoleted`.
+/// A word such as `deprecated` says less than that another file replaced this
+/// one, and a doubt ends in silence (#2779).
+const WAS_REPLACED: [&str; 7] = [
+    "superseded",
+    "superceded",
+    "replaced",
+    "replacement",
+    "obsolete",
+    "deprecated",
+    "succeeded by",
+];
 
 /// Read the page. `leads_to` gives the tracked path a link stands on, and
 /// `record` says whether a number can name another record.

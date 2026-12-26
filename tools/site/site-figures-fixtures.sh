@@ -33,14 +33,26 @@
 #        from the table in `runner_glibc` below. A runner the table does not
 #        know is a finding, never a pass.
 #
+# It also holds the survey output that `site/index.html` quotes (#2779). The
+# block of the class `quotes-survey` must be, line for line, what
+# `headwater survey` prints over `tools/site/fixtures/survey-sample/`, and each
+# bold name in the annotations beside it must be the start of a line of that
+# output. The sample is the ten files that #2768 lists. That directory holds
+# nothing else, because the page and the output count the files, and this
+# header is where the sample is explained.
+#
+# The engine here is the one of this checkout, and a visitor installs the last
+# release. So a change to what survey prints changes the page in the same pull
+# request, and until the next release the page shows the newer words.
+#
 # The review record under `docs/reviews/` names this file for each of them,
 # and names what holds every other figure on the nine pages.
 #
 # Run it from anywhere:
 #     sh tools/site/site-figures-fixtures.sh
 #
-# It needs no browser. The cases of the tutorial's fixed date need a built
-# engine of either profile, and the rest need none. It writes only under
+# It needs no browser. The cases of the tutorial's fixed date and of the
+# survey output need a built engine of either profile, and the rest need none. It writes only under
 # `mktemp -d`.
 
 set -u
@@ -182,6 +194,121 @@ audit() {
             echo "site/install/index.html states glibc $glibc, and the gnu archive is built on $runner, which has glibc $has"
         fi
     fi
+}
+
+# quoted PAGE SAMPLE ENGINE — prints one finding for each way in which the
+# survey output that PAGE quotes differs from what ENGINE prints over SAMPLE,
+# and one when there is nothing to compare. Prints nothing when they agree.
+#
+# The sample is copied out of this repository before the run. Below
+# `tools/site/fixtures/` the engine sees a `fixtures` directory in each path
+# and sets the files aside, so it gives another output there. The survey reads
+# the files that git tracks, so the copy is a repository with every file added.
+# A caller such as a hook can export the three variables, and git would then
+# read the caller's repository. The survey also asks git which missing files are
+# ignored, so the copy reads no ignore file of the user.
+quoted() {
+    if [ ! -d "$2" ]; then
+        echo "the sample repository $2 is not there"
+        return
+    fi
+    work=$(mktemp -d "$scratch/survey.XXXXXX") || {
+        echo "no scratch directory for the sample"
+        return
+    }
+    mkdir "$work/sample"
+    cp -R "$2/." "$work/sample/"
+    (
+        unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+        cd "$work/sample" && git init -q . &&
+            git config core.excludesFile /dev/null && git add -A &&
+            "$3" survey > "$work/out" 2> "$work/err"
+    ) 2> "$work/shell"
+    status=$?
+    if [ "$status" -ne 0 ]; then
+        echo "headwater survey over the sample exited $status: $(cat "$work/shell" "$work/err" 2>/dev/null)"
+        return
+    fi
+    python3 - "$1" "$work/sample" "$work/out" <<'PY'
+import difflib
+import html
+import pathlib
+import re
+import sys
+
+page, sample, out = map(pathlib.Path, sys.argv[1:])
+
+
+def shown(markup):
+    return html.unescape(re.sub(r"<[^>]+>", "", markup))
+
+
+def of_class(tag, name, text):
+    found = re.findall(r"<%s\b([^>]*)>(.*?)</%s>" % (tag, tag), text, re.S)
+    return [
+        body
+        for attributes, body in found
+        if name in " ".join(re.findall(r'class="([^"]*)"', attributes)).split()
+    ]
+
+
+# The page says that the sample is ten Markdown files and that none has a
+# header. An eleventh file, a note included, is not part of the sample.
+files = [p for p in sorted(sample.rglob("*"))
+         if p.is_file() and ".git" not in p.relative_to(sample).parts]
+markdown = [p for p in files if p.suffix == ".md"]
+if len(files) != 10 or len(markdown) != 10:
+    print("the sample holds %d files, %d of them Markdown, and it must hold ten "
+          "Markdown files and nothing else" % (len(files), len(markdown)))
+for p in markdown:
+    if p.read_text().startswith("---"):
+        print("%s has front matter, and the page says that no file has a header"
+              % p.relative_to(sample))
+
+# What a comment holds is not on the page.
+text = re.sub(r"<!--.*?-->", "", page.read_text(), flags=re.S)
+printed = out.read_bytes().decode()
+
+blocks = of_class("pre", "quotes-survey", text)
+if len(blocks) != 1:
+    print("the page has %d blocks of the class quotes-survey, and it must have one"
+          % len(blocks))
+for block in blocks:
+    if not shown(block).strip():
+        print("the survey block of the page is empty")
+        continue
+    quote = shown(block).split("\n")
+    # The page shows the command above what it prints.
+    real = ["$ headwater survey"] + printed.removesuffix("\n").split("\n")
+    if quote != real:
+        print("the page does not quote what headwater survey prints over the sample:")
+        for line in difflib.unified_diff(
+                quote, real, "the page", "headwater survey", n=0, lineterm=""):
+            print("  " + line)
+
+# Each annotation beside the block opens with the line that it explains, in
+# bold. "In plain words" is a label for all of them and names no line.
+section = re.search(r'<section\b[^>]*\bid="survey"[^>]*>(.*?)</section>', text, re.S)
+notes = of_class("ul", "notes", section.group(1)) if section else []
+names = []
+for item in re.findall(r"<li\b[^>]*>(.*?)</li>", "".join(notes), re.S):
+    bold = re.match(r"\s*<b>(.*?)</b>", item, re.S)
+    if not bold or not shown(bold.group(1)).strip():
+        print("an annotation opens with no name in bold: %r" % shown(item)[:60])
+        continue
+    if shown(bold.group(1)) != "In plain words":
+        names.append(shown(bold.group(1)))
+if not names:
+    print("no annotation beside the survey block names a line, so nothing was held")
+for name in names:
+    # The name can stop before the end of the line, and not inside a word or a
+    # number: `:1` is not the start of `:11`.
+    if not any(re.match(re.escape(name) + r"(?!\w)", line.strip())
+               for line in printed.split("\n")):
+        print("an annotation names %r, and no line of the output starts with it" % name)
+PY
+    status=$?
+    [ "$status" -eq 0 ] || echo "the comparison itself exited $status"
 }
 
 scratch=$(mktemp -d) || exit 1
@@ -363,7 +490,8 @@ echo "the fixed date of the tutorial's blocks"
 tut_doc=docs/tutorials/your-first-governed-corpus.md
 tut_page=site/tutorial/index.html
 . "$root/tools/repo/resolve-engine.sh"
-if ! engine=$(hw_resolve_engine_bin "$root"); then
+engine=$(hw_resolve_engine_bin "$root") || engine=
+if [ -z "$engine" ]; then
     failed=$((failed + 1))
     echo "  FAIL  the tutorial date cases need a built engine, and none is under $root/engine/target"
     echo "          build it: cargo build --profile dev-release -p headwater-cli --manifest-path engine/Cargo.toml --locked"
@@ -443,6 +571,168 @@ STUB
     tutdate
     tutexpect "a lede with no date span is drift" 1 \
         "tutorial drift: the run date: page says None, the document says '2026-09-09'"
+fi
+
+echo "the survey output on the home page"
+
+# 23 to 34. The home page quotes the whole output of `headwater survey` over
+#     the sample repository in `tools/site/fixtures/survey-sample/`, and its
+#     annotations name lines of that output. Each case changes one of the
+#     page, the sample and the engine, and leaves the other two.
+home="$root/site/index.html"
+sample="$root/tools/site/fixtures/survey-sample"
+if [ -z "$engine" ]; then
+    failed=$((failed + 1))
+    echo "  FAIL  the survey cases need a built engine, and none is under $root/engine/target"
+    echo "          build it: cargo build --profile dev-release -p headwater-cli --manifest-path engine/Cargo.toml --locked"
+else
+    # page SCRIPT — the path of a new copy of the home page after a sed SCRIPT.
+    page() {
+        edited=$(mktemp "$scratch/home.XXXXXX")
+        sed "$1" "$home" > "$edited"
+        echo "$edited"
+    }
+    # planted — the path of a new copy of the sample, to edit.
+    planted() {
+        edited=$(mktemp -d "$scratch/sample.XXXXXX")
+        cp -R "$sample/." "$edited/"
+        echo "$edited"
+    }
+    # wrapped LINE — the path of an engine that runs LINE of shell, in which
+    # `"$real"` is the engine of this checkout.
+    wrapped() {
+        edited=$(mktemp "$scratch/engine.XXXXXX")
+        printf '#!/bin/sh\nreal=%s\n%s\n' "'$engine'" "$1" > "$edited"
+        chmod +x "$edited"
+        echo "$edited"
+    }
+
+    # 23. The control: the committed page, sample and engine agree.
+    expect "the home page quotes what survey prints over the sample" "" \
+        "$(quoted "$home" "$sample" "$engine")"
+
+    # 24. One word of the block changes. The finding shows both lines.
+    got=$(quoted "$(page 's/^Read 10 Markdown files/Read 10 Markdown pages/')" "$sample" "$engine")
+    expect "a page with one other word in the block is found" \
+        "-Read 10 Markdown pages and 15 links inside this repository." "$got"
+    expect "  and the finding shows the line of the engine" \
+        "+Read 10 Markdown files and 15 links inside this repository." "$got"
+
+    # 25. The engine changes its wording and the page does not follow.
+    stub=$(wrapped '"$real" "$@" | sed "s/, and no file is there\\.$/, which is missing./"')
+    expect "an engine that prints other words than the page is found" \
+        "+  links to webhook-secrets.md, which is missing." "$(quoted "$home" "$sample" "$stub")"
+
+    # 26. The sample changes and the page does not follow.
+    fixed=$(planted)
+    sed -i 's/webhook-secrets\.md/signing-secrets.md/' "$fixed/docs/guide/getting-started.md"
+    expect "a sample with one broken link less is found" \
+        "+1 dead heading link." "$(quoted "$home" "$fixed" "$engine")"
+
+    # 27. The page says that this is the whole screen, so each line, its place
+    #     and its spaces count.
+    expect "a page that drops a line of the block is found" \
+        "+Read 10 Markdown files" "$(quoted "$(page '/^Read 10 Markdown files/d')" "$sample" "$engine")"
+    expect "a page that drops a blank line of the block is found" \
+        "does not quote what headwater survey prints" \
+        "$(quoted "$(page '/^docs\/guide\/getting-started\.md:11$/{x;s/.*//;x;N;N;s/\n$//}')" "$sample" "$engine")"
+    expect "a page that swaps two lines of the block is found" \
+        "does not quote what headwater survey prints" \
+        "$(quoted "$(page '/^Headwater can check this each time/{N;s/\(.*\)\n\(.*\)/\2\n\1/}')" "$sample" "$engine")"
+    expect "a page that loses the indent of a line is found" \
+        "-links to #retry-schedule" "$(quoted "$(page 's/^  links to #retry/links to #retry/')" "$sample" "$engine")"
+    expect "a page that adds a line to the block is found" \
+        "-One more line." "$(quoted "$(page 's/^Read 10 Markdown files/One more line.\n&/')" "$sample" "$engine")"
+    expect "a page with a blank line at the end of the block is found" \
+        "does not quote what headwater survey prints" \
+        "$(quoted "$(page 's/^\(<span class="dim">Nothing was written.*\)<\/pre>/\1\n<\/pre>/')" "$sample" "$engine")"
+    expect "an engine that prints a blank line at the end is found" \
+        "does not quote what headwater survey prints" \
+        "$(quoted "$home" "$sample" "$(wrapped '"$real" "$@"; echo')")"
+
+    # 28. No block, a block in a comment, an empty block and two blocks.
+    expect "a page with no survey block is refused, not passed" \
+        "has 0 blocks" "$(quoted "$(page 's/ quotes-survey"/"/')" "$sample" "$engine")"
+    expect "a survey block in a comment is not on the page" "has 0 blocks" \
+        "$(quoted "$(page 's/<pre class="block wrapped quotes-survey">/<!--&/;s/^\(<span class="dim">Nothing was written.*<\/pre>\)/\1-->/')" "$sample" "$engine")"
+    expect "an empty survey block is refused, not passed" "survey block of the page is empty" \
+        "$(quoted "$(page '/quotes-survey">/,/<\/pre>/c\<pre class="block wrapped quotes-survey"></pre>')" "$sample" "$engine")"
+    expect "a second survey block is refused" "has 2 blocks" \
+        "$(quoted "$(page 's/^<\/body>/<pre class="quotes-survey">x<\/pre>&/')" "$sample" "$engine")"
+
+    # 29. An annotation names a line that the output does not hold.
+    expect "an annotation that names no line of the output is found" \
+        "names '4 files look like decision records.'" \
+        "$(quoted "$(page 's/<b>3 files look/<b>4 files look/')" "$sample" "$engine")"
+    expect "an annotation that stops inside a line number is found" \
+        "names 'docs/guide/getting-started.md:1'" \
+        "$(quoted "$(page 's/<b>docs\/guide\/getting-started\.md:11/<b>docs\/guide\/getting-started.md:1/')" "$sample" "$engine")"
+    expect "a dot in an annotation is a dot and not any character" \
+        "names 'docs/guide/getting-started.md.11'" \
+        "$(quoted "$(page 's/<b>docs\/guide\/getting-started\.md:11/<b>docs\/guide\/getting-started.md.11/')" "$sample" "$engine")"
+    expect "an annotation that names the middle of a line is found" \
+        "names 'Markdown files and 15 links'" \
+        "$(quoted "$(page 's/<b>3 files look like decision records\./<b>Markdown files and 15 links/')" "$sample" "$engine")"
+    expect "only the one label is exempt from the names" "names 'In other words'" \
+        "$(quoted "$(page 's/<b>In plain words/<b>In other words/')" "$sample" "$engine")"
+
+    # 30. An annotation with no name, no annotations, and the label alone.
+    expect "an annotation with no name in bold is refused, not passed" \
+        "opens with no name in bold: 'docs/release-notes.md:5" \
+        "$(quoted "$(page 's/<b>\(docs\/release-notes\.md:5\)<\/b>/\1/')" "$sample" "$engine")"
+    expect "an annotation with an empty name is refused, not passed" \
+        "opens with no name in bold: 'A dead heading link" \
+        "$(quoted "$(page 's/<b>docs\/release-notes\.md:5<\/b>/<b><\/b>/')" "$sample" "$engine")"
+    expect "a survey section with no annotations is refused, not passed" "so nothing was held" \
+        "$(quoted "$(page 's/<ul class="notes">/<ul>/')" "$sample" "$engine")"
+    expect "a label with no annotation behind it is refused, not passed" "so nothing was held" \
+        "$(quoted "$(page '/<section[^>]*id="survey"/,/<\/section>/{/<li><b>In plain/!{/<li>/d}}')" "$sample" "$engine")"
+
+    # 31. The page says "No file in it has a header", and it counts ten files.
+    headed=$(planted)
+    { printf -- '---\ntitle: Guide\n---\n' && cat "$sample/docs/guide/signing-secrets.md"; } > "$headed/docs/guide/signing-secrets.md"
+    expect "a sample file with front matter is found" \
+        "docs/guide/signing-secrets.md has front matter" "$(quoted "$home" "$headed" "$engine")"
+    short=$(planted)
+    rm "$short/docs/runbooks/replay-the-dead-letter-queue.md"
+    expect "a sample with a file missing is found" "the sample holds 9 files, 9 of them Markdown" \
+        "$(quoted "$home" "$short" "$engine")"
+    noted=$(planted)
+    echo "What this sample is for." > "$noted/NOTE.txt"
+    expect "a sample with a file that is not Markdown is found" "the sample holds 11 files, 10 of them Markdown" \
+        "$(quoted "$home" "$noted" "$engine")"
+
+    # 32. An absent sample, an absent engine, and an engine that fails after it
+    #     printed the right text.
+    expect "a sample that is not there is refused, not passed" "is not there" \
+        "$(quoted "$home" "$scratch/no-sample" "$engine")"
+    expect "an engine that is not there is refused, not passed" "exited 127" \
+        "$(quoted "$home" "$sample" "$scratch/no-engine")"
+    expect "an engine that prints the right text and fails is found" "exited 3" \
+        "$(quoted "$home" "$sample" "$(wrapped '"$real" "$@"; exit 3')")"
+    expect "  and so is one that fails with status 1" "exited 1" \
+        "$(quoted "$home" "$sample" "$(wrapped '"$real" "$@"; exit 1')")"
+    expect "a page that is not there is refused, not passed" "the comparison itself exited 1" \
+        "$(quoted "$scratch/no-page" "$sample" "$engine" 2>/dev/null)"
+
+    # 33. A caller that exports the variables of its own repository, as a git
+    #     hook does, changes nothing.
+    expect "the variables of a git hook do not reach the sample" "" \
+        "$(GIT_DIR="$scratch/x" GIT_WORK_TREE="$scratch/x" GIT_INDEX_FILE="$scratch/x/index" && \
+            export GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE && quoted "$home" "$sample" "$engine")"
+    printf '*.md\n' > "$scratch/ignored"
+    printf '[core]\n\texcludesFile = %s\n' "$scratch/ignored" > "$scratch/gitconfig"
+    expect "a user who ignores Markdown files in every repository gets the same output" "" \
+        "$(GIT_CONFIG_GLOBAL="$scratch/gitconfig" && export GIT_CONFIG_GLOBAL && quoted "$home" "$sample" "$engine")"
+
+    # 34. An edit to the text around the quote is not a finding. Neither is a
+    #     character that the markup escapes, or a name of an indented line.
+    expect "an edit to the page outside the quote and the names passes" "" \
+        "$(quoted "$(page 's/This is the whole screen/Here is the whole screen/;s/The file and the line of the finding/A file and a line/')" "$sample" "$engine")"
+    expect "an escaped character in the block and in a name passes" "" \
+        "$(quoted "$(page 's/^Read 10 Markdown files/Read 10 Markdown \&#102;iles/;s/<b>3 files look/<b>3 \&#102;iles look/')" "$sample" "$engine")"
+    expect "an annotation that names an indented line passes" "" \
+        "$(quoted "$(page 's/<b>docs\/release-notes\.md:5</<b>links to #retry-schedule</')" "$sample" "$engine")"
 fi
 
 echo
