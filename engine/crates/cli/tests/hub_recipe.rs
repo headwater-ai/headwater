@@ -286,16 +286,56 @@ fn one_byte_in(text: &str, key: &str, needle: &str) -> String {
     edited
 }
 
+/// `headwater/standard` as shipped, published again for engines from 0.16.0.
+fn upstream_from_0_16(root: &Root) -> PathBuf {
+    let source = root.path().join("upstream-source");
+    copy(&upstream(), &source);
+    std::fs::remove_file(source.join("release.yml")).expect("the record goes");
+    let manifest = source.join("package.yml");
+    let text = std::fs::read_to_string(&manifest).expect("the manifest reads");
+    let mut stated = 0;
+    let lines: Vec<&str> = text
+        .lines()
+        .map(|line| {
+            if line.starts_with("requires_engine:") {
+                stated += 1;
+                "requires_engine: \">=0.16.0 <2\""
+            } else {
+                line
+            }
+        })
+        .collect();
+    assert_eq!(stated, 1, "the manifest states one range");
+    write(&manifest, &format!("{}\n", lines.join("\n")));
+    let artifact = root.path().join("upstream-artifact");
+    let (code, _stdout, stderr) = run(
+        root.path(),
+        root.path(),
+        &[
+            "taxonomy",
+            "publish",
+            "--from",
+            source.to_str().expect("UTF-8"),
+            "--out",
+            artifact.to_str().expect("UTF-8"),
+        ],
+    );
+    assert_eq!(code, Some(0), "upstream publishes: {stderr}");
+    artifact
+}
+
 /// The decisive case of the second form of a flattened package (HW-DR-0194).
 ///
 /// `one_file: true` in the recipe of a hub puts the taxonomy, the conformance
 /// rules and the release record into the generated manifest. Upstream here is
-/// the shipped `headwater/standard`, which nobody edits, and its range admits
-/// engines that cannot read the form.
+/// the shipped `headwater/standard`, published again with a range that admits
+/// engines that cannot read the form. The range that ships has excluded them
+/// since 5.13.1, so a test over it would pass with no raise at all.
 #[test]
 fn a_hub_recipe_can_publish_its_flattened_package_as_one_manifest() {
     let root = Root::new("one-manifest");
-    let hub = hub(&root, &upstream());
+    let upstream = upstream_from_0_16(&root);
+    let hub = hub(&root, &upstream);
     let several = root.path().join("several");
     let (code, _stdout, stderr) = publish(&hub, &several, &[]);
     assert_eq!(code, Some(0), "{stderr}");
@@ -340,7 +380,7 @@ fn a_hub_recipe_can_publish_its_flattened_package_as_one_manifest() {
     let admits = |range: &str, engine: &str| {
         headwater_resolve::release::satisfies(range, engine).expect("the range reads")
     };
-    assert!(admits(&range(&upstream()), "0.16.0"));
+    assert!(admits(&range(&upstream), "0.16.0"));
     assert!(!admits(&range(&out), "0.16.0"), "{}", range(&out));
     assert!(!admits(&range(&out), "0.17.9"), "{}", range(&out));
     assert!(admits(&range(&out), headwater_resolve::release::ENGINE));

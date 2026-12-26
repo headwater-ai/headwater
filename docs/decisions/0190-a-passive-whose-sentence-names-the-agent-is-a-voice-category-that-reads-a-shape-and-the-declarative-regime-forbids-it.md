@@ -114,6 +114,8 @@ The ground of this category is not time. [The Voice section](../spec/authoring-a
 
 An engine before the one that knows the category reads package 5.13.0 and reports nothing for the fourth name. It prints no line about that, because the regime keeps three categories that it knows. `requires_engine` does not move.
 
+**Amended 2026-12-26: `requires_engine` moves in package 5.13.1.** Its floor is engine 0.19.0, the first release that knows the category. An older engine refuses that package at install and names both versions. Package 5.13.0 is never tagged.
+
 This repository gained 139 advisory findings. `--strict` exits 0 with them, and no finding of the category is rewritten in this change.
 
 [HW-OBL-0002](../obligations/0002-declarative-voice-is-called-detectable-at-useful-precision.md) stays open. It concerns the three time categories, and no one of them has a sample of 50 findings to read. This category is the first voice category with such a sample.

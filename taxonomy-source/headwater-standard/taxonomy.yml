@@ -169,6 +169,15 @@ taxonomy: headwater/standard
 # delete the line. A value that differs from a strictly bound folder was an
 # error before and is one now.
 #
+# 5.13.1 changes no declaration in this file. `package.yml` beside it raises
+# `requires_engine` from `>=0.16.0 <2` to `>=0.19.0 <2`, because an engine
+# from 0.16.0 to 0.18.0 installs 5.13.0 without refusal, reports nothing for
+# `agent_passive` and prints no line about that. With the new floor, that
+# engine refuses the package at install and names both versions. 5.13.0 is
+# never tagged, so 5.13.1 is the first release that carries the category. No
+# rule id is added or removed, so it is a patch. Migration: upgrade the
+# engine to 0.19.0 or later first.
+#
 # 5.13.0 adds one voice category. The `declarative` regime now forbids
 # `agent_passive`: a passive verb in a sentence that names who does the
 # action after `by`, such as "the file is read by the engine" (#2632,
@@ -706,7 +715,7 @@ taxonomy: headwater/standard
 # each carries a recipe rather than a bare instruction. One package version
 # covers every content file it publishes, this one included, so the number
 # here moves with a change to either.
-version: 5.13.0
+version: 5.13.1
 
 purposes:
   rationale:

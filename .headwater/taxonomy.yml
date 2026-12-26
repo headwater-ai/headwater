@@ -17,8 +17,8 @@
 
 taxonomy:
   package: headwater/standard
-  version: 5.13.0
-  digest: sha256:0d26dfd974b7054db778e2439db85aa86b7f31283a47998ea0d99778a1a61deb
+  version: 5.13.1
+  digest: sha256:c56d3c788e150bf38ea0c27251fd7d5e068445bff556648626c0cf27a8a75452
   bundles: [design-spec, evidence-and-obligation, decision-record, requirement-verification]
   overlay: .headwater/overlay.yml
 
@@ -28,7 +28,7 @@ taxonomy:
 # moves this line in the same commit
 # (docs/process/how-to/cut-a-release.md, step 1), and
 # `engine/crates/cli/tests/engine_requirement.rs` fails until it does.
-engine: ">=0.18 <0.19"
+engine: ">=0.19 <0.20"
 
 # No waiver stands here for `pin.current` any more. Until #336 this repository
 # consumed the package it publishes from source under `packages/`, which
