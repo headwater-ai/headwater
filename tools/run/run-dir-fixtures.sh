@@ -506,7 +506,7 @@ out=$(CLAUDE_CODE_SESSION_ID=$sid sh "$tool" session "$multi" 2>&1); status=$?
 same '  and a session with no job directory is named by the first segment of its session id' '0|SESSION: cccc3333|cccc3333' \
     "$status|$out|$(tail -n 1 "$multi/parent.session")"
 out=$(CLAUDE_JOB_DIR=/jobs/bbbb2222 CLAUDE_CODE_SESSION_ID=$sid sh "$tool" session "$multi" 2>&1)
-same '  and the job directory names it where both are set' 'SESSION: bbbb2222' "$out"
+same '  and the session id names it where both are set, because a loop hands its own job directory on' 'SESSION: cccc3333' "$out"
 byid=$(CLAUDE_CODE_SESSION_ID=$sid sh "$tool" start usage-byid 2>/dev/null)
 same '  and start records the same id' cccc3333 "$(cat "$byid/parent.session" 2>/dev/null)"
 plant aaaa1111-parent 600 8 R2 52

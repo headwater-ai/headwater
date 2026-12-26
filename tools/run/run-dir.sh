@@ -451,15 +451,17 @@ start_fast_forward() {
     return 1
 }
 
-# The id of the session that runs this verb: the harness names the job
-# directory after the first segment of the session id. A session that
-# `tools/run/supervise.sh` starts has no job directory, and the same segment
-# is then read from `CLAUDE_CODE_SESSION_ID`. Empty outside the harness.
+# The id of the session that runs this verb: the first segment of its session
+# id. The harness names the job directory after that segment, and the job
+# directory answers where no session id is set. A session that
+# `tools/run/supervise.sh` starts has no job directory, or the one of the
+# session that started the loop. Empty outside the harness.
 session_id() {
-    if [ -n "${CLAUDE_JOB_DIR:-}" ]; then
-        printf '%s' "${CLAUDE_JOB_DIR##*/}"
+    if [ -n "${CLAUDE_CODE_SESSION_ID:-}" ]; then
+        printf '%s' "${CLAUDE_CODE_SESSION_ID%%-*}"
     else
-        printf '%s' "${CLAUDE_CODE_SESSION_ID:-}" | sed 's/-.*//'
+        job=${CLAUDE_JOB_DIR:-}
+        printf '%s' "${job##*/}"
     fi
 }
 

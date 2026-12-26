@@ -44,6 +44,9 @@ unset CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS
 # K=12), and with them 12 of 51 cases failed inside such a session (#1997).
 # Each case sets the value it tests, so the host's value is cleared first.
 unset HW_SUPERVISE_THRESHOLD HW_SUPERVISE_K HW_SUPERVISE_FIVE_HOUR HW_SUPERVISE_ARGS HW_SUPERVISE_FF
+# The loop makes its own scratch root, under a cache that is not the host's.
+unset HEADWATER_SCRATCH CLAUDE_JOB_DIR
+export XDG_CACHE_HOME="$scratch/cache"
 
 passed=0
 failed=0
@@ -66,6 +69,7 @@ printf '%s\n' "$*" > "$STUB/args-$n"
 if [ -e "$RUN/drain" ]; then echo yes; else echo no; fi > "$STUB/drain-at-start-$n"
 echo "$$" > "$STUB/pid-$n"
 printf '%s\n' "${CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS-unset}" > "$STUB/bg-ceiling-$n"
+printf '%s\n' "${HEADWATER_SCRATCH-unset}" > "$STUB/scratch-$n"
 call() { printf '{"type":"assistant","message":{"id":"m%s","usage":{"input_tokens":0,"cache_read_input_tokens":%s}}}\n' "$1" "$2"; }
 # The stream's own shape: every line carries `parent_tool_use_id`, null on a
 # call of the parent and the id of the dispatch on a call of a subagent.
@@ -116,11 +120,20 @@ same '  and drain is removed before it starts' no "$(cat "$STUB/drain-at-start-2
 same '  and each session is the resume form of next-run' '-p /next-run --resume ctx --output-format stream-json --verbose' "$(cat "$STUB/args-2")"
 same '  and each session runs with no ceiling on its background waits, so claude -p does not stop its subagents' \
     '0|0' "$(cat "$STUB/bg-ceiling-1")|$(cat "$STUB/bg-ceiling-2")"
+same '  and each session has one scratch root outside the git directory, so that run-dir.sh dispatch is not refused' \
+    "$scratch/cache/headwater/scratch/ctx|$scratch/cache/headwater/scratch/ctx" "$(cat "$STUB/scratch-1")|$(cat "$STUB/scratch-2")"
 same '  and a session that exits without a drain stops the loop, and says why' \
     'STOPPED: session, session 2 exited without a drain' "$(printf '%s\n' "$out" | grep '^STOPPED')"
 same '  and the context line is read over both sessions' \
     'context  transcripts 2  calls 3  mean 83333  max 140000' "$(printf '%s\n' "$out" | grep '^context')"
 same '  and no stream pipe is left in the run' 0 "$(ls -A "$RUN/supervise" | grep -c '^\.stream')"
+
+fresh scratch-job
+CLAUDE_JOB_DIR="$scratch/job" sh "$tool" scratch-job >/dev/null 2>&1
+same 'the job directory of the loop is the scratch root where there is one' "$scratch/job/tmp" "$(cat "$STUB/scratch-1")"
+fresh scratch-set
+HEADWATER_SCRATCH="$scratch/named" CLAUDE_JOB_DIR="$scratch/job" sh "$tool" scratch-set >/dev/null 2>&1
+same '  and a root the caller names is kept' "$scratch/named" "$(cat "$STUB/scratch-1")"
 
 printf '\n# a subagent call past the threshold starts no drain, and a parent call past it still does (#1275)\n'
 # `claude -p` writes the calls of every subagent into the parent's stream, and
