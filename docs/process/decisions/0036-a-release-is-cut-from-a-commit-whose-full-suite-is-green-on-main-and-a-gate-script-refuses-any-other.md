@@ -3,7 +3,7 @@ id: HW-PD-0036
 status: current
 status_since: 2026-12-23
 summary: "release.yml, publish-crates.yml and release-taxonomy.yml each publish only when tools/ci/release-gate.sh passes the tagged commit. It asks for a green push run of CI on main and a green Windows run. A green branch run does not count."
-last_verified: 2026-12-24
+last_verified: 2026-12-26
 title: "A release is cut from a commit whose full suite is green on main, and a gate script refuses any other"
 provenance:
   warrant: asserted
@@ -18,7 +18,7 @@ relations:
       verified_revision: sha256:b94ad76be6a4ab9648d84629e9ce4fc4bde635a3e64b92f05f440746105c3b68
     - .github/workflows/publish-crates.yml
     - to: .github/workflows/release-taxonomy.yml
-      verified_revision: sha256:66147cbd37ca38352be28ad61979062fa8ed75964b2f41b2592691e6fd08fd7d
+      verified_revision: sha256:5affa38ef6001153ec751809feddf61a909a20689dcf3b742e3d7bd343abba6c
     - .github/workflows/engine-windows.yml
     - tools/ci/release-gate.sh
     - tools/ci/release-gate-fixtures.sh
