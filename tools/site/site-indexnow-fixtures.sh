@@ -105,9 +105,11 @@ report "3  two key files are refused" 2 $? "holds 2 IndexNow key files" "$scratc
 echo "the dates of the sitemap"
 
 # A repository of two commits with fixed dates: a hand-built page, a generated
-# page, a pointer page, and a page that the second commit changes.
+# page, a pointer page, and a page that the second commit changes. The second
+# commit has an author date that is not its committer date, and it adds a
+# directory index and the `docs/` half of a URL that `site/` serves too.
 repo="$scratch/repo"
-mkdir -p "$repo/site/install" "$repo/docs/spec" "$repo/docs/decisions"
+mkdir -p "$repo/site/install" "$repo/site/both" "$repo/docs/spec" "$repo/docs/decisions" "$repo/docs/guide"
 (
     cd "$repo" || exit 1
     git init -q .
@@ -115,12 +117,16 @@ mkdir -p "$repo/site/install" "$repo/docs/spec" "$repo/docs/decisions"
     git config user.email fixtures@invalid
     echo '<html></html>' >site/index.html
     echo '<html></html>' >site/install/index.html
+    echo '<html></html>' >site/both/index.html
     echo '# A part' >docs/spec/part.md
     echo 'The list is built when the site is published, and this repository does not store it.' >docs/decisions/README.md
     git add .
     GIT_AUTHOR_DATE=2026-01-02T03:04:05+10:00 GIT_COMMITTER_DATE=2026-01-02T03:04:05+10:00 git commit -qm one --no-verify
     echo '# A part, changed' >docs/spec/part.md
-    GIT_AUTHOR_DATE=2026-02-03T04:05:06+10:00 GIT_COMMITTER_DATE=2026-02-03T04:05:06+10:00 git commit -qam two --no-verify
+    echo '# A guide' >docs/guide/index.md
+    echo '# The other half' >docs/both.md
+    git add .
+    GIT_AUTHOR_DATE=2026-01-30T01:01:01+10:00 GIT_COMMITTER_DATE=2026-02-03T04:05:06+10:00 git commit -qm two --no-verify
 ) >/dev/null 2>&1
 
 # dates REPO -> one `URL DATE` line for each URL that git dates
@@ -133,6 +139,9 @@ for url, date in sorted(sitemap.source_dates(sys.argv[2]).items()): print(url, d
 status=$(dates "$repo")
 report "5  a generated page carries the date of the last commit to its source" 0 "$status" "https://headwater.tools/spec/part/ 2026-02-03T04:05:06+10:00" "$scratch/out"
 report "6  a hand-built page carries the date of the last commit to its file" 0 "$status" "https://headwater.tools/install/ 2026-01-02T03:04:05+10:00" "$scratch/out"
+absent "26 the date is the committer date and not the author date" "2026-01-30" "$scratch/out"
+report "27 a directory index carries its date at the URL of the directory" 0 "$status" "https://headwater.tools/guide/ 2026-02-03T04:05:06+10:00" "$scratch/out"
+report "28 a URL that both halves carry takes the date of the hand-built page" 0 "$status" "https://headwater.tools/both/ 2026-01-02T03:04:05+10:00" "$scratch/out"
 absent "7  a pointer page carries no date" "https://headwater.tools/decisions/" "$scratch/out"
 
 echo '<html><body></body></html>' >"$repo/site/install/index.html"
@@ -218,6 +227,30 @@ report "19 an earlier file that is XML and no sitemap sends nothing" 0 $? "nothi
 python3 "$tool" --before "$scratch/before.xml" --after "$scratch/page.xml" --dry-run >"$scratch/out" 2>"$scratch/err"
 report "20 a later file that is XML and no sitemap sends nothing" 0 $? "nothing sent, because a sitemap could not be read" "$scratch/out"
 
+# A date is the same date with white space around it.
+map "$scratch/spaced.xml" "same/= 2026-01-01 "
+map "$scratch/plain.xml" same/=2026-01-01
+python3 "$tool" --before "$scratch/spaced.xml" --after "$scratch/plain.xml" --dry-run >"$scratch/out" 2>"$scratch/err"
+report "29 white space around a date is not a change" 0 $? "nothing sent, because no URL changed" "$scratch/out"
+
+# The protocol answers 422 to a URL of another host.
+sed 's|</urlset>|<url><loc>https://example.invalid/x/</loc></url></urlset>|' "$scratch/after.xml" >"$scratch/foreign.xml"
+python3 "$tool" --before "$scratch/before.xml" --after "$scratch/foreign.xml" --dry-run >"$scratch/out" 2>"$scratch/err"
+report "30 a new URL of this host is sent beside one of another host" 0 $? '"https://headwater.tools/new/"' "$scratch/out"
+absent "30 a URL of another host is not sent" "example.invalid" "$scratch/out"
+
+python3 - >"$scratch/many.xml" <<'PY'
+print('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">')
+for number in range(10001):
+    print("<url><loc>https://headwater.tools/%d/</loc></url>" % number)
+print("</urlset>")
+PY
+python3 "$tool" --after "$scratch/many.xml" --all --dry-run >"$scratch/out" 2>"$scratch/err"
+status=$?
+batches=$(sed -n 's/.*would POST \([0-9]*\) URLs.*/\1/p' "$scratch/out" | paste -sd, -)
+echo "batches: $batches" >"$scratch/batches"
+report "31 10001 URLs go in a batch of 10000 and a batch of 1" 0 "$status" "batches: 10000,1" "$scratch/batches"
+
 echo "a submission that fails"
 
 # submit EXPRESSION: the line `indexnow.submit` returns when the opener is the
@@ -249,6 +282,8 @@ PY
 
 submit 'Answer(202)'
 report "21 an accepted submission says so" 0 $? "sent 1 URLs to https://api.indexnow.org/indexnow, which answered 202" "$scratch/out"
+submit 'Answer(200)'
+report "21 an answer of 200 is an accepted submission too" 0 $? "sent 1 URLs to https://api.indexnow.org/indexnow, which answered 200" "$scratch/out"
 submit 'fail(urllib.error.HTTPError("", 429, "", None, None))'
 report "22 a refused submission is one line and no error" 0 $? "1 URLs not accepted, and the deploy stands: https://api.indexnow.org/indexnow answered 429" "$scratch/out"
 submit 'fail(urllib.error.URLError("no route"))'
@@ -258,9 +293,11 @@ report "24 an answer that is not HTTP is one line and no error" 0 $? "1 URLs not
 
 # The step itself. The deploy stays green when it fails, it never passes
 # `--all`, it runs after the deploy, and no other workflow and no script that
-# a preview runs names the tool.
-python3 - "$root" >"$scratch/out" 2>"$scratch/err" <<'PY'
-import pathlib, sys
+# a preview runs names the tool. It compares the file an earlier step fetched
+# with the sitemap of the deployed directory, in a job whose checkout has the
+# history that dates need.
+python3 - "$root" "$scratch/fetch.sh" >"$scratch/out" 2>"$scratch/err" <<'PY'
+import pathlib, shlex, sys
 import yaml
 root = pathlib.Path(sys.argv[1])
 flows = {path.name: yaml.safe_load(path.read_text(encoding="utf-8"))
@@ -275,12 +312,37 @@ _, steps, index = calls[0]
 assert steps[index].get("continue-on-error") is True, "a failed submission turns the deploy red"
 assert "--all" not in steps[index]["run"], "the deploy sends every URL"
 assert any("deploy-site.sh" in str(step.get("run")) for step in steps[:index]), "it runs before the deploy"
+deploy = [i for i, step in enumerate(steps) if "deploy-site.sh" in str(step.get("run"))][0]
+words = shlex.split(steps[index]["run"])
+fetches = [step["run"] for step in steps[:deploy] if str(step.get("run")).startswith("curl ")]
+assert len(fetches) == 1, "%d steps fetch the live sitemap before the deploy" % len(fetches)
+fetch = shlex.split(fetches[0])
+assert words[words.index("--before") + 1] == fetch[fetch.index("-o") + 1], "--before is not the file that was fetched"
+assert words[words.index("--after") + 1] == ".headwater/site-deploy/sitemap.xml", "--after is not the deployed sitemap"
+checkouts = [step for step in steps[:deploy] if str(step.get("uses")).startswith("actions/checkout@")]
+assert [step["with"].get("fetch-depth") for step in checkouts] == [0], "the checkout is shallow, so no page has a date"
+pathlib.Path(sys.argv[2]).write_text(fetches[0] + "\n", encoding="utf-8")
 scripts = [path.name for path in sorted((root / "tools/site").glob("*.sh"))
            if path.name != "site-indexnow-fixtures.sh" and "indexnow" in path.read_text(encoding="utf-8")]
 assert not scripts, scripts
 print("one step of deploy-site.yml submits")
 PY
 report "25 only the production deploy submits, and its failure leaves the job green" 0 $? "one step of deploy-site.yml submits" "$scratch/out"
+
+# The fetch step, run as the runner runs it, with a `curl` that fails.
+mkdir -p "$scratch/bin"
+printf '#!/bin/sh\nexit 22\n' >"$scratch/bin/curl"
+chmod +x "$scratch/bin/curl"
+if [ -s "$scratch/fetch.sh" ]; then
+    PATH="$scratch/bin:$PATH" RUNNER_TEMP="$scratch" bash -e "$scratch/fetch.sh" >"$scratch/out" 2>"$scratch/err"
+    status=$?
+else
+    status="no fetch step to run"
+fi
+report "32 a fetch that fails does not stop the deploy" 0 "$status" "no sitemap was read before this deploy" "$scratch/out"
+
+grep -E '^[^#]*sitemap\.py' "$root/tools/site/assemble-site.sh" >"$scratch/out"
+report "33 the assembly asks for the dates" 0 $? ' --lastmod' "$scratch/out"
 
 echo
 echo "$passed passed, $failed failed"
