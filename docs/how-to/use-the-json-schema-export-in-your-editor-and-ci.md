@@ -170,7 +170,7 @@ sys.exit(1 if errors else 0)
 
 Install the two packages and run the script:
 
-<!-- headwater allow=surface.command.undeclared scope=block until=2027-12-31 reason=accepted_deviation note=the owner ruled on #2787 that this guide shows the export with specific tools, and none of them joins the consumer surface -->
+<!-- headwater allow=surface.command.undeclared scope=block until=2027-12-31 reason=accepted_deviation note=the owner ruled on #2787 that this guide shows the export with specific tools. No step of Headwater needs this one, so its author left it off the consumer surface -->
 
 ```sh
 python3 -m venv .venv
@@ -196,7 +196,7 @@ docs/decisions/0002-queue-retries-in-redis.md: (root): 'summary' is a required p
 
 This example ran with Node.js 22.22.1 and the versions that the install command pins. [`remark-lint-frontmatter-schema`](https://github.com/JulianCataldo/remark-lint-frontmatter-schema) is the plugin that reads a schema.
 
-<!-- headwater allow=surface.command.undeclared scope=block until=2027-12-31 reason=accepted_deviation note=the owner ruled on #2787 that this guide shows the export with specific tools, and none of them joins the consumer surface -->
+<!-- headwater allow=surface.command.undeclared scope=block until=2027-12-31 reason=accepted_deviation note=the owner ruled on #2787 that this guide shows the export with specific tools. No step of Headwater needs this one, so its author left it off the consumer surface -->
 
 ```sh
 npm install --save-dev --save-exact --ignore-scripts remark-cli@12.0.1 remark-frontmatter@5.0.0 remark-lint-frontmatter-schema@3.15.4 remark-language-server@3.0.0
@@ -220,7 +220,7 @@ export default { plugins: [frontmatter, [schema, { schemas }]] };
 
 Run it on the good file:
 
-<!-- headwater allow=surface.command.undeclared scope=block until=2027-12-31 reason=accepted_deviation note=the owner ruled on #2787 that this guide shows the export with specific tools, and none of them joins the consumer surface -->
+<!-- headwater allow=surface.command.undeclared scope=block until=2027-12-31 reason=accepted_deviation note=the owner ruled on #2787 that this guide shows the export with specific tools. No step of Headwater needs this one, so its author left it off the consumer surface -->
 
 ```sh
 npx remark --frail --no-stdout docs/decisions/0001-store-attempts-in-postgres.md
@@ -234,7 +234,7 @@ docs/decisions/0001-store-attempts-in-postgres.md: no issues found
 
 Then run it on the directory, which has the bad file:
 
-<!-- headwater allow=surface.command.undeclared scope=block until=2027-12-31 reason=accepted_deviation note=the owner ruled on #2787 that this guide shows the export with specific tools, and none of them joins the consumer surface -->
+<!-- headwater allow=surface.command.undeclared scope=block until=2027-12-31 reason=accepted_deviation note=the owner ruled on #2787 that this guide shows the export with specific tools. No step of Headwater needs this one, so its author left it off the consumer surface -->
 
 ```sh
 npx remark --frail --no-stdout docs
@@ -276,7 +276,7 @@ vim.lsp.enable('remark_ls')
 
 `cmd` is a path from the directory where you start Neovim, so start it at the root of your repository:
 
-<!-- headwater allow=surface.command.undeclared scope=block until=2027-12-31 reason=accepted_deviation note=the owner ruled on #2787 that this guide shows the export with specific tools, and none of them joins the consumer surface -->
+<!-- headwater allow=surface.command.undeclared scope=block until=2027-12-31 reason=accepted_deviation note=the owner ruled on #2787 that this guide shows the export with specific tools. No step of Headwater needs this one, so its author left it off the consumer surface -->
 
 ```sh
 nvim -u remark.lua docs/decisions/0002-queue-retries-in-redis.md
@@ -299,7 +299,7 @@ for _, one in ipairs(found) do
 end
 ```
 
-<!-- headwater allow=surface.command.undeclared scope=block until=2027-12-31 reason=accepted_deviation note=the owner ruled on #2787 that this guide shows the export with specific tools, and none of them joins the consumer surface -->
+<!-- headwater allow=surface.command.undeclared scope=block until=2027-12-31 reason=accepted_deviation note=the owner ruled on #2787 that this guide shows the export with specific tools. No step of Headwater needs this one, so its author left it off the consumer surface -->
 
 ```sh
 nvim --headless -u remark.lua docs/decisions/0001-store-attempts-in-postgres.md -c 'luafile probe.lua' -c 'qa!'
@@ -393,7 +393,7 @@ The export names its own omissions in its `loss_set` member, with a reason for e
 
 Do these three things in order, on a branch:
 
-1. Run the script of step 3, or `npx remark --frail --no-stdout docs`. It exits with status 0 on a corpus that `headwater check` passes.
+1. Run the script of step 3, or `npx remark --frail --no-stdout docs`. It exits with status 0 on a corpus that `headwater check` passes, when the tool skips the paths that your corpus excludes.
 2. Change the `status` of one decision to `bogus`, and run it again. It exits with status 1 and names the file. Change the value back.
 3. Commit `schemas/`. Then change what a kind requires in `.headwater/overlay.yml`, for example with the two lines below in place of `add: {}`, and run `headwater taxonomy resolve`. Do step 1 again. `git diff --exit-code -- schemas` now exits with status 1 and shows the new required member.
 
