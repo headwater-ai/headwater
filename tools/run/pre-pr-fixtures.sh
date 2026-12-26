@@ -502,6 +502,8 @@ same 'two branches of one issue keep their logs apart, and so do two run-lessons
     "LOGS: $scratch/jobtmp/issue-7/pre-pr/build~7-slice-b|LOGS: $scratch/jobtmp/run-lessons/pre-pr/build~7-slice-b" \
     "$(printf '%s\n' "$out" | grep '^LOGS:')|$(printf '%s\n' "$undo_b" | grep '^LOGS:')"
 git -C "$wt" checkout -q -- docs/derived.md
+out=$(HEADWATER_SCRATCH= CLAUDE_JOB_DIR="$scratch/job" run 7 --only fmt 2>&1)
+same '  under the job directory too, where no scratch root is named' "LOGS: $scratch/job/tmp/issue-7/pre-pr/build~7-slice-b" "$(printf '%s\n' "$out" | grep '^LOGS:')"
 git -C "$wt" switch -q issue-7
 
 printf '\n# a crate with no README row fails pre-pr\n'
