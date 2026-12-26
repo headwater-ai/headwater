@@ -124,7 +124,7 @@ pub fn render(plan: &Plan) -> String {
 ///
 /// A YAML 1.1 reader, PyYAML among them, also types `yes`, `no`, `on`, `off`,
 /// `y` and `n` as booleans, so those are quoted too ([`YAML_1_1_BOOLEANS`]).
-fn scalar(target: &str) -> String {
+pub(crate) fn scalar(target: &str) -> String {
     let as_plain = headwater_yaml::Scalar {
         text: target.to_string(),
         style: headwater_yaml::Style::Plain,

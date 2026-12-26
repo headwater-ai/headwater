@@ -50,3 +50,5 @@ The engine went the other way. `init` and `infer` ship as two verbs, and an adop
 Nothing in the engine changes. `init` and `infer` already behave as this record states.
 
 **What reopens this record.** An adopter who reports that two verbs on first contact block adoption reopens it. A merged command would then be a separate issue, with its own decision.
+
+**Note, 2026-12-26.** The three artifacts are those of a plain run. `headwater infer --headers <folder>` is a fourth output, only when asked and in a run of its own ([HW-DR-0199](0199-a-command-proposes-the-header-of-each-existing-file-from-that-file-alone-and-a-person-accepts-each-one.md)). It merges nothing into `init`.

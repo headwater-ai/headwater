@@ -607,6 +607,13 @@ fn dispatch(root: &Path, verb: Verb) -> ExitCode {
             init(root, corpus, package, git, git_config, asked)
         }
         Verb::Infer { moved: Some(paths), .. } => headwater_cli::moving::verb(root, &paths),
+        Verb::Infer { headers: Some(folder), write, .. } => match opened(root) {
+            Ok(loaded) => {
+                let done = headwater_cli::headers::run(root, &folder, write, &loaded);
+                printed(&done.out, &done.err, done.ok)
+            }
+            Err(code) => code,
+        },
         Verb::Infer { owner, until, write, now, .. } => infer(root, owner, until, write, now),
         Verb::Conformance { level, now, json } => {
             conformance(root, level.as_deref(), now, json)

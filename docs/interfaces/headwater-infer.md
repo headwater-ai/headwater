@@ -2,12 +2,12 @@
 id: HW-IFACE-headwater-infer
 status: current
 status_since: 2026-09-06
-summary: "How to report uncovered findings as adoption tasks, propose an overlay fragment for unshelved directories, and name the files it leaves untyped."
+summary: "How to record uncovered findings as adoption tasks, propose an overlay fragment for unshelved directories, and propose front matter for existing pages that have none."
 last_verified: 2026-08-25
 title: "headwater infer"
 relations:
   governs:
-    - [engine/crates/cli/src/lib.rs, engine/crates/cli/src/main.rs, engine/crates/cli/src/propose.rs, engine/crates/cli/src/moving.rs]
+    - [engine/crates/cli/src/lib.rs, engine/crates/cli/src/main.rs, engine/crates/cli/src/propose.rs, engine/crates/cli/src/moving.rs, engine/crates/cli/src/headers.rs, engine/crates/scaffold/src/headers.rs]
     - .headwater/taxonomy.lock
 ---
 
@@ -17,12 +17,13 @@ relations:
 
     headwater infer [--owner <name>] [--until <date>] [--write] [--now <date>] [--root <path>]
     headwater infer --move <from> <to> [--root <path>]
+    headwater infer --headers <folder> [--write] [--root <path>]
 
-The command reports the findings that would fail `headwater check --strict` and that no existing adoption task accounts for, grouped into document and rule pairs. It also proposes a shelf and a kind for each directory of documents that no shelf claims. It names each file that the proposal leaves untyped.
+A run without `--move` and `--headers` reports findings as document and rule pairs. They are the findings that would fail `headwater check --strict` and that no adoption task accounts for. It also proposes a shelf and a kind for each directory of documents that no shelf claims. It names each file that the proposal leaves untyped.
 
 ## Description
 
-Without `--write`, the command prints the proposed payload and changes nothing. With `--write`, it appends new tasks to the authored adoption block in `.headwater/taxonomy.lock`.
+Without `--write`, that run prints the proposed payload and changes nothing. With `--write`, it appends new tasks to the authored adoption block in `.headwater/taxonomy.lock`.
 
 It mints identifiers above every declared one, deduplicates pairs by document and rule, and prints what it carried through. A second run with the same inputs proposes no new task.
 
@@ -51,6 +52,89 @@ The command refuses, and writes nothing, when:
 - A path is absolute, leaves the root, or holds `*`.
 
 `--move` cannot be used with `--write`, `--owner` or `--until`.
+
+### A header for each existing file
+
+`headwater infer --headers <folder>` proposes the front matter of each page in a folder that has none ([HW-DR-0199](../decisions/0199-a-command-proposes-the-header-of-each-existing-file-from-that-file-alone-and-a-person-accepts-each-one.md)). It prints each header and writes nothing. With `--write`, it puts each header at the top of its file. Every value comes from the file itself, and each one carries a mark until a person accepts it. A run with `--headers` reads no finding and proposes no adoption task.
+
+A run proposes a header for a file when all of these are true:
+
+- The file is below the folder and is Markdown.
+- A declared shelf claims the file, and the shelf or its `default_kind` gives the kind.
+- The file has no front-matter block.
+- The file shows one or more of the values below.
+
+A file that has a front-matter block is counted and never changed, so a second run proposes nothing. The run also counts each generated file, each excluded file and each file that the engine cannot read, and it changes none of them. It names each other file that it leaves, with the reason. A file that opens with a `---` or `+++` line that this engine does not read as front matter is one of them.
+
+**A page that is not a document of the kind gets a header too.** The shelf types every page that it claims, and the run reads no meaning. Exclude a `README.md` or a template in `.headwater/taxonomy.yml` before you write.
+
+#### The values and their sources
+
+The run finds each facet by its role in the taxonomy, not by its name. The names in this table are the names in `headwater/standard`.
+
+| Value | Source in the file | Not proposed when |
+|---|---|---|
+| `id` | The number in the file name, such as `0001-use-git.md`, `adr-010-queues.md` or `12-hosts.md`, written in the form of the identifier scheme of the kind. A letter prefix is `adr`, `dr`, `rfc` or `decision`. | The kind has no scheme. The scheme needs more than a number. The number does not fit the scheme. A second number follows the first, as in a date. Another Markdown file of the same directory has the number, or another file of the run gets the same `id`. A document, a claim file or a claim on a branch of the local repository already has the `id`. |
+| `title`, role `name` | The first level-1 heading, without its number. The number must be the one in the file name, with a `:`, `.`, `)` or dash after it, as in `ADR 002: `. | No level-1 heading has text. |
+| `status`, role `state` | A `Status:` line above the first section, a heading such as `## Status: Accepted`, or the first line under a heading `Status`. | The first word is not a state that the table of words below gives. Other text of the status region names another state or says that the record ended. A part of the status region is struck through. Two such lines disagree. |
+| `status_since`, role `state_entered` | A `Date:` line above the first section or in the `Status` section, whose whole value is one date in the form `YYYY-MM-DD`. | The date has another form, or is not a date of the calendar. Two dates disagree. The run proposes no `status`. The proposed state is terminal, because the date is then usually the date of the first decision. |
+| `summary`, role `scent` | The first sentence under a heading `Summary` or `Abstract`. | No such heading has a paragraph directly under it. The run never takes the first sentence of the page. |
+
+The run leaves out a title or a summary that holds a control character. It proposes the state, the date of the state and the summary only where the kind requires them. It leaves out a facet that the folder of the shelf supplies.
+
+A page has one status region, wherever its status lines are. The region is everything above the first section, and the whole of each `Status` section with its heading. A `Status` section ends at the next heading of the same or a higher level. All the text of the region counts, in any form: a sub-heading, a list, a table, a quotation, code or HTML. The title of the page and a comment do not count.
+
+A word is a run of letters or a run of digits, so `Accepted-2020-03-01` holds the word `accepted`. Where a state has more than one word, all its words must be there in order.
+
+The report quotes the text that is the reason. Where the status line itself is clear, the reason is in the text near the status. The report then says that this text names another state or a replacement, or that a part of it is struck through. It does not say which record replaced the other.
+
+The first word of a status line gives the state:
+
+| First word | State |
+|---|---|
+| A state that the kind permits, in any case | That state. |
+| `accepted`, `approved` | The one permitted state with the role `live`. Where the kind permits no such state or more than one, no state. |
+| `proposed` | The initial state of the lifecycle regime of the kind. |
+| Any other word, such as `rejected`, `pending` or `partly` | No state. |
+
+The run never proposes a value for any other facet. In particular, it never writes `last_verified`, `accepted_by`, `drafted_by` or `evidence_basis`, a date from git or from the clock, or a relation. Where a status line has the word `superseded` or `replaced`, the report says that the run proposes no relation.
+
+#### The mark, and how a person accepts a value
+
+Each proposed line ends in a YAML comment that names its source:
+
+```yaml
+---
+id: ACME-DR-0002 # proposed, from the file name
+title: "Keep one queue" # proposed, from the first heading
+status: current # proposed, from the status line
+status_since: 2024-03-04 # proposed, from the date line
+provenance:
+  warrant: asserted
+---
+```
+
+The comments come from a fixed set and hold no text of the file. `warrant: asserted` says that nobody accepted the document, and [`headwater explain`](headwater-explain.md) and [`headwater route`](headwater-route.md) show it.
+
+A person accepts one document at a time. Read each value against the file, correct it, and remove its comment. Add the values that the report names as missing. Then write `warrant: accepted` and `accepted_by`. No option accepts a folder, because one acceptance of many documents is not a reading of each one.
+
+No rule reads the comments. So a comment that stays on a document with `warrant: accepted` is not reported.
+
+#### What the write does
+
+The run writes every header or none. It opens every file before it changes one, and a file that does not open for writing stops the run with nothing changed. Every byte of the file after the header stays the same. A file whose first line ends in CRLF gets a header with CRLF line ends. A byte-order mark stays the first character of the file.
+
+The report gives the header of each file and what the header leaves for a person. Then it counts the files that it read, the headers, and each required value as proposed out of owed.
+
+**A strict run can pass before the write and fail after it.** A file with no front matter raises no finding that fails `headwater check --strict`. The same file with a header owes each required facet of its kind. The report prints the steps that end the failure. Review the diff, and run `headwater check --fix` for the claim files. Then accept each document, or run `headwater infer --write --owner <name>`.
+
+The command refuses, and writes nothing, when:
+
+- The folder is absolute, leaves the root, does not exist or is a file.
+- No shelf claims a file below the folder. Declare a shelf first, as [Bring an existing docs tree under Headwater](../how-to/bring-an-existing-docs-tree-under-headwater.md#declare-a-shelf-and-a-kind-from-the-fragment) shows.
+- A file does not open for writing. A folder with more files than the process can hold open is one such case.
+
+`--headers` cannot be used with `--owner`, `--until`, `--move` or `--now`.
 
 ### The overlay fragment
 
@@ -88,21 +172,24 @@ After the fragment, the section names each file that stays untyped with the frag
 
 `headwater taxonomy resolve` refuses two shelves of equal specificity. It also refuses a shelf that names an abstract kind as its kind or in its list of kinds. So a lock that it wrote never gives `ambiguous shelf` or `abstract kind`. The verb keeps both reasons for a lock that it did not write.
 
+Where a declared shelf claims one or more files that have no front matter, the section ends with one line. The line gives their count and names `headwater infer --headers <folder>`.
+
 Where every file classified, the section prints one line that says that there is nothing to propose. Where no directory holds two documents with front matter, the section also says that there is nothing to propose. It then names each unexplained file with its reason.
 
 ## Preconditions
 
 The repository must load through its committed taxonomy lock and corpus. On a tree with no `.headwater/` directory, run `headwater init` and `headwater taxonomy resolve` first. The command refuses such a tree with a message that names `headwater init` and then `headwater taxonomy resolve`, in that order. A tree that has `.headwater/` and no lock gets a message that names `headwater taxonomy resolve` alone. The host date must exist unless `--now` supplies one. `--until` cannot be before the evaluation date.
 
-`--write` requires `--owner`. The lock's adoption block must be readable if it exists.
+`--write` requires `--owner`, except with `--headers`. The lock's adoption block must be readable if it exists.
 
 ## Options
 
 | Option | What it does |
 |---|---|
-| `--owner <name>` | Names the person or team that owns proposed debt. Required with `--write`. |
+| `--owner <name>` | Names the person or team that owns proposed debt. Required with `--write`, and refused with `--headers`. |
 | `--until <date>` | Sets the task expiry date. It defaults to ninety days after the evaluation date. |
-| `--write` | Appends proposed tasks to the lock. |
+| `--write` | Appends proposed tasks to the lock. With `--headers`, writes the proposed headers into the files. |
+| `--headers <folder>` | Proposes a header for each page of the folder that has none, and runs nothing else. The folder is relative to the root. |
 | `--move <from> <to>` | Changes the path of each pair under `<from>` to `<to>`, in the task that holds it, and runs nothing else. |
 | `--now <date>` | Sets the evaluation date in `YYYY-MM-DD` form. |
 | `--root <path>` | Selects the repository to load. |
@@ -116,6 +203,8 @@ The repository must load through its committed taxonomy lock and corpus. On a tr
 **1** means that the repository, date, options or adoption block could not be read or written.
 
 **1** also means that `--move` refused, for one of the causes in *Moving a pair after a document moves*. The lock is then unchanged.
+
+**1** also means that `--headers` refused, for one of the causes in *A header for each existing file*. Every file is then unchanged.
 
 **1** also means that the payload this run built did not load. That is a defect in this engine, because the verb escapes every value it writes.
 
@@ -135,7 +224,9 @@ The command reads the system date when `--now` is absent. It reads no other envi
 | the lock of the corpus each `harvests.<name>.corpus` names | Read where `.headwater/taxonomy.yml` declares a live entry. A live entry names a corpus in the same repository and one export of that corpus. The path is from the top level of the git work tree. The verb reads `.headwater/taxonomy.lock` of that corpus, and it binds an anchor that one identifier scheme of that lock admits. To find a cycle, it also reads `.headwater/taxonomy.yml` of each corpus that a chain of live entries reaches. It reads no document of that corpus, unless it runs the rules of [`headwater check`](headwater-check.md#files), which read them. An entry that also names `at`, `digest` or `channel` stops the verb with exit 1. So does an entry that names `corpus` or `export` alone. A corpus that does not resolve binds no anchor, and neither does an entry outside a git work tree. |
 | `.headwater/corpora.yml` at the top level of the git work tree | Read by the check run that the verb takes its findings from. The repository file ([HW-DR-0127](../decisions/0127-a-harvests-entry-reads-a-corpus-in-the-same-repository-live-and-every-corpus-in-a-repository-is-checked-for-an-identifier-clash.md)). Its `skip:` list names each corpus that the search for corpora leaves out, by a path from the top level. Its `allow:` list holds each dated exception to `corpus.identifier.clash`. An absent file is an empty file. A file that does not read skips nothing and allows nothing, and `corpus.search.unread` reports it. The verb never writes it. |
 | `.headwater/taxonomy.lock` of each other corpus in the git work tree | Read by the check run that the verb takes its findings from. The search asks git for each `.headwater/taxonomy.lock` and each `.headwater/taxonomy.yml` that the index tracks, or that is untracked and not ignored. The verb reads the identifier schemes of each lock and no document of that corpus. A corpus on the skip list is not read. The search does not run where the corpus root is in no git work tree. It also does not run where git ignores the root or the skip list names it. The verb then reads no other lock. |
-| `.headwater/taxonomy.lock` | Written only with `--write`, by appending proposed tasks. |
+| `.headwater/taxonomy.lock` | Written only with `--write`, by appending proposed tasks. Never written with `--headers`. |
+| the Markdown files of the folder that `--headers` names | Read for the values that they show. With `--write`, each file that gets a header is written, all of them or none. |
+| `.headwater/ids/`, and the claim-store paths of every local branch and every remote-tracking ref | Read with `--headers`, with no network, to find an `id` that is already used. Outside a git work tree, or where git cannot read the refs, the refs are not read, and the report says so. |
 
 ## See also
 
