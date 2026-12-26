@@ -86,7 +86,8 @@
 #
 # `title=` is read from queue.jsonl when the call gives none. The scratch
 # directory is `$CLAUDE_JOB_DIR/tmp/issue-<N>/`, as the template states, and
-# `HEADWATER_SCRATCH` overrides its root for a fixture. An issue of `none`
+# `HEADWATER_SCRATCH` overrides its root: `supervise.sh` sets it for each
+# session it starts, and a fixture for a case. An issue of `none`
 # with `iterate` or `build` is the run-lessons dispatch, whose note is the run
 # id and whose branch is `run-lessons-<run-id>`.
 #

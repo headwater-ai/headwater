@@ -1702,7 +1702,7 @@ agents/hw-build.md@F@A script of mutants that a time limit stops skips its last 
 agents/hw-build.md@F@Give that call a `timeout` of 3600000
 skills/hw-run-policy/SKILL.md@F@Send it on to the id of that `hw-iterate` by `SendMessage`, verbatim
 skills/hw-run-policy/SKILL.md@F@run `git fetch origin` as `timeout 120 git fetch origin`
-skills/hw-run-policy/SKILL.md@F@A test of what the engine does outside a repository runs in a `mktemp -d` under `/tmp`
+skills/hw-run-policy/SKILL.md@F@A test of what the engine does outside a repository runs in a
 skills/hw-run-policy/SKILL.md@F@footprint=<a,b> attacks=<headings>`, which keeps the attacks'
 printf '\n# the applied lessons of run 20261223-0201 keep their operative words\n'
 lost=$(lesson_lost "$root/.claude")

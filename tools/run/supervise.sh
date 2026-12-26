@@ -131,8 +131,10 @@
 # `FAST-FORWARD: skipped, <reason>`. `run-dir.sh start` runs the same script
 # for the first session, so the move has one copy (#1997). The move was the
 # integrator's, after each merge, in a serial slot that cost every run one
-# stage's wait per pull request; here it costs nothing, and the checkout is
-# never touched while a session runs. The move matters because
+# stage's wait per pull request; here it costs nothing. The parent
+# runs the same script after a merge inside a session, unless a pending commit
+# touches `.claude/`, `.githooks/` or `tools/run/`: that move waits for this
+# one (owner, 2026-12-25). The move matters because
 # `core.hooksPath` is absolute to that checkout: a stale one runs stale hooks
 # under every worktree. It is skipped, and said, when the checkout is not on
 # `main`, is not clean, or cannot fetch; it never rebases, resets or stashes.
