@@ -499,6 +499,12 @@ CLAUDE_JOB_DIR=/jobs/bbbb2222 sh "$tool" session "$multi" >/dev/null 2>&1
 same 'session appends the resumed session once, after the first' 'aaaa1111 bbbb2222' "$(paste -sd' ' "$multi/parent.session")"
 env -u CLAUDE_JOB_DIR sh "$tool" session "$multi" >/dev/null 2>&1; status=$?
 same '  and outside the harness it is refused with exit 2' 2 "$status"
+plant aaaa1111-parent 600 8 R2 52
+plant bbbb2222-other 500 20 R2 60
+: > "$multi/usage.jsonl"
+sh "$tool" log "$multi" "$merged" >/dev/null
+same '  and a sample under two sessions takes the last line, the live session, over a fresher first' 'parent bbbb2222' \
+    "$(jq -r '"\(.from) \(.session)"' "$multi/usage.jsonl")"
 # A session that `tools/run/supervise.sh` starts has no CLAUDE_JOB_DIR, and
 # `session` then recorded nothing, so the review hook did not know the parent.
 sid=cccc3333-0000-4000-8000-000000000000
@@ -509,12 +515,6 @@ out=$(CLAUDE_JOB_DIR=/jobs/bbbb2222 CLAUDE_CODE_SESSION_ID=$sid sh "$tool" sessi
 same '  and the session id names it where both are set, because a loop hands its own job directory on' 'SESSION: cccc3333' "$out"
 byid=$(CLAUDE_CODE_SESSION_ID=$sid sh "$tool" start usage-byid 2>/dev/null)
 same '  and start records the same id' cccc3333 "$(cat "$byid/parent.session" 2>/dev/null)"
-plant aaaa1111-parent 600 8 R2 52
-plant bbbb2222-other 500 20 R2 60
-: > "$multi/usage.jsonl"
-sh "$tool" log "$multi" "$merged" >/dev/null
-same '  and a sample under two sessions takes the last line, the live session, over a fresher first' 'parent bbbb2222' \
-    "$(jq -r '"\(.from) \(.session)"' "$multi/usage.jsonl")"
 
 printf '\n# resume: next skips what is held, and drain reaches every verb a parent already calls\n'
 # The decisive case for #1275. A resumed parent learns what to dispatch from
