@@ -691,6 +691,63 @@ fn spelling(text: &str, declared: &[(String, String)], built_in: bool) -> Option
 mod tests {
     use super::*;
 
+    /// The checks that run under a regime with `members`, as a report names
+    /// them.
+    fn reads(members: &str) -> Vec<&'static str> {
+        let source = format!("regimes:\n  language:\n    house: {{{members}}}\n");
+        let loaded = headwater_yaml::load(&source).expect("the source loads");
+        let root = loaded.value.as_map().expect("a mapping").clone();
+        let shape = Shape::read(&root).expect("the shape reads");
+        runs(&shape.language[0])
+            .into_iter()
+            .map(Check::reads)
+            .collect()
+    }
+
+    /// Each name exempts its own check, and the set the scaffolder prints is
+    /// the set that [`Language`] runs, because both read [`runs`].
+    #[test]
+    fn a_regime_runs_every_check_it_does_not_exempt() {
+        const LENGTH: &str = "sentence length";
+        const SEMICOLON: &str = "a semicolon in running prose";
+        const CONTRACTION: &str = "a contraction";
+        const SPELLING: &str = "a British spelling";
+        let house = |more: &str| reads(&format!("tag: en-US, controlled: ste-house{more}"));
+        assert_eq!(house(""), [LENGTH, SEMICOLON, CONTRACTION, SPELLING]);
+        assert_eq!(
+            house(", exempt: [sentence_length]"),
+            [SEMICOLON, CONTRACTION, SPELLING]
+        );
+        assert_eq!(
+            house(", exempt: [semicolon]"),
+            [LENGTH, CONTRACTION, SPELLING]
+        );
+        assert_eq!(
+            house(", exempt: [contraction]"),
+            [LENGTH, SEMICOLON, SPELLING]
+        );
+        assert_eq!(
+            house(", exempt: [spelling]"),
+            [LENGTH, SEMICOLON, CONTRACTION]
+        );
+    }
+
+    /// The spelling check runs only where it has a table to read, and a pair
+    /// the engine does not know runs nothing.
+    #[test]
+    fn a_regime_runs_the_spelling_check_only_where_it_has_a_table() {
+        let british = "tag: en-GB, controlled: ste-house";
+        assert_eq!(reads(british).len(), 3);
+        assert_eq!(
+            reads(&format!("{british}, spellings: {{merge: join}}")).len(),
+            4
+        );
+        assert_eq!(
+            reads("tag: en-US, controlled: ste-strict"),
+            Vec::<&str>::new()
+        );
+    }
+
     /// The distinction the rule exists to make. This corpus writes a possessive
     /// on nearly every page, and a rule that read one as a contraction would
     /// report the whole specification.
