@@ -12,8 +12,8 @@
 
   gtag('config', 'G-4DJ9K52SWZ');
 </script>
-<title>How Headwater works</title>
-<meta name="description" content="You declare the kinds of document you keep, authors link the documents, Headwater checks the result and generates the indexes. The four steps, and what Headwater does not check.">
+<title>How Headwater works: check Markdown docs, links and front matter in CI</title>
+<meta name="description" content="Headwater is an open-source docs linter. How it checks links, front matter and replaced decision records (ADRs) in pre-commit or CI, and what it does not check.">
 <link rel="canonical" href="https://headwater.tools/how-it-works/">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🜄</text></svg>">
 <style>
@@ -205,23 +205,23 @@
 
 <header class="bar" style="padding-top: 4.5rem; padding-bottom: 3.5rem;">
   <p class="eyebrow">How it works</p>
-  <h1>How Headwater checks a documentation tree, in four steps.</h1>
-  <p class="lede">You declare the kinds of document you keep, and authors link the documents. Headwater checks the result and generates the indexes, the navigation and the agent context from it.</p>
+  <h1>How Headwater checks your Markdown docs, in four steps.</h1>
+  <p class="lede">Headwater is an open-source docs linter for the Markdown in a git repository. You list the types of document you keep, such as decision records (ADRs). Authors link the documents in their front matter, the fields at the top of each file. One command, which you run from a pre-commit hook or in CI, checks the links and the fields. Another writes the indexes.</p>
   <div class="pipeline">
     <div class="stage">
-      <div class="stagehead">1 · taxonomy</div>
+      <div class="stagehead">1 · document types</div>
       <div class="stagebody">
-        <span class="chip">taxonomy.yml</span>
-        <span class="chip">overlay.yml</span>
-        <span class="chip lit">taxonomy.lock</span>
+        <span class="chip">a published set</span>
+        <span class="chip">your additions</span>
+        <span class="chip lit">one resolved file</span>
       </div>
     </div>
     <div class="arrow" aria-hidden="true">→</div>
     <div class="stage">
-      <div class="stagehead">2 · graph</div>
+      <div class="stagehead">2 · links</div>
       <div class="stagebody">
-        <span class="chip">typed nodes</span>
-        <span class="chip">typed edges</span>
+        <span class="chip">documents</span>
+        <span class="chip">what replaces what</span>
         <span class="chip">ACME-DR-0001</span>
       </div>
     </div>
@@ -229,19 +229,18 @@
     <div class="stage">
       <div class="stagehead">3 · checks</div>
       <div class="stagebody">
-        <span class="chip">census</span>
-        <span class="chip">findings</span>
-        <span class="chip">obligation register</span>
+        <span class="chip">every file listed</span>
+        <span class="chip">errors</span>
+        <span class="chip">advice</span>
       </div>
     </div>
     <div class="arrow" aria-hidden="true">→</div>
     <div class="stage">
-      <div class="stagehead">4 · projections</div>
+      <div class="stagehead">4 · generated files</div>
       <div class="stagebody">
         <span class="chip">indexes</span>
-        <span class="chip">site nav</span>
-        <span class="chip">agent context</span>
-        <span class="chip">graph export</span>
+        <span class="chip">a JSON file for tools</span>
+        <span class="chip">more, when you declare them</span>
       </div>
     </div>
   </div>
@@ -250,23 +249,26 @@
 <section id="taxonomy">
   <div class="bar pad split">
     <div>
-      <h2 class="step"><span class="n">1 ·</span>Declare what you keep</h2>
-      <p style="max-width: 34rem;">The <strong>taxonomy</strong> is one versioned file. It lists your <strong>shelves</strong>, the parts of the tree with a purpose, and your <strong>kinds</strong>, the types of document. A kind names the fields a document must declare (<strong>facets</strong>), the sections it must carry, and the links it may declare (<strong>relations</strong>).</p>
-      <p class="quiet">Start from a published package and add an <strong>overlay</strong> for what is yours: your namespace, your extra kinds. You never fork the tool.</p>
+      <h2 class="step"><span class="n">1 ·</span>List the types of document you keep</h2>
+      <p style="max-width: 34rem;">For each type of document, you say which folder it lives in, which front matter fields and headings it must have, and which links to other documents it may declare. That list is the <strong>taxonomy</strong>. The reference pages call a type a <strong>kind</strong>, a field a <strong>facet</strong>, a folder with a purpose a <strong>shelf</strong>, and a declared link a <strong>relation</strong>.</p>
+      <p class="quiet">Start from a published package, which already has decision records, and add an <strong>overlay</strong>: a second file that holds only what is yours, such as an extra type. You never fork the tool.</p>
     </div>
-    <pre class="block"><span class="dim"># .headwater/packages/headwater-standard/taxonomy.yml</span>
-shelves:
-  decisions: docs/decisions/**
-kinds:
+    <div>
+      <!-- Lines of the package that `headwater init` names, held against the
+           vendored copy by group 11l of tools/repo/readme-fixtures.sh. A line
+           that ends in an ellipsis is held as far as the mark. -->
+      <pre class="block wrapped quotes-package"><span class="dim"># .headwater/packages/headwater-standard/taxonomy.yml, in part</span>
+  governed_document:
+    facets: {require: [status, status_since, last_verified, summary]}
   decision:
-    purpose: rationale
-    facets: [status, summary, last_verified]
-    sections: [Context, Decision, Consequences]
-    relations: [supersedes, governs, traces_to]
-
-<span class="dim"># .headwater/overlay.yml — yours</span>
-add:
-  identifier_schemes.decision_id.namespace: ACME</pre>
+    is_a: governed_document
+    sections: {require: [Context, Decision, Consequences]}
+  decisions: {path: docs/decisions/**, …</pre>
+      <pre class="block wrapped" style="margin-top: 0.8rem;"><span class="dim"># .headwater/taxonomy.yml, where you give your own number prefix</span>
+corpus:
+  namespace: ACME</pre>
+      <p class="sans" style="font-size: 0.8rem; color: var(--muted); margin: 0.8rem 0 0;">A decision record lives in <code>docs/decisions/</code>. It needs four fields and three headings, and its number starts with <code>ACME</code>.</p>
+    </div>
   </div>
 </section>
 
@@ -274,8 +276,9 @@ add:
   <div class="bar pad split">
     <div>
       <h2 class="step"><span class="n">2 ·</span>Authors link the documents</h2>
-      <p style="max-width: 34rem;">Each document states its kind and its links in its front matter. Headwater builds a graph from them: documents are the nodes and links are the edges. A link names its target by identifier, so a rename breaks nothing. Where a relation needs both ends, as <code>supersedes</code> needs <code>superseded_by</code>, you declare one and Headwater writes the other.</p>
-      <p style="max-width: 34rem;">Headwater also lists each file in the tree and what became of it. That list is the <strong>census</strong>, and a file that failed to classify appears in it as unchecked.</p>
+      <p style="max-width: 34rem;">A document gets its type from its folder, and it states its links to other documents in its front matter. Headwater builds a graph from those links. A front matter link names its target by number, such as <code>ACME-DR-0001</code>, so it still holds after somebody renames the file. A Markdown link to the old path does not, and the check reports it as an error.</p>
+      <p style="max-width: 34rem;">Some links need both ends: where one record says <code>supersedes</code> (“replaces”), the other must say <code>superseded_by</code> (“was replaced by”). You declare one end. When the new record is no longer a draft, <code>headwater check --fix</code> writes the other.</p>
+      <p style="max-width: 34rem;">Headwater also lists each file in your documentation folder and what became of it. That list is the <strong>census</strong>. A file with no front matter is in it as <code>untyped</code>: nothing in the file was checked, and <code>headwater check --strict</code> still passes. So read the list before you trust a pass.</p>
       <p class="quiet">No language model takes part. The graph holds what authors declared, and each run rebuilds it from the documents.</p>
     </div>
     <div class="box">
@@ -292,23 +295,23 @@ add:
 <section id="checks">
   <div class="bar pad split">
     <div>
-      <h2 class="step"><span class="n">3 ·</span>Rules check the graph</h2>
-      <p style="max-width: 34rem;">A rule reads the graph and reports findings. Each finding names the rule, the place and the repair. The code in parentheses is an <strong>obligation</strong>: a claim Headwater makes about itself, with the rule that verifies it.</p>
-      <p class="quiet">A finding is an <em>error</em> when its repair takes no judgment, or when a value the taxonomy requires is missing or not allowed. It is <em>advisory</em> when the repair is a rewrite. <code>headwater check --fix</code> applies each mechanical repair and leaves the rewrites to a person.</p>
+      <h2 class="step"><span class="n">3 ·</span>Rules check what the documents declare</h2>
+      <p style="max-width: 34rem;">Each finding names the place, the rule and the repair. The code in parentheses is the number of an <strong>obligation</strong>: a claim that Headwater makes about its own checks, with the rule that verifies it. You do not need the code to make the repair.</p>
+      <p class="quiet">A finding is an <em>error</em> when its repair takes no judgment, when a required field is missing or holds a value that is not allowed, or when a link names a file that is not there. It is <em>advisory</em> when the repair is a rewrite. An error fails <code>headwater check --strict</code>, which is the command for a pre-commit hook or CI. <code>headwater check --fix</code> applies each mechanical repair and leaves the rest to a person.</p>
     </div>
     <div>
-      <pre class="block wrapped"><span class="key">docs/decisions/0002-deliver-at-least-once.md:9:7 error</span>
-relation.reciprocity.missing (OB-REL-1): `ACME-DR-0002` declares `supersedes: ACME-DR-0001`, and `supersedes` requires both ends, so 0001-store-attempts-in-postgres.md owes `superseded_by`
-fix (mechanical): add `superseded_by: ACME-DR-0002`</pre>
-      <!-- The register figures below are written by
-           tools/refresh-figures.sh from the `register` block of
-           `headwater check` over this repository. The denominator is the
-           obligation total on the first line. -->
-      <pre class="block wrapped" style="margin-top: 0.8rem;"><span class="dim">register
-  <span data-figure="oblig.total"></span> obligations: <span data-figure="oblig.verified"></span> verified, <span data-figure="oblig.gap"></span> gap, <span data-figure="oblig.unverifiable"></span> unverifiable
-     each gap names its owner
-  every rule this engine carries reaches one obligation</span></pre>
-      <p class="sans" style="font-size: 0.8rem; color: var(--muted); margin: 0.8rem 0 0;">This repository's register, <span data-figure="run.date"></span>. <a href="/proof/">The whole run →</a></p>
+      <!-- The finding that step 10 of
+           docs/tutorials/your-first-governed-corpus.md prints, as the front
+           page quotes it. tools/site/refresh-figures.sh checks every line of
+           it against that document. -->
+      <pre class="block wrapped quotes-tutorial"><span class="dim">$ headwater check</span>
+<span class="key">docs/decisions/0002-deliver-at-least-once.md:11:7 ✗ error</span>
+  relation.reciprocity.missing (OB-REL-1): `ACME-DR-0002` declares
+  `supersedes: ACME-DR-0001`, and `supersedes` requires both ends, so
+  docs/decisions/0001-store-attempts-in-postgres.md owes `superseded_by`
+<span class="dim">fix (mechanical): add `superseded_by: ACME-DR-0002` under `relations:` in
+docs/decisions/0001-store-attempts-in-postgres.md</span></pre>
+      <p class="sans" style="font-size: 0.8rem; color: var(--muted); margin: 0.8rem 0 0;">A finding from step 10 of <a href="/tutorial/">the tutorial</a>. This project also runs the checks on its own documents. <a href="/proof/">The whole run →</a></p>
     </div>
   </div>
 </section>
@@ -316,17 +319,18 @@ fix (mechanical): add `superseded_by: ACME-DR-0002`</pre>
 <section class="tint" id="projections">
   <div class="bar pad split">
     <div>
-      <h2 class="step"><span class="n">4 ·</span>Headwater generates the rest</h2>
-      <p style="max-width: 34rem;">Headwater writes the shelf indexes, the decision lineage, the site navigation and the instruction context an AI agent reads. Nobody maintains them by hand.</p>
-      <p style="max-width: 34rem;"><code>headwater generate --check</code> fails the build when a generated file and its sources differ, so a hand edit does not pass unseen.</p>
+      <h2 class="step"><span class="n">4 ·</span>Headwater writes the indexes</h2>
+      <p style="max-width: 34rem;">With the published package and nothing more, <code>headwater generate</code> writes an index of your decision records and a JSON file that tells another tool where your documents are. When you declare them, it also writes the history of which decision replaced which, the navigation of a documentation site, and the rule files that an AI coding agent reads. Nobody maintains any of these by hand.</p>
+      <p style="max-width: 34rem;"><code>headwater generate --check</code> fails when a generated file and its sources differ. Run it in CI, and a hand edit or an outdated index does not pass unseen.</p>
     </div>
     <div class="box" style="line-height: 2.1;">
-      <div class="dim" style="margin-bottom: 0.2rem;">the graph, projected:</div>
-      <div>docs/spec/README.md <span class="dim">← shelf index</span></div>
-      <div>docs/interfaces/README.md <span class="dim">← verb index</span></div>
-      <div>decision lineage <span class="dim">← supersedes chains</span></div>
+      <div class="dim" style="margin-bottom: 0.2rem;">in a new repository:</div>
+      <div><code>docs/decisions/README.md</code> <span class="dim">← index</span></div>
+      <div><code>.headwater/corpus.json</code> <span class="dim">← for other tools</span></div>
+      <div class="dim" style="margin: 0.4rem 0 0.2rem;">when you declare them:</div>
+      <div>decision history <span class="dim">← what replaced what</span></div>
       <div>site navigation <span class="dim">← MkDocs configuration</span></div>
-      <div>agent instruction context <span class="dim">← per task, per shelf</span></div>
+      <div>agent rule files <span class="dim">← what each document governs</span></div>
       <div class="key" style="margin-top: 0.4rem;">$ headwater generate --check</div>
     </div>
   </div>
@@ -335,14 +339,14 @@ fix (mechanical): add `superseded_by: ACME-DR-0002`</pre>
 <section id="boundary">
   <div class="bar pad">
     <h2 class="label">What Headwater does not check</h2>
-    <p style="max-width: 44rem;">Headwater checks facts about documents: one exists, has a kind, governs a code path, supersedes another. It does not check what the prose claims. Take <em>The service returns 404 on a missing key</em>. Headwater knows which document says it, and not whether the service does.</p>
+    <p style="max-width: 44rem;">Headwater checks facts about documents: one exists, has a type, governs a code path, replaces another. It does not check what the prose claims. Take <em>The service returns 404 on a missing key</em>. Headwater can say whether the document that says it is current, and not whether the service does it.</p>
   </div>
 </section>
 
 <section id="advanced-usage">
   <div class="bar pad">
     <h2 class="label">If your tree already has a layout</h2>
-    <p style="max-width: 44rem;">Your tree does not have to match the standard paths. One key in the overlay relocates a shelf, and <a href="/how-to/relocate-a-shelf/">Relocate a shelf</a> shows the whole move.</p>
+    <p style="max-width: 44rem;">Your tree does not have to match the standard paths. One key in your overlay moves the folder of a document type, and <a href="/how-to/relocate-a-shelf/">Relocate a shelf</a> shows the whole move.</p>
   </div>
 </section>
 

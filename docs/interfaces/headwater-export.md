@@ -200,4 +200,4 @@ The history: `1.0` to `1.1` added `version` ([#343](https://github.com/headwater
 
 ## See also
 
-[`headwater generate`](headwater-generate.md) writes native projections. [`headwater taxonomy publish`](headwater-taxonomy.md) creates a package artifact. [Distribution and federation](../spec/distribution-and-federation.md#what-leaves-a-corpus) states the export rules that this command implements.
+[Use the JSON Schema export in your editor and CI](../how-to/use-the-json-schema-export-in-your-editor-and-ci.md) cuts a `jsonschema` export into one schema for each kind. [`headwater generate`](headwater-generate.md) writes native projections. [`headwater taxonomy publish`](headwater-taxonomy.md) creates a package artifact. [Distribution and federation](../spec/distribution-and-federation.md#what-leaves-a-corpus) states the export rules that this command implements.

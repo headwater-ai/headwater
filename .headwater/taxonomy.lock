@@ -22,7 +22,7 @@
 
 lock:
   format: 3
-  digest: sha256:e97bf52f7e0f767aa3dee07df3dfcf17c1d0c2e7cad6a164ea4ef7d259e5cddf
+  digest: sha256:266eecce2dc87d0f24f46d1a1308f8ce35bad4c83374598d7dc2f0009554b62a
   rules: 7
   package: headwater/standard
   version: 5.14.0
@@ -38,7 +38,7 @@ lock:
     - path: .headwater/packages/headwater-standard/bundles/requirement-verification/bundle.yml
       digest: sha256:98b356a5d6a01d434001dd3dbc8212f6fb71f0834b147a17076c42309d60cad9
     - path: .headwater/overlay.yml
-      digest: sha256:ff262a87ab990d3fdc3cd8e40241be20739b0e20364b7a79b85a7188c23a99eb
+      digest: sha256:6c557ae201dc71935c1bb1b906a1d66a310df6ac89ab3bc92234e64ae5bd3f98
 
 # The adoption payload: the debt this corpus declared when the taxonomy first
 # reached it. Every other line of this file is generated and this block is not.
@@ -2937,6 +2937,7 @@ resolved:
       - docs/how-to/govern-a-monorepo-as-one-corpus.md
       - docs/how-to/share-one-organization-taxonomy-across-repositories-without-a-composer.md
       - docs/how-to/run-vale-beside-headwater-check.md
+      - docs/how-to/use-the-json-schema-export-in-your-editor-and-ci.md
       - docs/how-to/read-another-corpus-in-the-same-repository.md
     archive:
       - headwater
