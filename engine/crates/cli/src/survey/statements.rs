@@ -360,7 +360,7 @@ fn key(written: &str) -> String {
 }
 
 fn fields(map: &Mapping, out: &mut Vec<(Way, Other)>) {
-    for entry in map.iter() {
+    for entry in map.entries() {
         let key = key(&entry.key.value);
         let Some((_, way)) = WORDINGS.iter().find(|(words, _)| words.join("_") == key) else {
             continue;

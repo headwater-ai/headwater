@@ -781,6 +781,9 @@ Nothing was written to this repository.
     );
 }
 
+/// The path and the text of each file of a case.
+type Files<'a> = &'a [(&'a str, &'a str)];
+
 /// The lines of the text that name a replacement.
 fn replacements(out: &str) -> Vec<&str> {
     out.lines()
@@ -985,7 +988,7 @@ fn each_wording_and_each_doubt_has_one_answer() {
     // The old file says it was replaced, and what the new file holds.
     let silent = ("docs/passkeys.md", "# Passkeys\n\nA key.\n");
     let link = "# The form\n\nReplaced by [P](passkeys.md).\n";
-    let from_old: &[(&str, &[(&str, &str)], bool)] = &[
+    let from_old: &[(&str, Files, bool)] = &[
         ("a link", &[("docs/login.md", link), silent], true),
         (
             "a sentence with a tail",
@@ -1121,7 +1124,7 @@ fn each_wording_and_each_doubt_has_one_answer() {
 
 #[test]
 fn records_and_groups_of_files_are_paired_one_line_each() {
-    let cases: &[(&str, &[(&str, &str)], &[&str])] = &[
+    let cases: &[(&str, Files, &[&str])] = &[
         (
             "a chain",
             &[
