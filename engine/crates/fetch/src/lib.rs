@@ -1271,7 +1271,10 @@ mod tests {
         });
         std::thread::sleep(Duration::from_millis(500));
         let still = kept.iter().filter(|dir| dir.exists()).count();
-        println!("DIAG {name}: kept {} of 3000, still there after 500 ms {still}, {errors:?}", kept.len());
+        println!(
+            "DIAG {name}: kept {} of 3000, still there after 500 ms {still}, {errors:?}",
+            kept.len()
+        );
     }
 
     #[test]
