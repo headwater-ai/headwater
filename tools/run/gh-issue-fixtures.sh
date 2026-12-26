@@ -164,10 +164,10 @@ check_logged "  and the closingIssuesReferences field" "closingIssuesReferences"
 
 echo "list builds the one board read, open by default, and closed on request"
 run list > "$scratch/out"
-check_logged "open: the repo, the state, the limit and the four fields" "issue list --repo headwater-ai/headwater --state open --limit 200 --json number,title,labels,milestone"
+check_logged "open: the repo, the state, the limit and the four fields" "issue list --repo headwater-ai/headwater --state open --limit 1000 --json number,title,labels,milestone"
 check_logged "  and a jq that joins the label names" '[.labels[].name] | join(",")'
 run list closed > "$scratch/out"
-check_logged "closed: the state, a larger limit and closedAt" "--state closed --limit 300 --json number,title,labels,milestone,closedAt"
+check_logged "closed: the state, the same limit and closedAt" "--state closed --limit 1000 --json number,title,labels,milestone,closedAt"
 : > "$log"
 PATH="$fakebin:$PATH" LOG="$log" sh "$tool" list stale > "$scratch/out" 2>"$scratch/err"
 check_status "a state that is neither is refused" nonzero $?

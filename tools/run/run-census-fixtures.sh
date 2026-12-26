@@ -321,9 +321,11 @@ cat > "$scratch/deep.jsonl" <<'EOF'
 {"type":"attachment","isSidechain":true,"attachment":{"type":"queued_command","commandMode":"task-notification","prompt":"<task-notification>\n<task-id>d2</task-id>\n</task-notification>"}}
 {"type":"user","origin":{"kind":"task-notification"},"message":{"role":"user","content":"<task-notification>\n<task-id>d3</task-id>\n</task-notifica
 EOF
-# The status is not read: the last `jq` of the fleet section stops on the cut
-# line with status 5, on `main` too, after every line here has printed.
-dout=$(TMPDIR="$scratch/deeptmp" sh "$tool" "$scratch/deep.jsonl" 2>/dev/null)
+# Until run 20261223-0201 the last `jq` of the fleet section stopped on the cut
+# line with status 5, and the census lost the row that counts the fleet.
+dout=$(TMPDIR="$scratch/deeptmp" sh "$tool" "$scratch/deep.jsonl" 2>/dev/null); status=$?
+same 'a session file whose last line is cut short is read to the end, with exit 0 and the row of the fleet' \
+    '0|dispatched 0 by Agent calls, 1 agents at depth one, 2 deeper' "$status|$(printf '%s\n' "$dout" | grep '^dispatched')"
 same 'a session file whose last line is cut short still prints its wakes: a wake from depth three is below depth one, a newline before the tag is still a wake, and a sidechain notice is none' \
     'wakes 4 by task notification, 2 of them from an agent below depth one, and 0 notices landed mid-turn and woke nothing' \
     "$(wake "$dout" 'wakes ')"
