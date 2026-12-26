@@ -5788,6 +5788,29 @@ apt_planted "  a site script edited on both pages with the old hash left in the 
     "the / rule does not name $ss_new, so the browser blocks the site script there" \
     "$(site_script_judge "$root/site/_headers" / /install/\* "$scratch/site/script/home.html" "$scratch/site/script/install2.html")"
 
+# 11j. Each hand-built page has a content policy rule of its own in
+#      `site/_headers`. A page with none is served under the `/*` rule, which
+#      is the wider policy of the generated half, and no build says so (#2782).
+#
+# hand_built_rules SITE — one line for each defect, then the pages read.
+hand_built_rules() {
+    hb_n=0
+    for hb_page in "$1"/*/index.html; do
+        hb_name=$(basename "$(dirname "$hb_page")")
+        hb_n=$((hb_n + 1))
+        if ! grep -A1 -xF "/$hb_name/*" "$1/_headers" | grep -q "Content-Security-Policy: default-src 'none';.*style-src 'unsafe-inline';"; then
+            echo "/$hb_name/ has no content policy rule of its own"
+        fi
+    done
+    [ "$hb_n" -ge 10 ] || echo "read $hb_n hand-built pages, and 10 is the least it can be"
+}
+same "each hand-built page below the front page has a content policy rule of its own" "" "$(hand_built_rules "$root/site")"
+mkdir -p "$scratch/site/rules"
+cp -R "$root/site/." "$scratch/site/rules/"
+grep -vxF '/front-matter/*' "$root/site/_headers" >"$scratch/site/rules/_headers"
+apt_planted "  a page whose rule is gone is refused" "$root/site/_headers" "$scratch/site/rules/_headers" \
+    "/front-matter/ has no content policy rule of its own" "$(hand_built_rules "$scratch/site/rules")"
+
 echo
 echo "the APT block the page offers, against the job that runs it"
 

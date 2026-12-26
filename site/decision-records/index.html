@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Google tag (gtag.js) -->
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-4DJ9K52SWZ"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+
+  gtag('config', 'G-4DJ9K52SWZ');
+</script>
+<title>Supersede an ADR and keep both records linked</title>
+<meta name="description" content="When one ADR names another as its replacement, check that the other record says so too. One command writes the missing half, and the index is generated.">
+<link rel="canonical" href="https://headwater.tools/decision-records/">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🜄</text></svg>">
+<style>
+  /* headwater:tokens */
+  :root {
+    --bg: #fbfaf8; --fg: #1a1917; --muted: #5f5b54;
+    --rule: #e2ddd4; --accent: #1d5c54; --code-bg: #f1eee8;
+    --accent-on-ink: #6fb3a6;
+    --serif: ui-serif, Charter, "Iowan Old Style", Georgia, serif;
+    --sans: ui-sans-serif, system-ui, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #14161a; --fg: #e6e3dd; --muted: #9b968c;
+      --rule: #2a2e35; --accent: #6fb3a6; --code-bg: #1c1f25;
+      --accent-on-ink: #1d5c54;
+    }
+  }
+  .sans { font-family: var(--sans); }
+  .mono { font-family: var(--mono); }
+  /* headwater:tokens end */
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 17px/1.65 var(--serif);
+    -webkit-text-size-adjust: 100%; overflow-wrap: break-word;
+  }
+  a { color: var(--accent); text-underline-offset: 2px; }
+
+  .topbar { height: 4px; background: var(--accent); }
+  .bar { max-width: 78rem; margin: 0 auto; padding: 0 3rem; }
+  nav.top {
+    display: flex; justify-content: space-between; align-items: center;
+    gap: 1.5rem; flex-wrap: wrap; padding-top: 1.2rem; padding-bottom: 1.2rem;
+    border-bottom: 1px solid var(--rule);
+  }
+  .brand {
+    font-weight: 600; font-size: 1.1rem; display: flex; align-items: center;
+    gap: 0.5rem; color: var(--fg); text-decoration: none;
+  }
+  .brand .glyph { color: var(--accent); font-size: 1.3rem; }
+  .navlinks {
+    display: flex; gap: 1.7rem; flex-wrap: wrap;
+    font-family: var(--sans); font-size: 0.82rem;
+  }
+  .navlinks a { color: var(--muted); text-decoration: none; }
+  .navlinks a:hover { color: var(--accent); }
+  .navlinks a.here { color: var(--fg); border-bottom: 2px solid var(--accent); }
+
+  section { border-top: 1px solid var(--rule); }
+  .pad { padding-top: 3.5rem; padding-bottom: 3.5rem; }
+  .tint { background: var(--code-bg); }
+
+  .eyebrow {
+    font-family: var(--sans); font-size: 0.78rem;
+    text-transform: uppercase; letter-spacing: 0.14em; font-weight: 650;
+    color: var(--accent); margin: 0 0 1.5rem;
+  }
+  h1 {
+    font-size: 3.2rem; line-height: 1.08; letter-spacing: -0.02em;
+    font-weight: 600; margin: 0 0 1.4rem; max-width: 46rem; text-wrap: balance;
+  }
+  .lede { font-size: 1.15rem; max-width: 44rem; margin: 0; }
+
+  .split {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(min(22rem, 100%), 1fr));
+    gap: 3rem; align-items: start;
+  }
+  h2.step {
+    font-size: 2rem; font-weight: 600; margin: 0 0 0.7rem;
+  }
+  h2.step .n {
+    color: var(--accent); font-family: var(--mono);
+    font-size: 1.2rem; margin-right: 0.7rem;
+  }
+  h2.label {
+    font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.12em;
+    font-family: var(--sans); font-weight: 650;
+    color: var(--muted); margin: 0 0 1.2rem;
+    padding-bottom: 0.5rem; border-bottom: 1px solid var(--rule);
+  }
+  p { margin: 0 0 1rem; }
+  .quiet { font-size: 0.95rem; color: var(--muted); margin: 0; }
+  pre.block, .box {
+    margin: 0; background: var(--code-bg); border: 1px solid var(--rule);
+    border-left: 3px solid var(--accent); padding: 1.2rem 1.4rem;
+    font-family: var(--mono);
+    font-size: 0.8rem; line-height: 1.75; color: var(--fg);
+  }
+  .tint pre.block, .tint .box { background: var(--bg); }
+  pre.block { white-space: pre; overflow-x: auto; }
+  pre.wrapped { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .key { color: var(--accent); }
+  .dim { color: var(--muted); }
+
+  code {
+    font-family: var(--mono);
+    font-size: 0.87em; background: var(--code-bg);
+    padding: 0.12em 0.36em; border-radius: 3px;
+  }
+  .tint code { background: var(--bg); }
+  .cta {
+    font-family: var(--sans); font-size: 0.95rem;
+    font-weight: 600; background: var(--accent); color: var(--bg);
+    text-decoration: none; padding: 0.75rem 1.5rem; border-radius: 2px;
+  }
+  .ctarow { display: flex; align-items: center; gap: 1.75rem; flex-wrap: wrap; }
+
+  /* headwater:footer */
+  footer { border-top: 1px solid var(--rule); }
+  .foot {
+    padding-top: 1.5rem; padding-bottom: 2.5rem;
+    font-family: var(--sans); font-size: 0.87rem;
+    color: var(--muted);
+  }
+  .foot p { margin: 0 0 1rem; max-width: 46rem; }
+  .footgroups { display: flex; gap: 2.5rem; flex-wrap: wrap; margin-top: 0.4rem; }
+  .footgroup { flex: 1 1 14rem; min-width: 0; }
+  .footlabel {
+    font-family: var(--sans); font-size: 0.72rem; text-transform: uppercase;
+    letter-spacing: 0.08em; color: var(--muted); margin-bottom: 0.7rem;
+  }
+  .footlinks { display: flex; gap: 0.5rem 1.25rem; flex-wrap: wrap; }
+  @media (max-width: 62rem) {
+    .footlinks { flex-direction: column; gap: 0.75rem; }
+    .footlinks a { display: block; }
+  }
+  /* headwater:footer end */
+
+  @media (max-width: 62rem) {
+    .bar { padding-left: 1.5rem; padding-right: 1.5rem; }
+    h1 { font-size: 2.4rem; }
+  }
+  @media (max-width: 34rem) {
+    h1 { font-size: 2rem; }
+    h2.step { font-size: 1.6rem; }
+  }
+</style>
+</head>
+<body>
+
+<div class="topbar"></div>
+
+<div class="bar">
+  <nav class="top">
+    <a class="brand" href="/"><span class="glyph">🜄</span>Headwater</a>
+    <div class="navlinks">
+      <a href="/how-it-works/">How it works</a>
+      <a href="/compare/">Compare</a>
+      <a href="/proof/">Proof</a>
+      <a href="/tutorial/">Tutorial</a>
+    </div>
+  </nav>
+</div>
+
+<header class="bar" style="padding-top: 4.5rem; padding-bottom: 3.5rem;">
+  <p class="eyebrow">Decision records</p>
+  <h1>How to supersede an ADR so that the old record and its replacement link to each other.</h1>
+  <p class="lede">A decision record (ADR) is a short document that states one decision and its reasons. <code>headwater survey</code> looks for an old record that says "superseded by" near its top and links to a replacement that does not mention it. It runs on any git repository with no setup. Headwater is an open-source command-line tool, under Apache-2.0, that checks the Markdown documentation in a git repository with no language model.</p>
+</header>
+
+<section>
+  <div class="bar" style="padding-top: 3.5rem;">
+    <h2 class="label" style="margin: 0;">How it works here</h2>
+  </div>
+  <div class="bar pad split">
+    <div>
+      <h2 class="step"><span class="n">1 ·</span>Survey the records you have</h2>
+      <p style="max-width: 34rem;"><code>headwater survey</code> reads the Markdown files that git tracks, and it writes nothing. A file counts as a decision record when its name starts with <code>ADR</code> and a number, or when it is a numbered file in a folder such as <code>adr</code>, <code>decisions</code> or <code>decision-log</code>.</p>
+      <p style="max-width: 34rem;">Where a line near the top of a record says "superseded by" with a link to the replacement, or with its number, the replacement must mention the old record. Its file name counts as a mention, and so does its number as the file name writes it, such as <code>0001</code>.</p>
+      <p style="max-width: 34rem;">The survey looks for words. So it can miss an old record that says the same thing in another way, that writes the link in another form, or that does not say it was replaced. The check in step 3 reads declared fields, and it holds both directions.</p>
+      <!-- The two paragraphs above hold on engine 0.19.0 and with #2778,
+           which makes the survey read the new record, the words "replaced by"
+           and front matter fields as well. A release that carries #2778 can
+           say more here. -->
+      <p style="max-width: 34rem;">The same run reports broken links and dead <strong>heading links</strong>, which are links to a heading that is not in the target file. It reads the links of the Markdown text, and it does not read images or HTML links.</p>
+    </div>
+    <pre class="block wrapped"><span class="dim" style="user-select: none;">$ </span><span class="key">headwater survey</span>
+1 broken link, 1 dead heading link.
+
+docs/adr/0001-store-attempts-in-postgres.md:5
+  links to #setup in docs/guide.md, which has no such heading.
+
+docs/guide.md:5
+  links to missing.md, and no file is there.
+
+Read 3 Markdown files and 3 links inside this repository.
+
+2 files look like decision records. 1 says another record replaced it.
+  docs/adr/0001-store-attempts-in-postgres.md says it was replaced by 0002-deliver-at-least-once.md, which does not mention it.
+Headwater can check this each time you commit. Each record needs a short header first.
+To start: headwater init
+
+Nothing was written to this repository.</pre>
+  </div>
+</section>
+
+<section class="tint">
+  <div class="bar pad split">
+    <div>
+      <h2 class="step"><span class="n">2 ·</span>Declare the replacement in the new record</h2>
+      <p style="max-width: 34rem;">This step needs <a href="/tutorial/">the setup that the tutorial walks through</a>. Each record then needs <strong>front matter</strong>, the block of fields at the top of the file, with an identifier and a status. The new record declares <code>supersedes</code> with the identifier of the old one.</p>
+      <p style="max-width: 34rem;">An identifier stays the same when a file is renamed, and a path does not.</p>
+    </div>
+    <div style="min-width: 0;">
+      <pre class="block wrapped"><span class="dim" style="user-select: none;">$ </span><span class="key">headwater new decision --title &quot;Deliver at least once&quot; --relates supersedes=ACME-DR-0001</span>
+wrote docs/decisions/0002-deliver-at-least-once.md</pre>
+      <p class="sans" style="font-size: 0.8rem; color: var(--muted); margin: 0.8rem 0 0;">Output trimmed to its first line. The full run prints more.</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="bar pad split">
+    <div>
+      <h2 class="step"><span class="n">3 ·</span>The check holds both halves</h2>
+      <p style="max-width: 34rem;"><code>headwater check</code> reports an error when the new record declares <code>supersedes</code> and the old one lacks <code>superseded_by</code>. That error starts when the new record leaves <code>draft</code>. It reports the opposite case too, and there it does not wait: the new record can still be a draft.</p>
+      <p style="max-width: 34rem;">When the new record is no longer a draft, <code>headwater check --fix</code> writes the missing half in the old one. If the status of the old one is <code>current</code>, it also changes that status to <code>superseded</code>. Read the diff before you commit it.</p>
+    </div>
+    <div style="min-width: 0;">
+      <pre class="block wrapped"><span class="dim" style="user-select: none;">$ </span><span class="key">headwater check --fix</span>
+headwater: fixed docs/decisions/0001-store-attempts-in-postgres.md (2 patches)
+<span class="dim" style="user-select: none;">$ </span><span class="key">grep -A2 &#x27;^relations:&#x27; docs/decisions/0001-store-attempts-in-postgres.md</span>
+relations:
+  superseded_by:
+    - ACME-DR-0002</pre>
+      <p class="sans" style="font-size: 0.8rem; color: var(--muted); margin: 0.8rem 0 0;">Output of the first command trimmed to the line that names the repair. The status of the old record was <code>current</code>.</p>
+    </div>
+  </div>
+</section>
+
+<section class="tint">
+  <div class="bar pad split">
+    <div>
+      <h2 class="step"><span class="n">4 ·</span>The index of decisions is generated</h2>
+      <p style="max-width: 34rem;"><code>headwater generate</code> writes an index of the decisions folder: one line for each record, with its summary, and a mark on each record that is superseded. Nobody maintains the decision log by hand.</p>
+      <p style="max-width: 34rem;"><code>headwater generate --check</code> exits non-zero when the committed index is not what the records produce.</p>
+    </div>
+    <div style="min-width: 0;">
+      <pre class="block wrapped">- [ACME-DR-0002](0002-deliver-at-least-once.md) — The queue delivers each message at least once, and every consumer is idempotent.
+- [ACME-DR-0001](0001-store-attempts-in-postgres.md) (superseded) — Delivery attempts are rows in one Postgres table.</pre>
+      <p class="sans" style="font-size: 0.8rem; color: var(--muted); margin: 0.8rem 0 0;">The two entries of docs/decisions/README.md. A person has accepted both records here. The entry of a record that nobody has accepted says so at its end.</p>
+    </div>
+  </div>
+</section>
+
+<section id="boundary">
+  <div class="bar pad">
+    <h2 class="label">What it does not do</h2>
+    <p style="max-width: 44rem; margin: 0;">Headwater does not judge whether a decision is right or whether the code still follows it: it checks that the records, their statuses and their links agree. The check starts from a replacement that one of the two records names. A record marked <code>superseded</code> that names no replacement still passes.</p>
+  </div>
+</section>
+
+<section class="tint" id="try-it">
+  <div class="bar pad">
+    <h2 class="label">Try it on your repository</h2>
+    <pre class="block wrapped" style="max-width: 44rem;">curl -fsSL https://headwater.tools/install.sh | sh
+headwater survey</pre>
+    <p class="quiet" style="margin: 0.8rem 0 1.8rem;">Linux and macOS, on x86_64 or ARM. <a href="/install/" style="white-space: nowrap">Windows and other installs →</a></p>
+    <div class="ctarow">
+      <a class="cta" href="/tutorial/">Run the tutorial →</a>
+      <a class="sans" href="/how-it-works/">How it works</a>
+    </div>
+  </div>
+</section>
+
+<section id="related">
+  <div class="bar pad">
+    <h2 class="label">Related question</h2>
+    <ul style="max-width: 44rem; margin: 0; padding-left: 1.2rem;">
+      <li><a href="/front-matter/">How do I validate Markdown front matter in CI?</a></li>
+    </ul>
+  </div>
+</section>
+
+<footer>
+  <div class="bar foot">
+    <!-- headwater:footer -->
+    <p>The source of this project is <a href="https://github.com/headwater-ai/headwater">github.com/headwater-ai/headwater</a>, under Apache-2.0. The tool, the ready-made document types and the documentation that these pages describe are all in it.</p>
+    <div class="footgroups">
+      <div class="footgroup">
+        <div class="footlabel">This project's own documentation</div>
+        <div class="footlinks">
+          <a href="/spec/">Specification</a>
+          <a href="/decisions/">Decisions</a>
+          <a href="/obligations/">Known gaps and owed work</a>
+          <a href="/corpus.json">Machine-readable index</a>
+        </div>
+      </div>
+      <div class="footgroup">
+        <div class="footlabel">This site — hand-built</div>
+        <div class="footlinks">
+          <a href="/">Home</a>
+          <a href="/how-it-works/">How it works</a>
+          <a href="/compare/">Compare</a>
+          <a href="/proof/">Proof</a>
+          <a href="/install/">Install</a>
+          <a href="/tutorial/">Tutorial</a>
+          <a href="/glossary/">Glossary</a>
+          <a href="/ns/">Namespace</a>
+          <a href="/changelog/">Changelog</a>
+          <a href="/decision-records/">Decision records</a>
+          <a href="/front-matter/">Front matter</a>
+        </div>
+      </div>
+    </div>
+    <!-- headwater:footer end -->
+  </div>
+</footer>
+
+</body>
+</html>
