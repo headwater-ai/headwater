@@ -2,7 +2,7 @@
 id: HW-TUT-your-first-governed-corpus
 status: current
 status_since: 2026-09-06
-summary: "An untyped repository passes a strict check after fourteen steps, and the reader leaves holding twelve words, among them shelf, kind, facet, overlay and obligation."
+summary: "An empty directory reaches a passing strict check in fourteen steps: two decision records, a replacement that only one of them states, the command that repairs it, and the twelve words a finding uses."
 last_verified: 2026-12-26
 title: "Your first governed corpus"
 provenance:
@@ -18,7 +18,7 @@ relations:
 
 # Your first governed corpus
 
-This tutorial takes an empty directory to a repository that passes `headwater check --strict`. It teaches the vocabulary as it goes. Every step ends in a state that a command reports, so no step asks you to judge the result by eye.
+This tutorial takes an empty directory to a repository that passes `headwater check --strict`. You write two decision records (ADRs), the check finds that one replaced the other and only one of them says so, and one command repairs it. The tutorial explains each word of the vocabulary where it first needs it. Every step ends in a state that a command reports, so no step asks you to judge the result by eye.
 
 **CI runs every command of the steps below against the release that this page installs, and every output block below is what that run printed.** The dates in the blocks are fixed at 2026-09-09, so that the page does not change each day.
 
@@ -51,7 +51,7 @@ On another machine, follow [the install page](https://headwater.tools/install/) 
 
 If your shell cannot find `headwater`, run the binary as `~/.local/bin/headwater`, or add `~/.local/bin` to your `PATH` and open a new shell.
 
-This installs version 0.19.0 of the engine. It does not install a taxonomy package, and step 3 fetches one. If you have a Rust toolchain, `cargo install headwater-cli --locked` is an alternative route, and the README's *Install* section describes it.
+This installs version 0.19.0 of the engine. It does not install a **taxonomy**, which is the list of document types and the fields each one needs. Step 3 fetches a published one. If you have a Rust toolchain, `cargo install headwater-cli --locked` is an alternative route, and the README's *Install* section describes it.
 
 ## Steps
 
@@ -104,7 +104,7 @@ Then answer the questions in .headwater/overlay.yml, and run `headwater infer`.
 
 **Check.** `ls .headwater` prints `overlay.yml` and `taxonomy.yml`. It hides the third file, `.gitignore`, which keeps one log out of git, and step 8 says which.
 
-The first heading names what a tree states about itself: the **corpus** is `docs`, because that directory holds the most Markdown. The second heading names three questions that no tree answers. This tutorial leaves them unanswered, and nothing below depends on them.
+The first heading names what a tree states about itself: the **corpus**, the tree of documents that Headwater checks, is `docs`, because that directory holds the most Markdown. The second heading names three questions that no tree answers. This tutorial leaves them unanswered, and nothing below depends on them.
 
 ### Step 3 — Fetch the package into your tree
 
@@ -142,7 +142,7 @@ release.yml
 taxonomy.yml
 ```
 
-A **package** carries a taxonomy: the kinds, the facets, the shelves and the rules. `headwater/standard` is the base package, and the taxonomy it declares is deliberately small. Five of the eight entries are not taxonomy at all. `assemblies/` holds the publisher recipes this package ships. `bundles/` holds optional traditions nothing here selects. `doctrine/` holds the prose that explains them to a person. `migrations/` holds the edits that carry a corpus from version 4 of this package to version 5. `release.yml` is the publish record that carries the digest that this fetch checked. Nothing you run in this tutorial reads any of the five.
+A **package** carries a taxonomy: the types of document (**kinds**), the fields they declare (**facets**), the folders they live in (**shelves**) and the rules. `headwater/standard` is the base package, and the taxonomy it declares is deliberately small. Five of the eight entries are not taxonomy at all. `assemblies/` holds the publisher recipes this package ships. `bundles/` holds optional traditions nothing here selects. `doctrine/` holds the prose that explains them to a person. `migrations/` holds the edits that carry a corpus from version 4 of this package to version 5. `release.yml` is the publish record that carries the digest that this fetch checked. Nothing you run in this tutorial reads any of the five.
 
 After the install, `headwater taxonomy vendor` is the one command in this tutorial that uses the network. Your organization can refuse a tool that reaches the network. Then get the zip by a means it allows, such as a mirror or an air-gapped copy. Unpack it, and give `vendor` that directory in place of the location. The digest check is the same for the two forms.
 
@@ -193,6 +193,8 @@ An **overlay** is what your repository says on top of the package it takes. `hea
 The lock is the one file every later command reads. `headwater taxonomy resolve` reads the version and never the digest, so the digest that step 3 wrote does not change this result. It matters starting at step 14. An edit to the package or to the overlay reaches nothing until you resolve again, and that is the trap that catches most newcomers.
 
 ### Step 5 — Check a corpus that nobody has typed
+
+The output of a check has a part named the **census**: the list of the files under `docs`, and what the engine made of each one.
 
 ```sh
 headwater check
@@ -287,7 +289,7 @@ A **shelf** is a region of the tree that carries a purpose, and `docs/decisions/
 
 A **kind** is what a document permanently is. The `decisions` shelf holds one kind, so placement alone settled that this file is a `decision`. A kind names the facets a document must declare, the sections it must carry, and the relations it may declare.
 
-A **facet** is a property of one document, declared in the front matter. `status`, `status_since`, `summary` and `last_verified` are the four that `decision` requires. A role filled three of them, and a guess filled none. `status` came from the lifecycle regime, and two dates came from the run's clock. `summary` carries no role of its own. `--summary <text>` states it directly, as `--title` states the name. Left unstated, the field carries a prompt for a person to answer.
+A **facet** is a property of one document, written as a field in its front matter. `status`, `status_since`, `summary` and `last_verified` are the four that `decision` requires. A role filled three of them, and a guess filled none. `status` came from the lifecycle regime, and two dates came from the run's clock. `summary` carries no role of its own. `--summary <text>` states it directly, as `--title` states the name. Left unstated, the field carries a prompt for a person to answer.
 
 The `provenance` block states what stands behind the document. The verb writes `warrant: asserted` in it, because nobody has accepted the decision yet. It also writes `drafted_by`, the name you gave `--drafted-by`. Without the option, `headwater new` takes your git `user.name`.
 
@@ -409,7 +411,7 @@ Trimmed to the head of the register and to the last line of it. The same run pri
 
 The obligations and their severities come from `headwater/standard`, which declares no gap, so this block reads `0 gap` on every run of yours.
 
-The word `mechanical` on the fix line is the second thing to read. A rule is an error when the repair takes no judgment, or when a value the taxonomy requires is missing or not allowed. It is advisory when the repair is a rewrite. This one takes no judgment, so the next step is a command rather than an edit.
+The word `mechanical` on the fix line is the second thing to read. A finding is an error when the repair takes no judgment, when a value the taxonomy requires is missing or not allowed, or when a link names a file that is not there. It is advisory when the repair is a rewrite. This one takes no judgment, so the next step is a command rather than an edit.
 
 ### Step 11 — Let the engine make the repair
 
@@ -531,11 +533,11 @@ Say each of these twelve words back before you leave. A finding you meet later n
 
 **Corpus.** The tree of documents the engine walks, named by `corpus.root` in `.headwater/taxonomy.yml`. Everything outside it is invisible to every rule.
 
-**Shelf.** A named region of the corpus, in practice a directory pattern. A shelf is the primary classification axis, because placement is the loudest signal a document sends. Metadata never contradicts a shelf.
+**Shelf.** A named part of the corpus, in practice a folder or a directory pattern. The shelf decides first what a document is, because placement is the loudest signal a document sends. Metadata never contradicts a shelf.
 
-**Kind.** What a document permanently is. A kind declares the purpose it serves and the facets a document of it must carry. It also declares the sections the document must contain, and the relations it may declare. `decision` is a kind. `draft decision` is not, because a draft is a state and not a species.
+**Kind.** The type of a document, which is what it permanently is. A kind declares the purpose it serves and the facets a document of it must carry. It also declares the sections the document must contain, and the relations it may declare. `decision` is a kind. `draft decision` is not, because a draft is a state and not a species.
 
-**Facet.** A property of one document, declared in the front matter. A facet may carry a role that the engine fills. That is how `status` arrives from the lifecycle regime, and how two dates arrive from the run's clock. The engine refuses a facet that no rule and no projection reads, and calls it unread.
+**Facet.** A property of one document, written as a field in its front matter. A facet may carry a role that the engine fills. That is how `status` arrives from the lifecycle regime, and how two dates arrive from the run's clock. The engine refuses a facet that no rule and no projection reads, and calls it unread.
 
 **Overlay.** What your repository declares on top of the package it takes. An overlay adds what a package cannot know: your phrases, your extra kinds. `headwater taxonomy resolve` merges the package and the overlay into one lock, and every later command reads the lock.
 
@@ -547,7 +549,7 @@ Say each of these twelve words back before you leave. A finding you meet later n
 
 **Lock.** The resolved taxonomy, and the only file the checks read.
 
-**Census.** The account of every file under the corpus root. It says how many files the engine typed and how many it checked.
+**Census.** The list of every file under the corpus root. It says how many files the engine typed and how many it checked.
 
 **Relation.** A typed edge that names its target by identifier, and that may require both ends.
 
