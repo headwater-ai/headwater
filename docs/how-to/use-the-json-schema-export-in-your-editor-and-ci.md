@@ -389,6 +389,7 @@ A schema reads the front matter of one file, and nothing else. Keep `headwater c
 - **No file with an open block.** When the closing `---` is missing, `remark` says nothing, and the script reads the text to the end of the file as front matter. `headwater check` reports the file as `census.entry.unread`.
 - **No document that states no kind, on a shelf with more than one kind.** The schema of that shelf selects by the discriminator. When the front matter has no discriminator, the schema selects nothing, and a `status` of `bogus` passes. `headwater check` reports it as `shelf.discriminator.unresolved`.
 - **No exclusion.** `headwater:bindings` does not carry the `exclude` list of `corpus` in `.headwater/taxonomy.yml`. Exclude the same paths in each tool. The script takes globs as arguments, for example `check_front_matter.py 'docs/decisions/vendor/**'`. `remark` reads the same glob from a line of a `.remarkignore` file.
+- **No finding that you accepted.** `headwater check --strict` passes a finding that `headwater infer --write` recorded as adoption debt, and a finding that a `headwater allow=` directive hides. The schema knows neither, so these tools report the defect and exit with status 1. Repair those files before you make a tool of this guide a required check, or skip them in the tool.
 
 The export names its own omissions in its `loss_set` member, with a reason for each one. Read that list in your own export, because it depends on your taxonomy. [The export contract](../interfaces/headwater-export.md) says what its entries mean.
 
@@ -396,7 +397,7 @@ The export names its own omissions in its `loss_set` member, with a reason for e
 
 Do these three things in order, on a branch:
 
-1. Run the script of step 3, or `npx remark --frail --no-stdout docs`. It exits with status 0 on a corpus that `headwater check` passes, when the tool skips the paths that your corpus excludes.
+1. Run the script of step 3, or `npx remark --frail --no-stdout docs`. On the good file of step 2, it exits with status 0. When it reports a file of your own that `headwater check` passes, read the two limits above on exclusions and accepted findings.
 2. Change the `status` of one decision to `bogus`, and run it again. It exits with status 1 and names the file. Change the value back.
 3. Commit `schemas/`. Then change what a kind requires in `.headwater/overlay.yml`, for example with the two lines below in place of `add: {}`, and run `headwater taxonomy resolve`. Do step 1 again. `git diff --exit-code -- schemas` now exits with status 1 and shows the new required member.
 

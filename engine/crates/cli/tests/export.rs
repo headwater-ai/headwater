@@ -1373,30 +1373,32 @@ fn the_splitter_the_guide_prints_writes_a_usable_schema_for_every_binding() {
 }
 
 /// The check script that the how-to prints reads every file that has front
-/// matter, and a UTF-8 byte order mark hides none (#2787).
+/// matter, skips the globs it is given, and says where each error is (#2787).
 ///
 /// `jsonschema` and `yaml` are stand-ins here, because the test hosts carry
-/// neither. The stand-ins report one error for each file that the script gives
-/// them, so the count is the files that the script read. The verdicts of the
-/// real packages are the runs that the page states.
+/// neither. The stand-in reports one error for each file that the script gives
+/// it, except where the front matter says `clean`. The verdicts of the real
+/// packages are the runs that the page states.
 #[test]
-fn the_check_script_the_guide_prints_reads_a_file_with_a_byte_order_mark() {
+fn the_check_script_the_guide_prints_reads_every_file_with_front_matter() {
     let work = scratch();
-    for directory in ["schemas", "docs"] {
+    for directory in ["schemas", "docs/sub", "docs/skipped"] {
         std::fs::create_dir_all(work.join(directory)).expect("the directory is made");
     }
+    let script = schema_guide_script("check_front_matter.py");
+    let stand_in = r#"class Draft202012Validator:
+    def __init__(self, schema):
+        pass
+
+    def iter_errors(self, value):
+        self.message = value.strip()
+        self.path = ["relations", 0] if "located" in value else []
+        return [] if "clean" in value else [self]
+"#;
     for (name, text) in [
-        (
-            "check_front_matter.py",
-            schema_guide_script("check_front_matter.py").as_str(),
-        ),
+        ("check_front_matter.py", script.as_str()),
         ("yaml.py", "def safe_load(text):\n    return text\n"),
-        (
-            "jsonschema.py",
-            "class Draft202012Validator:\n    def __init__(self, schema):\n        pass\n\n    \
-             def iter_errors(self, value):\n        self.path, self.message = [], value.strip()\n        \
-             return [self]\n",
-        ),
+        ("jsonschema.py", stand_in),
         ("schemas/one.json", "{}\n"),
         (
             "schemas/bindings.json",
@@ -1404,16 +1406,31 @@ fn the_check_script_the_guide_prints_reads_a_file_with_a_byte_order_mark() {
         ),
         ("docs/plain.md", "---\nstatus: plain\n---\n\n# One\n"),
         ("docs/mark.md", "\u{feff}---\nstatus: mark\n---\n\n# Two\n"),
-        ("docs/crlf.md", "---\r\nstatus: crlf\r\n---\r\n\r\n# Three\r\n"),
-        ("docs/none.md", "# Four\n"),
+        (
+            "docs/crlf.md",
+            "---\r\nstatus: crlf\r\n---\r\n\r\n# Three\r\n",
+        ),
+        (
+            "docs/sub/nested.md",
+            "---\nstatus: located\n---\n\n# Four\n",
+        ),
+        ("docs/clean.md", "---\nstatus: clean\n---\n\n# Five\n"),
+        ("docs/none.md", "# Six\n"),
+        (
+            "docs/skipped/vendor.md",
+            "---\nstatus: vendor\n---\n\n# Seven\n",
+        ),
     ] {
         std::fs::write(work.join(name), text).expect("the file writes");
     }
-    let output = match Command::new("python3")
-        .arg("check_front_matter.py")
-        .current_dir(&work)
-        .output()
-    {
+    let check = |skipped: &[&str]| {
+        Command::new("python3")
+            .arg("check_front_matter.py")
+            .args(skipped)
+            .current_dir(&work)
+            .output()
+    };
+    let some = match check(&["docs/skipped/**"]) {
         Ok(output) => output,
         Err(error) => {
             assert!(
@@ -1424,13 +1441,36 @@ fn the_check_script_the_guide_prints_reads_a_file_with_a_byte_order_mark() {
             return;
         }
     };
-    let (code, said) = status(&output);
-    assert_eq!(code, Some(1), "each file read is one error here\n{said}");
-    for (file, value) in [("plain", "plain"), ("mark", "mark"), ("crlf", "crlf")] {
-        assert!(
-            said.contains(&format!("docs/{file}.md: (root): status: {value}\n")),
-            "the script did not read docs/{file}.md\n{said}"
-        );
-    }
-    assert!(said.contains("3 files, 3 errors"), "{said}");
+    // Windows prints its own separator and its own line ending.
+    let lines = |output: &std::process::Output| -> Vec<String> {
+        String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .map(|line| line.replace('\\', "/"))
+            .collect()
+    };
+    let (code, said) = status(&some);
+    assert_eq!(code, Some(1), "an error fails the script\n{said}");
+    assert_eq!(
+        lines(&some),
+        [
+            "docs/crlf.md: (root): status: crlf",
+            "docs/mark.md: (root): status: mark",
+            "docs/plain.md: (root): status: plain",
+            "docs/sub/nested.md: relations/0: status: located",
+            "5 files, 4 errors",
+        ],
+        "{said}"
+    );
+
+    let none = check(&[
+        "docs/skipped/**",
+        "docs/sub/**",
+        "docs/plain.md",
+        "docs/mark.md",
+        "docs/crlf.md",
+    ])
+    .expect("python3 ran a moment ago");
+    let (code, said) = status(&none);
+    assert_eq!(code, Some(0), "no error passes the script\n{said}");
+    assert_eq!(lines(&none), ["1 files, 0 errors"], "{said}");
 }
