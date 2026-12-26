@@ -283,7 +283,8 @@ pub fn before_init(root: &Path, package: &str) -> Vec<Step> {
 /// asked of the merge and not of the overlay text: a bundle, or a new version
 /// of the package, can bring a scheme that the overlay does not name. Where the
 /// package is not installed, or the sources do not merge, the schemes are not
-/// known, and the step stays.
+/// known, and the step stays. The overlay that does not read never comes this
+/// far, so it gets no step.
 fn namespace_open(
     root: &Path,
     consumer: &Consumer,
