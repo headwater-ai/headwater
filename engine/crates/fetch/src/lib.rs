@@ -112,6 +112,15 @@ const UNLOCKED: &str = ".lock.new";
 /// fetch added.
 const ARTIFACT: &str = "artifact";
 
+/// How long the drop of a [`Fetched`] waits between two attempts to remove
+/// its directory.
+const REMOVE_PAUSE: Duration = Duration::from_millis(50);
+
+/// How many times that drop waits, which is one second in all. On Windows a
+/// scanner or an indexer can hold a file of the directory for a moment, and
+/// the removal is refused for as long as it does.
+const REMOVE_PAUSES: u32 = 20;
+
 /// Whether a command-line argument names a location rather than a directory.
 /// A directory whose name begins `http://` or `https://` is not a case this
 /// verb serves, and `./https:/...` still reaches it as a path.
@@ -224,11 +233,45 @@ impl Fetched {
 
 impl Drop for Fetched {
     fn drop(&mut self) {
-        // Close the lock first: Windows refuses to remove a directory while
-        // a handle inside it is open.
-        drop(self.lock.take());
-        let _ = std::fs::remove_dir_all(&self.dir);
+        remove(&self.dir, self.lock.take(), REMOVE_PAUSES);
     }
+}
+
+/// Remove `dir`, the directory that one [`Fetched`] created, and wait up to
+/// `pauses` times [`REMOVE_PAUSE`] for another process to let go of it.
+///
+/// The first attempt runs with `lock` still held, so that the [`sweep`] of
+/// another fetch leaves the directory alone. Two removals of one directory
+/// make each other fail on Windows. The lock file opens with its deletion
+/// shared, so NTFS removes it while it is open. A filesystem that does not
+/// is why the later attempts run with the lock closed.
+///
+/// When every attempt fails, the directory stays and nothing says so, because
+/// a cleanup must never stop a vendor. Where the artifact is what stays, the
+/// lock file stays too, and the next fetch sweeps the directory.
+fn remove(dir: &Path, lock: Option<std::fs::File>, pauses: u32) {
+    if removed(dir) {
+        return;
+    }
+    drop(lock);
+    for _ in 0..pauses {
+        std::thread::sleep(REMOVE_PAUSE);
+        if removed(dir) {
+            return;
+        }
+    }
+}
+
+/// One attempt to remove `dir`, and whether it is gone. The artifact goes
+/// first, so that an attempt which fails there leaves the [`LOCK`] file that a
+/// later sweep needs to find the directory.
+fn removed(dir: &Path) -> bool {
+    let artifact = dir.join(ARTIFACT);
+    let _ = std::fs::remove_dir_all(&artifact);
+    if !artifact.exists() {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+    !dir.exists()
 }
 
 /// The host of an `http://` or `https://` URL, without userinfo or port.
@@ -1200,6 +1243,119 @@ mod tests {
         });
         let _ = std::fs::remove_dir_all(&temp);
         assert_eq!(lost, 0, "a sweep removed the directory of a live fetch");
+    }
+
+    /// The drop of one fetch removes its directory while the sweeps of other
+    /// fetches run, and it needs no second attempt for that.
+    #[test]
+    fn a_drop_removes_its_directory_while_other_fetches_sweep() {
+        let temp = temp("dropping");
+        let done = std::sync::atomic::AtomicBool::new(false);
+        let kept = std::thread::scope(|scope| {
+            for _ in 0..3 {
+                scope.spawn(|| {
+                    while !done.load(Ordering::Relaxed) {
+                        sweep(&temp);
+                    }
+                });
+            }
+            let kept = (0..1000)
+                .filter(|_| {
+                    let mut fetched = scratch_in(&temp).unwrap();
+                    let schema = fetched.path().join("schema");
+                    std::fs::create_dir(&schema).unwrap();
+                    std::fs::write(schema.join("kinds.yml"), b"kinds: []\n").unwrap();
+                    let dir = fetched.dir.clone();
+                    remove(&dir, fetched.lock.take(), 0);
+                    dir.exists()
+                })
+                .count();
+            done.store(true, Ordering::Relaxed);
+            kept
+        });
+        let _ = std::fs::remove_dir_all(&temp);
+        assert_eq!(kept, 0, "of 1000 drops, this many left their directory");
+    }
+
+    /// The lock of a fetch cannot be taken while its drop still removes the
+    /// artifact, so no sweep removes the same directory.
+    #[test]
+    fn a_drop_keeps_its_lock_until_the_artifact_is_gone() {
+        let temp = temp("locked");
+        let mut fetched = scratch_in(&temp).unwrap();
+        for at in 0..1000 {
+            std::fs::write(fetched.path().join(format!("m{at}")), b"").unwrap();
+        }
+        let held = fetched.lock.take();
+        let (dir, artifact) = (fetched.dir.clone(), fetched.artifact.clone());
+        let done = std::sync::atomic::AtomicBool::new(false);
+        let start = std::sync::Barrier::new(2);
+        let taken = std::thread::scope(|scope| {
+            let taken = scope.spawn(|| {
+                let lock = std::fs::File::open(dir.join(LOCK)).unwrap();
+                start.wait();
+                while !done.load(Ordering::Relaxed) {
+                    if lock.try_lock().is_ok() {
+                        return artifact.exists();
+                    }
+                }
+                false
+            });
+            start.wait();
+            remove(&dir, held, 0);
+            done.store(true, Ordering::Relaxed);
+            taken.join().unwrap()
+        });
+        assert!(!taken, "the lock was free while the artifact was there");
+        assert!(!dir.exists(), "the drop left the directory");
+        let _ = std::fs::remove_dir_all(&temp);
+    }
+
+    /// A drop that cannot remove the artifact gives up after its bound with
+    /// no panic, and leaves the lock file, so that the next sweep removes the
+    /// directory. Windows refuses to remove the open file. Unix refuses to
+    /// remove an entry of a directory that is not writable, except for root.
+    #[test]
+    fn a_drop_that_gives_up_leaves_a_directory_the_next_sweep_removes() {
+        let temp = temp("refused");
+        let fetched = scratch_in(&temp).unwrap();
+        let dir = fetched.dir.clone();
+        let schema = fetched.path().join("schema");
+        std::fs::create_dir(&schema).unwrap();
+        std::fs::write(schema.join("kinds.yml"), b"kinds: []\n").unwrap();
+        // NTFS lists the lock file before the artifact, and tmpfs lists the
+        // newest entry first. So name the lock again: a removal in the order
+        // of the listing would take it first there too.
+        std::fs::rename(dir.join(LOCK), dir.join(UNLOCKED)).unwrap();
+        std::fs::rename(dir.join(UNLOCKED), dir.join(LOCK)).unwrap();
+
+        let mut options = std::fs::OpenOptions::new();
+        options.read(true);
+        #[cfg(windows)]
+        std::os::windows::fs::OpenOptionsExt::share_mode(&mut options, 0);
+        let held = options.open(schema.join("kinds.yml")).unwrap();
+        #[cfg(unix)]
+        let mode = |mode| {
+            let mode = std::os::unix::fs::PermissionsExt::from_mode(mode);
+            std::fs::set_permissions(&schema, mode).unwrap();
+        };
+        #[cfg(unix)]
+        mode(0o555);
+
+        let started = Instant::now();
+        drop(fetched);
+        let waited = started.elapsed();
+        drop(held);
+
+        if dir.exists() {
+            assert!(waited >= Duration::from_secs(1), "{waited:?}");
+            assert!(waited < Duration::from_secs(10), "{waited:?}");
+            #[cfg(unix)]
+            mode(0o755);
+            sweep(&temp);
+        }
+        assert!(!dir.exists(), "the sweep left the directory of a drop");
+        let _ = std::fs::remove_dir_all(&temp);
     }
 
     /// #1971: the directory a fetch hands back holds the lock, so a sweep in
