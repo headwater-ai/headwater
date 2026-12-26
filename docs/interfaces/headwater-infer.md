@@ -86,7 +86,7 @@ A page has one status region, wherever its status lines are. The region is every
 
 A word is a run of letters or a run of digits, so `Accepted-2020-03-01` holds the word `accepted`. Where a state has more than one word, all its words must be there in order.
 
-The report quotes the text that is the reason. Where the status line itself is clear, the report says that the text near the status names another state or a replacement. It does not say which record replaced the other.
+The report quotes the text that is the reason. Where the status line itself is clear, the reason is in the text near the status. The report then says that this text names another state or a replacement, or that a part of it is struck through. It does not say which record replaced the other.
 
 The first word of a status line gives the state:
 

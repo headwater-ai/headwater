@@ -1094,6 +1094,7 @@ fn infer_headers_leaves_out_each_value_a_page_does_not_state() {
         ("0135-s.md", "# T\n\n## Status\n\nAccepted\n\n- ADR\n  ***\n  rejected\n".into(), &["status: the text near the status names another state or a replacement: `ADR rejected`"], &["# proposed, from the status", "the status names no one state", "the status line names a replacement"]),
         ("0136-s.md", "# T\n\n## Status\n\nAcc**ept**ed <!-- a\nb -->in *March*2020\n".into(), &["status: current #"], &[]),
         ("0137-s.md", "# T\n\nStatus: Accepted\n\n~~Old.~~\n\nIt was proposed in May.\n".into(), &["status: a part of the text near the status is struck through: `Old.`"], &["# proposed, from the status", "in May"]),
+        ("0138-s.md", "# T\n\nDate: 2020-01-02\n\n## Status: Accepted\n\nThe team agreed.\n".into(), &["status: current #", "status_since: 2020-01-02 #"], &[]),
         // The date.
         ("0050-d.md", page("Accepted", "2 January 2024"), &["status_since: the `Date:` line is not one `YYYY-MM-DD` date"], &["# proposed, from the date"]),
         ("0051-d.md", page("Accepted", "2024-02-31"), &["status_since: the `Date:` line is not one"], &["# proposed, from the date"]),
