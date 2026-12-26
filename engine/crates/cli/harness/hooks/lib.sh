@@ -587,8 +587,8 @@ hw_review_lines=20
 # document is never left out. When a printed line names a document that
 # something replaced, one sentence says to leave that document as it is
 # (#2790). `replaced_by` decides it and no state name does, because the states
-# are the adopter's. A draft gets its mark alone, because it is still owed the
-# change.
+# are the adopter's. A draft that nothing replaced gets its mark alone, because
+# it is still owed the change.
 #
 # It prints nothing, with a non-zero status, when there is nothing to say:
 # no git work tree, an empty set, a `route` that fails, or no pair and no path
