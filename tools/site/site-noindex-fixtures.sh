@@ -295,6 +295,22 @@ status=$(run "$b" "$scratch/both.yml")
 report "a page of no noindex section with a false notice is refused" 1 "$status" \
     "\`guide/index.html\` carries the \"Project process\" notice, which is false there" "$scratch/err"
 
+# 7h. The same on a page with no robots meta, so the test is not one of marked
+#     pages alone.
+b=$(both)
+mkdir -p "$b/plain-guide"
+printf '<html><head></head><body>\n<p class="hw-notice">Project process.</p>\n</body></html>\n' >"$b/plain-guide/index.html"
+python3 "$sitemap" "$b" >"$b/sitemap.xml"
+status=$(run "$b" "$scratch/both.yml")
+report "a page with no robots meta and a false notice is refused" 1 "$status" \
+    "\`plain-guide/index.html\` carries the \"Project process\" notice, which is false there" "$scratch/err"
+
+# 7i. The opening words name the notice. A true notice may mention the other.
+b=$(both)
+swap "$b" probes/p "Experiment records. They are not the Project process notes."
+status=$(run "$b" "$scratch/both.yml")
+report "a true notice that mentions the words of another passes" 0 "$status"
+
 # 8. Input that cannot be read exits 2 rather than passing.
 mkdir -p "$scratch/empty"
 status=$(run "$scratch/empty" "$n")

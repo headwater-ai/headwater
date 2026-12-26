@@ -421,6 +421,8 @@ absent "36 a served directory with no home page names no URL" "urlList" "$scratc
 open=$(mktemp -d "$scratch/open.XXXXXX") || exit 1
 plant "$open" . plain
 plant "$open" stays plain
+# The word in the text of a page is not the robots meta.
+echo '<html><head></head><body>A page about noindex.</body></html>' >"$open/stays/index.html"
 map "$open/before.xml" =2026-01-01 stays/=2026-01-01
 map "$open/after.xml" =2026-01-01
 python3 "$tool" --before "$open/before.xml" --after "$open/after.xml" --served "$open" --dry-run >"$scratch/out" 2>"$scratch/err"
