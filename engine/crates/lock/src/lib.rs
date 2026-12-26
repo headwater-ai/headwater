@@ -1506,6 +1506,24 @@ tasks:
         );
     }
 
+    /// The selected agent tool is written where the resolve recorded one, reads
+    /// back, and is no part of the digest. A lock with none has no such line.
+    #[test]
+    fn a_selected_tool_round_trips_outside_the_digest_and_no_selection_writes_nothing() {
+        let (sources, mut resolution) = resolved(VALID);
+        let text = write("acme/fixture", "1.0.0", &sources, &resolution, None).expect("ok");
+        assert!(!text.contains("\nharness:"), "{text}");
+        let bare = read(&text).expect("the lock reads");
+        assert_eq!(bare.harness, None);
+
+        resolution.harness = Some("copilot-cli".to_string());
+        let text = write("acme/fixture", "1.0.0", &sources, &resolution, None).expect("ok");
+        assert!(text.contains("\nharness: \"copilot-cli\"\n"), "{text}");
+        let laden = read(&text).expect("the lock reads");
+        assert_eq!(laden.harness.as_deref(), Some("copilot-cli"));
+        assert_eq!(laden.digest, bare.digest);
+    }
+
     /// The record sits outside the authored span, where a `parts` split can see
     /// it as generated.
     ///

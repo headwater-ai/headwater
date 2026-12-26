@@ -182,9 +182,7 @@ fn for_others(entry: &Spanned<Value>, selection: &str) -> bool {
     let Some(map) = entry.value.as_map() else {
         return false;
     };
-    refused(map).is_none()
-        && member(entry).is_some()
-        && !values(map).iter().any(|value| *value == selection)
+    refused(map).is_none() && member(entry).is_some() && !values(map).contains(&selection)
 }
 
 /// The values of the member of one projection, and none where it has no list.

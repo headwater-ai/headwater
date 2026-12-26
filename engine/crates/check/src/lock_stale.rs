@@ -690,6 +690,60 @@ mod tests {
         }
     }
 
+    /// The selected agent tool is held against the one the lock records, in
+    /// both directions, and against nothing where the lock records none.
+    #[test]
+    fn a_moved_agent_tool_is_stale_where_the_lock_records_one() {
+        use headwater_resolve::tool::Tool;
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../..")
+            .canonicalize()
+            .expect("the repository root");
+        let mut consumer =
+            headwater_resolve::package::consumer(&root).expect("this repository's consumer");
+        for (now, then, says) in [
+            (Ok(Some(Tool::Codex)), None, None),
+            (Err("holds `x`".to_string()), None, None),
+            (Ok(None), Some("unselected"), None),
+            (Ok(Some(Tool::Codex)), Some("codex"), None),
+            (
+                Ok(Some(Tool::Codex)),
+                Some("unselected"),
+                Some("it selects the agent tool `codex`, and the lock was resolved for no selected tool"),
+            ),
+            (
+                Ok(None),
+                Some("codex"),
+                Some("it selects no agent tool, and the lock was resolved for `codex`"),
+            ),
+            (
+                Err("holds `x`".to_string()),
+                Some("codex"),
+                Some("its `harness` holds `x`, and the lock was resolved for `codex`"),
+            ),
+        ] {
+            consumer.harness = now;
+            let reading = Stale::read(
+                &root,
+                &consumer,
+                &consumer.package,
+                &consumer.version,
+                &[],
+                Recorded {
+                    roots: &[],
+                    namespace: None,
+                    harness: then,
+                },
+            )
+            .expect("the package is vendored");
+            assert_eq!(reading.harness.as_deref(), says, "{:?}", consumer.harness);
+            let reported = findings(Some(&reading))
+                .iter()
+                .any(|found| found.message.contains("agent tool") || found.message.contains("`x`"));
+            assert_eq!(reported, says.is_some(), "{:?}", consumer.harness);
+        }
+    }
+
     #[test]
     fn the_inputs_are_the_declaration_and_every_source() {
         let reading = stale(
