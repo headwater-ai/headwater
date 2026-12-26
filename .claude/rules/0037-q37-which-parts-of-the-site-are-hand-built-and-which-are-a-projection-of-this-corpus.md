@@ -9,6 +9,8 @@ paths:
   - 'site/glossary/index.html'
   - 'site/changelog/index.html'
   - 'site/install/index.html'
+  - 'site/decision-records/index.html'
+  - 'site/front-matter/index.html'
   - 'site/**'
 "headwater:generated": "agent_rules. `headwater generate` writes this file, and `headwater generate --check` holds it. Edit the corpus, not this file."
 ---

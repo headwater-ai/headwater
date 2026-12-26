@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Google tag (gtag.js) -->
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-4DJ9K52SWZ"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+
+  gtag('config', 'G-4DJ9K52SWZ');
+</script>
+<title>Validate Markdown front matter in CI and pre-commit</title>
+<meta name="description" content="A docs linter for Markdown front matter: required fields per type of document, permitted values, owners, review dates and a JSON Schema export.">
+<link rel="canonical" href="https://headwater.tools/front-matter/">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🜄</text></svg>">
+<style>
+  /* headwater:tokens */
+  :root {
+    --bg: #fbfaf8; --fg: #1a1917; --muted: #5f5b54;
+    --rule: #e2ddd4; --accent: #1d5c54; --code-bg: #f1eee8;
+    --accent-on-ink: #6fb3a6;
+    --serif: ui-serif, Charter, "Iowan Old Style", Georgia, serif;
+    --sans: ui-sans-serif, system-ui, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #14161a; --fg: #e6e3dd; --muted: #9b968c;
+      --rule: #2a2e35; --accent: #6fb3a6; --code-bg: #1c1f25;
+      --accent-on-ink: #1d5c54;
+    }
+  }
+  .sans { font-family: var(--sans); }
+  .mono { font-family: var(--mono); }
+  /* headwater:tokens end */
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 17px/1.65 var(--serif);
+    -webkit-text-size-adjust: 100%; overflow-wrap: break-word;
+  }
+  a { color: var(--accent); text-underline-offset: 2px; }
+
+  .topbar { height: 4px; background: var(--accent); }
+  .bar { max-width: 78rem; margin: 0 auto; padding: 0 3rem; }
+  nav.top {
+    display: flex; justify-content: space-between; align-items: center;
+    gap: 1.5rem; flex-wrap: wrap; padding-top: 1.2rem; padding-bottom: 1.2rem;
+    border-bottom: 1px solid var(--rule);
+  }
+  .brand {
+    font-weight: 600; font-size: 1.1rem; display: flex; align-items: center;
+    gap: 0.5rem; color: var(--fg); text-decoration: none;
+  }
+  .brand .glyph { color: var(--accent); font-size: 1.3rem; }
+  .navlinks {
+    display: flex; gap: 1.7rem; flex-wrap: wrap;
+    font-family: var(--sans); font-size: 0.82rem;
+  }
+  .navlinks a { color: var(--muted); text-decoration: none; }
+  .navlinks a:hover { color: var(--accent); }
+  .navlinks a.here { color: var(--fg); border-bottom: 2px solid var(--accent); }
+
+  section { border-top: 1px solid var(--rule); }
+  .pad { padding-top: 3.5rem; padding-bottom: 3.5rem; }
+  .tint { background: var(--code-bg); }
+
+  .eyebrow {
+    font-family: var(--sans); font-size: 0.78rem;
+    text-transform: uppercase; letter-spacing: 0.14em; font-weight: 650;
+    color: var(--accent); margin: 0 0 1.5rem;
+  }
+  h1 {
+    font-size: 3.2rem; line-height: 1.08; letter-spacing: -0.02em;
+    font-weight: 600; margin: 0 0 1.4rem; max-width: 46rem; text-wrap: balance;
+  }
+  .lede { font-size: 1.15rem; max-width: 44rem; margin: 0; }
+
+  .split {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(min(22rem, 100%), 1fr));
+    gap: 3rem; align-items: start;
+  }
+  h2.step {
+    font-size: 2rem; font-weight: 600; margin: 0 0 0.7rem;
+  }
+  h2.step .n {
+    color: var(--accent); font-family: var(--mono);
+    font-size: 1.2rem; margin-right: 0.7rem;
+  }
+  h2.label {
+    font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.12em;
+    font-family: var(--sans); font-weight: 650;
+    color: var(--muted); margin: 0 0 1.2rem;
+    padding-bottom: 0.5rem; border-bottom: 1px solid var(--rule);
+  }
+  p { margin: 0 0 1rem; }
+  .quiet { font-size: 0.95rem; color: var(--muted); margin: 0; }
+  pre.block, .box {
+    margin: 0; background: var(--code-bg); border: 1px solid var(--rule);
+    border-left: 3px solid var(--accent); padding: 1.2rem 1.4rem;
+    font-family: var(--mono);
+    font-size: 0.8rem; line-height: 1.75; color: var(--fg);
+  }
+  .tint pre.block, .tint .box { background: var(--bg); }
+  pre.block { white-space: pre; overflow-x: auto; }
+  pre.wrapped { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .key { color: var(--accent); }
+  .dim { color: var(--muted); }
+
+  code {
+    font-family: var(--mono);
+    font-size: 0.87em; background: var(--code-bg);
+    padding: 0.12em 0.36em; border-radius: 3px;
+  }
+  .tint code { background: var(--bg); }
+  .cta {
+    font-family: var(--sans); font-size: 0.95rem;
+    font-weight: 600; background: var(--accent); color: var(--bg);
+    text-decoration: none; padding: 0.75rem 1.5rem; border-radius: 2px;
+  }
+  .ctarow { display: flex; align-items: center; gap: 1.75rem; flex-wrap: wrap; }
+
+  /* headwater:footer */
+  footer { border-top: 1px solid var(--rule); }
+  .foot {
+    padding-top: 1.5rem; padding-bottom: 2.5rem;
+    font-family: var(--sans); font-size: 0.87rem;
+    color: var(--muted);
+  }
+  .foot p { margin: 0 0 1rem; max-width: 46rem; }
+  .footgroups { display: flex; gap: 2.5rem; flex-wrap: wrap; margin-top: 0.4rem; }
+  .footgroup { flex: 1 1 14rem; min-width: 0; }
+  .footlabel {
+    font-family: var(--sans); font-size: 0.72rem; text-transform: uppercase;
+    letter-spacing: 0.08em; color: var(--muted); margin-bottom: 0.7rem;
+  }
+  .footlinks { display: flex; gap: 0.5rem 1.25rem; flex-wrap: wrap; }
+  @media (max-width: 62rem) {
+    .footlinks { flex-direction: column; gap: 0.75rem; }
+    .footlinks a { display: block; }
+  }
+  /* headwater:footer end */
+
+  @media (max-width: 62rem) {
+    .bar { padding-left: 1.5rem; padding-right: 1.5rem; }
+    h1 { font-size: 2.4rem; }
+  }
+  @media (max-width: 34rem) {
+    h1 { font-size: 2rem; }
+    h2.step { font-size: 1.6rem; }
+  }
+</style>
+</head>
+<body>
+
+<div class="topbar"></div>
+
+<div class="bar">
+  <nav class="top">
+    <a class="brand" href="/"><span class="glyph">🜄</span>Headwater</a>
+    <div class="navlinks">
+      <a href="/how-it-works/">How it works</a>
+      <a href="/compare/">Compare</a>
+      <a href="/proof/">Proof</a>
+      <a href="/tutorial/">Tutorial</a>
+    </div>
+  </nav>
+</div>
+
+<header class="bar" style="padding-top: 4.5rem; padding-bottom: 3.5rem;">
+  <p class="eyebrow">Front matter</p>
+  <h1>Validate Markdown front matter in CI: required fields, permitted values, owners and review dates.</h1>
+  <p class="lede">Headwater is a docs linter for front matter, the block of fields at the top of a Markdown file. It reports each missing required field and each value that is not permitted, in a pre-commit hook and in CI. It is an open-source command-line tool, under Apache-2.0, that checks the Markdown documentation in a git repository with no language model.</p>
+</header>
+
+<section>
+  <div class="bar" style="padding-top: 3.5rem;">
+    <h2 class="label" style="margin: 0;">How it works here</h2>
+  </div>
+  <div class="bar pad split">
+    <div>
+      <h2 class="step"><span class="n">1 ·</span>Required fields and permitted values, per type of document</h2>
+      <p style="max-width: 34rem;">You declare each type of document once: the folder it lives in and the fields it requires. <code>headwater check</code> then reports each document that omits a required field, and each field whose value is outside its permitted list.</p>
+      <p style="max-width: 34rem;"><code>headwater infer</code> proposes a first declaration from the fields that your pages already write. <a href="/how-to/bring-an-existing-docs-tree-under-headwater/">The guide for an existing docs tree</a> has each step.</p>
+      <p style="max-width: 34rem;">A file with no front matter at all is listed in the report, and by default it is not an error. <a href="/interfaces/headwater-check/">The reference for <code>headwater check</code></a> names the rule that makes it one, <code>census.front_matter.missing</code>.</p>
+    </div>
+    <div style="min-width: 0;">
+      <pre class="block wrapped"><span class="dim" style="user-select: none;">$ </span><span class="key">headwater check</span>
+    fix: add `last_verified:` to the front matter of
+      docs/decisions/0002-deliver-at-least-once.md, with the value this document
+      has
+    fix: change `status` in docs/decisions/0002-deliver-at-least-once.md to one
+      of: draft, current, superseded, deprecated, discharged</pre>
+      <p class="sans" style="font-size: 0.8rem; color: var(--muted); margin: 0.8rem 0 0;">Output trimmed to the repair line of each of two findings. The full run prints more.</p>
+    </div>
+  </div>
+</section>
+
+<section class="tint">
+  <div class="bar pad split">
+    <div>
+      <h2 class="step"><span class="n">2 ·</span>Owners and review dates</h2>
+      <p style="max-width: 34rem;">Declare a field such as <code>owner</code> and require it for a type of document. A page of that type with no owner is then an error.</p>
+      <p style="max-width: 34rem;">A review date is a date field with a window in days. The warning for a document that is past its window is off until you switch it on. You choose whether it only warns or also fails a strict run. It skips a document that is marked as not yet accepted by a person.</p>
+    </div>
+    <div style="min-width: 0;">
+      <pre class="block wrapped">---
+id: install
+title: &quot;Install&quot;
+summary: &quot;How to install the service on one host.&quot;
+status: current
+status_since: 2026-01-15
+owner: platform-team
+last_verified: 2026-01-15
+---
+
+# Install</pre>
+      <p class="sans" style="font-size: 0.8rem; color: var(--muted); margin: 0.8rem 0 0;">A page that passes where its type requires a title and an owner. The other fields are the ones that the ready-made document types ask of every page.</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="bar pad split">
+    <div>
+      <h2 class="step"><span class="n">3 ·</span>A JSON Schema for editors and other validators</h2>
+      <p style="max-width: 34rem;"><code>headwater export --format jsonschema</code> prints a JSON Schema, draft 2020-12, with the required fields and the permitted values of each type of document. It has one definition for each type of document, and it lists which folder takes which definition. An editor or a second validator applies a definition only after you bind it to its folder there. <a href="/interfaces/headwater-export/">The export reference</a> describes the file.</p>
+      <p style="max-width: 34rem;">A schema reads the front matter of one file. A link between two documents needs both files, so those rules stay in <code>headwater check</code>.</p>
+    </div>
+    <pre class="block wrapped"><span class="dim" style="user-select: none;">$ </span><span class="key">headwater export --format jsonschema &gt; docs.schema.json</span></pre>
+  </div>
+</section>
+
+<section class="tint">
+  <div class="bar pad split">
+    <div>
+      <h2 class="step"><span class="n">4 ·</span>Run it in a pre-commit hook and in CI</h2>
+      <p style="max-width: 34rem;"><code>headwater check --strict</code> exits non-zero on an error, so a two-line pre-commit hook stops the commit. Git runs a hook only when the file is executable. In GitHub Actions, the <code>headwater-check</code> action downloads a released binary and fails the pull request on the same errors, and also on a generated file that is out of date. <a href="/how-to/wire-headwater-check-into-your-own-workflow/">The workflow guide</a> has the YAML.</p>
+      <p style="max-width: 34rem;">A prose linter covers a different part, the style of the sentences, and the two run side by side.</p>
+    </div>
+    <div style="min-width: 0;">
+      <pre class="block wrapped">#!/bin/sh
+headwater check --strict</pre>
+      <p class="sans" style="font-size: 0.8rem; color: var(--muted); margin: 0.8rem 0 0;">The whole file .git/hooks/pre-commit.</p>
+      <pre class="block wrapped" style="margin-top: 1.2rem;"><span class="dim" style="user-select: none;">$ </span><span class="key">chmod +x .git/hooks/pre-commit</span></pre>
+    </div>
+  </div>
+</section>
+
+<section id="boundary">
+  <div class="bar pad">
+    <h2 class="label">What it does not do</h2>
+    <p style="max-width: 44rem; margin: 0;">Headwater does not check that a value is true: it reports a missing owner or an overdue review date, and it cannot know that the owner left the team or that the review was careful.</p>
+  </div>
+</section>
+
+<section class="tint" id="try-it">
+  <div class="bar pad">
+    <h2 class="label">Try it on your repository</h2>
+    <pre class="block wrapped" style="max-width: 44rem;">curl -fsSL https://headwater.tools/install.sh | sh
+headwater survey</pre>
+    <p class="quiet" style="margin: 0.8rem 0 0;"><code>headwater survey</code> needs no setup and reports broken links. The checks of required fields start after the setup, which the tutorial walks through.</p>
+    <p class="quiet" style="margin: 0.8rem 0 1.8rem;">Linux and macOS, on x86_64 or ARM. <a href="/install/" style="white-space: nowrap">Windows and other installs →</a></p>
+    <div class="ctarow">
+      <a class="cta" href="/tutorial/">Run the tutorial →</a>
+      <a class="sans" href="/how-it-works/">How it works</a>
+    </div>
+  </div>
+</section>
+
+<section id="related">
+  <div class="bar pad">
+    <h2 class="label">Related question</h2>
+    <ul style="max-width: 44rem; margin: 0; padding-left: 1.2rem;">
+      <li><a href="/decision-records/">How do I supersede an ADR so the old record links to its replacement?</a></li>
+    </ul>
+  </div>
+</section>
+
+<footer>
+  <div class="bar foot">
+    <!-- headwater:footer -->
+    <p>The source of this project is <a href="https://github.com/headwater-ai/headwater">github.com/headwater-ai/headwater</a>, under Apache-2.0. The tool, the ready-made document types and the documentation that these pages describe are all in it.</p>
+    <div class="footgroups">
+      <div class="footgroup">
+        <div class="footlabel">This project's own documentation</div>
+        <div class="footlinks">
+          <a href="/spec/">Specification</a>
+          <a href="/decisions/">Decisions</a>
+          <a href="/obligations/">Known gaps and owed work</a>
+          <a href="/corpus.json">Machine-readable index</a>
+        </div>
+      </div>
+      <div class="footgroup">
+        <div class="footlabel">This site — hand-built</div>
+        <div class="footlinks">
+          <a href="/">Home</a>
+          <a href="/how-it-works/">How it works</a>
+          <a href="/compare/">Compare</a>
+          <a href="/proof/">Proof</a>
+          <a href="/install/">Install</a>
+          <a href="/tutorial/">Tutorial</a>
+          <a href="/glossary/">Glossary</a>
+          <a href="/ns/">Namespace</a>
+          <a href="/changelog/">Changelog</a>
+          <a href="/decision-records/">Decision records</a>
+          <a href="/front-matter/">Front matter</a>
+        </div>
+      </div>
+    </div>
+    <!-- headwater:footer end -->
+  </div>
+</footer>
+
+</body>
+</html>

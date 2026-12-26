@@ -1,6 +1,6 @@
 <!--
   site-footer.html — the one copy of the footer that every page of
-  https://headwater.tools/ carries: the eight hand-built pages under `site/`
+  https://headwater.tools/ carries: the hand-built pages under `site/`
   and every page `mkdocs build` renders through `mkdocs/overrides/main.html`.
 
   `tools/site/refresh-site-tokens.sh` writes the block below between the two
@@ -25,19 +25,27 @@
 
   A NEW PAGE
 
-    A ninth hand-built page takes a link in the second group here. A new
-    shelf that should be reachable from every footer takes one in the first.
+    A new hand-built page takes a link in the second group here, in the commit
+    that publishes it: a link to a page that is not served fails
+    `tools/site/check-site-links.py`. A new shelf that should be reachable from
+    every footer takes one in the first.
+
+  THE WORDS
+
+    A reader meets this footer before any page that defines a term. So it
+    says "documentation", "document types" and "known gaps" where this
+    repository says corpus, taxonomy and obligations (#2782).
 -->
     <!-- headwater:footer -->
-    <p>The source of this project is <a href="https://github.com/headwater-ai/headwater">github.com/headwater-ai/headwater</a>, under Apache-2.0. The engine, the taxonomy library and the corpus these pages describe are all in it.</p>
+    <p>The source of this project is <a href="https://github.com/headwater-ai/headwater">github.com/headwater-ai/headwater</a>, under Apache-2.0. The tool, the ready-made document types and the documentation that these pages describe are all in it.</p>
     <div class="footgroups">
       <div class="footgroup">
-        <div class="footlabel">The corpus — generated from the repository</div>
+        <div class="footlabel">This project's own documentation</div>
         <div class="footlinks">
           <a href="/spec/">Specification</a>
           <a href="/decisions/">Decisions</a>
-          <a href="/obligations/">Obligations</a>
-          <a href="/corpus.json">Descriptor</a>
+          <a href="/obligations/">Known gaps and owed work</a>
+          <a href="/corpus.json">Machine-readable index</a>
         </div>
       </div>
       <div class="footgroup">
@@ -52,6 +60,8 @@
           <a href="/glossary/">Glossary</a>
           <a href="/ns/">Namespace</a>
           <a href="/changelog/">Changelog</a>
+          <a href="/decision-records/">Decision records</a>
+          <a href="/front-matter/">Front matter</a>
         </div>
       </div>
     </div>
