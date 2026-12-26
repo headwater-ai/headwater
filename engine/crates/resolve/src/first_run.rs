@@ -34,8 +34,11 @@
 //!
 //! [#2391]: https://github.com/headwater-ai/headwater/issues/2391
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
+use headwater_yaml::Mapping;
+
+use crate::namespace;
 use crate::package::{self, Consumer};
 
 /// The package `headwater init` binds a tree to when no `--package` is given.
@@ -215,7 +218,8 @@ pub fn left(root: &Path) -> Option<Vec<Step>> {
     }
     let consumer = package::consumer(root).ok()?;
     let mut steps = Vec::new();
-    match package::located(root, &consumer.package) {
+    let installed = package::located(root, &consumer.package);
+    match &installed {
         None => steps.push(Step::Vendor {
             package: consumer.package.clone(),
             values: Values::of(&consumer),
@@ -233,7 +237,7 @@ pub fn left(root: &Path) -> Option<Vec<Step>> {
             }
         }
     }
-    if namespace_open(root, &consumer) {
+    if namespace_open(root, &consumer, installed.as_ref()) {
         steps.push(Step::Namespace {
             standard: consumer.package == STANDARD_PACKAGE,
         });
@@ -266,26 +270,45 @@ pub fn before_init(root: &Path, package: &str) -> Vec<Step> {
     steps
 }
 
-/// Whether nothing states the corpus namespace: not the declaration, and
-/// not the overlay it names or holds, where it has one. An overlay file that the
+/// Whether something waits for a corpus namespace that nothing states.
+///
+/// The first question is about the two files: not the declaration, and not the
+/// overlay it names or holds, where it has one. An overlay file that the
 /// declaration does not name is read by no resolve, so its line answers
 /// nothing. An overlay that is named and does not read is left to the resolve,
 /// which names the defect: the namespace may be in it.
-fn namespace_open(root: &Path, consumer: &Consumer) -> bool {
+///
+/// The second is about the merged taxonomy, because an overlay can give each
+/// scheme its own namespace and then nothing reads a corpus one (#2789). It is
+/// asked of the merge and not of the overlay text: a bundle, or a new version
+/// of the package, can bring a scheme that the overlay does not name. Where the
+/// package is not installed, or the sources do not merge, the schemes are not
+/// known, and the step stays.
+fn namespace_open(
+    root: &Path,
+    consumer: &Consumer,
+    installed: Option<&(PathBuf, Mapping)>,
+) -> bool {
     if consumer.namespace.is_some() {
         return false;
     }
-    let Some(overlay) = &consumer.overlay else {
+    if let Some(overlay) = &consumer.overlay {
+        let silent = overlay.source(root).ok().and_then(|source| {
+            let map = source.root.value.as_map()?;
+            Some(map.get(namespace::KEY).is_none())
+        });
+        if silent != Some(true) {
+            return false;
+        }
+    }
+    let Some((directory, manifest)) = installed else {
         return true;
     };
-    overlay
-        .source(root)
-        .ok()
-        .and_then(|source| {
-            let map = source.root.value.as_map()?;
-            Some(map.get(crate::namespace::KEY).is_none())
-        })
-        .unwrap_or(false)
+    // `sources_at` and not `sources`, which refuses an installed version that
+    // is not the declared one. That is the tree after each upgrade.
+    package::sources_at(root, directory, manifest, consumer)
+        .and_then(|sources| crate::resolve_corpus(&sources, &consumer.corpus_roots, None))
+        .map_or(true, |resolution| namespace::awaited(&resolution.taxonomy))
 }
 
 /// The steps as numbered lines, two spaces in, each ending in a newline. Where

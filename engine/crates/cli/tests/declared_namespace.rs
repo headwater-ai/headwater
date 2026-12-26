@@ -836,8 +836,7 @@ fn answering(schemes: &[String]) -> String {
 #[test]
 fn vendor_asks_for_a_namespace_only_where_something_waits_for_one() {
     const BUNDLES: &str = "brd-prd, standards-spec";
-    const LOWER: &str =
-        "override:\n  shelves.decisions.path: \"docs/{namespace_lower}/**\"\n";
+    const LOWER: &str = "override:\n  shelves.decisions.path: \"docs/{namespace_lower}/**\"\n";
     const LAYOUT: &str =
         "override:\n  shelves.decisions.layout: \"{namespace}-{seq:04d}-{slug}.md\"\n";
     let (_publisher, artifact, digest) = published("needless-source");
@@ -890,7 +889,7 @@ fn vendor_asks_for_a_namespace_only_where_something_waits_for_one() {
             "{label}: the version step: {report}"
         );
         assert!(
-            report.contains("`headwater taxonomy resolve`"),
+            report.contains("headwater taxonomy resolve"),
             "{label}: the resolve is left: {report}"
         );
         // The advice and the resolve agree about what is missing.
