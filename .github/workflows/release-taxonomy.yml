@@ -150,7 +150,8 @@ jobs:
           echo "asset=$asset" >>"$GITHUB_ENV"
       - name: Attach the archive to the release, with the digest in its notes
         # The archive goes into the one `create` call, and a tag that has a
-        # release refuses (HW-PD-0009). `--notes` states the digest (HW-DR-0090).
+        # release refuses (HW-PD-0009). `--notes` states the digest, and the
+        # engine range of the manifest that `publish` staged (HW-DR-0090).
         # `--latest=false` keeps `releases/latest` an engine release: the site
         # copies its APT repository from there, and a taxonomy release that
         # became "latest" took `apt/` off the site (HW-DR-0094, #1449).
@@ -158,12 +159,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.tag.outputs.tag }}
           DIGEST: ${{ steps.publish.outputs.digest }}
+          VERSION: ${{ needs.tag.outputs.version }}
+          STAGE: ${{ steps.publish.outputs.stage }}
         run: |
           if gh release view "$TAG" >/dev/null 2>&1; then
               echo "::error::$TAG already has a release, and GitHub will not let this step add assets to it. Delete the release (not the tag) and run this workflow again." && exit 1
           fi
-          notes=$(printf 'release.digest: %s\n\nPass this value to `headwater taxonomy vendor https://github.com/%s/releases/download/%s/%s --expect %s`, with headwater v0.2.1 or later, or to `headwater taxonomy vendor <dir> --expect %s` on an unpacked copy of the zip. It is the value `headwater taxonomy publish` printed for this tag, not a checksum of %s.' \
-              "$DIGEST" "$GITHUB_REPOSITORY" "$TAG" "$asset" "$DIGEST" "$DIGEST" "$asset")
+          # The value holds a space, so this takes what the quotes enclose.
+          range=$(sed -n "s/^requires_engine:[[:space:]]*[\"']\([^\"']*\)[\"'].*/\1/p" "$STAGE/package.yml")
+          if [ -z "$range" ]; then
+              echo "::error::the published package.yml states no quoted requires_engine, so the notes could not say which engines vendor $TAG" && exit 1
+          fi
+          notes=$(printf 'release.digest: %s\n\n`headwater/standard` %s needs a Headwater engine in the range `%s`, which is the `requires_engine` of its `package.yml`. Both commands below need such an engine.\n\nPass the digest to `headwater taxonomy vendor https://github.com/%s/releases/download/%s/%s --expect %s`, or to `headwater taxonomy vendor <dir> --expect %s` on an unpacked copy of the zip. It is the value `headwater taxonomy publish` printed for this tag, not a checksum of %s.' \
+              "$DIGEST" "$VERSION" "$range" "$GITHUB_REPOSITORY" "$TAG" "$asset" "$DIGEST" "$DIGEST" "$asset")
           gh release create "$TAG" "$asset" --title "$TAG" --notes "$notes" --latest=false
       - name: What the release now carries
         env:
