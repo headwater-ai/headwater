@@ -781,6 +781,7 @@ fn taxonomy_consumer() -> headwater_resolve::package::Consumer {
         overlay: None,
         corpus_roots: vec!["docs".to_string()],
         namespace: None,
+        harness: Ok(None),
         exclusions: Vec::new(),
         sites: Vec::new(),
         engine: None,

@@ -252,6 +252,7 @@ projections:
     output: ".github/instructions/{name}.instructions.md"
     budget: {per_file: 600, aggregate: 8192}   # bytes; only an agent_rules takes it
     copy_section: Requirements       # optional; copies that section of each source (HW-DR-0174), only an agent_rules takes it
+    harness: [copilot-cli]           # optional; the agent tools it is for (HW-DR-0202), only an agent_rules takes it
   - kind: site_nav
     output: .headwater/nav.yml
   - kind: graph_export                 # a projection that leaves the repository

@@ -31,4 +31,5 @@ mod shelf_overridable;
 mod shelf_root;
 mod site_nav_sections;
 mod templates;
+mod tool;
 mod write_when;

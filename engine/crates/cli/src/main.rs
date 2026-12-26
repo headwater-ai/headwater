@@ -2902,13 +2902,7 @@ fn migrate(
     // is the second taxonomy a step's source is held against.
     // `headwater_compat::migrate::Plan::build` states why there are two.
     let candidate = headwater_resolve::package::sources_at(root, fetched, &manifest, &consumer)
-        .and_then(|sources| {
-            headwater_resolve::resolve_corpus(
-                &sources,
-                &consumer.corpus_roots,
-                consumer.namespace.as_ref(),
-            )
-        });
+        .and_then(|sources| headwater_resolve::resolve_corpus(&sources, &consumer));
     let plan = match headwater_compat::migrate::Plan::build(
         &record.package,
         &from,
@@ -3216,13 +3210,7 @@ fn diff(root: &Path, fetched: &Path, to: Option<&str>, now: Option<Date>, json: 
     // that names an overlay address is the `addressability` dimension, and it
     // is the one dimension whose subject is the schema rather than the corpus.
     let candidate = headwater_resolve::package::sources_at(root, fetched, &manifest, &consumer)
-        .and_then(|sources| {
-            headwater_resolve::resolve_corpus(
-                &sources,
-                &consumer.corpus_roots,
-                consumer.namespace.as_ref(),
-            )
-        });
+        .and_then(|sources| headwater_resolve::resolve_corpus(&sources, &consumer));
     // The third element is the judgment task an `add` collision owes a
     // consumer, empty where no refusal is one. See `headwater_resolve::error`.
     // The founding record of the release the lock names, which is the previous
@@ -7015,6 +7003,9 @@ fn init_harness(
         println!("{line}");
     }
     if let Some(line) = &local {
+        println!("{line}");
+    }
+    if let Some(line) = headwater_cli::harness_selection::owed(root, selection.tool) {
         println!("{line}");
     }
     let settled =

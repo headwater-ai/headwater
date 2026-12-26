@@ -230,6 +230,15 @@ pub struct Lock {
     /// of the value would reach no check until somebody resolved.
     /// `taxonomy.lock.stale` compares the two in both directions.
     pub corpus_namespace: Option<String>,
+    /// The agent tool that the resolve kept projections for, `unselected`
+    /// where the consumer declaration names none, and `None` where no
+    /// projection names a tool (#2791).
+    ///
+    /// It is written only where a projection names one, and kept outside the
+    /// digest, on the terms of [`Lock::corpus_roots`]. So every other lock is
+    /// the file it always was, whatever the declaration selects.
+    /// `taxonomy.lock.stale` compares it with the declaration.
+    pub harness: Option<String>,
     /// The resolved taxonomy itself.
     pub taxonomy: Mapping,
     /// The adoption payload, as it was written, or `None` where the file
@@ -446,6 +455,7 @@ pub fn write(
         founded: resolution.founding_records(),
         corpus_roots: resolution.filled_roots.clone(),
         corpus_namespace: resolution.declared_namespace.clone(),
+        harness: resolution.harness.clone(),
         taxonomy: resolution.taxonomy.clone(),
         adoption: adoption.cloned(),
     };
@@ -595,6 +605,7 @@ pub fn read(text: &str) -> Result<Lock, LockError> {
         .unwrap_or_default();
 
     let corpus_namespace = text_of(map, "corpus_namespace").map(str::to_string);
+    let harness = text_of(map, "harness").map(str::to_string);
 
     // A block that is present and is not a mapping is malformed rather than
     // absent. The two read the same downstream and mean opposite things: one
@@ -621,6 +632,7 @@ pub fn read(text: &str) -> Result<Lock, LockError> {
         founded,
         corpus_roots,
         corpus_namespace,
+        harness,
         taxonomy,
         adoption,
     })
@@ -918,6 +930,22 @@ corpus_roots:
         out.push_str(&format!(
             "corpus_namespace: {}\n",
             headwater_resolve::render::quoted(namespace)
+        ));
+    }
+
+    if let Some(harness) = &lock.harness {
+        out.push_str(
+            "
+# The agent tool that `harness` in `.headwater/taxonomy.yml` selected, or
+# `unselected` where it selected none. A projection that names other tools is not
+# in this lock. `headwater check` reports this lock as stale when the declaration
+# selects another tool.
+
+",
+        );
+        out.push_str(&format!(
+            "harness: {}\n",
+            headwater_resolve::render::quoted(harness)
         ));
     }
 
@@ -1478,6 +1506,24 @@ tasks:
         );
     }
 
+    /// The selected agent tool is written where the resolve recorded one, reads
+    /// back, and is no part of the digest. A lock with none has no such line.
+    #[test]
+    fn a_selected_tool_round_trips_outside_the_digest_and_no_selection_writes_nothing() {
+        let (sources, mut resolution) = resolved(VALID);
+        let text = write("acme/fixture", "1.0.0", &sources, &resolution, None).expect("ok");
+        assert!(!text.contains("\nharness:"), "{text}");
+        let bare = read(&text).expect("the lock reads");
+        assert_eq!(bare.harness, None);
+
+        resolution.harness = Some("copilot-cli".to_string());
+        let text = write("acme/fixture", "1.0.0", &sources, &resolution, None).expect("ok");
+        assert!(text.contains("\nharness: \"copilot-cli\"\n"), "{text}");
+        let laden = read(&text).expect("the lock reads");
+        assert_eq!(laden.harness.as_deref(), Some("copilot-cli"));
+        assert_eq!(laden.digest, bare.digest);
+    }
+
     /// The record sits outside the authored span, where a `parts` split can see
     /// it as generated.
     ///
@@ -1821,6 +1867,7 @@ core:
             founded: resolution.founding_records(),
             corpus_roots: Vec::new(),
             corpus_namespace: None,
+            harness: None,
             taxonomy: resolution.taxonomy.clone(),
             adoption: None,
         };

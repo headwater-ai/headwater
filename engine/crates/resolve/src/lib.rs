@@ -97,6 +97,7 @@ pub mod sites;
 pub mod source;
 pub mod spelling;
 pub mod template;
+pub mod tool;
 
 pub use error::{render as render_errors, ResolveError, ResolveErrorKind};
 pub use operation::{OpKind, Operation};
@@ -104,7 +105,7 @@ pub use package::{Adopted, Consumer};
 pub use source::{Role, Source};
 
 use headwater_meta::MetaSchema;
-use headwater_yaml::{Mapping, Scalar, Span, Spanned, Value};
+use headwater_yaml::{Mapping, Span, Value};
 use std::path::Path;
 
 /// Where every rule of `taxonomy validate` runs. See [`rules::RULES`], which is
@@ -138,6 +139,14 @@ pub struct Resolution {
     /// records it, because the declaration is no source of the lock and an
     /// edit of the value would otherwise reach no check (#2579).
     pub declared_namespace: Option<String>,
+    /// The agent tool this resolve kept projections for, in the words of the
+    /// member ([`tool::name_of`]), and `None` where no projection names a tool
+    /// or where this is the publisher's reading. The lock records it, because
+    /// the declaration is no source of the lock (#2791).
+    pub harness: Option<String>,
+    /// The position in the merged `projections` of each entry that is for
+    /// another tool, in ascending order. [`Resolution::list_owners`] reads it.
+    pub left_out: Vec<usize>,
 }
 
 /// An `override` or a `remove` that a bundle holds.
@@ -441,6 +450,20 @@ impl Resolution {
         out
     }
 
+    /// [`list_owners`] of a list of this resolution, by its position in
+    /// [`Resolution::taxonomy`]. The replay counts the merged `projections`,
+    /// and that list also holds the entries for another agent tool.
+    pub fn list_owners(&self, path: &[String]) -> Option<Vec<usize>> {
+        let merged = list_owners(&self.base, &self.operations, path)?;
+        let left_out = |index: &usize| path == ["projections"] && self.left_out.contains(index);
+        let kept = merged.into_iter().enumerate();
+        Some(
+            kept.filter(|(index, _)| !left_out(index))
+                .map(|(_, source)| source)
+                .collect(),
+        )
+    }
+
     /// Refuse a repository whose selected bundles hold an `override` or a
     /// `remove`: one lead that states the rule and the remedy, then one error
     /// for each [`Rewrite`], at its span in the bundle, in application order.
@@ -481,11 +504,7 @@ pub struct Repository {
 pub fn repository(root: &Path) -> Result<Repository, Vec<ResolveError>> {
     let consumer = package::consumer(root)?;
     let sources = package::sources(root, &consumer)?;
-    let resolution = resolve_corpus(
-        &sources,
-        &consumer.corpus_roots,
-        consumer.namespace.as_ref(),
-    )?;
+    let resolution = resolve_corpus(&sources, &consumer)?;
     Ok(Repository {
         consumer,
         resolution,
@@ -506,28 +525,29 @@ pub fn repository(root: &Path) -> Result<Repository, Vec<ResolveError>> {
 /// shelf path that opens with `{root}` keeps it ([`shelf_path`]). A consumer
 /// resolves with [`resolve_corpus`].
 pub fn resolve(sources: &[Source]) -> Result<Resolution, Vec<ResolveError>> {
-    resolve_in(sources, None, None)
+    resolve_in(sources, None)
 }
 
-/// Resolve a consumer's sources under its corpus roots: as [`resolve`], and
-/// every shelf path that opens with `{root}` is read from the corpus root.
+/// Resolve a consumer's sources under its declaration: as [`resolve`], and
+/// every shelf path that opens with `{root}` is read from the corpus root,
+/// every open scheme takes the declared namespace, and every projection for an
+/// agent tool that the declaration does not select is left out ([`tool`]).
 ///
-/// `declared` is [`Consumer::namespace`]. It is a parameter and not a second
-/// function, so that a caller that holds a consumer declaration cannot drop
-/// the value without writing so.
+/// It takes the whole declaration, so that a caller that holds one cannot drop
+/// a value of it without writing so.
 pub fn resolve_corpus(
     sources: &[Source],
-    roots: &[String],
-    declared: Option<&Spanned<Scalar>>,
+    consumer: &Consumer,
 ) -> Result<Resolution, Vec<ResolveError>> {
-    resolve_in(sources, Some(roots), declared)
+    resolve_in(sources, Some(consumer))
 }
 
 fn resolve_in(
     sources: &[Source],
-    roots: Option<&[String]>,
-    declared: Option<&Spanned<Scalar>>,
+    consumer: Option<&Consumer>,
 ) -> Result<Resolution, Vec<ResolveError>> {
+    let roots = consumer.map(|consumer| consumer.corpus_roots.as_slice());
+    let declared = consumer.and_then(|consumer| consumer.namespace.as_ref());
     let schema = MetaSchema::shipped().map_err(|error| {
         vec![ResolveError::new(
             ResolveErrorKind::SourceRefused(error.to_string()),
@@ -635,6 +655,16 @@ fn resolve_in(
     // 3. Apply.
     let (applied, founded) = apply(&start, &operations, &names)?;
     let merged = merge::canonical(Some(&start), &applied);
+    // Each projection for another agent tool goes here: after every operation,
+    // so an overlay can still `remove_from` one, and before every reader of
+    // the list. The publisher's reading selects no tool and keeps them all.
+    let (merged, left_out, harness) = match consumer {
+        Some(consumer) => {
+            let kept = tool::keep(merged, &consumer.harness)?;
+            (kept.taxonomy, kept.left_out, kept.selection)
+        }
+        None => (merged, Vec::new(), None),
+    };
     // Every scheme that states no namespace of its own takes the corpus one.
     // A scheme's own value always wins, and the fill is no operation, so it
     // takes no part in confluence or in what an operation founded.
@@ -740,6 +770,8 @@ fn resolve_in(
         rewrites,
         filled_roots,
         declared_namespace: declared.map(|scalar| scalar.value.text.clone()),
+        harness: harness.map(str::to_string),
+        left_out,
     })
 }
 

@@ -1140,6 +1140,7 @@ pub enum Verb {
         #[arg(
             long = "for",
             value_name = "tool",
+            value_parser = harness_selection::tool_parser(),
             requires = "harness",
             conflicts_with = "check",
             help = "write the files that one agent tool reads, and no other. The run records the \
