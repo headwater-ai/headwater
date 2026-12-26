@@ -201,12 +201,17 @@ meta_schema: headwater/taxonomy
 # declares none, and every occurrence of its term is a finding as before.
 # HW-DR-0196 records why.
 #
+# 0.29.0 adds `language_regime.exempt`, the checks of the controlled language
+# that the regime does not run, by name (#2794). It is a minor, because a
+# source that wrote none declares none, and all four checks run as before.
+# HW-DR-0201 records why.
+#
 # No consumer compares this value against anything. `fixtures/schema.record`
 # carries it, so a bump shows up in a diff, and nothing refuses a source for
 # the version it was written against. So the position of a digit here is a
 # statement to a reader and never a gate: the removal above is refused at the
 # member and never at the version.
-version: 0.28.0
+version: 0.29.0
 
 # --- the root of a taxonomy source ------------------------------------------
 #
@@ -419,6 +424,10 @@ definitions:
       # under any tag and before its built-in table, which it reads under
       # `en-US` alone. A key is one word.
       spellings: {map: {scalar: string}}
+      # HW-DR-0201: checks of the controlled language that this regime does not
+      # run. `spelling` covers the built-in table and `spellings` above. A
+      # retired term is not in the set, because removing its entry turns it off.
+      exempt: {seq: {enum: [sentence_length, semicolon, contraction, spelling]}}
       # HW-DR-0084: paths outside the corpus root that this regime holds to
       # its controlled language, as patterns relative to the repository root.
       # Three rules read such a path and no other rule does, and the path is
