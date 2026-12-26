@@ -1,6 +1,6 @@
 ![Headwater. Documentation you can validate.](.github/assets/headwater-social-preview.png)
 
-**Headwater is an open-source command-line tool that checks the Markdown documentation in a git repository.** Run it from a pre-commit hook or in CI, and a commit with an error fails. It checks the links between files and the front matter (the short header at the top of a file), where a document states its status and what it replaces. It does not read prose for meaning, so a replaced document that nobody marked still passes. The check uses no language model. To start, [install it](#install) and run `headwater survey` at the top of your repository. It needs no setup, writes nothing and prints the broken links.
+**Headwater is an open-source command-line tool that checks the Markdown documentation in a git repository.** Run it from a pre-commit hook or in CI, and a commit with an error fails. It checks Markdown links between files and the front matter (the short header at the top of a file), where a document states its status and what it replaces. It does not read prose for meaning, so a replaced document that nobody marked still passes. The check uses no language model. To start, [install it](#install) and run `headwater survey` at the top of your repository. It needs no setup, writes nothing and prints broken links.
 
 [![CI](https://github.com/headwater-ai/headwater/actions/workflows/ci.yml/badge.svg)](https://github.com/headwater-ai/headwater/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/headwater-ai/headwater)](https://github.com/headwater-ai/headwater/releases/latest) [![License](https://img.shields.io/github/license/headwater-ai/headwater)](LICENSE)
 
@@ -14,13 +14,15 @@ Decision records (ADRs: files that say why a choice was made) and design documen
 
 ## What it checks
 
-- Each document states its status. When one replaces another, both say so: `supersedes` on the new one and `superseded_by` on the old one.
-- The front matter of each file has the fields that its type of document requires.
-- Each Markdown link inside the repository leads to a file or a heading that exists.
+You list the types of document you keep, the folder for each type and the fields it needs. That list is the **taxonomy**, and Headwater publishes a standard package that you can adapt. In each file of those folders that has front matter, the check reads:
 
-You list the types of document you keep, the folder for each type and the fields it needs. That list is the **taxonomy**, and Headwater publishes a standard package that you can adapt. Start with one folder: a file with no front matter is a row in the report and does not fail the commit.
+- Its status. When one document replaces another, both say so: `supersedes` on the new one and `superseded_by` on the old one.
+- The fields that its type of document requires.
+- Its Markdown links to files and headings, which must exist. It skips images, HTML links and block quotes.
 
-`headwater generate` writes an index of your decision records, and `headwater generate --check` fails when it is outdated. With more setup, it also writes a documentation site's navigation and rule files for an AI coding agent. On this repository, Headwater [helped an AI agent with some tasks and not with others](#status).
+Other files do not fail the commit, so you can start with one folder.
+
+`headwater generate` writes an index of your decision records, and `headwater generate --check` fails when it is outdated. With more setup, it writes a documentation site's navigation and rule files for an AI coding agent. On this repository, Headwater [helped an AI agent with some tasks and not with others](#status).
 
 **Start here: [Check your first decision records in a git repository](https://headwater.tools/tutorial/)** ([source in this repository](docs/tutorials/your-first-governed-corpus.md)). Fourteen steps and about twenty minutes, from an empty directory to a passing check. CI runs every command on that page against the release it installs. More documentation is at <https://headwater.tools/>, and [`docs/spec/README.md`](docs/spec/README.md) indexes the specification.
 

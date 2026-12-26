@@ -6032,6 +6032,7 @@ rw_case "  and so is one in a heading, in the plural" '### Two corpora' corpus
 rw_case "  and so is one in the text of a link" '[The shelves](docs/README.md) are folders.' shelf
 rw_case "  and so is one inside a bold sentence" '**Each kind is data.**' kind
 rw_case "  and so is one between two bold spans" '**One.**census**Two.**' census
+rw_case "  and so is a plural of obligation" 'Obligations are read.' obligation
 rw_case "  a first use that a gloss follows is refused" 'An obligation is a duty. An **obligation** is one.' obligation
 rw_case "  a bold word alone, with its article or without, admits the later ones" 'A folder is **a shelf**, and a field is a **facet**. Shelves and facets.' ""
 rw_case "  a code span, an image, a link target and a comment are not a use" \
@@ -6083,12 +6084,18 @@ apt_planted "  an opening that has the first command as no code span is refused"
 awk '{ l = $0 } /does not read prose for meaning/ { gsub(/does not read prose for meaning/, "reads prose", l) } { print l } END { print "\nIt does not read prose for meaning." }' "$readme" >"$rw_page"
 apt_planted "  an opening with no limit is refused, though the limit stands lower on the page" "$readme" "$rw_page" \
     "$op_limit" "$(opening_judge "$rw_page" "$op_home")"
+sed 's/does not read prose for meaning/<!-- & -->/' "$readme" >"$rw_page"
+apt_planted "  and so is an opening whose limit stands in a comment alone" "$readme" "$rw_page" \
+    "$op_limit" "$(opening_judge "$rw_page" "$op_home")"
 sed 's/^## What problem this solves$/## Why/' "$readme" >"$rw_page"
 apt_planted "  a page with no problem heading is refused, not read to its end" "$readme" "$rw_page" \
     "the page has no \`## What problem this solves\`, so it has no opening
 the opening does not name \`headwater survey\`
 $op_limit" "$(opening_judge "$rw_page" "$op_home")"
 op_page=$scratch/words/home.html
+awk '{ gsub(/does not read prose for meaning/, "does not read\n   prose for meaning"); print }' "$op_home" >"$op_page"
+apt_planted "  a front page that breaks the line inside the limit still has it" "$op_home" "$op_page" \
+    "" "$(opening_judge "$readme" "$op_page")"
 sed 's|</span> headwater survey</div>|</span> headwater look</div>|' "$op_home" >"$op_page"
 apt_planted "  a front page whose command moved leaves the README behind" "$op_home" "$op_page" \
     "the opening does not name \`headwater look\`" "$(opening_judge "$readme" "$op_page")"
