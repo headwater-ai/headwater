@@ -5962,6 +5962,15 @@ apt_planted "  and so is one that stands ahead of every key" "$hw_how" "$scratch
 sed 's/^  decisions: {path:/decisions: {path:/; s/^  governed_document:/governed_document:/; s/^    facets: {require/  facets: {require/; s/^  decision:/decision:/; s/^    is_a: gov/  is_a: gov/; s/^    sections: {require: \[Context/  sections: {require: [Context/' "$hw_how" >"$scratch/site/quote/shallow.html"
 apt_planted "  and so is a key at another depth than its own" "$hw_how" "$scratch/site/quote/shallow.html" \
     "the package has no \`governed_document:\` at that indentation" "$(package_quote "$scratch/site/quote/shallow.html" "$hw_package" | head -n 1)"
+# Three levels, which the page does not print today: `rules:` is under both
+# keys of the package, and `require: [Context]` is under the second one only.
+printf '%s\n' 'kinds:' '  rules:' '    require: [Title]' 'shelves:' '  rules:' '    require: [Context]' >"$scratch/site/quote/three.yml"
+printf '%s\n' '<pre class="quotes-package">shelves:' '  rules:' '    require: [Context]</pre>' >"$scratch/site/quote/three.html"
+sed 's/shelves:/kinds:/' "$scratch/site/quote/three.html" >"$scratch/site/quote/grandparent.html"
+same "  three levels that stand as the package has them are a quote of it" "" \
+    "$(package_quote "$scratch/site/quote/three.html" "$scratch/site/quote/three.yml")"
+apt_planted "  and a line whose parent stands under another key is refused" "$scratch/site/quote/three.html" "$scratch/site/quote/grandparent.html" \
+    "the package has no \`require: [Context]\` under \`rules:\`" "$(package_quote "$scratch/site/quote/grandparent.html" "$scratch/site/quote/three.yml")"
 
 echo
 echo "the APT block the page offers, against the job that runs it"
