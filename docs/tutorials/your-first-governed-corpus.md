@@ -104,7 +104,7 @@ Then answer the questions in .headwater/overlay.yml, and run `headwater infer`.
 
 **Check.** `ls .headwater` prints `overlay.yml` and `taxonomy.yml`. It hides the third file, `.gitignore`, which keeps one log out of git, and step 8 says which.
 
-The first heading names what a tree states about itself: the **corpus**, the tree of documents that Headwater checks, is `docs`, because that directory holds the most Markdown. The second heading names three questions that no tree answers. This tutorial leaves them unanswered, and nothing below depends on them.
+The first heading names what a tree states about itself. The **corpus** is the tree of documents that Headwater checks. Here it is `docs`, because that directory holds the most Markdown. The second heading names three questions that no tree answers. This tutorial leaves them unanswered, and nothing below depends on them.
 
 ### Step 3 — Fetch the package into your tree
 
