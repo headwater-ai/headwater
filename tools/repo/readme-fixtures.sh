@@ -5811,6 +5811,126 @@ grep -vxF '/front-matter/*' "$root/site/_headers" >"$scratch/site/rules/_headers
 apt_planted "  a page whose rule is gone is refused" "$root/site/_headers" "$scratch/site/rules/_headers" \
     "/front-matter/ has no content policy rule of its own" "$(hand_built_rules "$scratch/site/rules")"
 
+# 11k. On the four pages a new reader meets first after the front page, a word
+#      that only this project uses arrives with its meaning (#2784). The first
+#      use of each of the seven words in the page's own prose, headings
+#      included, stands in `<strong>` or `<dfn>`, which is where a page glosses
+#      a word, and no title or description uses one. A code span, a printed
+#      block and a comment are not prose. Whether the gloss is a good one is
+#      the reviewer's to read: this holds that there is a place for it.
+#
+# project_words PAGE... — one line for each defect, then a refusal of fewer
+# than four pages, because a list that read nothing has no defect either.
+project_words() {
+    python3 - "$@" <<'PY'
+import os, re, sys
+from html.parser import HTMLParser
+WORDS = {"taxonomy": "taxonom(?:y|ies)", "kind": "kinds?", "facet": "facets?", "shelf": "shel(?:f|ves)",
+         "corpus": "corp(?:us|ora|uses)", "census": "census(?:es)?", "obligation": "obligations?"}
+SKIP = {"nav", "pre", "code", "script", "style", "svg"}
+
+class Page(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.skip = self.gloss = 0
+        self.body = self.title = self.over = False
+        self.head, self.description, self.runs = "", "", []
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == "body": self.body = True
+        if tag == "title": self.title = True
+        if tag == "footer": self.over = True
+        if tag == "meta" and a.get("name") == "description": self.description = a.get("content") or ""
+        if tag in SKIP: self.skip += 1
+        if tag in ("strong", "dfn"): self.gloss += 1
+    def handle_endtag(self, tag):
+        if tag == "title": self.title = False
+        if tag in SKIP: self.skip -= 1
+        if tag in ("strong", "dfn"): self.gloss -= 1
+    def handle_data(self, data):
+        if self.title and not self.body: self.head += data
+        if self.body and not self.over and not self.skip: self.runs.append((data, self.gloss > 0))
+
+read = 0
+for path in sys.argv[1:]:
+    page, name = Page(), os.path.basename(os.path.dirname(path))
+    page.feed(open(path, encoding="utf-8").read())
+    if len("".join(run for run, _ in page.runs).split()) < 100 or not page.head or not page.description:
+        print("/%s/ has no title, no description or no prose to read" % name)
+        continue
+    read += 1
+    for word, forms in WORDS.items():
+        pattern = re.compile(r"\b(?:%s)\b" % forms, re.I)
+        for place, text in (("title", page.head), ("description", page.description)):
+            if pattern.search(text):
+                print("/%s/ uses `%s` in its %s" % (name, word, place))
+        first = next((gloss for run, gloss in page.runs if pattern.search(run)), True)
+        if not first:
+            print("/%s/ uses `%s` before it says what the word means" % (name, word))
+if read < 4:
+    print("read %d pages, and 4 is the least it can be" % read)
+PY
+}
+same "the first use of a project word on each of the four pages is where the page explains it" "" \
+    "$(project_words "$root/site/how-it-works/index.html" "$root/site/compare/index.html" "$root/site/tutorial/index.html" "$root/site/install/index.html")"
+mkdir -p "$scratch/site/words/compare"
+pw_page=$scratch/site/words/compare/index.html
+# pw_plant SED — the compare page, which needs none of the words, with one edit.
+pw_plant() {
+    sed "$1" "$root/site/compare/index.html" >"$pw_page"
+    project_words "$root/site/how-it-works/index.html" "$pw_page" "$root/site/tutorial/index.html" "$root/site/install/index.html"
+}
+pw_out=$(pw_plant 's|</header>|<p>Each shelf is checked.</p></header>|')
+apt_planted "  a first use with no gloss is refused" "$root/site/compare/index.html" "$pw_page" \
+    "/compare/ uses \`shelf\` before it says what the word means" "$pw_out"
+pw_out=$(pw_plant 's|</header>|<h2>Two corpora</h2></header>|')
+apt_planted "  and so is one in a heading, in the plural" "$root/site/compare/index.html" "$pw_page" \
+    "/compare/ uses \`corpus\` before it says what the word means" "$pw_out"
+pw_out=$(pw_plant 's|</header>|<p>A <strong>shelf</strong> is a folder. Each shelf is checked, and <code>census</code> is a name.</p></header>|')
+apt_planted "  a glossed first use admits the later ones, and a code span is not a use" "$root/site/compare/index.html" "$pw_page" \
+    "" "$pw_out"
+pw_out=$(pw_plant 's|<title>|<title>Facets: |')
+apt_planted "  a project word in a title is refused" "$root/site/compare/index.html" "$pw_page" \
+    "/compare/ uses \`facet\` in its title" "$pw_out"
+pw_out=$(pw_plant 's|<meta name="description" content="|&Each kind, |')
+apt_planted "  a project word in a description is refused" "$root/site/compare/index.html" "$pw_page" \
+    "/compare/ uses \`kind\` in its description" "$pw_out"
+same "  and a list that is short of a page is refused" "read 3 pages, and 4 is the least it can be" \
+    "$(project_words "$root/site/how-it-works/index.html" "$root/site/compare/index.html" "$root/site/install/index.html" | tail -n 1)"
+
+# 11l. /how-it-works/ prints lines of the published package under the package's
+#      own file name. The lines it printed until #2784 were in no such file.
+#      Each one is held against the vendored copy, with runs of spaces read as
+#      one, and a line that ends in `…` is held as far as the mark.
+#
+# package_quote PAGE PACKAGE — one line for each defect, and then nothing.
+package_quote() {
+    python3 - "$@" <<'PY'
+import html, re, sys
+page, package = (open(p, encoding="utf-8").read() for p in sys.argv[1:3])
+found = re.search(r'<pre class="[^"]*\bquotes-package\b[^"]*"[^>]*>(.*?)</pre>', page, re.S)
+lines = html.unescape(re.sub(r"<[^>]+>", "", found.group(1))).split("\n") if found else []
+lines = [" ".join(l.split()) for l in lines if l.strip() and not l.startswith("#")]
+have = [" ".join(l.split()) for l in package.split("\n")]
+if len(lines) < 3:
+    print("the page quotes %d lines of the package, and 3 is the least it can be" % len(lines))
+for line in lines:
+    cut = line.split("…")[0] if "…" in line else None
+    if not (any(h.startswith(cut) for h in have) if cut else line in have):
+        print("the package has no line `%s`" % line)
+PY
+}
+hw_how=$root/site/how-it-works/index.html
+hw_package=$root/.headwater/packages/headwater-standard/taxonomy.yml
+same "each line of the package that /how-it-works/ prints is a line of the package" "" "$(package_quote "$hw_how" "$hw_package")"
+mkdir -p "$scratch/site/quote"
+sed 's/sections: {require: \[Context/sections: [Context/' "$hw_how" >"$scratch/site/quote/edited.html"
+apt_planted "  a line that the package does not have is refused" "$hw_how" "$scratch/site/quote/edited.html" \
+    "the package has no line \`sections: [Context, Decision, Consequences]}\`" "$(package_quote "$scratch/site/quote/edited.html" "$hw_package")"
+sed 's/quotes-package/quoted/' "$hw_how" >"$scratch/site/quote/unmarked.html"
+apt_planted "  and a page with no such block is refused, not skipped" "$hw_how" "$scratch/site/quote/unmarked.html" \
+    "the page quotes 0 lines of the package, and 3 is the least it can be" "$(package_quote "$scratch/site/quote/unmarked.html" "$hw_package")"
+
 echo
 echo "the APT block the page offers, against the job that runs it"
 

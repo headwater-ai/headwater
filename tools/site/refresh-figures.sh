@@ -505,27 +505,33 @@ for d in drift:
 print("%d verbatim tutorial blocks checked against the document, %d adrift"
       % (len(blocks), len(drift)))
 
-# --- the landing page's quotation of the tutorial -------------------------
+# --- the two pages that quote the tutorial --------------------------------
 # The hero card quotes the finding that step 10 of the tutorial document
-# prints. A line the document no longer carries is drift of the same kind the
-# tutorial check catches, so it is caught the same way. The card quoted the
-# front matter of HW-DR-0037 until the owner ruled that a newcomer reads a
-# finding first, and that record still governs the page by name.
+# prints, and /how-it-works/ quotes the same finding (#2784). A line the
+# document no longer carries is drift of the same kind the tutorial check
+# catches, so it is caught the same way. The card quoted the front matter of
+# HW-DR-0037 until the owner ruled that a newcomer reads a finding first, and
+# that record still governs the front page by name.
 #
-# `landing` is the landing check's own list, and it is printed rather than a
-# tail of `drift`. A slice of `drift` here printed the last three TUTORIAL
-# entries under the label `landing drift:` on every run where the tutorial had
-# any, which is a refusal naming a check that did not fail.
+# `landing` is this check's own list, and it is printed rather than a tail of
+# `drift`. A slice of `drift` here printed the last three TUTORIAL entries
+# under the label `landing drift:` on every run where the tutorial had any,
+# which is a refusal naming a check that did not fail.
 landing = []
 home = root / "site/index.html"
 if not home.exists():
     sys.exit("refresh-figures.sh: site/index.html is not there, and HW-DR-0037 "
              "governs that page by name, so its absence is an error and not a "
              "skip")
-m = re.search(r'<pre class="quotes-tutorial"[^>]*>(.*?)</pre>', home.read_text(), re.S)
-if not m:
-    landing.append("site/index.html no longer quotes the tutorial")
-else:
+for page, block in (("site/index.html", "card"),
+                    ("site/how-it-works/index.html", "block")):
+    path = root / page
+    m = path.exists() and re.search(
+        r'<pre class="(?:[^"]* )?quotes-tutorial(?: [^"]*)?"[^>]*>(.*?)</pre>',
+        path.read_text(), re.S)
+    if not m:
+        landing.append("%s no longer quotes the tutorial" % page)
+        continue
     quoted = _html.unescape(re.sub(r"<[^>]+>", "", m.group(1)))
     held = 0
     for line in quoted.split("\n"):
@@ -538,10 +544,11 @@ else:
         if text.startswith("$ "):
             text = text[2:]
         if text not in tut:
-            landing.append("the tutorial no longer carries %r" % text)
-    # An empty card is not agreement.
+            landing.append("the tutorial no longer carries %r" % text
+                           + ("" if page == "site/index.html" else ", which %s quotes" % page))
+    # An empty block is not agreement.
     if not held:
-        landing.append("the card on site/index.html quotes no line")
+        landing.append("the %s on %s quotes no line" % (block, page))
 for d in landing:
     print("landing drift: %s" % d, file=sys.stderr)
 drift.extend(landing)
