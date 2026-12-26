@@ -1217,19 +1217,45 @@ fn the_splitter_the_guide_prints_writes_a_usable_schema_for_every_binding() {
     std::fs::create_dir_all(&work).expect("the scratch directory is made");
     std::fs::write(work.join("split_schema.py"), script).expect("the script writes");
 
+    // What an earlier run left: a schema that its map names, whose kind the
+    // taxonomy no longer has, and a file that no run of the script wrote.
+    let schemas = work.join("schemas");
+    std::fs::create_dir_all(&schemas).expect("the schema directory is made");
+    for (name, text) in [
+        (
+            "bindings.json",
+            "{\"schemas/gone.json\": [\"docs/gone/**\"]}\n",
+        ),
+        ("gone.json", "{}\n"),
+        ("mine.json", "{}\n"),
+    ] {
+        std::fs::write(schemas.join(name), text).expect("the earlier file writes");
+    }
+
     // The absence of `python3` is a note, and `HEADWATER_JSON_ORACLE` makes it
     // a failure, as `oracle` in `json.rs` does. A script that ran and refused
     // is a failure on every host.
     let required = std::env::var_os("HEADWATER_JSON_ORACLE").is_some();
-    let spawned = Command::new("python3")
-        .args(["split_schema.py", "schemas"])
-        .current_dir(&work)
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .spawn();
-    let mut child = match spawned {
-        Ok(child) => child,
+    let split = |into: &str| {
+        let mut child = Command::new("python3")
+            .args(["split_schema.py", into])
+            .current_dir(&work)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()?;
+        // A script that stops before it reads leaves a broken pipe here, and
+        // its own status below is the finding.
+        let _ = child
+            .stdin
+            .take()
+            .expect("the script has a standard input")
+            .write_all(&exported.stdout);
+        child.wait_with_output()
+    };
+    // The first run of a reader, into a directory that is not there yet.
+    let first = match split("fresh") {
+        Ok(output) => output,
         Err(error) => {
             assert!(
                 !required,
@@ -1239,16 +1265,19 @@ fn the_splitter_the_guide_prints_writes_a_usable_schema_for_every_binding() {
             return;
         }
     };
-    // A script that stops before it reads leaves a broken pipe here, and its
-    // own status below is the finding.
-    let _ = child
-        .stdin
-        .take()
-        .expect("the script has a standard input")
-        .write_all(&exported.stdout);
-    let split = child.wait_with_output().expect("the script ends");
-    let (code, said) = status(&split);
-    assert_eq!(code, Some(0), "the script the guide prints failed\n{said}");
+    let later = split("schemas").expect("python3 ran a moment ago");
+    for output in [&first, &later] {
+        let (code, said) = status(output);
+        assert_eq!(code, Some(0), "the script the guide prints failed\n{said}");
+    }
+    assert!(
+        !schemas.join("gone.json").exists(),
+        "the script keeps a schema that its last run wrote and that no binding uses now"
+    );
+    assert!(
+        schemas.join("mine.json").exists(),
+        "the script removes a file that it did not write"
+    );
 
     let read = |name: &str| {
         std::fs::read_to_string(work.join(name)).unwrap_or_else(|error| panic!("{name}: {error}"))
@@ -1260,7 +1289,7 @@ fn the_splitter_the_guide_prints_writes_a_usable_schema_for_every_binding() {
             let path = path.value.as_scalar().expect("a glob is a string");
             mapped.push((
                 headwater_yaml::core_schema::as_str(path).to_string(),
-                entry.key.value.to_string(),
+                entry.key.value.clone(),
             ));
         }
     }

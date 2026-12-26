@@ -66,6 +66,11 @@ import json, pathlib, sys
 export = json.load(sys.stdin)
 out = pathlib.Path(sys.argv[1])
 out.mkdir(parents=True, exist_ok=True)
+index = out / "bindings.json"
+if index.exists():
+    # Remove the schemas that the last run wrote, and no other file.
+    for old in json.loads(index.read_text()):
+        (out / pathlib.Path(old).name).unlink(missing_ok=True)
 files = {}
 for binding in export["headwater:bindings"]:
     pointer = binding["schema"]
@@ -79,7 +84,7 @@ for binding in export["headwater:bindings"]:
         schema["$ref"] = pointer
     (out / f"{name}.json").write_text(json.dumps(schema, indent=2) + "\n")
     files.setdefault(f"{out.as_posix()}/{name}.json", []).append(binding["path"])
-(out / "bindings.json").write_text(json.dumps(files, indent=2) + "\n")
+index.write_text(json.dumps(files, indent=2) + "\n")
 ```
 
 Run it from the root of your repository:
@@ -322,7 +327,7 @@ docs/decisions/0002-queue-retries-in-redis.md: 1 client, 5 diagnostics
 
 ### 6. Keep the schemas in step with the taxonomy
 
-The files in `schemas/` are copies, and a change of your taxonomy makes them old. After each `headwater taxonomy resolve`, remove `schemas/`, run the three commands of step 1 again, and commit `schemas/` with the lock.
+The files in `schemas/` are copies, and a change of your taxonomy makes them old. After each `headwater taxonomy resolve`, run the three commands of step 1 again, and commit `schemas/` with the lock. The script removes the schemas that `bindings.json` names before it writes the new ones, so no schema stays for a kind that you removed. It removes no other file.
 
 Commit `schemas/`, and do not commit the export. The export counts your documents, so each new document changes it. The files in `schemas/` hold no count, so a new document leaves them as they are.
 
@@ -339,11 +344,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install headwater
-        run: curl -fsSL https://headwater.tools/install.sh | HEADWATER_VERSION=v0.19.0 sh
+        run: |
+          curl -fsSL -o headwater.tar.gz https://github.com/headwater-ai/headwater/releases/download/v0.19.0/headwater-v0.19.0-x86_64-unknown-linux-musl.tar.gz
+          echo "e7794681463e53b5cc9ee3960acb27a34514d175d7522f9ad17e87452be1db1b  headwater.tar.gz" | sha256sum -c -
+          mkdir -p "$HOME/.local/bin"
+          tar -xzf headwater.tar.gz -C "$HOME/.local/bin" headwater
       - name: The schemas are what the taxonomy exports
         run: |
           "$HOME/.local/bin/headwater" export --format jsonschema > export.json
-          rm -r schemas
           python3 split_schema.py schemas < export.json
           rm export.json
           git add schemas
@@ -355,7 +363,9 @@ jobs:
           .venv/bin/python check_front_matter.py
 ```
 
-The comparison fails in three cases. A schema is not what your lock exports, nobody committed a schema, or no binding uses a schema now. `rm -r schemas` is necessary for the third case, because the script removes no file.
+The digest in the first step is the one that release 0.19.0 gives for its archive. When you change the version, change the digest in the same edit.
+
+The comparison fails in three cases. A schema is not what your lock exports, nobody committed a schema, or a schema is for a kind that you removed.
 
 To use `remark` in place of the script, put these two commands in the last step:
 
