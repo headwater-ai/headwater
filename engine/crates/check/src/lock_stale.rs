@@ -141,9 +141,30 @@ pub struct Stale {
     /// the lock records from it, and `None` where the two agree, two absences
     /// included.
     pub namespace: Option<String>,
+    /// Why the agent tool that `harness` in `.headwater/taxonomy.yml` selects
+    /// is not the one the lock was resolved for, and `None` where it is, or
+    /// where the lock records none because no projection names a tool.
+    pub harness: Option<String>,
     /// Whether `.headwater/taxonomy.yml` declares a digest pin, so that a
     /// moved vendored file names the pin finding beside this one.
     pub pinned: bool,
+}
+
+/// What the lock records of the consumer declaration, which is no source of
+/// it: each value that a resolve took from there and no source digest holds.
+#[derive(Clone, Copy, Debug)]
+pub struct Recorded<'a> {
+    /// The lock's `corpus_roots`: the roots its `{root}` shelf paths were
+    /// filled with, and empty where it filled none.
+    pub roots: &'a [String],
+    /// The lock's `corpus_namespace`: the namespace the declaration stated
+    /// when the lock was written. A namespace that only the overlay states is
+    /// `None` on both sides, and the overlay's own digest holds it.
+    pub namespace: Option<&'a str>,
+    /// The lock's `harness`: the agent tool it kept projections for, and
+    /// `None` where no projection names a tool. Another selection then
+    /// resolves to the same lock, so it is no stale lock.
+    pub harness: Option<&'a str>,
 }
 
 impl Stale {
@@ -151,13 +172,7 @@ impl Stale {
     /// package, the version and each source with its digest. It hashes every
     /// source, so a caller takes it once per run and never caches it.
     ///
-    /// `filled_roots` is the lock's `corpus_roots`: the roots its `{root}`
-    /// shelf paths were filled with, and empty where it filled none.
-    ///
-    /// `recorded_namespace` is the lock's `corpus_namespace`: the namespace the
-    /// declaration stated when the lock was written. A namespace that only the
-    /// overlay states is `None` on both sides, and the overlay's own digest
-    /// holds it.
+    /// `taken` is what the lock records of the declaration.
     ///
     /// `None` where the package is not on disk, for the reason the module doc
     /// gives.
@@ -167,9 +182,13 @@ impl Stale {
         package: &str,
         version: &str,
         recorded: &[(String, String)],
-        filled_roots: &[String],
-        recorded_namespace: Option<&str>,
+        taken: Recorded,
     ) -> Option<Stale> {
+        let Recorded {
+            roots: filled_roots,
+            namespace: recorded_namespace,
+            harness: recorded_harness,
+        } = taken;
         headwater_resolve::package::located(root, &consumer.package)?;
         let declaration = std::fs::read(root.join(CONSUMER))
             .ok()
@@ -272,12 +291,26 @@ impl Stale {
             };
             format!("{now}, and {then}")
         });
+        let harness = recorded_harness.and_then(|then| {
+            use headwater_resolve::tool::{name_of, KEY, UNSELECTED};
+            let now = match &consumer.harness {
+                Ok(tool) if name_of(*tool) == then => return None,
+                Ok(Some(tool)) => format!("it selects the agent tool `{}`", tool.name()),
+                Ok(None) => "it selects no agent tool".to_string(),
+                Err(why) => format!("its `{KEY}` {why}"),
+            };
+            Some(match then {
+                UNSELECTED => format!("{now}, and the lock was resolved for no selected tool"),
+                then => format!("{now}, and the lock was resolved for `{then}`"),
+            })
+        });
         Some(Stale {
             declaration,
             sources,
             selection,
             roots,
             namespace,
+            harness,
             pinned: consumer.digest.is_some(),
         })
     }
@@ -422,7 +455,10 @@ pub fn findings(stale: Option<&Stale>) -> Vec<Finding> {
             ),
         ));
     }
-    for why in [&stale.roots, &stale.namespace].into_iter().flatten() {
+    for why in [&stale.roots, &stale.namespace, &stale.harness]
+        .into_iter()
+        .flatten()
+    {
         out.push(finding(
             CONSUMER.to_string(),
             format!("`{CONSUMER}` no longer matches `.headwater/taxonomy.lock`: {why}"),
@@ -483,6 +519,7 @@ mod tests {
             selection: selection.map(str::to_string),
             roots: None,
             namespace: None,
+            harness: None,
             pinned,
         }
     }
@@ -642,8 +679,11 @@ mod tests {
                 &lock.package,
                 &lock.version,
                 &recorded,
-                &lock.corpus_roots,
-                lock.corpus_namespace.as_deref(),
+                Recorded {
+                    roots: &lock.corpus_roots,
+                    namespace: lock.corpus_namespace.as_deref(),
+                    harness: lock.harness.as_deref(),
+                },
             )
             .expect("the package is vendored");
             assert_eq!(reading.selection, None, "bundles {:?}", trial.bundles);

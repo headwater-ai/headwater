@@ -307,8 +307,12 @@ fn namespace_open(
     };
     // `sources_at` and not `sources`, which refuses an installed version that
     // is not the declared one. That is the tree after each upgrade.
+    let unnamed = Consumer {
+        namespace: None,
+        ..consumer.clone()
+    };
     package::sources_at(root, directory, manifest, consumer)
-        .and_then(|sources| crate::resolve_corpus(&sources, &consumer.corpus_roots, None))
+        .and_then(|sources| crate::resolve_corpus(&sources, &unnamed))
         .map_or(true, |resolution| namespace::awaited(&resolution.taxonomy))
 }
 

@@ -363,7 +363,10 @@ fn init_names_the_commands_that_a_new_selection_owes() {
     let first = corpus.passes(&selects).flat();
     assert!(first.contains(owed), "{first}");
     let again = corpus.passes(&["init", "--harness"]).flat();
-    assert!(again.contains(owed), "the lock is still the old one: {again}");
+    assert!(
+        again.contains(owed),
+        "the lock is still the old one: {again}"
+    );
     corpus.passes(&["taxonomy", "resolve"]);
     let settled = corpus.passes(&["init", "--harness"]).flat();
     assert!(!settled.contains(owed), "{settled}");

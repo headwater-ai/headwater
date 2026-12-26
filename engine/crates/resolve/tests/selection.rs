@@ -196,7 +196,7 @@ fn recipe(scratch: &Scratch, bundles: &[&str]) -> PathBuf {
     scratch.0.join(".headwater/packages/acme-fixture")
 }
 
-fn consumer(bundles: &[&str], overlay: Option<&str>) -> Consumer {
+pub(crate) fn consumer(bundles: &[&str], overlay: Option<&str>) -> Consumer {
     Consumer {
         package: "acme/fixture".to_string(),
         version: "1.0.0".to_string(),
@@ -207,6 +207,7 @@ fn consumer(bundles: &[&str], overlay: Option<&str>) -> Consumer {
             .map(|path| headwater_resolve::declared_overlay::Overlay::File(path.to_string())),
         corpus_roots: vec!["docs".to_string()],
         namespace: None,
+        harness: Ok(None),
         exclusions: Vec::new(),
         sites: Vec::new(),
         engine: None,

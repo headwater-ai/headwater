@@ -18,7 +18,7 @@
 
 use crate::error::{ResolveError, ResolveErrorKind};
 use crate::package::CONSUMER;
-use headwater_yaml::{Mapping, Spanned, Value};
+use headwater_yaml::{Entry, Mapping, Spanned, Value};
 
 /// The key of the declaration that holds the selection, and the member of a
 /// projection that names the tools it is for.
@@ -114,7 +114,7 @@ pub struct Kept {
 ///
 /// The value of the declaration, where it names no tool and a projection
 /// states the member.
-pub fn keep(mut taxonomy: Mapping, stated: &Stated) -> Result<Kept, Vec<ResolveError>> {
+pub fn keep(taxonomy: Mapping, stated: &Stated) -> Result<Kept, Vec<ResolveError>> {
     let entries = match taxonomy
         .get("projections")
         .and_then(|node| node.value.as_seq())
@@ -148,14 +148,24 @@ pub fn keep(mut taxonomy: Mapping, stated: &Stated) -> Result<Kept, Vec<ResolveE
         .filter(|(_, entry)| for_others(entry, selection))
         .map(|(index, _)| index)
         .collect();
-    if let Some(Value::Seq(entries)) = taxonomy
-        .get_mut("projections")
-        .map(|node| &mut node.value)
-    {
-        for index in left_out.iter().rev() {
-            entries.remove(*index);
-        }
-    }
+    let kept: Vec<Spanned<Value>> = entries
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| !left_out.contains(index))
+        .map(|(_, entry)| entry.clone())
+        .collect();
+    let taxonomy = Mapping::new(
+        taxonomy
+            .iter()
+            .map(|entry| match entry.key.value.as_str() {
+                "projections" => Entry {
+                    key: entry.key.clone(),
+                    value: Spanned::new(Value::Seq(kept.clone()), entry.value.span),
+                },
+                _ => entry.clone(),
+            })
+            .collect(),
+    );
     Ok(Kept {
         taxonomy,
         left_out,

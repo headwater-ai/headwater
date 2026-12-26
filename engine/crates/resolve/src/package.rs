@@ -199,6 +199,11 @@ pub struct Consumer {
     /// of the lock, so the lock records this value on its own
     /// ([`crate::Resolution::declared_namespace`]).
     pub namespace: Option<Spanned<Scalar>>,
+    /// The agent tool that the top-level `harness:` line selects, and the
+    /// refusal of the line where it names none ([`crate::tool`]). It is not a
+    /// source of the lock, so the lock records the value where a projection
+    /// names the tools it is for ([`crate::Resolution::harness`]).
+    pub harness: crate::tool::Stated,
     /// Each declared exclusion, with the reason it states. A reason is not
     /// optional: an exclusion with none is a silent pass with a configuration
     /// file in front of it.
@@ -542,6 +547,9 @@ pub fn consumer(root: &Path) -> Result<Consumer, Vec<ResolveError>> {
     .map_err(|why| refusal(name, &why))?;
 
     let namespace = namespace(corpus).map_err(|why| refusal(name, &why))?;
+    // Held and not refused: a repository whose taxonomy names no tool passes
+    // with any value here, as it did before a resolve read the line.
+    let harness = crate::tool::stated(map);
 
     // The sites are read after the roots, because a site is refused where it
     // lies outside every root, and each one is judged through its symbolic
@@ -640,6 +648,7 @@ pub fn consumer(root: &Path) -> Result<Consumer, Vec<ResolveError>> {
         overlay,
         corpus_roots,
         namespace,
+        harness,
         exclusions,
         sites,
         engine,
