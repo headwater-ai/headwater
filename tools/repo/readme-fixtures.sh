@@ -5880,14 +5880,14 @@ pw_plant() {
     sed "$1" "$root/site/compare/index.html" >"$pw_page"
     project_words "$root/site/how-it-works/index.html" "$pw_page" "$root/site/tutorial/index.html" "$root/site/install/index.html"
 }
-pw_out=$(pw_plant 's|</header>|<p>Each shelf is checked.</p></header>|')
+pw_out=$(pw_plant 's|</header>|<p>The shelves are checked.</p></header>|')
 apt_planted "  a first use with no gloss is refused" "$root/site/compare/index.html" "$pw_page" \
     "/compare/ uses \`shelf\` before it says what the word means" "$pw_out"
 pw_out=$(pw_plant 's|</header>|<h2>Two corpora</h2></header>|')
 apt_planted "  and so is one in a heading, in the plural" "$root/site/compare/index.html" "$pw_page" \
     "/compare/ uses \`corpus\` before it says what the word means" "$pw_out"
-pw_out=$(pw_plant 's|</header>|<p>A <strong>shelf</strong> is a folder. Each shelf is checked, and <code>census</code> is a name.</p></header>|')
-apt_planted "  a glossed first use admits the later ones, and a code span is not a use" "$root/site/compare/index.html" "$pw_page" \
+pw_out=$(pw_plant 's|</header>|<p>A <dfn>shelf</dfn> is a folder. Each shelf is checked, and <code>census</code> is a name.</p></header>|; s|<footer>|<footer><p>Each facet.</p>|')
+apt_planted "  a glossed first use admits the later ones, and neither a code span nor the footer is a use" "$root/site/compare/index.html" "$pw_page" \
     "" "$pw_out"
 pw_out=$(pw_plant 's|<title>|<title>Facets: |')
 apt_planted "  a project word in a title is refused" "$root/site/compare/index.html" "$pw_page" \
