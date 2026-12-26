@@ -2861,6 +2861,7 @@ surface:
     - docs/how-to/govern-a-monorepo-as-one-corpus.md
     - docs/how-to/share-one-organization-taxonomy-across-repositories-without-a-composer.md
     - docs/how-to/run-vale-beside-headwater-check.md
+    - docs/how-to/use-the-json-schema-export-in-your-editor-and-ci.md
     - docs/how-to/read-another-corpus-in-the-same-repository.md
   archive:
     - headwater

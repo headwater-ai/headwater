@@ -1306,6 +1306,12 @@ fn the_splitter_the_guide_prints_writes_a_usable_schema_for_every_binding() {
         "the map holds one glob for each binding: {mapped:?}"
     );
 
+    let root_branches = export
+        .as_map()
+        .and_then(|map| map.get("allOf"))
+        .and_then(|all| all.value.as_seq())
+        .map_or(0, <[_]>::len);
+
     let mut roots = 0;
     for binding in bindings {
         let path = text_member(&binding.value, "path").expect("a binding has a path");
@@ -1328,6 +1334,11 @@ fn the_splitter_the_guide_prints_writes_a_usable_schema_for_every_binding() {
                 .and_then(|all| all.value.as_seq())
                 .unwrap_or_else(|| panic!("{name} takes `{path}`, and it has no `allOf`"));
             assert!(!branches.is_empty(), "{name} selects no kind for `{path}`");
+            assert_eq!(
+                branches.len(),
+                root_branches,
+                "{name} does not hold every branch of the root of the export"
+            );
         } else {
             assert_eq!(
                 text_member(&schema, "$ref").as_deref(),
@@ -1359,4 +1370,67 @@ fn the_splitter_the_guide_prints_writes_a_usable_schema_for_every_binding() {
         roots > 0,
         "no binding of this repository points at `#`, so nothing here ran that branch"
     );
+}
+
+/// The check script that the how-to prints reads every file that has front
+/// matter, and a UTF-8 byte order mark hides none (#2787).
+///
+/// `jsonschema` and `yaml` are stand-ins here, because the test hosts carry
+/// neither. The stand-ins report one error for each file that the script gives
+/// them, so the count is the files that the script read. The verdicts of the
+/// real packages are the runs that the page states.
+#[test]
+fn the_check_script_the_guide_prints_reads_a_file_with_a_byte_order_mark() {
+    let work = scratch();
+    for directory in ["schemas", "docs"] {
+        std::fs::create_dir_all(work.join(directory)).expect("the directory is made");
+    }
+    for (name, text) in [
+        (
+            "check_front_matter.py",
+            schema_guide_script("check_front_matter.py").as_str(),
+        ),
+        ("yaml.py", "def safe_load(text):\n    return text\n"),
+        (
+            "jsonschema.py",
+            "class Draft202012Validator:\n    def __init__(self, schema):\n        pass\n\n    \
+             def iter_errors(self, value):\n        self.path, self.message = [], value.strip()\n        \
+             return [self]\n",
+        ),
+        ("schemas/one.json", "{}\n"),
+        (
+            "schemas/bindings.json",
+            "{\"schemas/one.json\": [\"docs/**\"]}\n",
+        ),
+        ("docs/plain.md", "---\nstatus: plain\n---\n\n# One\n"),
+        ("docs/mark.md", "\u{feff}---\nstatus: mark\n---\n\n# Two\n"),
+        ("docs/crlf.md", "---\r\nstatus: crlf\r\n---\r\n\r\n# Three\r\n"),
+        ("docs/none.md", "# Four\n"),
+    ] {
+        std::fs::write(work.join(name), text).expect("the file writes");
+    }
+    let output = match Command::new("python3")
+        .arg("check_front_matter.py")
+        .current_dir(&work)
+        .output()
+    {
+        Ok(output) => output,
+        Err(error) => {
+            assert!(
+                std::env::var_os("HEADWATER_JSON_ORACLE").is_none(),
+                "HEADWATER_JSON_ORACLE is set and `python3` did not run: {error}"
+            );
+            eprintln!("note: `python3` did not run ({error}), so nothing ran the printed script");
+            return;
+        }
+    };
+    let (code, said) = status(&output);
+    assert_eq!(code, Some(1), "each file read is one error here\n{said}");
+    for (file, value) in [("plain", "plain"), ("mark", "mark"), ("crlf", "crlf")] {
+        assert!(
+            said.contains(&format!("docs/{file}.md: (root): status: {value}\n")),
+            "the script did not read docs/{file}.md\n{said}"
+        );
+    }
+    assert!(said.contains("3 files, 3 errors"), "{said}");
 }
