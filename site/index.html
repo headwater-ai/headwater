@@ -422,23 +422,22 @@
   <div class="bar" style="padding-top: 3.5rem; padding-bottom: 3.5rem;">
     <div class="herogrid" style="align-items: start;">
       <div>
-        <p class="eyebrow">Open-source docs linter for Markdown in a git repository</p>
-        <h1 class="problem">When one document replaces another, both must say so. <em>Headwater fails the commit until they do.</em></h1>
-        <p class="lede" style="margin-bottom: 1.2rem;">Design documents and decision records (ADRs: short files that say why a choice was made) state a system's purpose and design, so a new hire or an AI coding agent need not read the whole codebase or depend on tribal knowledge. That works only when readers can tell which document is the source of truth.</p>
-        <p class="lede" style="margin-bottom: 1.2rem;"><b>Headwater is an open-source command-line tool that checks the Markdown documentation in a git repository.</b> Run it from a pre-commit hook or in CI, and a commit with an error fails.</p>
-        <p class="lede" style="margin-bottom: 1.2rem;">It checks what documents declare, their links and their front matter (the fields at the top of each file). It does not read prose for meaning, and <em>it uses no language model.</em> Headwater checks what your documents say about each other in their front matter, and it keeps no record of its own. If nobody wrote that a document was replaced, it passes. Once either document says so, the commit fails until the other one agrees. The generated index and the files an agent is given are rebuilt from the same documents.</p>
-        <p class="prose" style="max-width: 34rem; margin-bottom: 1.6rem;">If you own the documentation and not the code: on day one, with no setup, you get each broken link across the whole tree, to a file or to a heading. That first command does not judge your prose.</p>
+        <p class="eyebrow">Open-source command-line checker for a repository's Markdown docs</p>
+        <h1 class="problem">Someone built from a design doc that had already been replaced, and <em>nobody noticed until review.</em></h1>
+        <p class="lede" style="margin-bottom: 1.2rem;">The new design doc said it replaced the old one. The old one said nothing, so the colleague or AI coding agent who opened it had no sign that it was superseded.</p>
+        <p class="lede" style="margin-bottom: 1.2rem;"><b>Headwater is a command-line tool that checks the Markdown documentation in a git repository for that gap.</b> When one document says it replaces another, both must record it, and a single command writes the missing half. It also checks that each document states its status and that links resolve. Run it in CI, and a pull request with an error fails. <em>It uses no language model.</em></p>
+        <p class="lede" style="margin-bottom: 1.6rem;">Someone still has to declare the replacement once; if neither document mentions it, Headwater passes. If you look after the documents and never touch the code, that one declaration is your part, and the check finds the other document that needs it.</p>
         <p class="runhead" style="font-size: 1.15rem; margin-bottom: 0.6rem;">What it checks and generates</p>
         <ul class="checks" style="margin: 0;">
           <li>Each document states its status, and a replacement is recorded on both records: <span class="mono">supersedes</span> on the new one and <span class="mono">superseded_by</span> on the old one.</li>
           <li>The front matter of each file holds the fields that its type of document requires.</li>
           <li>Each link leads to a file that exists, and each heading link (a link to one heading of a file) leads to a heading that exists.</li>
           <li>A generated index lists each document of a directory, and the check fails when the index is out of date.</li>
-          <li>An AI coding agent is given the documents that govern the code file it is changing, as <span class="mono">AGENTS.md</span> or the rule files of its own tool.</li>
+          <li>Where a document declares which code it covers, Headwater can generate rule files for an AI coding agent (<span class="mono">AGENTS.md</span> and the equivalents of its tool) that name the documents for that code, once you declare them. Today those files do not yet mark a replaced document. The generated index of the folder does.</li>
         </ul>
       </div>
       <div id="run">
-        <p class="runhead">Check your docs in one command</p>
+        <p class="runhead" style="font-size: 1.25rem; line-height: 1.35;">See what your own repository shows today, with no setup and nothing written:</p>
         <p class="ctastep"><span class="step">1 ·</span>Install the tool</p>
         <div class="install">
           <div><span class="dim">$</span> curl -fsSL https://headwater.tools/install.sh | sh <span class="cursor" aria-hidden="true">▍</span></div>
@@ -532,6 +531,7 @@ To start: headwater init
       <h2>What the check on every commit adds</h2>
       <span class="secline"></span>
     </div>
+    <p class="prose" style="max-width: 46rem; font-size: 1.08rem; color: var(--fg); margin-bottom: 1.6rem;">Design documents and decision records (ADRs: short files that say why a choice was made) state a system's purpose and design, so a new hire or an AI coding agent need not read the whole codebase or depend on tribal knowledge. That works only when readers can tell which document is the source of truth.</p>
     <p class="big">The second step puts the check on every commit. From then on a reader can tell which document is current and which one was replaced.</p>
     <div class="three" style="margin-bottom: 3.5rem;">
       <div class="commit">
