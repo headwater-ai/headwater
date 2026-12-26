@@ -250,7 +250,12 @@ for page in index.html how-it-works/index.html; do
     out=$(figures --check); status=$?
     judge "and so is site/$page with no quoted finding" 1 "$status" "site/$page no longer quotes the tutorial" "$out"
     reset
-    perl -0pi -e 's|(<pre class="[^"]*quotes-tutorial"[^>]*>).*?</pre>|$1</pre>|s' "$tree/site/$page"
+    python3 -c '
+import re, sys
+text = open(sys.argv[1], encoding="utf-8").read()
+text = re.sub(r"(?s)(<pre class=\"[^\"]*quotes-tutorial\"[^>]*>).*?</pre>", r"\1</pre>", text, count=1)
+open(sys.argv[1], "w", encoding="utf-8").write(text)
+' "$tree/site/$page"
     out=$(figures --check); status=$?
     judge "and so is site/$page with an empty one" 1 "$status" "on site/$page quotes no line" "$out"
 done
