@@ -7,7 +7,7 @@
 //! the digest is over, what holds the other bytes, and which sources a publish
 //! refuses because their manifest cannot take the block.
 
-use headwater_resolve::one_file::Manifest;
+use headwater_resolve::one_file::{Manifest, FIRST_ENGINE};
 use headwater_resolve::package;
 use headwater_resolve::release::{self, Divergence, ReleaseError};
 use std::path::{Path, PathBuf};
@@ -416,10 +416,15 @@ fn a_manifest_that_names_itself_is_refused_with_no_block_and_with_a_record_file(
         "{refused}"
     );
 
-    let engine = format!("requires_engine: \">={}\"\n", release::ENGINE);
-    let refused = Scratch::new("no-floor").refusal(&source.replace(&engine, ""));
+    // The source asks for the engine that runs. The refusal names the first
+    // engine that reads the form, which stays where it is when a release moves
+    // the engine.
+    let stated = format!("requires_engine: \">={}\"\n", release::ENGINE);
+    let without = source.replace(&stated, "");
+    assert_ne!(without, source, "the source states its floor");
+    let refused = Scratch::new("no-floor").refusal(&without);
     assert!(
-        refused.contains(&format!("Write `{}`", engine.trim_end())),
+        refused.contains(&format!("Write `requires_engine: \">={FIRST_ENGINE}\"`")),
         "{refused}"
     );
 }
