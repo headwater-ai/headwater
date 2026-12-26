@@ -93,7 +93,7 @@ impl Corpus {
         corpus
     }
 
-    fn declare(&self, declared: Option<&str>, overlay: bool) {
+    pub(crate) fn declare(&self, declared: Option<&str>, overlay: bool) {
         let manifest = self.read(&format!("{STANDARD}/package.yml"));
         let version = manifest
             .lines()

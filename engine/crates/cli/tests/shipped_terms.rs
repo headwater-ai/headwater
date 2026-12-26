@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //! `headwater/standard` ships a list of retired terms on
-//! `regimes.language.default`, and a corpus takes it with one overlay line
-//! (#2633).
+//! `regimes.language.default` (#2633).
 //!
-//! No kind of the package binds the regime (HW-DR-0056), so the cases here
-//! write the line an adopter writes, `kinds.decision.language: default`, and
+//! `governed_document` binds the regime from 6.0.0 (HW-DR-0203), and
+//! `default_language.rs` holds that. This repository removes that binding, so
+//! the cases here bind one kind with `kinds.decision.language: default`, and
 //! read the findings through the binary. The list holds 39 terms: 14 name a
 //! replacement, so they are errors with a patch, and 25 do not, so they are
 //! warnings whose reason carries the suggested form.

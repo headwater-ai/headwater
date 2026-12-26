@@ -123,7 +123,10 @@ fn every_order_of_a_selection_writes_one_lock_with_dependencies_first_and_the_re
             .map(|index| consumer.bundles[*index].clone())
             .collect();
         let sources = headwater_resolve::package::sources(&root, &trial).expect("its sources");
-        let resolution = resolve(&sources).expect("every order resolves");
+        // As the CLI resolves: the package has a projection for each agent tool,
+        // and the consumer's selection is what leaves the others out.
+        let resolution =
+            headwater_resolve::resolve_corpus(&sources, &trial).expect("every order resolves");
         locks.push(
             headwater_lock::write(
                 &trial.package,

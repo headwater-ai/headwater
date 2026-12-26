@@ -1796,17 +1796,26 @@ fn a_selection_on_an_unbound_repository_binds_it_and_then_writes_the_line() {
 
 use crate::common;
 
-/// The lock holds what the declaration selects, and the line selects nothing
-/// of the taxonomy. So no resolve is owed after it.
+/// The shipped package has a projection for each tool from 6.0.0, so the line
+/// selects a part of the taxonomy (HW-DR-0203). The lock is stale after it, the
+/// step names the two commands that are owed, and a resolve makes it current.
 #[test]
-fn the_line_leaves_the_lock_current() {
+fn the_line_makes_the_lock_stale_until_a_resolve() {
     let root = common::Root::new("harness-for-lock");
     let ran = root.run(&["init", "--harness", "--for", "claude-code"]);
     assert_eq!(ran.code, Some(0), "{ran:?}");
+    let said = format!("{}{}", ran.out, ran.err)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(
+        said.contains("run `headwater taxonomy resolve` and `headwater generate`"),
+        "{said}"
+    );
     let text = std::fs::read_to_string(root.at.join(CONSUMER)).expect("reads");
     assert!(text.ends_with("\nharness: claude-code\n"));
     // The report also lists every rule it holds, so the case reads the
-    // findings, and then shows that an edit of the bundles makes one.
+    // findings, and then shows that an edit of the bundles makes one too.
     let stale = || {
         let ran = root.run(&["check", "--strict", "--format", "json"]);
         let report = headwater_yaml::load(&ran.out).expect("the report is JSON");
@@ -1821,7 +1830,10 @@ fn the_line_leaves_the_lock_current() {
             .filter_map(|finding| finding.value.as_map()?.get("rule")?.value.as_scalar())
             .any(|rule| rule.text == "taxonomy.lock.stale")
     };
-    assert!(!stale(), "the line made the lock stale");
+    assert!(stale(), "the line selects another set of projections");
+    let resolved = root.run(&["taxonomy", "resolve"]);
+    assert_eq!(resolved.code, Some(0), "{resolved:?}");
+    assert!(!stale(), "a resolve makes the lock current");
     let edited = text.replacen(", requirement-verification]", "]", 1);
     assert_ne!(edited, text, "the declaration selects the bundle");
     std::fs::write(root.at.join(CONSUMER), edited).expect("writes");

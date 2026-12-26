@@ -52,6 +52,10 @@ pub struct Run {
     pub text: String,
     pub span: Span,
     pub ownership: Ownership,
+    /// Whether a strikethrough holds it. The text does not carry the marks,
+    /// and a tilde in the source is not always one, so only the parse can say.
+    /// HTML such as `<del>` sets nothing here.
+    pub struck: bool,
 }
 
 impl Run {
@@ -454,6 +458,9 @@ pub fn scan(source: &str, body: &str, offset: usize) -> Body {
     // inside a block quote collects into the paragraph.
     let mut open: Vec<Block> = Vec::new();
     let mut quote_depth = 0usize;
+    // How many strikethroughs hold the text, in a cell because `push_text`
+    // reads it between the events that move it.
+    let struck = std::cell::Cell::new(0usize);
     // A link can nest inside emphasis and emphasis inside a link, so the text
     // of a link is collected on a stack of its own rather than from the block.
     let mut links: Vec<Link> = Vec::new();
@@ -471,6 +478,7 @@ pub fn scan(source: &str, body: &str, offset: usize) -> Body {
                 text: text.to_string(),
                 span: span_of(range),
                 ownership,
+                struck: struck.get() > 0,
             });
         }
     };
@@ -512,6 +520,7 @@ pub fn scan(source: &str, body: &str, offset: usize) -> Body {
                     quote_depth,
                 )),
                 Tag::Item => open.push(block(BlockKind::Item, span_of(range), quote_depth)),
+                Tag::Strikethrough => struck.set(struck.get() + 1),
                 Tag::TableCell => {
                     open.push(block(BlockKind::TableCell, span_of(range), quote_depth));
                 }
@@ -554,6 +563,7 @@ pub fn scan(source: &str, body: &str, offset: usize) -> Body {
             },
             Event::End(tag) => match tag {
                 TagEnd::BlockQuote(_) => quote_depth = quote_depth.saturating_sub(1),
+                TagEnd::Strikethrough => struck.set(struck.get().saturating_sub(1)),
                 TagEnd::Paragraph
                 | TagEnd::Heading(_)
                 | TagEnd::Item
@@ -581,6 +591,7 @@ pub fn scan(source: &str, body: &str, offset: usize) -> Body {
                         text: text.to_string(),
                         span: span_of(range),
                         ownership: Ownership::Code,
+                        struck: false,
                     });
                     out.blocks.push(html);
                 } else {
@@ -814,6 +825,7 @@ fn sub_run(run: &Run, chars: &[char], from: usize, to: usize, quoted: bool) -> R
         } else {
             run.ownership
         },
+        struck: run.struck,
     }
 }
 

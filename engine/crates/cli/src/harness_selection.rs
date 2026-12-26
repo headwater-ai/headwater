@@ -4,9 +4,9 @@
 //!
 //! **The selection is one top-level line of the consumer declaration**,
 //! `harness: <tool>`. `init --harness` and `init --harness --check` both read
-//! it, so a lint job repeats no flag. No other verb reads it: the lock and
-//! `check` do not depend on it, so [`headwater_resolve::package::consumer`]
-//! does not carry it.
+//! it, so a lint job repeats no flag. [`headwater_resolve::tool`] is the one
+//! reader of the line. A resolve reads it too, where a projection names the
+//! tools it is for, and [`owed`] says what a new selection then owes (#2791).
 //!
 //! **A selection that cannot be read is refused, and never read as none.**
 //! With no selection the step writes every copy, so a misspelled name that
@@ -28,11 +28,10 @@ use crate::harness::{
     CONFIGS, CONFIGS_OF_ANY, COPILOT_CONFIGS,
 };
 use headwater_resolve::package::CONSUMER;
+use headwater_resolve::tool::{name_of, stated};
+pub use headwater_resolve::tool::{Tool, KEY};
 use headwater_yaml::Value;
 use std::path::Path;
-
-/// The key of the declaration that holds the selection.
-pub const KEY: &str = "harness";
 
 /// The key of the declaration that names the policy file of the adopter.
 pub const POLICY_KEY: &str = "harness_policy";
@@ -206,30 +205,12 @@ fn source_agrees(text: &str, value: Option<&Value>) -> Result<(), String> {
     ))
 }
 
-/// An agent tool whose files the step can write alone.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
-pub enum Tool {
-    ClaudeCode,
-    CopilotCli,
-    Codex,
-}
-
-impl Tool {
-    /// Every tool, in the order a message lists them.
-    pub const ALL: [Tool; 3] = [Tool::ClaudeCode, Tool::CopilotCli, Tool::Codex];
-
-    /// The name the flag takes and the declaration holds.
-    pub fn name(self) -> &'static str {
-        match self {
-            Tool::ClaudeCode => "claude-code",
-            Tool::CopilotCli => "copilot-cli",
-            Tool::Codex => "codex",
-        }
-    }
-
-    fn named(text: &str) -> Option<Tool> {
-        Tool::ALL.into_iter().find(|tool| tool.name() == text)
-    }
+/// The reader of one `--for` value. It lists the names that a refusal and the
+/// completions of a shell print.
+pub fn tool_parser() -> impl clap::builder::TypedValueParser<Value = Tool> {
+    use clap::builder::TypedValueParser as _;
+    clap::builder::PossibleValuesParser::new(Tool::ALL.map(Tool::name))
+        .try_map(|name| Tool::named(&name).ok_or("no such agent tool"))
 }
 
 /// What a caller of `headwater init` asked of the harness step.
@@ -336,23 +317,25 @@ fn recorded(path: &Path) -> Result<(Option<Tool>, Option<String>), String> {
         .get(POLICY_KEY)
         .map(|node| policy(&node.value))
         .transpose()?;
-    let Some(node) = map.get(KEY) else {
-        return Ok((None, policy));
-    };
-    let found = match &node.value {
-        Value::Scalar(scalar) => match Tool::named(&scalar.text) {
-            Some(tool) => return Ok((Some(tool), policy)),
-            None if scalar.text.is_empty() => "holds no value".to_string(),
-            None => format!("holds `{}`", scalar.text),
-        },
-        other => format!("holds {}", other.kind_name()),
-    };
-    Err(format!(
-        "`{KEY}` in {CONSUMER} {found}, and it takes one of {}. Nothing was written",
-        Tool::ALL
-            .map(|tool| format!("`{}`", tool.name()))
-            .join(", ")
-    ))
+    match stated(map) {
+        Ok(tool) => Ok((tool, policy)),
+        Err(why) => Err(format!("`{KEY}` in {CONSUMER} {why}. Nothing was written")),
+    }
+}
+
+/// The line that names the two commands which a selection owes, where the lock
+/// keeps projections for another tool than `tool` (#2791). `None` where the
+/// lock names no tool, and where there is no lock that reads: the next command
+/// that needs one says so.
+pub fn owed(root: &Path, tool: Option<Tool>) -> Option<String> {
+    let text = std::fs::read_to_string(root.join(headwater_lock::LOCK)).ok()?;
+    let then = headwater_lock::read(&text).ok()?.harness?;
+    (then != name_of(tool)).then(|| {
+        format!(
+            "the rule files of this repository are still for the earlier selection (`{then}`): \
+             run `headwater taxonomy resolve` and `headwater generate`"
+        )
+    })
 }
 
 /// The path that the value of `harness_policy` holds.

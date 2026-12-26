@@ -472,6 +472,7 @@ mod tests {
             // Two bytes wider than the text, which is what an escape does.
             span: Span::new(Position::new(1, 1, 0), Position::new(1, 22, 21)),
             ownership: Ownership::Authored,
+            struck: false,
         };
         let block = Block {
             kind: BlockKind::Paragraph,

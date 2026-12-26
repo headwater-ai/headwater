@@ -1067,6 +1067,29 @@ fn this_repository_asks_for_the_engine_it_builds() {
     );
 }
 
+/// The range is the caret range of the engine and no wider one. The case above
+/// passes on `>=0.19 <0.21` at engine 0.20, and such a line would keep an
+/// engine that this corpus has left, or take a minor release that may break it.
+///
+/// The expected value is [`release::caret`], which `init` writes and whose own
+/// cases hold literals, so the line can state `>=1.0 <2` at 1.0.
+#[test]
+fn this_repository_asks_for_the_caret_range_and_no_wider_one() {
+    let declaration =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../.headwater/taxonomy.yml");
+    let text = std::fs::read_to_string(&declaration).expect("the declaration reads");
+    let range = text
+        .lines()
+        .find_map(|line| line.strip_prefix("engine:"))
+        .map(|value| value.trim().trim_matches('"'));
+    assert_eq!(
+        range,
+        Some(release::caret(release::ENGINE).as_str()),
+        "the `engine:` line of .headwater/taxonomy.yml is the caret range of the workspace \
+         version (docs/process/how-to/cut-a-release.md, step 1)"
+    );
+}
+
 /// A resolve refuses a corpus range that admits no engine the package admits,
 /// and names both ranges. A range inside the package's resolves.
 #[test]
@@ -1076,7 +1099,7 @@ fn a_resolve_refuses_a_corpus_range_the_package_range_does_not_meet() {
     let refused = root.run(&["taxonomy", "resolve"]);
     assert_ne!(refused.code, Some(0), "{refused:?}");
     assert!(refused.err.contains("\">=2\""), "{}", refused.err);
-    assert!(refused.err.contains("\">=0.19.0 <2\""), "{}", refused.err);
+    assert!(refused.err.contains("\">=0.20.0 <2\""), "{}", refused.err);
 
     // A range that overlaps the package range but excludes this engine
     // resolves, and the resolve reports the engine once. The floor is the

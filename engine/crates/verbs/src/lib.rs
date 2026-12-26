@@ -277,7 +277,7 @@ pub const VERBS: &[Verb] = &[
         name: "infer",
         group: "Writing a corpus",
         summary: "report the debt this taxonomy raises over this corpus",
-        description: "Report the debt this taxonomy raises over this corpus as an adoption payload: `(document, rule)` pairs under tasks that each carry an owner and an expiry. It prints the payload and writes nothing without `--write`.",
+        description: "Report the debt this taxonomy raises over this corpus as an adoption payload: `(document, rule)` pairs under tasks that each carry an owner and an expiry. It prints the payload and writes nothing without `--write`. With `--headers <folder>`, propose instead the front matter of each page of the folder that has none, with every value marked as proposed.",
         words: &[],
     },
     Verb {

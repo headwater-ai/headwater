@@ -252,6 +252,7 @@ projections:
     output: ".github/instructions/{name}.instructions.md"
     budget: {per_file: 600, aggregate: 8192}   # bytes; only an agent_rules takes it
     copy_section: Requirements       # optional; copies that section of each source (HW-DR-0174), only an agent_rules takes it
+    harness: [copilot-cli]           # optional; the agent tools it is for (HW-DR-0202), only an agent_rules takes it
   - kind: site_nav
     output: .headwater/nav.yml
   - kind: graph_export                 # a projection that leaves the repository
@@ -325,13 +326,13 @@ The three axes are different decisions, and a taxonomy must not conflate them:
 - **Language and variant** — one BCP 47 tag carries both (`en-US`, `en-GB`, `de-DE`).
 - **Controlled profile** — none, or a named profile such as STE house (structural rules) or STE strict (closed dictionary). A profile is a promise about the text, so checks can read it.
 
-Language is the third regime family. The corpus declares one default, and a kind may bind a different profile — runbooks in the strict profile, specifications in the house profile. Checks parameterize on the declaration: the spelling lexicon, the sentence-length limits, and the controlled-vocabulary check all read the regime instead of a hard-coded assumption. A check that cannot state its language assumption is not portable between corpora.
+Language is the third regime family. A corpus has one default, and a kind may bind a different profile — runbooks in the strict profile, specifications in the house profile. The default is a binding on an ancestor kind. `headwater/standard` binds its `default` regime on `governed_document`, and each kind takes the regime of its nearest ancestor that binds one. The engine has no fallback, so a kind with no such ancestor has no language regime ([HW-DR-0203](../decisions/0203-the-standard-package-reads-the-style-of-prose-and-writes-agent-rule-files-by-default-and-an-overlay-turns-each-one-off.md)). Checks parameterize on the declaration: the spelling lexicon, the sentence-length limits, and the controlled-vocabulary check all read the regime instead of a hard-coded assumption. A check that cannot state its language assumption is not portable between corpora.
 
 ### The language regime carries the terms that the corpus retired
 
 A judgment that a term is retired from a corpus is a promise about the text, on the same terms as a spelling lexicon. A judgment that lives in prose and a diff is inherited by nobody, and `retired_terms` is where it becomes data ([evaluation](../evaluations/what-a-check-can-know.md)). Each entry carries the term, a required reason, and an optional replacement. `language.retired_term.used` reads them. This repository declares the stock phrasing that its own contributing guide names in prose, and a copy of the list that the base package ships.
 
-**The base package ships a list, and it is off until a kind binds it.** `headwater/standard` declares 39 entries on its `default` regime: 11 filler words and 28 wordy phrases. No kind that this project publishes binds the regime, so an adopter turns the list on with one overlay line ([HW-DR-0196](../decisions/0196-the-standard-package-ships-two-lists-of-retired-terms-on-a-regime-that-no-kind-binds-and-only-a-total-substitution-is-an-error.md)).
+**The base package ships a list, and it is on by default.** `headwater/standard` declares 39 entries on its `default` regime: 11 filler words and 28 wordy phrases. From version 6.0.0, `governed_document` binds that regime, so the list reads each kind under it. 14 of the entries name a replacement and are errors, and the other 25 are warnings ([HW-DR-0196](../decisions/0196-the-standard-package-ships-two-lists-of-retired-terms-on-a-regime-that-no-kind-binds-and-only-a-total-substitution-is-an-error.md)).
 
 **An entry can name the words after which the term is not reported.** `not_after` is a list of words. An occurrence with one of them directly before it is no finding, and every other occurrence in the sentence still is. `very` carries `not_after: [the]`, because "the very page" means that page and no other. A sentence that holds an exempt occurrence gets no patch.
 
@@ -341,11 +342,38 @@ A judgment that a term is retired from a corpus is a promise about the text, on 
 
 **The lexicon belongs to the language regime and never to a voice regime.** A voice regime binds per kind, and the `narrative` value exempts a kind from voice rules entirely. A term that this corpus retired is retired in a proposal as much as in a specification. The declaration count does not move, for the reason that it did not move for an export profile. A use of an existing mechanism earns no name of its own.
 
-**A new entry forces a major version where a published kind binds its regime, and the migration state absorbs the existing text.** Such an entry makes checks that passed fail, which breaks the `consequence` dimension below. An entry on a regime that nothing published binds is a minor version, because it moves no check of a corpus that binds nothing to it. Its changelog then tells a corpus that did bind the regime which new findings it meets. The rest of this paragraph is about the major version. So the release ships a migration payload, and the payload already knows which rules it broke for which documents. Those findings are `migration-pending` at `(document, rule)` grain, with an owner and an expiry ([distribution and federation](distribution-and-federation.md#between-majors-the-corpus-is-legitimately-between-valid-states)). No separate grandfathering mechanism is needed, and a mechanism with no owner and no expiry would be worse than this one.
+**A new entry forces a major version where a published kind binds its regime, and the migration state absorbs the existing text.** Such an entry makes checks that passed fail, which breaks the `consequence` dimension below. From `headwater/standard` 6.0.0, a published kind binds `default`, so each new entry on that regime is a major version. An entry on a regime that no published kind binds is a minor version. It moves no check of a corpus that binds nothing to the regime. Its changelog then tells a corpus that did bind the regime which new findings it meets. The rest of this paragraph is about the major version. So the release ships a migration payload, unless the whole regime is a default that the version turns on. The payload already knows which rules it broke for which documents. Those findings are `migration-pending` at `(document, rule)` grain, with an owner and an expiry ([distribution and federation](distribution-and-federation.md#between-majors-the-corpus-is-legitimately-between-valid-states)). No separate grandfathering mechanism is needed, and a mechanism with no owner and no expiry would be worse than this one.
 
 A monolingual corpus declares no `language` facet on documents. Such a facet has one value everywhere, and no check varies on it, so it fails the every-rule-earns-its-place test ([the vision and scope](vision-and-scope.md#design-principles)). A multilingual corpus promotes language to a facet, and the promotion pays for itself at once. Checks select their lexicon per document. The AI surface knows what language it reads and answers in. And a `translation_of` relation becomes declarable, with the standard expectation machinery behind it. When a source document changes, its translations fall stale. That is the ordinary freshness check, not a new mechanism.
 
-The base package declares `en-US` with `controlled: none`, and every package this project publishes declares the same. A controlled profile that a package turns on meets an adopted corpus with a wall of findings on its first run ([Q3](decisions.md#q3--how-much-of-the-default-taxonomy-ships-in-the-box)). Inside the corpus root, a kind that binds a regime is the only route by which the regime reaches prose. No package can know which kinds an adopter wants covered. So the doctrine page of the starter kit is the carrier, and it names the lines an adopter writes in their own overlay. [HW-DR-0056](../decisions/0056-a-language-regime-reaches-prose-through-a-kind-so-the-starter-kit-s-doctrine-carries-the-writing-profile.md) is the ruling.
+**The base package reads the style of prose by default, and one line turns that off.** From version 6.0.0, `headwater/standard` declares `en-US` with `controlled: ste-house` on `default`, and `governed_document` binds it. A kind that an overlay declares with `is_a: governed_document` inherits the binding. A kind with no `is_a` inherits nothing. These are the checks that run:
+
+| what `headwater check` reports | severity |
+|---|---|
+| a sentence past 25 words | warning |
+| a semicolon in running prose | warning |
+| a contraction | error |
+| a British spelling | error |
+| a retired term that names a replacement | error |
+| a retired term that names none | warning |
+
+To turn all of it off, an adopter writes this overlay:
+
+```yaml
+remove: [kinds.governed_document.language]
+```
+
+To turn it off for one kind, the adopter binds that kind to a regime that checks nothing. This overlay does it for `decision`:
+
+```yaml
+add:
+  regimes.language.unchecked: {tag: en-US, controlled: none}
+  kinds.decision.language: unchecked
+```
+
+`exempt` turns off one check ([below](#the-language-regime-exempts-one-check-by-name)), and `remove: [regimes.language.default.retired_terms]` turns off the shipped list. The doctrine page of the starter kit gives an adopter the same lines.
+
+**This reverses an earlier rule.** Until 5.x, every package that this project published declared `controlled: none`. The reason was that a profile that a package turns on meets an adopted corpus with a wall of findings on its first run ([Q3](decisions.md#q3--how-much-of-the-default-taxonomy-ships-in-the-box)). [HW-DR-0056](../decisions/0056-a-language-regime-reaches-prose-through-a-kind-so-the-starter-kit-s-doctrine-carries-the-writing-profile.md) was the ruling. The owner ruled the other way on 2026-12-26. The reason is still true of an existing tree, and [HW-DR-0203](../decisions/0203-the-standard-package-reads-the-style-of-prose-and-writes-agent-rule-files-by-default-and-an-overlay-turns-each-one-off.md) states the counts. A new repository does not meet that wall, because a document from `headwater new` gives no style finding. An existing tree has three exits: `headwater check --fix`, adoption debt through `headwater infer --write`, and the line above.
 
 ### The language regime extends the spelling table
 
@@ -358,6 +386,17 @@ The language rule holds a built-in table of 24 British spellings, and it reads t
 **A spelling is not a retired term.** A retired term owes a reason, and it applies whatever the tag says. A spelling owes no reason, because the tag is the reason. So a spelling carries no `reason`, and its finding names the tag.
 
 **A package release that adds a spelling forces a major version**, for the reason that a retired term does. The new word makes checks that passed fail, and the migration state absorbs the existing text.
+
+### The language regime exempts one check by name
+
+The rule `language.controlled.not_met` is four checks. A regime runs them where the engine knows its `controlled` profile, and the spelling check also needs a table to read. `exempt` is a list of the checks that the regime does not run. The set is closed: `sentence_length`, `semicolon`, `contraction` and `spelling`. An absent member exempts nothing. This overlay turns off the semicolon check of a regime that a package declares:
+
+```yaml
+add:
+  regimes.language.default.exempt: [semicolon]
+```
+
+**`spelling` covers the built-in table and the `spellings` of the regime.** A retired term is not in the set, because an overlay turns one off when it removes the entry. [HW-DR-0201](../decisions/0201-a-language-regime-exempts-one-check-of-the-controlled-language-by-name-and-the-four-names-are-a-closed-set.md) records the four names and the reasons.
 
 ### A regime also reaches front-door prose outside the root
 
@@ -941,7 +980,7 @@ The publisher and the consumer play different roles here, and both are necessary
 - The **publisher** measures against its own reference corpora and reference overlays, and publishes the result as a compatibility claim attached to the release. That is the best that it can do. It does not have anyone else's documents, and it cannot enumerate every path that a consumer addresses.
 - The **consumer** measures against its own corpus before an upgrade. This *verifies* the publisher's claim rather than trusts it. A claim that fails locally is exactly the interesting case. It means that the consumer's corpus uses something that the publisher's reference corpora do not.
 
-A major version ships a **migration payload**: machine-readable steps that declare what moved, what has a new name, and what must be re-stated. [Distribution and federation](distribution-and-federation.md#the-migration-payload) states its form, and the split below runs through one step rather than between two lists of them. The steps are split into what the engine can apply mechanically (`headwater taxonomy migrate --apply`) and what needs human or agent judgment (emitted as a task list with the affected documents attached). To adopt a new major version without a run of its migration is a hard failure, not a warning. The lock file records the taxonomy version and the measured compatibility result that each corpus was validated against.
+A major version ships a **migration payload**: machine-readable steps that declare what moved, what has a new name, and what must be re-stated. One major version ships none: a version that turns a default on and moves no address and no value, as [`headwater/standard` 6.0.0](distribution-and-federation.md#the-migration-payload) does. Its overlay line and the adoption block take the place of the steps. [Distribution and federation](distribution-and-federation.md#the-migration-payload) states the form of a payload, and the split below runs through one step rather than between two lists of them. The steps are split into what the engine can apply mechanically (`headwater taxonomy migrate --apply`) and what needs human or agent judgment (emitted as a task list with the affected documents attached). To adopt a new major version that ships a payload without a run of its migration is a hard failure, not a warning. The lock file records the taxonomy version and the measured compatibility result that each corpus was validated against.
 
 **The payload migrates overlays, not only documents.** Every word of the paragraph above was written for documents. The overlay is the artifact most likely to break, and least likely to have a test. The rename map that the payload already carries is exactly what an overlay rewrite needs. `headwater taxonomy migrate --apply` rewrites overlay addresses from that map, and `overlay_address` is the subject that names one ([distribution and federation](distribution-and-federation.md#the-migration-payload)). `taxonomy diff` prints each `add` collision as a judgment task: the base declaration beside the value the overlay adds, and the file behind each. A consumer reads the two declarations and the two operations that settle them, rather than reconstruct by hand what the publisher already knew.
 

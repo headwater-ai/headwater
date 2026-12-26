@@ -47,9 +47,9 @@ The base declares `declarative`, which forbids `future_intent`. A requirement is
 
 ## The language regime is the consumer's
 
-No kind of this entry binds a language regime. A language regime is a house rule of one corpus, such as a sentence limit or a list of retired terms. So a consumer writes `kinds.requirement.language` in its own overlay, and this repository binds its `ste_house` regime on the requirement and the criterion.
+No kind of this entry names a language regime. Each one inherits the `default` regime that the base binds on `governed_document` from version 6.0.0. That regime is a set of general style rules. A house rule of one corpus, such as its own list of retired terms, is another matter. A consumer writes `kinds.requirement.language` in its own overlay for that, and this repository binds its `ste_house` regime on the requirement and the criterion.
 
-**An EARS rule arrives as a regime, and never as a value on another regime.** A kind binds one regime, and `controlled` is one scalar. So a later EARS rule is a separate regime that repeats the house rules, or a new member on `regimes.language`. Either one is a meta-schema change. Nothing in a house regime fights EARS today. A 25-word limit, no semicolon, no contraction and American spelling do not touch `shall`, `When`, `While`, `Where` or `If`.
+**An EARS rule arrives as a regime, and never as a value on another regime.** A kind binds one regime, and `controlled` is one scalar. So a later EARS rule is a separate regime that repeats the house rules, or a new member on `regimes.language`. Either one is a meta-schema change. Nothing in the `default` regime or in a house regime fights EARS today. A 25-word limit, no semicolon, no contraction and American spelling do not touch `shall`, `When`, `While`, `Where` or `If`.
 
 ## The relations
 

@@ -88,6 +88,8 @@ The run reported 8 findings until headwater/standard 4.0.0, which requires `titl
 
 The base package declares one language regime, `default`, with `controlled: none` and, since headwater/standard 5.14.0, a list of retired terms. No kind binds it. So no admitted entry of this library holds prose to a controlled language, a source form, a sentence length or a retired term. `voice.forbidden_construction` ran four instances. It reported nothing until headwater/standard 5.13.0, and it reports three sentences since then: "are guided by", "is ingested by" and "are invoked by". Each one is a passive whose sentence names the agent after "by" ([HW-DR-0190](../decisions/0190-a-passive-whose-sentence-names-the-agent-is-a-voice-category-that-reads-a-shape-and-the-declarative-regime-forbids-it.md)). `section.required.missing` never instantiated, because `design_spec` declares no required sections.
 
+**Note of 2026-12-27.** headwater/standard 6.0.0 binds that regime and sets `controlled: ste-house` ([HW-DR-0203](../decisions/0203-the-standard-package-reads-the-style-of-prose-and-writes-agent-rule-files-by-default-and-an-overlay-turns-each-one-off.md)). The fixture turns the default off with one overlay line, so its recorded figures still count structure alone.
+
 **The canonical library, pointed at four real governing documents, says one thing about the prose in them: three sentences can name their agent first.** Each of the three is a warning, and no one of them fails a strict run. That is worth stating before any count, because a large finding total over somebody else's corpus is easy to mistake for a result.
 
 ### The broken link that no rule reported until 4.3.0

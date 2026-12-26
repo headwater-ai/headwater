@@ -288,8 +288,8 @@ fn a_bundle_that_holds_one_override_or_one_remove_alone_does_not_resolve() {
 #[test]
 fn the_same_operations_in_the_adopters_overlay_are_not_read_as_a_bundle() {
     let root = Root::new("bundle-rewrite-overlay");
-    // The overlay this root copies already holds an `override:` block, so the
-    // override joins it rather than writing the key a second time.
+    // The overlay this root copies already holds an `override:` block and a
+    // `remove:` list, so each operation joins its own.
     let overlay = root.at.join(".headwater/overlay.yml");
     let text = std::fs::read_to_string(&overlay).expect("the overlay reads");
     let from = "\noverride:\n";
@@ -298,13 +298,24 @@ fn the_same_operations_in_the_adopters_overlay_are_not_read_as_a_bundle() {
         1,
         "the overlay holds one `override:` block"
     );
+    let removal = "\nremove: [kinds.governed_document.language]\n";
+    assert_eq!(
+        text.matches(removal).count(),
+        1,
+        "the overlay holds one `remove:` list"
+    );
     std::fs::write(
         &overlay,
         text.replacen(
             from,
             "\noverride:\n  purposes.rationale.intent: explain why a choice was made\n",
             1,
-        ) + "\nremove:\n  - purposes.behavior.answers\n",
+        )
+        .replacen(
+            removal,
+            "\nremove: [kinds.governed_document.language, purposes.behavior.answers]\n",
+            1,
+        ),
     )
     .expect("the overlay writes");
 

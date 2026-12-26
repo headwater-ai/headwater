@@ -84,6 +84,9 @@ pub struct Proposal {
     pub covered: usize,
     /// Each file the fragment leaves untyped, with its reason, in census order.
     pub left: Vec<(String, &'static str)>,
+    /// How many files a declared shelf claims and no front matter types, each
+    /// of which `headwater infer --headers` can propose a header for (#2785).
+    pub headerless: usize,
 }
 
 /// The reason a row stays untyped whatever the fragment proposes, or `None`
@@ -160,6 +163,15 @@ pub fn propose(rows: &[Row], declared: &Declared) -> Proposal {
         unreadable: rows
             .iter()
             .filter(|row| row.outcome.class() == "unreadable")
+            .count(),
+        headerless: rows
+            .iter()
+            .filter(|row| {
+                matches!(
+                    row.outcome,
+                    Outcome::Untyped(Untyped::NoFrontMatter { comment: None, .. })
+                )
+            })
             .count(),
         ..Proposal::default()
     };
@@ -489,6 +501,17 @@ pub fn report(proposal: &Proposal) -> Vec<String> {
         for (path, why) in &proposal.left {
             lines.push(format!("    {path}  {why}"));
         }
+    }
+    if proposal.headerless > 0 {
+        lines.push(format!(
+            "  a declared shelf claims {} {} with no front matter. `headwater infer --headers \
+             <folder>` proposes a header from what each one shows, and names each one it leaves",
+            proposal.headerless,
+            match proposal.headerless {
+                1 => "file",
+                _ => "files",
+            }
+        ));
     }
     lines
 }

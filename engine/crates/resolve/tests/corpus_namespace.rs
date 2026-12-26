@@ -215,7 +215,11 @@ fn under(
     sources: &[Source],
     namespace: Option<&Spanned<Scalar>>,
 ) -> Result<Resolution, Vec<ResolveError>> {
-    resolve_corpus(sources, &["docs".to_string()], namespace)
+    let consumer = headwater_resolve::Consumer {
+        namespace: namespace.cloned(),
+        ..crate::selection::consumer(&[], None)
+    };
+    resolve_corpus(sources, &consumer)
 }
 
 /// The overlay that answers the empty scheme on its own, with `corpus` as the
@@ -638,11 +642,7 @@ fn a_merge_waits_for_a_corpus_namespace_by_an_open_scheme_or_a_shelf() {
             true,
         ),
     ] {
-        let resolution = resolve_corpus(
-            &[base(), overlay("overlay.yml", &text).adopter()],
-            &["docs".to_string()],
-            None,
-        )
+        let resolution = under(&[base(), overlay("overlay.yml", &text).adopter()], None)
         .unwrap_or_else(|errors| panic!("{label}: {:?}", texts(&errors)));
         assert_eq!(awaited(&resolution.taxonomy), waits, "{label}");
     }

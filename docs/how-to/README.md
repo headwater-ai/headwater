@@ -4,7 +4,7 @@
 
 The documents on this shelf, in the reading order this corpus derives.
 
-- [Bring an existing docs tree under Headwater](bring-an-existing-docs-tree-under-headwater.md) — You type an existing page in place, with front matter that you add by hand, because the headwater new verb never overwrites a file. (asserted, and no human has accepted it)
+- [Bring an existing docs tree under Headwater](bring-an-existing-docs-tree-under-headwater.md) — You type an existing page in place. A command proposes its front matter from what the page shows, and you add the rest by hand. The headwater new verb never overwrites a file. (asserted, and no human has accepted it)
 - [Govern a monorepo as one corpus](govern-a-monorepo-as-one-corpus.md) — Several documentation roots in one repository share one lock, one claim store and one check, and MkDocs publishes them through symbolic links. (asserted, and no human has accepted it)
 - [Publish your corpus as a site](publish-your-corpus-as-a-site.md) — MkDocs builds a site from the navigation that headwater generate writes, and headwater site then holds the built site against the corpus. (asserted, and no human has accepted it)
 - [Read another corpus in the same repository](read-another-corpus-in-the-same-repository.md) — One corpus cites the documents of a second corpus in the same git repository, with no committed file to update. `headwater check` reports two corpora that can spell one identifier. (asserted, and no human has accepted it)

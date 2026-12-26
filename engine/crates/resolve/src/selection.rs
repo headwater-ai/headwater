@@ -374,6 +374,7 @@ fn held(
         // A published source declares no namespace (HW-DR-0025), so the one
         // that the publisher's own declaration states never reaches it.
         namespace: None,
+        harness: Ok(None),
         exclusions: Vec::new(),
         sites: Vec::new(),
         engine: None,

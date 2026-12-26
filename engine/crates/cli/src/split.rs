@@ -247,7 +247,7 @@ pub struct Printed {
 }
 
 impl Printed {
-    fn done(out: String) -> Printed {
+    pub(crate) fn done(out: String) -> Printed {
         Printed {
             out,
             err: String::new(),
@@ -255,7 +255,7 @@ impl Printed {
         }
     }
 
-    fn failed(out: String, err: String) -> Printed {
+    pub(crate) fn failed(out: String, err: String) -> Printed {
         Printed {
             out,
             err,
@@ -263,12 +263,12 @@ impl Printed {
         }
     }
 
-    fn refused(message: &str) -> Printed {
+    pub(crate) fn refused(message: &str) -> Printed {
         Printed::failed(String::new(), format!("headwater: {message}\n"))
     }
 }
 
-fn plural(count: usize) -> &'static str {
+pub(crate) fn plural(count: usize) -> &'static str {
     match count {
         1 => "",
         _ => "s",

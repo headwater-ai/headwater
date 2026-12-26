@@ -1862,7 +1862,7 @@ fn resolve_names_the_base_for_a_base_projection_the_generator_refuses() {
     // refuses the removal before it reaches the projection. The removal goes.
     let overlay = root.at.join(".headwater/overlay.yml");
     let text = std::fs::read_to_string(&overlay).expect("the overlay reads");
-    let removal = format!("remove_from:\n  projections:\n    - {{kind: shelf_index, {anchor}}}\n");
+    let removal = format!("    - {{kind: shelf_index, {anchor}}}\n");
     assert!(
         text.contains(&removal),
         "the overlay takes the base's entry out"

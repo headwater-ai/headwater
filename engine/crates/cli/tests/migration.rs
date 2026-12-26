@@ -1749,8 +1749,9 @@ fn a_break_a_step_reaches_still_asks_for_a_payload() {
     let ran = root.diff("2.0.0");
     assert_eq!(ran.code, Some(0), "{ran:?}");
     assert!(
-        ran.out
-            .contains("The taxonomy model makes a major version ship one"),
+        ran.out.contains(
+            "The taxonomy model makes a major version ship one, unless it only turns a default on"
+        ),
         "a break the vocabulary reaches is a payload the publisher owes: {ran:?}"
     );
     assert!(
@@ -1821,6 +1822,11 @@ fn an_artifact_with_no_payload_for_the_transition_is_refused() {
         ran.err
             .contains("the artifact ships no migration payload for 1.0.0 to 2.0.0"),
         "{ran:?}"
+    );
+    assert!(
+        ran.err
+            .contains("makes a major version ship one, unless it only turns a default on"),
+        "and it names the one major that ships none: {ran:?}"
     );
     assert!(
         !ran.err.contains("headwater --help"),
@@ -2593,17 +2599,17 @@ fn bundles_line() -> String {
     format!("  bundles: {up}docs/taxonomies")
 }
 
-/// The payload headwater/standard ships for the 4.x to 5.x upgrade, in the
-/// authored source and in the vendored copy, migrates to the 5.x line and from
-/// the 4.x line, and to nothing wider (HW-DR-0117).
+/// The payload headwater/standard ships for the 4.x to 6.x upgrade, in the
+/// authored source and in the vendored copy, migrates to the 6.x line and from
+/// the 4.x line, and to nothing wider (HW-DR-0117, HW-DR-0203).
 ///
 /// `taxonomy publish` refuses a `to` range that the artifact's own version does
-/// not answer to, so a range moved to `>=6 <7` is refused at the next publish.
-/// A range widened to `>=5` publishes and is wrong: a consumer on a 6.x release
-/// would select a 4-to-5 payload for an upgrade it does not describe. Nothing
+/// not answer to, so a range left at `>=5 <6` is refused at the next publish.
+/// A range widened to `>=6` publishes and is wrong: a consumer on a 7.x release
+/// would select a 4-to-6 payload for an upgrade it does not describe. Nothing
 /// held that half until this case, and the version check alone cannot.
 #[test]
-fn the_shipped_four_to_five_payload_migrates_to_the_five_line_alone() {
+fn the_shipped_four_to_six_payload_migrates_to_the_six_line_alone() {
     use headwater_resolve::release::satisfies;
     let root = repository();
     let mut seen = Vec::new();
@@ -2611,9 +2617,9 @@ fn the_shipped_four_to_five_payload_migrates_to_the_five_line_alone() {
         "taxonomy-source/headwater-standard",
         ".headwater/packages/headwater-standard",
     ] {
-        let path = root.join(at).join("migrations/4-to-5.yml");
+        let path = root.join(at).join("migrations/4-to-6.yml");
         let text = std::fs::read_to_string(&path).expect("the shipped payload reads");
-        let payload = headwater_resolve::migration::read(&text, "migrations/4-to-5.yml")
+        let payload = headwater_resolve::migration::read(&text, "migrations/4-to-6.yml")
             .unwrap_or_else(|refused| panic!("{at}: the payload reads: {refused:?}"));
         let manifest =
             std::fs::read_to_string(root.join(at).join("package.yml")).expect("the manifest reads");
@@ -2632,10 +2638,10 @@ fn the_shipped_four_to_five_payload_migrates_to_the_five_line_alone() {
             !admits(&payload.from, &version),
             "{at}: `from` does not admit {version}"
         );
-        for v in ["5.0.0", "5.9.9"] {
+        for v in ["6.0.0", "6.9.9"] {
             assert!(admits(&payload.to, v), "{at}: `to` admits {v}");
         }
-        for v in ["4.9.9", "6.0.0", "7.1.0"] {
+        for v in ["4.9.9", "5.13.1", "7.0.0"] {
             assert!(
                 !admits(&payload.to, v),
                 "{at}: `to` admits no {v}, which this payload does not reach"
@@ -2644,7 +2650,7 @@ fn the_shipped_four_to_five_payload_migrates_to_the_five_line_alone() {
         for v in ["4.0.0", "4.9.9"] {
             assert!(admits(&payload.from, v), "{at}: `from` admits {v}");
         }
-        for v in ["3.9.9", "5.0.0"] {
+        for v in ["3.9.9", "5.0.0", "5.13.1"] {
             assert!(!admits(&payload.from, v), "{at}: `from` admits no {v}");
         }
         seen.push((payload.from, payload.to));

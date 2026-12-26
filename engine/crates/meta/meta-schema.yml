@@ -201,12 +201,21 @@ meta_schema: headwater/taxonomy
 # declares none, and every occurrence of its term is a finding as before.
 # HW-DR-0196 records why.
 #
+# 0.29.0 adds `language_regime.exempt`, the checks of the controlled language
+# that the regime does not run, by name (#2794). It is a minor, because a
+# source that wrote none declares none, and all four checks run as before.
+# HW-DR-0201 records why.
+#
+# 0.30.0 adds `projection.harness`, the agent tools that a projection is for
+# (#2791). It is a minor, because a source that wrote none declares none, and
+# its projection writes under every selection as before. HW-DR-0202 records why.
+#
 # No consumer compares this value against anything. `fixtures/schema.record`
 # carries it, so a bump shows up in a diff, and nothing refuses a source for
 # the version it was written against. So the position of a digit here is a
 # statement to a reader and never a gate: the removal above is refused at the
 # member and never at the version.
-version: 0.28.0
+version: 0.30.0
 
 # --- the root of a taxonomy source ------------------------------------------
 #
@@ -419,6 +428,10 @@ definitions:
       # under any tag and before its built-in table, which it reads under
       # `en-US` alone. A key is one word.
       spellings: {map: {scalar: string}}
+      # HW-DR-0201: checks of the controlled language that this regime does not
+      # run. `spelling` covers the built-in table and `spellings` above. A
+      # retired term is not in the set, because removing its entry turns it off.
+      exempt: {seq: {enum: [sentence_length, semicolon, contraction, spelling]}}
       # HW-DR-0084: paths outside the corpus root that this regime holds to
       # its controlled language, as patterns relative to the repository root.
       # Three rules read such a path and no other rule does, and the path is
@@ -840,6 +853,14 @@ definitions:
       # engine takes it on an `agent_rules` alone, and refuses it on the
       # per-directory output `{dir}/AGENTS.md`.
       copy_section: {scalar: string}
+      # The agent tools that an `agent_rules` is for (HW-DR-0202). A resolve of
+      # a repository keeps the entry where the list names the tool that the
+      # `harness:` line of `.headwater/taxonomy.yml` selects, and `unselected`
+      # stands for a repository with no such line. A published taxonomy holds
+      # every entry. The engine takes `harness` on an `agent_rules` alone, and
+      # refuses an empty list and a tool named twice. An entry that states no
+      # `harness` is for every repository.
+      harness: {seq: {enum: [claude-code, copilot-cli, codex, unselected]}}
       # What each row of a `shelf_index` shows beyond its name (HW-DR-0180).
       # `bound_facets` heads each value of a facet that the shelf path binds,
       # nested in pattern order. `identifier` labels a row `ID — name`.

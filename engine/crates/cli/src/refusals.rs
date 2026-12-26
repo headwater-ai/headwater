@@ -86,7 +86,7 @@ pub fn projections_read(taxonomy: &headwater_yaml::Mapping) -> Result<(), Vec<St
 /// `taxonomy resolve` and `taxonomy validate` read this before they reach a
 /// verdict, so neither writes or blesses a lock that `headwater generate` then
 /// refuses. The reader counts the merged list, so `projections.<i>` is mapped
-/// back to its author by [`headwater_resolve::list_owners`]. A message that
+/// back to its author by [`headwater_resolve::Resolution::list_owners`]. A message that
 /// carries no index, or an index the replay cannot answer, names every source
 /// that wrote to the list, and never none. Empty where the reader accepts.
 ///
@@ -98,7 +98,7 @@ pub fn projection_refusals(resolution: &headwater_resolve::Resolution) -> Vec<St
         return Vec::new();
     };
     let path = ["projections".to_string()];
-    let owners = headwater_resolve::list_owners(&resolution.base, &resolution.operations, &path);
+    let owners = resolution.list_owners(&path);
     let writers = headwater_resolve::list_writers(&resolution.base, &resolution.operations, &path);
     let name = |index: usize| {
         resolution

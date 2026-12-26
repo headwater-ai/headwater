@@ -653,8 +653,11 @@ impl Session {
                 &lock.package,
                 &lock.version,
                 &recorded,
-                &lock.corpus_roots,
-                lock.corpus_namespace.as_deref(),
+                headwater_check::lock_stale::Recorded {
+                    roots: &lock.corpus_roots,
+                    namespace: lock.corpus_namespace.as_deref(),
+                    harness: lock.harness.as_deref(),
+                },
             )
         });
         let mut session = Session {

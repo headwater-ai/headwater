@@ -1,4 +1,4 @@
-headwater/standard 5.14.0
+headwater/standard 6.0.0
 
 sources, in application order
   .headwater/packages/headwater-standard/taxonomy.yml
@@ -140,10 +140,11 @@ operations
   add_to.projections (.headwater/overlay.yml)
   add_to.relations.verified_by.to (.headwater/overlay.yml)
   remove_from.projections (.headwater/overlay.yml)
+  remove.kinds.governed_document.language (.headwater/overlay.yml)
 
 declarations, by member count
   taxonomy: headwater/standard
-  version: 5.14.0
+  version: 6.0.0
   purposes: 6 members
   vocabularies: 1 member
   facets: 19 members

@@ -78,6 +78,7 @@ pub mod harness;
 pub mod harness_plugin;
 pub mod harness_retired;
 pub mod harness_selection;
+pub mod headers;
 pub mod hook;
 pub mod ignore_file;
 pub mod moving;
@@ -976,6 +977,15 @@ pub enum Verb {
         moved: Option<Vec<String>>,
         #[arg(
             long,
+            value_name = "folder",
+            conflicts_with_all = ["owner", "until", "moved", "now"],
+            help = "propose the front matter of each page under `<folder>` that has none, from \
+                    what the page already shows, and mark every value as proposed. It prints the \
+                    headers, and `--write` puts them in the files. It proposes no debt"
+        )]
+        headers: Option<String>,
+        #[arg(
+            long,
             value_name = "date",
             value_parser = a_date,
             help = "the date to evaluate against, as `YYYY-MM-DD`. Defaults to today"
@@ -1130,6 +1140,7 @@ pub enum Verb {
         #[arg(
             long = "for",
             value_name = "tool",
+            value_parser = harness_selection::tool_parser(),
             requires = "harness",
             conflicts_with = "check",
             help = "write the files that one agent tool reads, and no other. The run records the \

@@ -171,7 +171,7 @@ Criterion 5 of the [admission criteria](../README.md#admission-criteria) asks ea
 
 **A second identifier scheme for decisions.** The base declares `decision_id` as `{namespace}-DR-{seq:04d}` and binds it to the kind. A tradition that renumbers is a tradition that breaks citations.
 
-**A language regime, or a voice regime.** The base declares `declarative` and binds it to `decision`, which is right for this tradition: a record states what was decided, and it does not narrate the argument as it unfolds. An adopter that wants a controlled profile binds one in its own overlay.
+**A language regime, or a voice regime.** The base declares `declarative` and binds it to `decision`, which is right for this tradition: a record states what was decided, and it does not narrate the argument as it unfolds. From version 6.0.0, the base also reads the prose of a decision against its `default` language regime. An adopter that wants another regime binds one in its own overlay.
 
 **A template placeholder syntax.** The templates here write `"{{today}}"` in quotes. Every template of the first library entry writes it unquoted, and [the register of open obligations](https://github.com/headwater-ai/headwater/blob/main/docs/spec/open-obligations.md) records that a YAML loader reads the unquoted form as a flow mapping and refuses the whole block. The quoted form parses. It also makes the substituted value a quoted scalar, which [Q2](https://github.com/headwater-ai/headwater/blob/main/docs/spec/decisions.md#q2--schema-format) never typed. This entry takes the reading that parses and records the assumption, and it does not edit the other entry's templates, because a finding about somebody else's package is a separate change.
 

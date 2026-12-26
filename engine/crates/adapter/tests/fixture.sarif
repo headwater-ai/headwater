@@ -579,7 +579,7 @@
               "properties": {
                 "headwater": {
                   "scope": "document",
-                  "version": 7,
+                  "version": 8,
                   "obligations": [
                     "OB-FIX-8"
                   ],
@@ -987,7 +987,7 @@
               "properties": {
                 "headwater": {
                   "scope": "taxonomy",
-                  "version": 6,
+                  "version": 7,
                   "obligations": [],
                   "exportable_as": []
                 }

@@ -506,9 +506,23 @@ pub(crate) fn pin(at: &Path, version: &str) {
     without_payload(&at.join(".headwater/packages/headwater-standard"));
 }
 
+/// The first fenced YAML block after `opening` in the document at `path` of
+/// this repository, so that a case can run what a reader copies.
+pub(crate) fn printed(path: &str, opening: &str) -> String {
+    let text = std::fs::read_to_string(repository().join(path)).expect("the document reads");
+    // A checkout on Windows can write CRLF.
+    let text = text.replace("\r\n", "\n");
+    let (_, after) = text
+        .split_once(opening)
+        .unwrap_or_else(|| panic!("{path} says `{opening}`"));
+    let (_, block) = after.split_once("```yaml\n").expect("a block follows");
+    let (block, _) = block.split_once("```").expect("the block closes");
+    block.to_string()
+}
+
 /// Drop the migration payloads the package source ships from a scratch copy.
 ///
-/// headwater/standard 5.0.0 ships `migrations/4-to-5.yml` (HW-DR-0117), and
+/// `headwater/standard` ships one payload (HW-DR-0117, HW-DR-0203), and
 /// `taxonomy publish` refuses a payload whose `to` range the artifact's own
 /// version does not answer to. A scratch package pinned to another version,
 /// such as 1.0.0, would carry a payload no consumer of it could select, so the

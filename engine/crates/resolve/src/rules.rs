@@ -108,6 +108,9 @@ pub enum Ran {
 /// declaration reads, but no lock written before that change can hold the
 /// role, so no stored verdict differs, and a bump would make every adopter
 /// re-resolve for nothing.
+///
+/// No bump for the `harness` of a projection (#2791, HW-DR-0202), for the same
+/// reason: no lock written before that member can hold it.
 pub const RULE_SET: u32 = 7;
 
 /// Every rule that [the taxonomy model](../../../../docs/spec/taxonomy-model.md#the-meta-schema)
@@ -2691,13 +2694,17 @@ pub(crate) const WINDOW_REQUIRED: &str =
     "A freshness window is required (docs/spec/taxonomy-model.md#the-immutable-core)";
 
 /// Context safety, as far as a declaration exists for it: every `agent_rules`
-/// projection states a `budget`, and the facet that carries the freshness role
+/// projection states a `budget`, a projection that names the agent tools it is
+/// for is one that a tool reads and names each once, and the facet that carries the freshness role
 /// states a staleness policy. The budget half runs whether or not any facet
 /// carries that role. Whether a present budget is well formed is the
 /// meta-schema's and the generator's reader's to say, not this rule's.
 fn context_safety(view: &View, out: &mut Vec<ResolveError>) {
     const RULE: &str = "context safety";
     for (index, body) in view.items("projections").into_iter().enumerate() {
+        if let Some(why) = crate::tool::refused(body) {
+            out.push(refusal(RULE, &format!("projections.{index}"), why));
+        }
         if text(body, "kind") == Some("agent_rules") && body.get("budget").is_none() {
             out.push(refusal(
                 RULE,
