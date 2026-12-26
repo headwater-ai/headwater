@@ -662,6 +662,8 @@ else
     expect "an annotation that names the middle of a line is found" \
         "names 'Markdown files and 15 links'" \
         "$(quoted "$(page 's/<b>3 files look like decision records\./<b>Markdown files and 15 links/')" "$sample" "$engine")"
+    expect "only the one label is exempt from the names" "names 'In other words'" \
+        "$(quoted "$(page 's/<b>In plain words/<b>In other words/')" "$sample" "$engine")"
 
     # 30. An annotation with no name, no annotations, and the label alone.
     expect "an annotation with no name in bold is refused, not passed" \
@@ -697,16 +699,27 @@ else
         "$(quoted "$home" "$sample" "$scratch/no-engine")"
     expect "an engine that prints the right text and fails is found" "exited 3" \
         "$(quoted "$home" "$sample" "$(wrapped '"$real" "$@"; exit 3')")"
+    expect "a page that is not there is refused, not passed" "the comparison itself exited 1" \
+        "$(quoted "$scratch/no-page" "$sample" "$engine" 2>/dev/null)"
 
     # 33. A caller that exports the variables of its own repository, as a git
     #     hook does, changes nothing.
     expect "the variables of a git hook do not reach the sample" "" \
         "$(GIT_DIR="$scratch/x" GIT_WORK_TREE="$scratch/x" GIT_INDEX_FILE="$scratch/x/index" && \
             export GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE && quoted "$home" "$sample" "$engine")"
+    printf '*.md\n' > "$scratch/ignored"
+    expect "a user who ignores Markdown files in every repository gets the same output" "" \
+        "$(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.excludesFile GIT_CONFIG_VALUE_0="$scratch/ignored" && \
+            export GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0 && quoted "$home" "$sample" "$engine")"
 
-    # 34. An edit to the text around the quote is not a finding.
+    # 34. An edit to the text around the quote is not a finding. Neither is a
+    #     character that the markup escapes, or a name of an indented line.
     expect "an edit to the page outside the quote and the names passes" "" \
         "$(quoted "$(page 's/This is the whole screen/Here is the whole screen/;s/The file and the line of the finding/A file and a line/')" "$sample" "$engine")"
+    expect "an escaped character in the block and in a name passes" "" \
+        "$(quoted "$(page 's/^Read 10 Markdown files/Read 10 Markdown \&#102;iles/;s/<b>3 files look/<b>3 \&#102;iles look/')" "$sample" "$engine")"
+    expect "an annotation that names an indented line passes" "" \
+        "$(quoted "$(page 's/<b>docs\/release-notes\.md:5</<b>links to #retry-schedule</')" "$sample" "$engine")"
 fi
 
 echo
