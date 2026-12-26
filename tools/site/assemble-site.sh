@@ -151,8 +151,9 @@ cp -R "$HAND"/. "$OUT"/
 # The sitemap of the whole site, derived from the whole site. This runs after
 # both halves are in place, because the directory is the input. Written to a
 # temporary file first, so a failing walk leaves the copied sitemap in place
-# rather than truncating the served one.
-if ! python3 "$root/tools/site/sitemap.py" "$OUT" >"$OUT/.sitemap.xml.new"; then
+# rather than truncating the served one. `--lastmod` adds the date git states
+# for the source of each page, and no date where git states none (#2388).
+if ! python3 "$root/tools/site/sitemap.py" "$OUT" --lastmod >"$OUT/.sitemap.xml.new"; then
   rm -f "$OUT/.sitemap.xml.new"
   echo "assemble-site.sh: could not derive the sitemap from \`$OUT\`." >&2
   exit 1
@@ -170,7 +171,8 @@ echo "  $generated files from the generated half (\`$BUILD\`)"
 echo "  $handbuilt files from the hand-built half (\`$HAND\`), copied last"
 echo "  $served files served"
 
-echo "  $sitemap_urls URLs in \`sitemap.xml\`, derived from the output above"
+sitemap_dated=$(grep -c '<lastmod>' "$OUT/sitemap.xml" || true)
+echo "  $sitemap_urls URLs in \`sitemap.xml\`, derived from the output above, $sitemap_dated with a \`<lastmod>\`"
 
 # `sitemap.xml` is carried by both halves and served with neither half's
 # bytes, so it is reported on its own line rather than counted as a shadowing.

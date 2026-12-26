@@ -73,6 +73,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.ref }}
+          # The whole history, because `tools/site/sitemap.py` reads the date
+          # of the last commit to the source of each page for `<lastmod>`. In
+          # a shallow clone it writes no date at all (#2388).
+          fetch-depth: 0
       - name: The cargo cache
         # The `headwater` job's key in `ci.yml`, because this job builds the
         # same release binary and a warm cache from that job saves the whole
@@ -101,6 +105,11 @@ jobs:
         run: |
           python3 -m pip install --user --break-system-packages \
             mkdocs==1.6.1 pymdown-extensions==10.11.2 PyYAML
+      - name: The sitemap the site serves before this deploy
+        # The last step compares it with the sitemap this deploy serves. A
+        # fetch that fails leaves no file, and the last step then sends
+        # nothing.
+        run: curl -fsS --max-time 30 -o "$RUNNER_TEMP/sitemap-before.xml" https://headwater.tools/sitemap.xml || echo "no sitemap was read before this deploy, so IndexNow is told nothing"
       - name: Deploy
         # `GH_TOKEN` is for `tools/site/release-index.py`, which reads the
         # list of releases once and writes `releases.json` (#1607). The list
@@ -126,3 +135,16 @@ jobs:
         # step asked in the second `wrangler deploy` returned and read the
         # previous site.
         run: python3 tools/site/check-live-site.py https://headwater.tools --settle 240
+      - name: Tell IndexNow which pages this deploy changed
+        # IndexNow is how Bing, Yandex, Seznam and Naver learn of a changed
+        # page without a crawl. Google does not read it. The step sends the
+        # URLs that are new, removed, or whose `<lastmod>` moved between the
+        # two sitemaps, and no request when there is none.
+        # `tools/site/indexnow.py` states the rule and the four fields it
+        # sends. This workflow is the production deploy only, and
+        # `preview-site.yml` has no such step, so a preview tells no engine
+        # anything. A submission that fails prints one line and the job stays
+        # green, because the site is already live. `tools/site/site-indexnow-
+        # fixtures.sh` holds the rule with `--dry-run`.
+        continue-on-error: true
+        run: python3 tools/site/indexnow.py --before "$RUNNER_TEMP/sitemap-before.xml" --after .headwater/site-deploy/sitemap.xml

@@ -271,6 +271,7 @@ The fixture suites, which are shell and Python rather than cargo, and which you 
     sh tools/site/site-figures-fixtures.sh
     sh tools/site/site-footer-fixtures.sh
     sh tools/site/site-fragments-fixtures.sh
+    sh tools/site/site-indexnow-fixtures.sh
     sh tools/site/site-links-fixtures.sh
     sh tools/site/site-live-fixtures.sh
     sh tools/site/site-noindex-fixtures.sh
@@ -296,6 +297,8 @@ Each one holds an artifact that no rule of the engine reads: a workflow, a manif
 - After every deploy, `deploy-site.yml` runs `tools/site/check-live-site.py` against https://headwater.tools. It asks the host what no file can show: that each redirect answers, that `http://` goes to `https://`, and that every link on a deployed page lands. A failure there is an alert and not a rollback.
 
 Search Console reports three reasons that need no fix. "Excluded by noindex tag" names a page under `/process/`, which is `noindex` on purpose ([HW-DR-0107](docs/decisions/0107-the-process-shelves-stay-published-in-a-labeled-section-of-the-site-that-a-search-engine-does-not-index.md)). "Page with redirect" and "Duplicate without user-selected canonical" name an `http://` URL that the host redirects to https. "Not found (404)" does need a fix, unless the page was deleted and has no successor.
+
+**Telling a search engine.** The assembled `sitemap.xml` carries a `<lastmod>` for each page whose source git can date, and `tools/site/sitemap.py` says where it writes none. After a deploy, `deploy-site.yml` runs `tools/site/indexnow.py`, which sends the URLs whose date moved to the IndexNow engines: Bing, Yandex, Seznam and Naver. The key file `site/<key>.txt` is public by design, and its whole content is the key with no line end. Google does not read IndexNow, so the owner submits the sitemap to Google in Search Console by hand.
 
 Two things are deliberately absent from that list. `.githooks/change-manifest` is a producer the workflow calls rather than a gate that can fail on its own. `.claude/hooks/fixtures-live.sh` spends real AI credits against a real login, so no job runs it and nothing gates on it.
 
