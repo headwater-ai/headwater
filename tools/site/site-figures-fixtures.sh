@@ -196,10 +196,117 @@ audit() {
     fi
 }
 
-# quoted PAGE SAMPLE ENGINE — prints one finding for each difference between
-# the survey output that PAGE quotes and what ENGINE prints over SAMPLE.
+# quoted PAGE SAMPLE ENGINE — prints one finding for each way in which the
+# survey output that PAGE quotes differs from what ENGINE prints over SAMPLE,
+# and one when there is nothing to compare. Prints nothing when they agree.
+#
+# The sample is copied out of this repository before the run. Below
+# `tools/site/fixtures/` the engine sees a `fixtures` directory in each path
+# and sets the files aside, so it gives another output there. The survey reads
+# the files that git tracks, so the copy is a repository with every file added.
+# A caller such as a hook can export the three variables, and git would then
+# read the caller's repository.
 quoted() {
-    :
+    if [ ! -d "$2" ]; then
+        echo "the sample repository $2 is not there"
+        return
+    fi
+    work=$(mktemp -d "$scratch/survey.XXXXXX") || {
+        echo "no scratch directory for the sample"
+        return
+    }
+    mkdir "$work/sample"
+    cp -R "$2/." "$work/sample/"
+    (
+        unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+        cd "$work/sample" && git init -q . && git add -f -A &&
+            "$3" survey > "$work/out" 2> "$work/err"
+    ) 2> "$work/shell"
+    status=$?
+    if [ "$status" -ne 0 ]; then
+        echo "headwater survey over the sample exited $status: $(cat "$work/shell" "$work/err" 2>/dev/null)"
+        return
+    fi
+    python3 - "$1" "$work/sample" "$work/out" <<'PY'
+import difflib
+import html
+import pathlib
+import re
+import sys
+
+page, sample, out = map(pathlib.Path, sys.argv[1:])
+
+
+def shown(markup):
+    return html.unescape(re.sub(r"<[^>]+>", "", markup))
+
+
+def of_class(tag, name, text):
+    found = re.findall(r"<%s\b([^>]*)>(.*?)</%s>" % (tag, tag), text, re.S)
+    return [
+        body
+        for attributes, body in found
+        if name in " ".join(re.findall(r'class="([^"]*)"', attributes)).split()
+    ]
+
+
+# The page says that the sample is ten Markdown files and that none has a
+# header. An eleventh file, a note included, is not part of the sample.
+files = [p for p in sorted(sample.rglob("*"))
+         if p.is_file() and ".git" not in p.relative_to(sample).parts]
+markdown = [p for p in files if p.suffix == ".md"]
+if len(files) != 10 or len(markdown) != 10:
+    print("the sample holds %d files, %d of them Markdown, and it must hold ten "
+          "Markdown files and nothing else" % (len(files), len(markdown)))
+for p in markdown:
+    if p.read_text().startswith("---"):
+        print("%s has front matter, and the page says that no file has a header"
+              % p.relative_to(sample))
+
+# What a comment holds is not on the page.
+text = re.sub(r"<!--.*?-->", "", page.read_text(), flags=re.S)
+printed = out.read_bytes().decode()
+
+blocks = of_class("pre", "quotes-survey", text)
+if len(blocks) != 1:
+    print("the page has %d blocks of the class quotes-survey, and it must have one"
+          % len(blocks))
+for block in blocks:
+    if not shown(block).strip():
+        print("the survey block of the page is empty")
+        continue
+    quote = shown(block).split("\n")
+    # The page shows the command above what it prints.
+    real = ["$ headwater survey"] + printed.removesuffix("\n").split("\n")
+    if quote != real:
+        print("the page does not quote what headwater survey prints over the sample:")
+        for line in difflib.unified_diff(
+                quote, real, "the page", "headwater survey", n=0, lineterm=""):
+            print("  " + line)
+
+# Each annotation beside the block opens with the line that it explains, in
+# bold. "In plain words" is a label for all of them and names no line.
+section = re.search(r'<section\b[^>]*\bid="survey"[^>]*>(.*?)</section>', text, re.S)
+notes = of_class("ul", "notes", section.group(1)) if section else []
+names = []
+for item in re.findall(r"<li\b[^>]*>(.*?)</li>", "".join(notes), re.S):
+    bold = re.match(r"\s*<b>(.*?)</b>", item, re.S)
+    if not bold or not shown(bold.group(1)).strip():
+        print("an annotation opens with no name in bold: %r" % shown(item)[:60])
+        continue
+    if shown(bold.group(1)) != "In plain words":
+        names.append(shown(bold.group(1)))
+if not names:
+    print("no annotation beside the survey block names a line, so nothing was held")
+for name in names:
+    # The name can stop before the end of the line, and not inside a word or a
+    # number: `:1` is not the start of `:11`.
+    if not any(re.match(re.escape(name) + r"(?!\w)", line.strip())
+               for line in printed.split("\n")):
+        print("an annotation names %r, and no line of the output starts with it" % name)
+PY
+    status=$?
+    [ "$status" -eq 0 ] || echo "the comparison itself exited $status"
 }
 
 scratch=$(mktemp -d) || exit 1
