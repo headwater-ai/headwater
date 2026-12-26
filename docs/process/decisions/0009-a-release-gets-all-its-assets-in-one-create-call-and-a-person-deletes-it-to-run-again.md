@@ -3,7 +3,7 @@ id: HW-PD-0009
 status: current
 status_since: 2026-09-27
 summary: "A release is immutable once gh release create returns, so every asset goes into that one call. A second run refuses, and a person deletes the release to retry."
-last_verified: 2026-12-25
+last_verified: 2026-12-26
 title: "A release gets all its assets in one create call, and a person deletes it to run again"
 provenance:
   warrant: asserted
@@ -16,7 +16,7 @@ relations:
     - to: .github/workflows/release.yml
       verified_revision: sha256:b94ad76be6a4ab9648d84629e9ce4fc4bde635a3e64b92f05f440746105c3b68
     - to: .github/workflows/release-taxonomy.yml
-      verified_revision: sha256:66147cbd37ca38352be28ad61979062fa8ed75964b2f41b2592691e6fd08fd7d
+      verified_revision: sha256:5affa38ef6001153ec751809feddf61a909a20689dcf3b742e3d7bd343abba6c
 ---
 
 # A release gets all its assets in one create call, and a person deletes it to run again
