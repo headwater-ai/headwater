@@ -1522,6 +1522,7 @@ add:
       - docs/how-to/govern-a-monorepo-as-one-corpus.md
       - docs/how-to/share-one-organization-taxonomy-across-repositories-without-a-composer.md
       - docs/how-to/run-vale-beside-headwater-check.md
+      - docs/how-to/use-the-json-schema-export-in-your-editor-and-ci.md
       - docs/how-to/read-another-corpus-in-the-same-repository.md
     local_roots: [tools/, .githooks/, .claude/, .github/, site/, mkdocs/]
     # The names after `tar` are declared because the tutorial and the
@@ -1538,13 +1539,15 @@ add:
     # declares under `integration_points` above. HW-DR-0077 clause 2 says that
     # an integration point declares its dependencies beyond the binary, so the
     # page for that point, `docs/how-to/publish-your-corpus-as-a-site.md`, may
-    # instruct them. They are not prerequisites: no other page runs them, and
-    # no conformance level asks for them (#977).
+    # instruct them. They are not prerequisites, and no conformance level asks
+    # for them (#977). One more page runs `python3`: the optional guide
+    # `docs/how-to/use-the-json-schema-export-in-your-editor-and-ci.md`
+    # (#2787), which says that Headwater itself does not need it.
     # `ln` is the third dependency of `site_generator`. The staging step of
     # `docs/how-to/govern-a-monorepo-as-one-corpus.md` runs it to link each
     # corpus root into one MkDocs source directory, when the site root is the
     # repository root (#2105). That step hands back to the publish guide for
-    # `python3` and `mkdocs`, so no other page runs those two.
+    # `python3` and `mkdocs`, so that page runs neither of the two.
     # `apt-get`, `sudo`, `install` and `tee` are the APT route's programs, and
     # the README's apt block runs each one (#1230). HW-DR-0077 clause 1 names
     # them by the owner's ruling of 2026-09-29, as the operating system's
