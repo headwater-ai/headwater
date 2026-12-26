@@ -505,7 +505,7 @@ pub fn report(proposal: &Proposal) -> Vec<String> {
     if proposal.headerless > 0 {
         lines.push(format!(
             "  a declared shelf claims {} {} with no front matter. `headwater infer --headers \
-             <folder>` proposes a header for each one",
+             <folder>` proposes a header from what each one shows, and names each one it leaves",
             proposal.headerless,
             match proposal.headerless {
                 1 => "file",

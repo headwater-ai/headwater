@@ -1000,11 +1000,23 @@ fn infer_headers_leaves_out_each_value_a_page_does_not_state() {
         ("0041-s.md", "# T\n\n## Status: DRAFT\n".into(), &["status: draft #", "status_since: the file has no `Date:` line"], &[]),
         ("0042-s.md", page("Accepted\n\nProposed by the platform team.", "2024-01-02"), &["status: the status names no one state"], &[]),
         ("0043-s.md", page("Accepted. The team proposed it first.", "2024-01-02"), &["status: the status names no one state"], &[]),
-        ("0044-s.md", page("Accepted\n\nThe team proposed it first.", "2024-01-02"), &["status: current #"], &[]),
+        ("0044-s.md", page("Accepted\n\nThe team proposed it first.", "2024-01-02"), &["status: the status names no one state"], &["# proposed, from the status"]),
         ("0045-s.md", page("discharged", "2024-01-02"), &["status: the status names no one state"], &["status: discharged"]),
         ("0046-s.md", page("accepted-with-changes", "2024-01-02"), &["status: the status names no one state"], &["status: current"]),
         ("0047-s.md", "# T\n\n## Status:\n\nAccepted\n".into(), &["status: current #"], &[]),
         ("0048-s.md", "# T\n\n**Status:** *Accepted*\n".into(), &["status: current #"], &[]),
+        ("0049-s.md", page("Proposed\n\n2020-03-01: Accepted", "2024-01-02"), &["status: the status names no one state"], &["# proposed, from the status"]),
+        ("0050-s.md", page("Proposed\n\nUpdate: Accepted by the board.", "2024-01-02"), &["status: the status names no one state"], &["# proposed, from the status"]),
+        ("0051-s.md", page("- [ ] Proposed\n- [x] Accepted", "2024-01-02"), &["status: the status names no one state"], &["# proposed, from the status"]),
+        ("0052-s.md", page("* Proposed: 2020-01-01\n* Then on 2020-02-02 it was accepted", "2024-01-02"), &["status: the status names no one state"], &["# proposed, from the status"]),
+        ("0053-s.md", page("Proposed.\n\n**Decision:** accepted on 2021-04-04.", "2024-01-02"), &["status: the status names no one state"], &["# proposed, from the status"]),
+        ("0054-s.md", page("~~Accepted~~", "2024-01-02"), &["status: the status names no one state"], &["# proposed, from the status"]),
+        ("0055-s.md", page("Accepted\n\n~~by the board~~", "2024-01-02"), &["status: the status names no one state"], &["# proposed, from the status"]),
+        ("0056-s.md", page("Accepted\n\nThe board accepted it in March.", "2024-01-02"), &["status: current #"], &[]),
+        ("0057-s.md", "# T\n\n## Status: ~~Accepted~~\n".into(), &["status: the status names no one state"], &["# proposed, from the status"]),
+        ("0058-s.md", page("~~**Accepted**~~", "~~2024-01-02~~"), &["status: the status names no one state"], &["status_since: 2024"]),
+        ("0059-s.md", page("Accepted ~ 2 years ago", "2024-01-02"), &["status: current #"], &[]),
+        ("0060-s.md", page("Accepted ~~*in* March~~", "2024-01-02"), &["status: the status names no one state"], &["# proposed, from the status"]),
         // The date.
         ("0050-d.md", page("Accepted", "2 January 2024"), &["status_since: the `Date:` line is not one `YYYY-MM-DD` date"], &["# proposed, from the date"]),
         ("0051-d.md", page("Accepted", "2024-02-31"), &["status_since: the `Date:` line is not one"], &["# proposed, from the date"]),
@@ -1066,6 +1078,8 @@ fn infer_headers_leaves_out_each_value_a_page_does_not_state() {
 fn infer_headers_writes_only_the_header_and_only_on_plain_pages() {
     const TYPED: &str = "---\nid: ACME-DR-0009\n---\n\n# Typed\n";
     const CRLF: &str = "# One\r\n\r\nStatus: Accepted\r\nDate: 2024-01-02\r\n\r\nA.\n";
+    // YAML refuses U+FFFE, so the block with this title does not load.
+    const ODD: &str = "# A \u{fffe} b\n";
     const MARKED: &str = "\u{feff}# Two\n\nStatus: Accepted\n";
     let root = Root::over(
         "headers-write",
@@ -1073,6 +1087,7 @@ fn infer_headers_writes_only_the_header_and_only_on_plain_pages() {
             ("docs/decisions/0001-crlf.md", CRLF),
             ("docs/decisions/0002-bom.md", MARKED),
             ("docs/decisions/0003-end.md", "# Three"),
+            ("docs/decisions/0006-odd.md", ODD),
             (
                 "docs/decisions/0004-late.md",
                 "\n---\ntitle: Late\n---\n\n# Late\n",
@@ -1112,6 +1127,7 @@ fn infer_headers_writes_only_the_header_and_only_on_plain_pages() {
     let untouched = [
         "0004-late.md",
         "0005-toml.md",
+        "0006-odd.md",
         "bare.md",
         "0009-typed.md",
         "0010-broken.md",
@@ -1128,7 +1144,8 @@ fn infer_headers_writes_only_the_header_and_only_on_plain_pages() {
         "  docs/decisions/0004-late.md: it opens with a `---` line",
         "  docs/decisions/0005-toml.md: it opens with a `+++` line",
         "  docs/decisions/bare.md: ",
-        "10 pages under docs/decisions\n  3 with a proposed header\n  1 with front matter already, not changed\n  3 left, named above with the reason\n  1 generated, not changed\n  1 excluded, not changed\n  1 that this engine cannot read, not changed\n",
+        "  docs/decisions/0006-odd.md: the header composed for it did not read back as written",
+        "11 pages under docs/decisions\n  3 with a proposed header\n  1 with front matter already, not changed\n  4 left, named above with the reason\n  1 generated, not changed\n  1 excluded, not changed\n  1 that this engine cannot read, not changed\n",
         "wrote 3 headers.",
         // `title` is proposed and is not required of a decision, so no row counts it.
         "\nrequired values, proposed of owed\n  id 3 of 3\n  status 2 of 3\n  status_since 1 of 3\n  summary 0 of 3\n  last_verified 0 of 3\n\n",
@@ -1380,7 +1397,7 @@ fn infer_headers_reads_the_taxonomy_and_no_name_of_its_own() {
 /// matter, and nowhere else.
 #[test]
 fn infer_names_the_headers_option_where_a_shelf_claims_a_plain_page() {
-    const LINE: &str = "`headwater infer --headers <folder>` proposes a header for each one";
+    const LINE: &str = "`headwater infer --headers <folder>` proposes a header from what each one shows, and names each one it leaves";
     let root = shelved(
         "headers-named",
         &[
@@ -1489,6 +1506,8 @@ fn infer_headers_reads_the_claims_of_the_other_branches() {
     let files = [
         ("docs/decisions/0007-a.md", "# A\n"),
         ("docs/decisions/0008-b.md", "# B\n"),
+        ("docs/decisions/0002-two.md", "# Two\n"),
+        ("docs/notes/n.md", "---\nid: ACME-DR-0002\n---\n\n# N\n"),
     ];
     let root = shelved("headers-branch", &files);
     let unread = "the branches of the repository were not read";
@@ -1521,6 +1540,12 @@ fn infer_headers_reads_the_claims_of_the_other_branches() {
     );
     // A claim holds its own identifier and no other of the scheme.
     assert!(about(&report, files[1].0).contains("id: ACME-DR-0008 #"));
+    // A document that no shelf claims holds its identifier all the same.
+    let two = about(&report, files[2].0);
+    assert!(
+        two.contains("id: ACME-DR-0002 is already used, by docs/notes/n.md"),
+        "{two}"
+    );
 }
 
 /// The whole report, for a page that shows all that its kind owes and for a

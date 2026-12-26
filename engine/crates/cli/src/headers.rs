@@ -72,8 +72,8 @@ pub fn run(root: &Path, folder: &str, write: bool, loaded: &Session) -> Printed 
     let written = Reserved::over(root, composed)
         .map_err(|unopened| {
             format!(
-                "{} did not open for writing: {}. No file was changed. The run holds every file \
-                 open at once, so a smaller folder needs fewer",
+                "{} did not open for writing: {}. No file was changed. The run opens \
+                 every file before it writes one, so a limit on open files needs a smaller folder",
                 visible(&unopened.path),
                 visible(&unopened.why)
             )

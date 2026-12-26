@@ -21,7 +21,7 @@ use headwater_census::shelves::Shelf;
 use headwater_check::lifecycle_state::{Standing, StateFacet};
 use headwater_check::shape::condition_holds_by;
 use headwater_check::Date;
-use headwater_doc::{Block, BlockKind, Body};
+use headwater_doc::{Block, BlockKind, Body, Run};
 use headwater_meta::identifier::{Needs, Template};
 use std::collections::BTreeMap;
 
@@ -393,7 +393,10 @@ fn facts(source: &str, body: &Body) -> Facts {
                     "abstract" => Section::Abstract,
                     _ => match status {
                         Some(value) if value.is_empty() => Section::Status(false),
-                        Some(value) => {
+                        Some(mut value) => {
+                            if block.runs.iter().any(|run| struck(source, run)) {
+                                value.push_str(STRUCK);
+                            }
                             facts.statuses.push((value, Vec::new()));
                             Section::Status(true)
                         }
@@ -453,6 +456,19 @@ fn facts(source: &str, body: &Body) -> Facts {
     facts
 }
 
+/// What a line holds where the page strikes text through, because the parse
+/// drops the mark and struck text no longer states anything.
+const STRUCK: &str = "~~";
+
+/// Whether a strikethrough opens just before a run or closes just after it.
+fn struck(source: &str, run: &Run) -> bool {
+    let marks = ['*', '_', '[', '`'];
+    let before = source.get(..run.span.start.offset).unwrap_or_default();
+    let after = source.get(run.span.end.offset..).unwrap_or_default();
+    before.trim_end_matches(marks).ends_with('~')
+        || after.trim_start_matches(marks).starts_with('~')
+}
+
 /// The lines of a block as a reader sees them, one for each line of the
 /// source. [`Block::text`] joins them, and `Status:` over `Date:` with no
 /// blank line between is one paragraph.
@@ -464,6 +480,9 @@ fn lines(source: &str, block: &Block) -> Vec<String> {
             true => lines.push(String::new()),
             false => {
                 if let Some(line) = lines.last_mut() {
+                    if struck(source, run) {
+                        line.push_str(STRUCK);
+                    }
                     line.push_str(&run.text);
                 }
             }
@@ -588,18 +607,18 @@ impl<'a> States<'a> {
             let named = words(first);
             let state = self.named(named.first()?)?;
             let ended = ENDED.contains(&named[0].as_str());
-            let against = |word: &String, lead: bool| {
-                let other = self.named(word).is_some_and(|other| other != state);
-                (lead && other) || (!ended && ENDED.contains(&word.as_str()))
+            // Any other state in the section leaves the value out. A history
+            // of states and a sentence about one read alike from here.
+            let against = |word: &String| {
+                self.named(word).is_some_and(|other| other != state)
+                    || (!ended && ENDED.contains(&word.as_str()))
             };
-            let first_line = named[1..].iter().any(|word| against(word, true));
-            let later_line = later.iter().any(|line| {
-                words(line)
-                    .iter()
-                    .enumerate()
-                    .any(|(at, word)| against(word, at == 0))
-            });
-            if first_line || later_line || agreed.is_some_and(|held| held != state) {
+            let struck = std::iter::once(first)
+                .chain(later)
+                .any(|l| l.contains(STRUCK));
+            let other = named[1..].iter().any(against)
+                || later.iter().any(|line| words(line).iter().any(against));
+            if struck || other || agreed.is_some_and(|held| held != state) {
                 return None;
             }
             agreed = Some(state);
