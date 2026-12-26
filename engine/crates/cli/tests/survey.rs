@@ -293,7 +293,7 @@ fn the_json_report_carries_every_finding_and_every_link_not_judged() {
          {{\"path\":\"docs/sub/page.md\",\"line\":7,\"destination\":\"guide.md\",\"reason\":\"site_address\"}},\
          {{\"path\":\"docs/sub/page.md\",\"line\":7,\"destination\":\"#ALSO\",\"reason\":\"heading_case\"}},\
          {{\"path\":\"docs/sub/page.md\",\"line\":7,\"destination\":\"#L10\",\"reason\":\"heading_form\"}},\
-         {{\"path\":\"docs/sub/page.md\",\"line\":7,\"destination\":\"#:~:text=x\",\"reason\":\"heading_form\"}}],\"records\":{{\"seen\":4,\"replaced\":2,\"unmentioned\":[{{\"path\":\"docs/adr/0001-first.md\",\"by\":\"docs/adr/0002-second.md\"}}]}},\"excluded\":[],\"uses_headwater\":false}}\n"
+         {{\"path\":\"docs/sub/page.md\",\"line\":7,\"destination\":\"#:~:text=x\",\"reason\":\"heading_form\"}}],\"records\":{{\"seen\":4,\"replaced\":2,\"unmentioned\":[{{\"path\":\"docs/adr/0001-first.md\",\"by\":\"docs/adr/0002-second.md\"}}]}},\"replacements\":[{{\"old\":\"docs/adr/0001-first.md\",\"new\":\"docs/adr/0002-second.md\",\"said_by\":\"old\"}}],\"excluded\":[],\"uses_headwater\":false}}\n"
     );
     assert_eq!(ran.out, expected);
 }
@@ -689,5 +689,775 @@ fn a_file_too_large_or_not_text_is_named_and_not_read() {
             .starts_with("No links inside this repository to check.\n"),
         "{}",
         ran.out
+    );
+}
+
+/// The decisive fixture of #2778: both directions, between records and between
+/// other files, over the whole of the text and the member of the JSON.
+#[test]
+fn a_replacement_that_only_the_new_document_records_is_reported() {
+    let repo = Repo::new(
+        "one-sided",
+        &[
+            ("docs/adr/0001-queue.md", "# Use a queue\n\nAccepted.\n"),
+            (
+                "docs/adr/0002-stream.md",
+                "# Use a stream\n\nSupersedes [the queue](0001-queue.md).\n",
+            ),
+            ("docs/design/login.md", "# Login\n\nA form.\n"),
+            (
+                "docs/design/passkeys.md",
+                "# Passkeys\n\nThis design replaces [login](login.md).\n",
+            ),
+            (
+                "docs/design/export.md",
+                "# Export\n\nReplaced by [reports](../reports/design.md).\n",
+            ),
+            ("docs/reports/design.md", "# Reports\n\nA page.\n"),
+        ],
+    );
+    let ran = repo.unchanged(&[]);
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+    assert_eq!(
+        ran.out,
+        "\
+No broken links.
+
+Read 6 Markdown files and 3 links inside this repository. Each link to a file finds it, and each link to a heading finds the heading.
+
+2 files look like decision records.
+  docs/adr/0002-stream.md says it replaces 0001-queue.md, which does not say it was replaced.
+Other replacements that only one of the two files records:
+  docs/design/export.md says it was replaced by docs/reports/design.md, which does not mention it.
+  docs/design/passkeys.md says it replaces login.md, which does not say it was replaced.
+Headwater can check this each time you commit. Each record needs a short header first.
+To start: headwater init
+
+Nothing was written to this repository.
+"
+    );
+    let json = repo.unchanged(&["--json"]);
+    assert!(
+        json.out.contains(
+            "\"records\":{\"seen\":2,\"replaced\":0,\"unmentioned\":[]},\"replacements\":[\
+             {\"old\":\"docs/adr/0001-queue.md\",\"new\":\"docs/adr/0002-stream.md\",\"said_by\":\"new\"},\
+             {\"old\":\"docs/design/export.md\",\"new\":\"docs/reports/design.md\",\"said_by\":\"old\"},\
+             {\"old\":\"docs/design/login.md\",\"new\":\"docs/design/passkeys.md\",\"said_by\":\"new\"}\
+             ],\"excluded\":[]"
+        ),
+        "{}",
+        json.out
+    );
+}
+
+/// A repository with no record and no link still gets its replacements.
+#[test]
+fn a_replacement_in_a_field_needs_no_record_and_no_link() {
+    let repo = Repo::new(
+        "field-only",
+        &[
+            ("docs/login.md", "---\nid: X-1\n---\n# Login\n"),
+            (
+                "docs/passkeys.md",
+                "---\nsupersedes: X-1\n---\n# Passkeys\n",
+            ),
+        ],
+    );
+    let ran = repo.unchanged(&[]);
+    assert_eq!(
+        ran.out,
+        "\
+No links inside this repository to check.
+
+Read 2 Markdown files.
+
+Replacements that only one of the two files records:
+  docs/passkeys.md says it replaces login.md, which does not say it was replaced.
+Headwater can also check how your documents refer to each other, each time you commit. Each document needs a short header first.
+To start: headwater init
+
+Nothing was written to this repository.
+"
+    );
+}
+
+/// The path and the text of each file of a case.
+type Files<'a> = &'a [(&'a str, &'a str)];
+
+/// The lines of the text that name a replacement.
+fn replacements(out: &str) -> Vec<&str> {
+    out.lines()
+        .filter(|l| l.contains(" says it replaces ") || l.contains(" says it was replaced by "))
+        .map(str::trim)
+        .collect()
+}
+
+/// The line for a new file that names a silent old one.
+const NEW_SAYS: &str =
+    "docs/passkeys.md says it replaces login.md, which does not say it was replaced.";
+
+#[test]
+fn each_wording_and_each_doubt_has_one_answer() {
+    const OLD: (&str, &str) = ("docs/login.md", "# Login\n\nA form.\n");
+    const OLD_SAYS: &str =
+        "docs/login.md says it was replaced by passkeys.md, which does not mention it.";
+    let late = format!(
+        "# Passkeys\n{}Supersedes [login](login.md).\n",
+        "\n".repeat(39)
+    );
+    let last = format!(
+        "---\ntitle: P\n---\n# Passkeys\n{}Supersedes [login](login.md).\n",
+        "\n".repeat(38)
+    );
+    // One silent old file, and what the new file says.
+    let new: &[(&str, &str, bool)] = &[
+        (
+            "a table row",
+            "# P\n\n| a | b |\n|---|---|\n| Supersedes | [L](login.md) |\n",
+            true,
+        ),
+        (
+            "a status line",
+            "# P\n\n- **Status:** supersedes [L](login.md)\n",
+            true,
+        ),
+        (
+            "the subject This",
+            "# P\n\nThis obsoletes [L](login.md).\n",
+            true,
+        ),
+        (
+            "the subject It",
+            "# P\n\nIt also partly replaces the old document [L](login.md).\n",
+            true,
+        ),
+        (
+            "a colon",
+            "# P\n\n**Replaces**: [L](/docs/login.md#top)\n",
+            true,
+        ),
+        ("line 40 after the front matter", &last, true),
+        ("line 41", &late, false),
+        (
+            "another noun",
+            "# P\n\nThis feature replaces [L](login.md).\n",
+            false,
+        ),
+        (
+            "negation",
+            "# P\n\nThis page no longer replaces [L](login.md).\n",
+            false,
+        ),
+        (
+            "another subject",
+            "# P\n\nThis page explains what replaces [L](login.md).\n",
+            false,
+        ),
+        (
+            "a third document",
+            "# P\n\n[B](b.md) supersedes [L](login.md)\n",
+            false,
+        ),
+        (
+            "a word before the link",
+            "# P\n\nReplaces chapter 2 of [L](login.md).\n",
+            false,
+        ),
+        (
+            "a tool swap",
+            "# P\n\nReplaces [L](login.md) with a script.\n",
+            false,
+        ),
+        (
+            "a part",
+            "# P\n\nReplaces [L](login.md)'s first section.\n",
+            false,
+        ),
+        (
+            "a code fence",
+            "# P\n\n```\nSupersedes [L](login.md)\n```\n",
+            false,
+        ),
+        (
+            "a block quote",
+            "# P\n\n> Supersedes [L](login.md)\n",
+            false,
+        ),
+        (
+            "a comment",
+            "# P\n\n<!--\nSupersedes [L](login.md)\n-->\n",
+            false,
+        ),
+        (
+            "a wrapped sentence",
+            "# P\n\nThe new form, which\nreplaces [L](login.md), is fast.\n",
+            false,
+        ),
+        (
+            "a nested item",
+            "# P\n\n- [B](b.md)\n  - Supersedes [L](login.md)\n",
+            false,
+        ),
+        (
+            "a section about another file",
+            "# P\n\n## [B](b.md)\n\nSupersedes [L](login.md)\n",
+            false,
+        ),
+        (
+            "a lazy line of a quote",
+            "# P\n\n> A note.\nSupersedes [L](login.md)\n",
+            false,
+        ),
+        ("a heading", "# P\n\n## Replaces [L](login.md)\n", true),
+        ("an image", "# P\n\nReplaces ![L](login.md)\n", false),
+        ("a number outside records", "# P\n\nReplaces 0001.\n", false),
+        ("a path field", "---\nreplaces: login.md\n---\n# P\n", true),
+        (
+            "a path field from the top",
+            "---\nobsoletes: docs/login.md\n---\n# P\n",
+            true,
+        ),
+        (
+            "a field under relations",
+            "---\nrelations:\n  supersedes:\n    - login.md\n---\n# P\n",
+            true,
+        ),
+        (
+            "a field with a link",
+            "---\nsupersedes: \"[L](login.md)\"\n---\n# P\n",
+            true,
+        ),
+        (
+            "a field and a sentence",
+            "---\nsupersedes: login.md\n---\n# P\n\nSupersedes [L](login.md).\n",
+            true,
+        ),
+        (
+            "a field under another key",
+            "---\nnotes:\n  supersedes: login.md\n---\n# P\n",
+            false,
+        ),
+        (
+            "a field that names no file",
+            "---\nsupersedes: X-9\n---\n# P\n",
+            false,
+        ),
+        (
+            "front matter that does not load",
+            "---\nsupersedes: login.md\n : [\n---\n# P\n",
+            false,
+        ),
+        (
+            "a file that is not Markdown",
+            "# P\n\nReplaces [L](login.txt).\n",
+            false,
+        ),
+    ];
+    for (label, text, says) in new {
+        let repo = Repo::new(
+            "new-says",
+            &[OLD, ("docs/passkeys.md", text), ("docs/login.txt", "")],
+        );
+        let ran = repo.unchanged(&[]);
+        let expected: &[&str] = if *says { &[NEW_SAYS] } else { &[] };
+        assert_eq!(replacements(&ran.out), expected, "{label}: {}", ran.out);
+    }
+    // The old file says it was replaced, and what the new file holds.
+    let silent = ("docs/passkeys.md", "# Passkeys\n\nA key.\n");
+    let link = "# The form\n\nReplaced by [P](passkeys.md).\n";
+    let from_old: &[(&str, Files, bool)] = &[
+        ("a link", &[("docs/login.md", link), silent], true),
+        (
+            "a sentence with a tail",
+            &[
+                (
+                    "docs/login.md",
+                    "# F\n\nReplaced by [P](passkeys.md) with a note.\n",
+                ),
+                silent,
+            ],
+            true,
+        ),
+        (
+            "a status field",
+            &[
+                (
+                    "docs/login.md",
+                    "---\nstatus: superseded by passkeys.md\n---\n# F\n",
+                ),
+                silent,
+            ],
+            true,
+        ),
+        (
+            "a hyphen field",
+            &[
+                (
+                    "docs/login.md",
+                    "---\nobsoleted-by: passkeys.md\n---\n# F\n",
+                ),
+                silent,
+            ],
+            true,
+        ),
+        (
+            "a feature",
+            &[
+                (
+                    "docs/login.md",
+                    "# F\n\nThis feature is replaced by [P](passkeys.md).\n",
+                ),
+                silent,
+            ],
+            false,
+        ),
+        (
+            "the name",
+            &[
+                ("docs/login.md", link),
+                ("docs/passkeys.md", "# P\n\nSee [it](login.md).\n"),
+            ],
+            false,
+        ),
+        (
+            "the title",
+            &[
+                ("docs/login.md", link),
+                ("docs/passkeys.md", "# P\n\nAfter the form.\n"),
+            ],
+            false,
+        ),
+        (
+            "the title field",
+            &[
+                (
+                    "docs/login.md",
+                    "---\ntitle: Old way\n---\nReplaced by [P](passkeys.md).\n",
+                ),
+                ("docs/passkeys.md", "# P\n\nNot the old way.\n"),
+            ],
+            false,
+        ),
+        (
+            "the id in a field",
+            &[
+                (
+                    "docs/login.md",
+                    "---\nid: X-1\n---\n# The form\n\nReplaced by [P](passkeys.md).\n",
+                ),
+                ("docs/passkeys.md", "---\nsupersedes: X-1\n---\n# P\n"),
+            ],
+            false,
+        ),
+        (
+            "the path in a field",
+            &[
+                (
+                    "docs/login/README.md",
+                    "# The form\n\nReplaced by [P](../passkeys.md).\n",
+                ),
+                (
+                    "docs/passkeys.md",
+                    "---\nsupersedes: login/README.md\n---\n# P\n",
+                ),
+            ],
+            false,
+        ),
+        (
+            "a link to itself",
+            &[("docs/login.md", "# F\n\nReplaced by [P](login.md).\n")],
+            false,
+        ),
+        (
+            "a file that says it replaces itself",
+            &[("docs/login.md", "# F\n\nSupersedes [F](login.md).\n")],
+            false,
+        ),
+        (
+            "a template",
+            &[
+                (
+                    "docs/templates/login.md",
+                    "# F\n\nReplaced by [P](passkeys.md).\n",
+                ),
+                ("docs/templates/passkeys.md", "# P\n"),
+            ],
+            false,
+        ),
+        (
+            "a template as the target",
+            &[
+                (
+                    "docs/login.md",
+                    "# F\n\nReplaced by [P](templates/passkeys.md).\n",
+                ),
+                ("docs/templates/passkeys.md", "# P\n"),
+            ],
+            false,
+        ),
+    ];
+    for (label, files, says) in from_old {
+        let repo = Repo::new("from-old", files);
+        let ran = repo.unchanged(&[]);
+        let expected: &[&str] = if *says { &[OLD_SAYS] } else { &[] };
+        assert_eq!(replacements(&ran.out), expected, "{label}: {}", ran.out);
+    }
+}
+
+#[test]
+fn records_and_groups_of_files_are_paired_one_line_each() {
+    let cases: &[(&str, Files, &[&str])] = &[
+        (
+            "a chain",
+            &[
+                ("adr/0001-a.md", "# A\n\nSuperseded by [B](0002-b.md)\n"),
+                ("adr/0002-b.md", "# B\n\nSupersedes [A](0001-a.md)\n"),
+                ("adr/0003-c.md", "# C\n\nSupersedes [B](0002-b.md)\n"),
+            ],
+            &["adr/0003-c.md says it replaces 0002-b.md, which does not say it was replaced."],
+        ),
+        (
+            "a number",
+            &[
+                ("adr/0001-a.md", "# A\n"),
+                ("adr/0002-b.md", "# B\n\nSupersedes ADR-0001.\n"),
+                ("adr/0003-c.md", "# C\n\nReplaces 2 services.\n"),
+                ("adr/0004-d.md", "# D\n\nReplaces 2,000.\n"),
+                ("adr/0005-e.md", "# E\n\nReplaces RFC 2.\n"),
+                ("adr/0006-f.md", "# F\n\nReplaces #2.\n"),
+                (
+                    "adr/0007-g.md",
+                    "# G\n\n```\nReplaces 2\n```\n\n> A note.\nReplaces 2\n\n<!--\nReplaces 2\n-->\n\nA <!--\nReplaces 2\n--> line.\n",
+                ),
+            ],
+            &["adr/0002-b.md says it replaces 0001-a.md, which does not say it was replaced."],
+        ),
+        (
+            "a number with two holders",
+            &[
+                ("adr/0001-a.md", "# A\n"),
+                ("adr/0001-b.md", "# B\n"),
+                ("adr/0002-c.md", "# C\n\nSupersedes 0001\n"),
+            ],
+            &[],
+        ),
+        (
+            "a number in a field, and the old wordings of records",
+            &[
+                ("adr/0001-a.md", "# A\n"),
+                ("adr/0002-b.md", "---\nsupersedes: 1\n---\n# B\n"),
+                ("adr/0003-c.md", "# C\n\nReplaced by HW-ADR-0004.\n"),
+                ("adr/0004-d.md", "# D\n"),
+            ],
+            &[
+                "adr/0003-c.md says it was replaced by 0004-d.md, which does not mention it.",
+                "adr/0002-b.md says it replaces 0001-a.md, which does not say it was replaced.",
+            ],
+        ),
+        (
+            "two records that agree by a number with no zeros",
+            &[
+                ("adr/0001-a.md", "---\nsuperseded_by: 2\n---\n# A\n"),
+                ("adr/0002-b.md", "---\nsupersedes: 1\n---\n# B\n"),
+            ],
+            &[],
+        ),
+        (
+            "an id in the prose of the new file",
+            &[
+                ("login.md", "---\nid: X-1\n---\n# Login\n\nReplaced by [P](keys.md)\n"),
+                ("keys.md", "# P\n\nX-1 was slow.\n"),
+            ],
+            &[],
+        ),
+        (
+            "a field value with a fragment",
+            &[
+                ("a/old.md", "# Old\n"),
+                ("a/new.md", "---\nsupersedes: old.md#x\n---\n# New\n"),
+            ],
+            &["a/new.md says it replaces old.md, which does not say it was replaced."],
+        ),
+        (
+            "a field value that is a path from the file and from the top",
+            &[
+                ("a/x/old.md", "# Old\n"),
+                ("x/old.md", "# Old\n"),
+                ("a/new.md", "---\nsupersedes: x/old.md\n---\n# New\n"),
+            ],
+            &["a/new.md says it replaces a/x/old.md, which does not say it was replaced."],
+        ),
+        (
+            "an active wording in the status field",
+            &[
+                ("a/old.md", "# Old\n"),
+                ("a/new.md", "---\nstatus: supersedes old.md\n---\n# New\n"),
+            ],
+            &[],
+        ),
+        (
+            "an id with two holders",
+            &[
+                ("a.md", "---\nid: X-1\n---\n# A\n"),
+                ("b.md", "---\nid: X-1\n---\n# B\n"),
+                ("c.md", "---\nsupersedes: X-1\n---\n# C\n"),
+            ],
+            &[],
+        ),
+        (
+            "a list of fields and a list of links",
+            &[
+                ("a.md", "---\nid: X-1\n---\n# A\n"),
+                ("b.md", "# B\n"),
+                ("c.md", "---\nsupersedes: [X-1, b.md]\n---\n# C\n"),
+                (
+                    "d.md",
+                    "# D\n\nReplaces [A](a.md), [B](b.md) and [C](c.md).\n",
+                ),
+                (
+                    "e.md",
+                    "# E\n\nReplaces [A](a.md) and [B](b.md) holds the rest.\n",
+                ),
+                ("f.md", "# F\n\nReplaces [A](a.md), beside [B](b.md)\n"),
+            ],
+            &[
+                "c.md says it replaces a.md, which does not say it was replaced.",
+                "d.md says it replaces a.md, which does not say it was replaced.",
+                "e.md says it replaces a.md, which does not say it was replaced.",
+                "f.md says it replaces a.md, which does not say it was replaced.",
+                "c.md says it replaces b.md, which does not say it was replaced.",
+                "d.md says it replaces b.md, which does not say it was replaced.",
+                "d.md says it replaces c.md, which does not say it was replaced.",
+            ],
+        ),
+        (
+            "a record and another file",
+            &[
+                ("adr/0001-queue.md", "# Queue\n"),
+                (
+                    "design.md",
+                    "# Stream\n\nReplaces [the ADR](adr/0001-queue.md)\n",
+                ),
+            ],
+            &["design.md says it replaces adr/0001-queue.md, which does not say it was replaced."],
+        ),
+    ];
+    for (label, files, expected) in cases {
+        let repo = Repo::new("pairs", files);
+        let ran = repo.unchanged(&[]);
+        assert_eq!(&replacements(&ran.out), expected, "{label}: {}", ran.out);
+    }
+}
+
+/// Many one-sided pairs do not bury the report: ten print for each group, and
+/// `--all` prints the rest.
+#[test]
+fn ten_replacements_print_and_the_rest_are_counted() {
+    let of = |count: usize| {
+        let files: Vec<(String, String)> = (1..=count)
+            .flat_map(|n| {
+                [
+                    (format!("old-{n:02}.md"), "# Old\n".to_string()),
+                    (
+                        format!("new-{n:02}.md"),
+                        format!("# New\n\nReplaces [old](old-{n:02}.md)\n"),
+                    ),
+                ]
+            })
+            .collect();
+        let files: Vec<(&str, &str)> = files.iter().map(|(p, t)| (&p[..], &t[..])).collect();
+        Repo::new("replacement-cap", &files)
+    };
+    for (count, shown, rest) in [
+        (10, 10, None),
+        (11, 10, Some("\n  1 more. See it with --all.\n")),
+        (13, 10, Some("\n  3 more. See them with --all.\n")),
+    ] {
+        let repo = of(count);
+        let ran = repo.unchanged(&[]);
+        assert_eq!(replacements(&ran.out).len(), shown, "{}", ran.out);
+        match rest {
+            Some(rest) => assert!(ran.out.contains(rest), "{}", ran.out),
+            None => assert!(!ran.out.contains("more. See"), "{}", ran.out),
+        }
+        let all = repo.unchanged(&["--all"]);
+        assert_eq!(replacements(&all.out).len(), count, "{}", all.out);
+        assert!(!all.out.contains("more. See"), "{}", all.out);
+    }
+}
+
+/// The lines of records that say they were replaced have no limit.
+#[test]
+fn every_record_that_says_a_silent_record_replaced_it_prints() {
+    let files: Vec<(String, String)> = (1..=11)
+        .flat_map(|n| {
+            [
+                (
+                    format!("adr/{n:04}-old.md"),
+                    format!("# Old\n\nSuperseded by [new](1{n:03}-new.md)\n"),
+                ),
+                (format!("adr/1{n:03}-new.md"), "# New\n".to_string()),
+            ]
+        })
+        .collect();
+    let files: Vec<(&str, &str)> = files.iter().map(|(p, t)| (&p[..], &t[..])).collect();
+    let repo = Repo::new("record-no-cap", &files);
+    let ran = repo.unchanged(&[]);
+    assert_eq!(replacements(&ran.out).len(), 11, "{}", ran.out);
+    assert!(!ran.out.contains("more. See"), "{}", ran.out);
+}
+
+/// The records that say they replace a silent record stop at 10 lines.
+#[test]
+fn ten_records_that_say_they_replace_a_silent_record_print() {
+    let files: Vec<(String, String)> = (1..=11)
+        .flat_map(|n| {
+            [
+                (format!("adr/{n:04}-old.md"), "# Old\n".to_string()),
+                (
+                    format!("adr/1{n:03}-new.md"),
+                    format!("# New\n\nSupersedes [old]({n:04}-old.md)\n"),
+                ),
+            ]
+        })
+        .collect();
+    let files: Vec<(&str, &str)> = files.iter().map(|(p, t)| (&p[..], &t[..])).collect();
+    let repo = Repo::new("record-cap", &files);
+    let ran = repo.unchanged(&[]);
+    assert_eq!(replacements(&ran.out).len(), 10, "{}", ran.out);
+    assert!(
+        ran.out.contains("1 more. See it with --all.\n"),
+        "{}",
+        ran.out
+    );
+    let all = repo.unchanged(&["--all"]);
+    assert_eq!(replacements(&all.out).len(), 11, "{}", all.out);
+}
+
+/// An old file is silent when its front matter, as raw text, and the 40 lines
+/// after it hold none of `superseded`, `replaced`, `obsoleted` and
+/// `replacement`. The rule is a substring in any letter case, so each spelling
+/// that three verifies found is one row here (#2778).
+#[test]
+fn an_old_file_is_silent_only_without_the_four_words() {
+    let lines = |before: usize| format!("{}Replaced.\n", "A line.\n".repeat(before));
+    let long = format!("---\n{}# superseded\n---\n# Login\n", "a: b\n".repeat(60));
+    let after = format!("---\n{}---\n{}", "a: b\n".repeat(60), lines(39));
+    let (last, past) = (lines(39), lines(40));
+    let blank = format!("{}Replaced.\n", "\n".repeat(40));
+    let rows: &[(&str, &str, bool)] = &[
+        // A silent file, and the middle of a chain.
+        ("a silent file", "---\nstatus: accepted\n---\n# Login\n\nA form.\n", true),
+        ("the middle of a chain", "# Login\n\nSupersedes [the form](form.md).\n", true),
+        ("the middle of a chain, in a field", "---\nreplaces: form.md\n---\n# Login\n", true),
+        ("a link to the new file", "# Login\n\nSee also [passkeys](passkeys.md).\n", true),
+        ("the active words", "# Login\n\nIt supersedes, replaces and obsoletes a form.\n", true),
+        // Round 1: a bare status and a passive line.
+        ("a bare status", "# Login\n\n## Status\n\nReplaced\n", false),
+        ("a status line", "# Login\n\nStatus: Replaced\n", false),
+        ("a status field", "---\nstatus: replaced\n---\n# Login\n", false),
+        ("a status row", "# Login\n\n| Status | Replaced |\n|---|---|\n", false),
+        ("replaced, see", "# Login\n\nReplaced, see [it](passkeys.md).\n", false),
+        ("is now replaced", "# Login\n\nThis decision is now replaced.\n", false),
+        ("replaced in a year by", "# Login\n\nReplaced in 2024 by [it](passkeys.md).\n", false),
+        // Round 2: joined names, and a subject that ends the text before.
+        ("the field supersededBy", "---\nsupersededBy: 0002\n---\n# Login\n", false),
+        ("the field replacedBy", "---\nreplacedBy: 0002\n---\n# Login\n", false),
+        ("the field SupersededBy", "---\nSupersededBy: 0002\n---\n# Login\n", false),
+        ("the field isReplacedBy", "---\nisReplacedBy: 0002\n---\n# Login\n", false),
+        ("a joined name in a line", "# Login\n\nSupersededBy: [it](passkeys.md)\n", false),
+        ("a line that ends in this", "# Login\n\n## Status\n\nDo not use this.\nReplaced.\n", false),
+        ("a paragraph that ends in it", "# Login\n\nNobody follows it.\n\nReplaced, see [it](passkeys.md).\n", false),
+        ("a cell that ends in it", "# Login\n\n| Team | IT |\n|---|---|\n| Replaced | 2024-05-01 |\n", false),
+        ("a nested field", "---\nmeta:\n  state: Replaced\n---\n# Login\n", false),
+        ("a name that only holds the word", "# Login\n\nThe argument replacedName holds a name.\n", false),
+        // Round 3: a map, a list of maps and a comment.
+        ("a map", "---\nsuperseded_by:\n  id: ADR-2\n---\n# Login\n", false),
+        ("a list of maps", "---\nsuperseded_by:\n  - adr: 2\n    title: Passkeys\n---\n# Login\n", false),
+        ("a flow map", "---\nreplaced_by: {number: 2}\n---\n# Login\n", false),
+        ("a map with a path", "---\nsuperseded-by:\n  path: passkeys.md\n---\n# Login\n", false),
+        ("a map in a joined name", "---\nsupersededBy:\n  id: 2\n---\n# Login\n", false),
+        ("a map with a date", "---\nreplaced:\n  date: 2024-01-01\n---\n# Login\n", false),
+        ("a map with by", "---\nsuperseded:\n  by: 2\n---\n# Login\n", false),
+        ("a comment after a value", "---\nstatus: accepted # superseded by ADR 2\n---\n# Login\n", false),
+        ("a comment line", "---\n# Replaced by passkeys.md\nstatus: accepted\n---\n# Login\n", false),
+        ("a list of maps with a state", "---\nhistory:\n  - state: Replaced\n---\n# Login\n", false),
+        ("front matter that does not load", "---\ntitle: \"Login\nstatus: Replaced\n---\n# Login\n", false),
+        ("front matter that does not end", "---\ntitle: Login\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\nstatus: Replaced\n", false),
+        // The other two words, and a word that counts at the cost of a claim.
+        ("obsoleted", "# Login\n\nOBSOLETED in May.\n", false),
+        ("a replacement", "# Login\n\nIts Replacement is a key.\n", false),
+        ("a blank field", "---\nsuperseded_by:\n---\n# Login\n", false),
+        ("an active sentence", "# Login\n\nIt replaced a form.\n", false),
+        // Where the reading stops.
+        ("the last line of long front matter", &long, false),
+        ("line 40", &last, false),
+        ("line 40 after long front matter", &after, false),
+        ("line 41", &past, true),
+        ("line 41 after blank lines", &blank, true),
+    ];
+    for (label, text, reported) in rows {
+        let repo = Repo::new(
+            "old-silent",
+            &[
+                ("docs/login.md", text),
+                ("docs/form.md", "# Form\n\nReplaced.\n"),
+                ("docs/passkeys.md", "# P\n\nSupersedes [L](login.md).\n"),
+            ],
+        );
+        let ran = repo.unchanged(&[]);
+        let expected: &[&str] = if *reported { &[NEW_SAYS] } else { &[] };
+        assert_eq!(replacements(&ran.out), expected, "{label}: {}", ran.out);
+    }
+}
+
+/// A pair is of records only when both files are, and the other pairs print
+/// under a line of their own.
+#[test]
+fn a_record_and_another_file_are_not_a_pair_of_records() {
+    let repo = Repo::new(
+        "mixed",
+        &[
+            ("adr/0001-queue.md", "# Queue\n"),
+            (
+                "adr/0002-stream.md",
+                "# Stream\n\nReplaces [the page](../page.md)\n",
+            ),
+            (
+                "design.md",
+                "# Design\n\nReplaces [the ADR](adr/0001-queue.md)\n",
+            ),
+            ("page.md", "# Page\n"),
+        ],
+    );
+    let ran = repo.unchanged(&[]);
+    assert!(
+        ran.out.contains(
+            "\n2 files look like decision records.\n\
+             Other replacements that only one of the two files records:\n  \
+             design.md says it replaces adr/0001-queue.md, which does not say it was replaced.\n  \
+             adr/0002-stream.md says it replaces page.md, which does not say it was replaced.\n"
+        ),
+        "{}",
+        ran.out
+    );
+}
+
+/// A file name whose first characters take more than one byte each stopped the
+/// command with a panic before it printed anything.
+#[test]
+fn a_file_name_that_is_not_ascii_is_read_like_any_other() {
+    let repo = Repo::new(
+        "not-ascii",
+        &[
+            ("docs/æøå.md", "# Å\n"),
+            ("docs/adr/åøæ.md", "# Æ\n\nReplaces [Å](../æøå.md)\n"),
+        ],
+    );
+    let ran = repo.unchanged(&[]);
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+    assert_eq!(
+        replacements(&ran.out),
+        ["docs/adr/åøæ.md says it replaces docs/æøå.md, which does not say it was replaced."]
     );
 }

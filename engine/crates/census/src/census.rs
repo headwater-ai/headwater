@@ -166,7 +166,7 @@ use headwater_paint::visible;
 
 /// The extensions of a page that `headwater survey` reads as Markdown and the
 /// census does not: survey's own list (`MARKDOWN` in
-/// `engine/crates/cli/src/survey.rs:52` and `survey/links.rs:140`) less `.md`.
+/// `engine/crates/cli/src/survey.rs:55` and `survey/links.rs:140`) less `.md`.
 /// The census cannot depend on the `cli` crate, so the list is stated again
 /// here, in lower case, as both of those are and as step 3 of the census tests
 /// `.md` (#2446).
