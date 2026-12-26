@@ -88,7 +88,7 @@ The crate reads no file. The verb gives `route_paths` a function that answers `E
 
 ### Explain
 
-`explain.rs` builds an `Explanation`. Its members hold the list that [the taxonomy model](../spec/taxonomy-model.md) gives for `headwater explain`: the derivation, the purpose, the required facets and sections, and the permitted relations. They also hold the summary, the warrant and the edges that the document already has. `Permitted` is one relation that the kind may declare, with the kinds that it may reach.
+`explain.rs` builds an `Explanation`. Its members hold the list that [the taxonomy model](../spec/taxonomy-model.md) gives for `headwater explain`: the derivation, the purpose, the required facets and sections, and the permitted relations. They also hold the summary, the warrant, the state and the edges that the document already has. `Permitted` is one relation that the kind may declare, with the kinds that it may reach.
 
 The derivation is the one that the census recorded, and `explain` does not resolve the kind again. A second resolution could give a different answer from the one that the run used. An untyped document also has an explanation, in the same shape, with no kind and so no requirements. A reader needs that case explained more than any other.
 
