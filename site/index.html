@@ -423,9 +423,9 @@
     <div class="herogrid" style="align-items: start;">
       <div>
         <p class="eyebrow">Open-source checks for documentation</p>
-        <h1 class="problem">A decision was replaced. The old document still reads as current. <em>Nobody was told.</em></h1>
-        <p class="lede" style="margin-bottom: 1.2rem;">Your AI agents and your new hires believe whatever the documents say. Nothing tells them, or you, when a decision was replaced, a link died, or two records disagree about which one is in force.</p>
-        <p class="lede" style="margin-bottom: 1.2rem;"><b>Headwater is a command-line check for the Markdown documents in a git repository.</b> Its first command needs no setup and reads your documents as they are today. Run on every commit, Headwater fails the commit that breaks a document and names the repair. <em>It uses no language model.</em></p>
+        <h1 class="problem">The page was renamed. The link still points at the old one. <em>Nobody was told.</em></h1>
+        <p class="lede" style="margin-bottom: 1.2rem;">Somebody follows a link in your documents, and the file is gone, or the heading is gone. Somebody opens a decision record, and nothing in it says which older record it replaced. That reader is a new hire or an AI agent, and they carry on with what they have. Nothing tells them, or you.</p>
+        <p class="lede" style="margin-bottom: 1.2rem;"><b>Headwater is a command-line check for the Markdown documents in a git repository.</b> Its first command, <span class="mono">headwater survey</span>, needs no setup and writes nothing. In one run it reports each link to a file that is gone, each link to a heading that is gone, and each decision record that says it was replaced when the replacing record does not mention it. <em>It uses no language model.</em> The check on every commit is a second step, and this page describes it further down.</p>
         <p class="prose" style="max-width: 34rem; margin-bottom: 1.8rem;">If you own the documentation and not the code: on day one you get each broken link and each dead heading link across the whole tree, with no setup. That first command reads links and headings, and it does not judge your prose.</p>
         <div class="doors">
           <a href="/how-it-works/#boundary">What it does not check →</a>
@@ -491,13 +491,13 @@
         <pre class="block wrapped quotes-survey"><span class="dim">$ headwater survey</span>
 <span class="key">1 broken link, 1 dead heading link.</span>
 
-docs/design/delivery-queue.md:18
-  links to ../runbooks/rotate-queue-credentials.md, and no file is there.
+docs/guide/getting-started.md:11
+  links to webhook-secrets.md, and no file is there.
 
-docs/onboarding.md:6
-  links to #retry-policy in docs/design/delivery-queue.md, which has no such heading.
+docs/release-notes.md:5
+  links to #retry-schedule in docs/guide/configure-webhooks.md, which has no such heading.
 
-Read 9 Markdown files and 17 links inside this repository.
+Read 10 Markdown files and 15 links inside this repository.
 
 3 files look like decision records. 1 says another record replaced it.
   <span class="key">docs/decisions/0001-store-attempts-in-postgres.md says it was replaced by 0002-deliver-at-least-once.md, which does not mention it.</span>
@@ -505,13 +505,14 @@ Headwater can check this each time you commit. Each record needs a short header 
 To start: headwater init
 
 <span class="dim">Nothing was written to this repository.</span></pre>
-        <p class="prose" style="margin: 1.2rem 0 0; max-width: none;">A sample is on this page because your repository is yours to look at first. The sample holds two decisions about a delivery queue, a design note and two runbooks.</p>
+        <p class="prose" style="margin: 1.2rem 0 0; max-width: none;">A sample is on this page because your repository is yours to look at first. The sample is the documentation of a delivery queue: a user guide, release notes, a runbook and three decision records.</p>
       </div>
       <div>
         <ul class="notes">
-          <li><b>In plain words</b>Two links in the sample lead nowhere. One decision record says that it was replaced, and the record that replaced it never says so. The command found all three in files that nobody prepared for it.</li>
+          <li><b>In plain words</b>Two links in the sample lead nowhere, one in the user guide and one in the release notes. One decision record says that it was replaced, and the record that replaced it never says so. The command found all three in files that nobody prepared for it.</li>
           <li><b>1 broken link, 1 dead heading link.</b>The first line counts only what is broken. A repository with nothing broken gets the line “No broken links.” That is a true result, and it is what a tidy repository gets.</li>
-          <li><b>docs/design/delivery-queue.md:18</b>The file and the line of each finding. The first is a link to a file that is gone. The second, a dead heading link, is a link to a heading that the target file does not have.</li>
+          <li><b>docs/guide/getting-started.md:11</b>The file and the line of the finding. This is an ordinary product page, a user guide, and not a decision record. It links to a page that was renamed, so no file is there.</li>
+          <li><b>docs/release-notes.md:5</b>A dead heading link. The release notes link to a heading of the user guide, and the guide no longer has a heading with that name.</li>
           <li><b>3 files look like decision records.</b>The command finds decision records by their directory and their numbered file names. Record 0001 says in its own text that 0002 replaced it, and 0002 does not mention 0001. It reports this case only when a record holds the words “superseded by”.</li>
           <li><b>Nothing was written to this repository.</b>The command reads and never writes. If you would rather be sure, run it in a scratch clone.</li>
         </ul>
@@ -582,17 +583,7 @@ docs/decisions/0001-store-attempts-in-postgres.md</span></pre>
         <p>If no file says that 0002 replaces 0001, no check can know. Headwater does not read what the prose claims, so it cannot tell you that a sentence is wrong. It uses no language model, so the same tree gives the same result on every run. <a href="/how-it-works/#boundary">What Headwater does not check →</a></p>
       </div>
     </div>
-    <!-- Every figure in this band is written by tools/refresh-figures.sh from
-         `headwater check --root . --json`. A raw count of findings reads as
-         upkeep, so the count of errors sits beside it and the sentence under
-         the band says what the difference means. The full run is on /proof/. -->
-    <p class="prose" style="margin: 3rem 0 1.2rem; max-width: 46rem;">How much noise is the second step? Headwater checks its own documentation on every commit. This is the run of <span data-figure="run.date"></span>:</p>
-    <div class="statgrid" style="max-width: 46rem; margin-bottom: 1.2rem;">
-      <div><div class="statnum" data-figure="census.seen"></div><div class="statlab">files in the tree</div></div>
-      <div><div class="statnum" data-figure="findings.reported"></div><div class="statlab">findings reported</div></div>
-      <div><div class="statnum" data-figure="findings.errors"></div><div class="statlab">of those <span data-figure="findings.reported"></span> are errors</div></div>
-    </div>
-    <p class="prose" style="margin: 0; max-width: 46rem;">Only an error fails a commit. Every other finding is a warning or advice, such as a sentence that runs long, and it fails nothing. <a href="/proof/">The whole run →</a></p>
+    <p class="prose" style="margin: 3rem 0 0; max-width: 46rem;">Headwater runs this check on its own documentation on every commit. <a href="/proof/">The whole run, with its figures →</a></p>
   </div>
 </section>
 
