@@ -42,7 +42,7 @@ No message gave the address or the digest of a package. So no text in the loop l
 
 ## Decision
 
-**The order is `init`, then `vendor`, then one edit, then `resolve`.** Every verb that gives setup advice prints the steps that are left for the tree, from one function. That function reads four facts off the tree. Is `.headwater/` there? Does the declaration read? Is the package installed? Does the declaration or its overlay state the corpus namespace? On a tree with no `.headwater/`, `check` prints four steps:
+**The order is `init`, then `vendor`, then one edit, then `resolve`.** Every verb that gives setup advice prints the steps that are left for the tree, from one function. That function reads four facts off the tree. Is `.headwater/` there? Does the declaration read? Is the package installed? Does the declaration or its overlay state the corpus namespace, or does nothing wait for one? On a tree with no `.headwater/`, `check` prints four steps:
 
 1. `headwater init`
 2. `headwater taxonomy vendor <the address> --expect <the digest>`
@@ -50,6 +50,8 @@ No message gave the address or the digest of a package. So no text in the loop l
 4. `headwater taxonomy resolve`
 
 Step 3 edited the overlay until 2026-12-22. It edits the declaration now, because a corpus can have no overlay and every bound corpus has a declaration ([#2579](https://github.com/headwater-ai/headwater/issues/2579)). A tree whose overlay states the namespace gets no such step.
+
+Since 2026-12-26, a tree where nothing waits for a corpus namespace gets no such step either ([#2789](https://github.com/headwater-ai/headwater/issues/2789)). There, the package is installed, every identifier scheme has a namespace of its own, and no shelf `path` or `layout` writes `{namespace}` or `{namespace_lower}`. The function reads this from the merged taxonomy and not from the overlay text. A bundle or a new package version can bring a scheme that the overlay does not name. Where one scheme is open, the step stays. It also stays where the package is not installed or its sources do not merge, because the schemes are then not known. A named overlay that does not read as a mapping is the exception. There, no step is printed, and `resolve` names the defect.
 
 A line after the steps is for a reader with no network. It says to get the zip another way, unpack it outside the repository, and give `vendor` the directory.
 

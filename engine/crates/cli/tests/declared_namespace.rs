@@ -769,6 +769,177 @@ fn the_namespace_step_is_printed_until_a_file_that_is_read_states_one() {
     }
 }
 
+/// The vendored `headwater/standard`, published as an artifact: the corpus that
+/// holds it, its directory and the digest that the publish printed.
+fn published(label: &str) -> (Corpus, PathBuf, String) {
+    let publisher = Corpus::new(label, None, None);
+    std::fs::remove_file(publisher.0.join(STANDARD).join("release.yml"))
+        .expect("the release record goes");
+    let artifact = publisher.0.join("out");
+    let report = publisher.passes(&[
+        "taxonomy",
+        "publish",
+        "--out",
+        artifact.to_str().expect("the path is UTF-8"),
+    ]);
+    let digest = report
+        .out
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("digest "))
+        .expect("the publish prints a digest")
+        .to_string();
+    (publisher, artifact, digest)
+}
+
+/// The step that asks for a corpus namespace, as `flat` folds it.
+const STEP: &str = "add the line ` namespace: ACME` below `corpus:`";
+
+/// A declaration that selects two bundles, at `version`, with an overlay.
+fn selecting(version: &str, bundles: &str) -> String {
+    format!(
+        "taxonomy:\n  package: headwater/standard\n  version: {version}\n  \
+         # digest: sha256:<the digest the publisher printed>\n  bundles: [{bundles}]\n  \
+         overlay: {OVERLAY}\ncorpus:\n  root: docs\n"
+    )
+}
+
+/// Every scheme that `taxonomy resolve` refuses for want of a namespace, read
+/// from the refusal, so that a release of the package moves no list here.
+fn open_schemes(corpus: &Corpus) -> Vec<String> {
+    let ran = corpus.run(&["taxonomy", "resolve"]);
+    assert_ne!(ran.code, Some(0), "every scheme is open: {}", ran.flat());
+    let schemes: std::collections::BTreeSet<String> = ran
+        .flat()
+        .split("`identifier_schemes.")
+        .skip(1)
+        .filter_map(|rest| rest.split_once(".namespace: <PREFIX>`"))
+        .map(|(scheme, _)| scheme.to_string())
+        .collect();
+    schemes.into_iter().collect()
+}
+
+/// An overlay that gives each of `schemes` its own namespace.
+fn answering(schemes: &[String]) -> String {
+    let mut out = "add:\n".to_string();
+    for scheme in schemes {
+        out.push_str(&format!("  identifier_schemes.{scheme}.namespace: ACME\n"));
+    }
+    out
+}
+
+/// `vendor` asks for a corpus namespace where something in the merged taxonomy
+/// waits for one, and not where the overlay answers every scheme (#2789).
+///
+/// The defect: the step read the two files for a corpus namespace and no scheme
+/// at all, so a repository that gives each scheme its own prefix was told on
+/// each `vendor` to add one that nothing would read.
+#[test]
+fn vendor_asks_for_a_namespace_only_where_something_waits_for_one() {
+    const BUNDLES: &str = "brd-prd, standards-spec";
+    const LOWER: &str = "override:\n  shelves.decisions.path: \"docs/{namespace_lower}/**\"\n";
+    const LATER: &str = "override:\n  shelves.specifications.path: \"docs/{namespace_lower}/**\"\n";
+    const LAYOUT: &str =
+        "override:\n  shelves.decisions.layout: \"{namespace}-{seq:04d}-{slug}.md\"\n";
+    let (_publisher, artifact, digest) = published("needless-source");
+    let vendored = |label: &str, version: &str, overlay: &str| {
+        let corpus = Corpus::scratch(&format!("needless-{label}"));
+        corpus.write("docs/a.md", "# A page\n\nOne page of prose.\n");
+        corpus.write(DECLARATION, &selecting(version, BUNDLES));
+        corpus.write(OVERLAY, overlay);
+        let ran = corpus.passes(&[
+            "taxonomy",
+            "vendor",
+            artifact.to_str().expect("the path is UTF-8"),
+            "--expect",
+            &digest,
+        ]);
+        (corpus, ran.flat())
+    };
+
+    // Nothing is stated in any form.
+    let (silent, report) = vendored("nothing", "0.0.0", "add: {}\n");
+    assert!(report.contains(STEP), "nothing stated: {report}");
+    let schemes = open_schemes(&silent);
+    assert!(schemes.len() > 1, "the selection has schemes: {schemes:?}");
+    let every = answering(&schemes);
+    let empty = every.replacen("namespace: ACME", "namespace: \"\"", 1);
+
+    for (label, version, overlay, asks) in [
+        ("every", "0.0.0", every.clone(), false),
+        // The package that `vendor` installs is not the declared version, as
+        // on each upgrade, so the version step is there too.
+        ("every-upgrade", "0.0.1", every.clone(), false),
+        ("first-open", "0.0.0", answering(&schemes[1..]), true),
+        (
+            "last-open",
+            "0.0.1",
+            answering(&schemes[..schemes.len() - 1]),
+            true,
+        ),
+        // The namespace of a scheme never fills a shelf.
+        ("shelf-path", "0.0.0", format!("{every}{LOWER}"), true),
+        ("shelf-layout", "0.0.0", format!("{every}{LAYOUT}"), true),
+        // A shelf that a bundle brings, after the first one.
+        ("later-shelf", "0.0.0", format!("{every}{LATER}"), true),
+        // Stated, and refused by the resolve in its own words.
+        ("empty", "0.0.0", empty, false),
+    ] {
+        let (corpus, report) = vendored(label, version, &overlay);
+        assert_eq!(report.contains(STEP), asks, "{label}: {report}");
+        assert_eq!(
+            report.contains("version: 0.0.1"),
+            version == "0.0.1",
+            "{label}: the version step: {report}"
+        );
+        assert!(
+            report.contains("headwater taxonomy resolve"),
+            "{label}: the resolve is left: {report}"
+        );
+        // The advice and the resolve agree about what is missing.
+        let declaration = corpus.read(DECLARATION);
+        let installed = corpus.read(&format!("{STANDARD}/package.yml"));
+        let installed = installed
+            .lines()
+            .find_map(|line| line.strip_prefix("version: "))
+            .expect("the manifest declares a version")
+            .to_string();
+        corpus.write(
+            DECLARATION,
+            &declaration.replace("version: 0.0.1", &format!("version: {installed}")),
+        );
+        let resolved = corpus.run(&["taxonomy", "resolve"]);
+        assert_eq!(
+            resolved.code == Some(0),
+            !asks && label != "empty",
+            "{label}: {}",
+            resolved.flat()
+        );
+    }
+}
+
+/// Where the schemes are not known, the step stays: the package is not
+/// installed, or its sources do not merge under this declaration (#2789).
+#[test]
+fn the_namespace_step_stays_where_the_schemes_are_not_known() {
+    let overlay = "add:\n  identifier_schemes.decision_id.namespace: ACME\n";
+    let corpus = Corpus::new("schemes-unknown", None, Some(overlay));
+    let known = corpus.run(&["check"]);
+    assert!(!known.flat().contains(STEP), "{}", known.flat());
+
+    let declaration = corpus.read(DECLARATION);
+    corpus.write(
+        DECLARATION,
+        &declaration.replace("  overlay:", "  bundles: [no-such-bundle]\n  overlay:"),
+    );
+    let unmerged = corpus.run(&["check"]);
+    assert!(unmerged.flat().contains(STEP), "{}", unmerged.flat());
+
+    corpus.write(DECLARATION, &declaration);
+    std::fs::remove_file(corpus.0.join(STANDARD).join("package.yml")).expect("the manifest goes");
+    let absent = corpus.run(&["check"]);
+    assert!(absent.flat().contains(STEP), "{}", absent.flat());
+}
+
 /// Every file under `at`, by relative path, with its bytes.
 fn files(at: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
     let mut out = std::collections::BTreeMap::new();
@@ -890,22 +1061,7 @@ fn a_top_level_x_key_is_read_by_nothing() {
 /// key that holds the same two lines above the `taxonomy:` block stays as it is.
 #[test]
 fn vendor_edits_the_taxonomy_block_and_no_x_key() {
-    let publisher = Corpus::new("x-vendor-source", None, None);
-    std::fs::remove_file(publisher.0.join(STANDARD).join("release.yml"))
-        .expect("the release record goes");
-    let artifact = publisher.0.join("out");
-    let report = publisher.passes(&[
-        "taxonomy",
-        "publish",
-        "--out",
-        artifact.to_str().expect("the path is UTF-8"),
-    ]);
-    let digest = report
-        .out
-        .lines()
-        .find_map(|line| line.trim().strip_prefix("digest "))
-        .expect("the publish prints a digest")
-        .to_string();
+    let (_publisher, artifact, digest) = published("x-vendor-source");
 
     let corpus = Corpus::scratch("x-vendor");
     corpus.write("docs/a.md", "# A page\n\nOne page of prose.\n");

@@ -6,6 +6,8 @@
 
 - [Headwater changelog](https://headwater.tools/changelog/): Every tagged version of Headwater, newest first. An entry arrives when a tag is cut, and this page promises no interval between one tag and the next.
 - [Headwater compared — LeanCTX, TrustGraph, Vale](https://headwater.tools/compare/): How Headwater differs from LeanCTX, TrustGraph and Vale: authors declare how documents relate, and no language model extracts it. With the arguments against Headwater.
+- [Supersede an ADR and keep both records linked](https://headwater.tools/decision-records/): When one ADR names another as its replacement, check that the other record says so too. One command writes the missing half, and the index is generated.
+- [Validate Markdown front matter in CI and pre-commit](https://headwater.tools/front-matter/): A docs linter for Markdown front matter: required fields per type of document, permitted values, owners, review dates and a JSON Schema export.
 - [Glossary — Headwater](https://headwater.tools/glossary/): Fifteen terms this site uses more than once, defined the way this site uses them. Not the full engine vocabulary — that lives in the specification.
 - [How Headwater works](https://headwater.tools/how-it-works/): You declare the kinds of document you keep, authors link the documents, Headwater checks the result and generates the indexes. The four steps, and what Headwater does not check.
 - [Headwater: check Markdown docs, ADRs and front matter](https://headwater.tools/): Headwater is an open-source docs linter for a git repository. On each commit it checks which Markdown documents are current, their links and front matter.

@@ -54,10 +54,12 @@
 pub mod explain;
 pub mod json;
 pub mod kinds;
+pub mod lifecycle;
 pub mod mcp;
 pub mod route;
 
 pub use explain::{Explanation, Sibling, SiblingEdge, SiblingEdges};
+pub use lifecycle::{Lifecycle, Successor};
 pub use route::{Budget, Coverage, Entry, Evidence, Route, Silence, Suspect};
 
 use headwater_census::census::{Census, Row};
@@ -106,6 +108,8 @@ pub struct Surface<'a> {
     /// neighbour can say a governing end at its initial state governs nothing
     /// yet (#1973).
     state: headwater_check::lifecycle_state::StateFacet,
+    /// What replaced each replaced document, read off the edges once (#2775).
+    replaced: lifecycle::Replaced,
 }
 
 /// One classified document, as a read sees it.
@@ -166,6 +170,9 @@ pub struct Pointer {
     /// [`crate::json`] writes no member for this field, so the contract row in
     /// `docs/interfaces/headwater-mcp.md` does not move.
     pub outside: Option<String>,
+    /// The state of the document and what replaced it, so that no reader takes
+    /// a replaced document for one in force (#2775).
+    pub lifecycle: Lifecycle,
 }
 
 /// What a traversal offers: the far end of one edge, with the cue that stands
@@ -247,7 +254,7 @@ impl<'a> Surface<'a> {
         relations: &'a Declarations,
         config: &'a Config,
     ) -> Self {
-        Surface {
+        let mut surface = Surface {
             census,
             graph,
             shape,
@@ -257,7 +264,10 @@ impl<'a> Surface<'a> {
             scent: shape.facet_in_role(SCENT).map(|facet| facet.name.clone()),
             name: shape.facet_in_role(NAME).map(|facet| facet.name.clone()),
             state: headwater_check::lifecycle_state::StateFacet::of(shape),
-        }
+            replaced: lifecycle::Replaced::new(),
+        };
+        surface.replaced = lifecycle::replaced(&surface);
+        surface
     }
 
     /// The front-matter keys the graph phase read by name.
@@ -373,7 +383,7 @@ impl<'a> Surface<'a> {
     pub fn resolve_identifier(&self, id: &str) -> Resolved {
         match self.graph.index.node(id) {
             Some(node) => match self.find(&node.path) {
-                Some(document) => Resolved::Document(self.pointer(&document)),
+                Some(document) => Resolved::Document(Box::new(self.pointer(&document))),
                 // A node of the index whose row carries no kind cannot happen:
                 // the index types its nodes from the same census. Reported
                 // rather than unwrapped, because a panic in a read an agent
@@ -581,7 +591,6 @@ impl<'a> Surface<'a> {
     /// and `lifecycle.state.set_after_initial` read it, so `explain` and the
     /// check agree on which edges have landed.
     fn pending_of(&self, edge: &Edge) -> Option<String> {
-        use headwater_check::lifecycle_state::{Standing, Stood};
         let named = self.relations.named(&edge.declared)?;
         named.relation.sets_target_state.as_ref()?;
         let governing = match self.governs_of(edge) {
@@ -592,12 +601,7 @@ impl<'a> Surface<'a> {
             },
             Governs::Neither => return None,
         };
-        match self.state.stood(governing.facets) {
-            Stood::At(state) if self.state.standing(state) == Standing::Initial => {
-                Some(state.to_string())
-            }
-            _ => None,
-        }
+        lifecycle::initial(&self.state, &governing).map(str::to_string)
     }
 
     fn governs_of(&self, edge: &Edge) -> Governs {
@@ -609,6 +613,20 @@ impl<'a> Surface<'a> {
             (Governs::Source, Direction::Inverse) => Governs::Target,
             (Governs::Target, Direction::Inverse) => Governs::Source,
             (Governs::Neither, _) => Governs::Neither,
+        }
+    }
+
+    /// The state of a document and what replaced it.
+    pub fn lifecycle(&self, document: &Document<'a>) -> Lifecycle {
+        let stands = lifecycle::stands(&self.state, document);
+        Lifecycle {
+            state: stands.map(|(state, _)| state.to_string()),
+            standing: stands.map(|(_, standing)| standing),
+            replaced_by: self
+                .replaced
+                .get(document.path)
+                .cloned()
+                .unwrap_or_default(),
         }
     }
 
@@ -630,6 +648,7 @@ impl<'a> Surface<'a> {
             outside: self
                 .warrant(document)
                 .filter(|warrant| !headwater_doc::is_warrant(warrant)),
+            lifecycle: self.lifecycle(document),
         }
     }
 
@@ -678,7 +697,7 @@ impl<'a> Surface<'a> {
 /// What an identifier resolved to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Resolved {
-    Document(Pointer),
+    Document(Box<Pointer>),
     /// No typed document carries the identifier, and an untyped one declares
     /// it verbatim: the path of that document. Never a fuzzy match — see
     /// [`Surface::resolve_identifier`].
@@ -818,6 +837,10 @@ impl Pointer {
             )),
             (None, true) => line.push_str(" [asserted: nobody accepted this document]"),
             (None, false) => {}
+        }
+        // No mark means that the document is live (#2775).
+        if let Some(said) = self.lifecycle.said() {
+            line.push_str(&format!(" [{said}]"));
         }
         line
     }

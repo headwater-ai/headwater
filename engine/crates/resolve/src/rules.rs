@@ -3089,7 +3089,7 @@ fn mutable_positions(view: &View) -> Vec<(String, String)> {
 
 /// Every `{name}` in a pattern, with any format specifier dropped, because
 /// `{sequence:02d}` reads the facet `sequence`.
-fn placeholders(text: &str) -> BTreeSet<String> {
+pub(crate) fn placeholders(text: &str) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     let mut rest = text;
     while let Some(open) = rest.find('{') {

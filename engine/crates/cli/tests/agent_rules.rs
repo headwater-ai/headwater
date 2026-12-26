@@ -1327,6 +1327,593 @@ fn a_rule_file_for_an_unaccepted_source_says_that_nobody_accepted_it() {
     );
 }
 
+/// The standard that replaces the API design standard, and its path.
+const SUCCESSOR: &str = "docs/standards/api-contract.md";
+
+/// The summary of the API design standard, which states the replaced ruling.
+const OLD_SUMMARY: &str =
+    "The rules every Beacon component that exposes an HTTP interface answers to.";
+
+/// The three forms of a rule file, each with the path the API design standard
+/// owns in it. The two name forms copy the section `Requirements`.
+const THREE_FORMS: &str = "    - kind: agent_rules\n      for: [standards]\n      output: \".github/instructions/{name}.instructions.md\"\n      budget: {per_file: 4096, aggregate: 65536}\n      copy_section: Requirements\n    - kind: agent_rules\n      for: [standards]\n      output: \".claude/rules/{name}.md\"\n      budget: {per_file: 4096, aggregate: 65536}\n      copy_section: Requirements\n    - kind: agent_rules\n      for: [standards]\n      output: \"{dir}/AGENTS.md\"\n      budget: {per_file: 4096, aggregate: 65536}\n";
+
+/// Writes a second standard at [`SUCCESSOR`] that governs `src/api/**` too,
+/// at `status`, with `relations` under its `relations` block. Its body holds
+/// no text of the API design standard's `Requirements`.
+fn succeed(consumer: &Path, status: &str, relations: &str) {
+    write(
+        &consumer.join(SUCCESSOR),
+        &format!(
+            "---\nid: SCR-STD-api-contract\nstatus: {status}\nstatus_since: 2026-03-01\nlast_verified: 2026-08-20\nsummary: The contract that every Beacon HTTP interface keeps.\nprovenance:\n  warrant: accepted\n  agency: human\n  accepted_by: fixture-acceptor\n  evidence_basis: unevidenced\nrelations:\n  governs:\n    - src/api/**\n{relations}---\n\n# API contract standard\n\n## Scope\n\nEvery HTTP interface.\n\n## Requirements\n\n### 1. The schema is published\n\nA caller reads it.\n\n## Conformance\n\nA test holds it.\n"
+        ),
+    );
+}
+
+/// What the `read` moment of the hook verb prints for a read of `path`.
+fn hook_read(consumer: &Path, path: &str) -> String {
+    hooked(consumer, "read", "Read", path)
+}
+
+/// What one moment of the hook verb prints for a call of `tool` on `path`.
+fn hooked(consumer: &Path, moment: &str, tool: &str, path: &str) -> String {
+    use crate::common::hooked::{path_with_the_binary, run_command, text};
+    let payload = format!(
+        "{{\"hook_event_name\":\"PreToolUse\",\"session_id\":\"s\",\"tool_name\":\"{tool}\",\"tool_input\":{{\"file_path\":\"{path}\"}}}}"
+    );
+    let output = run_command(
+        consumer,
+        &format!("headwater hook {moment}"),
+        &payload,
+        &path_with_the_binary(),
+        &[],
+        &[("HEADWATER_HOOK_ROOT", &consumer.display().to_string())],
+    );
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    text(&output.stdout)
+}
+
+/// The line of `out` that opens with `path`, without its indent.
+fn line_of<'a>(out: &'a str, path: &str) -> &'a str {
+    out.split("\\n")
+        .flat_map(str::lines)
+        .map(str::trim)
+        .find(|line| line.starts_with(path))
+        .unwrap_or_else(|| panic!("a line opens with {path}\n{out}"))
+}
+
+/// The decisive case of #2775: a second standard replaces the API design
+/// standard, and both govern `src/api/**`. When the supersession lands, every
+/// surface that an agent reads says so.
+///
+/// `hook read` is the surface that a change to `Pointer::render` alone leaves
+/// unmarked, because the hook composes its line from the JSON members.
+#[test]
+fn a_supersession_that_lands_marks_the_old_document_on_every_surface_an_agent_reads() {
+    let root = Root::scratch("superseded");
+    let consumer = beacon_declaring(&root, THREE_FORMS);
+    succeed(&consumer, "current", "");
+    let before = run(&consumer, &["generate"]);
+    assert_eq!(before.code, Some(0), "{before:?}");
+    let forms = [RULE, CLAUDE_RULE, API_AGENTS];
+    for form in forms {
+        let text = read(&consumer.join(form));
+        assert!(text.contains(OLD_SUMMARY), "{form}\n{text}");
+    }
+
+    succeed(
+        &consumer,
+        "current",
+        "  supersedes:\n    - SCR-STD-api-design\n",
+    );
+    let fixed = run(&consumer, &["check", "--fix"]);
+    let old = read(&consumer.join("docs/standards/api-design.md"));
+    assert!(
+        old.contains("\nstatus: superseded\n") && old.contains("superseded_by"),
+        "`check --fix` lands the supersession on the old document\n{old}\n{fixed:?}"
+    );
+    let stale = run(&consumer, &["generate", "--check"]);
+    assert_eq!(stale.code, Some(1), "{stale:?}");
+    for form in forms {
+        assert!(
+            verdict_of(&stale.out, form)
+                .first()
+                .is_some_and(|verdict| !verdict.contains("unchanged")),
+            "`{form}` is stale once the supersession lands\n{stale:?}"
+        );
+    }
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    assert!(
+        !generated.out.contains("has no section headed"),
+        "a retired source is owed no section\n{generated:?}"
+    );
+    for form in forms {
+        let text = read(&consumer.join(form));
+        for held in ["`superseded`", SUCCESSOR, "docs/standards/api-design.md"] {
+            assert!(text.contains(held), "`{form}` holds `{held}`\n{text}");
+        }
+        assert!(!text.contains(OLD_SUMMARY), "{form}\n{text}");
+        assert!(
+            !text.contains("Every error response carries a stable code"),
+            "`{form}` copies no section of a retired source\n{text}"
+        );
+    }
+    let rule = read(&consumer.join(RULE));
+    assert!(
+        rule.ends_with("Read the replacement before you edit these files.\n"),
+        "the last line sends the agent to the replacement\n{rule}"
+    );
+    assert!(
+        rule.contains("](../../docs/standards/api-contract.md)"),
+        "the replacement is a link that resolves from the rule file\n{rule}"
+    );
+    // The rule of the live document keeps the section and the plain last line.
+    let live = read(&consumer.join(".github/instructions/api-contract.instructions.md"));
+    assert!(live.contains("The schema is published"), "{live}");
+    assert!(
+        live.ends_with("\n\nRead that document before you edit these files.\n"),
+        "{live}"
+    );
+
+    let mark = format!("[superseded: replaced by SCR-STD-api-contract, {SUCCESSOR}]");
+    for (moment, tool) in [("read", "Read"), ("write", "Edit")] {
+        let out = hooked(&consumer, moment, tool, "src/api/x.rs");
+        assert!(
+            line_of(&out, "docs/standards/api-design.md").ends_with(&mark),
+            "`hook {moment}` marks the old document\n{out}"
+        );
+        assert!(
+            !line_of(&out, SUCCESSOR).contains('['),
+            "the live document carries no mark\n{out}"
+        );
+        assert!(
+            !out.contains(" () "),
+            "a document with no name prints no empty brackets\n{out}"
+        );
+    }
+    for arguments in [
+        vec!["route", "--path", "src/api/x.rs"],
+        vec!["explain", "src/api/x.rs"],
+    ] {
+        let ran = run(&consumer, &arguments);
+        assert_eq!(ran.code, Some(0), "{ran:?}");
+        assert!(
+            ran.out
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+                .contains(&mark),
+            "{arguments:?} marks the old document\n{}",
+            ran.out
+        );
+    }
+
+    let own = hook_read(&consumer, "docs/standards/api-design.md");
+    assert!(own.contains(&mark), "{own}");
+    let successor = hook_read(&consumer, SUCCESSOR);
+    assert_eq!(successor, "", "a live document prints nothing");
+}
+
+/// Moves the API design standard to `status` by hand.
+fn restate(consumer: &Path, status: &str) {
+    let path = consumer.join("docs/standards/api-design.md");
+    let text = read(&path);
+    assert!(text.contains("\nstatus: current\n"), "{text}");
+    write(
+        &path,
+        &text.replacen("\nstatus: current\n", &format!("\nstatus: {status}\n"), 1),
+    );
+}
+
+/// The body of a rule file: what follows its front matter.
+fn body(text: &str) -> &str {
+    let after = front_matter(text).len() + "---\n".len() + "\n---\n\n".len();
+    &text[after..]
+}
+
+/// The body of a rule file for each state of its source that is not a landed
+/// supersession, in each of the three forms (#2775). A retired source keeps
+/// its file, so that no governed path loses its rule in silence, and a draft
+/// keeps its summary and its section.
+#[test]
+fn a_rule_file_says_that_nothing_replaced_a_retired_source_and_that_a_draft_is_not_live() {
+    let root = Root::scratch("retired");
+    let consumer = beacon_declaring(&root, THREE_FORMS);
+    restate(&consumer, "deprecated");
+    // The source lacks the section that two forms copy. A retired source is
+    // owed none, and the draft below is.
+    let standard = consumer.join("docs/standards/api-design.md");
+    let heading = "\n## Requirements\n";
+    let text = read(&standard);
+    assert!(text.contains(heading), "{text}");
+    write(&standard, &text.replacen(heading, "\n## Rules\n", 1));
+    let lacks_it = |out: &str| {
+        out.split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .contains("has no section headed `Requirements`")
+    };
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    assert!(!lacks_it(&generated.out), "{generated:?}");
+    for form in [RULE, CLAUDE_RULE] {
+        assert_eq!(
+            body(&read(&consumer.join(form))),
+            "[SCR-STD-api-design](../../docs/standards/api-design.md) (`docs/standards/api-design.md`) no longer governs these files. Its state is `deprecated`, and nothing replaced it.\n\nDo not take a rule for these files from that document.\n",
+            "{form}"
+        );
+    }
+    let entry = "- [SCR-STD-api-design](../../docs/standards/api-design.md) (`docs/standards/api-design.md`)";
+    let agents = read(&consumer.join(API_AGENTS));
+    assert!(
+        agents.ends_with(&format!("{entry} no longer governs `src/api/**`. Its state is `deprecated`, and nothing replaced it. Do not take a rule from that document.\n")),
+        "{agents}"
+    );
+
+    write(
+        &standard,
+        &read(&standard).replacen("\nstatus: deprecated\n", "\nstatus: draft\n", 1),
+    );
+    let generated = run(&consumer, &["generate"]);
+    assert!(lacks_it(&generated.out), "{generated:?}");
+    write(
+        &standard,
+        &read(&standard).replacen("\n## Rules\n", heading, 1),
+    );
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    let unlive = format!("{OLD_SUMMARY} Its state is `draft`, which is not a live state.");
+    for form in [RULE, CLAUDE_RULE] {
+        let text = read(&consumer.join(form));
+        assert!(
+            text.contains(&format!(
+                " governs these files. {unlive}\n\n## Requirements\n"
+            )),
+            "a draft keeps its summary and its section\n{text}"
+        );
+        assert!(
+            text.ends_with("\n\nRead that document before you edit these files.\n"),
+            "{text}"
+        );
+    }
+    let agents = read(&consumer.join(API_AGENTS));
+    assert!(
+        agents.ends_with(&format!("{entry} governs `src/api/**`. {unlive}\n")),
+        "{agents}"
+    );
+}
+
+/// The successor has landed and `check --fix` has not run, so the old document
+/// still states `current`. Its rule file redirects all the same, names no
+/// state, and says that nobody accepted the replacement where that is so. The
+/// replacement governs nothing here, so the old file is the one rule that
+/// `src/api/` has (#2775).
+#[test]
+fn a_rule_file_redirects_once_the_edge_lands_and_warns_of_an_unaccepted_replacement() {
+    let root = Root::scratch("one-sided");
+    let consumer = beacon_declaring(&root, THREE_FORMS);
+    succeed(
+        &consumer,
+        "current",
+        "  supersedes:\n    - SCR-STD-api-design\n",
+    );
+    let successor = consumer.join(SUCCESSOR);
+    write(
+        &successor,
+        &read(&successor)
+            .replacen("  governs:\n    - src/api/**\n", "", 1)
+            .replacen("  warrant: accepted\n", "  warrant: asserted\n", 1)
+            .replacen("  accepted_by: fixture-acceptor\n", "", 1),
+    );
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    let redirect = "[SCR-STD-api-contract](../../docs/standards/api-contract.md) (`docs/standards/api-contract.md`, which no person has accepted) replaced it.";
+    for form in [RULE, CLAUDE_RULE] {
+        assert_eq!(
+            body(&read(&consumer.join(form))),
+            format!("[SCR-STD-api-design](../../docs/standards/api-design.md) (`docs/standards/api-design.md`) no longer governs these files. {redirect}\n\nRead the replacement before you edit these files.\n"),
+            "{form}"
+        );
+    }
+    let agents = read(&consumer.join(API_AGENTS));
+    assert!(
+        agents.ends_with(&format!(
+            " no longer governs `src/api/**`. {redirect} Read the replacement in its place.\n"
+        )),
+        "{agents}"
+    );
+
+    // Two documents that divide one old rule are each named.
+    let second = consumer.join("docs/standards/api-errors.md");
+    write(
+        &second,
+        &read(&successor).replace("SCR-STD-api-contract", "SCR-STD-api-errors"),
+    );
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    let both = "[SCR-STD-api-contract](../../docs/standards/api-contract.md) (`docs/standards/api-contract.md`, which no person has accepted) and [SCR-STD-api-errors](../../docs/standards/api-errors.md) (`docs/standards/api-errors.md`, which no person has accepted) replaced it.";
+    let text = read(&consumer.join(RULE));
+    assert!(
+        text.ends_with(&format!(
+            " {both}\n\nRead the replacements before you edit these files.\n"
+        )),
+        "{text}"
+    );
+    let agents = read(&consumer.join(API_AGENTS));
+    assert!(
+        agents.ends_with(&format!(" {both} Read the replacements in its place.\n")),
+        "{agents}"
+    );
+    write(
+        &second,
+        &read(&second).replacen(
+            "relations:\n",
+            "relations:\n  governs:\n    - docs/standards/api-design.md\n",
+            1,
+        ),
+    );
+    // The read hook names both too, and the document that governs the one read
+    // comes after what the hook says of the document itself.
+    let own = hook_read(&consumer, "docs/standards/api-design.md");
+    let mark = "docs/standards/api-design.md [current: replaced by SCR-STD-api-contract, docs/standards/api-contract.md; SCR-STD-api-errors, docs/standards/api-errors.md]";
+    let governed = "declares that it governs `docs/standards/api-design.md`";
+    let at = |held: &str| {
+        own.find(held)
+            .unwrap_or_else(|| panic!("`{held}` in {own}"))
+    };
+    assert!(at(mark) < at(governed), "{own}");
+    std::fs::remove_file(&second).expect("the second successor goes");
+
+    // A draft successor replaces nothing, so the old rule stands whole.
+    write(
+        &successor,
+        &read(&successor).replacen("\nstatus: current\n", "\nstatus: draft\n", 1),
+    );
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    let text = read(&consumer.join(RULE));
+    assert!(
+        text.contains(&format!(
+            " governs these files. {OLD_SUMMARY}\n\n## Requirements\n"
+        )),
+        "{text}"
+    );
+}
+
+/// A replacement can go out of force too, and then no document is left to
+/// read in the place of the old one. The rule file names the replacement with
+/// its state and sends the agent to neither (#2775). The replacement governs
+/// nothing here, so no other rule file would say that it is out of force.
+#[test]
+fn a_rule_file_never_sends_an_agent_to_a_replacement_that_is_not_in_force() {
+    let root = Root::scratch("dead-end");
+    let consumer = beacon_declaring(&root, THREE_FORMS);
+    succeed(
+        &consumer,
+        "current",
+        "  supersedes:\n    - SCR-STD-api-design\n",
+    );
+    let fixed = run(&consumer, &["check", "--fix"]);
+    let successor = consumer.join(SUCCESSOR);
+    let text = read(&successor).replacen("  governs:\n    - src/api/**\n", "", 1);
+    assert!(text.contains("\nstatus: current\n"), "{text}\n{fixed:?}");
+    let last = consumer.join("docs/standards/api-errors.md");
+    // The direct successor is deprecated, then it is replaced by a third
+    // document that is deprecated. Last, that edge has landed alone, so the
+    // direct successor still states a live state.
+    let third = text
+        .replace("SCR-STD-api-contract", "SCR-STD-api-errors")
+        .replace("SCR-STD-api-design", "SCR-STD-api-contract")
+        .replacen("\nstatus: current\n", "\nstatus: deprecated\n", 1);
+    for (state, chained, note) in [
+        ("deprecated", false, "whose state is `deprecated`"),
+        ("superseded", true, "whose state is `superseded`"),
+        ("current", true, "which another document replaced"),
+    ] {
+        write(
+            &successor,
+            &text.replacen("\nstatus: current\n", &format!("\nstatus: {state}\n"), 1),
+        );
+        if chained {
+            write(&last, &third);
+        }
+        let generated = run(&consumer, &["generate"]);
+        assert_eq!(generated.code, Some(0), "{generated:?}");
+        let said = format!("Its state is `superseded`, and [SCR-STD-api-contract](../../{SUCCESSOR}) (`{SUCCESSOR}`, {note}) replaced it.");
+        for form in [RULE, CLAUDE_RULE] {
+            let rule = read(&consumer.join(form));
+            assert!(
+                rule.ends_with(&format!(" {said}\n\nNone of these documents is in force. Do not take a rule for these files from them.\n")),
+                "{state}\n{rule}"
+            );
+        }
+        let agents = read(&consumer.join(API_AGENTS));
+        assert!(
+            agents.ends_with(&format!(
+                " {said} None of these documents is in force. Do not take a rule from them.\n"
+            )),
+            "{state}\n{agents}"
+        );
+        // The hook composes its words from the JSON, and `route` in the engine.
+        let mark =
+            format!("[superseded: replaced by SCR-STD-api-contract, {SUCCESSOR}, not in force]");
+        let out = hooked(&consumer, "read", "Read", "src/api/x.rs");
+        assert!(out.contains(&mark), "{state}\n{out}");
+        let routed = run(&consumer, &["route", "--path", "src/api/x.rs"]);
+        let words: Vec<&str> = routed.out.split_whitespace().collect();
+        assert!(words.join(" ").contains(&mark), "{state}\n{routed:?}");
+    }
+
+    // Nobody accepted the replacement either, and the rule file says both.
+    std::fs::remove_file(&last).expect("the third document goes");
+    write(
+        &successor,
+        &text
+            .replacen("\nstatus: current\n", "\nstatus: deprecated\n", 1)
+            .replacen("  warrant: accepted\n", "  warrant: asserted\n", 1)
+            .replacen("  accepted_by: fixture-acceptor\n", "", 1),
+    );
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    for form in [RULE, CLAUDE_RULE, API_AGENTS] {
+        let rule = read(&consumer.join(form));
+        assert!(
+            rule.contains(&format!("(`{SUCCESSOR}`, whose state is `deprecated`, which no person has accepted) replaced it.")),
+            "{form}\n{rule}"
+        );
+    }
+}
+
+/// The answer of one MCP tool, as the line the server writes.
+fn served(consumer: &Path, tool: &str, arguments: &str) -> String {
+    use std::io::Write;
+    use std::process::Stdio;
+    let input = format!(
+        "{{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{{}}}}\n{{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{{\"name\":\"{tool}\",\"arguments\":{arguments}}}}}\n"
+    );
+    let mut child = Command::new(env!("CARGO_BIN_EXE_headwater"))
+        .args(["mcp", "--now", "2026-12-26", "--root"])
+        .arg(consumer)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("the binary runs");
+    child
+        .stdin
+        .take()
+        .expect("a stdin")
+        .write_all(input.as_bytes())
+        .expect("the requests write");
+    let output = child.wait_with_output().expect("the server ends");
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .find(|line| line.contains("\"id\":2,"))
+        .expect("the server answers the call")
+        .to_string()
+}
+
+/// The query of #2775. The one document that answers it is the replaced
+/// record, so leaving it out would leave no answer. `route` ranks it 1 of 1,
+/// marks it and names the record in force, in text, in JSON and over MCP. So
+/// do `explain` on the governed file and MCP `governing_docs_for_path`.
+#[test]
+fn a_why_query_that_only_a_replaced_record_answers_offers_it_marked_with_its_replacement() {
+    let root = Root::scratch("why");
+    let consumer = beacon(&root);
+    let record = |file: &str, id: &str, status: &str, summary: &str, relations: &str| {
+        write(
+            &consumer.join("docs/decisions").join(file),
+            &format!(
+                "---\nid: {id}\ntitle: {id}\nstatus: {status}\nstatus_since: 2026-03-01\nlast_verified: 2026-08-20\nsummary: {summary}\nprovenance:\n  warrant: accepted\n  agency: human\n  accepted_by: fixture-acceptor\n  evidence_basis: unevidenced\nrelations:\n{relations}---\n\n# {id}\n\n## Context\n\nA fixture.\n\n## Decision\n\nA fixture.\n\n## Consequences\n\nA fixture.\n"
+            ),
+        );
+    };
+    let old = "docs/decisions/0001-postgres.md";
+    let new = "docs/decisions/0002-object-storage.md";
+    record(
+        "0001-postgres.md",
+        "SCR-DR-0001",
+        "superseded",
+        "Why we keep invoices in Postgres.",
+        "  superseded_by:\n    - SCR-DR-0002\n  governs:\n    - src/api/**\n",
+    );
+    record(
+        "0002-object-storage.md",
+        "SCR-DR-0002",
+        "current",
+        "Blobs go to object storage.",
+        "  supersedes:\n    - SCR-DR-0001\n  governs:\n    - src/api/**\n",
+    );
+    let mark = format!("[superseded: replaced by SCR-DR-0002, {new}]");
+    let line = format!("{old} (SCR-DR-0001) — Why we keep invoices in Postgres. {mark}");
+    let squeezed = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let members = format!(
+        "\"state\":\"superseded\",\"live\":false,\"replaced_by\":[{{\"path\":\"{new}\",\"id\":\"SCR-DR-0002\",\"live\":true}}]"
+    );
+    let compact = |text: &str| {
+        text.lines()
+            .map(str::trim)
+            .collect::<String>()
+            .replace("\": ", "\":")
+    };
+
+    let task = "why do we keep invoices in Postgres";
+    let text = run(&consumer, &["route", task]);
+    assert!(squeezed(&text.out).contains(&line), "{}", text.out);
+    assert!(text.out.contains("rank 1 of 1"), "{}", text.out);
+    let json = run(&consumer, &["route", task, "--json"]);
+    assert!(compact(&json.out).contains(&members), "{}", json.out);
+    let tool = served(&consumer, "route", &format!("{{\"task\":\"{task}\"}}"));
+    assert!(tool.contains(&line), "{tool}");
+    assert!(tool.contains(&members), "{tool}");
+
+    let explained = run(&consumer, &["explain", "src/api/x.rs"]);
+    assert!(
+        squeezed(&explained.out).contains(&line),
+        "{}",
+        explained.out
+    );
+    let explained = run(&consumer, &["explain", "src/api/x.rs", "--json"]);
+    let tool = served(
+        &consumer,
+        "governing_docs_for_path",
+        "{\"path\":\"src/api/x.rs\"}",
+    );
+    let structured = tool
+        .split_once("\"structuredContent\":")
+        .and_then(|(_, rest)| rest.split_once(",\"_meta\":"))
+        .map(|(object, _)| object)
+        .expect("the answer carries structuredContent");
+    assert!(structured.contains(&members), "{structured}");
+    assert!(
+        structured.contains("\"state\":\"current\",\"live\":true,\"replaced_by\":[]"),
+        "a live document says so\n{structured}"
+    );
+    assert_eq!(
+        compact(&explained.out),
+        structured,
+        "one value, two surfaces"
+    );
+    let resolved = served(&consumer, "resolve_identifier", "{\"id\":\"SCR-DR-0001\"}");
+    assert!(resolved.contains(&line), "{resolved}");
+
+    // The hook writes the line that the engine writes, from the members.
+    let hook = hook_read(&consumer, "src/api/x.rs");
+    assert!(hook.contains(&line), "{hook}");
+    // A draft and a retired record that nothing replaced, by the same words.
+    for (status, words) in [
+        ("draft", "[draft: not live, and nothing replaced it]"),
+        (
+            "deprecated",
+            "[deprecated: not live, and nothing replaced it]",
+        ),
+    ] {
+        record(
+            "0001-postgres.md",
+            "SCR-DR-0001",
+            status,
+            "Why we keep invoices in Postgres.",
+            "  governs:\n    - src/api/**\n",
+        );
+        record(
+            "0002-object-storage.md",
+            "SCR-DR-0002",
+            "current",
+            "Blobs go to object storage.",
+            "  governs:\n    - src/api/**\n",
+        );
+        for out in [
+            hook_read(&consumer, "src/api/x.rs"),
+            hook_read(&consumer, old),
+            squeezed(&run(&consumer, &["explain", "src/api/x.rs"]).out),
+        ] {
+            assert!(out.contains(words), "{status}\n{out}");
+        }
+    }
+}
+
 /// A pattern may hold a `"`, because a path may. Inside the quoted `applyTo`
 /// it is escaped, or the front matter does not load. The `source-tree`
 /// resolver binds no pattern with a `\`, so the unit case in `agent_rules.rs`
