@@ -114,11 +114,13 @@ fn a_projection_writes_for_the_selected_tool_alone_and_a_moved_selection_is_a_st
 
     corpus.passes(&["taxonomy", "resolve"]);
     let leftover = corpus.run(&["generate"]);
+    assert_eq!(leftover.code, Some(1), "{}", leftover.flat());
     assert!(
         leftover.flat().contains(COPILOT_FILE),
         "the file of the earlier tool is named: {}",
         leftover.flat()
     );
+    assert!(!corpus.0.join(CLAUDE_FILE).exists(), "it writes nothing");
     std::fs::remove_file(corpus.0.join(COPILOT_FILE)).expect("a person deletes it");
     corpus.passes(&["generate"]);
     assert_eq!(on_disk(&corpus), [CLAUDE_FILE]);
@@ -152,6 +154,11 @@ fn each_selection_keeps_its_own_entry_and_no_line_keeps_the_unselected_one() {
             corpus.read(LOCK)
         );
         for path in on_disk(&corpus) {
+            if path != file {
+                let leftover = corpus.run(&["generate"]);
+                assert_eq!(leftover.code, Some(1), "{line:?}: {}", leftover.flat());
+                assert!(leftover.flat().contains(path), "{line:?}: {path}");
+            }
             std::fs::remove_file(corpus.0.join(path)).expect("the earlier file goes");
         }
         corpus.passes(&["generate"]);
@@ -222,6 +229,18 @@ fn a_line_that_names_no_tool_is_refused_where_a_projection_names_one() {
             assert!(text.contains(needle), "{line}: `{needle}` in: {text}");
         }
         assert_eq!(corpus.read(LOCK), before, "{line}: the lock stays");
+        for verb in [
+            &["taxonomy", "resolve", "--check"][..],
+            &["taxonomy", "validate"],
+        ] {
+            let ran = corpus.run(verb);
+            assert_eq!(ran.code, Some(1), "{line} {verb:?}");
+            assert!(
+                ran.flat().contains(found),
+                "{line} {verb:?}: {}",
+                ran.flat()
+            );
+        }
         let stale = corpus.run(&["check", "--strict"]);
         let text = stale.flat();
         assert_eq!(stale.code, Some(1), "{line}: {text}");
@@ -297,6 +316,9 @@ fn the_member_is_refused_on_another_kind_and_where_it_names_no_tool_or_one_twice
             assert_eq!(ran.code, Some(1), "{label} {line:?}: {text}");
             assert!(text.contains(needle), "{label} {line:?}: {text}");
             assert!(!corpus.0.join(LOCK).exists(), "{label} {line:?}");
+            let validated = corpus.run(&["taxonomy", "validate"]);
+            assert_eq!(validated.code, Some(1), "{label} {line:?}");
+            assert!(validated.flat().contains(needle), "{label} {line:?}");
         }
     }
 }

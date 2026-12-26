@@ -184,7 +184,7 @@ A repository can name the one agent tool that it uses. The step then writes the 
 
     harness: copilot-cli
 
-The value is `claude-code`, `copilot-cli` or `codex`. `init --harness` and `init --harness --check` both read the line, so a lint job repeats no flag. Without the line, the step writes and holds each path of [the table](#the-harness-step) that a selection other than `copilot-cli` holds. The two paths under `.github/` are for `copilot-cli` alone. The second column of that table gives the selections that hold each path: <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=paths headwater init --harness writes into the repository of the adopter -->
+The value is `claude-code`, `copilot-cli` or `codex`. `init --harness` and `init --harness --check` both read the line, so a lint job repeats no flag. `headwater taxonomy resolve` reads it too, where [a projection names the tools that it is for](headwater-generate.md#agent-rules). The lock then records the tool. When the lock is for another selection, the step prints that `headwater taxonomy resolve` and `headwater generate` are owed. Without the line, the step writes and holds each path of [the table](#the-harness-step) that a selection other than `copilot-cli` holds. The two paths under `.github/` are for `copilot-cli` alone. The second column of that table gives the selections that hold each path: <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=paths headwater init --harness writes into the repository of the adopter -->
 
 | Selection | Files | What they are |
 |---|---|---|

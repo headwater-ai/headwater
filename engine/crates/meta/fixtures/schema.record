@@ -1,4 +1,4 @@
-headwater/taxonomy 0.29.0
+headwater/taxonomy 0.30.0
 
 declarations
   taxonomy (required) scalar:string
@@ -161,6 +161,7 @@ declarations
         per_file (required) scalar:integer
         aggregate (required) scalar:integer
       copy_section scalar:string
+      harness seq of enum[claude-code copilot-cli codex unselected]
       show seq of enum[bound_facets identifier state]
       region scalar:string
   obligations map of members

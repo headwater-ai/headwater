@@ -126,6 +126,8 @@ Where `taxonomy.overlay` holds a mapping, that mapping is the overlay ([Consumin
 
 **`corpus.namespace` in `.headwater/taxonomy.yml` states the corpus namespace** ([#2579](https://github.com/headwater-ai/headwater/issues/2579)). `resolve`, `resolve --check` and `validate` refuse a value that is not one scalar with text in it. They also refuse a value that differs from the top-level `namespace` of the overlay, and that refusal names both values and the place of each. [Consuming](../spec/distribution-and-federation.md#consuming) states the key. It also states the contract for a top-level key that starts with `x-`, which belongs to the adopter and which no engine reads.
 
+**`harness` in `.headwater/taxonomy.yml` selects the projections for one agent tool** ([#2791](https://github.com/headwater-ai/headwater/issues/2791)). `resolve`, `resolve --check` and `validate` leave out each `agent_rules` projection that names other tools, and so do the candidates of `diff` and `migrate`. `publish` keeps every projection, because a package is for every tool. Where a projection names a tool, the lock records the selection, and the three verbs refuse a value that names none. [Agent rules](headwater-generate.md#agent-rules) states the member of a projection.
+
 **A repository can keep the package folder out of git.** Three files make the setup:
 
 1. State `package`, `version`, `digest` and `location` in `.headwater/taxonomy.yml`, and commit the file.
