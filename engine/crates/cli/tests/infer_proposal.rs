@@ -1072,7 +1072,7 @@ fn infer_headers_leaves_out_each_value_a_page_does_not_state() {
         ("0113-s.md", "# T\n\nDate: 2024-01-02, rejected\n\nStatus: Accepted\n".into(), &["status: the status names no one state"], &["# proposed, from the status"]),
         ("0114-s.md", "# T\n\nStatus: Accepted\n\n## Context\n\nThe ~~first~~ idea was rejected.\n".into(), &["status: current #"], &[]),
         ("0115-s.md", "# T\n\nStatus: Accepted\n\n# Rejected ideas\n\nNone.\n".into(), &["status: current #"], &[]),
-        ("0116-s.md", "# T\n\nSuperseded by: ADR 7\n\n## Status\n\nAccepted\n".into(), &["status: current #"], &[]),
+        ("0116-s.md", "# T\n\nSuperseded by: ADR 7\n\n## Status\n\nAccepted\n".into(), &["status: the text near the status names another state or a replacement: `Superseded by: ADR 7`"], &["# proposed, from the status", "the status names", "replaced this one"]),
         ("0117-s.md", "# T\n\nStatus: Proposed\n\nAccepted-2020-03-01\n".into(), &["status: the status names no one state"], &["# proposed, from the status"]),
         ("0118-s.md", "# T\n\nStatus: Proposed\n\n2020--accepted\n".into(), &["status: the status names no one state"], &["# proposed, from the status"]),
         ("0119-s.md", "# T\n\nStatus: Proposed\n\nIt_was_accepted2020\n".into(), &["status: the status names no one state"], &["# proposed, from the status"]),
@@ -1083,6 +1083,16 @@ fn infer_headers_leaves_out_each_value_a_page_does_not_state() {
         ("0124-s.md", "# T\n\n## Status\n\nDate: 2020-03-01\n\nAccepted\n".into(), &["status: current #", "status_since: 2020-03-01 #"], &[]),
         ("0125-s.md", "# T\n\nStatus: Accepted\nDeciders: a\nConsulted: b\nInformed: c\n\nIt was rejected later.\n".into(), &["status: the status names no one state that the kind permits: `Accepted`, `It was rejected later.`"], &["Deciders"]),
         ("0126-s.md", "# T\n\nStatus: Accepted\n\nOne idea.\n\nIt was ~~small~~ large.\n".into(), &["status: a part of the status is struck through: `Accepted`, `It was small large.`"], &["One idea"]),
+        ("0127-s.md", "# T\n\n## Status\n\nAccepted\n\n## Context\n\nIt holds.\n\n## Status\n\nRejected\n".into(), &["status: the status names no one state"], &["# proposed, from the status"]),
+        ("0128-s.md", "# T\n\nStatus: Accepted\n\n## Context\n\nIt holds.\n\n## Status\n\nThe board met.\n".into(), &["status: the status names no one state"], &["# proposed, from the status"]),
+        ("0129-s.md", "# T\n\n~~Old.~~\n\nDate: 2024-01-02\n\n## Status\n\nAccepted\n".into(), &["status: a part of the text near the status is struck through: `Old.`", "status_since: no state"], &["# proposed, from the status"]),
+        ("0130-s.md", "# T\n\nDate: 2024-01-02\n\n## ~~Status~~\n\nAccepted\n".into(), &["status: a part of the text near the status is struck through: `Status`", "status_since: no state"], &["# proposed, from the status"]),
+        ("0131-s.md", "# T\n\n## <del>Status</del>\n\nAccepted\n".into(), &["status: a part of the text near the status is struck through: `Status`"], &["# proposed, from the status"]),
+        ("0132-s.md", "# T\n\nStatus: Accepted\n\nThis replaced the old queue.\n".into(), &["status: the text near the status names another state or a replacement: `This replaced the old queue.`"], &["# proposed, from the status", "the status names", "replaced this one"]),
+        ("0133-s.md", "# T\n\nStatus: Accepted. It replaced the old queue.\n".into(), &["status: the status names no one state that the kind permits: `Accepted. It replaced the old queue.`"], &["# proposed, from the status", "replaced this one"]),
+        ("0134-s.md", "# T\n\nStatus: Accepted\n\n- ADR\n  ```\n  x\n  ```\n  rejected\n".into(), &["status: the text near the status names another state or a replacement: `ADR rejected`"], &["# proposed, from the status", "the status names", "replaced this one"]),
+        ("0135-s.md", "# T\n\n## Status\n\nAccepted\n\n- ADR\n  ***\n  rejected\n".into(), &["status: the text near the status names another state or a replacement: `ADR rejected`"], &["# proposed, from the status", "the status names", "replaced this one"]),
+        ("0136-s.md", "# T\n\n## Status\n\nAcc**ept**ed <!-- a\nb -->in *March*2020\n".into(), &["status: current #"], &[]),
         // The date.
         ("0050-d.md", page("Accepted", "2 January 2024"), &["status_since: the `Date:` line is not one `YYYY-MM-DD` date"], &["# proposed, from the date"]),
         ("0051-d.md", page("Accepted", "2024-02-31"), &["status_since: the `Date:` line is not one"], &["# proposed, from the date"]),
@@ -1111,19 +1121,21 @@ fn infer_headers_leaves_out_each_value_a_page_does_not_state() {
     ));
     let root = shelved("headers-left-out", &files);
     let report = root.headers(&[]);
+    let mut wrong = String::new();
     for (path, (_, _, holds, lacks)) in paths.iter().zip(&rows) {
         let part = about(&report, path);
-        for held in *holds {
-            assert!(part.contains(held), "{path} holds {held}:\n{part}");
+        for held in holds.iter().filter(|held| !part.contains(**held)) {
+            wrong.push_str(&format!("{path} holds {held}:\n{part}\n"));
         }
-        for lacked in *lacks {
-            assert!(!part.contains(lacked), "{path} lacks {lacked}:\n{part}");
+        for lacked in lacks.iter().filter(|lacked| part.contains(**lacked)) {
+            wrong.push_str(&format!("{path} lacks {lacked}:\n{part}\n"));
         }
         assert!(
             part.contains("last_verified: no line of a file states it"),
             "{part}"
         );
     }
+    assert!(wrong.is_empty(), "{wrong}");
     assert!(
         report.contains(&format!(
             "{} pages under docs/decisions\n  {} with a proposed header\n  1 with front matter already, not changed\n",
