@@ -29,9 +29,10 @@ const WORDY: &str = "The run starts prior to the merge.";
 const EXEMPT: &str = "This is the very page that the run reads.";
 const MIXED: &str = "The very page is very long.";
 const QUOTED: &str = "The record says \"prior to the run\" and stops there.";
+const BRACKETED: &str = "The run reads it (the very page) and stops.";
 
 /// Bind `default` on the decision kind, put `removed` first under the
-/// `remove_from` block of the overlay, write the five paragraphs and resolve
+/// `remove_from` block of the overlay, write the six paragraphs and resolve
 /// the lock again. Answers the line of the first paragraph.
 fn adopt(root: &Root, removed: &str) -> usize {
     let overlay = root.at.join(".headwater/overlay.yml");
@@ -47,7 +48,7 @@ fn adopt(root: &Root, removed: &str) -> usize {
     let decision = root.at.join(DECISION);
     let text = std::fs::read_to_string(&decision).expect("the decision reads");
     let first = text.lines().count() + 2;
-    let added = [FILLER, WORDY, EXEMPT, MIXED, QUOTED].join("\n\n");
+    let added = [FILLER, WORDY, EXEMPT, MIXED, QUOTED, BRACKETED].join("\n\n");
     std::fs::write(&decision, format!("{text}\n{added}\n")).expect("the decision writes");
 
     let resolved = root.run(&["taxonomy", "resolve"]);
@@ -109,7 +110,7 @@ fn one_overlay_line_turns_the_shipped_list_on() {
         ],
         "one finding for the filler word, one for the wordy phrase, one for the \
          sentence that writes both `the very` and `is very`, and none for \
-         `the very` alone or for the quotation"
+         `the very` alone, in brackets or not, or for the quotation"
     );
 
     let fixed = root.run(&["check", "--fix"]);
@@ -119,7 +120,7 @@ fn one_overlay_line_turns_the_shipped_list_on() {
         after.contains("The run starts before the merge."),
         "the fix writes the replacement:\n{after}"
     );
-    for kept in [FILLER, EXEMPT, MIXED, QUOTED] {
+    for kept in [FILLER, EXEMPT, MIXED, QUOTED, BRACKETED] {
         assert!(after.contains(kept), "the fix leaves `{kept}`:\n{after}");
     }
 }
