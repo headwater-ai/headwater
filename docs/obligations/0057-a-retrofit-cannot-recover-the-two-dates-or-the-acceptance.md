@@ -1,8 +1,8 @@
 ---
 id: HW-OBL-0057
 title: "A retrofit cannot recover the two dates or the acceptance"
-status: current
-status_since: 2026-08-12
+status: discharged
+status_since: 2026-12-26
 waiting_on: ruling
 last_verified: 2026-08-13
 summary: "Three retrofits have now run, and each one recovered a date only where somebody had recorded one."
@@ -39,3 +39,5 @@ It also wrote one `accepted_by` across 36 documents in one change. That is the b
 That date is the fact the facet asks for. An obligation enters the `current` state on the day somebody writes it down, and a register is the writing down. So the recoverable fact is a property of the artifact rather than of the volume. A retrofit over documents recovers nothing, because a file records when it was created and not when its subject entered a state. A retrofit over the entries of a register recovers a date for every entry, because each entry arrived in a commit of its own.
 
 Two of the three fields stay lost at this volume. `last_verified` reads 2026-08-13 on all 101 records, which is the day one agent read every entry while converting it. That is a true bulk verification and not a per-entry fact. `accepted_by` reads one name across 101 documents in one change, which is the same bulk promotion at five times the multiple of the second pass. The acceptance that exists is the register's, and [authoring and lifecycle](../spec/authoring-and-lifecycle.md#provenance-is-recorded-not-assumed) is right that no check separates it from 101 acceptances.
+
+**Discharged, 2026-12-26.** [HW-DR-0199](../decisions/0199-a-command-proposes-the-header-of-each-existing-file-from-that-file-alone-and-a-person-accepts-each-one.md) states what a retrofit may write into the three fields. `status_since` takes only a date that the document itself states for a state that is still open. A command writes no `last_verified` and no `accepted_by`.

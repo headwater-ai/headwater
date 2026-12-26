@@ -2,7 +2,7 @@
 id: HW-HOW-bring-an-existing-docs-tree-under-headwater
 status: current
 status_since: 2026-12-01
-summary: "You type an existing page in place, with front matter that you add by hand, because the headwater new verb never overwrites a file."
+summary: "You type an existing page in place. A command proposes its front matter from what the page shows, and you add the rest by hand. The headwater new verb never overwrites a file."
 last_verified: 2026-12-01
 title: "Bring an existing docs tree under Headwater"
 provenance:
@@ -19,13 +19,14 @@ relations:
     - HW-IFACE-headwater-infer
     - HW-IFACE-headwater-generate
     - HW-DR-0167
+    - HW-DR-0199
 ---
 
 # Bring an existing docs tree under Headwater
 
 **Audience:** an adopter of Headwater, in a repository of their own that already holds Markdown pages.
 
-[The tutorial](../tutorials/your-first-governed-corpus.md) starts from an empty directory, and every document in it starts at `headwater new`. This guide starts from a tree that already has pages. Most of those pages have no front matter, so nothing types them yet. [HW-DR-0012](../decisions/0012-migration-path-for-an-existing-corpus.md) states the route: the engine reports what it cannot type, and you type each page where it stands. No verb writes front matter into an existing page. Each step below names what you add by hand.
+[The tutorial](../tutorials/your-first-governed-corpus.md) starts from an empty directory, and every document in it starts at `headwater new`. This guide starts from a tree that already has pages. Most of those pages have no front matter, so nothing types them yet. [HW-DR-0012](../decisions/0012-migration-path-for-an-existing-corpus.md) states the route: the engine reports what it cannot type, and you type each page where it stands. `headwater infer --headers` proposes the front matter of an existing page from what that page shows. Each step below names what you add by hand.
 
 ## Before you start
 
@@ -109,7 +110,19 @@ Run `headwater taxonomy resolve` again. A kind that `is_a: governed_document` al
       never overwrites this one
 ```
 
-`headwater explain <path>` prints the same line for one page. Open the page and write that block at the top, before the first heading:
+`headwater explain <path>` prints the same line for one page.
+
+Many pages already show some of those facets, such as a title, a status line, a date or a number in the file name. Let the command read them:
+
+1. Exclude each file that is not a document, as [Exclude what is not a document](#exclude-what-is-not-a-document) shows. The command proposes a header for each page that the shelf claims, and that includes a template and a `README.md`.
+2. Run `headwater infer --headers docs/guides`. It prints a header for each page and names what each page does not show. It writes nothing.
+3. Run the same command with `--write`. It puts each header at the top of its page and changes no other byte.
+4. Read each header against its page. Correct a wrong value, remove each `# proposed` comment, and add the facets that the report named.
+5. Write `warrant: accepted` and `accepted_by` in the `provenance` block of each page that you read.
+
+The command never writes `last_verified` or `accepted_by`, because a file does not show who read it or when ([HW-DR-0199](../decisions/0199-a-command-proposes-the-header-of-each-existing-file-from-that-file-alone-and-a-person-accepts-each-one.md)). After step 3, `headwater check --strict` fails until each required facet is in the page or is [recorded as adoption debt](#record-the-rest-as-adoption-debt). [The contract](../interfaces/headwater-infer.md#a-header-for-each-existing-file) gives the source of each value.
+
+To type a page by hand, write the block at its top, before the first heading:
 
 ```markdown
 ---

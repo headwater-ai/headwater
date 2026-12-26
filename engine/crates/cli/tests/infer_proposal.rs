@@ -955,3 +955,514 @@ fn infer_headers_a_folder_of_plain_decision_records_and_strict_passes_after_acce
         "one pair for each record"
     );
 }
+
+/// The part of a report that is about one file.
+fn about<'a>(report: &'a str, path: &str) -> &'a str {
+    report
+        .split("\n\n")
+        .find(|part| part.starts_with(&format!("{path}  kind ")))
+        .unwrap_or_else(|| panic!("{path} has no header in\n{report}"))
+}
+
+/// Each row is one page, what its header holds, and what it leaves. A value
+/// the page does not state on its own terms is left out with the reason.
+#[test]
+fn infer_headers_leaves_out_each_value_a_page_does_not_state() {
+    let page = |status: &str, date: &str| format!("# T\n\nDate: {date}\n\n## Status\n\n{status}\n");
+    let rows: Vec<(&str, String, &[&str], &[&str])> = vec![
+        // The identifier.
+        ("0010-a.md", page("Accepted", "2024-01-02"), &["id: ACME-DR-0010 #", "status: current #", "status_since: 2024-01-02 #"], &[]),
+        ("0011-a.md", page("Accepted", "2024-01-02"), &["id: docs/decisions/0011-b.md has the same number"], &["ACME-DR-0011 #"]),
+        ("0011-b.md", page("Accepted", "2024-01-02"), &["id: docs/decisions/0011-a.md has the same number"], &["ACME-DR-0011 #"]),
+        ("0015-a.md", "# T\n".into(), &["id: two files of this run get ACME-DR-0015"], &["ACME-DR-0015 #"]),
+        ("old/0015-a.md", "# T\n".into(), &["id: two files of this run get ACME-DR-0015"], &["ACME-DR-0015 #"]),
+        ("0012-spent.md", "# T\n".into(), &["id: ACME-DR-0012 is already used, by docs/decisions/holder.md"], &["ACME-DR-0012 #"]),
+        ("0013-claimed.md", "# T\n".into(), &["id: ACME-DR-0013 is already used, by a claim file"], &["ACME-DR-0013 #"]),
+        ("0014-former.md", "# T\n".into(), &["id: ACME-DR-0014 is already used, by docs/decisions/holder.md"], &["ACME-DR-0014 #"]),
+        ("12345-wide.md", "# T\n".into(), &["id: the number 12345 does not fit"], &["id: ACME"]),
+        ("2024-03-04-dated.md", "# T\n".into(), &["id: the file name does not open with one number"], &["id: ACME"]),
+        // The title.
+        ("0020-t.md", "## Status\n\nAccepted\n".into(), &["status: current #"], &["title:"]),
+        ("0021-t.md", "```\n# Fenced\n```\n\n# 21. Say \"a\\b\" #1: yes\n".into(), &[r##"title: "Say \"a\\b\" #1: yes" #"##], &["Fenced"]),
+        ("0022-t.md", "# A \u{1b}[31mred title\n\nStatus: Accepted\n".into(), &["status: current #"], &["title:", "\u{1b}"]),
+        // The state.
+        ("0030-s.md", page("Rejected", "2024-01-02"), &["status: the status names no one state that the kind permits: `Rejected`", "status_since: no state is proposed"], &["status: current"]),
+        ("0031-s.md", page("Accepted, superseded by 0010", "2024-01-02"), &["status: the status names no one state", "another record replaced this one"], &["# proposed, from the status"]),
+        ("0032-s.md", page("Accepted\n\nSuperceded by 0010", "2024-01-02"), &["status: the status names no one state", "another record replaced this one"], &["# proposed, from the status"]),
+        ("0033-s.md", page("Superseded by [T](0010-a.md)", "2024-01-02"), &["status: superseded #", "status_since: the record ended", "another record replaced this one"], &["2024-01-02"]),
+        ("0034-s.md", page("Not accepted", "2024-01-02"), &["status: the status names no one state"], &["status: current"]),
+        ("0035-s.md", page("Partly superseded", "2024-01-02"), &["status: the status names no one state"], &["status: superseded"]),
+        ("0036-s.md", page("- 2024: Proposed\n- Accepted", "2024-01-02"), &["status: the status names no one state"], &["# proposed, from the status"]),
+        ("0037-s.md", page("Proposed\n\nAccepted", "2024-01-02"), &["status: the status names no one state"], &["# proposed, from the status"]),
+        ("0038-s.md", "# T\n\nStatus: Proposed\n\n## Status\n\nAccepted\n".into(), &["status: the status names no one state"], &["# proposed, from the status"]),
+        ("0039-s.md", "# T\n\n```\nStatus: Accepted\n```\n\n> Status: Accepted\n\n<!-- Status: Accepted -->\n".into(), &["status: the file has no status line"], &["status: current"]),
+        ("0040-s.md", "# T\n\n## Notes\n\nStatus: Accepted\n".into(), &["status: the file has no status line"], &["status: current"]),
+        ("0041-s.md", "# T\n\n## Status: DRAFT\n".into(), &["status: draft #", "status_since: the file has no `Date:` line"], &[]),
+        ("0042-s.md", page("Accepted\n\nProposed by the platform team.", "2024-01-02"), &["status: the status names no one state"], &[]),
+        ("0043-s.md", page("Accepted. The team proposed it first.", "2024-01-02"), &["status: the status names no one state"], &[]),
+        ("0044-s.md", page("Accepted\n\nThe team proposed it first.", "2024-01-02"), &["status: current #"], &[]),
+        ("0045-s.md", page("discharged", "2024-01-02"), &["status: the status names no one state"], &["status: discharged"]),
+        ("0046-s.md", page("accepted-with-changes", "2024-01-02"), &["status: the status names no one state"], &["status: current"]),
+        // The date.
+        ("0050-d.md", page("Accepted", "2 January 2024"), &["status_since: the `Date:` line is not one `YYYY-MM-DD` date"], &["# proposed, from the date"]),
+        ("0051-d.md", page("Accepted", "2024-02-31"), &["status_since: the `Date:` line is not one"], &["# proposed, from the date"]),
+        ("0052-d.md", page("Accepted\n\nDate: 2024-05-06", "2024-01-02"), &["status_since: the file has two `Date:` lines that disagree"], &["# proposed, from the date"]),
+        ("0053-d.md", "# T\n\nStatus: Accepted\n\n## Log\n\nDate: 2024-01-02\n".into(), &["status_since: the file has no `Date:` line"], &["# proposed, from the date"]),
+        // The summary.
+        ("0060-m.md", "# T\n\n## Summary\n\nOne choice, e.g. this. A second\nsentence.\n".into(), &["summary: \"One choice, e.g. this.\" # proposed, from the Summary section"], &["second"]),
+        ("0061-m.md", "# T\n\n## Abstract\n\n<!-- one line -->\n\nWrapped\nhere.\n".into(), &["summary: \"Wrapped here.\" # proposed, from the Abstract section"], &["one line"]),
+        ("0062-m.md", "# T\n\nThe first sentence.\n\n## Summary\n\n- a list\n\nThen prose.\n".into(), &["summary: no `Summary` or `Abstract` heading"], &["first sentence", "Then prose"]),
+        ("0063-m.md", "# T\n\n## Summary\n\n```\ncode\n```\n\nThen prose.\n".into(), &["summary: no `Summary` or `Abstract` heading"], &["Then prose"]),
+    ];
+    const HOLDER: &str = "---\nid: ACME-DR-0012\nformer_ids: [ACME-DR-0014]\n---\n\n# Holder\n";
+    let paths: Vec<String> = rows
+        .iter()
+        .map(|(name, ..)| format!("docs/decisions/{name}"))
+        .collect();
+    let mut files: Vec<(&str, &str)> = paths
+        .iter()
+        .zip(&rows)
+        .map(|(path, (_, text, ..))| (path.as_str(), text.as_str()))
+        .collect();
+    files.push(("docs/decisions/holder.md", HOLDER));
+    files.push((
+        ".headwater/ids/decision_id/ACME-DR-0013",
+        "docs/decisions/gone.md\n",
+    ));
+    let root = shelved("headers-left-out", &files);
+    let report = root.headers(&[]);
+    for (path, (_, _, holds, lacks)) in paths.iter().zip(&rows) {
+        let part = about(&report, path);
+        for held in *holds {
+            assert!(part.contains(held), "{path} holds {held}:\n{part}");
+        }
+        for lacked in *lacks {
+            assert!(!part.contains(lacked), "{path} lacks {lacked}:\n{part}");
+        }
+        assert!(
+            part.contains("last_verified: no line of a file states it"),
+            "{part}"
+        );
+    }
+    assert!(
+        report.contains(&format!(
+            "{} Markdown files under docs/decisions\n  {} with a proposed header\n  1 with front matter already, not changed\n",
+            rows.len() + 1,
+            rows.len()
+        )),
+        "{report}"
+    );
+    assert!(
+        report.contains(&format!("  last_verified 0 of {}\n", rows.len())),
+        "{report}"
+    );
+}
+
+/// What a write leaves alone: each byte below the header, the line ends and
+/// the byte-order mark, and every file that is not a plain page of a shelf.
+#[test]
+fn infer_headers_writes_only_the_header_and_only_on_plain_pages() {
+    const TYPED: &str = "---\nid: ACME-DR-0009\n---\n\n# Typed\n";
+    const CRLF: &str = "# One\r\n\r\nStatus: Accepted\r\nDate: 2024-01-02\r\n\r\nA.\n";
+    const MARKED: &str = "\u{feff}# Two\n\nStatus: Accepted\n";
+    let root = Root::over(
+        "headers-write",
+        &[
+            ("docs/decisions/0001-crlf.md", CRLF),
+            ("docs/decisions/0002-bom.md", MARKED),
+            ("docs/decisions/0003-end.md", "# Three"),
+            (
+                "docs/decisions/0004-late.md",
+                "\n---\ntitle: Late\n---\n\n# Late\n",
+            ),
+            (
+                "docs/decisions/0005-toml.md",
+                "+++\ntitle = \"T\"\n+++\n\n# Toml\n",
+            ),
+            ("docs/decisions/bare.md", "Nothing here is a value.\n"),
+            ("docs/decisions/0009-typed.md", TYPED),
+            (
+                "docs/decisions/0010-broken.md",
+                "---\nid: [\n---\n\n# Broken\n",
+            ),
+            (
+                "docs/decisions/README.md",
+                "<!-- headwater:generated shelf_index. Edit the corpus. -->\n\n# Index\n",
+            ),
+            (
+                "docs/decisions/template.md",
+                "# Template\n\nStatus: Accepted\n",
+            ),
+            ("docs/loose/0001-x.md", "# Loose\n"),
+        ],
+    );
+    root.overlay("");
+    let config = root.read(".headwater/taxonomy.yml");
+    let excluded = config.replacen(
+        "  root: docs\n",
+        "  root: docs\n  exclude:\n    - path: docs/decisions/template.md\n      reason: a template\n",
+        1,
+    );
+    assert_ne!(config, excluded, "{config}");
+    std::fs::write(root.at.join(".headwater/taxonomy.yml"), excluded).expect("it writes");
+    root.resolve();
+    let untouched = [
+        "0004-late.md",
+        "0005-toml.md",
+        "bare.md",
+        "0009-typed.md",
+        "0010-broken.md",
+        "README.md",
+        "template.md",
+    ];
+    let before: Vec<String> = untouched
+        .iter()
+        .map(|name| root.read(&format!("docs/decisions/{name}")))
+        .collect();
+
+    let report = root.headers(&["--write"]);
+    for line in [
+        "  docs/decisions/0004-late.md: it opens with a `---` line",
+        "  docs/decisions/0005-toml.md: it opens with a `+++` line",
+        "  docs/decisions/bare.md: ",
+        "10 Markdown files under docs/decisions\n  3 with a proposed header\n  1 with front matter already, not changed\n  3 left, named above with the reason\n  1 generated, not changed\n  1 excluded, not changed\n  1 that this engine cannot read, not changed\n",
+        "wrote 3 headers.",
+    ] {
+        assert!(report.contains(line), "{line}:\n{report}");
+    }
+    for (name, text) in untouched.iter().zip(before) {
+        assert_eq!(root.read(&format!("docs/decisions/{name}")), text, "{name}");
+    }
+    assert_eq!(root.read("docs/loose/0001-x.md"), "# Loose\n");
+
+    let crlf = root.read("docs/decisions/0001-crlf.md");
+    let block = crlf.strip_suffix(CRLF).expect("the page is unchanged");
+    assert!(block.starts_with("---\r\nid: ACME-DR-0001 #"), "{block:?}");
+    assert_eq!(block.matches('\n').count(), block.matches("\r\n").count());
+    let marked = root.read("docs/decisions/0002-bom.md");
+    assert!(
+        marked.starts_with("\u{feff}---\nid: ACME-DR-0002 #"),
+        "{marked:?}"
+    );
+    assert!(
+        marked.ends_with("---\n\n# Two\n\nStatus: Accepted\n"),
+        "{marked:?}"
+    );
+    assert!(root
+        .read("docs/decisions/0003-end.md")
+        .ends_with("---\n\n# Three"));
+
+    // Every page the run wrote is a typed decision to the next command.
+    let explained = root.run(&["explain", "ACME-DR-0002"]);
+    assert_eq!(
+        explained.status.code(),
+        Some(0),
+        "{}",
+        text(&explained.stderr)
+    );
+
+    let now = [&crlf, &marked].map(String::clone);
+    let again = root.headers(&["--write"]);
+    assert!(again.contains("Nothing to write"), "{again}");
+    assert_eq!(root.read("docs/decisions/0001-crlf.md"), now[0]);
+    assert_eq!(root.read("docs/decisions/0002-bom.md"), now[1]);
+}
+
+/// A folder the verb cannot answer for is refused with exit 1 and no write,
+/// and a flag of another mode of `infer` is refused by the grammar.
+#[test]
+fn infer_headers_refuses_a_folder_it_cannot_answer_for() {
+    let root = shelved(
+        "headers-refused",
+        &[
+            ("docs/decisions/0001-a.md", "# A\n"),
+            ("docs/loose/0001-x.md", "# Loose\n"),
+        ],
+    );
+    let absolute = root.at.join("docs/decisions");
+    let absolute = absolute.to_str().expect("the path is text");
+    for (folder, why) in [
+        ("docs/none", "is not a folder"),
+        ("docs/decisions/0001-a.md", "is not a folder"),
+        ("../x", "climbs above the repository root"),
+        (absolute, "relative to the root"),
+        (
+            "docs/loose",
+            "no declared shelf claims a file under `docs/loose`",
+        ),
+    ] {
+        let run = root.run(&["infer", "--headers", folder, "--write"]);
+        assert_eq!(run.status.code(), Some(1), "{folder}");
+        assert_eq!(text(&run.stdout), "", "{folder}");
+        assert!(
+            text(&run.stderr).contains(why),
+            "{folder}: {}",
+            text(&run.stderr)
+        );
+    }
+    for more in [
+        &["--owner", "t"][..],
+        &["--until", "2030-01-01"],
+        &["--now", "2030-01-01"],
+        &["--move", "a", "b"],
+    ] {
+        let mut args = vec!["infer", "--headers", "docs/decisions"];
+        args.extend(more);
+        assert_ne!(root.run(&args).status.code(), Some(0), "{more:?}");
+    }
+    assert_eq!(root.read("docs/decisions/0001-a.md"), "# A\n");
+
+    // One folder, however the caller spells it.
+    for folder in [
+        "docs/decisions/",
+        "./docs/decisions",
+        "docs/loose/../decisions",
+        "docs",
+    ] {
+        let run = root.run(&["infer", "--headers", folder]);
+        let out = text(&run.stdout);
+        assert!(
+            out.contains("1 header proposed, and nothing was written"),
+            "{folder}: {out}"
+        );
+    }
+}
+
+/// One file that does not open stops the run before any file changes.
+#[cfg(unix)]
+#[test]
+fn infer_headers_writes_every_file_or_none() {
+    use std::os::unix::fs::PermissionsExt;
+    let paths = [
+        "docs/decisions/0001-a.md",
+        "docs/decisions/0002-b.md",
+        "docs/decisions/0003-c.md",
+    ];
+    let root = shelved("headers-all-or-none", &paths.map(|path| (path, "# A\n")));
+    let locked = root.at.join(paths[1]);
+    let mode = |mode| std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(mode));
+    mode(0o444).expect("the mode changes");
+    let run = root.run(&["infer", "--headers", "docs/decisions", "--write"]);
+    assert_eq!(run.status.code(), Some(1));
+    assert!(
+        text(&run.stderr).contains("docs/decisions/0002-b.md did not open for writing"),
+        "{}",
+        text(&run.stderr)
+    );
+    for path in paths {
+        assert_eq!(root.read(path), "# A\n", "{path}");
+    }
+}
+
+/// A file name reaches the report through the escape every path takes.
+#[cfg(unix)]
+#[test]
+fn infer_headers_prints_no_control_character_of_a_file_name() {
+    let root = shelved(
+        "headers-hostile",
+        &[(
+            "docs/decisions/0001-a\u{1b}[31m\n::error ::x.md",
+            "# A\n\nStatus: \u{1b}[31mno\n",
+        )],
+    );
+    let report = root.headers(&["--write"]);
+    assert!(
+        !report.contains('\u{1b}') && !report.contains("\n::"),
+        "{report:?}"
+    );
+    assert!(report.contains("wrote 1 header."), "{report}");
+}
+
+/// Roles and kinds come from the taxonomy: a state facet under another name
+/// with other states, a kind with no scheme, a shelf that admits two kinds,
+/// and one with a default kind.
+#[test]
+fn infer_headers_reads_the_taxonomy_and_no_name_of_its_own() {
+    let page = "# A page\n\nStatus: Accepted\nDate: 2024-01-02\n";
+    let root = Root::over(
+        "headers-taxonomy",
+        &[
+            ("docs/guides/0001-a.md", page),
+            ("docs/guides/0002-b.md", "# B\n\nStatus: Proposed\n"),
+            ("docs/mixed/0001-a.md", page),
+            ("docs/defaulted/0001-a.md", page),
+        ],
+    );
+    let shelf = |name: &str, more: &str| {
+        format!(
+            "  shelves.{name}:\n    title: \"{name}\"\n    path: \"docs/{name}/*.md\"\n    homogeneous: false\n    discriminator: tier\n    kinds: [guides, decision]\n{more}"
+        )
+    };
+    root.overlay(&format!(
+        "  facets.tier: {{type: string, required: false, volatility: stable, values: [guides, decision], guidance: {{guides: a task page, decision: a choice that was made}}}}\n  purposes.guides:\n    intent: \"tell a reader how to do one task\"\n    answers: [\"guides\"]\n  kinds.guides:\n    is_a: governed_document\n    purpose: guides\n  shelves.guides:\n    title: \"Guides\"\n    path: \"docs/guides/*.md\"\n    homogeneous: true\n    kind: guides\n{}{}",
+        shelf("mixed", ""),
+        shelf("defaulted", "    default_kind: guides\n"),
+    ));
+    root.resolve();
+    let run = root.run(&["infer", "--headers", "docs"]);
+    let report = text(&run.stdout);
+    for path in ["docs/guides/0001-a.md", "docs/defaulted/0001-a.md"] {
+        let part = about(&report, path);
+        assert!(
+            part.contains("kind guides\n    ---\n    title: \"A page\" #"),
+            "{part}"
+        );
+        assert!(part.contains("status: current #"), "{part}");
+        assert!(
+            !part.contains("id:"),
+            "a kind with no scheme owes no id: {part}"
+        );
+    }
+    let regimeless = about(&report, "docs/guides/0002-b.md");
+    assert!(
+        regimeless.contains("status: the status names no one state"),
+        "{regimeless}"
+    );
+    assert!(
+        report.contains("docs/mixed/0001-a.md: its shelf admits `guides`, `decision`"),
+        "{report}"
+    );
+    assert!(!report.contains("\n  id "), "no id is counted: {report}");
+}
+
+/// Plain `infer` names the option where a shelf claims a page with no front
+/// matter, and nowhere else.
+#[test]
+fn infer_names_the_headers_option_where_a_shelf_claims_a_plain_page() {
+    const LINE: &str = "`headwater infer --headers <folder>` proposes a header for each one";
+    let root = shelved(
+        "headers-named",
+        &[
+            ("docs/decisions/0001-a.md", "# A\n"),
+            ("docs/loose/x.md", "# X\n"),
+        ],
+    );
+    let report = root.infer();
+    assert!(
+        report.contains(&format!(
+            "a declared shelf claims 1 file with no front matter. {LINE}"
+        )),
+        "{report}"
+    );
+    let loose = shelved("headers-not-named", &[("docs/loose/x.md", "# X\n")]);
+    assert!(!loose.infer().contains("--headers"));
+}
+
+/// The state, its value and the title are found by role, so a taxonomy that
+/// names none of them as `headwater/standard` does gets its own names. Two
+/// live states make `Accepted` ambiguous, and a permitted word still reads.
+#[test]
+fn infer_headers_finds_each_facet_by_its_role() {
+    use crate::common::hooked::{headwater, succeeded, PACKAGE, TAXONOMY};
+    let taxonomy = TAXONOMY
+        .replace(
+            "    - {value: current, role: live}\n",
+            "    - {value: agreed, role: live}\n",
+        )
+        .replace("current", "agreed")
+        .replace("  status:\n", "  phase:\n")
+        .replace("  title:\n", "  label:\n")
+        .replace("  summary:\n", "  gist:\n")
+        .replace("[status, summary, title]", "[phase, gist, label]");
+    let two = taxonomy
+        .replace(
+            "    - {value: agreed, role: live}\n",
+            "    - {value: agreed, role: live}\n    - {value: enacted, role: live}\n",
+        )
+        .replace(
+            "      agreed: it states what holds now\n",
+            "      agreed: it states what holds now\n      enacted: it is built\n",
+        )
+        .replace(
+            "agreed: [superseded]",
+            "agreed: [enacted], enacted: [superseded]",
+        );
+    let page = "# 1. One\n\nStatus: Accepted\n\n## Summary\n\nA sentence.\n";
+    let enacted = "# Two\n\nStatus: ENACTED\n";
+    for (label, taxonomy, held) in [
+        (
+            "one",
+            &taxonomy,
+            "phase: agreed # proposed, from the status line",
+        ),
+        (
+            "two",
+            &two,
+            "phase: the status names no one state that the kind permits: `Accepted`",
+        ),
+    ] {
+        let scratch = crate::common::hooked::Scratch::new(&format!("headers-roles-{label}"));
+        let root = &scratch.0;
+        let package = root.join(".headwater/packages/acme-hooked");
+        std::fs::create_dir_all(&package).expect("made");
+        std::fs::create_dir_all(root.join("docs/answers")).expect("made");
+        for (path, text) in [
+            (package.join("package.yml"), PACKAGE),
+            (package.join("taxonomy.yml"), taxonomy.as_str()),
+            (root.join("docs/answers/0001-one.md"), page),
+            (root.join("docs/answers/0002-two.md"), enacted),
+        ] {
+            std::fs::write(path, text).expect("writes");
+        }
+        succeeded(
+            &headwater(root, &["init", "--package", "acme/hooked"]),
+            "init",
+        );
+        succeeded(&headwater(root, &["taxonomy", "resolve"]), "resolve");
+        let run = headwater(root, &["infer", "--headers", "docs/answers"]);
+        succeeded(&run, "infer --headers");
+        let report = text(&run.stdout);
+        let part = about(&report, "docs/answers/0001-one.md");
+        for line in [
+            "id: AC-A-0001 #",
+            "label: \"One\" # proposed, from the first heading",
+            "gist: \"A sentence.\" # proposed, from the Summary section",
+            held,
+        ] {
+            assert!(part.contains(line), "{label} {line}:\n{part}");
+        }
+        let literal = about(&report, "docs/answers/0002-two.md");
+        assert_eq!(
+            literal.contains("phase: enacted #"),
+            label == "two",
+            "{literal}"
+        );
+    }
+}
+
+/// A claim that only another branch carries is a used identifier, and a tree
+/// with no repository says that it read no branch.
+#[test]
+fn infer_headers_reads_the_claims_of_the_other_branches() {
+    use crate::common::hooked::git;
+    let files = [("docs/decisions/0007-a.md", "# A\n")];
+    let root = shelved("headers-branch", &files);
+    let unread = "the branches of the repository were not read";
+    assert!(root.headers(&[]).contains(unread));
+    let claim = root.at.join(".headwater/ids/decision_id/ACME-DR-0007");
+    git(&root.at, &["init", "--quiet"]);
+    git(&root.at, &["checkout", "--quiet", "-b", "other"]);
+    std::fs::create_dir_all(claim.parent().expect("a parent")).expect("made");
+    std::fs::write(&claim, "docs/decisions/0007-b.md\n").expect("writes");
+    git(&root.at, &["add", ".headwater/ids"]);
+    let commit = [
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@example.com",
+        "commit",
+        "--quiet",
+        "-m",
+        "x",
+    ];
+    git(&root.at, &commit);
+    std::fs::remove_file(&claim).expect("the claim goes");
+    let report = root.headers(&[]);
+    assert!(!report.contains(unread), "{report}");
+    let part = about(&report, files[0].0);
+    assert!(
+        part.contains("id: ACME-DR-0007 is already used, by a claim on `")
+            && part.contains("other"),
+        "{part}"
+    );
+}
