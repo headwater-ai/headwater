@@ -553,7 +553,7 @@ impl Markup {
             let Range { start: mut at, end } = range(&run.span);
             while let Some(rest) = source.get(at..end).filter(|rest| !rest.is_empty()) {
                 if comment {
-                    let closes = rest.find("-->").map(|found| at + found + "-->".len());
+                    let closes = rest.find("-->").map(|found| at + found);
                     comment = closes.is_none();
                     markup.comments.push(at..closes.unwrap_or(end));
                     at = closes.unwrap_or(end);
@@ -589,24 +589,25 @@ impl Markup {
         let mut lines = vec![Line::default()];
         for run in &block.runs {
             let at = range(&run.span);
+            let within = |held: &Range<usize>| held.start < at.end && at.start < held.end;
+            let struck = run.struck || self.struck.iter().any(within);
             if block.kind == BlockKind::Html {
                 // A comment is all of its line or one end of it.
                 let hidden = |i: usize| self.comments.iter().any(|held| held.contains(&i));
                 let seen = run.text.char_indices();
                 let seen = seen.filter(|(i, _)| !hidden(at.start + i));
                 lines[0].text.extend(seen.map(|(_, c)| c));
+                lines[0].struck |= struck;
                 continue;
             }
-            if block.kind != BlockKind::Code && run.is_inline_html() {
-                continue;
-            }
+            let markup = block.kind != BlockKind::Code && run.is_inline_html();
             let written = source.get(at.clone()).unwrap_or_default();
             if run.text == " " && written.contains(['\n', '\r']) {
                 lines.push(Line::default());
             } else if let Some(line) = lines.last_mut() {
-                line.text.push_str(&run.text);
-                let struck = |held: &Range<usize>| held.start < at.end && at.start < held.end;
-                line.struck |= run.struck || self.struck.iter().any(struck);
+                // A `<br>` stands between two words, and no other tag joins two.
+                line.text.push_str(if markup { " " } else { &run.text });
+                line.struck |= struck && !markup;
             }
         }
         for line in &mut lines {
@@ -616,14 +617,11 @@ impl Markup {
     }
 }
 
-/// The runs of a block that are HTML.
+/// The runs of a block that are HTML. A code block is code to the same test.
 fn html(block: &Block) -> impl Iterator<Item = &Run> {
-    let all = block.kind == BlockKind::Html;
-    let none = block.kind == BlockKind::Code;
-    block
-        .runs
-        .iter()
-        .filter(move |run| all || (!none && run.is_inline_html()))
+    let code = block.kind == BlockKind::Code;
+    let runs = block.runs.iter();
+    runs.filter(move |run| !code && run.is_inline_html())
 }
 
 fn range(span: &Span) -> Range<usize> {
