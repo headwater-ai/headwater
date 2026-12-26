@@ -993,6 +993,7 @@ fn each_wording_and_each_doubt_has_one_answer() {
         ("a sentence that ends in it", "# Login\n\nNobody follows it. Replaced in May.\n", false),
         ("a paragraph that ends in it", "# Login\n\nNobody follows it\n\nReplaced, see [it](passkeys.md).\n", false),
         ("a cell that ends in it", "# Login\n\n| Team | IT |\n|---|---|\n| Replaced | 2024-05-01 |\n", false),
+        ("a cell named it", "# Login\n\n| it | Replaced |\n|---|---|\n", false),
         ("a field named it", "---\nit: Replaced\n---\n# Login\n", false),
         ("an active sentence", "# Login\n\nIt replaced a form, and we replaced a script.\n", true),
         ("replaced by", "# Login\n\nThis was **replaced** by\nsomething.\n", false),
