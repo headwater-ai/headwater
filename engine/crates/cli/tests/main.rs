@@ -96,6 +96,7 @@ mod governs_leading_wildcard;
 mod governs_region;
 mod governs_root;
 mod hand_written_id;
+mod harness_projection;
 mod harvest;
 mod harvest_live;
 mod harvest_schemes;
