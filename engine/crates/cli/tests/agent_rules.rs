@@ -1744,6 +1744,25 @@ fn a_rule_file_never_sends_an_agent_to_a_replacement_that_is_not_in_force() {
         let words: Vec<&str> = routed.out.split_whitespace().collect();
         assert!(words.join(" ").contains(&mark), "{state}\n{routed:?}");
     }
+
+    // Nobody accepted the replacement either, and the rule file says both.
+    std::fs::remove_file(&last).expect("the third document goes");
+    write(
+        &successor,
+        &text
+            .replacen("\nstatus: current\n", "\nstatus: deprecated\n", 1)
+            .replacen("  warrant: accepted\n", "  warrant: asserted\n", 1)
+            .replacen("  accepted_by: fixture-acceptor\n", "", 1),
+    );
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    for form in [RULE, CLAUDE_RULE, API_AGENTS] {
+        let rule = read(&consumer.join(form));
+        assert!(
+            rule.contains(&format!("(`{SUCCESSOR}`, whose state is `deprecated`, which no person has accepted) replaced it.")),
+            "{form}\n{rule}"
+        );
+    }
 }
 
 /// The answer of one MCP tool, as the line the server writes.

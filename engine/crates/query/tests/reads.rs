@@ -2431,6 +2431,16 @@ fn a_pointer_marks_a_document_that_is_not_live_and_names_the_live_end_of_the_cha
         ),
         ("k2", "current", by("supersedes", "k1"), None),
         ("k3", "current", by("supersedes", "k1"), None),
+        // A document that names itself replaces nothing.
+        ("o1", "current", by("supersedes", "o1"), None),
+        // A successor whose state the facet does not admit is not out of force.
+        (
+            "p1",
+            "superseded",
+            String::new(),
+            Some(format!("superseded: {}", replaced_by("p2"))),
+        ),
+        ("p2", "bogus", by("supersedes", "p1"), None),
     ];
 
     let renames = [
@@ -2486,6 +2496,14 @@ fn a_pointer_marks_a_document_that_is_not_live_and_names_the_live_end_of_the_cha
                 "{label}: {stem}"
             );
         }
+        let of = |stem: &str| {
+            let document = surface.find(&format!("DR-{stem}")).expect("a document");
+            surface.pointer(&document).lifecycle
+        };
+        let own = of("o1");
+        assert!(own.live() && own.replaced_by.is_empty(), "{label}: {own:?}");
+        let unread = of("p1");
+        assert!(unread.replaced_by[0].live, "{label}: {unread:?}");
         // Only a terminal state and a replacement retire a document.
         for (stem, retired) in [("b1", true), ("f1", true), ("d2", false), ("g1", false)] {
             let document = surface.find(&format!("DR-{stem}")).expect("a document");
