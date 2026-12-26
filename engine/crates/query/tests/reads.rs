@@ -2309,7 +2309,11 @@ fn a_pointer_marks_a_document_that_is_not_live_and_names_the_live_end_of_the_cha
             "\nrelations:\n",
             "\nrelations:\n  overrides:\n    family: succession\n    from: [governed_document]\n    to:   [governed_document]\n    inverse: overridden_by\n  \
              settles:\n    family: rationale\n    from: [governed_document]\n    to:   [governed_document]\n    \
-             nuclearity: nucleus-satellite\n    nucleus: to\n    on_target: {set_state: superseded}\n",
+             nuclearity: nucleus-satellite\n    nucleus: to\n    on_target: {set_state: superseded}\n  \
+             ratifies:\n    family: governance\n    from: [governed_document]\n    to:   [governed_document]\n    \
+             on_target: {set_state: current}\n  \
+             reopens:\n    family: governance\n    from: [governed_document]\n    to:   [governed_document]\n    \
+             on_target: {set_state: draft}\n",
         );
 
     let by = |relation: &str, stem: &str| format!("relations:\n  {relation}:\n    - DR-{stem}\n");
@@ -2362,6 +2366,12 @@ fn a_pointer_marks_a_document_that_is_not_live_and_names_the_live_end_of_the_cha
         // nothing: its source is not the one to read in the target's place.
         ("l1", "current", String::new(), None),
         ("l2", "current", by("settles", "l1"), None),
+        // A relation that sets a live state, or the initial one, puts its
+        // target in force or opens it again, and replaces nothing.
+        ("m1", "current", String::new(), None),
+        ("m2", "current", by("ratifies", "m1"), None),
+        ("n1", "current", String::new(), None),
+        ("n2", "current", by("reopens", "n1"), None),
         (
             "f1",
             "deprecated",
@@ -2382,26 +2392,26 @@ fn a_pointer_marks_a_document_that_is_not_live_and_names_the_live_end_of_the_cha
             "i1",
             "superseded",
             by("supersedes", "i2"),
-            Some(format!("superseded: {}", replaced_by("i2"))),
+            Some(format!("superseded: {}, not in force", replaced_by("i2"))),
         ),
         (
             "i2",
             "superseded",
             by("supersedes", "i1"),
-            Some(format!("superseded: {}", replaced_by("i1"))),
+            Some(format!("superseded: {}, not in force", replaced_by("i1"))),
         ),
         // A chain whose end is retired names the direct successor.
         (
             "j1",
             "superseded",
             String::new(),
-            Some(format!("superseded: {}", replaced_by("j2"))),
+            Some(format!("superseded: {}, not in force", replaced_by("j2"))),
         ),
         (
             "j2",
             "superseded",
             by("supersedes", "j1"),
-            Some(format!("superseded: {}", replaced_by("j3"))),
+            Some(format!("superseded: {}, not in force", replaced_by("j3"))),
         ),
         (
             "j3",

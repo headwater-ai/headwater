@@ -1681,6 +1681,71 @@ fn a_rule_file_redirects_once_the_edge_lands_and_warns_of_an_unaccepted_replacem
     );
 }
 
+/// A replacement can go out of force too, and then no document is left to
+/// read in the place of the old one. The rule file names the replacement with
+/// its state and sends the agent to neither (#2775). The replacement governs
+/// nothing here, so no other rule file would say that it is out of force.
+#[test]
+fn a_rule_file_never_sends_an_agent_to_a_replacement_that_is_not_in_force() {
+    let root = Root::scratch("dead-end");
+    let consumer = beacon_declaring(&root, THREE_FORMS);
+    succeed(
+        &consumer,
+        "current",
+        "  supersedes:\n    - SCR-STD-api-design\n",
+    );
+    let fixed = run(&consumer, &["check", "--fix"]);
+    let successor = consumer.join(SUCCESSOR);
+    let text = read(&successor).replacen("  governs:\n    - src/api/**\n", "", 1);
+    assert!(text.contains("\nstatus: current\n"), "{text}\n{fixed:?}");
+    let last = consumer.join("docs/standards/api-errors.md");
+    // The direct successor is deprecated, then it is replaced by a third
+    // document that is deprecated. Last, that edge has landed alone, so the
+    // direct successor still states a live state.
+    let third = text
+        .replace("SCR-STD-api-contract", "SCR-STD-api-errors")
+        .replace("SCR-STD-api-design", "SCR-STD-api-contract")
+        .replacen("\nstatus: current\n", "\nstatus: deprecated\n", 1);
+    for (state, chained, note) in [
+        ("deprecated", false, "whose state is `deprecated`"),
+        ("superseded", true, "whose state is `superseded`"),
+        ("current", true, "which another document replaced"),
+    ] {
+        write(
+            &successor,
+            &text.replacen("\nstatus: current\n", &format!("\nstatus: {state}\n"), 1),
+        );
+        if chained {
+            write(&last, &third);
+        }
+        let generated = run(&consumer, &["generate"]);
+        assert_eq!(generated.code, Some(0), "{generated:?}");
+        let said = format!("Its state is `superseded`, and [SCR-STD-api-contract](../../{SUCCESSOR}) (`{SUCCESSOR}`, {note}) replaced it.");
+        for form in [RULE, CLAUDE_RULE] {
+            let rule = read(&consumer.join(form));
+            assert!(
+                rule.ends_with(&format!(" {said}\n\nNone of these documents is in force. Do not take a rule for these files from them.\n")),
+                "{state}\n{rule}"
+            );
+        }
+        let agents = read(&consumer.join(API_AGENTS));
+        assert!(
+            agents.ends_with(&format!(
+                " {said} None of these documents is in force. Do not take a rule from them.\n"
+            )),
+            "{state}\n{agents}"
+        );
+        // The hook composes its words from the JSON, and `route` in the engine.
+        let mark =
+            format!("[superseded: replaced by SCR-STD-api-contract, {SUCCESSOR}, not in force]");
+        let out = hooked(&consumer, "read", "Read", "src/api/x.rs");
+        assert!(out.contains(&mark), "{state}\n{out}");
+        let routed = run(&consumer, &["route", "--path", "src/api/x.rs"]);
+        let words: Vec<&str> = routed.out.split_whitespace().collect();
+        assert!(words.join(" ").contains(&mark), "{state}\n{routed:?}");
+    }
+}
+
 /// The answer of one MCP tool, as the line the server writes.
 fn served(consumer: &Path, tool: &str, arguments: &str) -> String {
     use std::io::Write;
@@ -1746,7 +1811,7 @@ fn a_why_query_that_only_a_replaced_record_answers_offers_it_marked_with_its_rep
     let line = format!("{old} (SCR-DR-0001) — Why we keep invoices in Postgres. {mark}");
     let squeezed = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
     let members = format!(
-        "\"state\":\"superseded\",\"live\":false,\"replaced_by\":[{{\"path\":\"{new}\",\"id\":\"SCR-DR-0002\"}}]"
+        "\"state\":\"superseded\",\"live\":false,\"replaced_by\":[{{\"path\":\"{new}\",\"id\":\"SCR-DR-0002\",\"live\":true}}]"
     );
     let compact = |text: &str| {
         text.lines()
