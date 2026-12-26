@@ -45,6 +45,8 @@ relations:
 
 **After a production deploy, one step sends the URLs whose date moved.** `.github/workflows/deploy-site.yml` saves the live sitemap before the deploy. Its last step compares that copy with the sitemap that the deploy serves. `tools/site/indexnow.py` sends a URL that is new, a URL that is gone, and a URL whose `<lastmod>` differs on the two sides. It sends no URL that lacks a date on either side, and it sends no request when no URL qualifies. The comparison needs no record of the commit that was deployed before.
 
+**On 2026-12-27 [HW-DR-0200](0200-which-record-shelves-of-the-published-site-a-search-engine-is-asked-to-index.md) narrows the clause above.** A URL that is gone from the sitemap is not sent when the deploy still serves a page there and that page carries `noindex`. The script reads the page in the directory that `--served` names. A page that is deleted, moved or redirected is still sent.
+
 **A submission that fails does not fail the deploy.** The script prints one line and exits 0, because the site is live when the step runs. `preview-site.yml` has no such step, so a preview tells no engine anything.
 
 ## Consequences
