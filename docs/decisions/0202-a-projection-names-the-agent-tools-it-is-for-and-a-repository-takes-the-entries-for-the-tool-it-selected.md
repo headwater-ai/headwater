@@ -22,6 +22,7 @@ relations:
     - HW-IFACE-headwater-generate
   governs:
     - engine/crates/resolve/src/tool.rs
+    - engine/crates/resolve/tests/tool.rs
     - engine/crates/cli/src/harness_selection.rs
     - engine/crates/cli/tests/harness_projection.rs
 ---

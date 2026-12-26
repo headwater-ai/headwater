@@ -97,7 +97,10 @@ pub const SCOPE: Scope = Scope::taxonomy();
 /// 6: an overlay that is a block of the declaration is hashed on its own, and
 /// a selection that changed is reported beside a source file that is gone
 /// (#2731).
-pub const VERSION: u32 = 6;
+///
+/// 7: a selected agent tool that is not the one the lock records is a stale
+/// lock (#2791, HW-DR-0202).
+pub const VERSION: u32 = 7;
 
 /// Empty: a front-matter schema has no instance to hold this against.
 pub const EXPORTABLE_AS: crate::scope::ExportTargets = &[];

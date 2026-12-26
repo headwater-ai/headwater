@@ -1,6 +1,7 @@
 ---
 paths:
   - 'engine/crates/resolve/src/tool.rs'
+  - 'engine/crates/resolve/tests/tool.rs'
   - 'engine/crates/cli/src/harness_selection.rs'
   - 'engine/crates/cli/tests/harness_projection.rs'
 "headwater:generated": "agent_rules. `headwater generate` writes this file, and `headwater generate --check` holds it. Edit the corpus, not this file."
