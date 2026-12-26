@@ -12,8 +12,8 @@
 
   gtag('config', 'G-4DJ9K52SWZ');
 </script>
-<title>Your first governed corpus</title>
-<meta name="description" content="Fourteen steps take an empty directory to a passing strict check, and you leave holding twelve words, among them shelf, kind, facet, overlay and obligation.">
+<title>Tutorial: check decision records and front matter in a git repository</title>
+<meta name="description" content="A docs linter tutorial in fourteen steps: write two decision records (ADRs) in Markdown, find that only one says it replaced the other, and repair it with one command.">
 <link rel="canonical" href="https://headwater.tools/tutorial/">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🜄</text></svg>">
 <style>
@@ -213,7 +213,7 @@
 
 <header class="bar" style="padding-top: 4.5rem; padding-bottom: 3rem;">
   <p class="eyebrow">Tutorial · about twenty minutes</p>
-  <h1>Your first governed corpus.</h1>
+  <h1>Check your first decision records in a git repository.</h1>
   <!-- Every command and every output block on this page is copied verbatim out
        of docs/tutorials/your-first-governed-corpus.md, which is the document
        that .claude/tutorial/fixtures.sh runs against a scratch repository in
@@ -221,7 +221,7 @@
        appears in that document, so a change to the tutorial that this page
        does not follow fails rather than drifts quietly. The run date below is
        read from the same document. -->
-  <p class="lede">An empty directory reaches a passing <code>headwater check --strict</code> in fourteen steps, and you leave holding twelve words, among them shelf, kind, facet, overlay and obligation. CI runs every command of the steps below against the release that this page installs, and every output block is what that run printed. The dates in the blocks are fixed at <span data-tutorial-date>2026-09-09</span>, so that the page does not change each day.</p>
+  <p class="lede">Headwater is an open-source docs linter for Markdown. You start from an empty directory and write two decision records (ADRs: short files that say why a choice was made). The new one says that it replaces the old one, and the old one does not say that it was replaced. <code>headwater check</code> reports that, and <code>headwater check --fix</code> writes the missing line. After fourteen steps <code>headwater check --strict</code> passes. CI runs every command of the steps below against the release that this page installs, and every output block is what that run printed. The dates in the blocks are fixed at <span data-tutorial-date>2026-09-09</span>, so that the page does not change each day.</p>
 </header>
 
 <section>
@@ -251,7 +251,7 @@ tar -xzf headwater-v0.19.0-x86_64-unknown-linux-musl.tar.gz -C ~/.local/bin head
         <p>On another machine, follow <a href="https://headwater.tools/install/">the install page</a> in place of the block above. It gives the archive for ARM Linux and for macOS, the PowerShell lines for Windows, and the checksum file of each archive. The blocks in the steps below are POSIX shell commands. On Windows, run them in Git Bash, which Git for Windows installs.</p>
         <p class="check"><span class="checkword">Check</span> <span><code>headwater --version</code> prints a number.</span></p>
         <p>If your shell cannot find <code>headwater</code>, run the binary as <code>~/.local/bin/headwater</code>, or add <code>~/.local/bin</code> to your <code>PATH</code> and open a new shell.</p>
-        <p>This installs version 0.19.0 of the engine. It does not install a taxonomy package, and step 3 fetches one. If you have a Rust toolchain, <code>cargo install headwater-cli --locked</code> is an alternative route, and the README's <em>Install</em> section describes it.</p>
+        <p>This installs version 0.19.0 of the engine. It does not install a <strong>taxonomy</strong>, which is the list of document types and the fields each one needs. Step 3 fetches a published one. If you have a Rust toolchain, <code>cargo install headwater-cli --locked</code> is an alternative route, and the README's <em>Install</em> section describes it.</p>
       </div>
     </div>
   </div>
@@ -290,7 +290,7 @@ printf '# Store attempts in Postgres\n\nThe queue keeps every delivery attempt i
     <div class="stepgrid">
       <div>
         <h2><span class="n">02</span>Ask the engine what it can read off the tree</h2>
-        <p class="prose">The first heading names what a tree states about itself: the <strong>corpus</strong> is <code>docs</code>, because that directory holds the most Markdown. The second heading names three questions that no tree answers. This tutorial leaves them unanswered, and nothing below depends on them.</p>
+        <p class="prose">The first heading names what a tree states about itself. The <strong>corpus</strong> is the tree of documents that Headwater checks. Here it is <code>docs</code>, because that directory holds the most Markdown. The second heading names three questions that no tree answers. This tutorial leaves them unanswered, and nothing below depends on them.</p>
         <p class="check"><span class="checkword">Check</span> <span><code>ls .headwater</code> prints <code>overlay.yml</code> and <code>taxonomy.yml</code>. It hides the third file, <code>.gitignore</code>, which keeps one log out of git, and step 8 says which.</span></p>
       </div>
       <div>
@@ -335,7 +335,7 @@ Then answer the questions in .headwater/overlay.yml, and run `headwater infer`.<
         <p class="prose"><code>headwater taxonomy vendor</code> is the first of the three steps that step 2 printed. Give it the <code>https://</code> location of a published zip and the digest that its publisher printed. It fetches the zip, checks every file against the digest, and installs the result. The command below fetches version 5.13.1 of <code>headwater/standard</code> from its release page.</p>
         <p class="prose">The last line says that <code>vendor</code> wrote the digest you passed into <code>.headwater/taxonomy.yml</code>, in place of the commented <code># digest:</code> line that step 2 wrote. It writes it only after the files match it, and only where the file pins no digest yet.</p>
         <p class="prose">The <code>from</code> line is the location that <code>vendor</code> fetched. The <code>digest</code> line says that the files are the bytes the publisher pinned. <code>.headwater/packages/headwater-standard</code> is where <code>vendor</code> installed the package in your tree (HW-DR-0067).</p>
-        <p class="prose">A <strong>package</strong> carries a taxonomy: the kinds, the facets, the shelves and the rules. <code>headwater/standard</code> is the base package, and the taxonomy it declares is deliberately small. Five of the eight entries are not taxonomy at all. <code>assemblies/</code> holds the publisher recipes this package ships. <code>bundles/</code> holds optional traditions nothing here selects. <code>doctrine/</code> holds the prose that explains them to a person. <code>migrations/</code> holds the edits that carry a corpus from version 4 of this package to version 5. <code>release.yml</code> is the publish record that carries the digest that this fetch checked. Nothing you run in this tutorial reads any of the five.</p>
+        <p class="prose">A <strong>package</strong> carries a taxonomy. That is the types of document (<strong>kinds</strong>), their fields (<strong>facets</strong>), the folders they live in (<strong>shelves</strong>) and the rules. <code>headwater/standard</code> is the base package, and the taxonomy it declares is deliberately small. Five of the eight entries are not taxonomy at all. <code>assemblies/</code> holds the publisher recipes this package ships. <code>bundles/</code> holds optional traditions nothing here selects. <code>doctrine/</code> holds the prose that explains them to a person. <code>migrations/</code> holds the edits that carry a corpus from version 4 of this package to version 5. <code>release.yml</code> is the publish record that carries the digest that this fetch checked. Nothing you run in this tutorial reads any of the five.</p>
         <p class="prose">After the install, <code>headwater taxonomy vendor</code> is the one command in this tutorial that uses the network. Your organization can refuse a tool that reaches the network. Then get the zip by a means it allows, such as a mirror or an air-gapped copy. Unpack it, and give <code>vendor</code> that directory in place of the location. The digest check is the same for the two forms.</p>
         <p class="prose">This step pinned two values in <code>.headwater/taxonomy.yml</code>: the version that it fetched, <code>5.13.1</code>, and the digest. Step 4 shows the two lines, and step 14 reads back what the digest buys.</p>
         <p class="check"><span class="checkword">Check</span> <span><code>ls .headwater/packages/headwater-standard</code> prints eight lines:</span></p>
@@ -412,6 +412,7 @@ kinds that a relation admits and that declare no identifier scheme: 1
     <div class="stepgrid">
       <div>
         <h2><span class="n">05</span>Check a corpus that nobody has typed</h2>
+        <p class="prose">One part of the output of a check is the <strong>census</strong>. It lists the files under <code>docs</code>, and it says what the engine made of each one.</p>
         <p class="prose"><strong>The most important state in the tutorial.</strong> The run is green, and it is green because it checked nothing: one file seen, none classified, none checked. Nothing read the note's links either, because nobody has typed it. A green run over an untyped corpus measures your taxonomy rather than your documents. Read the census before the verdict, on every run, forever.</p>
         <p class="check"><span class="checkword">Check</span> <span><code>headwater check --strict &gt; /dev/null 2&gt;&amp;1; echo $?</code> prints <code>0</code>.</span></p>
       </div>
@@ -450,7 +451,7 @@ kinds that a relation admits and that declare no identifier scheme: 1
         <p class="prose">Three words of the vocabulary arrive in that one block, and the verb names each one as it uses it.</p>
         <p class="prose">A <strong>shelf</strong> is a region of the tree that carries a purpose, and <code>docs/decisions/**</code> is the shelf named <code>decisions</code>. Placement is the loudest signal a document sends, so a shelf decides first and metadata never contradicts it.</p>
         <p class="prose">A <strong>kind</strong> is what a document permanently is. The <code>decisions</code> shelf holds one kind, so placement alone settled that this file is a <code>decision</code>. A kind names the facets a document must declare, the sections it must carry, and the relations it may declare.</p>
-        <p class="prose">A <strong>facet</strong> is a property of one document, declared in the front matter. <code>status</code>, <code>status_since</code>, <code>summary</code> and <code>last_verified</code> are the four that <code>decision</code> requires. A role filled three of them, and a guess filled none. <code>status</code> came from the lifecycle regime, and two dates came from the run's clock. <code>summary</code> carries no role of its own. <code>--summary &lt;text&gt;</code> states it directly, as <code>--title</code> states the name. Left unstated, the field carries a prompt for a person to answer.</p>
+        <p class="prose">A <strong>facet</strong> is a property of one document, written as a field in its front matter. <code>status</code>, <code>status_since</code>, <code>summary</code> and <code>last_verified</code> are the four that <code>decision</code> requires. A role filled three of them, and a guess filled none. <code>status</code> came from the lifecycle regime, and two dates came from the run's clock. <code>summary</code> carries no role of its own. <code>--summary &lt;text&gt;</code> states it directly, as <code>--title</code> states the name. Left unstated, the field carries a prompt for a person to answer.</p>
         <p class="prose">The <code>provenance</code> block states what stands behind the document. The verb writes <code>warrant: asserted</code> in it, because nobody has accepted the decision yet. It also writes <code>drafted_by</code>, the name you gave <code>--drafted-by</code>. Without the option, <code>headwater new</code> takes your git <code>user.name</code>.</p>
         <p class="check"><span class="checkword">Check</span> <span><code>cat docs/decisions/0001-store-attempts-in-postgres.md</code> prints this, with your own dates:</span></p>
       </div>
@@ -600,7 +601,7 @@ git commit -m "A first governed corpus"</pre>
         <p class="prose">The six warnings are <code>scaffold.placeholder.unwritten</code>. <code>headwater new</code> wrote the prompt <code>TODO write this section.</code> into the three sections of each decision, and each warning asks you to replace one prompt with your text. A warning does not fail a strict run, so this tutorial leaves the prompts in place. Write those sections before you commit a real decision.</p>
         <p class="prose">Read the identifier in parentheses. An <strong>obligation</strong> is a claim that this system makes about itself, and it names the rule that verifies the claim. <code>OB-REL-1</code> is the obligation that this rule discharges, and every finding names the one it serves.</p>
         <p class="prose">The obligations and their severities come from <code>headwater/standard</code>, which declares no gap, so this block reads <code>0 gap</code> on every run of yours.</p>
-        <p class="prose">The word <code>mechanical</code> on the fix line is the second thing to read. A rule is an error when the repair takes no judgment, or when a value the taxonomy requires is missing or not allowed. It is advisory when the repair is a rewrite. This one takes no judgment, so the next step is a command rather than an edit.</p>
+        <p class="prose">The word <code>mechanical</code> on the fix line is the second thing to read. A finding is an error when the repair takes no judgment, or when a value the taxonomy requires is missing or not allowed. A link to a file that is not there is an error too. A finding is advisory when the repair is a rewrite. This one takes no judgment, so the next step is a command rather than an edit.</p>
         <p class="check"><span class="checkword">Check</span> <span><code>headwater check --strict &gt; /dev/null 2&gt;&amp;1; echo $?</code> prints <code>1</code>. <code>headwater check 2&gt;/dev/null | grep 'obligations:'</code> prints the <code>67 obligations:</code> line of the register block above, and nothing else.</span></p>
       </div>
       <div>
@@ -769,15 +770,15 @@ headwater conformance</pre>
     <p style="font-size: 1rem; max-width: 44rem; margin: 0 0 2rem;">Say each of these twelve words back before you leave. A finding you meet later names two or three of them in one line.</p>
     <div class="words">
       <div><strong>Corpus.</strong> <span>The tree of documents the engine walks. Everything outside it is invisible to every rule.</span></div>
-      <div><strong>Shelf.</strong> <span>A named region of the corpus, and the primary classification axis, because placement is the loudest signal a document sends.</span></div>
-      <div><strong>Kind.</strong> <span>What a document permanently is. <code>decision</code> is a kind. A draft decision is not, because a draft is a state and not a species.</span></div>
-      <div><strong>Facet.</strong> <span>A property of one document, declared in the front matter. The engine refuses a facet that no rule and no projection reads, and calls it unread.</span></div>
+      <div><strong>Shelf.</strong> <span>A named part of the corpus, in practice a folder. It decides first what a document is, because placement is the loudest signal a document sends.</span></div>
+      <div><strong>Kind.</strong> <span>The type of a document, which is what it permanently is. <code>decision</code> is a kind. A draft decision is not, because a draft is a state and not a species.</span></div>
+      <div><strong>Facet.</strong> <span>A property of one document, written as a field in its front matter. The engine refuses a facet that no rule and no projection reads, and calls it unread.</span></div>
       <div><strong>Overlay.</strong> <span>What your repository declares on top of the package it takes: your phrases, your extra kinds.</span></div>
       <div><strong>Obligation.</strong> <span>A claim that this system makes about itself. It names the rule that verifies the claim.</span></div>
       <div><strong>Package.</strong> <span>A versioned bundle of taxonomy that somebody publishes and you take.</span></div>
       <div><strong>Namespace.</strong> <span>The prefix of the numbers of your own documents, as <code>ACME</code> is in <code>ACME-DR-0001</code>. You declare it, because no package can know it.</span></div>
       <div><strong>Lock.</strong> <span>The resolved taxonomy, and the only file the checks read.</span></div>
-      <div><strong>Census.</strong> <span>The account of every file under the corpus root. It says how many files the engine typed and how many it checked.</span></div>
+      <div><strong>Census.</strong> <span>The list of every file under the corpus root. It says how many files the engine typed and how many it checked.</span></div>
       <div><strong>Relation.</strong> <span>A typed edge that names its target by identifier, and that may require both ends.</span></div>
       <div><strong>Purpose.</strong> <span>The reader intent that a kind exists to serve. A route scores your question against each purpose before it reads any prose.</span></div>
     </div>

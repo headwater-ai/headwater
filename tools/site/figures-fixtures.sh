@@ -237,6 +237,29 @@ judge 'a served tree with Release and no InRelease stops the deploy' 1 "$status"
 judge 'and wrangler is never called' 0 "$(calls)" '' ''
 cp "$scratch/fetch-apt.planted" "$tree/tools/site/fetch-apt.sh"
 
+# 10. The front page and /how-it-works/ quote the finding of step 10 of the
+#     tutorial (#2784). /how-it-works/ showed a line and column that no run
+#     had printed, because nothing read its block.
+for page in index.html how-it-works/index.html; do
+    reset
+    sed -i 's|0002-deliver-at-least-once.md:11:7 |0002-deliver-at-least-once.md:9:7 |' "$tree/site/$page"
+    out=$(figures --check); status=$?
+    judge "a quoted finding that the tutorial does not print is refused on site/$page" 1 "$status" "the tutorial no longer carries 'docs/decisions/0002-deliver-at-least-once.md:9:7" "$out"
+    reset
+    sed -i 's|quotes-tutorial|quoted|' "$tree/site/$page"
+    out=$(figures --check); status=$?
+    judge "and so is site/$page with no quoted finding" 1 "$status" "site/$page no longer quotes the tutorial" "$out"
+    reset
+    python3 -c '
+import re, sys
+text = open(sys.argv[1], encoding="utf-8").read()
+text = re.sub(r"(?s)(<pre class=\"[^\"]*quotes-tutorial\"[^>]*>).*?</pre>", r"\1</pre>", text, count=1)
+open(sys.argv[1], "w", encoding="utf-8").write(text)
+' "$tree/site/$page"
+    out=$(figures --check); status=$?
+    judge "and so is site/$page with an empty one" 1 "$status" "on site/$page quotes no line" "$out"
+done
+
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
