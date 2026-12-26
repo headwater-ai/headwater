@@ -3,7 +3,7 @@ id: HW-DR-0089
 status: current
 status_since: 2026-09-27
 summary: "The taxonomy release runs taxonomy publish on taxonomy-source/ at the tag and never zips .headwater/packages/, so the artifact and the tag make one claim."
-last_verified: 2026-12-25
+last_verified: 2026-12-26
 title: "89 — A taxonomy release publishes the source at the tagged commit and never ships the vendored copy"
 provenance:
   warrant: asserted
@@ -15,7 +15,7 @@ provenance:
 relations:
   governs:
     - to: .github/workflows/release-taxonomy.yml
-      verified_revision: sha256:66147cbd37ca38352be28ad61979062fa8ed75964b2f41b2592691e6fd08fd7d
+      verified_revision: sha256:5affa38ef6001153ec751809feddf61a909a20689dcf3b742e3d7bd343abba6c
 ---
 
 # 89 — A taxonomy release publishes the source at the tagged commit and never ships the vendored copy
