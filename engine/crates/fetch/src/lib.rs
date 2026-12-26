@@ -1246,8 +1246,7 @@ mod tests {
     }
 
     /// The drop of one fetch removes its directory while the sweeps of other
-    /// fetches run. It gets no second attempt here, so on Windows this holds
-    /// that the removal keeps the lock.
+    /// fetches run, and it needs no second attempt for that.
     #[test]
     fn a_drop_removes_its_directory_while_other_fetches_sweep() {
         let temp = temp("dropping");
@@ -1276,6 +1275,40 @@ mod tests {
         });
         let _ = std::fs::remove_dir_all(&temp);
         assert_eq!(kept, 0, "of 1000 drops, this many left their directory");
+    }
+
+    /// The lock of a fetch cannot be taken while its drop still removes the
+    /// artifact, so no sweep removes the same directory.
+    #[test]
+    fn a_drop_keeps_its_lock_until_the_artifact_is_gone() {
+        let temp = temp("locked");
+        let mut fetched = scratch_in(&temp).unwrap();
+        for at in 0..1000 {
+            std::fs::write(fetched.path().join(format!("m{at}")), b"").unwrap();
+        }
+        let held = fetched.lock.take();
+        let (dir, artifact) = (fetched.dir.clone(), fetched.artifact.clone());
+        let done = std::sync::atomic::AtomicBool::new(false);
+        let start = std::sync::Barrier::new(2);
+        let taken = std::thread::scope(|scope| {
+            let taken = scope.spawn(|| {
+                let lock = std::fs::File::open(dir.join(LOCK)).unwrap();
+                start.wait();
+                while !done.load(Ordering::Relaxed) {
+                    if lock.try_lock().is_ok() {
+                        return artifact.exists();
+                    }
+                }
+                false
+            });
+            start.wait();
+            remove(&dir, held, 0);
+            done.store(true, Ordering::Relaxed);
+            taken.join().unwrap()
+        });
+        assert!(!taken, "the lock was free while the artifact was there");
+        assert!(!dir.exists(), "the drop left the directory");
+        let _ = std::fs::remove_dir_all(&temp);
     }
 
     /// A drop that cannot remove the artifact gives up after its bound with
