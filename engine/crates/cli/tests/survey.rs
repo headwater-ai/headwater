@@ -1335,11 +1335,12 @@ fn ten_records_that_say_they_replace_a_silent_record_print() {
 }
 
 /// An old file is silent when its front matter, as raw text, and the 40 lines
-/// after it hold none of `superseded`, `replaced`, `obsoleted` and
-/// `replacement`. The rule is a substring in any letter case, so each spelling
-/// that three verifies found is one row here (#2778).
+/// after it hold none of `superseded`, `superceded`, `succeeded by`,
+/// `replaced`, `replacement`, `obsolete` and `deprecated`. The rule is a
+/// substring in any letter case, so each spelling that three verifies found is
+/// one row here (#2778), and so is each wording that they left open (#2779).
 #[test]
-fn an_old_file_is_silent_only_without_the_four_words() {
+fn an_old_file_is_silent_only_without_the_listed_words() {
     let lines = |before: usize| format!("{}Replaced.\n", "A line.\n".repeat(before));
     let long = format!("---\n{}# superseded\n---\n# Login\n", "a: b\n".repeat(60));
     let after = format!("---\n{}---\n{}", "a: b\n".repeat(60), lines(39));
@@ -1351,7 +1352,7 @@ fn an_old_file_is_silent_only_without_the_four_words() {
         ("the middle of a chain", "# Login\n\nSupersedes [the form](form.md).\n", true),
         ("the middle of a chain, in a field", "---\nreplaces: form.md\n---\n# Login\n", true),
         ("a link to the new file", "# Login\n\nSee also [passkeys](passkeys.md).\n", true),
-        ("the active words", "# Login\n\nIt supersedes, replaces and obsoletes a form.\n", true),
+        ("the active words", "# Login\n\nIt supersedes and replaces a form.\n", true),
         // Round 1: a bare status and a passive line.
         ("a bare status", "# Login\n\n## Status\n\nReplaced\n", false),
         ("a status line", "# Login\n\nStatus: Replaced\n", false),
@@ -1384,7 +1385,18 @@ fn an_old_file_is_silent_only_without_the_four_words() {
         ("a list of maps with a state", "---\nhistory:\n  - state: Replaced\n---\n# Login\n", false),
         ("front matter that does not load", "---\ntitle: \"Login\nstatus: Replaced\n---\n# Login\n", false),
         ("front matter that does not end", "---\ntitle: Login\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\nstatus: Replaced\n", false),
-        // The other two words, and a word that counts at the cost of a claim.
+        // The words of #2779, and near misses that are not on the list.
+        ("the misspelling", "# Login\n\nSuperceded by [it](passkeys.md).\n", false),
+        ("the misspelling in a field", "---\nsupercededBy: 0002\n---\n# Login\n", false),
+        ("obsolete", "# Login\n\nStatus: Obsolete\n", false),
+        ("obsolete in a field", "---\nstatus: obsolete\n---\n# Login\n", false),
+        ("deprecated in favor of", "# Login\n\nDeprecated in favor of [it](passkeys.md).\n", false),
+        ("deprecated in a field", "---\ndeprecated: true\n---\n# Login\n", false),
+        ("succeeded by", "# Login\n\nSucceeded by [it](passkeys.md).\n", false),
+        ("succeeded alone", "# Login\n\nA login that succeeded is counted.\n", true),
+        ("the active misspelling", "# Login\n\nIt supercedes a form.\n", true),
+        // The other two words, and words that count at the cost of a claim.
+        ("obsoletes", "# Login\n\nIt obsoletes a form.\n", false),
         ("obsoleted", "# Login\n\nOBSOLETED in May.\n", false),
         ("a replacement", "# Login\n\nIts Replacement is a key.\n", false),
         ("a blank field", "---\nsuperseded_by:\n---\n# Login\n", false),

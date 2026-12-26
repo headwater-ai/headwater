@@ -16,6 +16,7 @@ relations:
     - tools/site/review-site.py
     - tools/site/site-review-fixtures.sh
     - tools/site/site-figures-fixtures.sh
+    - tools/site/fixtures/survey-sample/**
 ---
 
 # 110 — A headless review of the nine hand-built pages joins CI, and the review of the generated half stays a run by hand
@@ -43,7 +44,7 @@ Three steps join the CI job that runs the console check, beside it:
 
 1. `python3 tools/site/review-site.py site`. It fails when a hand-built page scrolls sideways at either width, or when its first focusable element shows no focus indicator.
 2. `sh tools/site/site-review-fixtures.sh`. [The check layer](../spec/check-layer.md) refuses a check that has no failing fixture. The decisive case is a page 1000 pixels wide, which the review must flag at 390 pixels and not at 1280.
-3. `sh tools/site/site-figures-fixtures.sh`. It fails when a hand-built page names a release, a Rust floor or a platform that disagrees with `README.md`, `engine/Cargo.toml` or `.github/workflows/release.yml`. Since #1489, it also fails when the install page states a glibc, Debian or Ubuntu version that disagrees with `.github/workflows/readme-apt.yml` or `release.yml`.
+3. `sh tools/site/site-figures-fixtures.sh`. It fails when a hand-built page names a release, a Rust floor or a platform that disagrees with `README.md`, `engine/Cargo.toml` or `.github/workflows/release.yml`. Since #1489, it also fails when the install page states a glibc, Debian or Ubuntu version that disagrees with `.github/workflows/readme-apt.yml` or `release.yml`. Since 2026-12-27 ([#2779](https://github.com/headwater-ai/headwater/issues/2779)), it also fails when the home page misquotes `headwater survey`. The sample repository that it runs is `tools/site/fixtures/survey-sample/`.
 
 The first two exit 3 when the runner has no browser. The step then writes a warning annotation and passes, as the console step does. The three add about 16 seconds to a run.
 

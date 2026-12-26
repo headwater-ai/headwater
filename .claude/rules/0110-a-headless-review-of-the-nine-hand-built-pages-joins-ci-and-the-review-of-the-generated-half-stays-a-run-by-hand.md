@@ -3,6 +3,7 @@ paths:
   - 'tools/site/review-site.py'
   - 'tools/site/site-review-fixtures.sh'
   - 'tools/site/site-figures-fixtures.sh'
+  - 'tools/site/fixtures/survey-sample/**'
 "headwater:generated": "agent_rules. `headwater generate` writes this file, and `headwater generate --check` holds it. Edit the corpus, not this file."
 ---
 
