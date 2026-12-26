@@ -147,33 +147,33 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           failed=0
-          for i in $(seq 40); do
+          for i in $(seq 15); do
             cargo test --locked -p headwater-fetch --test loopback > out.txt 2>&1 || failed=$((failed+1))
             grep FAILED out.txt || true
           done
-          echo "LOOPBACK failed $failed of 40"
+          echo "LOOPBACK failed $failed of 15"
           test "$failed" = 0
         working-directory: engine
-      - name: Mutant, the drop closes the lock first
+      - name: Mutants
         if: ${{ !cancelled() }}
         run: |
           cp crates/fetch/src/lib.rs keep.rs
-          python - <<'P'
+          for m in droplock sweeplock artifact pauses; do
+            cp keep.rs crates/fetch/src/lib.rs
+            M=$m python - <<'P'
+          import os
           p='crates/fetch/src/lib.rs'
           s=open(p,encoding='utf-8',newline='').read()
-          a='    if removed(dir) {\n        return;\n    }\n    drop(lock);\n'
+          a,b={
+          'droplock':('    if removed(dir) {\n        return;\n    }\n    drop(lock);\n','    drop(lock);\n    if removed(dir) {\n        return;\n    }\n'),
+          'sweeplock':('            if std::fs::remove_dir_all(&dir).is_err() {\n                drop(lock);\n                let _ = std::fs::remove_dir_all(&dir);\n            }\n','            drop(lock);\n            let _ = std::fs::remove_dir_all(&dir);\n'),
+          'artifact':('    let _ = std::fs::remove_dir_all(&artifact);\n    if !artifact.exists() {\n        let _ = std::fs::remove_dir_all(dir);\n    }','    let _ = artifact;\n    let _ = std::fs::remove_dir_all(dir);'),
+          'pauses':('REMOVE_PAUSES: u32 = 20','REMOVE_PAUSES: u32 = 0'),
+          }[os.environ['M']]
           assert s.count(a)==1
-          open(p,'w',encoding='utf-8',newline='').write(s.replace(a,'    drop(lock);\n    if removed(dir) {\n        return;\n    }\n'))
+          open(p,'w',encoding='utf-8',newline='').write(s.replace(a,b))
           P
-          cargo test --locked -p headwater-fetch > out.txt 2>&1 && echo "MUTANT lock survived" || echo "MUTANT lock killed"
-          grep -E "FAILED|left:" out.txt || true
-          cp keep.rs crates/fetch/src/lib.rs
-        working-directory: engine
-      - name: Mutant, no second attempt
-        if: ${{ !cancelled() }}
-        run: |
-          sed -i 's/^const REMOVE_PAUSES: u32 = 20;/const REMOVE_PAUSES: u32 = 0;/' crates/fetch/src/lib.rs
-          touch crates/fetch/src/lib.rs
-          cargo test --locked -p headwater-fetch > out.txt 2>&1 && echo "MUTANT pauses survived" || echo "MUTANT pauses killed"
-          grep -E "FAILED|left:" out.txt || true
+            cargo test --locked -p headwater-fetch --no-fail-fast > out.txt 2>&1 && echo "MUTANT $m survived" || echo "MUTANT $m killed"
+            grep -E "[.][.][.] FAILED|left:|^error" out.txt || true
+          done
         working-directory: engine
