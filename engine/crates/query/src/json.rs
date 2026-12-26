@@ -33,7 +33,7 @@
 
 use crate::explain::{Permitted, Sibling, SiblingEdge, SiblingEdges};
 use crate::route::{Evidence, Matched, Route, Silence, Ungoverned};
-use crate::{Explanation, Neighbour, Pointer};
+use crate::{Explanation, Lifecycle, Neighbour, Pointer};
 use headwater_graph::declarations::Governs;
 use headwater_yaml::json::Json;
 
@@ -82,7 +82,14 @@ use headwater_yaml::json::Json;
 /// The `summaries` member of the route document, with `ranked` and `without`
 /// (#2464), is a member added to an element, as `ungoverned` was, so it
 /// moved nothing.
-pub const VERSION: &str = "1.4";
+///
+/// `1.5` added `state`, `live` and `replaced_by` to a pointer and to the
+/// explain document: whether the document is in force, and what replaced it
+/// (#2775). It moved the version for the reason `1.4` did. A `1.5` pointer
+/// writes `live` and `replaced_by` always, so `"live": true` and an empty list
+/// are answers. A `1.4` pointer writes neither, and a reader that took the
+/// missing member for "in force" would act on a replaced document.
+pub const VERSION: &str = "1.5";
 
 /// One route as JSON.
 pub fn route(route: &Route) -> String {
@@ -337,6 +344,7 @@ fn of_pointer(pointer: &Pointer) -> Json {
         // Rust-only, for the renderings: `unwarranted` is the contract, and a
         // new member here would be a change to the MCP contract row.
         outside: _,
+        lifecycle,
     } = pointer;
     let mut members: Vec<(&'static str, Json)> = vec![
         ("path", Json::string(path.clone())),
@@ -354,8 +362,39 @@ fn of_pointer(pointer: &Pointer) -> Json {
     if let Some(summary) = summary {
         members.push(("summary", Json::string(summary.clone())));
     }
+    members.extend(of_lifecycle(lifecycle));
     members.push(("unwarranted", Json::Bool(*unwarranted)));
     Json::object(members)
+}
+
+/// The members `state`, `live` and `replaced_by`, which a pointer and the
+/// explain document both carry (#2775).
+///
+/// `state` is absent where the document states none that its facet admits.
+/// `live` and `replaced_by` are written always, as [`VERSION`] says.
+fn of_lifecycle(lifecycle: &Lifecycle) -> Vec<(&'static str, Json)> {
+    let mut members = Vec::new();
+    if let Some(state) = &lifecycle.state {
+        members.push(("state", Json::string(state.clone())));
+    }
+    members.push(("live", Json::Bool(lifecycle.live())));
+    members.push((
+        "replaced_by",
+        Json::Array(
+            lifecycle
+                .replaced_by
+                .iter()
+                .map(|successor| {
+                    let mut members = vec![("path", Json::string(successor.path.clone()))];
+                    if let Some(id) = &successor.id {
+                        members.push(("id", Json::string(id.clone())));
+                    }
+                    Json::object(members)
+                })
+                .collect(),
+        ),
+    ));
+    members
 }
 
 /// The explanation document, in the order [`Explanation::render`] prints it,
@@ -374,6 +413,7 @@ fn of_explanation(explanation: &Explanation, paths_at_most: Option<usize>) -> Js
         purpose,
         summary,
         warrant,
+        lifecycle,
         facets,
         sections,
         permitted,
@@ -406,6 +446,10 @@ fn of_explanation(explanation: &Explanation, paths_at_most: Option<usize>) -> Js
     }
     if let Some(warrant) = warrant {
         members.push(("warrant", Json::string(warrant.clone())));
+    }
+    // Absent for a document the census did not type, as `kind` is.
+    if let Some(lifecycle) = lifecycle {
+        members.extend(of_lifecycle(lifecycle));
     }
     members.extend([
         ("facets", strings(facets)),
@@ -698,6 +742,7 @@ mod tests {
             summary: Some("a summary".to_string()),
             unwarranted: false,
             outside: None,
+            lifecycle: Default::default(),
         }];
         route.evidence = vec![Evidence::Ranked {
             terms: vec!["xyzzy".to_string()],
@@ -757,6 +802,7 @@ mod tests {
             summary: Some("a \u{1b}[31mred\u{1b}[0m summary".to_string()),
             unwarranted: false,
             outside: None,
+            lifecycle: Default::default(),
         }];
         let document = of_route(&route).render_pretty();
         assert!(

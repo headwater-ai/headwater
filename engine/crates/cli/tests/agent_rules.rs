@@ -1350,7 +1350,6 @@ fn succeed(consumer: &Path, status: &str, relations: &str) {
     );
 }
 
-
 /// What the `read` moment of the hook verb prints for a read of `path`.
 fn hook_read(consumer: &Path, path: &str) -> String {
     hooked(consumer, "read", "Read", path)
@@ -1480,7 +1479,12 @@ fn a_supersession_that_lands_marks_the_old_document_on_every_surface_an_agent_re
         let ran = run(&consumer, &arguments);
         assert_eq!(ran.code, Some(0), "{ran:?}");
         assert!(
-            ran.out.replace("\n", " ").split_whitespace().collect::<Vec<_>>().join(" ").contains(&mark),
+            ran.out
+                .replace("\n", " ")
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+                .contains(&mark),
             "{arguments:?} marks the old document\n{}",
             ran.out
         );

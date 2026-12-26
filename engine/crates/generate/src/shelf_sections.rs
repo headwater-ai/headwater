@@ -606,6 +606,7 @@ mod tests {
             summary: Some("a summary".to_string()),
             unwarranted: false,
             outside: None,
+            lifecycle: Default::default(),
         }
     }
 

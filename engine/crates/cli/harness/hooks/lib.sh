@@ -185,10 +185,36 @@ hw_patch_path() {
     printf '%s' "$_first"
 }
 
+# The mark of a document that is not live, or nothing and a non-zero status
+# for a live one. `$1` is the JSON, and the words after it are the path to the
+# object that holds `state`, `live` and `replaced_by`: a pointer of `route`, or
+# nothing for the document of `explain`. The words are the ones that
+# `Lifecycle::said` of the engine writes, and a test compares the two (#2775).
+hw_lifecycle_mark() {
+    _json=$1
+    shift
+    [ "$(hw_field "$_json" "$@" live)" = false ] || return 1
+    _state=$(hw_field "$_json" "$@" state) || _state=
+    _ends=$(hw_count "$_json" "$@" replaced_by) || _ends=0
+    _named= _end=0
+    while [ "$_end" -lt "$_ends" ]; do
+        _by_id=$(hw_field "$_json" "$@" replaced_by "$_end" id) || _by_id=
+        _by_path=$(hw_field "$_json" "$@" replaced_by "$_end" path) || _by_path=
+        _named="$_named${_named:+; }${_by_id:+$_by_id, }$_by_path"
+        _end=$((_end + 1))
+    done
+    if [ -n "$_named" ]; then
+        printf '[%sreplaced by %s]' "${_state:+$_state: }" "$_named"
+    else
+        printf '[%snot live, and nothing replaced it]' "${_state:+$_state: }"
+    fi
+}
+
 # The pointers of one `headwater route --json` document whose evidence is
-# `by` (`anchor` or `terms`), one line each, as `path (name) — summary`, or
-# nothing and a non-zero status when none is. Every value is a member of the
-# JSON, so no line of rendered text is picked apart.
+# `by` (`anchor` or `terms`), one line each, as `path (name) — summary [mark]`,
+# or nothing and a non-zero status when none is. A part that the document does
+# not have is left out, and `hw_lifecycle_mark` gives the mark. Every value is
+# a member of the JSON, so no line of rendered text is picked apart.
 hw_route_pointers() {
     _json=$1 _by=$2
     _total=$(hw_count "$_json" pointers) || return 1
@@ -199,8 +225,9 @@ hw_route_pointers() {
             _path=$(hw_field "$_json" pointers "$_at" path) || _path=
             _name=$(hw_field "$_json" pointers "$_at" name) || _name=
             _summary=$(hw_field "$_json" pointers "$_at" summary) || _summary=
+            _mark=$(hw_lifecycle_mark "$_json" pointers "$_at") || _mark=
             _lines="$_lines
-  $_path ($_name) — $_summary"
+  $_path${_name:+ ($_name)}${_summary:+ — $_summary}${_mark:+ $_mark}"
         fi
         _at=$((_at + 1))
     done
