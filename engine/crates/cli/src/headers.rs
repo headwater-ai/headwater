@@ -122,10 +122,7 @@ fn report(plan: &Plan, folder: &str) -> String {
         out.push('\n');
     }
     let files = plan.files();
-    out.push_str(&format!(
-        "{files} Markdown file{} under {folder}\n",
-        plural(files)
-    ));
+    out.push_str(&format!("{files} page{} under {folder}\n", plural(files)));
     for (count, what) in [
         (plan.headers.len(), "with a proposed header"),
         (plan.typed, "with front matter already, not changed"),

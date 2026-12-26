@@ -983,7 +983,7 @@ fn infer_headers_leaves_out_each_value_a_page_does_not_state() {
         ("2024-03-04-dated.md", "# T\n".into(), &["id: the file name does not open with one number"], &["id: ACME"]),
         // The title.
         ("0020-t.md", "## Status\n\nAccepted\n".into(), &["status: current #"], &["title:"]),
-        ("0021-t.md", "```\n# Fenced\n```\n\n# 21. Say \"a\\b\" #1: yes\n".into(), &[r##"title: "Say \"a\\b\" #1: yes" #"##], &["Fenced"]),
+        ("0021-t.md", "```\n# Fenced\n```\n\n# 21. Say \"a\\b\" #1: yes\n".into(), &[r#"title: "Say \"a\\b\" #1: yes" #"#], &["Fenced"]),
         ("0022-t.md", "# A \u{1b}[31mred title\n\nStatus: Accepted\n".into(), &["status: current #"], &["title:", "\u{1b}"]),
         // The state.
         ("0030-s.md", page("Rejected", "2024-01-02"), &["status: the status names no one state that the kind permits: `Rejected`", "status_since: no state is proposed"], &["status: current"]),
@@ -1046,7 +1046,7 @@ fn infer_headers_leaves_out_each_value_a_page_does_not_state() {
     }
     assert!(
         report.contains(&format!(
-            "{} Markdown files under docs/decisions\n  {} with a proposed header\n  1 with front matter already, not changed\n",
+            "{} pages under docs/decisions\n  {} with a proposed header\n  1 with front matter already, not changed\n",
             rows.len() + 1,
             rows.len()
         )),
@@ -1093,6 +1093,7 @@ fn infer_headers_writes_only_the_header_and_only_on_plain_pages() {
                 "docs/decisions/template.md",
                 "# Template\n\nStatus: Accepted\n",
             ),
+            ("docs/decisions/shape.svg", "<svg/>\n"),
             ("docs/loose/0001-x.md", "# Loose\n"),
         ],
     );
@@ -1100,7 +1101,7 @@ fn infer_headers_writes_only_the_header_and_only_on_plain_pages() {
     let config = root.read(".headwater/taxonomy.yml");
     let excluded = config.replacen(
         "  root: docs\n",
-        "  root: docs\n  exclude:\n    - path: docs/decisions/template.md\n      reason: a template\n",
+        "  root: docs\n  exclude:\n    - path: docs/decisions/template.md\n      reason: a template\n    - path: docs/decisions/shape.svg\n      reason: a picture\n",
         1,
     );
     assert_ne!(config, excluded, "{config}");
@@ -1125,7 +1126,7 @@ fn infer_headers_writes_only_the_header_and_only_on_plain_pages() {
         "  docs/decisions/0004-late.md: it opens with a `---` line",
         "  docs/decisions/0005-toml.md: it opens with a `+++` line",
         "  docs/decisions/bare.md: ",
-        "10 Markdown files under docs/decisions\n  3 with a proposed header\n  1 with front matter already, not changed\n  3 left, named above with the reason\n  1 generated, not changed\n  1 excluded, not changed\n  1 that this engine cannot read, not changed\n",
+        "10 pages under docs/decisions\n  3 with a proposed header\n  1 with front matter already, not changed\n  3 left, named above with the reason\n  1 generated, not changed\n  1 excluded, not changed\n  1 that this engine cannot read, not changed\n",
         "wrote 3 headers.",
     ] {
         assert!(report.contains(line), "{line}:\n{report}");
@@ -1177,6 +1178,7 @@ fn infer_headers_refuses_a_folder_it_cannot_answer_for() {
         &[
             ("docs/decisions/0001-a.md", "# A\n"),
             ("docs/loose/0001-x.md", "# Loose\n"),
+            ("docs/decisions-old/0002-b.md", "# B\n"),
         ],
     );
     let absolute = root.at.join("docs/decisions");
@@ -1223,6 +1225,12 @@ fn infer_headers_refuses_a_folder_it_cannot_answer_for() {
         let out = text(&run.stdout);
         assert!(
             out.contains("1 header proposed, and nothing was written"),
+            "{folder}: {out}"
+        );
+        // A folder whose name only starts the same is no part of it.
+        assert_eq!(
+            folder == "docs",
+            out.contains("docs/decisions-old"),
             "{folder}: {out}"
         );
     }
@@ -1285,7 +1293,10 @@ fn infer_headers_reads_the_taxonomy_and_no_name_of_its_own() {
             ("docs/guides/0001-a.md", page),
             ("docs/guides/0002-b.md", "# B\n\nStatus: Proposed\n"),
             ("docs/mixed/0001-a.md", page),
+            ("docs/mixed/0002-b.md", "---\ntier: nope\n---\n\n# B\n"),
+            ("docs/loose/0001-a.md", page),
             ("docs/defaulted/0001-a.md", page),
+            ("docs/scripts/run.sh", "#!/bin/sh\n# Run it.\n"),
         ],
     );
     let shelf = |name: &str, more: &str| {
@@ -1294,7 +1305,7 @@ fn infer_headers_reads_the_taxonomy_and_no_name_of_its_own() {
         )
     };
     root.overlay(&format!(
-        "  facets.tier: {{type: string, required: false, volatility: stable, values: [guides, decision], guidance: {{guides: a task page, decision: a choice that was made}}}}\n  purposes.guides:\n    intent: \"tell a reader how to do one task\"\n    answers: [\"guides\"]\n  kinds.guides:\n    is_a: governed_document\n    purpose: guides\n  shelves.guides:\n    title: \"Guides\"\n    path: \"docs/guides/*.md\"\n    homogeneous: true\n    kind: guides\n{}{}",
+        "  facets.tier: {{type: string, required: false, volatility: stable, values: [guides, decision], guidance: {{guides: a task page, decision: a choice that was made}}}}\n  purposes.guides:\n    intent: \"tell a reader how to do one task\"\n    answers: [\"guides\"]\n  kinds.guides:\n    is_a: governed_document\n    purpose: guides\n  shelves.guides:\n    title: \"Guides\"\n    path: \"docs/guides/*.md\"\n    homogeneous: true\n    kind: guides\n  shelves.scripts:\n    title: \"Scripts\"\n    path: \"docs/scripts/*.sh\"\n    homogeneous: true\n    kind: guides\n    comment: hash\n{}{}",
         shelf("mixed", ""),
         shelf("defaulted", "    default_kind: guides\n"),
     ));
@@ -1323,6 +1334,16 @@ fn infer_headers_reads_the_taxonomy_and_no_name_of_its_own() {
         "{report}"
     );
     assert!(!report.contains("\n  id "), "no id is counted: {report}");
+    assert!(
+        report.contains("docs/scripts/run.sh: it is not Markdown"),
+        "{report}"
+    );
+    assert!(report.contains("  docs/loose/0001-a.md: "), "{report}");
+    // `tier: nope` names no kind, and the page has front matter all the same.
+    assert!(
+        report.contains("7 pages under docs\n  3 with a proposed header\n  1 with front matter already, not changed\n  3 left, named above with the reason\n\n"),
+        "{report}"
+    );
 }
 
 /// Plain `infer` names the option where a shelf claims a page with no front
@@ -1464,5 +1485,54 @@ fn infer_headers_reads_the_claims_of_the_other_branches() {
         part.contains("id: ACME-DR-0007 is already used, by a claim on `")
             && part.contains("other"),
         "{part}"
+    );
+}
+
+/// The whole report, for a page that shows all that its kind owes and for a
+/// page that leaves one value.
+#[test]
+fn infer_headers_prints_this_report_word_for_word() {
+    use crate::common::hooked::{headwater, succeeded, Scratch, PACKAGE, TAXONOMY};
+    let page = "# One\n\nStatus: Current\n\n## Summary\n\nA sentence.\n";
+    let report = |file: &str, more: &[&str]| {
+        let scratch = Scratch::new(&format!("headers-words-{file}-{}", more.len()));
+        let root = &scratch.0;
+        let package = root.join(".headwater/packages/acme-hooked");
+        std::fs::create_dir_all(&package).expect("made");
+        std::fs::create_dir_all(root.join("docs/answers")).expect("made");
+        std::fs::write(package.join("package.yml"), PACKAGE).expect("writes");
+        std::fs::write(package.join("taxonomy.yml"), TAXONOMY).expect("writes");
+        std::fs::write(root.join("docs/answers").join(file), page).expect("writes");
+        succeeded(
+            &headwater(root, &["init", "--package", "acme/hooked"]),
+            "init",
+        );
+        succeeded(&headwater(root, &["taxonomy", "resolve"]), "resolve");
+        let mut args = vec!["infer", "--headers", "docs/answers"];
+        args.extend(more);
+        let run = headwater(root, &args);
+        succeeded(&run, "infer --headers");
+        assert_eq!(text(&run.stderr), "");
+        text(&run.stdout)
+    };
+    let values = "title: \"One\" # proposed, from the first heading\n    status: current # proposed, from the status line\n    summary: \"A sentence.\" # proposed, from the Summary section\n    provenance:\n      warrant: asserted\n    ---\n";
+    let steps = "A file with no header does not fail it. To finish:\n  1. Review the diff.\n  2. Run `headwater check --fix`, which writes the claim files.\n  3. For each document, read the values, remove each `# proposed` comment, add what is missing, and write `warrant: accepted` and `accepted_by`.\n  4. Or run `headwater infer --write --owner <name>`, which records the missing values as adoption debt.\n";
+
+    let whole = report("0001-one.md", &[]);
+    let unread = "\nEach `id` was compared with this tree alone, because the branches of the repository were not read: ";
+    let (before, after) = whole.split_once(unread).expect("no repository, no refs");
+    assert_eq!(
+        before,
+        format!("docs/answers/0001-one.md  kind answer\n    ---\n    id: AC-A-0001 # proposed, from the file name\n    {values}\n1 page under docs/answers\n  1 with a proposed header\n\nrequired values, proposed of owed\n  id 1 of 1\n  title 1 of 1\n  status 1 of 1\n  summary 1 of 1\n")
+    );
+    assert_eq!(
+        after.split_once('\n').expect("one line").1,
+        format!("\nWith `--write`, `headwater check --strict` can fail. {steps}\n1 header proposed, and nothing was written. Run it again with `--write`.\n")
+    );
+
+    // No `id` is proposed, so no line says what one was compared with.
+    assert_eq!(
+        report("one.md", &["--write"]),
+        format!("docs/answers/one.md  kind answer\n    ---\n    {values}  for a person\n    id: the file name does not open with one number\n\n1 page under docs/answers\n  1 with a proposed header\n\nrequired values, proposed of owed\n  title 1 of 1\n  status 1 of 1\n  summary 1 of 1\n  id 0 of 1\n\nwrote 1 header.\n\nNow, `headwater check --strict` fails, because 1 required value is missing. {steps}")
     );
 }
