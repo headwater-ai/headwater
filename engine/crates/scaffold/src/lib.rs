@@ -108,6 +108,7 @@
 pub mod claim;
 pub mod declared;
 pub mod fix;
+pub mod headers;
 pub mod json;
 pub mod migrate;
 pub mod overlay;

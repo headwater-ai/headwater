@@ -193,7 +193,6 @@ The second said that a control declares one posture and that [the assurance mode
 - [HW-OBL-0052](../obligations/0052-a-document-has-no-identifier-and-every-relation-target-must.md) — A document has no identifier, and every relation target must be one
 - [HW-OBL-0054](../obligations/0054-the-templates-and-the-fixtures-of-the-first-library-entry.md) — The templates and the fixtures of the first library entry disagree with Q4
 - [HW-OBL-0055](../obligations/0055-the-tradition-has-no-relation-for-the-link-that-this-corpus.md) — The tradition has no relation for the link that this corpus makes most
-- [HW-OBL-0057](../obligations/0057-a-retrofit-cannot-recover-the-two-dates-or-the-acceptance.md) — A retrofit cannot recover the two dates or the acceptance
 - [HW-OBL-0058](../obligations/0058-no-relation-records-that-one-argument-settled-several.md) — No relation records that one argument settled several decisions
 - [HW-OBL-0059](../obligations/0059-kind-resolution-declares-a-fourth-step-that-no-syntax-supports.md) — Kind resolution declares a fourth step that no syntax supports
 - [HW-OBL-0061](../obligations/0061-an-anchor-resolver-normalizes-and-nothing-states-how.md) — An anchor resolver normalizes, and nothing states how
@@ -250,6 +249,8 @@ The second said that a control declares one posture and that [the assurance mode
 - [HW-OBL-0289](../obligations/0289-the-builds-of-2026-12-18-to-2026-12-26-left-edges-dates-stale-sentences-unwritten-decisions-and-unheld-behaviors-for-a-person-to-settle.md) — The builds of 2026-12-18 to 2026-12-26 left edges, dates, stale sentences, unwritten decisions and unheld behaviors for a person to settle
 
 [HW-OBL-0275](../obligations/0275-tests-that-fail-on-windows-are-ignored-by-class-and-each-class-names-a-path-defect-to-fix.md) is discharged and it is not in the list above. The first Windows run of the engine failed on 78 tests, and 77 of them carried an ignore by class. Three slices of [#1601](https://github.com/headwater-ai/headwater/issues/1601) fixed each class, in the engine or in the test, and no test of the engine carries a Windows ignore now. The record names the one item that stays owed, and it is not an ignore.
+
+[HW-OBL-0057](../obligations/0057-a-retrofit-cannot-recover-the-two-dates-or-the-acceptance.md) is discharged and it is not in the list above. [HW-DR-0199](../decisions/0199-a-command-proposes-the-header-of-each-existing-file-from-that-file-alone-and-a-person-accepts-each-one.md) rules what a retrofit may write into the two dates and into `accepted_by`.
 
 [HW-OBL-0193](../obligations/0193-admission-criterion-5-has-no-reading-for-an-entry-that-serves-neither-core-purpose.md) is discharged and it is not in the list above. [HW-DR-0079](../decisions/0079-criterion-5-admits-naming-or-extending-a-core-serving-kind-and-a-facet-only-entry-ships-no-templates-directory-under-criterion-2.md) rules that a full entry which serves neither core purpose with a kind of its own takes one of two readings. It names the base declaration that serves the purpose, or it extends a base kind that already serves it. `decision-record` and `brd-prd` each take one of those two readings.
 
