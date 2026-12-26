@@ -72,7 +72,10 @@ def specificity(binding):
     literal = [not set(part) & set("*?") for part in fixed]
     while literal and not literal[-1]:
         literal.pop()
-    return literal, sum(character not in "/*?" for character in binding["path"])
+    return literal, sum(
+        sum(c not in "*?" for c in part) if set(part) & set("*?") else len(part.encode())
+        for part in parts
+    )
 
 
 export = json.load(sys.stdin)
@@ -179,9 +182,9 @@ for path, schema in sorted(schema_of.items()):
             continue
         files += 1
         front_matter = yaml.safe_load(text[4:].split("\n---", 1)[0])
-    except (ValueError, yaml.YAMLError) as error:
+    except Exception as error:  # an unreadable path, or a value that PyYAML cannot build
         errors += 1
-        print(f"{path}: not readable: {' '.join(str(error).split())}")
+        print(f"{path}: not readable: {type(error).__name__}: {str(error).split(chr(10))[0]}")
         continue
     for error in Draft202012Validator(json.load(open(schema))).iter_errors(front_matter):
         errors += 1
@@ -191,7 +194,7 @@ print(f"{files} files, {errors} errors")
 sys.exit(1 if errors else 0)
 ```
 
-The script reports a file that it cannot read, and it goes on to the next file. One case is stricter than `headwater check`. PyYAML refuses a date that is not in the calendar, such as `2026-13-45`, also under a key that your taxonomy does not declare.
+The script reports a file that it cannot read, and it goes on to the next file. Two cases are stricter than `headwater check`. The script reports a folder whose name ends in `.md`. PyYAML refuses a date that is not in the calendar, such as `2026-13-45`, also under a key that your taxonomy does not declare.
 
 Install the two packages and run the script:
 
@@ -426,7 +429,7 @@ The export names its own omissions in its `loss_set` member, with a reason for e
 
 Do these three things in order, on a branch:
 
-1. Run the script of step 3, or `npx remark --frail --no-stdout docs`. On the good file of step 2, it exits with status 0. When it reports a file of your own that `headwater check` passes, read the limits above on exclusions and accepted findings. For the script, read also the case of the date in step 3.
+1. Run the script of step 3, or `npx remark --frail --no-stdout docs`. On the good file of step 2, it exits with status 0. When it reports a file of your own that `headwater check` passes, read the limits above on exclusions and accepted findings. For the script, read also the two cases in step 3.
 2. Change the `status` of one decision to `bogus`, and run it again. It exits with status 1 and names the file. Change the value back.
 3. Commit `schemas/`. Then change what a kind requires in `.headwater/overlay.yml`, for example with the two lines below in place of `add: {}`, and run `headwater taxonomy resolve`. Do step 1 again. `git diff --exit-code -- schemas` now exits with status 1 and shows the new required member.
 

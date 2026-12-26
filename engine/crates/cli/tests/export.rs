@@ -1402,7 +1402,9 @@ fn printed_script(work: &Path, args: &[&str], input: &[u8]) -> Option<std::proce
 /// is what gives a file of a nested shelf to the inner shelf alone. The list
 /// goes in reversed, and `Pattern::specificity` is the judge. Each neighbor in
 /// it is a pair that a simpler key gets wrong: the length of the glob, the
-/// number of its segments, or the count of its literal characters alone.
+/// number of its segments, or the count of its literal characters alone. The
+/// engine counts a literal segment in bytes and a segment with a wildcard in
+/// characters, and the four names with `abcd` or an accent hold that.
 #[test]
 fn the_splitter_the_guide_prints_orders_the_globs_as_the_engine_does() {
     let ordered = [
@@ -1410,9 +1412,13 @@ fn the_splitter_the_guide_prints_orders_the_globs_as_the_engine_does() {
         "docs/**",
         "docs/*/**",
         "docs/*/*/*/**",
+        "docs/ééé*.md",
+        "docs/abcd*.md",
         "docs/**/a-long-name-that-is-literal/*.md",
         "docs/*/contracts/**",
         "docs/a/**",
+        "docs/abcd/**",
+        "docs/ééé/**",
         "docs/decisions/**",
         "docs/a/b/**",
         "docs/decisions/proposals/**",
@@ -1432,7 +1438,9 @@ fn the_splitter_the_guide_prints_orders_the_globs_as_the_engine_does() {
     let export = format!(
         "{{\"$defs\": {{\"one\": {{}}}}, \"headwater:bindings\": [{}]}}",
         bindings.join(", ")
-    );
+    )
+    // Python on Windows does not read its standard input as UTF-8.
+    .replace('é', "\\u00e9");
 
     let work = scratch();
     std::fs::create_dir_all(&work).expect("the scratch directory is made");
@@ -1476,6 +1484,8 @@ fn the_check_script_the_guide_prints_reads_every_file_with_front_matter() {
         "docs/sub",
         "docs/skipped",
         "docs/deep/er",
+        // A path that no host can open as a file.
+        "docs/folder.md",
         "more",
     ] {
         std::fs::create_dir_all(work.join(directory)).expect("the directory is made");
@@ -1488,6 +1498,10 @@ fn the_check_script_the_guide_prints_reads_every_file_with_front_matter() {
 def safe_load(text):
     if "unbuilt" in text:
         raise ValueError("month must be in 1..12")
+    if "bool" in text:
+        raise KeyError("nope")
+    if "timestamp" in text:
+        raise AttributeError("no group")
     if "broken" in text:
         raise YAMLError("mapping values\n  are not allowed here")
     return text
@@ -1521,6 +1535,7 @@ class Draft202012Validator:
         ("schemas/one.json", "{\"title\": \"one\"}\n"),
         ("schemas/two.json", "{\"title\": \"two\"}\n"),
         ("schemas/bindings.json", bindings),
+        ("docs/bool.md", "---\nx: !!bool nope\n---\n"),
         ("docs/broken.md", "---\nstatus: broken\n---\n"),
         ("docs/clean.md", "---\nstatus: clean\n---\n\n# One\n"),
         (
@@ -1540,6 +1555,7 @@ class Draft202012Validator:
         ("docs/skipped/vendor.md", "---\nstatus: vendor\n---\n"),
         // Two globs match this file, and the most specific one is last.
         ("docs/sub/nested.md", "---\nstatus: located\n---\n"),
+        ("docs/timestamp.md", "---\nx: !!timestamp nope\n---\n"),
         ("docs/twice.md", "---\nstatus: twice\n---\n"),
         ("docs/unbuilt.md", "---\ncreated: unbuilt\n---\n"),
         ("more/second.md", "---\nstatus: second\n---\n"),
@@ -1556,16 +1572,21 @@ class Draft202012Validator:
             .collect();
         printed_script(&work, &args, b"")
     };
-    // `lines` drops the carriage return that Windows writes.
+    // `lines` drops the carriage return that Windows writes, and the reason of
+    // the two files whose reason is a text of the host.
     let lines = |output: &std::process::Output| -> Vec<String> {
         String::from_utf8_lossy(&output.stdout)
             .lines()
-            .map(
-                |line| match line.split_once(": not readable: 'utf-8' codec") {
-                    Some((path, _)) => format!("{path}: not readable: 'utf-8' codec"),
-                    None => line.to_string(),
-                },
-            )
+            .map(|line| {
+                let host = [
+                    "docs/folder.md: not readable: ",
+                    "docs/latin.md: not readable: ",
+                ];
+                host.iter()
+                    .find(|start| line.starts_with(**start))
+                    .map_or(line, |start| start)
+                    .to_string()
+            })
             .collect()
     };
     let Some(some) = check(&["docs/skipped/**"]) else {
@@ -1576,17 +1597,20 @@ class Draft202012Validator:
     assert_eq!(
         lines(&some),
         [
-            "docs/broken.md: not readable: mapping values are not allowed here",
+            "docs/bool.md: not readable: KeyError: 'nope'",
+            "docs/broken.md: not readable: YAMLError: mapping values",
             "docs/crlf.md: (root): one: status: crlf",
             "docs/deep/er/deep.md: (root): one: status: deep",
-            "docs/latin.md: not readable: 'utf-8' codec",
+            "docs/folder.md: not readable: ",
+            "docs/latin.md: not readable: ",
             "docs/mark.md: (root): one: status: mark",
             "docs/sub/nested.md: relations/0: two: status: located",
+            "docs/timestamp.md: not readable: AttributeError: no group",
             "docs/twice.md: (root): one: status: twice",
             "docs/twice.md: (root): again",
-            "docs/unbuilt.md: not readable: month must be in 1..12",
+            "docs/unbuilt.md: not readable: ValueError: month must be in 1..12",
             "more/second.md: (root): one: status: second",
-            "9 files, 10 errors",
+            "11 files, 13 errors",
         ],
         "{said}"
     );
