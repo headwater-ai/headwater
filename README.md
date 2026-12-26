@@ -16,7 +16,7 @@ Decision records (ADRs: files that say why a choice was made) and design documen
 
 You list the types of document you keep, the folder for each type and the fields it needs. That list is the **taxonomy**, and Headwater publishes a standard package that you can adapt. In each file of those folders that has front matter, the check reads:
 
-- Its status. When one document replaces another, both say so: `supersedes` on the new one and `superseded_by` on the old one.
+- Its status. If `supersedes` or `superseded_by` names another document, that document must name it back. A draft passes without this, and so does a `superseded` status that names no replacement.
 - The fields that its type of document requires.
 - Its Markdown links to files and headings, which must exist. It skips images, HTML links and block quotes.
 
