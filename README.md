@@ -10,7 +10,7 @@
 
 ## What problem this solves
 
-Decision records (ADRs: files that say why a choice was made) and design documents tell a new hire or an AI coding agent why a system is as it is. That works only when the reader can tell which document is current. A style checker reads the wording, and a site generator publishes what it is given.
+Decision records (ADRs: files that say why a choice was made) and design documents tell a new hire or an AI coding agent why a system is as it is. That works only when the reader can tell which document is current. A style checker or a site generator does not tell them.
 
 ## What it checks
 
