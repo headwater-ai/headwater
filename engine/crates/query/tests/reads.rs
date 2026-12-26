@@ -2439,8 +2439,8 @@ fn a_pointer_marks_a_document_that_is_not_live_and_names_the_live_end_of_the_cha
             .iter()
             .fold(text.to_string(), |text, (from, to)| text.replace(from, to))
     };
-    let namings: [(&str, &dyn Fn(&str) -> String); 2] =
-        [("as-shipped", &as_is), ("renamed", &renamed)];
+    type Naming<'n> = (&'n str, &'n dyn Fn(&str) -> String);
+    let namings: [Naming<'_>; 2] = [("as-shipped", &as_is), ("renamed", &renamed)];
     for (label, name) in namings {
         let rows: Vec<(&str, String, String, Option<String>)> = table
             .iter()

@@ -1480,7 +1480,6 @@ fn a_supersession_that_lands_marks_the_old_document_on_every_surface_an_agent_re
         assert_eq!(ran.code, Some(0), "{ran:?}");
         assert!(
             ran.out
-                .replace("\n", " ")
                 .split_whitespace()
                 .collect::<Vec<_>>()
                 .join(" ")
