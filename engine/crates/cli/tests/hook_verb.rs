@@ -1957,8 +1957,18 @@ const LEAVE_THE_REPLACED: &str = "Leave a document that is marked as replaced as
 /// with `docs/answers/main.md` in the state `old`. Each of `others` is a file,
 /// an identifier, a state and the block of its relations.
 fn an_adopter_of_answers(label: &str, old: &str, others: &[(&str, &str, &str, &str)]) -> Scratch {
+    an_adopter_of_answers_over(TAXONOMY, label, old, others)
+}
+
+/// [`an_adopter_of_answers`] over the package taxonomy `base`.
+fn an_adopter_of_answers_over(
+    base: &str,
+    label: &str,
+    old: &str,
+    others: &[(&str, &str, &str, &str)],
+) -> Scratch {
     let relations = "relations:\n";
-    let taxonomy = TAXONOMY.replacen(
+    let taxonomy = base.replacen(
         &format!("\n{relations}"),
         &format!(
             "\n{relations}  supersedes:\n    family: succession\n    from: [answer]\n    to: [answer]\n    cardinality: many\n    created_by: author\n    on_target: {{set_state: superseded}}\n"
@@ -2228,6 +2238,77 @@ fn a_replaced_document_behind_twenty_changed_ones_keeps_its_mark() {
     );
     assert_eq!(out.matches(" — docs/answers/").count(), 1, "{out}");
     assert_eq!(out.matches(LEAVE_THE_REPLACED).count(), 1, "{out}");
+}
+
+/// Two documents can replace one. The line names both, and the sentence is
+/// there once.
+#[test]
+fn the_review_names_each_of_two_replacements() {
+    let supersedes = "relations:\n  supersedes:\n    - AC-A-0001\n";
+    let scratch = an_adopter_of_answers(
+        "review-two-replacements",
+        "superseded",
+        &[
+            ("next.md", "AC-A-0002", "current", supersedes),
+            ("other.md", "AC-A-0003", "current", supersedes),
+        ],
+    );
+    let root = &scratch.0;
+    std::fs::write(root.join("src/main.rs"), "fn main() { run() }\n").expect("writes");
+    let out = advisory(&review(root, "two", false), false);
+    assert_eq!(
+        review_line(&out, "docs/answers/main.md"),
+        "  src/main.rs — docs/answers/main.md (AC-A-0001) [superseded: replaced by AC-A-0002, docs/answers/next.md; AC-A-0003, docs/answers/other.md]"
+    );
+    assert_eq!(out.matches(LEAVE_THE_REPLACED).count(), 1, "{out}");
+}
+
+/// The mark does not depend on the name: a replaced document whose kind gives
+/// it no name has its path and its mark.
+#[test]
+fn the_review_marks_a_replaced_document_that_has_no_name() {
+    let named = "    role: name\n    required: true\n";
+    assert_eq!(TAXONOMY.matches(named).count(), 1);
+    let scratch = an_adopter_of_answers_over(
+        &TAXONOMY.replace(named, "    required: true\n"),
+        "review-replaced-unnamed",
+        "superseded",
+        &[("next.md", "AC-A-0002", "current", REPLACES_AND_GOVERNS)],
+    );
+    let root = &scratch.0;
+    std::fs::write(root.join("src/main.rs"), "fn main() { run() }\n").expect("writes");
+    let out = advisory(&review(root, "unnamed", false), false);
+    assert_eq!(
+        review_line(&out, "docs/answers/main.md"),
+        format!("  src/main.rs — docs/answers/main.md {REPLACED_MARK}")
+    );
+    assert_eq!(out.matches(LEAVE_THE_REPLACED).count(), 1, "{out}");
+}
+
+/// The sentence stands beside the count of the paths past the bound of 100.
+#[test]
+fn the_review_adds_the_sentence_when_it_did_not_ask_about_each_path() {
+    let scratch = an_adopter_of_answers(
+        "review-replaced-skipped",
+        "superseded",
+        &[("next.md", "AC-A-0002", "current", REPLACES_AND_GOVERNS)],
+    );
+    let root = &scratch.0;
+    // Git reports the tracked file before the 101 new ones.
+    std::fs::write(root.join("src/main.rs"), "fn main() { run() }\n").expect("writes");
+    for at in 0..101 {
+        std::fs::write(root.join(format!("src/n{at:03}.rs")), "fn n() {}\n").expect("writes");
+    }
+    let out = advisory(&review(root, "skipped", false), false);
+    assert!(
+        review_line(&out, "docs/answers/main.md").ends_with(REPLACED_MARK),
+        "{out}"
+    );
+    assert_eq!(out.matches(LEAVE_THE_REPLACED).count(), 1, "{out}");
+    assert!(
+        out.contains("the review did not ask about 2 changed paths"),
+        "{out}"
+    );
 }
 
 /// A new link to a governed file makes `route` name the file, and the file did
