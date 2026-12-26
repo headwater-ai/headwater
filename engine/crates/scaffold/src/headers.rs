@@ -534,8 +534,8 @@ struct Line {
 
 /// What the HTML and the strikethrough of a page do to the text around them.
 struct Markup {
-    /// The struck text: a strikethrough of the Markdown, or what `<del>`,
-    /// `<s>` or `<strike>` holds.
+    /// What `<del>`, `<s>` or `<strike>` holds. [`Run::struck`] is the same
+    /// for a strikethrough of the Markdown.
     struck: Vec<Range<usize>>,
     /// The comments, which no reader sees.
     comments: Vec<Range<usize>>,
@@ -544,7 +544,7 @@ struct Markup {
 impl Markup {
     fn of(source: &str, body: &Body) -> Markup {
         let mut markup = Markup {
-            struck: body.struck.iter().map(range).collect(),
+            struck: Vec::new(),
             comments: Vec::new(),
         };
         let mut comment = false;
@@ -606,7 +606,7 @@ impl Markup {
             } else if let Some(line) = lines.last_mut() {
                 line.text.push_str(&run.text);
                 let struck = |held: &Range<usize>| held.start < at.end && at.start < held.end;
-                line.struck |= self.struck.iter().any(struck);
+                line.struck |= run.struck || self.struck.iter().any(struck);
             }
         }
         for line in &mut lines {
