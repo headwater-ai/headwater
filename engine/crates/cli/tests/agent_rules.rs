@@ -1327,6 +1327,171 @@ fn a_rule_file_for_an_unaccepted_source_says_that_nobody_accepted_it() {
     );
 }
 
+/// The standard that replaces the API design standard, and its path.
+const SUCCESSOR: &str = "docs/standards/api-contract.md";
+
+/// The summary of the API design standard, which states the replaced ruling.
+const OLD_SUMMARY: &str =
+    "The rules every Beacon component that exposes an HTTP interface answers to.";
+
+/// The three forms of a rule file, each with the path the API design standard
+/// owns in it. The two name forms copy the section `Requirements`.
+const THREE_FORMS: &str = "    - kind: agent_rules\n      for: [standards]\n      output: \".github/instructions/{name}.instructions.md\"\n      budget: {per_file: 4096, aggregate: 65536}\n      copy_section: Requirements\n    - kind: agent_rules\n      for: [standards]\n      output: \".claude/rules/{name}.md\"\n      budget: {per_file: 4096, aggregate: 65536}\n      copy_section: Requirements\n    - kind: agent_rules\n      for: [standards]\n      output: \"{dir}/AGENTS.md\"\n      budget: {per_file: 4096, aggregate: 65536}\n";
+
+/// Writes a second standard at [`SUCCESSOR`] that governs `src/api/**` too,
+/// at `status`, with `relations` under its `relations` block. Its body holds
+/// no text of the API design standard's `Requirements`.
+fn succeed(consumer: &Path, status: &str, relations: &str) {
+    write(
+        &consumer.join(SUCCESSOR),
+        &format!(
+            "---\nid: SCR-STD-api-contract\nstatus: {status}\nstatus_since: 2026-03-01\nlast_verified: 2026-08-20\nsummary: The contract that every Beacon HTTP interface keeps.\nprovenance:\n  warrant: accepted\n  agency: human\n  accepted_by: fixture-acceptor\n  evidence_basis: unevidenced\nrelations:\n  governs:\n    - src/api/**\n{relations}---\n\n# API contract standard\n\n## Scope\n\nEvery HTTP interface.\n\n## Requirements\n\n### 1. The schema is published\n\nA caller reads it.\n\n## Conformance\n\nA test holds it.\n"
+        ),
+    );
+}
+
+
+/// What the `read` moment of the hook verb prints for a read of `path`.
+fn hook_read(consumer: &Path, path: &str) -> String {
+    hooked(consumer, "read", "Read", path)
+}
+
+/// What one moment of the hook verb prints for a call of `tool` on `path`.
+fn hooked(consumer: &Path, moment: &str, tool: &str, path: &str) -> String {
+    use crate::common::hooked::{path_with_the_binary, run_command, text};
+    let payload = format!(
+        "{{\"hook_event_name\":\"PreToolUse\",\"session_id\":\"s\",\"tool_name\":\"{tool}\",\"tool_input\":{{\"file_path\":\"{path}\"}}}}"
+    );
+    let output = run_command(
+        consumer,
+        &format!("headwater hook {moment}"),
+        &payload,
+        &path_with_the_binary(),
+        &[],
+        &[("HEADWATER_HOOK_ROOT", &consumer.display().to_string())],
+    );
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    text(&output.stdout)
+}
+
+/// The line of `out` that opens with `path`, without its indent.
+fn line_of<'a>(out: &'a str, path: &str) -> &'a str {
+    out.split("\\n")
+        .flat_map(str::lines)
+        .map(str::trim)
+        .find(|line| line.starts_with(path))
+        .unwrap_or_else(|| panic!("a line opens with {path}\n{out}"))
+}
+
+/// The decisive case of #2775: a second standard replaces the API design
+/// standard, and both govern `src/api/**`. When the supersession lands, every
+/// surface that an agent reads says so.
+///
+/// `hook read` is the surface that a change to `Pointer::render` alone leaves
+/// unmarked, because the hook composes its line from the JSON members.
+#[test]
+fn a_supersession_that_lands_marks_the_old_document_on_every_surface_an_agent_reads() {
+    let root = Root::scratch("superseded");
+    let consumer = beacon_declaring(&root, THREE_FORMS);
+    succeed(&consumer, "current", "");
+    let before = run(&consumer, &["generate"]);
+    assert_eq!(before.code, Some(0), "{before:?}");
+    let forms = [RULE, CLAUDE_RULE, API_AGENTS];
+    for form in forms {
+        let text = read(&consumer.join(form));
+        assert!(text.contains(OLD_SUMMARY), "{form}\n{text}");
+    }
+
+    succeed(
+        &consumer,
+        "current",
+        "  supersedes:\n    - SCR-STD-api-design\n",
+    );
+    let fixed = run(&consumer, &["check", "--fix"]);
+    let old = read(&consumer.join("docs/standards/api-design.md"));
+    assert!(
+        old.contains("\nstatus: superseded\n") && old.contains("superseded_by"),
+        "`check --fix` lands the supersession on the old document\n{old}\n{fixed:?}"
+    );
+    let stale = run(&consumer, &["generate", "--check"]);
+    assert_eq!(stale.code, Some(1), "{stale:?}");
+    for form in forms {
+        assert!(
+            verdict_of(&stale.out, form)
+                .first()
+                .is_some_and(|verdict| !verdict.contains("unchanged")),
+            "`{form}` is stale once the supersession lands\n{stale:?}"
+        );
+    }
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    assert!(
+        !generated.out.contains("has no section headed"),
+        "a retired source is owed no section\n{generated:?}"
+    );
+    for form in forms {
+        let text = read(&consumer.join(form));
+        for held in ["`superseded`", SUCCESSOR, "docs/standards/api-design.md"] {
+            assert!(text.contains(held), "`{form}` holds `{held}`\n{text}");
+        }
+        assert!(!text.contains(OLD_SUMMARY), "{form}\n{text}");
+        assert!(
+            !text.contains("Every error response carries a stable code"),
+            "`{form}` copies no section of a retired source\n{text}"
+        );
+    }
+    let rule = read(&consumer.join(RULE));
+    assert!(
+        rule.ends_with("Read the replacement before you edit these files.\n"),
+        "the last line sends the agent to the replacement\n{rule}"
+    );
+    assert!(
+        rule.contains("](../../docs/standards/api-contract.md)"),
+        "the replacement is a link that resolves from the rule file\n{rule}"
+    );
+    // The rule of the live document keeps the section and the plain last line.
+    let live = read(&consumer.join(".github/instructions/api-contract.instructions.md"));
+    assert!(live.contains("The schema is published"), "{live}");
+    assert!(
+        live.ends_with("\n\nRead that document before you edit these files.\n"),
+        "{live}"
+    );
+
+    let mark = format!("[superseded: replaced by SCR-STD-api-contract, {SUCCESSOR}]");
+    for (moment, tool) in [("read", "Read"), ("write", "Edit")] {
+        let out = hooked(&consumer, moment, tool, "src/api/x.rs");
+        assert!(
+            line_of(&out, "docs/standards/api-design.md").ends_with(&mark),
+            "`hook {moment}` marks the old document\n{out}"
+        );
+        assert!(
+            !line_of(&out, SUCCESSOR).contains('['),
+            "the live document carries no mark\n{out}"
+        );
+        assert!(
+            !out.contains(" () "),
+            "a document with no name prints no empty brackets\n{out}"
+        );
+    }
+    for arguments in [
+        vec!["route", "--path", "src/api/x.rs"],
+        vec!["explain", "src/api/x.rs"],
+    ] {
+        let ran = run(&consumer, &arguments);
+        assert_eq!(ran.code, Some(0), "{ran:?}");
+        assert!(
+            ran.out.replace("\n", " ").split_whitespace().collect::<Vec<_>>().join(" ").contains(&mark),
+            "{arguments:?} marks the old document\n{}",
+            ran.out
+        );
+    }
+
+    let own = hook_read(&consumer, "docs/standards/api-design.md");
+    assert!(own.contains(&mark), "{own}");
+    let successor = hook_read(&consumer, SUCCESSOR);
+    assert_eq!(successor, "", "a live document prints nothing");
+}
+
 /// A pattern may hold a `"`, because a path may. Inside the quoted `applyTo`
 /// it is escaped, or the front matter does not load. The `source-tree`
 /// resolver binds no pattern with a `\`, so the unit case in `agent_rules.rs`
