@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Google tag (gtag.js) -->
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-4DJ9K52SWZ"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+
+  gtag('config', 'G-4DJ9K52SWZ');
+</script>
+<title>Stop AI coding agents following outdated docs</title>
+<meta name="description" content="Mark each Markdown doc current or superseded, record every replacement on both docs, and give your coding agent the docs for the file it edits.">
+<link rel="canonical" href="https://headwater.tools/outdated-docs/">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🜄</text></svg>">
+<style>
+  /* headwater:tokens */
+  :root {
+    --bg: #fbfaf8; --fg: #1a1917; --muted: #5f5b54;
+    --rule: #e2ddd4; --accent: #1d5c54; --code-bg: #f1eee8;
+    --accent-on-ink: #6fb3a6;
+    --serif: ui-serif, Charter, "Iowan Old Style", Georgia, serif;
+    --sans: ui-sans-serif, system-ui, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #14161a; --fg: #e6e3dd; --muted: #9b968c;
+      --rule: #2a2e35; --accent: #6fb3a6; --code-bg: #1c1f25;
+      --accent-on-ink: #1d5c54;
+    }
+  }
+  .sans { font-family: var(--sans); }
+  .mono { font-family: var(--mono); }
+  /* headwater:tokens end */
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 17px/1.65 var(--serif);
+    -webkit-text-size-adjust: 100%; overflow-wrap: break-word;
+  }
+  a { color: var(--accent); text-underline-offset: 2px; }
+
+  .topbar { height: 4px; background: var(--accent); }
+  .bar { max-width: 78rem; margin: 0 auto; padding: 0 3rem; }
+  nav.top {
+    display: flex; justify-content: space-between; align-items: center;
+    gap: 1.5rem; flex-wrap: wrap; padding-top: 1.2rem; padding-bottom: 1.2rem;
+    border-bottom: 1px solid var(--rule);
+  }
+  .brand {
+    font-weight: 600; font-size: 1.1rem; display: flex; align-items: center;
+    gap: 0.5rem; color: var(--fg); text-decoration: none;
+  }
+  .brand .glyph { color: var(--accent); font-size: 1.3rem; }
+  .navlinks {
+    display: flex; gap: 1.7rem; flex-wrap: wrap;
+    font-family: var(--sans); font-size: 0.82rem;
+  }
+  .navlinks a { color: var(--muted); text-decoration: none; }
+  .navlinks a:hover { color: var(--accent); }
+  .navlinks a.here { color: var(--fg); border-bottom: 2px solid var(--accent); }
+
+  section { border-top: 1px solid var(--rule); }
+  .pad { padding-top: 3.5rem; padding-bottom: 3.5rem; }
+  .tint { background: var(--code-bg); }
+
+  .eyebrow {
+    font-family: var(--sans); font-size: 0.78rem;
+    text-transform: uppercase; letter-spacing: 0.14em; font-weight: 650;
+    color: var(--accent); margin: 0 0 1.5rem;
+  }
+  h1 {
+    font-size: 3.2rem; line-height: 1.08; letter-spacing: -0.02em;
+    font-weight: 600; margin: 0 0 1.4rem; max-width: 46rem; text-wrap: balance;
+  }
+  .lede { font-size: 1.15rem; max-width: 44rem; margin: 0; }
+
+  .split {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(min(22rem, 100%), 1fr));
+    gap: 3rem; align-items: start;
+  }
+  h2.step {
+    font-size: 2rem; font-weight: 600; margin: 0 0 0.7rem;
+  }
+  h2.step .n {
+    color: var(--accent); font-family: var(--mono);
+    font-size: 1.2rem; margin-right: 0.7rem;
+  }
+  h2.label {
+    font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.12em;
+    font-family: var(--sans); font-weight: 650;
+    color: var(--muted); margin: 0 0 1.2rem;
+    padding-bottom: 0.5rem; border-bottom: 1px solid var(--rule);
+  }
+  p { margin: 0 0 1rem; }
+  .quiet { font-size: 0.95rem; color: var(--muted); margin: 0; }
+  pre.block, .box {
+    margin: 0; background: var(--code-bg); border: 1px solid var(--rule);
+    border-left: 3px solid var(--accent); padding: 1.2rem 1.4rem;
+    font-family: var(--mono);
+    font-size: 0.8rem; line-height: 1.75; color: var(--fg);
+  }
+  .tint pre.block, .tint .box { background: var(--bg); }
+  pre.block { white-space: pre; overflow-x: auto; }
+  pre.wrapped { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .key { color: var(--accent); }
+  .dim { color: var(--muted); }
+
+  code {
+    font-family: var(--mono);
+    font-size: 0.87em; background: var(--code-bg);
+    padding: 0.12em 0.36em; border-radius: 3px;
+  }
+  .tint code { background: var(--bg); }
+  .cta {
+    font-family: var(--sans); font-size: 0.95rem;
+    font-weight: 600; background: var(--accent); color: var(--bg);
+    text-decoration: none; padding: 0.75rem 1.5rem; border-radius: 2px;
+  }
+  .ctarow { display: flex; align-items: center; gap: 1.75rem; flex-wrap: wrap; }
+
+  /* headwater:footer */
+  footer { border-top: 1px solid var(--rule); }
+  .foot {
+    padding-top: 1.5rem; padding-bottom: 2.5rem;
+    font-family: var(--sans); font-size: 0.87rem;
+    color: var(--muted);
+  }
+  .foot p { margin: 0 0 1rem; max-width: 46rem; }
+  .footgroups { display: flex; gap: 2.5rem; flex-wrap: wrap; margin-top: 0.4rem; }
+  .footgroup { flex: 1 1 14rem; min-width: 0; }
+  .footlabel {
+    font-family: var(--sans); font-size: 0.72rem; text-transform: uppercase;
+    letter-spacing: 0.08em; color: var(--muted); margin-bottom: 0.7rem;
+  }
+  .footlinks { display: flex; gap: 0.5rem 1.25rem; flex-wrap: wrap; }
+  @media (max-width: 62rem) {
+    .footlinks { flex-direction: column; gap: 0.75rem; }
+    .footlinks a { display: block; }
+  }
+  /* headwater:footer end */
+
+  @media (max-width: 62rem) {
+    .bar { padding-left: 1.5rem; padding-right: 1.5rem; }
+    h1 { font-size: 2.4rem; }
+  }
+  @media (max-width: 34rem) {
+    h1 { font-size: 2rem; }
+    h2.step { font-size: 1.6rem; }
+  }
+</style>
+</head>
+<body>
+
+<div class="topbar"></div>
+
+<div class="bar">
+  <nav class="top">
+    <a class="brand" href="/"><span class="glyph">🜄</span>Headwater</a>
+    <div class="navlinks">
+      <a href="/how-it-works/">How it works</a>
+      <a href="/compare/">Compare</a>
+      <a href="/proof/">Proof</a>
+      <a href="/tutorial/">Tutorial</a>
+    </div>
+  </nav>
+</div>
+
+<header class="bar" style="padding-top: 4.5rem; padding-bottom: 3.5rem;">
+  <p class="eyebrow">Outdated docs</p>
+  <h1>Why your AI coding agent follows outdated docs, and how to show it which document is current.</h1>
+  <p class="lede">An agent follows an old document because nothing in the file says it was replaced. Headwater is an open-source command-line tool, under Apache-2.0, that checks the Markdown documentation in a git repository with no language model. Each document states its status, each replacement is recorded on both documents, and the agent is given the documents for the file it edits.</p>
+</header>
+
+<section>
+  <div class="bar" style="padding-top: 3.5rem;">
+    <h2 class="label" style="margin: 0;">How it works here</h2>
+  </div>
+  <div class="bar pad split">
+    <div>
+      <h2 class="step"><span class="n">1 ·</span>Each document states its status</h2>
+      <p style="max-width: 34rem;">The status is a field in the <strong>front matter</strong>, the block of fields between two <code>---</code> lines at the top of a Markdown file. It takes one value from a fixed list that includes <code>draft</code>, <code>current</code>, <code>superseded</code> and <code>deprecated</code>.</p>
+      <p style="max-width: 34rem;"><code>headwater check</code> reports a document with no status, and a status that is not on the list. So "which one is current" is a field an agent can read, and not a guess from the file name.</p>
+    </div>
+    <pre class="block"><span class="dim"># docs/decisions/0001-store-attempts-in-postgres.md</span>
+---
+id: ACME-DR-0001
+status: superseded
+status_since: 2026-12-26
+summary: &quot;Delivery attempts are rows in one Postgres table.&quot;
+relations:
+  superseded_by:
+    - ACME-DR-0002
+---</pre>
+  </div>
+</section>
+
+<section class="tint">
+  <div class="bar pad split">
+    <div>
+      <h2 class="step"><span class="n">2 ·</span>A replacement is recorded on both documents</h2>
+      <p style="max-width: 34rem;">The new document declares <code>supersedes</code> and names the old one. When the new document is <code>current</code>, <code>headwater check</code> reports an error until the old document carries <code>superseded_by</code> and the status <code>superseded</code>. <a href="/decision-records/">The page on decision records</a> shows the repair.</p>
+      <p style="max-width: 34rem;"><code>headwater check --strict</code> exits non-zero on an error. Put that line in your pre-commit hook or your CI job, and a half-recorded replacement fails the commit. Headwater does not install the git hook for you.</p>
+    </div>
+    <div style="min-width: 0;">
+      <pre class="block wrapped"><span class="dim" style="user-select: none;">$ </span><span class="key">headwater check</span>
+  docs/decisions/0002-deliver-at-least-once.md:8:15 ✗ error
+    relation.reciprocity.missing (OB-REL-1): `ACME-DR-0002` declares
+      `supersedes: ACME-DR-0001`, and `supersedes` requires both ends, so
+      docs/decisions/0001-store-attempts-in-postgres.md owes `superseded_by`
+    fix (mechanical): add `superseded_by: ACME-DR-0002` under `relations:` in
+      docs/decisions/0001-store-attempts-in-postgres.md</pre>
+      <p class="sans" style="font-size: 0.8rem; color: var(--muted); margin: 0.8rem 0 0;">Output trimmed to the lines that matter. The full run prints more.</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="bar pad split">
+    <div>
+      <h2 class="step"><span class="n">3 ·</span>The agent is given the documents for a file</h2>
+      <p style="max-width: 34rem;">A document names the code it covers with <code>governs</code> and a path pattern. <code>headwater route</code> takes a task in plain words and prints the documents that cover each path the task names, ahead of every other match.</p>
+      <p style="max-width: 34rem;">That gives the agent a source of truth for the file: the document that covers it, with its summary. <a href="/docs-for-ai-agents/">The page on docs for AI agents</a> shows how an agent tool gets it without being asked.</p>
+    </div>
+    <pre class="block wrapped"><span class="dim" style="user-select: none;">$ </span><span class="key">headwater route &quot;change how the queue retries in src/queue/deliver.rs&quot;</span>
+route &quot;change how the queue retries in src/queue/deliver.rs&quot;
+  terms change how the queue retries in src deliver rs
+  distinctive change how the queue retries in src deliver rs
+  names the anchor src/queue/deliver.rs
+  purpose behavior 1
+  docs/decisions/0002-deliver-at-least-once.md — The queue delivers each message
+    at least once, and every consumer is idempotent.
+    governs src/queue/deliver.rs</pre>
+  </div>
+</section>
+
+<section id="boundary">
+  <div class="bar pad">
+    <h2 class="label">What it does not do</h2>
+    <p style="max-width: 44rem; margin: 0;">Headwater does not read prose for meaning: it knows that a document was replaced only when a person records the replacement, and it marks a link from a document to code as suspect only where that link carries a recorded verification.</p>
+  </div>
+</section>
+
+<section class="tint" id="try-it">
+  <div class="bar pad">
+    <h2 class="label">Try it on your repository</h2>
+    <pre class="block" style="max-width: 44rem;">curl -fsSL https://headwater.tools/install.sh | sh
+headwater survey</pre>
+    <p class="quiet" style="margin: 0.8rem 0 1.8rem;">Linux and macOS, on x86_64 or ARM. <a href="/install/" style="white-space: nowrap">Windows and other installs →</a></p>
+    <div class="ctarow">
+      <a class="cta" href="/tutorial/">Run the tutorial →</a>
+      <a class="sans" href="/how-it-works/">How it works</a>
+    </div>
+  </div>
+</section>
+
+<section id="related">
+  <div class="bar pad">
+    <h2 class="label">Related questions</h2>
+    <ul style="max-width: 44rem; margin: 0; padding-left: 1.2rem;">
+      <li><a href="/decision-records/">How do I supersede an ADR so the old record links to its replacement?</a></li>
+      <li><a href="/front-matter/">How do I validate Markdown front matter in CI?</a></li>
+      <li><a href="/docs-for-ai-agents/">How do I stop my coding agent rereading the whole codebase?</a></li>
+    </ul>
+  </div>
+</section>
+
+<footer>
+  <div class="bar foot">
+    <!-- headwater:footer -->
+    <p>The source of this project is <a href="https://github.com/headwater-ai/headwater">github.com/headwater-ai/headwater</a>, under Apache-2.0. The engine, the taxonomy library and the corpus these pages describe are all in it.</p>
+    <div class="footgroups">
+      <div class="footgroup">
+        <div class="footlabel">The corpus — generated from the repository</div>
+        <div class="footlinks">
+          <a href="/spec/">Specification</a>
+          <a href="/decisions/">Decisions</a>
+          <a href="/obligations/">Obligations</a>
+          <a href="/corpus.json">Descriptor</a>
+        </div>
+      </div>
+      <div class="footgroup">
+        <div class="footlabel">This site — hand-built</div>
+        <div class="footlinks">
+          <a href="/">Home</a>
+          <a href="/how-it-works/">How it works</a>
+          <a href="/compare/">Compare</a>
+          <a href="/proof/">Proof</a>
+          <a href="/install/">Install</a>
+          <a href="/tutorial/">Tutorial</a>
+          <a href="/glossary/">Glossary</a>
+          <a href="/ns/">Namespace</a>
+          <a href="/changelog/">Changelog</a>
+          <a href="/outdated-docs/">Outdated docs</a>
+          <a href="/decision-records/">Decision records</a>
+          <a href="/front-matter/">Front matter</a>
+          <a href="/docs-for-ai-agents/">Docs for AI agents</a>
+        </div>
+      </div>
+    </div>
+    <!-- headwater:footer end -->
+  </div>
+</footer>
+
+</body>
+</html>
