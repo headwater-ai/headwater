@@ -10,7 +10,7 @@
 
 use headwater_doc::body::{Body, Ownership};
 use headwater_doc::split::Split;
-use headwater_doc::{BlockKind, Link};
+use headwater_doc::Link;
 use headwater_yaml::{load_with, Mapping, Options, Value};
 
 /// How many lines after the front matter can hold a statement.
@@ -187,7 +187,7 @@ impl Line<'_> {
             }
             return;
         };
-        if first.image || first.quoted || !rest.iter().all(|word| is_after(word)) {
+        if first.quoted || !rest.iter().all(|word| is_after(word)) {
             return;
         }
         // The text after each link, up to the next link or the end of the line.
@@ -255,9 +255,7 @@ impl Line<'_> {
             let holds = |span: &headwater_yaml::Span| {
                 (span.start.offset..span.end.offset).contains(&self.start)
             };
-            let out =
-                block.quote_depth > 0 || matches!(block.kind, BlockKind::Code | BlockKind::Html);
-            (out && holds(&block.span))
+            (block.quote_depth > 0 && holds(&block.span))
                 || block
                     .runs
                     .iter()
@@ -492,6 +490,59 @@ mod tests {
             "2024 replaces ",
         ] {
             assert_eq!(opens(line), None, "{line}");
+        }
+    }
+
+    #[test]
+    fn each_word_of_the_contract_is_read() {
+        let nouns = "ADR record decision document page design proposal RFC spec specification";
+        let before = "is was has been now also already since in part partly partially fully \
+                      completely entirely";
+        for noun in nouns.split_whitespace() {
+            assert_eq!(
+                opens(&format!("This {noun} replaces ")),
+                Some(Way::Replaces),
+                "{noun}"
+            );
+            assert!(is_after(&noun.to_lowercase()), "{noun}");
+        }
+        for word in before.split_whitespace() {
+            assert_eq!(
+                opens(&format!("It {word} replaces ")),
+                Some(Way::Replaces),
+                "{word}"
+            );
+        }
+        for word in ": the previous earlier older old original".split_whitespace() {
+            assert!(is_after(word), "{word}");
+        }
+        for phrase in [
+            "Superseded",
+            "superceded",
+            "obsolete",
+            "obsoleted",
+            "replaced by",
+            "replaced with",
+            "is replaced",
+            "was replaced",
+            "been replaced",
+            "succeeded by",
+            "deprecated in favor of",
+            "deprecated in favour of",
+        ] {
+            assert!(
+                was_replaced(&format!("# A\n\nIt {phrase} x.\n")),
+                "{phrase}"
+            );
+        }
+        for other in [
+            "supersedes",
+            "obsoletes",
+            "deprecated",
+            "replaced",
+            "in favor of",
+        ] {
+            assert!(!was_replaced(&format!("# A\n\nIt {other} x.\n")), "{other}");
         }
     }
 

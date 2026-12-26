@@ -901,6 +901,12 @@ fn each_wording_and_each_doubt_has_one_answer() {
             "# P\n\n## [B](b.md)\n\nSupersedes [L](login.md)\n",
             false,
         ),
+        (
+            "a lazy line of a quote",
+            "# P\n\n> A note.\nSupersedes [L](login.md)\n",
+            false,
+        ),
+        ("a heading", "# P\n\n## Replaces [L](login.md)\n", true),
         ("an image", "# P\n\nReplaces ![L](login.md)\n", false),
         ("a number outside records", "# P\n\nReplaces 0001.\n", false),
         ("a path field", "---\nreplaces: login.md\n---\n# P\n", true),
@@ -1145,7 +1151,7 @@ fn records_and_groups_of_files_are_paired_one_line_each() {
                 ("adr/0006-f.md", "# F\n\nReplaces #2.\n"),
                 (
                     "adr/0007-g.md",
-                    "# G\n\n```\nReplaces 2\n```\n\n> Replaces 2\n",
+                    "# G\n\n```\nReplaces 2\n```\n\n> A note.\nReplaces 2\n\n<!--\nReplaces 2\n-->\n\nA <!--\nReplaces 2\n--> line.\n",
                 ),
             ],
             &["adr/0002-b.md says it replaces 0001-a.md, which does not say it was replaced."],
@@ -1195,11 +1201,13 @@ fn records_and_groups_of_files_are_paired_one_line_each() {
                     "e.md",
                     "# E\n\nReplaces [A](a.md) and [B](b.md) holds the rest.\n",
                 ),
+                ("f.md", "# F\n\nReplaces [A](a.md), beside [B](b.md)\n"),
             ],
             &[
                 "c.md says it replaces a.md, which does not say it was replaced.",
                 "d.md says it replaces a.md, which does not say it was replaced.",
                 "e.md says it replaces a.md, which does not say it was replaced.",
+                "f.md says it replaces a.md, which does not say it was replaced.",
                 "c.md says it replaces b.md, which does not say it was replaced.",
                 "d.md says it replaces b.md, which does not say it was replaced.",
                 "d.md says it replaces c.md, which does not say it was replaced.",
@@ -1228,29 +1236,69 @@ fn records_and_groups_of_files_are_paired_one_line_each() {
 /// `--all` prints the rest.
 #[test]
 fn ten_replacements_print_and_the_rest_are_counted() {
-    let files: Vec<(String, String)> = (1..=11)
-        .flat_map(|n| {
-            [
-                (format!("old-{n:02}.md"), "# Old\n".to_string()),
-                (
-                    format!("new-{n:02}.md"),
-                    format!("# New\n\nReplaces [old](old-{n:02}.md)\n"),
-                ),
-            ]
-        })
-        .collect();
-    let files: Vec<(&str, &str)> = files.iter().map(|(p, t)| (&p[..], &t[..])).collect();
-    let repo = Repo::new("replacement-cap", &files);
+    let of = |count: usize| {
+        let files: Vec<(String, String)> = (1..=count)
+            .flat_map(|n| {
+                [
+                    (format!("old-{n:02}.md"), "# Old\n".to_string()),
+                    (
+                        format!("new-{n:02}.md"),
+                        format!("# New\n\nReplaces [old](old-{n:02}.md)\n"),
+                    ),
+                ]
+            })
+            .collect();
+        let files: Vec<(&str, &str)> = files.iter().map(|(p, t)| (&p[..], &t[..])).collect();
+        Repo::new("replacement-cap", &files)
+    };
+    for (count, shown, rest) in [
+        (10, 10, None),
+        (11, 10, Some("\n  1 more. See it with --all.\n")),
+        (13, 10, Some("\n  3 more. See them with --all.\n")),
+    ] {
+        let repo = of(count);
+        let ran = repo.unchanged(&[]);
+        assert_eq!(replacements(&ran.out).len(), shown, "{}", ran.out);
+        match rest {
+            Some(rest) => assert!(ran.out.contains(rest), "{}", ran.out),
+            None => assert!(!ran.out.contains("more. See"), "{}", ran.out),
+        }
+        let all = repo.unchanged(&["--all"]);
+        assert_eq!(replacements(&all.out).len(), count, "{}", all.out);
+        assert!(!all.out.contains("more. See"), "{}", all.out);
+    }
+}
+
+/// A pair is of records only when both files are, and the other pairs print
+/// under a line of their own.
+#[test]
+fn a_record_and_another_file_are_not_a_pair_of_records() {
+    let repo = Repo::new(
+        "mixed",
+        &[
+            ("adr/0001-queue.md", "# Queue\n"),
+            (
+                "adr/0002-stream.md",
+                "# Stream\n\nReplaces [the page](../page.md)\n",
+            ),
+            (
+                "design.md",
+                "# Design\n\nReplaces [the ADR](adr/0001-queue.md)\n",
+            ),
+            ("page.md", "# Page\n"),
+        ],
+    );
     let ran = repo.unchanged(&[]);
-    assert_eq!(replacements(&ran.out).len(), 10, "{}", ran.out);
     assert!(
-        ran.out.contains("\n  1 more. See it with --all.\n"),
+        ran.out.contains(
+            "\n2 files look like decision records.\n\
+             Other replacements that only one of the two files records:\n  \
+             design.md says it replaces adr/0001-queue.md, which does not say it was replaced.\n  \
+             adr/0002-stream.md says it replaces page.md, which does not say it was replaced.\n"
+        ),
         "{}",
         ran.out
     );
-    let all = repo.unchanged(&["--all"]);
-    assert_eq!(replacements(&all.out).len(), 11, "{}", all.out);
-    assert!(!all.out.contains("more. See"), "{}", all.out);
 }
 
 /// A file name whose first characters take more than one byte each stopped the

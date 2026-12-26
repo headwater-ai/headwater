@@ -191,10 +191,8 @@ pub fn read(
             });
         }
     }
+    // An old file that states the pair holds one of the words the test reads.
     for (old, new) in &new_says {
-        if old_says.contains(&(*old, *new)) {
-            continue;
-        }
         if again(old).is_some_and(|text| !statements::was_replaced(&text)) {
             out.one_sided.push(OneSided {
                 old: old.to_string(),
