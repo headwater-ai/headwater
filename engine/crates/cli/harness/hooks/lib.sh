@@ -583,6 +583,13 @@ hw_review_lines=20
 # `route` also names the file that a path reaches through a symlink (#1433),
 # so an anchor can be a path that did not change, and that one gets no line.
 #
+# The line of a document that is not live ends in `hw_lifecycle_mark`, and the
+# document is never left out. When a printed line names a document that
+# something replaced, one sentence says to leave that document as it is
+# (#2790). `replaced_by` decides it and no state name does, because the states
+# are the adopter's. A draft gets its mark alone, because it is still owed the
+# change.
+#
 # It prints nothing, with a non-zero status, when there is nothing to say:
 # no git work tree, an empty set, a `route` that fails, or no pair and no path
 # past the bound.
@@ -608,7 +615,7 @@ $_path"
             _skipped=$((_skipped + 1))
         fi
     done
-    _lines= _pairs=0
+    _lines= _pairs=0 _leave=
     if [ "$_asked" -gt 0 ]; then
         _route=$("$_engine" "$@" 2>/dev/null) || return 1
         _total=$(hw_count "$_route" pointers) || return 1
@@ -628,7 +635,13 @@ $_doc
                 esac
             fi
             if [ "$_held" -eq 0 ]; then
-                _name=$(hw_field "$_route" pointers "$_at" name) || _name=
+                _name= _mark= _new=0
+                if [ "$_pairs" -lt "$hw_review_lines" ]; then
+                    _name=$(hw_field "$_route" pointers "$_at" name) || _name=
+                    if _mark=$(hw_lifecycle_mark "$_route" pointers "$_at"); then
+                        _new=$(hw_count "$_route" pointers "$_at" replaced_by) || _new=0
+                    fi
+                fi
                 _count=$(hw_count "$_route" pointers "$_at" evidence anchors) || _count=0
                 _i=0
                 while [ "$_i" -lt "$_count" ] && [ "$_pairs" -lt "$hw_review_lines" ]; do
@@ -639,7 +652,8 @@ $_doc
 $_anchor
 "*)
                             _lines="$_lines
-  $_anchor — $_doc ($_name)"
+  $_anchor — $_doc${_name:+ ($_name)}${_mark:+ $_mark}"
+                            [ "$_new" -eq 0 ] || _leave=' Leave a document that is marked as replaced as it is. Review its replacement instead, unless the mark says that it is not in force.'
                             _pairs=$((_pairs + 1))
                             ;;
                     esac
@@ -652,7 +666,7 @@ $_anchor
     fi
     [ "$_pairs" -gt 0 ] || [ "$_skipped" -gt 0 ] || return 1
     if [ "$_pairs" -gt 0 ]; then
-        printf 'Headwater: a file changed that a document governs, and the document did not change. Read each document, and change it where the file made it false.\n%s\n' "${_lines#?}"
+        printf 'Headwater: a file changed that a document governs, and the document did not change. Read each document, and change it where the file made it false.%s\n%s\n' "$_leave" "${_lines#?}"
         if [ "$_pairs" -gt "$hw_review_lines" ]; then
             printf '  and %s more that this list does not name\n' "$((_pairs - hw_review_lines))"
         fi

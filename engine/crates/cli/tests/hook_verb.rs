@@ -2179,6 +2179,35 @@ fn a_replaced_document_past_the_bound_of_the_review_adds_no_sentence() {
     assert!(out.contains("and 1 more that this list"), "{out}");
 }
 
+/// A new link to a governed file makes `route` name the file, and the file did
+/// not change. Its replaced document gets no line, so it causes no sentence.
+#[cfg(unix)]
+#[test]
+fn a_replaced_document_of_a_file_that_only_a_link_reaches_adds_no_sentence() {
+    let scratch = an_adopter_of_answers(
+        "review-replaced-link",
+        "superseded",
+        &[(
+            "next.md",
+            "AC-A-0002",
+            "current",
+            "relations:\n  supersedes:\n    - AC-A-0001\n  governs:\n    - src/*.rs\n",
+        )],
+    );
+    let root = &scratch.0;
+    std::os::unix::fs::symlink("main.rs", root.join("src/link.rs")).expect("the link is made");
+    let route = headwater(root, &["route", "--path", "src/link.rs"]);
+    let route = text(&route.stdout);
+    assert!(route.contains("docs/answers/main.md"), "{route}");
+    let out = advisory(&review(root, "link", false), false);
+    assert_eq!(
+        review_line(&out, "docs/answers/next.md"),
+        "  src/link.rs — docs/answers/next.md (AC-A-0002)"
+    );
+    assert!(!out.contains("docs/answers/main.md"), "{out}");
+    assert!(!out.contains(LEAVE_THE_REPLACED), "{out}");
+}
+
 /// A document whose kind gives it no name gets its path alone, and no empty
 /// brackets.
 #[test]
