@@ -2179,6 +2179,57 @@ fn a_replaced_document_past_the_bound_of_the_review_adds_no_sentence() {
     assert!(out.contains("and 1 more that this list"), "{out}");
 }
 
+/// The bound of 20 is on the lines that are printed, and not on the documents
+/// that `route` names. Twenty documents that changed too stand before the
+/// replaced one and print no line, so its line still has its name, its mark
+/// and the added sentence.
+#[test]
+fn a_replaced_document_behind_twenty_changed_ones_keeps_its_mark() {
+    let governs = "relations:\n  governs:\n    - src/main.rs\n";
+    let changed: Vec<(String, String)> = (0..20)
+        .map(|at| (format!("a{at:02}.md"), format!("AC-A-{:04}", at + 100)))
+        .collect();
+    let mut others: Vec<(&str, &str, &str, &str)> = changed
+        .iter()
+        .map(|(file, id)| (file.as_str(), id.as_str(), "current", governs))
+        .collect();
+    others.push((
+        "next.md",
+        "AC-A-0002",
+        "current",
+        "relations:\n  supersedes:\n    - AC-A-0001\n",
+    ));
+    let scratch = an_adopter_of_answers("review-replaced-behind", "superseded", &others);
+    let root = &scratch.0;
+
+    let route = headwater(root, &["route", "--json", "--path", "src/main.rs"]);
+    let route = text(&route.stdout);
+    let place = |file: &str| {
+        let path = format!("\"path\":\"docs/answers/{file}\"");
+        let route = route.replace("\": \"", "\":\"");
+        route
+            .find(&path)
+            .unwrap_or_else(|| panic!("`route` names {file}: {route}"))
+    };
+    for (file, _) in &changed {
+        assert!(place(file) < place("main.md"), "{file} stands first");
+    }
+
+    std::fs::write(root.join("src/main.rs"), "fn main() { run() }\n").expect("writes");
+    for (file, _) in &changed {
+        let at = root.join("docs/answers").join(file);
+        let body = std::fs::read_to_string(&at).expect("reads");
+        std::fs::write(&at, format!("{body}\nIt calls `run`.\n")).expect("writes");
+    }
+    let out = advisory(&review(root, "behind", false), false);
+    assert_eq!(
+        review_line(&out, "docs/answers/main.md"),
+        format!("  src/main.rs — docs/answers/main.md (AC-A-0001) {REPLACED_MARK}")
+    );
+    assert_eq!(out.matches(" — docs/answers/").count(), 1, "{out}");
+    assert_eq!(out.matches(LEAVE_THE_REPLACED).count(), 1, "{out}");
+}
+
 /// A new link to a governed file makes `route` name the file, and the file did
 /// not change. Its replaced document gets no line, so it causes no sentence,
 /// neither for itself nor for the live document that `route` names after it.
