@@ -1128,6 +1128,8 @@ fn infer_headers_writes_only_the_header_and_only_on_plain_pages() {
         "  docs/decisions/bare.md: ",
         "10 pages under docs/decisions\n  3 with a proposed header\n  1 with front matter already, not changed\n  3 left, named above with the reason\n  1 generated, not changed\n  1 excluded, not changed\n  1 that this engine cannot read, not changed\n",
         "wrote 3 headers.",
+        // `title` is proposed and is not required of a decision, so no row counts it.
+        "\nrequired values, proposed of owed\n  id 3 of 3\n  status 2 of 3\n  status_since 1 of 3\n  summary 0 of 3\n  last_verified 0 of 3\n\n",
     ] {
         assert!(report.contains(line), "{line}:\n{report}");
     }
