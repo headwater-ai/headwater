@@ -1215,14 +1215,16 @@ fn the_splitter_the_guide_prints_writes_a_usable_schema_for_every_binding() {
     std::fs::create_dir_all(&work).expect("the scratch directory is made");
     std::fs::write(work.join("split_schema.py"), script).expect("the script writes");
 
-    // What an earlier run left: a schema that its map names, whose kind the
+    // What an earlier run left: a schema that its map names two times, because
+    // two globs can take one schema, whose kind the
     // taxonomy no longer has, and a file that no run of the script wrote.
     let schemas = work.join("schemas");
     std::fs::create_dir_all(&schemas).expect("the schema directory is made");
     for (name, text) in [
         (
             "bindings.json",
-            "[{\"path\": \"docs/gone/**\", \"schema\": \"schemas/gone.json\"}]\n",
+            "[{\"path\": \"docs/gone/**\", \"schema\": \"schemas/gone.json\"},\n \
+             {\"path\": \"docs/other/**\", \"schema\": \"schemas/gone.json\"}]\n",
         ),
         ("gone.json", "{}\n"),
         ("mine.json", "{}\n"),
@@ -1254,6 +1256,13 @@ fn the_splitter_the_guide_prints_writes_a_usable_schema_for_every_binding() {
     };
     let map = json_value(&read("schemas/bindings.json"), "schemas/bindings.json");
     let mapped = path_schema_pairs(&map);
+    let fresh = json_value(&read("fresh/bindings.json"), "fresh/bindings.json");
+    for (_, schema) in path_schema_pairs(&fresh) {
+        assert!(
+            schema.starts_with("fresh/") && work.join(&schema).exists(),
+            "the map of `fresh` names `{schema}`, which is not a schema that the run wrote"
+        );
+    }
 
     let export = json_value(&String::from_utf8_lossy(&exported.stdout), "the export");
     let bindings = export
@@ -1290,6 +1299,11 @@ fn the_splitter_the_guide_prints_writes_a_usable_schema_for_every_binding() {
 
         if pointer == "#" {
             roots += 1;
+            assert_eq!(
+                text_member(&schema, "type").as_deref(),
+                Some("object"),
+                "{name} passes front matter that is not a mapping"
+            );
             let branches = members
                 .get("allOf")
                 .and_then(|all| all.value.as_seq())
