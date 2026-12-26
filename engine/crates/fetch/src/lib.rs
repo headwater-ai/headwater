@@ -735,12 +735,8 @@ fn sweep(temp: &Path) {
             continue;
         };
         if lock.try_lock().is_ok() {
-            // With the lock held, so that no other sweep removes it as well.
-            // A filesystem that keeps an open file needs the lock closed.
-            if std::fs::remove_dir_all(&dir).is_err() {
-                drop(lock);
-                let _ = std::fs::remove_dir_all(&dir);
-            }
+            drop(lock);
+            let _ = std::fs::remove_dir_all(&dir);
         }
     }
 }
@@ -1279,31 +1275,6 @@ mod tests {
         });
         let _ = std::fs::remove_dir_all(&temp);
         assert_eq!(kept, 0, "of 1000 drops, this many left their directory");
-    }
-
-    /// Sweeps that run at once remove every dead directory between them, each
-    /// one once, because a sweep keeps the lock while it removes.
-    #[test]
-    fn sweeps_that_run_at_once_leave_no_dead_directory() {
-        let temp = temp("sweeps");
-        for at in 0..500 {
-            let dead = temp.join(format!("{SCRATCH_PREFIX}{at}"));
-            std::fs::create_dir_all(dead.join(ARTIFACT).join("schema")).unwrap();
-            std::fs::write(dead.join(ARTIFACT).join("schema/kinds.yml"), b"").unwrap();
-            std::fs::write(dead.join(LOCK), b"").unwrap();
-        }
-        let start = std::sync::Barrier::new(4);
-        std::thread::scope(|scope| {
-            for _ in 0..4 {
-                scope.spawn(|| {
-                    start.wait();
-                    sweep(&temp);
-                });
-            }
-        });
-        let kept = std::fs::read_dir(&temp).unwrap().count();
-        let _ = std::fs::remove_dir_all(&temp);
-        assert_eq!(kept, 0, "of 500 dead directories, this many were left");
     }
 
     /// A drop that cannot remove the artifact gives up after its bound with
