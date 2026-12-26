@@ -24,7 +24,7 @@ Use American English spelling everywhere: organization, artifact, behavior, cust
 
 ## Avoid stock AI phrasing
 
-Do not use the stock metaphors and intensifiers that AI-assisted prose overuses: "load-bearing", "first-class (citizen)", "battle-tested", "north star", "delve", "seamless", "holistic", "deep dive", "leverage" as a verb, "robust" as filler. Name the concrete thing the metaphor points at instead: who depends on it, what breaks without it, what it enforces. The list a check reads is `retired_terms` in `.headwater/overlay.yml`, and this paragraph is the statement of why. Add a term in both places, with the reason in the overlay. The filler words and wordy phrases that the same list retires, such as "very" and "prior to", are declared in the standard package, at `regimes.language.default.retired_terms` of `taxonomy-source/headwater-standard/taxonomy.yml`, and the overlay copies them.
+Do not use stock metaphors and intensifiers that AI-assisted prose overuses: "load-bearing", "first-class (citizen)", "battle-tested", "north star", "delve", "seamless", "holistic", "deep dive", "leverage" as a verb, "robust" as filler. Name the concrete thing instead: who depends on it, what breaks without it, what it enforces. A check reads `retired_terms` in `.headwater/overlay.yml`, and this paragraph says why. Add a term in both places, with the reason in the overlay. It also copies the filler list of `headwater/standard`.
 
 Exception: documents under `docs/reviews/` are point-in-time review records and stay as written.
 
