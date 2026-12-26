@@ -140,14 +140,10 @@ jobs:
         run: |
           sh tools/ci/toolchain.sh
           cargo --version
-      - name: Diagnose
-        run: cargo test --locked -p headwater-fetch --lib -- --nocapture --test-threads=1 diag
-        working-directory: engine
-      - name: Unit tests
-        if: ${{ !cancelled() }}
+      - name: The fix, unit tests
         run: cargo test --locked -p headwater-fetch --lib
         working-directory: engine
-      - name: Loopback, forty times
+      - name: The fix, loopback forty times
         if: ${{ !cancelled() }}
         run: |
           failed=0
@@ -157,4 +153,27 @@ jobs:
           done
           echo "LOOPBACK failed $failed of 40"
           test "$failed" = 0
+        working-directory: engine
+      - name: Mutant, the drop closes the lock first
+        if: ${{ !cancelled() }}
+        run: |
+          cp crates/fetch/src/lib.rs keep.rs
+          python - <<'P'
+          p='crates/fetch/src/lib.rs'
+          s=open(p,encoding='utf-8',newline='').read()
+          a='    if removed(dir) {\n        return;\n    }\n    drop(lock);\n'
+          assert s.count(a)==1
+          open(p,'w',encoding='utf-8',newline='').write(s.replace(a,'    drop(lock);\n    if removed(dir) {\n        return;\n    }\n'))
+          P
+          cargo test --locked -p headwater-fetch > out.txt 2>&1 && echo "MUTANT lock survived" || echo "MUTANT lock killed"
+          grep -E "FAILED|left:" out.txt || true
+          cp keep.rs crates/fetch/src/lib.rs
+        working-directory: engine
+      - name: Mutant, no second attempt
+        if: ${{ !cancelled() }}
+        run: |
+          sed -i 's/^const REMOVE_PAUSES: u32 = 20;/const REMOVE_PAUSES: u32 = 0;/' crates/fetch/src/lib.rs
+          touch crates/fetch/src/lib.rs
+          cargo test --locked -p headwater-fetch > out.txt 2>&1 && echo "MUTANT pauses survived" || echo "MUTANT pauses killed"
+          grep -E "FAILED|left:" out.txt || true
         working-directory: engine
