@@ -147,6 +147,59 @@
 
   <p class="note"><strong>An entry arrives when a tag is cut.</strong> A tag is the only condition that fills this page, and not a date and not a milestone. There is no cadence, and this page says so rather than promise one.</p>
 
+  <h2>v0.20.0</h2>
+
+  <p><a href="https://github.com/headwater-ai/headwater/releases/tag/v0.20.0">A minor release</a>, written on 2026-12-27, comes with a new major version of the standard package. <code>headwater/standard</code> 6.0.0 turns on two features that were off. <code>headwater check</code> reads the style of your prose, and <code>headwater generate</code> writes rule files for your agent tool. A new repository gets both from its first run. A repository on 5.13.1 gets neither until it takes 6.0.0, and 6.0.0 needs this engine. The engine release is minor because it adds options, declaration keys and JSON members.</p>
+
+  <p><strong>To upgrade the engine alone</strong>, change the <code>engine</code> line of <code>.headwater/<wbr>taxonomy.yml</code> to <code>engine: "&gt;=0.20 &lt;0.21"</code>, or to another range that admits 0.20. <code>check --strict</code> fails outside that range. Then run <code>headwater generate</code> and commit what it writes, because <code>.headwater/<wbr>corpus.json</code> changes in every repository. Until you do, <code>headwater generate --check</code> fails. The harness files are the same as in 0.19.0.</p>
+
+  <p><strong>To take package 6.0.0</strong>, change the <code>engine</code> line first, as above, because <code>headwater taxonomy resolve</code> stops when the line excludes 0.20. Then do these steps:</p>
+
+  <ol>
+    <li>In <code>.headwater/<wbr>taxonomy.yml</code>, set <code>version</code> to <code>6.0.0</code> and <code>digest</code> to the value on the <a href="https://github.com/headwater-ai/headwater/releases/tag/taxonomy/headwater-standard/v6.0.0">6.0.0 release page</a>.</li>
+    <li>Run <code>headwater taxonomy vendor</code> with the address of the zip on that page.</li>
+    <li>If you do not want one of the two features, turn it off in your overlay now. The next two paragraphs give the lines.</li>
+    <li>Run <code>headwater taxonomy resolve</code>, and then <code>headwater generate</code>.</li>
+    <li>Run <code>headwater check --fix</code> until it changes nothing more. One run can leave a second correction in the same sentence.</li>
+    <li>Correct the errors that remain, or run <code>headwater infer --owner &lt;name&gt; --write</code>. That command records every error that remains as pending work with an end date, and not the style errors alone.</li>
+  </ol>
+
+  <p><strong>A document that passed <code>check --strict</code> can now fail on its style.</strong> A contraction, a British spelling and 14 wordy phrases, such as "prior to", are errors. A sentence of more than 25 words, a semicolon and 25 more words and phrases, such as "simply", are warnings, and a warning fails nothing. The spelling check knows 24 British words, such as "behaviour" and "licence", and not every one: "colour" passes. A kind that names its own language regime keeps it, and the change does not reach it. To turn all of the style checks off, put this line in your overlay after you install 6.0.0:</p>
+
+  <p><code>remove: [kinds.governed_document.language]</code></p>
+
+  <p>An existing repository gets many findings. We counted the style findings on documents that four other projects wrote:</p>
+
+  <div class="tablewrap">
+  <table>
+    <tr><th>project</th><th>documents</th><th>errors</th><th>warnings</th></tr>
+    <tr><td>modernisation-platform, decision records</td><td>45</td><td>66</td><td>115</td></tr>
+    <tr><td>cosmos-sdk, architecture documents</td><td>63</td><td>199</td><td>875</td></tr>
+    <tr><td>arduino-cli, documentation</td><td>19</td><td>118</td><td>251</td></tr>
+    <tr><td>n8n, agent skills</td><td>35</td><td>331</td><td>460</td></tr>
+  </table>
+  </div>
+
+  <p>We made these counts on 2026-12-26 with an earlier candidate of the package. We counted the first project again on 6.0.0 and got the same numbers. We did not count the other three again. In a new repository, a document that <code>headwater new</code> writes has no style finding.</p>
+
+  <p><strong><code>headwater generate</code> writes a rule file for each document that governs code.</strong> Each one points your agent tool from the code to the document. With <code>harness: claude-code</code>, or with no <code>harness:</code> line, the files are in <code>.claude/<wbr>rules/</code>. With <code>copilot-cli</code> they are in <code>.github/<wbr>instructions/</code>. With <code>codex</code>, each governed directory gets an <code>AGENTS.md</code>. A repository where no document governs code gets no file. Nobody has measured what these files change in the work of an agent, and nobody has run an agent on the Copilot files or the Codex files.</p>
+
+  <p>To turn the rule files off, copy the overlay from <a href="https://github.com/headwater-ai/headwater/blob/main/docs/interfaces/headwater-generate.md#agent-rules-by-default">the <code>headwater generate</code> page</a>. If <code>generate</code> already wrote the files, delete them too, because it refuses to run while a file that nothing declares is there. If git ignores <code>.claude/</code>, commit <code>.claude/<wbr>rules/</code> or turn the files off, because <code>headwater generate --check</code> fails in every other clone. If you already declare an <code>agent_rules</code> projection, remove one of the two. With the same output path, <code>headwater taxonomy resolve</code> stops. With another path, you get two files for each document.</p>
+
+  <p><strong>You can turn off a part of the style checks.</strong> A language regime takes a list, <code>exempt</code>, with the names of the checks that you do not want: <code>sentence_length</code>, <code>semicolon</code>, <code>contraction</code> or <code>spelling</code>. For the regime of the package, write <code>regimes.language.default.exempt: [semicolon]</code> under <code>add:</code> in your overlay. To turn off one term of the list, copy its whole entry from the package, for example <code>{term: simply, reason: it adds nothing to the sentence}</code>, to <code>regimes.language.default.retired_terms</code> under <code>remove_from:</code>. A term in your own list can also say where it is allowed. For example, <code>not_after: [the]</code> on <code>very</code> leaves "the very page" alone and still reports "very long". Run <code>headwater taxonomy resolve</code> after each change.</p>
+
+  <p><strong><code>headwater infer --headers &lt;folder&gt;</code> proposes the front matter for pages that have none.</strong> It takes the title, the status, the status date, the summary and the identifier only from what each page already shows, and it marks each value as proposed. Without <code>--write</code> it changes nothing. With <code>--write</code> it adds the block and leaves the rest of the page as it was. The report names each value that you must supply. The command proposes no status for a page that says another document took its place, and a person writes that one. A page with a header must have every required value, so <code>check --strict</code> can fail after the write.</p>
+
+  <p><strong><code>headwater survey</code> finds a replacement that only one of two files records.</strong> It names each document that says it replaces, supersedes or obsoletes another, when the other one does not say that it was replaced. It reads the opposite case too. It reads every Markdown file that git tracks, and not only decision records, from the text and from fields such as <code>supersedes</code>. The JSON has a new member, <code>replacements</code>, with every such pair. The command also no longer stops with a panic on some file names that are not ASCII.</p>
+
+  <p><strong>An agent now sees that a document is not in force.</strong> <code>headwater route</code>, <code>headwater explain</code>, the hooks and the MCP tools say so and name the replacement, for example <code>[superseded: replaced by ACME-DR-0002, docs/<wbr>decisions/<wbr>0002-queue.md]</code>. A document with no such mark is live, or its state cannot be read. The review at the end of a turn marks these documents too, and it tells the agent to leave a replaced document as it is and to review the replacement. The generated rule file of a replaced document drops the summary and points to the replacement. The JSON of <code>route</code>, <code>explain</code> and the MCP tools moves to version <code>1.5</code>, and each document in it gains <code>live</code> and <code>replaced_by</code>, with <code>state</code> where the document states one.</p>
+
+  <p><strong>A new guide shows how to check front matter with tools outside Headwater.</strong> <a href="https://github.com/headwater-ai/headwater/blob/main/docs/how-to/use-the-json-schema-export-in-your-editor-and-ci.md">Use the JSON Schema export in your editor and CI</a> prints a script that cuts the export into one schema for each kind of document. Then it gives whole configurations for a Python check, <code>remark</code> and Neovim, and a CI step that fails when the schemas are not what your taxonomy exports.</p>
+
+  <p>Smaller changes. An <code>agent_rules</code> projection takes <code>harness</code>, a list of <code>claude-code</code>, <code>copilot-cli</code>, <code>codex</code> and <code>unselected</code>, and a repository gets only the entries for the tool that its <code>harness:</code> line names. If you use the member in your own overlay, run <code>headwater taxonomy resolve</code> and <code>headwater generate</code> after each change of that line. <code>headwater taxonomy vendor</code> and the setup steps no longer ask for a corpus namespace where nothing needs one. The release page of each new <code>headwater/standard</code> version states the range of engine versions that can install it. The site has two new pages: <a href="/decision-records/">how to supersede an ADR</a> so that the two records link to each other, and <a href="/front-matter/">how to validate Markdown front matter in CI</a>.</p>
+
+  <p>Two notes on versions. Package 5.14.0 was never published, so 6.0.0 follows 5.13.1. There is no migration file from 5.x, because nothing in your files moves to a new place, and the file from 4.x now leads to 6.0.0. The setup steps that <code>headwater check</code>, <code>headwater infer</code> and <code>headwater taxonomy resolve</code> print now give the address and the digest of 6.0.0. A declaration that names <code>headwater/standard</code> at 5.13.1 with no <code>location</code> and no installed package gets a <code>vendor</code> step that asks the publisher for them. An engine before 0.20.0 refuses package 6.0.0, <code>exempt</code>, <code>not_after</code> and the <code>harness</code> member, so upgrade the engine on each machine and in CI first.</p>
+
   <h2>v0.19.0</h2>
 
   <p><a href="https://github.com/headwater-ai/headwater/releases/tag/v0.19.0">A minor release</a>, written on 2026-12-26, is for an organization that shares one taxonomy across many repositories. A repository can now commit fewer files: the overlay fits in <code>.headwater/<wbr>taxonomy.yml</code>, and a whole taxonomy package fits in one <code>package.yml</code>. A repository can list the generated files that a hub delivered to it, and it can hold itself to one build of the engine. A repository that uses the Copilot CLI alone gets its agent files under <code>.github/</code>. It is a minor release because it adds declaration keys and options, and because it refuses input that 0.18.0 accepted. The current package is <code>headwater/standard</code> 5.13.1, and it needs this engine.</p>
