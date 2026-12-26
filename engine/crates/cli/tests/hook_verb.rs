@@ -2180,7 +2180,8 @@ fn a_replaced_document_past_the_bound_of_the_review_adds_no_sentence() {
 }
 
 /// A new link to a governed file makes `route` name the file, and the file did
-/// not change. Its replaced document gets no line, so it causes no sentence.
+/// not change. Its replaced document gets no line, so it causes no sentence,
+/// neither for itself nor for the live document that `route` names after it.
 #[cfg(unix)]
 #[test]
 fn a_replaced_document_of_a_file_that_only_a_link_reaches_adds_no_sentence() {
@@ -2191,18 +2192,19 @@ fn a_replaced_document_of_a_file_that_only_a_link_reaches_adds_no_sentence() {
             "next.md",
             "AC-A-0002",
             "current",
-            "relations:\n  supersedes:\n    - AC-A-0001\n  governs:\n    - src/*.rs\n",
+            "relations:\n  supersedes:\n    - AC-A-0001\n  governs:\n    - src/other.rs\n",
         )],
     );
     let root = &scratch.0;
     std::os::unix::fs::symlink("main.rs", root.join("src/link.rs")).expect("the link is made");
+    std::fs::write(root.join("src/other.rs"), "fn other() { run() }\n").expect("writes");
     let route = headwater(root, &["route", "--path", "src/link.rs"]);
     let route = text(&route.stdout);
     assert!(route.contains("docs/answers/main.md"), "{route}");
     let out = advisory(&review(root, "link", false), false);
     assert_eq!(
         review_line(&out, "docs/answers/next.md"),
-        "  src/link.rs — docs/answers/next.md (AC-A-0002)"
+        "  src/other.rs — docs/answers/next.md (AC-A-0002)"
     );
     assert!(!out.contains("docs/answers/main.md"), "{out}");
     assert!(!out.contains(LEAVE_THE_REPLACED), "{out}");
