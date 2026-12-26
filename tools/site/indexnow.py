@@ -5,9 +5,10 @@ WHAT INDEXNOW IS, AND WHO READS IT (#2388)
   IndexNow is a protocol by which a site names the URLs it added, changed or
   removed, so that a search engine fetches those and does not wait to find
   them. Bing, Yandex, Seznam and Naver read it, and a URL sent to one of them
-  reaches the others. Google does not read it. For Google the owner submits
-  the sitemap in Search Console by hand. https://www.indexnow.org/documentation
-  is the protocol, read on 2026-12-26, and each rule below is from that page.
+  reaches the others. Google does not read it. Google reads the sitemap, which
+  was submitted in Search Console on 6 September 2026.
+  https://www.indexnow.org/documentation is the protocol, read on 2026-12-26,
+  and each rule below is from that page.
   HW-DR-0197 is the record that governs this file.
 
 THE KEY, AND WHY IT IS COMMITTED
@@ -33,7 +34,8 @@ WHICH URLS IT SENDS
 
   A URL with no `<lastmod>` on either side is not sent, because nothing says
   that it changed. So the first deploy after the dates appear sends new and
-  removed pages only. `--all` sends every URL of the new sitemap, once, for
+  removed pages only. A file with no URL in it is not a sitemap, so an error
+  page that answered 200 is refused and nothing is sent. `--all` sends every URL of the new sitemap, once, for
   an owner who wants to start the engines off.
 
 WHAT IT SENDS, AND WHAT IT NEVER DOES
@@ -59,6 +61,7 @@ USAGE
 """
 
 import argparse
+import http.client
 import json
 import pathlib
 import re
@@ -96,12 +99,18 @@ def key_of(site):
 
 
 def entries(path):
-    """A mapping of each `<loc>` of the sitemap at `path` to its `<lastmod>` or None."""
+    """A mapping of each `<loc>` of the sitemap at `path` to its `<lastmod>` or None.
+
+    A file that names no URL raises `ValueError`. Read as an empty sitemap, it
+    would make every URL of the other side new or gone, and all of them sent.
+    """
     out = {}
     for url in ET.parse(path).getroot().iter(NS + "url"):
         loc = url.findtext(NS + "loc")
         if loc:
             out[loc.strip()] = (url.findtext(NS + "lastmod") or "").strip() or None
+    if not out:
+        raise ValueError("%s names no URL" % path)
     return out
 
 
@@ -116,6 +125,29 @@ def changed(before, after):
     urls.update(loc for loc in before if loc not in after)
     prefix = "https://%s/" % HOST
     return sorted(url for url in urls if url.startswith(prefix))
+
+
+def submit(body, opener=urllib.request.urlopen):
+    """POST `body` to the endpoint, and return one line that says what happened.
+
+    A failure is a line and never an exception, because the site is already
+    live. The fixtures pass an `opener` that opens no socket.
+    """
+    count = len(body["urlList"])
+    request = urllib.request.Request(
+        ENDPOINT, data=json.dumps(body).encode("utf-8"), method="POST",
+        headers={"Content-Type": "application/json; charset=utf-8"})
+    try:
+        with opener(request, timeout=30) as answer:
+            status = answer.status
+    except urllib.error.HTTPError as err:
+        status = err.code
+    except (OSError, ValueError, http.client.HTTPException) as err:
+        return "%d URLs not sent, and the deploy stands: %s" % (count, err)
+    # 200 is received, and 202 is received with the key not yet read.
+    if status in (200, 202):
+        return "sent %d URLs to %s, which answered %d" % (count, ENDPOINT, status)
+    return "%d URLs not accepted, and the deploy stands: %s answered %d" % (count, ENDPOINT, status)
 
 
 def main():
@@ -133,7 +165,7 @@ def main():
     try:
         after = entries(args.after)
         urls = sorted(after) if args.all else changed(entries(args.before), after)
-    except (OSError, ET.ParseError) as err:
+    except (OSError, ValueError, ET.ParseError) as err:
         print("indexnow.py: nothing sent, because a sitemap could not be read: %s" % err)
         return 0
     if not urls:
@@ -152,23 +184,7 @@ def main():
             print("indexnow.py: dry run, would POST %d URLs to %s:" % (len(batch), ENDPOINT))
             print(json.dumps(body, indent=2))
             continue
-        request = urllib.request.Request(
-            ENDPOINT, data=json.dumps(body).encode("utf-8"), method="POST",
-            headers={"Content-Type": "application/json; charset=utf-8"})
-        try:
-            with urllib.request.urlopen(request, timeout=30) as answer:
-                status = answer.status
-        except urllib.error.HTTPError as err:
-            status = err.code
-        except (OSError, ValueError) as err:
-            print("indexnow.py: %d URLs not sent, and the deploy stands: %s" % (len(batch), err))
-            continue
-        # 200 is received, and 202 is received with the key not yet read.
-        if status in (200, 202):
-            print("indexnow.py: sent %d URLs to %s, which answered %d" % (len(batch), ENDPOINT, status))
-        else:
-            print("indexnow.py: %d URLs not accepted, and the deploy stands: %s answered %d"
-                  % (len(batch), ENDPOINT, status))
+        print("indexnow.py: " + submit(body))
     return 0
 
 

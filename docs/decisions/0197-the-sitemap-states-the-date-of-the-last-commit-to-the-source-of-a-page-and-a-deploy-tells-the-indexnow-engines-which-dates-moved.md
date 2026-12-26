@@ -6,10 +6,11 @@ summary: "The assembled sitemap carries a lastmod that git states for the source
 last_verified: 2026-12-26
 title: "197 — The sitemap states the date of the last commit to the source of a page, and a deploy tells IndexNow which dates moved"
 provenance:
-  warrant: asserted
+  warrant: accepted
   agency: agent
   drafted_by: claude-fable-5-2
   activity: measure+draft
+  accepted_by: j.baxter
 relations:
   constrains:
     - HW-DR-0048
@@ -24,7 +25,9 @@ relations:
 
 ## Context
 
-**No web search returned the site.** [#2388](https://github.com/headwater-ai/headwater/issues/2388) is the report. On 2026-12-26 `robots.txt` allowed every crawler and named the sitemap. The sitemap answered 200 with 899 URLs, the home page carried no `noindex`, and each page carried a canonical link. So nothing refused a crawler. Nothing told one that a page changed, and the sitemap gave no date for any page.
+**Google has the site in its index and shows it to almost nobody.** [A reading of Search Console on 2026-12-26](https://github.com/headwater-ai/headwater/issues/2783#issuecomment-8089341043) is the source of each number in this paragraph. Google had 590 pages in its index and 448 pages outside it. The sitemap was submitted on 6 September 2026 and had the status Success. From 25 September to 24 December 2026, the site had 498 impressions and 3 clicks. Bing held at least two pages. The reading puts links from other sites first in its list of repairs. This decision does not repair the ranking.
+
+**Nothing told a search engine that a page changed.** [#2388](https://github.com/headwater-ai/headwater/issues/2388) is the issue. On 2026-12-26 `robots.txt` allowed every crawler and named the sitemap. The sitemap listed 900 URLs and gave no date for any page. The home page carried no `noindex`, and each page carried a canonical link. So nothing refused a crawler, and nothing told one what to read again.
 
 **[HW-DR-0048](0048-the-served-sitemap-is-derived-from-the-served-directory.md) rules that the sitemap carries `<loc>` and nothing else.** Its ground is that two dates were available. One is a file modification time, which a fresh clone resets. The other is a date a person types. That record did not weigh a third date: the committer date of the last commit to the source of a page. Every full clone of one commit states the same date, and nobody types it.
 
@@ -52,6 +55,6 @@ relations:
 
 **The first deploy with dates sends few URLs.** The live sitemap of that day has no date, so only a new page or a removed page qualifies. `python3 tools/site/indexnow.py --after <sitemap> --all` sends every URL once, and the owner decides whether to run it.
 
-**Google is outside this decision.** The owner submits the sitemap in Search Console by hand, and DEVELOPING.md says so.
+**Google is outside this decision.** Google reads the sitemap, which was submitted in Search Console on 6 September 2026, and it does not read IndexNow.
 
 **`tools/site/site-indexnow-fixtures.sh` holds each rule.** It provokes a shallow clone, a pointer page and an uncommitted change. It also provokes a key file with a line end, two key files and a page with no change. Each call of the script there is a dry run or stops before the request, so the suite sends nothing to any host.
