@@ -373,6 +373,60 @@ fn a_publish_keeps_every_entry_and_a_diff_reports_the_selected_tool_alone() {
     }
 }
 
+/// `taxonomy migrate` resolves its candidate for the repository that runs it.
+/// The installed package names no tool, so a selection that is no tool decides
+/// nothing there. The new version names some, so the candidate does not resolve,
+/// and it does for a selection that is a tool. The verb drops the error of that
+/// resolve and prints one line in its place, so the case reads the line.
+#[test]
+fn a_migrate_resolves_the_new_version_for_the_selection_of_the_repository() {
+    let publisher = governed("migrate-to", &[CLAUDE, COPILOT, CODEX], None);
+    std::fs::remove_file(publisher.0.join(STANDARD).join("release.yml"))
+        .expect("the release record goes");
+    let artifact = publisher.0.join("out");
+    let to = artifact.to_str().expect("the path is UTF-8");
+    publisher.passes(&["taxonomy", "publish", "--out", to]);
+
+    // The shipped payload covers a step from 4 to 5, so the adopter takes the
+    // same content at 4.9.9.
+    let adopter = governed("migrate-from", &[], None);
+    let version = adopter
+        .read(&format!("{STANDARD}/package.yml"))
+        .lines()
+        .find_map(|line| line.strip_prefix("version: ").map(str::to_string))
+        .expect("the manifest declares a version");
+    for file in ["package.yml", "taxonomy.yml"] {
+        let path = format!("{STANDARD}/{file}");
+        let text = adopter.read(&path).replacen(
+            &format!("\nversion: {version}\n"),
+            "\nversion: 4.9.9\n",
+            1,
+        );
+        adopter.write(&path, &text);
+    }
+    adopter.declare(Some("ACME"), false);
+    select(&adopter, Some("cursor"));
+    adopter.passes(&["taxonomy", "resolve"]);
+
+    let unresolved = "the candidate did not resolve under this repository's overlays";
+    let refused = adopter.run(&["taxonomy", "migrate", to]);
+    assert!(
+        refused.flat().contains(unresolved),
+        "{}{}",
+        refused.out,
+        refused.err
+    );
+
+    select(&adopter, Some("codex"));
+    let agreed = adopter.run(&["taxonomy", "migrate", to]);
+    assert!(
+        agreed.out.contains("4.9.9") && !agreed.flat().contains(unresolved),
+        "{}{}",
+        agreed.out,
+        agreed.err
+    );
+}
+
 /// `init --harness` writes the line, and no file that depends on it, so it
 /// names the two commands that are owed. It names none where the lock was
 /// resolved for that tool, or where no projection names one.
