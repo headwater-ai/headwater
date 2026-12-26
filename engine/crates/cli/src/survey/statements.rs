@@ -133,9 +133,7 @@ pub fn read(
             fields(relations, &mut said.statements);
         }
         for value in map.get("status").into_iter().flat_map(|v| texts(&v.value)) {
-            if let Some((Way::ReplacedBy, other)) = status(&value) {
-                said.statements.push((Way::ReplacedBy, other));
-            }
+            said.statements.extend(status(&value));
         }
     }
     let mut start = split.map_or(0, |split| split.body_offset);
@@ -373,7 +371,8 @@ fn fields(map: &Mapping, out: &mut Vec<(Way, Other)>) {
     }
 }
 
-/// `superseded by <x>` in the `status` field, the form of MADR.
+/// `superseded by <x>` in the `status` field, the form of MADR. Only a wording
+/// of two words matches, so `supersedes <x>` there is no statement.
 fn status(value: &str) -> Option<(Way, Other)> {
     let mut parts = value.trim().splitn(3, char::is_whitespace);
     let opening = [parts.next()?.to_lowercase(), parts.next()?.to_lowercase()];
