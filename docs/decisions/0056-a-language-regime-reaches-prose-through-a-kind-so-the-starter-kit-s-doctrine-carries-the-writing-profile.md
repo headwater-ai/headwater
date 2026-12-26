@@ -2,7 +2,7 @@
 id: HW-DR-0056
 status: current
 status_since: 2026-09-06
-summary: "No kind in the base package or in any bundle binds a language regime. A package that set the default value would change nothing, so the doctrine page of the starter kit carries the promise."
+summary: "A language regime reaches prose only through a kind, and the engine has no fallback. The doctrine page of the starter kit shows an adopter how to change it. HW-DR-0203 reverses the other half: from 6.0.0 the standard package binds a regime."
 last_verified: 2026-09-06
 title: "56 — A language regime reaches prose through a kind, so the starter kit's doctrine carries the writing profile"
 provenance:

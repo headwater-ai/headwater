@@ -1749,8 +1749,9 @@ fn a_break_a_step_reaches_still_asks_for_a_payload() {
     let ran = root.diff("2.0.0");
     assert_eq!(ran.code, Some(0), "{ran:?}");
     assert!(
-        ran.out
-            .contains("The taxonomy model makes a major version ship one"),
+        ran.out.contains(
+            "The taxonomy model makes a major version ship one, unless it only turns a default on"
+        ),
         "a break the vocabulary reaches is a payload the publisher owes: {ran:?}"
     );
     assert!(
@@ -1821,6 +1822,11 @@ fn an_artifact_with_no_payload_for_the_transition_is_refused() {
         ran.err
             .contains("the artifact ships no migration payload for 1.0.0 to 2.0.0"),
         "{ran:?}"
+    );
+    assert!(
+        ran.err
+            .contains("makes a major version ship one, unless it only turns a default on"),
+        "and it names the one major that ships none: {ran:?}"
     );
     assert!(
         !ran.err.contains("headwater --help"),
