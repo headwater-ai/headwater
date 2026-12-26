@@ -2,8 +2,8 @@
 id: HW-IFACE-headwater-survey
 status: current
 status_since: 2026-12-16
-summary: "How one command reports the broken links and dead heading links of any git repository with no setup. It names the links it does not judge, and it never writes."
-last_verified: 2026-12-16
+summary: "How one command reports the broken links and dead heading links of any git repository with no setup. It also reports each replacement that only one of two files records. It names the links it does not judge, and it never writes."
+last_verified: 2026-12-26
 title: "headwater survey"
 provenance:
   warrant: asserted
@@ -14,6 +14,7 @@ relations:
     - engine/crates/cli/src/survey.rs
     - engine/crates/cli/src/survey/links.rs
     - engine/crates/cli/src/survey/records.rs
+    - engine/crates/cli/src/survey/statements.rs
     - engine/crates/vcs/src/tracked.rs
 ---
 
@@ -23,7 +24,7 @@ relations:
 
     headwater survey [--exclude <glob>]... [--all] [--json] [--root <path>]
 
-The command reads every Markdown file that git tracks in the repository that holds the root. It reports each link to a file that is not there and each link to a heading that is not there. It needs no setup and writes nothing.
+The command reads every Markdown file that git tracks in the repository that holds the root. It reports each link to a file that is not there and each link to a heading that is not there. It also reports each replacement that only one of the two files records. It needs no setup and writes nothing.
 
 ## Description
 
@@ -64,13 +65,36 @@ It does not judge a fragment that starts with `:~:text` or `/`, that holds `=`, 
 
 **Templates and test files.** The command reads them, and it leaves their findings out of the default text with a count. A path is a template or a test file when the first or last word of its file name is `template`, or when one of its directories is named `template`, `templates`, `_templates`, `fixture`, `fixtures`, `__fixtures__`, `testdata`, `test-data`, `test`, `tests`, `__tests__`, `node_modules`, `vendor` or `third_party`, or ends with `-tests` or `-fixtures`. The comparison ignores case. A directory that ends with `-templates` is not on the list, because a project can document a feature in one.
 
-**Decision records.** The command counts the files that look like decision records. A file is a record when its name is `ADR` and then digits, or when its name starts with 2 to 8 digits in a directory named `adr`, `adrs`, `decisions`, `decision-records`, `architecture-decisions`, `architecture-decision-record`, `architecture-decision-records`, `architectural-decisions` or `decision-log`. A record says that another record replaced it when its first 40 lines hold the words "superseded by". A link or a number after those words must lead to one record in the same directory. The report names a replaced record when the replacement holds neither the file name of the old record nor its number. Each other case gives no sentence.
+**Decision records.** The command counts the files that look like decision records. A file is a record when its name is `ADR` and then digits, or when its name starts with 2 to 8 digits in a directory named `adr`, `adrs`, `decisions`, `decision-records`, `architecture-decisions`, `architecture-decision-record`, `architecture-decision-records`, `architectural-decisions` or `decision-log`. A record also says that another record replaced it when its first 40 lines hold the words "superseded by" anywhere in a line. A link or a number after those words must lead to one record.
 
-**The text.** The first line counts only what is broken, such as `2 broken links, 1 dead heading link.` At most 10 findings follow, by path and line, and then a count of the rest. Each finding is the file and line, what is wrong, and the repair where the command has one. The command offers three repairs: the one tracked file with the same name, the correct spelling of a path, and the address without its parentheses. Then the report gives what it read, what it left out, the decision records, and the next step. The last line is `Nothing was written to this repository.` The text names no rule, because the run does not fail. Each path and each destination shows each control character as visible text. So a file name cannot send an escape sequence to a terminal. No color changes a word, and nothing in the text changes with the clock, the host or the width of the terminal.
+**Replacements.** A file can say that it replaces another file, or that another file replaced it. The command reads both directions in every Markdown file that it reads, and not only in decision records. It leaves out templates and test files. These are the wordings and the front matter fields that it reads:
+
+| What the file says | The wordings | The front matter fields |
+|---|---|---|
+| It replaces another file | `supersedes`, `replaces`, `obsoletes` | `supersedes`, `replaces`, `obsoletes` |
+| Another file replaced it | `superseded by`, `replaced by`, `obsoleted by` | `superseded_by`, `replaced_by`, `obsoleted_by`, and `status: superseded by <x>` with any of the three wordings |
+
+A wording is a statement in the first 40 lines after the front matter, when these conditions are true:
+
+- The line opens with the wording. A list mark, a heading mark, a table mark, emphasis and the word `Status` can come before it.
+- The wording has no subject, or its subject is `It`, `This`, or `This` and a noun. The nouns are ADR, record, decision, document, page, design, proposal, RFC, spec and specification. These words can follow the subject: `is`, `was`, `has`, `been`, `now`, `also`, `already`, `since`, `in`, `part`, `partly`, `partially`, `fully`, `completely` and `entirely`. Any other word is a doubt, so "This page no longer replaces" is not a statement.
+- A link to a tracked Markdown file follows the wording on the same line. Only a colon, `the`, `previous`, `earlier`, `older`, `old`, `original` or one of the nouns can come between them. A list of links counts when nothing follows the list.
+- Between two decision records in one directory, a number can take the place of the link, such as `Supersedes ADR-0003`. No word can follow the number, and one record alone must have it.
+
+A field is read at the top level or under `relations`, with a hyphen or an underscore, and it holds one value or a list. A value is a path from the file, a path from the top, or a link. If it is none of these, it is the `id` of exactly one file. If no file has that `id`, it is a number, as between two records. A value that leads to no file, or to two files, gives no line.
+
+The report names a pair of files when only one of the two records the replacement:
+
+- **The new file says it, and the old file is silent.** The old file is silent when its front matter and the 40 lines after it, read as raw text, hold none of `superseded`, `replaced`, `obsoleted` and `replacement`. The letter case does not matter, and a word counts inside a longer one, such as `supersededBy`. A comment and a field with no value count too. So a file that has an empty `superseded_by:` field, or that says "It replaced a form", gives no line. The words `supersedes` and `replaces` do not count. So the command still names a file that says only what it replaced itself. A file that says it only in other words, such as `superceded` or `succeeded by`, or only after those 40 lines, counts as silent. A link to the new file does not say that the old file was replaced.
+- **The old file says it, and the new file does not mention the old file.** Between two records, a mention is the file name of the old record without its extension, its number or its `id`. Between other files, a mention is the file name without its extension, the first heading, the `title` or the `id`. A statement that the new file replaces the old one is also a mention.
+
+Every doubt gives no line. For the wordings in the table, the command does not read a statement in a block quote, in code or in an HTML comment. The words "superseded by" in a decision record are the exception, because the command finds them anywhere in a line. It does not read a line that is indented, or that continues a sentence in lower case. It also does not read a line below a heading that holds a link. The subject of such a line can be another file. It does not read `replaces` where `with` or `'s` comes directly after the link. It does not read a wording and a link on two lines. It does not read a number in the prose of a file that is not a decision record, such as "completely replaces OTEP 0008".
+
+**The text.** The first line counts only what is broken, such as `2 broken links, 1 dead heading link.` At most 10 findings follow, by path and line, and then a count of the rest. Each finding is the file and line, what is wrong, and the repair where the command has one. The command offers three repairs: the one tracked file with the same name, the correct spelling of a path, and the address without its parentheses. Then the report gives what it read, what it left out, the decision records, the other replacements, and the next step. Where the two files of a replacement are in one directory, the line gives only the name of the second one. The report prints at most 10 records that say they replace a silent record, and then a count of the rest. The same limit applies to the replacements between other files. `--all` prints them all. The last line is `Nothing was written to this repository.` The text names no rule, because the run does not fail. Each path and each destination shows each control character as visible text. So a file name cannot send an escape sequence to a terminal. No color changes a word, and nothing in the text changes with the clock, the host or the width of the terminal.
 
 **A repository that uses Headwater.** When the repository has a `.headwater/` directory, the report ends with `This repository already uses Headwater. For its full report, run: headwater check` in place of the next step. The command does not read the lock or the overlay there, and it does not obey a suppression comment.
 
-**The JSON.** `--json` writes one object on standard output. Its members are `survey`, `root`, `files`, `links`, `findings`, `not_judged`, `records`, `excluded` and `uses_headwater`, in that order. Each finding has `rule`, `path`, `line`, `column`, `destination`, `problem`, `repair` and `left_out`. `rule` is the rule of `headwater check` that reports the same link. `problem` is `missing_file`, `wrong_case`, `bad_address` or `dead_heading`. A finding in a template or a test file has `left_out` set to `true`. The JSON has no limit, and each value is exact, with the string escapes of JSON.
+**The JSON.** `--json` writes one object on standard output. Its members are `survey`, `root`, `files`, `links`, `findings`, `not_judged`, `records`, `replacements`, `excluded` and `uses_headwater`, in that order. Each finding has `rule`, `path`, `line`, `column`, `destination`, `problem`, `repair` and `left_out`. `rule` is the rule of `headwater check` that reports the same link. `problem` is `missing_file`, `wrong_case`, `bad_address` or `dead_heading`. `replacements` holds every pair of files where only one records the replacement, records included. Each pair has `old` and `new`, which are paths from the top of the repository. It also has `said_by`, which is `old` or `new` and names the file that records it. A finding in a template or a test file has `left_out` set to `true`. The JSON has no limit, and each value is exact, with the string escapes of JSON.
 
 **Limits.** The command judges the repository as git holds it, and not the site that a build makes from it. A page that a build script copies into the site gives a finding that is true of the repository and false of the site. On cosmos-sdk, 21 of 74 findings were of that type. The command does not read the link style that a site declares.
 
@@ -83,7 +107,7 @@ It does not judge a fragment that starts with `:~:text` or `/`, that holds `=`, 
 | Option | What it does |
 |---|---|
 | `--exclude <glob>` | Does not read the Markdown files that the pattern matches, from the top of the repository. Give it once for each pattern. A file that is not read still counts as the target of a link. The text says how many files the option excluded. |
-| `--all` | Prints every finding with no limit, the findings in templates and test files, and each link that the command does not judge, with the reason. |
+| `--all` | Prints every finding and every replacement with no limit, the findings in templates and test files, and each link that the command does not judge, with the reason. |
 | `--json` | Writes one JSON object on standard output in place of the text. |
 | `--root <path>` | Selects the repository. The command reads the whole work tree that holds the path. |
 | `--no-color` | Force plain text on both streams: bold and dim weight plus glyphs, no escape sequence. The default already senses whether each stream is a terminal, and renders color only there. |

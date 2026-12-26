@@ -10,6 +10,7 @@
 
 pub mod links;
 pub mod records;
+pub mod statements;
 
 use crate::split::Printed;
 use headwater_census::Pattern;
@@ -17,6 +18,8 @@ use headwater_check::paint::visible;
 use headwater_doc::address;
 use headwater_vcs::tracked::{self, Mode, Unlisted};
 use links::{Anchors, Problem, Reason, Repair, Step, Tree, Verdict};
+use records::OneSided;
+use statements::Way;
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::path::Path;
@@ -34,7 +37,7 @@ pub struct SurveyArgs {
     pub exclude: Vec<String>,
     #[arg(
         long,
-        help = "print every finding with no limit, the findings in templates and test files, \
+        help = "print every finding and every replacement with no limit, the findings in templates and test files, \
                 and each link this command cannot judge with the reason"
     )]
     pub all: bool,
@@ -109,13 +112,15 @@ struct Unjudged {
 
 /// A page that was read.
 ///
-/// Only the links stay, and the text only of a decision record: the blocks of
-/// 2,249 pages held half a gigabyte on backstage.
+/// Only the links and what the page says of a replacement stay, and the text
+/// only of a decision record: the blocks of 2,249 pages held half a gigabyte
+/// on backstage.
 struct Page {
     path: String,
     links: Vec<headwater_doc::Link>,
     /// The text, for a page whose name is a decision record's.
     source: Option<String>,
+    said: statements::Said,
 }
 
 /// Run the survey of the repository that holds `root`.
@@ -176,15 +181,23 @@ pub fn run(root: &Path, args: &SurveyArgs) -> Printed {
         }
         match read(&top, path) {
             Ok(source) => {
-                let body = match headwater_doc::split::split(&source) {
-                    Ok(split) => headwater_doc::body::scan(&source, split.body, split.body_offset),
-                    Err(_) => headwater_doc::body::scan(&source, &source, 0),
+                let split = headwater_doc::split::split(&source).ok();
+                let body = match &split {
+                    Some(split) => {
+                        headwater_doc::body::scan(&source, split.body, split.body_offset)
+                    }
+                    None => headwater_doc::body::scan(&source, &source, 0),
                 };
+                let record = records::number(path).is_some();
+                let said = statements::read(&source, split.as_ref(), &body, record, |link| {
+                    stands_on(&tree, &top, path, link)
+                });
                 anchors.insert(path.clone(), Anchors::of(path, &source, &body));
                 pages.push(Page {
                     path: path.clone(),
                     links: body.links,
-                    source: records::number(path).is_some().then_some(source),
+                    source: record.then_some(source),
+                    said,
                 });
             }
             Err(why) => not_read.push((path.clone(), why)),
@@ -248,12 +261,22 @@ pub fn run(root: &Path, args: &SurveyArgs) -> Printed {
     unjudged.sort_by(|a, b| (&a.path, a.line).cmp(&(&b.path, b.line)));
     counts.not_judged = unjudged.len();
 
-    let record_pages: Vec<(&str, &str)> = pages
+    let mut ids: HashMap<&str, Vec<&str>> = HashMap::new();
+    for page in &pages {
+        if let Some(id) = &page.said.id {
+            ids.entry(id).or_default().push(&page.path);
+        }
+    }
+    let readable: Vec<records::Page> = pages
         .iter()
         .filter(|page| !set_aside(&page.path))
-        .filter_map(|page| Some((page.path.as_str(), page.source.as_deref()?)))
+        .map(|page| records::Page {
+            path: &page.path,
+            source: page.source.as_deref(),
+            said: &page.said,
+        })
         .collect();
-    let records = records::read(&record_pages);
+    let records = records::read(&readable, &ids, &|path| read(&top, path).ok());
     let uses_headwater = top.join(".headwater").is_dir() || root.join(".headwater").is_dir();
 
     let report = Report {
@@ -274,6 +297,18 @@ pub fn run(root: &Path, args: &SurveyArgs) -> Printed {
         },
         err: String::new(),
         ok: true,
+    }
+}
+
+/// The tracked path a link leads to, where the link stands.
+fn stands_on(tree: &Tree, top: &Path, page: &str, link: &headwater_doc::Link) -> Option<String> {
+    if address::leaves(&link.destination, link.form) {
+        return None;
+    }
+    let (path, _) = address::split_fragment(&link.destination);
+    match links::path_step(tree, top, page, path, &link.destination) {
+        Step::Done(Verdict::Fine(at)) => at,
+        _ => None,
     }
 }
 
@@ -507,7 +542,16 @@ impl Report<'_> {
         self.not_read_lines(&mut out);
         out.push('\n');
         let records = &self.records;
-        let replaced = records.replaced.len();
+        let replaced = records.replaced_records();
+        let pairs = |both: bool, way: Way| -> Vec<&OneSided> {
+            records
+                .one_sided
+                .iter()
+                .filter(|pair| pair.records == both && pair.said_by == way)
+                .collect()
+        };
+        let unmentioned = pairs(true, Way::ReplacedBy);
+        let limit = if all { usize::MAX } else { SHOWN };
         if records.seen > 0 {
             let _ = write!(
                 out,
@@ -517,7 +561,7 @@ impl Report<'_> {
                     n => format!("{} files look", grouped(n)),
                 }
             );
-            match (replaced, records.unmentioned.len()) {
+            match (replaced, unmentioned.len()) {
                 (0, _) => {}
                 (1, 0) => {
                     out.push_str(
@@ -538,15 +582,16 @@ impl Report<'_> {
                 }
             }
             out.push('\n');
-            for (old, by) in &records.unmentioned {
-                let name = by.rsplit('/').next().unwrap_or(by);
-                let _ = writeln!(
-                    out,
-                    "  {} says it was replaced by {}, which does not mention it.",
-                    visible(old),
-                    visible(name)
-                );
-            }
+            replacement_lines(&mut out, &unmentioned, usize::MAX);
+            replacement_lines(&mut out, &pairs(true, Way::Replaces), limit);
+        }
+        let others: Vec<&OneSided> = records.one_sided.iter().filter(|p| !p.records).collect();
+        if !others.is_empty() {
+            out.push_str(match records.seen {
+                0 => "Replacements that only one of the two files records:\n",
+                _ => "Other replacements that only one of the two files records:\n",
+            });
+            replacement_lines(&mut out, &others, limit);
         }
         match (self.uses_headwater, records.seen > 0) {
             (true, _) => out.push_str(
@@ -642,16 +687,41 @@ impl Report<'_> {
             out,
             "],\"records\":{{\"seen\":{},\"replaced\":{},\"unmentioned\":[",
             self.records.seen,
-            self.records.replaced.len()
+            self.records.replaced_records()
         );
         out.push_str(&list(
             self.records
-                .unmentioned
+                .one_sided
                 .iter()
-                .map(|(path, by)| format!("{{\"path\":{},\"by\":{}}}", string(path), string(by)))
+                .filter(|pair| pair.records && pair.said_by == Way::ReplacedBy)
+                .map(|pair| {
+                    format!(
+                        "{{\"path\":{},\"by\":{}}}",
+                        string(&pair.old),
+                        string(&pair.new)
+                    )
+                })
                 .collect(),
         ));
-        out.push_str("]},\"excluded\":[");
+        out.push_str("]},\"replacements\":[");
+        out.push_str(&list(
+            self.records
+                .one_sided
+                .iter()
+                .map(|pair| {
+                    format!(
+                        "{{\"old\":{},\"new\":{},\"said_by\":{}}}",
+                        string(&pair.old),
+                        string(&pair.new),
+                        string(match pair.said_by {
+                            Way::Replaces => "new",
+                            Way::ReplacedBy => "old",
+                        })
+                    )
+                })
+                .collect(),
+        ));
+        out.push_str("],\"excluded\":[");
         out.push_str(&list(self.excluded.iter().map(|p| string(p)).collect()));
         let _ = writeln!(out, "],\"uses_headwater\":{}}}", self.uses_headwater);
         let _ = self.root;
@@ -701,6 +771,39 @@ impl Finding {
             None => {}
         }
         out.push('\n');
+    }
+}
+
+/// One line for each pair, up to `limit`, and a count of the rest. The second
+/// file is named alone when it is beside the first, and by its path otherwise.
+fn replacement_lines(out: &mut String, pairs: &[&OneSided], limit: usize) {
+    let beside = |path: &str, other: &str| match links::parent(path) == links::parent(other) {
+        true => path.rsplit('/').next().unwrap_or(path).to_string(),
+        false => path.to_string(),
+    };
+    for OneSided {
+        old, new, said_by, ..
+    } in pairs.iter().take(limit)
+    {
+        let _ = match said_by {
+            Way::ReplacedBy => writeln!(
+                out,
+                "  {} says it was replaced by {}, which does not mention it.",
+                visible(old),
+                visible(&beside(new, old))
+            ),
+            Way::Replaces => writeln!(
+                out,
+                "  {} says it replaces {}, which does not say it was replaced.",
+                visible(new),
+                visible(&beside(old, new))
+            ),
+        };
+    }
+    if pairs.len() > limit {
+        let more = pairs.len() - limit;
+        let them = if more == 1 { "it" } else { "them" };
+        let _ = writeln!(out, "  {} more. See {them} with --all.", grouped(more));
     }
 }
 
