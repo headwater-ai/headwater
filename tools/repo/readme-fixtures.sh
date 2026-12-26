@@ -5900,8 +5900,9 @@ same "  and a list that is short of a page is refused" "read 3 pages, and 4 is t
 
 # 11l. /how-it-works/ prints lines of the published package under the package's
 #      own file name. The lines it printed until #2784 were in no such file.
-#      Each one is held against the vendored copy, with runs of spaces read as
-#      one, and a line that ends in `…` is held as far as the mark.
+#      Each one is held against the vendored copy, at its own indentation and
+#      under the key that holds it there, and a line that ends in `…` is held as
+#      far as the mark.
 #
 # package_quote PAGE PACKAGE — one line for each defect, and then nothing.
 package_quote() {
@@ -5909,15 +5910,37 @@ package_quote() {
 import html, re, sys
 page, package = (open(p, encoding="utf-8").read() for p in sys.argv[1:3])
 found = re.search(r'<pre class="[^"]*\bquotes-package\b[^"]*"[^>]*>(.*?)</pre>', page, re.S)
-lines = html.unescape(re.sub(r"<[^>]+>", "", found.group(1))).split("\n") if found else []
-lines = [" ".join(l.split()) for l in lines if l.strip() and not l.startswith("#")]
-have = [" ".join(l.split()) for l in package.split("\n")]
-if len(lines) < 3:
-    print("the page quotes %d lines of the package, and 3 is the least it can be" % len(lines))
-for line in lines:
+lines = html.unescape(re.sub(r"<[^>]+>", "", found.group(1))) if found else ""
+
+def tree(text):
+    """(indentation, text, index of the parent or None) for each line of a YAML text."""
+    out, open_keys = [], []
+    for line in text.split("\n"):
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        indent = len(line) - len(line.lstrip())
+        while open_keys and out[open_keys[-1]][0] >= indent:
+            open_keys.pop()
+        out.append((indent, " ".join(line.split()), open_keys[-1] if open_keys else None))
+        open_keys.append(len(out) - 1)
+    return out
+
+quoted, have = tree(lines), tree(package)
+if len(quoted) < 3:
+    print("the page quotes %d lines of the package, and 3 is the least it can be" % len(quoted))
+least = min((q[0] for q in quoted), default=0)
+at = []  # for each quoted line, the lines of the package that it can be
+for indent, line, parent in quoted:
     cut = line.split("…")[0] if "…" in line else None
-    if not (any(h.startswith(cut) for h in have) if cut else line in have):
+    same = {i for i, h in enumerate(have) if (h[1].startswith(cut) if cut else h[1] == line)}
+    placed = {i for i in same if have[i][0] == indent and (parent is None or have[i][2] in at[parent])}
+    at.append(placed)
+    if not same:
         print("the package has no line `%s`" % line)
+    elif parent is None and indent > least:
+        print("the page prints `%s` under no key" % line)
+    elif not placed:
+        print("the package has no `%s` %s" % (line, "at that indentation" if parent is None else "under `%s`" % quoted[parent][1]))
 PY
 }
 hw_how=$root/site/how-it-works/index.html
@@ -5933,9 +5956,12 @@ apt_planted "  and a page with no such block is refused, not skipped" "$hw_how" 
 awk '/^ *(<[^>]*>)*sections: \{require: \[Context/ {next} {print} /^ *(<[^>]*>)*governed_document:/ {print "    sections: {require: [Context, Decision, Consequences]}"}' "$hw_how" >"$scratch/site/quote/moved.html"
 apt_planted "  a line that stands under another key than its own is refused" "$hw_how" "$scratch/site/quote/moved.html" \
     "the package has no \`sections: {require: [Context, Decision, Consequences]}\` under \`governed_document:\`" "$(package_quote "$scratch/site/quote/moved.html" "$hw_package")"
-awk '/^ *(<[^>]*>)*sections: \{require: \[Context/ {next} {print} /^# .headwater.packages/ {print "    sections: {require: [Context, Decision, Consequences]}"}' "$hw_how" >"$scratch/site/quote/orphan.html"
+awk '/^ *(<[^>]*>)*sections: \{require: \[Context/ {next} {print} /<pre class="[^"]*quotes-package/ {print "    sections: {require: [Context, Decision, Consequences]}"}' "$hw_how" >"$scratch/site/quote/orphan.html"
 apt_planted "  and so is one that stands ahead of every key" "$hw_how" "$scratch/site/quote/orphan.html" \
     "the page prints \`sections: {require: [Context, Decision, Consequences]}\` under no key" "$(package_quote "$scratch/site/quote/orphan.html" "$hw_package")"
+sed 's/^  decisions: {path:/decisions: {path:/; s/^  governed_document:/governed_document:/; s/^    facets: {require/  facets: {require/; s/^  decision:/decision:/; s/^    is_a: gov/  is_a: gov/; s/^    sections: {require: \[Context/  sections: {require: [Context/' "$hw_how" >"$scratch/site/quote/shallow.html"
+apt_planted "  and so is a key at another depth than its own" "$hw_how" "$scratch/site/quote/shallow.html" \
+    "the package has no \`governed_document:\` at that indentation" "$(package_quote "$scratch/site/quote/shallow.html" "$hw_package" | head -n 1)"
 
 echo
 echo "the APT block the page offers, against the job that runs it"
