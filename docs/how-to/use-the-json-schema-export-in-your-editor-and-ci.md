@@ -14,6 +14,7 @@ provenance:
 relations:
   traces_to:
     - HW-DR-0013
+    - HW-IFACE-headwater-export
 ---
 
 # Use the JSON Schema export in your editor and CI
