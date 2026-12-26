@@ -12,8 +12,8 @@
 
   gtag('config', 'G-4DJ9K52SWZ');
 </script>
-<title>Headwater compared — LeanCTX, TrustGraph, Vale</title>
-<meta name="description" content="How Headwater differs from LeanCTX, TrustGraph and Vale: authors declare how documents relate, and no language model extracts it. With the arguments against Headwater.">
+<title>Headwater docs linter compared with Vale, LeanCTX and TrustGraph</title>
+<meta name="description" content="Headwater checks links, front matter and replaced decision records (ADRs) in Markdown docs. How that differs from Vale, LeanCTX and TrustGraph, and the arguments against it.">
 <link rel="canonical" href="https://headwater.tools/compare/">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🜄</text></svg>">
 <style>
@@ -77,8 +77,8 @@
     font-size: 3.2rem; line-height: 1.08; letter-spacing: -0.02em;
     font-weight: 600; margin: 0 0 1.4rem; max-width: 50rem; text-wrap: balance;
   }
-  h1 em.a { color: var(--accent); }
-  h1 em.b { color: var(--muted); }
+  .lede em.a { color: var(--accent); }
+  .lede em.b { color: var(--muted); }
   .lede { font-size: 1.15rem; max-width: 44rem; margin: 0; }
 
   .sechead {
@@ -170,8 +170,8 @@
 
 <header class="bar" style="padding-top: 4.5rem; padding-bottom: 3.5rem;">
   <p class="eyebrow">Comparison</p>
-  <h1>Authors <em class="a">declare</em> how documents relate. No language model <em class="b">extracts</em> it.</h1>
-  <p class="lede">None of these projects is a competitor: each does a different job. The arguments against Headwater follow the table.</p>
+  <h1>A Markdown docs linter, compared with Vale, LeanCTX and TrustGraph.</h1>
+  <p class="lede">Headwater checks the links and the front matter of the Markdown docs in a git repository, and where one decision record (ADR) says that it replaces another, the other must agree. Authors <em class="a">declare</em> how the documents relate. No language model <em class="b">extracts</em> it. Vale checks how the prose is written, so you can use both. None of these projects is a competitor: each does a different job. The arguments against Headwater follow the table.</p>
 </header>
 
 <section>
@@ -195,24 +195,24 @@
         <tbody>
           <tr>
             <th class="rowlab" scope="row">What it is</th>
-            <td class="us">A command-line checker for documentation structure.</td>
-            <td>A local binary that compresses what a coding agent reads.</td>
-            <td>A containerized platform that builds a semantic layer over documents.</td>
-            <td>A command-line checker for prose style.</td>
+            <td class="us">A command-line docs linter for links, front matter and which document replaced which.</td>
+            <td>A local engine between an AI tool and what it reads. It hands over the part a task needs, applies access rules and records what was delivered.</td>
+            <td>A platform that you deploy in containers. It extracts facts from documents and other data, for AI agents to query.</td>
+            <td>A command-line tool that checks writing against your own style rules.</td>
           </tr>
           <tr>
             <th class="rowlab" scope="row">The graph</th>
             <td class="us">Authors declare it in front matter.</td>
-            <td>None. It defines a file format, the Open Knowledge Format.</td>
-            <td>A language model extracts it.</td>
+            <td>A graph of code, not of documents.</td>
+            <td>A language model extracts it from the documents.</td>
             <td>None.</td>
           </tr>
           <tr>
             <th class="rowlab" scope="row">Verdicts</th>
             <td class="us">Deterministic. No language model.</td>
-            <td>Not a validator.</td>
-            <td>A language model is in the loop.</td>
-            <td>Deterministic, over style only.</td>
+            <td>Not a checker of documents. Its access rules decide what a tool may read.</td>
+            <td>A language model extracts the facts. Rules that you write can reject one.</td>
+            <td>Deterministic, by rules that you write about one page at a time. A script rule can read the links of that page, and no other file.</td>
           </tr>
           <tr>
             <th class="rowlab" scope="row">Terms</th>
@@ -224,14 +224,14 @@
           <tr>
             <th class="rowlab" scope="row">Where we meet</th>
             <td class="us">—</td>
-            <td>A planned Open Knowledge Format export names LeanCTX as its consumer. It is not built.</td>
-            <td>A candidate integration. Checked documents hand an extractor declared structure.</td>
-            <td>Use both.</td>
+            <td>LeanCTX defines a file format, the Open Knowledge Format. We plan an export to it. It is not built.</td>
+            <td>A possible integration: checked documents would give its extraction links and types that authors declared. It is not built.</td>
+            <td>Use both: Vale for the wording, Headwater for the links and the fields.</td>
           </tr>
         </tbody>
       </table>
     </div>
-    <p class="note">Each description paraphrases that project's own material, linked above. We measured none of their claims, so no row carries a figure. The survey also reads <a href="https://linkml.io">LinkML</a>.</p>
+    <p class="note">Each description paraphrases that project's own material, linked above, as we read it in December 2026. We measured none of their claims, so no row carries a figure. The survey also reads <a href="https://linkml.io">LinkML</a>.</p>
   </div>
 </section>
 
@@ -246,15 +246,15 @@
     <div class="grid2">
       <div class="against">
         <h3>A neighboring project declined the standards stack.</h3>
-        <p>It looked at the same standards and chose not to adopt them. The survey records why.</p>
+        <p>It looked at the same standards for describing data and chose not to adopt them. The survey records why.</p>
       </div>
       <div class="against">
-        <h3>The opposite mechanism has the enterprise adoption.</h3>
-        <p>TrustGraph extracts, and it has named enterprise deployments. Declaration asks authors for work that extraction does not.</p>
+        <h3>The opposite mechanism asks less of authors.</h3>
+        <p>TrustGraph extracts the links between facts, and its makers offer it to enterprises. Headwater asks authors to write each link, which is work that extraction does not ask for.</p>
       </div>
       <div class="against">
         <h3>The closest analog does not sell its checker.</h3>
-        <p>Vale's command-line checker is not the product. The hosted part is.</p>
+        <p>As our survey reads it, Vale's command-line checker is not the product. The hosted part is.</p>
       </div>
       <div class="against ours">
         <h3>Nobody has shown that the approach works.</h3>
