@@ -21,9 +21,10 @@ use headwater_census::shelves::Shelf;
 use headwater_check::lifecycle_state::{Standing, StateFacet};
 use headwater_check::shape::condition_holds_by;
 use headwater_check::Date;
-use headwater_doc::{Block, BlockKind, Body};
+use headwater_doc::{Block, BlockKind, Body, Run, Span};
 use headwater_meta::identifier::{Needs, Template};
 use std::collections::BTreeMap;
+use std::ops::Range;
 
 const FROM_NAME: &str = "from the file name";
 const FROM_HEADING: &str = "from the first heading";
@@ -358,18 +359,55 @@ fn shown(text: &str) -> String {
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Facts {
     title: Option<String>,
-    /// Each status line, with the later lines of its section.
-    statuses: Vec<(String, Vec<String>)>,
+    statuses: Vec<Status>,
     dates: Vec<String>,
     summary: Option<(String, &'static str)>,
+}
+
+/// A status line, and all that the page says beside it.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Status {
+    first: String,
+    /// Every other line of the `Status` section, whatever block holds it, or of
+    /// the paragraph or list above the first section.
+    rest: Vec<String>,
+    struck: bool,
+}
+
+impl Status {
+    fn lines(&self) -> impl Iterator<Item = &String> {
+        std::iter::once(&self.first).chain(&self.rest)
+    }
+}
+
+/// A `Status` section that is still open.
+struct Under {
+    level: u8,
+    first: Option<String>,
+    rest: Vec<String>,
+    struck: bool,
+}
+
+impl Under {
+    fn add(&mut self, line: Line) {
+        self.struck |= line.struck;
+        self.rest
+            .extend(Some(line.text).filter(|text| !text.is_empty()));
+    }
+
+    fn close(self) -> Option<Status> {
+        Some(Status {
+            first: self.first?,
+            rest: self.rest,
+            struck: self.struck,
+        })
+    }
 }
 
 /// The part of the page a block sits in.
 enum Section {
     /// Above the first section, where a record writes its status and date.
     Head,
-    /// Under a `Status` heading, and whether it has given its line.
-    Status(bool),
     Summary,
     Abstract,
     Other,
@@ -378,7 +416,39 @@ enum Section {
 fn facts(source: &str, body: &Body) -> Facts {
     let mut facts = Facts::default();
     let mut section = Section::Head;
-    for block in body.authored() {
+    let mut under: Option<Under> = None;
+    // Whether the last block above the first section was a list item of a list
+    // that has given the status line, so the next item is beside it.
+    let mut listed = false;
+    let markup = Markup::of(source, body);
+    for block in &body.blocks {
+        let authored = block.quote_depth == 0;
+        let level = block.level().filter(|_| authored);
+        if level.is_some_and(|level| under.as_ref().is_some_and(|under| level <= under.level)) {
+            facts.statuses.extend(under.take().and_then(Under::close));
+        }
+        let prose = authored && matches!(block.kind, BlockKind::Paragraph | BlockKind::Item);
+        let lines = markup.lines(source, block);
+        if let Some(under) = &mut under {
+            for line in lines.iter().cloned() {
+                let date = keyed(&line.text, "date").is_some();
+                let value = keyed(&line.text, "status").unwrap_or(&line.text);
+                if prose && !date && !value.is_empty() && under.first.is_none() {
+                    under.first = Some(value.to_string());
+                    under.struck |= line.struck;
+                } else {
+                    under.add(line);
+                }
+            }
+        }
+        if prose && (under.is_some() || matches!(section, Section::Head)) {
+            let dates = lines.iter().filter(|line| !line.struck);
+            let dates = dates.filter_map(|line| keyed(&line.text, "date"));
+            facts.dates.extend(dates.map(str::to_string));
+        }
+        if !authored {
+            continue;
+        }
         match block.kind {
             BlockKind::Heading(level) => {
                 let text = collapsed(&block.title());
@@ -386,50 +456,47 @@ fn facts(source: &str, body: &Body) -> Facts {
                     facts.title = Some(text);
                     continue;
                 }
-                let status = keyed(&text, "status").map(str::to_string);
                 section = match text.to_lowercase().as_str() {
-                    "status" => Section::Status(false),
                     "summary" => Section::Summary,
                     "abstract" => Section::Abstract,
-                    _ => match status {
-                        Some(value) if value.is_empty() => Section::Status(false),
-                        Some(mut value) => {
-                            if lines(source, block).iter().any(|l| l.contains(STRUCK)) {
-                                value.push_str(STRUCK);
-                            }
-                            facts.statuses.push((value, Vec::new()));
-                            Section::Status(true)
-                        }
-                        None => Section::Other,
-                    },
+                    _ => Section::Other,
                 };
-            }
-            BlockKind::Paragraph | BlockKind::Item => match &mut section {
-                Section::Head => {
-                    for line in lines(source, block) {
-                        if let Some(value) = keyed(&line, "status").filter(|v| !v.is_empty()) {
-                            facts.statuses.push((value.to_string(), Vec::new()));
-                        } else if let Some(value) = keyed(&line, "date") {
-                            facts.dates.push(value.to_string());
-                        }
-                    }
+                let status = match text.eq_ignore_ascii_case("status") {
+                    true => Some(""),
+                    false => keyed(&text, "status"),
+                };
+                if let (Some(value), None) = (status, &under) {
+                    under = Some(Under {
+                        level,
+                        first: Some(value.to_string()).filter(|value| !value.is_empty()),
+                        rest: Vec::new(),
+                        struck: lines.iter().any(|line| line.struck),
+                    });
                 }
-                Section::Status(given) => {
-                    for line in lines(source, block) {
-                        if let Some(value) = keyed(&line, "date") {
-                            facts.dates.push(value.to_string());
-                            continue;
+            }
+            BlockKind::Paragraph | BlockKind::Item => match section {
+                Section::Head => {
+                    // A paragraph of a loose list has the list mark before it.
+                    let before = source.get(..block.span.start.offset).unwrap_or_default();
+                    let mark = before.rsplit('\n').next().unwrap_or_default().trim();
+                    let item = block.kind == BlockKind::Item || !mark.is_empty();
+                    let mut beside = listed && item;
+                    for line in lines {
+                        if let Some(status) = facts.statuses.last_mut().filter(|_| beside) {
+                            status.struck |= line.struck;
+                            status.rest.push(line.text.clone());
                         }
-                        let value = keyed(&line, "status").unwrap_or(&line).to_string();
-                        match (value.is_empty(), *given, facts.statuses.last_mut()) {
-                            (true, ..) => {}
-                            (false, true, Some((_, later))) => later.push(value),
-                            (false, ..) => {
-                                facts.statuses.push((value, Vec::new()));
-                                *given = true;
-                            }
+                        let value = keyed(&line.text, "status").filter(|v| !v.is_empty());
+                        if let Some(value) = value {
+                            facts.statuses.push(Status {
+                                first: value.to_string(),
+                                rest: Vec::new(),
+                                struck: line.struck,
+                            });
+                            beside = true;
                         }
                     }
+                    listed = item && beside;
                 }
                 Section::Summary | Section::Abstract => {
                     let from = match section {
@@ -453,40 +520,114 @@ fn facts(source: &str, body: &Body) -> Facts {
             }
         }
     }
+    facts.statuses.extend(under.and_then(Under::close));
     facts
 }
 
-/// What a line holds where the page strikes text through, because the parse
-/// drops the mark and struck text no longer states anything.
-const STRUCK: &str = "~~";
+/// One line of a block as a reader sees it, and whether the page strikes a
+/// part of it through.
+#[derive(Clone, Default)]
+struct Line {
+    text: String,
+    struck: bool,
+}
 
-/// The lines of a block as a reader sees them, one for each line of the
-/// source. [`Block::text`] joins them, and `Status:` over `Date:` with no
-/// blank line between is one paragraph.
-fn lines(source: &str, block: &Block) -> Vec<String> {
-    let mut lines = vec![String::new()];
-    let marks = ['*', '_', '[', '`'];
-    let (mut struck, mut closed) = (false, false);
-    for run in block.runs.iter().filter(|run| !run.is_inline_html()) {
-        let before = source.get(..run.span.start.offset).unwrap_or_default();
-        let after = source.get(run.span.end.offset..).unwrap_or_default();
-        struck |= !closed && before.trim_end_matches(marks).ends_with('~');
-        let written = source.get(run.span.start.offset..run.span.end.offset);
-        match run.text == " " && written.is_some_and(|text| text.contains(['\n', '\r'])) {
-            true => lines.push(String::new()),
-            false => {
-                if let Some(line) = lines.last_mut() {
-                    if struck {
-                        line.push_str(STRUCK);
-                    }
-                    line.push_str(&run.text);
+/// What the HTML and the strikethrough of a page do to the text around them.
+struct Markup {
+    /// The struck text: a strikethrough of the Markdown, or what `<del>`,
+    /// `<s>` or `<strike>` holds.
+    struck: Vec<Range<usize>>,
+    /// The comments, which no reader sees.
+    comments: Vec<Range<usize>>,
+}
+
+impl Markup {
+    fn of(source: &str, body: &Body) -> Markup {
+        let mut markup = Markup {
+            struck: body.struck.iter().map(range).collect(),
+            comments: Vec::new(),
+        };
+        let mut comment = false;
+        let mut open = None;
+        for run in body.blocks.iter().flat_map(html) {
+            let Range { start: mut at, end } = range(&run.span);
+            while let Some(rest) = source.get(at..end).filter(|rest| !rest.is_empty()) {
+                if comment {
+                    let closes = rest.find("-->").map(|found| at + found + "-->".len());
+                    comment = closes.is_none();
+                    markup.comments.push(at..closes.unwrap_or(end));
+                    at = closes.unwrap_or(end);
+                    continue;
                 }
+                let Some(tag) = rest.find('<') else { break };
+                comment = rest[tag..].starts_with("<!--");
+                at += tag;
+                if comment {
+                    continue;
+                }
+                let name = rest[tag + 1..].trim_start_matches('/');
+                let name = name.split(|c: char| !c.is_ascii_alphanumeric()).next();
+                let name = name.unwrap_or_default().to_ascii_lowercase();
+                if ["del", "s", "strike"].contains(&name.as_str()) {
+                    match rest[tag + 1..].starts_with('/') {
+                        true => markup.struck.extend(open.take().map(|from| from..at)),
+                        false => open = open.or(Some(at)),
+                    }
+                }
+                at += 1;
             }
         }
-        closed = struck && after.trim_start_matches(marks).starts_with('~');
-        struck &= !closed;
+        // A browser strikes to the end of the page where no tag closes it.
+        markup.struck.extend(open.map(|from| from..source.len()));
+        markup
     }
-    lines.iter().map(|line| collapsed(line)).collect()
+
+    /// The lines of a block, one for each line of the source. [`Block::text`]
+    /// joins them, and `Status:` over `Date:` with no blank line between is one
+    /// paragraph.
+    fn lines(&self, source: &str, block: &Block) -> Vec<Line> {
+        let mut lines = vec![Line::default()];
+        for run in &block.runs {
+            let at = range(&run.span);
+            if block.kind == BlockKind::Html {
+                // A comment is all of its line or one end of it.
+                let hidden = |i: usize| self.comments.iter().any(|held| held.contains(&i));
+                let seen = run.text.char_indices();
+                let seen = seen.filter(|(i, _)| !hidden(at.start + i));
+                lines[0].text.extend(seen.map(|(_, c)| c));
+                continue;
+            }
+            if block.kind != BlockKind::Code && run.is_inline_html() {
+                continue;
+            }
+            let written = source.get(at.clone()).unwrap_or_default();
+            if run.text == " " && written.contains(['\n', '\r']) {
+                lines.push(Line::default());
+            } else if let Some(line) = lines.last_mut() {
+                line.text.push_str(&run.text);
+                let struck = |held: &Range<usize>| held.start < at.end && at.start < held.end;
+                line.struck |= self.struck.iter().any(struck);
+            }
+        }
+        for line in &mut lines {
+            line.text = collapsed(&line.text);
+        }
+        lines
+    }
+}
+
+/// The runs of a block that are HTML.
+fn html(block: &Block) -> impl Iterator<Item = &Run> {
+    let all = block.kind == BlockKind::Html;
+    let none = block.kind == BlockKind::Code;
+    block
+        .runs
+        .iter()
+        .filter(move |run| all || (!none && run.is_inline_html()))
+}
+
+fn range(span: &Span) -> Range<usize> {
+    span.start.offset..span.end.offset
 }
 
 fn collapsed(text: &str) -> String {
@@ -599,10 +740,10 @@ impl<'a> States<'a> {
     }
 
     /// The one state every status line of the file names, or `None`.
-    fn stated(&self, statuses: &[(String, Vec<String>)]) -> Option<&'a str> {
+    fn stated(&self, statuses: &[Status]) -> Option<&'a str> {
         let mut agreed = None;
-        for (first, later) in statuses {
-            let named = words(first);
+        for status in statuses {
+            let named = words(&status.first);
             let state = self.named(named.first()?)?;
             let ended = ENDED.contains(&named[0].as_str());
             // Any other state in the section leaves the value out. A history
@@ -611,12 +752,12 @@ impl<'a> States<'a> {
                 self.named(word).is_some_and(|other| other != state)
                     || (!ended && ENDED.contains(&word.as_str()))
             };
-            let struck = std::iter::once(first)
-                .chain(later)
-                .any(|l| l.contains(STRUCK));
             let other = named[1..].iter().any(against)
-                || later.iter().any(|line| words(line).iter().any(against));
-            if struck || other || agreed.is_some_and(|held| held != state) {
+                || status
+                    .rest
+                    .iter()
+                    .any(|line| words(line).iter().any(against));
+            if status.struck || other || agreed.is_some_and(|held| held != state) {
                 return None;
             }
             agreed = Some(state);
@@ -731,15 +872,16 @@ fn header(
                 let lines = facts
                     .statuses
                     .iter()
-                    .flat_map(|(first, later)| std::iter::once(first).chain(later))
+                    .flat_map(Status::lines)
                     .take(3)
                     .map(|line| format!("`{}`", shown(&shortened(line))))
                     .collect::<Vec<_>>()
                     .join(", ");
-                why.insert(
-                    facet.to_string(),
-                    format!("the status names no one state that the kind permits: {lines}"),
-                );
+                let reason = match facts.statuses.iter().any(|status| status.struck) {
+                    true => "a part of the status is struck through",
+                    false => "the status names no one state that the kind permits",
+                };
+                why.insert(facet.to_string(), format!("{reason}: {lines}"));
             }
         }
     }
@@ -825,12 +967,12 @@ fn header(
         _ => "\n",
     };
     let text = format!("{mark}{}{ends}{content}", block.replace('\n', ends));
-    let replaced = facts.statuses.iter().any(|(first, later)| {
-        std::iter::once(first)
-            .chain(later)
-            .flat_map(|line| words(line))
-            .any(|word| REPLACED.contains(&word.as_str()))
-    });
+    let replaced = facts
+        .statuses
+        .iter()
+        .flat_map(Status::lines)
+        .flat_map(|line| words(line))
+        .any(|word| REPLACED.contains(&word.as_str()));
     let header = Header {
         path: path.to_string(),
         kind: kind.to_string(),

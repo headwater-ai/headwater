@@ -337,6 +337,11 @@ pub struct Link {
 pub struct Body {
     pub blocks: Vec<Block>,
     pub links: Vec<Link>,
+    /// Each strikethrough of the source, both marks included, in document
+    /// order. The text of a run does not carry the marks, and a tilde in the
+    /// source is not always one, so only the parse can answer which text the
+    /// author struck out. HTML such as `<del>` is not here.
+    pub struck: Vec<Span>,
 }
 
 impl Body {
@@ -512,6 +517,7 @@ pub fn scan(source: &str, body: &str, offset: usize) -> Body {
                     quote_depth,
                 )),
                 Tag::Item => open.push(block(BlockKind::Item, span_of(range), quote_depth)),
+                Tag::Strikethrough => out.struck.push(span_of(range)),
                 Tag::TableCell => {
                     open.push(block(BlockKind::TableCell, span_of(range), quote_depth));
                 }
