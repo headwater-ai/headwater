@@ -2700,6 +2700,15 @@ jobs:
         # the served sitemap carried for all 56 process pages before #1681.
         # It writes only under a temporary directory.
         run: sh tools/site/site-noindex-fixtures.sh
+      - name: The sitemap dates and the IndexNow submission are what they claim
+        # The assembled `sitemap.xml` carries a `<lastmod>` from the last
+        # commit to the source of each page, and after a deploy
+        # `tools/site/indexnow.py` sends the URLs whose date moved to the
+        # IndexNow engines (#2388). The suite refuses a date in a shallow
+        # clone, a key file that is not exactly the key, and a submission of
+        # a page that did not change. Every call is a dry run or stops before
+        # the request, so it sends nothing to any host.
+        run: sh tools/site/site-indexnow-fixtures.sh
       - name: No served page links to a path the site does not serve
         # 44 URLs of headwater.tools reached Search Console as "Not found
         # (404)" on 2026-09-22 with this job green. `mkdocs build --strict`
