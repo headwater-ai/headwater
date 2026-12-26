@@ -303,14 +303,20 @@ pub fn report(
             language.regime, language.declared
         );
         if language.mechanically_checked {
-            let _ = writeln!(
-                out,
-                "  `headwater check` reads sentence length, a semicolon in running prose, a \
-                 contraction and a British spelling mechanically, plus {} retired term{} this \
-                 taxonomy names",
+            let terms = format!(
+                "{} retired term{} this taxonomy names",
                 language.retired_terms,
                 if language.retired_terms == 1 { "" } else { "s" }
             );
+            let checks: Vec<&str> = language.checks.iter().map(|check| check.reads()).collect();
+            let reads = match checks.split_last() {
+                None => format!("{terms}, and no other rule of this regime"),
+                Some((only, [])) => format!("{only} mechanically, plus {terms}"),
+                Some((last, rest)) => {
+                    format!("{} and {last} mechanically, plus {terms}", rest.join(", "))
+                }
+            };
+            let _ = writeln!(out, "  `headwater check` reads {reads}");
         } else {
             let _ = writeln!(
                 out,

@@ -66,7 +66,7 @@ add:
   kinds.decision.language: house
 ```
 
-Then run `headwater taxonomy resolve`, because `headwater check` reads the lock and not the overlay. The next run of `headwater check` reports each finding of these rules in the documents of that kind that you already have. [Language is declared, not assumed](../spec/taxonomy-model.md#language-is-declared-not-assumed) states each member of a regime.
+Then run `headwater taxonomy resolve`, because `headwater check` reads the lock and not the overlay. The next run of `headwater check` reports each finding of these rules in the documents of that kind that you already have. [Language is declared, not assumed](../spec/taxonomy-model.md#language-is-declared-not-assumed) states each member of a regime. To turn off one of the first four rows and keep the others, add an `exempt` line to the regime, such as `exempt: [semicolon]`. The other names are `sentence_length`, `contraction` and `spelling`.
 
 A word list belongs in `retired_terms` of that regime, and never in a Vale rule. The engine reads `retired_terms` from your lock, so each finding has a rule, a severity and a place in the reports of `headwater check`. A word list in a Vale rule has none of these. When your overlay binds no language regime, bind one, and do not move the word list to Vale.
 

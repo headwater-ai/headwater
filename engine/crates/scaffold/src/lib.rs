@@ -581,6 +581,9 @@ pub struct LanguageHint {
     /// this pair. `false` means the regime is real and this rule reads none of
     /// it, which is the skip [`headwater_check::language`] itself reports.
     pub mechanically_checked: bool,
+    /// The checks of the controlled language that run, in the order a report
+    /// names them. Empty where the regime exempts every one (#2794).
+    pub checks: Vec<headwater_check::language::Check>,
     pub retired_terms: usize,
     pub voice_forbids: Vec<String>,
 }
@@ -1589,6 +1592,7 @@ fn language_hint(sources: &Sources<'_>, kind: &str) -> Option<LanguageHint> {
             controlled,
             regime.profile.as_deref(),
         ),
+        checks: headwater_check::language::runs(regime),
         retired_terms: regime.retired_terms.len(),
         voice_forbids,
     })

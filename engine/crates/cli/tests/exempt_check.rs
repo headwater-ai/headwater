@@ -277,3 +277,33 @@ fn headwater_new_names_the_checks_that_run() {
         );
     }
 }
+
+/// The built-in spelling table is read under `en-US` alone, so a regime with
+/// another tag runs the check only for the words it declares.
+#[test]
+fn headwater_new_names_the_spelling_check_only_where_it_has_a_table() {
+    let terms = "mechanically, plus 39 retired terms this taxonomy names";
+    let three = "sentence length, a semicolon in running prose";
+    let cases = [
+        ("", format!("{three} and a contraction {terms}")),
+        (
+            "  regimes.language.default.spellings: {merge: join}\n",
+            format!("{three}, a contraction and a British spelling {terms}"),
+        ),
+    ];
+    for (members, reads) in cases {
+        let root = Root::new("exempt-new-en-gb");
+        let overlay = root.at.join(".headwater/overlay.yml");
+        let text = std::fs::read_to_string(&overlay).expect("the overlay reads");
+        let tagged = "\noverride:\n  regimes.language.default.tag: en-GB\n";
+        std::fs::write(&overlay, text.replacen("\noverride:\n", tagged, 1))
+            .expect("the overlay writes");
+        let (code, said) = declare(&root, members);
+        assert_eq!(code, Some(0), "the lock resolves: {said}");
+        assert_eq!(
+            answers_to(&root),
+            format!("`headwater check` reads {reads}"),
+            "under {members:?}"
+        );
+    }
+}
