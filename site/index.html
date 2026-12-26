@@ -423,18 +423,18 @@
     <div class="herogrid" style="align-items: start;">
       <div>
         <p class="eyebrow">Open-source docs linter for Markdown in a git repository</p>
-        <h1 class="problem">A new hire or an AI coding agent can tell which document is current. <em>Headwater checks it on every commit.</em></h1>
-        <p class="lede" style="margin-bottom: 1.2rem;">Design documents and decision records (short files that say why a choice was made, often called ADRs) state what a system is for and how it is designed. With them, nobody has to read the whole codebase or depend on tribal knowledge. That works only when a reader can tell which document is the source of truth and which one is out of date.</p>
-        <p class="lede" style="margin-bottom: 1.2rem;"><b>Headwater is an open-source command-line tool that checks the Markdown documentation in a git repository.</b> Run it from a pre-commit hook or in CI, and a commit with an error fails. It checks what documents declare, their links and their front matter (the fields at the top of each file). It does not read prose for meaning, and <em>it uses no language model.</em></p>
+        <h1 class="problem">When one document replaces another, both must say so. <em>Headwater fails the commit until they do.</em></h1>
+        <p class="lede" style="margin-bottom: 1.2rem;">Design documents and decision records (ADRs: short files that say why a choice was made) state a system's purpose and design, so a new hire or an AI coding agent need not read the whole codebase or depend on tribal knowledge. That works only when readers can tell which document is the source of truth.</p>
+        <p class="lede" style="margin-bottom: 1.2rem;"><b>Headwater is an open-source command-line tool that checks the Markdown documentation in a git repository.</b> Run it from a pre-commit hook or in CI, and a commit with an error fails. It checks what documents declare, their links and their front matter (the fields at the top of each file). It does not read prose for meaning, and <em>it uses no language model.</em> Headwater checks the record your team keeps of what replaced what, so a document that nobody marked still passes. The mark, once made, cannot stay on one side only, and the generated index and the files an agent is given are rebuilt from the same documents.</p>
+        <p class="prose" style="max-width: 34rem; margin-bottom: 1.6rem;">If you own the documentation and not the code: on day one, with no setup, you get each broken link across the whole tree, to a file or to a heading. That first command does not judge your prose.</p>
         <p class="runhead" style="font-size: 1.15rem; margin-bottom: 0.6rem;">What it checks and generates</p>
-        <ul class="checks" style="margin: 0 0 1.6rem;">
+        <ul class="checks" style="margin: 0;">
           <li>Each document states its status, and a replacement is recorded on both records: <span class="mono">supersedes</span> on the new one and <span class="mono">superseded_by</span> on the old one.</li>
           <li>The front matter of each file holds the fields that its type of document requires.</li>
           <li>Each link leads to a file that exists, and each heading link (a link to one heading of a file) leads to a heading that exists.</li>
           <li>A generated index lists each document of a directory, and the check fails when the index is out of date.</li>
-          <li>An AI coding agent is given the documents that govern a code file. Headwater generates a rule file for each such document: a Claude Code rule under <span class="mono">.claude/rules/</span>, an <span class="mono">AGENTS.md</span> file in each directory it governs, or a GitHub Copilot instructions file.</li>
+          <li>An AI coding agent is given the documents that govern the code file it is changing, as <span class="mono">AGENTS.md</span> or the rule files of its own tool.</li>
         </ul>
-        <p class="prose" style="max-width: 34rem; margin-bottom: 0;">If you own the documentation and not the code: on day one you get each broken link and each dead heading link across the whole tree, with no setup. That first command reads links and headings, and it does not judge your prose.</p>
       </div>
       <div id="run">
         <p class="runhead">Check your docs in one command</p>
@@ -549,7 +549,7 @@ To start: headwater init
         <p>A commit that replaces a decision fails until both records say so. Each finding names the file, the line and the repair, and one command writes each repair that needs no judgment.</p>
       </div>
     </div>
-    <p class="prose" style="max-width: 46rem; font-size: 1rem; margin-bottom: 1.2rem;">The commit-time check works from front matter: a short header at the top of each file that states what the document is, its status and which documents it links to. <span class="mono">headwater new</span> writes it for a new document. For a file you already have, <span class="mono">headwater check</span> names the file and the fields that its type of document requires, and a person writes those few lines at the top. <span class="mono">headwater infer</span> records the findings that are still open as dated tasks with an owner, so you bring files in a few at a time. <a href="https://github.com/headwater-ai/headwater/blob/main/docs/how-to/bring-an-existing-docs-tree-under-headwater.md">How to bring in documents you already have →</a></p>
+    <p class="prose" style="max-width: 46rem; font-size: 1rem; margin-bottom: 1.2rem;">Start with one folder, such as your decision records. The commit-time check works from front matter: a short header at the top of each file that states what the document is, its status and which documents it links to. <span class="mono">headwater new</span> writes it for a new document. For a file you already have, <span class="mono">headwater check</span> names the file and the fields that its type of document requires, and a person writes those few lines. A file that has no header yet is a row in the report, and it does not fail the commit. <a href="https://github.com/headwater-ai/headwater/blob/main/docs/how-to/bring-an-existing-docs-tree-under-headwater.md">How to bring in documents you already have →</a></p>
     <p class="prose" style="max-width: 46rem; font-size: 1rem; margin-bottom: 2.5rem;">Here is the second step at work, on the two decisions of the tutorial. In plain words, the output below says: record 0002 replaces record 0001, and record 0001 does not say so yet.</p>
     <div class="two">
       <div style="min-width: 0;">
@@ -614,9 +614,7 @@ docs/decisions/0001-store-attempts-in-postgres.md</span></pre>
       <div class="commit" id="status">
         <div class="roman">what ships today</div>
         <h3>It runs on this repository, on every commit</h3>
-        <!-- Both figures below come from the refresh script: the verb figures come
-             from docs/interfaces/README.md, which is a generated projection. -->
-        <p><span data-figure="verbs.count"></span> commands, <span data-figure="verbs.contracts"></span> with a written contract. This repository checks its own documentation with them on every commit. It is open source under Apache-2.0, and the project ships releases regularly. <a href="/changelog/">The changelog →</a></p>
+        <p>This repository checks its own documentation with Headwater on every commit. <a href="https://github.com/headwater-ai/headwater/blob/main/docs/interfaces/README.md">The commands and their reference pages</a> are in the repository. It is open source under Apache-2.0, and the project ships releases regularly. <a href="/changelog/">The changelog →</a></p>
         <p class="sans" style="font-size: 0.92rem; margin-top: 1rem; color: inherit;">The project measures agent runs with and without the documents, and it publishes the method and the limits. <a href="/proof/">The self-assessment →</a></p>
       </div>
     </div>
