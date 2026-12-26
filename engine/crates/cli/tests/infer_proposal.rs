@@ -1095,6 +1095,12 @@ fn infer_headers_leaves_out_each_value_a_page_does_not_state() {
         ("0136-s.md", "# T\n\n## Status\n\nAcc**ept**ed <!-- a\nb -->in *March*2020\n".into(), &["status: current #"], &[]),
         ("0137-s.md", "# T\n\nStatus: Accepted\n\n~~Old.~~\n\nIt was proposed in May.\n".into(), &["status: a part of the text near the status is struck through: `Old.`"], &["# proposed, from the status", "in May"]),
         ("0138-s.md", "# T\n\nDate: 2020-01-02\n\n## Status: Accepted\n\nThe team agreed.\n".into(), &["status: current #", "status_since: 2020-01-02 #"], &[]),
+        ("0139-s.md", page("Accepted\n\nObsoleted by [2. New](0002-new.md)", "2024-01-02"), &["status: the text near the status names another state or a replacement: `Obsoleted by 2. New`"], &["# proposed, from the status"]),
+        ("0140-s.md", page("Accepted, obsoleted by ADR 2", "2024-01-02"), &["status: the status names no one state that the kind permits: `Accepted, obsoleted by ADR 2`"], &["# proposed, from the status"]),
+        ("0141-s.md", page("Accepted\n\nSucceeded by [2. New](0002-new.md)", "2024-01-02"), &["status: the text near the status names another state or a replacement: `Succeeded by 2. New`"], &["# proposed, from the status"]),
+        ("0142-s.md", page("Accepted\n\nReplacement: [2. New](0002-new.md)", "2024-01-02"), &["status: the text near the status names another state or a replacement: `Replacement: 2. New`"], &["# proposed, from the status"]),
+        ("0143-s.md", page("Accepted\n\nSupersedes [1. Old](0001-old.md)", "2024-01-02"), &["status: current #"], &[]),
+        ("0144-s.md", page("Superseded by [2. New](0002-new.md)\n\nObsoleted by ADR 3, the replacement", "2024-01-02"), &["status: superseded #"], &[]),
         // The date.
         ("0050-d.md", page("Accepted", "2 January 2024"), &["status_since: the `Date:` line is not one `YYYY-MM-DD` date"], &["# proposed, from the date"]),
         ("0051-d.md", page("Accepted", "2024-02-31"), &["status_since: the `Date:` line is not one"], &["# proposed, from the date"]),
@@ -1150,6 +1156,35 @@ fn infer_headers_leaves_out_each_value_a_page_does_not_state() {
         report.contains(&format!("  last_verified 0 of {}\n", rows.len())),
         "{report}"
     );
+}
+
+/// The contract states a closed list of words that say a record ended. Each
+/// one near an accepted status leaves the status out, and a part of one or
+/// the wording of the record that took over does not.
+#[test]
+fn infer_headers_reads_each_word_that_the_contract_lists_as_an_end() {
+    let contract = include_str!("../../../../docs/interfaces/headwater-infer.md");
+    let list = contract
+        .split_once("say that a record ended: ")
+        .and_then(|(_, rest)| rest.split_once(". "))
+        .expect("the contract lists the words")
+        .0;
+    let ended: Vec<&str> = list.split('`').skip(1).step_by(2).collect();
+    assert_eq!(ended.len(), 15, "{list}");
+    let lives = ["replace", "succeeds", "supersedes", "obsolescence"];
+    let page = |word: &str| format!("# T\n\nStatus: Accepted\n\nIt has {word} here.\n");
+    let words: Vec<&str> = ended.iter().chain(&lives).copied().collect();
+    let files: Vec<(String, String)> = words
+        .iter()
+        .map(|word| (format!("docs/decisions/{word}.md"), page(word)))
+        .collect();
+    let named: Vec<(&str, &str)> = files.iter().map(|(p, t)| (&**p, &**t)).collect();
+    let report = shelved("headers-ended", &named).headers(&[]);
+    for (word, (path, _)) in words.iter().zip(&files) {
+        let part = about(&report, path);
+        let live = part.contains("status: current # proposed, from the status line");
+        assert_eq!(live, lives.contains(word), "{word}\n{part}");
+    }
 }
 
 /// What a write leaves alone: each byte below the header, the line ends and
