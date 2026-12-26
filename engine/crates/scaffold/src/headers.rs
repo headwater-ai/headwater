@@ -356,7 +356,7 @@ fn shown(text: &str) -> String {
 }
 
 /// What the text of one file shows, before any declaration is read.
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Default)]
 struct Facts {
     title: Option<String>,
     statuses: Vec<Status>,
@@ -364,43 +364,21 @@ struct Facts {
     summary: Option<(String, &'static str)>,
 }
 
-/// A status line, and all that the page says beside it.
-#[derive(Debug, Default, PartialEq, Eq)]
+/// The part of the page that states a status: all above the first section, or
+/// the whole `Status` section.
+#[derive(Default)]
 struct Status {
-    first: String,
-    /// Every other line of the `Status` section, whatever block holds it, or of
-    /// the paragraph or list above the first section.
-    rest: Vec<String>,
-    struck: bool,
+    /// The level of the heading that opens it, and 0 above the first section.
+    level: u8,
+    /// The value of each status line.
+    named: Vec<Line>,
+    /// Every other line, whatever block holds it.
+    rest: Vec<Line>,
 }
 
 impl Status {
-    fn lines(&self) -> impl Iterator<Item = &String> {
-        std::iter::once(&self.first).chain(&self.rest)
-    }
-}
-
-/// A `Status` section that is still open.
-struct Under {
-    level: u8,
-    first: Option<String>,
-    rest: Vec<String>,
-    struck: bool,
-}
-
-impl Under {
-    fn add(&mut self, line: Line) {
-        self.struck |= line.struck;
-        self.rest
-            .extend(Some(line.text).filter(|text| !text.is_empty()));
-    }
-
-    fn close(self) -> Option<Status> {
-        Some(Status {
-            first: self.first?,
-            rest: self.rest,
-            struck: self.struck,
-        })
+    fn lines(&self) -> impl Iterator<Item = &Line> {
+        self.named.iter().chain(&self.rest)
     }
 }
 
@@ -416,35 +394,47 @@ enum Section {
 fn facts(source: &str, body: &Body) -> Facts {
     let mut facts = Facts::default();
     let mut section = Section::Head;
-    let mut under: Option<Under> = None;
-    // Whether the last block above the first section was a list item of a list
-    // that has given the status line, so the next item is beside it.
-    let mut listed = false;
+    let mut open = Some(Status::default());
     let markup = Markup::of(source, body);
     for block in &body.blocks {
         let authored = block.quote_depth == 0;
-        let level = block.level().filter(|_| authored);
-        if level.is_some_and(|level| under.as_ref().is_some_and(|under| level <= under.level)) {
-            facts.statuses.extend(under.take().and_then(Under::close));
+        let head = matches!(section, Section::Head);
+        if let (true, BlockKind::Heading(level)) = (authored, block.kind) {
+            let text = collapsed(&block.title());
+            let title = level == 1 && facts.title.is_none() && !text.is_empty();
+            if !(title && head) {
+                let closed = open.take_if(|status| head || level <= status.level);
+                facts.statuses.extend(closed);
+            }
+            if title {
+                facts.title = Some(text);
+                continue;
+            }
         }
         let prose = authored && matches!(block.kind, BlockKind::Paragraph | BlockKind::Item);
         let lines = markup.lines(source, block);
-        if let Some(under) = &mut under {
-            for line in lines.iter().cloned() {
-                let date = keyed(&line.text, "date").is_some();
-                let value = keyed(&line.text, "status").unwrap_or(&line.text);
-                if prose && !date && !value.is_empty() && under.first.is_none() {
-                    under.first = Some(value.to_string());
-                    under.struck |= line.struck;
-                } else {
-                    under.add(line);
+        if let Some(status) = &mut open {
+            for line in &lines {
+                let date = keyed(&line.text, "date");
+                if prose && !line.struck {
+                    facts.dates.extend(date.map(str::to_string));
+                }
+                // Above the first section only a `Status:` line states one. In
+                // the section its first line does.
+                let value = match keyed(&line.text, "status") {
+                    None if !head && date.is_none() => Some(line.text.as_str()),
+                    value => value,
+                };
+                let value = value.filter(|value| !value.is_empty());
+                let states = prose && (head || status.named.is_empty());
+                match value.filter(|_| states) {
+                    Some(value) => status.named.push(Line {
+                        text: value.to_string(),
+                        struck: line.struck,
+                    }),
+                    None => status.rest.push(line.clone()),
                 }
             }
-        }
-        if prose && (under.is_some() || matches!(section, Section::Head)) {
-            let dates = lines.iter().filter(|line| !line.struck);
-            let dates = dates.filter_map(|line| keyed(&line.text, "date"));
-            facts.dates.extend(dates.map(str::to_string));
         }
         if !authored {
             continue;
@@ -452,10 +442,6 @@ fn facts(source: &str, body: &Body) -> Facts {
         match block.kind {
             BlockKind::Heading(level) => {
                 let text = collapsed(&block.title());
-                if level == 1 && facts.title.is_none() && !text.is_empty() {
-                    facts.title = Some(text);
-                    continue;
-                }
                 section = match text.to_lowercase().as_str() {
                     "summary" => Section::Summary,
                     "abstract" => Section::Abstract,
@@ -465,39 +451,18 @@ fn facts(source: &str, body: &Body) -> Facts {
                     true => Some(""),
                     false => keyed(&text, "status"),
                 };
-                if let (Some(value), None) = (status, &under) {
-                    under = Some(Under {
+                if let (Some(value), None) = (status, &open) {
+                    let struck = lines.iter().any(|line| line.struck);
+                    let text = value.to_string();
+                    let value = (!value.is_empty()).then_some(Line { text, struck });
+                    open = Some(Status {
                         level,
-                        first: Some(value.to_string()).filter(|value| !value.is_empty()),
+                        named: value.into_iter().collect(),
                         rest: Vec::new(),
-                        struck: lines.iter().any(|line| line.struck),
                     });
                 }
             }
             BlockKind::Paragraph | BlockKind::Item => match section {
-                Section::Head => {
-                    // A paragraph of a loose list has the list mark before it.
-                    let before = source.get(..block.span.start.offset).unwrap_or_default();
-                    let mark = before.rsplit('\n').next().unwrap_or_default().trim();
-                    let item = block.kind == BlockKind::Item || !mark.is_empty();
-                    let mut beside = listed && item;
-                    for line in lines {
-                        if let Some(status) = facts.statuses.last_mut().filter(|_| beside) {
-                            status.struck |= line.struck;
-                            status.rest.push(line.text.clone());
-                        }
-                        let value = keyed(&line.text, "status").filter(|v| !v.is_empty());
-                        if let Some(value) = value {
-                            facts.statuses.push(Status {
-                                first: value.to_string(),
-                                rest: Vec::new(),
-                                struck: line.struck,
-                            });
-                            beside = true;
-                        }
-                    }
-                    listed = item && beside;
-                }
                 Section::Summary | Section::Abstract => {
                     let from = match section {
                         Section::Abstract => FROM_ABSTRACT,
@@ -508,7 +473,7 @@ fn facts(source: &str, body: &Body) -> Facts {
                     }
                     section = Section::Other;
                 }
-                Section::Other => {}
+                Section::Head | Section::Other => {}
             },
             // A template keeps its guidance in a comment, so a comment does
             // not stand between a heading and its paragraph.
@@ -520,7 +485,8 @@ fn facts(source: &str, body: &Body) -> Facts {
             }
         }
     }
-    facts.statuses.extend(under.and_then(Under::close));
+    facts.statuses.extend(open);
+    facts.statuses.retain(|status| !status.named.is_empty());
     facts
 }
 
@@ -681,13 +647,21 @@ fn unnumbered(title: &str, path: &str) -> String {
     stripped().unwrap_or_else(|| title.to_string())
 }
 
-/// The words of a status line, in lower case. A hyphen joins, so
-/// `accepted-with-changes` is one word and not `accepted`.
+/// The words of a line, in lower case, split at every character that is not a
+/// letter. A run of digits is kept, because a state such as `phase-2` holds one.
 fn words(text: &str) -> Vec<String> {
-    text.split(|c: char| !c.is_alphanumeric() && c != '-' && c != '_')
-        .map(|word| word.trim_matches(['-', '_']).to_lowercase())
-        .filter(|word| !word.is_empty())
-        .collect()
+    let mut words: Vec<String> = Vec::new();
+    let mut last = None;
+    for c in text.chars() {
+        let kind = c.is_alphanumeric().then_some(c.is_numeric());
+        match words.last_mut().filter(|_| kind == last) {
+            Some(word) if kind.is_some() => word.extend(c.to_lowercase()),
+            _ if kind.is_some() => words.push(c.to_lowercase().collect()),
+            _ => {}
+        }
+        last = kind;
+    }
+    words
 }
 
 /// The states a kind permits, and which of them a word names.
@@ -724,41 +698,47 @@ impl<'a> States<'a> {
         }
     }
 
-    fn named(&self, word: &str) -> Option<&'a str> {
-        let own = self
-            .permitted
-            .iter()
-            .find(|state| state.to_lowercase() == word);
-        match (own, word) {
-            (Some(state), _) => Some(state),
+    /// The state that the first words name. The longest one is the state, so
+    /// `accepted-late` is not `accepted` where the kind permits both.
+    fn named(&self, said: &[String]) -> Option<&'a str> {
+        let own = self.permitted.iter().map(|state| (words(state), *state));
+        let own = own.filter(|(name, _)| !name.is_empty() && said.starts_with(name));
+        let own = own.max_by_key(|(name, _)| name.len());
+        match (own, said.first()?.as_str()) {
+            (Some((_, state)), _) => Some(state),
             (None, "accepted" | "approved") => self.live,
             (None, "proposed") => self.initial,
             _ => None,
         }
     }
 
-    /// The one state every status line of the file names, or `None`.
+    /// Whether a line names a state other than `held`, or says that the record
+    /// ended where `held` does not.
+    fn against(&self, line: &Line, held: Option<&str>, ended: bool) -> bool {
+        let said = words(&line.text);
+        (0..said.len()).any(|at| {
+            let named = self.named(&said[at..]);
+            named.is_some_and(|state| Some(state) != held)
+                || (!ended && ENDED.contains(&said[at].as_str()))
+        })
+    }
+
+    /// The one state that the status of the file names, or `None`. A history of
+    /// states and a sentence about one read alike from here, so any other
+    /// state beside a status line leaves the value out.
     fn stated(&self, statuses: &[Status]) -> Option<&'a str> {
         let mut agreed = None;
         for status in statuses {
-            let named = words(&status.first);
-            let state = self.named(named.first()?)?;
-            let ended = ENDED.contains(&named[0].as_str());
-            // Any other state in the section leaves the value out. A history
-            // of states and a sentence about one read alike from here.
-            let against = |word: &String| {
-                self.named(word).is_some_and(|other| other != state)
-                    || (!ended && ENDED.contains(&word.as_str()))
-            };
-            let other = named[1..].iter().any(against)
-                || status
-                    .rest
-                    .iter()
-                    .any(|line| words(line).iter().any(against));
-            if status.struck || other || agreed.is_some_and(|held| held != state) {
-                return None;
+            for line in &status.named {
+                let said = words(&line.text);
+                let state = self.named(&said)?;
+                let ended = ENDED.contains(&said[0].as_str());
+                let doubt = |line: &Line| line.struck || self.against(line, Some(state), ended);
+                if status.lines().any(doubt) || agreed.is_some_and(|held| held != state) {
+                    return None;
+                }
+                agreed = Some(state);
             }
-            agreed = Some(state);
         }
         agreed
     }
@@ -855,7 +835,8 @@ fn header(
 
     let mut state = None;
     if let Some(facet) = role("state").filter(owed) {
-        state = States::of(sources, kind, facet).stated(&facts.statuses);
+        let states = States::of(sources, kind, facet);
+        state = states.stated(&facts.statuses);
         match (state, facts.statuses.first()) {
             (Some(state), _) => values.push(Value {
                 key: facet.to_string(),
@@ -867,15 +848,19 @@ fn header(
                 why.insert(facet.to_string(), "the file has no status line".to_string());
             }
             (None, Some(_)) => {
-                let lines = facts
+                // The status lines, and then only what speaks against them.
+                let doubt = |line: &&Line| line.struck || states.against(line, None, false);
+                let quoted = facts
                     .statuses
                     .iter()
-                    .flat_map(Status::lines)
+                    .flat_map(|status| status.named.iter().chain(status.rest.iter().filter(doubt)));
+                let lines = quoted
                     .take(3)
-                    .map(|line| format!("`{}`", shown(&shortened(line))))
+                    .map(|line| format!("`{}`", shown(&shortened(&line.text))))
                     .collect::<Vec<_>>()
                     .join(", ");
-                let reason = match facts.statuses.iter().any(|status| status.struck) {
+                let mut all = facts.statuses.iter().flat_map(Status::lines);
+                let reason = match all.any(|line| line.struck) {
                     true => "a part of the status is struck through",
                     false => "the status names no one state that the kind permits",
                 };
@@ -969,7 +954,7 @@ fn header(
         .statuses
         .iter()
         .flat_map(Status::lines)
-        .flat_map(|line| words(line))
+        .flat_map(|line| words(&line.text))
         .any(|word| REPLACED.contains(&word.as_str()));
     let header = Header {
         path: path.to_string(),
@@ -1060,6 +1045,37 @@ mod tests {
             ("x.md", "1. Keep it", "1. Keep it"),
         ] {
             assert_eq!(unnumbered(title, path), expected, "{path} {title}");
+        }
+    }
+
+    #[test]
+    fn a_state_of_more_than_one_word_is_named_whole() {
+        let states = States {
+            permitted: vec![
+                "accepted",
+                "accepted-late",
+                "In-Review",
+                "phase-1",
+                "phase-2",
+                "--",
+            ],
+            initial: Some("In-Review"),
+            live: Some("accepted"),
+        };
+        for (text, expected) in [
+            ("Accepted in March", Some("accepted")),
+            ("Accepted-late", Some("accepted-late")),
+            ("approved", Some("accepted")),
+            ("in review", Some("In-Review")),
+            ("**PROPOSED**", Some("In-Review")),
+            ("Phase 2", Some("phase-2")),
+            ("phase1", Some("phase-1")),
+            ("phase-12", None),
+            ("phase", None),
+            ("review", None),
+            ("\u{2014}", None),
+        ] {
+            assert_eq!(states.named(&words(text)), expected, "{text}");
         }
     }
 
