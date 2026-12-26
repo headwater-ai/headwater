@@ -3450,7 +3450,7 @@ if [ -f "$tax_wf" ]; then
     # is a stub, first on `PATH`, that records what `release create` was passed.
     tax_step="Attach the archive to the release, with the digest in its notes"
     tax_notes="$scratch/release/tax-notes"
-    mkdir -p "$tax_notes/bin" "$tax_notes/planted" "$tax_notes/single" "$tax_notes/real" "$tax_notes/none"
+    mkdir -p "$tax_notes/bin" "$tax_notes/planted" "$tax_notes/single" "$tax_notes/real" "$tax_notes/none" "$tax_notes/nested"
     workflow_step_run "$tax_wf" "$tax_step" >"$tax_notes/step.sh"
     cat >"$tax_notes/bin/gh" <<'STUB'
 #!/bin/sh
@@ -3511,6 +3511,10 @@ STUB
         same "  and each \`--expect\` in the notes is that digest" \
             "--expect $tax_digest|--expect $tax_digest|" \
             "$(grep -oE -- '--expect [^ `]*' "$tax_notes/planted/notes" 2>/dev/null | tr '\n' '|')"
+        same "  and the first command vendors the archive of that tag, by its whole address" 1 \
+            "$(grep -cF "\`headwater taxonomy vendor https://github.com/headwater-ai/headwater/releases/download/taxonomy/headwater-standard/v5.99.0/headwater-standard-5.99.0.zip --expect " "$tax_notes/planted/notes" 2>/dev/null)"
+        same "  and the notes say that the range binds both commands" 1 \
+            "$(grep -cF "Both commands below need such an engine." "$tax_notes/planted/notes" 2>/dev/null)"
 
         printf '%s\n' 'version: 5.99.0' "requires_engine: '>=7.8.9 <11'" >"$tax_notes/single/package.yml"
         tax_notes_run single 5.99.0 >/dev/null
@@ -3533,6 +3537,14 @@ STUB
         else
             pass "  and no release is created for it"
         fi
+
+        # The key is the top-level one. A `requires_engine` under another key
+        # is not the range of this package, so the step refuses as above.
+        printf '%s\n' 'version: 5.99.0' 'extends:' '  requires_engine: ">=7.8.9 <11"' \
+            >"$tax_notes/nested/package.yml"
+        same "  and a \`requires_engine\` under another key alone stops the release" 1 "$(tax_notes_run nested 5.99.0)"
+        same "  and no release is created for that one" absent \
+            "$([ -e "$tax_notes/nested/notes.calls" ] && echo created || echo absent)"
     else
         fail "  and the step that writes the taxonomy release notes can be read out by name" \
             "no step \`$tax_step\` with a \`run: |\` block in release-taxonomy.yml, so nothing reads the notes"
