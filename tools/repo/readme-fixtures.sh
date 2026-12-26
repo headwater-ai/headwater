@@ -5975,10 +5975,9 @@ apt_planted "  and a line whose parent stands under another key is refused" "$sc
 # 11m. The same for the README, whose text is Markdown (#2784). The first use of
 #      a project word is a bold span that holds the word alone, with at most an
 #      article: `**taxonomy**`. A word inside a longer bold sentence is not a
-#      gloss, so the first use there is refused. Headings, link text and the
-#      text of an unordered list are prose. A code block, a code span, an
-#      image, a link target and an HTML comment are not. Six of the words are
-#      read down to `## License`, whose text is a legal one. `kind` is read down
+#      gloss, so the first use there is refused. Headings and link text are
+#      prose. A code block, a code span, an image, a link target and an HTML
+#      comment are not. Six of the words are read down to `## License`, whose text is a legal one. `kind` is read down
 #      to `## Status`, because "the eleven kinds of task" there is the ordinary
 #      word and a fixture above holds it.
 #
@@ -6017,15 +6016,15 @@ PY
 same "the first use of a project word on the README is where the README explains it" "" "$(readme_words "$readme")"
 mkdir -p "$scratch/words"
 rw_page=$scratch/words/README.md
-# rw_plant LINE — the README with every bold project word taken out and LINE
-# planted above its second heading, so that LINE holds the first use.
+# rw_plant LINE — the README with LINE planted above its second heading, so that
+# LINE holds the first use of a word that the README does not gloss above it.
 rw_plant() {
-    awk -v line="$1" '/^## / && ++n == 2 { print line; print "" } { gsub(/\*\*taxonomy\*\*/, "list"); print }' "$readme" >"$rw_page"
+    awk -v line="$1" '/^## / && ++n == 2 { print line; print "" } { print }' "$readme" >"$rw_page"
     readme_words "$rw_page"
 }
 # rw_case NAME LINE WORD — LINE is refused for WORD, or admitted where WORD is empty.
 rw_case() {
-    rw_out=$(rw_plant "$2" | grep -v '`taxonomy`')
+    rw_out=$(rw_plant "$2")
     apt_planted "$1" "$readme" "$rw_page" "${3:+the page uses \`$3\` before it says what the word means}" "$rw_out"
 }
 rw_case "  a first use with no gloss is refused" 'Each facet is read.' facet
@@ -6041,7 +6040,7 @@ rw_out=$(rw_plant '```
 each facet
 ```
 A list.')
-apt_planted "  and neither is a line of a code block" "$readme" "$rw_page" "" "$(printf '%s\n' "$rw_out" | grep -v '`taxonomy`')"
+apt_planted "  and neither is a line of a code block" "$readme" "$rw_page" "" "$rw_out"
 awk '/^## License$/ { print "Each facet is read, of each kind.\n" } { print } /^## License$/ { print "\nEach shelf is read." }' "$readme" >"$rw_page"
 apt_planted "  the reading goes down to the License heading and not past it, and stops at Status for \`kind\`" "$readme" "$rw_page" \
     "the page uses \`facet\` before it says what the word means" "$(readme_words "$rw_page")"
@@ -7784,7 +7783,7 @@ same "  the section printer writes the page back when the order is the page's ow
 
 # The order of the page on 2026-12-23: the install section and the Status
 # section above the problem. The Start here line then stands below Install,
-# because it travels with the commitments.
+# because it travels with the section it closes.
 order_sections "$readme" '## Install|## Status|## What problem this solves|## What it checks|## License' >"$scratch/order/old.md"
 order_above=' stands above `## What problem this solves`'
 order_start=': the Start here line does not stand below `## What it checks` and above `## Install`'
