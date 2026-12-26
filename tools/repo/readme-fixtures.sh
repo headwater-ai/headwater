@@ -3441,6 +3441,102 @@ if [ -f "$tax_wf" ]; then
         fail "  the two tag namespaces are checked against each other" \
             "no engine tag to check against: the fence pins none"
     fi
+
+    # The notes text itself (#2788). The step typed "with headwater v0.2.1 or
+    # later" while the package it published stated `>=0.19.0 <2`, and no case
+    # read the text. So this runs the step, as Actions does with `bash -e`, over
+    # a planted manifest whose range no real package states: a typed copy of the
+    # range of today would pass a case that read the real manifest alone. `gh`
+    # is a stub, first on `PATH`, that records what `release create` was passed.
+    tax_step="Attach the archive to the release, with the digest in its notes"
+    tax_notes="$scratch/release/tax-notes"
+    mkdir -p "$tax_notes/bin" "$tax_notes/planted" "$tax_notes/single" "$tax_notes/real" "$tax_notes/none"
+    workflow_step_run "$tax_wf" "$tax_step" >"$tax_notes/step.sh"
+    cat >"$tax_notes/bin/gh" <<'STUB'
+#!/bin/sh
+case "$1 $2" in
+    "release view") exit 1 ;;
+    "release create")
+        echo create >>"$GH_STUB_OUT.calls"
+        while [ $# -gt 0 ]; do
+            [ "$1" = --notes ] && printf '%s\n' "$2" >"$GH_STUB_OUT"
+            shift
+        done ;;
+    *) exit 9 ;;
+esac
+STUB
+    chmod +x "$tax_notes/bin/gh"
+    tax_digest=sha256:00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff
+    # tax_notes_run ARM VERSION — run the step over `ARM/package.yml`, leave the
+    # notes in `ARM/notes`, and print the step's exit status.
+    tax_notes_run() {
+        PATH="$tax_notes/bin:$PATH" GH_STUB_OUT="$tax_notes/$1/notes" GH_TOKEN=stub \
+            GITHUB_REPOSITORY=headwater-ai/headwater DIGEST="$tax_digest" VERSION="$2" \
+            TAG="taxonomy/headwater-standard/v$2" STAGE="$tax_notes/$1" \
+            asset="headwater-standard-$2.zip" \
+            bash -e "$tax_notes/step.sh" >"$tax_notes/$1/log" 2>&1
+        echo $?
+    }
+    # tax_notes_state FILE RANGE — `ok` when the notes state RANGE in full.
+    tax_notes_state() {
+        if [ -n "$2" ] && grep -qF -- "\`$2\`" "$1" 2>/dev/null; then echo ok
+        else echo "the notes do not state the range \`$2\`"; fi
+    }
+    if [ -s "$tax_notes/step.sh" ]; then
+        pass "  and the step that writes the taxonomy release notes can be read out by name"
+        # shellcheck disable=SC2016 # the literal text of the workflow
+        for tax_env in 'STAGE: ${{ steps.publish.outputs.stage }}' 'VERSION: ${{ needs.tag.outputs.version }}'; do
+            same "  and that step is passed ${tax_env%%:*}, which its text reads" 1 \
+                "$(awk -v want="$tax_step" '
+                    index($0, "- name: ") { instep = index($0, "- name: " want) }
+                    instep && /^[ \t]*run: \|/ { exit }
+                    instep
+                ' "$tax_wf" | grep -cF -- "          $tax_env")"
+        done
+
+        printf '%s\n' 'name: headwater/standard' 'version: 5.99.0' \
+            '# requires_engine: ">=1.2.3 <4" is a comment, and not the key.' \
+            'requires_engine: ">=7.8.9 <11" # a comment after "the value"' \
+            >"$tax_notes/planted/package.yml"
+        same "  and it exits 0 over a planted manifest" 0 "$(tax_notes_run planted 5.99.0)"
+        same "  and the notes state the whole \`requires_engine\` range of that manifest" ok \
+            "$(tax_notes_state "$tax_notes/planted/notes" '>=7.8.9 <11')"
+        same "  and the notes name the package and the version that the range is for" 1 \
+            "$(grep -cF "\`headwater/standard\` 5.99.0 " "$tax_notes/planted/notes" 2>/dev/null)"
+        same "  and with that range and the package version taken out, no version is left in the notes" "" \
+            "$(sed -e 's/>=7\.8\.9 <11//g' -e 's/5\.99\.0//g' "$tax_notes/planted/notes" 2>&1 \
+                | grep -oE 'v?[0-9]+\.[0-9]+(\.[0-9]+)?|headwater v[0-9]+|or (later|newer)' | tr '\n' '|')"
+        same "  and the notes open with the \`release.digest\` that \`publish\` printed" \
+            "release.digest: $tax_digest" "$(head -1 "$tax_notes/planted/notes" 2>/dev/null)"
+        same "  and each \`--expect\` in the notes is that digest" \
+            "--expect $tax_digest|--expect $tax_digest|" \
+            "$(grep -oE -- '--expect [^ `]*' "$tax_notes/planted/notes" 2>/dev/null | tr '\n' '|')"
+
+        printf '%s\n' 'version: 5.99.0' "requires_engine: '>=7.8.9 <11'" >"$tax_notes/single/package.yml"
+        tax_notes_run single 5.99.0 >/dev/null
+        same "  and a range in single quotes is read in the same way" ok \
+            "$(tax_notes_state "$tax_notes/single/notes" '>=7.8.9 <11')"
+
+        cp "$root/taxonomy-source/headwater-standard/package.yml" "$tax_notes/real/package.yml"
+        tax_range=$(grep '^requires_engine:' "$tax_notes/real/package.yml" | cut -d'"' -f2)
+        same "  and it exits 0 over the manifest of this checkout" 0 "$(tax_notes_run real "$tax_version")"
+        same "  and the notes state the range of that manifest, ${tax_range:-which states none}" ok \
+            "$(tax_notes_state "$tax_notes/real/notes" "$tax_range")"
+
+        # The refusal. A release is immutable, so it comes before the create.
+        grep -v '^requires_engine:' "$tax_notes/planted/package.yml" >"$tax_notes/none/package.yml"
+        same "  and a manifest with no \`requires_engine\` stops the release" 1 "$(tax_notes_run none 5.99.0)"
+        same "  and the log says which key is absent" 1 \
+            "$(grep -c '^::error::.*requires_engine' "$tax_notes/none/log")"
+        if [ -e "$tax_notes/none/notes.calls" ]; then
+            fail "  and no release is created for it" "the step called \`gh release create\` with no range to state"
+        else
+            pass "  and no release is created for it"
+        fi
+    else
+        fail "  and the step that writes the taxonomy release notes can be read out by name" \
+            "no step \`$tax_step\` with a \`run: |\` block in release-taxonomy.yml, so nothing reads the notes"
+    fi
 else
     fail "  the judges above are provoked" \
         "the arms did not run: no \`.github/workflows/release-taxonomy.yml\` to check"
