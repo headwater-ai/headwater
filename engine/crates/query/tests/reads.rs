@@ -2307,7 +2307,9 @@ fn a_pointer_marks_a_document_that_is_not_live_and_names_the_live_end_of_the_cha
         // in the succession family as `supersedes` is.
         .replace(
             "\nrelations:\n",
-            "\nrelations:\n  overrides:\n    family: succession\n    from: [governed_document]\n    to:   [governed_document]\n    inverse: overridden_by\n",
+            "\nrelations:\n  overrides:\n    family: succession\n    from: [governed_document]\n    to:   [governed_document]\n    inverse: overridden_by\n  \
+             settles:\n    family: rationale\n    from: [governed_document]\n    to:   [governed_document]\n    \
+             nuclearity: nucleus-satellite\n    nucleus: to\n    on_target: {set_state: superseded}\n",
         );
 
     let by = |relation: &str, stem: &str| format!("relations:\n  {relation}:\n    - DR-{stem}\n");
@@ -2356,6 +2358,10 @@ fn a_pointer_marks_a_document_that_is_not_live_and_names_the_live_end_of_the_cha
         // An override leaves the loser in force.
         ("e1", "current", String::new(), None),
         ("e2", "current", by("overrides", "e1"), None),
+        // A relation that sets a state and whose target governs replaces
+        // nothing: its source is not the one to read in the target's place.
+        ("l1", "current", String::new(), None),
+        ("l2", "current", by("settles", "l1"), None),
         (
             "f1",
             "deprecated",

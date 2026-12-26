@@ -1522,8 +1522,22 @@ fn a_rule_file_says_that_nothing_replaced_a_retired_source_and_that_a_draft_is_n
     let root = Root::scratch("retired");
     let consumer = beacon_declaring(&root, THREE_FORMS);
     restate(&consumer, "deprecated");
+    // The source lacks the section that two forms copy. A retired source is
+    // owed none, and the draft below is.
+    let standard = consumer.join("docs/standards/api-design.md");
+    let heading = "\n## Requirements\n";
+    let text = read(&standard);
+    assert!(text.contains(heading), "{text}");
+    write(&standard, &text.replacen(heading, "\n## Rules\n", 1));
+    let lacks_it = |out: &str| {
+        out.split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .contains("has no section headed `Requirements`")
+    };
     let generated = run(&consumer, &["generate"]);
     assert_eq!(generated.code, Some(0), "{generated:?}");
+    assert!(!lacks_it(&generated.out), "{generated:?}");
     for form in [RULE, CLAUDE_RULE] {
         assert_eq!(
             body(&read(&consumer.join(form))),
@@ -1538,10 +1552,15 @@ fn a_rule_file_says_that_nothing_replaced_a_retired_source_and_that_a_draft_is_n
         "{agents}"
     );
 
-    let standard = consumer.join("docs/standards/api-design.md");
     write(
         &standard,
         &read(&standard).replacen("\nstatus: deprecated\n", "\nstatus: draft\n", 1),
+    );
+    let generated = run(&consumer, &["generate"]);
+    assert!(lacks_it(&generated.out), "{generated:?}");
+    write(
+        &standard,
+        &read(&standard).replacen("\n## Rules\n", heading, 1),
     );
     let generated = run(&consumer, &["generate"]);
     assert_eq!(generated.code, Some(0), "{generated:?}");
@@ -1627,6 +1646,24 @@ fn a_rule_file_redirects_once_the_edge_lands_and_warns_of_an_unaccepted_replacem
         agents.ends_with(&format!(" {both} Read the replacements in its place.\n")),
         "{agents}"
     );
+    write(
+        &second,
+        &read(&second).replacen(
+            "relations:\n",
+            "relations:\n  governs:\n    - docs/standards/api-design.md\n",
+            1,
+        ),
+    );
+    // The read hook names both too, and the document that governs the one read
+    // comes after what the hook says of the document itself.
+    let own = hook_read(&consumer, "docs/standards/api-design.md");
+    let mark = "docs/standards/api-design.md [current: replaced by SCR-STD-api-contract, docs/standards/api-contract.md; SCR-STD-api-errors, docs/standards/api-errors.md]";
+    let governed = "declares that it governs `docs/standards/api-design.md`";
+    let at = |held: &str| {
+        own.find(held)
+            .unwrap_or_else(|| panic!("`{held}` in {own}"))
+    };
+    assert!(at(mark) < at(governed), "{own}");
     std::fs::remove_file(&second).expect("the second successor goes");
 
     // A draft successor replaces nothing, so the old rule stands whole.
