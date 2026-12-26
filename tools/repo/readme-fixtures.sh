@@ -6031,12 +6031,17 @@ rw_case "  a first use with no gloss is refused" 'Facets are read.' facet
 rw_case "  and so is one in a heading, in the plural" '### Two corpora' corpus
 rw_case "  and so is one in the text of a link" '[The shelves](docs/README.md) are folders.' shelf
 rw_case "  and so is one inside a bold sentence" '**Each kind is data.**' kind
+rw_case "  and so is one that opens a bold sentence" '**Facets are data.**' facet
 rw_case "  and so is one between two bold spans" '**One.**census**Two.**' census
 rw_case "  and so is a plural of obligation" 'Obligations are read.' obligation
 rw_case "  a first use that a gloss follows is refused" 'An obligation is a duty. An **obligation** is one.' obligation
 rw_case "  a bold word alone, with its article or without, admits the later ones" 'A folder is **a shelf**, and a field is a **facet**. Shelves and facets.' ""
 rw_case "  a code span, an image, a link target and a comment are not a use" \
     'Read `census`, ``a `kind` ``, ![a shelf](x.png), [this](docs/corpus.md) <!-- facet --> and <https://example.invalid/obligation>.' ""
+rw_case "  a code span of two backticks can hold one, and is still no use" 'Read `` a ` facet ``.' ""
+rw_case "  a line of a block of tildes is not a use" '~~~
+each facet
+~~~' ""
 rw_out=$(rw_plant '```
 each facet
 ```

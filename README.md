@@ -20,7 +20,7 @@ You list the types of document you keep, the folder for each type and the fields
 - The fields that its type of document requires.
 - Its Markdown links to files and headings, which must exist. It skips images, HTML links and block quotes.
 
-Other files do not fail the commit, so you can start with one folder.
+A broken link in a file with no front matter does not fail the commit, so you can start with one folder.
 
 `headwater generate` writes an index of your decision records, and `headwater generate --check` fails when it is outdated. With more setup, it writes a documentation site's navigation and rule files for an AI coding agent. On this repository, Headwater [helped an AI agent with some tasks and not with others](#status).
 
