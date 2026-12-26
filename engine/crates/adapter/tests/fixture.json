@@ -1449,7 +1449,7 @@
     {
       "rule": "language.controlled.not_met",
       "scope": "document",
-      "version": 7,
+      "version": 8,
       "obligations": [
         "OB-FIX-8"
       ]

@@ -262,6 +262,11 @@ pub struct LanguageRegime {
     /// one it writes, in the order the lock lists them (#1471). Empty for a
     /// regime that declares none.
     pub spellings: Vec<(String, String)>,
+    /// The checks of the controlled language that this regime does not run, by
+    /// the names [`crate::language::Check`] gives them (#2794). Empty for a
+    /// regime that exempts none. A closed set in the meta-schema, so a name
+    /// outside it never arrives.
+    pub exempt: Vec<String>,
     /// Paths outside the corpus root that this regime holds, as patterns
     /// relative to the repository root, in the order the regime lists them.
     /// Empty for a regime that lists none. See
@@ -596,6 +601,7 @@ impl Shape {
                         source_form: scalar(map, "source_form"),
                         retired_terms: retired_terms(map),
                         spellings: spellings(map),
+                        exempt: sequence(map, "exempt"),
                         outside_root: sequence(map, "outside_root"),
                         span: entry.key.span,
                     });
