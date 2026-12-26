@@ -172,6 +172,70 @@ fn a_directory_with_a_file_held_for_a_moment_is_gone_after_the_drop() {
     assert!(gone, "the temporary directory outlived its handle");
 }
 
+/// A drop that removes its directory at the first attempt does not wait. The
+/// bound is the second that a drop waits in all when it goes on regardless.
+#[test]
+fn a_drop_with_nothing_held_does_not_wait() {
+    let base = serve(1);
+    let fetched = headwater_fetch::fetch(&format!("{base}/x.zip"), None).unwrap();
+    let started = std::time::Instant::now();
+    drop(fetched);
+    let waited = started.elapsed();
+    assert!(waited < std::time::Duration::from_secs(1), "{waited:?}");
+}
+
+/// The drop also waits when the artifact is gone and what is held is beside
+/// it.
+#[test]
+fn a_file_held_beside_the_artifact_is_waited_for() {
+    let base = serve(1);
+    let fetched = headwater_fetch::fetch(&format!("{base}/x.zip"), None).unwrap();
+    let dir = fetched.path().parent().unwrap().to_path_buf();
+    std::fs::create_dir(dir.join("beside")).unwrap();
+    std::fs::write(dir.join("beside/f"), b"").unwrap();
+    let held = Held::new(&dir.join("beside/f"));
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        drop(held);
+    });
+    drop(fetched);
+    let gone = !dir.exists();
+    release.join().unwrap();
+    assert!(gone, "the temporary directory outlived its handle");
+}
+
+/// The lock of a fetch cannot be taken until its whole directory is gone, and
+/// not only the artifact. The files beside the artifact make that take long
+/// enough to see.
+#[test]
+fn the_lock_is_kept_until_the_directory_is_gone() {
+    let base = serve(1);
+    let fetched = headwater_fetch::fetch(&format!("{base}/x.zip"), None).unwrap();
+    let dir = fetched.path().parent().unwrap().to_path_buf();
+    std::fs::create_dir(dir.join("beside")).unwrap();
+    for at in 0..2000 {
+        std::fs::write(dir.join(format!("beside/{at}")), b"").unwrap();
+    }
+    let lock = std::fs::File::open(dir.join(".lock")).unwrap();
+    let start = std::sync::Arc::new(std::sync::Barrier::new(2));
+    let watcher = std::thread::spawn({
+        let (dir, start) = (dir.clone(), start.clone());
+        move || {
+            start.wait();
+            while lock.try_lock().is_err() {
+                std::hint::spin_loop();
+            }
+            dir.exists()
+        }
+    });
+    start.wait();
+    drop(fetched);
+    assert!(
+        !watcher.join().unwrap(),
+        "the lock was free while the directory was there"
+    );
+}
+
 #[test]
 fn a_redirect_is_followed() {
     let base = serve(2);
