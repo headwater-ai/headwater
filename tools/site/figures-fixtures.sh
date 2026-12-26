@@ -150,22 +150,22 @@ judge 'and it calls wrangler once' 1 "$(calls)" '' ''
 judge 'and it calls wrangler deploy at the pinned version' 0 0 'wrangler@' "$(cat "$log")"
 out=$(sh "$tree/tools/site/check-site-figures.sh" "$tree/.headwater/site-deploy" 2>&1); status=$?
 judge 'and every figure in the assembled directory holds a value' 0 "$status" 'none blank' "$out"
-filled=$(grep -o 'data-figure="census.seen"[^>]*>[0-9]*<' "$tree/.headwater/site-deploy/index.html" | head -1)
-judge 'and the landing page states the measured census' 0 0 ">$after<" "$filled"
+filled=$(grep -o 'data-figure="census.seen"[^>]*>[0-9]*<' "$tree/.headwater/site-deploy/proof/index.html" | head -1)
+judge 'and the proof page states the measured census' 0 0 ">$after<" "$filled"
 diff -r "$scratch/site.pristine" "$tree/site" > "$scratch/site.diff" 2>&1; status=$?
 judge 'and site/ is still byte for byte what was committed' 0 "$status" '' "$(cat "$scratch/site.diff")"
 rm -f "$tree/docs/decisions/9039-a-fixture-decision.md"
 
 # 3. A key nothing measures. The deploy stops before wrangler.
 reset
-sed -i 's|data-figure="census.seen"|data-figure="nosuch.key"|' "$tree/site/index.html"
+sed -i 's|data-figure="census.seen"|data-figure="nosuch.key"|' "$tree/site/proof/index.html"
 out=$(deploy); status=$?
 judge 'a page carrying an unknown key stops the deploy' 1 "$status" 'unknown figure key nosuch.key' "$out"
 judge 'and wrangler is never called' 0 "$(calls)" '' ''
 
 #    A key off the shape the pattern reads is not passed over as no marker.
 reset
-sed -i 's|data-figure="census.seen"|data-figure="no.such.key"|' "$tree/site/index.html"
+sed -i 's|data-figure="census.seen"|data-figure="no.such.key"|' "$tree/site/proof/index.html"
 out=$(deploy); status=$?
 judge 'a marker the pattern cannot read stops the deploy' 1 "$status" 'that this cannot fill' "$out"
 judge 'and wrangler is never called' 0 "$(calls)" '' ''
@@ -180,7 +180,7 @@ judge 'and wrangler is never called' 0 "$(calls)" '' ''
 # 5. A value written into a committed marker is refused, and --blank is the
 #    remedy it names.
 reset
-sed -i 's|data-figure="census.seen"></span>|data-figure="census.seen">635</span>|' "$tree/site/index.html"
+sed -i 's|data-figure="census.seen"></b>|data-figure="census.seen">635</b>|' "$tree/site/proof/index.html"
 out=$(figures --check); status=$?
 judge 'a committed figure is refused' 1 "$status" 'measured figure' "$out"
 judge 'and the refusal names the remedy' 1 "$status" 'refresh-figures.sh --blank' "$out"
