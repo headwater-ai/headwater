@@ -59,7 +59,7 @@ pub const ROOT: &str = "root";
 pub const RESERVED: &[&str] = &[NAMESPACE, NAMESPACE_LOWER, ROOT];
 
 /// The shelf members the fill reads.
-const MEMBERS: [&str; 2] = ["path", "layout"];
+pub(crate) const MEMBERS: [&str; 2] = ["path", "layout"];
 
 /// The namespace a publisher reads a pattern under when the package leaves the
 /// namespace to its consumer.
