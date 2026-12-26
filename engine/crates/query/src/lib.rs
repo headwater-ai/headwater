@@ -383,7 +383,7 @@ impl<'a> Surface<'a> {
     pub fn resolve_identifier(&self, id: &str) -> Resolved {
         match self.graph.index.node(id) {
             Some(node) => match self.find(&node.path) {
-                Some(document) => Resolved::Document(self.pointer(&document)),
+                Some(document) => Resolved::Document(Box::new(self.pointer(&document))),
                 // A node of the index whose row carries no kind cannot happen:
                 // the index types its nodes from the same census. Reported
                 // rather than unwrapped, because a panic in a read an agent
@@ -697,7 +697,7 @@ impl<'a> Surface<'a> {
 /// What an identifier resolved to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Resolved {
-    Document(Pointer),
+    Document(Box<Pointer>),
     /// No typed document carries the identifier, and an untyped one declares
     /// it verbatim: the path of that document. Never a fuzzy match — see
     /// [`Surface::resolve_identifier`].
