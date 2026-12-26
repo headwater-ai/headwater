@@ -70,7 +70,7 @@ Then run `headwater taxonomy resolve`, because `headwater check` reads the lock 
 
 A word list belongs in `retired_terms` of that regime, and never in a Vale rule. The engine reads `retired_terms` from your lock, so each finding has a rule, a severity and a place in the reports of `headwater check`. A word list in a Vale rule has none of these. When your overlay binds no language regime, bind one, and do not move the word list to Vale.
 
-The standard package has a list to start from, on its `default` regime: 11 filler words, such as "simply", and 28 wordy phrases, such as "prior to". No kind of the package binds that regime. Write `kinds.decision.language: default` in place of the block above, and the list reads your decisions. [The word-list record](../decisions/0196-the-standard-package-ships-two-lists-of-retired-terms-on-a-regime-that-no-kind-binds-and-only-a-total-substitution-is-an-error.md) says which entries are errors.
+The standard package has a list to start from, on its `default` regime. It holds 11 filler words, such as "simply", and 28 wordy phrases, such as "prior to". No kind of the package binds that regime. Write `kinds.decision.language: default` in place of the block above, and the list reads your decisions. [The word-list record](../decisions/0196-the-standard-package-ships-two-lists-of-retired-terms-on-a-regime-that-no-kind-binds-and-only-a-total-substitution-is-an-error.md) says which entries are errors.
 
 A word list does not make you take the other rows. When you want the word list alone, write `controlled: none` in the block and remove the `source_form` line. The regime then reports a retired term and nothing else.
 

@@ -16,9 +16,12 @@ relations:
     - HW-DR-0056
   traces_to:
     - HW-DR-0021
+    - HW-DR-0023
   governs:
     - engine/crates/check/src/retired.rs
     - engine/crates/cli/tests/shipped_terms.rs
+    - engine/crates/meta/meta-schema.yml
+    - taxonomy-source/headwater-standard/taxonomy.yml
 ---
 
 # The standard package ships two lists of retired terms on a regime that no kind binds, and only a total substitution is an error
@@ -85,7 +88,7 @@ Three facts shape the change:
 
 **An overlay turns one term off with `remove_from`, and only with the whole entry as the package writes it.** A bare term and an entry with no reason are refused.
 
-**This repository binds `ste_house`, so its overlay copies the 39 entries.** The meta-schema admits a reference only at the values of a facet, so no list is shared between two regimes. `engine/crates/cli/tests/shipped_terms.rs` fails when an entry of the package is absent from the copy or differs. The copy gave 32 findings in 23 documents, and all 32 are fixed. None is adoption debt.
+**This repository binds `ste_house`, so its overlay copies the 39 entries.** The meta-schema admits a reference only at the values of a facet, so no list is shared between two regimes. `engine/crates/cli/tests/shipped_terms.rs` fails when an entry of the package is absent from the copy or differs. The copy gave 32 findings in 23 documents, and all 32 are fixed. The adoption task AD-1 already held one of them, in the taxonomy model, so a report shows 31. None is new adoption debt.
 
 **`requires_engine` does not move here.** Engine 0.19.0 installs the package and then refuses it at `headwater taxonomy resolve`, because it does not know `not_after`. The release commit raises the floor, and 5.14.0 gets no tag before then.
 

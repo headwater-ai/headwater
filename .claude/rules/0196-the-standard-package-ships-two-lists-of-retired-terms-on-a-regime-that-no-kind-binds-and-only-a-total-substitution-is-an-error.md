@@ -2,6 +2,8 @@
 paths:
   - 'engine/crates/check/src/retired.rs'
   - 'engine/crates/cli/tests/shipped_terms.rs'
+  - 'engine/crates/meta/meta-schema.yml'
+  - 'taxonomy-source/headwater-standard/taxonomy.yml'
 "headwater:generated": "agent_rules. `headwater generate` writes this file, and `headwater generate --check` holds it. Edit the corpus, not this file."
 ---
 
