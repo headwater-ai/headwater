@@ -197,6 +197,17 @@ out=$(PATH="$scratch/slow:$PATH" HW_FETCH_TIMEOUT=1 run 7 2>&1); status=$?
 same 'a fetch that hangs is stopped at its bound, and the block says so' \
     "1 PRE-PR: failed at fetch|MERGED: fetch stopped after 1 s with no answer ($logs/fetch.log)" \
     "$status $(printf '%s\n' "$out" | grep -E '^(PRE-PR|MERGED):' | paste -sd'|')"
+printf '#!/bin/sh\n[ "$1" != fetch ] || { echo "no route to origin" >&2; exit 128; }\nexec %s "$@"\n' "$(command -v git)" > "$scratch/slow/git"
+out=$(PATH="$scratch/slow:$PATH" run 7 2>&1); status=$?
+same '  and a fetch that fails at once stops the run too, with its reason in the log' \
+    "1 PRE-PR: failed at fetch|MERGED: fetch failed ($logs/fetch.log)|no route to origin" \
+    "$status $(printf '%s\n' "$out" | grep -E '^(PRE-PR|MERGED):' | paste -sd'|')|$(cat "$logs/fetch.log")"
+# With no HW_FETCH_TIMEOUT the bound is 120 seconds. A bound of 0 is none.
+mkdir -p "$scratch/bound"
+printf '#!/bin/sh\nprintf "%%s\\n" "$1" > "%s"\nshift\nexec "$@"\n' "$scratch/bound/seen" > "$scratch/bound/timeout"
+chmod +x "$scratch/bound/timeout"
+out=$(unset HW_FETCH_TIMEOUT; PATH="$scratch/bound:$PATH" run 7 --only merge 2>&1); status=$?
+same '  and the fetch is bounded at 120 seconds where the caller names no bound' '0 120' "$status $(cat "$scratch/bound/seen" 2>/dev/null)"
 rm -f "$logs/failed"
 out=$(FAIL_AT=fixture run 7 2>&1); status=$?
 same 'a failed fixture suite is exit 1, and every suite still ran' "1 2" "$status $(ls "$scratch/jobtmp/issue-7/pre-pr/issue-7/" | grep -c '^t-')"
