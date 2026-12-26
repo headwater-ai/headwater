@@ -837,6 +837,7 @@ fn answering(schemes: &[String]) -> String {
 fn vendor_asks_for_a_namespace_only_where_something_waits_for_one() {
     const BUNDLES: &str = "brd-prd, standards-spec";
     const LOWER: &str = "override:\n  shelves.decisions.path: \"docs/{namespace_lower}/**\"\n";
+    const LATER: &str = "override:\n  shelves.specifications.path: \"docs/{namespace_lower}/**\"\n";
     const LAYOUT: &str =
         "override:\n  shelves.decisions.layout: \"{namespace}-{seq:04d}-{slug}.md\"\n";
     let (_publisher, artifact, digest) = published("needless-source");
@@ -878,6 +879,8 @@ fn vendor_asks_for_a_namespace_only_where_something_waits_for_one() {
         // The namespace of a scheme never fills a shelf.
         ("shelf-path", "0.0.0", format!("{every}{LOWER}"), true),
         ("shelf-layout", "0.0.0", format!("{every}{LAYOUT}"), true),
+        // A shelf that a bundle brings, after the first one.
+        ("later-shelf", "0.0.0", format!("{every}{LATER}"), true),
         // Stated, and refused by the resolve in its own words.
         ("empty", "0.0.0", empty, false),
     ] {

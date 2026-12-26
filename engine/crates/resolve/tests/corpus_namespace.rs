@@ -619,6 +619,14 @@ fn a_merge_waits_for_a_corpus_namespace_by_an_open_scheme_or_a_shelf() {
     for (label, text, waits) in [
         ("one scheme open", "add: {}\n".to_string(), true),
         ("every scheme answered", ANSWERED.to_string(), false),
+        // The resolve refuses an absent namespace whatever the pattern writes.
+        (
+            "an open scheme whose pattern writes no namespace",
+            format!(
+                "{ANSWERED}  identifier_schemes.literal_id: {{pattern: \"ZZ-{{seq:04d}}\", allocation: reconcile-first}}\n"
+            ),
+            true,
+        ),
         (
             "a shelf path",
             format!("{ANSWERED}override:\n  shelves.decisions.path: \"docs/{{namespace_lower}}/**\"\n"),
