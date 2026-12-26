@@ -792,11 +792,13 @@ fn replacements(out: &str) -> Vec<&str> {
         .collect()
 }
 
+/// The line for a new file that names a silent old one.
+const NEW_SAYS: &str =
+    "docs/passkeys.md says it replaces login.md, which does not say it was replaced.";
+
 #[test]
 fn each_wording_and_each_doubt_has_one_answer() {
     const OLD: (&str, &str) = ("docs/login.md", "# Login\n\nA form.\n");
-    const NEW_SAYS: &str =
-        "docs/passkeys.md says it replaces login.md, which does not say it was replaced.";
     const OLD_SAYS: &str =
         "docs/login.md says it was replaced by passkeys.md, which does not mention it.";
     let late = format!(
@@ -960,61 +962,6 @@ fn each_wording_and_each_doubt_has_one_answer() {
         let expected: &[&str] = if *says { &[NEW_SAYS] } else { &[] };
         assert_eq!(replacements(&ran.out), expected, "{label}: {}", ran.out);
     }
-    // What the old file says, beside a new file that says it replaces it.
-    let old: &[(&str, &str, bool)] = &[
-        ("a blank field", "---\nsuperseded_by:\nreplaced-by: \"\"\nrelations:\n  obsoleted_by: []\n---\n# Login\n", true),
-        ("a commented blank field", "---\nsuperseded_by: # the page that superseded it\n---\n# Login\n", true),
-        ("a null field", "---\nsuperseded_by: ~\nreplaced_by: null\n---\n# Login\n", true),
-        ("a mention", "# Login\n\nSee also [passkeys](passkeys.md).\n", true),
-        ("an active word", "# Login\n\nIt supersedes and obsoletes a form.\n", true),
-        ("a filled field", "---\nsuperseded_by: something\n---\n# Login\n", false),
-        ("a hyphen field", "---\nreplaced-by: something\n---\n# Login\n", false),
-        ("a status field", "---\nstatus: superseded\n---\n# Login\n", false),
-        ("a status in a list", "---\ntags: [obsolete]\n---\n# Login\n", false),
-        ("superseded", "# Login\n\nStatus: Superseded\n", false),
-        ("a bare status", "# Login\n\n## Status\n\nReplaced\n", false),
-        ("a status line", "# Login\n\nStatus: Replaced\n", false),
-        ("a replaced status field", "---\nstatus: replaced\n---\n# Login\n", false),
-        ("a status row", "# Login\n\n| a | b |\n|---|---|\n| Status | Replaced |\n", false),
-        ("replaced, see", "# Login\n\nReplaced, see [it](passkeys.md).\n", false),
-        ("is now replaced", "# Login\n\nThis decision is now replaced.\n", false),
-        ("replaced in a year by", "# Login\n\nReplaced in 2024 by [it](passkeys.md).\n", false),
-        ("what replaced it", "# Login\n\nPasskeys are what replaced this page.\n", false),
-        ("the replacement", "# Login\n\nThe replacement is [it](passkeys.md).\n", false),
-        ("the field supersededBy", "---\nsupersededBy: 0002\n---\n# Login\n", false),
-        ("the field replacedBy", "---\nreplacedBy: 0002\n---\n# Login\n", false),
-        ("the field SupersededBy", "---\nSupersededBy: 0002\n---\n# Login\n", false),
-        ("the field isReplacedBy", "---\nisReplacedBy: 0002\n---\n# Login\n", false),
-        ("a joined word in a line", "# Login\n\nSupersededBy: [it](passkeys.md)\n", false),
-        ("a joined date field", "---\nreplacedOn: 2024-05-01\n---\n# Login\n", false),
-        ("a nested field", "---\nmeta:\n  state: Replaced\n---\n# Login\n", false),
-        ("an unrelated joined word", "# Login\n\nThe argument replacedName holds a name.\n", true),
-        ("a line that ends in this", "# Login\n\n## Status\n\nDo not use this.\nReplaced.\n", false),
-        ("a sentence that ends in it", "# Login\n\nNobody follows it. Replaced in May.\n", false),
-        ("a paragraph that ends in it", "# Login\n\nNobody follows it\n\nReplaced, see [it](passkeys.md).\n", false),
-        ("a cell that ends in it", "# Login\n\n| Team | IT |\n|---|---|\n| Replaced | 2024-05-01 |\n", false),
-        ("a cell named it", "# Login\n\n| it | Replaced |\n|---|---|\n", false),
-        ("a field named it", "---\nit: Replaced\n---\n# Login\n", false),
-        ("an active sentence", "# Login\n\nIt replaced a form, and we replaced a script.\n", true),
-        ("replaced by", "# Login\n\nThis was **replaced** by\nsomething.\n", false),
-        ("replaced with", "# Login\n\nReplaced with passkeys.\n", false),
-        ("obsolete", "# Login (obsolete)\n", false),
-        ("obsoleted", "# Login\n\nObsoleted in May.\n", false),
-        ("it was replaced", "# Login\n\nThis page has been replaced.\n", false),
-        ("in favor of", "# Login\n\nDeprecated in favor of passkeys.\n", false),
-    ];
-    for (label, text, says) in old {
-        let repo = Repo::new(
-            "old-says",
-            &[
-                ("docs/login.md", text),
-                ("docs/passkeys.md", "# P\n\nSupersedes [L](login.md).\n"),
-            ],
-        );
-        let ran = repo.unchanged(&[]);
-        let expected: &[&str] = if *says { &[NEW_SAYS] } else { &[] };
-        assert_eq!(replacements(&ran.out), expected, "{label}: {}", ran.out);
-    }
     // The old file says it was replaced, and what the new file holds.
     let silent = ("docs/passkeys.md", "# Passkeys\n\nA key.\n");
     let link = "# The form\n\nReplaced by [P](passkeys.md).\n";
@@ -1119,6 +1066,11 @@ fn each_wording_and_each_doubt_has_one_answer() {
         (
             "a link to itself",
             &[("docs/login.md", "# F\n\nReplaced by [P](login.md).\n")],
+            false,
+        ),
+        (
+            "a file that says it replaces itself",
+            &[("docs/login.md", "# F\n\nSupersedes [F](login.md).\n")],
             false,
         ),
         (
@@ -1353,6 +1305,108 @@ fn every_record_that_says_a_silent_record_replaced_it_prints() {
     let ran = repo.unchanged(&[]);
     assert_eq!(replacements(&ran.out).len(), 11, "{}", ran.out);
     assert!(!ran.out.contains("more. See"), "{}", ran.out);
+}
+
+/// The records that say they replace a silent record stop at 10 lines.
+#[test]
+fn ten_records_that_say_they_replace_a_silent_record_print() {
+    let files: Vec<(String, String)> = (1..=11)
+        .flat_map(|n| {
+            [
+                (format!("adr/{n:04}-old.md"), "# Old\n".to_string()),
+                (
+                    format!("adr/1{n:03}-new.md"),
+                    format!("# New\n\nSupersedes [old]({n:04}-old.md)\n"),
+                ),
+            ]
+        })
+        .collect();
+    let files: Vec<(&str, &str)> = files.iter().map(|(p, t)| (&p[..], &t[..])).collect();
+    let repo = Repo::new("record-cap", &files);
+    let ran = repo.unchanged(&[]);
+    assert_eq!(replacements(&ran.out).len(), 10, "{}", ran.out);
+    assert!(
+        ran.out.contains("1 more. See it with --all.\n"),
+        "{}",
+        ran.out
+    );
+    let all = repo.unchanged(&["--all"]);
+    assert_eq!(replacements(&all.out).len(), 11, "{}", all.out);
+}
+
+/// An old file is silent when its front matter, as raw text, and the 40 lines
+/// after it hold none of `superseded`, `replaced`, `obsoleted` and
+/// `replacement`. The rule is a substring in any letter case, so each spelling
+/// that three verifies found is one row here (#2778).
+#[test]
+fn an_old_file_is_silent_only_without_the_four_words() {
+    let lines = |before: usize| format!("{}Replaced.\n", "A line.\n".repeat(before));
+    let long = format!("---\n{}# superseded\n---\n# Login\n", "a: b\n".repeat(60));
+    let after = format!("---\n{}---\n{}", "a: b\n".repeat(60), lines(39));
+    let (last, past) = (lines(39), lines(40));
+    let rows: &[(&str, &str, bool)] = &[
+        // A silent file, and the middle of a chain.
+        ("a silent file", "---\nstatus: accepted\n---\n# Login\n\nA form.\n", true),
+        ("the middle of a chain", "# Login\n\nSupersedes [the form](form.md).\n", true),
+        ("the middle of a chain, in a field", "---\nreplaces: form.md\n---\n# Login\n", true),
+        ("a link to the new file", "# Login\n\nSee also [passkeys](passkeys.md).\n", true),
+        ("the active words", "# Login\n\nIt supersedes, replaces and obsoletes a form.\n", true),
+        // Round 1: a bare status and a passive line.
+        ("a bare status", "# Login\n\n## Status\n\nReplaced\n", false),
+        ("a status line", "# Login\n\nStatus: Replaced\n", false),
+        ("a status field", "---\nstatus: replaced\n---\n# Login\n", false),
+        ("a status row", "# Login\n\n| Status | Replaced |\n|---|---|\n", false),
+        ("replaced, see", "# Login\n\nReplaced, see [it](passkeys.md).\n", false),
+        ("is now replaced", "# Login\n\nThis decision is now replaced.\n", false),
+        ("replaced in a year by", "# Login\n\nReplaced in 2024 by [it](passkeys.md).\n", false),
+        // Round 2: joined names, and a subject that ends the text before.
+        ("the field supersededBy", "---\nsupersededBy: 0002\n---\n# Login\n", false),
+        ("the field replacedBy", "---\nreplacedBy: 0002\n---\n# Login\n", false),
+        ("the field SupersededBy", "---\nSupersededBy: 0002\n---\n# Login\n", false),
+        ("the field isReplacedBy", "---\nisReplacedBy: 0002\n---\n# Login\n", false),
+        ("a joined name in a line", "# Login\n\nSupersededBy: [it](passkeys.md)\n", false),
+        ("a line that ends in this", "# Login\n\n## Status\n\nDo not use this.\nReplaced.\n", false),
+        ("a paragraph that ends in it", "# Login\n\nNobody follows it.\n\nReplaced, see [it](passkeys.md).\n", false),
+        ("a cell that ends in it", "# Login\n\n| Team | IT |\n|---|---|\n| Replaced | 2024-05-01 |\n", false),
+        ("a nested field", "---\nmeta:\n  state: Replaced\n---\n# Login\n", false),
+        ("a name that only holds the word", "# Login\n\nThe argument replacedName holds a name.\n", false),
+        // Round 3: a map, a list of maps and a comment.
+        ("a map", "---\nsuperseded_by:\n  id: ADR-2\n---\n# Login\n", false),
+        ("a list of maps", "---\nsuperseded_by:\n  - adr: 2\n    title: Passkeys\n---\n# Login\n", false),
+        ("a flow map", "---\nreplaced_by: {number: 2}\n---\n# Login\n", false),
+        ("a map with a path", "---\nsuperseded-by:\n  path: passkeys.md\n---\n# Login\n", false),
+        ("a map in a joined name", "---\nsupersededBy:\n  id: 2\n---\n# Login\n", false),
+        ("a map with a date", "---\nreplaced:\n  date: 2024-01-01\n---\n# Login\n", false),
+        ("a map with by", "---\nsuperseded:\n  by: 2\n---\n# Login\n", false),
+        ("a comment after a value", "---\nstatus: accepted # superseded by ADR 2\n---\n# Login\n", false),
+        ("a comment line", "---\n# Replaced by passkeys.md\nstatus: accepted\n---\n# Login\n", false),
+        ("a list of maps with a state", "---\nhistory:\n  - state: Replaced\n---\n# Login\n", false),
+        ("front matter that does not load", "---\ntitle: \"Login\nstatus: Replaced\n---\n# Login\n", false),
+        ("front matter that does not end", "---\ntitle: Login\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\na: b\nstatus: Replaced\n", false),
+        // The other two words, and a word that counts at the cost of a claim.
+        ("obsoleted", "# Login\n\nOBSOLETED in May.\n", false),
+        ("a replacement", "# Login\n\nIts Replacement is a key.\n", false),
+        ("a blank field", "---\nsuperseded_by:\n---\n# Login\n", false),
+        ("an active sentence", "# Login\n\nIt replaced a form.\n", false),
+        // Where the reading stops.
+        ("the last line of long front matter", &long, false),
+        ("line 40", &last, false),
+        ("line 40 after long front matter", &after, false),
+        ("line 41", &past, true),
+    ];
+    for (label, text, reported) in rows {
+        let repo = Repo::new(
+            "old-silent",
+            &[
+                ("docs/login.md", text),
+                ("docs/form.md", "# Form\n\nReplaced.\n"),
+                ("docs/passkeys.md", "# P\n\nSupersedes [L](login.md).\n"),
+            ],
+        );
+        let ran = repo.unchanged(&[]);
+        let expected: &[&str] = if *reported { &[NEW_SAYS] } else { &[] };
+        assert_eq!(replacements(&ran.out), expected, "{label}: {}", ran.out);
+    }
 }
 
 /// A pair is of records only when both files are, and the other pairs print
