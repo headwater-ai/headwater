@@ -727,12 +727,7 @@ fn header(
         }
     }
     if let Some(facet) = role("state_entered").filter(owed) {
-        let terminal = |state: &str| {
-            StateFacet::of(shape).standing(state) == Standing::Terminal
-                || shape
-                    .lifecycle_of(kind)
-                    .is_some_and(|regime| regime.terminal(state))
-        };
+        let terminal = |state: &str| StateFacet::of(shape).standing(state) == Standing::Terminal;
         let agree = facts.dates.windows(2).all(|pair| pair[0] == pair[1]);
         let date = facts.dates.first();
         let reason = match (date, state) {
@@ -903,6 +898,8 @@ mod tests {
             ("0002-x.md", "2.5 times the load", "2.5 times the load"),
             ("0002-x.md", "2-factor login", "2-factor login"),
             ("0002-x.md", "2.", "2."),
+            ("0002-x.md", "2 \u{2013}Keep it", "Keep it"),
+            ("0002-x.md", "2 :keep: it", "2 :keep: it"),
             ("x.md", "1. Keep it", "1. Keep it"),
         ] {
             assert_eq!(unnumbered(title, path), expected, "{path} {title}");

@@ -1003,6 +1003,8 @@ fn infer_headers_leaves_out_each_value_a_page_does_not_state() {
         ("0044-s.md", page("Accepted\n\nThe team proposed it first.", "2024-01-02"), &["status: current #"], &[]),
         ("0045-s.md", page("discharged", "2024-01-02"), &["status: the status names no one state"], &["status: discharged"]),
         ("0046-s.md", page("accepted-with-changes", "2024-01-02"), &["status: the status names no one state"], &["status: current"]),
+        ("0047-s.md", "# T\n\n## Status:\n\nAccepted\n".into(), &["status: current #"], &[]),
+        ("0048-s.md", "# T\n\n**Status:** *Accepted*\n".into(), &["status: current #"], &[]),
         // The date.
         ("0050-d.md", page("Accepted", "2 January 2024"), &["status_since: the `Date:` line is not one `YYYY-MM-DD` date"], &["# proposed, from the date"]),
         ("0051-d.md", page("Accepted", "2024-02-31"), &["status_since: the `Date:` line is not one"], &["# proposed, from the date"]),
@@ -1297,6 +1299,11 @@ fn infer_headers_reads_the_taxonomy_and_no_name_of_its_own() {
             ("docs/mixed/0001-a.md", page),
             ("docs/mixed/0002-b.md", "---\ntier: nope\n---\n\n# B\n"),
             ("docs/loose/0001-a.md", page),
+            ("docs/titled/host/a.md", page),
+            (
+                "docs/bare/a.md",
+                "# A\n\nStatus: Accepted\n\n## Summary\n\nOne.\n",
+            ),
             ("docs/defaulted/0001-a.md", page),
             ("docs/scripts/run.sh", "#!/bin/sh\n# Run it.\n"),
         ],
@@ -1307,7 +1314,7 @@ fn infer_headers_reads_the_taxonomy_and_no_name_of_its_own() {
         )
     };
     root.overlay(&format!(
-        "  facets.tier: {{type: string, required: false, volatility: stable, values: [guides, decision], guidance: {{guides: a task page, decision: a choice that was made}}}}\n  purposes.guides:\n    intent: \"tell a reader how to do one task\"\n    answers: [\"guides\"]\n  kinds.guides:\n    is_a: governed_document\n    purpose: guides\n  shelves.guides:\n    title: \"Guides\"\n    path: \"docs/guides/*.md\"\n    homogeneous: true\n    kind: guides\n  shelves.scripts:\n    title: \"Scripts\"\n    path: \"docs/scripts/*.sh\"\n    homogeneous: true\n    kind: guides\n    comment: hash\n{}{}",
+        "  facets.tier: {{type: string, required: false, volatility: stable, values: [guides, decision], guidance: {{guides: a task page, decision: a choice that was made}}}}\n  purposes.guides:\n    intent: \"tell a reader how to do one task\"\n    answers: [\"guides\"]\n  kinds.guides:\n    is_a: governed_document\n    purpose: guides\n  shelves.guides:\n    title: \"Guides\"\n    path: \"docs/guides/*.md\"\n    homogeneous: true\n    kind: guides\n  shelves.scripts:\n    title: \"Scripts\"\n    path: \"docs/scripts/*.sh\"\n    homogeneous: true\n    kind: guides\n    comment: hash\n  shelves.titled:\n    title: \"Titled\"\n    path: \"docs/titled/{{title}}/*.md\"\n    homogeneous: true\n    kind: guides\n  kinds.bare:\n    purpose: guides\n    provenance: {{require: [evidence_basis]}}\n    facets:\n      require: [summary]\n      forbid: [title, status, status_since]\n      require_when:\n        team: {{status: current}}\n  facets.team:\n    type: string\n    required: false\n    volatility: stable\n  shelves.bare:\n    title: \"Bare\"\n    path: \"docs/bare/*.md\"\n    homogeneous: true\n    kind: bare\n{}{}",
         shelf("mixed", ""),
         shelf("defaulted", "    default_kind: guides\n"),
     ));
@@ -1326,6 +1333,24 @@ fn infer_headers_reads_the_taxonomy_and_no_name_of_its_own() {
             "a kind with no scheme owes no id: {part}"
         );
     }
+    // The folder supplies `title` on one shelf. The kind of the other forbids it
+    // and the status, so the page's own status line stays a line.
+    let bound = about(&report, "docs/titled/host/a.md");
+    assert!(
+        bound.contains("kind guides\n    ---\n    status: current #"),
+        "{bound}"
+    );
+    assert!(!bound.contains("title:"), "{bound}");
+    let bare = about(&report, "docs/bare/a.md");
+    assert!(
+        bare.contains("kind bare\n    ---\n    summary: \"One.\" # proposed, from the Summary section\n    provenance:"),
+        "{bare}"
+    );
+    // A condition that does not hold owes nothing, and a member of the block does.
+    assert!(
+        bare.ends_with("  for a person\n    provenance.evidence_basis: only a person can state it"),
+        "{bare}"
+    );
     let regimeless = about(&report, "docs/guides/0002-b.md");
     assert!(
         regimeless.contains("status: the status names no one state"),
@@ -1343,7 +1368,7 @@ fn infer_headers_reads_the_taxonomy_and_no_name_of_its_own() {
     assert!(report.contains("  docs/loose/0001-a.md: "), "{report}");
     // `tier: nope` names no kind, and the page has front matter all the same.
     assert!(
-        report.contains("7 pages under docs\n  3 with a proposed header\n  1 with front matter already, not changed\n  3 left, named above with the reason\n\n"),
+        report.contains("9 pages under docs\n  5 with a proposed header\n  1 with front matter already, not changed\n  3 left, named above with the reason\n\n"),
         "{report}"
     );
 }
