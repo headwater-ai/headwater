@@ -1344,6 +1344,7 @@ fn an_old_file_is_silent_only_without_the_four_words() {
     let long = format!("---\n{}# superseded\n---\n# Login\n", "a: b\n".repeat(60));
     let after = format!("---\n{}---\n{}", "a: b\n".repeat(60), lines(39));
     let (last, past) = (lines(39), lines(40));
+    let blank = format!("{}Replaced.\n", "\n".repeat(40));
     let rows: &[(&str, &str, bool)] = &[
         // A silent file, and the middle of a chain.
         ("a silent file", "---\nstatus: accepted\n---\n# Login\n\nA form.\n", true),
@@ -1393,6 +1394,7 @@ fn an_old_file_is_silent_only_without_the_four_words() {
         ("line 40", &last, false),
         ("line 40 after long front matter", &after, false),
         ("line 41", &past, true),
+        ("line 41 after blank lines", &blank, true),
     ];
     for (label, text, reported) in rows {
         let repo = Repo::new(
