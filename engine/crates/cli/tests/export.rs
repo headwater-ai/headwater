@@ -1502,6 +1502,8 @@ def safe_load(text):
         raise KeyError("nope")
     if "timestamp" in text:
         raise AttributeError("no group")
+    if "!!int" in text:
+        raise IndexError("string index out of range")
     if "broken" in text:
         raise YAMLError("mapping values\n  are not allowed here")
     return text
@@ -1550,6 +1552,7 @@ class Draft202012Validator:
             "docs/mark.md",
             "\u{feff}---\nstatus: mark\n---\n\n# Three\n",
         ),
+        ("docs/int.md", "---\nx: !!int \"\"\n---\n"),
         ("docs/none.md", "# Four\n"),
         ("docs/other.txt", "---\nstatus: text\n---\n"),
         ("docs/skipped/vendor.md", "---\nstatus: vendor\n---\n"),
@@ -1602,6 +1605,7 @@ class Draft202012Validator:
             "docs/crlf.md: (root): one: status: crlf",
             "docs/deep/er/deep.md: (root): one: status: deep",
             "docs/folder.md: not readable: ",
+            "docs/int.md: not readable: IndexError: string index out of range",
             "docs/latin.md: not readable: ",
             "docs/mark.md: (root): one: status: mark",
             "docs/sub/nested.md: relations/0: two: status: located",
@@ -1610,7 +1614,7 @@ class Draft202012Validator:
             "docs/twice.md: (root): again",
             "docs/unbuilt.md: not readable: ValueError: month must be in 1..12",
             "more/second.md: (root): one: status: second",
-            "11 files, 13 errors",
+            "12 files, 14 errors",
         ],
         "{said}"
     );
