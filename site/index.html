@@ -12,8 +12,8 @@
 
   gtag('config', 'G-4DJ9K52SWZ');
 </script>
-<title>Headwater — a documentation governance system</title>
-<meta name="description" content="Headwater is an open-source command-line tool that checks a documentation tree on every commit: each document has a declared kind, each link between documents is checked, and each file is accounted for.">
+<title>Headwater: check Markdown docs, ADRs and front matter</title>
+<meta name="description" content="Headwater is an open-source docs linter for a git repository. On each commit it checks which Markdown documents are current, their links and front matter.">
 <link rel="canonical" href="https://headwater.tools/">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🜄</text></svg>">
 <style>
@@ -422,10 +422,18 @@
   <div class="bar" style="padding-top: 3.5rem; padding-bottom: 3.5rem;">
     <div class="herogrid" style="align-items: start;">
       <div>
-        <p class="eyebrow">Open-source checks for Markdown documentation in a git repository</p>
-        <h1 class="problem">Let your documents carry the design. <em>Headwater keeps them dependable enough to build from.</em></h1>
-        <p class="lede" style="margin-bottom: 1.2rem;">Decision records and design documents say what a system is for and why it is built the way it is. When they are dependable, a new hire or an AI coding agent works from the design. Nobody has to reconstruct it from the code, or from whoever remembers.</p>
-        <p class="lede" style="margin-bottom: 1.2rem;"><b>Headwater is an open-source command-line tool that checks the Markdown documentation in a git repository.</b> It does not write your documents. It keeps them dependable: on every commit it checks that they still agree with each other, in their links, their replacements and their required fields. It generates the indexes and the instruction file that an AI coding agent reads. <em>It uses no language model.</em></p>
+        <p class="eyebrow">Open-source docs linter for Markdown in a git repository</p>
+        <h1 class="problem">A new hire or an AI coding agent can tell which document is current. <em>Headwater checks it on every commit.</em></h1>
+        <p class="lede" style="margin-bottom: 1.2rem;">Design documents and decision records (short files that say why a choice was made, often called ADRs) state what a system is for and how it is designed. With them, nobody has to read the whole codebase or depend on tribal knowledge. That works only when a reader can tell which document is the source of truth and which one is out of date.</p>
+        <p class="lede" style="margin-bottom: 1.2rem;"><b>Headwater is an open-source command-line tool that checks the Markdown documentation in a git repository.</b> Run it from a pre-commit hook or in CI, and a commit with an error fails. It checks what documents declare, their links and their front matter (the fields at the top of each file). It does not read prose for meaning, and <em>it uses no language model.</em></p>
+        <p class="runhead" style="font-size: 1.15rem; margin-bottom: 0.6rem;">What it checks and generates</p>
+        <ul class="checks" style="margin: 0 0 1.6rem;">
+          <li>Each document states its status, and a replacement is recorded on both records: <span class="mono">supersedes</span> on the new one and <span class="mono">superseded_by</span> on the old one.</li>
+          <li>The front matter of each file holds the fields that its type of document requires.</li>
+          <li>Each link leads to a file that exists, and each heading link (a link to one heading of a file) leads to a heading that exists.</li>
+          <li>A generated index lists each document of a directory, and the check fails when the index is out of date.</li>
+          <li>An AI coding agent is given the documents that govern a code file. Headwater generates a rule file for each such document: a Claude Code rule under <span class="mono">.claude/rules/</span>, an <span class="mono">AGENTS.md</span> file in each directory it governs, or a GitHub Copilot instructions file.</li>
+        </ul>
         <p class="prose" style="max-width: 34rem; margin-bottom: 0;">If you own the documentation and not the code: on day one you get each broken link and each dead heading link across the whole tree, with no setup. That first command reads links and headings, and it does not judge your prose.</p>
       </div>
       <div id="run">
@@ -457,8 +465,8 @@
           <button class="copy" type="button" aria-label="Copy the survey command" title="Copy" hidden><svg class="icon-copy" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="icon-done" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button>
           <div class="note">It writes nothing. Your files need no header and no configuration.</div>
         </div>
-        <p class="runnote" style="font-size: 0.98rem; font-family: var(--serif); color: var(--fg); margin-top: 1.4rem;">The first command reads links between files, links to headings, and decision records that say they were replaced.</p>
-        <p class="runnote" style="font-size: 0.98rem; font-family: var(--serif); color: var(--fg);">If you already have a link checker: the same run also reads your decision records, and it is the first step toward a check that runs on every commit.</p>
+        <p class="runnote" style="font-size: 0.98rem; font-family: var(--serif); color: var(--fg); margin-top: 1.4rem;">The first command reads decision records that say they were replaced, links between files and links to headings.</p>
+        <p class="runnote" style="font-size: 0.98rem; font-family: var(--serif); color: var(--fg);">Already have a link checker? The same run also reads your decision records, and it is the first step toward the check on every commit.</p>
         <div class="doors" style="margin-top: 1.4rem;">
           <a href="/how-it-works/#boundary">What it does not check →</a>
           <a href="/compare/">The arguments against it →</a>
@@ -520,10 +528,10 @@ To start: headwater init
   <div class="bar pad">
     <div class="sechead">
       <span class="secnum">02</span>
-      <h2>What a team gets once the documents are dependable</h2>
+      <h2>What the check on every commit adds</h2>
       <span class="secline"></span>
     </div>
-    <p class="big">The second step puts the check on every commit. From then on the documents stay fit to work from.</p>
+    <p class="big">The second step puts the check on every commit. From then on a reader can tell which document is current and which one was replaced.</p>
     <div class="three" style="margin-bottom: 3.5rem;">
       <div class="commit">
         <div class="roman">for a reader</div>
@@ -541,7 +549,8 @@ To start: headwater init
         <p>A commit that replaces a decision fails until both records say so. Each finding names the file, the line and the repair, and one command writes each repair that needs no judgment.</p>
       </div>
     </div>
-    <p class="prose" style="max-width: 46rem; font-size: 1rem; margin-bottom: 2.5rem;">Here is the second step at work, on the two decisions of the tutorial. The commit-time check works from a short header in each document: a few lines at the top of the file that state what the document is and which documents it links to. <span class="mono">headwater new</span> writes that header for a new document.</p>
+    <p class="prose" style="max-width: 46rem; font-size: 1rem; margin-bottom: 1.2rem;">The commit-time check works from front matter: a short header at the top of each file that states what the document is, its status and which documents it links to. <span class="mono">headwater new</span> writes it for a new document. For a file you already have, <span class="mono">headwater check</span> names the file and the fields that its type of document requires, and a person writes those few lines at the top. <span class="mono">headwater infer</span> records the findings that are still open as dated tasks with an owner, so you bring files in a few at a time. <a href="https://github.com/headwater-ai/headwater/blob/main/docs/how-to/bring-an-existing-docs-tree-under-headwater.md">How to bring in documents you already have →</a></p>
+    <p class="prose" style="max-width: 46rem; font-size: 1rem; margin-bottom: 2.5rem;">Here is the second step at work, on the two decisions of the tutorial. In plain words, the output below says: record 0002 replaces record 0001, and record 0001 does not say so yet.</p>
     <div class="two">
       <div style="min-width: 0;">
         <div class="card-front">
@@ -580,33 +589,10 @@ docs/decisions/0001-store-attempts-in-postgres.md</span></pre>
   </div>
 </section>
 
-<section class="ink" id="measured">
-  <div class="bar pad">
-    <div class="sechead">
-      <span class="secnum">03</span>
-      <h2>What was measured</h2>
-      <span class="secline"></span>
-    </div>
-    <p style="font-size: 1.35rem; max-width: 46rem; margin: 0 0 3rem; line-height: 1.45;">Documents that an agent can depend on change what the agent gets done. One campaign measured it on the two kinds of task that change code. With the documents and what <span class="mono">headwater init</span> ships, an AI coding agent passed far more runs than with the documents alone. <span class="mono">headwater init</span> ships the tool with the skills, the hooks and the MCP server that an agent works through.</p>
-    <!-- The figures in this grid are not `data-figure` elements, because no
-         run of the engine produces them. Each pass rate is computed from the
-         session counts beside it and rounded to a whole percent, and those
-         counts are quoted from the held-out table of the evaluation that the
-         link under the grid names. Each row has the verdict `gain` there. The
-         amendment of 2026-11-23 to HW-DR-0037 admits this form on this page
-         alone. A change to that table owes a change here. -->
-    <div class="statgrid" style="grid-template-columns: repeat(auto-fit, minmax(min(17rem, 100%), 1fr));">
-      <div><div class="statnum" style="white-space: nowrap;">63% → 96%</div><div class="statlab">of runs passed on a refactor across files: 30 of 48 with the documents alone, and 46 of 48 with what <span class="mono">headwater init</span> ships</div></div>
-      <div><div class="statnum" style="white-space: nowrap;">44% → 67%</div><div class="statlab">of runs passed on a change to code that a document governs: 21 of 48 with the documents alone, and 32 of 48 with what <span class="mono">headwater init</span> ships</div></div>
-    </div>
-    <p style="font-size: 0.95rem; max-width: 52rem; margin: 0; opacity: 0.85;">A run is one agent attempting one task, each rate is rounded from the counts beside it, and every run was on Headwater's own repository with one model, <span class="mono">claude-sonnet-5</span>, on code tasks with no compiler, which are two of the eleven kinds of task measured. <a href="https://github.com/headwater-ai/headwater/blob/main/docs/evaluations/what-the-additive-campaign-measured-for-the-eleven-actions-headwater-supports.md" style="color: var(--accent-on-ink);">The evaluation has every task, interval and limit →</a> <a href="/proof/" style="color: var(--accent-on-ink); margin-left: 0.8rem;">The self-assessment →</a></p>
-  </div>
-</section>
-
 <section id="more">
   <div class="bar pad">
     <div class="sechead">
-      <span class="secnum">04</span>
+      <span class="secnum">03</span>
       <h2>Before you decide</h2>
       <span class="secline"></span>
     </div>
@@ -631,7 +617,7 @@ docs/decisions/0001-store-attempts-in-postgres.md</span></pre>
         <!-- Both figures below come from the refresh script: the verb figures come
              from docs/interfaces/README.md, which is a generated projection. -->
         <p><span data-figure="verbs.count"></span> commands, <span data-figure="verbs.contracts"></span> with a written contract. This repository checks its own documentation with them on every commit. It is open source under Apache-2.0, and the project ships releases regularly. <a href="/changelog/">The changelog →</a></p>
-        <p class="sans" style="font-size: 0.92rem; margin-top: 1rem; color: inherit;"><a href="/proof/">The self-assessment has the whole run, and what nobody has measured yet →</a></p>
+        <p class="sans" style="font-size: 0.92rem; margin-top: 1rem; color: inherit;">The project measures agent runs with and without the documents, and it publishes the method and the limits. <a href="/proof/">The self-assessment →</a></p>
       </div>
     </div>
   </div>
