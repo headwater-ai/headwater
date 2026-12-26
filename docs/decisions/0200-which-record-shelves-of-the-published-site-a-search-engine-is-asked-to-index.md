@@ -107,7 +107,7 @@ The guide is for sites of a million pages, and for sites of 10,000 pages that ch
 
 **A `noindex` page that is deleted later is not sent to IndexNow.** The sitemap before that deploy does not list it, so the comparison cannot see it.
 
-**A reversal is a change to the declaration, and it sends URLs.** Remove `noindex: true` from the section in `.headwater/overlay.yml`, take the notice of the three shelves out of the template, and resolve. The robots meta then goes, and the sitemap lists the pages again. The next deploy sends them to IndexNow as new URLs, up to 313, because HW-DR-0197 sends each new URL. A ruling to reverse must also say whether that send is wanted. Google must fetch each page again, and this record states no time for that.
+**A reversal is a change to the declaration, and it sends URLs.** Remove `noindex: true` from the section in `.headwater/overlay.yml`, and resolve. The robots meta and the notice then go together, because the template writes both under one condition. The sitemap lists the pages again with no other edit. The next deploy sends them to IndexNow as new URLs, up to 313, because HW-DR-0197 sends each new URL. A ruling to reverse must also say whether that send is wanted. Google must fetch each page again, and this record states no time for that.
 
 **What puts option A back to the owner.** A click in reading 2, 3 or 4 does it, and so does a query there that a new user types. Reading 1 alone does not, because the obligation records stay listed on the known-gaps ground. Readings 5 to 7 measure the size of the effect and do not reopen the ruling. This record states no threshold.
 
