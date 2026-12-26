@@ -1215,11 +1215,11 @@ fn records_and_groups_of_files_are_paired_one_line_each() {
         (
             "a field value that is a path from the file and from the top",
             &[
-                ("a/old.md", "# Old\n"),
-                ("old.md", "# Old\n"),
-                ("a/new.md", "---\nsupersedes: old.md\n---\n# New\n"),
+                ("a/x/old.md", "# Old\n"),
+                ("x/old.md", "# Old\n"),
+                ("a/new.md", "---\nsupersedes: x/old.md\n---\n# New\n"),
             ],
-            &["a/new.md says it replaces old.md, which does not say it was replaced."],
+            &["a/new.md says it replaces a/x/old.md, which does not say it was replaced."],
         ),
         (
             "an active wording in the status field",

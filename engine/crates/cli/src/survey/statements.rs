@@ -94,21 +94,23 @@ const AFTER: [&str; 7] = [
     ":", "the", "previous", "earlier", "older", "old", "original",
 ];
 
-/// The phrases that say a file was replaced, in [`folded`] text.
-const WAS_REPLACED: [&str; 12] = [
+/// The phrases that say a file was replaced, in [`folded`] text. The word
+/// `replaced` alone says it too, unless [`ACTIVE`] has the word before it.
+const WAS_REPLACED: [&str; 10] = [
     "superseded",
     "superceded",
     "obsolete",
     "obsoleted",
     "replaced by",
     "replaced with",
-    "is replaced",
-    "was replaced",
-    "been replaced",
+    "replacement is",
     "succeeded by",
     "deprecated in favor of",
     "deprecated in favour of",
 ];
+
+/// The subjects that make `replaced` a statement about another thing.
+const ACTIVE: [&str; 5] = ["it", "this", "i", "we", "they"];
 
 /// Read the page. `leads_to` gives the tracked path a link stands on, and
 /// `record` says whether a number can name another record.
@@ -427,9 +429,16 @@ pub fn folded(text: &str) -> String {
 pub fn was_replaced(source: &str) -> bool {
     let says = |text: &str| {
         let text = folded(text);
-        WAS_REPLACED
-            .iter()
-            .any(|phrase| text.contains(&format!(" {phrase} ")))
+        let mut before = "";
+        let alone = text.split(' ').any(|word| {
+            let said = word == "replaced" && !ACTIVE.contains(&before);
+            before = word;
+            said
+        });
+        alone
+            || WAS_REPLACED
+                .iter()
+                .any(|phrase| text.contains(&format!(" {phrase} ")))
     };
     fn filled(map: &Mapping, says: &dyn Fn(&str) -> bool) -> bool {
         map.iter().any(|entry| {
@@ -525,7 +534,8 @@ mod tests {
             "replaced with",
             "is replaced",
             "was replaced",
-            "been replaced",
+            "has been replaced",
+            "replacement is",
             "succeeded by",
             "deprecated in favor of",
             "deprecated in favour of",
@@ -544,6 +554,11 @@ mod tests {
         ] {
             assert!(!was_replaced(&format!("# A\n\nIt {other} x.\n")), "{other}");
         }
+        for subject in ["It", "This", "I", "We", "They"] {
+            let active = format!("# A\n\n{subject} replaced x.\n");
+            assert!(!was_replaced(&active), "{subject}");
+        }
+        assert!(was_replaced("# A\n\nADR 2 replaced x.\n"));
     }
 
     #[test]
