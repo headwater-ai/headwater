@@ -17,9 +17,19 @@
 # the clone holds. The sitemap must carry no `<lastmod>` there, because that
 # date on every page is the false answer the rule exists to refuse.
 #
-# Case 12: every call of `indexnow.py` here passes `--dry-run` or stops before
-# the request, and the case holds that a dry run names the endpoint and sends
-# a body of exactly four fields.
+# Case 12: every run of `indexnow.py` here passes `--dry-run`, also where it
+# must stop before the request, so a broken rule prints URLs and sends none.
+# The case holds that a dry run names the endpoint and sends a body of exactly
+# four fields.
+#
+# Case 18: the first deploy with dates. The live sitemap has none, so every
+# page has a date on one side alone, and none of them may be sent.
+#
+# Case 19: an earlier file that is XML and no sitemap, such as an error page
+# that answers 200. Read as "no page was served", it would send every URL.
+#
+# Cases 21 to 24: a submission that fails. They call the one function that
+# makes the request, and give it a stand-in for the opener, so no socket opens.
 #
 # # WHAT IT WRITES, AND WHAT IT SENDS
 #
@@ -185,17 +195,92 @@ else
     echo "          it holds: $fields"
 fi
 absent "13 a page with the same date is not sent" '"https://headwater.tools/same/"' "$scratch/out"
-absent "14 a page with no date on one side or both is not sent" 'dated/"' "$scratch/out"
+absent "14 a page with no date on either side is not sent" '"https://headwater.tools/undated/"' "$scratch/out"
+absent "14 a page that gained a date is not sent" '"https://headwater.tools/gained-a-date/"' "$scratch/out"
 
-# These three stop before the request, so they run without `--dry-run`, as
-# the deploy runs them.
-python3 "$tool" --before "$scratch/after.xml" --after "$scratch/after.xml" >"$scratch/out" 2>"$scratch/err"
+python3 "$tool" --before "$scratch/after.xml" --after "$scratch/after.xml" --dry-run >"$scratch/out" 2>"$scratch/err"
 report "15 a deploy that changed no page sends no request" 0 $? "nothing sent, because no URL changed" "$scratch/out"
-python3 "$tool" --before "$scratch/absent.xml" --after "$scratch/after.xml" >"$scratch/out" 2>"$scratch/err"
+python3 "$tool" --before "$scratch/absent.xml" --after "$scratch/after.xml" --dry-run >"$scratch/out" 2>"$scratch/err"
 report "16 no earlier sitemap sends nothing and exits 0" 0 $? "nothing sent, because a sitemap could not be read" "$scratch/out"
 echo 'not a sitemap' >"$scratch/broken.xml"
-python3 "$tool" --before "$scratch/broken.xml" --after "$scratch/after.xml" >"$scratch/out" 2>"$scratch/err"
+python3 "$tool" --before "$scratch/broken.xml" --after "$scratch/after.xml" --dry-run >"$scratch/out" 2>"$scratch/err"
 report "17 an earlier sitemap that does not parse sends nothing and exits 0" 0 $? "nothing sent, because a sitemap could not be read" "$scratch/out"
+
+map "$scratch/live.xml" / install/ spec/ decisions/one/
+map "$scratch/dated.xml" /=2026-01-01 install/=2026-01-02 spec/=2026-01-03 decisions/one/=2026-01-04
+python3 "$tool" --before "$scratch/live.xml" --after "$scratch/dated.xml" --dry-run >"$scratch/out" 2>"$scratch/err"
+report "18 the first deploy with dates sends no page that was already served" 0 $? "nothing sent, because no URL changed" "$scratch/out"
+python3 "$tool" --before "$scratch/dated.xml" --after "$scratch/live.xml" --dry-run >"$scratch/out" 2>"$scratch/err"
+report "18 a deploy that loses its dates sends no page either" 0 $? "nothing sent, because no URL changed" "$scratch/out"
+echo '<html><body>Down for a moment</body></html>' >"$scratch/page.xml"
+python3 "$tool" --before "$scratch/page.xml" --after "$scratch/after.xml" --dry-run >"$scratch/out" 2>"$scratch/err"
+report "19 an earlier file that is XML and no sitemap sends nothing" 0 $? "nothing sent, because a sitemap could not be read" "$scratch/out"
+python3 "$tool" --before "$scratch/before.xml" --after "$scratch/page.xml" --dry-run >"$scratch/out" 2>"$scratch/err"
+report "20 a later file that is XML and no sitemap sends nothing" 0 $? "nothing sent, because a sitemap could not be read" "$scratch/out"
+
+echo "a submission that fails"
+
+# submit EXPRESSION: the line `indexnow.submit` returns when the opener is the
+# Python expression, which reads `request` and `fail`. No socket opens.
+submit() {
+    python3 - "$root/tools/site" "$1" >"$scratch/out" 2>"$scratch/err" <<'PY'
+import http.client, sys, types, urllib.error
+sys.path.insert(0, sys.argv[1])
+import indexnow
+
+def fail(error):
+    raise error
+
+def opener(request, timeout):
+    assert request.full_url == indexnow.ENDPOINT and request.get_method() == "POST"
+    return eval(sys.argv[2])
+
+class Answer:
+    def __init__(self, status):
+        self.status = status
+    def __enter__(self):
+        return self
+    def __exit__(self, *rest):
+        return False
+
+print(indexnow.submit({"urlList": ["https://headwater.tools/a/"]}, opener=opener))
+PY
+}
+
+submit 'Answer(202)'
+report "21 an accepted submission says so" 0 $? "sent 1 URLs to https://api.indexnow.org/indexnow, which answered 202" "$scratch/out"
+submit 'fail(urllib.error.HTTPError("", 429, "", None, None))'
+report "22 a refused submission is one line and no error" 0 $? "1 URLs not accepted, and the deploy stands: https://api.indexnow.org/indexnow answered 429" "$scratch/out"
+submit 'fail(urllib.error.URLError("no route"))'
+report "23 an endpoint that is not reached is one line and no error" 0 $? "1 URLs not sent, and the deploy stands" "$scratch/out"
+submit 'fail(http.client.BadStatusLine("junk"))'
+report "24 an answer that is not HTTP is one line and no error" 0 $? "1 URLs not sent, and the deploy stands" "$scratch/out"
+
+# The step itself. The deploy stays green when it fails, it never passes
+# `--all`, it runs after the deploy, and no other workflow and no script that
+# a preview runs names the tool.
+python3 - "$root" >"$scratch/out" 2>"$scratch/err" <<'PY'
+import pathlib, sys
+import yaml
+root = pathlib.Path(sys.argv[1])
+flows = {path.name: yaml.safe_load(path.read_text(encoding="utf-8"))
+         for path in sorted((root / ".github/workflows").glob("*.yml"))}
+calls = [(name, steps, index)
+         for name, flow in flows.items()
+         for job in flow["jobs"].values()
+         for steps in [job.get("steps") or []]
+         for index, step in enumerate(steps) if "indexnow.py" in str(step.get("run"))]
+assert [name for name, _, _ in calls] == ["deploy-site.yml"], [name for name, _, _ in calls]
+_, steps, index = calls[0]
+assert steps[index].get("continue-on-error") is True, "a failed submission turns the deploy red"
+assert "--all" not in steps[index]["run"], "the deploy sends every URL"
+assert any("deploy-site.sh" in str(step.get("run")) for step in steps[:index]), "it runs before the deploy"
+scripts = [path.name for path in sorted((root / "tools/site").glob("*.sh"))
+           if path.name != "site-indexnow-fixtures.sh" and "indexnow" in path.read_text(encoding="utf-8")]
+assert not scripts, scripts
+print("one step of deploy-site.yml submits")
+PY
+report "25 only the production deploy submits, and its failure leaves the job green" 0 $? "one step of deploy-site.yml submits" "$scratch/out"
 
 echo
 echo "$passed passed, $failed failed"
