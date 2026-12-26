@@ -435,13 +435,13 @@ jq -R -c -n '
                       max: ([.max, $l.timestamp] | map(select(. != null)) | max)}
         end)
 ' "$subdir"/agent-*.jsonl > "$fleet_tmp/spans"
-jq -r -n --argjson turns "$total_turns" --slurpfile spans "$fleet_tmp/spans" --slurpfile metas "$fleet_tmp/metas" '
+jq -R -r -n --argjson turns "$total_turns" --slurpfile spans "$fleet_tmp/spans" --slurpfile metas "$fleet_tmp/metas" '
     def ts: sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601;
     def mins: . / 6 | round / 10;
     def hours: . / 360 | round / 10;
     def pct: . * 1000 | round / 10;
     def pad($w): tostring | " " * ($w - length) + .;
-    [inputs] as $all
+    [inputs | try fromjson catch null | select(type == "object")] as $all
     | ($all | map(select(.type == "assistant" and .timestamp != null) | .timestamp | ts)) as $tt
     | [ $all[] | select(.type == "assistant" and .timestamp != null) | (.timestamp | ts) as $t
         | .message.content[]? | select(.type == "tool_use" and .name == "Agent") | $t ] as $disp

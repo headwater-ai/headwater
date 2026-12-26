@@ -80,6 +80,12 @@
 # over all of them; the loop prints that line when it stops. The stream keeps
 # the subagent calls, and that line counts the calls of the parent alone.
 #
+# Every session of one loop gets one scratch root in HEADWATER_SCRATCH: the
+# value the caller set, else `$CLAUDE_JOB_DIR/tmp`, else
+# `~/.cache/headwater/scratch/<run-id>` (or under XDG_CACHE_HOME). With none,
+# `run-dir.sh dispatch` refuses, and each resumed parent of run 20261223-0201
+# had to find the root from a handover.
+#
 # How the first session starts it (#2722):
 #
 #     HW_SUPERVISE_TREE=<tree> sh tools/run/supervise.sh --service <run-id> [N]
@@ -125,8 +131,10 @@
 # `FAST-FORWARD: skipped, <reason>`. `run-dir.sh start` runs the same script
 # for the first session, so the move has one copy (#1997). The move was the
 # integrator's, after each merge, in a serial slot that cost every run one
-# stage's wait per pull request; here it costs nothing, and the checkout is
-# never touched while a session runs. The move matters because
+# stage's wait per pull request; here it costs nothing. The parent
+# runs the same script after a merge inside a session, unless a pending commit
+# touches `.claude/`, `.githooks/` or `tools/run/`: that move waits for this
+# one (owner, 2026-12-25). The move matters because
 # `core.hooksPath` is absolute to that checkout: a stale one runs stale hooks
 # under every worktree. It is skipped, and said, when the checkout is not on
 # `main`, is not clean, or cannot fetch; it never rebases, resets or stashes.
@@ -210,6 +218,17 @@ if [ -n "$service" ]; then
         || echo "supervise: this host has no systemd user session, so run this command without --service." >&2
     [ "$status" -ne 0 ] || status=1
     exit "$status"
+fi
+# `run-dir.sh dispatch` and `pre-pr.sh` write under a scratch root, and a
+# session started here has no CLAUDE_JOB_DIR of its own. The root is not in
+# the run directory, because an isolated shell refuses a path under `.git`.
+if [ -z "${HEADWATER_SCRATCH:-}" ]; then
+    if [ -n "${CLAUDE_JOB_DIR:-}" ]; then
+        HEADWATER_SCRATCH="$CLAUDE_JOB_DIR/tmp"
+    else
+        HEADWATER_SCRATCH="${XDG_CACHE_HOME:-$HOME/.cache}/headwater/scratch/$id"
+    fi
+    export HEADWATER_SCRATCH
 fi
 fifo="$run/supervise/.stream.$$"
 cpid=''
