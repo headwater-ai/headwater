@@ -2198,6 +2198,11 @@ fn a_replaced_document_of_a_file_that_only_a_link_reaches_adds_no_sentence() {
     let root = &scratch.0;
     std::os::unix::fs::symlink("main.rs", root.join("src/link.rs")).expect("the link is made");
     std::fs::write(root.join("src/other.rs"), "fn other() { run() }\n").expect("writes");
+    // The review asks about a recorded path first, so the replaced document
+    // is the pointer before the live one.
+    let session = root.join(".git/headwater-session/link");
+    std::fs::create_dir_all(&session).expect("made");
+    std::fs::write(session.join("touched"), "src/link.rs\n").expect("writes");
     let route = headwater(root, &["route", "--path", "src/link.rs"]);
     let route = text(&route.stdout);
     assert!(route.contains("docs/answers/main.md"), "{route}");
