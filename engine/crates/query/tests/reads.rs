@@ -768,7 +768,7 @@ fn a_task_names_only_the_documents_whose_name_it_repeats() {
 
 /// A named pointer comes after the anchored ones and before the ranked ones,
 /// once, and JSON writes its evidence as `by: name` with the words, in a
-/// document of version `1.1` or later (HW-DR-0109), `1.4` today (#1901,
+/// document of version `1.1` or later (HW-DR-0109), `1.5` today (#1901,
 /// #2025, #2220).
 #[test]
 fn a_named_pointer_is_offered_once_before_the_ranked_ones_and_written_as_by_name() {
@@ -810,7 +810,7 @@ fn a_named_pointer_is_offered_once_before_the_ranked_ones_and_written_as_by_name
             headwater_yaml::Value::Map(_) => panic!("a mapping at {path:?}"),
         }
     };
-    assert_eq!(at(&["version"]), "1.4", "{json}");
+    assert_eq!(at(&["version"]), "1.5", "{json}");
     assert_eq!(at(&["pointers", "0", "evidence", "by"]), "name", "{json}");
     assert_eq!(
         at(&["pointers", "0", "evidence", "words"]),
@@ -1152,6 +1152,7 @@ fn pointer_at(path: &str) -> headwater_query::Pointer {
         summary: None,
         unwarranted: false,
         outside: None,
+        lifecycle: Default::default(),
     }
 }
 
@@ -2254,4 +2255,302 @@ fn a_document_that_names_a_path_that_is_gone_answers_for_that_path_alone() {
         let route = route_of(&format!("remove {path}."), &[]);
         assert!(route.anchors.is_empty(), "{path}: {:?}", route.anchors);
     }
+}
+
+/// A read over documents a case writes: each is a decision of the fixture
+/// taxonomy, given as its stem, its state and its relations.
+fn decisions(label: &str, taxonomy: &str, documents: &[(&str, &str, &str)]) -> Built {
+    let at = std::env::temp_dir().join(format!("headwater-query-{}-{label}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&at);
+    let shelf = at.join("query/decisions");
+    std::fs::create_dir_all(&shelf).expect("the shelf is made");
+    for (stem, state, relations) in documents {
+        std::fs::write(
+            shelf.join(format!("{stem}.md")),
+            format!(
+                "---\nid: DR-{stem}\nstatus: {state}\nstatus_since: 2026-02-01\nsummary: why {stem}\n\
+                 provenance:\n  warrant: accepted\n  accepted_by: the fixture tree\n{relations}---\n\n# {stem}\n"
+            ),
+        )
+        .expect("the document is written");
+    }
+    let root = headwater_yaml::load(taxonomy)
+        .expect("the taxonomy loads")
+        .value
+        .as_map()
+        .expect("the taxonomy is a mapping")
+        .clone();
+    let built = Built::over(&Corpus::new(at.clone(), "query"), &root);
+    let _ = std::fs::remove_dir_all(&at);
+    built
+}
+
+/// What a pointer says of a document that is not live, for each state and each
+/// shape of replacement (#2775). A live document carries no mark.
+///
+/// The table runs twice. The second run renames every state and both
+/// relations, so a reading that knew one of those names fails it.
+#[test]
+fn a_pointer_marks_a_document_that_is_not_live_and_names_the_live_end_of_the_chain() {
+    let taxonomy = std::fs::read_to_string(fixtures_dir().join("query.taxonomy.yml"))
+        .expect("the fixture taxonomy reads");
+    let last_state = "      - {value: superseded, role: terminal-retained}\n";
+    let relations = "relations:\n";
+    assert_eq!(taxonomy.matches(last_state).count(), 1);
+    assert_eq!(taxonomy.matches(relations).count(), 2, "one under `kinds`");
+    let taxonomy = taxonomy
+        .replace(
+            last_state,
+            &format!("{last_state}      - {{value: deprecated, role: terminal}}\n      - {{value: paused}}\n"),
+        )
+        // The loser of an `overrides` edge stays in force, and the relation is
+        // in the succession family as `supersedes` is.
+        .replace(
+            "\nrelations:\n",
+            "\nrelations:\n  overrides:\n    family: succession\n    from: [governed_document]\n    to:   [governed_document]\n    inverse: overridden_by\n  \
+             settles:\n    family: rationale\n    from: [governed_document]\n    to:   [governed_document]\n    \
+             nuclearity: nucleus-satellite\n    nucleus: to\n    on_target: {set_state: superseded}\n  \
+             ratifies:\n    family: governance\n    from: [governed_document]\n    to:   [governed_document]\n    \
+             on_target: {set_state: current}\n  \
+             reopens:\n    family: governance\n    from: [governed_document]\n    to:   [governed_document]\n    \
+             on_target: {set_state: draft}\n",
+        );
+
+    let by = |relation: &str, stem: &str| format!("relations:\n  {relation}:\n    - DR-{stem}\n");
+    let replaced_by = |stem: &str| format!("replaced by DR-{stem}, query/decisions/{stem}.md");
+    let nothing = "not live, and nothing replaced it";
+    // Stem, state, relations, and the words of the mark.
+    let table: Vec<(&str, &str, String, Option<String>)> = vec![
+        // A chain of three names its live end from each document in it.
+        (
+            "a1",
+            "superseded",
+            String::new(),
+            Some(format!("superseded: {}", replaced_by("a3"))),
+        ),
+        (
+            "a2",
+            "superseded",
+            by("supersedes", "a1"),
+            Some(format!("superseded: {}", replaced_by("a3"))),
+        ),
+        ("a3", "current", by("supersedes", "a2"), None),
+        // The successor landed, and `check --fix` has not yet run.
+        (
+            "b1",
+            "current",
+            String::new(),
+            Some(format!("current: {}", replaced_by("b2"))),
+        ),
+        ("b2", "current", by("supersedes", "b1"), None),
+        // The old document wrote the edge, under the inverse.
+        (
+            "c1",
+            "superseded",
+            by("superseded_by", "c2"),
+            Some(format!("superseded: {}", replaced_by("c2"))),
+        ),
+        ("c2", "current", String::new(), None),
+        // A draft successor replaces nothing yet (HW-DR-0086).
+        ("d1", "current", String::new(), None),
+        (
+            "d2",
+            "draft",
+            by("supersedes", "d1"),
+            Some(format!("draft: {nothing}")),
+        ),
+        // An override leaves the loser in force.
+        ("e1", "current", String::new(), None),
+        ("e2", "current", by("overrides", "e1"), None),
+        // A relation that sets a state and whose target governs replaces
+        // nothing: its source is not the one to read in the target's place.
+        ("l1", "current", String::new(), None),
+        ("l2", "current", by("settles", "l1"), None),
+        // A relation that sets a live state, or the initial one, puts its
+        // target in force or opens it again, and replaces nothing.
+        ("m1", "current", String::new(), None),
+        ("m2", "current", by("ratifies", "m1"), None),
+        ("n1", "current", String::new(), None),
+        ("n2", "current", by("reopens", "n1"), None),
+        (
+            "f1",
+            "deprecated",
+            String::new(),
+            Some(format!("deprecated: {nothing}")),
+        ),
+        // A state that declares no role is not a live one.
+        (
+            "g1",
+            "paused",
+            String::new(),
+            Some(format!("paused: {nothing}")),
+        ),
+        // A value the facet does not admit is a finding, and not a state.
+        ("h1", "bogus", String::new(), None),
+        // A cycle has no end, so each document names its direct successor.
+        (
+            "i1",
+            "superseded",
+            by("supersedes", "i2"),
+            Some(format!("superseded: {}, not in force", replaced_by("i2"))),
+        ),
+        (
+            "i2",
+            "superseded",
+            by("supersedes", "i1"),
+            Some(format!("superseded: {}, not in force", replaced_by("i1"))),
+        ),
+        // A chain whose end is retired names the direct successor.
+        (
+            "j1",
+            "superseded",
+            String::new(),
+            Some(format!("superseded: {}, not in force", replaced_by("j2"))),
+        ),
+        (
+            "j2",
+            "superseded",
+            by("supersedes", "j1"),
+            Some(format!("superseded: {}, not in force", replaced_by("j3"))),
+        ),
+        (
+            "j3",
+            "deprecated",
+            by("supersedes", "j2"),
+            Some(format!("deprecated: {nothing}")),
+        ),
+        // Two successors, in path order.
+        (
+            "k1",
+            "superseded",
+            String::new(),
+            Some(format!(
+                "superseded: {}; DR-k3, query/decisions/k3.md",
+                replaced_by("k2")
+            )),
+        ),
+        ("k2", "current", by("supersedes", "k1"), None),
+        ("k3", "current", by("supersedes", "k1"), None),
+        // A document that names itself replaces nothing.
+        ("o1", "current", by("supersedes", "o1"), None),
+        // A successor whose state the facet does not admit is not out of force.
+        (
+            "p1",
+            "superseded",
+            String::new(),
+            Some(format!("superseded: {}", replaced_by("p2"))),
+        ),
+        ("p2", "bogus", by("supersedes", "p1"), None),
+    ];
+
+    let renames = [
+        ("superseded_by", "ousted_by"),
+        ("supersedes", "ousts"),
+        ("superseded", "gone"),
+        ("overrides", "trumps"),
+        ("deprecated", "dropped"),
+        ("draft", "idea"),
+        ("current", "ruling"),
+        ("paused", "resting"),
+    ];
+    let as_is = |text: &str| text.to_string();
+    let renamed = |text: &str| {
+        renames
+            .iter()
+            .fold(text.to_string(), |text, (from, to)| text.replace(from, to))
+    };
+    type Naming<'n> = (&'n str, &'n dyn Fn(&str) -> String);
+    let namings: [Naming<'_>; 2] = [("as-shipped", &as_is), ("renamed", &renamed)];
+    for (label, name) in namings {
+        let rows: Vec<(&str, String, String, Option<String>)> = table
+            .iter()
+            .map(|(stem, state, relations, mark)| {
+                (
+                    *stem,
+                    name(state),
+                    name(relations),
+                    mark.as_deref().map(name),
+                )
+            })
+            .collect();
+        let documents: Vec<(&str, &str, &str)> = rows
+            .iter()
+            .map(|(stem, state, relations, _)| (*stem, state.as_str(), relations.as_str()))
+            .collect();
+        let built = decisions(label, &name(&taxonomy), &documents);
+        let surface = built.surface();
+        for (stem, _, _, mark) in &rows {
+            let document = surface
+                .find(&format!("DR-{stem}"))
+                .unwrap_or_else(|| panic!("{label}: {stem} is a document"));
+            let pointer = surface.pointer(&document);
+            assert_eq!(pointer.lifecycle.said(), *mark, "{label}: {stem}");
+            assert_eq!(pointer.lifecycle.live(), mark.is_none(), "{label}: {stem}");
+            let line = format!("query/decisions/{stem}.md — why {stem}");
+            assert_eq!(
+                pointer.render(),
+                match mark {
+                    Some(mark) => format!("{line} [{mark}]"),
+                    None => line,
+                },
+                "{label}: {stem}"
+            );
+        }
+        let of = |stem: &str| {
+            let document = surface.find(&format!("DR-{stem}")).expect("a document");
+            surface.pointer(&document).lifecycle
+        };
+        let own = of("o1");
+        assert!(own.live() && own.replaced_by.is_empty(), "{label}: {own:?}");
+        let unread = of("p1");
+        assert!(unread.replaced_by[0].live, "{label}: {unread:?}");
+        // Only a terminal state and a replacement retire a document.
+        for (stem, retired) in [("b1", true), ("f1", true), ("d2", false), ("g1", false)] {
+            let document = surface.find(&format!("DR-{stem}")).expect("a document");
+            assert_eq!(surface.lifecycle(&document).retired(), retired, "{stem}");
+        }
+    }
+}
+
+/// `explain` states the state of every typed document, live ones included, and
+/// its JSON carries the three members. A document the census did not type has
+/// no state that anything resolved, so neither form states one (#2775).
+#[test]
+fn explain_states_the_state_and_the_replacement_and_says_nothing_of_an_untyped_document() {
+    let built = fixture_tree();
+    let surface = built.surface();
+    let of = |target: &str| {
+        let explanation = surface.explain(target).expect("the fixture");
+        let json = headwater_query::json::explain(&explanation);
+        (explanation.render(PLAIN), json)
+    };
+
+    let (text, json) = of("DR-FIX-0007");
+    let words = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        words.contains(
+            "state superseded: replaced by DR-FIX-0031, query/decisions/edge-throttling.md"
+        ),
+        "{text}"
+    );
+    let json = json.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        json.contains(
+            "\"state\": \"superseded\", \"live\": false, \"replaced_by\": [ { \"path\": \
+             \"query/decisions/edge-throttling.md\", \"id\": \"DR-FIX-0031\", \"live\": true } ]"
+        ),
+        "{json}"
+    );
+
+    let (text, json) = of("DR-FIX-0031");
+    assert!(text.contains("  state current\n"), "{text}");
+    let json = json.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        json.contains("\"state\": \"current\", \"live\": true, \"replaced_by\": []"),
+        "{json}"
+    );
+
+    let (text, json) = of("query/notes/orphan.md");
+    assert!(!text.contains("  state "), "{text}");
+    assert!(!json.contains("\"live\""), "{json}");
 }

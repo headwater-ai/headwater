@@ -118,6 +118,7 @@ use crate::{
 };
 use headwater_census::census::Census;
 use headwater_census::harness::{DIRECTORY_FILE, RULE_DIRECTORIES};
+use headwater_check::lifecycle_state::Standing;
 use headwater_graph::declarations::Direction;
 use headwater_graph::Target;
 use headwater_query::Surface;
@@ -511,7 +512,13 @@ pub fn measure(
                 continue;
             }
             let pointer = surface.pointer(document);
-            let text = match declaration.copy_section.as_deref() {
+            // A retired source has no rule to copy, and it is owed no section
+            // (#2775).
+            let copied_name = declaration
+                .copy_section
+                .as_deref()
+                .filter(|_| !pointer.lifecycle.retired());
+            let text = match copied_name {
                 None => None,
                 Some(name) => {
                     let found = parsed
@@ -557,7 +564,14 @@ pub fn measure(
                 pointer.path.clone(),
                 (
                     path.clone(),
-                    render(form, placed, &pointer, patterns, text.as_deref()),
+                    render(
+                        form,
+                        placed,
+                        &pointer,
+                        &replacements(surface, &pointer),
+                        patterns,
+                        text.as_deref(),
+                    ),
                 ),
             );
             pointers.push(pointer);
@@ -682,10 +696,12 @@ fn directory_head() -> String {
 
 /// One entry of the per-directory file in `directory`: the pointer to one
 /// source, with the patterns of that source that map to the directory, so
-/// that a reader can tell which files of the directory it governs.
+/// that a reader can tell which files of the directory it governs. The entry
+/// of a retired source sends the reader to what replaced it (#2775).
 fn directory_entry(
     directory: &str,
     pointer: &headwater_query::Pointer,
+    replacements: &[headwater_query::Pointer],
     patterns: &[String],
 ) -> String {
     let link = shelf_index::relative(directory, &pointer.path);
@@ -693,20 +709,131 @@ fn directory_entry(
         .iter()
         .map(|pattern| format!("`{pattern}`"))
         .collect();
+    let governs = match pointer.lifecycle.retired() {
+        true => "no longer governs",
+        false => "governs",
+    };
     let mut out = format!(
-        "- [{}]({link}) (`{}`) governs {}.",
+        "- [{}]({link}) (`{}`) {governs} {}.",
         shelf_index::link_text(&label(pointer)),
         pointer.path,
         named.join(", ")
     );
+    if pointer.lifecycle.retired() {
+        out.push_str(&retired(pointer, replacements, |path| {
+            (shelf_index::relative(directory, path), path.to_string())
+        }));
+        out.push_str(match replacements {
+            _ if dead_end(replacements) => {
+                " None of these documents is in force. Do not take a rule from them.\n"
+            }
+            [] => " Do not take a rule from that document.\n",
+            [_] => " Read the replacement in its place.\n",
+            _ => " Read the replacements in its place.\n",
+        });
+        return out;
+    }
     if let Some(summary) = pointer.summary.as_deref() {
         out.push_str(&format!(" {summary}"));
     }
     if pointer.unwarranted {
         out.push_str(" No person has accepted that document.");
     }
+    out.push_str(&unlive(pointer));
     out.push('\n');
     out
+}
+
+/// The documents that replaced a retired source, as pointers, so that a rule
+/// file can name each one and say whether a person accepted it. Empty for
+/// every other source.
+fn replacements(
+    surface: &Surface<'_>,
+    pointer: &headwater_query::Pointer,
+) -> Vec<headwater_query::Pointer> {
+    pointer
+        .lifecycle
+        .replaced_by
+        .iter()
+        .filter_map(|successor| surface.find(&successor.path))
+        .map(|document| surface.pointer(&document))
+        .collect()
+}
+
+/// Whether a source was replaced and no replacement is in force, so that a rule
+/// file has no document to send the agent to. [`headwater_query::Lifecycle`]
+/// names a live end alone where one exists, so the replacements are all live
+/// or none is.
+fn dead_end(replacements: &[headwater_query::Pointer]) -> bool {
+    !replacements.is_empty() && !replacements.iter().any(|it| it.lifecycle.live())
+}
+
+/// What a rule file says of a replacement that is not in force: its state, or
+/// that another document replaced it where its state is still a live one.
+fn out_of_force(replacement: &headwater_query::Pointer) -> String {
+    let lifecycle = &replacement.lifecycle;
+    match &lifecycle.state {
+        _ if lifecycle.live() => String::new(),
+        Some(state) if lifecycle.standing != Some(Standing::Live) => {
+            format!(", whose state is `{state}`")
+        }
+        _ => ", which another document replaced".to_string(),
+    }
+}
+
+/// The sentence of a retired source: its state, and each document that
+/// replaced it as a link, or that nothing did (#2775). It stands where the
+/// summary of a live source stands, because that summary states the replaced
+/// ruling as a fact.
+///
+/// `place` gives the link and the shown path of a document, counted from the
+/// file. A state that is still live is left out: the supersession landed and
+/// `check --fix` has not yet moved the state, and the replacement says enough.
+fn retired(
+    pointer: &headwater_query::Pointer,
+    replacements: &[headwater_query::Pointer],
+    place: impl Fn(&str) -> (String, String),
+) -> String {
+    let state = pointer
+        .lifecycle
+        .state
+        .as_deref()
+        .filter(|_| pointer.lifecycle.standing != Some(Standing::Live));
+    let named: Vec<String> = replacements
+        .iter()
+        .map(|replacement| {
+            let (link, shown) = place(&replacement.path);
+            format!(
+                "[{}]({link}) (`{shown}`{}{})",
+                shelf_index::link_text(&label(replacement)),
+                out_of_force(replacement),
+                match replacement.unwarranted {
+                    true => ", which no person has accepted",
+                    false => "",
+                }
+            )
+        })
+        .collect();
+    match (state, named.is_empty()) {
+        (Some(state), true) => format!(" Its state is `{state}`, and nothing replaced it."),
+        (Some(state), false) => format!(
+            " Its state is `{state}`, and {} replaced it.",
+            named.join(" and ")
+        ),
+        (None, true) => " Nothing replaced it.".to_string(),
+        (None, false) => format!(" {} replaced it.", named.join(" and ")),
+    }
+}
+
+/// The sentence of a source that is not retired and not live, such as a
+/// draft. Empty for a live one.
+fn unlive(pointer: &headwater_query::Pointer) -> String {
+    match &pointer.lifecycle.state {
+        Some(state) if !pointer.lifecycle.live() => {
+            format!(" Its state is `{state}`, which is not a live state.")
+        }
+        _ => String::new(),
+    }
 }
 
 /// The bytes of the per-directory file that holds `entries`, in order.
@@ -777,11 +904,12 @@ fn directories<'a>(
         let Some(by_directory) = mapped.remove(&pointer.path) else {
             continue;
         };
+        let replacing = replacements(surface, pointer);
         for (directory, patterns) in by_directory {
             candidates.push(Candidate {
                 path: format!("{directory}/{DIRECTORY_FILE}"),
                 source: pointer.path.clone(),
-                bytes: directory_entry(&directory, pointer, &patterns),
+                bytes: directory_entry(&directory, pointer, &replacing, &patterns),
                 fate: Fate::Written,
                 section: None,
             });
@@ -1215,10 +1343,14 @@ fn paths(patterns: &[String]) -> String {
 ///
 /// A `section` stands between the pointer sentence and the last line, with one
 /// blank line on each side (HW-DR-0174). `None` writes the pointer alone.
+///
+/// A retired source gives a redirect in place of the pointer: its state, and a
+/// link to each of its `replacements`, with no summary (#2775).
 fn render(
     form: Form,
     placed: &Placed,
     pointer: &headwater_query::Pointer,
+    replacements: &[headwater_query::Pointer],
     patterns: &[String],
     section: Option<&str>,
 ) -> String {
@@ -1229,18 +1361,37 @@ fn render(
     });
     out.push_str(&headwater_mark::marker_member(Kind::AgentRules.name()));
     out.push_str("\n---\n\n");
-    let source = format!("{}{}", placed.prefix, pointer.path);
-    let link = shelf_index::relative(&shelf_index::parent_of(&placed.top), &source);
-    out.push_str(&format!(
-        "[{}]({link}) (`{source}`) governs these files.",
-        shelf_index::link_text(&label(pointer)),
-    ));
+    let place = |path: &str| {
+        let source = format!("{}{path}", placed.prefix);
+        let link = shelf_index::relative(&shelf_index::parent_of(&placed.top), &source);
+        (link, source)
+    };
+    let (link, source) = place(&pointer.path);
+    let opening = format!(
+        "[{}]({link}) (`{source}`)",
+        shelf_index::link_text(&label(pointer))
+    );
+    if pointer.lifecycle.retired() {
+        out.push_str(&format!("{opening} no longer governs these files."));
+        out.push_str(&retired(pointer, replacements, place));
+        out.push_str(match replacements {
+            _ if dead_end(replacements) => {
+                "\n\nNone of these documents is in force. Do not take a rule for these files from them.\n"
+            }
+            [] => "\n\nDo not take a rule for these files from that document.\n",
+            [_] => "\n\nRead the replacement before you edit these files.\n",
+            _ => "\n\nRead the replacements before you edit these files.\n",
+        });
+        return out;
+    }
+    out.push_str(&format!("{opening} governs these files."));
     if let Some(summary) = pointer.summary.as_deref() {
         out.push_str(&format!(" {summary}"));
     }
     if pointer.unwarranted {
         out.push_str(" No person has accepted that document.");
     }
+    out.push_str(&unlive(pointer));
     if let Some(section) = section {
         out.push_str("\n\n");
         out.push_str(section);
@@ -1551,11 +1702,13 @@ mod tests {
             summary: Some("One standard.".to_string()),
             unwarranted: true,
             outside: None,
+            lifecycle: Default::default(),
         };
         assert_eq!(
             super::directory_entry(
                 "src/api",
                 &pointer,
+                &[],
                 &["src/api/**".to_string(), "src/api/*.rs".to_string()]
             ),
             "- [Retries \\] and \\[ backoff](../../docs/standards/api-design.md) \

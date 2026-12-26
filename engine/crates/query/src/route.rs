@@ -1716,6 +1716,7 @@ mod tests {
                 summary: Some("what colors, and where the banner goes".to_string()),
                 unwarranted: false,
                 outside: None,
+                lifecycle: Default::default(),
             }],
             evidence: vec![Evidence::Ranked {
                 terms: vec!["rate".to_string()],
@@ -1744,6 +1745,7 @@ mod tests {
             summary: None,
             unwarranted: false,
             outside: None,
+            lifecycle: Default::default(),
         }
     }
 

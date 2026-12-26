@@ -7,9 +7,12 @@
 #                      lines as context. It writes no permission decision, so
 #                      it never blocks a read.
 #
-# It passes one path to `headwater route` and gets back the pointers. It is
-# silent when nothing governs the path, when the path is outside the
-# repository, when the payload names no path, and when there is no binary.
+# It passes one path to `headwater route` and gets back the pointers. For a
+# path that ends in `.md`, it also asks `headwater explain` about the document,
+# and it states the state and the replacement of one that is not live (#2775).
+# A code read costs no second run of the engine. It is silent when nothing
+# governs the path and the path is no such document, when the path is outside
+# the repository, when the payload names no path, and when there is no binary.
 #
 # It also records the base revision of the session in this work tree, where no
 # earlier moment recorded one (#2715). A session can enter a linked work tree
@@ -41,13 +44,31 @@ case $path in
     *) rel=$path ;;
 esac
 
-pointers=$(hw_governing_pointers "$rel") || exit 0
+advisory=
+case $rel in
+    *.md)
+        if engine=$(hw_engine) &&
+            explained=$("$engine" explain --json --paths-at-most 1 --root "$hw_root" "$rel" 2>/dev/null) &&
+            mark=$(hw_lifecycle_mark "$explained"); then
+            advisory="Headwater: \`$rel\`, which you are about to read, is not a live document.
 
-advisory="Headwater: a document in this corpus declares that it governs \`$rel\`, which you are about to read.
+  $rel $mark
+
+Do not take a rule from it as one in force. Where a replacement is named and is in force, read that document. This is context, and it blocks nothing."
+        fi
+        ;;
+esac
+if pointers=$(hw_governing_pointers "$rel"); then
+    [ -n "$advisory" ] && advisory="$advisory
+
+"
+    advisory="${advisory}Headwater: a document in this corpus declares that it governs \`$rel\`, which you are about to read.
 
 $pointers
 
 Read the ones that bear on your task before you change this file. This is context, and it blocks nothing."
+fi
+[ -n "$advisory" ] || exit 0
 quoted=$(hw_quote "$advisory") || exit 0
 printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":%s}}\n' "$quoted"
 exit 0
