@@ -87,7 +87,7 @@ Three facts shape the change:
 
 **This repository binds `ste_house`, so its overlay copies the 39 entries.** The meta-schema admits a reference only at the values of a facet, so no list is shared between two regimes. `engine/crates/cli/tests/shipped_terms.rs` fails when an entry of the package is absent from the copy or differs. The copy gave 32 findings in 23 documents, and all 32 are fixed. None is adoption debt.
 
-**`requires_engine` does not move here.** Engine 0.19.0 refuses the package, because it does not know `not_after`. The release commit raises the floor, and 5.14.0 gets no tag before then.
+**`requires_engine` does not move here.** Engine 0.19.0 installs the package and then refuses it at `headwater taxonomy resolve`, because it does not know `not_after`. The release commit raises the floor, and 5.14.0 gets no tag before then.
 
 **These terms are not the constructions of [HW-OBL-0138](../obligations/0138-the-rest-of-the-editorial-pass-with-cli-src-main-rs-at-the-head-of-the-distribution.md).** That record keeps the counts of machine-written habits out of `retired_terms`. The 39 terms come from the trial and the ruling on #2633, and from none of those counts.
 
