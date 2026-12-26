@@ -11,6 +11,7 @@
 //! omits its namespace, as a package does, and `answered_with_nothing_id`
 //! writes the empty string, as a consumer answering with nobody does.
 
+use headwater_resolve::namespace::awaited;
 use headwater_resolve::render::render;
 use headwater_resolve::{resolve, resolve_corpus, Resolution, ResolveError, Role, Source};
 use headwater_yaml::{Scalar, Span, Spanned, Style};
@@ -607,4 +608,42 @@ fn a_shelf_takes_the_declared_namespace() {
         Some("acme-{seq:04d}-{slug}.md")
     );
     assert_eq!(texts(&resolution.validate()), Vec::<String>::new());
+}
+
+/// What still waits for a corpus namespace after the merge (#2789): a scheme
+/// that states none, or a shelf member that writes a placeholder. The empty
+/// string is stated, and the resolve refuses it in its own words.
+#[test]
+fn a_merge_waits_for_a_corpus_namespace_by_an_open_scheme_or_a_shelf() {
+    const ANSWERED: &str = "add:\n  identifier_schemes.open_id.namespace: OWN\n";
+    for (label, text, waits) in [
+        ("one scheme open", "add: {}\n".to_string(), true),
+        ("every scheme answered", ANSWERED.to_string(), false),
+        // The resolve refuses an absent namespace whatever the pattern writes.
+        (
+            "an open scheme whose pattern writes no namespace",
+            format!(
+                "{ANSWERED}  identifier_schemes.literal_id: {{pattern: \"ZZ-{{seq:04d}}\", allocation: reconcile-first}}\n"
+            ),
+            true,
+        ),
+        (
+            "a shelf path",
+            format!("{ANSWERED}override:\n  shelves.decisions.path: \"docs/{{namespace_lower}}/**\"\n"),
+            true,
+        ),
+        (
+            "a shelf layout",
+            format!("{ANSWERED}override:\n  shelves.decisions.layout: \"{{namespace}}-{{sequence:02d}}-{{slug}}.md\"\n"),
+            true,
+        ),
+    ] {
+        let resolution = resolve_corpus(
+            &[base(), overlay("overlay.yml", &text).adopter()],
+            &["docs".to_string()],
+            None,
+        )
+        .unwrap_or_else(|errors| panic!("{label}: {:?}", texts(&errors)));
+        assert_eq!(awaited(&resolution.taxonomy), waits, "{label}");
+    }
 }

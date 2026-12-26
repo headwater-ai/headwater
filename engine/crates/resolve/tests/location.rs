@@ -270,3 +270,46 @@ fn a_delivered_entry_says_whether_its_package_is_installed() {
         "{refused}"
     );
 }
+
+/// The namespace step is left where a scheme of the installed package is open,
+/// and not where the overlay answers each one (#2789). The declared version is
+/// not the installed one, as after an upgrade.
+#[test]
+fn the_namespace_step_is_left_where_a_scheme_of_the_installed_package_is_open() {
+    let tree = Scratch::new("namespace-step");
+    let package = tree.0.join(package::PACKAGES).join("acme-fixture");
+    std::fs::create_dir_all(&package).expect("the package is made");
+    for (file, text) in [
+        (
+            "package.yml",
+            "package: acme/fixture\nversion: 1.0.0\ncontents:\n  taxonomy: taxonomy.yml\n",
+        ),
+        (
+            "taxonomy.yml",
+            include_str!("../fixtures/validate/a-scheme-that-names-nobody/base.yml"),
+        ),
+    ] {
+        std::fs::write(package.join(file), text).expect("the package writes");
+    }
+    std::fs::write(
+        tree.0.join(package::CONSUMER),
+        "taxonomy:\n  package: acme/fixture\n  version: 0.9.0\n  overlay: \
+         .headwater/overlay.yml\ncorpus:\n  root: docs\n",
+    )
+    .expect("the declaration writes");
+    for (overlay, asks) in [
+        ("add: {}\n", true),
+        ("add:\n  identifier_schemes.open_id.namespace: OWN\n", false),
+        ("namespace: ACME\n", false),
+        ("- add\n", false),
+    ] {
+        std::fs::write(tree.0.join(".headwater/overlay.yml"), overlay).expect("the overlay writes");
+        let mut expected = vec![Step::Version {
+            declared: "0.9.0".to_string(),
+            installed: "1.0.0".to_string(),
+        }];
+        expected.extend(asks.then_some(Step::Namespace { standard: false }));
+        expected.push(Step::Resolve);
+        assert_eq!(first_run::left(&tree.0), Some(expected), "{overlay}");
+    }
+}

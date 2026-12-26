@@ -3,8 +3,9 @@
 # A preview of https://headwater.tools/ for a pull request that asks for one.
 #
 # A maintainer adds the `site-preview` label to a pull request. This job then
-# builds the site from the head of the branch, exactly as `deploy-site.yml`
-# builds it, and uploads it as a preview version of the Worker with
+# builds the site from the head of the branch, as `deploy-site.yml` builds it
+# but from a shallow clone, so its sitemap carries no `<lastmod>`. It tells no
+# search engine anything. It uploads the site as a preview version of the Worker with
 # `tools/site/preview-site.sh`. An uploaded version takes no traffic, so the
 # live site does not move. Each later push to the branch uploads again under
 # the same alias, `pr-<number>`, and the one comment this job keeps on the
