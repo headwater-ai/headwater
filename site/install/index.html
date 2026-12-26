@@ -12,8 +12,8 @@
 
   gtag('config', 'G-4DJ9K52SWZ');
 </script>
-<title>Install — Headwater</title>
-<meta name="description" content="Every way to install the headwater binary: a release download for Linux and macOS, an APT repository for Debian and Ubuntu, cargo, and a build from source.">
+<title>Install Headwater on Linux, macOS or Windows</title>
+<meta name="description" content="Install Headwater, an open-source docs linter for Markdown, on Linux, macOS or Windows: a release download, an APT repository, cargo, or a build from source.">
 <link rel="canonical" href="https://headwater.tools/install/">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🜄</text></svg>">
 <style>
@@ -161,10 +161,11 @@
 
 <div class="wrap">
 
-  <h1>Install Headwater</h1>
+  <h1>Install Headwater on Linux, macOS or Windows</h1>
   <p class="uri">version 0.19.0</p>
 
-  <p>Headwater is one binary, <code>headwater</code>. You need no Rust toolchain to run it. On Linux or macOS, on x86_64 or ARM, one line installs it:</p>
+  <p>Headwater is an open-source docs linter: it checks the links and the front matter of the Markdown docs in a git repository. You run it by hand, from a pre-commit hook or in CI.</p>
+  <p>It is one binary, <code>headwater</code>. You need no Rust toolchain to run it. On Linux or macOS, on x86_64 or ARM, one line installs it:</p>
   <div class="install oneliner">
     <div><span class="dim">$</span> curl -fsSL https://headwater.tools/install.sh | sh</div>
     <button class="copy" type="button" aria-label="Copy the install command" title="Copy" hidden><svg class="icon-copy" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="icon-done" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button>
@@ -264,7 +265,7 @@
   <p>The binary lands at <code>engine/target/release/headwater</code>.</p>
 
   <h2>Next</h2>
-  <p>The binary carries no taxonomy. <a href="/tutorial/">The tutorial</a> fetches the taxonomy package in its third step, and takes you from an empty directory to a passing check. Every release, with its notes and archives, is on <a href="https://github.com/headwater-ai/headwater/releases">the releases page</a>.</p>
+  <p>At the top of a git repository, <code>headwater survey</code> needs no setup and writes nothing. It reports the broken links in your Markdown docs. The full check needs a <strong>taxonomy</strong>, the list of your document types and the fields each one must have, and the binary carries none. <a href="/tutorial/">The tutorial</a> fetches a published one in its third step, and takes you from an empty directory to a passing check. Every release, with its notes and archives, is on <a href="https://github.com/headwater-ai/headwater/releases">the releases page</a>.</p>
 
 </div>
 
