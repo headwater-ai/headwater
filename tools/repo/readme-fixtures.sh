@@ -5930,6 +5930,12 @@ apt_planted "  a line that the package does not have is refused" "$hw_how" "$scr
 sed 's/quotes-package/quoted/' "$hw_how" >"$scratch/site/quote/unmarked.html"
 apt_planted "  and a page with no such block is refused, not skipped" "$hw_how" "$scratch/site/quote/unmarked.html" \
     "the page quotes 0 lines of the package, and 3 is the least it can be" "$(package_quote "$scratch/site/quote/unmarked.html" "$hw_package")"
+awk '/^ *(<[^>]*>)*sections: \{require: \[Context/ {next} {print} /^ *(<[^>]*>)*governed_document:/ {print "    sections: {require: [Context, Decision, Consequences]}"}' "$hw_how" >"$scratch/site/quote/moved.html"
+apt_planted "  a line that stands under another key than its own is refused" "$hw_how" "$scratch/site/quote/moved.html" \
+    "the package has no \`sections: {require: [Context, Decision, Consequences]}\` under \`governed_document:\`" "$(package_quote "$scratch/site/quote/moved.html" "$hw_package")"
+awk '/^ *(<[^>]*>)*sections: \{require: \[Context/ {next} {print} /^# .headwater.packages/ {print "    sections: {require: [Context, Decision, Consequences]}"}' "$hw_how" >"$scratch/site/quote/orphan.html"
+apt_planted "  and so is one that stands ahead of every key" "$hw_how" "$scratch/site/quote/orphan.html" \
+    "the page prints \`sections: {require: [Context, Decision, Consequences]}\` under no key" "$(package_quote "$scratch/site/quote/orphan.html" "$hw_package")"
 
 echo
 echo "the APT block the page offers, against the job that runs it"
