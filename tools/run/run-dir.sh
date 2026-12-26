@@ -67,7 +67,7 @@
 #                                               compose the stage's dispatch in the issue's scratch directory, print its path
 #     sh tools/run/run-dir.sh accept <dir> <issue> branch=… note=… footprint=<a,b|none> [title=…] [attacks=…] [deadline=…]
 #                                               a BUILD report: the checkpoint, the claim and the hw-iterate dispatch, in one call
-#     sh tools/run/run-dir.sh hold <dir> <issue> branch=… note=… footprint=<a,b|none>
+#     sh tools/run/run-dir.sh hold <dir> <issue> branch=… note=… footprint=<a,b|none> [attacks=…]
 #                                               a BUILD report that no slot is free for: the checkpoint, no claim, and the commit of main it was written at
 #     sh tools/run/run-dir.sh pick <dir>             the held issue to accept into a free slot, as a PICK line, DRAIN or EMPTY
 #     sh tools/run/run-dir.sh po-rule <dir> <file>   record each RULING block of a file through owe
@@ -394,10 +394,12 @@ owner_form='OWNER( [(][^)]*[)])?( #[0-9]+)+:'
 #
 # Nothing is lost. Each file's first line names the previous run's file, which
 # stays whole in its own directory and names the one before it. The previous
-# run is the newest other directory by name, which is the newest by date under
-# the default id.
+# run is the newest other directory by name whose name opens with a date, as
+# the default id does. The root also holds directories that are no run, and
+# `session-821` sorts after every date: read as the previous run on
+# 2026-12-23, it left the new run with no OWNER line.
 seed() {
-    previous=$(ls -1 "$1" | grep -vx "$2" | sort | tail -1)
+    previous=$(ls -1 "$1" | grep -E '^[0-9]{8}-' | grep -vx "$2" | sort | tail -1)
     : > "$1/$2/lessons.md"
     : > "$1/$2/decisions.md"
     [ -n "$previous" ] || return 0
@@ -449,6 +451,18 @@ start_fast_forward() {
     return 1
 }
 
+# The id of the session that runs this verb: the harness names the job
+# directory after the first segment of the session id. A session that
+# `tools/run/supervise.sh` starts has no job directory, and the same segment
+# is then read from `CLAUDE_CODE_SESSION_ID`. Empty outside the harness.
+session_id() {
+    if [ -n "${CLAUDE_JOB_DIR:-}" ]; then
+        printf '%s' "${CLAUDE_JOB_DIR##*/}"
+    else
+        printf '%s' "${CLAUDE_CODE_SESSION_ID:-}" | sed 's/-.*//'
+    fi
+}
+
 start() {
     id=${1:-$(date -u +%Y%m%d-%H%M)}
     if ! start_fast_forward && [ "${HW_RUN_ALLOW_STALE:-}" != 1 ]; then
@@ -464,11 +478,9 @@ start() {
     cp "$root/.claude/run/doctrine.md" "$dir/doctrine.md"
     # The session that is this run's parent, so that the review-time hook
     # (`headwater hook review`) can end that session's turns without the commit
-    # gate. The harness names the job directory after the session id's first
-    # segment; outside the harness nothing is written and the hook runs as before.
-    if [ -n "${CLAUDE_JOB_DIR:-}" ]; then
-        printf '%s\n' "${CLAUDE_JOB_DIR##*/}" > "$dir/parent.session"
-    fi
+    # gate. Outside the harness nothing is written and the hook runs as before.
+    parent=$(session_id)
+    [ -z "$parent" ] || printf '%s\n' "$parent" > "$dir/parent.session"
     : > "$dir/log.jsonl"
     : > "$dir/findings.jsonl"
     seed "$runs" "$id"
@@ -1624,7 +1636,8 @@ main_moved() {
 # does not wait the length of an adjudication. `hold` is `accept` without the
 # claim and the dispatch: it writes the `adjudicated` checkpoint, so `next`
 # hands the issue out to nobody else, and it records the commit of `main` the
-# note was written at. In drain the checkpoint and the hold are still
+# note was written at. It keeps the attacks of the report beside that commit,
+# and `pick` prints them, because `accept` puts them in the dispatch. In drain the checkpoint and the hold are still
 # written, because the adjudication is paid for, and the next session's
 # `resume` prints the issue as `held`.
 hold() {
@@ -1632,7 +1645,7 @@ hold() {
     shift 2
     need_dir "$dir"
     need_issue "$issue" 'an issue'
-    branch='' note='' footprint=''
+    branch='' note='' footprint='' attacks=''
     seen=''
     for pair in "$@"; do
         pair_value "$pair"
@@ -1642,7 +1655,8 @@ hold() {
             branch) branch=$value ;;
             note) note=$value ;;
             footprint) footprint=$value ;;
-            *) refuse "\`$key\` is not a hold field. A field is one of: branch note footprint." ;;
+            attacks) attacks=$value ;;
+            *) refuse "\`$key\` is not a hold field. A field is one of: branch note footprint attacks." ;;
         esac
     done
     [ -n "$branch" ] && [ -n "$note" ] && [ -n "$footprint" ] ||
@@ -1653,7 +1667,10 @@ hold() {
     printf '%s\n' "$staged" | grep '^STALE: '
     at=$(git -C "${HW_RUN_CHECKOUT:-$root}" rev-parse --verify -q origin/main 2>/dev/null) || at=unknown
     mkdir -p "$dir/held"
-    printf 'main %s\n' "${at:-unknown}" > "$dir/held/$issue"
+    {
+        printf 'main %s\n' "${at:-unknown}"
+        [ -z "$attacks" ] || printf 'attacks %s\n' "$attacks"
+    } > "$dir/held/$issue"
     printf 'HELD: #%s ahead of its slot, at main %s\n' "$issue" "$(printf '%s' "${at:-unknown}" | cut -c1-8)"
     if printf '%s\n' "$staged" | grep -qx DRAIN; then
         echo DRAIN
@@ -1708,10 +1725,14 @@ pick() {
     echo "WAITS: every held issue touches a claimed artifact, and #$first is first in the queue."
 }
 
+# The fields `accept` takes, on one line. The attacks hold spaces and `;`, so
+# they are quoted for the shell the parent types them into, and they are last.
 pick_line() {
     h="$1/handover/$2"
-    printf 'PICK: %s branch=%s note=%s footprint=%s\n' "$2" \
-        "$(sed -n 's/^branch //p' "$h")" "$(sed -n 's/^note //p' "$h")" "$(sed -n 's/^footprint //p' "$h")"
+    attacks=$(sed -n 's/^attacks //p' "$1/held/$2")
+    [ -z "$attacks" ] || attacks=" attacks='$(printf '%s' "$attacks" | sed "s/'/'\\\\''/g")'"
+    printf 'PICK: %s branch=%s note=%s footprint=%s%s\n' "$2" \
+        "$(sed -n 's/^branch //p' "$h")" "$(sed -n 's/^note //p' "$h")" "$(sed -n 's/^footprint //p' "$h")" "$attacks"
 }
 
 # The rulings the owner owes, written as one file of blocks in the shape
@@ -1761,11 +1782,11 @@ po_rule() {
 session() {
     dir=$1
     [ -d "$dir" ] || { echo "run-dir: $dir is not a run directory." >&2; exit 1; }
-    if [ -z "${CLAUDE_JOB_DIR:-}" ]; then
-        echo "run-dir: no CLAUDE_JOB_DIR, so this is not a harness session and there is nothing to record." >&2
+    id=$(session_id)
+    if [ -z "$id" ]; then
+        echo "run-dir: no CLAUDE_JOB_DIR and no CLAUDE_CODE_SESSION_ID, so this is not a harness session and there is nothing to record." >&2
         exit 2
     fi
-    id=${CLAUDE_JOB_DIR##*/}
     if [ "$(tail -n 1 "$dir/parent.session" 2>/dev/null)" != "$id" ]; then
         printf '%s\n' "$id" >> "$dir/parent.session"
     fi
