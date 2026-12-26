@@ -94,13 +94,22 @@ const AFTER: [&str; 7] = [
     ":", "the", "previous", "earlier", "older", "old", "original",
 ];
 
-/// The phrases that say a file was replaced, in [`folded`] text. The word
-/// `replaced` alone says it too, unless [`ACTIVE`] has the word before it.
-const WAS_REPLACED: [&str; 10] = [
+/// The words that say a file was replaced. `replaced` says it unless
+/// [`ACTIVE`] has the word before it.
+const STATES: [&str; 5] = [
     "superseded",
     "superceded",
     "obsolete",
     "obsoleted",
+    "replaced",
+];
+
+/// What follows one of [`STATES`] in a joined name, as in `supersededBy` and
+/// `replacedOn`. A name such as `replacedName` says nothing.
+const JOINED: [&str; 6] = ["by", "with", "on", "at", "in", "date"];
+
+/// The phrases that say a file was replaced, in [`folded`] text.
+const WAS_REPLACED: [&str; 6] = [
     "replaced by",
     "replaced with",
     "replacement is",
@@ -423,17 +432,36 @@ pub fn folded(text: &str) -> String {
     out
 }
 
+/// Whether a word in lower case is one of [`STATES`], or a joined name that
+/// ends in one or that holds one with one of [`JOINED`] after it.
+fn is_state(word: &str) -> bool {
+    word.contains("succeededby")
+        || STATES.iter().any(|state| {
+            word.ends_with(state)
+                || JOINED
+                    .iter()
+                    .any(|next| word.contains(&format!("{state}{next}")))
+        })
+}
+
 /// Whether the file says in any words that it was replaced. A field left blank
 /// says nothing, and front matter that does not load is read as text.
 pub fn was_replaced(source: &str) -> bool {
     let says = |text: &str| {
+        // A subject counts only in the same run of words, so a mark, a line
+        // end or a cell bar before `replaced` makes the word a statement.
+        let lower = text.to_lowercase();
+        let alone = lower
+            .split(|c: char| !c.is_alphanumeric() && c != ' ')
+            .any(|run| {
+                let mut before = "";
+                run.split_whitespace().any(|word| {
+                    let active = word == "replaced" && ACTIVE.contains(&before);
+                    before = word;
+                    !active && is_state(word)
+                })
+            });
         let text = folded(text);
-        let mut before = "";
-        let alone = text.split(' ').any(|word| {
-            let said = word == "replaced" && !ACTIVE.contains(&before);
-            before = word;
-            said
-        });
         alone
             || WAS_REPLACED
                 .iter()
@@ -445,7 +473,7 @@ pub fn was_replaced(source: &str) -> bool {
                 Value::Map(inner) => filled(inner, says),
                 value => texts(value)
                     .iter()
-                    .any(|text| says(&format!("{} {text}", entry.key.value))),
+                    .any(|text| says(&format!("{}: {text}", entry.key.value))),
             };
             match &entry.value.value {
                 Value::Seq(items) => items.iter().any(|item| values(&item.value)),
@@ -558,6 +586,29 @@ mod tests {
             assert!(!was_replaced(&active), "{subject}");
         }
         assert!(was_replaced("# A\n\nADR 2 replaced x.\n"));
+        for state in [
+            "Superseded",
+            "Superceded",
+            "Obsolete",
+            "Obsoleted",
+            "Replaced",
+        ] {
+            assert!(is_state(&format!("is{state}").to_lowercase()), "{state}");
+            for next in ["By", "With", "On", "At", "In", "Date", "ByAdr"] {
+                let name = format!("{state}{next}");
+                assert!(is_state(&name.to_lowercase()), "{name}");
+            }
+        }
+        assert!(is_state("succeededby"));
+        for name in [
+            "replacedname",
+            "succeeded",
+            "supersedes",
+            "obsoletes",
+            "replaces",
+        ] {
+            assert!(!is_state(name), "{name}");
+        }
     }
 
     #[test]
