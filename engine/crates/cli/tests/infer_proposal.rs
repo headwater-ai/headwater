@@ -1101,6 +1101,7 @@ fn infer_headers_leaves_out_each_value_a_page_does_not_state() {
         ("0142-s.md", page("Accepted\n\nReplacement: [2. New](0002-new.md)", "2024-01-02"), &["status: the text near the status names another state or a replacement: `Replacement: 2. New`"], &["# proposed, from the status"]),
         ("0143-s.md", page("Accepted\n\nSupersedes [1. Old](0001-old.md)", "2024-01-02"), &["status: current #"], &[]),
         ("0144-s.md", page("Superseded by [2. New](0002-new.md)\n\nObsoleted by ADR 3, the replacement", "2024-01-02"), &["status: superseded #"], &[]),
+        ("0145-s.md", page("Superseded by ADR 5\n\nIt is deprecated.", "2024-01-02"), &["status: the text near the status names another state or a replacement: `It is deprecated.`"], &["# proposed, from the status"]),
         // The date.
         ("0050-d.md", page("Accepted", "2 January 2024"), &["status_since: the `Date:` line is not one `YYYY-MM-DD` date"], &["# proposed, from the date"]),
         ("0051-d.md", page("Accepted", "2024-02-31"), &["status_since: the `Date:` line is not one"], &["# proposed, from the date"]),
