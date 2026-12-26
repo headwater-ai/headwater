@@ -1308,6 +1308,10 @@ stale_misses() {
         return
     fi
     case $bullet in *'fill no slot'*) ;; *) printf ' the sentence does not say to fill no slot' ;; esac
+    # The owner ruled on 2026-12-25, for every run, that the parent moves the
+    # checkout itself and asks nobody, and named the paths that make it wait (#1997).
+    case $bullet in *'run `sh tools/run/fast-forward-main.sh'*'asks nobody'* | *'asks nobody'*'run `sh tools/run/fast-forward-main.sh'*) ;; *) printf ' the sentence does not have the parent move the checkout itself' ;; esac
+    case $bullet in *'`.claude/`, `.githooks/` or `tools/run/`'*'waits for the end of the session'*) ;; *) printf ' the sentence does not name the paths that make the move wait' ;; esac
     case $bullet in *'printed command to the owner'*) ;; *) printf ' the sentence does not put the printed command to the owner' ;; esac
     case $bullet in *'in flight'*) ;; *) printf ' the sentence does not go on with what is in flight' ;; esac
 }
@@ -1317,7 +1321,7 @@ if [ -z "$why" ]; then
 else
     fail 'the run policy says what the parent does with a STALE: line' "$why"
 fi
-stale_good='  - **On a `STALE:` line** from `next`, fill no slot, put the printed command to the owner, and go on with what is in flight.'
+stale_good='  - **On a `STALE:` line** from `next`, fill no slot, put the printed command to the owner, and go on with what is in flight. The parent moves it and asks nobody: run `sh tools/run/fast-forward-main.sh <your tree>`. When a path is under `.claude/`, `.githooks/` or `tools/run/`, the move waits for the end of the session.'
 stale_arm() {
     printf '%s\n' "$1" > "$scratch/stale.md"
     stale_misses "$scratch/stale.md"
@@ -1337,6 +1341,14 @@ esac
 case $(stale_arm "$(printf '%s' "$stale_good" | sed 's/, and go on with what is in flight//')") in
     *'in flight'*) pass 'and a STALE: sentence that stops what is in flight is reported' ;;
     *) fail 'a STALE: sentence that stops what is in flight is reported' 'the check passed it' ;;
+esac
+case $(stale_arm "$(printf '%s' "$stale_good" | sed 's/ and asks nobody//')") in
+    *'move the checkout itself'*) pass 'and a STALE: sentence that has the parent ask first is reported' ;;
+    *) fail 'a STALE: sentence that has the parent ask first is reported' 'the check passed it' ;;
+esac
+case $(stale_arm "$(printf '%s' "$stale_good" | sed 's/`.claude\/`, //')") in
+    *'make the move wait'*) pass 'and a STALE: sentence that drops a path of the limit is reported' ;;
+    *) fail 'a STALE: sentence that drops a path of the limit is reported' 'the check passed it' ;;
 esac
 case $(stale_arm "$stale_good") in
     '') pass 'and a STALE: sentence that holds every part passes' ;;
@@ -1670,6 +1682,35 @@ case $lost in
     'agents/hw-iterate.md: `verified-fail` dispatches a verify, not a builder,'*) pass 'and a loop agent that rebuilds an answered veto is reported' ;;
     *) fail 'a loop agent that rebuilds an answered veto is reported' "reported: \`$lost\`" ;;
 esac
+
+# The lines of run 20261223-0201 that are a sentence of prose, one row each.
+# Case 15 holds the `STALE:` bullet of the same run, and the suites of the run
+# tools hold the lines that are code.
+lesson_rows='agents/hw-queue.md@F@one labeled `prioritise` sorts above the rest, because the owner put throughput work ahead of feature work
+agents/hw-adjudicate.md@F@also names the line ratchet, `MAIN_RS_LINES` in `engine/crates/cli/tests/verbs.rs`
+agents/hw-adjudicate.md@F@only after you read `tools_suites` in `tools/ci/merge-gate-fixtures.sh`
+agents/hw-adjudicate.md@F@its row in `the_scope_of_every_rule_comes_from_the_trait_that_binds_it`
+agents/hw-adjudicate.md@F@A new decision record that declares `governs` edges also writes
+agents/headwater-product-owner.md@F@run `sh tools/repo/obligation-register-fixtures.sh` before you open the pull request
+agents/hw-iterate.md@F@A verify after a `FAIL` keeps every attack of the round before and adds the finding
+agents/hw-iterate.md@F@The parent then sends it to you by `SendMessage`, and you treat it as that child'"'"'s return
+agents/hw-verify.md@F@never a unit table under `src/`, because `tools/run/cases-only.sh` refuses that path
+agents/hw-verify.md@F@Four suites are CI steps that run after the merge alone
+agents/hw-build.md@F@take a local branch of another name, start it from `origin/<branch>` where that branch has commits
+agents/hw-build.md@F@Commit your tests before you mutate
+agents/hw-build.md@F@A script of mutants that a time limit stops skips its last restore
+agents/hw-build.md@F@Give that call a `timeout` of 3600000
+skills/hw-run-policy/SKILL.md@F@Send it on to the id of that `hw-iterate` by `SendMessage`, verbatim
+skills/hw-run-policy/SKILL.md@F@run `git fetch origin` as `timeout 120 git fetch origin`
+skills/hw-run-policy/SKILL.md@F@A test of what the engine does outside a repository runs in a `mktemp -d` under `/tmp`
+skills/hw-run-policy/SKILL.md@F@footprint=<a,b> attacks=<headings>`, which keeps the attacks'
+printf '\n# the applied lessons of run 20261223-0201 keep their operative words\n'
+lost=$(lesson_lost "$root/.claude")
+if [ -z "$lost" ]; then
+    pass "each of the $(printf '%s\n' "$lesson_rows" | wc -l | tr -d ' ') applied lessons is stated"
+else
+    fail 'each applied lesson of run 20261223-0201 is stated' "lost: $lost"
+fi
 
 printf '\n%s passed, %s failed\n' "$passed" "$failed"
 [ "$failed" -eq 0 ]
