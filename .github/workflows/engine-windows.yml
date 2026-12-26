@@ -158,22 +158,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           cp crates/fetch/src/lib.rs keep.rs
-          for m in droplock artifact pauses; do
+          for m in noreturn artonly early droplock; do
             cp keep.rs crates/fetch/src/lib.rs
-            M=$m python - <<'P'
-          import os
-          p='crates/fetch/src/lib.rs'
-          s=open(p,encoding='utf-8',newline='').read()
-          a,b={
-          'droplock':('    if removed(dir) {\n        return;\n    }\n    drop(lock);\n','    drop(lock);\n    if removed(dir) {\n        return;\n    }\n'),
-          'sweeplock':('            if std::fs::remove_dir_all(&dir).is_err() {\n                drop(lock);\n                let _ = std::fs::remove_dir_all(&dir);\n            }\n','            drop(lock);\n            let _ = std::fs::remove_dir_all(&dir);\n'),
-          'artifact':('    let _ = std::fs::remove_dir_all(&artifact);\n    if !artifact.exists() {\n        let _ = std::fs::remove_dir_all(dir);\n    }','    let _ = artifact;\n    let _ = std::fs::remove_dir_all(dir);'),
-          'pauses':('REMOVE_PAUSES: u32 = 20','REMOVE_PAUSES: u32 = 0'),
-          }[os.environ['M']]
-          assert s.count(a)==1
-          open(p,'w',encoding='utf-8',newline='').write(s.replace(a,b))
-          P
-            cargo test --locked -p headwater-fetch --no-fail-fast > out.txt 2>&1 && echo "MUTANT $m survived" || echo "MUTANT $m killed"
-            grep -E "[.][.][.] FAILED|left:|^error" out.txt || true
+            python hand.py $m
+            cargo test --locked -p headwater-fetch --test loopback --no-fail-fast > out.txt 2>&1 && echo "MUTANT $m survived" || echo "MUTANT $m killed"
+            grep -E "[.][.][.] FAILED|^error" out.txt || true
           done
         working-directory: engine
