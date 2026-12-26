@@ -40,7 +40,7 @@ The question is structural rather than editorial. [AI integration stop rule 3](.
 
 **A path is corpus content when a file arriving there with no front matter is a defect, and no code directory answers that test.** The corpus root of this repository stays `docs`. Four reasons follow, and the first two are measurements rather than arguments.
 
-**First, widening the root to `engine/` admits 185 files that exist in order to be wrong.** The two trees do not compare.
+**First, widening the root to `engine/` admits 185 files that exist to be wrong.** The two trees do not compare.
 
 Both rows count the tree this record ships on, which holds this record and the two obligation records it files. The `docs/` row is the census figure of the same run.
 

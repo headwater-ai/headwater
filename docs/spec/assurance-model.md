@@ -355,7 +355,7 @@ Every check discussed so far reports what it found. None of them reports what it
 
 The failure mode is general, not specific to any check engine. Some documents have front matter that fails to parse, a kind that cannot be resolved, or a location outside every declared shelf pattern. Such a document is not *checked and passed* — it is **never checked**. A run that reports no findings for it is indistinguishable from a run that cleared it. The most broken document in the corpus is the one most likely to escape, because breakage often prevents classification in the first place.
 
-This is not hypothetical, for standards-based validation in particular. SHACL defines conformance as "no validation results were produced", and it has no notion of completeness at all. A node that no target selects simply conforms ([evaluation](../evaluations/shacl-worked-example.md#problem-two-silent-passes)).
+This is not hypothetical, for standards-based validation in particular. SHACL defines conformance as "no validation results were produced", and it has no notion of completeness at all. A node that no target selects conforms ([evaluation](../evaluations/shacl-worked-example.md#problem-two-silent-passes)).
 
 So the engine establishes coverage as a **separate guarantee that comes first**:
 
@@ -368,7 +368,7 @@ So the engine establishes coverage as a **separate guarantee that comes first**:
 Three consequences deserve a plain statement:
 
 - **A document that matched no check is a finding**, not a silent success. Usually it means that a shelf pattern is wrong or that a file is misplaced, and both are worth attention.
-- **Coverage is reported on clean runs too.** "No findings across 412 of 412 documents" and "no findings across 380 of 412" are very different results. A report that cannot distinguish them is not trustworthy.
+- **Coverage is reported on clean runs too.** "No findings across 412 of 412 documents" and "no findings across 380 of 412" are different results. A report that cannot distinguish them is not trustworthy.
 - **Parse failures are findings, never omissions.** A file that the engine cannot read is reported as such and counted. It does not drop out of the denominator.
 - **A run reports its coverage in every vocabulary it writes, and the skip count is a count of instances.** OB-COV-3 is about the run and not about one renderer. A machine reader that gets the instance total and no skip beside it reads a run that decided nothing as a run that decided everything. The number of skips is over the instances, because that is the total the report prints next to it. A count over the documents that each skip was routed to compares with nothing. It holds an edge-scoped skip twice, and it misses a corpus-scoped one.
 - **Declared debt is counted, and the count is reported on every run.** A corpus under a migration state carries `migration-pending` findings, and a corpus in the first-contact state carries the whole [adoption payload](distribution-and-federation.md#first-contact-adoption-is-a-migration-from-no-taxonomy). Those documents are checked, so coverage holds. What the report adds is the number of open pairs. A payload that never shrinks is then visible from the second run rather than at its expiry.

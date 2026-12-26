@@ -446,7 +446,7 @@ Two of those numbers correct the hand count that this paragraph carried before t
 
 ## A human maintains this list by hand
 
-The [first-run walkthrough](../evaluations/default-taxonomy-first-run.md#five-first-runs) found the defect that this file demonstrated. Each item above is really a document with a state, a date, edges to other items, and citations to its evidence. One file could not carry that, so a human kept the four lists aligned by hand. [Principle 2](vision-and-scope.md#design-principles) calls that a defect, and this file inherited the register index's position as the most-edited artifact in the repository.
+The [first-run walkthrough](../evaluations/default-taxonomy-first-run.md#five-first-runs) found the defect that this file demonstrated. Each item above is a document with a state, a date, edges to other items, and citations to its evidence. One file could not carry that, so a human kept the four lists aligned by hand. [Principle 2](vision-and-scope.md#design-principles) calls that a defect, and this file inherited the register index's position as the most-edited artifact in the repository.
 
 The remedy was ordinary corpus work rather than a design change, and the corpus work has run. Each list above is a set of things the graph holds. This page states no total over them. A total kept by hand goes stale, and it contradicts nothing on the page that carries it. What no projection kind writes is the file that this one is, and the rest of this section states why.
 

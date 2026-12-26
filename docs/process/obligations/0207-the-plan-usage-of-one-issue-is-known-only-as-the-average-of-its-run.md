@@ -35,7 +35,7 @@ The corpus owes a measure of plan usage for each closed issue, in points of each
 4. Share the usage of the parent session among the issues that its run closed.
 5. Calibrate the priced usage against the samples in `usage.jsonl`. Match each rise of a window against the priced usage of all sessions in the same interval.
 
-Three limits apply to the result. The windows also count usage outside this repository, so the calibration holds only when this repository is most of the usage. Some models have a separate limit, so a mix of models does not reduce to one figure. A veto makes the cost of an issue very uneven, so the report gives a median and an 80th percentile and not a mean.
+Three limits apply to the result. The windows also count usage outside this repository, so the calibration holds only when this repository is most of the usage. Some models have a separate limit, so a mix of models does not reduce to one figure. A veto makes the cost of an issue uneven, so the report gives a median and an 80th percentile and not a mean.
 
 ## Discharge
 

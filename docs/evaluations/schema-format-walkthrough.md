@@ -38,7 +38,7 @@ Before the walkthrough could start, the question had to be split. "Schema format
 2. **What concrete syntax do authors type?**
 3. **What can a partially-written taxonomy be checked against, and when?**
 
-[Q13](../spec/open-questions.md#13--linkml-and-shacl-as-substrate) already answered the first: Headwater owns the language, and standard formats are emitted from it. Q2 is really the second and the third.
+[Q13](../spec/open-questions.md#13--linkml-and-shacl-as-substrate) already answered the first: Headwater owns the language, and standard formats are emitted from it. Q2 is the second and the third.
 
 The separation matters because the leaning as written — "YAML plus JSON Schema for the authored surface" — reads as an answer to the first question. It is not one. [The taxonomy model](../spec/taxonomy-model.md) already contains a Headwater sublanguage that no YAML feature and no JSON Schema keyword can express:
 
@@ -100,7 +100,7 @@ Six sites. One is the concept. Five are ceremony, and four of the five are somew
 
 This is the failure that [the taxonomy model](../spec/taxonomy-model.md) forbids two sections earlier, for the homogeneous-shelf discriminator: "a second truth that will eventually disagree with the first". The rule is right and it was not applied to itself.
 
-Endpoints should be authoritative. Family, nuclearity, reciprocity, cardinality, and `created_by` all live on the relation, and the endpoint lists are what the generated Graph checks read. `may:` on a kind should be derived. The obvious objection is that a reader asking "what is a decision?" wants the relation list on the kind. That is a presentation need, and `headwater explain` already promises to print which relations are permitted. To keep a declaration in order to serve a reading need is exactly how a second truth gets in.
+Endpoints should be authoritative. Family, nuclearity, reciprocity, cardinality, and `created_by` all live on the relation, and the endpoint lists are what the generated Graph checks read. `may:` on a kind should be derived. The obvious objection is that a reader asking "what is a decision?" wants the relation list on the kind. That is a presentation need, and `headwater explain` already promises to print which relations are permitted. To keep a declaration to serve a reading need is exactly how a second truth gets in.
 
 **`abstract` exists in the meta-schema with no semantics anywhere.** [The taxonomy model](../spec/taxonomy-model.md)'s coverage rule reads: "Every kind is reachable from at least one shelf, or it is explicitly marked abstract." Nothing else in the specification says what an abstract kind is, what declares one, or what it is for.
 

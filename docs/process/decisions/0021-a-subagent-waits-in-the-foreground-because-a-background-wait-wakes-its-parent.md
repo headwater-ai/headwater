@@ -36,7 +36,7 @@ Session `b5554ef1` was the parent of run `20260927-0443`. It ran for 18 hours an
 
 ## Decision
 
-A stage runs `sh tools/run/wait-for.sh '<condition>'` in the foreground, with a Bash `timeout` of `300000`. The script already ends inside four minutes, so the call never reaches the ten-minute foreground cap. On `RE-ISSUE`, the stage runs the identical call again in the foreground. The stage keeps its turn for all of the wait, and the parent hears from it one time, when it reports.
+A stage runs `sh tools/run/wait-for.sh '<condition>'` in the foreground, with a Bash `timeout` of `300000`. The script already ends inside four minutes, so the call never reaches the ten-minute foreground cap. On `RE-ISSUE`, the stage runs the identical call again in the foreground. The stage keeps its turn for all the wait, and the parent hears from it one time, when it reports.
 
 A stage never starts a wait with `run_in_background: true`. A long job that is not a wait, such as a build or a test suite, still goes in the background. The stage then waits for the exit marker of that job with `wait-for.sh` in the foreground.
 
