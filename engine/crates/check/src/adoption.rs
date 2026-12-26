@@ -19,7 +19,9 @@
 //! matched on rule **and** path, and a path that carries a `*` is refused. A
 //! glob is a blanket with a pair's syntax, and the whole of what this mechanism
 //! buys is that yesterday's regression stays loud while declared debt stays
-//! patient.
+//! patient. The path of a pair changes only by `headwater infer --move`, which
+//! a person runs after a document moves, and the ledger names the pairs that
+//! look moved (#2458).
 //!
 //! **A pair is a cell, not a finding, and that is the one thing it buys an
 //! adopter for free.** A pair holds every finding of its rule on its document,
@@ -96,6 +98,7 @@
 
 use crate::context::Date;
 use crate::finding::{Finding, Severity};
+use crate::paint::visible;
 use crate::scope::Scope;
 use headwater_yaml::{Mapping, Value};
 
@@ -194,6 +197,23 @@ pub struct Ledger {
     pub unread: Vec<Unread>,
     /// The findings the payload held, in report order.
     pub pending: Vec<Finding>,
+    /// The closed pairs whose document is gone while their rule fails at a
+    /// path no task holds, which is what a move looks like (#2458).
+    pub moved: Vec<Moved>,
+}
+
+/// A closed pair of an open task at a path where nothing stands, and the paths
+/// where its rule fails that no task holds.
+///
+/// It is not a finding. It changes no exit status and no count, and it is read
+/// by nothing but the person who runs `headwater infer --move` (#2458).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Moved {
+    pub task: String,
+    pub from: String,
+    pub rule: String,
+    /// Sorted, and never empty.
+    pub to: Vec<String>,
 }
 
 /// Read the `adoption` block of a lock.
@@ -433,8 +453,71 @@ pub fn apply(findings: Vec<Finding>, declared: Declared, now: Date) -> (Vec<Find
             refused,
             unread,
             pending,
+            moved: Vec::new(),
         },
     )
+}
+
+/// Name each closed pair of an open task whose document is gone while its rule
+/// fails a strict run at a path that no task holds.
+///
+/// `kept` is the findings of the run, which no task held. `fails` answers
+/// whether one of them fails a strict run: a warning of the same rule on
+/// another document is not where debt moved to, because a pair only ever
+/// needs to hold what fails. `stands` answers whether the census holds a file
+/// at a path. A closed pair whose file still stands is debt worked off, and it
+/// gets no line. The match is a guess that a person confirms: nothing here
+/// moves a pair, and only `headwater infer --move` does (#2458).
+pub fn moves(
+    ledger: &Ledger,
+    kept: &[Finding],
+    fails: impl Fn(&Finding) -> bool,
+    stands: impl Fn(&str) -> bool,
+) -> Vec<Moved> {
+    let mut moved = Vec::new();
+    // An expired task has no closed pairs, because `apply` decides closure
+    // for open tasks alone, so it names no move.
+    for task in &ledger.tasks {
+        for pair in task.closed.iter().filter(|pair| !stands(&pair.path)) {
+            let mut to: Vec<String> = kept
+                .iter()
+                .filter(|finding| finding.rule == pair.rule && finding.path != pair.path)
+                .filter(|finding| fails(finding))
+                .map(|finding| finding.path.clone())
+                .collect();
+            to.sort_unstable();
+            to.dedup();
+            if !to.is_empty() {
+                moved.push(Moved {
+                    task: task.id.clone(),
+                    from: pair.path.clone(),
+                    rule: pair.rule.clone(),
+                    to,
+                });
+            }
+        }
+    }
+    moved
+}
+
+impl Moved {
+    /// The one line the ledger and `headwater infer` print for this pair.
+    pub fn line(&self) -> String {
+        let from = visible(&self.from);
+        let rule = visible(&self.rule);
+        match self.to.as_slice() {
+            [to] => {
+                let to = visible(to);
+                format!(
+                    "the pair at {from} closed because nothing stands there, and {rule} fails at {to}, which no task holds. If {from} moved to {to}, run headwater infer --move {from} {to}"
+                )
+            }
+            many => format!(
+                "the pair at {from} closed because nothing stands there, and {rule} fails at {} paths that no task holds. If {from} moved, run headwater infer --move {from} <new path>",
+                many.len()
+            ),
+        }
+    }
 }
 
 /// Findings against the owner of a task past its expiry.
@@ -652,6 +735,11 @@ impl Ledger {
     "
                 )
             );
+        }
+        // After the task lines, one logical line for each pair that looks
+        // moved, unfilled for the reason above (#2458).
+        for moved in &self.moved {
+            let _ = writeln!(out, "  {}", moved.line());
         }
         for refused in &self.refused {
             let _ = writeln!(
@@ -1480,5 +1568,106 @@ tasks:
             }
         }
         result
+    }
+
+    /// #2458: the ledger names a closed pair whose document is gone, beside
+    /// the one path where its rule now fails, and the command that moves it.
+    #[test]
+    fn a_closed_pair_at_a_path_that_is_gone_names_the_move() {
+        let declared = read(
+            &one_task("      - {path: docs/setup.md, rule: facet.required.missing}"),
+            &RULES,
+        );
+        let moved_to = finding("docs/setup-engine.md", "facet.required.missing");
+        let (kept, ledger) = apply(vec![moved_to], declared, day("2026-08-13"));
+        let gone = moves(&ledger, &kept, |_| true, |path| path != "docs/setup.md");
+        assert_eq!(gone.len(), 1, "one closed pair at a path that is gone");
+        assert_eq!(
+            gone[0].line(),
+            "the pair at docs/setup.md closed because nothing stands there, and facet.required.missing fails at docs/setup-engine.md, which no task holds. If docs/setup.md moved to docs/setup-engine.md, run headwater infer --move docs/setup.md docs/setup-engine.md"
+        );
+        let mut ledger = ledger;
+        ledger.moved = gone;
+        assert!(
+            ledger
+                .render(crate::paint::ColorMode::Plain)
+                .contains("\n  the pair at docs/setup.md closed because nothing stands there"),
+            "the ledger renders the line after the task lines"
+        );
+    }
+
+    /// A closed pair whose file still stands is debt worked off, and it gets
+    /// no line, however many paths fail its rule.
+    #[test]
+    fn a_closed_pair_whose_file_stands_names_no_move() {
+        let declared = read(
+            &one_task("      - {path: docs/setup.md, rule: facet.required.missing}"),
+            &RULES,
+        );
+        let elsewhere = finding("docs/other.md", "facet.required.missing");
+        let (kept, ledger) = apply(vec![elsewhere], declared, day("2026-08-13"));
+        assert_eq!(ledger.tasks[0].closed.len(), 1, "the pair closed");
+        assert!(moves(&ledger, &kept, |_| true, |_| true).is_empty());
+    }
+
+    /// Only a finding that fails a strict run is where debt moved to. A finding
+    /// of another rule, or one that fails nothing, is not.
+    #[test]
+    fn a_move_names_only_a_failing_finding_of_the_same_rule() {
+        let declared = read(
+            &one_task("      - {path: docs/setup.md, rule: facet.required.missing}"),
+            &RULES,
+        );
+        let findings = vec![
+            finding("docs/a.md", "voice.forbidden_construction"),
+            finding("docs/b.md", "facet.required.missing"),
+        ];
+        let (kept, ledger) = apply(findings, declared, day("2026-08-13"));
+        let gone = |_: &str| false;
+        assert!(
+            moves(&ledger, &kept, |_| false, gone).is_empty(),
+            "a finding that fails nothing names no move"
+        );
+        // Both fail a strict run here, so only the rule can tell them apart.
+        let named = moves(&ledger, &kept, |_| true, gone);
+        assert_eq!(named.len(), 1);
+        assert_eq!(
+            named[0].to,
+            vec!["docs/b.md".to_string()],
+            "the other rule is not a candidate"
+        );
+    }
+
+    /// Two candidates give the count form, which names no path as the move.
+    #[test]
+    fn two_candidate_paths_give_the_count_form() {
+        let declared = read(
+            &one_task("      - {path: docs/setup.md, rule: facet.required.missing}"),
+            &RULES,
+        );
+        let findings = vec![
+            finding("docs/b.md", "facet.required.missing"),
+            finding("docs/c.md", "facet.required.missing"),
+            finding("docs/c.md", "facet.required.missing"),
+        ];
+        let (kept, ledger) = apply(findings, declared, day("2026-08-13"));
+        let named = moves(&ledger, &kept, |_| true, |_| false);
+        assert_eq!(
+            named[0].line(),
+            "the pair at docs/setup.md closed because nothing stands there, and facet.required.missing fails at 2 paths that no task holds. If docs/setup.md moved, run headwater infer --move docs/setup.md <new path>"
+        );
+    }
+
+    /// A task past its end date holds nothing and names no move: its pairs
+    /// are reported as findings already.
+    #[test]
+    fn an_expired_task_names_no_move() {
+        let declared = read(
+            &one_task("      - {path: docs/setup.md, rule: facet.required.missing}"),
+            &RULES,
+        );
+        let findings = vec![finding("docs/b.md", "facet.required.missing")];
+        let (kept, ledger) = apply(findings, declared, day("2027-06-01"));
+        assert!(moves(&ledger, &kept, |_| true, |_| false).is_empty());
     }
 }

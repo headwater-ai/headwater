@@ -53,10 +53,22 @@
 //!
 //! A Markdown heading has no anchor in the source. The anchor is what a
 //! renderer derives from the heading text, so a check that resolves a fragment
-//! has to derive it the same way, and two renderers do not agree. The rule
-//! below is the one GitHub applies, because that is where this corpus is read,
-//! and it is stated in one function so that an adopter reading a wrong verdict
-//! finds one place to look.
+//! has to derive it the same way, and two renderers do not agree. With no site
+//! declared, the rule below is the one GitHub applies, because that is where
+//! this corpus is read, and it is stated in one function so that an adopter
+//! reading a wrong verdict finds one place to look.
+//!
+//! A site that `corpus.sites` declares can name its renderer's rule with
+//! `anchors:` (HW-DR-0179). The site that holds the *target* document decides
+//! its anchors, because the anchor is an `id` on the target's page.
+//! [`headwater_doc::address::anchors_under`] states the three rules in one
+//! function, and [`Anchors::of`] picks one by the target's path.
+//!
+//! A heading that ends in an explicit id, in a form that Docusaurus documents,
+//! answers to that id as well (HW-DR-0167). Docusaurus serves the id and GitHub
+//! serves the default anchor, and the engine does not know which one publishes
+//! the tree, so both resolve. [`headwater_doc::Block::explicit_id`] reads the
+//! marker, and it is the one reader of it.
 //!
 //! One place in this engine, and a second across a language boundary. The site
 //! derives its own anchors with `pymdownx.slugs.slugify(case='lower')`, which
@@ -90,15 +102,18 @@
 //! nothing to compare a fragment against and says nothing.
 //!
 //! `Binding::Corpus` on a file the census walked but parsed no document out of
-//! — an untyped or an excluded file — is the one case inside this rule's
-//! bindings that it passes over. No anchor list exists for such a path, so a
-//! finding there would be a guess. See [`Anchors::of`].
+//! — an untyped or an excluded file — is a case inside this rule's bindings
+//! that it passes over, and a document that is not Markdown is the other. No
+//! anchor list exists for such a path, so a finding there would be a guess. See
+//! [`Anchors::of`].
 
 use crate::finding::{Finding, Severity};
 use crate::instance::Outcome;
 use crate::scope::{CorpusCheck, CorpusView};
+use headwater_doc::address::anchors_under;
+#[cfg(test)]
+use headwater_doc::address::{anchors, slug};
 use headwater_graph::links::{Binding, Link};
-use std::collections::{HashMap, HashSet};
 
 pub const RULE: &str = "link.fragment.unresolved";
 
@@ -119,7 +134,29 @@ pub struct Fragments;
 
 impl CorpusCheck for Fragments {
     const RULE: &'static str = self::RULE;
-    /// The fourth edition, and this one stopped case folding the citation, so
+    /// The eighth edition reads the links of a classified document only
+    /// (#1983, HW-DR-0177). It no longer reports a dead fragment in an untyped
+    /// file with front matter, so an edition-7 verdict in a warm cache would
+    /// serve that finding forever.
+    ///
+    /// The seventh edition slugs a heading without its inline
+    /// HTML and keeps the spaces the HTML leaves, as GitHub does (#2443). So
+    /// `## Links <!-- optional -->` answers to `links-` and no longer to
+    /// `links----optional---`. It reports links that the sixth edition passed
+    /// and passes links that it reported, so an edition-6 verdict in a warm
+    /// cache is wrong in both directions.
+    ///
+    /// The sixth edition reads a heading that follows a closing
+    /// fence with a tab after it, which the parser used to read as code
+    /// (#2395). It passes links to such a heading that the fifth edition
+    /// reported, and a warm cache holding an edition-5 verdict would serve
+    /// those findings forever.
+    ///
+    /// The fifth edition gave a heading that ends in an
+    /// explicit id that id beside its default anchor (HW-DR-0167), so it
+    /// passed links that every earlier edition reported, for the same reason.
+    ///
+    /// The fourth edition stopped case folding the citation, so
     /// it reports links that every earlier edition passed. A warm cache holding
     /// an edition-3 verdict holds a verdict reached by a wider comparison, and
     /// it would serve that pass forever over the citations this edition reads
@@ -129,7 +166,7 @@ impl CorpusCheck for Fragments {
     /// what a renderer does.
     ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 4;
+    const VERSION: u32 = 8;
     const NEEDS_LINKS: bool = true;
     const NEEDS_ANCHORS: bool = true;
 
@@ -246,14 +283,30 @@ impl Anchors {
     /// A row that carries none contributed nothing and could not have: there is
     /// no parsed body, so there is no heading, so a link into that path has no
     /// answer here rather than a false one.
-    pub fn of(census: &headwater_census::census::Census) -> Anchors {
+    ///
+    /// A document that is not Markdown is passed over on the same terms. Its
+    /// front matter is a comment header and its body is code (HW-DR-0149), so
+    /// it has no headings, and an empty list here would report every fragment
+    /// into it, such as a line on a code host, as dead.
+    ///
+    /// Each document's anchors are read by the rule of the site that holds
+    /// it, and by the default rule where none does (HW-DR-0179). `sites` is
+    /// the graph's, so the verdict and the count read one value.
+    pub fn of(
+        census: &headwater_census::census::Census,
+        sites: &[headwater_resolve::sites::Site],
+    ) -> Anchors {
         Anchors {
             by_path: census
                 .rows
                 .iter()
+                .filter(|row| row.path.ends_with(".md"))
                 .filter_map(|row| {
                     let document = row.document.as_ref()?;
-                    Some((row.path.clone(), anchors(&document.body)))
+                    let rule = headwater_resolve::sites::of(sites, &row.path)
+                        .map(|site| site.anchors)
+                        .unwrap_or_default();
+                    Some((row.path.clone(), anchors_under(&document.body, rule)))
                 })
                 .collect(),
         }
@@ -308,75 +361,6 @@ impl Anchors {
         // link was ever reported. The case table carries what Chrome did.
         Some(self.by_path[at].1.iter().any(|it| it == fragment))
     }
-}
-
-/// Every anchor a renderer gives this document, in heading order.
-///
-/// A repeated heading takes a numeric suffix, first occurrence bare. Two
-/// `## Consequences` headings therefore give `consequences` and
-/// `consequences-1`, and a link to the second resolves.
-///
-/// # Two rules, and either one alone gets a document of this corpus wrong
-///
-/// The suffix counts how many anchors this **exact** slug has already been the
-/// base of. A longer heading whose slug merely begins with a shorter one is
-/// not a repeat of it, so `## Edit sites, as spec 2 stands` standing above two
-/// `## Edit sites` leaves them `edit-sites` and `edit-sites-1`.
-/// `docs/evaluations/schema-format-walkthrough.md` is that document.
-///
-/// Then a candidate an earlier heading already took is stepped past, and the
-/// counter resumes from where the search stopped. So `## One`, `## One` and
-/// `## One-1` give `one`, `one-1` and `one-1-1`, and a fourth `## One` gives
-/// `one-2` rather than colliding with the third heading.
-///
-/// That second half is what makes this function injective: two headings that
-/// differ never receive one anchor, because an anchor is issued once. Counting
-/// a prefix as a repeat was not injective, and the witness is short —
-/// `## One-1` above two `## One` gave the first two headings the anchor
-/// `one-1` each.
-///
-/// Both halves are settled against GitHub's own renderer rather than against a
-/// second implementation of the rule, by posting headings to its `/markdown`
-/// endpoint and reading the `user-content-` identifiers it returns. The tests
-/// below carry the cases that endpoint answered.
-fn anchors(body: &headwater_doc::Body) -> Vec<String> {
-    let mut anchors: Vec<String> = Vec::new();
-    let mut issued: HashSet<String> = HashSet::new();
-    let mut repeats: HashMap<String, usize> = HashMap::new();
-    for heading in body.headings() {
-        let slug = slug(&heading.text());
-        let mut n = repeats.get(&slug).copied().unwrap_or(0);
-        let anchor = loop {
-            let candidate = if n == 0 {
-                slug.clone()
-            } else {
-                format!("{slug}-{n}")
-            };
-            n += 1;
-            if !issued.contains(&candidate) {
-                break candidate;
-            }
-        };
-        repeats.insert(slug, n);
-        issued.insert(anchor.clone());
-        anchors.push(anchor);
-    }
-    anchors
-}
-
-/// The anchor a renderer derives from a heading.
-///
-/// Lower case; every character that is not a letter, a digit, a space or a
-/// hyphen removed; then each space becomes a hyphen. An em dash therefore
-/// leaves the two spaces around it, and `Q5 — Voice checking depth` resolves as
-/// `q5--voice-checking-depth`, which is what this corpus writes.
-fn slug(text: &str) -> String {
-    text.trim()
-        .to_lowercase()
-        .chars()
-        .filter(|c| c.is_alphanumeric() || *c == ' ' || *c == '-' || *c == '_')
-        .map(|c| if c == ' ' { '-' } else { c })
-        .collect()
 }
 
 /// Every relative link this engine's own comments write into `docs/`.
@@ -1267,6 +1251,133 @@ mod tests {
         anchors(&scan(source, source, 0))
     }
 
+    /// An explicit id is added after the default anchors, and it takes no
+    /// number of theirs: `## One {#two}` and then `## Two` still give `two`,
+    /// and the first heading keeps `one-two` (HW-DR-0167).
+    #[test]
+    fn an_explicit_id_uses_up_no_number_of_the_default_anchors() {
+        assert_eq!(anchors_of("## One {#two}\n\n## Two\n"), ["one-two", "two"]);
+        assert_eq!(
+            anchors_of("## One {#x}\n\n## Two {#x}\n\n## One\n"),
+            ["one-x", "two-x", "one", "x"]
+        );
+    }
+
+    /// Each form the contract reads, and each one it does not.
+    #[test]
+    fn an_explicit_id_is_read_in_three_forms_at_the_end_of_a_heading() {
+        // A backslash before the brace is dropped by the parser, and
+        // Docusaurus reads the same text.
+        assert_eq!(anchors_of("## Esc \\{#esc}\n"), ["esc-esc", "esc"]);
+        assert_eq!(
+            anchors_of("## Other {/* #other-id */}\n"),
+            ["other--other-id-", "other-id"]
+        );
+        // A comment form gives its first word.
+        assert_eq!(
+            anchors_of("## Third <!-- #third-id more -->\n"),
+            ["third-", "third-id"]
+        );
+        // A setext heading is a heading.
+        assert_eq!(anchors_of("Setext {#set}\n---\n"), ["setext-set", "set"]);
+        // An id with white space, a comment that does not start with `#`, a
+        // marker in mid-heading, an attribute list and a marker in a code span
+        // give no id.
+        assert_eq!(anchors_of("## A {#a b}\n"), ["a-a-b"]);
+        assert_eq!(anchors_of("## Links <!-- optional -->\n"), ["links-"]);
+        assert_eq!(anchors_of("## Mid {#mid} heading\n"), ["mid-mid-heading"]);
+        assert_eq!(anchors_of("## Attr {: #attr}\n"), ["attr--attr"]);
+        assert_eq!(anchors_of("## Class {#id .class}\n"), ["class-id-class"]);
+        assert_eq!(anchors_of("## Use `{#x}`\n"), ["use-x"]);
+        // A code span is code even when it holds a comment, and it is told
+        // from inline HTML by its backticks.
+        assert_eq!(anchors_of("## Use `<!-- #x -->`\n"), ["use----x---"]);
+        // The id is kept as written, with its case.
+        assert_eq!(
+            anchors_of("## Case {#MixedCase}\n"),
+            ["case-mixedcase", "MixedCase"]
+        );
+    }
+
+    /// GitHub drops inline HTML from the text it slugs: a comment with its
+    /// text, and a tag without the text between the tags. It keeps the spaces
+    /// around them, so a heading that ends in a comment ends its anchor in a
+    /// hyphen (#2443). GitHub's `/markdown` endpoint answered each case here
+    /// on 2026-12-18. A code span and an escaped `<` are not HTML and keep
+    /// their text, and a heading with no HTML keeps the anchor it had.
+    #[test]
+    fn an_html_comment_and_a_tag_leave_the_anchor_as_github_gives_it() {
+        // The decisive case: a fix that drops the comment and then trims gives
+        // `links` and `links-1`.
+        assert_eq!(
+            anchors_of("## Links <!-- optional -->\n\n## Links\n"),
+            ["links-", "links"]
+        );
+        assert_eq!(
+            anchors_of("## Links <!-- a -->\n\n## Links <!-- b -->\n\n## Links\n"),
+            ["links-", "links--1", "links"]
+        );
+        assert_eq!(
+            anchors_of("## Third <!-- #third-id more -->\n"),
+            ["third-", "third-id"]
+        );
+        assert_eq!(anchors_of("## <!-- lead --> Lead\n"), ["-lead"]);
+        assert_eq!(anchors_of("## Mid <!-- c --> heading\n"), ["mid--heading"]);
+        assert_eq!(anchors_of("## Two <!-- a --><!-- b -->\n"), ["two-"]);
+        assert_eq!(
+            anchors_of("## Tag <span>inner</span> end\n"),
+            ["tag-inner-end"]
+        );
+        assert_eq!(anchors_of("## A <br> B\n"), ["a--b"]);
+        assert_eq!(
+            anchors_of("## Mixed <!-- a --> `code` <b>bold</b>\n"),
+            ["mixed--code-bold"]
+        );
+        // Not HTML, so nothing moves.
+        assert_eq!(anchors_of("## Use `<!-- #x -->`\n"), ["use----x---"]);
+        assert_eq!(
+            anchors_of("## Esc \\<!-- not html -->\n"),
+            ["esc----not-html---"]
+        );
+        assert_eq!(anchors_of("## Trail   \n"), ["trail"]);
+        assert_eq!(anchors_of("## Closed ##\n"), ["closed"]);
+        assert_eq!(anchors_of("   ## Indented\n"), ["indented"]);
+        assert_eq!(anchors_of("Setext trail  \n---\n"), ["setext-trail"]);
+        // The cases as one document, so the repeat counter runs across them.
+        // GitHub served these ids in this order, and the explicit id comes
+        // after them (HW-DR-0167).
+        let document = "## Links <!-- optional -->\n\n## Links\n\n## Links <!-- a -->\n\n\
+            ## Links <!-- b -->\n\n## Third <!-- #third-id more -->\n\n## <!-- lead --> Lead\n\n\
+            ## Mid <!-- c --> heading\n\n## Two <!-- a --><!-- b -->\n\n\
+            ## Tag <span>inner</span> end\n\n## A <br> B\n\n\
+            ## Mixed <!-- a --> `code` <b>bold</b>\n\n## Use `<!-- #x -->`\n\n\
+            ## Esc \\<!-- not html -->\n\n## Trail   \n\n## Closed ##\n\n   ## Indented\n\n\
+            Setext trail  \n---\n";
+        assert_eq!(
+            anchors_of(document),
+            [
+                "links-",
+                "links",
+                "links--1",
+                "links--2",
+                "third-",
+                "-lead",
+                "mid--heading",
+                "two-",
+                "tag-inner-end",
+                "a--b",
+                "mixed--code-bold",
+                "use----x---",
+                "esc----not-html---",
+                "trail",
+                "closed",
+                "indented",
+                "setext-trail",
+                "third-id",
+            ]
+        );
+    }
+
     #[test]
     fn a_repeated_heading_takes_a_numeric_suffix() {
         let body = scan("# One\n\n# One\n\n# One\n", "# One\n\n# One\n\n# One\n", 0);
@@ -1359,6 +1470,7 @@ mod arms {
             source_id: None,
             form: LinkForm::Inline,
             span: span(),
+            definition: None,
             binding,
         }
     }

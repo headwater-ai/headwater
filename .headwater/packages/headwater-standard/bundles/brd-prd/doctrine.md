@@ -93,7 +93,7 @@ This entry also cannot repair `traces_to` in place. Adding an inverse to it is a
 
 ## The voice regime, and why it is not `declarative`
 
-The base declares exactly one voice regime. `regimes.voice.declarative` forbids `future_intent`, `change_narration` and `phased_rollout`. This entry declares `regimes.voice.prospective`, which forbids the second and the third and not the first, and it binds that regime on both kinds.
+The base declares exactly one voice regime. `regimes.voice.declarative` forbids `future_intent`, `change_narration`, `phased_rollout` and, from headwater/standard 5.13.0, `agent_passive`. This entry declares `regimes.voice.prospective`, which forbids the second and the third and not the first or the fourth, and it binds that regime on both kinds.
 
 **A requirements document is prospective by construction.** A success measure states a value the business does not have. A release criterion states a condition the product does not meet. Both are statements about a product that does not exist, and `future_intent` is the category that forbids them. To bind `declarative` on these kinds is to report the tradition itself on every document of it.
 
@@ -116,7 +116,7 @@ This is a full entry rather than a partial one. It declares kinds, a shelf, a pu
 
 `facets.status_since` is not a clause of the core, and the one participation expectation reads it, so it is listed here for a reader who checks. The base requires it on `governed_document`, which is what makes the expectation well-formed.
 
-**This entry declares no facet that carries an engine role.** `requirement_tier` takes no `role`, for the reason the diataxis entry's `reader_mode` and the standards-spec entry's `spec_layer` take none. The role registry is closed at seven and none of them is this.
+**This entry declares no facet that carries an engine role.** `requirement_tier` takes no `role`, for the reason the standards-spec entry's `spec_layer` takes none. The role registry is closed at seven and none of them is this. The `carried` role does not fit either, because two kinds require the facet and a shelf discriminates on it, and [HW-DR-0158](https://github.com/headwater-ai/headwater/blob/main/docs/decisions/0158-a-facet-that-only-a-person-reads-declares-the-role-carried-which-claims-nothing-and-which-no-declaration-may-read.md) refuses a read of a carried facet. The diataxis entry's `reader_mode` takes `carried`, because nothing reads it.
 
 **The purpose map, stated rather than implied.**
 

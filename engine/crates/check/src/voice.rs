@@ -18,10 +18,25 @@
 //! value set states them." So the names are an open set in the language and a
 //! closed set in this engine, and the two disagree by construction.
 //!
-//! A category this engine has no pattern set for is therefore not ignored. The
-//! instance **skips with a reason that names the category**, which is the same
-//! posture [`crate::participation`] takes toward a window it cannot read, and
-//! it is what keeps the gap visible per document rather than per release.
+//! A category outside this engine's set is therefore not ignored. Each document
+//! of the kind gets an instance that **skips with a reason that names each such
+//! category**, which is the same posture [`crate::participation`] takes toward
+//! a window it cannot read. Where the regime also forbids a category this
+//! engine reads, that skip stands beside the instance that reports on it
+//! ([`DocumentCheck::unread`], #2666). Where it forbids none, the skip is the
+//! one instance of the document. An engine released before #2666 wrote the skip
+//! in the second case alone.
+//!
+//! # One category is a shape and no list
+//!
+//! `agent_passive` is a passive verb in a sentence that names who does the
+//! action (#2632). No list of phrases states it, so its entry in
+//! [`CATEGORIES`] holds a reader in place of a pattern set, and
+//! [`Voice::pattern_sets`] leaves it out: a set is a list of entries, and a
+//! shape has none to count. The reader does not report a passive with no
+//! `by`, which is the reference idiom of a contract page. The lists it reads
+//! are written by hand for this engine, from the sentences of this
+//! repository, and none of them is taken from another project.
 //!
 //! # The patterns read author-owned sentences and nothing else
 //!
@@ -54,7 +69,7 @@
 //! discharges it: an adjudicated sample of at least 50 findings per category,
 //! under the two labels [the assurance model](../../../../docs/spec/assurance-model.md) declares.
 //!
-//! # Two of the three categories stand at saturation, and one reports a false positive
+//! # Two of the three phrase categories stand at saturation, and one reports a false positive
 //!
 //! Read on `0ee88a2d` on 2026-09-27, over the body and the `summary` facet of
 //! each document, which is the population edition four reads. The count is a
@@ -94,8 +109,15 @@ struct Category {
     /// the whole of the remediation a rewrite can be told in advance.
     instead: &'static str,
     /// The curated pattern set. Each entry is a lower-case substring of an
-    /// author-owned sentence, matched on word boundaries.
+    /// author-owned sentence, matched on word boundaries. Empty for a category
+    /// that reads a shape.
     patterns: &'static [&'static str],
+    /// The reader of a category that is a shape of a sentence and no list of
+    /// phrases. It takes the author-owned text of one sentence, in the case
+    /// the author wrote, and returns the words that made the shape. A
+    /// category with a reader has no entries to count, so
+    /// [`Voice::pattern_sets`] leaves it out.
+    shape: Option<fn(&str) -> Option<String>>,
 }
 
 /// The categories this engine knows, and the only ones it can report on.
@@ -110,7 +132,7 @@ struct Category {
 /// lexical checker's errors come from, and the lexicon produced approximately
 /// none of them, so a set that stays inside what the words plainly mean keeps
 /// that property.
-const CATEGORIES: [Category; 3] = [
+const CATEGORIES: [Category; 4] = [
     Category {
         name: "future_intent",
         instead:
@@ -131,6 +153,7 @@ const CATEGORIES: [Category; 3] = [
             "coming soon",
             "for a future release",
         ],
+        shape: None,
     },
     Category {
         name: "change_narration",
@@ -242,6 +265,7 @@ const CATEGORIES: [Category; 3] = [
             "now that",
             "previously",
         ],
+        shape: None,
     },
     Category {
         name: "phased_rollout",
@@ -261,8 +285,178 @@ const CATEGORIES: [Category; 3] = [
             "rolled out in",
             "rollout of",
         ],
+        shape: None,
+    },
+    // A passive verb in a sentence that names who does the action (#2632).
+    // The category is a shape, and `agent_passive` below states it.
+    Category {
+        name: "agent_passive",
+        instead: "make the agent that the sentence names after `by` the subject, and write the verb in the active voice",
+        patterns: &[],
+        shape: Some(agent_passive),
     },
 ];
+
+/// The past participles that end in `-ed` and that [`agent_passive`] skips,
+/// because `by` after each one usually names a key, an order or a quantity and
+/// no agent. `the_skipped_participles_stay_out` holds a sentence for each.
+const SKIPPED: &[&str] = &[
+    "followed",
+    "identified",
+    "satisfied",
+    "keyed",
+    "replaced",
+    "separated",
+    "grouped",
+    "compared",
+    "sorted",
+    "preceded",
+    "ordered",
+    "delimited",
+    "joined",
+    "divided",
+    "multiplied",
+    "indexed",
+    "accompanied",
+];
+
+/// The words that end in `-ed` and are no participle.
+const NOT_PARTICIPLES: &[&str] = &[
+    "indeed", "need", "speed", "seed", "feed", "embed", "proceed", "succeed", "exceed",
+];
+
+/// The irregular past participles that [`agent_passive`] reads. The list is
+/// written by hand for this engine. The first 24 entries are every irregular
+/// participle that stood between a finite `be` and `by` in the Markdown of
+/// this repository on 2026-12-24, in the order of their counts. The entries
+/// after them are forms that technical prose writes and that count missed.
+const IRREGULAR: &[&str] = &[
+    "read",
+    "held",
+    "written",
+    "found",
+    "spent",
+    "met",
+    "taken",
+    "chosen",
+    "paid",
+    "caught",
+    "set",
+    "drawn",
+    "built",
+    "lost",
+    "forbidden",
+    "sent",
+    "rewritten",
+    "proven",
+    "overtaken",
+    "made",
+    "kept",
+    "given",
+    "done",
+    "broken",
+    "known",
+    "shown",
+    "seen",
+    "run",
+    "bound",
+    "driven",
+    "told",
+    "overridden",
+    "overwritten",
+    "rebuilt",
+    "withdrawn",
+    "left",
+    "led",
+    "put",
+    "cut",
+    "split",
+    "hidden",
+    "thrown",
+    "brought",
+    "understood",
+    "said",
+    "begun",
+    "won",
+];
+
+/// The words that open an agent after `by`. A word that starts with a capital
+/// letter or `#` opens one too. A link gives its text to
+/// [`headwater_doc::Sentence::authored`], so its first word is read like any
+/// other, and a code span gives nothing, so an agent that is a code span alone
+/// is not reported.
+const AGENT_OPENERS: &[&str] = &[
+    "the", "a", "an", "this", "that", "these", "those", "each", "every", "no", "any", "all",
+    "their", "your", "you", "nobody", "nothing", "somebody", "someone",
+];
+
+/// The passive of a sentence that names its agent, or nothing.
+///
+/// The shape is a finite `be` (`am`, `is`, `are`, `was`, `were`), then at most
+/// one adverb that ends in `-ly`, then a past participle, then `by`, then a
+/// word that opens an agent. The words stand one after the other with white
+/// space alone between them, so a comma or a parenthesis inside the run ends
+/// it. The answer is the run from the `be` to `by`, as the author wrote it.
+///
+/// A passive with no `by` is the reference idiom of a contract page ("a target
+/// that matches no path is refused"), and this function never reports it.
+/// `by` before a method ("by counterexample", "by changing syntax") opens no
+/// agent, because no word of [`AGENT_OPENERS`] starts it and no capital does.
+fn agent_passive(text: &str) -> Option<String> {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    for (at, word) in words.iter().enumerate() {
+        if !matches!(
+            word.to_lowercase().as_str(),
+            "am" | "is" | "are" | "was" | "were"
+        ) {
+            continue;
+        }
+        let mut next = at + 1;
+        if words.get(next).is_some_and(|word| is_adverb(word)) {
+            next += 1;
+        }
+        let (Some(participle), Some(by), Some(agent)) =
+            (words.get(next), words.get(next + 1), words.get(next + 2))
+        else {
+            continue;
+        };
+        if is_participle(participle) && *by == "by" && opens_agent(agent) {
+            return Some(words[at..=next + 1].join(" "));
+        }
+    }
+    None
+}
+
+fn is_adverb(word: &str) -> bool {
+    word.ends_with("ly") && word.chars().all(|c| c.is_ascii_lowercase())
+}
+
+fn is_participle(word: &str) -> bool {
+    if !word.chars().all(|c| c.is_ascii_alphabetic()) {
+        return false;
+    }
+    let word = word.to_lowercase();
+    let word = word.as_str();
+    if IRREGULAR.contains(&word) {
+        return true;
+    }
+    word.len() > 3
+        && word.ends_with("ed")
+        && !word.starts_with("un")
+        && !SKIPPED.contains(&word)
+        && !NOT_PARTICIPLES.contains(&word)
+}
+
+fn opens_agent(word: &str) -> bool {
+    let Some(first) = word.chars().next() else {
+        return false;
+    };
+    if first.is_uppercase() || first == '#' {
+        return true;
+    }
+    let bare = word.trim_end_matches(|c: char| !c.is_alphanumeric());
+    AGENT_OPENERS.contains(&bare)
+}
 
 /// The check, generated from the voice regimes and the kinds that bind them.
 pub struct Voice {
@@ -284,6 +478,22 @@ struct Bound {
     known: Vec<usize>,
     /// The names the regime forbids that this engine has no pattern set for.
     unknown: Vec<String>,
+}
+
+impl Bound {
+    /// Why the categories in `unknown` reached no verdict. One text for the
+    /// regime this engine cannot read at all and for the one it reads in part.
+    fn no_pattern_set(&self) -> String {
+        format!(
+            "`{}` forbids {}, and this engine has no pattern set for {}",
+            self.regime,
+            self.unknown.join(", "),
+            match self.unknown.len() {
+                1 => "it",
+                _ => "any of them",
+            }
+        )
+    }
 }
 
 impl Voice {
@@ -332,7 +542,10 @@ impl Voice {
         CATEGORIES
             .iter()
             .enumerate()
-            .filter(|(index, _)| self.bound.iter().any(|bound| bound.known.contains(index)))
+            .filter(|(index, category)| {
+                category.shape.is_none()
+                    && self.bound.iter().any(|bound| bound.known.contains(index))
+            })
             .map(|(_, category)| (category.name, category.patterns.len()))
             .collect()
     }
@@ -426,8 +639,14 @@ impl DocumentCheck for Voice {
     /// `Sentence boundaries` paragraph of `fixtures/check/spec/07-prose-defects.md`
     /// ends a sentence on the code spans `no` and `--no`. The pair after `no` is past the length limit only while merged, and the sentence after `--no` writes a retired term and a future, so `tests/editions.rs` holds this change for all three rules.
     ///
+    /// **Edition eight, on 2026-12-24 ([#2632](https://github.com/headwater-ai/headwater/issues/2632)).**
+    /// The rule now knows a fourth category, `agent_passive`, which reads the shape of a sentence and no list.
+    /// A regime that forbids it gets one more finding for each sentence that writes a passive and names the agent after `by`.
+    /// Before, the engine did not know the name and reported nothing for it. A lock that forbids the category moves the key of each instance by itself. The number moves for the engine that reads such a lock with a warm cache from a build between the lock and this edition.
+    /// `fixtures/check/spec/07-prose-defects.md` ends on a sentence that only this category reports, so `tests/editions.rs` holds the edition.
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 7;
+    const VERSION: u32 = 8;
     /// The body, because the regime is about prose. This declaration is the
     /// access: without it [`DocumentView::body`] returns nothing.
     const NEEDS_BODY: bool = true;
@@ -447,18 +666,9 @@ impl DocumentCheck for Voice {
         };
         // A regime whose every category is outside this engine's set decides
         // nothing, and says so. A regime with one readable category reports on
-        // that one: a skip would lose the finding, and a silent pass would
-        // claim the unreadable categories held.
+        // that one here, and `unread` names the rest beside it.
         if bound.known.is_empty() {
-            return Outcome::Skipped(format!(
-                "`{}` forbids {}, and this engine has no pattern set for {}",
-                bound.regime,
-                bound.unknown.join(", "),
-                match bound.unknown.len() {
-                    1 => "it",
-                    _ => "any of them",
-                }
-            ));
+            return Outcome::Skipped(bound.no_pattern_set());
         }
         let body = view.body();
         let scent = self
@@ -522,7 +732,7 @@ impl DocumentCheck for Voice {
                     path: view.path().to_string(),
                     line,
                     column,
-                    message: message(&bound.regime, category.name, &subject, pattern),
+                    message: message(&bound.regime, category.name, &subject, &pattern),
                     remediation: category.instead.to_string(),
                     // A rewrite is never mechanical, which is the whole of why
                     // this rule is advisory. See the module comment.
@@ -535,19 +745,31 @@ impl DocumentCheck for Voice {
         findings.sort_by_key(|finding| (finding.line, finding.column));
         Outcome::failed(findings)
     }
+
+    /// The categories a partly readable regime forbids and this engine does
+    /// not know. A regime with none it knows is the skip `evaluate` returns.
+    fn unread(&self, kind: &str) -> Option<String> {
+        self.bound_to(kind)
+            .filter(|bound| !bound.known.is_empty() && !bound.unknown.is_empty())
+            .map(Bound::no_pattern_set)
+    }
 }
 
 /// The first pattern of a category that a sentence writes, if any.
 ///
 /// One finding per sentence per category. A sentence that writes `will be`
 /// twice offends once, because the author reads the sentence once.
-fn matched(category: &Category, sentence: &Sentence) -> Option<&'static str> {
+fn matched(category: &Category, sentence: &Sentence) -> Option<String> {
+    if let Some(shape) = category.shape {
+        return shape(&sentence.authored);
+    }
     let text = sentence.authored.to_lowercase();
     category
         .patterns
         .iter()
         .copied()
         .find(|pattern| contains_word(&text, pattern))
+        .map(str::to_string)
 }
 
 /// Whether `text` holds `pattern` at word boundaries.
@@ -706,7 +928,7 @@ mod tests {
                 intent,
                 "The taxonomy model names orthogonality over two facets that are near-perfectly correlated: the redundant one does no work and will eventually disagree with the other.\n"
             ),
-            Some("will eventually"),
+            Some("will eventually".to_string()),
             "the one `future_intent` finding of 2026-09-27 stopped matching, and the census records it as a false positive that does"
         );
 
@@ -717,7 +939,7 @@ mod tests {
                 narration,
                 "## Context\n\nThere was no declaration, no authored form, no owner, and no definition of the declared expectation that the grader compares against.\n"
             ),
-            Some("there was no"),
+            Some("there was no".to_string()),
             "a `## Context` narration stopped reaching `change_narration`, and the ruling of 2026-09-27 declines section scoping"
         );
     }
@@ -777,6 +999,271 @@ mod tests {
                     .any(|pattern| contains_word(sentence, pattern)),
                 "a pattern matched `{sentence}`, which is not change narration"
             );
+        }
+    }
+
+    /// The text that the fourth category gets from `source`, through the real
+    /// path: the scan, the sentence, `Sentence::authored`, then `matched`.
+    fn passive(source: &str) -> Option<String> {
+        let category = &CATEGORIES[3];
+        assert_eq!(category.name, "agent_passive");
+        let body = headwater_doc::body::scan(source, source, 0);
+        headwater_doc::sentences::of(&body)
+            .iter()
+            .find_map(|sentence| matched(category, sentence))
+    }
+
+    /// The decisive case of #2632. The Vale trial of a general passive rule
+    /// was 86% false of 50, and almost every false alert was the second
+    /// sentence here: the reference idiom of a contract page, which names no
+    /// agent. The first sentence shows that the category reports at all.
+    #[test]
+    fn a_passive_is_reported_only_where_the_sentence_names_the_agent() {
+        assert_eq!(
+            passive("The file is read by the engine.\n").as_deref(),
+            Some("is read by"),
+            "a passive whose sentence names the agent stopped matching"
+        );
+        assert_eq!(
+            passive("A target that matches no path is refused.\n"),
+            None,
+            "a passive with no agent matched, which is the reference idiom of a contract page"
+        );
+        assert_eq!(
+            passive("The claim is refuted by counterexample.\n"),
+            None,
+            "`by` before a method matched, and a method is no agent"
+        );
+        assert_eq!(
+            passive("The note says \"the file is read by the engine\" and stops.\n"),
+            None,
+            "an inline quotation reached the shape, which authoring and lifecycle puts outside every voice rule"
+        );
+        assert_eq!(
+            passive("The note says that the file is read by the engine and stops.\n").as_deref(),
+            Some("is read by"),
+            "the same words outside a quotation stopped matching, so the exclusion is too wide"
+        );
+    }
+
+    /// Each part of the shape, with the sentence that moves when it does.
+    #[test]
+    fn each_part_of_the_passive_shape_decides() {
+        for (source, expected) in [
+            // The five finite forms of `be`.
+            ("I am told by the owner to stop.\n", Some("am told by")),
+            (
+                "The pages are generated by the engine.\n",
+                Some("are generated by"),
+            ),
+            (
+                "The page was written by a person.\n",
+                Some("was written by"),
+            ),
+            (
+                "The pages were merged by the integrator.\n",
+                Some("were merged by"),
+            ),
+            // A form of `be` that is not finite, and a modal before one.
+            ("The file will be read by the engine.\n", None),
+            ("The file has been read by the engine.\n", None),
+            // One adverb that ends in `-ly`, and no other word.
+            ("The file is always read by the engine.\n", None),
+            (
+                "The file is usually read by the engine.\n",
+                Some("is usually read by"),
+            ),
+            ("The file is not read by the engine.\n", None),
+            // `by` and a method, a means or a place.
+            ("The rule is satisfied by changing syntax.\n", None),
+            ("The claim is settled by hand.\n", None),
+            ("The page is reached by path.\n", None),
+            // The agent opens with a determiner, a capital letter or `#`.
+            (
+                "The page is governed by this decision.\n",
+                Some("is governed by"),
+            ),
+            ("The page is owned by nobody.\n", Some("is owned by")),
+            ("The page is checked by Vale.\n", Some("is checked by")),
+            (
+                "The record is discharged by #2632.\n",
+                Some("is discharged by"),
+            ),
+            (
+                "The page is checked by [the engine](engine.md).\n",
+                Some("is checked by"),
+            ),
+            // A possessive that the list does not hold, and a name with no
+            // capital, are the misses the how-to states.
+            ("The page is served by our server.\n", None),
+            ("The page is rejected by alice.\n", None),
+            // A `be` that opens no shape does not end the search.
+            (
+                "The knob is blue and is turned by the operator.\n",
+                Some("is turned by"),
+            ),
+            // A comma ends the run.
+            ("The page is read, by the way, twice.\n", None),
+            // An adjective in `un-` and a word in `-ed` that is no participle.
+            ("The page is unchanged by the merge.\n", None),
+            ("The limit is indeed by the door.\n", None),
+            // A word of three letters in `-ed` is no participle of this shape.
+            ("The lamp is red by the door.\n", None),
+            ("The cost is low by the standard of the trial.\n", None),
+        ] {
+            assert_eq!(passive(source).as_deref(), expected, "`{source}`");
+        }
+    }
+
+    /// A code span never reaches the shape, and neither does an agent that is
+    /// a code span alone. `Sentence::authored` drops the span, so the word
+    /// after `by` is not there to read. The second sentence is a miss, and it
+    /// is a stated one: the how-to for Vale states the same miss for its rule.
+    #[test]
+    fn a_code_span_never_reaches_the_passive_shape() {
+        assert_eq!(
+            passive("The note shows `is read by the engine` as code.\n"),
+            None
+        );
+        assert_eq!(passive("The file is read by `headwater check`.\n"), None);
+        assert_eq!(
+            passive("The file is read by `headwater check` and by nothing else.\n"),
+            None
+        );
+    }
+
+    /// The participles that the shape skips, each with a sentence that earns
+    /// the entry: `by` names a key, an order, a quantity or what stands in a
+    /// place, and no rewrite makes it the subject of the verb. The first nine
+    /// follow sentences of this corpus on 2026-12-24. The last eight have no
+    /// sentence in this corpus and follow the idiom of each word.
+    #[test]
+    fn the_skipped_participles_stay_out() {
+        let sentences = [
+            "One record is followed by a build.\n",
+            "Each document is identified by the path that it has.\n",
+            "Every clause of the core is satisfied by the base.\n",
+            "The wiring is keyed by the name of the node.\n",
+            "Every inline quotation was replaced by a word.\n",
+            "The two halves are separated by a blank line.\n",
+            "The sources are grouped by the side of the boundary that each one addresses.\n",
+            "The digest is compared by a verb.\n",
+            "The lines are sorted by the path of each document.\n",
+            "Each step is preceded by a check.\n",
+            "The rows are ordered by the date of each run.\n",
+            "The fields are delimited by a tab.\n",
+            "The two tables are joined by the identifier.\n",
+            "The total is divided by the count.\n",
+            "The rate is multiplied by the number of runs.\n",
+            "The entries are indexed by the digest.\n",
+            "The table is accompanied by a note.\n",
+        ];
+        assert_eq!(sentences.len(), SKIPPED.len());
+        for (sentence, word) in sentences.iter().zip(SKIPPED) {
+            assert!(
+                sentence.contains(&format!(" {word} by ")),
+                "`{sentence}` is the sentence of `{word}`"
+            );
+            assert_eq!(passive(sentence), None, "`{sentence}`");
+            // The entry is what keeps the sentence out: the same sentence with
+            // a participle the list does not hold is a finding.
+            let other = sentence.replace(&format!(" {word} by "), " checked by ");
+            assert!(passive(&other).is_some(), "`{other}`");
+        }
+    }
+
+    /// Each entry of the two lists that the shape reads, written out here, so
+    /// that an entry deleted from either list fails this case.
+    #[test]
+    fn each_irregular_participle_and_each_agent_opener_is_read() {
+        let irregular = [
+            "read",
+            "held",
+            "written",
+            "found",
+            "spent",
+            "met",
+            "taken",
+            "chosen",
+            "paid",
+            "caught",
+            "set",
+            "drawn",
+            "built",
+            "lost",
+            "forbidden",
+            "sent",
+            "rewritten",
+            "proven",
+            "overtaken",
+            "made",
+            "kept",
+            "given",
+            "done",
+            "broken",
+            "known",
+            "shown",
+            "seen",
+            "run",
+            "bound",
+            "driven",
+            "told",
+            "overridden",
+            "overwritten",
+            "rebuilt",
+            "withdrawn",
+            "left",
+            "led",
+            "put",
+            "cut",
+            "split",
+            "hidden",
+            "thrown",
+            "brought",
+            "understood",
+            "said",
+            "begun",
+            "won",
+        ];
+        assert_eq!(irregular.len(), IRREGULAR.len());
+        for entry in irregular {
+            let source = format!("The part is {entry} by the engine.\n");
+            assert_eq!(
+                passive(&source),
+                Some(format!("is {entry} by")),
+                "`{source}`"
+            );
+        }
+
+        let openers = [
+            "the", "a", "an", "this", "that", "these", "those", "each", "every", "no", "any",
+            "all", "their", "your", "you", "nobody", "nothing", "somebody", "someone",
+        ];
+        assert_eq!(openers.len(), AGENT_OPENERS.len());
+        for entry in openers {
+            let source = format!("The part is checked by {entry} engine.\n");
+            assert_eq!(
+                passive(&source).as_deref(),
+                Some("is checked by"),
+                "`{source}`"
+            );
+        }
+    }
+
+    /// A category that reads a shape declares no entries, so it is no pattern
+    /// set, and the message of its finding still reads back.
+    #[test]
+    fn the_shape_category_writes_a_message_that_reads_back() {
+        let written = message(
+            "declarative",
+            "agent_passive",
+            "this sentence",
+            "is read by",
+        );
+        assert_eq!(named(&written), Some(("agent_passive", "is read by")));
+        assert!(CATEGORIES[3].patterns.is_empty());
+        for category in &CATEGORIES[..3] {
+            assert!(category.shape.is_none(), "{}", category.name);
         }
     }
 }

@@ -7,7 +7,7 @@
 //! the thing under test is what the build *reports*, and a hand-written
 //! assertion per case lets a new case arrive with no report at all.
 //!
-//!     HEADWATER_BLESS=1 cargo test -p headwater-graph --test fixtures
+//!     HEADWATER_BLESS=1 cargo test -p headwater-graph --test main fixtures::
 //!
 //! Read the diff before committing it. A blessed fixture is the change.
 
@@ -38,8 +38,7 @@ fn load_map(path: &Path) -> headwater_yaml::Mapping {
 }
 
 /// This repository, resolved. `headwater-resolve` replaced the stand-in that
-/// `headwater-census` used to carry, and `corpus.graph` did not move when it
-/// did.
+/// `headwater-census` used to carry.
 fn repository(root: &Path) -> headwater_resolve::Repository {
     headwater_resolve::repository(root)
         .unwrap_or_else(|errors| panic!("{}", headwater_resolve::render_errors(&errors)))
@@ -82,10 +81,26 @@ fn fixture_graph() -> Graph {
     let declarations = Declarations::read(&root).expect("the fixture declarations read");
 
     let taken = census::take(&corpus, &taxonomy);
+    // The claim set is written here and not read from a claim store, because
+    // the fixture tree has none. The live graph was the only recorded reading
+    // of a `comment-scan` anchor until #2328 stopped the record of it.
+    let pattern = declarations
+        .anchors
+        .iter()
+        .find(|anchor| anchor.resolver == "comment-scan")
+        .and_then(|anchor| anchor.pattern.clone())
+        .expect("the fixture taxonomy declares a comment-scan anchor");
+    let resolvers = Resolvers::over(&corpus)
+        .with(Box::new(headwater_graph::anchors::CommentScan::new(
+            fixtures_dir(),
+            pattern,
+            std::iter::once("SPEC-FIX-scanned".to_string()).collect(),
+        )))
+        .expect("the comment-scan resolver is the only one of its name");
     Graph::build(
         &taken,
         &declarations,
-        &Resolvers::over(&corpus),
+        &resolvers,
         &corpus,
         &Config::default(),
     )
@@ -144,22 +159,38 @@ fn the_fixture_tree_builds_to_the_recorded_graph() {
     );
 }
 
+/// The rendering with no count, recorded over the fixture tree.
+///
+/// [`Graph::render_rows`] writes one record for each citation, with the
+/// document that cites the anchor, and [`Graph::render`] writes neither. So
+/// `graph.report` cannot hold it, and this record does.
 #[test]
-fn this_repository_builds_to_the_recorded_graph() {
+fn the_fixture_tree_renders_to_the_recorded_rows() {
+    compare(
+        &fixtures_dir().join("graph.rows"),
+        &fixture_graph().render_rows(),
+    );
+}
+
+/// The live half: the graph of this repository builds, and it records nothing.
+///
+/// Until #2328 a file beside this one held one record for each citation of
+/// this repository. HW-DR-0154 states why it is gone and what that costs. Each
+/// class of target is recorded over the frozen tree.
+#[test]
+fn this_repository_builds_to_more_than_a_hundred_edge_halves() {
     let graph = corpus_graph();
     assert!(
         graph.edges.len() > 100,
         "only {} edge halves, which is fewer than this repository declares",
         graph.edges.len()
     );
-    compare(&fixtures_dir().join("corpus.graph"), &graph.render_rows());
 }
 
 /// The population `link.identifier.mismatch` compares is a real one in this
 /// repository, so that rule's zero over it is a verdict about links it read
 /// and not a count over an empty set. The number is printed, not recorded: a
-/// link count moves on nearly every commit, which is why `corpus.graph` holds
-/// none (see [`Graph::render`]).
+/// link count moves on nearly every commit.
 #[test]
 fn this_repository_carries_links_whose_text_is_an_identifier() {
     let graph = corpus_graph();
@@ -180,18 +211,16 @@ fn this_repository_carries_links_whose_text_is_an_identifier() {
     );
 }
 
-/// The recorded citations are ordered, and the order is what makes them merge.
+/// The rendered citations are ordered.
 ///
 /// [`Graph::render_rows`] sorts on the anchor and then on the document that
-/// cites it. Two branches that each cite one code path insert one line each,
-/// and two lines at two positions merge. An unordered rendering gives that up
-/// for nothing: the lines would move under an edit somewhere else in the
-/// corpus, and a diff of this file would stop meaning what it says.
+/// cites it. An unordered rendering would move lines under an edit somewhere
+/// else in the corpus. The fixture tree holds six citations, too few to show
+/// an order that the build did not sort, so this reads the live corpus.
 #[test]
-fn the_recorded_citations_are_ordered() {
-    let recorded =
-        std::fs::read_to_string(fixtures_dir().join("corpus.graph")).expect("the recorded graph");
-    let anchors: Vec<&str> = recorded
+fn the_rendered_citations_are_ordered() {
+    let rendered = corpus_graph().render_rows();
+    let anchors: Vec<&str> = rendered
         .lines()
         .take_while(|line| !line.is_empty())
         .filter(|line| line.starts_with("  ") && !line.starts_with("    "))
@@ -203,10 +232,7 @@ fn the_recorded_citations_are_ordered() {
     );
     let mut sorted = anchors.clone();
     sorted.sort_unstable();
-    assert_eq!(
-        anchors, sorted,
-        "the recorded citations are out of order, so the recorded form no longer merges"
-    );
+    assert_eq!(anchors, sorted, "the rendered citations are out of order");
 }
 
 /// Every declared edge half falls in exactly one class.
@@ -362,9 +388,29 @@ fn a_quoted_link_is_counted_and_never_bound() {
     assert_eq!(bound, 1, "the quoted link reached the binding");
 }
 
+/// The typed document that writes the destinations of the next two cases. It
+/// is typed because only a classified document has its links read
+/// (HW-DR-0177): before #1983 these destinations were written in
+/// `notes/loose.md`, which no shelf claims.
+const SOURCE: &str = "graph/spec/10-destinations.md";
+
+/// An untyped file has no link bound, whatever its links point at (#1983).
+/// `notes/loose.md` has front matter, so the census parsed its body, and its
+/// one link names nothing. Before #1983 that link was bound and reported.
+#[test]
+fn no_link_of_an_untyped_file_is_bound() {
+    let graph = fixture_graph();
+    let from_loose: Vec<_> = graph
+        .links
+        .iter()
+        .filter(|link| link.source_path == "graph/notes/loose.md")
+        .collect();
+    assert!(from_loose.is_empty(), "{from_loose:#?}");
+}
+
 /// One destination is read twice, and a file may wear either spelling.
 ///
-/// `notes/loose.md` writes two escaped destinations. `a%20spaced.md` means the
+/// `spec/10-destinations.md` writes two escaped destinations. `a%20spaced.md` means the
 /// file `a spaced.md`, which is how CommonMark spells a space in a path.
 /// `a%20literal.md` means the file of that exact name, which no disk decodes.
 /// A binder that read only the bytes the author typed would lose the first,
@@ -378,15 +424,13 @@ fn a_quoted_link_is_counted_and_never_bound() {
 fn a_destination_binds_under_either_reading_of_its_escapes() {
     let graph = fixture_graph();
     for (destination, path) in [
-        ("a%20spaced.md", "graph/notes/a spaced.md"),
-        ("a%20literal.md", "graph/notes/a%20literal.md"),
+        ("../notes/a%20spaced.md", "graph/notes/a spaced.md"),
+        ("../notes/a%20literal.md", "graph/notes/a%20literal.md"),
     ] {
         let link = graph
             .links
             .iter()
-            .find(|link| {
-                link.source_path == "graph/notes/loose.md" && link.destination == destination
-            })
+            .find(|link| link.source_path == SOURCE && link.destination == destination)
             .unwrap_or_else(|| panic!("`{destination}` reached the binding"));
         assert!(
             !link.binding.is_broken(),
@@ -408,10 +452,8 @@ fn a_destination_binds_under_either_reading_of_its_escapes() {
     let missing = graph
         .links
         .iter()
-        .find(|link| {
-            link.source_path == "graph/notes/loose.md" && link.destination == "a%20missing.md"
-        })
-        .expect("`a%20missing.md` reached the binding");
+        .find(|link| link.source_path == SOURCE && link.destination == "../notes/a%20missing.md")
+        .expect("`../notes/a%20missing.md` reached the binding");
     assert!(missing.binding.is_broken(), "{:#?}", missing.binding);
     assert!(
         format!("{}", missing.binding).contains("graph/notes/a%20missing.md"),
@@ -442,14 +484,12 @@ fn a_query_string_leaves_the_path_and_a_leading_separator_reads_from_the_root() 
         graph
             .links
             .iter()
-            .find(|link| {
-                link.source_path == "graph/notes/loose.md" && link.destination == destination
-            })
+            .find(|link| link.source_path == SOURCE && link.destination == destination)
             .unwrap_or_else(|| panic!("`{destination}` reached the binding"))
     };
 
     for (destination, path) in [
-        ("../spec/00-first.md?v=2", "graph/spec/00-first.md"),
+        ("00-first.md?v=2", "graph/spec/00-first.md"),
         ("/graph/spec/01-second.md", "graph/spec/01-second.md"),
     ] {
         let link = bound(destination);
@@ -466,7 +506,7 @@ fn a_query_string_leaves_the_path_and_a_leading_separator_reads_from_the_root() 
     }
 
     // The negative half, and it is what makes each pair above a measurement.
-    let query = bound("no-such-note.md?v=2");
+    let query = bound("../notes/no-such-note.md?v=2");
     assert!(query.binding.is_broken(), "{:#?}", query.binding);
     let rendered = format!("{}", query.binding);
     assert!(
@@ -486,8 +526,105 @@ fn a_query_string_leaves_the_path_and_a_leading_separator_reads_from_the_root() 
         "the report names the destination the author wrote: {rendered}"
     );
     assert!(
-        !rendered.contains("graph/notes/graph/notes/"),
+        !rendered.contains("graph/spec/graph/notes/"),
         "and the citing directory is never joined in front of it: {rendered}"
+    );
+}
+
+/// The same shapes under a declared site (HW-DR-0179). The site that holds
+/// the citing document reads a leading `/` from its own root, which replaces
+/// the repository root, and a declared page extension gives each reading a
+/// page form tried before the path as written. Each shape is a pair again: the
+/// form the builder serves binds, and the repository-rooted form that the
+/// table above binds is broken under the site, as it is on the site.
+#[test]
+fn a_declared_site_reads_a_leading_separator_and_a_page_from_its_own_root() {
+    let page = |id: &str| format!("---\nid: SPEC-FIX-{id}\ndoc_type: design_spec\n---\n\n# {id}\n");
+    let citing = "---\nid: SPEC-FIX-citer\ndoc_type: design_spec\n---\n\n# Citer\n\n\
+        [a](/spec/second) [b](/spec/second.html) [c](/spec/second.md) [d](/spec/) [e](/) \
+        [f](./second) [g](/spec/guide#x) [h](/spec/Second%20Page) [i](/graph/spec/second.md) \
+        [j](/spec/no-such) [k](./no-such) [l](/spec/guide/)\n";
+    let site = |extension: Option<&str>| headwater_resolve::sites::Site {
+        written: "graph".to_string(),
+        root: "graph".to_string(),
+        page_extension: extension.map(str::to_string),
+        anchors: headwater_doc::address::AnchorRule::Both,
+    };
+    let files = [
+        ("graph/spec/citer.md", citing.to_string()),
+        ("graph/spec/second.md", page("second")),
+        ("graph/spec/index.md", page("index")),
+        ("graph/index.md", page("home")),
+        ("graph/spec/guide.md", page("guide")),
+        ("graph/spec/guide/inner.md", page("inner")),
+        ("graph/spec/Second Page.md", page("spaced")),
+    ];
+    let files: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(path, text)| (*path, text.as_str()))
+        .collect();
+    let (_dir, graph) = scratch_corpus_sited("sited", &files, vec![site(Some(".md"))]);
+    let bound = |destination: &str| {
+        graph
+            .links
+            .iter()
+            .find(|link| {
+                link.source_path == "graph/spec/citer.md" && link.destination == destination
+            })
+            .unwrap_or_else(|| panic!("`{destination}` reached the binding"))
+            .binding
+            .to_string()
+    };
+    for (destination, path) in [
+        ("/spec/second", "graph/spec/second.md (typed)"),
+        ("/spec/second.html", "graph/spec/second.md (typed)"),
+        ("/spec/second.md", "graph/spec/second.md (typed)"),
+        ("/spec/", "graph/spec/index.md (typed)"),
+        ("/", "graph/index.md (untyped)"),
+        ("./second", "graph/spec/second.md (typed)"),
+        // The page beside a directory of its name, which the page form takes
+        // first, so the fragment is read on the page.
+        ("/spec/guide#x", "graph/spec/guide.md (typed)"),
+        // The percent-decoded reading has its page form too.
+        ("/spec/Second%20Page", "graph/spec/Second Page.md (typed)"),
+        // A directory with no index page binds as the directory, as written.
+        ("/spec/guide/", "graph/spec/guide, outside the corpus root"),
+    ] {
+        assert_eq!(bound(destination), path, "`{destination}`");
+    }
+    for (destination, missing) in [
+        (
+            "/graph/spec/second.md",
+            "no `/graph/spec/second.md` in the repository",
+        ),
+        ("/spec/no-such", "no `/spec/no-such` in the repository"),
+        ("./no-such", "no `graph/spec/no-such` in the repository"),
+    ] {
+        assert_eq!(bound(destination), missing, "`{destination}`");
+    }
+
+    // With no page extension the site still reads `/` from its root, and a
+    // page link is read as written.
+    let (_dir, bare) = scratch_corpus_sited("sited-bare", &files, vec![site(None)]);
+    let bare_bound = |destination: &str| {
+        bare.links
+            .iter()
+            .find(|link| link.destination == destination)
+            .expect("the link")
+            .binding
+            .to_string()
+    };
+    assert_eq!(
+        bare_bound("/spec/second.md"),
+        "graph/spec/second.md (typed)"
+    );
+    assert_eq!(
+        bare_bound("/spec/second"),
+        "no `/spec/second` in the repository"
+    );
+    assert_eq!(
+        bare_bound("/graph/spec/second.md"),
+        "no `/graph/spec/second.md` in the repository"
     );
 }
 
@@ -639,6 +776,35 @@ impl Drop for Scratch {
 }
 
 fn scratch_corpus(name: &str, files: &[(&str, &str)]) -> (Scratch, Graph) {
+    scratch_corpus_claiming(name, files, None)
+}
+
+/// [`scratch_corpus`], read under the sites `corpus.sites` would declare
+/// (HW-DR-0179).
+fn scratch_corpus_sited(
+    name: &str,
+    files: &[(&str, &str)],
+    sites: Vec<headwater_resolve::sites::Site>,
+) -> (Scratch, Graph) {
+    scratch_corpus_with(name, files, None, sites)
+}
+
+/// [`scratch_corpus`], with the declarations that say which `id` values count
+/// (HW-DR-0166).
+fn scratch_corpus_claiming(
+    name: &str,
+    files: &[(&str, &str)],
+    claims: Option<headwater_graph::Claims>,
+) -> (Scratch, Graph) {
+    scratch_corpus_with(name, files, claims, Vec::new())
+}
+
+fn scratch_corpus_with(
+    name: &str,
+    files: &[(&str, &str)],
+    claims: Option<headwater_graph::Claims>,
+    sites: Vec<headwater_resolve::sites::Site>,
+) -> (Scratch, Graph) {
     let dir = Scratch(
         std::env::temp_dir().join(format!("headwater-graph-{name}-{}", std::process::id())),
     );
@@ -648,13 +814,14 @@ fn scratch_corpus(name: &str, files: &[(&str, &str)]) -> (Scratch, Graph) {
         std::fs::create_dir_all(at.parent().expect("a parent")).expect("mkdir");
         std::fs::write(&at, text).expect("write");
     }
-    let corpus = Corpus::new(dir.0.clone(), "graph");
+    let corpus = Corpus::new(dir.0.clone(), "graph").sited(sites);
     let root = load_map(&fixtures_dir().join("graph.taxonomy.yml"));
     let taxonomy = Taxonomy::read(&root).expect("the fixture taxonomy reads");
     let declarations = Declarations::read(&root).expect("the fixture declarations read");
     let taken = census::take(&corpus, &taxonomy);
     let config = Config {
         former_identifier_facet: Some("former_ids".to_string()),
+        claims,
         ..Config::default()
     };
     let graph = Graph::build(
@@ -845,6 +1012,91 @@ fn a_former_identifier_claimed_twice_is_a_duplicate() {
             ),
         ],
         "{:?}",
+        graph.index.defects
+    );
+}
+
+/// HW-DR-0166: an `id` value, live or former, is compared only where the kind
+/// of its document declares a scheme or a declared pattern admits the value.
+/// The fixture kind `evaluation` declares none here, so only the value that
+/// the pattern admits is a clash. Given the kind, every value is.
+#[test]
+fn a_value_no_scheme_covers_is_kept_and_not_compared() {
+    let files: &[(&str, &str)] = &[
+        (
+            "graph/evaluations/a.md",
+            "---\nid: index\nformer_ids: [EVAL-OLD-01, legacy]\n---\n\n# A\n",
+        ),
+        (
+            "graph/evaluations/b.md",
+            "---\nid: index\nformer_ids: [EVAL-OLD-01, legacy]\n---\n\n# B\n",
+        ),
+    ];
+    let template = headwater_meta::identifier::Template::parse("{namespace}-OLD-{seq:02d}", "EVAL")
+        .expect("the fixture pattern parses");
+    let duplicates = |graph: &Graph| -> Vec<(String, String)> {
+        graph
+            .index
+            .defects
+            .iter()
+            .filter_map(|reported| match &reported.defect {
+                headwater_graph::index::Defect::Duplicate { id, .. } => {
+                    Some((reported.path.clone(), id.clone()))
+                }
+                _ => None,
+            })
+            .collect()
+    };
+
+    let (_dir, graph) = scratch_corpus_claiming(
+        "foreign-id-pattern",
+        files,
+        Some(headwater_graph::Claims {
+            templates: vec![template.clone()],
+            kinds: Default::default(),
+        }),
+    );
+    assert_eq!(
+        duplicates(&graph),
+        vec![(
+            "graph/evaluations/b.md".to_string(),
+            "EVAL-OLD-01".to_string()
+        )],
+        "only the former value the pattern admits is compared: {:?}",
+        graph.index.defects
+    );
+    // Kept, and marked: the index still answers the value, and no typed
+    // document reads as one with no identifier.
+    let kept = graph
+        .index
+        .node("index")
+        .expect("the value stays in the index");
+    assert!(!kept.counts, "{kept:?}");
+    assert!(!graph.index.counts("legacy", Some("evaluation")));
+    assert!(graph.index.defects.iter().all(|reported| !matches!(
+        reported.defect,
+        headwater_graph::index::Defect::NoIdentifier { .. }
+    )));
+
+    let (_dir, graph) = scratch_corpus_claiming(
+        "foreign-id-kind",
+        files,
+        Some(headwater_graph::Claims {
+            templates: vec![template],
+            kinds: ["evaluation".to_string()].into_iter().collect(),
+        }),
+    );
+    assert_eq!(
+        duplicates(&graph),
+        vec![
+            ("graph/evaluations/b.md".to_string(), "index".to_string()),
+            (
+                "graph/evaluations/b.md".to_string(),
+                "EVAL-OLD-01".to_string()
+            ),
+            ("graph/evaluations/b.md".to_string(), "legacy".to_string()),
+        ],
+        "a kind that declares a scheme makes every value of its documents count: {:?}",
         graph.index.defects
     );
 }

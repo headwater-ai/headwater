@@ -3,7 +3,7 @@
 //! it when the test panics, and no scratch path is fixed to `/tmp` where
 //! `TMPDIR` would serve (#2164, clauses 3 and 4).
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! A test that ends with a `remove_dir_all` call leaves its directory behind
 //! when an assertion above that call fails. On 2026-11-30, 20 files of the
@@ -12,7 +12,7 @@
 //! scratch paths were fixed to `/tmp` and read no `TMPDIR` at all, so a run
 //! that pointed `TMPDIR` at a larger volume still wrote them to the small one.
 //!
-//! # What this target reads
+//! # What this file reads
 //!
 //! The source text of every `.rs` file under `engine/crates`, outside the
 //! recorded `fixtures` directories. It reads text and not the syntax tree,

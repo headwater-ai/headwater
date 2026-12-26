@@ -109,6 +109,7 @@ fn scaffold(root: &Path, kind: &str, title: &str) -> headwater_scaffold::Plan {
             index: &index,
             config: &config,
             claims: &headwater_check::claim::Claims::empty(),
+            refs: None,
             resolvers: &headwater_graph::anchors::Resolvers::over(&corpus),
             root,
             roots: &["corpus".to_string()],
@@ -120,7 +121,7 @@ fn scaffold(root: &Path, kind: &str, title: &str) -> headwater_scaffold::Plan {
             now: Date::parse(PINNED).expect("the pinned date"),
             relates: &[],
             given: &[],
-            directory: None,
+            place: Default::default(),
             drafted_by: None,
         },
     )

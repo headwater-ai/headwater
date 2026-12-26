@@ -20,7 +20,7 @@ The verifiers of run `20261002-1233` reported mutants that survive and branches 
 
 **The recorder and the probe tools.**
 
-- `confines` in `tools/probe/ci-confine.sh` probes `bwrap` with `--unshare-user` alone. `tools/probe/probe-record.sh` also needs `--unshare-net`. A runner that makes a user namespace and no network namespace runs the recorder suite and fails its cases, where it should skip with one line.
+- `confines` in `tools/probe/ci-confine.sh` probes `bwrap` with `--unshare-user` alone. `tools/probe/probe-record.sh` also needs `--unshare-net`. A runner that makes a user namespace and no network namespace runs the recorder suite and fails its cases, where it should skip with one line. That script was deleted on 2026-12-22 with the CI job that called it. `tools/probe/grader-check.sh` now asks `bwrap` for both namespaces before a paid run.
 - Mutant V10 survives `tools/probe/probe-record-fixtures.sh`. A transcript that gains "The session had no access to GitHub." keeps the suite green, because the `absent` checks match only "reachable" and "could not read".
 - Mutant R6 survives: a killed driver under an ancestor that sets `PR_SET_CHILD_SUBREAPER`. The script the verifier used is `v2-subreaper.py` in its scratch directory.
 - The committed transcripts record an empty result for every tool call. So "reached GitHub" by `gh api`, `curl` and `WebFetch` is inferred from the calls that followed, and no case shows it. No live case tests that `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` leaves no telemetry host and no update host.

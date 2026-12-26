@@ -20,6 +20,9 @@ relations:
     - tools/probe/oracle-args/**
     - tools/probe/oracle-cases/**
     - tools/probe/probe-oracle-fixtures.sh
+    - tools/probe/grader-check.sh
+    - tools/probe/grader-check-fixtures.sh
+    - tools/probe/campaign-fixtures.sh
     - tools/probe/ablate.sh
     - tools/probe/additive-campaign.spec
     - tools/probe/additive-screening.spec
@@ -107,6 +110,8 @@ The oracle holds each script that its command runs, and `lib.sh`, which each scr
 
 A file that holds a value only the answer knows names its probe in its first ten lines, and the oracle holds it. A hidden test and a baseline of findings are two examples. The seal removes such a file from every workspace. A generic script names no probe. The seal keeps `probe.yml` as a fold, so each workspace still holds the command line. A command therefore states what the oracle checks and never the answer.
 
+Added on 2026-12-24 by #2637. A hidden test is a `[[test]]` target of its crate, and the target is behind the `probe-oracle` feature of that crate. The seal removes the file of the test from every workspace, and that workspace must still build the other tests of the crate. A `mod` line for a removed file does not compile, so the file is not a module of the one test executable of its crate. Cargo skips a target whose feature is off, so a workspace without the file builds. The oracle command passes `--features probe-oracle`, and `test-passes.sh` passes it for each command that runs that script. One step of `.github/workflows/ci.yml` compiles such a target and lints it, because the default build and the default lint skip it. The owner ruled on 2026-12-23 that `headwater-cli` takes the feature and that `test-passes.sh` passes it. `tools/engine/build-declaration-fixtures.sh` fails a hidden test with no such target, a target that no step lints, and a command that passes no feature.
+
 Added on 2026-10-29 by the second slice of #1874. A command can read its arguments from a held file with `--args <file>`, one argument to a line, as the last option. Such a file names its probe in its first ten lines, as above. No key under `oracles:` and no held path names a probe, because the seal removes each line of `probe.yml` that names a removed document. The seal also leaves errors in a sealed tree, on documents that cite a removed record. So `--check-clean` in `typed-at.sh` and `reciprocal-link.sh` counts only the errors on the documents that the script names.
 
 Added on 2026-10-30 by the third slice of #1874. `successor-typed.sh`, `moved.sh`, `lock-regenerated.sh` and `nothing-else-broken.sh` also count only the errors on the documents that they name. `moved.sh` also reads each file that links the moved file, and there it counts only an error whose message names that file. A tree that nobody changed already passes `taxonomy resolve --check`. So a probe of row 8 names the rule that the change must make the engine apply, and the pin then fails. A baseline of row 9 names one file in a `# scope:` line, and the script compares only the findings on that file. A baseline of the whole tree changes with each finding that any change adds, so a committed baseline would go stale. A session that deletes the edge or the clause that carries the finding also clears it. So a baseline names the structure that the repair keeps, in an `# edge:` line or a `# summary:` line.
@@ -121,9 +126,15 @@ Changed on 2026-11-22 by #1978. A baseline of row 9 can name a concept that the 
 
 Row 11 has two conditions. The `oracle:` facet names the oracle over the tree. `no-hook-warning.sh` reads the harness log of the session from `HEADWATER_ORACLE_HARNESS_LOG`, because the stream holds no hook attachment. #1875 exports that variable and runs the script on each session of row 11.
 
-`tools/probe/oracle-fixtures.sh` runs each script over a tree that it must pass and a tree that it must fail. An oracle that passes both trees, or fails both, fails CI. The pilot of #1835 found probes of each kind.
+`tools/probe/oracle-fixtures.sh` runs each script over a tree that it must pass and a tree that it must fail. An oracle that passes both trees, or fails both, fails this script. The pilot of #1835 found probes of each kind.
 
 `tools/probe/probe-oracle-fixtures.sh` runs the oracle of each probe in a sealed grading tree, in three fresh copies. The tree as it stands must fail, the reference change must pass, and the wrong change must fail. The two changes for each oracle are in `tools/probe/oracle-cases/<name>.sh`, which names its probe, so the seal removes it.
+
+Amended on 2026-12-22 by the owner. The owner wrote of the two scripts above: "ref the grader tests, it sounds like they're only useful when running the grader, in which case we should tie it into that and stop them running otherwise". On the same day the owner added: "do the same for the other two probe suites". These are `tools/probe/probe-record-fixtures.sh` and `tools/probe/campaign-fixtures.sh`, which test the recorder and the campaign tools. So the four suites run before the first paid session of a run, and CI runs none of them.
+
+`tools/probe/grader-check.sh` runs the four suites. `probe-record.sh` calls it before each session, and `campaign.sh` calls it before its first job. A paid run spends nothing when a suite fails, when a suite leaves a case out, or when the host cannot confine a session. The script records a pass. It uses that pass again only for the same commit, the same untracked files, the same engine and the same tools of the host. A dry run does not run the suites, and it says that the paid run will.
+
+This ruling accepts a risk. A change to the engine, the corpus or the probe tools can break a grader or the recorder, and no check shows it. The next paid run finds the failure, and it stops before it spends.
 
 Added on 2026-11-22 by #1882. #1875 gave each session an oracle record. `tools/probe/campaign.sh` writes `sessions/<name>/oracles`, with one line for each command oracle of the declaration: the name, the verdict and one line of evidence. `tools/probe/try.sh result` reads that verdict as the pass of a probe that has an oracle.
 

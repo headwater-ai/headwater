@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! `taxonomy diff`, over two published versions of one package.
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! A diff between two releases of one taxonomy has one failure mode that a
 //! green run hides completely: **it fires on every version bump**. Two publishes
@@ -38,14 +38,14 @@
 
 use std::path::PathBuf;
 
-mod common;
+use crate::common;
 use common::{Ran, Root};
 
-/// The two edits only this target makes to a root.
+/// The two edits only this file makes to a root.
 ///
 /// [`Root`] itself is in `common`, because `conformance_lock.rs` runs over the
 /// same one. These two are about publishing a second version of the package,
-/// which is a question this target asks and that one does not.
+/// which is a question this file asks and that one does not.
 impl Root {
     /// Publish the package as it stands, into a directory named for the release.
     fn publish(&self, name: &str) -> PathBuf {
@@ -65,7 +65,7 @@ impl Root {
     /// in the manifest and again at the root of its taxonomy source, and this
     /// moved only the manifest until
     /// [#212](https://github.com/headwater-ai/headwater/issues/212) gave the two
-    /// a reader. Every case in this target therefore published a package that
+    /// a reader. Every case in this file therefore published a package that
     /// stated two versions of itself, which is the defect the issue is about,
     /// standing inside the harness written to test the verb that ships it. The
     /// sibling helper in `migration.rs` moved both from the day it was written.
@@ -784,6 +784,7 @@ fn the_json_form_of_a_version_bump_alone_moves_no_dimension() {
             "caveats",
             "payloads",
             "unread_ranges",
+            "passed_over_ranges",
             "missing_payload",
             "refusals",
             "tasks",
@@ -1132,13 +1133,15 @@ fn a_candidate_refused_for_no_overlay_address_does_not_measure_addressability() 
 /// A candidate that resolves and loads, but whose `projections` declaration
 /// the generator refuses, leaves `projection` unmeasured (#1561).
 ///
-/// The new base writes its one projection to `{shelf}/README.txt`. Publish and
-/// resolve accept the value, and `Projections::read` refuses it, because the
-/// census reads the generated-file marker in no `.txt` file (#1344). The other
-/// five dimensions are measured, so this is the one case where `projection`
-/// alone says it did not run. A report that called it preserved would say the
-/// new release generates what the old one did, out of a plan that was never
-/// built.
+/// The new base adds a second projection, which writes to `{shelf}/README.txt`.
+/// It adds one and keeps the first, because this repository's overlay takes the
+/// first out by its exact form (HW-DR-0154), and a base that moved it would not
+/// resolve under the overlay at all. Publish and resolve accept the value, and
+/// `Projections::read` refuses it, because the census reads the generated-file
+/// marker in no `.txt` file (#1344). The other five dimensions are measured, so
+/// this is the one case where `projection` alone says it did not run. A report
+/// that called it preserved would say the new release generates what the old
+/// one did, out of a plan that was never built.
 ///
 /// **`taxonomy publish` refuses this candidate since #1743**, and
 /// `a_package_whose_projection_the_generator_refuses_does_not_publish` holds
@@ -1159,7 +1162,8 @@ fn a_projection_declaration_the_generator_refuses_does_not_measure_projection() 
             "  - {kind: shelf_index, for: [decisions, specifications], output: \
              \"{shelf}/README.md\"}",
             "  - {kind: shelf_index, for: [decisions, specifications], output: \
-             \"{shelf}/README.txt\"}",
+             \"{shelf}/README.md\"}\n  - {kind: shelf_index, for: [specifications], \
+             output: \"{shelf}/README.txt\"}",
         )],
     );
     let candidate = root.at.join("released").join("2.0.0");
@@ -1565,15 +1569,18 @@ fn a_shelf_that_moves_reaches_classification_identifier_and_projection() {
         ran.out.contains("HW-DR-0001"),
         "and the identifier that stopped resolving: {ran:?}"
     );
-    // Every one of the twenty-two breaks reads `now  no instance`: the
+    // Every one of the twenty-three breaks reads `now  no instance`: the
     // document resolved to no kind, so every document-grained rule stopped
     // instantiating over it and not one of them failed. Against the tree
     // before this assertion, the word was `BROKEN, N failed / 0 skipped`,
     // which is not an ambiguity about twenty-two documents but a false
     // statement about them. `scaffold.placeholder.unwritten` is the twentieth
     // (HW-OBL-0113), `facet.value.not_of_type` the twenty-first
-    // (HW-OBL-0171), and `provenance.shape.invalid` the twenty-second
-    // (HW-OBL-0030). Twenty-two rather than the whole list because the two
+    // (HW-OBL-0171), `provenance.shape.invalid` the twenty-second
+    // (HW-OBL-0030), and `provenance.member.missing` the twenty-third
+    // (#2376). `warrant.evidence.absent`, which is neighbourhood-grained, is
+    // not among them: this dimension does not list it, and `consequence`
+    // below does. Twenty-three rather than the whole list because the two
     // corpus-grained ones, `identifier.claim.missing` and
     // `link.fragment.unresolved`, instantiate over the corpus and not over a
     // document, so neither leaves this dimension when a document leaves. And
@@ -1581,17 +1588,18 @@ fn a_shelf_that_moves_reaches_classification_identifier_and_projection() {
     // on either side, because it selects the adopter pages alone (#1051).
     assert_eq!(
         ran.dimension("instance_validity"),
-        "BROKEN, 22 no longer measured",
+        "BROKEN, 23 no longer measured",
         "no document failed here, so no count of failures may be printed: {ran:?}"
     );
-    // The same twenty-two, plus the corpus-grained claim rule, which went from
+    // The same twenty-three, plus `warrant.evidence.absent` (#2376), plus the
+    // corpus-grained claim rule, which went from
     // `failed: …` to `passed` because the identifier it reported as unclaimed
     // left the index with the document. An improvement, inside a total the
     // line above still calls BROKEN, and it is named rather than counted as a
     // failure.
     assert_eq!(
         ran.dimension("consequence"),
-        "BROKEN, 22 no longer measured / 1 now passing",
+        "BROKEN, 24 no longer measured / 1 now passing",
         "a check that started passing is not a failure: {ran:?}"
     );
     assert!(

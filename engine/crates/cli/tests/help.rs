@@ -285,6 +285,24 @@ fn the_long_description_of_every_command_line_is_what_the_table_carries() {
     }
 }
 
+/// The help of `taxonomy vendor` names the two variables that give a fetch its
+/// credential, and says when the verb reads them (#2595).
+///
+/// The names are text here and in the table, and not the constants of
+/// `headwater-fetch`, because a binary built without the `fetch` feature
+/// prints the same help. `tests/publish.rs` holds the constants to this text.
+#[test]
+fn the_help_of_vendor_names_the_two_credential_variables() {
+    let rendered = flat(&help_of(&["taxonomy", "vendor"]));
+    for needle in [
+        "`HEADWATER_VENDOR_AUTHORIZATION`",
+        "`HEADWATER_VENDOR_ORIGIN`",
+        "It reads two environment variables only when it fetches a location",
+    ] {
+        assert!(rendered.contains(needle), "no {needle}:\n{rendered}");
+    }
+}
+
 /// Every global flag gets one line on the first screen, and the table covers
 /// every one of them.
 ///
@@ -364,11 +382,15 @@ fn the_whole_of_every_global_flag_is_on_a_verb_page() {
 /// `docs/decisions/0042-q42-what-one-screen-means-for-the-first-help-screen.md`
 /// and this case is the consequence of it, not the argument for it. It retires
 /// "one screen" as a claim about a terminal, states the bar as one line per
-/// entry, and names 68 as the ceiling that follows, revised from 60 when
+/// entry, and names 70 as the ceiling that follows, revised from 60 when
 /// [#929](https://github.com/headwater-ai/headwater/issues/929) spent the
-/// headroom the ruling had priced, and from 64 when
+/// headroom the ruling had priced, from 64 when
 /// [#2024](https://github.com/headwater-ai/headwater/issues/2024) spent it
-/// again. Read it there rather than here: an argument
+/// again, from 68 by the one line that
+/// [#1607](https://github.com/headwater-ai/headwater/issues/1607) added with
+/// `releases`, and from 69 by the one line that
+/// [#2734](https://github.com/headwater-ai/headwater/issues/2734) added with
+/// `--build-label`. Read it there rather than here: an argument
 /// restated at the case is an argument that goes stale where nobody is
 /// looking.
 ///
@@ -382,8 +404,8 @@ fn the_first_screen_holds_the_height_the_ruling_names() {
     let screen = help_of(&[]);
     let lines = screen.lines().count();
     assert!(
-        lines <= 68,
-        "`headwater --help` is {lines} lines, and HW-DR-0042 holds the first screen to 68:\n{screen}"
+        lines <= 70,
+        "`headwater --help` is {lines} lines, and HW-DR-0042 holds the first screen to 70:\n{screen}"
     );
     assert!(
         lines > 20,

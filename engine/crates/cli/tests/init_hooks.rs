@@ -2,7 +2,7 @@
 //! The hooks that `headwater init --harness` writes, run in a repository that
 //! is not this one.
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! [#1871]. The hooks lived only in the checkout of the repository that
 //! maintains the engine, and they found the engine under its `engine/`
@@ -22,298 +22,26 @@
 //!
 //! [#1871]: https://github.com/headwater-ai/headwater/issues/1871
 
-use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::Output;
 
-/// A scratch directory, removed when dropped. `label` names the case, because
-/// cargo runs the cases of one target as threads of one process.
-struct Scratch(PathBuf);
+use crate::common::hooked;
+use hooked::*;
 
-impl Scratch {
-    fn new(label: &str) -> Scratch {
-        let at = std::env::temp_dir().join(format!(
-            "headwater-cli-init-hooks-{}-{label}",
-            std::process::id()
-        ));
-        let _ = std::fs::remove_dir_all(&at);
-        std::fs::create_dir_all(&at).expect("the scratch directory is made");
-        // Without the `\\?\` prefix Windows gives a canonical path: `sh`
-        // reads its `?` as a pattern and finds no hook by it (#1601).
-        Scratch(headwater_census::walk::canonical(&at).expect("the scratch directory resolves"))
-    }
+/// The command that the step wrote for `name` into this repository.
+fn installed_command(root: &Path, name: &str) -> String {
+    let settings = std::fs::read_to_string(root.join(".claude/settings.json"))
+        .expect("the step wrote .claude/settings.json");
+    command_of(&settings, name)
 }
 
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-fn binary() -> &'static str {
-    env!("CARGO_BIN_EXE_headwater")
-}
-
-fn headwater(root: &Path, arguments: &[&str]) -> Output {
-    Command::new(binary())
-        .args(arguments)
-        .arg("--root")
-        .arg(root)
-        .output()
-        .expect("the binary runs")
-}
-
-fn succeeded(output: &Output, what: &str) {
-    assert_eq!(
-        output.status.code(),
-        Some(0),
-        "{what} exits 0:\n{}\n{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-}
-
-/// Run git in `at` with no configuration of the host's that could move a byte.
-fn git(at: &Path, arguments: &[&str]) {
-    let output = Command::new("git")
-        .args(["-c", "core.hooksPath=/dev/null"])
-        .args(arguments)
-        .current_dir(at)
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .output()
-        .expect("git runs");
-    succeeded(&output, &format!("git {}", arguments.join(" ")));
-}
-
-const PACKAGE: &str = "package: acme/hooked
-version: 1.0.0
-requires_engine: \">=0.1 <2\"
-
-contents:
-  taxonomy: taxonomy.yml
-";
-
-/// A taxonomy with one kind, one shelf, a `governs` relation onto code paths
-/// and one projection, so every hook has something of its own to say.
-const TAXONOMY: &str = "taxonomy: acme/hooked
-version: 1.0.0
-
-purposes:
-  rationale: {intent: explain why a choice was made and what it forecloses}
-
-vocabularies:
-  lifecycle_state:
-    - {value: draft, role: initial}
-    - {value: current, role: live}
-    - {value: superseded, role: terminal-retained}
-
-facets:
-  status:
-    role: state
-    values: $vocabularies.lifecycle_state
-    required: true
-    volatility: mutable
-    guidance:
-      draft: it is being argued over, and nothing may rely on it
-      current: it states what holds now
-      superseded: a later decision replaced it
-  summary:
-    role: scent
-    required: true
-    volatility: mutable
-  title:
-    role: name
-    required: true
-    volatility: stable
-
-regimes:
-  lifecycle:
-    standard:
-      initial: draft
-      transitions: {draft: [current], current: [superseded]}
-      retain_terminal: true
-
-kinds:
-  governed_document:
-    abstract: true
-    facets: {require: [status, summary, title]}
-  answer:
-    is_a: governed_document
-    purpose: rationale
-    lifecycle: standard
-    identifier: {scheme: answer_id}
-
-identifier_schemes:
-  answer_id: {pattern: \"{namespace}-A-{seq:04d}\", allocation: reconcile-first, namespace: AC}
-
-relations:
-  governs:
-    family: governance
-    from: [answer]
-    to: [code_path]
-    cardinality: many
-    created_by: author
-
-anchors:
-  code_path: {resolver: source-tree}
-
-shelves:
-  answers:
-    path: docs/answers/**
-    homogeneous: true
-    kind: answer
-
-core:
-  requires:
-    - facet_role: state
-
-projections:
-  - kind: graph_export
-    profile: control
-    format: json
-    output: exports/control.json
-";
-
-/// The obligation and the control that [`TAXONOMY`] appends for the adopter
-/// whose stale edge fails a strict run with no error: `relation.target.suspect`
-/// reports at `warn`, and a control at `posture: blocking` discharges it, so
-/// since #2015 the finding fails a strict run (#2048). The shape is `OB-REL-6`
-/// and `CT-REL-6` of the standard package, with the posture promoted.
-const BLOCKING: &str = "
-obligations:
-  OB-AC-1:
-    statement: An edge names its target at the revision the edge was verified against
-    rationale: A target that moved under an edge leaves the claim checked against a state the target has left
-    class: cohesion
-    prevents: content.inconsistent
-    severity: medium
-
-controls:
-  CT-AC-1:
-    mechanism: check:relation.target.suspect
-    discharges: [OB-AC-1]
-    trigger: pull_request
-    posture: blocking
-    acts: detective
-";
-
-/// One answer, with its claim. `summary` is left out where `summary` is
-/// `None`, which `headwater check --strict` reports as an error.
-fn answer(root: &Path, file: &str, id: &str, summary: Option<&str>, relations: &str) {
-    let summary = summary.map_or(String::new(), |text| format!("summary: \"{text}\"\n"));
-    std::fs::write(
-        root.join("docs/answers").join(file),
-        format!("---\nid: {id}\ntitle: {id}\nstatus: current\n{summary}{relations}---\n\n# {id}\n"),
-    )
-    .expect("the answer writes");
-    let claims = root.join(".headwater/ids/answer_id");
-    std::fs::create_dir_all(&claims).expect("the claim directory is made");
-    std::fs::write(claims.join(id), format!("docs/answers/{file}\n")).expect("the claim writes");
-}
-
-/// A repository bound to `acme/hooked`, with one answer that governs
-/// `src/main.rs`, a generated export, a clean strict check, and the harness
-/// set written. It has no `tools/`, no `.githooks/` and no `engine/`.
-fn an_adopter(label: &str) -> Scratch {
-    an_adopter_with(label, TAXONOMY)
-}
-
-/// [`an_adopter`] over the package taxonomy `taxonomy`.
-fn an_adopter_with(label: &str, taxonomy: &str) -> Scratch {
-    let scratch = Scratch::new(label);
-    let root = &scratch.0;
-    git(root, &["init", "--quiet"]);
-    let package = root.join(".headwater/packages/acme-hooked");
-    std::fs::create_dir_all(&package).expect("the package directory is made");
-    std::fs::write(package.join("package.yml"), PACKAGE).expect("writes");
-    std::fs::write(package.join("taxonomy.yml"), taxonomy).expect("writes");
-    std::fs::create_dir_all(root.join("docs/answers")).expect("made");
-    std::fs::create_dir_all(root.join("src")).expect("made");
-    std::fs::write(root.join("src/main.rs"), "fn main() {}\n").expect("writes");
-    std::fs::write(root.join("src/other.rs"), "fn other() {}\n").expect("writes");
-    answer(
-        root,
-        "main.md",
-        "AC-A-0001",
-        Some("main is the entry point of the program"),
-        "relations:\n  governs:\n    - src/main.rs\n",
-    );
-    succeeded(
-        &headwater(root, &["init", "--package", "acme/hooked"]),
-        "`headwater init`",
-    );
-    succeeded(
-        &headwater(root, &["taxonomy", "resolve"]),
-        "`headwater taxonomy resolve`",
-    );
-    succeeded(&headwater(root, &["generate"]), "`headwater generate`");
-    succeeded(
-        &headwater(root, &["check", "--strict"]),
-        "`headwater check --strict` over the adopter",
-    );
-    succeeded(
-        &headwater(root, &["init", "--harness"]),
-        "`headwater init --harness`",
-    );
-    for local in ["tools", ".githooks", "engine"] {
-        assert!(!root.join(local).exists(), "the adopter has no {local}");
-    }
-    scratch
-}
-
-/// A `PATH` that holds the binary under test and the system directories, and
-/// no other `headwater`.
-fn path_with_the_binary() -> String {
-    let directory = Path::new(binary())
-        .parent()
-        .expect("the binary has a directory");
-    match git_directory() {
-        Some(git) => format!("{}:{}:/usr/bin:/bin", posix(directory), posix(&git)),
-        None => format!("{}:/usr/bin:/bin", posix(directory)),
-    }
-}
-
-/// The directory of the `git` this test finds on its own `PATH`. Git for
-/// Windows keeps `git.exe` in `/mingw64/bin` and `/cmd` and not in
-/// `/usr/bin`, so a hook with only `/usr/bin:/bin` finds no `git`, and
-/// every hook that reads the git dir fails open and records nothing (#1601).
-fn git_directory() -> Option<std::path::PathBuf> {
-    let path = std::env::var_os("PATH")?;
-    std::env::split_paths(&path)
-        .find(|directory| directory.join("git").is_file() || directory.join("git.exe").is_file())
-}
-
-/// `path` with `/` between its parts. A hook finds `lib.sh` beside itself
-/// through `${0%/*}`, which cuts at the last `/`, so a hook run by a path
-/// that ends `\\hooks\\read.sh` looks for `lib.sh` one directory up (#1601).
-/// On a host that writes `/` already, this is the path.
-fn shell(path: &Path) -> String {
-    path.display().to_string().replace('\\', "/")
-}
-
-/// `path` as one entry of the `PATH` that `sh` reads, where `:` separates
-/// entries: the MSYS2 shell of Git for Windows reads `D:\\a\\b` as `/d/a/b`
-/// (#1601). On a host whose paths open with `/`, this is the path.
-fn posix(path: &Path) -> String {
-    let spelled = shell(path);
-    match spelled.as_bytes() {
-        [drive, b':', b'/', ..] if drive.is_ascii_alphabetic() => format!(
-            "/{}{}",
-            char::from(drive.to_ascii_lowercase()),
-            &spelled[2..]
-        ),
-        _ => spelled,
-    }
-}
-
-/// Run one hook that the step wrote, with `payload` on standard input, the way
-/// Claude Code runs it.
+/// Run one hook that the step registered, with `payload` on standard input,
+/// the way Claude Code runs it.
 fn hook(root: &Path, name: &str, payload: &str) -> Output {
     run_hook(root, name, payload, &[])
 }
 
-/// [`hook`] with options for `sh` before the script, such as `-x`, so a case
+/// [`hook`] with options for `sh` before the command, such as `-x`, so a case
 /// that fails on one host can print each line the hook ran.
 fn run_hook(root: &Path, name: &str, payload: &str, options: &[&str]) -> Output {
     run_hook_with(root, name, payload, options, &[])
@@ -328,58 +56,28 @@ fn run_hook_with(
     options: &[&str],
     environment: &[(&str, &str)],
 ) -> Output {
-    let mut child = Command::new("sh")
-        .args(options)
-        .arg(shell(
-            &root.join(".claude/hooks").join(format!("{name}.sh")),
-        ))
-        .current_dir(root)
-        .env_clear()
-        .env("PATH", path_with_the_binary())
-        .env("HOME", root)
-        .env("CLAUDE_PROJECT_DIR", root)
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .envs(environment.iter().copied())
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("the hook runs");
-    child
-        .stdin
-        .take()
-        .expect("a stdin")
-        .write_all(payload.as_bytes())
-        .expect("the payload writes");
-    child.wait_with_output().expect("the hook ends")
-}
-
-fn quoted(text: &str) -> String {
-    format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
-}
-
-fn tool_payload(root: &Path, event: &str, tool: &str, session: &str, path: &str) -> String {
-    format!(
-        "{{\"session_id\":{},\"hook_event_name\":{},\"tool_name\":{},\"cwd\":{},\"tool_input\":{{\"file_path\":{}}}}}",
-        quoted(session),
-        quoted(event),
-        quoted(tool),
-        quoted(&root.display().to_string()),
-        quoted(&root.join(path).display().to_string())
+    let command = installed_command(root, name);
+    run_command(
+        root,
+        &command,
+        payload,
+        &path_with_the_binary(),
+        options,
+        environment,
     )
 }
 
-fn stop_payload(root: &Path, session: &str, active: bool) -> String {
-    format!(
-        "{{\"session_id\":{},\"hook_event_name\":\"Stop\",\"stop_hook_active\":{active},\"cwd\":{}}}",
-        quoted(session),
-        quoted(&root.display().to_string())
-    )
-}
-
-fn text(bytes: &[u8]) -> String {
-    String::from_utf8_lossy(bytes).into_owned()
+/// Run one shipped hook with `path` as its whole `PATH`, so that no
+/// `headwater` can be found (#2456).
+fn run_hook_without_an_engine(
+    root: &Path,
+    name: &str,
+    payload: &str,
+    path: &Path,
+    environment: &[(&str, &str)],
+) -> Output {
+    let command = installed_command(root, name);
+    run_command(root, &command, payload, &posix(path), &[], environment)
 }
 
 /// Every file under `.claude/` and `.mcp.json`, with its bytes.
@@ -738,7 +436,7 @@ fn the_shipped_review_hook_blocks_on_a_warning_a_blocking_control_discharges_in_
 }
 
 #[test]
-fn the_shipped_configuration_calls_the_shipped_scripts_and_the_binary_on_the_path() {
+fn the_shipped_configuration_calls_the_verb_of_the_binary_on_the_path_and_no_script() {
     let scratch = an_adopter("configuration");
     let root = &scratch.0;
     let settings = std::fs::read_to_string(root.join(".claude/settings.json")).expect("reads");
@@ -761,25 +459,19 @@ fn the_shipped_configuration_calls_the_shipped_scripts_and_the_binary_on_the_pat
     ] {
         assert!(settings.contains(&format!("\"{event}\"")), "{event}");
         assert!(
-            settings.contains(&format!("/.claude/hooks/{hook}.sh")),
+            settings.contains(&format!("\\\"$hw_e\\\" hook {hook} ")),
             "{hook}"
         );
+        assert!(!settings.contains(&format!("{hook}.sh")), "{hook}");
     }
+    assert!(
+        !root.join(".claude/hooks").exists(),
+        "the step writes no file beside `lib.local.sh`"
+    );
     let mcp = std::fs::read_to_string(root.join(".mcp.json")).expect("reads");
     assert!(mcp.contains("\"command\": \"headwater\""), "{mcp}");
     assert!(mcp.contains("\"mcp\""), "{mcp}");
     assert!(!mcp.contains("engine/"), "{mcp}");
-    for script in ["intent", "read", "write", "review", "lib", "touch"] {
-        let body = std::fs::read_to_string(root.join(format!(".claude/hooks/{script}.sh")))
-            .expect("the script reads");
-        assert!(
-            body.lines()
-                .last()
-                .is_some_and(|line| line
-                    .starts_with("# installed by headwater init --harness, digest sha256:")),
-            "{script} ends with its record"
-        );
-    }
 }
 
 #[test]
@@ -855,6 +547,64 @@ fn the_shipped_write_hook_refuses_a_raw_document_and_names_what_an_edit_affects(
     // A path outside every case is silent.
     let silent = pre("src/other.rs");
     assert!(silent.stdout.is_empty(), "{}", text(&silent.stdout));
+}
+
+/// The payload of an edit whose `tool_input` is the text of a patch and not an
+/// object, which is what the Copilot CLI sends for a model that edits with a
+/// patch (#2576).
+fn patch_payload(root: &Path, session: &str, verb: &str, path: &str) -> String {
+    format!(
+        "{{\"session_id\":{},\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Edit\",\"cwd\":{},\"tool_input\":\"*** Begin Patch\\n*** {verb} File: {path}\\n+a line\\n*** End Patch\"}}",
+        quoted(session),
+        quoted(&root.display().to_string())
+    )
+}
+
+#[test]
+fn the_shipped_write_hook_reads_a_patch_that_is_the_whole_tool_input() {
+    let scratch = an_adopter("patch-write");
+    let root = &scratch.0;
+    let copilot = [("COPILOT_CLI", "1")];
+    let refused = run_hook_with(
+        root,
+        "write",
+        &patch_payload(root, "p1", "Add", "docs/answers/new.md"),
+        &[],
+        &copilot,
+    );
+    let out = text(&refused.stdout);
+    assert!(
+        out.contains("\"permissionDecision\":\"deny\"") && out.contains("docs/answers/new.md"),
+        "a patch that adds a document is refused: {out}"
+    );
+    let advised = run_hook_with(
+        root,
+        "write",
+        &patch_payload(root, "p1", "Update", "src/main.rs"),
+        &[],
+        &copilot,
+    );
+    let out = text(&advised.stdout);
+    assert!(
+        out.contains("docs/answers/main.md") && !out.contains("deny"),
+        "a patch of governed code gets the advisory: {out}"
+    );
+}
+
+#[test]
+fn the_shipped_touch_hook_records_the_path_of_a_patch_that_is_the_whole_tool_input() {
+    let scratch = an_adopter("patch-touch");
+    let root = &scratch.0;
+    let touched = run_hook_with(
+        root,
+        "touch",
+        &patch_payload(root, "p2", "Update", "docs/answers/main.md"),
+        &[],
+        &[("COPILOT_CLI", "1")],
+    );
+    succeeded(&touched, "the touch hook");
+    let record = std::fs::read_to_string(root.join(".git/headwater-session/p2/touched"));
+    assert_eq!(record.ok().as_deref(), Some("docs/answers/main.md\n"));
 }
 
 /// An edit to a source of the lock names the resolve and the skill, and
@@ -934,9 +684,91 @@ fn the_shipped_intent_hook_routes_a_task_and_is_silent_on_a_notification() {
         "{}",
         text(&routed.stdout)
     );
+    assert!(
+        !text(&routed.stdout).starts_with('{'),
+        "Claude Code reads plain text: {}",
+        text(&routed.stdout)
+    );
     let notification = prompt("<task-notification>main is the entry</task-notification>");
     succeeded(&notification, "the intent hook on a notification");
     assert!(notification.stdout.is_empty());
+}
+
+/// The one member of the object the intent hook writes under the Copilot CLI,
+/// read as JSON, and `None` where standard output is not one object whose only
+/// member is `additionalContext` (#2455).
+fn copilot_context(stdout: &[u8]) -> Option<String> {
+    let out = text(stdout);
+    let document = out.trim();
+    let path = |step: &str| vec![step.to_owned()];
+    match headwater_yaml::json::count(document, &[]) {
+        Some(1) => headwater_yaml::json::field(document, &path("additionalContext")),
+        _ => None,
+    }
+}
+
+/// The Copilot CLI parses the whole standard output of a hook as one JSON
+/// object and drops plain text, so under `COPILOT_CLI` the intent hook writes
+/// `{"additionalContext": ...}`, which the CLI adds to the prompt (#2455).
+#[test]
+fn the_shipped_intent_hook_writes_one_json_object_under_the_copilot_cli() {
+    let scratch = an_adopter("intent-copilot");
+    let root = &scratch.0;
+    let prompt = |task: &str| {
+        run_hook_with(
+            root,
+            "intent",
+            &format!(
+                "{{\"session_id\":\"c1\",\"hook_event_name\":\"UserPromptSubmit\",\"cwd\":{},\"prompt\":{}}}",
+                quoted(&root.display().to_string()),
+                quoted(task)
+            ),
+            &[],
+            &[("COPILOT_CLI", "1")],
+        )
+    };
+    let routed = prompt("why is main the entry point of the program");
+    succeeded(&routed, "the intent hook under the Copilot CLI");
+    let context = copilot_context(&routed.stdout)
+        .unwrap_or_else(|| panic!("one additionalContext object: {}", text(&routed.stdout)));
+    assert!(
+        context.contains("docs/answers/main.md") && context.contains("Headwater routed this task"),
+        "{context}"
+    );
+    // An empty `COPILOT_CLI` is not the Copilot CLI: the plain form, as with
+    // no variable at all.
+    let empty = run_hook_with(
+        root,
+        "intent",
+        &format!(
+            "{{\"session_id\":\"c2\",\"hook_event_name\":\"UserPromptSubmit\",\"cwd\":{},\"prompt\":{}}}",
+            quoted(&root.display().to_string()),
+            quoted("why is main the entry point of the program")
+        ),
+        &[],
+        &[("COPILOT_CLI", "")],
+    );
+    succeeded(&empty, "the intent hook under an empty COPILOT_CLI");
+    let plain = text(&empty.stdout);
+    assert!(
+        plain.starts_with("Headwater routed this task") && plain.contains("docs/answers/main.md"),
+        "{plain}"
+    );
+    let notification = prompt("<task-notification>main is the entry</task-notification>");
+    succeeded(
+        &notification,
+        "the intent hook on a notification under the Copilot CLI",
+    );
+    assert!(
+        notification.stdout.is_empty(),
+        "{}",
+        text(&notification.stdout)
+    );
+    // A task the route answers with no pointer, under an engine inside the
+    // range, has nothing to say, and says it with no object at all.
+    let unrouted = prompt("zzqx");
+    succeeded(&unrouted, "the intent hook on a task nothing answers");
+    assert!(unrouted.stdout.is_empty(), "{}", text(&unrouted.stdout));
 }
 
 /// Move the `engine` line of the adopter's consumer to `">=1.9 <2"`, a range
@@ -1010,6 +842,44 @@ fn the_shipped_intent_hook_names_an_engine_outside_the_corpus_range() {
         out.contains("this corpus asks for engine \">=1.9 <2\""),
         "{out}"
     );
+
+    // Under the Copilot CLI the engine's line is inside the one object, and
+    // nothing is written outside it (#2455).
+    for (session, task, routes) in [
+        ("i4", "why is main the entry point of the program", true),
+        ("i5", "zzqx", false),
+    ] {
+        let copilot = run_hook_with(
+            root,
+            "intent",
+            &format!(
+                "{{\"session_id\":\"{session}\",\"hook_event_name\":\"UserPromptSubmit\",\"cwd\":{},\"prompt\":{}}}",
+                quoted(&root.display().to_string()),
+                quoted(task)
+            ),
+            &[],
+            &[("COPILOT_CLI", "1")],
+        );
+        succeeded(
+            &copilot,
+            "the intent hook under the Copilot CLI and a stale engine",
+        );
+        let context = copilot_context(&copilot.stdout)
+            .unwrap_or_else(|| panic!("one additionalContext object: {}", text(&copilot.stdout)));
+        assert!(
+            context
+                .lines()
+                .next()
+                .unwrap_or_default()
+                .contains("this corpus asks for engine \">=1.9 <2\""),
+            "{context}"
+        );
+        assert_eq!(
+            context.contains("docs/answers/main.md"),
+            routes,
+            "{context}"
+        );
+    }
 }
 
 /// An engine outside the range the corpus asks for fails `check --strict`
@@ -1106,39 +976,449 @@ fn the_shipped_review_hook_blocks_on_an_engine_outside_the_corpus_range() {
     );
 }
 
+/// An engine in the range and without the build label that the corpus asks for
+/// blocks the turn too, and the hook does not say that the engine is outside
+/// the range (#2734). The one sentence after the engine's line serves both
+/// facts, so it names both lines of the declaration.
 #[test]
-fn a_hook_with_no_binary_on_the_path_does_nothing() {
+fn the_shipped_review_hook_names_no_range_when_the_build_label_alone_is_unmet() {
+    let scratch = an_adopter("review-label");
+    let root = &scratch.0;
+    let consumer = root.join(".headwater/taxonomy.yml");
+    let declared = std::fs::read_to_string(&consumer).expect("the consumer declaration reads");
+    std::fs::write(
+        &consumer,
+        format!("{declared}\nengine_label: a-label-no-build-has\n"),
+    )
+    .expect("the consumer declaration writes");
+    succeeded(
+        &hook(
+            root,
+            "touch",
+            &tool_payload(root, "PreToolUse", "Edit", "e1", "src/other.rs"),
+        ),
+        "the touch hook",
+    );
+    let review = hook(root, "review", &stop_payload(root, "e1", false));
+    let stderr = text(&review.stderr);
+    assert_eq!(review.status.code(), Some(2), "{stderr}");
+    assert!(
+        stderr.contains("this corpus asks for engine build \"a-label-no-build-has\""),
+        "the engine's line comes through verbatim:\n{stderr}"
+    );
+    assert!(
+        !stderr.contains("range"),
+        "the engine is in the range, so nothing names one:\n{stderr}"
+    );
+    assert!(
+        stderr.contains("`engine` or `engine_label` line"),
+        "the remedy names the line that is unmet:\n{stderr}"
+    );
+}
+
+/// #2456: with no engine, the write hook and the review hook each say so in
+/// one line, in the channel each harness shows, and let the session go on. The
+/// intent, read and touch hooks stay silent, because they run on every prompt
+/// or every read. Each hook runs twice: with a `PATH` that is one empty
+/// directory, and with a `PATH` that holds the tools a hook calls and no
+/// `headwater`, so that a silent hook is silent on standard error as well.
+#[test]
+fn a_hook_with_no_binary_on_the_path_says_so_once_and_lets_the_session_go_on() {
     let scratch = an_adopter("no-binary");
     let root = &scratch.0;
-    for (name, payload) in [
-        (
-            "write",
-            tool_payload(root, "PreToolUse", "Write", "n1", "docs/answers/new.md"),
-        ),
-        ("review", stop_payload(root, "n1", false)),
+    let empty = root.join("empty-path");
+    std::fs::create_dir_all(&empty).expect("the empty PATH directory is made");
+    let tools = root.join("tools-path");
+    std::fs::create_dir_all(&tools).expect("the tools directory is made");
+    let system = std::env::var_os("PATH").expect("the test has a PATH");
+    for tool in [
+        "cat", "sed", "awk", "git", "mkdir", "tr", "head", "grep", "rm", "date",
     ] {
-        let mut child = Command::new("sh")
-            .arg(shell(&root.join(format!(".claude/hooks/{name}.sh"))))
-            .current_dir(root)
-            .env_clear()
-            .env("PATH", "/usr/bin:/bin")
-            .env("CLAUDE_PROJECT_DIR", root)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .expect("the hook runs");
-        child
-            .stdin
-            .take()
-            .expect("a stdin")
-            .write_all(payload.as_bytes())
-            .expect("writes");
-        let output = child.wait_with_output().expect("ends");
-        succeeded(&output, &format!("the {name} hook with no binary"));
+        let found = std::env::split_paths(&system)
+            .flat_map(|directory| [directory.join(tool), directory.join(format!("{tool}.exe"))])
+            .find(|candidate| candidate.is_file());
+        if let Some(found) = found {
+            write_a_wrapper(&tools.join(tool), &found);
+        }
+    }
+    for directory in [&empty, &tools] {
         assert!(
-            output.stdout.is_empty() && output.stderr.is_empty(),
-            "{name}"
+            !directory.join("headwater").exists(),
+            "the PATH {} holds no engine",
+            directory.display()
         );
+    }
+    let field = |document: &str, path: &[&str]| {
+        headwater_yaml::json::field(
+            document,
+            &path
+                .iter()
+                .map(|step| (*step).to_owned())
+                .collect::<Vec<_>>(),
+        )
+    };
+    let members = |document: &str, path: &[&str]| {
+        headwater_yaml::json::count(
+            document,
+            &path
+                .iter()
+                .map(|step| (*step).to_owned())
+                .collect::<Vec<_>>(),
+        )
+    };
+    let prompt = format!(
+        "{{\"session_id\":\"n1\",\"hook_event_name\":\"UserPromptSubmit\",\"cwd\":{},\"prompt\":\"change src/main.rs\"}}",
+        quoted(&root.display().to_string())
+    );
+    let read = tool_payload(root, "PreToolUse", "Read", "n1", "src/main.rs");
+    let pre = tool_payload(root, "PreToolUse", "Write", "n1", "docs/answers/new.md");
+    let post = tool_payload(root, "PostToolUse", "Write", "n1", "docs/answers/new.md");
+    let stop = stop_payload(root, "n1", false);
+    let stop_again = stop_payload(root, "n1", true);
+    let cases: [(&str, &str, &str); 8] = [
+        ("intent", "a prompt", &prompt),
+        ("read", "a read", &read),
+        ("touch", "a write", &post),
+        ("write", "the call before a write", &pre),
+        ("write", "the call after a write", &post),
+        ("review", "a stop", &stop),
+        ("review", "a stop the harness already blocked", &stop_again),
+        ("write", "the call before a write, again", &pre),
+    ];
+    for path in [&empty, &tools] {
+        for copilot in [false, true] {
+            let environment: &[(&str, &str)] = if copilot {
+                &[("COPILOT_CLI", "1")]
+            } else {
+                &[]
+            };
+            for (name, what, payload) in cases {
+                let output = run_hook_without_an_engine(root, name, payload, path, environment);
+                let what = format!(
+                    "the {name} hook on {what}, with PATH {}, COPILOT_CLI {}",
+                    path.display(),
+                    if copilot { "set" } else { "unset" }
+                );
+                succeeded(&output, &what);
+                let out = text(&output.stdout);
+                match name {
+                    "intent" | "read" | "touch" => {
+                        assert!(output.stdout.is_empty(), "{what} prints nothing: {out}");
+                        assert!(output.stderr.is_empty(), "{what}: {}", text(&output.stderr));
+                    }
+                    _ => {
+                        assert!(output.stderr.is_empty(), "{what}: {}", text(&output.stderr));
+                        assert_eq!(out.lines().count(), 1, "{what} prints one line: {out}");
+                        // One member, or the two of a Copilot `progress` line:
+                        // never a `decision` or a `permissionDecision`.
+                        let expected = if name == "review" && copilot { 2 } else { 1 };
+                        assert_eq!(
+                            members(&out, &[]),
+                            Some(expected),
+                            "{what} blocks nothing: {out}"
+                        );
+                        let line = match (name, copilot) {
+                            ("write", false) => {
+                                assert_eq!(
+                                    field(&out, &["hookSpecificOutput", "hookEventName"])
+                                        .as_deref(),
+                                    Some("PreToolUse"),
+                                    "{what}: {out}"
+                                );
+                                assert_eq!(
+                                    members(&out, &["hookSpecificOutput"]),
+                                    Some(2),
+                                    "{what} denies nothing: {out}"
+                                );
+                                field(&out, &["hookSpecificOutput", "additionalContext"])
+                            }
+                            ("write", true) => field(&out, &["additionalContext"]),
+                            ("review", false) => field(&out, &["systemMessage"]),
+                            _ => {
+                                assert_eq!(
+                                    field(&out, &["type"]).as_deref(),
+                                    Some("progress"),
+                                    "{what}: {out}"
+                                );
+                                field(&out, &["message"])
+                            }
+                        };
+                        let line = line
+                            .unwrap_or_else(|| panic!("{what} names the missing engine: {out}"));
+                        assert!(
+                            line.contains("no headwater engine was found"),
+                            "{what}: {line}"
+                        );
+                        assert!(
+                            line.contains("https://github.com/headwater-ai/headwater"),
+                            "{what} says how to install it: {line}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The two repositories that hold a `lib.local.sh` in this file: one with the
+/// settings file, and one with the hook file of the Copilot CLI. Each comes
+/// with its 7 entries and with the path of its `lib.local.sh`.
+#[allow(clippy::type_complexity)]
+fn the_two_forms(label: &str) -> [(Scratch, Vec<(&'static str, String)>, PathBuf); 2] {
+    [
+        ("claude-code", ".claude/settings.json", ".claude/hooks"),
+        (
+            "copilot-cli",
+            ".github/hooks/headwater.json",
+            ".github/hooks",
+        ),
+    ]
+    .map(|(tool, file, folder)| {
+        let new = an_adopter(&format!("{label}-{tool}"));
+        succeeded(
+            &headwater(&new.0, &["init", "--harness", "--for", tool]),
+            tool,
+        );
+        let written = std::fs::read_to_string(new.0.join(file)).expect("the step wrote the file");
+        std::fs::create_dir_all(new.0.join(folder)).expect("made");
+        let layer = new.0.join(folder).join("lib.local.sh");
+        (new, commands_of(&written), layer)
+    })
+}
+
+/// #2605, the decisive case: a `lib.local.sh` that does not load gave each
+/// entry a status of its own. The Copilot CLI reads a 1 before an edit as a
+/// refusal, and each harness reads a 2 as a block. Now each of the 7 entries
+/// exits 0 and prints one line that names the file, in the settings form and
+/// in the form of the hook file, for each harness, with an engine and with an
+/// empty `PATH`.
+#[test]
+fn a_layer_of_the_repository_that_does_not_load_stops_no_entry_and_each_entry_names_the_file() {
+    for (new, commands, layer) in the_two_forms("fails") {
+        let root = &new.0;
+        let empty = root.join("empty-path");
+        std::fs::create_dir_all(&empty).expect("made");
+        for (why, layer_text) in LAYERS_THAT_DO_NOT_LOAD {
+            std::fs::write(&layer, layer_text).expect("writes");
+            for (hook, command) in &commands {
+                for path in [path_with_the_binary(), posix(&empty)] {
+                    for copilot in [&[][..], &[("COPILOT_CLI", "1")][..]] {
+                        let payload = payload_for(root, hook);
+                        let output = run_command(root, command, &payload, &path, &[], copilot);
+                        said(
+                            &output,
+                            &said_of_a_layer_that_does_not_load(hook, !copilot.is_empty()),
+                            &format!("{hook}, {why}, {copilot:?}, PATH {path}"),
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// `bash` outside its POSIX mode goes on after a syntax error and after a
+/// missing file, so the entry goes on too and the verb prints the line. No
+/// entry gives another status than 0, with an engine or without one.
+#[cfg(unix)]
+#[test]
+fn a_layer_that_does_not_load_stops_no_entry_that_bash_runs() {
+    let path = std::env::var_os("PATH").expect("a PATH");
+    let Some(bash) = std::env::split_paths(&path)
+        .map(|directory| directory.join("bash"))
+        .find(|candidate| candidate.is_file())
+    else {
+        eprintln!("this host has no bash");
+        return;
+    };
+    for (new, commands, layer) in the_two_forms("bash") {
+        let root = &new.0;
+        let empty = root.join("empty-path");
+        std::fs::create_dir_all(&empty).expect("made");
+        for (why, layer_text) in LAYERS_THAT_DO_NOT_LOAD {
+            std::fs::write(&layer, layer_text).expect("writes");
+            let goes_on = ["a syntax error", "a file that is not there"].contains(&why);
+            for (hook, command) in &commands {
+                for copilot in [&[][..], &[("COPILOT_CLI", "1")][..]] {
+                    let payload = payload_for(root, hook);
+                    let run = |path: &str| {
+                        run_command_in(&bash, root, command, &payload, path, &[], copilot)
+                    };
+                    let what = format!("{hook}, {why}, {copilot:?}");
+                    let line = said_of_a_layer_that_does_not_load(hook, !copilot.is_empty());
+                    // This entry calls no verb, so nothing prints the line.
+                    let silent = goes_on && *hook == "session";
+                    let expected = if silent { "" } else { &line };
+                    said(&run(&path_with_the_binary()), expected, &what);
+                    let without = run(&posix(&empty));
+                    assert_eq!(without.status.code(), Some(0), "{what}: {without:?}");
+                    if !goes_on {
+                        said(&without, &line, &what);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The file can leave `set -e` on, and then a line that the guard cannot write
+/// would end it with 1, which the Copilot CLI reads as a refusal.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_layer_that_does_not_load_stops_nothing_where_the_line_cannot_be_written() {
+    for (new, commands, layer) in the_two_forms("full") {
+        let root = &new.0;
+        std::fs::write(&layer, "set -e\nfalse\n").expect("writes");
+        for (hook, command) in &commands {
+            let output = run_command(
+                root,
+                &format!("exec >/dev/full; {command}"),
+                &payload_for(root, hook),
+                &path_with_the_binary(),
+                &[],
+                &[("COPILOT_CLI", "1")],
+            );
+            said(&output, "", hook);
+        }
+    }
+}
+
+/// The `sh` of several hosts is `bash` in its POSIX mode. It ends an entry and
+/// the verb on each failure, and after a syntax error under `set -e` it runs
+/// the trap with standard output still on `/dev/null`. So the line goes to
+/// descriptor 6 there. `bash` before release 4 ends that load with status 0,
+/// which no trap can tell from an `exit 0`, so this case does not read it.
+#[cfg(unix)]
+#[test]
+fn a_layer_that_does_not_load_is_named_where_sh_is_bash() {
+    let path = std::env::var_os("PATH").expect("a PATH");
+    let bash = std::env::split_paths(&path)
+        .map(|directory| directory.join("bash"))
+        .find(|candidate| candidate.is_file());
+    let new_enough = |bash: &PathBuf| {
+        std::process::Command::new(bash)
+            .args(["-c", "[ \"${BASH_VERSINFO[0]}\" -ge 4 ]"])
+            .status()
+            .is_ok_and(|status| status.success())
+    };
+    let Some(bash) = bash.filter(new_enough) else {
+        eprintln!("this host has no bash of release 4 or later");
+        return;
+    };
+    for (new, commands, layer) in the_two_forms("bash-sh") {
+        let root = &new.0;
+        let first = root.join("bash-as-sh");
+        std::fs::create_dir_all(&first).expect("made");
+        let sh = first.join("sh");
+        std::os::unix::fs::symlink(&bash, &sh).expect("links");
+        let path = format!("{}:{}", posix(&first), path_with_the_binary());
+        let settings = layer.ends_with(".claude/hooks/lib.local.sh");
+        for (why, layer_text) in LAYERS_THAT_DO_NOT_LOAD {
+            std::fs::write(&layer, layer_text).expect("writes");
+            for (hook, command) in &commands {
+                let payload = payload_for(root, hook);
+                let line = said_of_a_layer_that_does_not_load(hook, false);
+                let what = format!("{hook}, {why}");
+                let run =
+                    |command: &str| run_command_in(&sh, root, command, &payload, &path, &[], &[]);
+                said(&run(command), &line, &what);
+                if settings && *hook != "session" {
+                    let verb = format!("'{}' hook {hook}", shell(Path::new(binary())));
+                    said(&run(&verb), &line, &format!("the verb, {what}"));
+                }
+            }
+        }
+    }
+}
+
+/// A harness can hold descriptor 6 open and can have a variable with a name
+/// that the guard uses. Neither one hides the line.
+#[test]
+fn a_descriptor_and_a_variable_of_the_harness_do_not_hide_a_layer_that_does_not_load() {
+    for (new, commands, layer) in the_two_forms("inherits") {
+        let root = &new.0;
+        let settings = layer.ends_with(".claude/hooks/lib.local.sh");
+        std::fs::write(&layer, "exit 1\n").expect("writes");
+        for (hook, command) in &commands {
+            let verb = format!("'{}' hook {hook}", shell(Path::new(binary())));
+            let is_a_verb = settings && *hook != "session";
+            for command in [Some(command), is_a_verb.then_some(&verb)]
+                .into_iter()
+                .flatten()
+            {
+                let output = run_command(
+                    root,
+                    &format!("exec 6>other; {command}"),
+                    &payload_for(root, hook),
+                    &path_with_the_binary(),
+                    &[],
+                    &[("hw_ok", "1"), ("hw_s", "0")],
+                );
+                said(
+                    &output,
+                    &said_of_a_layer_that_does_not_load(hook, false),
+                    hook,
+                );
+                let other = std::fs::read_to_string(root.join("other")).expect("reads");
+                assert_eq!(other, "", "{hook}");
+            }
+        }
+    }
+}
+
+/// The other side of the rule: a file that loads extends the hooks, whatever
+/// the status of its last line is, and its own `EXIT` trap still runs. A file
+/// that ends with 0 turns each hook off and says nothing.
+#[test]
+fn a_layer_whose_last_line_fails_loads_and_one_that_exits_0_is_silent() {
+    for (new, commands, layer) in the_two_forms("loads") {
+        let root = &new.0;
+        let engine = shell(Path::new(binary()));
+        let path = path_with_the_binary();
+        let review = &commands.iter().find(|(hook, _)| *hook == "review");
+        let (_, review) = review.expect("the review");
+        for end in [
+            "true",
+            "false",
+            "return 1",
+            "return 2",
+            "set -e",
+            "trap 'echo ours >> \"$hw_root/ran-trap\"' EXIT",
+        ] {
+            let text_of_layer = format!(
+                "hw_engine() {{ printf '%s' '{engine}'; }}\n\
+                 hw_local_review() {{ echo 'the reason' >&2; return 2; }}\n{end}\n"
+            );
+            std::fs::write(&layer, text_of_layer).expect("writes");
+            let output = run_command(root, review, &payload_for(root, "review"), &path, &[], &[]);
+            assert_eq!(output.status.code(), Some(2), "{end}: {output:?}");
+            assert_eq!(text(&output.stderr), "the reason\n", "{end}");
+            assert_eq!(text(&output.stdout), "", "{end}");
+        }
+        // The entry and the verb each load the file.
+        let ran = std::fs::read_to_string(root.join("ran-trap")).expect("the trap ran");
+        assert_eq!(ran, "ours\nours\n");
+
+        std::fs::write(&layer, "exit 0\n").expect("writes");
+        for (hook, command) in &commands {
+            for copilot in [&[][..], &[("COPILOT_CLI", "1")][..]] {
+                let payload = payload_for(root, hook);
+                let output = run_command(root, command, &payload, &path, &[], copilot);
+                said(&output, "", hook);
+            }
+        }
+    }
+}
+
+/// A script at `at` that runs `tool` with its arguments, which a `PATH` entry
+/// can hold where a symbolic link is not available.
+fn write_a_wrapper(at: &Path, tool: &Path) {
+    std::fs::write(at, format!("#!/bin/sh\nexec '{}' \"$@\"\n", shell(tool)))
+        .expect("the wrapper writes");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(at, std::fs::Permissions::from_mode(0o755))
+            .expect("the wrapper is executable");
     }
 }

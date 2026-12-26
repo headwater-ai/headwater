@@ -16,7 +16,7 @@ relations:
     - HW-SPEC-harness-support
   governs:
     - .githooks/pre-commit
-    - .claude/hooks/lib.sh
+    - engine/crates/cli/harness/hooks/lib.sh
     - tools/hw-cargo
     - tools/repo/retire-worktree.sh
 ---
@@ -52,7 +52,7 @@ Find your symptom, and go to the step beside it.
 
     ls -l engine/target/release/headwater engine/target/dev-release/headwater
 
-A worktree that nobody has built in has neither. `.githooks/pre-commit` and all four hooks under `.claude/hooks/` fail open when they find no engine. That is deliberate, because the commit gate and the CI job sit downstream of them. The gate therefore exits 0 and checks nothing, and it prints one line that reads the same as the ordinary line a fresh clone prints. Do not read that silence as a pass.
+A worktree that nobody has built in has neither. `.githooks/pre-commit` and every hook in `.claude/settings.json` fail open when they find no engine. That is deliberate, because the commit gate and the CI job sit downstream of them. The gate therefore exits 0 and checks nothing, and it prints one line that reads the same as the ordinary line a fresh clone prints. Do not read that silence as a pass.
 
 Build the cheap profile, which every one of those positions accepts:
 
@@ -90,7 +90,7 @@ Every verb takes `--root`, and a verb without one reads the current directory. T
 
     engine/target/dev-release/headwater check --root .
 
-Inside a hook the question has a second half. `CLAUDE_PROJECT_DIR` names the checkout the session started in and never moves, so it names the main checkout for every session that works in a worktree. The payload's own `cwd` member names the worktree. `.claude/hooks/lib.sh` separates the two: `hw_root` locates a binary, which is not a question about a corpus, and `hw_resolve_root` answers everything that is. A hook of your own that reports the wrong corpus is a hook that used the first where it needed the second.
+Inside a hook the question has a second half. `CLAUDE_PROJECT_DIR` names the checkout the session started in and never moves, so it names the main checkout for every session that works in a worktree. The payload's own `cwd` member names the worktree. `engine/crates/cli/harness/hooks/lib.sh` separates the two: `hw_root` locates a binary, which is not a question about a corpus, and `hw_resolve_root` answers everything that is. A hook of your own that reports the wrong corpus is a hook that used the first where it needed the second.
 
 ### 5. Ask which tree you are actually in
 

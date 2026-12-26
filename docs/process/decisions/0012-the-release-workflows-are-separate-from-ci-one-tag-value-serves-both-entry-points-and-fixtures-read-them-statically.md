@@ -2,8 +2,8 @@
 id: HW-PD-0012
 status: current
 status_since: 2026-09-27
-summary: "Release workflows are files apart from ci.yml and read the tag from one step output. No pull request runs them, so fixtures read their text."
-last_verified: 2026-12-02
+summary: "Release workflows are files apart from ci.yml and read the tag from one output of a tag job. No pull request runs them, so fixtures read their text."
+last_verified: 2026-12-23
 title: "The release workflows are separate from CI, one tag value serves both entry points, and fixtures read them statically"
 provenance:
   warrant: asserted
@@ -11,6 +11,7 @@ provenance:
   drafted_by: claude-opus-5.5
   activity: draft
   evidence_basis: reconstructed
+  reconstructed_from: "comments of the three release workflows: `release.yml`, `release-taxonomy.yml` and `publish-crates.yml`"
 relations:
   governs:
     - to: .github/workflows/release.yml
@@ -37,7 +38,7 @@ Before this record, the reasons lived in comments of the three release workflows
 
 **Separate files.** Each release workflow is a file of its own and is not a job in `ci.yml`. The taxonomy release is also not a job in `release.yml`.
 
-**Two entry points, one value.** A pushed tag starts each release workflow. `workflow_dispatch` also starts each one, with a required `tag` input that has no default. The first step resolves the tag from the input, or from `github.ref_name` when there is no input, and writes it as a step output. Every later step reads that output, and no later step reads `github.ref_name`. So the two entry points cannot diverge.
+**Two entry points, one value.** A pushed tag starts each release workflow. `workflow_dispatch` also starts each one, with a required `tag` input that has no default. The one step of a `tag` job resolves the tag from the input, or from `github.ref_name` when there is no input. The job gives the tag as an output. Every later job reads that output, and no later step reads `github.ref_name`. So the two entry points cannot diverge.
 
 **A dry run.** A hand run of `release.yml` with `publish: false` builds every archive, runs every smoke job, and creates no release. It is the only run that a change to `release.yml` gets before a tag. The run can use a branch and a tag that already exists. The job that creates the release asks for `contents: write` itself. The workflow default is `contents: read`, so a job added later must ask for the permission.
 
@@ -52,5 +53,7 @@ Before this record, the reasons lived in comments of the three release workflows
 A typo in a trigger, a missing permission, or an asset name that nobody offers a reader shows itself only at a tag. A fixture that reads the text is the exception. So the fixtures above are the only run these files get between two releases.
 
 A hand run repairs a tag that has no release yet, with no new tag. It cannot repair a tag that has a release ([HW-PD-0009](0009-a-release-gets-all-its-assets-in-one-create-call-and-a-person-deletes-it-to-run-again.md)).
+
+**Amended 2026-12-23: a hand run that publishes needs the release gate.** The `gate` job of `release.yml` refuses a tag whose commit does not have the two green runs that [HW-PD-0036](0036-a-release-is-cut-from-a-commit-whose-full-suite-is-green-on-main-and-a-gate-script-refuses-any-other.md) names. So a hand run repairs a tag only when its commit passes that gate. A hand run with `publish` set to `false` does not run the job.
 
 The fixtures are red on a new name for a step that a fixture finds by name. They are also red on an asset name built from parts.

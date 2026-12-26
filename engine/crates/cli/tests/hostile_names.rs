@@ -2,7 +2,7 @@
 //! No control character that a document supplies reaches the text that
 //! `explain`, `route`, `show` and `generate` print (#2069).
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! [#1970](https://github.com/headwater-ai/headwater/issues/1970) made `check`
 //! write a control character from a file name or a document value as visible
@@ -25,7 +25,7 @@
 //! file. Unix only, because no Windows file name can hold a line feed.
 #![cfg(unix)]
 
-mod common;
+use crate::common;
 
 /// The hostile file name, relative to the root.
 const HOSTILE: &str = "docs/decisions/0003-x\n::error ::forged-name\u{1b}[31m.md";

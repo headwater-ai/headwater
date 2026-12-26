@@ -57,6 +57,8 @@ A try costs the turns of one session and the money of its sessions, and no loop 
 
 A verb that the script adds reaches the command only when the header states it, because case 17 refuses any other verb. A new kind of paid work, other than a try of the tuning round, needs its own command or an amendment of this record. The label alone does not say how to run it.
 
-The record of a try still goes through a pull request and the merge queue, and CI checks it. The session does not merge it.
+The record of a try still goes through a pull request, and CI checks it. The session does not merge it.
+
+**Amended 2026-12-17: there is no merge queue ([HW-PD-0030](0030-merges-are-direct-squash-merges-of-a-head-whose-required-checks-passed-with-no-merge-queue.md)).** The paragraph above named the merge queue as the route of a record. The owner or the integrator now merges the pull request directly, once its required checks pass.
 
 This record reopens if a try needs a check that a verifier can make and the script cannot. It also reopens if the owner rules that a try may run unattended.

@@ -227,8 +227,14 @@ impl DocumentCheck for Retired {
     /// `Sentence boundaries` paragraph of `fixtures/check/spec/07-prose-defects.md`
     /// ends a sentence on the code spans `no` and `--no`. The pair after `no` is past the length limit only while merged, and the sentence after `--no` writes a retired term and a future, so `tests/editions.rs` holds this change for all three rules.
     ///
+    /// **Edition seven, on 2026-12-18 ([#2441](https://github.com/headwater-ai/headwater/issues/2441)).**
+    /// The body scan in `headwater-doc` now skips one byte order mark at byte 0 of a file with no front matter.
+    /// Before, the block on line 1 of such a file read as a paragraph, and a closing fence there opened a code block that ran to the end of the file, so this rule read a term in code as prose and missed a term in the prose after it.
+    /// Only a path outside the corpus root that a language regime lists reaches this rule with no front matter. The file, the lock and the rule are all unchanged, so a warm cache from the previous engine would serve the old verdict.
+    /// No recorded corpus of `tests/editions.rs` holds such a file, so this number alone holds the change (HW-OBL-0074).
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 6;
+    const VERSION: u32 = 7;
     const NEEDS_BODY: bool = true;
 
     fn instantiates(&self, kind: &str) -> bool {

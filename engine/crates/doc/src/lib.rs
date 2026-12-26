@@ -29,13 +29,17 @@
 //! assert_eq!(doc.body.headings().next().unwrap().text(), "Title");
 //! ```
 
+pub mod address;
 pub mod body;
+pub mod comment;
 pub mod error;
 pub mod lines;
+pub mod relink;
 pub mod sentences;
 pub mod split;
 
-pub use body::{Block, BlockKind, Body, Link, LinkForm, Ownership, Run};
+pub use body::{Block, BlockKind, Body, ExplicitId, Link, LinkForm, Ownership, Run};
+pub use comment::{parse_commented, parse_commented_shared, CommentStyle};
 pub use error::{ParseError, Reason};
 pub use headwater_yaml::{Mapping, Position, Span, Spanned, Value};
 pub use sentences::Sentence;
@@ -97,6 +101,19 @@ impl Document {
     pub fn lazy_body_digest(&self) -> &BodyDigest {
         &self.body_digest
     }
+
+    /// The body as the parse read it, and the byte offset in the file at
+    /// which it opens, so a span of [`Document::body`] covers
+    /// `span.start.offset - opens .. span.end.offset - opens` of it.
+    ///
+    /// The bytes are the ones this parse read and the digest is over, never a
+    /// second read of the file, which could differ from what was parsed. An
+    /// `agent_rules` projection copies a section of a source from here
+    /// (HW-DR-0174). `None` only where the digest was stated and not parsed,
+    /// which no parse does.
+    pub fn body_source(&self) -> Option<(&str, usize)> {
+        self.body_digest.text()
+    }
 }
 
 /// The digest of a body, computed when a reader first asks for it.
@@ -112,16 +129,27 @@ pub struct BodyDigest {
     /// The text the digest is over, and nothing where the digest was known
     /// when this value was made.
     text: Option<(Shared, Range<usize>)>,
+    /// The byte offset in the file of the first byte of `text`.
+    opens: usize,
     value: OnceLock<String>,
 }
 
 impl BodyDigest {
     /// A digest over `range` of `source`, not yet computed.
-    fn over(source: Shared, range: Range<usize>) -> BodyDigest {
+    fn over(source: Shared, range: Range<usize>, opens: usize) -> BodyDigest {
         BodyDigest {
             text: Some((source, range)),
+            opens,
             value: OnceLock::new(),
         }
+    }
+
+    /// The text the digest is over and its offset in the file, `None` for a
+    /// digest that was known.
+    fn text(&self) -> Option<(&str, usize)> {
+        self.text
+            .as_ref()
+            .map(|(source, range)| (&source[range.clone()], self.opens))
     }
 
     /// A digest already known, for a reader that holds one and no document,
@@ -129,6 +157,7 @@ impl BodyDigest {
     pub fn known(digest: impl Into<String>) -> BodyDigest {
         BodyDigest {
             text: None,
+            opens: 0,
             value: OnceLock::from(digest.into()),
         }
     }
@@ -180,12 +209,12 @@ fn text_of(source: &str, shared: Option<&Shared>, body_offset: usize) -> BodyDig
                 std::ptr::eq(whole.as_str(), source),
                 "the shared source is the parsed one"
             );
-            BodyDigest::over(Arc::clone(whole), body_offset..source.len())
+            BodyDigest::over(Arc::clone(whole), body_offset..source.len(), body_offset)
         }
         None => {
             let body = source[body_offset..].to_string();
             let len = body.len();
-            BodyDigest::over(Arc::new(body), 0..len)
+            BodyDigest::over(Arc::new(body), 0..len, body_offset)
         }
     }
 }
@@ -682,5 +711,78 @@ A check reads one [scope](02-taxonomy-model.md#scope) — and no more.
             "{}",
             errors[0]
         );
+    }
+
+    /// A byte order mark at byte 0 of a file with no front matter is not
+    /// content, so the block on line 1 is read as that block and not as a
+    /// paragraph that starts with U+FEFF (#2441). Before the fix a fence on
+    /// line 1 was read as prose and its closing fence opened a code block that
+    /// ran to the end of the file. Lines are compared and not offsets, because
+    /// the marked file is three bytes longer; each span still slices the file.
+    #[test]
+    fn a_byte_order_mark_does_not_hide_the_first_block_of_an_untyped_file() {
+        let shape = |source: &str| -> Vec<(BlockKind, String, usize, usize)> {
+            let document = parse_prose(source).expect("parses");
+            document
+                .body
+                .blocks
+                .iter()
+                .map(|block| {
+                    (
+                        block.kind,
+                        block.text(),
+                        block.span.start.line,
+                        block.span.end.line,
+                    )
+                })
+                .collect()
+        };
+        for bare in [
+            "```rust\nlet x = 1;\n```\n\n# Title\n\nDon't.\n",
+            "# Title\n\nDon't.\n",
+            "- item\n\n> quoted\n",
+        ] {
+            let marked = format!("\u{feff}{bare}");
+            assert_eq!(
+                shape(&marked),
+                shape(bare),
+                "the mark moved the blocks of {bare:?}"
+            );
+        }
+        let marked = "\u{feff}```rust\nlet x = 1;\n```\n\n# Title\n\nDon't.\n";
+        let blocks = shape(marked);
+        assert_eq!(blocks[0].0, BlockKind::Code, "{blocks:?}");
+        assert_eq!((blocks[0].2, blocks[0].3), (1, 3), "{blocks:?}");
+        assert_eq!(
+            blocks[1],
+            (BlockKind::Heading(1), "Title".to_string(), 5, 6)
+        );
+        assert_eq!(blocks[2].0, BlockKind::Paragraph, "{blocks:?}");
+        assert_eq!(blocks.len(), 3, "{blocks:?}");
+        // The spans are in file coordinates: the code block slices from its
+        // fence, not from the mark, and the heading from its `#`.
+        let document = parse_prose(marked).expect("parses");
+        let first = &document.body.blocks[0];
+        assert!(
+            first
+                .span
+                .slice(marked)
+                .is_some_and(|text| text.starts_with("```")),
+            "{:?}",
+            first.span.slice(marked)
+        );
+        let heading = &document.body.blocks[1];
+        assert_eq!(heading.span.slice(marked).map(|text| &text[..1]), Some("#"));
+        // A mark that is not at byte 0 is a zero-width no-break space, which
+        // is content, so it stays in the text.
+        let inner = shape("A\u{feff}b.\n");
+        assert_eq!(inner[0].1, "A\u{feff}b.");
+        // One mark is skipped and no more: a second one is content.
+        let twice = shape("\u{feff}\u{feff}A b.\n");
+        assert_eq!(twice[0].1, "\u{feff}A b.");
+        // The body of a typed file starts after the front matter, so a U+FEFF
+        // that opens it is content too.
+        let typed = parse("---\nid: X\n---\n\u{feff}A b.\n").expect("parses");
+        assert_eq!(typed.body.blocks[0].text(), "\u{feff}A b.");
     }
 }

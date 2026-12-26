@@ -2,7 +2,7 @@
 //! [#2025](https://github.com/headwater-ai/headwater/issues/2025): a former
 //! identifier resolves to the document that carried it.
 //!
-//! # What this target holds
+//! # What this file holds
 //!
 //! The base package declares `former_ids` in the `former_identifier` role, and
 //! the CLI finds that facet by its role. So over this repository's own

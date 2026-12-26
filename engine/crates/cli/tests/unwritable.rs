@@ -19,7 +19,7 @@
 
 #![cfg(target_os = "linux")]
 
-mod common;
+use crate::common;
 
 use common::{repository, Root};
 use std::collections::BTreeSet;
@@ -98,6 +98,7 @@ const ROWS: &[Row] = &[
         args: &["mcp"],
         input: Some("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}\n"),
     },
+    row("survey", At::Repository, &["survey"]),
     row("new", At::Scratch, &["new"]),
     row("infer", At::Scratch, &["infer"]),
     row("generate", At::Scratch, &["generate", "--check"]),
@@ -126,6 +127,13 @@ const ROWS: &[Row] = &[
         args: &["json", "field", "a"],
         input: Some("{\"a\":1}\n"),
     },
+    row("hook", At::Nowhere, &["hook"]),
+    // A run with no `--index` asks a live host, so this row names a path.
+    row(
+        "releases",
+        At::Nowhere,
+        &["releases", "--index", "no-such-index.json"],
+    ),
     row("help", At::Nowhere, &["help"]),
     row("help", At::Nowhere, &["help", "explain"]),
     row("completions", At::Nowhere, &["completions", "zsh"]),
@@ -140,6 +148,12 @@ const ROWS: &[Row] = &[
         verb: None,
         at: At::Nowhere,
         args: &["--version"],
+        input: None,
+    },
+    Row {
+        verb: None,
+        at: At::Nowhere,
+        args: &["--build-label"],
         input: None,
     },
 ];

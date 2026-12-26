@@ -8,13 +8,53 @@
 
 use std::path::Path;
 
+/// What a verb that mints owns for the length of its run, so that the
+/// borrowed [`headwater_scaffold::Sources`] can point into it: the index of the
+/// corpus, and the claim stores of the refs of the repository it sits in.
+pub struct Held {
+    pub index: headwater_graph::index::Index,
+    pub refs: headwater_scaffold::OnRefs,
+}
+
+impl Held {
+    /// The index, and the claim stores of every local branch and every
+    /// remote-tracking ref, read with no network (#2433). Outside a git work
+    /// tree, or where git cannot read the refs, the read holds the reason,
+    /// and the bound covers the tree alone.
+    pub fn read(loaded: &headwater_api::Session, root: &Path) -> Held {
+        let refs = match headwater_vcs::claims_on_refs(root, headwater_check::claim::STORE) {
+            Ok(read) => headwater_scaffold::OnRefs {
+                read: Ok(read.refs),
+                claims: read
+                    .claims
+                    .into_iter()
+                    .map(|(scheme, id, reference)| headwater_scaffold::RefClaim {
+                        scheme,
+                        id,
+                        reference,
+                    })
+                    .collect(),
+            },
+            Err(why) => headwater_scaffold::OnRefs {
+                read: Err(why),
+                claims: Vec::new(),
+            },
+        };
+        Held {
+            index: headwater_graph::index::Index::build(&loaded.census, &loaded.config),
+            refs,
+        }
+    }
+}
+
 /// What a loaded corpus hands the scaffolder, for `headwater new` and
 /// `headwater split` alike, so that the two verbs read one set of sources.
 pub fn sources<'a>(
     loaded: &'a headwater_api::Session,
-    index: &'a headwater_graph::index::Index,
+    held: &'a Held,
     root: &'a Path,
 ) -> headwater_scaffold::Sources<'a> {
+    let index = &held.index;
     headwater_scaffold::Sources {
         resolved: &loaded.bound.taxonomy,
         shape: &loaded.shape,
@@ -24,6 +64,7 @@ pub fn sources<'a>(
         index,
         config: &loaded.config,
         claims: &loaded.claims,
+        refs: Some(&held.refs),
         resolvers: &loaded.resolvers,
         root,
         roots: &loaded.consumer.corpus_roots,
@@ -112,14 +153,8 @@ pub fn report(
             minting.scheme,
             minting.allocation.as_deref().unwrap_or("unstated")
         );
-        if let Some(highest) = minting.reconciled_from {
-            let _ = writeln!(
-                out,
-                "    reconciled against {highest}, which is the highest value this tree and \
-                 the identifier claim store carry between them. A document that was deleted is \
-                 not on the tree, and the store outlives it, so the pair is a lower bound only \
-                 on a value that no claim recorded"
-            );
+        if let Some(line) = reconciled(minting) {
+            let _ = writeln!(out, "    {line}");
         }
     } else {
         let _ = writeln!(
@@ -141,6 +176,19 @@ pub fn report(
             out,
             "  section `{}` — the kind requires it",
             section.heading
+        );
+    }
+    for section in &plan.deferred {
+        let when: Vec<String> = section
+            .condition
+            .iter()
+            .map(|(facet, value)| format!("`{facet}` is `{value}`"))
+            .collect();
+        let _ = writeln!(
+            out,
+            "  section `{}` — owed while {}, so this run did not write it",
+            section.heading,
+            when.join(" and ")
         );
     }
 
@@ -329,4 +377,90 @@ pub fn report(
         "\nRun `headwater check` over the result. Nothing this verb wrote is exempt from a rule"
     );
     out
+}
+
+/// The line of the report that says what the bound of a mint covered, and
+/// nothing for a scheme whose pattern carries no sequence (#2433).
+///
+/// It names the claim stores of the refs where they were read, and the ref
+/// that raised the bound where one did, because that is the run in which the
+/// number skips. Where no ref was read, it says the bound covered this tree
+/// only, and why.
+pub fn reconciled(minting: &headwater_scaffold::Minting) -> Option<String> {
+    let (over, after) = match minting.coverage.as_ref()? {
+        headwater_scaffold::Coverage::Refs { refs, raised_by } => (
+            format!(
+                "this tree, its identifier claim store and the claim stores of the {refs} \
+                 local and remote-tracking refs, read with no network,"
+            ),
+            format!(
+                "{}The refs are as fresh as the last `git fetch`, and a claim that another \
+                 worktree has not committed is on none of them",
+                match raised_by {
+                    Some(reference) => format!("`{reference}` carried the highest claim. "),
+                    None => String::new(),
+                }
+            ),
+        ),
+        headwater_scaffold::Coverage::TreeOnly { why } => (
+            "this tree and its identifier claim store".to_string(),
+            format!(
+                "The bound covered this tree only, because {why}, so a value that another \
+                 branch claimed is not in it"
+            ),
+        ),
+    };
+    Some(match minting.reconciled_from {
+        Some(highest) => format!(
+            "reconciled against {highest}, the highest value that {over} carry between them. \
+             {after}"
+        ),
+        None => format!("reconciled against no value, because {over} carry none. {after}"),
+    })
+}
+
+/// Where `headwater new` writes, where the taxonomy leaves it open: the three flags
+/// [`headwater_scaffold::Place`] reads (#2457, #2349). They are held here, flattened
+/// into the verb, so that the shell passes one value and does not grow.
+#[derive(clap::Args, Debug, Default, Clone)]
+pub struct Placing {
+    #[arg(
+        long,
+        value_name = "name",
+        help = "the shelf the document joins, by its name in the taxonomy. Required for a kind \
+                that sits on more than one shelf, where a run without it is refused and names \
+                each shelf. Refused where the kind does not sit on the shelf named"
+    )]
+    shelf: Option<String>,
+    #[arg(
+        long,
+        value_name = "path",
+        help = "the directory to write into, relative to the root, where the shelf leaves it \
+                open. Required on a shelf with a glob before its last segment, such as \
+                `docs/modules/*/README.md` or `docs/specifications/*/*.md`. Optional on a shelf \
+                whose last segment is a glob, such as `docs/standards/**`, where it must be the \
+                shelf's folder or a directory under it. The path that results must match the \
+                shelf. Refused on a shelf that is one file"
+    )]
+    directory: Option<String>,
+    #[arg(
+        long,
+        value_name = "name",
+        help = "the file name to write, in place of the slug of the title, on a shelf whose last \
+                segment is a glob and that declares no layout, such as `README.md` in a folder \
+                per proposal. One path segment that ends in `.md`. Refused on a shelf whose path \
+                or layout decides the file name. The command never writes over a file"
+    )]
+    file_name: Option<String>,
+}
+
+impl Placing {
+    /// The three flags as the scaffolder reads them.
+    pub fn place(&self) -> headwater_scaffold::Place<'_> {
+        headwater_scaffold::Place {
+            shelf: self.shelf.as_deref(),
+            directory: self.directory.as_deref(),
+            file_name: self.file_name.as_deref(),
+        }
+    }
 }

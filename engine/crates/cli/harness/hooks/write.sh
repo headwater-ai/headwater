@@ -46,15 +46,57 @@
 # A refusal stops the tool call, and the agent reads the reason. A write
 # through a shell command reaches no hook, so the commit and the pull request
 # are what hold the result. The hook fails open, silently, on every path it
-# cannot decide.
+# cannot decide, with two exceptions: no engine, and a payload that the hook
+# cannot read.
+#
+# With no binary, the hook cannot read its own input, so it cannot refuse a
+# new document. It then prints one line that says so, before it reads the
+# input, and lets the edit go on, because a missing engine never denies an
+# edit. It cannot tell `PreToolUse` from `PostToolUse` either, so it prints
+# the same object on both. Claude Code
+# shows a `hookSpecificOutput` object named `PreToolUse` to the model on the
+# call before the edit, and drops it on the call after (measured for #2456).
+# The Copilot CLI reads a top-level `additionalContext` after the edit and
+# ignores it before. So the model reads the line once for each edit.
+#
+# With a binary and a payload that it cannot read, the hook prints one line
+# in the same two forms, and lets the edit go on (#2684, ruled by the owner
+# on 2026-12-24). Before that ruling it printed nothing, so a new document
+# whose text held one half of a surrogate pair passed this guard with no
+# sign. The hook cannot read a payload when `headwater json count` with no
+# step fails on it: a document that does not parse, or a root that is a
+# scalar. A payload that parses and lacks a member still gets no output. The
+# line holds no text of the payload, and the hook reads only the exit status
+# of that count. `read.sh`, `intent.sh` and `touch.sh` stay silent on such a
+# payload, because they run on each read, prompt or edit and refuse nothing.
 #
 # Claude Code names the path `tool_input.file_path`, Copilot names it
 # `tool_input.path`, and Codex passes a patch under `tool_input.command`.
-# `hw_patch_path` in `lib.sh` reads the last one.
+# With some models the Copilot CLI passes a patch as `tool_input` itself.
+# `hw_patch_path` in `lib.sh` reads both forms of a patch.
 
 . "${0%/*}/lib.sh"
 
+if ! hw_engine >/dev/null; then
+    line=$(hw_no_engine_line 'this edit was not checked, and this hook could not refuse a new document')
+    if [ -n "${COPILOT_CLI:-}" ]; then
+        printf '{"additionalContext":"%s"}\n' "$line"
+    else
+        printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"%s"}}\n' "$line"
+    fi
+    exit 0
+fi
+
 input=$(cat)
+if ! hw_count "$input" >/dev/null; then
+    line='Headwater: this hook could not read the payload of the harness, so this edit was not checked, and this hook could not refuse a new document.'
+    if [ -n "${COPILOT_CLI:-}" ]; then
+        printf '{"additionalContext":"%s"}\n' "$line"
+    else
+        printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"%s"}}\n' "$line"
+    fi
+    exit 0
+fi
 event=$(hw_field "$input" hook_event_name) || exit 0
 path=$(hw_field "$input" tool_input file_path) \
     || path=$(hw_field "$input" tool_input path) \
@@ -182,7 +224,7 @@ PreToolUse)
 
     reason="\`$rel\` is a new document under this corpus, and a raw write invents what the taxonomy already decides.
 
-Run \`headwater new <kind> --title \"<title>\" --drafted-by <your model identifier>\` instead. It reads .headwater/taxonomy.lock and derives the shelf that fixes the path, the front matter the kind requires, an identifier under the kind's scheme, and the sections the contract requires. It refuses rather than guessing, and it never overwrites a document.
+Run \`headwater new <kind> --title \"<title>\" --drafted-by <your model identifier>\` instead. It reads .headwater/taxonomy.lock and derives the shelf that fixes the path, the front matter the kind requires, an identifier under the kind's scheme, and the sections the contract requires. It refuses rather than guessing, and it never overwrites a document. Where the shelf leaves the folder or the file name open, name them with \`--directory <path>\` and \`--file-name <name>\`.
 
 Then edit the file it wrote. This refusal is for creation only, and every later edit passes.
 

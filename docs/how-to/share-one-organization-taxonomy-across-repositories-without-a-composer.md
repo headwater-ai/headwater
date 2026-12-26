@@ -15,6 +15,7 @@ relations:
   traces_to:
     - HW-DR-0145
     - HW-DR-0146
+    - HW-DR-0157
     - HW-DR-0053
     - HW-DR-0025
     - engine/crates/cli/tests/shared_taxonomy.rs
@@ -22,7 +23,7 @@ relations:
 
 # Share one organization taxonomy across repositories without a composer
 
-**Audience:** an adopter of Headwater with one taxonomy for a whole organization and several repositories that use it. The consumer surface in `.headwater/overlay.yml` lists this guide, and `headwater check` holds it to that list.
+**Audience:** an adopter of Headwater with one taxonomy for a whole organization and several repositories that use it.
 
 Without this guide, each repository needs a composer: a script that copies the shared declarations into the overlay of each repository. The script also rewrites the namespace, moves folders and writes one exclusion for each shared page. This guide replaces the script with two parts:
 
@@ -46,7 +47,7 @@ This guide uses the hub package `acme/hub` and a consumer whose corpus is `docs/
 
 Put the published package `headwater/standard` in the hub at `upstream/headwater-standard/`. Keep the files as the release wrote them.
 
-The recipe can go in one of two places. This guide writes it in the copy of upstream, at `upstream/headwater-standard/assemblies/acme/`, and such a recipe declares no `from.digest`. The other place is a folder of the hub outside the copy, such as `acme/`, and then the copy stays as the release wrote it. A recipe in that folder declares `from.digest`, the digest of the release of upstream. Run the publish with `--assembly acme --from upstream/headwater-standard`, where `acme` is the folder. The publish compares the copy with the digest before it reads a file of it. [The taxonomy verb](../interfaces/headwater-taxonomy.md) states both forms.
+The recipe can go in one of two places. This guide writes it in the copy of upstream, at `upstream/headwater-standard/assemblies/acme/`, and such a recipe declares no `from.digest`. The other place is a folder of the hub outside the copy, such as `acme/`, and then the copy stays as the release wrote it. A recipe in that folder declares `from.digest`, the digest of the release of upstream. That form needs engine 0.10.0 or later. Run the publish with `--assembly acme --from upstream/headwater-standard`, where `acme` is the folder. The publish compares the copy with the digest before it reads a file of it. [The taxonomy verb](../interfaces/headwater-taxonomy.md) states both forms.
 
 ### Write the recipe
 
@@ -64,6 +65,18 @@ overlay: overlay.yml
 ```
 
 Write the version of upstream that you put in the hub after `headwater/standard@`. The manifest `upstream/headwater-standard/package.yml` states it. `bundles` selects the bundles of upstream that the organization uses.
+
+### Choose the version of the hub
+
+Give the hub a version line of its own, such as `1.0.0` in this guide. Every range reads that form, and the published manifest records the version of upstream in `distribution.derived_from`.
+
+If you want the version of upstream in the version of the hub, write `5.10.1-acme.1`, then `5.10.1-acme.2`. This form is a SemVer pre-release. Obey these rules when you use it:
+
+- Use an engine at 0.11.0 or later in the hub and in each consumer. An earlier engine publishes and vendors this version, and it refuses the version in `--to` and in `headwater taxonomy migrate`.
+- Name the pre-release in each range. `5.10.1-acme.1` sorts below `5.10.1`, and `>=5.10 <6` does not take it. Write `--to 5.10.1-acme.1`, or a range such as `>=5.10.1-acme.1 <6`. [HW-DR-0157](../decisions/0157-a-package-version-is-read-as-semver-2-0-0-and-a-pre-release-satisfies-only-a-range-that-names-one.md) gives the rule.
+- Do not publish `5.10.1` first and `5.10.1-acme.1` after it under one package name. That is a move down, and `headwater taxonomy migrate` refuses it.
+- Write `acme.1` and not `acme.01`. SemVer refuses a number with a leading zero.
+- Do not number the revisions with `+acme.1`. SemVer gives build metadata no order, so no migration runs between two such versions.
 
 ### Write the hub layer
 
@@ -124,6 +137,8 @@ The publish resolves the recipe with its hub layer and writes one flattened pack
 
 The release record `release/1.0.0/release.yml` states the digest of the package. Give the folder `release/1.0.0/` and its digest to each consumer.
 
+If you want fewer files in the package, add the line `one_file: true` to the recipe. The publish then writes the taxonomy, the conformance rules and the release record into `package.yml`. Over `headwater/standard`, the folder has two files: `package.yml` and one doctrine document. There is no `release.yml`. Take the digest that the publish prints, which is also at `digest:` in the `release:` block at the end of `package.yml`. The hub and each consumer then need engine 0.19.0 or later.
+
 ### Declare the consumer
 
 In the consumer repository, write `.headwater/taxonomy.yml`:
@@ -136,6 +151,7 @@ taxonomy:
   digest: sha256:<the digest from release.yml>
   overlay: .headwater/overlay.yml
 corpus:
+  namespace: PLAN
   root: docs/planner
   exclude:
     - path: docs/planner/org/**
@@ -152,14 +168,13 @@ Write `.headwater/overlay.yml`:
 
 ```yaml
 # .headwater/overlay.yml
-namespace: PLAN
 add:
   facets.domain.guidance.planner: the document belongs to the planner team
 add_to:
   facets.domain.values: [planner]
 ```
 
-The overlay holds the namespace of the repository, its values of `domain` and, if necessary, one kind of its own with its shelf. Every other declaration belongs to the hub.
+The overlay holds the values of `domain` of the repository and, if necessary, one kind of its own with its shelf. Every other declaration belongs to the hub. A consumer that adds neither needs no overlay: omit the file and the `overlay:` line. An engine before 0.17 does not read `corpus.namespace`, so each consumer needs engine 0.17 or later.
 
 **When you add a value of `domain`, also add its guidance line.** If you do not, `headwater taxonomy resolve` refuses the value.
 
@@ -192,7 +207,7 @@ A hub release moves the pin, which is the `version:` line and the `digest:` line
 |---|---|---|
 | The selection of upstream bundles | the hub | the recipe |
 | Kinds, facets, shelves, lifecycles and identifier schemes of the organization | the hub | the hub layer |
-| The namespace | each consumer | the consumer overlay |
+| The namespace | each consumer | `.headwater/taxonomy.yml` |
 | The values of `domain` and their guidance lines | each consumer | the consumer overlay |
 | One kind of the repository, with its shelf | each consumer | the consumer overlay |
 | The pin and the corpus root | each consumer | `.headwater/taxonomy.yml` |

@@ -3,7 +3,7 @@
 //! claims, with and without a control that names `census.document.untyped`
 //! (#2341, the adopter's R4).
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! The adopter's R3 reproduction: `corpus.root: docs/planner`, and a shelf
 //! written as `docs/proposals/**`, a path from the repository root that
@@ -26,7 +26,7 @@
 //! assembles a scratch corpus from the vendored package with no bundle, an
 //! overlay that declares the R3 shelf, and the files of the reproduction.
 
-mod common;
+use crate::common;
 
 use std::path::PathBuf;
 
@@ -340,4 +340,51 @@ fn a_file_that_is_not_markdown_is_not_reported() {
     root.write("docs/planner/diagram.txt", "not a document\n");
     let checked = root.run(&["check", "--strict"]);
     assert_eq!(checked.of(RULE).len(), 2, "{}", checked.out);
+}
+
+/// The default report counts a file that is not a document and writes no row
+/// for it, and `--verbose` writes the row (#2393). An untyped file and an
+/// unreadable one keep their rows in both forms, because each asks something
+/// of its reader and a file that is not a document asks nothing.
+#[test]
+fn a_file_that_is_not_a_document_is_counted_and_listed_only_under_verbose() {
+    const IMAGE: &str = "docs/planner/diagram.png";
+    const BROKEN: &str = "docs/planner/decisions/0002-broken.md";
+    let root = Root::new("not-a-document-row", "", "");
+    root.write(IMAGE, "PNG\n");
+    root.write(BROKEN, "---\nid: ACME-DR-0002\n\n# Never closed\n");
+    let brief = root.run(&["check"]);
+    assert_eq!(brief.code, Some(0), "{brief:?}");
+    let verbose = root.run(&["check", "--verbose"]);
+    assert_eq!(verbose.code, Some(0), "{verbose:?}");
+    for ran in [&brief, &verbose] {
+        assert!(
+            ran.out.contains("      1 not a document\n"),
+            "the census counts the image:\n{}",
+            ran.out
+        );
+        for (path, class) in [
+            (README, "untyped"),
+            (PROPOSAL, "untyped"),
+            (BROKEN, "unreadable"),
+        ] {
+            assert!(
+                ran.out.contains(&format!("  {path}\n    {class}: ")),
+                "the {class} row of {path} is written:\n{}",
+                ran.out
+            );
+        }
+    }
+    assert!(
+        !brief.out.contains("diagram.png"),
+        "the default report names the image:\n{}",
+        brief.out
+    );
+    assert!(
+        verbose.out.contains(&format!(
+            "  {IMAGE}\n    not a document: not a Markdown file\n"
+        )),
+        "`--verbose` writes the image's row:\n{}",
+        verbose.out
+    );
 }

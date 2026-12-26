@@ -3,7 +3,7 @@ id: HW-DR-0025
 status: current
 status_since: 2026-08-30
 summary: The namespace opens every identifier, and a published source declares no namespace at all, because any constant it wrote would be minted by every adopter of it at once.
-last_verified: 2026-09-06
+last_verified: 2026-12-22
 title: "25 — Where the namespace goes in an identifier, and who declares it"
 provenance:
   warrant: accepted
@@ -46,6 +46,8 @@ The cost is real and small. In a single-corpus corpus the namespace is a constan
 **A published source declares no namespace. The corpus that adopts it declares one in its overlay.**
 
 This is forced rather than chosen, for the reason the context gives: a package has no value it can honestly write. So the base package and the decision-record bundle declare a pattern and an allocation and nothing else. `.headwater/overlay.yml` declares `HW` for every scheme the lock holds, which is ten of them today.
+
+**Amended on 2026-12-22 by [#2579](https://github.com/headwater-ai/headwater/issues/2579): the corpus declares its namespace in its declaration or in its overlay.** The paragraph above names the overlay alone. The key `corpus.namespace` in `.headwater/taxonomy.yml` now states the same value. So a repository that takes a flattened package and changes nothing in it needs no overlay. Where both files state a namespace, the two values must be equal, and the resolver refuses two that differ. A published source still declares no namespace. The declaration of a publisher does not reach the package that it publishes. [HW-DR-0185](0185-the-consumer-declaration-states-the-corpus-namespace-and-an-x-key-belongs-to-the-adopter.md) records the mechanism.
 
 **The requirement moves from the source to the result.** `engine/crates/meta/meta-schema.yml` marked `namespace` required on an `identifier_scheme`. One meta-schema serves the taxonomy root and the overlay root, so a package had no way to omit it. It is optional in a source now, and `taxonomy validate` refuses a resolved scheme that carries none.
 

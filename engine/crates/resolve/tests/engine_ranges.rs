@@ -33,8 +33,8 @@ fn rows() -> Vec<(usize, &'static str, &'static str, &'static str)> {
 fn every_row_of_the_range_table_is_what_the_engine_answers() {
     let rows = rows();
     assert!(
-        rows.len() >= 20,
-        "the table holds {} cases, and it held 39 when it was written",
+        rows.len() >= 110,
+        "the table holds {} cases, and a row taken out is an answer nobody holds",
         rows.len()
     );
     let mut wrong = Vec::new();
@@ -73,4 +73,17 @@ fn the_table_holds_each_answer_and_the_case_a_string_comparison_gets_wrong() {
             .any(|row| row.1 == ">=0.6" && row.2 == "0.10.0" && row.3 == "yes"),
         "the numeric-not-lexical row is gone from engine-ranges.tsv"
     );
+    // A pre-release that the numbers alone would put in the range. An evaluator
+    // that stops at precedence answers the first one wrong, and one that drops
+    // the pre-release answers the second one wrong.
+    for (range, version, answer) in [
+        (">=5.10 <6", "5.10.1-acme.1", "no"),
+        (">5.10.1-acme.1", "5.10.1-acme.2", "yes"),
+    ] {
+        assert!(
+            rows.iter()
+                .any(|row| (row.1, row.2, row.3) == (range, version, answer)),
+            "the row {range:?} against {version:?} is gone from engine-ranges.tsv"
+        );
+    }
 }

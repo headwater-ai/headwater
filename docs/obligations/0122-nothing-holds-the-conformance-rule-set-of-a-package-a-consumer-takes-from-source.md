@@ -7,11 +7,10 @@ summary: "A conformance rule set is held by the release digest and never by the 
 last_verified: 2026-08-24
 title: "Nothing holds the conformance rule set of a package a consumer takes from source"
 provenance:
-  warrant: proposed
+  warrant: asserted
   agency: mixed
   drafted_by: claude-opus-5
   activity: measure+draft
-  accepted_by: j.baxter
   evidence_basis: evidenced
 relations:
   traces_to:

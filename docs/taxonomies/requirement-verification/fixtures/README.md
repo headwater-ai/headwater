@@ -15,7 +15,7 @@ Every number below came from the run this file quotes. Nothing here is predicted
 
 ## How to run this corpus
 
-`headwater check` reads one corpus root, and this tree sits inside a directory that this repository excludes from its own corpus. So assemble a scratch root.
+This tree sits inside a directory that this repository excludes from its own corpus, `docs/taxonomies/*/fixtures/**`, so `headwater check` does not read it here. So assemble a scratch root.
 
 1. Publish the package: `headwater taxonomy publish --from taxonomy-source/headwater-standard --out <artifact>`. It prints the digest.
 2. In the scratch root, copy `corpus/docs/` to `docs/`, `corpus/src/` to `src/`, and `corpus/.headwater/ids/` to `.headwater/ids/`. Copy `overlay.yml` to `.headwater/overlay.yml`.

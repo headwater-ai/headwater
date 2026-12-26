@@ -8,6 +8,15 @@ publish.workspace = true
 license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
+# One test executable for the crate, and `tests/main.rs` names each file of
+# `tests/` with a `mod` line. Cargo compiles a test file only when that root
+# names it, and `tools/engine/build-declaration-fixtures.sh` fails a file
+# that it does not name (#2637).
+autotests = false
+
+[[test]]
+name = "main"
+path = "tests/main.rs"
 
 [dependencies]
 # The projections block is read off the resolved taxonomy, which is a mapping,
@@ -22,6 +31,12 @@ headwater-mark = { workspace = true }
 # A shelf index groups the census rows by the shelf that claimed each one, and
 # the shelf name is already in the row that classified it.
 headwater-census = { workspace = true }
+
+# An `agent_rules` projection may copy one section of a source (HW-DR-0174). It
+# finds the section among the headings the census already parsed, slices the
+# bytes that parse read, and tells a relative link from an external one by the
+# same test the link checks use.
+headwater-doc = { workspace = true }
 
 # The reading order of a generated index is the derivation `route` and `explain`
 # already apply, and the query surface owns it.

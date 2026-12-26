@@ -23,7 +23,7 @@
 //! **error** by severity and carries remediation prose, which is where
 //! `CLAUDE.md` already puts the first reading.
 //!
-//! # Five shapes, and only the first one edits prose
+//! # Eight shapes, and only the first and the last edit prose
 //!
 //! [`Patch::Text`] replaces a byte range of one file. [`Patch::Half`] declares
 //! one edge half in a document's front matter, and the writer for it is
@@ -32,16 +32,24 @@
 //! differently, and the splice already carries the read-back guard that makes a
 //! wrong guess a refusal.
 //!
-//! [`Patch::Create`] makes a file that does not exist. It is the one shape that
-//! touches no document: the file it writes is a claim of
-//! [`crate::claim`]'s store, which holds no prose and which nothing in this
-//! engine ever modifies. **Its writer opens with create-new semantics and
-//! refuses an occupied path**, and that is a bar rather than a convenience. A
-//! claim file is the only record of which document minted an identifier, the
-//! tree does not hold it, and no rule repairs a claim that was overwritten. So
-//! a fixer that truncated one would destroy a fact a person cannot
-//! reconstruct, which is a worse failure than any wrong report this module can
-//! produce.
+//! [`Patch::Create`] makes a file that does not exist. It is one of the two
+//! shapes that touch no document: the file it writes is a claim of
+//! [`crate::claim`]'s store, which holds no prose. **Its writer opens with
+//! create-new semantics and refuses an occupied path**, and that is a bar
+//! rather than a convenience. A claim file is the only record of which
+//! document minted an identifier, the tree does not hold it, and no rule
+//! repairs a claim that was overwritten. So a fixer that truncated one would
+//! destroy a fact a person cannot reconstruct, which is a worse failure than
+//! any wrong report this module can produce.
+//!
+//! [`Patch::Repoint`] is the one exception to that, and the owner ruled it
+//! (#2383, recorded in HW-DR-0054). It replaces the path a claim holds with
+//! the path of its one holder, only after a folder move that
+//! [`crate::moved`] proves, and only where the claim still holds the old
+//! path. Its writer is a compare-and-swap: it refuses a claim that is not a
+//! regular file of exactly one line reading `from`. So the fact it replaces
+//! is the fact the check read, and it never creates, empties or deletes a
+//! claim.
 //!
 //! [`Patch::Facets`] rewrites the value of a scalar facet that a document
 //! already declares, and it adds no key. It exists for
@@ -55,6 +63,15 @@
 //! block. It is the first writer that removes a key from front matter, which
 //! is the first step of
 //! [HW-OBL-0103](../../../../docs/obligations/0103-the-front-matter-half-of-a-patch-has-no-writer.md).
+//!
+//! [`Patch::Remove`] deletes a top-level scalar key and writes nothing in its
+//! place. It exists for a restated bound facet, whose value the folder
+//! already supplies (HW-DR-0139), and it is the second step of HW-OBL-0103.
+//!
+//! [`Patch::Destination`] rewrites the destination of one prose link, for a
+//! link that a folder move killed. The check has no source bytes, so it names
+//! the range the destination is written in and the destination it read, and
+//! the writer finds it there.
 //!
 //! # Nothing here writes, and nothing here reads a file
 //!
@@ -142,6 +159,51 @@ pub enum Patch {
         key: String,
         ids: Vec<String>,
     },
+    /// Delete the top-level scalar key `key` of `path`, whose value the check
+    /// read as `expect`.
+    ///
+    /// No offset, for [`Patch::Half`]'s reason. `expect` is the belief, and
+    /// the applier refuses where the key no longer reads as that value. It
+    /// exists for `shelf.placement_is_primary`, whose remedy for a restated
+    /// bound facet is the deletion of one line that changes no resolved value
+    /// (HW-DR-0139). The writer cuts the bytes of that line out of the source
+    /// and keeps every other byte, a CRLF line end included. A comment after
+    /// the value is the author's and stays, on a line of its own.
+    Remove {
+        path: String,
+        key: String,
+        expect: String,
+    },
+    /// Replace the path the claim file `path` holds, `from`, with `to`.
+    ///
+    /// No offset: the file holds one line. `from` is the belief, and the
+    /// applier refuses unless the entry is a regular file holding exactly
+    /// that one line. It writes the same file and keeps a CRLF end where
+    /// there was one. [`crate::claim::Stale`] offers it, and only after a
+    /// folder move that [`crate::moved`] proves. See the module comment.
+    Repoint {
+        path: String,
+        from: String,
+        to: String,
+    },
+    /// Rewrite the destination of one prose link of `path` from `from` to
+    /// `to`.
+    ///
+    /// `start..end` is the range the destination is written in: the whole
+    /// link for an inline one, and the reference definition for a link that
+    /// takes its destination from one. The applier finds `from` there, after
+    /// `](` or `]:` and an optional `<`, and refuses unless it finds it
+    /// exactly once. `claims` names each claim file whose move the new
+    /// destination rests on, so that a claim does not move while a link that
+    /// rests on it stays behind. [`crate::link_path`] offers it.
+    Destination {
+        path: String,
+        start: usize,
+        end: usize,
+        from: String,
+        to: String,
+        claims: Vec<String>,
+    },
 }
 
 impl Patch {
@@ -155,6 +217,9 @@ impl Patch {
             Patch::Create { path, .. } => path,
             Patch::Facets { path, .. } => path,
             Patch::Relocate { path, .. } => path,
+            Patch::Remove { path, .. } => path,
+            Patch::Repoint { path, .. } => path,
+            Patch::Destination { path, .. } => path,
         }
     }
 }

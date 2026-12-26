@@ -7,7 +7,7 @@
 # `blessed/<label>.out`, `blessed/<label>.err` and `blessed/<label>.status`.
 # After a change that means to move what a command prints, record it with
 #
-#     HEADWATER_BLESS=1 cargo test -p headwater-cli --test printed
+#     HEADWATER_BLESS=1 cargo test -p headwater-cli --test main printed::
 #
 # and read the diff of `blessed/` before you commit it.
 #
@@ -113,6 +113,26 @@ outcome = refuse
 tree = base
 setup = write .headwater/taxonomy.yml "taxonomy:\n  package: acme/printed\n  version: 1.0.0\n\ncorpus:\n  root: docs\n\nimports:\n  upstream:\n    at: .headwater/imports/upstream\n    digest: sha256:422187182abb3e25f9e4ec59b93080b4e436e471dd3fab017cc89e90aac10fcd\n    channel: the release page of the publisher\n    resolver: upstream-snapshot\n\nharvests:\n  other:\n    at: .headwater/imports/upstream\n    resolver: upstream-snapshot\n"
 run = check --root . --now 2026-01-15
+
+# ---------------------------------------------------------------- survey
+
+# A git repository with no setup: one broken link, one dead heading link, and
+# the decision records of `base`. The line holds the whole text survey prints.
+[survey-broken]
+row = headwater survey
+outcome = pass
+tree = base
+setup = write notes/page.md "# Page\n\n[gone](missing.md) and [dead](#nowhere).\n"
+setup = git init -q
+setup = git add -A
+run = survey --root .
+
+# No repository holds the root, so survey reads nothing and refuses in one
+# sentence.
+[survey-no-repository]
+row = headwater survey
+outcome = refuse
+run = survey --root .
 
 # ---------------------------------------------------------------- change
 
@@ -722,6 +742,13 @@ tree = next
 setup = headwater taxonomy publish --root . --from .next/acme-printed --out artifact
 run = taxonomy vendor --root . artifact --expect sha256:1111
 
+# The help page names the two variables that give a fetch its credential
+# (#2595). It is text, so a binary with no `fetch` feature prints the same page.
+[taxonomy-vendor-help]
+row = headwater taxonomy vendor
+outcome = pass
+run = taxonomy vendor --help
+
 [taxonomy-diff-to-next-major]
 row = headwater taxonomy diff
 outcome = pass
@@ -841,6 +868,198 @@ row = headwater json quote
 outcome = refuse
 stdin = "%FF%FE"
 run = json quote
+
+# An escaped surrogate pair is one character (#2651). The first case is the
+# decisive one: the pair is in a member other than the one that is read.
+
+[json-field-beside-a-pair]
+row = headwater json field
+outcome = pass
+stdin = "{\"prompt\":\"ship it \\ud83d\\ude80\",\"tool_input\":{\"file_path\":\"docs/a.md\"}}"
+run = json field tool_input file_path
+
+[json-field-pair]
+row = headwater json field
+outcome = pass
+stdin = "{\"prompt\":\"ship it \\ud83d\\ude80\",\"tool_input\":{\"file_path\":\"docs/a.md\"}}"
+run = json field prompt
+
+[json-field-pair-upper-case]
+row = headwater json field
+outcome = pass
+stdin = "{\"a\":\"\\uD83D\\uDE80\"}"
+run = json field a
+
+[json-field-pair-in-a-key]
+row = headwater json field
+outcome = pass
+stdin = "{\"\\ud83d\\ude80\":1}"
+run = json field 🚀
+
+[json-field-escaped-backslash]
+row = headwater json field
+outcome = pass
+stdin = "{\"a\":\"\\\\ud83d\\\\ude80\"}"
+run = json field a
+
+[json-count-pair]
+row = headwater json count
+outcome = pass
+stdin = "{\"a\":[\"\\ud83d\\ude80\"]}"
+run = json count a
+
+[json-count-pair-document]
+row = headwater json count
+outcome = pass
+stdin = "{\"a\":[\"\\ud83d\\ude80\"]}"
+run = json count
+
+# Half of a pair stands for no character. The exit status is the one every
+# read that reaches nothing has, and standard error names the escape.
+
+[json-field-lone-high]
+row = headwater json field
+outcome = refuse
+stdin = "{\"a\":\"\\ud83d\"}"
+run = json field a
+
+[json-field-lone-low]
+row = headwater json field
+outcome = refuse
+stdin = "{\"a\":\"\\ude80\"}"
+run = json field a
+
+[json-field-high-then-not-low]
+row = headwater json field
+outcome = refuse
+stdin = "{\"a\":\"\\ud83d\\u0041\"}"
+run = json field a
+
+[json-field-two-highs]
+row = headwater json field
+outcome = refuse
+stdin = "{\"a\":\"\\uD83D\\ud83d\"}"
+run = json field a
+
+[json-field-beside-a-lone-high]
+row = headwater json field
+outcome = refuse
+stdin = "{\"b\":\"\\ud83d\",\"a\":\"x\"}"
+run = json field a
+
+[json-count-lone-high]
+row = headwater json count
+outcome = refuse
+stdin = "{\"a\":[\"\\ud83d\"]}"
+run = json count a
+
+[json-count-lone-low-document]
+row = headwater json count
+outcome = refuse
+stdin = "{\"a\":[\"\\ude80\"]}"
+run = json count
+
+# With no key the sentence names the document itself, as `.`.
+
+[json-count-document-a-scalar]
+row = headwater json count
+outcome = refuse
+stdin = "7"
+run = json count
+
+[json-quote-reads-no-escape]
+row = headwater json quote
+outcome = pass
+stdin = "\\ud83d\\ude80"
+run = json quote
+
+[json-quote-astral]
+row = headwater json quote
+outcome = pass
+stdin = "🚀"
+run = json quote
+
+# ---------------------------------------------------------------- hook
+
+[hook-bare]
+row = headwater hook
+outcome = refuse
+only = `dispatch` gives a verb with no second word no arm that returns success
+run = hook
+
+[hook-other]
+row = headwater hook <other>
+outcome = refuse
+only = `dispatch` gives a second word this verb does not carry no arm that returns success
+run = hook nosuch
+
+# Each payload names no path, no prompt and no session, so a moment has nothing
+# to say and the line prints nothing. `tests/hook_verb.rs` holds what each one
+# answers to a real payload.
+
+[hook-intent]
+row = headwater hook intent
+outcome = pass
+only = no payload makes a moment exit 1, and this suite holds no line that exits 2
+stdin = "{}\n"
+run = hook intent
+
+[hook-read]
+row = headwater hook read
+outcome = pass
+only = no payload makes a moment exit 1, and this suite holds no line that exits 2
+stdin = "{}\n"
+run = hook read
+
+[hook-write]
+row = headwater hook write
+outcome = pass
+only = no payload makes a moment exit 1, and this suite holds no line that exits 2
+stdin = "{}\n"
+run = hook write
+
+[hook-touch]
+row = headwater hook touch
+outcome = pass
+only = no payload makes a moment exit 1, and this suite holds no line that exits 2
+stdin = "{}\n"
+run = hook touch
+
+[hook-review]
+row = headwater hook review
+outcome = pass
+only = no payload makes a moment exit 1, and this suite holds no line that exits 2
+stdin = "{}\n"
+run = hook review
+
+# ---------------------------------------------------------------- releases
+
+# An index in publish order, with the older patch release above the newer
+# line. The line holds the whole document: the highest version first, and
+# the range keeps both. The package entry of the index has no digest, and
+# the engine stream is still answered.
+[releases-engine]
+row = headwater releases
+outcome = pass
+setup = write releases.json "{\"format\": 1, \"engine\": [{\"version\": \"0.16.1\", \"targets\": {\"x86_64-unknown-linux-gnu\": {\"location\": \"https://example.invalid/headwater-0.16.1.tar.gz\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}}, {\"version\": \"0.17.0\", \"targets\": {\"x86_64-unknown-linux-gnu\": {\"location\": \"https://example.invalid/headwater-0.17.0.tar.gz\", \"sha256\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}}}], \"packages\": {\"acme/fixture\": [{\"version\": \"4.2.0\", \"location\": \"https://example.invalid/acme-fixture-4.2.0.zip\"}]}}"
+run = releases --index releases.json --range ">=0.16 <0.18"
+
+# The package entry of the same index states no digest, so the stream is
+# refused by name and nothing is printed.
+[releases-no-digest]
+row = headwater releases
+outcome = refuse
+setup = write releases.json "{\"format\": 1, \"engine\": [{\"version\": \"0.16.1\", \"targets\": {\"x86_64-unknown-linux-gnu\": {\"location\": \"https://example.invalid/headwater-0.16.1.tar.gz\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}}, {\"version\": \"0.17.0\", \"targets\": {\"x86_64-unknown-linux-gnu\": {\"location\": \"https://example.invalid/headwater-0.17.0.tar.gz\", \"sha256\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}}}], \"packages\": {\"acme/fixture\": [{\"version\": \"4.2.0\", \"location\": \"https://example.invalid/acme-fixture-4.2.0.zip\"}]}}"
+run = releases acme/fixture --index releases.json
+
+# A range that does not read is repaired by another command line, so this
+# refusal alone names the grammar. No line here runs the verb with no
+# `--index`, because that run asks a live host.
+[releases-unreadable-range]
+row = headwater releases
+outcome = refuse
+setup = write releases.json "{\"format\": 1, \"engine\": [], \"packages\": {}}"
+run = releases --index releases.json --range "about 5"
 
 # ---------------------------------------------------------------- help
 

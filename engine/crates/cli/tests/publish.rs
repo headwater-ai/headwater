@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! `headwater taxonomy publish`, from the state an adopter is actually in.
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! The library guarantee is held one crate down, in
 //! `headwater-resolve/tests/publish.rs`: a publish that cannot read what its
@@ -222,6 +222,12 @@ enum Arm {
     /// shelf, so it would say nothing about the name the selection leaves
     /// dangling.
     IncompleteSelection,
+    /// The recipe selects `charter`, which declares `purposes.stewardship`,
+    /// and not `steward`, whose kind is the only one that serves it. Nothing
+    /// dangles, and purpose completeness refuses the purpose (#2381). The two
+    /// bundles are written for this arm alone, so no other arm's package
+    /// changes.
+    UnservedPurpose,
 }
 
 /// A source package with one named assembly, small enough to make the publish
@@ -270,13 +276,16 @@ fn assembly_source(root: &Root, arm: Arm) -> PathBuf {
     let selected = match arm {
         Arm::UnselectableBundle => "[alpha, missing]",
         Arm::IncompleteSelection => "[alpha]",
+        Arm::UnservedPurpose => "[alpha, beta, charter]",
         Arm::Sound | Arm::UnwrittenMembers | Arm::BreaksARule => "[alpha, beta]",
     };
     let glue = match arm {
         Arm::IncompleteSelection => "",
-        Arm::Sound | Arm::UnselectableBundle | Arm::UnwrittenMembers | Arm::BreaksARule => {
-            "overlay: overlay.yml\n"
-        }
+        Arm::Sound
+        | Arm::UnselectableBundle
+        | Arm::UnwrittenMembers
+        | Arm::BreaksARule
+        | Arm::UnservedPurpose => "overlay: overlay.yml\n",
     };
     write(
         &source.join("assemblies/starter/assembly.yml"),
@@ -286,9 +295,11 @@ fn assembly_source(root: &Root, arm: Arm) -> PathBuf {
     );
     let blank = match arm {
         Arm::BreaksARule => "    nuclearity: multinuclear\n",
-        Arm::Sound | Arm::UnselectableBundle | Arm::UnwrittenMembers | Arm::IncompleteSelection => {
-            ""
-        }
+        Arm::Sound
+        | Arm::UnselectableBundle
+        | Arm::UnwrittenMembers
+        | Arm::IncompleteSelection
+        | Arm::UnservedPurpose => "",
     };
     write(
         &source.join("assemblies/starter/overlay.yml"),
@@ -311,10 +322,24 @@ fn assembly_source(root: &Root, arm: Arm) -> PathBuf {
                 "package: acme/fixture\nversion: 1.0.0\ncontents:\n  taxonomy: taxonomy.yml\n  conformance: conformance.yml\n  glossary: glossary\n  bundles: bundles\n  assemblies: assemblies\n  doctrine: doctrine\n  templates: templates\n",
             );
         }
-        Arm::Sound | Arm::UnselectableBundle | Arm::IncompleteSelection | Arm::BreaksARule => {
+        Arm::Sound
+        | Arm::UnselectableBundle
+        | Arm::IncompleteSelection
+        | Arm::BreaksARule
+        | Arm::UnservedPurpose => {
             write(&source.join("doctrine/guide.md"), "# Fixture doctrine\n");
             write(&source.join("templates/decision.md"), "# Decision\n");
         }
+    }
+    if arm == Arm::UnservedPurpose {
+        write(
+            &source.join("bundles/charter/bundle.yml"),
+            "bundle: charter\nextends: acme/fixture@1.0.0\nrequires: []\nadd:\n  purposes.stewardship: {intent: state who tends the corpus}\n",
+        );
+        write(
+            &source.join("bundles/steward/bundle.yml"),
+            "bundle: steward\nextends: acme/fixture@1.0.0\nrequires: []\nadd:\n  kinds.steward_note: {is_a: governed_document, purpose: stewardship}\n",
+        );
     }
     source
 }
@@ -445,6 +470,113 @@ fn a_named_assembly_publishes_one_flattened_package() {
     assert!(out.join("templates/starter/decision.md").is_file());
 }
 
+/// A recipe directory can be named `x#1`, which has the shape of an address
+/// with a fragment, and it publishes by name. A name that no recipe has is not
+/// printed in the refusal, and an ordinary one is (#2735).
+#[test]
+fn a_recipe_name_of_the_shape_of_an_address_publishes_and_an_absent_one_is_not_printed() {
+    let root = Root::scratch("assembly-odd-name");
+    let source = assembly_source(&root, Arm::Sound);
+    std::fs::rename(
+        source.join("assemblies/starter"),
+        source.join("assemblies/x#1"),
+    )
+    .expect("the recipe is renamed");
+    let at = source.join("assemblies/x#1/assembly.yml");
+    let text = std::fs::read_to_string(&at).expect("the recipe reads");
+    write(
+        &at,
+        &text.replacen("assembly: starter\n", "assembly: \"x#1\"\n", 1),
+    );
+    let publish = |name: &str, out: &Path| {
+        let output = Command::new(env!("CARGO_BIN_EXE_headwater"))
+            .args(["taxonomy", "publish", "--assembly", name, "--from"])
+            .arg(&source)
+            .arg("--out")
+            .arg(out)
+            .arg("--root")
+            .arg(root.path())
+            .output()
+            .expect("the binary runs");
+        (
+            output.status.code(),
+            String::from_utf8_lossy(&output.stderr).into_owned(),
+        )
+    };
+    let out = root.path().join("release");
+    let (code, stderr) = publish("x#1", &out);
+    assert_eq!(code, Some(0), "{stderr}");
+    assert!(out.join("release.yml").is_file(), "nothing was published");
+
+    let refused = root.path().join("refused");
+    for name in ["nosuch#SEC", "?sig=SEC", "u:SEC@h.test"] {
+        let (code, stderr) = publish(name, &refused);
+        assert_eq!(code, Some(1), "{name}: {stderr}");
+        for part in ["SEC", "sig", "h.test", "nosuch"] {
+            assert!(!stderr.contains(part), "{name} printed {part}: {stderr}");
+        }
+        // The reason differs by host: Windows reads the `u:` of the last name
+        // as a drive, so there it is not one directory name.
+        assert!(
+            stderr.contains("`[not shown]` is not") && stderr.contains("`contents.assemblies`"),
+            "{stderr}"
+        );
+    }
+    let (code, stderr) = publish("nosuch", &refused);
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(stderr.contains("`nosuch`"), "{stderr}");
+    assert!(!refused.exists(), "a refused publish wrote");
+}
+
+/// A version the engine cannot order is refused at publish, with and without
+/// `--assembly` (#2396, owner ruling of 2026-12-14). No range selects it, so a
+/// release of it could never be resolved, migrated to or required.
+///
+/// `banana` is not a version in either form HW-DR-0157 reads, and
+/// `5.10.1-acme.01` is a SemVer pre-release whose numeric identifier has a
+/// leading zero, which SemVer 2.0.0 forbids. Each refusal names the version and
+/// the file that declares it, and writes nothing to `--out`.
+#[test]
+fn a_version_the_engine_cannot_order_is_refused_at_publish() {
+    for (label, version) in [("banana", "banana"), ("leading-zero", "5.10.1-acme.01")] {
+        let root = Root::scratch(&format!("unorderable-plain-{label}"));
+        let source = assembly_source(&root, Arm::Sound);
+        for name in ["package.yml", "taxonomy.yml"] {
+            let at = source.join(name);
+            let text = std::fs::read_to_string(&at).expect("the source reads");
+            assert!(text.contains("version: 1.0.0\n"), "{name} states 1.0.0");
+            write(
+                &at,
+                &text.replacen("version: 1.0.0\n", &format!("version: {version}\n"), 1),
+            );
+        }
+        let out = root.path().join("release");
+        let (code, _stdout, stderr) = publish_plain_from(root.path(), &source, &out);
+        assert_eq!(code, Some(1), "plain publish of {version}: {stderr}");
+        assert!(!out.exists(), "plain publish of {version} wrote --out");
+        assert!(stderr.contains(version), "{stderr}");
+        assert!(stderr.contains("package.yml"), "{stderr}");
+        assert!(stderr.contains("no range can select it"), "{stderr}");
+
+        let root = Root::scratch(&format!("unorderable-assembly-{label}"));
+        let source = assembly_source(&root, Arm::Sound);
+        let at = source.join("assemblies/starter/assembly.yml");
+        let text = std::fs::read_to_string(&at).expect("the recipe reads");
+        assert!(text.contains("version: 2.0.0\n"), "the recipe states 2.0.0");
+        write(
+            &at,
+            &text.replacen("version: 2.0.0\n", &format!("version: {version}\n"), 1),
+        );
+        let out = root.path().join("release");
+        let (code, _stdout, stderr) = publish_assembly_from(root.path(), &source, &out);
+        assert_eq!(code, Some(1), "assembly publish of {version}: {stderr}");
+        assert!(!out.exists(), "assembly publish of {version} wrote --out");
+        assert!(stderr.contains(version), "{stderr}");
+        assert!(stderr.contains("assembly.yml"), "{stderr}");
+        assert!(stderr.contains("no range can select it"), "{stderr}");
+    }
+}
+
 /// Every key the source declares reaches the flattened artifact, not five of them.
 ///
 /// `flatten::contents` copies through every `contents` key it does not filter,
@@ -486,6 +618,474 @@ fn a_flattened_package_carries_the_conformance_rule_set_its_source_declared() {
             "the release record does not name {member}: {record}"
         );
     }
+}
+
+/// The conformance rules of `acme/fixture`, as a block, with a title the caller
+/// chooses. The title is what says which file a verb read.
+fn rules_titled(title: &str) -> String {
+    format!(
+        "conformance:\n  format: 1\n  rules:\n    - name: pin.current\n      title: {title}\n      decided_by: tree\n      statement: The pin names the installed artifact.\n      remediation: Vendor the published artifact.\n  levels:\n    - name: L0\n      title: Pointed at\n      rules: [pin.current]\n"
+    )
+}
+
+/// Title of the rule that only the manifest of the source holds.
+const MANIFEST_RULE: &str = "The rule the manifest holds";
+
+/// Title of the rule that only `conformance.yml` of the source holds.
+const FILE_RULE: &str = "The rule the named file holds";
+
+/// `acme/fixture` with a `conformance:` block in its `package.yml`, and with
+/// `line` as its `contents.conformance` line, or with none.
+fn rules_in_the_manifest(root: &Root, line: &str) -> PathBuf {
+    let source = assembly_source(root, Arm::Sound);
+    write(
+        &source.join("package.yml"),
+        &format!(
+            "package: acme/fixture\nversion: 1.0.0\ncontents:\n  taxonomy: taxonomy.yml\n{line}  bundles: bundles\n  assemblies: assemblies\n{}",
+            rules_titled(MANIFEST_RULE)
+        ),
+    );
+    write(&source.join("conformance.yml"), &rules_titled(FILE_RULE));
+    source
+}
+
+/// Install `artifact` by its digest, resolve, and run `headwater conformance`.
+///
+/// `bundles` is the selection the consumer writes. A plain `acme/fixture` needs
+/// its two, because its shelves name kinds that only the bundles declare.
+///
+/// Each verb before the last one has to exit 0 here, so a case reads the result
+/// of `conformance` alone.
+fn conformance_of_the_installed(
+    consumer: &Path,
+    package: &str,
+    version: &str,
+    bundles: &str,
+    artifact: &Path,
+) -> (Option<i32>, String, String) {
+    let digest = record_at(artifact).digest;
+    write(
+        &consumer.join(".headwater/taxonomy.yml"),
+        &format!(
+            "taxonomy:\n  package: {package}\n  version: {version}\n  digest: {digest}\n  bundles: {bundles}\ncorpus:\n  root: docs\n"
+        ),
+    );
+    let (code, _stdout, stderr) = vendor_expecting(consumer, artifact, &digest);
+    assert_eq!(code, Some(0), "the artifact does not install: {stderr}");
+    let (code, _stdout, stderr) = consumer_run(consumer, &["taxonomy", "resolve"]);
+    assert_eq!(code, Some(0), "{stderr}");
+    consumer_run(consumer, &["conformance", "--level", "L0"])
+}
+
+/// `contents.conformance: package.yml` on the flattening publish path (#2732).
+///
+/// The generated manifest already carries the block. Before this case, the
+/// source `package.yml` also traveled as the member the key names, and it
+/// replaced the generated one. The publish exited 0, and `vendor` then refused
+/// an artifact whose manifest and release record named two packages.
+#[test]
+fn an_assembly_whose_source_holds_the_conformance_rules_in_its_manifest_installs_and_conformance_reads_them(
+) {
+    for (label, named) in [("bare", "package.yml"), ("dotted", "./package.yml")] {
+        let root = Root::scratch(&format!("assembly-rules-in-manifest-{label}"));
+        let source = rules_in_the_manifest(&root, &format!("  conformance: {named}\n"));
+        let out = root.path().join("release");
+        let (code, _stdout, stderr) = publish_assembly_from(root.path(), &source, &out);
+        assert_eq!(code, Some(0), "{named}: {stderr}");
+
+        let (code, stdout, stderr) = conformance_of_the_installed(
+            &root.path().join("consumer"),
+            "acme/starter",
+            "2.0.0",
+            "[]",
+            &out,
+        );
+        assert_eq!(code, Some(0), "{named}: {stderr}");
+        assert!(stdout.contains(MANIFEST_RULE), "{named}: {stdout}");
+
+        let manifest = std::fs::read_to_string(out.join("package.yml")).expect("it reads");
+        for line in [
+            "package: acme/starter\n",
+            "version: 2.0.0\n",
+            "  conformance: package.yml\n",
+        ] {
+            assert!(manifest.contains(line), "{named}: {line:?}: {manifest}");
+        }
+        let mut files = relative_files(&out);
+        files.sort();
+        assert_eq!(files, ["package.yml", "release.yml", "taxonomy.yml"]);
+    }
+}
+
+/// `contents.conformance: package.yml` on the plain publish path (#2732).
+///
+/// The source has no bundle and no assembly, so the artifact is the smallest
+/// one: the manifest that holds the rules, the taxonomy and the release record.
+#[test]
+fn a_package_that_holds_the_conformance_rules_in_its_manifest_installs_as_three_files() {
+    let root = Root::scratch("plain-rules-in-manifest");
+    let source = root.path().join("source/acme-fixture");
+    write(
+        &source.join("package.yml"),
+        &format!(
+            "package: acme/fixture\nversion: 1.0.0\ncontents:\n  taxonomy: taxonomy.yml\n  conformance: package.yml\n{}",
+            rules_titled(MANIFEST_RULE)
+        ),
+    );
+    write(
+        &source.join("taxonomy.yml"),
+        "taxonomy: acme/fixture\nversion: 1.0.0\npurposes:\n  rationale: {intent: explain why a choice was made and what it forecloses}\nkinds:\n  memo: {purpose: rationale}\nshelves:\n  memos: {path: docs/memos/**, homogeneous: true, kind: memo}\n",
+    );
+    let out = root.path().join("release");
+    let (code, _stdout, stderr) = publish_plain_from(root.path(), &source, &out);
+    assert_eq!(code, Some(0), "{stderr}");
+    let mut files = relative_files(&out);
+    files.sort();
+    assert_eq!(files, ["package.yml", "release.yml", "taxonomy.yml"]);
+
+    let (code, stdout, stderr) = conformance_of_the_installed(
+        &root.path().join("consumer"),
+        "acme/fixture",
+        "1.0.0",
+        "[]",
+        &out,
+    );
+    assert_eq!(code, Some(0), "{stderr}");
+    assert!(stdout.contains(MANIFEST_RULE), "{stdout}");
+}
+
+/// The `contents.conformance` line decides whether a verb reads the block.
+///
+/// With no line, `conformance` refuses and names the key. With a line that
+/// names another file, that file decides. Both hold on both publish paths, and
+/// no publish says a word about the block that nothing reads.
+#[test]
+fn a_conformance_block_in_the_manifest_is_read_only_where_the_contents_line_names_it() {
+    for (label, line) in [
+        ("absent", ""),
+        ("other", "  conformance: conformance.yml\n"),
+    ] {
+        for assembly in [false, true] {
+            let case = format!("rules-line-{label}-{assembly}");
+            let root = Root::scratch(&case);
+            let source = rules_in_the_manifest(&root, line);
+            let out = root.path().join("release");
+            let ((code, _stdout, stderr), package, version, bundles) = if assembly {
+                let run = publish_assembly_from(root.path(), &source, &out);
+                (run, "acme/starter", "2.0.0", "[]")
+            } else {
+                let run = publish_plain_from(root.path(), &source, &out);
+                (run, "acme/fixture", "1.0.0", "[alpha, beta]")
+            };
+            assert_eq!(code, Some(0), "{case}: {stderr}");
+            assert!(!stderr.contains("conformance"), "{case}: {stderr}");
+
+            let (code, stdout, stderr) = conformance_of_the_installed(
+                &root.path().join("consumer"),
+                package,
+                version,
+                bundles,
+                &out,
+            );
+            if line.is_empty() {
+                assert_eq!(code, Some(1), "{case}: {stdout}");
+                assert!(
+                    stderr.contains("`contents.conformance`"),
+                    "{case}: {stderr}"
+                );
+            } else {
+                assert_eq!(code, Some(0), "{case}: {stderr}");
+                assert!(stdout.contains(FILE_RULE), "{case}: {stdout}");
+                assert!(!stdout.contains(MANIFEST_RULE), "{case}: {stdout}");
+            }
+        }
+    }
+}
+
+/// The source of a package that is one file: the manifest holds the taxonomy
+/// and the conformance rules, and `extra` is more `contents` lines.
+///
+/// The engine floor is this engine, which is the highest that a publish of the
+/// form asks for (HW-DR-0194).
+fn one_file_source(root: &Root, version: &str, extra: &str) -> PathBuf {
+    let source = root.path().join(format!("source-{version}/acme-fixture"));
+    write(
+        &source.join("package.yml"),
+        &format!(
+            "# The package of the acme hub.\npackage: acme/fixture\nversion: {version}\nrequires_engine: \">={}\"\ncontents:\n  taxonomy: package.yml\n  conformance: package.yml\n{extra}{ONE_FILE_TAXONOMY}{}",
+            headwater_resolve::release::ENGINE,
+            rules_titled(MANIFEST_RULE)
+        )
+        .replace("{version}", version),
+    );
+    source
+}
+
+const ONE_FILE_TAXONOMY: &str = "taxonomy:\n  taxonomy: acme/fixture\n  version: {version}\n  purposes:\n    rationale: {intent: explain why a choice was made and what it forecloses}\n  kinds:\n    memo: {purpose: rationale}\n  shelves:\n    memos: {path: docs/memos/**, homogeneous: true, kind: memo}\n";
+
+/// Publish a one-file source, and give the directory and the digest it states.
+fn one_file_release(root: &Root, version: &str, extra: &str) -> (PathBuf, String) {
+    let source = one_file_source(root, version, extra);
+    let out = root.path().join(format!("release-{version}"));
+    let (code, _stdout, stderr) = publish_plain_from(root.path(), &source, &out);
+    assert_eq!(code, Some(0), "{stderr}");
+    let record = headwater_resolve::release::at(&out).expect("the published record reads");
+    (out, record.digest)
+}
+
+/// The installed manifest of `acme/fixture` in `consumer`.
+fn installed_manifest(consumer: &Path) -> PathBuf {
+    consumer.join(".headwater/packages/acme-fixture/package.yml")
+}
+
+/// A consumer that pins and installs the one-file release, resolves it, and
+/// passes `check --strict` and `conformance --level L0`.
+fn one_file_consumer(root: &Root, artifact: &Path, digest: &str) -> PathBuf {
+    let consumer = root.path().join("consumer");
+    write(
+        &consumer.join(".headwater/taxonomy.yml"),
+        &format!(
+            "taxonomy:\n  package: acme/fixture\n  version: 1.0.0\n  digest: {digest}\n  bundles: []\ncorpus:\n  root: docs\n"
+        ),
+    );
+    std::fs::create_dir_all(consumer.join("docs")).expect("the corpus root is made");
+    let (code, _stdout, stderr) = vendor_expecting(&consumer, artifact, digest);
+    assert_eq!(code, Some(0), "{stderr}");
+    let (code, _stdout, stderr) = consumer_run(&consumer, &["taxonomy", "resolve"]);
+    assert_eq!(code, Some(0), "{stderr}");
+    let (code, stdout, stderr) = consumer_run(&consumer, &["check", "--strict"]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    let (code, stdout, stderr) = consumer_run(&consumer, &["conformance", "--level", "L0"]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    assert!(stdout.contains(MANIFEST_RULE), "{stdout}");
+    consumer
+}
+
+/// The edits of the decisive case: a name, the text to find, and the text that
+/// replaces its last occurrence.
+fn one_byte_edits(text: &str) -> Vec<(&'static str, String)> {
+    let last = |needle: &str, with: &str| {
+        let at = text.rfind(needle).unwrap_or_else(|| panic!("{needle:?}"));
+        let mut edited = text.to_string();
+        edited.replace_range(at..at + needle.len(), with);
+        edited
+    };
+    // The first hexadecimal digit of the last digest under `after`.
+    let digit = |after: &str| {
+        let from = text.rfind(after).unwrap_or_else(|| panic!("{after:?}"));
+        let start = from + text[from..].find("sha256:").expect("a digest follows") + 7;
+        let mut edited = text.to_string();
+        let old = &text[start..=start];
+        edited.replace_range(start..=start, if old == "0" { "1" } else { "0" });
+        edited
+    };
+    vec![
+        ("a comment of the manifest", last("acme hub.", "acme hub!")),
+        ("the taxonomy", last("explain why", "explain whY")),
+        ("the conformance rules", last("Vendor the", "Vendor thE")),
+        ("the release digest", digit("\n  digest: ")),
+        ("a member digest", digit("\n      digest: ")),
+        (
+            "a space in the record",
+            last("  members:\n", "  members: \n"),
+        ),
+    ]
+}
+
+/// The decisive case of HW-DR-0194: a package that is one file, and one byte
+/// changed in each of its three blocks and in the lines of the manifest.
+///
+/// `vendor` refuses the changed file as an artifact. `check --strict` and
+/// `conformance` refuse it as an installed package. The record block is inside
+/// the file that states the digest, so three of the edits are in it.
+#[test]
+fn a_package_that_is_one_file_is_refused_when_one_byte_of_any_block_moves() {
+    let root = Root::scratch("one-file");
+    let (out, digest) = one_file_release(&root, "1.0.0", "");
+    assert_eq!(relative_files(&out), ["package.yml"]);
+
+    // The text of the source is there byte for byte, with the block under it.
+    let source = std::fs::read_to_string(root.path().join("source-1.0.0/acme-fixture/package.yml"))
+        .expect("the source reads");
+    let text = std::fs::read_to_string(out.join("package.yml")).expect("the artifact reads");
+    let block = text.strip_prefix(&source).expect("the source text is kept");
+    assert!(block.starts_with("release:\n  format: 2\n"), "{block}");
+
+    let consumer = one_file_consumer(&root, &out, &digest);
+    let installed = installed_manifest(&consumer);
+    assert_eq!(std::fs::read_to_string(&installed).expect("it reads"), text);
+    // The lock names the manifest as the source, with a digest of the file.
+    let lock =
+        std::fs::read_to_string(consumer.join(".headwater/taxonomy.lock")).expect("the lock reads");
+    assert!(
+        lock.contains(".headwater/packages/acme-fixture/package.yml")
+            && lock.contains(&headwater_hash::digest(text.as_bytes())),
+        "{lock}"
+    );
+    assert_eq!(
+        relative_files(installed.parent().expect("it has a parent")),
+        ["package.yml"]
+    );
+
+    let mut edits = one_byte_edits(&text);
+    edits.push(("the whole block, which is cut", source.clone()));
+    for (what, edited) in edits {
+        let fetched = root.path().join("fetched");
+        write(&fetched.join("package.yml"), &edited);
+        let adopter = root.path().join("adopter");
+        let (code, _stdout, stderr) = vendor_expecting(&adopter, &fetched, &digest);
+        assert_eq!(code, Some(1), "vendor took an edit of {what}: {stderr}");
+        assert!(!installed_manifest(&adopter).exists(), "{what}: {stderr}");
+
+        write(&installed, &edited);
+        let (code, stdout, stderr) = consumer_run(&consumer, &["check", "--strict"]);
+        assert_eq!(code, Some(1), "check passed an edit of {what}: {stderr}");
+        assert!(
+            stdout.contains("taxonomy.pin.diverged"),
+            "{what}: {stdout}{stderr}"
+        );
+        let (code, stdout, stderr) = consumer_run(&consumer, &["conformance", "--level", "L0"]);
+        assert_eq!(code, Some(1), "conformance passed an edit of {what}");
+        // The run ends before a rule is read out of a file nobody verified.
+        assert!(!stdout.contains(MANIFEST_RULE), "{what}: {stdout}{stderr}");
+        write(&installed, &text);
+    }
+
+    // A file beside the manifest that the record names no member for.
+    let beside = installed.with_file_name("extra.md");
+    write(&beside, "a note\n");
+    let (code, stdout, _stderr) = consumer_run(&consumer, &["check", "--strict"]);
+    assert_eq!(code, Some(1), "{stdout}");
+    assert!(stdout.contains("extra.md"), "{stdout}");
+    let (code, _stdout, stderr) = consumer_run(&consumer, &["conformance"]);
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(stderr.contains("extra.md"), "{stderr}");
+    std::fs::remove_file(&beside).expect("the note is removed");
+
+    let (code, stdout, stderr) = consumer_run(&consumer, &["check", "--strict"]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+
+    // A package maintained in place has no record and no pin, and its rules
+    // are read.
+    let declaration = consumer.join(".headwater/taxonomy.yml");
+    let pinned = std::fs::read_to_string(&declaration).expect("the declaration reads");
+    let unpinned: String = pinned
+        .lines()
+        .filter(|line| !line.contains(&digest))
+        .map(|line| format!("{line}\n"))
+        .collect();
+    write(&declaration, &unpinned);
+    write(&installed, &source);
+    let (code, stdout, stderr) = consumer_run(&consumer, &["conformance"]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    assert!(stdout.contains(MANIFEST_RULE), "{stdout}{stderr}");
+}
+
+/// The payload of the major version that the next case moves to.
+const ONE_FILE_PAYLOAD: &str = "migration:\n  format: 1\n  from: \">=1 <2\"\n  to: \">=2 <3\"\n\nsteps:\n  - subject: kind\n    from: memo\n    to: [note]\n    because: the word names what the document is\n";
+
+/// `taxonomy diff`, `taxonomy migrate` and `publish --check` read the form.
+///
+/// The later version declares a migration payload, so its artifact is two
+/// files: a payload is a file of its own in this form too.
+#[test]
+fn diff_and_migrate_and_publish_check_read_a_package_that_is_one_file() {
+    let root = Root::scratch("one-file-verbs");
+    let (out, digest) = one_file_release(&root, "1.0.0", "");
+    let consumer = one_file_consumer(&root, &out, &digest);
+    write(
+        &consumer.join("docs/memos/one.md"),
+        "---\ntitle: One\n---\n\n# One\n\nThe reason for the choice.\n",
+    );
+
+    let next = one_file_source(&root, "2.0.0", "  migrations: migrations\n");
+    let manifest = next.join("package.yml");
+    let text = std::fs::read_to_string(&manifest).expect("the source reads");
+    write(
+        &manifest,
+        &text
+            .replace("    memo: {purpose", "    note: {purpose")
+            .replace("kind: memo}", "kind: note}"),
+    );
+    write(&next.join("migrations/1-to-2.yml"), ONE_FILE_PAYLOAD);
+    let later = root.path().join("release-2");
+    let (code, _stdout, stderr) = publish_plain_from(root.path(), &next, &later);
+    assert_eq!(code, Some(0), "{stderr}");
+    let mut files: Vec<String> = relative_files(&later)
+        .iter()
+        .map(|file| file.replace('\\', "/"))
+        .collect();
+    files.sort();
+    assert_eq!(files, ["migrations/1-to-2.yml", "package.yml"]);
+    let later_text = later.to_str().expect("the path is UTF-8");
+
+    let (code, stdout, stderr) = consumer_run(
+        &consumer,
+        &["taxonomy", "diff", later_text, "--to", ">=2 <3"],
+    );
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    assert!(stdout.contains("2.0.0 (the artifact)"), "{stdout}{stderr}");
+    assert!(
+        stdout.contains("kind  memo") || stdout.contains("kind memo"),
+        "{stdout}{stderr}"
+    );
+    let (code, stdout, stderr) = consumer_run(&consumer, &["taxonomy", "migrate", later_text]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    assert!(stdout.contains("memo"), "{stdout}{stderr}");
+
+    // An edited record is refused by both, with no pin to compare it with.
+    let edited = std::fs::read_to_string(later.join("package.yml"))
+        .expect("it reads")
+        .replace("  members:\n", "  members: \n");
+    write(&later.join("package.yml"), &edited);
+    for verb in ["diff", "migrate"] {
+        let (code, stdout, _stderr) = consumer_run(&consumer, &["taxonomy", verb, later_text]);
+        assert_ne!(code, Some(0), "{verb} read an edited record: {stdout}");
+    }
+
+    let source = root.path().join("source-1.0.0/acme-fixture");
+    let compare = |expected: i32| {
+        let (code, stdout, stderr) = consumer_run(
+            &consumer,
+            &[
+                "taxonomy",
+                "publish",
+                "--check",
+                "--from",
+                source.to_str().expect("the path is UTF-8"),
+            ],
+        );
+        assert_eq!(code, Some(expected), "{stdout}{stderr}");
+        format!("{stdout}{stderr}")
+    };
+    assert!(compare(0).contains(&digest));
+    let manifest = source.join("package.yml");
+    let text = std::fs::read_to_string(&manifest).expect("the source reads");
+    write(&manifest, &text.replace("acme hub.", "acme hub!"));
+    assert!(compare(1).contains("package.yml"));
+}
+
+/// A key that no taxonomy declares is refused inside the `taxonomy:` block, at
+/// its line of `package.yml`.
+#[test]
+fn an_unknown_key_in_the_taxonomy_block_is_refused_at_its_line_of_the_manifest() {
+    let root = Root::scratch("one-file-unknown-key");
+    let source = one_file_source(&root, "1.0.0", "");
+    let manifest = source.join("package.yml");
+    let text = std::fs::read_to_string(&manifest)
+        .expect("the source reads")
+        .replace("  kinds:\n", "  kindz: {}\n  kinds:\n");
+    write(&manifest, &text);
+    let line = 1 + text
+        .lines()
+        .position(|line| line == "  kindz: {}")
+        .expect("the key is there");
+    let out = root.path().join("release");
+    let (code, _stdout, stderr) = publish_plain_from(root.path(), &source, &out);
+    assert_eq!(code, Some(1), "{stderr}");
+    let place = format!("package.yml `kindz` ({line}:3)");
+    assert!(stderr.contains(&place), "{stderr}");
+    assert!(!out.exists(), "{stderr}");
 }
 
 /// A declared directory with no file in it is the case a correct stager still
@@ -1299,13 +1899,15 @@ fn an_assembly_whose_selected_bundle_declares_a_refused_projection_does_not_publ
 /// output extension of #1344, and it reports every refusal rather than the
 /// first (#1743, the first verify of PR #1749).
 ///
-/// The first arm declares one projection with a `.md` output, which the
+/// The first arm declares one verb index with a `.md` output, which the
 /// extension rule passes, and `committed: false`, which the reader refuses for
 /// a reason of its own. The second arm adds a `.txt` projection in front of
 /// it, so the refusal must name both `projections.0` and `projections.1`.
 #[test]
 fn publish_refuses_every_projection_the_generator_refuses_and_names_each_one() {
-    let committed = "  - {kind: shelf_index, for: [specifications], output: \"{shelf}/README.md\", committed: false}\n";
+    // A `verb_index`, because a `shelf_index` takes `committed: false` since
+    // HW-DR-0154 and a verb index is still read in the tree.
+    let committed = "  - {kind: verb_index, output: \"docs/verbs.md\", committed: false}\n";
     let extension =
         "  - {kind: shelf_index, for: [specifications], output: \"{shelf}/README.txt\"}\n";
     for (label, declared, named) in [
@@ -1452,6 +2054,50 @@ fn an_assembly_whose_selection_omits_a_bundle_another_bundle_needs_does_not_publ
         !out.exists(),
         "the refused run left partial output at {out:?}"
     );
+}
+
+/// A recipe that leaves a purpose unserved is told which bundle serves it, on
+/// standard error, and the publish still refuses (#2381).
+///
+/// `main.rs` prints whatever `for_publish` returns, so this is the case that
+/// holds the print at the verb for the recipe inside its package.
+#[test]
+fn an_assembly_whose_selection_leaves_a_purpose_unserved_names_the_bundle_that_serves_it() {
+    let root = Root::scratch("assembly-unserved");
+    let source = assembly_source(&root, Arm::UnservedPurpose);
+    let out = root.path().join("release");
+
+    let (code, stdout, stderr) = publish_assembly_from(root.path(), &source, &out);
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(stderr.contains("nothing was published"), "{stderr}");
+    assert!(
+        stderr.contains(
+            "`purposes.stewardship`: purpose completeness: is declared and no concrete kind \
+             serves it"
+        ),
+        "the refusal is the one it always was: {stderr}"
+    );
+    assert!(
+        stderr.contains("No kind serves one purpose that the findings above name"),
+        "the advice reaches the publisher: {stderr}"
+    );
+    assert!(
+        stderr.contains("`steward` serves 1 of the 1: `stewardship`"),
+        "and names the bundle that serves it: {stderr}"
+    );
+    assert!(
+        stderr.contains("bundles: [alpha, beta, charter, steward]"),
+        "and the line to write: {stderr}"
+    );
+    assert!(
+        stderr.contains("`from.bundles:`") && !stderr.contains(".headwater/taxonomy.yml"),
+        "in the recipe, never a consumer declaration: {stderr}"
+    );
+    assert!(
+        !stdout.contains("No kind serves"),
+        "the advice is on standard error alone: {stdout}"
+    );
+    assert!(!out.exists(), "the refused run left output at {out:?}");
 }
 
 /// The same recipe with the selection complete still publishes.
@@ -1720,10 +2366,12 @@ fn from_and_package_together_are_refused_and_from_alone_publishes_the_relocated_
 /// directory into `bundles/` inside the artifact `taxonomy vendor` later
 /// installs at `.headwater/packages/headwater-standard/bundles/`. Nothing re-takes that
 /// snapshot or compares it against the source it was taken from, so six of
-/// seventy-two files drifted before anyone noticed: every rule that reads
-/// this repository's corpus excludes `docs/taxonomies/**` (#350), and every
-/// rule that reads the lock reads `bundle.yml`, never `doctrine.md` or a
-/// fixtures `README.md`.
+/// seventy-two files drifted before anyone noticed. Until #350 (2026-09-25)
+/// this repository's corpus left out all of `docs/taxonomies/**`. Since then
+/// the doctrines and the library README are corpus content and the fixtures
+/// are not, and no rule compares a source with its vendored copy. Every rule
+/// that reads the lock reads `bundle.yml`, never `doctrine.md` or a fixtures
+/// `README.md`.
 ///
 /// This is the comparison the issue's Done-when names, run against the real
 /// publisher rather than a description of it: publish this repository's own
@@ -1899,6 +2547,13 @@ fn a_source_taxonomy_changed_without_a_republish_fails_publish_check_and_names_t
     assert!(
         !stderr.contains("bundles/"),
         "only the edited member moved, so no bundle may be named: {stderr}"
+    );
+    // The edit kept the version, so the four steps alone would end in the
+    // refusal of `vendor` (#2306).
+    let said = stderr.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        said.contains("Where the source changed, give it a new version first"),
+        "the steps lead to a refusal and the text does not say so: {stderr}"
     );
     assert_eq!(
         before,
@@ -2234,9 +2889,10 @@ fn a_fresh_publish_carries_no_bundle_fixtures_and_the_publisher_keeps_its_own() 
 /// resolved in the artifact after. **Nothing else in this repository can see
 /// that.** The referential integrity a publish runs reads `contents` key
 /// scalars and never a carried file's body, `release::verify` compares the
-/// record against the bytes and reads no body either, and `docs/taxonomies/**`
-/// is outside the corpus root, so `link.fragment.unresolved` never opens the
-/// sources.
+/// record against the bytes and reads no body either. The artifact is outside
+/// the corpus, and so is every `fixtures/` directory under `docs/taxonomies/`.
+/// `link.fragment.unresolved` has read the source doctrines since #350
+/// (2026-09-25), and each of these links resolves there.
 ///
 /// **The population is enumerated and never listed.** Every `.md` file in the
 /// artifact, every inline link in it, and every target that lands inside
@@ -2324,8 +2980,9 @@ fn no_file_the_artifact_carries_links_into_a_bundle_tree_it_does_not_carry() {
 /// read before this case: `../../spec/07-…` written from
 /// `bundles/<name>/doctrine.md` normalizes past the artifact root, so the #619
 /// publish rule never sees it (the target is not inside the artifact),
-/// `link.fragment.unresolved` never opens the file (`docs/taxonomies/**` is
-/// outside the corpus root), and `inside_the_artifact` returns `None` for it,
+/// `link.fragment.unresolved` never opens the file (the artifact is outside
+/// the corpus, and in the source doctrine, which the rule has read since #350,
+/// the same link resolves), and `inside_the_artifact` returns `None` for it,
 /// which every other walker in this file reads as "skip". It measures 0 today
 /// and it is asserted as a bound rather than recorded as a count, because the
 /// way the defect this issue repairs comes back is one doctrine author writing
@@ -2887,7 +3544,7 @@ fn publish_clearing_killed(root: &Path, out: &Path) -> (Option<i32>, String) {
 /// The exit status is asserted as 1 and not merely as non-zero, because clap
 /// exits 2 on an argument it does not know: a case that took non-zero for a
 /// refusal would pass against a binary that never grew the flag at all. That is
-/// the shape this whole target exists for.
+/// the shape this whole file exists for.
 #[test]
 fn the_flag_over_an_unrelated_directory_refuses_and_every_file_survives() {
     let root = Root::copied("clear-killed-unrelated");
@@ -2916,7 +3573,7 @@ fn the_flag_over_an_unrelated_directory_refuses_and_every_file_survives() {
 /// publishes the real artifact in the same run, exit 0.
 ///
 /// It publishes this repository's own maintained source with `--from`, which is
-/// the one invocation in this target that reaches exit 0, so the case measures
+/// the one invocation in this file that reaches exit 0, so the case measures
 /// the whole run rather than a clear followed by a refusal for another reason.
 #[test]
 fn the_flag_over_a_killed_runs_residue_clears_it_and_publishes() {
@@ -3170,9 +3827,10 @@ fn the_shipped_maintenance_loop_runs_as_written_over_a_source_that_changed() {
 
     // ---- The edit that sends a maintainer to the instruction block. ------
     //
-    // A comment appended to the authored taxonomy source. It moves the bytes of
-    // a member file and nothing else, so the published digest moves and the
-    // package still resolves.
+    // A comment appended to the authored taxonomy source, which moves the
+    // digest, and a new version with it. A change ships as a new version, and
+    // `vendor` refuses different bytes under the version already installed
+    // (#2306), so the edit moves every authored file that states the version.
     let source = consumer.join("taxonomy-source/headwater-standard/taxonomy.yml");
     let authored = std::fs::read_to_string(&source).expect("the authored source reads");
     std::fs::write(
@@ -3180,6 +3838,47 @@ fn the_shipped_maintenance_loop_runs_as_written_over_a_source_that_changed() {
         format!("{authored}\n# an edit to the authored source, which moves the digest\n"),
     )
     .expect("the edit writes");
+    let was = declared_version(&manifest);
+    // The next minor version, so it stays inside the `to` range of every
+    // migration payload the source carries.
+    let mut parts = was.split('.');
+    let major = parts.next().expect("the version has a major part");
+    let minor: u32 = parts
+        .next()
+        .and_then(|part| part.parse().ok())
+        .expect("the version has a numeric minor part");
+    let bumped = format!("{major}.{}.0", minor + 1);
+    for (file, before, after) in [
+        (
+            "taxonomy-source/headwater-standard/package.yml",
+            format!("\nversion: {was}\n"),
+            format!("\nversion: {bumped}\n"),
+        ),
+        (
+            "taxonomy-source/headwater-standard/taxonomy.yml",
+            format!("\nversion: {was}\n"),
+            format!("\nversion: {bumped}\n"),
+        ),
+        (
+            "taxonomy-source/headwater-standard/assemblies/starter/assembly.yml",
+            format!("headwater/standard@{was}"),
+            format!("headwater/standard@{bumped}"),
+        ),
+        (
+            ".headwater/taxonomy.yml",
+            format!("\n  version: {was}\n"),
+            format!("\n  version: {bumped}\n"),
+        ),
+    ] {
+        let at = consumer.join(file);
+        let text = std::fs::read_to_string(&at).expect("the file that states the version reads");
+        assert_eq!(
+            text.matches(&before).count(),
+            1,
+            "{file} does not state version {was} once, so this bump missed it"
+        );
+        std::fs::write(&at, text.replace(&before, &after)).expect("the bump writes");
+    }
 
     // ---- The block, run as written. --------------------------------------
     let scratch = root.path().join("release-after");
@@ -3236,29 +3935,8 @@ fn the_shipped_maintenance_loop_runs_as_written_over_a_source_that_changed() {
     );
 }
 
-/// The divergence report an adopter reads, out of the built binary.
-///
-/// **The library half of this is held one crate down and that is not enough.**
-/// `headwater-resolve/tests/publish.rs` asserts
-/// `Vendored::divergence` over a package built in process. Every one of those
-/// assertions stays green with the `if let Some(divergence)` block in
-/// `main.rs` deleted, because the value would still be computed and simply
-/// never printed. The contract clause of `docs/interfaces/headwater-taxonomy.md`
-/// and the paragraph in [distribution and federation](../../../../docs/spec/distribution-and-federation.md) both promise what a person *sees*, so this runs
-/// the binary and reads standard output. It is the same separation the module
-/// comment above states for `nothing was published`: a correctness root can be
-/// completely right and the visible result still be missing.
-///
-/// **Both counts are read off the two release records rather than typed here.**
-/// A literal `3 files` and `4 files` would pass against a report that printed
-/// one artifact's count twice, which is the defect most worth catching in a
-/// line that exists to tell two artifacts apart.
-///
-/// The silence of the first install is asserted too. Without it the case passes
-/// against a report that fires on every vendor.
-#[test]
-fn the_vendor_report_names_both_artifacts_of_one_version() {
-    let root = Root::scratch("one-version-two-artifacts");
+/// `acme/fixture` 4.2.0 as a publisher maintains it, in a tree of its own.
+fn fixture_publisher(root: &Root) -> PathBuf {
     let publisher = root.path().join("publisher");
     write(
         &publisher.join(".headwater/packages/acme-fixture/package.yml"),
@@ -3272,38 +3950,73 @@ fn the_vendor_report_names_both_artifacts_of_one_version() {
         &publisher.join(".headwater/packages/acme-fixture/doctrine/method.md"),
         "# Method\n\nWhy this taxonomy shelves what it shelves.\n",
     );
+    publisher
+}
 
-    let first_out = root.path().join("artifact-1");
+/// Publish `acme/fixture` out of `publisher` into `out`, and read the record.
+fn publish_fixture(publisher: &Path, out: &Path) -> headwater_resolve::release::Release {
     let (code, _stdout, stderr) = consumer_run(
-        &publisher,
+        publisher,
         &[
             "taxonomy",
             "publish",
             "--package",
             "acme/fixture",
             "--out",
-            first_out.to_str().expect("the path is UTF-8"),
+            out.to_str().expect("the path is UTF-8"),
         ],
     );
     assert_eq!(code, Some(0), "{stderr}");
-    let first = record_at(&first_out);
+    record_at(out)
+}
 
-    let adopter = root.path().join("adopter");
-    std::fs::create_dir_all(&adopter).expect("the adopter root is made");
-    let (code, stdout, stderr) = consumer_run(
-        &adopter,
+/// `taxonomy vendor <artifact> --expect <digest>` in `adopter`.
+fn vendor_expecting(
+    adopter: &Path,
+    artifact: &Path,
+    digest: &str,
+) -> (Option<i32>, String, String) {
+    consumer_run(
+        adopter,
         &[
             "taxonomy",
             "vendor",
-            first_out.to_str().expect("the path is UTF-8"),
+            artifact.to_str().expect("the path is UTF-8"),
             "--expect",
-            &first.digest,
+            digest,
         ],
-    );
+    )
+}
+
+/// **One version names one set of bytes, out of the built binary (#2306).**
+///
+/// The owner ruled "Refuse different bytes" on 2026-12-07. The library half is
+/// held in `headwater-resolve/tests/publish.rs`. The contract promises what a
+/// person sees and what the tree holds afterwards, so this case runs the
+/// binary, reads both streams, and compares the whole adopter tree. That
+/// comparison covers the installed package, a leftover `~staging` or `~aside`
+/// directory, and `.headwater/taxonomy.yml`.
+///
+/// **The declaration names the package and pins no digest**, which is the state
+/// in which a `vendor --expect` that succeeds writes the pin. Without it, a
+/// refusal that came after that write would leave the tree equal.
+///
+/// **Both counts are read off the two release records rather than typed here.**
+/// The two differ, so a refusal that printed one of them twice fails.
+#[test]
+fn a_second_artifact_of_the_installed_version_is_refused_and_the_tree_stands() {
+    let root = Root::scratch("one-version-two-artifacts");
+    let publisher = fixture_publisher(&root);
+    let first_out = root.path().join("artifact-1");
+    let first = publish_fixture(&publisher, &first_out);
+
+    let adopter = root.path().join("adopter");
+    std::fs::create_dir_all(&adopter).expect("the adopter root is made");
+    let (code, _stdout, stderr) = vendor_expecting(&adopter, &first_out, &first.digest);
     assert_eq!(code, Some(0), "{stderr}");
-    assert!(
-        !stdout.contains("two sets of bytes"),
-        "a first install has no record to diverge from, and the report fired anyway:\n{stdout}"
+    write(
+        &adopter.join(".headwater/taxonomy.yml"),
+        "taxonomy:\n  package: acme/fixture\n  version: 4.2.0\ncorpus:\n  root: docs\n",
     );
 
     // One more member of the maintained source. Neither version key moves: a
@@ -3313,19 +4026,7 @@ fn the_vendor_report_names_both_artifacts_of_one_version() {
         "# Second\n\nOne more file, and the version stays where it is.\n",
     );
     let second_out = root.path().join("artifact-2");
-    let (code, _stdout, stderr) = consumer_run(
-        &publisher,
-        &[
-            "taxonomy",
-            "publish",
-            "--package",
-            "acme/fixture",
-            "--out",
-            second_out.to_str().expect("the path is UTF-8"),
-        ],
-    );
-    assert_eq!(code, Some(0), "{stderr}");
-    let second = record_at(&second_out);
+    let second = publish_fixture(&publisher, &second_out);
     assert_eq!(
         first.version, second.version,
         "this is an upgrade, not the pair under test"
@@ -3337,45 +4038,160 @@ fn the_vendor_report_names_both_artifacts_of_one_version() {
     assert_ne!(
         first.members.len(),
         second.members.len(),
-        "the two counts are equal, so a report that printed one of them twice would pass"
+        "the two counts are equal, so a refusal that printed one of them twice would pass"
     );
 
-    let (code, stdout, stderr) = consumer_run(
-        &adopter,
-        &[
-            "taxonomy",
-            "vendor",
-            second_out.to_str().expect("the path is UTF-8"),
-            "--expect",
-            &second.digest,
-        ],
-    );
+    let before = tree(&adopter);
+    let (code, stdout, stderr) = vendor_expecting(&adopter, &second_out, &second.digest);
 
     assert_eq!(
         code,
-        Some(0),
-        "this reports and it does not refuse: {stderr}"
+        Some(1),
+        "different bytes were installed under a version already installed:\n{stdout}"
     );
     assert!(
-        stdout.contains("two sets of bytes"),
-        "the adopter was told nothing about the second artifact:\n{stdout}"
+        tree(&adopter) == before,
+        "the refused run changed the adopter tree: {:?} before and {:?} after",
+        before.keys().collect::<Vec<_>>(),
+        tree(&adopter).keys().collect::<Vec<_>>()
     );
-    assert!(
-        stdout.contains(&format!("{}  {} files", first.digest, first.members.len())),
-        "the installed artifact is not named with its own member count:\n{stdout}"
-    );
-    assert!(
-        stdout.contains(&format!(
-            "{}  {} files",
+    assert_eq!(stdout, "", "a refusal writes nothing on standard output");
+
+    // The text wraps to a width, so it is read with the wrapping taken out.
+    let said = stderr.split_whitespace().collect::<Vec<_>>().join(" ");
+    for wanted in [
+        "nothing was vendored".to_string(),
+        "acme/fixture".to_string(),
+        "4.2.0".to_string(),
+        format!(
+            "The installed artifact is {} ({} files)",
+            first.digest,
+            first.members.len()
+        ),
+        format!(
+            "The artifact to install is {} ({} files)",
             second.digest,
             second.members.len()
-        )),
-        "the arriving artifact is not named with its own member count:\n{stdout}"
+        ),
+        "as a new version".to_string(),
+    ] {
+        assert!(
+            said.contains(&wanted),
+            "the refusal does not say `{wanted}`:\n{stderr}"
+        );
+    }
+}
+
+/// An edit in place, which leaves the member count where it was.
+///
+/// This is the usual shape of a republish: one line of one file moves, as a
+/// raise of the engine floor does. The case above adds a file, so a comparison
+/// of the two counts in place of the two digests satisfies it. That comparison
+/// installs the artifact here.
+#[test]
+fn an_edit_that_keeps_the_member_count_is_refused_at_the_installed_version() {
+    let root = Root::scratch("one-version-same-count");
+    let publisher = fixture_publisher(&root);
+    let first_out = root.path().join("artifact-1");
+    let first = publish_fixture(&publisher, &first_out);
+
+    let adopter = root.path().join("adopter");
+    std::fs::create_dir_all(&adopter).expect("the adopter root is made");
+    let (code, _stdout, stderr) = vendor_expecting(&adopter, &first_out, &first.digest);
+    assert_eq!(code, Some(0), "{stderr}");
+
+    write(
+        &publisher.join(".headwater/packages/acme-fixture/doctrine/method.md"),
+        "# Method\n\nWhy this taxonomy shelves what it shelves!\n",
     );
+    let second_out = root.path().join("artifact-2");
+    let second = publish_fixture(&publisher, &second_out);
+    assert_eq!(first.version, second.version, "the version moved");
     assert_eq!(
-        package::find_version(&adopter, "acme/fixture"),
-        Some(second.version.clone()),
-        "the report replaced the install rather than accompanying it"
+        first.members.len(),
+        second.members.len(),
+        "the counts differ, so this is the case above again"
+    );
+    assert_ne!(first.digest, second.digest, "the edit reached no member");
+
+    let before = tree(&adopter);
+    let (code, stdout, stderr) = vendor_expecting(&adopter, &second_out, &second.digest);
+    assert_eq!(
+        code,
+        Some(1),
+        "different bytes were installed under a version already installed:\n{stdout}"
+    );
+    assert!(
+        tree(&adopter) == before,
+        "the refused run changed the adopter tree"
+    );
+    let said = stderr.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        said.contains("is already installed here with different bytes"),
+        "the run refused for another reason:\n{stderr}"
+    );
+}
+
+/// The other half of the rule: the same bytes under the same version pass.
+///
+/// The second artifact is a second publish of one source into another
+/// directory, so the case compares two records rather than one path with
+/// itself.
+#[test]
+fn identical_bytes_at_the_installed_version_are_vendored_again() {
+    let root = Root::scratch("one-version-one-artifact-twice");
+    let publisher = fixture_publisher(&root);
+    let first_out = root.path().join("artifact-1");
+    let first = publish_fixture(&publisher, &first_out);
+    let second_out = root.path().join("artifact-2");
+    let second = publish_fixture(&publisher, &second_out);
+    assert_eq!(first.digest, second.digest, "one source gave two digests");
+
+    let adopter = root.path().join("adopter");
+    std::fs::create_dir_all(&adopter).expect("the adopter root is made");
+    let (code, _stdout, stderr) = vendor_expecting(&adopter, &first_out, &first.digest);
+    assert_eq!(code, Some(0), "{stderr}");
+    let before = tree(&adopter);
+
+    let (code, stdout, stderr) = vendor_expecting(&adopter, &second_out, &second.digest);
+    assert_eq!(code, Some(0), "identical bytes were refused:\n{stderr}");
+    assert!(stdout.contains(&first.digest), "{stdout}");
+    assert!(
+        tree(&adopter) == before,
+        "the same bytes left a different tree"
+    );
+}
+
+/// The repair that `taxonomy.pin.diverged` names still works.
+///
+/// That finding tells an adopter whose installed copy was edited by hand to
+/// vendor the pinned artifact again. The installed release record still states
+/// the pinned digest, so the two records agree and the run restores the file. A
+/// refusal that hashed the installed directory instead would refuse here, and
+/// the adopter would have no way back.
+#[test]
+fn an_installed_file_edited_by_hand_is_restored_by_the_pinned_artifact() {
+    let root = Root::scratch("one-version-hand-edit");
+    let publisher = fixture_publisher(&root);
+    let out = root.path().join("artifact");
+    let record = publish_fixture(&publisher, &out);
+
+    let adopter = root.path().join("adopter");
+    std::fs::create_dir_all(&adopter).expect("the adopter root is made");
+    let (code, _stdout, stderr) = vendor_expecting(&adopter, &out, &record.digest);
+    assert_eq!(code, Some(0), "{stderr}");
+    let settled = tree(&adopter);
+    write(
+        &adopter.join(".headwater/packages/acme-fixture/doctrine/method.md"),
+        "# Method\n\nAn edit by hand.\n",
+    );
+    assert!(tree(&adopter) != settled, "the edit reached no file");
+
+    let (code, _stdout, stderr) = vendor_expecting(&adopter, &out, &record.digest);
+    assert_eq!(code, Some(0), "the repair was refused:\n{stderr}");
+    assert!(
+        tree(&adopter) == settled,
+        "the repair did not restore the installed package"
     );
 }
 
@@ -3780,4 +4596,792 @@ fn a_loopback_location_is_fetched_directly_under_a_proxy_environment() {
             "{location} under a proxy environment installed other bytes than the artifact by path"
         );
     }
+}
+
+/// Git with nothing of the host's configuration, over the tree at `root`.
+#[cfg(feature = "fetch")]
+fn git(root: &Path, arguments: &[&str]) -> String {
+    let output = Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args([
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+        ])
+        .args([
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-c",
+            "commit.gpgsign=false",
+        ])
+        .args(arguments)
+        .output()
+        .expect("git runs");
+    assert!(
+        output.status.success(),
+        "git {arguments:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+/// An adopter of `acme/fixture` whose git ignores `.headwater/packages/` and
+/// holds a lock, and a clone of it, which has no package folder.
+#[cfg(feature = "fetch")]
+fn cloned_adopter(root: &Root, artifact: &Path, digest: &str, location: &str) -> PathBuf {
+    let origin = root.path().join("origin");
+    write(
+        &origin.join(".headwater/taxonomy.yml"),
+        &format!(
+            "taxonomy:\n  package: acme/fixture\n  version: 4.2.0\n  digest: {digest}\n  location: {location}\ncorpus:\n  root: docs\n"
+        ),
+    );
+    write(
+        &origin.join(".gitignore"),
+        "/.headwater/packages/\n/.headwater/cache/\n",
+    );
+    write(&origin.join("docs/.gitkeep"), "");
+    let (code, _stdout, stderr) = consumer_run(
+        &origin,
+        &[
+            "taxonomy",
+            "vendor",
+            artifact.to_str().expect("the path is UTF-8"),
+        ],
+    );
+    assert_eq!(code, Some(0), "{stderr}");
+    let (code, _stdout, stderr) = consumer_run(&origin, &["taxonomy", "resolve"]);
+    assert_eq!(code, Some(0), "{stderr}");
+    git(&origin, &["init", "-q"]);
+    git(&origin, &["add", "-A"]);
+    git(&origin, &["commit", "-q", "-m", "adopt"]);
+    let clone = root.path().join("clone");
+    git(
+        root.path(),
+        &[
+            "clone",
+            "-q",
+            origin.to_str().expect("the path is UTF-8"),
+            clone.to_str().expect("the path is UTF-8"),
+        ],
+    );
+    assert!(
+        !clone.join(package::PACKAGES).exists(),
+        "git carried the package folder"
+    );
+    clone
+}
+
+/// The text of a report with each run of white space as one space, because a
+/// finding is wrapped to the width of a page.
+#[cfg(feature = "fetch")]
+fn unwrapped(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// #2577: a clone with no package folder installs the package with the one
+/// command that `check` prints, from the location and the pin that its own
+/// declaration states.
+///
+/// The command holds no placeholder and no location, so a reader pastes it as
+/// it stands, and a declaration that somebody edited puts nothing in a shell.
+#[cfg(feature = "fetch")]
+#[test]
+fn a_clone_with_no_package_folder_installs_from_the_location_and_pin_of_its_declaration() {
+    let root = Root::scratch("vendor-declared-location");
+    let (artifact, record) = published_fixture(&root);
+    let location = format!("{}/x.zip", serve_artifact(zipped(&artifact)));
+    let clone = cloned_adopter(&root, &artifact, &record.digest, &location);
+
+    // `check` and each verb that reads the package name the whole command.
+    let (code, stdout, stderr) = consumer_run(&clone, &["check", "--strict"]);
+    assert_eq!(code, Some(1), "{stdout}\n{stderr}");
+    let said = unwrapped(&stdout);
+    assert!(
+        said.contains("fix: install it with `headwater taxonomy vendor`,"),
+        "`check` does not print the command:\n{stdout}"
+    );
+    assert!(!said.contains("vendor <"), "a placeholder:\n{stdout}");
+    for words in [
+        &["taxonomy", "resolve"][..],
+        &["taxonomy", "resolve", "--check"],
+        &["taxonomy", "validate"],
+    ] {
+        let (code, _stdout, stderr) = consumer_run(&clone, words);
+        assert_eq!(code, Some(1), "{words:?}: {stderr}");
+        assert!(
+            unwrapped(&stderr).contains("Install it with `headwater taxonomy vendor`. "),
+            "{words:?} does not print the command:\n{stderr}"
+        );
+        assert!(
+            !stderr.contains('<') && !stderr.contains(&location),
+            "{words:?} prints a placeholder or the location:\n{stderr}"
+        );
+    }
+
+    // The one command, as printed.
+    let (code, stdout, stderr) = consumer_run(&clone, &["taxonomy", "vendor"]);
+    assert_eq!(code, Some(0), "{stdout}\n{stderr}");
+    assert!(stdout.contains(&location), "{stdout}");
+    assert!(stdout.contains(&record.digest), "{stdout}");
+
+    let (code, _stdout, stderr) = consumer_run(&clone, &["taxonomy", "resolve", "--check"]);
+    assert_eq!(code, Some(0), "{stderr}");
+    let (code, stdout, stderr) = consumer_run(&clone, &["check", "--strict"]);
+    assert_eq!(code, Some(0), "{stdout}\n{stderr}");
+    assert_eq!(git(&clone, &["status", "--porcelain"]), "");
+}
+
+/// #2577: the server refuses a request with no credential. A clone with no
+/// package folder installs with the one command, and `check --strict` passes.
+///
+/// `check`, `resolve` and `validate` with both variables set open no
+/// connection and say nothing about them, and `vendor <dir>` does not read
+/// them, so a credential with no origin does not stop it.
+#[cfg(feature = "fetch")]
+#[test]
+fn a_private_location_installs_with_one_command() {
+    use std::io::{Read, Write};
+    use std::sync::{Arc, Mutex};
+    const VALUE: &str = "Bearer made-up-value";
+
+    let root = Root::scratch("vendor-private");
+    let (artifact, record) = published_fixture(&root);
+    let body = zipped(&artifact);
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a loopback port binds");
+    let base = format!("http://{}", listener.local_addr().expect("the port reads"));
+    let requests = Arc::new(Mutex::new(Vec::<String>::new()));
+    let seen = Arc::clone(&requests);
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut request = [0_u8; 4096];
+            let read = stream.read(&mut request).unwrap_or(0);
+            let text = String::from_utf8_lossy(&request[..read]).to_string();
+            let admitted = text
+                .to_lowercase()
+                .contains(&format!("authorization: {VALUE}\r\n").to_lowercase());
+            seen.lock().expect("the record is whole").push(text);
+            let (status, payload): (&str, &[u8]) = if admitted {
+                ("200 OK", &body)
+            } else {
+                ("401 Unauthorized", &[])
+            };
+            let _ = stream.write_all(
+                format!(
+                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    payload.len()
+                )
+                .as_bytes(),
+            );
+            let _ = stream.write_all(payload);
+        }
+    });
+    // A signed address is a credential in itself, so its query is not printed.
+    let location = format!("{base}/x.zip");
+    let signed = format!("{location}?signature=made-up-value");
+    let clone = cloned_adopter(&root, &artifact, &record.digest, &signed);
+    let run = |words: &[&str], variables: &[(&str, &str)]| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_headwater"));
+        command
+            .args(words)
+            .arg("--root")
+            .arg(&clone)
+            .env_remove("HEADWATER_VENDOR_AUTHORIZATION")
+            .env_remove("HEADWATER_VENDOR_ORIGIN");
+        for (name, value) in variables {
+            command.env(name, value);
+        }
+        let output = command.output().expect("the binary runs");
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(!text.contains("made-up-value"), "{words:?}: {text}");
+        (output.status.code(), text)
+    };
+    let both = [
+        ("HEADWATER_VENDOR_AUTHORIZATION", VALUE),
+        ("HEADWATER_VENDOR_ORIGIN", base.as_str()),
+    ];
+
+    // Without the credential the server refuses, and nothing lands.
+    let (code, text) = run(&["taxonomy", "vendor"], &[]);
+    assert_eq!(code, Some(1), "{text}");
+    assert!(
+        text.contains("401") && text.contains("HEADWATER_VENDOR_AUTHORIZATION"),
+        "{text}"
+    );
+    assert!(!clone.join(package::PACKAGES).exists(), "something landed");
+
+    // With it, another digest is still refused, and nothing lands.
+    let other = "sha256:0000000000000000000000000000000000000000000000000000000000000000";
+    let (code, text) = run(&["taxonomy", "vendor", "--expect", other], &both);
+    assert_eq!(code, Some(1), "{text}");
+    assert!(
+        text.contains(&location) && text.contains(&record.digest) && text.contains(other),
+        "{text}"
+    );
+    assert!(!clone.join(package::PACKAGES).exists(), "something landed");
+
+    let (code, text) = run(&["taxonomy", "vendor"], &both);
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains(&location), "{text}");
+    let fetches = requests.lock().expect("the record is whole").len();
+    assert_eq!(fetches, 3);
+
+    for words in [
+        &["check", "--strict"][..],
+        &["taxonomy", "resolve", "--check"],
+        &["taxonomy", "validate"],
+    ] {
+        let (code, text) = run(words, &both);
+        assert_eq!(code, Some(0), "{words:?}: {text}");
+        assert!(!text.contains("HEADWATER_VENDOR"), "{words:?}: {text}");
+    }
+    assert_eq!(git(&clone, &["status", "--porcelain"]), "");
+    let (code, text) = run(
+        &[
+            "taxonomy",
+            "vendor",
+            artifact.to_str().expect("the path is UTF-8"),
+        ],
+        &both[..1],
+    );
+    assert_eq!(code, Some(0), "{text}");
+    assert_eq!(
+        requests.lock().expect("the record is whole").len(),
+        fetches,
+        "a verb that fetches nothing opened a connection"
+    );
+}
+
+/// The other half: one character of the pin moved, so the package at the
+/// declared location is not the pinned one. Both digests are named, and
+/// neither the package area nor the declaration moves.
+#[cfg(feature = "fetch")]
+#[test]
+fn a_declared_location_that_serves_another_package_is_refused_with_both_digests() {
+    let root = Root::scratch("vendor-declared-other-digest");
+    let (artifact, record) = published_fixture(&root);
+    let location = format!("{}/x.zip", serve_artifact(zipped(&artifact)));
+    let clone = cloned_adopter(&root, &artifact, &record.digest, &location);
+
+    let last = if record.digest.ends_with('0') {
+        '1'
+    } else {
+        '0'
+    };
+    let mut wrong = record.digest.clone();
+    wrong.pop();
+    wrong.push(last);
+    let at = clone.join(package::CONSUMER);
+    let declaration = std::fs::read_to_string(&at)
+        .expect("the declaration reads")
+        .replace(&record.digest, &wrong);
+    write(&at, &declaration);
+
+    let (code, stdout, stderr) = consumer_run(&clone, &["taxonomy", "vendor"]);
+    assert_eq!(code, Some(1), "{stdout}\n{stderr}");
+    for digest in [&record.digest, &wrong] {
+        assert!(stderr.contains(digest.as_str()), "no {digest}:\n{stderr}");
+    }
+    assert!(!clone.join(package::PACKAGES).exists(), "something landed");
+    assert_eq!(
+        std::fs::read_to_string(&at).expect("the declaration reads"),
+        declaration
+    );
+}
+
+/// The location is no source of the lock: the same declaration with the key
+/// and without it gives the same bytes.
+#[cfg(feature = "fetch")]
+#[test]
+fn a_declared_location_moves_no_byte_of_the_lock() {
+    let root = Root::scratch("vendor-declared-lock");
+    let (artifact, record) = published_fixture(&root);
+    let location = "https://example.invalid/x.zip";
+    let clone = cloned_adopter(&root, &artifact, &record.digest, location);
+    let with = std::fs::read(clone.join(".headwater/taxonomy.lock")).expect("the lock reads");
+
+    let origin = root.path().join("origin");
+    let at = origin.join(package::CONSUMER);
+    let line = format!("  location: {location}\n");
+    let text = std::fs::read_to_string(&at).expect("the declaration reads");
+    assert!(text.contains(&line));
+    write(&at, &text.replace(&line, ""));
+    let (code, _stdout, stderr) = consumer_run(&origin, &["taxonomy", "resolve", "--check"]);
+    assert_eq!(code, Some(0), "the lock went stale:\n{stderr}");
+    let (code, _stdout, stderr) = consumer_run(&origin, &["taxonomy", "resolve"]);
+    assert_eq!(code, Some(0), "{stderr}");
+    assert_eq!(
+        with,
+        std::fs::read(origin.join(".headwater/taxonomy.lock")).expect("the lock reads")
+    );
+}
+
+/// A listener that counts what connects to it, for as long as the test
+/// process lives.
+#[cfg(feature = "fetch")]
+fn counted() -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a loopback port binds");
+    let location = format!(
+        "http://{}/x.zip",
+        listener.local_addr().expect("the port reads")
+    );
+    let count = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let seen = std::sync::Arc::clone(&count);
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            drop(stream);
+        }
+    });
+    (location, count)
+}
+
+/// HW-REQ-0001: a declared location is text to every verb but `vendor`. The
+/// listener it names counts no connection from `check`, `resolve` and
+/// `validate`, with the package absent and with it installed. The last arm is
+/// the control: `vendor` does reach the listener, so the count can move.
+#[cfg(feature = "fetch")]
+#[test]
+fn no_verb_but_vendor_connects_to_a_declared_location() {
+    use std::sync::atomic::Ordering;
+    let root = Root::scratch("vendor-declared-quiet");
+    let (artifact, record) = published_fixture(&root);
+    let (location, count) = counted();
+    let clone = cloned_adopter(&root, &artifact, &record.digest, &location);
+    let origin = root.path().join("origin");
+    for tree in [&clone, &origin] {
+        for words in [
+            &["check"][..],
+            &["check", "--strict", "--no-cache"],
+            &["taxonomy", "resolve"],
+            &["taxonomy", "resolve", "--check"],
+            &["taxonomy", "validate"],
+        ] {
+            consumer_run(tree, words);
+        }
+    }
+    // With no lock, `check` prints the steps in place of a report.
+    std::fs::remove_file(clone.join(".headwater/taxonomy.lock")).expect("the lock goes");
+    let (_code, stdout, stderr) = consumer_run(&clone, &["check"]);
+    let text = format!("{stdout}{stderr}");
+    assert!(
+        text.contains("1. headwater taxonomy vendor\n") && !text.contains("vendor <"),
+        "the first step is the whole command:\n{text}"
+    );
+    assert_eq!(
+        count.load(Ordering::SeqCst),
+        0,
+        "a verb opened a connection"
+    );
+
+    let (code, _stdout, stderr) = consumer_run(&clone, &["taxonomy", "vendor"]);
+    assert_eq!(code, Some(1), "{stderr}");
+    assert_ne!(
+        count.load(Ordering::SeqCst),
+        0,
+        "`vendor` never reached the listener, so the zero above says nothing"
+    );
+}
+
+/// What `vendor` with no argument needs, and what each absence prints. No arm
+/// reaches the network: the location is a listener that counts.
+#[cfg(feature = "fetch")]
+#[test]
+fn vendor_with_no_argument_refuses_what_the_declaration_does_not_state() {
+    use std::sync::atomic::Ordering;
+    let root = Root::scratch("vendor-declared-absent");
+    let (location, count) = counted();
+    let adopter = root.path().join("adopter");
+    let at = adopter.join(package::CONSUMER);
+    let any = "sha256:0000000000000000000000000000000000000000000000000000000000000000";
+
+    std::fs::create_dir_all(&adopter).expect("the adopter root is made");
+    let (code, _stdout, stderr) = consumer_run(&adopter, &["taxonomy", "vendor"]);
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(stderr.contains("`taxonomy.location`"), "{stderr}");
+
+    let declare = |extra: &str| {
+        write(
+            &at,
+            &format!(
+                "taxonomy:\n  package: acme/fixture\n  version: 4.2.0\n{extra}corpus:\n  root: docs\n"
+            ),
+        );
+    };
+    declare(&format!("  digest: {any}\n"));
+    let (code, _stdout, stderr) = consumer_run(&adopter, &["taxonomy", "vendor"]);
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(stderr.contains("`taxonomy.location`"), "{stderr}");
+
+    // A location and no pin: the command that is left holds one placeholder.
+    declare(&format!("  location: {location}\n"));
+    let (code, _stdout, stderr) = consumer_run(&adopter, &["taxonomy", "vendor"]);
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(stderr.contains("nothing pins this artifact"), "{stderr}");
+    let (code, _stdout, stderr) = consumer_run(&adopter, &["taxonomy", "resolve"]);
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(
+        stderr.contains("`headwater taxonomy vendor --expect <digest>`"),
+        "{stderr}"
+    );
+
+    // A declaration that does not read is refused for its own reason, and the
+    // secret in it is on neither stream.
+    declare(&format!(
+        "  digest: {any}\n  location: https://user:SECRETPW@example.invalid/x.zip\n"
+    ));
+    for words in [&["taxonomy", "vendor"][..], &["taxonomy", "resolve"]] {
+        let (code, stdout, stderr) = consumer_run(&adopter, words);
+        assert_eq!(code, Some(1), "{words:?}: {stderr}");
+        assert!(
+            stderr.contains("`taxonomy.location`") && stderr.contains("user information"),
+            "{words:?}: {stderr}"
+        );
+        assert!(!format!("{stdout}{stderr}").contains("SECRETPW"));
+    }
+    // With no lock, `check` sends the reader to `resolve`, which refuses above.
+    let (code, stdout, stderr) = consumer_run(&adopter, &["check"]);
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(stderr.contains("`headwater taxonomy resolve`"), "{stderr}");
+    assert!(!format!("{stdout}{stderr}").contains("SECRETPW"));
+    assert_eq!(
+        count.load(Ordering::SeqCst),
+        0,
+        "a refusal opened a connection"
+    );
+}
+
+/// An argument takes the place of the declared location, and `--expect` pins
+/// where the declaration does not.
+#[cfg(feature = "fetch")]
+#[test]
+fn an_argument_wins_over_the_declared_location_and_expect_writes_the_absent_pin() {
+    use std::sync::atomic::Ordering;
+    let root = Root::scratch("vendor-declared-argument");
+    let (artifact, record) = published_fixture(&root);
+    let (declared, count) = counted();
+    let clone = cloned_adopter(&root, &artifact, &record.digest, &declared);
+    let (code, _stdout, stderr) = consumer_run(
+        &clone,
+        &[
+            "taxonomy",
+            "vendor",
+            artifact.to_str().expect("the path is UTF-8"),
+        ],
+    );
+    assert_eq!(code, Some(0), "{stderr}");
+    assert_eq!(
+        count.load(Ordering::SeqCst),
+        0,
+        "the key won over the argument"
+    );
+
+    let adopter = root.path().join("adopter");
+    let at = adopter.join(package::CONSUMER);
+    let served = format!("{}/x.zip", serve_artifact(zipped(&artifact)));
+    write(
+        &at,
+        &format!(
+            "taxonomy:\n  package: acme/fixture\n  version: 0.0.0\n  location: {served}\ncorpus:\n  root: docs\n"
+        ),
+    );
+    let (code, _stdout, stderr) = consumer_run(
+        &adopter,
+        &["taxonomy", "vendor", "--expect", &record.digest],
+    );
+    assert_eq!(code, Some(0), "{stderr}");
+    let consumer = package::consumer(&adopter).expect("the declaration reads");
+    assert_eq!(consumer.digest.as_deref(), Some(record.digest.as_str()));
+    assert_eq!(consumer.version, "4.2.0");
+    let declaration = std::fs::read_to_string(&at).expect("the declaration reads");
+    assert!(declaration.contains(&format!("  location: {served}\n")));
+}
+
+/// The pinned bytes at the declared location are of another package than the
+/// declaration names. The step that is left would be the command that just
+/// ran, so the run says which key disagrees and exits 1 instead.
+#[cfg(feature = "fetch")]
+#[test]
+fn a_declared_location_of_another_package_names_both_and_prints_no_step() {
+    let root = Root::scratch("vendor-declared-other-package");
+    let (artifact, record) = published_fixture(&root);
+    let location = format!("{}/x.zip", serve_artifact(zipped(&artifact)));
+    let adopter = root.path().join("adopter");
+    write(
+        &adopter.join(package::CONSUMER),
+        &format!(
+            "taxonomy:\n  package: acme/typo\n  version: 4.2.0\n  digest: {}\n  location: {location}\ncorpus:\n  root: docs\n",
+            record.digest
+        ),
+    );
+    let (code, stdout, stderr) = consumer_run(&adopter, &["taxonomy", "vendor"]);
+    assert_eq!(code, Some(1), "{stdout}\n{stderr}");
+    for needle in ["acme/typo", "acme/fixture", "`taxonomy.package`"] {
+        assert!(stderr.contains(needle), "no {needle}:\n{stderr}");
+    }
+    assert!(!stdout.contains("headwater taxonomy vendor"), "{stdout}");
+}
+
+/// The other half of the case above, which #2595 must not move: the
+/// declaration states the digest and no `--expect` is given, so the artifact
+/// is installed before the run exits 1, and the message says so.
+#[cfg(feature = "fetch")]
+#[test]
+fn a_declared_pin_of_another_package_is_installed_before_the_exit() {
+    let root = Root::scratch("vendor-declared-pin-other-package");
+    let (artifact, record) = published_fixture(&root);
+    let location = format!("{}/x.zip", serve_artifact(zipped(&artifact)));
+    let adopter = root.path().join("adopter");
+    write(
+        &adopter.join(package::CONSUMER),
+        &format!(
+            "taxonomy:\n  package: acme/typo\n  version: 4.2.0\n  digest: {}\n  location: {location}\ncorpus:\n  root: docs\n",
+            record.digest
+        ),
+    );
+    let (code, stdout, stderr) = consumer_run(&adopter, &["taxonomy", "vendor"]);
+    assert_eq!(code, Some(1), "{stdout}\n{stderr}");
+    assert!(stderr.contains("The artifact is installed"), "{stderr}");
+    assert!(adopter
+        .join(package::PACKAGES)
+        .join("acme-fixture/package.yml")
+        .is_file());
+}
+
+/// An argument names the artifact, so nothing compares its package with the
+/// one the declaration names, with `--expect` as without it. #2595 put a
+/// comparison before the install for the declared location alone.
+#[cfg(feature = "fetch")]
+#[test]
+fn an_argument_with_expect_installs_a_package_the_declaration_does_not_name() {
+    let root = Root::scratch("vendor-argument-expect-other-package");
+    let (artifact, record) = published_fixture(&root);
+    let adopter = root.path().join("adopter");
+    write(
+        &adopter.join(package::CONSUMER),
+        "taxonomy:\n  package: acme/typo\n  version: 4.2.0\ncorpus:\n  root: docs\n",
+    );
+    let artifact = artifact.to_str().expect("the path is UTF-8");
+    let (code, stdout, stderr) = consumer_run(
+        &adopter,
+        &["taxonomy", "vendor", artifact, "--expect", &record.digest],
+    );
+    assert_eq!(code, Some(0), "{stdout}\n{stderr}");
+    assert!(adopter
+        .join(package::PACKAGES)
+        .join("acme-fixture/package.yml")
+        .is_file());
+}
+
+/// Every file under a directory with its bytes, by path from that directory.
+#[cfg(feature = "fetch")]
+fn tree_bytes(under: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
+    fn walk(at: &Path, under: &Path, out: &mut std::collections::BTreeMap<PathBuf, Vec<u8>>) {
+        let Ok(entries) = std::fs::read_dir(at) else {
+            return;
+        };
+        for entry in entries {
+            let path = entry.expect("the entry reads").path();
+            if path.is_dir() {
+                out.insert(
+                    path.strip_prefix(under).expect("under").to_path_buf(),
+                    Vec::new(),
+                );
+                walk(&path, under, out);
+            } else {
+                let bytes = std::fs::read(&path).expect("the file reads");
+                out.insert(
+                    path.strip_prefix(under).expect("under").to_path_buf(),
+                    bytes,
+                );
+            }
+        }
+    }
+    let mut out = std::collections::BTreeMap::new();
+    walk(under, under, &mut out);
+    out
+}
+
+/// `--expect` gives the digest, and the artifact at the declared location is of
+/// another package than the declaration names. The digest is the caller's and
+/// not the declaration's, so nothing says that these bytes are the ones this
+/// repository wants: the run exits 1 before it writes anything (#2595).
+#[cfg(feature = "fetch")]
+#[test]
+fn expect_over_a_declared_location_of_another_package_leaves_nothing() {
+    let root = Root::scratch("vendor-expect-other-package");
+    let (artifact, record) = published_fixture(&root);
+    let expect = ["taxonomy", "vendor", "--expect", record.digest.as_str()];
+    let refused = |adopter: &Path| {
+        let (code, stdout, stderr) = consumer_run(adopter, &expect);
+        assert_eq!(code, Some(1), "{stdout}\n{stderr}");
+        for needle in ["acme/typo", "acme/fixture", "`taxonomy.package`"] {
+            assert!(stderr.contains(needle), "no {needle}:\n{stderr}");
+        }
+        (stdout, stderr)
+    };
+    // Read after the tree, so that a run that wrote fails on what it wrote.
+    let quiet = |(stdout, stderr): (String, String)| {
+        assert!(!stderr.contains("is installed"), "{stderr}");
+        assert!(!stdout.contains("vendored"), "{stdout}");
+    };
+
+    // No package folder before, and none after. The declaration states no
+    // digest, which is where the run before #2595 wrote one.
+    let adopter = root.path().join("adopter");
+    let at = adopter.join(package::CONSUMER);
+    let location = format!("{}/x.zip", serve_artifact(zipped(&artifact)));
+    let declaration = format!(
+        "taxonomy:\n  package: acme/typo\n  version: 4.2.0\n  location: {location}\ncorpus:\n  root: docs\n"
+    );
+    write(&at, &declaration);
+    let printed = refused(&adopter);
+    assert!(!adopter.join(package::PACKAGES).exists());
+    assert_eq!(
+        std::fs::read_to_string(&at).expect("the declaration reads"),
+        declaration
+    );
+    quiet(printed);
+
+    // A package folder that holds something keeps its file list and its bytes.
+    let second = root.path().join("second");
+    let at = second.join(package::CONSUMER);
+    let location = format!("{}/x.zip", serve_artifact(zipped(&artifact)));
+    let declaration = format!(
+        "taxonomy:\n  package: acme/typo\n  version: 0.0.0\n  location: {location}\ncorpus:\n  root: docs\n"
+    );
+    write(&at, &declaration);
+    let packages = second.join(package::PACKAGES);
+    write(&packages.join("acme-other/keep.txt"), "kept\n");
+    let before = tree_bytes(&packages);
+    assert_eq!(before.len(), 2, "{before:?}");
+    let printed = refused(&second);
+    assert_eq!(tree_bytes(&packages), before);
+    assert_eq!(
+        std::fs::read_to_string(&at).expect("the declaration reads"),
+        declaration
+    );
+    quiet(printed);
+
+    // The declaration states the digest too. `--expect` still gave the one
+    // this run holds the artifact to, so the run still writes nothing.
+    let third = root.path().join("third");
+    let at = third.join(package::CONSUMER);
+    let location = format!("{}/x.zip", serve_artifact(zipped(&artifact)));
+    let declaration = format!(
+        "taxonomy:\n  package: acme/typo\n  version: 4.2.0\n  digest: {}\n  location: {location}\ncorpus:\n  root: docs\n",
+        record.digest
+    );
+    write(&at, &declaration);
+    let printed = refused(&third);
+    assert!(!third.join(package::PACKAGES).exists());
+    assert_eq!(
+        std::fs::read_to_string(&at).expect("the declaration reads"),
+        declaration
+    );
+    quiet(printed);
+}
+
+/// The help of `vendor` names each variable as `headwater-fetch` spells it.
+/// The help holds the names as text, so that a binary built without the
+/// `fetch` feature prints them, and this case is what ties the text to the
+/// constants (#2595).
+#[cfg(feature = "fetch")]
+#[test]
+fn the_help_of_vendor_names_the_variables_that_the_fetch_reads() {
+    let root = Root::scratch("vendor-help-variables");
+    std::fs::create_dir_all(root.path()).expect("the root is made");
+    let (code, stdout, stderr) = consumer_run(root.path(), &["taxonomy", "vendor", "--help"]);
+    assert_eq!(code, Some(0), "{stderr}");
+    for name in [headwater_fetch::AUTHORIZATION, headwater_fetch::ORIGIN] {
+        assert!(
+            stdout.contains(&format!("`{name}`")),
+            "no {name}:\n{stdout}"
+        );
+    }
+}
+
+/// An argument names the artifact and nothing gives a digest, over a
+/// declaration that is there and does not read. The pin cannot be read, which
+/// is not the same as a pin that is absent, so the refusal names the file and
+/// its defect (#2595). It opens no connection, and the secret in the
+/// declaration is on neither stream.
+#[cfg(feature = "fetch")]
+#[test]
+fn an_argument_with_no_pin_names_the_defect_of_a_declaration_that_does_not_read() {
+    let root = Root::scratch("vendor-unread-declaration-no-pin");
+    let (artifact, record) = published_fixture(&root);
+    let adopter = root.path().join("adopter");
+    let at = adopter.join(package::CONSUMER);
+    let declaration = format!(
+        "taxonomy:\n  package: acme/fixture\n  version: 4.2.0\n  digest: {}\n  location: https://user:SECRETPW@example.invalid/x.zip\ncorpus:\n  root: docs\n",
+        record.digest
+    );
+    write(&at, &declaration);
+    let artifact = artifact.to_str().expect("the path is UTF-8");
+    let (code, stdout, stderr) = consumer_run(&adopter, &["taxonomy", "vendor", artifact]);
+    assert_eq!(code, Some(1), "{stdout}\n{stderr}");
+    for needle in [
+        package::CONSUMER,
+        "`taxonomy.location`",
+        "user information",
+        "`--expect`",
+    ] {
+        assert!(stderr.contains(needle), "no {needle}:\n{stderr}");
+    }
+    assert_eq!(
+        stderr.matches(package::CONSUMER).count(),
+        1,
+        "the file is named once:\n{stderr}"
+    );
+    assert!(!stderr.contains("nothing pins this artifact"), "{stderr}");
+    assert!(!format!("{stdout}{stderr}").contains("SECRETPW"));
+    assert!(!adopter.join(package::PACKAGES).exists());
+    assert_eq!(
+        std::fs::read_to_string(&at).expect("the declaration reads"),
+        declaration
+    );
+}
+
+/// An argument names the artifact, so `vendor` installs it over a declaration
+/// that does not read, and it writes nothing there. With no argument the same
+/// declaration is refused.
+#[cfg(feature = "fetch")]
+#[test]
+fn an_argument_installs_over_a_declaration_that_does_not_read() {
+    let root = Root::scratch("vendor-unread-declaration");
+    let (artifact, record) = published_fixture(&root);
+    let adopter = root.path().join("adopter");
+    let at = adopter.join(package::CONSUMER);
+    let declaration = "taxonomy:\n  package: acme/fixture\n  version: 4.2.0\n  location: file:///x.zip\ncorpus:\n  root: docs\n";
+    write(&at, declaration);
+    let expect = ["--expect", record.digest.as_str()];
+
+    let (code, _stdout, stderr) =
+        consumer_run(&adopter, &[&["taxonomy", "vendor"][..], &expect].concat());
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(stderr.contains("`taxonomy.location`"), "{stderr}");
+    assert!(!adopter.join(package::PACKAGES).exists());
+
+    let artifact = artifact.to_str().expect("the path is UTF-8");
+    let (code, stdout, stderr) = consumer_run(
+        &adopter,
+        &[&["taxonomy", "vendor", artifact][..], &expect].concat(),
+    );
+    assert_eq!(code, Some(0), "{stdout}\n{stderr}");
+    assert!(adopter
+        .join(package::PACKAGES)
+        .join("acme-fixture/package.yml")
+        .is_file());
+    assert_eq!(
+        std::fs::read_to_string(&at).expect("the declaration reads"),
+        declaration
+    );
 }

@@ -21,7 +21,7 @@
 //! the scaffolded documents would make this test pass by reading nothing, and
 //! the recorded instance count is what reports that.
 //!
-//!     HEADWATER_BLESS=1 cargo test -p headwater-scaffold --test pipeline
+//!     HEADWATER_BLESS=1 cargo test -p headwater-scaffold --test main pipeline::
 //!
 //! # Why it copies the tree
 //!
@@ -224,6 +224,7 @@ fn scaffold_into(root: &Path) -> Vec<String> {
             index: &index,
             config: &config,
             claims: &claims,
+            refs: None,
             resolvers: &headwater_graph::anchors::Resolvers::over(&corpus),
             root,
             roots: &["corpus".to_string()],
@@ -235,7 +236,7 @@ fn scaffold_into(root: &Path) -> Vec<String> {
             now: Date::parse(PINNED).expect("the pinned date"),
             relates,
             given: &[],
-            directory: None,
+            place: Default::default(),
             drafted_by: None,
         };
         let plan = propose(&sources, &request)

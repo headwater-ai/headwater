@@ -19,27 +19,45 @@
 #     pool ... / worktrees ...          what disk-free.sh printed
 #
 # Exit 1, with `disk: <the reading>` as the first line, when the pool's
-# volume has less free space than the floor: the verifier reports `FAIL`
+# volume has less free space than the floor: the verifier reports `BLOCKED`
 # with that line and builds nothing, because its build would fill the volume
 # that holds the pool. The floor is 40G, and `HW_VERIFY_FLOOR` overrides it
-# for a fixture. Exit 2 on a refused argument, on the main checkout, and on
+# for a fixture. Before it reads the floor it runs `tools/hw-cargo --trim`,
+# which prunes stale locks and the build products of idle slots when the
+# volume is under the prune threshold, so a pool that a prune can bring back
+# over the floor does not fail the verify (#2430). Exit 2 on a refused argument, on the main checkout, and on
 # a fetch or a detach that failed, each with one line on stderr.
 #
 # It refuses the main checkout: a worktree's git dir is not its common dir,
 # and the shared checkout is never detached by a stage (the #978 adjudicator
 # did, and left `HEAD` detached for everything after it).
 #
-# `--clean` removes `target-verify-<N>` and its `.root` under the pool, which
-# the run policy has every verifier free when it reports, because each one
-# is 10-13 GB. `HW_CARGO_POOL` names the pool, as it does for tools/hw-cargo.
-# `HW_DISK_FREE` names the disk reader, for a fixture.
+# `--clean` removes `target-verify-<N>`, its `.root` and its
+# `slot.verify-<N>.lock` under the pool, which the run policy has
+# `hw-iterate` free once, before it reports, because each one is 10-13 GB
+# ([HW-PD-0032]). No verifier runs it, so that a later verifier of the issue
+# builds on the third-party crates the first one compiled. It takes the
+# slot's lock with `flock -n` first, and when another process holds it, it
+# says so and removes nothing. `HW_CARGO_POOL` names the pool, as it does for
+# tools/hw-cargo. When `HW_CARGO_POOL_RESERVED` names a directory, the slot
+# is built there (#2638), so `--clean` removes the three under that root too,
+# each root under its own lock and with its own `CLEANED:` line. It still
+# reads the pool, where a verify that ran before the variable was set left
+# its target. `HW_DISK_FREE` names the disk reader and `HW_CARGO_TRIM` the
+# trim, each for a fixture.
 
 set -u
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
 floor=${HW_VERIFY_FLOOR:-40}
 disk_free=${HW_DISK_FREE:-$root/tools/run/disk-free.sh}
+trim=${HW_CARGO_TRIM:-$root/tools/hw-cargo}
 pool=${HW_CARGO_POOL:-${XDG_CACHE_HOME:-$HOME/.cache}/headwater/cargo-pool}
+# The second root, by the rule of tools/hw-cargo: a directory that exists and
+# is not the pool itself.
+pool2=${HW_CARGO_POOL_RESERVED:-}
+pool2=${pool2%/}
+if [ -z "$pool2" ] || [ ! -d "$pool2" ] || [ "$pool2" -ef "$pool" ]; then pool2=; fi
 
 usage() {
     sed -n '/^#     sh tools\/run\/verify-setup.sh/p' "$0" | sed 's/^# *//' >&2
@@ -58,8 +76,24 @@ slot_of() {
 if [ "${1:-}" = --clean ]; then
     [ $# -eq 2 ] || usage
     slot=$(slot_of "$2") || exit 2
-    rm -rf "$pool/target-$slot" "$pool/target-$slot.root"
-    echo "CLEANED: $pool/target-$slot and its .root"
+    set -- "$pool"
+    [ -z "$pool2" ] || set -- "$pool" "$pool2"
+    for at in "$@"; do
+        lock="$at/slot.$slot.lock"
+        if [ -e "$lock" ] && command -v flock >/dev/null 2>&1; then
+            exec 8>>"$lock"
+            if ! flock -n 8; then
+                echo "CLEANED: nothing, because slot $slot is busy: another process holds $lock"
+                exec 8>&-
+                continue
+            fi
+        fi
+        # Unlinked while it is held, so a caller that opened it before sees
+        # the file it holds is gone and opens the path again (tools/hw-cargo).
+        rm -rf "$at/target-$slot" "$at/target-$slot.root" "$lock"
+        exec 8>&-
+        echo "CLEANED: $at/target-$slot, its .root and its lock"
+    done
     exit 0
 fi
 
@@ -82,6 +116,7 @@ git fetch -q origin || { echo "verify-setup: git fetch origin failed." >&2; exit
 git switch -q --detach "origin/$branch" || { echo "verify-setup: no \`origin/$branch\` to detach at." >&2; exit 2; }
 head=$(git rev-parse HEAD)
 
+HW_CARGO_POOL=$pool sh "$trim" --trim >&2 || true
 reading=$(sh "$disk_free" --floor "$floor" 2>&1)
 status=$?
 if [ "$status" -eq 1 ]; then

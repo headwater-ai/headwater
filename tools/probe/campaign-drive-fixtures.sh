@@ -15,8 +15,10 @@
 # `claude` versions, a credentials file the case writes, and a throwaway git
 # repository detached at the pin. A `claude` on `PATH` and every fake version
 # log any call other than `--version`, and the last case asserts that log is
-# empty. Each case runs under `timeout 60`, so a driver that loops shows as a
-# failure and not as a hang.
+# empty. Each driver run is bounded by `bound` seconds, so a driver that never
+# ends shows as a failure and not as a hang. The bound guards against that alone
+# and is not a measure of speed: the halt case starts about 1,400 processes, and
+# on a loaded runner a 60 s bound killed it part-way (#2435).
 #
 # The decisive case is the first: two batches together never spend past
 # `--cap-cents`, because the cap each invocation is given is the cap less
@@ -40,6 +42,7 @@ done
 
 here=$(cd "$(dirname "$0")" && pwd)
 driver=${HEADWATER_DRIVE_UNDER_TEST:-$here/campaign-drive.sh}
+bound=600
 fix=$(mktemp -d "${TMPDIR:-/tmp}/campaign-drive-fixtures.XXXXXX")
 # The cases go on every exit, a failure or an interrupt included, unless
 # HEADWATER_DRIVE_FIXTURES_KEEP keeps them. Under dash an EXIT trap does not
@@ -383,7 +386,7 @@ drive() {
         HEADWATER_DRIVE_USAGE_LATE_HOURS=$U_HOURS \
         HEADWATER_DRIVE_POLL="sh $fix/poll.sh" \
         PATH="$fix/decoy:$PATH" \
-            timeout 60 sh "$driver" --root "$CASE/root" --pin "$PIN" --claude-version "$VERSION" \
+            timeout "$bound" sh "$driver" --root "$CASE/root" --pin "$PIN" --claude-version "$VERSION" \
             --spec-a "$CASE/spec-a" --model fixture-model \
             --session-cents "$B" --cap-cents "$C" --overshoot-cents "$M" "$@"
     ) > "$CASE/out" 2> "$CASE/err"
@@ -506,7 +509,7 @@ drive --cap-cents ten
 check "args: a --cap-cents that is not a number exits 2" code_is 2
 new_case
 (
-    cd "$CASE/repo" && timeout 60 sh "$driver" --root "$CASE/root" --pin "$PIN"
+    cd "$CASE/repo" && timeout "$bound" sh "$driver" --root "$CASE/root" --pin "$PIN"
 ) > "$CASE/out" 2> "$CASE/err"
 echo $? > "$CASE/code"
 check "args: a missing argument exits 2" code_is 2
@@ -904,7 +907,7 @@ printf '#!/bin/sh\n: > "$CASE/repo/late"\nexec sh %s "$@"\n' "$fix/campaign-stub
     cd "$CASE/repo" || exit 99
     HEADWATER_DRIVE_CAMPAIGN=$CASE/dirtying-stub.sh HEADWATER_DRIVE_NOW="sh $fix/now.sh" HEADWATER_DRIVE_SLEEP="sh $fix/sleep.sh" \
     HEADWATER_DRIVE_CLAUDE_VERSIONS=$fix/versions HEADWATER_PROBE_HOST_CONFIG=$CASE/host PATH="$fix/decoy:$PATH" \
-        timeout 60 sh "$driver" --root "$CASE/root" --pin "$PIN" --claude-version 2.1.288 --spec-a "$CASE/spec-a" \
+        timeout "$bound" sh "$driver" --root "$CASE/root" --pin "$PIN" --claude-version 2.1.288 --spec-a "$CASE/spec-a" \
         --spec-b "$CASE/spec-b" --repetitions-b 118 --model m --session-cents 60 --cap-cents 100000
 ) > "$CASE/out" 2> "$CASE/err"
 echo $? > "$CASE/code"

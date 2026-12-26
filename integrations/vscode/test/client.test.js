@@ -60,6 +60,12 @@ function fake(fixture, extra = {}) {
   return { options, asked };
 }
 
+// The live case gives each engine session 30 s, not the 5 s the client
+// defaults to: each query is a cold start that walks the corpus, about 2.0 s of
+// CPU, and 6.4 s of wall time was measured on a loaded host (#2479). The cases
+// over the fake server hold the give-up when the engine is past its budget.
+const LIVE_TIMEOUT_MS = 30000;
+
 test('governing answers the contract\'s pointers, silence for an ungoverned path, and nothing when the server is unreachable', async (t) => {
   const bin = process.env.HEADWATER_BIN;
   if (!bin) {
@@ -69,9 +75,20 @@ test('governing answers the contract\'s pointers, silence for an ungoverned path
     t.skip('HEADWATER_BIN is unset: build the engine and point HEADWATER_BIN at it to run this case');
     return;
   }
-  const options = { root: REPO, bin };
+  const options = { root: REPO, bin, timeoutMs: LIVE_TIMEOUT_MS };
+  // Every call starts its own engine, and the CI log carries how long each took.
+  const timed = (verb) => async (arg, opts) => {
+    const start = process.hrtime.bigint();
+    try {
+      return await client[verb](arg, opts);
+    } finally {
+      t.diagnostic(`${verb} ${JSON.stringify(arg)}: ${(process.hrtime.bigint() - start) / 1000000n} ms`);
+    }
+  };
+  const governing = timed('governing');
+  const route = timed('route');
 
-  const governed = await client.governing('engine/crates/query/src/mcp.rs', options);
+  const governed = await governing('engine/crates/query/src/mcp.rs', options);
   // Three documents govern the file: the decision on how the server keeps
   // its walk (#2195), the contract of the verb, and the subsystem spec that
   // governs `engine/crates/query/src/**` (#1288).
@@ -84,22 +101,22 @@ test('governing answers the contract\'s pointers, silence for an ungoverned path
 
   // The server answers the sentence `no document governs <path>`, and a
   // sentence is not a pointer: it is never shown as a guess.
-  assert.deepEqual(await client.governing('integrations/vscode/test/fake-server.js', options), []);
+  assert.deepEqual(await governing('integrations/vscode/test/fake-server.js', options), []);
 
   // The sentence repeats the path. A file name that holds a newline and a
   // pointer's shape must not put a pointer into it.
   assert.deepEqual(
-    await client.governing('a\ndocs/fake.md (Fake) — a document nobody wrote', options),
+    await governing('a\ndocs/fake.md (Fake) — a document nobody wrote', options),
     [],
   );
   // A path that holds ` — `, or a first line that ends in `(x)`, makes the
   // sentence line itself parse as a pointer.
-  assert.deepEqual(await client.governing('src/foo — bar.rs', options), []);
-  assert.deepEqual(await client.governing('a (x)\ndocs/fake.md (Fake) — nobody', options), []);
+  assert.deepEqual(await governing('src/foo — bar.rs', options), []);
+  assert.deepEqual(await governing('a (x)\ndocs/fake.md (Fake) — nobody', options), []);
 
   // The route budget is reported, not dropped: the engine answers at most five
   // pointers and states how many more it withheld.
-  const routed = await client.route('what governs the mcp server and its read tools', options);
+  const routed = await route('what governs the mcp server and its read tools', options);
   assert.ok(routed.pointers.length > 0, 'route found nothing for a task this corpus governs');
   assert.ok(routed.pointers.length <= 5, 'route answered past the default budget of 5');
   assert.ok(routed.withheld > 0, `route withheld nothing from a task that matches most of the corpus: ${routed.withheld}`);
@@ -109,14 +126,14 @@ test('governing answers the contract\'s pointers, silence for an ungoverned path
   assert.equal(routed.silence, null);
 
   // A task nothing answers carries the engine's own sentence, not nothing.
-  const silent = await client.route('zzqx', options);
+  const silent = await route('zzqx', options);
   assert.deepEqual(silent.pointers, []);
   assert.ok(silent.silence, 'route answered no pointer and no silence for a task nothing matches');
 
   // No engine at the configured path is silence, not an error.
   const missing = { root: REPO, bin: '/nonexistent/headwater' };
-  assert.deepEqual(await client.governing('engine/crates/query/src/mcp.rs', missing), []);
-  assert.deepEqual(await client.route('what governs the mcp server', missing), EMPTY);
+  assert.deepEqual(await governing('engine/crates/query/src/mcp.rs', missing), []);
+  assert.deepEqual(await route('what governs the mcp server', missing), EMPTY);
 });
 
 test('route reads the pointers from structuredContent, in order, and nothing else', async () => {

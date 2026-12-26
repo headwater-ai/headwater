@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "releases": [
+    {
+      "version": "0.17.0",
+      "targets": {
+        "x86_64-unknown-linux-gnu": {
+          "location": "https://example.invalid/headwater-0.17.0.tar.gz",
+          "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      }
+    },
+    {
+      "version": "0.16.1",
+      "targets": {
+        "x86_64-unknown-linux-gnu": {
+          "location": "https://example.invalid/headwater-0.16.1.tar.gz",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      }
+    }
+  ]
+}

@@ -44,8 +44,9 @@
 //! sense the others are, and two of them meet a limit the language puts there.
 //! `voice_regime.forbid` names categories and states no set of them, and
 //! `language_regime.controlled` names a language and states no set either. So
-//! the engine holds a closed set of each, and an instance that meets a name
-//! outside it skips with that name in the reason rather than passing.
+//! the engine holds a closed set of each, and a name outside it gives a skipped
+//! instance with that name in the reason, beside the verdict on the names the
+//! engine does hold.
 //!
 //! # What is deliberately absent, and where each piece goes
 //!
@@ -160,7 +161,9 @@ pub mod discriminator;
 pub mod document_untyped;
 pub mod duplicate;
 pub mod endpoint;
+pub mod entry_unread;
 pub mod enumerated;
+pub mod evidence_absent;
 pub mod existing;
 pub mod facet_blank;
 pub mod facet_required;
@@ -170,6 +173,8 @@ pub mod fill;
 pub mod filter;
 pub mod finding;
 pub mod fragment;
+pub mod freshness;
+pub mod front_matter_missing;
 pub mod frontmatter;
 pub mod gate;
 pub mod generated_unclaimed;
@@ -182,11 +187,13 @@ pub mod initial_dependency;
 pub mod instance;
 pub mod invalid_pair;
 pub mod language;
+pub mod layout_held;
 pub mod lifecycle_state;
 pub mod link_identifier;
 pub mod link_path;
 pub mod lock_stale;
 pub mod mention;
+pub mod moved;
 pub mod observation;
 pub mod outside_block;
 pub mod outside_root;
@@ -198,6 +205,7 @@ pub mod pin;
 pub mod placeholder;
 pub mod placement;
 pub mod promotion;
+pub mod provenance_member;
 pub mod provenance_shape;
 pub mod readset;
 pub mod reciprocity;
@@ -208,6 +216,7 @@ pub mod saturation;
 pub mod scope;
 pub mod scope_ratchet;
 pub mod scope_unmatched;
+pub mod scope_unreached;
 pub mod sections;
 pub mod self_target;
 pub mod shape;
@@ -237,7 +246,7 @@ pub use gate::{Recorded, Verdict};
 pub use instance::{Input, Instance, Outcome};
 pub use observation::{Observation, Observations};
 pub use patch::Patch;
-pub use readset::{ReadSet, Rule};
+pub use readset::{Allowance, Expiry, ReadSet, Rule};
 pub use register::{Bound, Register};
 pub use scope::{
     CorpusCheck, CorpusView, DocumentCheck, DocumentView, EdgeCheck, EdgeUnit, EdgeView, Grain,
@@ -262,14 +271,17 @@ use headwater_graph::{Declarations, Graph};
 /// The order is the five origins of
 /// [the check layer](../../../../docs/spec/check-layer.md#the-five-origins-of-a-check),
 /// which is Shape, then Graph, then the runner's own accounting.
-pub const RULES: [&str; 72] = [
+pub const RULES: [&str; 80] = [
     facet_required::RULE,
     facet_value::RULE,
     facet_blank::RULE,
     facet_type::RULE,
+    freshness::WINDOW,
+    freshness::FUTURE,
     identifier::RULE,
     placement::RULE,
     bound_facet::RULE,
+    layout_held::RULE,
     outside_block::RULE,
     target::RULE,
     self_target::RULE,
@@ -284,6 +296,7 @@ pub const RULES: [&str; 72] = [
     state_set_after_initial::RULE,
     invalid_pair::RULE,
     basis::RULE,
+    evidence_absent::RULE,
     participation::RULE,
     state_set_twice::RULE,
     declaration::RULE,
@@ -291,6 +304,8 @@ pub const RULES: [&str; 72] = [
     duplicate::RULE,
     discriminator::RULE,
     document_untyped::RULE,
+    front_matter_missing::RULE,
+    entry_unread::RULE,
     generated_unclaimed::RULE,
     claim::MISSING,
     claim::STALE,
@@ -312,6 +327,7 @@ pub const RULES: [&str; 72] = [
     warrant::VALUE,
     warrant::UNPAIRED,
     provenance_shape::RULE,
+    provenance_member::RULE,
     acceptance_state::RULE,
     retention::RULE,
     scope_ratchet::RULE,
@@ -328,6 +344,7 @@ pub const RULES: [&str; 72] = [
     verification::RULE,
     agent_budget::RULE,
     scope_unmatched::RULE,
+    scope_unreached::RULE,
     citation::RULE,
     harvest_live::UNREAD,
     harvest_live::CYCLE,
@@ -346,7 +363,14 @@ pub const RULES: [&str; 72] = [
 /// nothing of it. Wherever it runs, a control names it, so it reaches an
 /// obligation like any other rule
 /// ([HW-DR-0148](../../../../docs/decisions/0148-an-engine-rule-can-run-only-where-a-control-names-it.md)).
-pub const OPT_IN: [&str; 1] = [document_untyped::RULE];
+pub const OPT_IN: [&str; 6] = [
+    document_untyped::RULE,
+    front_matter_missing::RULE,
+    layout_held::RULE,
+    freshness::WINDOW,
+    freshness::FUTURE,
+    scope_unreached::RULE,
+];
 
 /// The declarations one run reads, from a taxonomy that is already resolved.
 ///
@@ -583,6 +607,18 @@ fn registry() -> [(&'static str, Scope, u32, scope::ExportTargets); RULES.len()]
             scope::document_exports::<facet_type::NotOfType>(),
         ),
         (
+            freshness::WINDOW,
+            scope::document_scope::<freshness::WindowExceeded>(),
+            scope::document_version::<freshness::WindowExceeded>(),
+            scope::document_exports::<freshness::WindowExceeded>(),
+        ),
+        (
+            freshness::FUTURE,
+            scope::document_scope::<freshness::FutureDate>(),
+            scope::document_version::<freshness::FutureDate>(),
+            scope::document_exports::<freshness::FutureDate>(),
+        ),
+        (
             identifier::RULE,
             scope::document_scope::<identifier::Identifier>(),
             scope::document_version::<identifier::Identifier>(),
@@ -599,6 +635,12 @@ fn registry() -> [(&'static str, Scope, u32, scope::ExportTargets); RULES.len()]
             scope::document_scope::<bound_facet::BoundFacet>(),
             scope::document_version::<bound_facet::BoundFacet>(),
             scope::document_exports::<bound_facet::BoundFacet>(),
+        ),
+        (
+            layout_held::RULE,
+            scope::document_scope::<layout_held::LayoutHeld>(),
+            scope::document_version::<layout_held::LayoutHeld>(),
+            scope::document_exports::<layout_held::LayoutHeld>(),
         ),
         (
             outside_block::RULE,
@@ -685,6 +727,12 @@ fn registry() -> [(&'static str, Scope, u32, scope::ExportTargets); RULES.len()]
             scope::edge_exports::<basis::Basis<'_>>(),
         ),
         (
+            evidence_absent::RULE,
+            scope::neighbourhood_scope::<evidence_absent::EvidenceAbsent<'_>>(),
+            scope::neighbourhood_version::<evidence_absent::EvidenceAbsent<'_>>(),
+            scope::neighbourhood_exports::<evidence_absent::EvidenceAbsent<'_>>(),
+        ),
+        (
             participation::RULE,
             scope::neighbourhood_scope::<participation::Participation<'_>>(),
             scope::neighbourhood_version::<participation::Participation<'_>>(),
@@ -725,6 +773,18 @@ fn registry() -> [(&'static str, Scope, u32, scope::ExportTargets); RULES.len()]
             scope::corpus_scope::<document_untyped::DocumentUntyped>(),
             scope::corpus_version::<document_untyped::DocumentUntyped>(),
             scope::corpus_exports::<document_untyped::DocumentUntyped>(),
+        ),
+        (
+            front_matter_missing::RULE,
+            scope::corpus_scope::<front_matter_missing::FrontMatterMissing>(),
+            scope::corpus_version::<front_matter_missing::FrontMatterMissing>(),
+            scope::corpus_exports::<front_matter_missing::FrontMatterMissing>(),
+        ),
+        (
+            entry_unread::RULE,
+            scope::corpus_scope::<entry_unread::EntryUnread>(),
+            scope::corpus_version::<entry_unread::EntryUnread>(),
+            scope::corpus_exports::<entry_unread::EntryUnread>(),
         ),
         (
             generated_unclaimed::RULE,
@@ -800,9 +860,9 @@ fn registry() -> [(&'static str, Scope, u32, scope::ExportTargets); RULES.len()]
         ),
         (
             link_path::RULE,
-            scope::corpus_scope::<link_path::Paths>(),
-            scope::corpus_version::<link_path::Paths>(),
-            scope::corpus_exports::<link_path::Paths>(),
+            scope::corpus_scope::<link_path::Paths<'_>>(),
+            scope::corpus_version::<link_path::Paths<'_>>(),
+            scope::corpus_exports::<link_path::Paths<'_>>(),
         ),
         (
             link_identifier::RULE,
@@ -851,6 +911,12 @@ fn registry() -> [(&'static str, Scope, u32, scope::ExportTargets); RULES.len()]
             scope::document_scope::<provenance_shape::ProvenanceShape>(),
             scope::document_version::<provenance_shape::ProvenanceShape>(),
             scope::document_exports::<provenance_shape::ProvenanceShape>(),
+        ),
+        (
+            provenance_member::RULE,
+            scope::document_scope::<provenance_member::ProvenanceMember<'_>>(),
+            scope::document_version::<provenance_member::ProvenanceMember<'_>>(),
+            scope::document_exports::<provenance_member::ProvenanceMember<'_>>(),
         ),
         (
             acceptance_state::RULE,
@@ -942,6 +1008,12 @@ fn registry() -> [(&'static str, Scope, u32, scope::ExportTargets); RULES.len()]
             scope_unmatched::SCOPE,
             scope_unmatched::VERSION,
             scope_unmatched::EXPORTABLE_AS,
+        ),
+        (
+            scope_unreached::RULE,
+            scope_unreached::SCOPE,
+            scope_unreached::VERSION,
+            scope_unreached::EXPORTABLE_AS,
         ),
         (
             citation::RULE,
@@ -1074,6 +1146,11 @@ pub fn run(
     // A value of every other declared type, against that type. See
     // [`facet_type`].
     let not_of_type = facet_type::NotOfType::over(declared.shape);
+    // The freshness date against the window its facet declares, and each date
+    // of the past against the date of the run. Both read the clock. See
+    // [`freshness`].
+    let past_window = freshness::WindowExceeded::over(declared.shape);
+    let in_the_future = freshness::FutureDate::over(declared.shape);
     // The provenance block's warrant against authoring and lifecycle's (docs/spec/authoring-and-lifecycle.md) closed set, and its
     // acceptor against the warrant. The set is the engine's, so these two carry
     // no declaration. See [`warrant`].
@@ -1083,6 +1160,10 @@ pub fn run(
     // and lifecycle (docs/spec/authoring-and-lifecycle.md) lists. The set is
     // the engine's too. See [`provenance_shape`].
     let provenance = provenance_shape::ProvenanceShape;
+    // The members of that block a document owes: `reconstructed_from` beside
+    // `reconstructed`, and `evidence_basis` where a kind requires it. See
+    // [`provenance_member`].
+    let owed_member = provenance_member::ProvenanceMember::over(declared.shape);
     // The state beside the warrant: a document at the initial state of its
     // regime that says a person accepted it. See [`acceptance_state`].
     let at_initial = acceptance_state::AtInitial::over(declared.shape);
@@ -1092,6 +1173,13 @@ pub fn run(
     // A facet a shelf path binds, against the value the document declares.
     // See [`bound_facet`].
     let bound = bound_facet::BoundFacet::over(declared.taxonomy);
+    // A file name against its shelf's layout, only where a control names the
+    // rule. See [`layout_held`] and [`OPT_IN`].
+    let held = layout_held::LayoutHeld::over(
+        declared.taxonomy,
+        declared.shape,
+        &declared.config.identifier_facet,
+    );
     let targets = target::Targets::over(declared.relations);
     // An entry that names the document that declares it. See [`self_target`].
     let self_targets = self_target::SelfTarget::over(declared.relations);
@@ -1151,13 +1239,19 @@ pub fn run(
     // other. See [`verification`].
     let verified = verification::Verified::over(declared.relations, declared.observations);
     let participation = participation::Participation::over(declared.shape, declared.relations);
+    // An evidenced claim that no resolving evidence edge reaches at the end
+    // that makes the claim. Neighbourhood-scoped for [`participation`]'s
+    // reason: the defect is an edge nobody declared. See [`evidence_absent`].
+    let evidence_absent = evidence_absent::EvidenceAbsent::over(declared.shape, declared.relations);
     // Two relations telling one generated document two states, over the
     // relations that declare `on_target.set_state`. See [`state_set_twice`].
     let set_twice = state_set_twice::StateSetTwice::over(declared.relations, declared.shape);
     let declarations = declaration::Unusable::over(declared.relations, declared.shape);
+    let schemeless = identity::schemeless(declared.relations, declared.shape, declared.taxonomy);
     let identities = identity::Identity::over(
         declared.relations,
         declared.shape,
+        &schemeless,
         &declared.config.identifier_facet,
     );
     let duplicates = duplicate::Duplicate::over(&declared.config.identifier_facet)
@@ -1170,6 +1264,7 @@ pub fn run(
     let claim_stale = claim::Stale::over(
         &declared.config.identifier_facet,
         declared.shape,
+        declared.taxonomy,
         &graph.index,
     );
     let voice = voice::Voice::over(declared.shape);
@@ -1194,7 +1289,15 @@ pub fn run(
     // already produced and the report already prints. Corpus-scoped, because a
     // link is dead when no file stands at its path and that is not a fact about
     // the file that wrote it. See [`link_path`].
-    let link_paths = link_path::Paths;
+    // The store joins it for the patch alone: a link that a folder move killed
+    // is rewritten where the claim store proves the move.
+    let link_paths = link_path::Paths::over(
+        declared.shape,
+        declared.taxonomy,
+        &graph.index,
+        &graph.base,
+        &graph.sites,
+    );
     // A link whose text is an identifier and whose path reaches a document
     // that carries another. It compares two facts the bind already recorded,
     // and it is corpus-scoped for `link_path`'s reason: a renumbering of the
@@ -1226,8 +1329,12 @@ pub fn run(
     // leaves with no governance edge. Corpus-scoped for the reason retention
     // is: a source file has no census row to instantiate over. See
     // [`scope_ratchet`].
-    let ungoverned =
-        scope_ratchet::Ungoverned::over(declared.relations, &declared.config.relations_facet);
+    let ungoverned = scope_ratchet::Ungoverned::over(
+        declared.relations,
+        &declared.config.relations_facet,
+        declared.taxonomy,
+        declared.shape,
+    );
 
     let digests = scope::Digests::of(census);
     // The stages of this function for `tools/measure/check-phases.sh`, which
@@ -1243,10 +1350,36 @@ pub fn run(
         ctx,
         cache,
     ));
+    // Each of the two only where a control names it. See [`OPT_IN`].
+    if declared.register.names(freshness::WINDOW) {
+        instances.extend(scope::over_documents(
+            &past_window,
+            census,
+            graph,
+            ctx,
+            cache,
+        ));
+    }
+    if declared.register.names(freshness::FUTURE) {
+        instances.extend(scope::over_documents(
+            &in_the_future,
+            census,
+            graph,
+            ctx,
+            cache,
+        ));
+    }
     instances.extend(scope::over_documents(&closed, census, graph, ctx, cache));
     instances.extend(scope::over_documents(&pairing, census, graph, ctx, cache));
     instances.extend(scope::over_documents(
         &provenance,
+        census,
+        graph,
+        ctx,
+        cache,
+    ));
+    instances.extend(scope::over_documents(
+        &owed_member,
         census,
         graph,
         ctx,
@@ -1268,6 +1401,9 @@ pub fn run(
     ));
     instances.extend(scope::over_documents(&placement, census, graph, ctx, cache));
     instances.extend(scope::over_documents(&bound, census, graph, ctx, cache));
+    if declared.register.names(layout_held::RULE) {
+        instances.extend(scope::over_documents(&held, census, graph, ctx, cache));
+    }
     instances.extend(scope::over_documents(
         &outside_block,
         census,
@@ -1413,6 +1549,14 @@ pub fn run(
         ctx,
         cache,
     ));
+    instances.extend(scope::over_neighbourhoods(
+        &evidence_absent,
+        census,
+        graph,
+        &digests,
+        ctx,
+        cache,
+    ));
     // The one corpus-scoped rule with a generation step. A taxonomy whose
     // setter relations all name one state can tell no document two, so the
     // instance is not built. See [`state_set_twice`].
@@ -1465,6 +1609,28 @@ pub fn run(
             cache,
         ));
     }
+    // A file a shelf claims that has no front matter, and only where a
+    // control names the rule. See [`front_matter_missing`] and [`OPT_IN`].
+    if declared.register.names(front_matter_missing::RULE) {
+        instances.extend(scope::over_corpus(
+            &front_matter_missing::FrontMatterMissing,
+            census,
+            graph,
+            claims,
+            ctx,
+            cache,
+        ));
+    }
+    // An entry under the corpus root that the census could not read and no
+    // exclusion names, on for every corpus. See [`entry_unread`].
+    instances.extend(scope::over_corpus(
+        &entry_unread::EntryUnread,
+        census,
+        graph,
+        claims,
+        ctx,
+        cache,
+    ));
     // A marked file at a path no projection declaration can write, which every
     // other rule leaves to `generate --check`. No instance where the caller
     // computed no set. See [`generated_unclaimed`].
@@ -1602,6 +1768,17 @@ pub fn run(
         declared.scope_coverage,
         declared.source,
     ));
+    // A kind with no identifier scheme whose documents write no `id`, as one
+    // error for the kind, for the same reason: the defect is the declaration,
+    // and the count is over every document of the kind (#2352, HW-DR-0183).
+    // The rest of the rule is document-scoped and ran above.
+    findings.extend(identity::findings(
+        &schemeless,
+        census,
+        &graph.index,
+        &declared.config.identifier_facet,
+        declared.source,
+    ));
     // A digest pin the vendored bytes no longer hash to, as an error, for the
     // same reason: it is about the taxonomy's pin read against the tree.
     findings.extend(pin::findings(declared.pin));
@@ -1631,6 +1808,17 @@ pub fn run(
         declared.relations,
         declared.shape,
     ));
+    // A part of a governed scope that no governance edge reaches, as it
+    // stands, as a warning, and only where a control names the rule, for the
+    // same reason: it reads files outside the corpus (#2460, HW-DR-0175). See
+    // [`OPT_IN`].
+    if declared.register.names(scope_unreached::RULE) {
+        findings.extend(scope_unreached::findings(
+            graph,
+            declared.relations,
+            declared.shape,
+        ));
+    }
     // A pinned corpus export that did not read, as an error that names the
     // pin, for the same reason: distribution and federation (docs/spec/distribution-and-federation.md) owes the finding whether or not an
     // anchor reaches the export.
@@ -1674,7 +1862,7 @@ pub fn run(
     // together. See [`register`] for why that place is not the check.
     // The heading lists `link.fragment.unresolved` compares against, built once
     // more here because a cached run never reaches the rule's own copy.
-    let anchors = fragment::Anchors::of(census);
+    let anchors = fragment::Anchors::of(census, &graph.sites);
     let served: Vec<Serves> = registry()
         .into_iter()
         .map(|(rule, scope, version, exportable_as)| Serves {
@@ -1711,13 +1899,24 @@ pub fn run(
     // `declared_payload` was read above, ahead of the findings list, so that
     // `adoption::expired` could contribute to it. It moves in by value here,
     // unchanged in shape.
+    // A region a projection fills is a copy of documents this run checks on
+    // their own, so a finding on its lines is the source's finding a second
+    // time and is dropped here, before every count, as a generated file's
+    // would be (HW-DR-0181). `--fix` applies the patches of what survives,
+    // so it writes nothing inside the region either.
+    let regions = suppression::region_lines(census, ctx.regions());
+    findings.retain(|finding| {
+        regions
+            .get(&finding.path)
+            .is_none_or(|lines| !lines.iter().any(|range| range.contains(&finding.line)))
+    });
     // Before both filters, because a suppressed finding still shows that its
     // pattern is live, and a count taken after them would undercount (#1492).
     let saturation = saturation::Saturation::project(pattern_sets.0, pattern_sets.1, &findings);
     let (findings, adoption) =
         adoption::apply(finding::sorted(findings), declared_payload, ctx.now());
 
-    let (mut declared_suppressions, mut refused) = suppression::declared(census, &RULES);
+    let (mut declared_suppressions, mut refused) = suppression::declared(census, &RULES, &regions);
     // The exceptions of the repository file, after every directive, so the
     // inventory lists them beside the directives and a check never reads one.
     let (entries, unread) = suppression::repository(
@@ -1755,6 +1954,39 @@ pub fn run(
         })
         .collect();
     let mut read_set = ReadSet::of(declared.lock, ctx.now(), &rules, &instances);
+    // Every allowance this run read that holds through a date. The runner
+    // applied each date above, after the cache, so no instance and no key
+    // carries one, and a gate can only hold a later day against what is
+    // written here. A lapsed one and an unused one are listed with the rest.
+    // A refused one has no date this engine could read, so it is in neither
+    // inventory's list and is not here.
+    read_set
+        .expiries
+        .extend(adoption.tasks.iter().map(|task| readset::Expiry {
+            until: task.until,
+            allowance: readset::Allowance::Adoption {
+                task: task.id.clone(),
+            },
+        }));
+    read_set.expiries.extend(
+        suppressions
+            .suppressions
+            .iter()
+            .map(|held| readset::Expiry {
+                until: held.until,
+                allowance: match &held.between {
+                    Some(between) => readset::Allowance::Allow {
+                        rule: held.rule.clone(),
+                        between: between.clone(),
+                    },
+                    None => readset::Allowance::Suppression {
+                        rule: held.rule.clone(),
+                        path: held.path.clone(),
+                        line: held.line,
+                    },
+                },
+            }),
+    );
     // The observation snapshot belongs to no instance, so the union above
     // never sees it: `register::Projection::of` reads it directly, at
     // `Grain::Taxonomy`, outside every per-document `reads` list. Added here
@@ -1846,7 +2078,7 @@ pub fn run(
 
     let classes = spare::classify(&findings, graph, ctx.change(), ctx.base());
     let existing = existing::Stood::classify(&findings, &cache.take_existing(), ctx.change());
-    let run = Run {
+    let mut run = Run {
         instances,
         coverage,
         findings,
@@ -1871,6 +2103,18 @@ pub fn run(
         saturation,
         cache: cache.report(),
     };
+    // A closed pair at a path the census does not hold, beside a finding of
+    // its rule that fails a strict run and that no task holds, is named as a
+    // likely move (#2458). After the run is whole, because only the run knows
+    // which findings fail it.
+    let standing: std::collections::BTreeSet<&str> =
+        census.rows.iter().map(|row| row.path.as_str()).collect();
+    run.adoption.moved = adoption::moves(
+        &run.adoption,
+        &run.findings,
+        |finding| run.fails_strict_on(finding),
+        |path| standing.contains(path),
+    );
     phase::mark("run.findings");
     run
 }

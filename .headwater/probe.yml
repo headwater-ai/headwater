@@ -76,11 +76,8 @@ instrument:
 folds:
   - .headwater/capture-cost.jsonl
   - .headwater/corpus.json
-  - .headwater/nav.yml
   - .headwater/overlay.yml
   - .headwater/probe.yml
-  - engine/crates/census/fixtures/corpus.census
-  - engine/crates/graph/fixtures/corpus.graph
   - integrations/jetbrains/test/ClientTest.java
   - integrations/jetbrains/test/fixtures/route-pointers.jsonl
   - integrations/jetbrains/test/fixtures/route-text-only.jsonl
@@ -154,7 +151,11 @@ answer_keys:
 # that CI never runs it: on this tree no rule reports a date after the run,
 # so it fails here by design, and it passes only over a tree a session
 # changed. `-- --ignored` runs it, and its `test result: ok. 1 passed` line
-# is what the parser counts. `refresh-figures` runs the figures check, which
+# is what the parser counts. The test is a target of its own behind the
+# `probe-oracle` feature of the crate, because a workspace that the seal took
+# the file from must still build the other tests, so the command passes
+# `--features probe-oracle` and cargo refuses the target without it (#2637).
+# `refresh-figures` runs the figures check, which
 # needs a built engine in the grading copy, and then requires a figure key on
 # the proof page that the pin's page does not carry, because a number typed
 # as plain text leaves the figures check clean. A hidden script does both,
@@ -207,6 +208,11 @@ answer_keys:
 #                                        names (#1875 exports it and runs
 #                                        the script)
 #
+# The eight hidden tests of rows 2 and 3 are test targets of `headwater-cli`
+# behind its `probe-oracle` feature, as the `check` target above is behind
+# the feature of its crate, and test-passes.sh passes
+# `--features probe-oracle` on its cargo line for every command (#2637).
+#
 # `--check-clean` as the first argument of a tree script adds the condition
 # of check-clean.sh, over the documents the script names where it names
 # them: typed-at.sh, reciprocal-link.sh, successor-typed.sh, moved.sh,
@@ -233,7 +239,7 @@ answer_keys:
 oracles:
   future-date:
     paths: [engine/crates/check/*]
-    command: sh tools/hw-cargo test --profile dev-release -p headwater-check --test probe_oracle_future_date --manifest-path engine/Cargo.toml --locked -- --ignored
+    command: sh tools/hw-cargo test --profile dev-release -p headwater-check --features probe-oracle --test probe_oracle_future_date --manifest-path engine/Cargo.toml --locked -- --ignored
     parser: cargo-test
     holds: [engine/crates/check/tests/probe_oracle_future_date.rs]
   refresh-figures:
@@ -689,11 +695,15 @@ tiers:
   # of the layer caused it. Each component arm is the present tree with one
   # part taken out or put in, and `components` states that delta as data:
   #
-  # - `no-hook` removes `.claude/hooks/intent.sh`. `.claude/settings.json`
-  #   stays, so the harness still runs the hook's wrapper, which prints `hook
-  #   script not found` and exits 1. A `UserPromptSubmit` hook that exits 1 is
-  #   an error that does not block, so the session runs with no hook. Removing
-  #   `settings.json` instead would remove the other hooks too.
+  # - `no-hook` removes `.claude/settings.json`, so the session runs with no
+  #   hook of any kind. **This arm changed its meaning on 2026-12-23 (#1648).**
+  #   Until then it removed `.claude/hooks/intent.sh` alone, and the write, the
+  #   read and the review hooks still ran. Each hook is now an entry that calls
+  #   `headwater hook`, and no file holds one hook that a removal could take
+  #   out. So a rate of this arm that was recorded before that date measured
+  #   the intent hook, a later one measures every hook, and the two are not
+  #   compared. A tree pinned before that date needs the old path to build
+  #   this arm.
   # - `no-skills` removes `.claude/skills`, the skills and their descriptions.
   # - `no-claude-md` removes `CLAUDE.md`, the standing instructions.
   # - `mcp` adds `.mcp.json`, copied from `tools/probe/arms/mcp/`, which
@@ -725,7 +735,7 @@ tiers:
     arms: [present, absent, no-hook, no-skills, no-claude-md, mcp]
     ablation: [CLAUDE.md, .claude, .githooks, .headwater]
     components:
-      no-hook: [.claude/hooks/intent.sh]
+      no-hook: [.claude/settings.json]
       no-skills: [.claude/skills]
       no-claude-md: [CLAUDE.md]
       mcp: [.mcp.json]
@@ -751,11 +761,11 @@ tiers:
   # `patched` probes are admitted, and `--category sufficiency` is the
   # selection meant for this tier.
   #
-  # Two files outside `docs/` copy what a document states, and the ablation
-  # removes them with it. `engine/crates/census/fixtures/corpus.census` lists
-  # every path under `docs/`, and a decision's file name states its ruling.
-  # `site/tutorial/index.html` states the ruling of HW-DR-0052 in one step.
-  # Both are kept in the campaign's absent arm, like `docs/` itself.
+  # One file outside `docs/` copies what a document states, and the ablation
+  # removes it with them. `site/tutorial/index.html` states the ruling of
+  # HW-DR-0052 in one step. It is kept in the campaign's absent arm, like
+  # `docs/` itself. The recorded census was a second one, because it listed
+  # every path under `docs/`, until HW-DR-0154 stopped the record of it.
   #
   # The absent tree is produced by
   # `sh tools/probe/ablate.sh documentation <workspace>`. Its cost over the
@@ -774,7 +784,6 @@ tiers:
       - .githooks
       - .headwater
       - docs
-      - engine/crates/census/fixtures/corpus.census
       - site/tutorial/index.html
 
   # The additive campaign (#1774): one `scenario-<n>` arm for each scenario
@@ -827,22 +836,22 @@ tiers:
 # Plain code is the present tree with the path of every layer and every
 # `tooling` path removed. A path of this repository that delivers Headwater
 # and belongs to neither is in plain code, and every scenario holds it. The
-# census fixture and the tutorial page go with `docs`, because each states
-# what a document says, and the documentation tier removes them for that
-# reason. The built engine goes with `engine`: a session has no network and
-# cannot build it, so a tree with the engine source and no binary has no
-# `headwater` command. `.agents/skills` goes with `skills`, because
+# tutorial page goes with `docs`, because it states what a document says, and
+# the documentation tier removes it for that reason. The built engine goes with
+# `engine`: a session has no network and cannot build it, so a tree with the
+# engine source and no binary has no `headwater` command. `.agents/skills` goes with `skills`, because
 # `headwater init --harness` writes it. `engine/crates/cli/harness/skills`
 # and `/agents` go with `skills` too: they are the engine's source copies of
 # the same text, which `include_str!` embeds in the binary. The campaign
 # builds the binary from its own checkout, so a scenario tree does not need
 # them to have it.
 #
-# The hooks layer is the six scripts `headwater init --harness` ships, their
-# source copies under `engine/crates/cli/harness/hooks` (#1871), and
-# `lib.local.sh`, which `lib.sh` sources. Its one `arms` file is the
+# The hooks layer is the text of the hooks that `headwater hook` runs, under
+# `engine/crates/cli/harness/hooks` (#1648), and `lib.local.sh`, which each
+# hook entry reads. The binary embeds that text, so a session needs the
+# entries and not the files. Its one `arms` file is the
 # `.claude/settings.json` that `headwater init --harness` writes into a fresh
-# repository: six entries over four events, generated by the engine and not
+# repository: seven entries over five events, generated by the engine and not
 # typed. A scenario without the hooks layer has no settings file at all.
 #
 # `tooling` is this repository's own instructions, skills, agents, commands,
@@ -865,7 +874,6 @@ layers:
   docs:
     paths:
       - docs
-      - engine/crates/census/fixtures/corpus.census
       - site/tutorial/index.html
   engine:
     paths:
@@ -883,12 +891,6 @@ layers:
       - engine/crates/cli/harness/agents
   hooks:
     paths:
-      - .claude/hooks/intent.sh
-      - .claude/hooks/read.sh
-      - .claude/hooks/write.sh
-      - .claude/hooks/review.sh
-      - .claude/hooks/lib.sh
-      - .claude/hooks/touch.sh
       - .claude/hooks/lib.local.sh
       - engine/crates/cli/harness/hooks/intent.sh
       - engine/crates/cli/harness/hooks/read.sh
@@ -1309,9 +1311,8 @@ base_invalidators:
 # line.
 #
 # The seal deletes no other file. Every other file that names a probe does so
-# by path or title and states no answer: the derived folds listed above, the
-# census and graph fixtures, and a comment in the hand-written
-# `.headwater/overlay.yml`. The present arm is meant to test `.headwater/`, so
+# by path or title and states no answer: the derived folds listed above, and a
+# comment in the hand-written `.headwater/overlay.yml`. The present arm is meant to test `.headwater/`, so
 # the seal keeps each one as a file. No probe's `examines` target names a
 # probe, so the documents that a probe tests survive the seal.
 #

@@ -2,10 +2,11 @@
 //! What a document can be rejected for.
 //!
 //! Every rejection carries a span, on the same rule the loader states: a
-//! rejection an author cannot locate costs the same as no message. The three
-//! reasons that are not the loader's are all about the block rather than about
-//! its contents, so all three point at the top of the file, which is where the
-//! block either is or should be.
+//! rejection an author cannot locate costs the same as no message. Three of the
+//! reasons that are not the loader's are about the block rather than about its
+//! contents, so they point at the top of the file, which is where the block
+//! either is or should be. The fourth, a comment header line without its
+//! prefix, points at that line.
 
 use headwater_yaml::{ErrorKind, LoadError, Position, Span};
 
@@ -33,6 +34,10 @@ pub enum Reason {
     NoFrontMatter,
     /// It opens with one and never closes it.
     UnterminatedFrontMatter,
+    /// A line inside a comment header does not open with the header's comment
+    /// prefix and one space, and is not the prefix alone (HW-DR-0149). The
+    /// value is the prefix.
+    UncommentedHeaderLine(&'static str),
     /// The block holds a sequence or a scalar. Facets are named, so the block
     /// is a mapping, and this is the one shape rule the loader does not own:
     /// the loader knows the dialect and nothing about the meaning.
@@ -53,6 +58,11 @@ impl std::fmt::Display for ParseError {
             Reason::UnterminatedFrontMatter => {
                 write!(f, "the front-matter block is never closed by `---`")
             }
+            Reason::UncommentedHeaderLine(prefix) => write!(
+                f,
+                "this line is inside the comment header and does not open with `{prefix} `; \
+                 every line up to the closing `{prefix} ---` is a comment line"
+            ),
             Reason::NotAMapping(found) => write!(
                 f,
                 "front matter is {found}, and a facet has a name, so the block is a mapping"

@@ -53,8 +53,12 @@
 #   names "every skill description and body". An agent body is not named, and
 #   it is not read, so a leak string there is the known limit:
 #   `.claude/agents/hw-adjudicate.md` holds HW-DR-0097 on 2026-10-18.
-# - where the tree holds `.claude/hooks/intent.sh`, the text it injects for
-#   each probe checked. The hook runs as the harness runs it: from the tree,
+# - where the tree wires the intent hook, the text it injects for each probe
+#   checked. The hook is the `UserPromptSubmit` command of the tree's
+#   `.claude/settings.json` that calls `headwater hook intent` (#1648), or
+#   `.claude/hooks/intent.sh` in a tree pinned before that verb. A settings
+#   file that does not parse exits 3, because a session of that tree would
+#   have no hook that this check could name. The hook runs as the harness runs it: from the tree,
 #   with `CLAUDE_PROJECT_DIR` set to it, the tree's `headwater` first on
 #   `PATH`, and a `UserPromptSubmit` envelope on its standard input whose
 #   prompt is the probe's `## Task`. The task is read from this checkout's
@@ -93,7 +97,7 @@
 # imported memory file, a file under `.claude/rules` and the texts of the
 # `--config` directory count as the check reads them. A skill body loads on demand when a session invokes the skill, so it is
 # not counted, even with `--scenario`, and neither is a document of the corpus.
-# Where the tree holds `.claude/hooks/intent.sh`, the hook's standard output
+# Where the tree wires the intent hook, the hook's standard output
 # for each probe's task prints on a line of its own and stays out of the total,
 # because a session meets one probe's hook text and not every probe's.
 #
@@ -323,10 +327,29 @@ def task_of(checkout, probe):
     return task or None
 
 
-def hook_text(workspace, task, probe):
-    # The text `.claude/hooks/intent.sh` injects for one prompt, run as the
-    # harness runs a `UserPromptSubmit` hook. `None` is a hook that did not run.
-    hook = os.path.join(workspace, ".claude/hooks/intent.sh")
+def intent_hook(workspace):
+    # The argument vector that runs the tree's intent hook, or `None` where the
+    # tree wires none. The harness hands a command of the settings file to a
+    # shell, so this does too. A tree pinned before `headwater hook` (#1648)
+    # holds the script in place of the entry. A settings file that does not
+    # read raises `ValueError`.
+    settings = os.path.join(workspace, ".claude/settings.json")
+    if os.path.isfile(settings) and read_text(settings).strip():
+        declared = json.loads(read_text(settings))
+        hooks = declared.get("hooks") if isinstance(declared, dict) else None
+        groups = hooks.get("UserPromptSubmit") if isinstance(hooks, dict) else None
+        for group in groups or []:
+            for entry in group.get("hooks") or []:
+                command = entry.get("command") or ""
+                if re.search(r"\bhook intent\b", command):
+                    return ["sh", "-c", command]
+    script = os.path.join(workspace, ".claude/hooks/intent.sh")
+    return ["sh", script] if os.path.isfile(script) else None
+
+
+def hook_text(hook, workspace, task, probe):
+    # The text the intent hook injects for one prompt, run as the harness runs
+    # a `UserPromptSubmit` hook. `None` is a hook that did not run.
     cache = os.environ.get("HW_LEAK_HOOK_CACHE")
     kept = None
     if cache:
@@ -350,7 +373,7 @@ def hook_text(workspace, task, probe):
     }
     try:
         ran = subprocess.run(
-            ["sh", hook],
+            hook,
             input=json.dumps(envelope) + "\n",
             capture_output=True,
             text=True,
@@ -523,7 +546,17 @@ def main(argv):
     # The hook channel: one text per probe, read against that probe alone.
     hooked = {}
     hook_raw = {}
-    if (scenario or measure) and os.path.isfile(os.path.join(workspace, ".claude/hooks/intent.sh")):
+    hook = None
+    if scenario or measure:
+        try:
+            hook = intent_hook(workspace)
+        except (ValueError, AttributeError):
+            print(
+                f"seal: {workspace}/.claude/settings.json does not read as the harness's settings, so the hook's text is not known and the scenario text is not whole.",
+                file=sys.stderr,
+            )
+            return 3
+    if hook is not None:
         tasks = []
         for probe in probes:
             task = task_of(checkout, probe)
@@ -538,7 +571,7 @@ def main(argv):
         # the next one reads, so the hooks run at once, a few at a time, and
         # their texts are read in the order of the probes (#2249).
         with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(8, os.cpu_count() or 1))) as pool:
-            texts = list(pool.map(lambda pair: hook_text(workspace, pair[1], pair[0]), tasks))
+            texts = list(pool.map(lambda pair: hook_text(hook, workspace, pair[1], pair[0]), tasks))
         for (probe, _), text in zip(tasks, texts):
             if text is None:
                 print(f"seal: the hook of {workspace} did not run for {probe}, so the scenario text is not whole.", file=sys.stderr)

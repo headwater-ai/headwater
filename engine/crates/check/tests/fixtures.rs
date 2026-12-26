@@ -13,7 +13,7 @@
 //! nothing routed it. Running the check layer over that same tree is what says
 //! the route exists, on the corpus the claim was made about.
 //!
-//!     HEADWATER_BLESS=1 cargo test -p headwater-check --test fixtures
+//!     HEADWATER_BLESS=1 cargo test -p headwater-check --test main fixtures::
 //!
 //! Read the diff before committing it. A blessed fixture is the change.
 //!
@@ -654,6 +654,97 @@ fn the_voice_rule_reads_a_context_section_like_any_other() {
     assert_eq!(mine[0].line, line, "{mine:#?}");
     assert!(mine[0].message.contains("change_narration"), "{mine:#?}");
     assert!(mine[0].message.contains("`there was no`"), "{mine:#?}");
+}
+
+/// The category of #2632 through the whole run: a passive whose sentence
+/// names the agent is one advisory finding, and the remedy is in the finding.
+/// A passive with no agent, `by` before a method, a quotation and a code span
+/// each report nothing. The page also writes one such passive under a
+/// directive, which `a_directive_hides_an_agent_passive_and_the_instance_keeps_it`
+/// reads.
+#[test]
+fn a_passive_that_names_its_agent_is_one_advisory_finding() {
+    const PATH: &str = "check/spec/25-agent-passive.md";
+    let source = std::fs::read_to_string(fixtures_dir().join(PATH)).expect("the fixture");
+    let line_of = |sentence: &str| {
+        source
+            .lines()
+            .position(|line| line == sentence)
+            .unwrap_or_else(|| panic!("the fixture writes `{sentence}`"))
+            + 1
+    };
+    let reported = line_of("The file is read by the engine.");
+    for silent in [
+        "A target that matches no path is refused.",
+        "The claim is refuted by counterexample.",
+        "The rule is met by changing syntax.",
+        "The note says \"the file is read by the engine\" and stops.",
+        "The note shows `is read by the engine` as code.",
+    ] {
+        line_of(silent);
+    }
+
+    let run = fixture_run();
+    let mine: Vec<&headwater_check::Finding> = run
+        .findings
+        .iter()
+        .filter(|finding| finding.path == PATH && finding.rule == voice::RULE)
+        .collect();
+    assert_eq!(mine.len(), 1, "{mine:#?}");
+    let finding = mine[0];
+    assert_eq!(finding.line, reported, "{finding:#?}");
+    assert_eq!(
+        finding.message,
+        "`declarative` forbids agent_passive, and this sentence writes `is read by`"
+    );
+    assert_eq!(finding.severity, headwater_check::Severity::Warn);
+    assert!(
+        finding.patch.is_none(),
+        "a rewrite has no patch: {finding:#?}"
+    );
+    assert!(
+        finding.remediation.contains("the subject") && finding.remediation.contains("active voice"),
+        "the finding names the rewrite: {finding:#?}"
+    );
+}
+
+/// A `headwater allow=voice.forbidden_construction` directive hides a finding
+/// of the fourth category like any other voice finding, and the instance still
+/// holds it. The page writes two such passives and allows the second.
+#[test]
+fn a_directive_hides_an_agent_passive_and_the_instance_keeps_it() {
+    const PATH: &str = "check/spec/25-agent-passive.md";
+    let run = fixture_run();
+    let instance = run
+        .instances
+        .iter()
+        .find(|instance| instance.rule == voice::RULE && instance.at() == PATH)
+        .expect("the voice instance over the fixture");
+    let Outcome::Failed(held) = &instance.outcome else {
+        panic!("{:?}", instance.outcome);
+    };
+    let written: Vec<&str> = held.iter().map(|f| f.message.as_str()).collect();
+    assert_eq!(
+        written,
+        [
+            "`declarative` forbids agent_passive, and this sentence writes `is read by`",
+            "`declarative` forbids agent_passive, and this sentence writes `is written by`",
+        ]
+    );
+    assert!(
+        !run.findings
+            .iter()
+            .any(|finding| finding.path == PATH && finding.message.contains("`is written by`")),
+        "the allowed passive reached the report"
+    );
+    assert!(
+        run.suppressions
+            .by_shelf()
+            .iter()
+            .any(|(shelf, count)| *shelf == "spec_series" && *count == 3),
+        "the directive counts as one more hidden finding: {:?}",
+        run.suppressions.by_shelf()
+    );
 }
 
 /// A document whose kind binds a voice regime, with no body sentence and no
@@ -1796,8 +1887,9 @@ fn a_suppressed_finding_leaves_the_report_and_stays_in_the_instance() {
         "the expired directive suppressed a finding anyway"
     );
 
-    assert_eq!(run.suppressions.hidden(), 2);
-    assert_eq!(run.suppressions.by_shelf(), vec![("spec_series", 2)]);
+    // The third is the allowed passive of `check/spec/25-agent-passive.md`.
+    assert_eq!(run.suppressions.hidden(), 3);
+    assert_eq!(run.suppressions.by_shelf(), vec![("spec_series", 3)]);
     assert_eq!(run.suppressions.refused.len(), 1);
 }
 
@@ -1816,8 +1908,8 @@ fn a_classified_document_with_no_instance_is_a_finding_and_an_untyped_one_is_not
         .map(|finding| finding.path.as_str())
         .collect();
     assert_eq!(paths, ["check/spec/03-no-instance.md"]);
-    assert_eq!(run.coverage.seen(), 31);
-    assert_eq!(run.coverage.classified(), 29);
+    assert_eq!(run.coverage.seen(), 32);
+    assert_eq!(run.coverage.classified(), 30);
 
     // A file this engine wrote is the third state, and it is accounted for
     // without being judged. `check/spec/12-generated.md` sits on a heterogeneous
@@ -1901,10 +1993,17 @@ fn the_scope_of_every_rule_comes_from_the_trait_that_binds_it() {
             // `facet.value.not_of_type`: one document's value against the
             // type its kind declares (#1492, HW-OBL-0171).
             Grain::Document,
+            // `freshness.window.exceeded` and `facet.date.future`: one
+            // document's dates against the date of the run (#2382).
+            Grain::Document,
+            Grain::Document,
             Grain::Document,
             Grain::Document,
             // `shelf.bound_facet.disagrees`: one document's value against the
             // one folder its path binds (#2101).
+            Grain::Document,
+            // `shelf.layout.not_met`: one file name against the layout of
+            // its shelf (#2372).
             Grain::Document,
             // `relation.key.outside_block`: a top-level key is a fact about
             // the one file that wrote it.
@@ -1931,6 +2030,10 @@ fn the_scope_of_every_rule_comes_from_the_trait_that_binds_it() {
             Grain::Edge,
             // A pair whose declared `invalid_when` holds at both ends (#1491).
             Grain::Edge,
+            // An evidenced claim with no evidence edge at its claimant end.
+            // The defect is an edge nobody declared, so the unit is the
+            // document that owes it, with its neighbours (#2376).
+            Grain::Neighbourhood { depth: 1 },
             Grain::Neighbourhood { depth: 1 },
             // Two relations telling one generated document two states. A
             // neighbourhood centers on a typed document and a generated one is
@@ -1953,6 +2056,13 @@ fn the_scope_of_every_rule_comes_from_the_trait_that_binds_it() {
             // A file that no shelf claims, where a control names the rule. It
             // has no kind either, so the corpus is the grain (#2341,
             // HW-DR-0148).
+            Grain::Corpus,
+            // A shelf file with no front matter, where a control names the
+            // rule. It carries no document, so the corpus is the grain
+            // (#1737).
+            Grain::Corpus,
+            // An entry the census could not read. It has no document, so the
+            // corpus is the grain (#1737).
             Grain::Corpus,
             // A marked file at a path no projection declaration can write. A
             // generated file has no kind template either, so the corpus is
@@ -2014,6 +2124,8 @@ fn the_scope_of_every_rule_comes_from_the_trait_that_binds_it() {
             // The shape of the same block: its members and the kind of each
             // value (HW-OBL-0030).
             Grain::Document,
+            // The members of the same block that a document owes (#2376).
+            Grain::Document,
             // The state beside the warrant: one document's state facet and its
             // provenance block, read together (#1832).
             Grain::Document,
@@ -2066,6 +2178,9 @@ fn the_scope_of_every_rule_comes_from_the_trait_that_binds_it() {
             Grain::Taxonomy,
             // `relation.scope.unmatched`, on the same terms: the governed
             // scope read against the tree beside the taxonomy (#2099).
+            Grain::Taxonomy,
+            // `relation.scope.unreached`, on the same terms: the governed
+            // scope reach against the edges, with no change (#2460).
             Grain::Taxonomy,
             // `relation.citation.undeclared`, on the same terms: the
             // citations the graph build read in a citation scope, against
@@ -2136,8 +2251,8 @@ fn the_scope_of_every_rule_comes_from_the_trait_that_binds_it() {
     // The identifier rule is the same, and it is worth stating: an identifier
     // is front matter, so a rule that read the body to find one would be
     // reading a mention of an identifier rather than the document's own.
-    assert!(!run.served[4].scope.needs_body());
-    assert_eq!(run.served[4].rule, headwater_check::identifier::RULE);
+    assert!(!run.served[6].scope.needs_body());
+    assert_eq!(run.served[6].rule, headwater_check::identifier::RULE);
 
     // The thirteen edge-grained Graph-origin rules are consecutive, and the
     // target rule is the first of them. Whether a target resolved is prior to
@@ -2149,9 +2264,6 @@ fn the_scope_of_every_rule_comes_from_the_trait_that_binds_it() {
     // fourth, beside the drift rule whose population it shares (#2020).
     assert_eq!(
         [
-            run.served[8].rule,
-            run.served[9].rule,
-            run.served[10].rule,
             run.served[11].rule,
             run.served[12].rule,
             run.served[13].rule,
@@ -2161,7 +2273,10 @@ fn the_scope_of_every_rule_comes_from_the_trait_that_binds_it() {
             run.served[17].rule,
             run.served[18].rule,
             run.served[19].rule,
-            run.served[20].rule
+            run.served[20].rule,
+            run.served[21].rule,
+            run.served[22].rule,
+            run.served[23].rule
         ],
         [
             target::RULE,
@@ -2203,7 +2318,8 @@ fn the_scope_of_every_rule_comes_from_the_trait_that_binds_it() {
     );
 
     // The one flag that reaches a directory rather than a document, and the
-    // two rules that declare it. It is on the scope line of the cache key as
+    // three rules that declare it. The third reads the store to prove a
+    // folder move (#2383). It is on the scope line of the cache key as
     // well, which is what keeps a claim written between two runs from serving
     // a stale verdict.
     let storing: Vec<&str> = run
@@ -2216,7 +2332,8 @@ fn the_scope_of_every_rule_comes_from_the_trait_that_binds_it() {
         storing,
         [
             headwater_check::claim::MISSING,
-            headwater_check::claim::STALE
+            headwater_check::claim::STALE,
+            headwater_check::link_path::RULE
         ]
     );
     assert_eq!(
@@ -2232,21 +2349,22 @@ fn the_scope_of_every_rule_comes_from_the_trait_that_binds_it() {
         )
     );
     assert_eq!(
-        run.served[23].scope.render(),
+        run.served[27].scope.render(),
         "document scope, one document and its front matter, and what phase A could not make of it"
     );
     // The same declaration at the other grain, and the sentence says what the
     // difference is: one document's news against the identity of every
     // document. A reader counting the barriers finds the word here.
-    assert_eq!(run.served[25].rule, duplicate::RULE);
+    assert_eq!(run.served[29].rule, duplicate::RULE);
     assert_eq!(
-        run.served[25].scope.render(),
+        run.served[29].scope.render(),
         "corpus scope, every row of the census, and what phase A could not make of each \
          document's identity, and it is a barrier"
     );
 
-    // Exactly one rule reads the clock, and the report names it. A reader who
+    // Three rules read the clock, and the report names each one. A reader who
     // asks why a warm run re-evaluated one rule and not another reads it here.
+    // HW-DR-0161 is the contract of a rule that joins this list.
     // The suspect rule read it until #1259, to decide whether a document was
     // verified today. The change decides that now, and the rule reads the
     // version of the declaring document before the change instead.
@@ -2256,7 +2374,14 @@ fn the_scope_of_every_rule_comes_from_the_trait_that_binds_it() {
         .filter(|served| served.scope.needs_clock())
         .map(|served| served.rule)
         .collect();
-    assert_eq!(clocked, [participation::RULE]);
+    assert_eq!(
+        clocked,
+        [
+            headwater_check::freshness::WINDOW,
+            headwater_check::freshness::FUTURE,
+            participation::RULE
+        ]
+    );
     let restated: Vec<&str> = run
         .served
         .iter()
@@ -2270,9 +2395,9 @@ fn the_scope_of_every_rule_comes_from_the_trait_that_binds_it() {
             headwater_check::body_changed::RULE
         ]
     );
-    assert_eq!(run.served[21].rule, participation::RULE);
+    assert_eq!(run.served[25].rule, participation::RULE);
     assert_eq!(
-        run.served[21].scope.render(),
+        run.served[25].scope.render(),
         "neighbourhood scope, one document and the documents one relation away from it, \
          and the injected clock"
     );
@@ -2318,7 +2443,7 @@ fn a_document_check_receives_the_body_only_when_it_declares_it() {
         &mut Cache::disabled(),
     );
 
-    assert_eq!(declared.len(), 29, "one instance per typed document");
+    assert_eq!(declared.len(), 30, "one instance per typed document");
     assert_eq!(declared.len(), did_not.len());
     assert!(declared
         .iter()

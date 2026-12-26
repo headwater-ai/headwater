@@ -1,7 +1,7 @@
 # The recorded terminal demonstration that README.md embeds.
 #
 # It runs the commands of docs/tutorials/your-first-governed-corpus.md, steps
-# 1 to 7, against a scratch directory. HW-DR-0078 rules that this recording is
+# 1 to 5, against a scratch directory. HW-DR-0078 rules that this recording is
 # frozen: nothing re-runs it or compares it with a later run, and the README
 # holds it with a visible `Recorded on YYYY-MM-DD` marker beside the embed,
 # which tools/repo/readme-fixtures.sh group 9 checks.
@@ -46,18 +46,18 @@ Sleep 300ms
 Enter
 Sleep 3s
 
-Type "headwater taxonomy vendor https://github.com/headwater-ai/headwater/releases/download/taxonomy/headwater-standard/v5.10.1/headwater-standard-5.10.1.zip --expect sha256:131b2d0571deffac3e7b92fbfe8aa8759a049d868c5cd487696282405d821e56"
+Type "headwater taxonomy vendor https://github.com/headwater-ai/headwater/releases/download/taxonomy/headwater-standard/v5.12.2/headwater-standard-5.12.2.zip --expect sha256:f4b48957648fbe75693e01421dd2be353513c94e90fc88d185c6ca191248fd97"
 Sleep 300ms
 Enter
 Sleep 4s
 
 Type "clear"
 Enter
-Type "# Steps 5 and 6: pin the version, and give the identifiers a namespace"
+Type "# Step 4: pin the version, and give the identifiers a namespace"
 Enter
-Type "sed -i 's/  version: 0.0.0/  version: 5.10.1/' .headwater/taxonomy.yml"
+Type "sed -i 's/  version: 0.0.0/  version: 5.12.2/' .headwater/taxonomy.yml"
 Enter
-Type "sed -i 's/^add: {}$/add:\n  identifier_schemes.decision_id.namespace: ACME/' .headwater/overlay.yml"
+Type "sed -i 's/^corpus:$/corpus:\n  namespace: ACME/' .headwater/taxonomy.yml"
 Enter
 Sleep 1s
 

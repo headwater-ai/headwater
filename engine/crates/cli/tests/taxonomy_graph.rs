@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! `taxonomy graph`, the resolved taxonomy drawn as a Mermaid flowchart.
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! A picture of the taxonomy that somebody drew once, from a list of kinds and
 //! lanes written into a script, is right on the day it is drawn and wrong the

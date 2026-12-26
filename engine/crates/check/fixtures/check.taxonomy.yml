@@ -65,7 +65,7 @@ facets:
 
 regimes:
   voice:
-    declarative: {forbid: [future_intent, change_narration, phased_rollout]}
+    declarative: {forbid: [future_intent, change_narration, phased_rollout, agent_passive]}
     guarded: {forbid: [hedging]}
   language:
     ste_house:

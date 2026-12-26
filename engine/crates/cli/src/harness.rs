@@ -6,6 +6,8 @@
 //! checkout of the repository that maintains this engine reached no adopter.
 //! Each file is read here with `include_str!`, the way the meta-schema is, so
 //! one release of the binary and one version of the set are the same thing.
+//! One line of the declaration is the one other input: where it names a policy
+//! file, [`Member::rendered`] writes that path into one member (#2612).
 //!
 //! **No file of the set names the corpus that maintains this engine.** A skill
 //! that cites one of its decisions, a path under its `docs/`, or a kind that
@@ -17,13 +19,16 @@
 //! digest of every byte before it, so a later release can tell a file it may
 //! replace from a file somebody edited. [`classify`] is that decision, and
 //! `docs/interfaces/headwater-init.md` states it under "The harness step".
-//! A Markdown file carries the line as an HTML comment and a hook script as a
-//! `#` comment, so [`Form::record`] names the form.
 //!
 //! **A JSON file carries no record, so the step merges into it.** The hook
 //! entries in `.claude/settings.json` and the server in `.mcp.json` sit beside
-//! entries the adopter wrote. [`merge`] adds each entry the file lacks and
-//! never removes, reorders or changes one.
+//! entries the adopter wrote. A repository that selects the Copilot CLI alone
+//! holds the hook entries in `.github/hooks/headwater.json` instead (#2692). [`merge`] adds each entry the file lacks, and it
+//! changes one entry only: one whose command is, byte for byte, the command an
+//! earlier release wrote. [`crate::harness_retired`] decides what becomes of
+//! the scripts those commands called.
+
+use crate::harness_selection::Tool;
 
 /// What a member is, which decides where a harness looks for it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,20 +37,6 @@ pub enum Form {
     Skill,
     /// An agent definition, one file named for the agent.
     Agent,
-    /// A hook script, one `sh` file under `.claude/hooks/`, which the hook
-    /// entries of [`merge`] call.
-    Hook,
-}
-
-impl Form {
-    /// The opening and the close of the line that records the install, around
-    /// the digest. A hook script is `sh`, which reads no HTML comment.
-    pub fn record(self) -> (&'static str, &'static str) {
-        match self {
-            Form::Skill | Form::Agent => (RECORD_OPEN, RECORD_CLOSE),
-            Form::Hook => ("# installed by headwater init --harness, digest ", ""),
-        }
-    }
 }
 
 /// One file of the set, as the binary carries it.
@@ -59,8 +50,8 @@ pub struct Member {
     pub text: &'static str,
 }
 
-/// The shipped skills and agent. The hooks are [`HOOKS`]: the owner ruled in
-/// #1868 that `init` ships them as `sh` scripts, and #1871 carries it.
+/// The shipped skills and agent. The hooks are no files of the set:
+/// `headwater hook` answers them, and [`HOOK_ENTRIES`] call it.
 pub const SET: [Member; 5] = [
     Member {
         name: "headwater-orient",
@@ -89,55 +80,40 @@ pub const SET: [Member; 5] = [
     },
 ];
 
-/// The shipped hook scripts. Each one finds the binary on the `PATH` and calls
-/// verbs only, and `lib.sh` is what the other five read.
-pub const HOOKS: [Member; 6] = [
-    Member {
-        name: "intent",
-        form: Form::Hook,
-        text: include_str!("../harness/hooks/intent.sh"),
-    },
-    Member {
-        name: "read",
-        form: Form::Hook,
-        text: include_str!("../harness/hooks/read.sh"),
-    },
-    Member {
-        name: "write",
-        form: Form::Hook,
-        text: include_str!("../harness/hooks/write.sh"),
-    },
-    Member {
-        name: "review",
-        form: Form::Hook,
-        text: include_str!("../harness/hooks/review.sh"),
-    },
-    Member {
-        name: "lib",
-        form: Form::Hook,
-        text: include_str!("../harness/hooks/lib.sh"),
-    },
-    Member {
-        name: "touch",
-        form: Form::Hook,
-        text: include_str!("../harness/hooks/touch.sh"),
-    },
-];
-
 impl Member {
-    /// Every path, relative to the repository root, that a harness of [harness support](../../../../docs/spec/harness-support.md)
-    /// reads this member from.
+    /// Every path, relative to the repository root, that `tool` reads this
+    /// member from, and with no tool every path that a harness of [harness support](../../../../docs/spec/harness-support.md)
+    /// reads it from.
     ///
-    /// Claude Code reads `.claude/`, and Copilot reads it too. Codex reads
-    /// `.agents/skills/` and states no agent file, so an agent gets one path.
-    pub fn paths(&self) -> Vec<String> {
-        match self.form {
-            Form::Skill => vec![
-                format!(".claude/skills/{}/SKILL.md", self.name),
-                format!(".agents/skills/{}/SKILL.md", self.name),
-            ],
-            Form::Agent => vec![format!(".claude/agents/{}.md", self.name)],
-            Form::Hook => vec![format!(".claude/hooks/{}.sh", self.name)],
+    /// Claude Code reads `.claude/`. Codex reads `.agents/skills/` and neither
+    /// the agent file nor the hooks. The Copilot CLI reads all of these, and
+    /// it searches `.agents/skills/` before `.claude/skills/`. So its one copy
+    /// of a skill is the first it finds, and no older copy can win over it.
+    ///
+    /// The agent of a repository that selects the Copilot CLI alone goes to
+    /// `.github/agents/<name>.agent.md`, the path that this tool documents as
+    /// its own, and such a repository gets no file under `.claude/` (#2692).
+    /// With no tool, the agent has the one path of Claude Code and never that
+    /// one: a repository that selects nothing gets no file under `.github/`.
+    pub fn paths(&self, tool: Option<Tool>) -> Vec<String> {
+        match (self.form, tool) {
+            (Form::Skill, None) => [Tool::ClaudeCode, Tool::Codex]
+                .into_iter()
+                .flat_map(|tool| self.paths(Some(tool)))
+                .collect(),
+            (Form::Skill, Some(Tool::ClaudeCode)) => {
+                vec![format!(".claude/skills/{}/SKILL.md", self.name)]
+            }
+            (Form::Skill, Some(Tool::CopilotCli | Tool::Codex)) => {
+                vec![format!(".agents/skills/{}/SKILL.md", self.name)]
+            }
+            (Form::Agent, Some(Tool::Codex)) => Vec::new(),
+            (Form::Agent, Some(Tool::CopilotCli)) => {
+                vec![format!(".github/agents/{}.agent.md", self.name)]
+            }
+            (Form::Agent, None | Some(Tool::ClaudeCode)) => {
+                vec![format!(".claude/agents/{}.md", self.name)]
+            }
         }
     }
 }
@@ -147,17 +123,10 @@ const RECORD_OPEN: &str = "<!-- installed by headwater init --harness, digest ";
 /// The close of that line.
 const RECORD_CLOSE: &str = " -->";
 
-/// The bytes the step writes for a Markdown member: its text, and the record
-/// line.
+/// The bytes the step writes for a member: its text, and the record line.
 pub fn installed(text: &str) -> String {
-    installed_as(text, Form::Skill)
-}
-
-/// The bytes the step writes for a member of any form.
-pub fn installed_as(text: &str, form: Form) -> String {
-    let (open, close) = form.record();
     format!(
-        "{text}{open}{}{close}\n",
+        "{text}{RECORD_OPEN}{}{RECORD_CLOSE}\n",
         headwater_hash::digest(text.as_bytes())
     )
 }
@@ -167,26 +136,142 @@ pub fn installed_as(text: &str, form: Form) -> String {
 pub struct File {
     /// Relative to the repository root.
     pub path: String,
-    /// What [`installed_as`] makes of the member.
+    /// What [`installed`] makes of the member.
     pub bytes: String,
-    /// The form of the member, which decides the form of the record line.
-    pub form: Form,
 }
 
-/// Every file of the set, in the order of [`SET`] and then [`HOOKS`].
+/// The member whose text names the policy file of the adopter.
+pub const POLICY_MEMBER: &str = "headwater-orient";
+
+/// The two places of [`POLICY_MEMBER`] that say what a departure from a
+/// governing document owes. Each is the end of a paragraph, and the block of
+/// [`policy_block`] goes after it as a paragraph of its own.
+///
+/// The step finds each place by these words, so a test of this module fails
+/// when the shipped text does not hold each of them once. An edit of the
+/// skill cannot then drop the reference in silence.
+pub const POLICY_ANCHORS: [&str; 2] = [
+    "In your final answer, say that the change departs from that document.\n",
+    "A comment in a file that cites a document is not the document.\n",
+];
+
+/// The words that open the block of [`policy_block`], up to the path.
+const POLICY_OPEN: &str = "This repository states its policy for such a change in `";
+
+/// The paragraph that names the policy file at `path`, with the empty line
+/// that goes before it.
+///
+/// It gives the path and nothing of the file. The engine never opens the
+/// file, so no edit of its content moves a byte of the set (#2612).
+pub fn policy_block(path: &str) -> String {
+    format!(
+        "\n{POLICY_OPEN}{path}`. Read that file before you decide what a departure from a \
+         governing document owes.\n"
+    )
+}
+
+/// `text` with the block of [`policy_block`] after each of
+/// [`POLICY_ANCHORS`]. Every other byte stays.
+pub fn with_policy(text: &str, path: &str) -> String {
+    let block = policy_block(path);
+    POLICY_ANCHORS
+        .iter()
+        .fold(text.to_string(), |text, anchor| {
+            text.replacen(anchor, &format!("{anchor}{block}"), 1)
+        })
+}
+
+/// Whether a copy on disk names a policy file, whatever its path.
+pub fn names_a_policy(existing: &[u8]) -> bool {
+    String::from_utf8_lossy(existing).contains(POLICY_OPEN)
+}
+
+/// What the step says of a copy at `path` that [`classify`] reads as
+/// [`Found::Earlier`]: the words of `--check` after the path, and the line
+/// of a run that wrote over it.
+///
+/// A copy that this release wrote for another value of `harness_policy`, or
+/// for none, is no earlier release, so the words say what the copy lacks or
+/// holds. `existing` is the bytes of the copy, and `policy` is the path that
+/// the declaration names now.
+pub fn earlier(
+    path: &str,
+    existing: Option<&[u8]>,
+    policy: Option<&str>,
+) -> (&'static str, String) {
+    let names = existing.is_some_and(names_a_policy);
+    let takes = path.contains(&format!("/{POLICY_MEMBER}/"));
+    match (policy, names) {
+        (Some(_), false) if takes => (
+            "lacks the reference to the policy file that `harness_policy` names",
+            format!("wrote {path} with the reference to the policy file"),
+        ),
+        (None, true) => (
+            "holds a reference to a policy file, and the declaration names none",
+            format!("wrote {path} without the reference to a policy file"),
+        ),
+        (Some(_), true) => (
+            "holds an earlier release, or the reference to another policy file",
+            format!(
+                "wrote {path} over the copy an earlier release wrote, or one that names another \
+                 policy file"
+            ),
+        ),
+        _ => (
+            "holds an earlier release",
+            format!("wrote {path} over the copy an earlier release wrote"),
+        ),
+    }
+}
+
+impl Member {
+    /// The text the step writes for this member, before the record line.
+    /// `policy` is the path that the declaration names, and it reaches the
+    /// text of [`POLICY_MEMBER`] alone.
+    pub fn rendered(&self, policy: Option<&str>) -> std::borrow::Cow<'static, str> {
+        match policy {
+            Some(path) if self.name == POLICY_MEMBER => with_policy(self.text, path).into(),
+            _ => self.text.into(),
+        }
+    }
+}
+
+/// Every file of the set, in the order of [`SET`], for a repository that
+/// names no tool and no policy file.
 pub fn files() -> Vec<File> {
+    files_for(None, None)
+}
+
+/// The files of the set that `tool` reads, and every one with no tool.
+/// `policy` is the path of the policy file that the declaration names.
+pub fn files_for(tool: Option<Tool>, policy: Option<&str>) -> Vec<File> {
     SET.iter()
-        .chain(HOOKS.iter())
         .flat_map(|member| {
-            let bytes = installed_as(member.text, member.form);
-            let form = member.form;
-            member.paths().into_iter().map(move |path| File {
+            let bytes = installed(&member.rendered(policy));
+            member.paths(tool).into_iter().map(move |path| File {
                 path,
                 bytes: bytes.clone(),
-                form,
             })
         })
         .collect()
+}
+
+/// Every file that some selection writes, each path one time: the files of no
+/// selection, and then the files that one tool alone holds.
+///
+/// A selection leaves out each of these that it does not hold. The files of
+/// no selection are not all of them, because the agent of the Copilot CLI has
+/// a path that no other selection writes.
+pub fn files_of_any(policy: Option<&str>) -> Vec<File> {
+    let mut every = files_for(None, policy);
+    for tool in [Tool::ClaudeCode, Tool::CopilotCli, Tool::Codex] {
+        for file in files_for(Some(tool), policy) {
+            if !every.iter().any(|other| other.path == file.path) {
+                every.push(file);
+            }
+        }
+    }
+    every
 }
 
 /// What the step found at one path.
@@ -245,12 +330,6 @@ pub fn blocked(root: &std::path::Path, path: &str) -> Option<String> {
 /// `\r\n` of the bytes found as `\n` before it compares them. A `\r` that
 /// ends no line is a changed byte and stays one.
 pub fn classify(existing: Option<&[u8]>, current: &str) -> Found {
-    classify_as(existing, current, Form::Skill)
-}
-
-/// [`classify`], for a member whose record line has the form of `form`.
-pub fn classify_as(existing: Option<&[u8]>, current: &str, form: Form) -> Found {
-    let (record_open, record_close) = form.record();
     let Some(existing) = existing else {
         return Found::Absent;
     };
@@ -259,38 +338,48 @@ pub fn classify_as(existing: Option<&[u8]>, current: &str, form: Form) -> Found 
     if existing == current.as_bytes() {
         return Found::Current;
     }
-    let Ok(text) = std::str::from_utf8(existing) else {
-        return Found::Foreign;
-    };
-    let Some(body) = text.strip_suffix('\n') else {
-        return Found::Foreign;
-    };
-    let start = body.rfind('\n').map_or(0, |at| at + 1);
-    let (above, last) = body.split_at(start);
-    let recorded = last
-        .strip_prefix(record_open)
-        .and_then(|rest| rest.strip_suffix(record_close));
-    match recorded {
-        Some(digest) if digest == headwater_hash::digest(above.as_bytes()) => Found::Earlier,
+    match recorded(existing, RECORD_OPEN, RECORD_CLOSE) {
+        Some(true) => Found::Earlier,
         _ => Found::Foreign,
     }
 }
 
-/// One hook entry that the step adds to `.claude/settings.json`.
+/// Whether nobody edited a file that [`installed`] made, and `None` where the
+/// file is not one. It reads each `\r\n` as `\n`.
+pub fn installed_as(existing: &[u8]) -> Option<bool> {
+    recorded(&headwater_hash::lf(existing), RECORD_OPEN, RECORD_CLOSE)
+}
+
+/// Whether the last line of `bytes`, which hold `\n` line endings, is a record
+/// between `open` and `close` that agrees with every byte before it. `None`
+/// where the last line is no record.
+pub fn recorded(bytes: &[u8], open: &str, close: &str) -> Option<bool> {
+    let text = std::str::from_utf8(bytes).ok()?;
+    let body = text.strip_suffix('\n')?;
+    let start = body.rfind('\n').map_or(0, |at| at + 1);
+    let (above, last) = body.split_at(start);
+    let digest = last.strip_prefix(open)?.strip_suffix(close)?;
+    Some(digest == headwater_hash::digest(above.as_bytes()))
+}
+
+/// One hook entry that the step adds to `.claude/settings.json`, or to
+/// `.github/hooks/headwater.json` for a repository that selects the Copilot
+/// CLI alone.
 #[derive(Debug, Clone, Copy)]
 pub struct HookEntry {
     /// The event of Claude Code the entry answers.
     pub event: &'static str,
     /// The tool names the entry matches, where the event takes a matcher.
     pub matcher: Option<&'static str>,
-    /// The member of [`HOOKS`] that the entry calls.
+    /// The moment of `headwater hook` that the entry calls.
     pub hook: &'static str,
     /// The seconds Claude Code waits for the hook.
     pub timeout: u32,
 }
 
 /// The hook entries, in the order a fresh `.claude/settings.json` holds them.
-pub const HOOK_ENTRIES: [HookEntry; 6] = [
+/// A fresh `.github/hooks/headwater.json` holds the same entries in that order.
+pub const HOOK_ENTRIES: [HookEntry; 7] = [
     HookEntry {
         event: "UserPromptSubmit",
         matcher: None,
@@ -327,13 +416,513 @@ pub const HOOK_ENTRIES: [HookEntry; 6] = [
         hook: "review",
         timeout: 120,
     },
+    HookEntry {
+        event: "SessionStart",
+        matcher: None,
+        hook: SESSION,
+        timeout: 15,
+    },
 ];
 
+/// The `hook` of the one entry that calls no moment of `headwater hook`. It
+/// runs on `SessionStart`, and it says in one line that no engine was found.
+/// An engine with no such moment could answer 2 to a call, which blocks, so
+/// the entry finds the engine and never calls it.
+pub const SESSION: &str = "session";
+
+/// Where an entry runs, which decides the directory that can hold
+/// `lib.local.sh` and what comes before the call.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Place<'a> {
+    /// An entry that a repository commits in `.claude/settings.json`.
+    Repository,
+    /// An entry that a repository commits in `.github/hooks/headwater.json`,
+    /// which is a repository that selects the Copilot CLI alone. It names no
+    /// folder of another tool (#2692).
+    Copilot,
+    /// An entry of the agent plugin that the engine of this version writes.
+    Plugin(&'a str),
+}
+
+impl Place<'_> {
+    /// The directory that can hold `lib.local.sh`, as `sh` spells it in double
+    /// quotes. The plugin never names the project, whose files can come from
+    /// anybody.
+    fn hooks(self) -> &'static str {
+        match self {
+            Place::Repository => "${CLAUDE_PROJECT_DIR:-.}/.claude/hooks",
+            Place::Copilot => "${CLAUDE_PROJECT_DIR:-.}/.github/hooks",
+            Place::Plugin(_) => "$CLAUDE_PLUGIN_ROOT/hooks",
+        }
+    }
+
+    /// What the entry puts before the call of the verb, which is how the verb
+    /// learns the folder that the entry read. The settings form puts nothing,
+    /// so its text is the text of each release since 0.17.0, and the verb then
+    /// reads `.claude/hooks`. The value is the name of a tool and never a
+    /// path: it selects one of two folders that the engine names.
+    fn with(self) -> String {
+        match self {
+            Place::Copilot => format!("{FOR}={COPILOT} "),
+            Place::Repository | Place::Plugin(_) => String::new(),
+        }
+    }
+
+    /// How an entry of this place calls the verb for `moment`.
+    fn call(self, moment: &str) -> String {
+        CALL.replace("WITH", &self.with()).replace("MOMENT", moment)
+    }
+}
+
+/// The variable that the entry of a hook file of the Copilot CLI sets on its
+/// call of the verb, and the one value that the verb reads there.
+pub const FOR: &str = "HEADWATER_HOOK_FOR";
+pub const COPILOT: &str = "copilot-cli";
+
+/// The folder under the project that holds `lib.local.sh` for the verb, from
+/// the value of [`FOR`]. Each other value, and none, is the folder of the
+/// settings form.
+pub fn local_folder(tool: Option<&str>) -> &'static str {
+    match tool {
+        Some(COPILOT) => ".github/hooks",
+        _ => ".claude/hooks",
+    }
+}
+
+/// What an entry of the plugin does first, with `VERSION` for its engine. It
+/// calls nothing but builtins of `sh`, and it ends the entry where the project
+/// has no declaration. It does not read the current directory, because the
+/// Copilot CLI starts a hook of a plugin in the folder of the plugin.
+const IN_A_PROJECT: &str = concat!(
+    r#"hw_p="${HEADWATER_HOOK_ROOT:-${CLAUDE_PROJECT_DIR:-}}"; "#,
+    r#"[ -n "$hw_p" ] && [ -n "${CLAUDE_PLUGIN_ROOT:-}" ] && "#,
+    r#"[ -f "$hw_p/.headwater/taxonomy.yml" ] || exit 0; "#,
+    "HEADWATER_PLUGIN='VERSION'; export HEADWATER_PLUGIN; ",
+);
+
+/// What an entry of the plugin that calls a moment does next. It ends the
+/// entry where the settings file of the project calls the same moment, by the
+/// verb or by the script of an earlier release. The step writes one entry on
+/// one line, and `sh` reads a line with no other program.
+const NOT_COMMITTED: &str = concat!(
+    r#"hw_c="${CLAUDE_PROJECT_DIR:-}/.claude/settings.json"; "#,
+    r#"if [ -f "$hw_c" ] && [ -r "$hw_c" ]; then while IFS= read -r hw_x || [ -n "$hw_x" ]; do "#,
+    r#"case $hw_x in *'"command"'*headwater*' hook MOMENT '*|"#,
+    r#"*'"command"'*'/.claude/hooks/MOMENT.sh'*) exit 0;; esac; done < "$hw_c"; fi; "#,
+);
+
+/// What an entry of the plugin does after [`NOT_COMMITTED`], or after
+/// [`SESSION_COMMITTED`], with `ENTRY` for the pattern of a line that holds the
+/// entry. Under the Copilot CLI it ends the entry where the hook file of the
+/// project holds that line. No other tool reads that file, so with no
+/// `COPILOT_CLI` the plugin is the one that runs (#2692).
+const COPILOT_COMMITTED: &str = concat!(
+    r#"if [ -n "${COPILOT_CLI:-}" ]; then hw_c="${CLAUDE_PROJECT_DIR:-}/.github/hooks/headwater.json"; "#,
+    r#"if [ -f "$hw_c" ] && [ -r "$hw_c" ]; then while IFS= read -r hw_x || [ -n "$hw_x" ]; do "#,
+    r#"case $hw_x in ENTRY) exit 0;; esac; done < "$hw_c"; fi; fi; "#,
+);
+
+/// The pattern of a line that holds an entry which calls a moment, with
+/// `MOMENT` for the moment.
+const AN_ENTRY: &str = r#"*'"command"'*headwater*' hook MOMENT '*"#;
+
+/// The pattern of a line that holds the entry on `SessionStart`.
+const A_SESSION_ENTRY: &str = r#"*'"command"'*'UNDONE'*"#;
+
+/// What the entry of the plugin on `SessionStart` does before it says that no
+/// engine was found. It ends the entry where the settings file of the project
+/// holds the entry of a repository for that event, which says the same.
+const SESSION_COMMITTED: &str = concat!(
+    r#"hw_c="${CLAUDE_PROJECT_DIR:-}/.claude/settings.json"; "#,
+    r#"if [ -f "$hw_c" ] && [ -r "$hw_c" ]; then while IFS= read -r hw_x || [ -n "$hw_x" ]; do "#,
+    r#"case $hw_x in *'"command"'*'UNDONE'*) exit 0;; esac; done < "$hw_c"; fi; "#,
+);
+
+/// How an entry finds the engine, as `hw_e`, with `HOOKS` for
+/// [`Place::hooks`] and `<not loaded>` for [`HookEntry::not_loaded`].
+///
+/// `lib.local.sh` can define `hw_engine`, and it reads `hw_hooks` and
+/// `hw_root` while it loads. It loads in the shell of the entry, so the entry
+/// takes `set -e` back after it, which would end the entry with a status that
+/// is no answer. Standard error is held back until the status is
+/// known, because an engine with no such verb refuses it on that stream.
+///
+/// A file that ends the shell while it loads would end the entry with its own
+/// status, and a harness reads that as a refusal or a block (#2605). So a trap
+/// on `EXIT` says that the file did not load, and it exits 0. The trap stays
+/// set, because to clear it would also clear one that the file set, and
+/// `hw_ok` makes it do nothing after the load. A subshell cannot test the load
+/// first: `bash` ignores `set -e` in a condition, so it would call a file
+/// loaded that then ends the entry. A file that ends the shell with 0 is an
+/// off switch and stays silent.
+///
+/// When a file fails under `set -e` with a syntax error, `bash` runs the trap
+/// with standard output still on `/dev/null`. So the load keeps the first
+/// standard output on descriptor 6, and the trap prints there when that
+/// descriptor is open. Each other shell closed it before the trap. `harness/hooks/lib.sh` holds the same guard.
+const FIND: &str = concat!(
+    r#"hw_hooks="HOOKS"; "#,
+    r#"hw_root="${HEADWATER_HOOK_ROOT:-${CLAUDE_PROJECT_DIR:-.}}"; "#,
+    r#"if [ -r "$hw_hooks/lib.local.sh" ]; then hw_ok=; exec 6>&-; "#,
+    r#"hw_not_loaded() { set +eu; if [ -z "$hw_ok" ] && [ "$hw_s" != 0 ]; then "#,
+    r#"( : >&6 ) && exec >&6; <not loaded>exit 0; fi; }; "#,
+    r#"trap '{ hw_s=$?; hw_not_loaded; } 2>/dev/null' EXIT; "#,
+    r#". "$hw_hooks/lib.local.sh" 6>&1 >/dev/null 2>&1; hw_ok=1; fi; set +e; "#,
+    r#"if command -v hw_engine >/dev/null 2>&1; then hw_e=$(hw_engine 2>/dev/null) || hw_e=; "#,
+    r#"else hw_e=$(command -v headwater 2>/dev/null) || hw_e=; fi; "#,
+);
+
+/// How an entry calls the verb, with `MOMENT` for the moment and `WITH` for
+/// [`Place::with`]. It passes on 0 and 2, each with the output of the verb,
+/// and goes on for each other end.
+const CALL: &str = concat!(
+    r#"if [ -n "$hw_e" ]; then { hw_m=$(WITH"$hw_e" hook MOMENT 2>&1 >&3); hw_s=$?; } 3>&1; "#,
+    r#"case $hw_s in 0|2) [ -z "$hw_m" ] || printf '%s\n' "$hw_m" >&2; exit "$hw_s";; esac; fi; "#,
+);
+
+/// What the entry of a moment that speaks does first, where an engine answered
+/// and has no `hook` verb. It leaves the `if` open, for [`no_engine`].
+const NO_VERB: &str = concat!(
+    r#"if [ -n "$hw_e" ]; then "#,
+    r#"case $hw_e in *[!-A-Za-z0-9_./:@+~\ ]*) hw_e='that this hook found';; *) hw_e="at $hw_e";; esac; "#,
+    r#"hw_l="Headwater: the headwater engine $hw_e has no hook verb, so $hw_w. "#,
+    r#"Install the release of headwater that wrote this hook, or a later one."; else "#,
+);
+
+/// How `sh` reads the line `engine_source` of the declaration under `hw_root`
+/// with no other program (HW-DR-0189). It leaves `hw_g` empty where the
+/// declaration has no such line, `v` with the value in `hw_v` where the entry
+/// can print the value, and `x` where it cannot.
+///
+/// It reads a line that opens with the key at the first column, and one pair
+/// of quotes around the value. A value that the line after it continues is not
+/// one line. `harness/hooks/lib.sh` holds this text too, and
+/// [`crate::harness_selection::source_line`] is the same reader for the step,
+/// so the three agree on each declaration.
+pub const READ_SOURCE: &str = concat!(
+    r##"LC_ALL=C; hw_g=; hw_v=; hw_d="$hw_root/.headwater/taxonomy.yml"; "##,
+    r##"if [ -f "$hw_d" ] && [ -r "$hw_d" ]; then "##,
+    r##"hw_b=$(printf '\357\273\277'); hw_r=$(printf '\r'); hw_t=$(printf '\t'); "##,
+    r##"while IFS= read -r hw_x || [ -n "$hw_x" ]; do "##,
+    r##"hw_x=${hw_x#"$hw_b"}; hw_b=; hw_x=${hw_x%"$hw_r"}; "##,
+    r##"if [ -z "$hw_g" ]; then case $hw_x in engine_source:*) hw_v=${hw_x#engine_source:}; hw_g=x; "##,
+    r##"case $hw_v in ' '*) hw_v=${hw_v#"${hw_v%%[! ]*}"}; case $hw_v in ''|'#'*) ;; "##,
+    r##"\"*) hw_v=${hw_v#\"}; case $hw_v in *\"*) hw_a=${hw_v#*\"}; hw_v=${hw_v%%\"*}; hw_g=q;; esac;; "##,
+    r##"\'*) hw_v=${hw_v#\'}; case $hw_v in *\'*) hw_a=${hw_v#*\'}; hw_v=${hw_v%%\'*}; hw_g=q;; esac;; "##,
+    r##"[A-Za-z0-9/._~\(]*) hw_v=${hw_v%%' #'*}; hw_v=${hw_v%"${hw_v##*[! ]}"}; "##,
+    r##"case $hw_v in *': '*|*:|'~'|null|Null|NULL) ;; *) hw_g=c;; esac;; esac;; esac; "##,
+    r##"if [ "$hw_g" = q ]; then hw_a=${hw_a%%' #'*}; hw_g=x; case $hw_a in *[!\ ]*) ;; *) hw_g=c;; esac; fi; "##,
+    r##"if [ "$hw_g" = c ]; then case $hw_v in ''|*[!-A-Za-z0-9_./:@+~#,\(\)=?%\&\ ]*) hw_g=x;; "##,
+    r##"*[!\ ]*) [ "${#hw_v}" -le 200 ] || hw_g=x;; *) hw_g=x;; esac; fi; "##,
+    r##"[ "$hw_g" = c ] || break;; esac; "##,
+    r##"else case $hw_x in ''|'#'*) continue;; [!\ "$hw_t"]*) break;; esac; "##,
+    r##"hw_y=${hw_x#"${hw_x%%[! $hw_t]*}"}; case $hw_y in ''|'#'*) ;; *) hw_g=x; break;; esac; fi; "##,
+    r##"done < "$hw_d"; [ "$hw_g" != c ] || hw_g=v; fi; "##,
+);
+
+/// The line for no engine, as `hw_l`, from `hw_w` and what [`READ_SOURCE`]
+/// left. A declaration with no `engine_source` gets the public address. A
+/// value is the last text of its line, after words that say whose it is, and a
+/// value that the entry cannot print gets neither the value nor the address.
+pub const SOURCE_LINE: &str = concat!(
+    r#"hw_i='Install headwater on the PATH'; hw_j='or define hw_engine in lib.local.sh beside these hooks.'; "#,
+    r#"hw_k='The line engine_source of .headwater/taxonomy.yml in this repository states where its engine comes from'; "#,
+    r#"case $hw_g in v) hw_l="Headwater: no headwater engine was found, so $hw_w. $hw_i, $hw_j $hw_k: $hw_v";; "#,
+    r#"x) hw_l="Headwater: no headwater engine was found, so $hw_w. $hw_i, $hw_j $hw_k, and this hook cannot print that value. Read it there.";; "#,
+    r#"*) hw_l="Headwater: no headwater engine was found, so $hw_w. $hw_i (https://github.com/headwater-ai/headwater#readme), $hw_j";; esac; "#,
+);
+
+/// What an entry does where no engine answered: it leaves the line in `hw_l`.
+/// A `hw_no_engine_line` of `lib.local.sh` decides the line alone. It calls
+/// nothing but builtins of `sh`, so it works with an empty `PATH`.
+fn no_engine() -> String {
+    concat!(
+        r#"hw_l=; if command -v hw_no_engine_line >/dev/null 2>&1; then "#,
+        r#"hw_l=$(hw_engine >/dev/null 2>&1 || :; hw_no_engine_line "$hw_w"); fi; "#,
+        r#"if [ -z "$hw_l" ]; then <read><line>fi; "#,
+    )
+    .replace("<read>", READ_SOURCE)
+    .replace("<line>", SOURCE_LINE)
+}
+
+/// How an entry prints `hw_l`, in `copilot` for the Copilot CLI and in `other`
+/// for each other harness. Each is a format of `printf` that takes the line
+/// `times` times. The line goes into a JSON string as it is, so a path or a
+/// value that JSON could need to escape is left out of it.
+fn print(copilot: &str, other: &str, times: usize) -> String {
+    let lines = r#" "$hw_l""#.repeat(times);
+    format!(
+        r#"if [ -n "${{COPILOT_CLI:-}}" ]; then printf '{copilot}\n' "$hw_l"; else printf '{other}\n'{lines}; fi; "#
+    )
+}
+
+/// What the entry of a moment that speaks does next, with `undone` for what
+/// did not happen, and `copilot` and `other` for the object of each harness.
+fn say(undone: &str, copilot: &str, other: &str) -> String {
+    format!(
+        "hw_w='{undone}'; {NO_VERB}{}fi; {}",
+        no_engine(),
+        print(copilot, other, 1)
+    )
+}
+
+/// What did not happen where the entry on `SessionStart` finds no engine. The
+/// plugin reads these words in the settings file of a project, to learn that
+/// the project commits the entry.
+const SESSION_UNDONE: &str = "the hooks of this session check nothing until an engine is installed";
+
+/// The object that the entry on `SessionStart` prints for the Copilot CLI.
+const SESSION_COPILOT: &str = r#"{"additionalContext":"%s"}"#;
+
+/// The object that the entry on `SessionStart` prints for each harness but
+/// the Copilot CLI: the person and the model each read the line.
+const SESSION_OTHER: &str = r#"{"systemMessage":"%s","hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"%s"}}"#;
+
+/// What the entry on `SessionStart` does where no engine answered: it says so
+/// in one line and ends the entry.
+fn say_at_the_start() -> String {
+    format!(
+        "hw_w='{SESSION_UNDONE}'; {}{}exit 0",
+        no_engine(),
+        print(SESSION_COPILOT, SESSION_OTHER, 2)
+    )
+}
+
+/// What an entry prints where `lib.local.sh` does not load, with `undone` for
+/// what did not happen. `docs/interfaces/headwater-hook.md` states the line.
+fn say_not_loaded(undone: &str, copilot: &str, other: &str, times: usize) -> String {
+    format!(
+        "hw_l='Headwater: lib.local.sh beside these hooks did not load, so {undone}. \
+         Correct that file or remove it.'; {}",
+        print(copilot, other, times)
+    )
+}
+
+/// [`say_not_loaded`] for the entry on `SessionStart`.
+fn session_not_loaded() -> String {
+    let undone = "the hooks of this session do not run";
+    say_not_loaded(undone, SESSION_COPILOT, SESSION_OTHER, 2)
+}
+
+/// What [`FIND`] was in releases 0.17.0 and 0.18.0, whose entries passed on
+/// the status of a `lib.local.sh` that did not load.
+const FIND_0_18: &str = concat!(
+    r#"hw_hooks="HOOKS"; "#,
+    r#"hw_root="${HEADWATER_HOOK_ROOT:-${CLAUDE_PROJECT_DIR:-.}}"; "#,
+    r#"if [ -r "$hw_hooks/lib.local.sh" ]; then . "$hw_hooks/lib.local.sh" >/dev/null; fi; set +e; "#,
+    r#"if command -v hw_engine >/dev/null 2>&1; then hw_e=$(hw_engine 2>/dev/null) || hw_e=; "#,
+    r#"else hw_e=$(command -v headwater 2>/dev/null) || hw_e=; fi; "#,
+);
+
+/// What every entry that spoke printed in release 0.17.0, the one release
+/// whose entries call the verb and hold this text. [`HookEntry::command_0_17`]
+/// builds the command of that release from it, and
+/// `fixtures/hooks-0.17.0/settings.json` is what that release wrote.
+const SAY_0_17: &str = concat!(
+    "hw_w='UNDONE'; ",
+    r#"if [ -n "$hw_e" ]; then "#,
+    r#"case $hw_e in *[!-A-Za-z0-9_./:@+~\ ]*) hw_e='that this hook found';; *) hw_e="at $hw_e";; esac; "#,
+    r#"hw_l="Headwater: the headwater engine $hw_e has no hook verb, so $hw_w. "#,
+    r#"Install the release of headwater that wrote this hook, or a later one."; "#,
+    r#"else hw_l=; if command -v hw_no_engine_line >/dev/null 2>&1; then "#,
+    r#"hw_l=$(hw_engine >/dev/null 2>&1 || :; hw_no_engine_line "$hw_w"); fi; "#,
+    r#"[ -n "$hw_l" ] || hw_l="Headwater: no headwater engine was found, so $hw_w. "#,
+    r#"Install headwater on the PATH (https://github.com/headwater-ai/headwater#readme), "#,
+    r#"or define hw_engine in lib.local.sh beside these hooks."; fi; "#,
+    r#"if [ -n "${COPILOT_CLI:-}" ]; then printf '<copilot>\n' "$hw_l"; "#,
+    r#"else printf '<other>\n' "$hw_l"; fi; "#,
+);
+
+/// The `sh` that leaves the path of the engine in `hw_e`, or nothing there. For
+/// the plugin it opens with [`IN_A_PROJECT`] and then `before`. `not_loaded` is
+/// what the entry prints where `lib.local.sh` does not load.
+fn finding(place: Place, before: &str, not_loaded: &str) -> String {
+    let first = match place {
+        Place::Repository | Place::Copilot => String::new(),
+        Place::Plugin(version) => IN_A_PROJECT.replace("VERSION", version),
+    };
+    let find = FIND
+        .replace("HOOKS", place.hooks())
+        .replace("<not loaded>", not_loaded);
+    format!("{first}{before}{find}")
+}
+
+/// The entry of the plugin on `SessionStart`. With no engine it says so in
+/// one line, as the entry of a repository does, unless the project commits
+/// that entry. With an engine it says when that engine is not `version`, the
+/// engine that wrote the plugin. The version of the engine goes into a JSON
+/// string as it is, so any other text than a version is left out of the line.
+pub fn version_command(version: &str) -> String {
+    let compare = concat!(
+        r#"hw_v=$("$hw_e" --version 2>/dev/null </dev/null) || hw_v=; "#,
+        r#"[ "$hw_v" = 'VERSION' ] && exit 0; "#,
+        r#"case $hw_v in ''|*[!-0-9A-Za-z.+]*) hw_v='of an unknown version'; hw_o='the engine of this host';; "#,
+        r#"*) hw_o="engine $hw_v";; esac; "#,
+        r#"hw_l="Headwater: the plugin is of engine VERSION, and the headwater that its hooks run is $hw_v. "#,
+        r#"The hooks can differ from the ones this repository expects. "#,
+        r#"Install engine VERSION, or use the plugin that $hw_o wrote."; "#,
+        r#"if [ -n "${COPILOT_CLI:-}" ]; then printf '{"additionalContext":"%s"}\n' "$hw_l"; "#,
+        r#"else printf '{"systemMessage":"%s","hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"%s"}}\n' "$hw_l" "$hw_l"; fi; exit 0"#,
+    );
+    format!(
+        "{}if [ -z \"$hw_e\" ]; then {}{}; fi; {}",
+        finding(Place::Plugin(version), "", &session_not_loaded()),
+        (SESSION_COMMITTED.to_string() + &COPILOT_COMMITTED.replace("ENTRY", A_SESSION_ENTRY))
+            .replace("UNDONE", SESSION_UNDONE),
+        say_at_the_start(),
+        compare.replace("VERSION", version)
+    )
+}
+
 impl HookEntry {
-    /// The command of the entry. It names the script under the project
-    /// directory, and it says so on standard error when the script is gone,
-    /// rather than failing with nothing said.
+    /// The command of the entry, one line of `sh`.
+    /// `docs/interfaces/headwater-hook.md` states each step of it under "The
+    /// entry".
+    ///
+    /// The line names no release, because a line that moved at each release
+    /// would move the settings file of each adopter with it. It moved once
+    /// after release 0.17.0, to read `engine_source` (HW-DR-0189), and once after
+    /// 0.18.0, to survive a `lib.local.sh` that does not load (#2605).
+    /// [`HookEntry::earlier_commands`] holds what it was.
     pub fn command(&self) -> String {
+        self.command_in(Place::Repository)
+    }
+
+    /// The command of the entry in `place`.
+    pub fn command_in(&self, place: Place) -> String {
+        if self.hook == SESSION {
+            return match place {
+                Place::Repository | Place::Copilot => format!(
+                    "{}[ -z \"$hw_e\" ] || exit 0; {}",
+                    finding(place, "", &session_not_loaded()),
+                    say_at_the_start()
+                ),
+                Place::Plugin(version) => version_command(version),
+            };
+        }
+        let before = match place {
+            Place::Repository | Place::Copilot => String::new(),
+            Place::Plugin(_) => (NOT_COMMITTED.to_string()
+                + &COPILOT_COMMITTED.replace("ENTRY", AN_ENTRY))
+                .replace("MOMENT", self.hook),
+        };
+        let find = finding(place, &before, &self.not_loaded());
+        let call = place.call(self.hook);
+        let say = match self.spoken() {
+            Some((undone, copilot, other)) => say(undone, copilot, other),
+            None => String::new(),
+        };
+        format!("{find}{call}{say}exit 0")
+    }
+
+    /// What the entry of this moment prints where `lib.local.sh` does not
+    /// load. The moments that are silent with no engine speak here, because
+    /// this is a defect of the repository and not of one host.
+    fn not_loaded(&self) -> String {
+        let (copilot, other) = match self.spoken() {
+            Some((_, copilot, other)) => (copilot, other),
+            None => (
+                r#"{"additionalContext":"%s"}"#,
+                match self.hook {
+                    "intent" => "%s",
+                    _ => {
+                        r#"{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"%s"}}"#
+                    }
+                },
+            ),
+        };
+        let undone = format!("the {} hook did not run", self.hook);
+        say_not_loaded(&undone, copilot, other, 1)
+    }
+
+    /// What did not happen where the entry of this moment finds no engine,
+    /// and the format of `printf` for the Copilot CLI and for each other
+    /// harness. `None` for a moment that says nothing.
+    fn spoken(&self) -> Option<(&'static str, &'static str, &'static str)> {
+        match self.hook {
+            "write" => Some((
+                "this edit was not checked, and this hook could not refuse a new document",
+                r#"{"additionalContext":"%s"}"#,
+                r#"{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"%s"}}"#,
+            )),
+            "review" => Some((
+                "the review at the end of this turn did not run",
+                r#"{"type":"progress","message":"%s"}"#,
+                r#"{"systemMessage":"%s"}"#,
+            )),
+            _ => None,
+        }
+    }
+
+    /// The command that release 0.17.0 wrote for this entry, or `None` for an
+    /// entry that it did not write. It called the verb, and its line for no
+    /// engine held the public address alone.
+    pub fn command_0_17(&self) -> Option<String> {
+        (self.hook != SESSION).then(|| self.command_before_the_guard(SAY_0_17))
+    }
+
+    /// The command that release 0.18.0 wrote for this entry.
+    pub fn command_0_18(&self) -> String {
+        if self.hook == SESSION {
+            let find = FIND_0_18.replace("HOOKS", Place::Repository.hooks());
+            return format!("{find}[ -z \"$hw_e\" ] || exit 0; {}", say_at_the_start());
+        }
+        self.command_before_the_guard(&say("UNDONE", "<copilot>", "<other>"))
+    }
+
+    /// The command of a moment in a release whose entries held [`FIND_0_18`],
+    /// with the text `said` in an entry that speaks with no engine.
+    fn command_before_the_guard(&self, said: &str) -> String {
+        let find = FIND_0_18.replace("HOOKS", Place::Repository.hooks());
+        let call = Place::Repository.call(self.hook);
+        let say = match self.spoken() {
+            Some((undone, copilot, other)) => said
+                .replace("UNDONE", undone)
+                .replace("<copilot>", copilot)
+                .replace("<other>", other),
+            None => String::new(),
+        };
+        format!("{find}{call}{say}exit 0")
+    }
+
+    /// Each command that an earlier release wrote for this entry and this
+    /// one does not. [`merge`] puts [`HookEntry::command`] in the place of
+    /// one, and a selection that does not read the settings file removes one.
+    /// An entry that says nothing with no engine is the same text in releases
+    /// 0.17.0 and 0.18.0, so it is in the list once.
+    pub fn earlier_commands(&self) -> Vec<String> {
+        let last = self.command_0_18();
+        let mut earlier = Vec::new();
+        if self.hook != SESSION {
+            earlier.push(self.retired_command());
+        }
+        earlier.extend(self.command_0_17().filter(|was| *was != last));
+        earlier.push(last);
+        earlier
+    }
+
+    /// The command of this entry in `config`, and each other command of the
+    /// step for it, which [`merge`] replaces there and a selection that does
+    /// not read the file removes.
+    ///
+    /// The other commands are those of an earlier release and the form of the
+    /// other file. A hook file can hold the settings form, because the step
+    /// wrote that form there before the hook file had one of its own (#2692),
+    /// and one file can stand behind both paths.
+    pub fn commands_in(&self, config: Config) -> (String, Vec<String>) {
+        let (now, other) = match config {
+            Config::Hooks => (Place::Copilot, Place::Repository),
+            Config::Settings | Config::Mcp => (Place::Repository, Place::Copilot),
+        };
+        let mut others = self.earlier_commands();
+        others.push(self.command_in(other));
+        (self.command_in(now), others)
+    }
+
+    /// The command that each release from 0.7.0 to 0.16.1 wrote for this
+    /// entry. It called a script, and [`merge`] puts [`HookEntry::command`] in
+    /// its place.
+    pub fn retired_command(&self) -> String {
         format!(
             "p=\"$CLAUDE_PROJECT_DIR/.claude/hooks/{}.sh\"; if [ -f \"$p\" ]; then sh \"$p\"; else \
              echo \"hook script not found: $p\" >&2; exit 1; fi",
@@ -347,18 +936,35 @@ impl HookEntry {
 pub enum Config {
     /// `.claude/settings.json`, which holds the hook entries.
     Settings,
+    /// `.github/hooks/headwater.json`, which holds the same hook entries for a
+    /// repository that selects the Copilot CLI alone (#2692). It is one
+    /// object with [`HOOK_FILE_VERSION`] and then `hooks`.
+    Hooks,
     /// `.mcp.json`, which holds the `headwater` MCP server.
     Mcp,
 }
 
-/// Both JSON files, in the order the step decides them.
+/// Both JSON files of a repository that selects no tool, in the order the
+/// step decides them.
 pub const CONFIGS: [Config; 2] = [Config::Settings, Config::Mcp];
+
+/// The JSON files of a repository that selects the Copilot CLI.
+pub const COPILOT_CONFIGS: [Config; 2] = [Config::Hooks, Config::Mcp];
+
+/// Every JSON file that some selection writes. A selection leaves out each
+/// one that it does not hold.
+pub const CONFIGS_OF_ANY: [Config; 3] = [Config::Settings, Config::Hooks, Config::Mcp];
+
+/// The name and the value of the member that opens a hook file of the Copilot
+/// CLI. The tool reads a file of this form, and the step writes no other.
+pub const HOOK_FILE_VERSION: (&str, &str) = ("version", "1");
 
 impl Config {
     /// Relative to the repository root.
     pub fn path(self) -> &'static str {
         match self {
             Config::Settings => ".claude/settings.json",
+            Config::Hooks => ".github/hooks/headwater.json",
             Config::Mcp => ".mcp.json",
         }
     }
@@ -380,54 +986,215 @@ pub enum Merged {
     /// The file holds every entry of this release, so the step writes nothing.
     Current,
     /// The step writes these bytes: the file was absent, or it lacked this
-    /// many entries.
+    /// many entries, or it held this many of an earlier release. With no
+    /// entry added or replaced, a hook file of the Copilot CLI lacked its
+    /// `version` member.
     Write {
         bytes: String,
         absent: bool,
         added: usize,
+        replaced: usize,
     },
     /// The step cannot merge, and says why.
     Foreign(String),
 }
 
-/// Decide one JSON file from the bytes already there.
+/// What the step says of a hook file of the Copilot CLI at `path` that holds
+/// every entry and lacks its `version` member: the words of `--check` after
+/// the path, and the line of a run that added the member.
+pub fn version_added(path: &str) -> (&'static str, String) {
+    (
+        "lacks the `version` member",
+        format!("added the `version` member to {path}, and kept every entry it held"),
+    )
+}
+
+/// The members of the one JSON object in `bytes`, and none for an empty file.
 ///
 /// The file is read with the YAML loader, because JSON is a subset of the
-/// core schema it implements. Every member keeps its place, and the step only
-/// appends. When it appends, it writes the whole value again, indented by two
-/// spaces. So a second run over what it wrote finds every entry and writes
-/// nothing.
+/// core schema it implements.
+fn members_of(bytes: &[u8]) -> Result<Vec<(String, headwater_yaml::json::Json)>, &'static str> {
+    let text = std::str::from_utf8(bytes).map_err(|_| "it is not UTF-8 text")?;
+    if text.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    match headwater_yaml::load(text).map(|node| json_of(&node.value)) {
+        Ok(headwater_yaml::json::Json::Object(members)) => Ok(members),
+        _ => Err("it is not one JSON object"),
+    }
+}
+
+/// Decide one JSON file from the bytes already there.
+///
+/// Every member keeps its place. The step appends each entry the file lacks,
+/// and gives a hook entry of an earlier release the command of this one. When
+/// it does either, it writes the whole value again, indented by two spaces. So
+/// a second run over what it wrote finds every entry and writes nothing.
 pub fn merge(config: Config, existing: Option<&[u8]>) -> Merged {
-    use headwater_yaml::json::Json;
-    let mut members = match existing {
-        None => Vec::new(),
-        Some(bytes) => {
-            let Ok(text) = std::str::from_utf8(bytes) else {
-                return Merged::Foreign("it is not UTF-8 text".to_string());
-            };
-            if text.trim().is_empty() {
-                Vec::new()
-            } else {
-                match headwater_yaml::load(text).map(|node| json_of(&node.value)) {
-                    Ok(Json::Object(members)) => members,
-                    _ => return Merged::Foreign("it is not one JSON object".to_string()),
-                }
-            }
-        }
+    let mut members = match members_of(existing.unwrap_or_default()) {
+        Ok(members) => members,
+        Err(why) => return Merged::Foreign(why.to_string()),
     };
-    let added = match config {
-        Config::Settings => merge_settings(&mut members),
-        Config::Mcp => merge_mcp(&mut members),
+    let mut versioned = false;
+    let merged = match config {
+        Config::Settings => merge_settings(config, &mut members),
+        Config::Hooks => merge_version(&mut members).and_then(|added| {
+            versioned = added;
+            merge_settings(config, &mut members)
+        }),
+        Config::Mcp => merge_mcp(&mut members).map(|added| (added, 0)),
     };
-    match added {
+    match merged {
         Err(why) => Merged::Foreign(why),
-        Ok(0) if existing.is_some() => Merged::Current,
-        Ok(added) => Merged::Write {
-            bytes: Json::Object(members).render_pretty(),
+        Ok((0, 0)) if existing.is_some() && !versioned => Merged::Current,
+        Ok((added, replaced)) => Merged::Write {
+            bytes: headwater_yaml::json::Json::Object(members).render_pretty(),
             absent: existing.is_none(),
             added,
+            replaced,
         },
     }
+}
+
+/// The bytes to write at `path`, where the step decided on `decided`.
+///
+/// Two JSON paths of the step can be one file, where one is a symbolic link to
+/// the other (#2717). The step decides every path before it writes one, so
+/// each decision holds the entries of its own path alone, and the second write
+/// took out what the first one put there. So a JSON file is read again just
+/// before its write, and the step merges into what is there now. No path is
+/// compared with another, so a link that leads to no file yet needs no case of
+/// its own. The two merges touch different members, so the second one refuses
+/// only a file that somebody else changed since the decision.
+pub fn to_write(root: &std::path::Path, path: &str, decided: &str) -> Result<Vec<u8>, String> {
+    let Some(&config) = CONFIGS_OF_ANY.iter().find(|config| config.path() == path) else {
+        return Ok(decided.as_bytes().to_vec());
+    };
+    let existing = read(root, path)?;
+    match merge(config, existing.as_deref()) {
+        Merged::Write { bytes, .. } => Ok(bytes.into_bytes()),
+        Merged::Current => Ok(existing.unwrap_or_default()),
+        Merged::Foreign(why) => Err(format!(
+            "cannot write {path}: it changed during the step, and {why}"
+        )),
+    }
+}
+
+/// Put the `version` member of a hook file of the Copilot CLI first, where the
+/// file lacks it, and say whether it was added.
+///
+/// A `version` that is not 1 is a form that this release does not write, so
+/// the step cannot say what an entry means there, and it refuses the file.
+fn merge_version(root: &mut Vec<(String, headwater_yaml::json::Json)>) -> Result<bool, String> {
+    use headwater_yaml::json::Json;
+    let (name, value) = HOOK_FILE_VERSION;
+    match root.iter().find(|(member, _)| member == name) {
+        Some((_, Json::Raw(text))) if text == value => Ok(false),
+        Some(_) => Err(format!("its `{name}` member is not {value}")),
+        None => {
+            root.insert(0, (name.to_string(), Json::Raw(value.to_string())));
+            Ok(true)
+        }
+    }
+}
+
+/// A `.claude/settings.json` or a `.github/hooks/headwater.json` without the
+/// hook entries of the step, and how many it held, for a selection that does
+/// not read the file. `None` where it holds none. The text is `None` where
+/// nothing is left of the file.
+///
+/// An entry of the step is one whose command this release or an earlier one
+/// writes, under the event and the matcher it writes it for. A group, an event
+/// and `hooks` go with their last entry. In the hook file of the Copilot CLI,
+/// the `version` member is the step's too, so nothing is left of a file that
+/// holds that member alone.
+pub fn without_hook_entries(config: Config, existing: &[u8]) -> Option<(Option<String>, usize)> {
+    use headwater_yaml::json::Json;
+    let mut root = members_of(existing).ok()?;
+    let at = root.iter().position(|(name, _)| name == "hooks")?;
+    let Json::Object(events) = &mut root[at].1 else {
+        return None;
+    };
+    let mut removed = 0;
+    for entry in HOOK_ENTRIES {
+        let (now, mut ours) = entry.commands_in(config);
+        ours.push(now);
+        let Some(place) = events.iter().position(|(name, _)| name == entry.event) else {
+            continue;
+        };
+        let Json::Array(groups) = &mut events[place].1 else {
+            continue;
+        };
+        groups.retain_mut(|group| {
+            let Json::Object(members) = group else {
+                return true;
+            };
+            if matcher_of(members) != entry.matcher {
+                return true;
+            }
+            let Some(hooks) = hooks_of(members) else {
+                return true;
+            };
+            let before = hooks.len();
+            hooks.retain(|hook| {
+                !command_of(hook).is_some_and(|text| ours.iter().any(|o| o == text))
+            });
+            removed += before - hooks.len();
+            before == hooks.len() || !hooks.is_empty()
+        });
+        if groups.is_empty() {
+            events.remove(place);
+        }
+    }
+    if removed == 0 {
+        return None;
+    }
+    if events.is_empty() {
+        root.remove(at);
+    }
+    let ours = |name: &str| config == Config::Hooks && name == HOOK_FILE_VERSION.0;
+    let nothing = root.iter().all(|(name, _)| ours(name));
+    let left = (!nothing).then(|| Json::Object(root).render_pretty());
+    Some((left, removed))
+}
+
+/// Every string under a `command` key of a JSON file, at any depth, or the
+/// whole text where the file is not one JSON object.
+pub fn commands(existing: &[u8]) -> Vec<String> {
+    use headwater_yaml::json::Json;
+    fn walk(value: &Json, into: &mut Vec<String>) {
+        match value {
+            Json::Array(items) => items.iter().for_each(|item| walk(item, into)),
+            Json::Object(members) => {
+                for (name, value) in members {
+                    match value {
+                        Json::String(text) if name == "command" => into.push(text.clone()),
+                        _ => walk(value, into),
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut found = Vec::new();
+    match members_of(existing) {
+        Ok(members) => walk(&Json::Object(members), &mut found),
+        Err(_) => found.push(String::from_utf8_lossy(existing).into_owned()),
+    }
+    found
+}
+
+/// Whether a `.mcp.json` holds a `headwater` server, edited or not.
+pub fn holds_the_server(existing: &[u8]) -> bool {
+    use headwater_yaml::json::Json;
+    members_of(existing).is_ok_and(|root| {
+        root.iter().any(|(name, value)| match value {
+            Json::Object(servers) if name == "mcpServers" => {
+                servers.iter().any(|(server, _)| server == "headwater")
+            }
+            _ => false,
+        })
+    })
 }
 
 /// A loaded value as JSON. A quoted scalar is a string, and a plain one, a
@@ -464,10 +1231,17 @@ fn member<'a>(
     &mut members[at].1
 }
 
-/// Add each hook entry the file lacks, and count them.
-fn merge_settings(root: &mut Vec<(String, headwater_yaml::json::Json)>) -> Result<usize, String> {
+/// Add each hook entry the file lacks, give each entry of an earlier release
+/// the command of this one, and count both.
+///
+/// An entry that an earlier release wrote keeps its place and its timeout. A
+/// second one for the same hook goes, because two would run the hook twice.
+fn merge_settings(
+    config: Config,
+    root: &mut Vec<(String, headwater_yaml::json::Json)>,
+) -> Result<(usize, usize), String> {
     use headwater_yaml::json::Json;
-    let mut added = 0;
+    let (mut added, mut replaced) = (0, 0);
     for entry in HOOK_ENTRIES {
         let Json::Object(events) = member(root, "hooks", Json::Object(Vec::new())) else {
             return Err("its `hooks` member is not an object".to_string());
@@ -478,47 +1252,82 @@ fn merge_settings(root: &mut Vec<(String, headwater_yaml::json::Json)>) -> Resul
                 entry.event
             ));
         };
-        let command = entry.command();
+        let (command, earlier) = entry.commands_in(config);
+        let mut ours: Vec<&mut Vec<Json>> = Vec::new();
+        for group in groups.iter_mut() {
+            let Json::Object(members) = group else {
+                continue;
+            };
+            if matcher_of(members) != entry.matcher {
+                continue;
+            }
+            let Json::Array(hooks) = member(members, "hooks", Json::Array(Vec::new())) else {
+                return Err(format!(
+                    "a group of `hooks.{}` holds a `hooks` member that is not an array",
+                    entry.event
+                ));
+            };
+            ours.push(hooks);
+        }
+        let holds = |hook: &Json| command_of(hook) == Some(command.as_str());
+        let mut present = ours.iter().any(|hooks| hooks.iter().any(holds));
+        for hooks in &mut ours {
+            hooks.retain_mut(|hook| {
+                if !command_of(hook).is_some_and(|text| earlier.iter().any(|e| e == text)) {
+                    return true;
+                }
+                replaced += 1;
+                let keep = !present;
+                if let (true, Json::Object(members)) = (keep, hook) {
+                    *member(members, "command", Json::Bool(false)) = Json::string(command.clone());
+                }
+                present = true;
+                keep
+            });
+        }
+        if present {
+            continue;
+        }
         let hook = Json::Object(vec![
             ("type".to_string(), Json::string("command")),
-            ("command".to_string(), Json::string(command.clone())),
+            ("command".to_string(), Json::string(command)),
             ("timeout".to_string(), Json::Raw(entry.timeout.to_string())),
         ]);
-        let group = groups.iter_mut().find_map(|group| match group {
-            Json::Object(members) if matcher_of(members) == entry.matcher => Some(members),
-            _ => None,
-        });
-        match group {
-            Some(members) => {
-                let Json::Array(hooks) = member(members, "hooks", Json::Array(Vec::new())) else {
-                    return Err(format!(
-                        "a group of `hooks.{}` holds a `hooks` member that is not an array",
-                        entry.event
-                    ));
-                };
-                let present = hooks.iter().any(|hook| match hook {
-                    Json::Object(members) => members.iter().any(|(name, value)| {
-                        name == "command" && *value == Json::String(command.clone())
-                    }),
-                    _ => false,
-                });
-                if !present {
-                    hooks.push(hook);
-                    added += 1;
-                }
-            }
-            None => {
-                let mut members = Vec::new();
-                if let Some(matcher) = entry.matcher {
-                    members.push(("matcher".to_string(), Json::string(matcher)));
-                }
-                members.push(("hooks".to_string(), Json::Array(vec![hook])));
-                groups.push(Json::Object(members));
-                added += 1;
-            }
+        added += 1;
+        if let Some(hooks) = ours.into_iter().next() {
+            hooks.push(hook);
+            continue;
         }
+        let mut members = Vec::new();
+        if let Some(matcher) = entry.matcher {
+            members.push(("matcher".to_string(), Json::string(matcher)));
+        }
+        members.push(("hooks".to_string(), Json::Array(vec![hook])));
+        groups.push(Json::Object(members));
     }
-    Ok(added)
+    Ok((added, replaced))
+}
+
+/// The `command` of one hook of a group, where it is a string.
+fn command_of(hook: &headwater_yaml::json::Json) -> Option<&str> {
+    use headwater_yaml::json::Json;
+    let Json::Object(members) = hook else {
+        return None;
+    };
+    members.iter().find_map(|(name, value)| match value {
+        Json::String(text) if name == "command" => Some(text.as_str()),
+        _ => None,
+    })
+}
+
+/// The `hooks` of a group, where it is an array.
+fn hooks_of(
+    members: &mut [(String, headwater_yaml::json::Json)],
+) -> Option<&mut Vec<headwater_yaml::json::Json>> {
+    members.iter_mut().find_map(|(name, value)| match value {
+        headwater_yaml::json::Json::Array(hooks) if name == "hooks" => Some(hooks),
+        _ => None,
+    })
 }
 
 /// The `matcher` of a group, where it is a string.
@@ -638,6 +1447,134 @@ mod tests {
         }
     }
 
+    /// The bytes of a JSON path come from the file as it is at the write, and
+    /// those of each other path are the decided ones (#2717).
+    #[test]
+    fn a_json_file_is_merged_again_at_its_write_and_no_other_file_is() {
+        let root =
+            std::env::temp_dir().join(format!("headwater-cli-to-write-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let _gone = Gone(root.clone());
+        std::fs::create_dir_all(&root).expect("the root is made");
+        let path = Config::Mcp.path();
+        let on_disk = |text: &str| std::fs::write(root.join(path), text).expect("writes");
+        let text = |bytes: Result<Vec<u8>, String>| {
+            String::from_utf8(bytes.expect("the step writes")).expect("text")
+        };
+
+        on_disk("{\"hooks\":{}}");
+        let merged = text(to_write(&root, path, "decided"));
+        assert!(merged.contains("\"hooks\": {}"), "{merged}");
+        assert!(merged.contains("\"headwater\": {"), "{merged}");
+
+        // Another process put the entry there first, in a form of its own.
+        let current = format!("{merged}\n\n");
+        on_disk(&current);
+        assert_eq!(text(to_write(&root, path, "decided")), current);
+
+        on_disk("[]");
+        assert_eq!(
+            to_write(&root, path, "decided"),
+            Err(format!(
+                "cannot write {path}: it changed during the step, and it is not one JSON object"
+            ))
+        );
+
+        for config in CONFIGS_OF_ANY {
+            let at = root.join(config.path());
+            std::fs::create_dir_all(at.parent().expect("a parent")).expect("made");
+            std::fs::write(&at, "{\"other\":1}").expect("writes");
+            let merged = text(to_write(&root, config.path(), "decided"));
+            assert!(merged.contains("\"other\": 1"), "{config:?}: {merged}");
+        }
+
+        std::fs::write(root.join("a.md"), "on disk").expect("writes");
+        assert_eq!(text(to_write(&root, "a.md", "decided")), "decided");
+    }
+
+    /// The step finds the place of the policy block by the shipped text. An
+    /// edit of the skill that moves an anchor fails here, and not in the
+    /// repository of an adopter whose skill lost the reference.
+    #[test]
+    fn the_shipped_orient_skill_holds_each_anchor_of_the_policy_block_once() {
+        let orient = SET
+            .iter()
+            .find(|member| member.name == POLICY_MEMBER)
+            .expect("the set holds the member");
+        for anchor in POLICY_ANCHORS {
+            assert_eq!(orient.text.matches(anchor).count(), 1, "{anchor:?}");
+            // The anchor ends a paragraph, so the block is a paragraph too.
+            let at = orient.text.find(anchor).expect("counted") + anchor.len();
+            assert!(orient.text[at..].starts_with('\n'), "{anchor:?}");
+        }
+        let place = |heading: &str| orient.text.find(heading).expect("the heading");
+        let first = orient.text.find(POLICY_ANCHORS[0]).expect("counted");
+        let second = orient.text.find(POLICY_ANCHORS[1]).expect("counted");
+        assert!(place("## Before you change a file") < first);
+        assert!(first < place("## Before you answer from a record"));
+        assert!(place("## Before your final answer") < second);
+        assert!(!names_a_policy(orient.text.as_bytes()));
+    }
+
+    /// The policy reaches one member, in two places, and no other byte.
+    #[test]
+    fn the_policy_adds_two_blocks_to_the_orient_skill_and_nothing_to_another_member() {
+        let path = "docs/agent-policy.md";
+        let block = policy_block(path);
+        assert!(block.starts_with('\n') && block.ends_with(".\n"), "{block}");
+        assert!(block.contains(&format!("`{path}`")), "{block}");
+        for member in SET {
+            let rendered = member.rendered(Some(path));
+            assert_eq!(member.rendered(None), member.text, "{}", member.name);
+            if member.name != POLICY_MEMBER {
+                assert_eq!(rendered, member.text, "{}", member.name);
+                continue;
+            }
+            assert_eq!(rendered.matches(&block).count(), 2);
+            assert_eq!(rendered.matches(path).count(), 2);
+            assert_eq!(rendered.replace(&block, ""), member.text);
+            for anchor in POLICY_ANCHORS {
+                assert!(
+                    rendered.contains(&format!("{anchor}{block}\n")),
+                    "{anchor:?}"
+                );
+            }
+            assert!(names_a_policy(rendered.as_bytes()));
+        }
+        // The files of the set carry what the members render.
+        for (tool, count) in [
+            (None, 2),
+            (Some(Tool::ClaudeCode), 1),
+            (Some(Tool::Codex), 1),
+        ] {
+            let plain = files_for(tool, None);
+            let named = files_for(tool, Some(path));
+            assert_eq!(plain.len(), named.len());
+            let moved: Vec<&File> = named
+                .iter()
+                .zip(&plain)
+                .filter(|(with, without)| with != without)
+                .map(|(with, _)| with)
+                .collect();
+            assert_eq!(moved.len(), count, "{tool:?}");
+            for file in moved {
+                assert!(file.path.contains(POLICY_MEMBER), "{}", file.path);
+                assert_eq!(
+                    classify(Some(file.bytes.as_bytes()), &file.bytes),
+                    Found::Current
+                );
+            }
+        }
+        // A copy that the step wrote for another path, or for none, is the
+        // step's own, and the step writes over it.
+        let other = installed(&with_policy(SET[0].text, "POLICY.md"));
+        let none = installed(SET[0].text);
+        let current = installed(&with_policy(SET[0].text, path));
+        assert_eq!(classify(Some(other.as_bytes()), &current), Found::Earlier);
+        assert_eq!(classify(Some(none.as_bytes()), &current), Found::Earlier);
+        assert_eq!(classify(Some(current.as_bytes()), &none), Found::Earlier);
+    }
+
     /// A scratch tree that removes itself, so a failed case leaves nothing in
     /// the temporary directory.
     struct Gone(std::path::PathBuf);
@@ -696,81 +1633,419 @@ mod tests {
         }
     }
 
+    /// The Copilot CLI parses front matter as YAML and drops a member it cannot
+    /// parse, so each member's front matter loads under a strict YAML reader
+    /// and is a mapping with a name and a description. The agent names no
+    /// model, because Claude Code and the Copilot CLI spell model IDs apart
+    /// and Copilot's `task` dispatch fails on one it does not have (#2455).
     #[test]
-    fn the_set_is_fifteen_paths_and_no_two_are_one() {
+    fn every_member_has_front_matter_a_strict_yaml_reader_accepts() {
+        for member in SET {
+            let mut lines = member.text.lines();
+            assert_eq!(
+                lines.next(),
+                Some("---"),
+                "{} opens front matter",
+                member.name
+            );
+            let front: Vec<&str> = lines.take_while(|line| *line != "---").collect();
+            let loaded = headwater_yaml::load(&(front.join("\n") + "\n"))
+                .unwrap_or_else(|errors| panic!("{}: {errors:?}", member.name));
+            let map = loaded
+                .value
+                .as_map()
+                .unwrap_or_else(|| panic!("{} front matter is a mapping", member.name));
+            let scalar = |key: &str| {
+                map.get(key)
+                    .and_then(|value| value.value.as_scalar())
+                    .map(|scalar| scalar.text.clone())
+            };
+            assert_eq!(scalar("name").as_deref(), Some(member.name));
+            assert!(
+                scalar("description").is_some_and(|text| !text.trim().is_empty()),
+                "{} has a description",
+                member.name
+            );
+            if member.form == Form::Agent {
+                assert!(map.get("model").is_none(), "{} names no model", member.name);
+            }
+        }
+    }
+
+    #[test]
+    fn the_set_is_nine_paths_and_no_two_are_one() {
         let paths: Vec<String> = files().into_iter().map(|file| file.path).collect();
         let distinct: std::collections::BTreeSet<&String> = paths.iter().collect();
-        assert_eq!(paths.len(), 15);
-        assert_eq!(distinct.len(), 15);
+        assert_eq!(paths.len(), 9);
+        assert_eq!(distinct.len(), 9);
         for config in CONFIGS {
             assert!(!paths.iter().any(|path| path == config.path()));
         }
     }
 
+    /// #2692: the two files of the Copilot CLI are paths of that selection
+    /// alone. The mutant that puts either into the set of no selection, or
+    /// that leaves either out of the paths a selection can leave out, fails
+    /// here.
     #[test]
-    fn no_hook_holds_a_name_of_the_corpus_that_maintains_this_engine_and_each_entry_calls_one() {
-        let found: Vec<String> = HOOKS
+    fn the_paths_under_the_folder_of_github_belong_to_the_copilot_cli_alone() {
+        let under = |tool: Option<Tool>| -> Vec<String> {
+            let configs: &[Config] = match tool {
+                Some(Tool::CopilotCli) => &COPILOT_CONFIGS,
+                Some(Tool::Codex) => &[],
+                _ => &CONFIGS,
+            };
+            files_for(tool, None)
+                .into_iter()
+                .map(|file| file.path)
+                .chain(configs.iter().map(|config| config.path().to_string()))
+                .filter(|path| path.starts_with(".github/"))
+                .collect()
+        };
+        assert_eq!(
+            under(Some(Tool::CopilotCli)),
+            [
+                ".github/agents/headwater-maintainer.agent.md",
+                ".github/hooks/headwater.json"
+            ]
+        );
+        for tool in [None, Some(Tool::ClaudeCode), Some(Tool::Codex)] {
+            assert_eq!(under(tool), [""; 0], "{tool:?}");
+        }
+        // No file of the Copilot CLI is under `.claude/`.
+        assert!(!files_for(Some(Tool::CopilotCli), None)
             .iter()
-            .flat_map(|member| {
-                foreign(member.text)
-                    .into_iter()
-                    .map(move |(needle, why)| format!("{} holds `{needle}`: {why}", member.name))
-            })
-            .collect();
-        assert!(found.is_empty(), "{}", found.join("\n"));
-        for member in HOOKS {
-            assert!(member.text.starts_with("#!/bin/sh\n"), "{}", member.name);
-            assert!(member.text.ends_with('\n'), "{}", member.name);
+            .any(|file| file.path.starts_with(".claude/")));
+        assert!(!COPILOT_CONFIGS.contains(&Config::Settings));
+
+        // Every path of each selection is a path that a selection can leave
+        // out, and each such path is there one time.
+        let any: Vec<String> = files_of_any(None).into_iter().map(|f| f.path).collect();
+        assert_eq!(any.len(), 10, "{any:?}");
+        assert_eq!(
+            any[..9],
+            files().into_iter().map(|f| f.path).collect::<Vec<_>>()[..]
+        );
+        for tool in [Tool::ClaudeCode, Tool::CopilotCli, Tool::Codex] {
+            for file in files_for(Some(tool), None) {
+                assert_eq!(any.iter().filter(|path| **path == file.path).count(), 1);
+            }
         }
-        for entry in HOOK_ENTRIES {
-            assert!(
-                HOOKS.iter().any(|member| member.name == entry.hook),
-                "{} names no shipped hook",
-                entry.hook
-            );
-        }
-        for member in HOOKS.iter().filter(|member| member.name != "lib") {
-            assert!(
-                member.text.contains(". \"${0%/*}/lib.sh\""),
-                "{} reads lib.sh",
-                member.name
-            );
+        assert_eq!(CONFIGS_OF_ANY.len(), 3);
+        for config in CONFIGS.iter().chain(&COPILOT_CONFIGS) {
+            assert!(CONFIGS_OF_ANY.contains(config));
         }
     }
 
+    /// #2692: the hook file of the Copilot CLI is `version` and then the
+    /// entries of the settings file, member for member. A command differs in
+    /// two places and no other: the folder of `lib.local.sh`, and the name of
+    /// that folder on the call of the verb.
     #[test]
-    fn a_hook_carries_its_record_as_a_shell_comment() {
-        let current = installed_as("#!/bin/sh\nnew\n", Form::Hook);
-        assert!(!current.ends_with(" -->\n"));
-        assert!(current.lines().last().is_some_and(
-            |line| line.starts_with("# installed by headwater init --harness, digest sha256:")
-        ));
-        let earlier = installed_as("#!/bin/sh\nold\n", Form::Hook);
+    fn the_hook_file_of_the_copilot_cli_is_the_version_and_the_entries_of_the_settings_file() {
+        let Merged::Write {
+            bytes: settings, ..
+        } = merge(Config::Settings, None)
+        else {
+            panic!("a fresh settings file is written");
+        };
+        let Merged::Write {
+            bytes,
+            absent: true,
+            added,
+            replaced: 0,
+        } = merge(Config::Hooks, None)
+        else {
+            panic!("{:?}", merge(Config::Hooks, None));
+        };
+        assert_eq!(added, HOOK_ENTRIES.len());
+        // The settings file, with one member before `hooks`, the folder of
+        // the hook file, and that folder named on each call of the verb.
+        assert!(!settings.contains(".github") && !settings.contains(FOR));
+        let moved = settings
+            .replacen("{\n", "{\n  \"version\": 1,\n", 1)
+            .replace(
+                "hw_hooks=\\\"${CLAUDE_PROJECT_DIR:-.}/.claude/hooks\\\"; ",
+                "hw_hooks=\\\"${CLAUDE_PROJECT_DIR:-.}/.github/hooks\\\"; ",
+            )
+            .replace(
+                "hw_m=$(\\\"$hw_e\\\" hook ",
+                "hw_m=$(HEADWATER_HOOK_FOR=copilot-cli \\\"$hw_e\\\" hook ",
+            );
+        assert_eq!(bytes, moved, "{bytes}");
+        assert_eq!(bytes.matches(".github/hooks").count(), HOOK_ENTRIES.len());
+        assert_eq!(bytes.matches(FOR).count(), HOOK_ENTRIES.len() - 1);
+        assert!(!bytes.contains(".claude"), "{bytes}");
         assert_eq!(
-            classify_as(Some(current.as_bytes()), &current, Form::Hook),
-            Found::Current
+            merge(Config::Hooks, Some(bytes.as_bytes())),
+            Merged::Current
+        );
+
+        // A hook file that holds the settings form is one that the step wrote
+        // before the hook file had a form of its own. Each of its 7 commands
+        // is replaced, the member is added where the file lacks it, and each
+        // entry keeps its place.
+        let slice_2 = settings.replacen("{\n", "{\n  \"version\": 1,\n", 1);
+        for was in [&settings, &slice_2] {
+            let Merged::Write {
+                bytes: again,
+                absent: false,
+                added: 0,
+                replaced,
+            } = merge(Config::Hooks, Some(was.as_bytes()))
+            else {
+                panic!("{:?}", merge(Config::Hooks, Some(was.as_bytes())));
+            };
+            assert_eq!(replaced, HOOK_ENTRIES.len());
+            assert_eq!(again, bytes);
+        }
+        // The settings file takes no such member, and it gives the form of the
+        // hook file its own form in the same way.
+        assert_eq!(
+            merge(Config::Settings, Some(settings.as_bytes())),
+            Merged::Current
+        );
+        let Merged::Write {
+            bytes: back,
+            added: 0,
+            replaced,
+            ..
+        } = merge(Config::Settings, Some(bytes.as_bytes()))
+        else {
+            panic!("{:?}", merge(Config::Settings, Some(bytes.as_bytes())));
+        };
+        assert_eq!((back, replaced), (slice_2.clone(), HOOK_ENTRIES.len()));
+        // Each form goes from each file where the selection leaves it out.
+        for config in [Config::Settings, Config::Hooks] {
+            for held in [&bytes, &slice_2] {
+                let left = without_hook_entries(config, held.as_bytes());
+                let (_, removed) = left.expect("the entries of the step");
+                assert_eq!(removed, HOOK_ENTRIES.len(), "{config:?}");
+            }
+        }
+
+        // Another version is a form that this release does not write.
+        for other in ["2", "\"1\"", "1.0", "null", "[1]"] {
+            let text = bytes.replacen("\"version\": 1", &format!("\"version\": {other}"), 1);
+            assert_eq!(
+                merge(Config::Hooks, Some(text.as_bytes())),
+                Merged::Foreign("its `version` member is not 1".to_string()),
+                "{other}"
+            );
+        }
+
+        // Without the entries of the step, the member alone is nothing, and a
+        // member of the adopter is something. The settings file keeps a
+        // `version` member, which is the adopter's there.
+        assert_eq!(
+            without_hook_entries(Config::Hooks, bytes.as_bytes()),
+            Some((None, HOOK_ENTRIES.len()))
+        );
+        let theirs = bytes.replacen("{\n", "{\n  \"mine\": true,\n", 1);
+        assert_eq!(
+            without_hook_entries(Config::Hooks, theirs.as_bytes()),
+            Some((
+                Some("{\n  \"mine\": true,\n  \"version\": 1\n}\n".to_string()),
+                HOOK_ENTRIES.len()
+            ))
         );
         assert_eq!(
-            classify_as(Some(earlier.as_bytes()), &current, Form::Hook),
-            Found::Earlier
+            without_hook_entries(Config::Settings, bytes.as_bytes()),
+            Some((
+                Some("{\n  \"version\": 1\n}\n".to_string()),
+                HOOK_ENTRIES.len()
+            ))
         );
-        assert_eq!(
-            classify_as(
-                Some(earlier.replacen("old", "mine", 1).as_bytes()),
-                &current,
-                Form::Hook
+    }
+
+    #[test]
+    fn each_entry_is_one_line_that_calls_a_moment_and_names_no_file_of_this_corpus() {
+        let places = [
+            (Place::Repository, "$(\"$hw_e\"", ".claude/hooks", ".github"),
+            (
+                Place::Copilot,
+                "$(HEADWATER_HOOK_FOR=copilot-cli \"$hw_e\"",
+                ".github/hooks",
+                ".claude",
             ),
-            Found::Foreign
-        );
-        // The Markdown record on a script is not the step's.
-        let wrong = installed("#!/bin/sh\nold\n");
+        ];
+        for (entry, (place, calls, folder, other)) in HOOK_ENTRIES
+            .iter()
+            .flat_map(|entry| places.map(|place| (entry, place)))
+        {
+            let command = entry.command_in(place);
+            assert_eq!(command == entry.command(), place == Place::Repository);
+            let is_a_moment = crate::hook::MOMENTS
+                .iter()
+                .any(|moment| moment.name == entry.hook);
+            // The entry on `SessionStart` calls no verb: an engine with no
+            // such moment could answer 2, and 2 blocks.
+            assert_eq!(is_a_moment, entry.hook != SESSION, "{}", entry.hook);
+            assert_eq!(
+                command.contains(&format!("\"$hw_e\" hook {} ", entry.hook)),
+                is_a_moment
+            );
+            assert_eq!(command.contains(calls), is_a_moment, "{command}");
+            // Only the form of the hook file names its folder to the verb.
+            assert_eq!(
+                command.contains(FOR),
+                is_a_moment && place == Place::Copilot,
+                "{command}"
+            );
+            let hooks = format!("hw_hooks=\"${{CLAUDE_PROJECT_DIR:-.}}/{folder}\"; ");
+            assert_eq!(command.matches(&hooks).count(), 1, "{command}");
+            assert!(!command.contains(other), "{command}");
+            assert_eq!(local_folder(Some(COPILOT)), ".github/hooks");
+            for none in [None, Some(""), Some("claude-code"), Some("copilot-cli ")] {
+                assert_eq!(local_folder(none), ".claude/hooks", "{none:?}");
+            }
+            assert!(!command.contains("WITH") && !command.contains("ENTRY"));
+            assert!(!command.contains('\n') && command.ends_with("exit 0"));
+            for left in [
+                "MOMENT",
+                "UNDONE",
+                "<copilot>",
+                "<other>",
+                "<read>",
+                "<line>",
+                "<not loaded>",
+            ] {
+                assert!(!command.contains(left), "{left} is left in: {command}");
+            }
+            // The `sh` of Git for Windows reads this pair as one backslash.
+            assert!(!command.contains("\\\\"), "{command}");
+            // `.githooks` and the rest of the list, over the text an adopter commits.
+            assert_eq!(foreign(&command), vec![], "{command}");
+        }
+    }
+
+    /// The verb prints the line for no engine from the text of `lib.sh`, and
+    /// an entry prints it from its own line. One reader and one sentence are
+    /// in both, so the two cannot differ on a declaration.
+    #[test]
+    fn the_shared_hook_text_holds_the_reader_and_the_sentence_of_each_entry() {
+        let shared = include_str!("../harness/hooks/lib.sh");
+        for (name, part) in [("READ_SOURCE", READ_SOURCE), ("SOURCE_LINE", SOURCE_LINE)] {
+            let line = format!("\n    {}\n", part.trim_end());
+            assert_eq!(shared.matches(&line).count(), 1, "lib.sh holds {name} once");
+            for moment in ["write", "review", SESSION] {
+                let entry = HOOK_ENTRIES
+                    .iter()
+                    .find(|entry| entry.hook == moment)
+                    .expect("an entry");
+                assert!(entry.command().contains(part), "{moment} holds {name}");
+                assert!(
+                    entry.command_in(Place::Plugin("1.2.3")).contains(part),
+                    "{moment} of the plugin holds {name}"
+                );
+            }
+        }
+        // The plugin learns from these words that a project commits the entry.
+        let session = HOOK_ENTRIES[6].command();
+        assert!(session.contains(SESSION_UNDONE), "{session}");
+        let rendered = headwater_yaml::json::Json::string(session).render();
+        assert!(rendered.contains(SESSION_UNDONE), "{rendered}");
+        // The class of the reader and the class of the step are one list.
+        let marks = crate::harness_selection::SOURCE_MARKS;
+        let class = r"*[!-A-Za-z0-9_./:@+~#,\(\)=?%\&\ ]*";
+        assert!(READ_SOURCE.contains(class), "{READ_SOURCE}");
+        let mut listed: Vec<char> = class
+            .trim_start_matches("*[!")
+            .trim_end_matches("]*")
+            .replace("A-Za-z0-9", "")
+            .chars()
+            .filter(|c| *c != '\\')
+            .collect();
+        let mut stated: Vec<char> = marks.chars().collect();
+        listed.sort_unstable();
+        stated.sort_unstable();
+        assert_eq!(listed, stated);
+        let most = crate::harness_selection::SOURCE_AT_MOST;
+        assert!(READ_SOURCE.contains(&format!("-le {most} ]")));
+    }
+
+    /// `fixtures/hooks-0.17.0/settings.json` is what `init --harness` of
+    /// release 0.17.0 wrote. Each of its commands is one that this release
+    /// knows as its own, or the step would add a second entry beside it.
+    #[test]
+    fn the_settings_of_0_17_0_hold_six_entries_that_this_release_replaces() {
+        let frozen = include_str!("../fixtures/hooks-0.17.0/settings.json");
+        let held = commands(frozen.as_bytes());
+        assert_eq!(held.len(), 6);
+        for entry in HOOK_ENTRIES {
+            let earlier = entry.earlier_commands();
+            match entry.command_0_17() {
+                Some(command) => {
+                    assert!(held.contains(&command), "{}: {command}", entry.hook);
+                    // Release 0.18.0 moved the two that speak, and no other.
+                    let speaks = ["write", "review"].contains(&entry.hook);
+                    assert_eq!(command != entry.command_0_18(), speaks, "{}", entry.hook);
+                    assert!(earlier.contains(&command), "{}", entry.hook);
+                    assert_eq!(earlier.len(), 2 + usize::from(speaks));
+                }
+                None => assert_eq!(earlier, [entry.command_0_18()], "{}", entry.hook),
+            }
+            assert!(!earlier.contains(&entry.command()));
+        }
+        // Each of the six moved, because each one loads `lib.local.sh`.
+        let moved = HOOK_ENTRIES
+            .iter()
+            .filter(|entry| {
+                entry
+                    .command_0_17()
+                    .is_some_and(|was| was != entry.command())
+            })
+            .count();
+        assert_eq!(moved, 6);
+        let Merged::Write {
+            bytes,
+            absent: false,
+            added: 1,
+            replaced: 6,
+        } = merge(Config::Settings, Some(frozen.as_bytes()))
+        else {
+            panic!("{:?}", merge(Config::Settings, Some(frozen.as_bytes())));
+        };
+        let Merged::Write { bytes: fresh, .. } = merge(Config::Settings, None) else {
+            panic!("an absent file is written");
+        };
+        assert_eq!(bytes, fresh);
         assert_eq!(
-            classify_as(Some(wrong.as_bytes()), &current, Form::Hook),
-            Found::Foreign
+            merge(Config::Settings, Some(bytes.as_bytes())),
+            Merged::Current
         );
         assert_eq!(
-            classify(Some(earlier.as_bytes()), &installed("x\n")),
-            Found::Foreign
+            without_hook_entries(Config::Settings, frozen.as_bytes()),
+            Some((None, 6)),
+            "a selection that leaves the settings out removes each one"
+        );
+    }
+
+    /// `fixtures/hooks-0.18.0/settings.json` is what `init --harness` of
+    /// release 0.18.0 wrote. Each of its 7 commands moved, the one on
+    /// `SessionStart` too, which no release before it wrote.
+    #[test]
+    fn the_settings_of_0_18_0_hold_seven_entries_that_this_release_replaces() {
+        let frozen = include_str!("../fixtures/hooks-0.18.0/settings.json");
+        let held = commands(frozen.as_bytes());
+        assert_eq!(held, HOOK_ENTRIES.map(|entry| entry.command_0_18()));
+        let Merged::Write {
+            bytes,
+            absent: false,
+            added: 0,
+            replaced: 7,
+        } = merge(Config::Settings, Some(frozen.as_bytes()))
+        else {
+            panic!("{:?}", merge(Config::Settings, Some(frozen.as_bytes())));
+        };
+        let Merged::Write { bytes: fresh, .. } = merge(Config::Settings, None) else {
+            panic!("an absent file is written");
+        };
+        assert_eq!(bytes, fresh);
+        assert_eq!(
+            without_hook_entries(Config::Settings, frozen.as_bytes()),
+            Some((None, 7)),
+            "a selection that leaves the settings out removes each one"
         );
     }
 
@@ -780,6 +2055,7 @@ mod tests {
             bytes,
             absent,
             added,
+            replaced: 0,
         } = merge(Config::Settings, None)
         else {
             panic!("an absent file is written");
@@ -808,6 +2084,7 @@ mod tests {
             bytes,
             absent,
             added,
+            replaced: 0,
         } = merge(Config::Settings, Some(theirs.as_bytes()))
         else {
             panic!("a file that lacks entries is written");
@@ -818,10 +2095,10 @@ mod tests {
             "\"model\"",
             "\"hooks\"",
             "mine.sh",
-            "write.sh",
-            "touch.sh",
+            "hook write",
+            "hook touch",
             "\"Bash\"",
-            "read.sh",
+            "hook read",
             "\"env\"",
         ];
         let at: Vec<usize> = order

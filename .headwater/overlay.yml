@@ -214,7 +214,7 @@ add:
     guidance:
       present: the session ran against the corpus
       absent: the session ran against the declared ablation of it
-      no-hook: the session ran against the present tree with the intent hook script removed (#1472)
+      no-hook: the session ran against the present tree with every hook entry removed (#1648), and before 2026-12-23 with the intent hook script alone removed (#1472)
       no-skills: the session ran against the present tree with the skills removed (#1472)
       no-claude-md: the session ran against the present tree with the standing instructions removed (#1472)
       mcp: the session ran against the present tree with the project MCP server added (#1472)
@@ -1423,6 +1423,8 @@ add:
       - docs/how-to/bring-an-existing-docs-tree-under-headwater.md
       - docs/how-to/govern-a-monorepo-as-one-corpus.md
       - docs/how-to/share-one-organization-taxonomy-across-repositories-without-a-composer.md
+      - docs/how-to/run-vale-beside-headwater-check.md
+      - docs/how-to/read-another-corpus-in-the-same-repository.md
     local_roots: [tools/, .githooks/, .claude/, .github/, site/, mkdocs/]
     # The names after `tar` are declared because the tutorial and the
     # relocation how-to tell an adopter to run them, and
@@ -1475,7 +1477,8 @@ add:
 # The base declares an index for the two shelves that it declares, `decisions`
 # and `specifications`. This corpus holds the first and not the second, so the
 # base writes `docs/decisions/README.md` and reports the other as an index of
-# an empty shelf. Every other shelf of this corpus is named below.
+# an empty shelf. Every other shelf of this corpus is named below. The base's
+# entry for the two is taken out at the foot of this file (HW-DR-0154).
 
 add_to:
 
@@ -1486,8 +1489,11 @@ add_to:
     # edge, so an agent that reads a governed file loads a pointer at the
     # document that governs it (#2198).
     #
-    # **The budget is the owner's figure, RULING 2 option A on #2198
-    # (2026-12-04).** `per_file: 2048` and `aggregate: 163840`. At a46ad9a5c
+    # **The budget is the owner's figure.** `per_file: 2048` is RULING 2
+    # option A on #2198 (2026-12-04), which also set `aggregate: 163840`. The
+    # owner raised the aggregate to 196608 on #2579 (2026-12-22): "Yes raise
+    # the limit." At 7725b4c1a the rules left 169 B of the old figure, and one
+    # more rule costs about 870 B. At a46ad9a5c
     # this wrote 158 rules in 125,350 B with no `projection.budget.exceeded`.
     # The package default of 600 / 8192 would withhold about 145 of them,
     # because the body of a rule is mostly the label, the link and the summary
@@ -1503,7 +1509,7 @@ add_to:
     # not on what one agent pays.
     - kind: agent_rules
       output: ".claude/rules/{name}.md"
-      budget: {per_file: 2048, aggregate: 163840}
+      budget: {per_file: 2048, aggregate: 196608}
 
     # An index at the root of each shelf this corpus holds that no other
     # declaration covers. `{shelf}` is the shelf's directory, so one entry
@@ -1544,51 +1550,25 @@ add_to:
     # account (#1231) with no edit to this list. `subsystems` is named for the same reason:
     # its shelf holds nothing yet (HW-DR-0098, #1288).
     - kind: shelf_index
-      for: [spec_series, obligations, evaluations, verified_requirements, acceptance_criteria, verifications, probes, probe_results, probe_runs, reviews, tutorials, how_to, process_decisions, process_specs, process_evaluations, process_obligations, explanations, process_explanations, process_how_to, subsystems]
+      for: [spec_series, evaluations, probes, probe_results, probe_runs, reviews, tutorials, how_to, process_specs, process_evaluations, explanations, process_explanations, process_how_to, subsystems]
       output: "{shelf}/README.md"
 
-    # The redirect map. `docs/spec/open-questions.md` is a tombstone: the
-    # twenty-one original questions all closed, each one is a document on the
-    # decisions shelf now, and citations in this corpus name an anchor in this
-    # file. An anchor exists because a heading does, so the file has to keep
-    # writing one heading for each decision, which is what `shelf_sections`
-    # does.
-    #
-    # **No count here is authoritative, and one that was is why.** This comment
-    # read "all twenty-one questions closed" on a day the file wrote 61
-    # headings over 61 decision records, so it was stale by forty and nothing
-    # reported it. A comment in this file is prose in a taxonomy source, which
-    # sits outside the corpus root: no census row covers it, no language regime
-    # binds it, and no rule reads it. The count that is held is the one the
-    # emitter composes into the `summary` of the file it writes, because
-    # `generate --check` compares those bytes
-    # ([HW-DR-0063](../docs/decisions/0063-every-required-facet-of-a-generated-document-is-derived-and-the-emitter-composes-the-summary.md)).
-    #
-    # The `identity` block is why a projection may take this path at all. Three
-    # documents name `HW-REG-open-questions`, and a generated file with no front
-    # matter holds no identifier, so all three edges would resolve to nothing.
-    # The block declares the identifier, the kind and the name, and the engine
-    # derives the rest: `doc_type` because the `spec_series` shelf is
-    # heterogeneous, and the `superseded_by` half of each `supersedes` that
-    # another document declares into this one.
-    #
-    # **The name is what the kind already requires.** `decision_register`
-    # requires `title`, and until the block could carry it this document supplied
-    # none, so the navigation sidebar, the browser tab and the row on
-    # `docs/spec/README.md` all read `HW-REG-open-questions`
-    # ([#627](https://github.com/headwater-ai/headwater/issues/627)). The value
-    # says the page is a tombstone rather than a live register, because a reader
-    # who follows a five-year-old citation lands here and needs to be told that
-    # before reading. It has to differ from every other served title, and
-    # `tools/site/check-site-fragments.py` exits 1 on a repeat, so nothing here has to
-    # guard it a second time.
-    - kind: shelf_sections
-      for: [decisions]
-      output: docs/spec/open-questions.md
-      identity:
-        id: HW-REG-open-questions
-        kind: decision_register
-        name: Open questions, closed and redirected
+    # **The shelves whose files take consecutive numbers keep no stored index
+    # (HW-DR-0154).** Two pull requests that each add the next document of one
+    # of these shelves write two adjacent rows of its index, and the merge
+    # queue ejects the second (#2328). Each index is a pointer page in the tree,
+    # and `headwater export --into` writes the full list where the site build
+    # reads it. A shelf that names its files by slug keeps the stored index
+    # above, because two slugs are rarely neighbors.
+    # `engine/crates/cli/tests/merge_driver.rs` reads the lock and fails when a
+    # numbered shelf has a committed index.
+    - kind: shelf_index
+      for: [specifications]
+      output: "{shelf}/README.md"
+    - kind: shelf_index
+      for: [decisions, obligations, verified_requirements, acceptance_criteria, verifications, process_decisions, process_obligations]
+      output: "{shelf}/README.md"
+      committed: false
 
     # The standing test of the grader, which the check layer (docs/spec/check-layer.md) asks a correctness root for
     # and which nothing could run while a result was something a verb printed.
@@ -1674,8 +1654,16 @@ add_to:
     # records why. A shelf that no section names stays at the top level of
     # the nav, and the site template shows it in an "Other" tab, so a new
     # shelf cannot vanish from the site.
+    #
+    # **The navigation is not committed (HW-DR-0154).** It lists every document,
+    # so two pull requests that each add the next decision write two adjacent
+    # entries of it and conflict. Only the site build reads it, and that is the
+    # case the amendment of HW-DR-0049 of 2026-09-27 rules is not committed.
+    # `tools/site/export-site-src.sh` writes it under `.headwater/site-src/`,
+    # and `mkdocs.yml` inherits it from there.
     - kind: site_nav
       output: .headwater/nav.yml
+      committed: false
       # The specification series carries no number in a file name, so path
       # order is alphabetical there and tells a reader nothing. The sidebar
       # lists it in the reading order its `builds_on` edges derive, as its
@@ -1705,6 +1693,21 @@ add_to:
   # satisfies it. The adopter's overlay applies after every bundle, so it may
   # append to a list a bundle declares (#2022).
   relations.verified_by.to: [probe]
+
+# **The base's entry is taken out and declared again as two (HW-DR-0154).** The
+# decisions shelf numbers its files, so two pull requests that each add the
+# next decision write two adjacent rows of its index, and the merge queue
+# ejects the second (#2328). Its index is declared `committed: false` above:
+# the tree holds a pointer page at `docs/decisions/README.md`, and the site
+# build writes the full list with `headwater export --into`. The
+# specifications index keeps the base's form. No package version moves for
+# this, because the overlay alone changes. The block stands after `add_to`,
+# because a test inserts its own projection at the first `projections:` key of
+# this file.
+
+remove_from:
+  projections:
+    - {kind: shelf_index, for: [decisions, specifications], output: "{shelf}/README.md"}
 
 # Two overrides. The first: `relation.scope.ungoverned` reports a file a change adds
 # inside the governed scope that no governance edge reaches, and a file in the

@@ -13,7 +13,7 @@ provenance:
   evidence_basis: evidenced
 relations:
   governs:
-    - .claude/hooks/intent.sh
+    - .claude/hooks/lib.local.sh
 ---
 
 # 64 — Whether intent-time routing gains an offline embedding path in shadow mode

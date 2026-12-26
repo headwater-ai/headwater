@@ -1,0 +1,64 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# The taxonomy of the one case the exact differential cannot hold (#2398).
+#
+# `proposal` owes `owner` only where `fill` is `forward`, and the shelf takes
+# `fill` from the folder (HW-DR-0139). The engine reads the folder's value, so
+# it reports `owner` on a `forward/` document that states no `fill:`. A JSON
+# Schema reads front matter alone and cannot see the folder, so its conditional
+# fires only where `fill` is stated. That is a partial translation, and the
+# export's loss set has to name it. It is never an inverted one: every document
+# the schema rejects, the engine rejects too.
+#
+# This tree sits apart from `differential.taxonomy.yml`, because that file is
+# held to exact agreement and this one is held to agreement less one named loss.
+
+purposes:
+  rationale:
+    intent: explain why a choice was made and what it forecloses
+    answers: ["why is it this way", "what was rejected"]
+
+facets:
+  status:
+    role: state
+    required: true
+    values:
+      - {value: draft, role: initial}
+      - {value: current, role: live}
+  status_since:
+    role: state_entered
+    required: true
+  summary:
+    role: scent
+    required: true
+  fill:
+    values: [forward, backfill]
+  owner:
+    values: [docs, engine]
+  # The discriminator of `sorted`, which takes it from the folder.
+  doc_type:
+    values: [proposal]
+
+kinds:
+  proposal:
+    purpose: rationale
+    facets:
+      require: [status, status_since, summary, fill]
+      require_when:
+        owner: {fill: forward}
+
+shelves:
+  proposals: {path: "differential-folder-condition/{fill}/**", homogeneous: true, kind: proposal}
+  # A heterogeneous shelf whose folder supplies its discriminator. It holds no
+  # document. A schema cannot select a kind from a folder, and the loss set has
+  # to say so.
+  sorted:
+    path: "differential-folder-condition-sorted/{doc_type}/**"
+    homogeneous: false
+    discriminator: doc_type
+    kinds: [proposal]
+
+projections:
+  - kind: graph_export
+    format: jsonschema
+    output: exports/front-matter.schema.json

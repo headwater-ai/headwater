@@ -19,7 +19,7 @@
 #   - `headwater check --strict` over the scratch corpus;
 #   - `headwater explain --json` of the one document;
 #   - the same with `--paths-at-most 20`, the bound the edit hook passes;
-#   - `hw_governed_by_document` of `.claude/hooks/lib.sh` on that document,
+#   - `hw_governed_by_document` of `engine/crates/cli/harness/hooks/lib.sh` on that document,
 #     which is the edit-time hook's reader of `reach.members[].paths`;
 #   - `headwater check --strict` over this repository, as the base figure.
 #
@@ -115,7 +115,7 @@ median() {
 cat > "$scratch/hook.sh" <<EOF
 HEADWATER_HOOK_ROOT='$tree'
 hw_engine_pin='$engine'
-. '$repo/.claude/hooks/lib.sh'
+. '$repo/engine/crates/cli/harness/hooks/lib.sh'
 hw_governed_by_document '$document' > '$scratch/hook.out'
 EOF
 

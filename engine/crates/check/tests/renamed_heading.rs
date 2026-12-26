@@ -364,3 +364,40 @@ fn the_cross_document_fragments_are_a_population_and_not_an_empty_set() {
 
     let _ = std::fs::remove_dir_all(&base);
 }
+
+/// Two links that are not broken stay silent through the whole run (#2395).
+///
+/// A code block whose closing fence a tab follows still closes, so the cited
+/// heading after it is a heading and the cross-document fragment resolves. A
+/// mail address in angle brackets leaves the repository, so the path rule has
+/// no file to look for. Before #2395 the first was a `link.fragment.unresolved`
+/// finding at the citing line and the second a `link.path.unresolved` one.
+#[test]
+fn a_tab_after_a_closing_fence_and_a_mail_address_raise_nothing() {
+    let base = scratch("tab-fence-mail");
+
+    let at = base.join(TARGET);
+    let source = std::fs::read_to_string(&at).expect("the target document reads");
+    assert!(source.contains(HEADING), "the cited heading is there");
+    std::fs::write(
+        &at,
+        source.replace(HEADING, &format!("```\nan example\n```\t\n\n{HEADING}")),
+    )
+    .expect("a code block goes in above the cited heading");
+
+    let citing = base.join(CITED_BY);
+    let mut source = std::fs::read_to_string(&citing).expect("the citing document reads");
+    source.push_str("\nWrite to <maintainers@example.com> with a question.\n");
+    std::fs::write(&citing, source).expect("a mail address goes in");
+
+    let run = run_over(&base, None);
+    let raised: Vec<&headwater_check::Finding> = run
+        .findings
+        .iter()
+        .filter(|finding| finding.rule == RULE || finding.rule == headwater_check::link_path::RULE)
+        .filter(|finding| finding.path == CITED_BY)
+        .collect();
+    assert!(raised.is_empty(), "{raised:#?}");
+
+    let _ = std::fs::remove_dir_all(&base);
+}

@@ -53,6 +53,8 @@
 //! | a document under no corpus root | none: the census never reads it, so no rule can (#2253) | [`Refusal::ShelfOutsideRoots`] |
 //! | a bound facet restated, or a prompt where the folder supplies its value | `shelf.placement_is_primary`, `shelf.bound_facet.disagrees` | none needed: the facet is not written (#2358) |
 //! | a document in a folder named for no value, or for a pattern | none: no shelf reads a placeholder folder as a value | [`Refusal::FolderFacetNeeded`], [`Refusal::FolderValueNotASegment`] |
+//! | a facet given twice, with one value dropped | none: the document holds the one that won (#2385) | [`Refusal::FacetRepeated`] |
+//! | a document under a folder that is not its title | none: the folder supplies the name, and no rule reads the heading against it (#2385) | [`Refusal::TitleDisagreesWithFolder`] |
 //! | a missing required section | `section.required.missing` | none needed: the headings are written |
 //! | a section or a facet still holding the prompt | `scaffold.placeholder.unwritten` | none: the prompt is for a person, and the finding is a warning |
 //!
@@ -125,8 +127,57 @@ use headwater_graph::declarations::{Declarations, Direction, Reciprocal};
 use headwater_graph::index::Index;
 use headwater_graph::Config;
 use headwater_meta::identifier::{Needs, Template};
+/// The layout reader moved to [`headwater_meta::layout`], so that the check
+/// that holds a name to its layout reads the scanner this crate writes with.
+/// The names stay here for the crates that read them through this one.
+pub use headwater_meta::layout::{render_layout, segments, slugify, Segment};
 use headwater_meta::pattern::bound_name;
 use headwater_yaml::Mapping;
+
+/// The shelf, the directory and the file name a caller names: `--shelf`,
+/// `--directory` and `--file-name` on the command line (#2457, #2349).
+///
+/// The taxonomy decides each of them where it can, and the scaffolder asks
+/// where it cannot. The shelf is chosen first, among the shelves the kind sits
+/// on, and the other two are read against it. Each of those is accepted only where the shelf leaves it
+/// open, and refused rather than dropped elsewhere, for the reason
+/// [`Refusal::FacetNotAsked`] gives:
+///
+/// | shelf pattern | `directory` | `file_name` |
+/// |---|---|---|
+/// | `docs/standards/**`, a glob last and literals before it | optional, the folder or one under it | optional, with no `layout` |
+/// | `docs/specifications/*/*.md`, a glob before a glob | required | optional, with no `layout` |
+/// | `docs/modules/*/README.md`, a glob before a literal name | required | refused |
+/// | `docs/INDEX.md`, every segment literal | refused | refused |
+///
+/// Every path the two make must match the shelf's pattern and classify back
+/// to the shelf, and the put never writes over a file, so a caller can name
+/// where a document goes and not what it replaces.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct Place<'a> {
+    /// The shelf the document joins, by name. A kind on several shelves needs
+    /// it, and it must name a shelf the kind sits on.
+    pub shelf: Option<&'a str>,
+    /// A directory relative to the corpus root.
+    pub directory: Option<&'a str>,
+    /// One path segment that ends in `.md`, in place of the slug of the title.
+    pub file_name: Option<&'a str>,
+}
+
+impl Place<'_> {
+    /// The flags that make the path, as the caller typed them, for a refusal of
+    /// that path to quote. The shelf is not one of them.
+    fn flags(&self) -> String {
+        let mut flags = Vec::new();
+        if let Some(directory) = self.directory {
+            flags.push(format!("--directory {directory}"));
+        }
+        if let Some(name) = self.file_name {
+            flags.push(format!("--file-name {name}"));
+        }
+        flags.join(" ")
+    }
+}
 
 /// What a caller asks for.
 pub struct Request<'a> {
@@ -167,18 +218,16 @@ pub struct Request<'a> {
     /// A facet the shelf path binds to a folder is the one other facet a value
     /// here may name, whether or not the kind requires it. Its value names the
     /// folder the document joins, and the document does not state it, because
-    /// the folder supplies it (HW-DR-0139, #2358).
-    pub given: &'a [(String, String)],
-    /// The directory a caller names for a shelf whose pattern fixes the file
-    /// name and globs a directory before it, such as `docs/modules/*/README.md`.
+    /// the folder supplies it (HW-DR-0139, #2358). Where that facet is the one
+    /// in the `name` role, the value must agree with [`Request::title`], on the
+    /// terms [`names_agree`] states (#2385).
     ///
-    /// The taxonomy does not decide which directory the glob stands for, so
-    /// the scaffolder asks for it rather than inventing one from the slug. The
-    /// path written is this directory joined to the pattern's last segment, and
-    /// it must classify back to the shelf. On any other shelf a value here is
-    /// refused rather than dropped, for the reason [`Refusal::FacetNotAsked`]
-    /// gives.
-    pub directory: Option<&'a str>,
+    /// No facet takes two values, so a facet named twice here is refused,
+    /// whether or not the two values are equal (#2385).
+    pub given: &'a [(String, String)],
+    /// The directory and the file name a caller names where the shelf leaves
+    /// them open. [`Place`] says which shelves those are.
+    pub place: Place<'a>,
     /// Who drafted the document, written as `drafted_by` under `provenance`.
     ///
     /// The caller resolves it: the CLI reads `--drafted-by` or the git
@@ -206,6 +255,15 @@ pub struct Sources<'a> {
     /// store is the second half of the bound, and [`crate::claim`] is what
     /// writes into it. See [`headwater_check::claim`].
     pub claims: &'a headwater_check::claim::Claims,
+    /// The claim stores of the refs the local repository holds, which the
+    /// caller read, or `None` where the caller read none.
+    ///
+    /// It is apart from [`Sources::claims`] because it is not this tree's
+    /// store. It raises the allocator's bound and does nothing else: a value
+    /// that only a ref claims is skipped by the maximum and is never taken on
+    /// this tree, and the check layer, whose digest keys its cache on the
+    /// tree's store, never reads it (#2433).
+    pub refs: Option<&'a OnRefs>,
     /// The resolver set `headwater check` binds an anchor with. A relation
     /// whose far end admits an anchor kind binds its target here, through
     /// [`headwater_graph::edges::bind`], so the verb and the check agree on
@@ -223,6 +281,40 @@ pub struct Sources<'a> {
     /// refuses it with [`Refusal::ShelfOutsideRoots`] (#2253). An empty list
     /// declares no corpus, and refuses nothing.
     pub roots: &'a [String],
+}
+
+/// The claim stores of the local branches and the remote-tracking refs of the
+/// repository a corpus sits in, as the caller read them with no network (#2433).
+///
+/// `read` is the count of refs whose stores were read, or the reason none
+/// were: no git work tree, or refs git could not read. Each claim names the
+/// first ref, in ref-name order, that carries it.
+#[derive(Clone, Debug)]
+pub struct OnRefs {
+    pub read: Result<usize, String>,
+    pub claims: Vec<RefClaim>,
+}
+
+/// One claim file on a ref: the scheme, the whole identifier, and the ref.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RefClaim {
+    pub scheme: String,
+    pub id: String,
+    pub reference: String,
+}
+
+/// What the bound of a mint covered past the tree and its own claim store.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Coverage {
+    /// The claim stores of `refs` refs were read too. `raised_by` names the
+    /// ref whose claim carried a value above every value of the tree, which
+    /// is the one case where the number skips.
+    Refs {
+        refs: usize,
+        raised_by: Option<String>,
+    },
+    /// The tree alone, and why no ref was read.
+    TreeOnly { why: String },
 }
 
 /// Where a value came from, which is the whole of the assisted fraction.
@@ -264,6 +356,17 @@ pub struct Field {
 #[derive(Clone, Debug)]
 pub struct Section {
     pub heading: String,
+}
+
+/// One section the kind owes only while a condition holds, which this run did
+/// not write because the values it writes do not meet the condition
+/// (HW-DR-0182). The report names it, so the author knows the heading is owed
+/// later and why it is not there now.
+#[derive(Clone, Debug)]
+pub struct Deferred {
+    pub heading: String,
+    /// The condition, as facet and value pairs, in declaration order.
+    pub condition: Vec<(String, String)>,
 }
 
 /// One edge this run proposes, with the half at each end.
@@ -373,11 +476,17 @@ pub struct Minting {
     /// nothing where it declares none.
     pub allocation: Option<String>,
     /// The highest value this run found already spent, for a scheme whose
-    /// pattern carries a sequence. It is a reading of the tree, and [authoring and lifecycle](../../../../docs/spec/authoring-and-lifecycle.md) asks
+    /// pattern carries a sequence, over the tree, its claim store and the
+    /// claim stores of the refs that [`Minting::coverage`] names. It is a
+    /// reading of what the local repository holds, and [authoring and lifecycle](../../../../docs/spec/authoring-and-lifecycle.md) asks
     /// for a reading of every value ever allocated. A document that was deleted
     /// is not on the tree, so this number can only be a lower bound and the
     /// report says so.
     pub reconciled_from: Option<u64>,
+    /// What the bound covered past the tree and its store, for a scheme whose
+    /// pattern carries a sequence, and nothing for one whose pattern carries
+    /// none (#2433).
+    pub coverage: Option<Coverage>,
     /// The value the identifier writes at its `{seq}` segment, and nothing for
     /// a scheme whose pattern carries none. A shelf layout may name it, which
     /// is how a file name carries the number its identifier already holds.
@@ -385,7 +494,7 @@ pub struct Minting {
     /// The claim file this mint owes, and nothing where it owes none.
     ///
     /// The predicate that decides it is
-    /// [`headwater_check::claim::takes_a_claim`], asked here at plan time and
+    /// [`headwater_check::claim::kind_takes_a_claim`], asked here at plan time and
     /// nowhere else in this crate. The answer rides on the plan so that
     /// [`crate::claim::write`] carries no copy of it: a writer and a rule with
     /// two readings of one declaration would cover two different sets of
@@ -435,7 +544,15 @@ pub struct Plan {
     pub path: String,
     pub minting: Option<Minting>,
     pub fields: Vec<Field>,
+    /// The sections the document owes at the values this run writes, each
+    /// written as a heading with a prompt under it.
     pub sections: Vec<Section>,
+    /// The sections the kind owes only in another state, which this run left
+    /// out ([`Shape::sections_owed_by`](headwater_check::Shape::sections_owed_by)).
+    pub deferred: Vec<Deferred>,
+    /// The value of each facet the shelf path binds to a folder, as the
+    /// folder this document joins supplies it (HW-DR-0139).
+    pub folders: Vec<(String, String)>,
     pub edges: Vec<Proposed>,
     pub expected: Vec<Expected>,
     pub title: String,
@@ -548,13 +665,20 @@ pub enum Refusal {
     KindUnshelved {
         kind: String,
     },
-    /// Two shelves claim it, and nothing says which one a new document joins.
+    /// Several shelves claim it, and the caller named none of them.
     KindOnManyShelves {
         kind: String,
         shelves: Vec<String>,
     },
-    /// The shelf's path is a glob before its last segment, so no directory
-    /// follows from it.
+    /// The caller named a shelf that does not claim the kind, whether or not
+    /// the taxonomy declares it. `shelves` are the ones that do.
+    KindNotOnShelf {
+        kind: String,
+        given: String,
+        shelves: Vec<String>,
+    },
+    /// The shelf's path is a lone glob, or binds a facet the caller gave no
+    /// value for, so no directory follows from it.
     ShelfPathNotLiteral {
         shelf: String,
         pattern: String,
@@ -576,6 +700,17 @@ pub enum Refusal {
         value: String,
         why: String,
     },
+    /// The shelf's path binds the facet in the `name` role to a folder, and the
+    /// folder the caller named is not the title the caller named. The folder
+    /// supplies that facet (HW-DR-0139), so the generated indexes would call
+    /// the document `folder` and its heading would call it `title`.
+    TitleDisagreesWithFolder {
+        shelf: String,
+        pattern: String,
+        facet: String,
+        title: String,
+        folder: String,
+    },
     /// The shelf's path fixes the file name and globs a directory before it,
     /// and the caller named no directory. The taxonomy does not decide which
     /// directory the glob stands for, so the verb asks rather than inventing
@@ -584,13 +719,14 @@ pub enum Refusal {
         shelf: String,
         pattern: String,
     },
-    /// The caller named a directory, and the path it makes is not a path the
-    /// shelf claims. This is the caller's input, so it is reported as that and
-    /// not as [`Refusal::PlacementDoesNotResolve`], which blames this crate.
+    /// The caller named a directory or a file name, and the path it makes is
+    /// not a path the shelf claims. This is the caller's input, so it is
+    /// reported as that and not as [`Refusal::PlacementDoesNotResolve`], which
+    /// blames this crate. `given` is the flags as the caller typed them.
     DirectoryOffShelf {
         shelf: String,
         pattern: String,
-        directory: String,
+        given: String,
         why: String,
     },
     /// The caller named a directory for a shelf whose path already decides
@@ -600,6 +736,22 @@ pub enum Refusal {
         shelf: String,
         pattern: String,
         directory: String,
+    },
+    /// The caller named a file name for a shelf whose pattern or layout
+    /// already decides it, so nothing would have read the value. `why` names
+    /// which of the two decides.
+    FileNameNotAsked {
+        shelf: String,
+        pattern: String,
+        file_name: String,
+        why: String,
+    },
+    /// The file name the caller named is not one path segment that ends in
+    /// `.md`, so writing it would leave the directory, name a pattern, or
+    /// write a file the census does not read as a document.
+    FileNameNotASegment {
+        file_name: String,
+        why: String,
     },
     /// The shelf's layout names a placeholder that this document holds nothing
     /// for, so the rendered file name would carry a hole where a value belongs.
@@ -623,6 +775,15 @@ pub enum Refusal {
         /// message that offered the flag there would send a caller at a second
         /// refusal.
         statable: bool,
+    },
+    /// The caller stated two values for one facet. A facet holds one value, so
+    /// one of them would have been dropped and the caller would not have been
+    /// told. Two equal values are refused too: the rule is one flag for each
+    /// facet, and it does not depend on what the flags say.
+    FacetRepeated {
+        facet: String,
+        first: String,
+        second: String,
     },
     /// The caller stated a value for a facet this kind does not require, so
     /// nothing would have written it and the caller would not have been told.
@@ -829,13 +990,23 @@ impl std::fmt::Display for Refusal {
             ),
             Refusal::KindOnManyShelves { kind, shelves } => write!(
                 f,
-                "`{kind}` sits on {}, and nothing states which one a new document joins",
+                "`{kind}` sits on {}, and nothing states which one a new document joins. Name one \
+                 with `--shelf <name>`",
+                list(shelves)
+            ),
+            Refusal::KindNotOnShelf {
+                kind,
+                given,
+                shelves,
+            } => write!(
+                f,
+                "`--shelf {given}` names no shelf that `{kind}` sits on. It sits on {}",
                 list(shelves)
             ),
             Refusal::ShelfPathNotLiteral { shelf, pattern } => write!(
                 f,
-                "the shelf `{shelf}` declares `{pattern}`, and a glob or a bound facet before \
-                 the last segment names no directory to write into"
+                "the shelf `{shelf}` declares `{pattern}`, which names no directory to write \
+                 into: the path is a lone glob, or a bound facet in it has no value"
             ),
             Refusal::FolderFacetNeeded {
                 shelf,
@@ -873,20 +1044,36 @@ impl std::fmt::Display for Refusal {
                 "`--facet {facet}={value}` names no folder on the shelf `{shelf}`, which declares \
                  `{pattern}`: {why}"
             ),
+            Refusal::TitleDisagreesWithFolder {
+                shelf,
+                pattern,
+                facet,
+                title,
+                folder,
+            } => write!(
+                f,
+                "`--title` is `{title}` and `--facet {facet}={folder}` names another title. The \
+                 shelf `{shelf}` declares `{pattern}`, so the folder is the `{facet}` of the \
+                 document, and the two must name one thing. `--facet {facet}={}` agrees \
+                 with this title",
+                // The slug always agrees with its title, and it is always one
+                // literal folder name, so there is always a folder to name.
+                slugify(title)
+            ),
             Refusal::DirectoryNeeded { shelf, pattern } => write!(
                 f,
-                "the shelf `{shelf}` declares `{pattern}`, which fixes the file name and not the \
-                 directory. Name the directory the glob stands for with `--directory <path>`"
+                "the shelf `{shelf}` declares `{pattern}`, which leaves the directory open. Name \
+                 the directory the glob stands for with `--directory <path>`"
             ),
             Refusal::DirectoryOffShelf {
                 shelf,
                 pattern,
-                directory,
+                given,
                 why,
             } => write!(
                 f,
-                "`--directory {directory}` does not place a document on the shelf `{shelf}`, \
-                 which declares `{pattern}`: {why}"
+                "`{given}` does not place a document on the shelf `{shelf}`, which declares \
+                 `{pattern}`: {why}"
             ),
             Refusal::DirectoryNotAsked {
                 shelf,
@@ -897,6 +1084,22 @@ impl std::fmt::Display for Refusal {
                 "`--directory {directory}` names a directory, and the shelf `{shelf}` declares \
                  `{pattern}`, which decides the directory itself. Nothing would have read the \
                  value, so leave the flag out"
+            ),
+            Refusal::FileNameNotAsked {
+                shelf,
+                pattern,
+                file_name,
+                why,
+            } => write!(
+                f,
+                "`--file-name {file_name}` names a file, and the shelf `{shelf}` declares \
+                 `{pattern}`, where {why}. Nothing would have read the value, so leave the flag \
+                 out"
+            ),
+            Refusal::FileNameNotASegment { file_name, why } => write!(
+                f,
+                "`--file-name {file_name}` is not a file name the command can write: {why}. Name \
+                 one path segment that ends in `.md`, such as `README.md`"
             ),
             Refusal::LayoutUnresolved {
                 shelf,
@@ -932,6 +1135,15 @@ impl std::fmt::Display for Refusal {
                      role reads"
                 ),
             },
+            Refusal::FacetRepeated {
+                facet,
+                first,
+                second,
+            } => write!(
+                f,
+                "the facet `{facet}` is given twice: `--facet {facet}={first}`, then `--facet \
+                 {facet}={second}`. A facet holds one value, so give `--facet` once for each facet"
+            ),
             Refusal::FacetNotAsked {
                 facet,
                 kind,
@@ -1175,9 +1387,12 @@ pub fn propose(sources: &Sources<'_>, request: &Request<'_>) -> Result<Plan, Ref
         return Err(Refusal::TitleEmpty);
     }
 
-    let shelf = one_shelf(sources.shelves, kind)?;
+    given_once(request.given)?;
+
+    let shelf = one_shelf(sources.shelves, kind, request.place.shelf)?;
     let folders = folders(sources, kind, shelf, request.given)?;
-    let placement = placement(shelf, request.directory, &folders)?;
+    folder_agrees_with_title(sources, shelf, title, &slug, &folders)?;
+    let placement = placement(shelf, request.place, &folders, sources.roots)?;
 
     let fields = front_matter(
         sources,
@@ -1193,7 +1408,7 @@ pub fn propose(sources: &Sources<'_>, request: &Request<'_>) -> Result<Plan, Ref
     // name the sequence the identifier carries. Nothing is written either way,
     // so the only thing this ordering decides is which refusal a request that
     // trips two of them reports first.
-    let minting = mint(sources, kind, shelf, &slug)?;
+    let minting = mint(sources, kind, &slug)?;
     let path = place(
         &placement,
         shelf,
@@ -1202,6 +1417,22 @@ pub fn propose(sources: &Sources<'_>, request: &Request<'_>) -> Result<Plan, Ref
         &slug,
         minting.as_ref(),
     )?;
+    let chosen = matches!(
+        placement,
+        Placement::Named { .. } | Placement::Chosen { .. }
+    );
+    // A path the caller's directory or file name made is the caller's input,
+    // and a file name such as `README` or a directory below a `*` makes a
+    // path the shelf's own pattern does not match. That is reported as the
+    // caller's, before the classifier reads it as this crate's defect.
+    if chosen && !shelf.pattern.matches(&path) {
+        return Err(Refusal::DirectoryOffShelf {
+            shelf: shelf.name.clone(),
+            pattern: shelf.pattern.source().to_string(),
+            given: request.place.flags(),
+            why: format!("{path} is not a path the pattern matches"),
+        });
+    }
 
     // The census reads only what lies under a declared root, so a document
     // placed elsewhere is written and then governed by nothing (#2253).
@@ -1223,15 +1454,14 @@ pub fn propose(sources: &Sources<'_>, request: &Request<'_>) -> Result<Plan, Ref
     // and it is reported rather than written.
     match shelf_for(&path, sources.shelves) {
         ShelfMatch::Matched { shelf: found, .. } if found.name == shelf.name => {}
-        // A path the caller's directory made is the caller's input. The
-        // pattern matched it, so what claims it instead is a narrower shelf.
-        ShelfMatch::Matched { shelf: found, .. }
-            if matches!(placement, Placement::Named { .. }) =>
-        {
+        // A path the caller's directory or file name made is the caller's
+        // input. The pattern matched it, so what claims it instead is a
+        // narrower shelf.
+        ShelfMatch::Matched { shelf: found, .. } if chosen => {
             return Err(Refusal::DirectoryOffShelf {
                 shelf: shelf.name.clone(),
                 pattern: shelf.pattern.source().to_string(),
-                directory: request.directory.unwrap_or_default().to_string(),
+                given: request.place.flags(),
                 why: format!("{path} belongs to the shelf `{}`", found.name),
             })
         }
@@ -1271,12 +1501,40 @@ pub fn propose(sources: &Sources<'_>, request: &Request<'_>) -> Result<Plan, Ref
         }
     }
 
-    let sections = sources
-        .shape
-        .required_sections(kind)
-        .into_iter()
-        .map(|heading| Section { heading })
-        .collect();
+    // A section the kind owes only while a facet holds a value is written
+    // only when the values this run writes meet the condition: the fields, and
+    // the folders the path binds, which the document does not restate. A
+    // heading written early would carry the section prompt, and
+    // `scaffold.placeholder.unwritten` would warn about a section nothing owes
+    // yet (HW-DR-0182).
+    let value_of = |facet: &str| {
+        fields
+            .iter()
+            .find(|field| field.key == facet)
+            .map(|field| field.value.as_str())
+            .or_else(|| {
+                folders
+                    .iter()
+                    .find(|(bound, _)| bound == facet)
+                    .map(|(_, value)| value.as_str())
+            })
+    };
+    let owed = sources.shape.sections_owed_by(kind, value_of);
+    let mut sections = Vec::new();
+    let mut deferred = Vec::new();
+    for heading in sources.shape.required_sections(kind) {
+        match owed.contains(&heading) {
+            true => sections.push(Section { heading }),
+            false => {
+                let condition = sources
+                    .shape
+                    .section_condition(kind, &heading)
+                    .map(<[_]>::to_vec)
+                    .unwrap_or_default();
+                deferred.push(Deferred { heading, condition });
+            }
+        }
+    }
 
     // The state the new document opens at, read from the field this run built
     // for the facet in the `state` role. It decides whether a required far half
@@ -1297,6 +1555,8 @@ pub fn propose(sources: &Sources<'_>, request: &Request<'_>) -> Result<Plan, Ref
         minting,
         fields,
         sections,
+        deferred,
+        folders,
         edges,
         expected,
         title: title.to_string(),
@@ -1334,8 +1594,13 @@ fn language_hint(sources: &Sources<'_>, kind: &str) -> Option<LanguageHint> {
     })
 }
 
-/// The one shelf that claims a kind.
-fn one_shelf<'a>(shelves: &'a Taxonomy, kind: &str) -> Result<&'a Shelf, Refusal> {
+/// The one shelf a new document of a kind joins: the shelf the caller names,
+/// where it claims the kind, or the only shelf that does.
+fn one_shelf<'a>(
+    shelves: &'a Taxonomy,
+    kind: &str,
+    named: Option<&str>,
+) -> Result<&'a Shelf, Refusal> {
     let claiming: Vec<&Shelf> = shelves
         .shelves
         .iter()
@@ -1344,14 +1609,24 @@ fn one_shelf<'a>(shelves: &'a Taxonomy, kind: &str) -> Result<&'a Shelf, Refusal
             ShelfBody::Heterogeneous { kinds, .. } => kinds.iter().any(|on| on == kind),
         })
         .collect();
-    match claiming.as_slice() {
-        [] => Err(Refusal::KindUnshelved {
+    let names = || claiming.iter().map(|shelf| shelf.name.clone()).collect();
+    match (claiming.as_slice(), named) {
+        ([], _) => Err(Refusal::KindUnshelved {
             kind: kind.to_string(),
         }),
-        [shelf] => Ok(shelf),
-        many => Err(Refusal::KindOnManyShelves {
+        (_, Some(given)) => claiming
+            .iter()
+            .copied()
+            .find(|shelf| shelf.name == given)
+            .ok_or_else(|| Refusal::KindNotOnShelf {
+                kind: kind.to_string(),
+                given: given.to_string(),
+                shelves: names(),
+            }),
+        ([shelf], None) => Ok(shelf),
+        (_, None) => Err(Refusal::KindOnManyShelves {
             kind: kind.to_string(),
-            shelves: many.iter().map(|shelf| shelf.name.clone()).collect(),
+            shelves: names(),
         }),
     }
 }
@@ -1366,23 +1641,38 @@ enum Placement {
     Named { directory: String, name: String },
     /// `docs/INDEX.md` is one file, and the pattern is its path.
     File(String),
+    /// `docs/standards/**` or `docs/specifications/*/*.md`, where the caller
+    /// named the directory, the file name, or both (#2457). With no `name`,
+    /// the file name comes from the slug or the layout, as on `Directory`.
+    Chosen {
+        directory: String,
+        name: Option<String>,
+    },
 }
 
-/// The placement a shelf pattern allows, with the caller's `--directory`.
+/// The placement a shelf pattern allows, with the caller's `--directory` and
+/// `--file-name`.
 ///
 /// A pattern whose last segment is a glob names a directory, which is its run
-/// of leading literals. A glob before that last segment names no directory,
-/// and this crate refuses rather than picking one of the paths it could mean.
+/// of leading literals. The caller may name that directory or one under it,
+/// compared by segments, and may name the file. A glob before that last
+/// segment names no directory, so the caller names one (#2457). A lone glob
+/// has no leading literal. Where the repository root is a corpus root, it
+/// names that root, and the document is written there (#2528). Everywhere
+/// else it names nothing at all, and this crate refuses rather than picking
+/// one of the paths it could mean.
 ///
 /// A pattern whose last segment is literal fixes the file name. Every segment
 /// literal is one file. A glob before a literal file name is a directory the
 /// taxonomy leaves open, so the caller names it, and the path is that directory
-/// joined to the file name. It must match the pattern, and the classifier in
-/// [`propose`] checks it again against every other shelf.
+/// joined to the file name. Every path a caller's value made must match the
+/// pattern, and the classifier in [`propose`] checks it again against every
+/// other shelf.
 ///
 /// A shelf `layout` is not read on either fixed-name shape, because the
 /// pattern already fixes the file name and a layout would be a second writer
-/// of it.
+/// of it. For the same reason `--file-name` is refused on a fixed-name shape
+/// and on a shelf that declares a layout.
 ///
 /// A segment that binds a facet names one folder per value, and `folders`
 /// holds the caller's value for each one ([`folders`] checked them). Each
@@ -1391,9 +1681,15 @@ enum Placement {
 /// `docs/design/billing/acme-*.md` would.
 fn placement(
     shelf: &Shelf,
-    directory: Option<&str>,
+    place: Place<'_>,
     folders: &[(String, String)],
+    roots: &[String],
 ) -> Result<Placement, Refusal> {
+    // Whether the repository root is a corpus root, in any spelling of it.
+    let root_is_corpus = roots.iter().any(|root| {
+        root.split(['/', '\\'])
+            .all(|segment| matches!(segment, "" | "."))
+    });
     let source = shelf.pattern.source();
     let segments: Vec<&str> = source
         .split('/')
@@ -1423,21 +1719,147 @@ fn placement(
         return Err(not_literal());
     };
     let open = leading.iter().any(|segment| globbed(segment));
-
-    let placement = match (globbed(last), open) {
-        (true, true) => return Err(not_literal()),
-        (true, false) if leading.is_empty() => return Err(not_literal()),
-        (true, false) => Placement::Directory(leading.join("/")),
-        (false, false) => Placement::File(segments.join("/")),
-        (false, true) => return named(shelf, last, directory),
+    let name = place.file_name.map(file_name).transpose()?;
+    let name_not_asked = |why: &str| Refusal::FileNameNotAsked {
+        shelf: shelf.name.clone(),
+        pattern: source.to_string(),
+        file_name: place.file_name.unwrap_or_default().to_string(),
+        why: why.to_string(),
     };
-    match directory {
-        Some(given) => Err(Refusal::DirectoryNotAsked {
-            shelf: shelf.name.clone(),
-            pattern: source.to_string(),
-            directory: given.to_string(),
-        }),
-        None => Ok(placement),
+
+    match (globbed(last), open) {
+        (true, false) if leading.is_empty() && !root_is_corpus => Err(not_literal()),
+        (true, _) if name.is_some() && shelf.layout.is_some() => Err(name_not_asked(&format!(
+            "the layout `{}` decides the file name",
+            shelf.layout.as_deref().unwrap_or_default()
+        ))),
+        // A glob before a glob: the caller names the directory (#2457).
+        (true, true) => {
+            let Some(given) = place.directory else {
+                return Err(Refusal::DirectoryNeeded {
+                    shelf: shelf.name.clone(),
+                    pattern: source.to_string(),
+                });
+            };
+            Ok(Placement::Chosen {
+                directory: literal_directory(shelf, place, given)?,
+                name,
+            })
+        }
+        (true, false) => {
+            let folder = leading.join("/");
+            let Some(given) = place.directory else {
+                return Ok(match name {
+                    Some(name) => Placement::Chosen {
+                        directory: folder,
+                        name: Some(name),
+                    },
+                    None => Placement::Directory(folder),
+                });
+            };
+            let directory = literal_directory(shelf, place, given)?;
+            if !directory
+                .split('/')
+                .collect::<Vec<_>>()
+                .starts_with(leading)
+            {
+                return Err(Refusal::DirectoryOffShelf {
+                    shelf: shelf.name.clone(),
+                    pattern: source.to_string(),
+                    given: place.flags(),
+                    why: format!("{directory} is not `{folder}` or a directory under it"),
+                });
+            }
+            Ok(Placement::Chosen { directory, name })
+        }
+        (false, false) => match place.directory {
+            Some(given) => Err(Refusal::DirectoryNotAsked {
+                shelf: shelf.name.clone(),
+                pattern: source.to_string(),
+                directory: given.to_string(),
+            }),
+            None if name.is_some() => Err(name_not_asked("the pattern is the path of one file")),
+            None => Ok(Placement::File(segments.join("/"))),
+        },
+        (false, true) if name.is_some() => Err(name_not_asked(&format!(
+            "the pattern fixes the file name `{last}`"
+        ))),
+        (false, true) => named(shelf, last, place),
+    }
+}
+
+/// The caller's `--file-name`, checked as one literal path segment that the
+/// census reads as a document.
+fn file_name(given: &str) -> Result<String, Refusal> {
+    let refuse = |why: &str| {
+        Err(Refusal::FileNameNotASegment {
+            file_name: given.to_string(),
+            why: why.to_string(),
+        })
+    };
+    if matches!(given, "" | "." | "..") {
+        return refuse("an empty name, `.` and `..` name no file");
+    }
+    if given.contains(['/', '\\']) {
+        return refuse("a `/` or `\\` would name a directory as well as a file");
+    }
+    if given.contains(['*', '?', '[', '{', '}']) {
+        return refuse("a glob or brace character would name a pattern, not a file");
+    }
+    if given == ".md" {
+        return refuse("`.md` alone is the suffix with no name before it");
+    }
+    if !given.ends_with(".md") {
+        return refuse("the census reads a document from a file that ends in `.md`");
+    }
+    Ok(given.to_string())
+}
+
+/// Refuse a facet the caller named twice, before any reader takes the first
+/// match of it (#2385).
+///
+/// This is not a rule of the flag's parser, which `--relates` shares: two
+/// edges of one relation are two edges, and a facet holds one value.
+fn given_once(given: &[(String, String)]) -> Result<(), Refusal> {
+    for (at, (facet, second)) in given.iter().enumerate() {
+        if let Some((_, first)) = given[..at].iter().find(|(name, _)| name == facet) {
+            return Err(Refusal::FacetRepeated {
+                facet: facet.clone(),
+                first: first.clone(),
+                second: second.clone(),
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Refuse a folder that names another title than `--title` does, on a shelf
+/// whose path binds the facet in the `name` role (#2385).
+///
+/// `--title` fills the facet in that role, so the role decides which bound
+/// facet is compared, and not the name `title`: a taxonomy that calls the
+/// facet `name` is held to the same rule.
+fn folder_agrees_with_title(
+    sources: &Sources<'_>,
+    shelf: &Shelf,
+    title: &str,
+    slug: &str,
+    folders: &[(String, String)],
+) -> Result<(), Refusal> {
+    let Some(role) = sources.shape.facet_in_role("name") else {
+        return Ok(());
+    };
+    match folders.iter().find(|(facet, _)| *facet == role.name) {
+        Some((facet, folder)) if !names_agree(title, slug, folder) => {
+            Err(Refusal::TitleDisagreesWithFolder {
+                shelf: shelf.name.clone(),
+                pattern: shelf.pattern.source().to_string(),
+                facet: facet.clone(),
+                title: title.to_string(),
+                folder: folder.clone(),
+            })
+        }
+        _ => Ok(()),
     }
 }
 
@@ -1530,25 +1952,43 @@ fn folders(
 
 /// The caller's directory for a shelf that fixes the file name `name` under a
 /// glob, checked before anything is derived from it.
-///
-/// The directory is relative to the corpus root, and a trailing `/` is dropped.
-/// A `.`, `..` or empty segment is refused rather than normalized: a `**`
-/// before the file name would match `..` itself, so the pattern check alone
-/// would pass a path that leaves the directory the shelf names. A segment
-/// that holds `*`, `?` or `[` is refused too, because the shelf's own glob
-/// would match it and the verb would write a directory named for the glob.
-fn named(shelf: &Shelf, name: &str, directory: Option<&str>) -> Result<Placement, Refusal> {
+fn named(shelf: &Shelf, name: &str, place: Place<'_>) -> Result<Placement, Refusal> {
     let pattern = shelf.pattern.source();
-    let Some(given) = directory else {
+    let Some(given) = place.directory else {
         return Err(Refusal::DirectoryNeeded {
             shelf: shelf.name.clone(),
             pattern: pattern.to_string(),
         });
     };
+    let directory = literal_directory(shelf, place, given)?;
+    let path = format!("{directory}/{name}");
+    if !shelf.pattern.matches(&path) {
+        return Err(Refusal::DirectoryOffShelf {
+            shelf: shelf.name.clone(),
+            pattern: pattern.to_string(),
+            given: place.flags(),
+            why: format!("{path} is not a path the pattern matches"),
+        });
+    }
+    Ok(Placement::Named {
+        directory,
+        name: name.to_string(),
+    })
+}
+
+/// A directory the caller named, as a literal path relative to the corpus
+/// root, with a trailing `/` dropped.
+///
+/// A `.`, `..` or empty segment is refused rather than normalized: a `**`
+/// before the file name would match `..` itself, so the pattern check alone
+/// would pass a path that leaves the directory the shelf names. A segment
+/// that holds `*`, `?` or `[` is refused too, because the shelf's own glob
+/// would match it and the verb would write a directory named for the glob.
+fn literal_directory(shelf: &Shelf, place: Place<'_>, given: &str) -> Result<String, Refusal> {
     let off = |why: String| Refusal::DirectoryOffShelf {
         shelf: shelf.name.clone(),
-        pattern: pattern.to_string(),
-        directory: given.to_string(),
+        pattern: shelf.pattern.source().to_string(),
+        given: place.flags(),
         why,
     };
     if given.starts_with('/') {
@@ -1577,14 +2017,7 @@ fn named(shelf: &Shelf, name: &str, directory: Option<&str>) -> Result<Placement
              names is a literal path"
         )));
     }
-    let path = format!("{trimmed}/{name}");
-    if !shelf.pattern.matches(&path) {
-        return Err(off(format!("{path} is not a path the pattern matches")));
-    }
-    Ok(Placement::Named {
-        directory: trimmed.to_string(),
-        name: name.to_string(),
-    })
+    Ok(trimmed.to_string())
 }
 
 /// The path, from the shelf's `layout` where it declares one.
@@ -1618,12 +2051,20 @@ fn place(
     minting: Option<&Minting>,
 ) -> Result<String, Refusal> {
     let directory = match placement {
-        Placement::Directory(directory) => directory,
-        Placement::Named { directory, name } => return Ok(format!("{directory}/{name}")),
+        Placement::Directory(directory)
+        | Placement::Chosen {
+            directory,
+            name: None,
+        } => directory,
+        Placement::Named { directory, name }
+        | Placement::Chosen {
+            directory,
+            name: Some(name),
+        } => return Ok(within(directory, name)),
         Placement::File(path) => return Ok(path.clone()),
     };
     let Some(layout) = shelf.layout.as_deref() else {
-        return Ok(format!("{directory}/{slug}.md"));
+        return Ok(within(directory, &format!("{slug}.md")));
     };
     match render_layout(layout, |key| match key {
         "slug" => Some(slug.to_string()),
@@ -1641,12 +2082,21 @@ fn place(
                 .map(|value| value.to_string()),
         },
     }) {
-        Ok(name) => Ok(format!("{directory}/{name}")),
+        Ok(name) => Ok(within(directory, &name)),
         Err(placeholder) => Err(Refusal::LayoutUnresolved {
             shelf: shelf.name.clone(),
             layout: layout.to_string(),
             placeholder,
         }),
+    }
+}
+
+/// `name` in `directory`. The repository root is the empty directory, and a
+/// file there is its name alone, never `/name` (#2528).
+fn within(directory: &str, name: &str) -> String {
+    match directory {
+        "" => name.to_string(),
+        _ => format!("{directory}/{name}"),
     }
 }
 
@@ -1667,30 +2117,6 @@ fn under_a_root(path: &str, roots: &[String]) -> bool {
     }
     let path = segments(path);
     roots.is_empty() || roots.iter().any(|root| path.starts_with(&segments(root)))
-}
-
-/// A zero-padding specifier on a value, which is the one form a layout writes.
-/// `02d` and `04d` are the two this repository declares, and the width is read
-/// rather than assumed.
-///
-/// [`render_layout`] applies it to every placeholder, where the loop it
-/// replaced applied it to a facet and to `{seq}` and never to `{slug}`. The
-/// difference is inert: this function returns its argument unchanged for a
-/// value that does not parse as a number, and a slug that parses as one is a
-/// title of digits alone. No layout of this repository writes a specifier on a
-/// slug, and the uniform rule is the one a reader can predict.
-fn pad(value: &str, specifier: Option<&str>) -> String {
-    let Some(width) = specifier
-        .and_then(|s| s.strip_prefix('0'))
-        .and_then(|s| s.strip_suffix('d'))
-        .and_then(|s| s.parse::<usize>().ok())
-    else {
-        return value.to_string();
-    };
-    match value.parse::<u64>() {
-        Ok(number) => format!("{number:0width$}"),
-        Err(_) => value.to_string(),
-    }
 }
 
 /// The front matter, one field for each facet the kind requires.
@@ -2013,12 +2439,7 @@ pub fn propose_scheme(shape: &Shape, kind: &str) -> Option<SchemeProposal> {
 }
 
 /// The identifier, minted under the scheme the kind names.
-fn mint(
-    sources: &Sources<'_>,
-    kind: &str,
-    shelf: &Shelf,
-    slug: &str,
-) -> Result<Option<Minting>, Refusal> {
+fn mint(sources: &Sources<'_>, kind: &str, slug: &str) -> Result<Option<Minting>, Refusal> {
     let Some(scheme) = sources.shape.identifier_scheme_of(kind) else {
         // A kind that no relation may name needs no identifier, and that is a
         // true statement about a corpus with no edge to it. A kind a relation
@@ -2067,7 +2488,7 @@ fn mint(
     // taken, and one grammar reads both — the same `sequence_of` call over the
     // same template, which is why a claim file is named for the whole identifier
     // rather than for the bare sequence.
-    let reconciled_from = match needs_sequence {
+    let on_tree = match needs_sequence {
         false => None,
         true => sources
             .index
@@ -2082,6 +2503,37 @@ fn mint(
             .filter_map(|id| template.sequence_of(id))
             .max(),
     };
+    // The claim stores of the local repository's refs are the third half of
+    // the bound, read by the caller with no network (HW-DR-0054, amended by
+    // #2433). A sibling branch commits its claim before it pushes, and its ref
+    // is in the local repository from that commit on, so a scan of the refs
+    // sees what the tree cannot. They raise the maximum and nothing else.
+    let on_refs = match (needs_sequence, sources.refs) {
+        (true, Some(refs)) => refs
+            .claims
+            .iter()
+            .filter(|claim| claim.scheme == scheme.name)
+            .filter_map(|claim| {
+                template
+                    .sequence_of(&claim.id)
+                    .map(|value| (value, &claim.reference))
+            })
+            .max_by(|left, right| left.0.cmp(&right.0).then(right.1.cmp(left.1))),
+        _ => None,
+    };
+    let reconciled_from = on_tree.max(on_refs.map(|(value, _)| value));
+    let coverage = needs_sequence.then(|| match sources.refs.map(|refs| &refs.read) {
+        Some(Ok(count)) => Coverage::Refs {
+            refs: *count,
+            raised_by: on_refs
+                .filter(|(value, _)| Some(*value) > on_tree)
+                .map(|(_, reference)| reference.clone()),
+        },
+        Some(Err(why)) => Coverage::TreeOnly { why: why.clone() },
+        None => Coverage::TreeOnly {
+            why: "the caller read no refs".to_string(),
+        },
+    });
     let next = reconciled_from
         .map(|highest| highest + 1)
         .or(match needs_sequence {
@@ -2108,7 +2560,7 @@ fn mint(
 
     // The one call to the predicate, and the only place this crate decides
     // whether a mint owes a claim. See [`Minting::claim`].
-    let claim = headwater_check::claim::takes_a_claim(shelf, scheme)
+    let claim = headwater_check::claim::kind_takes_a_claim(kind, scheme, sources.shelves)
         .then(|| headwater_check::claim::path_of(&scheme.name, &id));
 
     Ok(Some(Minting {
@@ -2116,6 +2568,7 @@ fn mint(
         scheme: scheme.name.clone(),
         allocation: declared::allocation(sources.resolved, &scheme.name).map(str::to_string),
         reconciled_from,
+        coverage,
         sequence: next,
         claim,
     }))
@@ -2494,110 +2947,25 @@ fn expected_relations(sources: &Sources<'_>, kind: &str, written: &[Proposed]) -
         .collect()
 }
 
-/// One piece of a shelf layout, as [`segments`] reads it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Segment<'a> {
-    /// Characters the layout writes into every file name on its shelf.
-    Literal(&'a str),
-    /// A placeholder, with the padding specifier written after the colon.
-    Placeholder {
-        key: &'a str,
-        specifier: Option<&'a str>,
-    },
-}
-
-/// A layout as its pieces, in the order it writes them.
+/// Whether a folder and a title name one thing, where `slug` is the
+/// [`slugify`] of the title.
 ///
-/// One scanner, and every reader of a layout in this engine goes through it:
-/// [`render_layout`] fills the placeholders, [`names`] asks whether one of them
-/// is a facet, and `taxonomy audit` asks whether the file a document sits in
-/// carries the name its shelf's layout renders. Three scanners would be three
-/// answers to one question about one string.
+/// They agree when they hold the same words in the same order, or when the
+/// folder is the slug. A word is a run of letters and digits in any script,
+/// and case is not compared.
 ///
-/// An opening brace that nothing closes is the rest of the layout as a literal.
-/// A template somebody mistyped then renders the characters they wrote, which
-/// is what [`place`] did before this function existed.
-pub fn segments(layout: &str) -> Vec<Segment<'_>> {
-    let mut out = Vec::new();
-    let mut rest = layout;
-    while let Some(open) = rest.find('{') {
-        if open > 0 {
-            out.push(Segment::Literal(&rest[..open]));
-        }
-        let after = &rest[open + 1..];
-        let Some(close) = after.find('}') else {
-            out.push(Segment::Literal(&rest[open..]));
-            return out;
-        };
-        let placeholder = &after[..close];
-        let (key, specifier) = match placeholder.split_once(':') {
-            Some((key, specifier)) => (key, Some(specifier)),
-            None => (placeholder, None),
-        };
-        out.push(Segment::Placeholder { key, specifier });
-        rest = &after[close + 1..];
-    }
-    if !rest.is_empty() {
-        out.push(Segment::Literal(rest));
-    }
-    out
-}
-
-/// Render a layout, taking the value of each placeholder from `fill`.
-///
-/// `Err` carries the first placeholder that nothing filled, as the layout wrote
-/// it, so a message about a hole names the characters a person will search for.
-/// A layout that
-/// rendered an empty string in its place would name a file nobody asked for,
-/// which is why [`place`] refuses rather than writing one and why the audit
-/// reading reports a document as unmeasured rather than as a name that
-/// disagrees.
-///
-/// The padding is applied here rather than by the caller, so the width a layout
-/// declares is read in one place. See [`pad`].
-pub fn render_layout(
-    layout: &str,
-    fill: impl Fn(&str) -> Option<String>,
-) -> Result<String, String> {
-    let mut name = String::new();
-    for segment in segments(layout) {
-        match segment {
-            Segment::Literal(text) => name.push_str(text),
-            Segment::Placeholder { key, specifier } => match fill(key) {
-                Some(value) => name.push_str(&pad(&value, specifier)),
-                None => {
-                    return Err(match specifier {
-                        Some(specifier) => format!("{key}:{specifier}"),
-                        None => key.to_string(),
-                    })
-                }
-            },
-        }
-    }
-    Ok(name)
-}
-
-/// A title, as the token a file name and an identifier carry.
-///
-/// Lower case, ASCII alphanumerics kept, every run of anything else collapsed
-/// to one hyphen. The alphabet is this crate's, because [the taxonomy model](../../../../docs/spec/taxonomy-model.md) states nothing
-/// about a slug beyond that it is a free token, and a file name has to survive
-/// a filesystem that the specification does not describe.
-pub fn slugify(title: &str) -> String {
-    let mut slug = String::new();
-    let mut pending = false;
-    for character in title.chars() {
-        if character.is_ascii_alphanumeric() {
-            if pending && !slug.is_empty() {
-                slug.push('-');
-            }
-            pending = false;
-            slug.extend(character.to_lowercase());
-        } else {
-            pending = true;
-        }
-    }
-    slug
+/// Neither half is enough alone. [`slugify`] drops every letter outside ASCII,
+/// so `日本 guide` and `中国 guide` have one slug and two names, and a
+/// comparison of slugs would accept the pair. The words alone would refuse the
+/// folder `caf-menu` for `Café menu`, which is the slug its file name takes.
+fn names_agree(title: &str, slug: &str, folder: &str) -> bool {
+    let words = |text: &str| -> Vec<String> {
+        text.split(|character: char| !character.is_alphanumeric())
+            .filter(|word| !word.is_empty())
+            .map(str::to_lowercase)
+            .collect()
+    };
+    folder == slug || words(title) == words(folder)
 }
 
 #[cfg(test)]

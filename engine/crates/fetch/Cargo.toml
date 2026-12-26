@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 [package]
 name = "headwater-fetch"
-description = "The one crate of this engine that opens a socket: it fetches a published taxonomy artifact for `taxonomy vendor`, and only the binary links it"
+description = "The one crate of this engine that opens a socket: it fetches a published taxonomy artifact for `taxonomy vendor` and the release index for `releases`, and only the binary links it"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

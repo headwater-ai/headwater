@@ -54,6 +54,19 @@ pub struct Run {
     pub ownership: Ownership,
 }
 
+impl Run {
+    /// Whether this run is inline HTML: a comment or a tag inside a block.
+    ///
+    /// Inline HTML and a code span both arrive as code. A code span's span
+    /// also holds its backticks, so only HTML is as long as its span. The one
+    /// reader of that difference, for the explicit id of `explicit_id`, the
+    /// anchor text of `anchor_text` and the title of `title`.
+    pub fn is_inline_html(&self) -> bool {
+        self.ownership == Ownership::Code
+            && self.text.len() == self.span.end.offset - self.span.start.offset
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BlockKind {
     Paragraph,
@@ -118,6 +131,20 @@ impl Block {
         self.runs.iter().map(|run| run.text.as_str()).collect()
     }
 
+    /// The text that GitHub slugs for the anchor of a heading: `text` without
+    /// its inline HTML. A comment goes with its text, and a tag goes while the
+    /// text between two tags stays, because that text is a run of its own.
+    /// The spaces around a dropped run stay too, so `## Links <!-- optional -->`
+    /// gives `Links ` and GitHub's anchor `links-` (#2443). A code span is not
+    /// HTML and keeps its text.
+    pub fn anchor_text(&self) -> String {
+        self.runs
+            .iter()
+            .filter(|run| !run.is_inline_html())
+            .map(|run| run.text.as_str())
+            .collect()
+    }
+
     /// The heading level, for a heading.
     pub fn level(&self) -> Option<u8> {
         match self.kind {
@@ -125,6 +152,149 @@ impl Block {
             _ => None,
         }
     }
+
+    /// The explicit id at the end of a heading, and the heading text without
+    /// it. `None` on a heading with no such id and on every other block.
+    ///
+    /// The one reader of the marker, so that the anchors of `fragment` and the
+    /// sections of `sections` cannot disagree about which heading carries one
+    /// (HW-DR-0167). It reads the three forms that Docusaurus documents, each
+    /// at the end of the heading: `{#id}`, `{/* #id */}` and `<!-- #id -->`.
+    /// The id has one or more characters and no white space, and a comment
+    /// form gives the first word after its `#`.
+    ///
+    /// A marker in a code span is not read. Docusaurus flattens the code to
+    /// text and reads one, and ``## Use `{#x}` `` documents the syntax rather
+    /// than naming an anchor. So the brace forms are read only from the
+    /// trailing runs that are not code, and the comment form only from a
+    /// trailing run of inline HTML.
+    pub fn explicit_id(&self) -> Option<ExplicitId> {
+        let marker = self.marker()?;
+        let mut text: String = self.runs[..marker.runs]
+            .iter()
+            .map(|run| run.text.as_str())
+            .collect();
+        text.push_str(&marker.head);
+        Some(ExplicitId {
+            id: marker.id,
+            text: text.trim_end().to_string(),
+            brace: marker.brace,
+        })
+    }
+
+    /// The title of a heading: its text without its inline HTML and without
+    /// the explicit id at its end, with no space around it.
+    ///
+    /// The name a section contract compares, so `## Setup <!-- note -->` and
+    /// `## Setup <!-- note --> {#x}` both give `Setup` (#2535). It shares the
+    /// run filter of `anchor_text` and the marker of `explicit_id`, so the
+    /// three cannot disagree about what a comment or a marker is. A code span
+    /// keeps its text. A marker that is not at the end is not an explicit id,
+    /// so `## Setup {#x} <!-- note -->` gives `Setup {#x}`. The space inside
+    /// the title stays as written: `## Release <!-- n --> notes` gives
+    /// `Release  notes`, and the reader that compares it collapses the space.
+    pub fn title(&self) -> String {
+        let marker = self.marker();
+        let (runs, head) = marker
+            .as_ref()
+            .map_or((self.runs.len(), ""), |marker| (marker.runs, &marker.head));
+        let mut text: String = self.runs[..runs]
+            .iter()
+            .filter(|run| !run.is_inline_html())
+            .map(|run| run.text.as_str())
+            .collect();
+        text.push_str(head);
+        text.trim().to_string()
+    }
+
+    /// The explicit id of a heading and where its marker starts: the heading
+    /// text is the first `runs` runs and then `head`.
+    fn marker(&self) -> Option<Marker> {
+        if !matches!(self.kind, BlockKind::Heading(_)) {
+            return None;
+        }
+        let joined =
+            |runs: &[Run]| -> String { runs.iter().map(|run| run.text.as_str()).collect() };
+        let last = self
+            .runs
+            .iter()
+            .rposition(|run| !run.text.trim().is_empty())?;
+        let tail = &self.runs[last];
+        if tail.is_inline_html() {
+            let comment = tail.text.trim().strip_prefix("<!--")?.strip_suffix("-->")?;
+            let id = first_word(comment.trim_start().strip_prefix('#')?)?;
+            return Some(Marker {
+                id,
+                runs: last,
+                head: String::new(),
+                brace: false,
+            });
+        }
+        let first = self
+            .runs
+            .iter()
+            .rposition(|run| run.ownership == Ownership::Code)
+            .map_or(0, |at| at + 1);
+        let suffix = joined(&self.runs[first..]);
+        let suffix = suffix.trim_end();
+        let (open, id, brace) = if let Some(inner) = suffix.strip_suffix("*/}") {
+            let open = inner.rfind("{/*")?;
+            (
+                open,
+                first_word(inner[open + 3..].trim_start().strip_prefix('#')?)?,
+                false,
+            )
+        } else {
+            let inner = suffix.strip_suffix('}')?;
+            let open = inner.rfind("{#")?;
+            let id = &inner[open + 2..];
+            if id.is_empty()
+                || id
+                    .chars()
+                    .any(|c| c.is_whitespace() || c == '{' || c == '}')
+            {
+                return None;
+            }
+            (open, id.to_string(), true)
+        };
+        Some(Marker {
+            id,
+            runs: first,
+            head: suffix[..open].to_string(),
+            brace,
+        })
+    }
+}
+
+/// Where [`Block::marker`] found the explicit id of a heading.
+struct Marker {
+    id: String,
+    /// How many runs come before the run or the runs that hold the marker.
+    runs: usize,
+    /// The text of the marker's own runs that comes before the marker.
+    head: String,
+    brace: bool,
+}
+
+/// What [`Block::explicit_id`] reads off the end of a heading.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExplicitId {
+    /// The id exactly as written: no slug, no change of case and no suffix.
+    pub id: String,
+    /// The heading text without the marker and the space before it.
+    pub text: String,
+    /// Whether the marker is the `{#id}` form, the one form VitePress reads
+    /// through markdown-it-attrs (HW-DR-0179).
+    pub brace: bool,
+}
+
+/// The first word of a comment form's id, which starts at once after the `#`.
+fn first_word(after_hash: &str) -> Option<String> {
+    let word: String = after_hash
+        .chars()
+        .take_while(|c| !c.is_whitespace())
+        .collect();
+    (!word.is_empty()).then_some(word)
 }
 
 /// How a link was written. A check that rewrites one has to put it back in the
@@ -155,6 +325,12 @@ pub struct Link {
     pub image: bool,
     /// Whether it sits inside a block quote, and so belongs to another author.
     pub quoted: bool,
+    /// The reference definition a reference, collapsed or shortcut link or image takes
+    /// its destination from, from its `[` to the end of its title, and nothing
+    /// for any other form. The destination of such a link is written there and
+    /// not inside [`Link::span`], so a writer that rewrites it edits this range
+    /// (#2383). Several links can share one definition.
+    pub definition: Option<Span>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -202,12 +378,71 @@ fn options() -> Options {
     Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH
 }
 
+/// The body with each tab that ends a fence-only line turned into a space.
+///
+/// CommonMark lets spaces or tabs follow a closing fence, and the parser this
+/// engine uses (pulldown-cmark 0.13.4) reads only spaces there. A tab after a
+/// closing fence leaves the block open, so every heading after it is read as
+/// code, and a live link to one of them reads as dead (#2395). One byte stands
+/// for one byte, so every offset the parser reports is still an offset into
+/// the file.
+///
+/// A fence-only line is a run of three or more of one fence character, after
+/// whatever spaces and `>` marks a block quotation or a list puts before it,
+/// with nothing but spaces and tabs after the run. Such a line inside a block
+/// of another fence is code, and the repair turns its trailing tab into a space
+/// there too. That changes a character of code that no rule reads, and it is
+/// the price of a rule that does not track which fence is open.
+fn fences_mended(body: &str) -> std::borrow::Cow<'_, str> {
+    if !body.contains('\t') {
+        return std::borrow::Cow::Borrowed(body);
+    }
+    let mut bytes = body.as_bytes().to_vec();
+    let mut start = 0;
+    for line in body.split_inclusive('\n') {
+        let end = start + line.len();
+        let content = line.trim_end_matches(['\n', '\r']);
+        let lead = content.trim_start_matches([' ', '>']);
+        let fence = lead.chars().next().filter(|c| *c == '`' || *c == '~');
+        if let Some(fence) = fence {
+            let run = lead.len() - lead.trim_start_matches(fence).len();
+            let rest = &lead[run..];
+            if run >= 3 && rest.contains('\t') && rest.chars().all(|c| c == ' ' || c == '\t') {
+                let at = start + (content.len() - rest.len());
+                for byte in &mut bytes[at..start + content.len()] {
+                    if *byte == b'\t' {
+                        *byte = b' ';
+                    }
+                }
+            }
+        }
+        start = end;
+    }
+    // Only an ASCII tab became an ASCII space, so the bytes are still text.
+    std::borrow::Cow::Owned(String::from_utf8(bytes).expect("a tab replaced by a space stays text"))
+}
+
 /// Scan a body.
 ///
 /// `offset` is where the body begins in the file, because the CommonMark
 /// dependency reports offsets into the text it was handed and a finding has to
 /// name a line of the file.
+///
+/// A body that starts at byte 0 of the file, which is a file with no front
+/// matter, skips one byte order mark there before the CommonMark scan, and
+/// scans the rest at an offset of three, so every span stays in the
+/// coordinates of the file. CommonMark reads U+FEFF as text, so a fence, a
+/// heading, a list or a block quote on line 1 of a marked file was read as a
+/// paragraph, and a closing fence then opened a code block that ran to the end
+/// of the file (#2441). [`split::split`](crate::split::split) skips the same
+/// mark on the path with front matter, so a body at a nonzero offset never
+/// starts with one. A U+FEFF anywhere else is a zero-width no-break space,
+/// which is content, and stays.
 pub fn scan(source: &str, body: &str, offset: usize) -> Body {
+    let (body, offset) = match body.strip_prefix('\u{feff}') {
+        Some(rest) if offset == 0 => (rest, '\u{feff}'.len_utf8()),
+        _ => (body, offset),
+    };
     let lines = Lines::new(source);
     let span_of = |range: std::ops::Range<usize>| {
         lines.span(source, (range.start + offset)..(range.end + offset))
@@ -240,7 +475,31 @@ pub fn scan(source: &str, body: &str, offset: usize) -> Body {
         }
     };
 
-    for (event, range) in Parser::new_ext(body, options()).into_offset_iter() {
+    let mended = fences_mended(body);
+    let parser = Parser::new_ext(&mended, options()).into_offset_iter();
+    // Each reference definition and the bytes it spans, read before the walk
+    // because the walk takes the parser. The label is compared without case,
+    // which is how CommonMark matches one; a label the parser normalized in
+    // some other way finds no entry here, and its link carries no definition.
+    let definitions: Vec<(String, std::ops::Range<usize>)> = parser
+        .reference_definitions()
+        .iter()
+        .map(|(label, definition)| (label.to_lowercase(), definition.span.clone()))
+        .collect();
+    let definition_of = |form: LinkForm, label: &str| {
+        if !matches!(
+            form,
+            LinkForm::Reference | LinkForm::Collapsed | LinkForm::Shortcut
+        ) {
+            return None;
+        }
+        let label = label.to_lowercase();
+        definitions
+            .iter()
+            .find(|(known, _)| *known == label)
+            .map(|(_, range)| span_of(range.clone()))
+    };
+    for (event, range) in parser {
         match event {
             Event::Start(tag) => match tag {
                 Tag::BlockQuote(_) => quote_depth += 1,
@@ -266,6 +525,7 @@ pub fn scan(source: &str, body: &str, offset: usize) -> Body {
                 Tag::Link {
                     link_type,
                     dest_url,
+                    id,
                     ..
                 } => links.push(Link {
                     destination: dest_url.to_string(),
@@ -274,10 +534,12 @@ pub fn scan(source: &str, body: &str, offset: usize) -> Body {
                     form: form_of(link_type),
                     image: false,
                     quoted: quote_depth > 0,
+                    definition: definition_of(form_of(link_type), &id),
                 }),
                 Tag::Image {
                     link_type,
                     dest_url,
+                    id,
                     ..
                 } => links.push(Link {
                     destination: dest_url.to_string(),
@@ -286,6 +548,7 @@ pub fn scan(source: &str, body: &str, offset: usize) -> Body {
                     form: form_of(link_type),
                     image: true,
                     quoted: quote_depth > 0,
+                    definition: definition_of(form_of(link_type), &id),
                 }),
                 _ => {}
             },
@@ -770,6 +1033,54 @@ mod tests {
         );
     }
 
+    /// The title of a heading drops its inline HTML and the explicit id at
+    /// its end, and it leaves what `explicit_id` and `anchor_text` return
+    /// alone (#2535).
+    #[test]
+    fn the_title_of_a_heading_drops_its_inline_html_and_its_explicit_id() {
+        let heading = |source: &str| {
+            body_of(source)
+                .headings()
+                .next()
+                .expect("a heading")
+                .clone()
+        };
+        for (source, title) in [
+            ("## Setup\n", "Setup"),
+            ("## Setup <!-- note -->\n", "Setup"),
+            ("## <!-- note --> Setup\n", "Setup"),
+            ("## Setup {#x}\n", "Setup"),
+            ("## Setup <!-- note --> {#x}\n", "Setup"),
+            ("## Setup <!-- note --> {/* #x */}\n", "Setup"),
+            ("## Setup <!-- note --> <!-- #x -->\n", "Setup"),
+            ("## Set<!-- n -->up\n", "Setup"),
+            ("## <b>Setup</b> now\n", "Setup now"),
+            // The space inside stays as written.
+            ("## Release <!-- n --> notes\n", "Release  notes"),
+            // A code span is not HTML.
+            ("## Setup `<!-- note -->`\n", "Setup <!-- note -->"),
+            ("## Use `code` here {#x}\n", "Use code here"),
+            // A marker that is not at the end is text.
+            ("## Setup {#x} <!-- note -->\n", "Setup {#x}"),
+        ] {
+            assert_eq!(heading(source).title(), title, "{source}");
+        }
+        // The two older readers return what they did.
+        let both = heading("## Setup <!-- note --> {#x}\n");
+        let explicit = both.explicit_id().expect("an explicit id");
+        assert_eq!(explicit.id, "x");
+        assert_eq!(explicit.text, "Setup <!-- note -->");
+        assert!(explicit.brace);
+        assert_eq!(both.anchor_text(), "Setup  {#x}");
+        // A marker in the run of the text leaves the text in front of it.
+        let plain = heading("## Use `code` here {#x}\n");
+        let explicit = plain.explicit_id().expect("an explicit id");
+        assert_eq!(explicit.text, "Use code here");
+        // A paragraph has no marker, and its title is its text without HTML.
+        let body = body_of("Setup <!-- note --> {#x}\n");
+        assert_eq!(body.blocks[0].title(), "Setup  {#x}");
+    }
+
     fn body_of(source: &str) -> Body {
         scan(source, source, 0)
     }
@@ -835,5 +1146,73 @@ mod tests {
         let indented = body_of("Text.\n\n    x\n");
         assert_eq!(indented.blocks[1].kind, BlockKind::Code);
         assert_eq!(indented.blocks[1].info, None);
+    }
+
+    /// A closing fence that a tab follows still closes the block. CommonMark
+    /// allows any spaces or tabs after a closing fence, and the parser this
+    /// engine uses reads only spaces there. Without the repair every heading
+    /// after such a fence is code, and a live link to one reads as dead: 20
+    /// such findings in one file of kubernetes/enhancements (#2395).
+    #[test]
+    fn a_closing_fence_that_a_tab_follows_closes_the_block() {
+        for source in [
+            "```\ncode\n```\t\n\n## After\n",
+            "~~~\ncode\n~~~\t\n\n## After\n",
+            "```sh\ncode\n  ```` \t\t\n\n## After\n",
+            "> ```\n> code\n> ```\t\n>\n> ## After\n",
+            "- item\n\n  ```\n  code\n  ```\t\n## After\n",
+            "```\r\ncode \u{e9}\r\n```\t\r\n\r\n## After\r\n",
+        ] {
+            let body = body_of(source);
+            let headings: Vec<String> = body.headings().map(Block::text).collect();
+            assert_eq!(headings, ["After"], "{source:?}");
+            // One byte for one byte, so the heading keeps its own line.
+            let after = body.headings().next().unwrap();
+            let line = source
+                .lines()
+                .position(|l| l.ends_with("## After"))
+                .unwrap()
+                + 1;
+            assert_eq!(after.span.start.line, line, "{source:?}");
+        }
+    }
+
+    /// The repair reaches a fence line and nothing else. A tab that ends a
+    /// line of code is the author's, and the block keeps it.
+    #[test]
+    fn a_tab_that_ends_a_line_of_code_is_kept() {
+        let body = body_of("```\nlet x = 1;\t\n```\n");
+        assert_eq!(body.blocks[0].text(), "let x = 1;\t\n");
+        // A line that opens with three backticks and goes on past its tab is
+        // a paragraph with a code span in it, and not a fence.
+        let body = body_of("```a\tb``` and more\n");
+        assert_eq!(body.blocks[0].text(), "a\tb and more");
+    }
+
+    /// A reference, collapsed or shortcut link carries the span of the
+    /// definition its destination is written in, whatever the case of its
+    /// label, and an inline link carries none. A writer that rewrites the
+    /// destination edits that range (#2383).
+    #[test]
+    fn a_reference_link_carries_the_span_of_its_definition() {
+        let source =
+            "See [one][First], [first][] and [first].\n\nAnd [two](b.md).\n\n[first]: a.md \"A\"\n";
+        let body = body_of(source);
+        let definition = "[first]: a.md \"A\"";
+        let at = source
+            .find(definition)
+            .expect("the definition is in the source");
+        assert_eq!(body.links.len(), 4);
+        for link in &body.links[..3] {
+            let span = link
+                .definition
+                .expect("a reference link carries its definition");
+            assert_eq!(
+                &source[span.start.offset..span.end.offset].trim_end(),
+                &definition
+            );
+            assert_eq!(span.start.offset, at);
+        }
+        assert_eq!(body.links[3].definition, None);
     }
 }

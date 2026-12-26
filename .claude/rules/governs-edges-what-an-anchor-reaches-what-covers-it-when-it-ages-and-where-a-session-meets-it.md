@@ -1,7 +1,7 @@
 ---
 paths:
-  - '.claude/hooks/write.sh'
-  - '.claude/hooks/intent.sh'
+  - 'engine/crates/cli/harness/hooks/write.sh'
+  - 'engine/crates/cli/harness/hooks/intent.sh'
 "headwater:generated": "agent_rules. `headwater generate` writes this file, and `headwater generate --check` holds it. Edit the corpus, not this file."
 ---
 

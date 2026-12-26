@@ -68,6 +68,7 @@
 
 pub mod error;
 pub mod identifier;
+pub mod layout;
 pub mod pattern;
 pub mod schema;
 pub mod shape;

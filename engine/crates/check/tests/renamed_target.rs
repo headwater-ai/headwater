@@ -12,10 +12,10 @@
 //!
 //! # Why this test does not watch the count the graph prints
 //!
-//! `crates/graph/fixtures/corpus.graph` records `0 prose links that did not
-//! resolve`, and CI diffs it. That number moves on a rename, and it is exactly
-//! the instrument an adopter does not have: it holds this repository and no
-//! corpus outside it. A test that asserted the count moved would pass on the
+//! The graph report counts the prose links that did not resolve, and a recorded
+//! graph of this repository once held that count for CI to diff. That number
+//! moves on a rename, and it is exactly the instrument an adopter does not have:
+//! it held this repository and no corpus outside it. A test that asserted the count moved would pass on the
 //! engine that shipped the defect. So every assertion below is about a
 //! **finding** and about `has_errors`, which is what `--strict` reads.
 //!

@@ -4,7 +4,7 @@
 //!
 //! [Distribution and federation](../../../../docs/spec/distribution-and-federation.md#consuming)
 //! gives the consumer declaration its shape — what this repository takes, which
-//! bundles it selects, and where its overlay is — and
+//! bundles it selects, and what its overlay is — and
 //! [Publishing](../../../../docs/spec/distribution-and-federation.md#publishing)
 //! gives the manifest its shape. This module reads both and hands the resolver
 //! an ordered list of sources.
@@ -36,11 +36,13 @@
 //!
 //! [`crate::release`] holds the record and argues what its digest proves.
 
+use crate::declared_overlay::Overlay;
 use crate::error::{ResolveError, ResolveErrorKind};
+use crate::one_file;
 use crate::operation::{self, Operation};
 use crate::release::{self, Release, ReleaseError};
 use crate::source::{Role, Source};
-use headwater_yaml::Mapping;
+use headwater_yaml::{Mapping, Scalar, Spanned, Value};
 use std::path::{Path, PathBuf};
 
 /// The directory a package is looked up in, relative to the repository root.
@@ -58,20 +60,70 @@ pub const PACKAGES: &str = ".headwater/packages";
 /// two refusals [`find`] can reach when it finds no package say so instead.
 pub const LEGACY_PACKAGES: &str = "packages";
 
-/// The sentence a refusal carries when a directory stands at
-/// [`LEGACY_PACKAGES`], and nothing when none does.
+/// The sentences a refusal carries about the Headwater packages that stand at
+/// [`LEGACY_PACKAGES`], one for each, sorted by path, and none when none does.
 ///
 /// It is computed from the tree under refusal rather than printed always, so
-/// that the sentence is a report about *this* tree. An advisory printed on
+/// that each sentence is a report about *this* tree. An advisory printed on
 /// every tree would say nothing about the one in front of the reader.
-fn stale_root_note(root: &Path) -> Option<String> {
-    root.join(LEGACY_PACKAGES).is_dir().then(|| {
-        format!(
-            "a directory stands at `{LEGACY_PACKAGES}/`, which is where engines before 0.2.0 \
-             installed packages and which this engine does not read. Move what is under it to \
-             `{PACKAGES}/`, or vendor the package again, and then delete it"
-        )
-    })
+///
+/// A directory at `packages/` is not evidence by itself (#2389): a JavaScript
+/// monorepo keeps its own source there, and advice to move that directory
+/// would move the project. So the evidence is a manifest one level down that
+/// reads as a Headwater package, by [`legacy_package`]. Anything else says
+/// nothing, and silence is the safe failure, because the first line of the
+/// refusal still names the real cause. The sentence never says to delete a
+/// path, and it says to move one only if it is an installed copy, because a
+/// taxonomy author can keep the source of a package there.
+fn stale_root_note(root: &Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(root.join(LEGACY_PACKAGES)) else {
+        return Vec::new();
+    };
+    let mut directories: Vec<PathBuf> = entries
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .collect();
+    directories.sort();
+    directories
+        .into_iter()
+        .filter_map(|directory| {
+            let (package, version) = legacy_package(&directory)?;
+            let segment = directory.file_name()?.to_str()?;
+            Some(format!(
+                "`{LEGACY_PACKAGES}/{segment}/` holds the Headwater package {package} {version}. \
+                 Engines before 0.2.0 installed packages there, and this engine reads only \
+                 `{PACKAGES}/`. If it is an installed copy, move that one directory to \
+                 `{PACKAGES}/{segment}/`, or vendor the package again"
+            ))
+        })
+        .collect()
+}
+
+/// The name and version of the Headwater package in `directory`, where its
+/// manifest reads as one, and nothing otherwise.
+///
+/// It reads as one when `package.yml` is a regular file that loads as a
+/// mapping, `package` is a package name with a `/` in it, `version` is a
+/// non-empty string, and `contents.taxonomy` names a file in the directory.
+/// The published manifests carry all of these. A `release.yml` is not
+/// required, because a copy made by hand before 0.2.0 has none. A load error
+/// is dropped: a file of another tool that does not parse is not this
+/// engine's to report.
+fn legacy_package(directory: &Path) -> Option<(String, String)> {
+    let manifest = directory.join(MANIFEST);
+    if !std::fs::symlink_metadata(&manifest).is_ok_and(|metadata| metadata.is_file()) {
+        return None;
+    }
+    let loaded = crate::source::load(&manifest).ok()?;
+    let map = loaded.value.as_map()?;
+    let package =
+        text(map, "package").filter(|name| names_a_package(name) && name.contains('/'))?;
+    let version = text(map, "version").filter(|version| !version.is_empty())?;
+    // An empty path joins to the directory itself, which `is_file` refuses.
+    let taxonomy = text(&contents_of(map), "taxonomy").filter(|path| !leaves(path))?;
+    directory
+        .join(taxonomy)
+        .is_file()
+        .then_some((package, version))
 }
 
 /// The file that carries a package manifest, inside the package directory.
@@ -120,15 +172,43 @@ pub struct Consumer {
     /// records the value the caller supplied, after the artifact matched it and
     /// only where no pin is declared (#1063). See [`crate::release`].
     pub digest: Option<String>,
-    pub overlay: Option<String>,
-    /// The corpus roots, as written, relative to the repository root, in the
-    /// order the declaration lists them. One root is a list of one, whichever
-    /// key declared it, and no two of them overlap (#2105).
+    /// Where the published artifact is, from [`LOCATION`], where the
+    /// declaration states it (#2577).
+    ///
+    /// It is text here and in every crate of the checking loop: `taxonomy
+    /// vendor` fetches it, through the binary, and nothing else opens it
+    /// (HW-DR-0075). It is not a source of the lock, because the bytes that
+    /// the lock is resolved from are named by the digest and not by the place
+    /// they came from.
+    pub location: Option<String>,
+    /// The adopter's overlay, as the path of a file or as the operations
+    /// themselves (#2731), and `None` where the declaration states neither.
+    pub overlay: Option<Overlay>,
+    /// The corpus roots, each in its normal form ([`crate::roots::normal`]),
+    /// relative to the repository root, in the order the declaration lists
+    /// them. The repository root is the empty string, and
+    /// [`crate::roots::shown`] is how a reader sees it (#2528). One root is a
+    /// list of one, whichever key declared it, and no two of them overlap
+    /// (#2105).
     pub corpus_roots: Vec<String>,
+    /// The namespace this corpus gives to every identifier scheme that states
+    /// none, from [`NAMESPACE`], where the declaration states it (#2579).
+    ///
+    /// It keeps the style it was written in, so the resolved taxonomy has one
+    /// digest whichever file states the value. The declaration is not a source
+    /// of the lock, so the lock records this value on its own
+    /// ([`crate::Resolution::declared_namespace`]).
+    pub namespace: Option<Spanned<Scalar>>,
     /// Each declared exclusion, with the reason it states. A reason is not
     /// optional: an exclusion with none is a silent pass with a configuration
     /// file in front of it.
     pub exclusions: Vec<(String, String)>,
+    /// How a site builder reads the links and the anchors of each declared
+    /// directory, from `corpus.sites`, and empty where none is declared, which
+    /// is the reading of an engine that had no such key (HW-DR-0179). It is
+    /// not a source of the lock: which builder publishes a tree is a fact
+    /// about the repository, as a shelf path is (HW-DR-0146).
+    pub sites: Vec<crate::sites::Site>,
     /// The engine range this corpus asks for, from the top-level `engine:` key,
     /// in the syntax of a package's `requires_engine`.
     ///
@@ -138,10 +218,34 @@ pub struct Consumer {
     /// [`release::engine_range`] gives: an unreadable range read as no range is
     /// a dropped claim.
     pub engine: Option<String>,
+    /// The build label this corpus asks for, from the top-level
+    /// `engine_label:` key, in the grammar of [`release::is_build_label`].
+    ///
+    /// It is a second key and not a part of the range, because a label is no
+    /// version and no comparison of a range can read one (HW-DR-0195).
+    pub engine_label: Option<String>,
+    /// Whether this repository commits `.headwater/corpus.json`, from the
+    /// top-level `descriptor:` block, and `true` where there is none. It is not
+    /// a source of the lock. See [`crate::descriptor`].
+    pub descriptor_committed: bool,
+    /// Each generated file of another repository that this repository states
+    /// it holds, from the top-level `delivered:` block, and empty where there
+    /// is none (#2557). It is not a source of the lock. See
+    /// [`crate::delivered`].
+    pub delivered: Vec<crate::delivered::Delivered>,
 }
 
 /// The top-level key of the consumer declaration that states the engine range.
 pub const ENGINE: &str = "engine";
+
+/// The top-level key of the consumer declaration that states the build label.
+pub const ENGINE_LABEL: &str = "engine_label";
+
+/// The key of the consumer declaration that states where the pinned package is.
+pub const LOCATION: &str = "taxonomy.location";
+
+/// The key of the declaration that states the corpus namespace (HW-DR-0025).
+pub const NAMESPACE: &str = "corpus.namespace";
 
 /// The file that carries it.
 pub const CONSUMER: &str = ".headwater/taxonomy.yml";
@@ -196,6 +300,181 @@ fn is_block_header(rest: &str) -> bool {
     true
 }
 
+/// The `location` key of the `taxonomy:` block, or why its value is not one
+/// this engine takes.
+///
+/// No refusal repeats the value, because a location can carry a password and
+/// a refusal goes to a CI log. Whether a plain `http://` URL reaches this
+/// machine alone is not judged here: `headwater-fetch` holds that rule for
+/// each hop, and this crate cannot reach it (HW-DR-0075).
+fn location(taxonomy: &Mapping) -> Result<Option<String>, String> {
+    let Some(node) = taxonomy.get("location") else {
+        return Ok(None);
+    };
+    let refused = |why: &str| {
+        Err(format!(
+            "`{LOCATION}` is one `https://` URL of the published artifact zip, and this value {why}"
+        ))
+    };
+    let Some(scalar) = node.value.as_scalar() else {
+        return refused("is not one value");
+    };
+    let written = scalar.text.as_str();
+    if written
+        .chars()
+        .any(|character| character.is_whitespace() || character.is_control())
+    {
+        return refused("holds a space or a control character");
+    }
+    let rest = match written.split_once("://") {
+        Some((scheme, rest))
+            if scheme.eq_ignore_ascii_case("https") || scheme.eq_ignore_ascii_case("http") =>
+        {
+            rest
+        }
+        _ => return refused("does not begin with `https://`"),
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or(rest);
+    if authority.contains('@') {
+        return refused(
+            "holds user information before the host. Remove it, because the declaration is \
+             committed and each reader of the repository can read it",
+        );
+    }
+    if authority.is_empty() || authority.starts_with(':') {
+        return refused("names no host");
+    }
+    Ok(Some(written.to_string()))
+}
+
+/// The `namespace` key of the `corpus:` block, or why its value is not one
+/// this engine takes.
+///
+/// The declaration passes no meta-schema, so this holds the value to the type
+/// the meta-schema gives the same key in an overlay, and to the refusal of the
+/// empty string that [`crate::namespace::corpus`] holds there.
+fn namespace(corpus: &Mapping) -> Result<Option<Spanned<Scalar>>, String> {
+    let Some(node) = corpus.get("namespace") else {
+        return Ok(None);
+    };
+    let why = match node.value.as_scalar() {
+        Some(scalar) if !headwater_meta::ScalarType::String.admits(scalar) => "is missing",
+        Some(scalar) if scalar.text.is_empty() => "is the empty string, which names nobody",
+        Some(scalar) => return Ok(Some(Spanned::new(scalar.clone(), node.span))),
+        None => "is a list or a mapping",
+    };
+    Err(format!(
+        "`{NAMESPACE}` is one value, the prefix of this corpus's own document numbers, as in \
+         `namespace: ACME`, and this value {why}. Write the prefix, or remove the line"
+    ))
+}
+
+/// Why a value that is not one scalar does not fit, in the refusals below.
+const NOT_ONE_VALUE: &str = "is a list or a mapping";
+
+/// One value of the `taxonomy:` block, or the refusal of a list or a mapping.
+///
+/// `takes` says what `key` takes, for the message. [`text`] reads a list or a
+/// mapping as an absent key, and an absent pin is a declaration
+/// that resolves, so a pin written as a list held its package to nothing and
+/// no command said so (#2730). The message never repeats the value.
+fn one_value(taxonomy: &Mapping, key: &str, takes: &str) -> Result<Option<String>, String> {
+    match taxonomy.get(key) {
+        Some(node) if node.value.as_scalar().is_none() => Err(format!(
+            "`taxonomy.{key}` takes {takes}, and this value {NOT_ONE_VALUE}"
+        )),
+        _ => Ok(text(taxonomy, key)),
+    }
+}
+
+/// The `overlay` key of the `taxonomy:` block: the path of a file, or a
+/// mapping, which is the operations themselves. The meta-schema holds the
+/// mapping as it holds a file, so no key of it is read here.
+fn overlay(taxonomy: &Mapping) -> Result<Option<Overlay>, String> {
+    match taxonomy.get("overlay") {
+        Some(node) if node.value.as_map().is_some() => Ok(Some(Overlay::Block(node.clone()))),
+        Some(node) if node.value.as_seq().is_some() => Err(
+            "`taxonomy.overlay` takes the path of one overlay file, as in `overlay: \
+             .headwater/overlay.yml`, or a mapping of overlay operations, and this value is a \
+             list. Write the path, or write each operation under its key, as in `add:`"
+                .to_string(),
+        ),
+        _ => Ok(text(taxonomy, "overlay").map(Overlay::File)),
+    }
+}
+
+/// The build label that the top-level `engine_label` key states.
+///
+/// Each value that no build can carry is refused, a key with no value
+/// included, because a label read as no label is a dropped claim and a strict
+/// run would then pass on any build. The message does not repeat the value.
+fn engine_label(map: &Mapping) -> Result<Option<String>, String> {
+    let Some(node) = map.get(ENGINE_LABEL) else {
+        return Ok(None);
+    };
+    match node.value.as_scalar() {
+        Some(scalar)
+            if !headwater_yaml::core_schema::as_null(scalar)
+                && release::is_build_label(&scalar.text) =>
+        {
+            Ok(Some(scalar.text.clone()))
+        }
+        _ => Err(format!(
+            "`{ENGINE_LABEL}` is one label on one line, such as `{ENGINE_LABEL}: acme-r3`, and \
+             this value is not one. A label is 1 to 64 characters, and each one is an ASCII \
+             letter, a digit, `-` or `.`"
+        )),
+    }
+}
+
+/// The items of the list at `key`, none where the key is absent, or the
+/// refusal of a value that is not a list.
+///
+/// `named` is the full name of the key and `takes` says what it takes, for the
+/// message. An empty list is a list. A bare key is not one: the loader reads
+/// it as a null, and the message does not print the `~` that nobody wrote.
+fn list<'a>(
+    block: &'a Mapping,
+    key: &str,
+    named: &str,
+    takes: &str,
+) -> Result<&'a [Spanned<Value>], String> {
+    let Some(node) = block.get(key) else {
+        return Ok(&[]);
+    };
+    if let Some(items) = node.value.as_seq() {
+        return Ok(items);
+    }
+    let missing = node
+        .value
+        .as_scalar()
+        .is_some_and(|scalar| !headwater_meta::ScalarType::String.admits(scalar));
+    let why = if missing {
+        "is missing"
+    } else {
+        "is not a list"
+    };
+    Err(format!(
+        "`{named}` takes {takes}, and this value {why}. Write the list, or remove the line"
+    ))
+}
+
+/// The `bundles` key of the `taxonomy:` block, or why its value is not a list
+/// of names. An item that is not one value is refused and never dropped.
+fn bundles(taxonomy: &Mapping) -> Result<Vec<String>, String> {
+    const TAKES: &str = "a list of bundle names, as in `bundles: [design-spec]`";
+    list(taxonomy, "bundles", "taxonomy.bundles", TAKES)?
+        .iter()
+        .map(|item| match item.value.as_scalar() {
+            Some(scalar) => Ok(scalar.text.clone()),
+            None => Err(format!(
+                "`taxonomy.bundles` takes {TAKES}, and this list holds an item that \
+                 {NOT_ONE_VALUE}"
+            )),
+        })
+        .collect()
+}
+
 /// Read the consumer declaration of a repository.
 pub fn consumer(root: &Path) -> Result<Consumer, Vec<ResolveError>> {
     let path = root.join(CONSUMER);
@@ -231,17 +510,16 @@ pub fn consumer(root: &Path) -> Result<Consumer, Vec<ResolveError>> {
     let version = text(taxonomy, "version")
         .ok_or_else(|| refusal(name, "`taxonomy.version` pins the version this takes"))?;
 
-    let bundles = taxonomy
-        .get("bundles")
-        .and_then(|node| node.value.as_seq())
-        .map(|items| {
-            items
-                .iter()
-                .filter_map(|item| item.value.as_scalar())
-                .map(|scalar| scalar.text.clone())
-                .collect()
-        })
-        .unwrap_or_default();
+    let bundles = bundles(taxonomy).map_err(|why| refusal(name, &why))?;
+    let digest = one_value(
+        taxonomy,
+        "digest",
+        "one `sha256:` digest, the pin of the package",
+    )
+    .map_err(|why| refusal(name, &why))?;
+    let overlay = overlay(taxonomy).map_err(|why| refusal(name, &why))?;
+
+    let location = location(taxonomy).map_err(|why| refusal(name, &why))?;
 
     let corpus = map
         .get("corpus")
@@ -251,36 +529,54 @@ pub fn consumer(root: &Path) -> Result<Consumer, Vec<ResolveError>> {
     // joins each one to the repository root and walks it. One that is absolute
     // or climbs out would walk a directory outside the repository (#1967), and
     // two that overlap would walk one file twice (#2105). [`crate::roots`]
-    // holds every refusal.
-    let corpus_roots = crate::roots::read(corpus).map_err(|why| refusal(name, &why))?;
+    // holds every refusal, and returns each root in its normal form (#2528).
+    //
     // The census walks a corpus root wherever it leads, so a root that is
     // clean as written and passes through a symbolic link out of the
     // repository would walk, and `new` would write, outside it (HW-DR-0141).
-    let key = match corpus.get("root") {
-        Some(_) => crate::roots::ROOT,
-        None => crate::roots::ROOTS,
-    };
-    for corpus_root in &corpus_roots {
-        if let Some(found) = crate::containment::leads_out(root, corpus_root) {
+    // That refusal needs the repository on disk, so it is asked from here,
+    // with the root as written.
+    let corpus_roots = crate::roots::read(corpus, |corpus_root| {
+        crate::containment::leads_out(root, corpus_root).map(|found| found.reason())
+    })
+    .map_err(|why| refusal(name, &why))?;
+
+    let namespace = namespace(corpus).map_err(|why| refusal(name, &why))?;
+
+    // The sites are read after the roots, because a site is refused where it
+    // lies outside every root, and each one is judged through its symbolic
+    // links as a root is (HW-DR-0141, HW-DR-0179).
+    let sites = crate::sites::read(corpus, &corpus_roots).map_err(|why| refusal(name, &why))?;
+    for site in &sites {
+        if let Some(found) = crate::containment::leads_out(root, &site.written) {
             return Err(refusal(
                 name,
-                &format!("`{key}` names `{corpus_root}`, {}", found.reason()),
+                &format!(
+                    "`{}` names the root `{}`, {}",
+                    crate::sites::SITES,
+                    site.written,
+                    found.reason()
+                ),
             ));
         }
     }
 
     let mut exclusions = Vec::new();
-    if let Some(items) = corpus.get("exclude").and_then(|node| node.value.as_seq()) {
-        for item in items {
-            let Some(entry) = item.value.as_map() else {
-                return Err(refusal(name, "an exclusion is a mapping"));
-            };
-            let path =
-                text(entry, "path").ok_or_else(|| refusal(name, "an exclusion names a path"))?;
-            let reason = text(entry, "reason")
-                .ok_or_else(|| refusal(name, "an exclusion states a reason"))?;
-            exclusions.push((path, reason));
-        }
+    for item in list(
+        corpus,
+        "exclude",
+        "corpus.exclude",
+        "a list of exclusions, each with a `path` and a `reason`",
+    )
+    .map_err(|why| refusal(name, &why))?
+    {
+        let Some(entry) = item.value.as_map() else {
+            return Err(refusal(name, "an exclusion is a mapping"));
+        };
+        let path = text(entry, "path").ok_or_else(|| refusal(name, "an exclusion names a path"))?;
+        let reason =
+            text(entry, "reason").ok_or_else(|| refusal(name, "an exclusion states a reason"))?;
+        exclusions.push((path, reason));
     }
 
     // A present key whose value is not one scalar is refused, for the reason an
@@ -300,23 +596,56 @@ pub fn consumer(root: &Path) -> Result<Consumer, Vec<ResolveError>> {
         },
     };
     if let Some(range) = &engine {
-        if let Err(why) = release::satisfies(range, release::ENGINE) {
+        if let Err(why) = release::readable(range) {
             return Err(refusal(
                 name,
                 &format!("`engine: \"{range}\"` is not a range this engine reads: {why}"),
             ));
         }
+        // The range held for every build of the version, and the corpus
+        // believed that it named one (#2734).
+        if let Some(term) = release::names_a_build(range) {
+            return Err(refusal(
+                name,
+                &format!(
+                    "`engine: {range:?}` names a build in `{term}`, and no comparison of a range \
+                     reads the text after the `+`. Take that text out of the range, and state \
+                     the label of the build on a line of its own, as in \
+                     `{ENGINE_LABEL}: acme-r3`"
+                ),
+            ));
+        }
     }
+    let engine_label = engine_label(map).map_err(|why| refusal(name, &why))?;
+
+    let descriptor_committed =
+        crate::descriptor::committed(map).map_err(|why| refusal(name, &why))?;
+    // Whether the package is installed is read here and refused by `generate`,
+    // because `taxonomy vendor` reads this declaration before it installs one.
+    let delivered = crate::delivered::stated(map)
+        .map_err(|why| refusal(name, &why))?
+        .into_iter()
+        .map(|entry| crate::delivered::Delivered {
+            installed: installed(root, &entry.by),
+            ..entry
+        })
+        .collect();
 
     Ok(Consumer {
         package,
         version,
         bundles,
-        digest: text(taxonomy, "digest"),
-        overlay: text(taxonomy, "overlay"),
+        digest,
+        location,
+        overlay,
         corpus_roots,
+        namespace,
         exclusions,
+        sites,
         engine,
+        engine_label,
+        descriptor_committed,
+        delivered,
     })
 }
 
@@ -357,13 +686,20 @@ pub fn sources(root: &Path, consumer: &Consumer) -> Result<Vec<Source>, Vec<Reso
 
     let declared = text(&manifest, "version").unwrap_or_default();
     if declared != consumer.version {
-        return Err(refusal(
-            CONSUMER,
-            &format!(
-                "this takes {} {}, and the package here is {declared}",
-                consumer.package, consumer.version
-            ),
-        ));
+        let mut said = format!(
+            "this takes {} {}, and the package here is {declared}",
+            consumer.package, consumer.version
+        );
+        // The placeholder is the one value no publisher writes, so the
+        // refusal says who wrote it and names the value to write (#2391).
+        if consumer.version == crate::first_run::PLACEHOLDER_VERSION {
+            said.push_str(&format!(
+                ". `headwater init` wrote {} as a placeholder until a package was installed. \
+                 Write `version: {declared}` under `taxonomy:` in {CONSUMER}",
+                crate::first_run::PLACEHOLDER_VERSION
+            ));
+        }
+        return Err(refusal(CONSUMER, &said));
     }
 
     selected(root, &directory, &contents, consumer, base)
@@ -429,8 +765,45 @@ fn taxonomy_source(
     directory: &Path,
     contents: &Mapping,
 ) -> Result<Source, Vec<ResolveError>> {
+    let declared = text(contents, one_file::TAXONOMY);
+    if declared.is_some_and(|declared| one_file::names_the_manifest(&declared)) {
+        return taxonomy_block(root, directory);
+    }
     let taxonomy = directory.join(text(contents, "taxonomy").unwrap_or_default());
     Source::read(&taxonomy, &display(root, &taxonomy), Role::Taxonomy)
+}
+
+/// The taxonomy source of a one-file package: the `taxonomy:` block of its
+/// manifest (HW-DR-0194).
+///
+/// The text stays the whole file, so the lock records the manifest under its
+/// own path with a digest of that file, and a span is a position in it.
+fn taxonomy_block(root: &Path, directory: &Path) -> Result<Source, Vec<ResolveError>> {
+    let name = manifest_name(root, directory);
+    let block = one_file::TAXONOMY;
+    if one_file::has_a_record_file(directory) {
+        return Err(refusal(
+            &name,
+            &format!(
+                "`contents.{block}` names this manifest, and the package also holds a {}. A \
+                 package whose manifest holds the taxonomy holds its release record in the \
+                 manifest too. Remove that file, or name a taxonomy file",
+                release::RECORD
+            ),
+        ));
+    }
+    let mut source = Source::read(&directory.join(MANIFEST), &name, Role::Taxonomy)?;
+    let Some(node) = source.root.value.as_map().and_then(|map| map.get(block)) else {
+        return Err(refusal(
+            &name,
+            &format!(
+                "`contents.{block}` names this manifest, and the manifest holds no top-level \
+                 `{block}:` block. Write the taxonomy under that key, or name a taxonomy file"
+            ),
+        ));
+    };
+    source.root = node.clone();
+    Ok(source)
 }
 
 /// The `contents` block of a manifest, empty where it declares none.
@@ -519,6 +892,12 @@ fn agrees(manifest: &str, declaration: &Mapping, source: &Source) -> Result<(), 
         return Ok(());
     };
     let mut refused = Vec::new();
+    // A one-file package has both declarations in one file, so the file name
+    // alone does not say which of the two a message means.
+    let called = match source.name == manifest {
+        true => format!("the `{}:` block of {manifest}", one_file::TAXONOMY),
+        false => source.name.clone(),
+    };
 
     let named = text(declaration, "package");
     let carries = text(root, "taxonomy");
@@ -527,15 +906,14 @@ fn agrees(manifest: &str, declaration: &Mapping, source: &Source) -> Result<(), 
         (Some(a), Some(b)) => refused.extend(refusal(
             manifest,
             &format!(
-                "this declares `package: {a}` and the taxonomy source it names, {}, declares \
+                "this declares `package: {a}` and the taxonomy source it names, {called}, declares \
                  `taxonomy: {b}`. One package states two names of itself, and each of them \
-                 is what some reader downstream takes the package to be",
-                source.name
+                 is what some reader downstream takes the package to be"
             ),
         )),
         (declaration_value, source_value) => refused.extend(absent(
             manifest,
-            &source.name,
+            &called,
             "name",
             "package",
             declaration_value,
@@ -551,15 +929,14 @@ fn agrees(manifest: &str, declaration: &Mapping, source: &Source) -> Result<(), 
         (Some(a), Some(b)) => refused.extend(refusal(
             manifest,
             &format!(
-                "this declares version `{a}` and the taxonomy source it names, {}, \
+                "this declares version `{a}` and the taxonomy source it names, {called}, \
                  declares `{b}`. One package states two versions of itself, and each of \
-                 them is what some reader downstream takes the package to be",
-                source.name
+                 them is what some reader downstream takes the package to be"
             ),
         )),
         (declaration_value, source_value) => refused.extend(absent(
             manifest,
-            &source.name,
+            &called,
             "version",
             "version",
             declaration_value,
@@ -672,8 +1049,20 @@ fn selected(
     }
 
     if let Some(overlay) = &consumer.overlay {
-        let path = root.join(overlay);
-        out.push(Source::read(&path, overlay, Role::Overlay)?.adopter());
+        // A declared file that is gone stays refused, because every override
+        // it held would otherwise drop out of the lock with no message.
+        if let Overlay::File(file) = overlay {
+            if matches!(root.join(file).try_exists(), Ok(false)) {
+                return Err(refusal(
+                    CONSUMER,
+                    &format!(
+                        "`taxonomy.overlay` names `{file}`, and that file is not there. Restore \
+                         the file, or remove the `overlay:` line if this corpus has no overlay"
+                    ),
+                ));
+            }
+        }
+        out.push(overlay.source(root)?.adopter());
     }
 
     Ok(out)
@@ -965,7 +1354,8 @@ pub fn maximal(root: &Path, directory: &Path) -> Result<crate::Resolution, Vec<R
 ///
 /// # Why the bundles are not here
 ///
-/// A migration rewrites the addresses of the file this repository owns. A
+/// A migration rewrites the addresses of the file this repository owns, which
+/// is the declaration where that holds the operations (#2731). A
 /// bundle is package content, and
 /// [distribution and federation](../../../../docs/spec/distribution-and-federation.md#waivers)
 /// gives the reason a local edit to package content does not survive:
@@ -980,10 +1370,10 @@ pub fn adopted(root: &Path, consumer: &Consumer) -> Result<Adopted, Vec<ResolveE
     let Some(declared) = &consumer.overlay else {
         return Ok(Adopted::None);
     };
-    let source = Source::read(&root.join(declared), declared, Role::Overlay)?;
-    let operations = operation::read(0, declared, &source.root)?;
+    let source = declared.source(root)?;
+    let operations = operation::read(0, &source.name, &source.root)?;
     Ok(Adopted::Declared {
-        at: declared.clone(),
+        at: source.name,
         operations,
     })
 }
@@ -997,7 +1387,8 @@ pub fn adopted(root: &Path, consumer: &Consumer) -> Result<Adopted, Vec<ResolveE
 #[derive(Clone, Debug)]
 pub enum Adopted {
     Declared {
-        /// The path, as the consumer declaration writes it.
+        /// The file the operations are written in: the path, as the consumer
+        /// declaration writes it, or the declaration where it holds them.
         at: String,
         operations: Vec<Operation>,
     },
@@ -1047,6 +1438,30 @@ pub fn find_version(root: &Path, name: &str) -> Option<String> {
 /// the ordinary state of a repository that nothing has bound yet.
 pub fn located(root: &Path, name: &str) -> Option<(PathBuf, Mapping)> {
     find(root, name).ok()
+}
+
+/// Whether a directory under `.headwater/packages/` holds a manifest that
+/// declares the package `name`.
+///
+/// It is not [`located`], because the refusal of [`find`] reads the consumer
+/// declaration for its advice, and [`consumer`] asks this question while it
+/// reads that declaration. It writes no refusal, so a manifest that does not
+/// read answers for no name, and two directories that declare one name both
+/// answer for it.
+pub fn installed(root: &Path, name: &str) -> bool {
+    let Ok(entries) = std::fs::read_dir(root.join(PACKAGES)) else {
+        return false;
+    };
+    entries
+        .filter_map(|entry| entry.ok().map(|entry| entry.path().join(MANIFEST)))
+        .filter(|manifest| manifest.is_file())
+        .filter_map(|manifest| crate::source::load(&manifest).ok())
+        .any(|loaded| {
+            loaded
+                .value
+                .as_map()
+                .is_some_and(|map| text(map, "package").as_deref() == Some(name))
+        })
 }
 
 /// The manifest of a package directory the caller already holds.
@@ -1129,18 +1544,30 @@ pub fn manifest_at(directory: &Path) -> Result<Mapping, Vec<ResolveError>> {
 /// the same fallback `vendor`'s own collision guard already relies on — read
 /// exactly this way, so a kill mid-swap and a genuine duplicate that happens
 /// to reuse the reserved suffix are never mistaken for each other.
-fn find(root: &Path, name: &str) -> Result<(PathBuf, Mapping), Vec<ResolveError>> {
+pub(crate) fn find(root: &Path, name: &str) -> Result<(PathBuf, Mapping), Vec<ResolveError>> {
     let packages = root.join(PACKAGES);
     let mut entries: Vec<PathBuf> = std::fs::read_dir(&packages)
         .map_err(|error| {
-            let mut errors = refusal(
-                PACKAGES,
-                &format!("cannot read {}: {error}", packages.display()),
-            );
+            // Nothing installed is the state of every tree before its first
+            // `vendor`, and the refusal names that command rather than an
+            // operating system error (#2391).
+            let said = if error.kind() == std::io::ErrorKind::NotFound {
+                format!(
+                    "no package is installed: `{PACKAGES}/` is not there. {}",
+                    crate::first_run::install_advice(root, name)
+                )
+            } else {
+                format!("cannot read {}: {error}", packages.display())
+            };
+            let mut errors = refusal(PACKAGES, &said);
             // The commonest reason this directory cannot be read is that the
             // tree was vendored before the root moved, so the answer to "where
             // is it then" belongs beside the failure rather than nowhere.
-            errors.extend(stale_root_note(root).map(|note| refusal_at(PACKAGES, &note)));
+            errors.extend(
+                stale_root_note(root)
+                    .iter()
+                    .map(|note| refusal_at(PACKAGES, note)),
+            );
             errors
         })?
         .filter_map(|entry| entry.ok().map(|entry| entry.path()))
@@ -1206,9 +1633,16 @@ fn find(root: &Path, name: &str) -> Result<(PathBuf, Mapping), Vec<ResolveError>
             _ => {
                 broken.extend(refusal(
                     PACKAGES,
-                    &format!("no package under `{PACKAGES}/` declares `{name}`"),
+                    &format!(
+                        "no package under `{PACKAGES}/` declares `{name}`. {}",
+                        crate::first_run::install_advice(root, name)
+                    ),
                 ));
-                broken.extend(stale_root_note(root).map(|note| refusal_at(PACKAGES, &note)));
+                broken.extend(
+                    stale_root_note(root)
+                        .iter()
+                        .map(|note| refusal_at(PACKAGES, note)),
+                );
                 Err(broken)
             }
         },
@@ -1589,7 +2023,14 @@ pub fn publish_recipe(
         None => find(root, &recipe.from.package)?.0,
     };
     let (manifest, recipe) = crate::assembly::pinned(root, &directory, recipe)?;
-    publish_assembly_at(root, &directory, &manifest, Recipe::Held(recipe), out, gate)
+    publish_assembly_at(
+        root,
+        &directory,
+        &manifest,
+        Recipe::Held(Box::new(recipe)),
+        out,
+        gate,
+    )
 }
 
 /// The recipe a flattened publish reads: a name under the package's own
@@ -1597,7 +2038,7 @@ pub fn publish_recipe(
 /// the package by digest.
 enum Recipe<'a> {
     Named(&'a str),
-    Held(crate::assembly::Assembly),
+    Held(Box<crate::assembly::Assembly>),
 }
 
 /// Write the flattened artifact a named assembly derives from a source
@@ -1754,8 +2195,10 @@ fn publish_assembly_at(
     // digest pin runs before any read of upstream, this bundle check included.
     let recipe = match recipe {
         Recipe::Named(name) => crate::assembly::read(root, directory, manifest, name)?,
-        Recipe::Held(recipe) => recipe,
+        Recipe::Held(recipe) => *recipe,
     };
+    // The recipe's version is the one the flattened artifact ships.
+    orderable(&display(root, &recipe.at), &recipe.version)?;
     // The bundles the recipe selects, on the plain publish's terms (#2342):
     // flattening a bundle's `override` into the artifact would ship what a
     // plain publish refuses. The assembly overlay is not a bundle, so what it
@@ -1850,6 +2293,16 @@ fn publish_at(
 
     let source = taxonomy_source(root, directory, &contents)?;
     agrees(&declared, manifest, &source)?;
+    // Before `--out` is observed, so a manifest that cannot take its record is
+    // a refusal with nothing written.
+    if one_file::declared(manifest) {
+        one_file::publishable(directory, manifest).map_err(|why| refusal(&declared, &why))?;
+    }
+    // Before any reader compares the version with a range, so that a payload
+    // range is never blamed for a version that no range can read (#2396).
+    if let Some(version) = text(manifest, "version") {
+        orderable(&declared, &version)?;
+    }
 
     // The base with every bundle the package ships, resolved once for the whole
     // publish. [#387](https://github.com/headwater-ai/headwater/issues/387) is
@@ -2195,18 +2648,19 @@ fn stage_flattened(
             )
         })?
         .permissions();
-    let mut staged = vec![
-        Staged {
-            path: MANIFEST.to_string(),
-            bytes: crate::render::render(&flattened.manifest).into_bytes(),
-            mode: mode.clone(),
-        },
-        Staged {
+    let mut staged = vec![Staged {
+        path: MANIFEST.to_string(),
+        bytes: crate::render::render(&flattened.manifest).into_bytes(),
+        mode: mode.clone(),
+    }];
+    // A manifest that names itself holds the taxonomy.
+    if !one_file::declared(&flattened.manifest) {
+        staged.push(Staged {
             path: "taxonomy.yml".to_string(),
             bytes: flattened.taxonomy.as_bytes().to_vec(),
             mode: mode.clone(),
-        },
-    ];
+        });
+    }
     staged.extend(flattened.assets.iter().map(|asset| Staged {
         path: asset.path.clone(),
         bytes: asset.bytes.clone(),
@@ -3227,7 +3681,7 @@ fn out_staging(out: &Path) -> Option<PathBuf> {
 /// [`vendor`] already argued this and its doc comment named this verb as the
 /// weaker case. The two now stage the same way.
 ///
-/// # The three ways a rename can refuse, all three measured
+/// # The four ways a rename can refuse, all four measured
 ///
 /// Onto an **empty** directory it succeeds, and [`found::observe`] has already
 /// established that `--out` is empty or absent, so the ordinary path is the one
@@ -3241,6 +3695,17 @@ fn out_staging(out: &Path) -> Option<PathBuf> {
 /// fallback is the one configuration where a killed publish can still leave
 /// files at `--out`, and it is why [`found::held`] names a mount point rather
 /// than claiming the guarantee without one.
+///
+/// On **Windows**, a handle that anything holds on a file or directory below
+/// the assembly refuses the rename with `ERROR_ACCESS_DENIED` (os error 5).
+/// Run `49905506667` of `engine-windows.yml` met it in `tests/json.rs`, where
+/// a census walk of the same test binary was listing the staging directory,
+/// and an indexer, a virus scan or an editor's file watcher holds the same
+/// kind of handle on an adopter's machine. Such a holder lets go, so
+/// [`rename_into_place`] tries again for a bounded number of tries (#2432)
+/// and refuses as the non-empty case does when the holder stays. The case
+/// `a_rename_waits_out_a_handle_held_below_the_directory` holds it on the
+/// Windows job.
 ///
 /// # What removes the staging directory
 ///
@@ -3298,12 +3763,12 @@ fn deliver(
             return Err(errors);
         }
     };
-    match std::fs::rename(&assembled, out) {
+    match rename_into_place(&assembled, out) {
         Ok(()) => {
             let _ = clear_staging(&staging);
             Ok((record, Delivery::Renamed))
         }
-        Err(error) if carries_a_mount(&error) => {
+        Err(unmoved) if carries_a_mount(&unmoved.error) => {
             // The staging directory and its marker outlive the write below,
             // because that write is the one that is not atomic and a kill
             // inside it is the one state nothing else on disk explains. See
@@ -3318,22 +3783,25 @@ fn deliver(
             Ok((
                 record,
                 Delivery::Direct(Direct::Mount {
-                    error: error.to_string(),
+                    error: unmoved.error.to_string(),
                 }),
             ))
         }
-        Err(error) => {
+        Err(unmoved) => {
             let _ = clear_staging(&staging);
-            Err(refusal(
-                &named,
-                &format!(
-                    "the artifact was assembled beside it and cannot be moved into place: \
-                     {error}. Nothing was written into the output directory. Publish into a \
-                     directory that does not exist yet"
-                ),
-            ))
+            Err(refusal(&named, &unmoved_into_place(&unmoved)))
         }
     }
+}
+
+/// What [`deliver`] says when the assembled artifact cannot be renamed onto
+/// `--out` for a reason other than a mount.
+fn unmoved_into_place(unmoved: &Unmoved) -> String {
+    format!(
+        "the artifact was assembled beside it and cannot be moved into place: {unmoved}. \
+         Nothing was written into the output directory. Publish into a directory that does \
+         not exist yet"
+    )
 }
 
 /// How the artifact reached `--out`, decided by [`deliver`] and reported by
@@ -3586,6 +4054,102 @@ fn killed_direct_write(out: &Path) -> bool {
     staging.join(MARKER).is_file() && staging.join(DIRECT).is_file() && direct_names(&staging, out)
 }
 
+/// How many times [`rename_into_place`] tries a rename that a held handle
+/// refuses, the first try included.
+///
+/// The waits between tries double from [`RENAME_FIRST_WAIT`], so nine tries
+/// wait 10 + 20 + ... + 1,280 ms, about 2.6 s in all, before the last refusal
+/// stands. The bound is a count of tries, so a holder that never lets go
+/// costs that much and no more.
+const RENAME_ATTEMPTS: u32 = 9;
+
+/// The wait after the first refused try. Each later wait is twice the one
+/// before it.
+const RENAME_FIRST_WAIT: std::time::Duration = std::time::Duration::from_millis(10);
+
+/// A rename that [`rename_into_place`] gave up on: the last error, and how
+/// many tries it made.
+///
+/// It prints as the error alone when one try was made, which is every
+/// refusal on Unix, so a message that names it reads as it did before the
+/// retry. After more than one try it says so, which tells a log that a
+/// holder stayed for the whole budget.
+#[derive(Debug)]
+struct Unmoved {
+    error: std::io::Error,
+    attempts: u32,
+}
+
+impl std::fmt::Display for Unmoved {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.attempts {
+            1 => write!(f, "{}", self.error),
+            n => write!(
+                f,
+                "{} (tried {n} times, and something held a handle below it the whole time)",
+                self.error
+            ),
+        }
+    }
+}
+
+/// Move a directory into place by a rename, and wait out a handle that
+/// another process or thread holds below it, on Windows alone.
+///
+/// Windows refuses to rename a directory while any handle is open on a file
+/// or directory below it, with `ERROR_ACCESS_DENIED` (os error 5) or
+/// `ERROR_SHARING_VIOLATION` (os error 32). An indexer, a virus scan, an
+/// editor's file watcher or a walk of the same tree holds such a handle for
+/// a moment and then lets go, so those two errors are tried again, up to
+/// [`RENAME_ATTEMPTS`] tries in all (#2432). Every other error returns at
+/// once, as it did before: [`carries_a_mount`] reads `EBUSY` and `EXDEV`
+/// from the first try. On Unix this is one `std::fs::rename`.
+fn rename_into_place(from: &Path, to: &Path) -> Result<(), Unmoved> {
+    rename_retrying(
+        RENAME_ATTEMPTS,
+        RENAME_FIRST_WAIT,
+        || std::fs::rename(from, to),
+        |error| held_below(error, cfg!(windows)),
+    )
+}
+
+/// The loop of [`rename_into_place`], with the rename, the bound and the test
+/// for a held handle passed in, so that a test on any platform holds the
+/// bound and the count.
+fn rename_retrying(
+    attempts: u32,
+    first_wait: std::time::Duration,
+    mut rename: impl FnMut() -> std::io::Result<()>,
+    held: impl Fn(&std::io::Error) -> bool,
+) -> Result<(), Unmoved> {
+    let mut wait = first_wait;
+    let mut made = 0;
+    loop {
+        made += 1;
+        match rename() {
+            Ok(()) => return Ok(()),
+            Err(error) if made < attempts && held(&error) => {
+                std::thread::sleep(wait);
+                wait *= 2;
+            }
+            Err(error) => {
+                return Err(Unmoved {
+                    error,
+                    attempts: made,
+                })
+            }
+        }
+    }
+}
+
+/// Whether a refused rename is the refusal Windows gives while a handle is
+/// held below the directory: os error 5 or 32, and only on Windows, where
+/// those numbers mean that. On Unix, 5 is `EIO` and 32 is `EPIPE`, and
+/// neither is tried again.
+fn held_below(error: &std::io::Error, windows: bool) -> bool {
+    windows && matches!(error.raw_os_error(), Some(5 | 32))
+}
+
 /// Whether a failed rename means the output path is a mount rather than a path
 /// this verb may swap.
 ///
@@ -3785,6 +4349,9 @@ fn write_artifact(
     staged: &[Staged],
     manifest: &Mapping,
 ) -> Result<Release, Vec<ResolveError>> {
+    if one_file::declared(manifest) {
+        return write_one_file(named, at, staged);
+    }
     put(at, staged).map_err(|why| refusal(named, &why))?;
     let record =
         release::compute(at, manifest).map_err(|error| release::as_error(named, &error))?;
@@ -3793,8 +4360,36 @@ fn write_artifact(
     Ok(record)
 }
 
+/// Write the staged set of a one-file package at `at`, with the release record
+/// in its manifest.
+///
+/// The manifest goes last and in one write, block included. So a complete
+/// record at `at` still means a complete artifact, which is what
+/// [`found::held`] and [`clear_killed`] read in a directory that a killed run
+/// wrote into.
+fn write_one_file(named: &str, at: &Path, staged: &[Staged]) -> Result<Release, Vec<ResolveError>> {
+    let (manifest, rest): (Vec<&Staged>, Vec<&Staged>) =
+        staged.iter().partition(|file| file.path == MANIFEST);
+    let refused = |why: String| refusal(named, &why);
+    let Some(manifest) = manifest.first() else {
+        return Err(refused("the package carries no manifest".to_string()));
+    };
+    put(at, rest).map_err(refused)?;
+    let members = release::members(at).map_err(|error| release::as_error(named, &error))?;
+    let source = std::str::from_utf8(&manifest.bytes)
+        .map_err(|_| refused("the manifest is not text".to_string()))?;
+    let (text, record) = one_file::sealed(source, &members).map_err(refused)?;
+    let sealed = Staged {
+        path: manifest.path.clone(),
+        bytes: text.into_bytes(),
+        mode: manifest.mode.clone(),
+    };
+    put(at, [&sealed]).map_err(refused)?;
+    Ok(record)
+}
+
 /// Write the staged set into `out`, creating what it needs.
-fn put(out: &Path, staged: &[Staged]) -> Result<(), String> {
+fn put<'a>(out: &Path, staged: impl IntoIterator<Item = &'a Staged>) -> Result<(), String> {
     std::fs::create_dir_all(out).map_err(|error| format!("cannot create it: {error}"))?;
     for file in staged {
         let at = out.join(&file.path);
@@ -3920,9 +4515,7 @@ pub const TEMPLATES: &str = "templates";
 /// `.ok()` on the read, so a read that failed printed no doctrine line and
 /// exited 0. The path now travels out of the run that held it, and no second
 /// reader is left to drop it.
-fn declared_doctrine(
-    manifest: &Mapping,
-) -> Option<&headwater_yaml::Spanned<headwater_yaml::Value>> {
+fn declared_doctrine(manifest: &Mapping) -> Option<&headwater_yaml::Spanned<Value>> {
     manifest
         .get("contents")
         .and_then(|node| node.value.as_map())
@@ -4309,7 +4902,6 @@ pub fn vendor(root: &Path, fetched: &Path, pinned: &str) -> Result<Vendored, Vec
     }
 
     let installed = target.exists();
-    let mut divergence = None;
     if installed {
         match release::at(&target) {
             // The guard reads and writes nothing, and it sits here rather than
@@ -4319,7 +4911,7 @@ pub fn vendor(root: &Path, fetched: &Path, pinned: &str) -> Result<Vendored, Vec
             // phase that reads.
             Ok(resident) => {
                 holds_the_same_package(&target, &under, &declared)?;
-                divergence = diverged(&resident, &record);
+                holds_no_other_bytes(&under, &resident, &record)?;
             }
             Err(ReleaseError::Absent(_)) => {
                 return Err(refusal(
@@ -4397,7 +4989,7 @@ pub fn vendor(root: &Path, fetched: &Path, pinned: &str) -> Result<Vendored, Vec
     })?;
 
     if installed {
-        std::fs::rename(&target, &aside).map_err(|error| {
+        rename_into_place(&target, &aside).map_err(|error| {
             let _ = std::fs::remove_dir_all(&staged);
             tidy(&staging_root);
             refusal(
@@ -4410,8 +5002,8 @@ pub fn vendor(root: &Path, fetched: &Path, pinned: &str) -> Result<Vendored, Vec
         })?;
     }
 
-    if let Err(error) = std::fs::rename(&staged, &target) {
-        let put_back = !installed || std::fs::rename(&aside, &target).is_ok();
+    if let Err(error) = rename_into_place(&staged, &target) {
+        let put_back = !installed || rename_into_place(&aside, &target).is_ok();
         let _ = std::fs::remove_dir_all(&staged);
         tidy(&staging_root);
         let state = match put_back {
@@ -4440,31 +5032,22 @@ pub fn vendor(root: &Path, fetched: &Path, pinned: &str) -> Result<Vendored, Vec
     tidy(&staging_root);
     Ok(Vendored {
         release: record,
-        divergence,
         under,
         doctrine,
     })
 }
 
-/// What a [`vendor`] run installed, and the one thing it saw on the way in that
-/// no other run of this engine can see.
+/// What a [`vendor`] run installed.
 ///
-/// **The observation travels out of the run that made it.** [`Published`] sets
-/// the precedent in this module and states the reason: a reporter that
+/// **What the run decided travels out of the run that made it.** [`Published`]
+/// sets the precedent in this module and states the reason: a reporter that
 /// re-derives a fact the run already decided is two functions answering one
 /// question, which is the defect
 /// [#581](https://github.com/headwater-ai/headwater/issues/581) exists for.
-/// Reading the installed record in the CLI *before* the call would be the cheap
-/// version of this and it is worse, because the next caller of [`vendor`]
-/// forgets to and the fact is lost with no error anywhere.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Vendored {
     /// The release record of the artifact that was installed.
     pub release: Release,
-    /// A second set of bytes under the version that was already there, where
-    /// this run found one. `None` on a first install, on a version that moved,
-    /// and on an artifact whose bytes are the bytes already installed.
-    pub divergence: Option<Divergence>,
     /// Where the package now stands, relative to the root, as a reader types it:
     /// `.headwater/packages/<flattened>`, where a scoped name `acme/x` flattens
     /// to `acme-x`. This run named the directory it installed into, so a
@@ -4477,57 +5060,58 @@ pub struct Vendored {
     pub doctrine: Option<PathBuf>,
 }
 
-/// Two published artifacts of one package that state one version and different
-/// bytes, seen together on disk.
+/// Refuse an artifact that states the version already installed and carries
+/// different bytes.
 ///
-/// **A version number does not name an artifact, and nothing in this engine
-/// makes it one.** [Distribution and federation](../../../../docs/spec/distribution-and-federation.md) states the invariant that is held: a pin names bytes.
-/// Nothing refuses a republish of different bytes under a version already
-/// published, and [`publish`] could not refuse one if it wanted to — it calls
-/// `found::observe`, which refuses a non-empty `--out`, so every publish writes
-/// into a directory that holds no prior record of anything. [`vendor`] is the
-/// one run of this engine that holds two published records of one package at
-/// once, so this is the only place the pair is visible at all.
+/// **One version names one set of bytes.** The owner ruled "Refuse different
+/// bytes" on 2026-12-07 (HW-DR-0130,
+/// [#2306](https://github.com/headwater-ai/headwater/issues/2306)), and
+/// [distribution and federation](../../../../docs/spec/distribution-and-federation.md)
+/// states the invariant. [`publish`] cannot hold it: it calls `found::observe`,
+/// which refuses a non-empty `--out`, so every publish writes into a directory
+/// that holds no prior record. [`vendor`] is the one run of this engine that
+/// holds two published records of one package at once.
 ///
-/// **This reports and it does not refuse**, and the cost of the other choice is
-/// what decided it: across the last 14 commits to this repository's own
-/// `.headwater/packages/headwater-standard/release.yml` the digest moved 14 times and the
-/// version moved 3, so 11 of those 14 maintenance loops republished different
-/// bytes under a version already published. A refusal is a version policy and
-/// an owner decision, tracked on
-/// [#784](https://github.com/headwater-ai/headwater/issues/784).
+/// **It compares the two records, and never the files on disk.** An adopter who
+/// edited an installed file by hand is told by `taxonomy.pin.diverged` to vendor
+/// the pinned artifact again. The two records agree there, so that repair
+/// installs. A comparison that hashed the installed directory would refuse it.
 ///
-/// **Both fields come from the installed `release.yml`, whose header the digest
-/// does not cover.** That is the same seam
-/// [`identity`] documents for the artifact's own record, read from the other
-/// end: a resident record edited by hand can state a version it is not, and the
-/// report then stays silent. It is a report rather than a gate, and the adopter
-/// who can rewrite their own installed record has already replaced the bytes.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Divergence {
-    /// The version both records state.
-    pub version: String,
-    /// The digest of the record that stood at the target before this run.
-    pub installed_digest: String,
-    /// How many members that record covers.
-    pub installed_members: usize,
-}
-
-/// The pair, where the record already installed and the record arriving state
-/// one version and different bytes.
+/// **The installed version comes from the header of the installed `release.yml`,
+/// which the digest does not cover.** That is the same seam [`identity`]
+/// documents for the artifact's own record, read from the other end: an
+/// installed record edited by hand can state a version that is not its own, and
+/// this refusal then does not run. The adopter who can rewrite that record can
+/// also replace the bytes. A one-file package has the same seam: its version
+/// is in the manifest, and this comparison hashes no installed file.
 ///
-/// The package name is settled above this by [`holds_the_same_package`], which
-/// reads the `package:` of each *manifest* rather than of either record,
-/// because a manifest is inside the digest and a record header is not. So this
-/// compares the two fields that are left and never the name.
-fn diverged(resident: &Release, incoming: &Release) -> Option<Divergence> {
-    (resident.version == incoming.version && resident.digest != incoming.digest).then(|| {
-        Divergence {
-            version: incoming.version.clone(),
-            installed_digest: resident.digest.clone(),
-            installed_members: resident.members.len(),
-        }
-    })
+/// Versions compare as whole text, so `1.0.0+a` and `1.0.0+b` are two versions
+/// (HW-DR-0157). The package name is settled above this by
+/// [`holds_the_same_package`], which reads each *manifest*, because a manifest
+/// is inside the digest and a record header is not.
+fn holds_no_other_bytes(
+    under: &str,
+    resident: &Release,
+    incoming: &Release,
+) -> Result<(), Vec<ResolveError>> {
+    if resident.version != incoming.version || resident.digest == incoming.digest {
+        return Ok(());
+    }
+    Err(refusal(
+        under,
+        &format!(
+            "`{}` {} is already installed here with different bytes. The installed artifact is \
+             {} ({} files). The artifact to install is {} ({} files). One version names one set \
+             of bytes, so the installed package stands. The publisher ships a change as a new \
+             version",
+            incoming.package,
+            incoming.version,
+            resident.digest,
+            resident.members.len(),
+            incoming.digest,
+            incoming.members.len()
+        ),
+    ))
 }
 
 /// The name of the directory [`vendor`] copies a new package into, one level
@@ -5029,7 +5613,7 @@ fn text(map: &Mapping, key: &str) -> Option<String> {
 ///
 /// [Distribution and federation](../../../../docs/spec/distribution-and-federation.md#publishing)
 /// states the rule. [`crate::Rewrite`] says which source is a bundle, and
-/// `taxonomy resolve` warns on the same reading rather than refusing it.
+/// `taxonomy resolve` refuses on the same reading (`Resolution::unrewritten`).
 fn unrewritten(declared: &str, resolution: &crate::Resolution) -> Result<(), Vec<ResolveError>> {
     if resolution.rewrites.is_empty() {
         return Ok(());
@@ -5056,6 +5640,28 @@ fn unrewritten(declared: &str, resolution: &crate::Resolution) -> Result<(), Vec
     Err(out)
 }
 
+/// A version that a release can carry: one this engine can order (#2396).
+///
+/// The owner ruled on 2026-12-14 that `taxonomy publish` refuses any other
+/// version rather than warn about it. Every reader downstream selects a release
+/// by a range, and a range reads only a version in one of the forms HW-DR-0157
+/// states, so a release of `banana` could be published and never resolved,
+/// migrated to or required. Publish alone calls this: `resolve` and `vendor`
+/// read releases that already exist.
+fn orderable(declares: &str, version: &str) -> Result<(), Vec<ResolveError>> {
+    release::Version::read(version).map(|_| ()).map_err(|why| {
+        refusal(
+            declares,
+            &format!(
+                "this declares `version: {version}`, which is not a version this engine can \
+                 order: {why}. A consumer selects a release by a range, and no range can select \
+                 it. Write one to three numbers, such as `1.0` or `1.0.0`, or a SemVer 2.0.0 \
+                 version in full, such as `2.0.0-acme.1` or `2.0.0+acme.2`"
+            ),
+        )
+    })
+}
+
 fn refusal(source: &str, message: &str) -> Vec<ResolveError> {
     vec![refusal_at(source, message)]
 }
@@ -5078,6 +5684,37 @@ pub(crate) fn refusal_at(source: &str, message: &str) -> ResolveError {
 mod tests {
     use super::names_a_package;
     use super::{carries_a_mount, Delivery, Direct};
+
+    /// The manifest of a one-file package goes last, because it holds the
+    /// release record, and a complete record means a complete artifact.
+    ///
+    /// The last of the other files cannot be written: it is a file where the
+    /// one before it needs a directory.
+    #[test]
+    fn a_write_that_stops_leaves_no_manifest_of_a_one_file_package() {
+        let at =
+            std::env::temp_dir().join(format!("headwater-resolve-last-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&at);
+        let _gone = Gone(at.clone());
+        std::fs::create_dir_all(&at).expect("the directory is made");
+        let mode = std::fs::metadata(&at).expect("it is there").permissions();
+        let staged = |path: &str, text: &str| super::Staged {
+            path: path.to_string(),
+            bytes: text.as_bytes().to_vec(),
+            mode: mode.clone(),
+        };
+        let manifest = "package: a/b\ncontents:\n  taxonomy: package.yml\n";
+        let loaded = headwater_yaml::load(manifest).expect("it loads");
+        let map = loaded.value.as_map().expect("a mapping");
+        let mut files = vec![staged("package.yml", manifest), staged("z/a", "a\n")];
+        super::write_artifact("dist", &at, &files, map).expect("the set is written");
+        assert!(at.join("package.yml").is_file());
+
+        std::fs::remove_file(at.join("package.yml")).expect("it is removed");
+        files.push(staged("z", "a file\n"));
+        super::write_artifact("dist", &at, &files, map).expect_err("the last file is refused");
+        assert!(at.join("z/a").is_file() && !at.join("package.yml").exists());
+    }
 
     /// A clear of a marked staging directory that stops part-way leaves the
     /// marker, so the next publish still knows the directory as its own.
@@ -5157,10 +5794,8 @@ mod tests {
 
     /// A scratch directory that removes itself, so a failed case leaves
     /// nothing in the temporary directory.
-    #[cfg(unix)]
     struct Gone(std::path::PathBuf);
 
-    #[cfg(unix)]
     impl Drop for Gone {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
@@ -5314,5 +5949,172 @@ contents:
         );
         let bare = headwater_yaml::load("package: acme/x\n").expect("the fixture loads");
         assert!(super::content_roots(bare.value.as_map().expect("a mapping")).is_empty());
+    }
+
+    /// A scratch directory of its own for one case, under the system temp
+    /// directory, keyed on the case and the process.
+    #[cfg(windows)]
+    fn held_scratch(case: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "headwater-resolve-held-{case}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("from").join("sub")).expect("the fixture is built");
+        std::fs::write(dir.join("from").join("sub").join("file.yml"), "a: 1\n")
+            .expect("the fixture is built");
+        dir
+    }
+
+    /// Hold a directory handle on `held` on a second thread for `hold`, and
+    /// return once the handle is open. The handle is what `read_dir` opens,
+    /// the same handle a census walk holds while it lists a directory.
+    #[cfg(windows)]
+    fn hold_below(
+        held: std::path::PathBuf,
+        hold: std::time::Duration,
+    ) -> std::thread::JoinHandle<()> {
+        let open = std::sync::Arc::new(std::sync::Barrier::new(2));
+        let signal = std::sync::Arc::clone(&open);
+        let holder = std::thread::spawn(move || {
+            let listing = std::fs::read_dir(&held).expect("the held directory lists");
+            signal.wait();
+            std::thread::sleep(hold);
+            drop(listing);
+        });
+        open.wait();
+        holder
+    }
+
+    /// #2432: on Windows, a directory handle held below the directory a
+    /// publish renames into place refuses the rename with `ERROR_ACCESS_DENIED`
+    /// (os error 5). Run `49905506667` met it in `json.rs`, where a census walk
+    /// of the same test binary listed the staging directory. A holder that
+    /// lets go inside the retry budget does not refuse the rename.
+    #[cfg(windows)]
+    #[test]
+    fn a_rename_waits_out_a_handle_held_below_the_directory() {
+        let dir = held_scratch("brief");
+        let (from, to) = (dir.join("from"), dir.join("to"));
+        let holder = hold_below(from.join("sub"), std::time::Duration::from_millis(300));
+        let moved = super::rename_into_place(&from, &to);
+        holder.join().expect("the holder thread ends");
+        if let Err(error) = moved {
+            panic!("the rename refused while a handle was held below it: {error}");
+        }
+        assert!(to.join("sub").join("file.yml").is_file());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The retry of `rename_into_place` tries a held refusal again, and stops
+    /// at the first success. Any platform: the rename is a stand-in that
+    /// refuses with os error 5 twice and then moves.
+    #[test]
+    fn a_held_refusal_is_tried_again_until_the_rename_moves() {
+        let mut tries = 0;
+        let moved = super::rename_retrying(
+            9,
+            std::time::Duration::ZERO,
+            || {
+                tries += 1;
+                match tries {
+                    1 | 2 => Err(std::io::Error::from_raw_os_error(5)),
+                    _ => Ok(()),
+                }
+            },
+            |error| super::held_below(error, true),
+        );
+        assert!(moved.is_ok(), "{moved:?}");
+        assert_eq!(tries, 3);
+    }
+
+    /// The retry is bounded by a count of tries: a holder that never lets go
+    /// is refused after the last try, the refusal names the count, and a
+    /// refusal made on the first try reads as the bare error.
+    #[test]
+    fn a_held_refusal_that_outlasts_the_budget_stands_and_names_the_count() {
+        let mut tries = 0;
+        let refused = super::rename_retrying(
+            4,
+            std::time::Duration::ZERO,
+            || {
+                tries += 1;
+                Err(std::io::Error::from_raw_os_error(32))
+            },
+            |error| super::held_below(error, true),
+        )
+        .expect_err("a holder that stays is refused");
+        assert_eq!((tries, refused.attempts), (4, 4));
+        let said = super::unmoved_into_place(&refused);
+        assert!(said.contains("tried 4 times"), "{said}");
+        assert!(
+            said.contains("Nothing was written into the output directory"),
+            "{said}"
+        );
+
+        let once = super::Unmoved {
+            error: std::io::Error::from_raw_os_error(5),
+            attempts: 1,
+        };
+        assert_eq!(once.to_string(), once.error.to_string());
+    }
+
+    /// Only a held refusal is tried again. Any other error, and a mount's
+    /// `EBUSY` above all, returns on the first try, because `deliver` falls
+    /// back on it at once. On Unix, the numbers 5 and 32 mean `EIO` and
+    /// `EPIPE`, so nothing is held there.
+    #[test]
+    fn only_a_held_refusal_on_windows_is_tried_again() {
+        for raw in [5, 32] {
+            let error = std::io::Error::from_raw_os_error(raw);
+            assert!(super::held_below(&error, true), "{raw} on Windows");
+            assert!(!super::held_below(&error, false), "{raw} on Unix");
+        }
+        let busy = std::io::Error::from(std::io::ErrorKind::ResourceBusy);
+        assert!(!super::held_below(&busy, true));
+        assert!(!super::held_below(
+            &std::io::Error::from_raw_os_error(2),
+            true
+        ));
+
+        let mut tries = 0;
+        let refused = super::rename_retrying(
+            9,
+            std::time::Duration::ZERO,
+            || {
+                tries += 1;
+                Err(std::io::Error::from_raw_os_error(2))
+            },
+            |error| super::held_below(error, true),
+        )
+        .expect_err("an absent source is refused");
+        assert_eq!((tries, refused.attempts), (1, 1));
+    }
+
+    /// #2432, the bound on Windows: a handle held below the directory for
+    /// longer than the whole retry budget still refuses the rename, the
+    /// refusal names the tries, and the target is not written. A budget of
+    /// three tries from 10 ms keeps the case short.
+    #[cfg(windows)]
+    #[test]
+    fn a_handle_held_past_the_budget_still_refuses_the_rename() {
+        let dir = held_scratch("stays");
+        let (from, to) = (dir.join("from"), dir.join("to"));
+        let holder = hold_below(from.join("sub"), std::time::Duration::from_millis(1_500));
+        let refused = super::rename_retrying(
+            3,
+            std::time::Duration::from_millis(10),
+            || std::fs::rename(&from, &to),
+            |error| super::held_below(error, true),
+        );
+        holder.join().expect("the holder thread ends");
+        let refused = refused.expect_err("a holder past the budget refuses the rename");
+        assert_eq!(refused.attempts, 3);
+        assert_eq!(refused.error.raw_os_error(), Some(5));
+        let said = super::unmoved_into_place(&refused);
+        assert!(said.contains("tried 3 times"), "{said}");
+        assert!(!to.exists(), "the target is untouched");
+        assert!(from.join("sub").join("file.yml").is_file());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! What `check --strict` makes of a document whose discriminator names no kind.
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! HW-OBL-0191 measured a review written with `doc_type: review_recrod` on the
 //! heterogeneous `reviews` shelf. The census counted it as untyped, so no

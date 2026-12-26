@@ -325,7 +325,7 @@ Five acceptance tests for a facet: relevance, ascertainability, permanence, diff
 
 ### Facet role
 
-One of the engine-significant roles that a facet may carry: `state`, `state_entered`, `created`, `freshness`, `scent`, `name`, and `former_identifier`. The registry is closed, and a role outside it is a validation error. See [the taxonomy model](taxonomy-model.md#the-meta-schema).
+One of the engine-significant roles that a facet may carry: `state`, `state_entered`, `created`, `freshness`, `scent`, `name`, and `former_identifier`. The registry is closed, and a role outside it is a validation error. A facet may also declare `carried`, which is not in the registry. It says that only a person reads the facet. The engine types and exports the value, and no rule reads it. Any number of facets may hold it. See [the taxonomy model](taxonomy-model.md#the-meta-schema) and [the facet acceptance tests](taxonomy-model.md#facet-acceptance-tests).
 
 ### Family
 
@@ -361,7 +361,7 @@ A [disposition](#disposition). No control discharges the obligation yet, it is w
 
 ### Generated-file marker
 
-The marker that a projection writes into its output. The engine refuses to overwrite a file that lacks it, so a projection can never silently destroy an authored document. See [the `headwater generate` contract](../interfaces/headwater-generate.md#the-generated-file-marker).
+The marker that a projection writes into its output. The engine refuses to overwrite a file that lacks it, so a projection can never silently destroy an authored document. The one exception writes no whole file: a `shelf_sections` that states `region` fills only the lines between two markers of an authored file ([A region of an authored document](../interfaces/headwater-generate.md#a-region-of-an-authored-document)). See [the `headwater generate` contract](../interfaces/headwater-generate.md#the-generated-file-marker).
 
 ### Heterogeneous shelf
 
@@ -661,7 +661,7 @@ A committed copy of an external system of record, with its fetch time and the up
 
 ### Staleness
 
-The condition of a document past its freshness threshold, weighted by drift risk rather than by calendar time alone. Detective, never blocking. See [authoring and lifecycle](authoring-and-lifecycle.md#freshness-and-staleness).
+The condition of a document past its freshness threshold, weighted by drift risk rather than by calendar time alone. Detective. No control that the engine ships blocks on it, and a team that wants a block writes its own control. See [authoring and lifecycle](authoring-and-lifecycle.md#freshness-and-staleness).
 
 ### Starter kit
 

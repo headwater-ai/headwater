@@ -2,7 +2,7 @@
 //! Assembly recipes are source declarations, not generated artifacts.
 
 use headwater_resolve::{assembly, flatten, package};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 struct Scratch(PathBuf);
 
@@ -187,6 +187,383 @@ fn a_flattened_assembly_has_its_own_identity_and_the_same_declarations() {
         "bundles",
     ] {
         assert!(derived.get(key).is_some(), "the provenance has `{key}`");
+    }
+}
+
+/// A `contents` key that names the source manifest is answered by the generated
+/// one, so no asset may travel to `package.yml` and replace it (#2732).
+///
+/// The last arm is a neighbor: a file with the same name in a subdirectory is
+/// not the manifest, and it travels as every other member does.
+#[test]
+fn a_contents_key_that_names_the_manifest_carries_no_asset_over_the_generated_one() {
+    for (case, named, declared, travels) in [
+        ("bare", "package.yml", "package.yml", false),
+        ("dotted", "./package.yml", "package.yml", false),
+        ("nested", "rules/package.yml", "rules/package.yml", true),
+    ] {
+        let scratch = Scratch::new(&format!("manifest-member-{case}"));
+        publisher(&scratch);
+        scratch.write(
+            ".headwater/packages/acme-fixture/package.yml",
+            &format!("{PACKAGE}  conformance: {named}\nconformance:\n  format: 1\n"),
+        );
+        scratch.write(
+            ".headwater/packages/acme-fixture/rules/package.yml",
+            "conformance:\n  format: 1\n",
+        );
+        let directory = scratch.package();
+        let manifest = package::manifest_at(&directory).expect("the manifest reads");
+        let recipe =
+            assembly::read(&scratch.0, &directory, &manifest, "starter").expect("the recipe reads");
+        let flattened = flatten::materialize(&scratch.0, &directory, &manifest, &recipe)
+            .expect("it materializes");
+
+        assert!(flattened.manifest.get("conformance").is_some(), "{case}");
+        assert_eq!(
+            flattened
+                .manifest
+                .get("contents")
+                .and_then(|value| value.value.as_map())
+                .and_then(|contents| contents.get("conformance"))
+                .and_then(|value| value.value.as_scalar())
+                .map(|value| value.text.as_str()),
+            Some(declared),
+            "{case}"
+        );
+        let carried: Vec<&str> = flattened
+            .assets
+            .iter()
+            .map(|asset| asset.path.as_str())
+            .filter(|path| path.ends_with("package.yml"))
+            .collect();
+        assert_eq!(
+            carried,
+            if travels { vec![declared] } else { vec![] },
+            "{case}"
+        );
+    }
+}
+
+/// What the flattened manifest declares for `key`, and the path of each asset,
+/// for a source whose manifest ends with the line `key: named`.
+fn flattened_member(scratch: &Scratch, key: &str, named: &str) -> (String, Vec<String>) {
+    scratch.write(
+        ".headwater/packages/acme-fixture/package.yml",
+        &format!("{PACKAGE}  {key}: {named}\nconformance:\n  format: 1\n"),
+    );
+    let directory = scratch.package();
+    let manifest = package::manifest_at(&directory).expect("the manifest reads");
+    let recipe =
+        assembly::read(&scratch.0, &directory, &manifest, "starter").expect("the recipe reads");
+    let flattened =
+        flatten::materialize(&scratch.0, &directory, &manifest, &recipe).expect("it materializes");
+    let declared = flattened
+        .manifest
+        .get("contents")
+        .and_then(|value| value.value.as_map())
+        .and_then(|contents| contents.get(key))
+        .and_then(|value| value.value.as_scalar())
+        .map(|value| value.text.clone())
+        .expect("the generated manifest declares the key");
+    let assets = flattened.assets.into_iter().map(|asset| asset.path);
+    (declared, assets.collect())
+}
+
+/// The arm for the manifest reads the path and not the key, so a key that no
+/// table in this engine names takes it too.
+#[test]
+fn a_key_no_table_names_that_names_the_manifest_carries_no_asset_either() {
+    let scratch = Scratch::new("manifest-member-glossary");
+    publisher(&scratch);
+    let (declared, assets) = flattened_member(&scratch, "glossary", "./package.yml");
+    assert_eq!(declared, "package.yml");
+    assert!(
+        !assets.iter().any(|path| path.ends_with("package.yml")),
+        "{assets:?}"
+    );
+}
+
+/// The arm reads the path as written and not the file it reaches, so a link to
+/// the manifest under another name still travels as a copy under that name.
+#[cfg(unix)]
+#[test]
+fn a_link_to_the_manifest_under_another_name_travels_under_that_name() {
+    let scratch = Scratch::new("manifest-member-link");
+    publisher(&scratch);
+    std::os::unix::fs::symlink("package.yml", scratch.package().join("rules.yml"))
+        .expect("the link is made");
+    let (declared, assets) = flattened_member(&scratch, "conformance", "rules.yml");
+    assert_eq!(declared, "rules.yml");
+    assert!(assets.iter().any(|path| path == "rules.yml"), "{assets:?}");
+}
+
+/// The manifest is a file, so a key whose reader lists a directory is refused
+/// for its kind, and the arm for the manifest does not run ahead of that check.
+#[test]
+fn a_directory_valued_key_that_names_the_manifest_is_refused_for_its_kind() {
+    let scratch = Scratch::new("manifest-as-doctrine");
+    publisher(&scratch);
+    scratch.write(
+        ".headwater/packages/acme-fixture/package.yml",
+        &PACKAGE.replace("doctrine: doctrine", "doctrine: package.yml"),
+    );
+    let directory = scratch.package();
+    let manifest = package::manifest_at(&directory).expect("the manifest reads");
+    let recipe =
+        assembly::read(&scratch.0, &directory, &manifest, "starter").expect("the recipe reads");
+    let refused = flatten::materialize(&scratch.0, &directory, &manifest, &recipe)
+        .expect_err("a file is not a directory of doctrine");
+    let message = format!("{refused:?}");
+    assert!(
+        message.contains("`contents.doctrine` path `package.yml` is a file"),
+        "{message}"
+    );
+}
+
+/// A one-file source publishes an assembly in the form with a `release.yml`.
+///
+/// The generated manifest copies each top-level key of its source, and neither
+/// the taxonomy of the source nor its release record is a block of the
+/// artifact. The source here is the published one, so it has both.
+#[test]
+fn an_assembly_of_a_one_file_source_carries_neither_block_of_it() {
+    let scratch = Scratch::new("one-file-source");
+    publisher(&scratch);
+    let block: String = TAXONOMY.lines().map(|line| format!("  {line}\n")).collect();
+    let floor = headwater_resolve::release::ENGINE;
+    let manifest = PACKAGE.replace("taxonomy: taxonomy.yml", "taxonomy: package.yml");
+    scratch.write(
+        ".headwater/packages/acme-fixture/package.yml",
+        &format!("{manifest}requires_engine: \">={floor}\"\nx-note: kept\ntaxonomy:\n{block}"),
+    );
+    std::fs::remove_file(scratch.package().join("taxonomy.yml")).expect("it is removed");
+    let shelves = ["specification", "alpha", "beta"].map(|kind| {
+        format!("  shelves.{kind}: {{path: docs/{kind}/**, homogeneous: true, kind: {kind}}}\n")
+    });
+    scratch.write(
+        ".headwater/packages/acme-fixture/assemblies/starter/overlay.yml",
+        &format!("add:\n{}", shelves.concat()),
+    );
+    let path = scratch.package().join("package.yml");
+    let source = std::fs::read_to_string(&path).expect("the source reads");
+    let mut rest = headwater_resolve::release::members(&scratch.package()).expect("they read");
+    rest.retain(|member| member.path != "package.yml");
+    let (sealed, _) = headwater_resolve::one_file::sealed(&source, &rest).expect("it seals");
+
+    for (label, text) in [("maintained", &source), ("published", &sealed)] {
+        std::fs::write(&path, text).expect("the manifest is written");
+        let out = scratch.0.join(format!("starter-{label}"));
+        let gate = |_: &headwater_yaml::Mapping| Ok(());
+        let published =
+            package::publish_assembly_from(&scratch.0, &scratch.package(), "starter", &out, &gate);
+        if let Err(errors) = published {
+            panic!("{label}: {}", headwater_resolve::render_errors(&errors));
+        }
+        for file in ["package.yml", "taxonomy.yml", "release.yml"] {
+            assert!(out.join(file).is_file(), "{label}: {file}");
+        }
+        let manifest = package::manifest_at(&out).expect("the manifest reads");
+        let keys: Vec<&str> = manifest
+            .iter()
+            .map(|entry| entry.key.value.as_str())
+            .collect();
+        assert!(keys.contains(&"x-note"), "{label}: {keys:?}");
+        for block in ["taxonomy", "release"] {
+            assert!(!keys.contains(&block), "{label}: {keys:?}");
+        }
+        let record = headwater_resolve::release::at(&out).expect("the record reads");
+        headwater_resolve::release::verify(&out, &record.digest).expect("it verifies");
+    }
+
+    // The form of the source does not select the form of the artifact, and the
+    // recipe does. Neither block of the source is the block of the artifact.
+    let taxonomy = std::fs::read_to_string(scratch.0.join("starter-published/taxonomy.yml"))
+        .expect("the taxonomy reads");
+    let recipe = "assemblies/starter/assembly.yml";
+    let recipe = scratch.package().join(recipe);
+    std::fs::write(&recipe, format!("{ASSEMBLY}one_file: true\n")).expect("the recipe changes");
+    for (label, text) in [("maintained", &source), ("published", &sealed)] {
+        std::fs::write(&path, text).expect("the manifest is written");
+        let out = scratch.0.join(format!("one-{label}"));
+        publish_starter(&scratch, &out).unwrap_or_else(|why| panic!("{label}: {why}"));
+        assert_eq!(
+            files(&out),
+            [
+                "doctrine/starter/guide.md",
+                "package.yml",
+                "templates/starter/decision.md"
+            ]
+        );
+        let manifest = package::manifest_at(&out).expect("the manifest reads");
+        assert_eq!(value_at(&manifest, "taxonomy"), whole(&taxonomy), "{label}");
+        assert_eq!(value_at(&manifest, "x-note"), "kept", "{label}");
+        let record = headwater_resolve::release::at(&out).expect("the record reads");
+        assert_eq!(record.package, "acme/starter", "{label}");
+        headwater_resolve::release::verify(&out, &record.digest).expect("it verifies");
+    }
+}
+
+/// Publish the recipe `starter`, with the text of a refusal.
+fn publish_starter(scratch: &Scratch, out: &Path) -> Result<(), String> {
+    let gate = |_: &headwater_yaml::Mapping| Ok(());
+    package::publish_assembly_from(&scratch.0, &scratch.package(), "starter", out, &gate)
+        .map(|_| ())
+        .map_err(|errors| headwater_resolve::render_errors(&errors))
+}
+
+/// Every file under `at`, by its path from there, in order.
+fn files(at: &Path) -> Vec<String> {
+    let members = headwater_resolve::release::members(at).expect("the files read");
+    let mut paths: Vec<String> = members.into_iter().map(|member| member.path).collect();
+    // The walk leaves the record file out.
+    if at.join("release.yml").exists() {
+        paths.push("release.yml".to_string());
+    }
+    paths.sort();
+    paths
+}
+
+/// The value of one top-level key, in one spelling.
+fn value_at(map: &headwater_yaml::Mapping, key: &str) -> String {
+    let node = map.get(key).unwrap_or_else(|| panic!("no `{key}`"));
+    headwater_resolve::render::value(&node.value)
+}
+
+/// The value of a whole file, in the same spelling.
+fn whole(text: &str) -> String {
+    headwater_resolve::render::value(&headwater_yaml::load(text).expect("it loads").value)
+}
+
+/// A publisher whose source has a shelf for each kind, no doctrine and no
+/// templates, and a recipe that states `one_file: true`.
+///
+/// `contents` and `rest` are added to its manifest: lines of the `contents`
+/// block, and top-level keys.
+fn one_file_publisher(scratch: &Scratch, contents: &str, rest: &str) {
+    publisher(scratch);
+    let shelves = ["specification", "alpha", "beta"].map(|kind| {
+        format!("  shelves.{kind}: {{path: docs/{kind}/**, homogeneous: true, kind: {kind}}}\n")
+    });
+    scratch.write(
+        ".headwater/packages/acme-fixture/assemblies/starter/overlay.yml",
+        &format!("add:\n{}", shelves.concat()),
+    );
+    scratch.write(
+        ".headwater/packages/acme-fixture/assemblies/starter/assembly.yml",
+        &format!("{ASSEMBLY}one_file: true\n"),
+    );
+    let manifest = PACKAGE.replace("  doctrine: doctrine\n  templates: templates\n", contents);
+    scratch.write(
+        ".headwater/packages/acme-fixture/package.yml",
+        &format!("{manifest}{rest}"),
+    );
+}
+
+/// A source with no doctrine and no templates publishes one file, and the
+/// rules come from the file that `contents.conformance` names. The source here
+/// also has a block under each of the three keys that no verb reads.
+#[test]
+fn a_recipe_with_one_file_publishes_the_manifest_alone_with_the_rules_the_source_names() {
+    const RULES: &str = "conformance:\n  format: 1\n  # a comment\n  rules: [the-file]\n";
+    let scratch = Scratch::new("one-manifest");
+    let stale = "conformance:\n  rules: [the-block]\ntaxonomy:\n  a: b\nrelease:\n  a: b\n";
+    one_file_publisher(&scratch, "  conformance: rules.yml\n", stale);
+    scratch.write(
+        ".headwater/packages/acme-fixture/rules.yml",
+        &format!("{RULES}note: no verb reads this\n"),
+    );
+    let out = scratch.0.join("one");
+    publish_starter(&scratch, &out).unwrap_or_else(|why| panic!("{why}"));
+    assert_eq!(files(&out), ["package.yml"]);
+    let manifest = package::manifest_at(&out).expect("the manifest reads");
+    let mut keys: Vec<&str> = manifest.iter().map(|at| at.key.value.as_str()).collect();
+    keys.sort_unstable();
+    assert_eq!(
+        keys,
+        [
+            "conformance",
+            "contents",
+            "distribution",
+            "package",
+            "release",
+            "requires_engine",
+            "taxonomy",
+            "version"
+        ]
+    );
+    let contents = value_at(&manifest, "contents");
+    for key in ["taxonomy", "conformance"] {
+        let line = format!("{key}: package.yml");
+        assert!(contents.contains(&line), "{contents}");
+    }
+    let rules = headwater_yaml::load(RULES).expect("the rules load");
+    let rules = rules.value.as_map().expect("a mapping");
+    assert_eq!(
+        value_at(&manifest, "conformance"),
+        value_at(rules, "conformance")
+    );
+
+    // With the line that names the manifest, the block of the source decides.
+    let path = scratch.package().join("package.yml");
+    let source = std::fs::read_to_string(&path).expect("the source reads");
+    std::fs::write(&path, source.replace("rules.yml", "package.yml")).expect("it is written");
+    let out = scratch.0.join("two");
+    publish_starter(&scratch, &out).unwrap_or_else(|why| panic!("{why}"));
+    let manifest = package::manifest_at(&out).expect("the manifest reads");
+    assert!(value_at(&manifest, "conformance").contains("the-block"));
+
+    // With no such line, no verb reads the block, and the artifact has none.
+    std::fs::write(&path, source.replace("  conformance: rules.yml\n", "")).expect("it is written");
+    let out = scratch.0.join("three");
+    publish_starter(&scratch, &out).unwrap_or_else(|why| panic!("{why}"));
+    let manifest = package::manifest_at(&out).expect("the manifest reads");
+    assert!(manifest.get("conformance").is_none());
+}
+
+/// What a source can hold that the form cannot, each refused before a write.
+#[test]
+fn a_source_that_the_one_file_form_cannot_hold_is_refused_and_nothing_is_written() {
+    for (label, contents, says) in [
+        (
+            "record",
+            "  extra: release.yml\n",
+            "a member at `release.yml`",
+        ),
+        (
+            "dot-record",
+            "  extra: ./release.yml\n",
+            "a member at `release.yml`",
+        ),
+        (
+            "record-directory",
+            "  extra: release.yml\n",
+            "a member at `release.yml`",
+        ),
+        (
+            "rules",
+            "  conformance: norules.yml\n",
+            "names `norules.yml`, and that file has no top-level `conformance:` block",
+        ),
+    ] {
+        let scratch = Scratch::new(&format!("one-refused-{label}"));
+        one_file_publisher(&scratch, contents, "");
+        // A directory of that name puts a file below it into the artifact.
+        let record = match label {
+            "record-directory" => "release.yml/note.md",
+            _ => "release.yml",
+        };
+        for file in [record, "norules.yml"] {
+            scratch.write(
+                &format!(".headwater/packages/acme-fixture/{file}"),
+                "note: a file\n",
+            );
+        }
+        let out = scratch.0.join("out");
+        let why = publish_starter(&scratch, &out).expect_err(label);
+        assert!(why.contains(says), "{label}: {why}");
+        assert!(why.contains("assembly.yml"), "{label}: {why}");
+        assert!(!out.exists(), "{label}: a refused publish wrote at --out");
     }
 }
 
@@ -571,6 +948,27 @@ fn a_recipe_refuses_malformed_fields_and_an_overlay_that_leaves_its_directory() 
         "the refusal does not name the boundary: {}",
         refused[0]
     );
+
+    for value in ["yes", "True", "1", "\"\"", "[true]", "{form: true}"] {
+        std::fs::write(&recipe, format!("{ASSEMBLY}one_file: {value}\n"))
+            .expect("the recipe changes again");
+        let out = scratch.0.join("refused");
+        let why = publish_starter(&scratch, &out).expect_err("the value is refused");
+        assert!(
+            why.contains("`one_file` is `true` or `false`"),
+            "{value}: {why}"
+        );
+        assert!(!out.exists(), "{value}: a refused publish wrote at --out");
+    }
+    for (line, expected) in [
+        ("", false),
+        ("one_file: false\n", false),
+        ("one_file: true\n", true),
+    ] {
+        std::fs::write(&recipe, format!("{ASSEMBLY}{line}")).expect("the recipe changes again");
+        let read = read(&scratch).expect("the recipe reads");
+        assert_eq!(read.one_file, expected, "{line:?}");
+    }
 }
 
 #[test]

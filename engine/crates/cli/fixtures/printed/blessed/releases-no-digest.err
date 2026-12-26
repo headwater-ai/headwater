@@ -1,0 +1,1 @@
+headwater: `acme/fixture` 4.2.0 in `releases.json` states no `digest`, and an entry with no digest is never answered

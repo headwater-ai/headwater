@@ -583,32 +583,22 @@ fn vendoring_over_a_maintained_package_is_refused() {
     let consumer_root = scratch.path().join("consumer");
     consumer(&scratch, &record.digest);
     package::vendor(&consumer_root, &out, &record.digest).expect("the first vendor lands");
-    let again =
-        package::vendor(&consumer_root, &out, &record.digest).expect("the second replaces it");
-    assert!(
-        again.divergence.is_none(),
-        "one artifact installed twice is one set of bytes, and there is nothing to report"
-    );
+    package::vendor(&consumer_root, &out, &record.digest).expect("the second replaces it");
 }
 
-/// A second artifact published under the version already installed is named
-/// before it replaces it.
+/// A second artifact published under the version already installed is refused,
+/// and the installed package stands.
 ///
-/// **Nothing in this engine refuses a republish under a published version, and
-/// nothing compared the two records either.** `publish` cannot see a prior
-/// record at all: it calls `found::observe`, which refuses a non-empty `--out`,
-/// so every publish writes into a directory that holds nothing. `vendor` is the
-/// one run that has both records on disk at once — the `release.yml` of the
-/// package already installed, and the `release.yml` inside the artifact — and
-/// [`package::vendor`]'s own guard, `holds_the_same_package`, compares the
-/// package name alone. So one version number named two sets of bytes and the
-/// adopter was told nothing.
+/// **One version names one set of bytes, and `vendor` is the one run that can
+/// hold it.** `publish` cannot see a prior record at all: it calls
+/// `found::observe`, which refuses a non-empty `--out`, so every publish writes
+/// into a directory that holds nothing. `vendor` has both records on disk at
+/// once: the `release.yml` of the package already installed, and the
+/// `release.yml` inside the artifact. The owner ruled "Refuse different bytes"
+/// on 2026-12-07 ([#2306](https://github.com/headwater-ai/headwater/issues/2306)).
 ///
-/// **[`vendoring_over_a_maintained_package_is_refused`] is why nothing caught
-/// it.** Its second vendor installs the same artifact twice, so the record that
-/// is there and the record that arrives carry one digest, and a comparison that
-/// never ran would satisfy it. The two artifacts here differ by one member and
-/// the version does not move, which is the pair that case cannot make.
+/// [`vendoring_over_a_maintained_package_is_refused`] installs one artifact
+/// twice and must keep passing, so it holds the other side of the comparison.
 ///
 /// **The second digest is pinned, and that is not decoration.**
 /// `release::verify` runs above every read `vendor` performs, so a run that
@@ -621,9 +611,9 @@ fn vendoring_over_a_maintained_package_is_refused() {
 /// the doctrine directory rather than through a version key.
 ///
 /// [`a_later_version_of_the_installed_package_still_replaces_it`] holds the
-/// other side: a version that moves reports no divergence at all.
+/// third side: a version that moves is an upgrade, and it installs.
 #[test]
-fn a_second_artifact_of_the_installed_version_is_named_before_it_replaces_it() {
+fn a_second_artifact_of_the_installed_version_is_refused() {
     let scratch = Scratch::new("one-version-two-artifacts");
     let root = publisher_with_doctrine(&scratch, "doctrine/");
 
@@ -632,12 +622,7 @@ fn a_second_artifact_of_the_installed_version_is_named_before_it_replaces_it() {
 
     let adopter = scratch.path().join("adopter");
     std::fs::create_dir_all(&adopter).expect("the adopter root is made");
-    let landed =
-        package::vendor(&adopter, &first_out, &first.digest).expect("the first vendor lands");
-    assert!(
-        landed.divergence.is_none(),
-        "a first install has no record to diverge from"
-    );
+    package::vendor(&adopter, &first_out, &first.digest).expect("the first vendor lands");
 
     // One more member of the maintained source, and neither version key moves.
     scratch.write(
@@ -657,7 +642,7 @@ One more file, and the version stays where it is.
     );
     assert_ne!(
         first.digest, second.digest,
-        "the two artifacts are the same bytes, so there is no divergence to report"
+        "the two artifacts are the same bytes, so there is nothing to refuse"
     );
     assert_eq!(
         second.members.len(),
@@ -665,25 +650,41 @@ One more file, and the version stays where it is.
         "the second artifact does not carry the extra member"
     );
 
-    let replaced = package::vendor(&adopter, &second_out, &second.digest)
-        .expect("the second artifact installs, because this reports and does not refuse");
+    let refused = package::vendor(&adopter, &second_out, &second.digest)
+        .expect_err("two artifacts of one version were installed");
+    let message = headwater_resolve::render_errors(&refused)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    for wanted in [
+        format!(
+            "The installed artifact is {} ({} files)",
+            first.digest,
+            first.members.len()
+        ),
+        format!(
+            "The artifact to install is {} ({} files)",
+            second.digest,
+            second.members.len()
+        ),
+        "as a new version".to_string(),
+    ] {
+        assert!(message.contains(&wanted), "no `{wanted}` in: {message}");
+    }
 
-    let divergence = replaced
-        .divergence
-        .expect("two artifacts of one version were installed in silence");
-    assert_eq!(divergence.version, second.version);
-    assert_eq!(divergence.installed_digest, first.digest);
-    assert_eq!(divergence.installed_members, first.members.len());
+    let installed = adopter.join(".headwater/packages/acme-fixture");
     assert_eq!(
-        replaced.release.digest, second.digest,
-        "the incoming half of the pair is the artifact that was installed"
+        headwater_resolve::release::at(&installed)
+            .expect("the installed record reads")
+            .digest,
+        first.digest,
+        "the refused artifact replaced the installed one"
     );
-
-    assert_eq!(
-        package::find_version(&adopter, "acme/fixture"),
-        Some(second.version.clone()),
-        "the report replaced the install rather than accompanying it"
+    assert!(
+        !installed.join("doctrine/second.md").exists(),
+        "a file of the refused artifact was installed"
     );
+    assert_eq!(packages_under(&adopter), vec!["acme-fixture".to_string()]);
 }
 
 /// A publisher whose package directory is named `source` and whose manifest
@@ -1240,12 +1241,8 @@ fn a_later_version_of_the_installed_package_still_replaces_it() {
         "the two artifacts are the same bytes, so a vendor that did nothing would pass"
     );
 
-    let upgraded = package::vendor(&adopter, &later_out, &later.digest)
+    package::vendor(&adopter, &later_out, &later.digest)
         .expect("a later version of the same package replaces the one that is installed");
-    assert!(
-        upgraded.divergence.is_none(),
-        "a version that moves is an upgrade, and the divergence report must stay silent for it"
-    );
     assert_eq!(
         package::find_version(&adopter, "acme/fixture"),
         Some("2.0.0".to_string()),
@@ -1256,6 +1253,34 @@ fn a_later_version_of_the_installed_package_still_replaces_it() {
         vec!["acme-fixture".to_string()],
         "the upgrade wrote a second tree instead of replacing the first"
     );
+}
+
+/// Any version whose text moves installs: build metadata alone, and a step down.
+///
+/// Versions compare as whole text here (HW-DR-0157), so `1.0.0+a` and `1.0.0+b`
+/// are two versions with two digests. A refusal that read the version through
+/// SemVer precedence would take them for one and refuse the second. A refusal
+/// of an older version would refuse the third.
+#[test]
+fn a_version_that_moves_in_build_metadata_or_downward_still_installs() {
+    let scratch = Scratch::new("version-moves");
+    let adopter = scratch.path().join("adopter");
+    std::fs::create_dir_all(&adopter).expect("the adopter root is made");
+    for (at, version) in [("a", "1.0.0+a"), ("b", "1.0.0+b"), ("down", "0.9.0")] {
+        let root = publisher_declaring_at(&scratch, at, "acme/fixture", version);
+        let out = scratch.path().join(format!("artifact-{at}"));
+        let record = package::publish(&root, "acme/fixture", &out).expect("it publishes");
+        if let Err(errors) = package::vendor(&adopter, &out, &record.digest) {
+            panic!(
+                "{version} was refused: {}",
+                headwater_resolve::render_errors(&errors)
+            );
+        }
+        assert_eq!(
+            package::find_version(&adopter, "acme/fixture"),
+            Some(version.to_string())
+        );
+    }
 }
 
 /// The resident's manifest decides, and its release record does not.
@@ -4509,10 +4534,16 @@ fn hand_editing_the_vendored_taxonomy_source_moves_the_digest_a_lock_would_hold(
         version: "1.0.0".to_string(),
         bundles: Vec::new(),
         digest: Some(digest.clone()),
+        location: None,
         overlay: None,
         corpus_roots: vec!["docs".to_string()],
+        namespace: None,
         exclusions: Vec::new(),
+        sites: Vec::new(),
         engine: None,
+        engine_label: None,
+        descriptor_committed: true,
+        delivered: Vec::new(),
     };
 
     // The digest a `taxonomy resolve` run would have recorded in the lock for
@@ -4980,10 +5011,16 @@ fn two_directories_declaring_one_name_are_caught_by_sources_too() {
         version: "1.0.0".to_string(),
         bundles: Vec::new(),
         digest: None,
+        location: None,
         overlay: None,
         corpus_roots: vec!["docs".to_string()],
+        namespace: None,
         exclusions: Vec::new(),
+        sites: Vec::new(),
         engine: None,
+        engine_label: None,
+        descriptor_committed: true,
+        delivered: Vec::new(),
     };
 
     let refused = package::sources(&root, &consumer).expect_err(
@@ -6071,4 +6108,240 @@ fn a_directory_at_the_old_package_root_is_named_in_the_refusal() {
         !names_the_old_root(&bare),
         "a tree with neither root is told about a directory at the old one:\n{bare}"
     );
+
+    // 5. A `packages/` directory that is not a Headwater package at all: a
+    //    JavaScript monorepo's workspace, with `packages/app/package.json`.
+    //    Both arms must stay silent about it (#2389), because the advice to move
+    //    it would move the project's own source.
+    scratch.write(
+        &format!("monorepo-bare/{OLD_ROOT}/app/package.json"),
+        "{\"name\": \"app\"}\n",
+    );
+    let monorepo_bare = refusal_over("monorepo-bare");
+    assert!(
+        !names_the_old_root(&monorepo_bare),
+        "a `packages/` of another tool is named in the `read_dir` arm:\n{monorepo_bare}"
+    );
+    scratch.write(
+        &format!("monorepo-vendored/{OLD_ROOT}/app/package.json"),
+        "{\"name\": \"app\"}\n",
+    );
+    plant(
+        &scratch,
+        &format!("monorepo-vendored/{}", package::PACKAGES),
+        "other-taxonomy",
+        "other/taxonomy",
+    );
+    let monorepo_vendored = refusal_over("monorepo-vendored");
+    assert!(
+        !names_the_old_root(&monorepo_vendored),
+        "a `packages/` of another tool is named in the zero-match arm:\n{monorepo_vendored}"
+    );
+
+    // 6. Manifests at `packages/app/package.yml` that do not read as a
+    //    Headwater package. Each is planted once with no new root and once
+    //    beside one, so both arms are held, and the refusal must not name the
+    //    directory in any way: no advice and no parse error of its own.
+    //    Each but the first three fails exactly one test of the evidence and
+    //    passes the rest, with `taxonomy.yml` planted beside it, so that
+    //    dropping any one test from the engine turns this case red.
+    let look_alikes: [(&str, &str); 11] = [
+        // Another tool's manifest.
+        ("another-tool", "name: app\nversion: 1.0.0\n"),
+        // A file that does not parse.
+        ("unparsed", "package: [app\n  : : :\n"),
+        // A Headwater-shaped manifest whose name has no publisher and which
+        // declares no contents.
+        ("no-contents", "package: app\nversion: 1.0.0\n"),
+        // No publisher in the name: only the `/` test refuses this one.
+        (
+            "no-publisher",
+            "package: app\nversion: 1.0.0\ncontents:\n  taxonomy: taxonomy.yml\n",
+        ),
+        // No version: only the version test refuses this one.
+        (
+            "no-version",
+            "package: acme/app\ncontents:\n  taxonomy: taxonomy.yml\n",
+        ),
+        // A full name and a version, but no `contents.taxonomy`: only the
+        // contents test refuses this one.
+        ("no-taxonomy", "package: acme/app\nversion: 1.0.0\n"),
+        // `contents.taxonomy` names a file that is not there: only the test
+        // that the file exists refuses this one.
+        (
+            "taxonomy-missing",
+            "package: acme/app\nversion: 1.0.0\ncontents:\n  taxonomy: absent.yml\n",
+        ),
+        // An empty version: only the test that the version is non-empty
+        // refuses this one.
+        (
+            "empty-version",
+            "package: acme/app\nversion: \"\"\ncontents:\n  taxonomy: taxonomy.yml\n",
+        ),
+        // `contents.taxonomy` climbs out of the package to a file that is
+        // there, `packages/outside.yml`: only the `leaves` test refuses it.
+        (
+            "taxonomy-escapes",
+            "package: acme/app\nversion: 1.0.0\ncontents:\n  taxonomy: ../outside.yml\n",
+        ),
+        // `contents.taxonomy` names a directory in the package: only the test
+        // that it names a file refuses this one.
+        (
+            "taxonomy-directory",
+            "package: acme/app\nversion: 1.0.0\ncontents:\n  taxonomy: a-directory\n",
+        ),
+        // A name with a `/` that is not a package name, by a space or by a
+        // `..` segment: only `names_a_package` refuses these.
+        (
+            "name-with-space",
+            "package: my app/x\nversion: 1.0.0\ncontents:\n  taxonomy: taxonomy.yml\n",
+        ),
+    ];
+    // The `..` name is a separate case because YAML needs it quoted.
+    let look_alikes = look_alikes.into_iter().chain([(
+        "name-climbs",
+        "package: \"../x\"\nversion: 1.0.0\ncontents:\n  taxonomy: taxonomy.yml\n",
+    )]);
+    for (label, manifest) in look_alikes {
+        for vendored in [false, true] {
+            let tree = format!("look-alike-{label}-{vendored}");
+            scratch.write(&format!("{tree}/{OLD_ROOT}/app/package.yml"), manifest);
+            scratch.write(&format!("{tree}/{OLD_ROOT}/app/taxonomy.yml"), TAXONOMY);
+            scratch.write(&format!("{tree}/{OLD_ROOT}/outside.yml"), TAXONOMY);
+            scratch.write(
+                &format!("{tree}/{OLD_ROOT}/app/a-directory/taxonomy.yml"),
+                TAXONOMY,
+            );
+            if vendored {
+                plant(
+                    &scratch,
+                    &format!("{tree}/{}", package::PACKAGES),
+                    "other-taxonomy",
+                    "other/taxonomy",
+                );
+            }
+            let refused = refusal_over(&tree);
+            assert!(
+                !names_the_old_root(&refused) && !refused.contains("app/package.yml"),
+                "`{label}` is not a Headwater package and the refusal names it \
+                 (new root present: {vendored}):\n{refused}"
+            );
+            assert!(!refused.to_lowercase().contains("delete"), "{refused}");
+        }
+    }
+
+    // 6b. A `package.yml` that is a symbolic link to a manifest that would
+    //     read as a Headwater package. The evidence is a regular file, so the
+    //     link says nothing.
+    #[cfg(unix)]
+    for vendored in [false, true] {
+        let tree = format!("look-alike-symlink-{vendored}");
+        scratch.write(
+            &format!("{tree}/elsewhere.yml"),
+            "package: acme/app\nversion: 1.0.0\ncontents:\n  taxonomy: taxonomy.yml\n",
+        );
+        scratch.write(&format!("{tree}/{OLD_ROOT}/app/taxonomy.yml"), TAXONOMY);
+        std::os::unix::fs::symlink(
+            scratch.path().join(&tree).join("elsewhere.yml"),
+            scratch
+                .path()
+                .join(&tree)
+                .join(OLD_ROOT)
+                .join("app/package.yml"),
+        )
+        .expect("the link is made");
+        if vendored {
+            plant(
+                &scratch,
+                &format!("{tree}/{}", package::PACKAGES),
+                "other-taxonomy",
+                "other/taxonomy",
+            );
+        }
+        let refused = refusal_over(&tree);
+        assert!(
+            !names_the_old_root(&refused),
+            "a linked `package.yml` is named (new root present: {vendored}):\n{refused}"
+        );
+    }
+
+    // 7. A real Headwater package beside a project's own `packages/app/`. Both
+    //    arms name the package and the place to move it to, and never the
+    //    project's directory.
+    for vendored in [false, true] {
+        let tree = format!("mixed-{vendored}");
+        plant(
+            &scratch,
+            &format!("{tree}/{OLD_ROOT}"),
+            "acme-fixture",
+            "acme/fixture",
+        );
+        scratch.write(
+            &format!("{tree}/{OLD_ROOT}/app/package.json"),
+            "{\"name\": \"app\"}\n",
+        );
+        if vendored {
+            plant(
+                &scratch,
+                &format!("{tree}/{}", package::PACKAGES),
+                "other-taxonomy",
+                "other/taxonomy",
+            );
+        }
+        let mixed = refusal_over(&tree);
+        assert!(
+            mixed.contains(&format!("`{OLD_ROOT}/acme-fixture/`"))
+                && mixed.contains(&format!("`{}/acme-fixture/`", package::PACKAGES))
+                && mixed.contains("acme/fixture 1.0.0"),
+            "the package at the old root is not named with its new place \
+             (new root present: {vendored}):\n{mixed}"
+        );
+        assert!(
+            !mixed.contains(&format!("{OLD_ROOT}/app")),
+            "the project's own directory is named beside the package \
+             (new root present: {vendored}):\n{mixed}"
+        );
+        assert!(
+            !mixed.to_lowercase().contains("delete"),
+            "the refusal tells the reader to delete a path (new root present: {vendored}):\n{mixed}"
+        );
+    }
+
+    // 7b. Two packages at the old root are named one line each, in path
+    //     order, whatever order the directory listing gives.
+    plant(
+        &scratch,
+        &format!("two/{OLD_ROOT}"),
+        "zeta-taxonomy",
+        "zeta/taxonomy",
+    );
+    plant(
+        &scratch,
+        &format!("two/{OLD_ROOT}"),
+        "acme-fixture",
+        "acme/fixture",
+    );
+    let two = refusal_over("two");
+    let first = two.find(&format!("`{OLD_ROOT}/acme-fixture/`"));
+    let second = two.find(&format!("`{OLD_ROOT}/zeta-taxonomy/`"));
+    assert!(
+        matches!((first, second), (Some(first), Some(second)) if first < second),
+        "the two packages at the old root are not each named in path order:\n{two}"
+    );
+
+    // 8. No arrangement tells the reader to delete anything (#2389). A moved
+    //    directory is gone, and a copy left behind is harmless.
+    for (label, refused) in [
+        ("unvendored", &unvendored),
+        ("vendored", &vendored),
+        ("clean-vendored", &clean_vendored),
+        ("bare", &bare),
+        ("monorepo-bare", &monorepo_bare),
+        ("monorepo-vendored", &monorepo_vendored),
+    ] {
+        assert!(
+            !refused.to_lowercase().contains("delete"),
+            "the `{label}` refusal tells the reader to delete a path:\n{refused}"
+        );
+    }
 }

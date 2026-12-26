@@ -29,6 +29,10 @@
 # A resumed invocation that gives no `--repetitions` keeps the count the
 # batch recorded.
 #
+# Before its first job an invocation runs `tools/probe/grader-check.sh`: the
+# four probe suites, or their recorded pass on this exact checkout, engine
+# and host. A dry run does not, and says that the paid run will.
+#
 # `--dry-run` spends nothing and calls no model (#1472). It plans every line
 # of the spec, prints the sessions and the cost of each line, each arm and
 # each tier against its ceiling, and the total. It prints the power
@@ -415,6 +419,8 @@
 #   9   the invocation stopped with jobs left, on `--max-sessions` or on a
 #       halt, and no session it started failed for another reason. Run the
 #       same command again to continue
+#   15  the grader check refused, so no session started. The header of
+#       `tools/probe/grader-check.sh` states when it does
 
 set -u
 
@@ -499,6 +505,7 @@ else
 fi
 
 if [ "$dry" = 1 ]; then
+    sh "$root/tools/probe/grader-check.sh" --notice >&2
     HEADWATER_CAMPAIGN_RECORDED=${out:-} exec sh "$root/tools/probe/campaign-dry-run.sh" "$spec" "$repetitions" "$max_sessions"
 fi
 
@@ -884,6 +891,9 @@ run_job() {
     elif [ "$status" = 10 ]; then
         : > "$out/slice/halt"
         echo "campaign: $name: the harness failed for a reason other than the turn cap or the budget, so this invocation starts no other job (halt). A usage limit stops a session this way." >&2
+    elif [ "$status" = 15 ]; then
+        : > "$out/slice/halt"
+        echo "campaign: $name: the grader check refused the session before it spent, so this invocation starts no other job (halt)." >&2
     fi
     rm -rf "$ws"
     printf 'campaign: %s exited %s, %s cents\n' "$name" "$status" "$(cat "$dir/cost" 2>/dev/null || echo '?')" >&2
@@ -1567,6 +1577,14 @@ else
     printf '%s\n' "$harness" > "$out/claude-version"
 fi
 
+# The graders, the recorder and the campaign's own tools are tested before the
+# first session is paid for (owner, 2026-12-22), with the engine just built. Each session's recorder asks again
+# and finds the pass on record.
+sh "$root/tools/probe/grader-check.sh" --engine "$engine" || {
+    echo "campaign: the graders and the recorder are not shown to work on this checkout, so no session of this invocation starts and nothing was spent." >&2
+    exit 15
+}
+
 total=$(wc -l < "$out/jobs")
 echo "campaign: $total sessions over $(wc -l < "$out/lines") lines, $parallel at a time, at $head${max_sessions:+, at most $max_sessions new in this invocation}." >&2
 # Each worker runs this script again with one job, so every job reads the
@@ -1597,7 +1615,7 @@ while IFS= read -r row; do
         failed=$((failed + 1))
     elif [ ! -f "$out/slice/started/$name" ]; then
         remain=$((remain + 1))
-    elif [ "$status" = 10 ] && [ -f "$out/slice/halt" ]; then
+    elif { [ "$status" = 10 ] || [ "$status" = 15 ]; } && [ -f "$out/slice/halt" ]; then
         remain=$((remain + 1))
     else
         failed=$((failed + 1))

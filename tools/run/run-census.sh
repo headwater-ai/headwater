@@ -48,7 +48,10 @@
 # A fleet section follows the tables, read from the agent transcripts the
 # harness writes beside the session file: the share of the span with no agent
 # in flight, the mean number in flight, the gap around each compaction, and
-# the parent's turns per agent of each type.
+# the parent's turns per agent of each type. Its first line, `wakes`, counts
+# the task notifications that woke the parent, with the ones an agent below
+# depth one sent and the notices that landed mid-turn and woke nothing each
+# stated apart, and a `woken by` line follows for each agent type and depth.
 #
 # Usage is taken once per `message.id`. One response is written to the log as
 # several lines, one per content block, each carrying the same usage record,
@@ -78,10 +81,26 @@ command -v jq >/dev/null 2>&1 || {
 #     sh tools/run/run-census.sh --context <a.jsonl> [<b.jsonl>...]
 #
 # Run 20260927-0443 read 179k over 1,368 parent calls in one session.
+#
+# It counts the calls of the parent alone. A stream that `claude -p` wrote
+# with `--output-format stream-json`, which is what `tools/run/supervise.sh`
+# keeps, carries the calls of every subagent too, each with the `tool_use` id
+# of its dispatch in `parent_tool_use_id`; a call of the parent carries that
+# key as null, and an interactive transcript has no such key. A line with a
+# non-null `parent_tool_use_id` is no call here, a line marked
+# `isSidechain: true` is none, and a line whose model is `<synthetic>` is
+# none, because no model was called for it. Counted with them, run
+# 20261028-2310 read 2,998 calls at a mean of 73,663; its parent made 609 at a
+# mean of 63,825.
+#
+# The census of one file calls this with `sidechain=keep`: an agent's own
+# transcript is sidechain lines throughout, and the file is the subject there.
 context_line() {
-    jq -R -r -n '
+    jq -R -r -n --arg sidechain "${sidechain:-skip}" '
         [inputs | try fromjson catch null
          | select(type == "object" and .type == "assistant")
+         | select(.parent_tool_use_id == null and .message.model != "<synthetic>"
+                  and ($sidechain == "keep" or .isSidechain != true))
          | {k: (input_filename + "\u0000" + (.message.id // "")),
             c: ((.message.usage.input_tokens // 0) + (.message.usage.cache_read_input_tokens // 0)
                 + (.message.usage.cache_creation_input_tokens // 0))}]
@@ -154,23 +173,36 @@ turns=$(jq -R -c -n '
 # 2026-09-27 (platform.claude.com/docs/en/about-claude/pricing), where a
 # five-minute write is 1.25 times the input rate and a one-hour write is 2
 # times, and a cache read is 0.1 times except where the table says otherwise.
+# The 5.6 models, Sonnet 5.5 and Haiku 5.5 were added from the same reference
+# on 2026-12-22, for the pins of `.claude/agents/`. Haiku 5.5 has a second rate
+# card, five times the first, for a prompt over 100,000 tokens, and a turn's
+# prompt is its input, its cache read and its cache write together.
+# Fable 5.2 was added on 2026-12-23 from the same reference, for the two days
+# the build-order agents run one model up.
 # A dated model id (`claude-haiku-4-5-20251001`) is read without its date. A
 # turn whose model is not here and that carried tokens is unpriced rather
 # than priced at zero, and every line that prices says so.
 rates='
-    def rate: (. // "" | sub("-[0-9]{8}$"; "")) as $m
-      | {"claude-fable-5-1":  [10, 0.25, 12.50, 20, 50],
+    def rate: (.model // "" | sub("-[0-9]{8}$"; "")) as $m
+      | (if $m == "claude-haiku-5-5" and (.in + .cr + .cw) > 100000 then "claude-haiku-5-5 long" else $m end) as $m
+      | {"claude-fable-5-2":  [8,  0.20, 10.00, 16, 40],
+         "claude-fable-5-1":  [10, 0.25, 12.50, 20, 50],
          "claude-fable-5":    [10, 1.00, 12.50, 20, 50],
+         "claude-opus-5-6":   [4,  0.20, 5.00,  8,  20],
          "claude-opus-5-5":   [4,  0.20, 5.00,  8,  20],
          "claude-opus-5":     [5,  0.50, 6.25,  10, 25],
          "claude-opus-4-8":   [5,  0.50, 6.25,  10, 25],
          "claude-opus-4-7":   [5,  0.50, 6.25,  10, 25],
          "claude-opus-4-6":   [5,  0.50, 6.25,  10, 25],
+         "claude-sonnet-5-6": [2,  0.10, 2.50,  4,  10],
+         "claude-sonnet-5-5": [2,  0.10, 2.50,  4,  10],
          "claude-sonnet-5":   [2,  0.20, 2.50,  4,  10],
          "claude-sonnet-4-6": [3,  0.30, 3.75,  6,  15],
+         "claude-haiku-5-5":      [0.10, 0.01, 0.125, 0.20, 0.50],
+         "claude-haiku-5-5 long": [0.50, 0.05, 0.625, 1.00, 2.50],
          "claude-haiku-4-5":  [1,  0.10, 1.25,  2,  5]}[$m];
-    def priced: (.in + .cr + .cw + .out) == 0 or (.model | rate) != null;
-    def cost: (.model | rate) as $r
+    def priced: (.in + .cr + .cw + .out) == 0 or rate != null;
+    def cost: rate as $r
       | if (.in + .cr + .cw + .out) == 0 then 0
         elif $r == null then null
         else (.in * $r[0] + .cr * $r[1] + (.cw - .cw1h) * $r[2] + .cw1h * $r[3] + .out * $r[4]) / 1000000 end;
@@ -271,7 +303,7 @@ expiry=$(printf '%s' "$turns" | jq -c "$rates"'
        | (($cur.ts | ts) - ($prev.ts | ts)) as $gap
        | (if $cur.cw1h > 0 then 3600 else 300 end) as $lifetime
        | select($gap > $lifetime and $cur.cw > $cur.cr)
-       | ($cur.model | rate) as $r
+       | ($cur | rate) as $r
        | {tokens: $cur.cw,
           cost: (if $r == null then null
                  else ((($cur.cw - $cur.cw1h) * $r[2] + $cur.cw1h * $r[3]) / 1000000) end)}]
@@ -313,7 +345,7 @@ growth=$(printf '%s' "$turns" | jq -r "$rates"'
 printf '%s\n' "$growth" | awk -F'\t' '
     NF == 1 { print; next }
     { printf "%s  first quarter $%.2f  last quarter $%.2f  %s\n", $1, $2, $3, ($4 == "" ? "no first-quarter cost" : sprintf("%.1fx", $4)) }'
-context_line "$file"
+sidechain=keep context_line "$file"
 
 # The fleet: what the agents this session dispatched were doing while its
 # turns were spent. The harness writes each agent's own transcript beside the
@@ -330,35 +362,91 @@ context_line "$file"
 # dispatch after it. Turns per dispatch is this session's turns over the
 # agents of that type, so the row for the integrator is the parent's turns
 # per merge.
+#
+# The wakes come first, and they are read from the session file. A wake is a
+# top-level user turn that carries a `<task-notification>`, which is the
+# method of the build-order evaluation (#1483). The harness writes one
+# notification in up to three shapes, and one of them is a wake. A `user` line
+# whose `origin.kind` is `task-notification` is the wake, and a transcript
+# from before `origin` existed has a `user` line whose text opens with the
+# tag. A `queue-operation` line is the delivery to the queue, which every
+# notification has, so it is no wake. An `attachment` of type `queued_command`
+# is a notice that landed while the parent was mid-turn, so it woke nothing
+# and is counted apart. A turn of the parent is a line with a null
+# `parent_tool_use_id` that is not `isSidechain: true`, as `context_line`
+# reads it. A file whose every turn is sidechain is an agent's own transcript,
+# and its turns are then the subject. The `<task-id>` of a notification is the
+# id of the agent that sent it, so a wake takes its type and its depth from
+# that agent's `.meta.json`. A wake from an agent below depth one is the wake
+# that an agent's own child sent to the session, which is the wake HW-OBL-0251
+# records. Whether the agent between them was still in flight is not read. A
+# task with no `.meta.json` is a background command, and no agent.
+#
+# The metas and the spans reach `jq` as files and never as arguments. A
+# session with some 1,500 agents made one argument longer than the kernel
+# takes, and the section ended at `Argument list too long` with status 126.
 printf '\nfleet\n'
 subdir="${file%.jsonl}/subagents"
-if ! ls "$subdir"/agent-*.meta.json >/dev/null 2>&1; then
+fleet_tmp=$(mktemp -d) || exit 1
+trap 'rm -rf "$fleet_tmp"' EXIT HUP INT TERM
+if ls "$subdir"/agent-*.meta.json >/dev/null 2>&1; then
+    have_fleet=1
+    jq -c '
+        {id: (input_filename | split("/") | last | sub("\\.meta\\.json$"; "")),
+         type: (.agentType // "default"), depth: (.spawnDepth // 1)}
+    ' "$subdir"/agent-*.meta.json | jq -s . > "$fleet_tmp/metas"
+else
+    have_fleet=0
+    echo '[]' > "$fleet_tmp/metas"
+fi
+jq -R -r -n --slurpfile metas "$fleet_tmp/metas" '
+    def tag: "<task-notification>";
+    def task: (capture("<task-id>(?<id>[^<]+)</task-id>") | .id) // "";
+    def text: if type == "string" then .
+              elif type == "array" then (map(select(.type == "text") | .text) | first // "")
+              else "" end;
+    [inputs | try fromjson catch null | select(type == "object")] as $all
+    | ($all | map(select(.type == "user" or .type == "assistant")) | length > 0 and all(.isSidechain == true)) as $agentfile
+    | [ $all[] | select(.parent_tool_use_id == null and ($agentfile or .isSidechain != true)) ] as $own
+    | [ $own[] | select(.type == "user") | (.message.content | text) as $t
+        | select(if .origin.kind != null then .origin.kind == "task-notification"
+                 else ($t | ltrimstr("\n") | startswith(tag)) end)
+        | ($t | task) ] as $wakes
+    | [ $own[] | select(.type == "attachment" and .attachment.type == "queued_command")
+        | select(if .attachment.commandMode != null then .attachment.commandMode == "task-notification"
+                 else ((.attachment.prompt | text) | startswith(tag)) end) ] as $midturn
+    | ($metas[0] | map({key: .id, value: .}) | from_entries) as $by
+    | [ $wakes[] | $by["agent-" + .] // {type: null, depth: 0} ] as $from
+    | "wakes \($wakes | length) by task notification, \($from | map(select(.depth > 1)) | length) of them from an agent below depth one, and \($midturn | length) notices landed mid-turn and woke nothing",
+      ($from | map(select(.type != null)) | group_by([.depth, .type]) | sort_by(.[0].depth, -length)[]
+        | "  woken by \(.[0].type) at depth \(.[0].depth): \(length)"),
+      ($from | map(select(.type == null)) | length | select(. > 0)
+        | "  woken by a task that is no agent: \(.)")
+' "$file"
+if [ "$have_fleet" = 0 ]; then
     echo "no agent transcripts beside the session file, so no fleet"
     exit 0
 fi
-spans=$(jq -R -c -n '
+jq -R -c -n '
     reduce (inputs | try fromjson catch null) as $l ({};
         if ($l | type) != "object" or $l.timestamp == null then . else
           (input_filename | split("/") | last | sub("\\.jsonl$"; "")) as $k
           | .[$k] |= {min: ([.min, $l.timestamp] | map(select(. != null)) | min),
                       max: ([.max, $l.timestamp] | map(select(. != null)) | max)}
         end)
-' "$subdir"/agent-*.jsonl)
-metas=$(jq -c '
-    {id: (input_filename | split("/") | last | sub("\\.meta\\.json$"; "")),
-     type: (.agentType // "default"), depth: (.spawnDepth // 1)}
-' "$subdir"/agent-*.meta.json | jq -s .)
-jq -r -n --argjson turns "$total_turns" --argjson spans "$spans" --argjson metas "$metas" '
+' "$subdir"/agent-*.jsonl > "$fleet_tmp/spans"
+jq -R -r -n --argjson turns "$total_turns" --slurpfile spans "$fleet_tmp/spans" --slurpfile metas "$fleet_tmp/metas" '
     def ts: sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601;
     def mins: . / 6 | round / 10;
     def hours: . / 360 | round / 10;
     def pct: . * 1000 | round / 10;
     def pad($w): tostring | " " * ($w - length) + .;
-    [inputs] as $all
+    [inputs | try fromjson catch null | select(type == "object")] as $all
     | ($all | map(select(.type == "assistant" and .timestamp != null) | .timestamp | ts)) as $tt
     | [ $all[] | select(.type == "assistant" and .timestamp != null) | (.timestamp | ts) as $t
         | .message.content[]? | select(.type == "tool_use" and .name == "Agent") | $t ] as $disp
-    | [ $metas[] | select($spans[.id] != null)
+    | $spans[0] as $spans
+    | [ $metas[0][] | select($spans[.id] != null)
         | . + {t: ($spans[.id].min | ts), end: ($spans[.id].max | ts)} ] as $every
     | ($every | map(select(.depth == 1))) as $agents
     | "dispatched \($disp | length) by Agent calls, \($agents | length) agents at depth one, \($every | length - ($agents | length)) deeper",

@@ -2,7 +2,7 @@
 //! `taxonomy validate` and `taxonomy resolve`, over the record of what an
 //! overlay makes.
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! The record is a statement and never a refusal, and the difference between
 //! the two is one exit status. A wiring that printed the block and also failed
@@ -27,7 +27,7 @@
 //! `fixtures/` is a schema that no gate holds current, and it would go stale in
 //! silence.
 
-mod common;
+use crate::common;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -230,6 +230,37 @@ impl Root {
         kept
     }
 }
+
+impl Root {
+    /// Select `[evidence-and-obligation, requirement-verification]` and no
+    /// overlay, which leaves no name dangling and `purposes.obligation`
+    /// unserved (#2381).
+    ///
+    /// The overlay goes because it reads kinds of the bundles this drops, and a
+    /// dangling name there would be answered first, so the case would measure
+    /// the other message.
+    fn selects_the_pair_that_leaves_obligation_unserved(&self) {
+        let path = self.at.join(".headwater/taxonomy.yml");
+        let text = std::fs::read_to_string(&path).expect("the consumer declaration reads");
+        let rewritten: Vec<String> = text
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("overlay:"))
+            .map(|line| match line.trim_start().starts_with("bundles:") {
+                true => {
+                    let indent = &line[..line.len() - line.trim_start().len()];
+                    format!("{indent}bundles: [{PAIR}]")
+                }
+                false => line.to_string(),
+            })
+            .collect();
+        std::fs::write(&path, rewritten.join("\n") + "\n")
+            .expect("the consumer declaration writes");
+    }
+}
+
+/// A selection of `headwater/standard` that leaves `purposes.obligation`
+/// unserved and no name dangling.
+const PAIR: &str = "evidence-and-obligation, requirement-verification";
 
 /// The bundle the shipped selection carries that the other two read.
 const DROPPED: &str = "evidence-and-obligation";
@@ -542,6 +573,66 @@ fn validate_names_the_bundle_an_incomplete_selection_left_out() {
     );
 }
 
+/// A selection that leaves a purpose unserved is told which bundles serve it,
+/// at both verbs (#2381).
+///
+/// Each verb is a second call site in `main.rs`, so each one is run, and the
+/// stream and the status are asserted with the text.
+#[test]
+fn resolve_and_validate_name_the_bundles_that_serve_an_unserved_purpose() {
+    let root = Root::new("unserved-purpose");
+    root.selects_the_pair_that_leaves_obligation_unserved();
+
+    for verb in ["resolve", "validate"] {
+        let ran = root.run(&["taxonomy", verb]);
+        assert_eq!(ran.code, Some(1), "`{verb}` still refuses: {ran:?}");
+        assert!(
+            ran.err.contains(
+                "`purposes.obligation`: purpose completeness: is declared and no concrete kind \
+                 serves it, so no document can answer it"
+            ),
+            "`{verb}` prints the refusal it always printed: {ran:?}"
+        );
+        assert!(
+            ran.err
+                .contains("No kind serves one purpose that the findings above name"),
+            "`{verb}` prints the advice: {ran:?}"
+        );
+        for bundle in ["decision-record", "design-spec"] {
+            assert!(
+                ran.err
+                    .contains(&format!("`{bundle}` serves 1 of the 1: `obligation`")),
+                "`{verb}` names `{bundle}`: {ran:?}"
+            );
+        }
+        for name in shipped_bundles() {
+            if ["decision-record", "design-spec"].contains(&name.as_str())
+                || PAIR.contains(name.as_str())
+            {
+                continue;
+            }
+            assert!(
+                !ran.err.contains(&format!("`{name}` serves")),
+                "`{verb}` names no bundle that does not serve it (`{name}`): {ran:?}"
+            );
+        }
+        assert!(
+            ran.err.contains(
+                &format!(
+                    "One of these is enough. Add it to `bundles:` in .headwater/taxonomy.yml, for \
+                 example:\n  bundles: [{PAIR}, decision-record]"
+                )
+                .replace("\n  ", "\n    ")
+            ),
+            "`{verb}` gives the line to write: {ran:?}"
+        );
+        assert!(
+            !ran.out.contains("No kind serves"),
+            "`{verb}` keeps the advice off standard output: {ran:?}"
+        );
+    }
+}
+
 /// The quiet direction, which is the one a message can lose in silence.
 ///
 /// A message that always prints is a message that will eventually name the
@@ -650,6 +741,87 @@ fn validate_refuses_a_governed_scope_pattern_that_matches_no_entry() {
         "the root has no manifest"
     );
     assert!(!ran.err.contains("package.yml"), "{ran:?}");
+}
+
+/// A scope entry's `reached_by` names declared kinds, and `taxonomy validate`
+/// refuses one that names none under referential integrity, at the entry's
+/// address (#2459). An abstract kind is a legal name, and an entry that names
+/// declared kinds validates.
+#[test]
+fn validate_refuses_a_scope_entry_that_lists_an_undeclared_kind() {
+    for (label, kinds, valid) in [
+        ("reached-by-nowhere", "[nonexistent]", false),
+        ("reached-by-declared", "[governed_document, decision]", true),
+    ] {
+        let root = Root::new(label);
+        let overlay = root.at.join(".headwater/overlay.yml");
+        let text = std::fs::read_to_string(&overlay).expect("the overlay reads");
+        let anchor = "    - site/**\n";
+        assert!(text.contains(anchor), "the overlay still declares site/**");
+        std::fs::write(
+            &overlay,
+            text.replacen(
+                anchor,
+                &format!("    - {{pattern: site/**, reached_by: {kinds}}}\n"),
+                1,
+            ),
+        )
+        .expect("the overlay writes");
+        let ran = root.run(&["taxonomy", "validate"]);
+        if valid {
+            assert_eq!(ran.code, Some(0), "{label}: {ran:?}");
+            continue;
+        }
+        assert_eq!(ran.code, Some(1), "{label}: {ran:?}");
+        assert!(ran.err.contains("referential integrity"), "{ran:?}");
+        assert!(
+            ran.err.contains("anchors.code_path.scope.7.reached_by")
+                && ran
+                    .err
+                    .contains("reads `nonexistent`, and no kind of that name is declared"),
+            "{ran:?}"
+        );
+    }
+}
+
+/// A scope entry's `marker` is one file name, and `taxonomy validate` refuses
+/// a path or a pattern under anchor integrity, at the entry's address. A file
+/// name validates (#2460).
+#[test]
+fn validate_refuses_a_scope_marker_that_is_not_one_file_name() {
+    for (label, marker, refused) in [
+        ("marker-path", "a/pom.xml", Some("which is a path")),
+        ("marker-glob", "\"*.xml\"", Some("which is a pattern")),
+        ("marker-empty", "\"\"", Some("is empty")),
+        ("marker-space", "\" pom.xml\"", Some("white space")),
+        ("marker-name", "pom.xml", None),
+    ] {
+        let root = Root::new(label);
+        let overlay = root.at.join(".headwater/overlay.yml");
+        let text = std::fs::read_to_string(&overlay).expect("the overlay reads");
+        let anchor = "    - site/**\n";
+        assert!(text.contains(anchor), "the overlay still declares site/**");
+        std::fs::write(
+            &overlay,
+            text.replacen(
+                anchor,
+                &format!("    - {{pattern: site/**, marker: {marker}}}\n"),
+                1,
+            ),
+        )
+        .expect("the overlay writes");
+        let ran = root.run(&["taxonomy", "validate"]);
+        let Some(reason) = refused else {
+            assert_eq!(ran.code, Some(0), "{label}: {ran:?}");
+            continue;
+        };
+        assert_eq!(ran.code, Some(1), "{label}: {ran:?}");
+        assert!(ran.err.contains("anchor integrity"), "{label}: {ran:?}");
+        assert!(
+            ran.err.contains("anchors.code_path.scope.7.marker") && ran.err.contains(reason),
+            "{label}: {ran:?}"
+        );
+    }
 }
 
 /// Add `extra` to the `outside_root` list of `ste_house` in a root's overlay.
@@ -1232,10 +1404,15 @@ fn resolve_refuses_an_overlay_projection_the_generator_refuses() {
 
         let overlay = root.at.join(".headwater/overlay.yml");
         let text = std::fs::read_to_string(&overlay).expect("the overlay reads");
-        assert_eq!(
-            text.matches(anchor).count(),
-            1,
-            "the overlay declares the README projection once"
+        let first = text
+            .find(anchor)
+            .expect("the overlay declares a README projection");
+        assert!(
+            text[..first]
+                .trim_end_matches(' ')
+                .ends_with("subsystems]\n"),
+            "the first README projection of the overlay is the committed index of the \
+             shelves that name their files by slug (HW-DR-0154)"
         );
         std::fs::write(
             &overlay,
@@ -1349,6 +1526,211 @@ fn resolve_requires_a_budget_on_agent_rules_and_refuses_it_on_every_other_kind()
                 "two budgets would govern one file",
             ][..],
         ),
+        // A `filter` on a kind that never applies one, and a filter clause
+        // over an undeclared facet on a shelf projection, reach `resolve` and
+        // `validate` through the same gate (#2379, HW-DR-0169).
+        (
+            "filter-on-agent-rules-refused",
+            format!("{agent_rules}\n      {budget}\n      filter: {{include: {{status: [current]}}}}"),
+            &[
+                "is a `agent_rules` and states `filter`",
+                ".headwater/overlay.yml: `projections.",
+                "apply a filter",
+            ][..],
+        ),
+        (
+            "filter-undeclared-facet-refused",
+            "\n      filter: {exclude: {stauts: [superseded]}}".to_string(),
+            &[
+                "filter.exclude` names the facet `stauts`, and this taxonomy declares no such facet",
+                ".headwater/overlay.yml: `projections.",
+                "would withhold nothing",
+            ][..],
+        ),
+        // A `tombstone` on a kind that writes none, and a filter value the
+        // facet does not declare, reach `resolve` and `validate` the same way
+        // (#2397).
+        (
+            "tombstone-on-shelf-index-refused",
+            "\n      tombstone: sealed".to_string(),
+            &[
+                "is a `shelf_index` and states `tombstone`",
+                ".headwater/overlay.yml: `projections.",
+                "State it on the `graph_export` of the same `profile`",
+            ][..],
+        ),
+        (
+            "filter-undeclared-value-refused",
+            "\n      filter: {exclude: {status: [supersedd]}}".to_string(),
+            &[
+                "filter.exclude` names the value `supersedd` of the facet `status`, which \
+                 declares only",
+                ".headwater/overlay.yml: `projections.",
+                "would withhold no document",
+            ][..],
+        ),
+        (
+            "filter-undeclared-value-on-graph-export-refused",
+            "\n    - kind: graph_export\n      output: exports/x.json\n      filter: {include: {status: [supersedd]}}"
+                .to_string(),
+            &[
+                "filter.include` names the value `supersedd` of the facet `status`, which \
+                 declares only",
+                ".headwater/overlay.yml: `projections.",
+                "would admit no document",
+            ][..],
+        ),
+        // `show` on a shelf index asks for a heading per bound folder, the
+        // identifier beside the name, and a mark on every state that is not
+        // live (#2378, HW-DR-0180). Only a `shelf_index` takes it, and it
+        // takes the three values once each.
+        (
+            "show-taken",
+            "\n      show: [bound_facets, identifier, state]".to_string(),
+            taken,
+        ),
+        (
+            "show-on-shelf-sections-refused",
+            "\n    - kind: shelf_sections\n      for: [subsystems]\n      output: \"{shelf}/SECTIONS.md\"\n      show: [identifier]"
+                .to_string(),
+            &[
+                "is a `shelf_sections` and states `show`",
+                ".headwater/overlay.yml: `projections.",
+                "only a `shelf_index` takes `show`",
+            ][..],
+        ),
+        (
+            "show-not-a-list-refused",
+            "\n      show: identifier".to_string(),
+            &[
+                "a sequence belongs here, and this is a scalar",
+                ".headwater/overlay.yml `add_to.projections.",
+                ".show` (",
+            ][..],
+        ),
+        (
+            "show-unknown-value-refused",
+            "\n      show: [folders]".to_string(),
+            &[
+                "`folders` is outside the value set; the values are `bound_facets`, \
+                 `identifier`, `state`",
+                ".headwater/overlay.yml `add_to.projections.",
+                ".show.0` (",
+            ][..],
+        ),
+        (
+            "show-empty-refused",
+            "\n      show: []".to_string(),
+            &[
+                ".show` is empty",
+                ".headwater/overlay.yml: `projections.",
+                "drop `show`",
+            ][..],
+        ),
+        (
+            "show-twice-refused",
+            "\n      show: [state, identifier, state]".to_string(),
+            &[
+                ".show` names `state` twice",
+                ".headwater/overlay.yml: `projections.",
+            ][..],
+        ),
+        // `region` fills one marked region of an authored file from one
+        // shelf (#2370, HW-DR-0181). Only a `shelf_sections` over one shelf
+        // into one Markdown file takes it, and one region takes one entry.
+        (
+            "region-taken",
+            "\n    - kind: shelf_sections\n      for: [subsystems]\n      output: docs/subsystems/one.md\n      region: requirements".to_string(),
+            taken,
+        ),
+        (
+            "region-two-regions-of-one-file-taken",
+            format!(
+                "{}{}",
+                "\n    - kind: shelf_sections\n      for: [subsystems]\n      output: docs/subsystems/one.md\n      region: requirements",
+                "\n    - kind: shelf_sections\n      for: [decisions]\n      output: docs/subsystems/one.md\n      region: decisions"
+            ),
+            taken,
+        ),
+        (
+            "region-on-shelf-index-refused",
+            "\n    - kind: shelf_index\n      for: [subsystems]\n      output: docs/subsystems/one.md\n      region: requirements"
+                .to_string(),
+            &[
+                "is a `shelf_index` and states `region`",
+                ".headwater/overlay.yml: `projections.",
+                "only a `shelf_sections` takes `region`",
+            ][..],
+        ),
+        (
+            "region-name-refused",
+            "\n    - kind: shelf_sections\n      for: [subsystems]\n      output: docs/subsystems/one.md\n      region: \"-requirements\""
+                .to_string(),
+            &[
+                ".region` is `-requirements`, and a region name opens with a letter or a digit",
+                ".headwater/overlay.yml: `projections.",
+            ][..],
+        ),
+        (
+            "region-shelf-placeholder-refused",
+            "\n    - kind: shelf_sections\n      for: [subsystems]\n      output: \"{shelf}/ONE.md\"\n      region: requirements"
+                .to_string(),
+            &[
+                "states `region`, and its output holds `{shelf}`",
+                ".headwater/overlay.yml: `projections.",
+            ][..],
+        ),
+        (
+            "region-two-shelves-refused",
+            "\n    - kind: shelf_sections\n      for: [subsystems, decisions]\n      output: docs/subsystems/one.md\n      region: requirements"
+                .to_string(),
+            &[
+                "states `region`, and its `for` names 2 shelves",
+                ".headwater/overlay.yml: `projections.",
+            ][..],
+        ),
+        (
+            "region-no-shelf-refused",
+            "\n    - kind: shelf_sections\n      output: docs/subsystems/one.md\n      region: requirements"
+                .to_string(),
+            &[
+                "states `region`, and its `for` names 0 shelves",
+                ".headwater/overlay.yml: `projections.",
+            ][..],
+        ),
+        (
+            "region-identity-refused",
+            "\n    - kind: shelf_sections\n      for: [subsystems]\n      output: docs/subsystems/one.md\n      region: requirements\n      identity:\n        id: \"HW-ONE\"\n        kind: subsystem\n        name: \"One\"".to_string(),
+            &[
+                "states `region`, and it states `identity`",
+                ".headwater/overlay.yml: `projections.",
+            ][..],
+        ),
+        (
+            "region-uncommitted-refused",
+            "\n    - kind: shelf_sections\n      for: [subsystems]\n      output: docs/subsystems/one.md\n      region: requirements\n      committed: false".to_string(),
+            &[
+                "is a `shelf_sections` and states `committed: false`",
+                ".headwater/overlay.yml: `projections.",
+            ][..],
+        ),
+        (
+            "region-not-markdown-refused",
+            "\n    - kind: shelf_sections\n      for: [subsystems]\n      output: docs/subsystems/one.yml\n      region: requirements"
+                .to_string(),
+            &[
+                "its output `docs/subsystems/one.yml` is not a Markdown file",
+                ".headwater/overlay.yml: `projections.",
+            ][..],
+        ),
+        (
+            "region-twice-refused",
+            format!("{}{}", "\n    - kind: shelf_sections\n      for: [subsystems]\n      output: docs/subsystems/one.md\n      region: requirements", "\n    - kind: shelf_sections\n      for: [subsystems]\n      output: docs/subsystems/one.md\n      region: requirements"),
+            &[
+                "both fill the region `requirements` of `docs/subsystems/one.md`",
+                ".headwater/overlay.yml: `projections.",
+            ][..],
+        ),
         (
             "agent-rules-budget-absent",
             agent_rules.to_string(),
@@ -1367,10 +1749,11 @@ fn resolve_requires_a_budget_on_agent_rules_and_refuses_it_on_every_other_kind()
 
         let overlay = root.at.join(".headwater/overlay.yml");
         let text = std::fs::read_to_string(&overlay).expect("the overlay reads");
-        assert_eq!(
-            text.matches(anchor).count(),
-            1,
-            "the overlay declares the README projection once"
+        let first = text.find(anchor).expect("the overlay declares a README projection");
+        assert!(
+            text[..first].trim_end_matches(' ').ends_with("subsystems]\n"),
+            "the first README projection of the overlay is the committed index of the \
+             shelves that name their files by slug (HW-DR-0154)"
         );
         std::fs::write(
             &overlay,
@@ -1416,8 +1799,22 @@ fn resolve_requires_a_budget_on_agent_rules_and_refuses_it_on_every_other_kind()
             assert_eq!(resolved.code, Some(0), "{label}: {resolved:?}");
             assert_eq!(checked.code, Some(0), "{label}: {checked:?}");
             assert_eq!(validated.code, Some(0), "{label}: {validated:?}");
-            assert!(!validated.err.contains("budget"), "{label}: {validated:?}");
             let locked = std::fs::read_to_string(&lock).expect("the lock reads");
+            if label == "show-taken" {
+                assert!(
+                    locked.contains("bound_facets"),
+                    "{label}: the lock carries `show`"
+                );
+                continue;
+            }
+            if label.starts_with("region-") {
+                assert!(
+                    locked.contains("region: requirements"),
+                    "{label}: the lock carries `region`"
+                );
+                continue;
+            }
+            assert!(!validated.err.contains("budget"), "{label}: {validated:?}");
             assert!(
                 locked.contains("agent_rules")
                     && locked.contains("per_file")
@@ -1460,6 +1857,17 @@ fn resolve_names_the_base_for_a_base_projection_the_generator_refuses() {
         ),
     )
     .expect("the base writes");
+    // The overlay takes the base's entry out by its exact form (HW-DR-0154), so
+    // a base entry that moved is one the removal no longer holds, and resolve
+    // refuses the removal before it reaches the projection. The removal goes.
+    let overlay = root.at.join(".headwater/overlay.yml");
+    let text = std::fs::read_to_string(&overlay).expect("the overlay reads");
+    let removal = format!("remove_from:\n  projections:\n    - {{kind: shelf_index, {anchor}}}\n");
+    assert!(
+        text.contains(&removal),
+        "the overlay takes the base's entry out"
+    );
+    std::fs::write(&overlay, text.replacen(&removal, "", 1)).expect("the overlay writes");
 
     let resolved = root.run(&["taxonomy", "resolve"]);
     assert_eq!(resolved.code, Some(1), "{resolved:?}");
@@ -1479,6 +1887,177 @@ fn resolve_names_the_base_for_a_base_projection_the_generator_refuses() {
         written,
         "no lock is written"
     );
+}
+
+/// Two shelves whose files expand onto one path are refused before a lock is
+/// written (#2445). `{shelf}` expands to the literal prefix of a shelf's
+/// `path`, and `docs/design/{domain}/**` and `docs/design/{domain}/notes/**`
+/// share the prefix `docs/design`. Before, `generate` wrote one shelf's index
+/// over the other's and ended on a cycle that named neither shelf. Neither
+/// shelf holds a document here, so the refusal does not wait for a document to
+/// arrive on the second shelf.
+#[test]
+fn resolve_refuses_two_shelves_whose_indexes_plan_one_path() {
+    const SHELVES: &str =
+        "\n  facets.domain: {type: string, required: false, volatility: stable}\n  \
+        shelves.designs:\n    path: docs/design/{domain}/**\n    homogeneous: true\n    \
+        kind: decision\n    title: Designs\n  \
+        shelves.notes:\n    path: docs/design/{domain}/notes/**\n    homogeneous: true\n    \
+        kind: decision\n    title: Notes\n";
+    let index = |shelves: &str, output: &str| {
+        format!("    - {{kind: shelf_index, for: [{shelves}], output: \"{output}\"}}\n")
+    };
+    // (label, entries, what the refusal names), and an empty last member for
+    // the shape that resolves.
+    let cases: Vec<(&str, String, Vec<&str>)> = vec![
+        (
+            "one-entry",
+            index("designs, notes", "{shelf}/README.md"),
+            vec!["`designs`", "`notes`", "`docs/design/README.md`"],
+        ),
+        (
+            "two-entries",
+            index("designs", "{shelf}/README.md") + &index("notes", "{shelf}/README.md"),
+            vec!["`designs`", "`notes`", "`docs/design/README.md`", "both write"],
+        ),
+        (
+            "sections",
+            "    - {kind: shelf_sections, for: [designs, notes], output: \"{shelf}/SECTIONS.md\"}\n"
+                .to_string(),
+            vec!["`designs`", "`notes`", "`docs/design/SECTIONS.md`"],
+        ),
+        (
+            "index-meets-sections",
+            index("designs", "{shelf}/README.md")
+                + "    - {kind: shelf_sections, for: [notes], output: \"{shelf}/README.md\"}\n",
+            vec!["`designs`", "`notes`", "`docs/design/README.md`", "both write"],
+        ),
+        (
+            "literal-meets-placeholder",
+            index("designs", "{shelf}/README.md") + &index("notes", "docs/design/README.md"),
+            vec!["`designs`", "`notes`", "`docs/design/README.md`", "both write"],
+        ),
+        (
+            "every-shelf",
+            "    - {kind: shelf_index, output: \"{shelf}/README.md\"}\n".to_string(),
+            vec!["`designs`", "`notes`", "`docs/design/README.md`"],
+        ),
+        (
+            "taken",
+            index("designs", "{shelf}/README.md")
+                + &index("notes", "docs/design/notes/README.md"),
+            vec![],
+        ),
+        // The emitter withholds a literal output over several shelves and
+        // names that reason itself, so this refusal does not repeat it.
+        (
+            "literal-over-two-shelves",
+            index("designs, notes", "docs/design/README.md"),
+            vec![],
+        ),
+        // An index that states `committed: false` and an `identity` is
+        // withheld whole by its emitter (HW-DR-0154), so it plans no path.
+        (
+            "withheld-committed-identity",
+            index("designs", "{shelf}/README.md")
+                + "    - {kind: shelf_index, for: [notes], output: docs/design/README.md, \
+                   committed: false, identity: {id: HW-DR-9999, kind: decision}}\n",
+            vec![],
+        ),
+        (
+            "one-shelf-in-two-entries",
+            index("designs", "{shelf}/README.md") + &index("designs", "{shelf}/README.md"),
+            vec![],
+        ),
+    ];
+    for (label, entries, expected) in cases {
+        let root = Root::new(&format!("shelf-clash-{label}"));
+        let first = root.run(&["taxonomy", "resolve"]);
+        assert_eq!(
+            first.code,
+            Some(0),
+            "{label}: the fixture resolves: {first:?}"
+        );
+        let lock = root.at.join(".headwater/taxonomy.lock");
+        let written = std::fs::read(&lock).expect("the fixture resolved once");
+
+        let overlay = root.at.join(".headwater/overlay.yml");
+        let text = std::fs::read_to_string(&overlay).expect("the overlay reads");
+        let add = text.find("\nadd:\n").expect("the overlay adds") + "\nadd:".len();
+        let text = format!("{}{SHELVES}{}", &text[..add], &text[add + 1..]);
+        let add_to = text.find("\nadd_to:\n").expect("the overlay appends");
+        let projections = add_to
+            + text[add_to..]
+                .find("\n  projections:\n")
+                .expect("the overlay appends projections")
+            + "\n  projections:\n".len();
+        let text = format!("{}{entries}{}", &text[..projections], &text[projections..]);
+        std::fs::write(&overlay, text).expect("the overlay writes");
+
+        let resolved = root.run(&["taxonomy", "resolve"]);
+        let checked = root.run(&["taxonomy", "resolve", "--check"]);
+        let validated = root.run(&["taxonomy", "validate"]);
+        if expected.is_empty() {
+            assert_eq!(resolved.code, Some(0), "{label}: {resolved:?}");
+            assert_eq!(validated.code, Some(0), "{label}: {validated:?}");
+            assert!(
+                !validated.err.contains("write over"),
+                "{label}: {validated:?}"
+            );
+            continue;
+        }
+        assert_eq!(resolved.code, Some(1), "{label}: {resolved:?}");
+        let line = resolved
+            .err
+            .lines()
+            .find(|line| line.contains("write over the first"))
+            .unwrap_or_else(|| panic!("{label}: the refusal is one line: {resolved:?}"));
+        for part in &expected {
+            assert!(line.contains(part), "{label}: {part}: {line}");
+        }
+        assert!(!line.contains(';'), "{label}: no semicolon: {line}");
+        // The prefix is named only where `{shelf}` made the path: a literal
+        // output on the later entry made it by hand.
+        let prefix = "`{shelf}` is the literal prefix of a shelf's `path`, and for `notes` \
+                      that is `docs/design`.";
+        assert_eq!(
+            line.contains(prefix),
+            label != "literal-meets-placeholder",
+            "{label}: the prefix sentence: {line}"
+        );
+        assert_eq!(
+            resolved.err.matches("write over the first").count(),
+            1,
+            "{label}: one clash, reported once: {resolved:?}"
+        );
+        let indices: Vec<&str> = line
+            .split("`projections.")
+            .skip(1)
+            .filter_map(|rest| rest.split('`').next())
+            .collect();
+        match expected.contains(&"both write") {
+            true => {
+                assert_eq!(indices.len(), 2, "{label}: two indices: {line}");
+                assert_ne!(indices[0], indices[1], "{label}: two entries: {line}");
+            }
+            false => assert_eq!(indices.len(), 1, "{label}: one entry: {line}"),
+        }
+        assert_eq!(
+            std::fs::read(&lock).expect("the lock is still there"),
+            written,
+            "{label}: no lock is written"
+        );
+        assert_eq!(checked.code, Some(1), "{label}: {checked:?}");
+        assert!(
+            checked.err.contains("write over the first"),
+            "{label}: {checked:?}"
+        );
+        assert_eq!(validated.code, Some(1), "{label}: {validated:?}");
+        assert!(
+            validated.err.contains("write over the first"),
+            "{label}: {validated:?}"
+        );
+    }
 }
 
 /// A taxonomy with no tree beside it is valid, and the verb says it did not

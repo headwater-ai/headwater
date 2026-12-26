@@ -3,7 +3,7 @@ id: HW-DR-0089
 status: current
 status_since: 2026-09-27
 summary: "The taxonomy release runs taxonomy publish on taxonomy-source/ at the tag and never zips .headwater/packages/, so the artifact and the tag make one claim."
-last_verified: 2026-09-27
+last_verified: 2026-12-25
 title: "89 — A taxonomy release publishes the source at the tagged commit and never ships the vendored copy"
 provenance:
   warrant: asserted
@@ -11,10 +11,11 @@ provenance:
   drafted_by: claude-opus-5.5
   activity: draft
   evidence_basis: reconstructed
+  reconstructed_from: "the header comment of `.github/workflows/release-taxonomy.yml`"
 relations:
   governs:
     - to: .github/workflows/release-taxonomy.yml
-      verified_revision: sha256:cc62f8db1425466922c618475983155ec51572a77c846a4634a730e18a804ae4
+      verified_revision: sha256:66147cbd37ca38352be28ad61979062fa8ed75964b2f41b2592691e6fd08fd7d
 ---
 
 # 89 — A taxonomy release publishes the source at the tagged commit and never ships the vendored copy
@@ -39,4 +40,4 @@ The tag and the artifact make the same claim: the artifact is what the source at
 
 A vendored copy that is stale at the tagged commit does not reach an adopter through the release. It stays a defect of the loop inside this repository.
 
-The release workflow needs a build of the engine, so a taxonomy release costs one release-profile build. The build uses `--locked` for the reason [HW-DR-0091](0091-the-runner-image-of-the-engine-release-build-is-written-in-the-workflow-because-it-sets-the-glibc-floor.md) states.
+The `artifact` job needs a build of the engine, so the artifact of a taxonomy release costs one release-profile build. Since 2026-12-25 the workflow also deploys the site after the release exists, and the deploy job builds the engine of `main` ([#1607](https://github.com/headwater-ai/headwater/issues/1607)). The build uses `--locked` for the reason [HW-DR-0091](0091-the-runner-image-of-the-engine-release-build-is-written-in-the-workflow-because-it-sets-the-glibc-floor.md) states.

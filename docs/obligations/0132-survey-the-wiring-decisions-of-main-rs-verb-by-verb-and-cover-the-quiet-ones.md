@@ -4,7 +4,7 @@ status: discharged
 status_since: 2026-11-27
 last_verified: 2026-11-27
 title: "Survey the wiring decisions of main.rs, verb by verb, and cover the quiet ones"
-summary: "The survey of main.rs covers 52 command lines, and no quiet wiring decision is uncovered: the parser now holds the default of neighbors --top."
+summary: "The survey of main.rs covers 61 command lines, and no quiet wiring decision is uncovered: the parser now holds the default of neighbors --top."
 provenance:
   warrant: accepted
   agency: agent
@@ -27,7 +27,7 @@ Two further sites are already named. `probe stale` is the third caller of `Plan:
 
 ## Survey
 
-The second slice of [#1494](https://github.com/headwater-ai/headwater/issues/1494) made this survey on 2026-11-20. `main.rs` was then 9,227 lines. Its `dispatch` matches 27 arms of `Verb`, and four of them take a second word from `JsonWord`, `SweepWord`, `ProbeWord` or `TaxonomyWord` in `engine/crates/cli/src/lib.rs`. So the table has 50 rows. 23 rows are the arms that take no second word, and 23 rows are the second words. The other 4 rows are the four verbs given no second word. [#2024](https://github.com/headwater-ai/headwater/issues/2024) added the verb `observe` on 2026-11-24, which is a 28th arm and a 51st row. [#2281](https://github.com/headwater-ai/headwater/issues/2281) added the verb `split` on 2026-12-06, which is a 29th arm and a 52nd row. The Discharge section below says thirty verbs, which was the count when this record was filed. The 50 command lines are the unit that the table uses now.
+The second slice of [#1494](https://github.com/headwater-ai/headwater/issues/1494) made this survey on 2026-11-20. `main.rs` was then 9,227 lines. Its `dispatch` matches 27 arms of `Verb`, and four of them take a second word from `JsonWord`, `SweepWord`, `ProbeWord` or `TaxonomyWord` in `engine/crates/cli/src/lib.rs`. So the table has 50 rows. 23 rows are the arms that take no second word, and 23 rows are the second words. The other 4 rows are the four verbs given no second word. [#2024](https://github.com/headwater-ai/headwater/issues/2024) added the verb `observe` on 2026-11-24, which is a 28th arm and a 51st row. [#2281](https://github.com/headwater-ai/headwater/issues/2281) added the verb `split` on 2026-12-06, which is a 29th arm and a 52nd row. [#2395](https://github.com/headwater-ai/headwater/issues/2395) added the verb `survey` on 2026-12-17, which is a 30th arm and a 53rd row. [#1648](https://github.com/headwater-ai/headwater/issues/1648) added the verb `hook` on 2026-12-23, which is a 31st arm with five second words, so the table has seven more rows and 60 in all. [#1607](https://github.com/headwater-ai/headwater/issues/1607) added the verb `releases` on 2026-12-23, which is a 32nd arm and a 61st row. The Discharge section below says thirty verbs, which was the count when this record was filed. The 61 command lines are the unit that the table uses now.
 
 Two passes found the decisions. The first read each arm of `dispatch` and the function it calls. The second listed every site in `main.rs` that can turn a failure into a default: `.ok()`, `unwrap_or`, `unwrap_or_default`, `unwrap_or_else`, `filter_map` and `let _ =`. Such a site is a quiet failure when it is wrong. It found 81 sites. 37 of them are `let _ = writeln!` into a `String`, which cannot fail. The other 44 were read one at a time, and each decision they make is in a row below.
 
@@ -61,6 +61,7 @@ Two passes found the decisions. The first read each arm of `dispatch` and the fu
 | `generate` | It gives the generator the plan and its refusal through `Loaded::runs()` | covered | `wiring.rs` `the_generator_is_handed_the_refusal_beside_the_selection` |
 | `import` | It chooses the declared imports to read | covered | `wiring.rs` `a_refusal_the_consumer_declaration_caused_does_not_name_the_grammar`, and `import_pin.rs` |
 | `split` | It loads the corpus and gives the loaded sources and the parsed flags to `headwater_cli::split::run`, which plans, reports and writes | covered | `split.rs` `a_table_splits_into_one_document_per_row_and_every_row_identifier_resolves`, and `printed.rs` `split-table` and `split-ragged` |
+| `survey` | It loads nothing. It gives the root and the parsed flags to `headwater_cli::survey::run`, which returns the text that the arm prints (#2395) | covered | `survey.rs` `the_planted_repository_gives_one_verdict_per_row` and `a_directory_that_no_repository_holds_is_refused_in_one_sentence`, and `printed.rs` `survey-broken` and `survey-no-repository` |
 | `export` | It writes the declared outputs, writes to standard output, or checks the outputs | covered | `export.rs` |
 | `init` | It chooses the harness, the git configuration, or the declaration and the overlay | covered | `init.rs`, `init_harness.rs`, `init_hooks.rs` |
 | `infer` | It sets `--until` to ninety days after the clock where no date is given, and it writes only under `--write` | covered | `wiring.rs` `infer_dates_its_debt_ninety_days_out_unless_until_names_a_date`, added by this slice, and `a_payload_this_verb_writes_loads_whatever_a_path_or_an_owner_holds` |
@@ -71,6 +72,14 @@ Two passes found the decisions. The first read each arm of `dispatch` and the fu
 | `json count` | none | decides nothing | It prints what `headwater_yaml::json::count` returns, and it refuses `None` with exit status 1 |
 | `json quote` | none | decides nothing | It prints the literal that `Json::string` renders |
 | `json <other>` | none | decides nothing | It refuses with exit status 1 |
+| `hook`, with no second word | none | decides nothing | It refuses and names the moments, with exit status 1 |
+| `hook intent` | It gives the text of the moment to `sh`, and it turns every status other than 2 into 0 | covered | `hook_verb.rs` `the_verb_answers_every_payload_as_the_scripts_of_0_16_1_did` |
+| `hook read` | The same | covered | the same case |
+| `hook write` | The same | covered | the same case |
+| `hook touch` | It passes the word `collect` on | covered | `hook_verb.rs` `touch_collect_removes_the_record_of_a_session_that_ended_as_the_script_did` |
+| `hook review` | It gives the text of the moment to `sh`, and it turns every status other than 2 into 0 | covered | `hook_verb.rs` `the_verb_answers_every_payload_as_the_scripts_of_0_16_1_did` |
+| `hook <other>` | none | decides nothing | It refuses with exit status 1 |
+| `releases` | It adds the line that names the grammar to a refusal that another command line repairs, and to no other refusal | covered | `releases.rs`, and `printed.rs` lines `releases-unreadable-range` and `releases-no-digest` |
 | `help` | It finds the command that the words name and prints its help | covered | `help.rs` `every_command_line_answers_both_help_flags_through_the_binary` |
 | `completions` | none | decides nothing | It gives the shell to `clap_complete`. `completions.rs` holds the output |
 | `taxonomy`, with no second word | none | decides nothing | It refuses and names the second words, with exit status 1 |
@@ -86,7 +95,7 @@ Two passes found the decisions. The first read each arm of `dispatch` and the fu
 | `taxonomy <other>` | none | decides nothing | It refuses with exit status 1 |
 | an unknown verb | none | decides nothing | It refuses with exit status 1 |
 
-The table has 35 rows `covered`, 3 of them also `structurally impossible`, 15 rows `decides nothing` and no row `uncovered`.
+The table has 41 rows `covered`, 3 more rows that are also `structurally impossible`, 17 rows `decides nothing` and no row `uncovered`.
 
 **What the survey cost.** This slice added 5 cases to `wiring.rs`, which went from 34 cases to 39. Over three runs with the 5 cases skipped, the target ran in 0.47 to 0.48 seconds. Over three runs with them, it ran in 0.36 to 0.68 seconds. The cases run as threads of one process. So the 5 new cases moved the wall time by less than the spread between runs on a loaded host.
 

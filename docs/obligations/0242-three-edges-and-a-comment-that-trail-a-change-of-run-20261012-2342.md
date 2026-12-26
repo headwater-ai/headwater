@@ -19,7 +19,7 @@ Run `20261012-2342` changed the version read of the coverage dashboard (#1435), 
 ## Obligation
 
 - `integrations/dashboard/dashboard.py` implements "Raising the version" of `docs/interfaces/headwater-export.md`, and no `traces_to` or `governs` edge joins them. So `headwater route`, given a description of the version read of the dashboard, does not offer the export contract: it has no edge to follow. One edge pays both halves.
-- In `route_through`, the comment that opens "The budget never reaches this set" was written before the name step of HW-DR-0109. It now sits after the line that builds the named set, so "this set" no longer names the anchored set it was written for. The #1470 verifier found it.
+- In `route_paths`, the comment that opens "The budget never reaches this set" was written before the name step of HW-DR-0109. It now sits after the line that builds the named set, so "this set" no longer names the anchored set it was written for. The #1470 verifier found it.
 - The #1561 change edited a comment in `.github/workflows/ci.yml`. By the count of the #1561 maintainer, that leaves nine `governs` edges onto the file suspect: HW-PD-0013 to HW-PD-0020 and the two-triggers-one-verdict evaluation. The mechanisms they describe did not move. Only a re-verification is owed, and it records a re-read by a person, so the builder did not do it.
 
 ## Discharge

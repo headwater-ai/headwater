@@ -36,7 +36,11 @@
 //! entry it matched that no edge reaches now. The prior entry is read by
 //! [`headwater_graph::edges::declared_targets`], the reader the graph build
 //! calls, and matched lexically by the pattern language the resolver uses,
-//! so no resolver runs over a version that is not in the tree. A file the
+//! so no resolver runs over a version that is not in the tree. A prior target
+//! that opens with `{root}` is filled from the corpus roots the current edges
+//! were bound under, and then normalized, as the resolver reads a current
+//! target ([HW-DR-0074](../../../../docs/decisions/0074-a-code-path-anchor-is-a-pattern-over-the-tree-and-it-binds-when-the-pattern-matches-at-least-one-entry.md),
+//! #2497). A file the
 //! change deletes is in no scope now, so it is never a candidate. A file that
 //! stood ungoverned and that no prior entry reached is old debt still. A path
 //! the change adds is the added half's finding, and it is reported once.
@@ -50,6 +54,13 @@
 //! untracked file that a narrowed prior entry reached can be reported. That
 //! is stated rather than excluded: the file stands in the scope with no edge,
 //! which is the finding.
+//!
+//! It also reads [`CorpusView::roots`], and no key line names them, on the
+//! terms of the current edges, which the resolvers filled from the same
+//! roots. A root names the folder the census walks, so a root that moves a
+//! document moves its path in the read set. A root moved to a folder that
+//! holds every document of the old one moves no path, and then neither half
+//! of the rule is keyed on it.
 //!
 //! # A change to the scope itself is not read
 //!
@@ -76,6 +87,23 @@
 //! with. The rule calls the same function for both halves, so the figure and
 //! the rule cannot disagree about whether one path is governed.
 //!
+//! The test is per scope entry (#2459). An entry may list the kinds whose
+//! edges satisfy it, as `reached_by`, and then an edge counts toward it only
+//! where its source document's kind descends from a listed kind. A path is
+//! governed when any entry that admits it is satisfied, as the audit total
+//! counts it (#1649), so an entry with no list over the same files still
+//! governs them. A corpus that wants the strict reading does not declare both.
+//!
+//! The removal half applies the same list to a prior entry. A prior entry
+//! counts toward a listed scope entry only where the prior document's kind is
+//! admitted, so narrowing a standard's `governs` over a file that no listed
+//! kind reached is no finding: under the list the file stood ungoverned
+//! before the change too. The prior version is classified with the taxonomy,
+//! from its path and its prior front matter, which is how a deleted document
+//! with no census row is classified too. A prior version the taxonomy cannot
+//! classify counts toward every entry, as every prior entry did before kind
+//! lists.
+//!
 //! # The severity is a warning, and posture decides whether it blocks
 //!
 //! The remedy is a rewrite: write a `governs` edge from the document that
@@ -87,8 +115,10 @@
 use crate::finding::{at, Finding, Severity};
 use crate::instance::Outcome;
 use crate::scope::{CorpusCheck, CorpusView};
+use crate::Shape;
+use headwater_census::shelves::Taxonomy;
 use headwater_graph::declarations::{Declarations, Direction};
-use headwater_graph::scope::Reach;
+use headwater_graph::scope::{Reach, Unit};
 use headwater_meta::pattern::Pattern;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -97,32 +127,51 @@ pub const RULE: &str = "relation.scope.ungoverned";
 /// The check. It carries the relation declarations because the reach test
 /// reads which relations are of the `governance` family, and the name of the
 /// relations block because the removal half reads that block of a prior
-/// version.
+/// version. It carries the taxonomy, to classify a prior version, and the
+/// shape, to test a kind against a scope entry's list (#2459).
 pub struct Ungoverned<'a> {
     declarations: &'a Declarations,
     relations_facet: &'a str,
+    taxonomy: &'a Taxonomy,
+    shape: &'a Shape,
 }
 
 impl<'a> Ungoverned<'a> {
-    pub fn over(declarations: &'a Declarations, relations_facet: &'a str) -> Self {
+    pub fn over(
+        declarations: &'a Declarations,
+        relations_facet: &'a str,
+        taxonomy: &'a Taxonomy,
+        shape: &'a Shape,
+    ) -> Self {
         Ungoverned {
             declarations,
             relations_facet,
+            taxonomy,
+            shape,
         }
     }
 
-    /// The patterns that admit `path`, where no governance edge onto any of
-    /// their anchor kinds reaches it, and `None` where the path is in no
-    /// scope or an edge reaches it. A path that one pattern admits and an
-    /// edge reaches is governed, as the audit counts it.
-    fn ungoverned<'s>(
+    /// Whether a document of `kind` satisfies a scope entry that lists
+    /// `listed`: the kind descends from it, itself included, as a relation
+    /// endpoint resolves.
+    fn admits(&self) -> impl Fn(&str, &str) -> bool + '_ {
+        |kind, listed| self.shape.descends_from(kind, listed)
+    }
+
+    /// The patterns that admit `path`, where no governance edge that
+    /// satisfies one of them reaches it, and `None` where the path is in no
+    /// scope or such an edge reaches it. `reached` holds the reach of each
+    /// entry of `scope`, in the same order. A path that one entry admits and
+    /// a satisfying edge reaches is governed, as the audit counts it.
+    pub(crate) fn ungoverned<'s>(
         path: &str,
         scope: &'s [Reach],
-        reached: &BTreeMap<&str, BTreeSet<&str>>,
+        reached: &[BTreeSet<&str>],
     ) -> Option<Vec<&'s Reach>> {
-        let admitting: Vec<&Reach> = scope
+        let admitting: Vec<(&Reach, &BTreeSet<&str>)> = scope
             .iter()
-            .filter(|reach| {
+            .zip(reached)
+            .filter(|(reach, _)| {
                 reach
                     .entries
                     .binary_search_by(|entry| entry.as_str().cmp(path))
@@ -132,12 +181,38 @@ impl<'a> Ungoverned<'a> {
         if admitting.is_empty() {
             return None;
         }
-        let governed = admitting.iter().any(|reach| {
-            reached
-                .get(reach.anchor_kind.as_str())
-                .is_some_and(|set| set.contains(path))
-        });
-        (!governed).then_some(admitting)
+        let governed = admitting.iter().any(|(_, set)| set.contains(path));
+        (!governed).then(|| admitting.into_iter().map(|(reach, _)| reach).collect())
+    }
+
+    /// The unit of `path` and the entry that marks it, where an entry that
+    /// admits the path declares a marker and a folder of that marker stands
+    /// above it (#2460). Where two such entries name two units, the deeper
+    /// unit wins, and of two entries that name one unit the first does.
+    /// `units` holds the units of each entry of `scope`, in the same order.
+    pub(crate) fn unit_of<'s, 'u>(
+        path: &str,
+        scope: &'s [Reach],
+        units: &'u [BTreeMap<String, Unit<'s>>],
+    ) -> Option<(&'u Unit<'s>, &'s Reach)> {
+        let mut found: Option<(&'u Unit<'s>, &'s Reach)> = None;
+        for (reach, units) in scope.iter().zip(units) {
+            let admits = reach
+                .entries
+                .binary_search_by(|entry| entry.as_str().cmp(path))
+                .is_ok();
+            let Some(unit) = admits
+                .then(|| reach.unit_of(path))
+                .flatten()
+                .and_then(|folder| units.get(&folder))
+            else {
+                continue;
+            };
+            if found.is_none_or(|(best, _)| unit.depth() > best.depth()) {
+                found = Some((unit, reach));
+            }
+        }
+        found
     }
 
     /// Each in-scope entry that a governance target of a prior version
@@ -161,8 +236,15 @@ impl<'a> Ungoverned<'a> {
                     .iter()
                     .map(|entry| (entry.path, entry.facets)),
             );
+        let roots = view.roots().unwrap_or_default();
         let mut candidates: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+        let admits = self.admits();
         for (document, facets) in priors {
+            // The prior version's own kind. A version the taxonomy cannot
+            // classify counts toward every entry, as before kind lists.
+            let kind = headwater_census::resolve::resolve(document, facets, self.taxonomy)
+                .kind()
+                .map(str::to_string);
             let declared = headwater_graph::edges::declared_targets(
                 facets,
                 self.relations_facet,
@@ -175,14 +257,24 @@ impl<'a> Ungoverned<'a> {
                     continue;
                 }
                 for raw in &entry.raws {
-                    let Ok(normalized) = headwater_graph::anchors::normalize(raw) else {
+                    // `{root}` first, from the roots the current edges were
+                    // bound under, and then the normal form, as the resolver
+                    // reads a current target (HW-DR-0074, #2497). A `{root}`
+                    // that is misplaced, or that stands for several roots,
+                    // matches nothing.
+                    let Ok(filled) = headwater_graph::anchors::fill_root(raw, roots) else {
+                        continue;
+                    };
+                    let Ok(normalized) = headwater_graph::anchors::normalize(&filled) else {
                         continue;
                     };
                     let pattern = Pattern::new(&normalized);
-                    for reach in scope
-                        .iter()
-                        .filter(|reach| entry.relation.to.contains(&reach.anchor_kind))
-                    {
+                    for reach in scope.iter().filter(|reach| {
+                        entry.relation.to.contains(&reach.anchor_kind)
+                            && kind
+                                .as_deref()
+                                .is_none_or(|kind| reach.admits(kind, &admits))
+                    }) {
                         for path in reach.entries.iter().filter(|path| pattern.matches(path)) {
                             candidates
                                 .entry(path.as_str())
@@ -197,7 +289,24 @@ impl<'a> Ungoverned<'a> {
     }
 }
 
-fn patterns_of(admitting: &[&Reach]) -> String {
+/// Each document, as a code span, joined with commas.
+fn listed(documents: &BTreeSet<&str>) -> String {
+    documents
+        .iter()
+        .map(|document| format!("`{document}`"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// The pattern that matches every file under a unit's folder.
+pub(crate) fn folder_glob(folder: &str) -> String {
+    match folder {
+        "." => "**".to_string(),
+        folder => format!("{folder}/**"),
+    }
+}
+
+pub(crate) fn patterns_of(admitting: &[&Reach]) -> String {
     admitting
         .iter()
         .map(|reach| format!("`{}`", reach.pattern))
@@ -212,8 +321,23 @@ impl CorpusCheck for Ungoverned<'_> {
     /// governance edge. A verdict cached by the first edition over a change
     /// that narrowed a document did not read that prior.
     ///
+    /// The third edition reads a scope entry's `reached_by` list (#2459): an
+    /// edge, or a prior entry, counts toward a listed entry only where its
+    /// document's kind is admitted. A verdict cached by the second edition
+    /// counted an edge from any kind.
+    ///
+    /// The fourth edition reads a scope entry's `marker` (#2460): under it, a
+    /// folder that nothing reaches is one finding and not one per file, and a
+    /// file added to such a folder that stood before the change is old debt.
+    /// A verdict cached by the third edition read every file alone.
+    ///
+    /// The fifth edition fills the `{root}` of a prior governance target from
+    /// the corpus roots before it normalizes it, as the resolver fills a
+    /// current one (#2497). A verdict cached by the fourth edition read a
+    /// prior `{root}` target as a literal folder, so it matched nothing.
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 2;
+    const VERSION: u32 = 5;
     /// The paths the change adds, and the prior version of each document it
     /// carries. A run with no change has neither, and the runner skips the
     /// instance with the reason [the check layer](../../../../docs/spec/check-layer.md) fixes.
@@ -225,23 +349,52 @@ impl CorpusCheck for Ungoverned<'_> {
         let (Some(edges), Some(scope)) = (view.edges(), view.scope()) else {
             return Outcome::Passed;
         };
-        // The reach of each anchor kind that declares a pattern, once, rather
-        // than one walk of every edge for each path.
-        let reached: BTreeMap<&str, BTreeSet<&str>> = scope
+        // The reach of each scope entry, once, rather than one walk of every
+        // edge for each path. Per entry and not per anchor kind, because an
+        // entry's list decides which edges satisfy it (#2459).
+        let reached: Vec<BTreeSet<&str>> = scope
             .iter()
             .map(|reach| {
-                (
-                    reach.anchor_kind.as_str(),
-                    headwater_graph::scope::governed(edges, self.declarations, &reach.anchor_kind),
-                )
+                headwater_graph::scope::governed(edges, self.declarations, reach, self.admits())
             })
             .collect();
+        // The units of each entry that declares a marker, once, with the one
+        // per-file test of this rule deciding whether a unit is reached
+        // (#2460).
+        let governed = |path: &str| Self::ungoverned(path, scope, &reached).is_none();
+        let units: Vec<BTreeMap<String, Unit<'_>>> = scope
+            .iter()
+            .map(|reach| {
+                reach
+                    .units(governed)
+                    .into_iter()
+                    .map(|unit| (unit.path.clone(), unit))
+                    .collect()
+            })
+            .collect();
+        let unit_of = |path: &str| Self::unit_of(path, scope, &units);
+        let added: BTreeSet<&str> = view.added().iter().copied().collect();
         let mut findings = Vec::new();
         let (line, column) = at(None);
+        // A unit that nothing reaches and whose marker the change adds, with
+        // the entry that marks it and the count of files the change added there.
+        let mut new_units: BTreeMap<&str, (&Unit<'_>, &Reach, usize)> = BTreeMap::new();
         for path in view.added() {
             let Some(admitting) = Self::ungoverned(path, scope, &reached) else {
                 continue;
             };
+            if let Some((unit, reach)) = unit_of(path).filter(|(unit, _)| !unit.reached) {
+                // A unit that stood before the change with nothing reaching it
+                // is old debt at unit grain, as a file that stood ungoverned
+                // is at file grain: no finding.
+                if added.contains(unit.marker_file().as_str()) {
+                    new_units
+                        .entry(unit.path.as_str())
+                        .or_insert((unit, reach, 0))
+                        .2 += 1;
+                }
+                continue;
+            }
             let patterns = patterns_of(&admitting);
             findings.push(Finding {
                 rule: RULE,
@@ -262,9 +415,38 @@ impl CorpusCheck for Ungoverned<'_> {
                 patch: None,
             });
         }
+        for (unit, reach, count) in new_units.values() {
+            let folder = &unit.path;
+            let patterns = patterns_of(&[reach]);
+            let files = match count {
+                1 => "1 file".to_string(),
+                more => format!("{more} files"),
+            };
+            findings.push(Finding {
+                rule: RULE,
+                severity: Severity::Warn,
+                obligation: None,
+                path: folder.clone(),
+                line,
+                column,
+                message: format!(
+                    "This change adds the folder `{folder}`, which holds `{marker}`, with \
+                     {files} that the governed scope {patterns} admits, and no governance edge \
+                     reaches any file of it",
+                    marker = unit.marker
+                ),
+                remediation: format!(
+                    "Add a `governs` entry that names `{glob}`, or a pattern that matches a file \
+                     of it, to the document that states what the folder does. If the folder is \
+                     outside what the corpus means to govern, narrow the scope pattern instead",
+                    glob = folder_glob(folder)
+                ),
+                patch: None,
+            });
+        }
         // The removal half. A path the change adds did not stand before it,
         // and the loop above has already reported it if no edge reaches it.
-        let added: BTreeSet<&str> = view.added().iter().copied().collect();
+        let mut lost_units: BTreeMap<&str, (&Unit<'_>, &Reach, BTreeSet<&str>)> = BTreeMap::new();
         for (path, documents) in self.reached_before(view, scope) {
             if added.contains(path) {
                 continue;
@@ -272,12 +454,18 @@ impl CorpusCheck for Ungoverned<'_> {
             let Some(admitting) = Self::ungoverned(path, scope, &reached) else {
                 continue;
             };
+            if let Some((unit, reach)) = unit_of(path).filter(|(unit, _)| !unit.reached) {
+                if !new_units.contains_key(unit.path.as_str()) {
+                    lost_units
+                        .entry(unit.path.as_str())
+                        .or_insert((unit, reach, BTreeSet::new()))
+                        .2
+                        .extend(documents);
+                }
+                continue;
+            }
             let patterns = patterns_of(&admitting);
-            let documents = documents
-                .iter()
-                .map(|document| format!("`{document}`"))
-                .collect::<Vec<_>>()
-                .join(", ");
+            let documents = listed(&documents);
             findings.push(Finding {
                 rule: RULE,
                 severity: Severity::Warn,
@@ -293,6 +481,33 @@ impl CorpusCheck for Ungoverned<'_> {
                     "Restore a `governs` entry that names `{path}`, or a pattern that matches \
                      it, in the document that states what it does. If the file is outside what \
                      the corpus means to govern, narrow the scope pattern instead"
+                ),
+                patch: None,
+            });
+        }
+        for (unit, reach, documents) in lost_units.values() {
+            let folder = &unit.path;
+            let patterns = patterns_of(&[reach]);
+            let documents = listed(documents);
+            findings.push(Finding {
+                rule: RULE,
+                severity: Severity::Warn,
+                obligation: None,
+                path: folder.clone(),
+                line,
+                column,
+                message: format!(
+                    "This change leaves the folder `{folder}`, which holds `{marker}` and which \
+                     the governed scope {patterns} admits, with no governance edge onto any file \
+                     of it: {documents} reached it before the change",
+                    marker = unit.marker
+                ),
+                remediation: format!(
+                    "Restore a `governs` entry that names `{glob}`, or a pattern that matches a \
+                     file of it, in the document that states what the folder does. If the \
+                     folder is outside what the corpus means to govern, narrow the scope pattern \
+                     instead",
+                    glob = folder_glob(folder)
                 ),
                 patch: None,
             });

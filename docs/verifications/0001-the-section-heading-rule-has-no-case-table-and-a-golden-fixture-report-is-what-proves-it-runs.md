@@ -26,7 +26,7 @@ relations:
 
 `engine/crates/check/src/sections.rs` carries the rule and no test of its own: it has no `#[cfg(test)]` module and no per-shape table. What proves it is the golden fixture in `engine/crates/check/tests/fixtures.rs`, over the tree at `engine/crates/check/fixtures/check/`. `check/spec/08-contract-met.md` writes every heading its kind's contract requires, and `check/spec/09-contract-missing.md` omits one; both are read into the recorded report at `engine/crates/check/fixtures/check.report`, and the test compares that report byte for byte.
 
-    cargo test -p headwater-check --test fixtures --manifest-path engine/Cargo.toml --locked
+    cargo test -p headwater-check --test main fixtures:: --manifest-path engine/Cargo.toml --locked
 
 That command is what makes the method `test` rather than `inspection`: the two fixture documents decide the verdict, and a byte comparison against a recorded report is what would fail if the rule stopped telling them apart. `headwater check --root . --strict` runs the same rule over this corpus and reports what it finds there, which is the second half of [HW-AC-0002](../acceptance-criteria/0002-every-required-section-of-every-governed-document-has-a-heading.md)'s own Method section.
 

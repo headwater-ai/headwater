@@ -672,7 +672,14 @@ fn emitted(plan: &Plan) -> BTreeMap<String, String> {
     let written = plan
         .outputs
         .iter()
-        .map(|output| (output.path.clone(), output.bytes.clone()));
+        .map(|output| (output.path.clone(), output.bytes.clone()))
+        // A region of an authored file under its `path#name`, so two regions
+        // of one file are two readings (HW-DR-0181).
+        .chain(
+            plan.regions
+                .iter()
+                .map(|region| (region.at(), region.bytes.clone())),
+        );
     let unwritten = plan.unwritten.iter().map(|unwritten| {
         (
             unwritten.at.clone(),
@@ -1077,6 +1084,7 @@ impl Report {
             None => members.extend([
                 ("payloads", Json::Array(Vec::new())),
                 ("unread_ranges", Json::Array(Vec::new())),
+                ("passed_over_ranges", Json::Array(Vec::new())),
                 ("missing_payload", null()),
             ]),
         }
@@ -1095,7 +1103,7 @@ impl Report {
 /// The shape of the `taxonomy diff --json` document, which its `version`
 /// member names. An added member moves the minor, and a removed or renamed one
 /// moves the major, as for every other document shape this engine writes.
-pub const DOCUMENT: &str = "1.0";
+pub const DOCUMENT: &str = "1.1";
 
 impl Outcome {
     /// The word the JSON document writes for this arm.

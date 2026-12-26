@@ -42,8 +42,22 @@
 //! [`headwater_mark::carries_marker`] reads one on a `.md` path.
 //!
 //! The body is a pointer: the document's label, its summary and a link to it.
-//! Nothing of its body is copied, so the rule file never states a rule the
-//! governing document does not, and an edit of the rule moves nothing here.
+//! Nothing of its body is copied unless the declaration names one section in
+//! `copy_section`, so the rule file never states a rule the governing document
+//! does not.
+//!
+//! # A copied section
+//!
+//! [HW-DR-0174](../../../../docs/decisions/0174-an-agent-rules-projection-may-copy-one-named-section-of-its-source-into-the-rule-file.md)
+//! amends the pointer body. Where a declaration names a section, [`section`]
+//! finds the first heading of the source, outside a block quote, whose text is
+//! that name, and copies the source's own bytes from that heading to the next
+//! heading at its level or above, or to the end of the body. The copy stands
+//! between the pointer sentence and the last line. [`relinked`] rewrites each
+//! relative link of the copy so it resolves from the rule file. The bytes are
+//! the ones the census parsed, so the copy and the check of it read one file,
+//! and an edit inside the section makes the rule stale under `--check`. A
+//! source with no such section gets the pointer alone, and the plan names it.
 //!
 //! # The budget
 //!
@@ -58,11 +72,17 @@
 //! [`measure`], so the rule and the prune cannot disagree. A source document is
 //! never edited to fit: the projection writes rule files and nothing else.
 //!
-//! # Two sources with one stem
+//! # A source with no path of its own
 //!
-//! `{name}` is the file stem of the source, so two sources with one stem own
-//! one path. Neither is written, and the plan names both, because a file that
-//! one of them silently overwrote would load the wrong document's pointer.
+//! [HW-DR-0171](../../../../docs/decisions/0171-an-agent-rules-output-names-each-source-by-its-stem-folder-or-identifier-and-a-source-with-no-path-of-its-own-fails-generate.md)
+//! states the three placeholders and what fails. [`filled`] fills `{name}`,
+//! the file stem of the source, `{folder}`, the directory that holds it, and
+//! `{id}`, its identifier. Two sources whose output is one path own one path.
+//! Neither is written, and the plan names both, because a file that one of
+//! them silently overwrote would load the wrong document's pointer. A source
+//! that cannot fill a placeholder is not written either. Each such source
+//! joins [`Plan::unserved`], which fails `generate` and `generate --check`
+//! alike, so a gate never stays green while a source gets no file.
 //!
 //! # Two declarations on one path
 //!
@@ -92,9 +112,11 @@
 //! file's directory at the top level. [`measure`] renders these bytes, so the
 //! budget reads what `generate` writes. An empty prefix places every output
 //! where it was, byte for byte, and so does an output under no rule directory.
+use crate::copy::{self, section};
 use crate::{
     label, shelf_index, shelf_of, Budget, Declaration, Kind, Output, Plan, Projections, Unwritten,
 };
+use headwater_census::census::Census;
 use headwater_census::harness::{DIRECTORY_FILE, RULE_DIRECTORIES};
 use headwater_graph::declarations::Direction;
 use headwater_graph::Target;
@@ -103,6 +125,91 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// The placeholder for the source's file stem in `output`.
 pub(crate) const NAME: &str = "{name}";
+
+/// The placeholder for the source's identifier in `output` (HW-DR-0171).
+pub(crate) const ID: &str = "{id}";
+
+/// The placeholder for the name of the directory that holds the source in
+/// `output` (HW-DR-0171).
+pub(crate) const FOLDER: &str = "{folder}";
+
+/// Every placeholder that [`filled`] fills.
+pub(crate) const FILLED: [&str; 3] = [NAME, ID, FOLDER];
+
+/// Every placeholder in `output`, in order: a `{`, one or more ASCII letters,
+/// digits, `_` or `-`, and a `}`. Any other brace is text.
+pub(crate) fn placeholders(output: &str) -> Vec<&str> {
+    let mut found = Vec::new();
+    let mut rest = output;
+    let mut at = 0;
+    while let Some(open) = rest.find('{') {
+        let after = &rest[open + 1..];
+        let length = after
+            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-'))
+            .unwrap_or(after.len());
+        let start = at + open;
+        if length > 0 && after[length..].starts_with('}') {
+            found.push(&output[start..start + length + 2]);
+            at = start + length + 2;
+        } else {
+            at = start + 1;
+        }
+        rest = &output[at..];
+    }
+    found
+}
+
+/// `output` with each placeholder of [`FILLED`] filled for the source at
+/// `path` whose identifier is `id`, or why the source cannot fill one.
+///
+/// One pass, so a value that holds a placeholder is never filled again. Any
+/// other placeholder stays as it is: the reader refuses it before a plan is
+/// made, and `{dir}` is the per-directory form's (HW-DR-0140).
+pub(crate) fn filled(output: &str, path: &str, id: Option<&str>) -> Result<String, String> {
+    let mut expanded = String::new();
+    let mut from = 0;
+    for placeholder in placeholders(output) {
+        let start = from + output[from..].find(placeholder).unwrap_or(0);
+        expanded.push_str(&output[from..start]);
+        from = start + placeholder.len();
+        let value = match placeholder {
+            NAME => {
+                let name = shelf_index::file_name(path);
+                name.strip_suffix(".md").unwrap_or(&name).to_string()
+            }
+            FOLDER => match path.rsplit_once('/') {
+                Some((directory, _)) => directory
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or(directory)
+                    .to_string(),
+                None => {
+                    return Err(format!(
+                        "is at the root of the corpus, so it has no folder to fill `{FOLDER}`"
+                    ))
+                }
+            },
+            ID => match id {
+                None => {
+                    return Err(format!(
+                        "declares no identifier, so it has none to fill `{ID}`"
+                    ))
+                }
+                Some(id) if id.is_empty() || id.starts_with('.') || id.contains(['/', '\\']) => {
+                    return Err(format!(
+                        "has the identifier `{id}`, which is not one file name, so it cannot \
+                         fill `{ID}`"
+                    ))
+                }
+                Some(id) => id.to_string(),
+            },
+            other => other.to_string(),
+        };
+        expanded.push_str(&value);
+    }
+    expanded.push_str(&output[from..]);
+    Ok(expanded)
+}
 
 /// The placeholder for a governed directory in `output` (HW-DR-0140).
 pub(crate) const DIR: &str = "{dir}";
@@ -137,15 +244,15 @@ pub(crate) struct Placed {
     pub(crate) prefix: String,
 }
 
-/// The rule file `output` names for the file stem `stem`, under a root whose
-/// `git rev-parse --show-prefix` is `prefix`.
+/// Where the rule file at `expanded`, an output [`filled`] for one source,
+/// lands under a root whose `git rev-parse --show-prefix` is `prefix`.
 ///
 /// An output under a rule directory, under a root below the top level, moves
 /// to the top level with the prefix after that directory. Every other output
 /// stays where its declaration puts it, relative to the root, and so does
 /// every output of a root at the top level or outside a work tree.
-pub(crate) fn placed(output: &str, stem: &str, prefix: &str) -> Placed {
-    let expanded = output.replace(NAME, stem);
+pub(crate) fn placed(expanded: &str, prefix: &str) -> Placed {
+    let expanded = expanded.to_string();
     let under = RULE_DIRECTORIES.iter().find_map(|directory| {
         expanded
             .strip_prefix(directory)
@@ -221,6 +328,9 @@ pub struct Candidate {
     /// The rendered file, marker included.
     pub bytes: String,
     pub fate: Fate,
+    /// The name of the section copied into the file, which is a layer a
+    /// finding names to trim (HW-DR-0174). `None` where none was copied.
+    pub section: Option<String>,
 }
 
 impl Candidate {
@@ -243,6 +353,18 @@ pub struct Measured {
     /// The paths two sources share, which neither writes. Not measured,
     /// because neither is a rule.
     pub collisions: Vec<Unwritten>,
+    /// The sources that hold a placeholder of the output they cannot fill,
+    /// each at the source's own path, because the output names none for it
+    /// (HW-DR-0171). Not measured, because none is a rule.
+    pub unfilled: Vec<Unwritten>,
+    /// The sources that hold no section of the name the declaration copies,
+    /// each at the source's own path. Each one's rule is written with the
+    /// pointer alone and is measured, so the run passes (HW-DR-0174).
+    pub lacking: Vec<Unwritten>,
+    /// The path of every source of [`Measured::collisions`] and
+    /// [`Measured::unfilled`]: the sources the output gives no path of their
+    /// own, which [`Plan::unserved`] fails the run for (HW-DR-0171).
+    pub unserved: Vec<String>,
     /// The paths of the sources whose patterns the output's form cannot
     /// state, which are not written and are pruned: a Claude Code rule over a
     /// pattern that holds `{` or `\` (HW-DR-0124). Not measured, because
@@ -272,10 +394,12 @@ pub struct Measured {
 /// `prefix` is the root's path below the top level of its work tree, which
 /// [`Projections::prefix`] carries, and [`placed`] says what it moves.
 ///
-/// `Err` where the output names no `{name}` and is not `{dir}/AGENTS.md`, or
-/// holds `{dir}` in any other template, which is no measurement at all.
+/// `Err` where the output names neither `{name}` nor `{id}` and is not
+/// `{dir}/AGENTS.md`, or holds `{dir}` in any other template, which is no
+/// measurement at all.
 pub fn measure(
     surface: &Surface<'_>,
+    census: &Census,
     declaration: &Declaration,
     prefix: &str,
 ) -> Result<Measured, Unwritten> {
@@ -290,13 +414,17 @@ pub fn measure(
             ),
         });
     }
-    if !declaration.output.contains(NAME) && !per_directory(&declaration.output) {
+    if !declaration.output.contains(NAME)
+        && !declaration.output.contains(ID)
+        && !per_directory(&declaration.output)
+    {
         return Err(Unwritten {
             at: declaration.output.clone(),
             kind: Kind::AgentRules,
             reason: format!(
-                "the output names no `{NAME}`, so every source would own this one path. \
-                 HW-DR-0115 writes one file for each source, named by its file stem"
+                "the output names no `{NAME}` and no `{ID}`, so every source would own this \
+                 one path. HW-DR-0115 writes one file for each source, named by its file stem, \
+                 and HW-DR-0171 admits its identifier too"
             ),
         });
     }
@@ -320,10 +448,26 @@ pub fn measure(
     }
 
     let mut by_path: BTreeMap<String, Vec<_>> = BTreeMap::new();
+    let mut unfilled = Vec::new();
+    let mut unserved = Vec::new();
     for (document, patterns) in sources {
-        let name = shelf_index::file_name(document.path);
-        let stem = name.strip_suffix(".md").unwrap_or(&name);
-        let placed = placed(&declaration.output, stem, prefix);
+        let expanded = match filled(&declaration.output, document.path, document.id) {
+            Ok(expanded) => expanded,
+            Err(why) => {
+                unserved.push(document.path.to_string());
+                unfilled.push(Unwritten {
+                    at: document.path.to_string(),
+                    kind: Kind::AgentRules,
+                    reason: format!(
+                        "this source {why}, so `{}` names no rule path for it and no file is \
+                         written. HW-DR-0171 fails the run for it. Change the output template",
+                        declaration.output
+                    ),
+                });
+                continue;
+            }
+        };
+        let placed = placed(&expanded, prefix);
         let patterns: Vec<String> = patterns
             .into_iter()
             .map(|pattern| format!("{}{pattern}", placed.prefix))
@@ -334,7 +478,18 @@ pub fn measure(
             .push((document, patterns, placed));
     }
 
+    // The parsed source of each row, read only where a section is copied.
+    let parsed: BTreeMap<&str, &headwater_doc::Document> = match declaration.copy_section {
+        Some(_) => census
+            .rows
+            .iter()
+            .filter_map(|row| Some((row.path.as_str(), row.document.as_deref()?)))
+            .collect(),
+        None => BTreeMap::new(),
+    };
     let form = Form::of(&declaration.output);
+    let mut lacking = Vec::new();
+    let mut copied: BTreeMap<String, String> = BTreeMap::new();
     let mut collisions = Vec::new();
     let mut untranslatable = Vec::new();
     let mut pointers = Vec::new();
@@ -356,9 +511,54 @@ pub fn measure(
                 continue;
             }
             let pointer = surface.pointer(document);
+            let text = match declaration.copy_section.as_deref() {
+                None => None,
+                Some(name) => {
+                    let found = parsed
+                        .get(document.path)
+                        .and_then(|parsed| section(parsed, name))
+                        .map(|found| {
+                            let (text, left) = relinked(
+                                &found,
+                                &format!("{}{}", placed.prefix, document.path),
+                                placed,
+                            );
+                            for link in left {
+                                lacking.push(Unwritten {
+                                    at: document.path.to_string(),
+                                    kind: Kind::AgentRules,
+                                    reason: format!(
+                                        "the section `{name}` holds the link `{link}`, and its \
+                                         rule file leaves it as written, so it does not resolve \
+                                         from the rule file. HW-DR-0174 names it here. Write it \
+                                         as a Markdown link with a plain destination"
+                                    ),
+                                });
+                            }
+                            text
+                        });
+                    if found.is_none() {
+                        lacking.push(Unwritten {
+                            at: document.path.to_string(),
+                            kind: Kind::AgentRules,
+                            reason: format!(
+                                "this source has no section headed `{name}`, so its rule file \
+                                 holds the pointer alone. HW-DR-0174 writes it and names it \
+                                 here. Add the section, or leave the rule a pointer"
+                            ),
+                        });
+                    } else {
+                        copied.insert(pointer.path.clone(), name.to_string());
+                    }
+                    found
+                }
+            };
             rendered.insert(
                 pointer.path.clone(),
-                (path.clone(), render(form, placed, &pointer, patterns)),
+                (
+                    path.clone(),
+                    render(form, placed, &pointer, patterns, text.as_deref()),
+                ),
             );
             pointers.push(pointer);
             continue;
@@ -367,14 +567,33 @@ pub fn measure(
             .iter()
             .map(|(document, _, _)| format!("`{}`", document.path))
             .collect();
+        unserved.extend(
+            owners
+                .iter()
+                .map(|(document, _, _)| document.path.to_string()),
+        );
+        let reason = match declaration.output.contains(NAME)
+            && !declaration.output.contains(ID)
+            && !declaration.output.contains(FOLDER)
+        {
+            true => format!(
+                "{} share one file stem and so one rule path. HW-DR-0115 refuses, and does \
+                 not overwrite, so neither is written. Add `{FOLDER}` or `{ID}` to the output \
+                 template, or rename one of them",
+                named.join(" and ")
+            ),
+            false => format!(
+                "{} fill `{}` with one rule path. HW-DR-0115 refuses, and does not \
+                 overwrite, so neither is written. Change the output template, or rename one \
+                 of them",
+                named.join(" and "),
+                declaration.output
+            ),
+        };
         collisions.push(Unwritten {
             at: path,
             kind: Kind::AgentRules,
-            reason: format!(
-                "{} share one file stem and so one rule path. HW-DR-0115 refuses, and does \
-                 not overwrite, so neither is written. Rename one of them",
-                named.join(" and ")
-            ),
+            reason,
         });
     }
 
@@ -385,6 +604,7 @@ pub fn measure(
             let (path, bytes) = rendered.remove(&pointer.path)?;
             Some(Candidate {
                 path,
+                section: copied.remove(&pointer.path),
                 source: pointer.path,
                 bytes,
                 fate: Fate::Written,
@@ -420,6 +640,9 @@ pub fn measure(
     Ok(Measured {
         candidates,
         collisions,
+        unfilled,
+        lacking,
+        unserved,
         untranslatable,
         withheld: Vec::new(),
         per_directory: false,
@@ -472,7 +695,7 @@ fn directory_entry(
         .collect();
     let mut out = format!(
         "- [{}]({link}) (`{}`) governs {}.",
-        label(pointer),
+        shelf_index::link_text(&label(pointer)),
         pointer.path,
         named.join(", ")
     );
@@ -560,6 +783,7 @@ fn directories<'a>(
                 source: pointer.path.clone(),
                 bytes: directory_entry(&directory, pointer, &patterns),
                 fate: Fate::Written,
+                section: None,
             });
         }
     }
@@ -618,6 +842,9 @@ fn directories<'a>(
     Measured {
         candidates,
         collisions: Vec::new(),
+        unfilled: Vec::new(),
+        lacking: Vec::new(),
+        unserved: Vec::new(),
         untranslatable: Vec::new(),
         withheld,
         per_directory: true,
@@ -634,6 +861,7 @@ fn directories<'a>(
 /// plan already refuses it.
 pub fn readings(
     surface: &Surface<'_>,
+    census: &Census,
     projections: &Projections,
 ) -> Vec<headwater_check::agent_budget::Reading> {
     projections
@@ -643,7 +871,7 @@ pub fn readings(
         .filter(|(_, declaration)| declaration.kind == Kind::AgentRules)
         .filter_map(|(index, declaration)| {
             let budget = declaration.budget?;
-            let measured = measure(surface, declaration, &projections.prefix).ok()?;
+            let measured = measure(surface, census, declaration, &projections.prefix).ok()?;
             let mut over: Vec<headwater_check::agent_budget::Over> = match measured.per_directory {
                 true => over_directories(&measured),
                 false => measured
@@ -654,6 +882,7 @@ pub fn readings(
                         path: candidate.path.clone(),
                         source: candidate.source.clone(),
                         bytes: candidate.size(),
+                        section: candidate.section.clone(),
                     })
                     .collect(),
             };
@@ -697,6 +926,7 @@ fn over_directories(measured: &Measured) -> Vec<headwater_check::agent_budget::O
             path: candidate.path.clone(),
             source: candidate.source.clone(),
             bytes: *size + candidate.size(),
+            section: None,
         });
     }
     over
@@ -714,13 +944,18 @@ pub(crate) struct Measurements {
 }
 
 impl Measurements {
-    pub(crate) fn of(surface: &Surface<'_>, projections: &Projections) -> Self {
+    pub(crate) fn of(surface: &Surface<'_>, census: &Census, projections: &Projections) -> Self {
         let measured: BTreeMap<usize, Result<Measured, Unwritten>> = projections
             .declared
             .iter()
             .enumerate()
             .filter(|(_, declaration)| declaration.kind == Kind::AgentRules)
-            .map(|(index, declaration)| (index, measure(surface, declaration, &projections.prefix)))
+            .map(|(index, declaration)| {
+                (
+                    index,
+                    measure(surface, census, declaration, &projections.prefix),
+                )
+            })
             .collect();
         let mut by_path: BTreeMap<String, Vec<usize>> = BTreeMap::new();
         for (index, result) in &measured {
@@ -771,6 +1006,9 @@ pub(crate) fn emit(
     let mut reported: BTreeSet<&str> = BTreeSet::new();
     for candidate in &measured.candidates {
         if let Some(indices) = measurements.shared.get(&candidate.path) {
+            // Every declaration names its own source, so the run names each
+            // source the shared path leaves with no file (HW-DR-0171).
+            plan.unserved.push(candidate.source.clone());
             if indices.first() == Some(&index) && reported.insert(candidate.path.as_str()) {
                 plan.pruned.push(candidate.path.clone());
                 let named: Vec<String> = indices
@@ -819,14 +1057,26 @@ pub(crate) fn emit(
                  of `{}`, or raise `budget.per_file`",
                 candidate.source, budget.per_file, candidate.source
             ),
-            Fate::OverFile => format!(
-                "the rule for `{}` is {} bytes, and `budget.per_file` is {}, so it is not \
-                 written. Trim the `summary` of `{}`, or raise `budget.per_file`",
-                candidate.source,
-                candidate.size(),
-                budget.per_file,
-                candidate.source
-            ),
+            Fate::OverFile => match &candidate.section {
+                None => format!(
+                    "the rule for `{}` is {} bytes, and `budget.per_file` is {}, so it is not \
+                     written. Trim the `summary` of `{}`, or raise `budget.per_file`",
+                    candidate.source,
+                    candidate.size(),
+                    budget.per_file,
+                    candidate.source
+                ),
+                Some(section) => format!(
+                    "the rule for `{}` is {} bytes with its `{section}` section, and \
+                     `budget.per_file` is {}, so it is not written. Shorten the `{section}` \
+                     section or the `summary` of `{}`, drop `copy_section`, or raise \
+                     `budget.per_file`",
+                    candidate.source,
+                    candidate.size(),
+                    budget.per_file,
+                    candidate.source
+                ),
+            },
             Fate::Pruned => format!(
                 "the rules of `{}` total {} bytes, and `budget.aggregate` is {}, so the rule \
                  for `{}` is pruned. HW-DR-0115 prunes from the satellite end of the reading \
@@ -870,6 +1120,9 @@ pub(crate) fn emit(
     plan.outputs.extend(written);
     plan.unwritten.extend(withheld);
     plan.unwritten.extend(measured.collisions);
+    plan.unwritten.extend(measured.unfilled);
+    plan.unwritten.extend(measured.lacking);
+    plan.unserved.extend(measured.unserved);
     plan.unwritten.extend(measured.withheld);
     for refused in measured.untranslatable {
         plan.pruned.push(refused.at.clone());
@@ -959,11 +1212,15 @@ fn paths(patterns: &[String]) -> String {
 /// link is counted from the file's directory at the top level to the source
 /// under the same prefix, and the body names the source by that path, so both
 /// read from where the harness reads (HW-DR-0128).
+///
+/// A `section` stands between the pointer sentence and the last line, with one
+/// blank line on each side (HW-DR-0174). `None` writes the pointer alone.
 fn render(
     form: Form,
     placed: &Placed,
     pointer: &headwater_query::Pointer,
     patterns: &[String],
+    section: Option<&str>,
 ) -> String {
     let mut out = String::from("---\n");
     out.push_str(&match form {
@@ -976,7 +1233,7 @@ fn render(
     let link = shelf_index::relative(&shelf_index::parent_of(&placed.top), &source);
     out.push_str(&format!(
         "[{}]({link}) (`{source}`) governs these files.",
-        label(pointer),
+        shelf_index::link_text(&label(pointer)),
     ));
     if let Some(summary) = pointer.summary.as_deref() {
         out.push_str(&format!(" {summary}"));
@@ -984,17 +1241,329 @@ fn render(
     if pointer.unwarranted {
         out.push_str(" No person has accepted that document.");
     }
+    if let Some(section) = section {
+        out.push_str("\n\n");
+        out.push_str(section);
+    }
     out.push_str("\n\nRead that document before you edit these files.\n");
     out
 }
 
+/// [`copy::relinked`] for a rule file at `placed`: the copy lands in the
+/// directory of the file at the top level of the work tree (HW-DR-0128).
+fn relinked(found: &copy::Section, source: &str, placed: &Placed) -> (String, Vec<String>) {
+    copy::relinked(found, source, &shelf_index::parent_of(&placed.top))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{apply_to, directory_of, paths, per_directory, untranslated, Form};
+    use super::{
+        apply_to, directory_of, filled, paths, per_directory, placed, placeholders, relinked,
+        untranslated, Form,
+    };
+    use crate::copy::{resolved, section};
+
+    /// The section of `source` headed `name`, links rewritten for a rule file
+    /// at `.github/instructions/x.md` over a source at `docs/a/b.md`.
+    fn copied(source: &str, name: &str) -> Option<String> {
+        let document = headwater_doc::parse(source).expect("it parses");
+        let found = section(&document, name)?;
+        Some(
+            relinked(
+                &found,
+                "docs/a/b.md",
+                &placed(".github/instructions/x.md", ""),
+            )
+            .0,
+        )
+    }
+
+    /// A section ends at the next heading at its level or above, and runs
+    /// through every deeper heading under it. The last section runs to the end
+    /// of the body (HW-DR-0174).
+    #[test]
+    fn a_section_runs_to_the_next_heading_at_its_level_or_above() {
+        let source = "---\nid: X\n---\n\n# Title\n\n## One\n\nFirst.\n\n### Deeper\n\nStill one.\n\n## Two\n\nSecond.\n\n# Next\n\nAfter.\n";
+        assert_eq!(
+            copied(source, "One").as_deref(),
+            Some("## One\n\nFirst.\n\n### Deeper\n\nStill one.")
+        );
+        assert_eq!(copied(source, "Two").as_deref(), Some("## Two\n\nSecond."));
+        assert_eq!(
+            copied(source, "Deeper").as_deref(),
+            Some("### Deeper\n\nStill one.")
+        );
+        assert_eq!(copied(source, "Next").as_deref(), Some("# Next\n\nAfter."));
+        assert_eq!(copied(source, "Three"), None, "no heading has that text");
+        assert_eq!(copied(source, "one"), None, "the match is exact");
+    }
+
+    /// A `#` line inside a fence is code, not a heading, and a heading inside
+    /// a block quote belongs to another author. Neither opens a section, and
+    /// neither ends one.
+    #[test]
+    fn a_fenced_or_quoted_heading_neither_opens_nor_ends_a_section() {
+        let source = "---\nid: X\n---\n\n## Rules\n\n```sh\n## Other\n```\n\n> ## Other\n\nEnd.\n\n## Other\n\nReal.\n";
+        assert_eq!(
+            copied(source, "Rules").as_deref(),
+            Some("## Rules\n\n```sh\n## Other\n```\n\n> ## Other\n\nEnd.")
+        );
+        assert_eq!(
+            copied(source, "Other").as_deref(),
+            Some("## Other\n\nReal.")
+        );
+    }
+
+    /// A setext heading is a heading, and closing `#` marks are not part of
+    /// the text. A source with CRLF line ends is copied with LF, the line end
+    /// of the rest of the rule file (HW-DR-0174).
+    #[test]
+    fn a_setext_heading_and_closing_marks_are_read_and_crlf_is_written_as_lf() {
+        let source = "---\nid: X\n---\n\nRules\n-----\n\nDo this.\n\n## Next ##\n\nThen.\n";
+        assert_eq!(
+            copied(source, "Rules").as_deref(),
+            Some("Rules\n-----\n\nDo this.")
+        );
+        assert_eq!(
+            copied(source, "Next").as_deref(),
+            Some("## Next ##\n\nThen.")
+        );
+        let crlf = "---\r\nid: X\r\n---\r\n\r\n## Rules\r\n\r\nDo this.\r\n\r\n## Next\r\n";
+        assert_eq!(
+            copied(crlf, "Rules").as_deref(),
+            Some("## Rules\n\nDo this.")
+        );
+    }
+
+    /// The name is the text a reader sees: an explicit `{#id}` is not part
+    /// of it, and inline markup is not either.
+    #[test]
+    fn a_heading_matches_on_its_text_without_an_explicit_id_or_markup() {
+        let source = "---\nid: X\n---\n\n## Rules for *agents* {#agents}\n\nDo this.\n";
+        assert_eq!(
+            copied(source, "Rules for agents").as_deref(),
+            Some("## Rules for *agents* {#agents}\n\nDo this.")
+        );
+    }
+
+    /// A relative destination is counted from the source and written from the
+    /// rule file. A fragment alone names the source. An external one, an
+    /// absolute path, and a path above the top level are left as written.
+    #[test]
+    fn a_destination_is_rewritten_from_the_rule_file_or_left_as_written() {
+        let from = ".github/instructions";
+        for (written, expected) in [
+            ("c.md", Some("../../docs/a/c.md")),
+            ("./c.md#x", Some("../../docs/a/c.md#x")),
+            ("../d/e.md?q=1#y", Some("../../docs/d/e.md?q=1#y")),
+            ("#here", Some("../../docs/a/b.md#here")),
+            ("https://example.com/x.md", None),
+            ("mailto:a@example.com", None),
+            ("/docs/a/c.md", None),
+            ("../../../c.md", None),
+            ("", None),
+        ] {
+            assert_eq!(
+                resolved(written, "docs/a/b.md", from).as_deref(),
+                expected,
+                "{written}"
+            );
+        }
+    }
+
+    /// Each link form keeps what it held besides its destination: a title, an
+    /// angle-bracketed destination, an image inside a link. A reference link
+    /// becomes an inline one, because its definition may be outside the
+    /// section.
+    #[test]
+    fn each_link_form_is_rewritten_in_place() {
+        let source = "---\nid: X\n---\n\n## Rules\n\n[a](c.md \"Title\") [b](<c d.md>) [![i](p.png)](c.md) [r][ref] [ref][] [ref] <https://x.example> [e](https://x.example/c.md)\n\n## After\n\n[ref]: c.md\n";
+        assert_eq!(
+            copied(source, "Rules").as_deref(),
+            Some(
+                "## Rules\n\n[a](../../docs/a/c.md \"Title\") [b](<../../docs/a/c d.md>) [![i](../../docs/a/p.png)](../../docs/a/c.md) [r](../../docs/a/c.md) [ref](../../docs/a/c.md) [ref](../../docs/a/c.md) <https://x.example> [e](https://x.example/c.md)"
+            )
+        );
+        // A destination written with an escape or an entity is matched as
+        // written and rewritten from what the parse read. A character that a
+        // destination must escape is escaped again.
+        let escaped = "---\nid: X\n---\n\n## Rules\n\n[x](c\\_d.md) [y](c&amp;d.md \"T\") [z](<c\\>d.md>) [w](c\\\\d.md) [r][e]\n\n[e]: c\\_d.md\n";
+        assert_eq!(
+            copied(escaped, "Rules").as_deref(),
+            Some(
+                "## Rules\n\n[x](../../docs/a/c_d.md) [y](../../docs/a/c&d.md \"T\") [z](<../../docs/a/c\\>d.md>) [w](../../docs/a/c\\\\d.md) [r](../../docs/a/c_d.md)\n\n[e]: c\\_d.md"
+            )
+        );
+        // An `href` in an `<a>` tag is rewritten the way a destination is,
+        // inline in a paragraph and in an HTML block, in each quote style. An
+        // external `href`, one in a code span, one in a fence and one in a
+        // comment are left as written.
+        let html = "---\nid: X\n---\n\n## Rules\n\nSee <a href=\"c.md\">h</a> and <A class=x HREF=#s>s</A>, not `<a href=\"c.md\">`.\n\n<p><a title=\"t\" href='c.md'>b</a>\n<a\n  href=\"../d/e.md#f\">e</a></p>\n\n<a href=\"https://x.example/c.md\">x</a> <!-- <a href=\"c.md\"> -->\n\n```html\n<a href=\"c.md\">f</a>\n```\n";
+        assert_eq!(
+            copied(html, "Rules").as_deref(),
+            Some(
+                "## Rules\n\nSee <a href=\"../../docs/a/c.md\">h</a> and <A class=x HREF=../../docs/a/b.md#s>s</A>, not `<a href=\"c.md\">`.\n\n<p><a title=\"t\" href='../../docs/a/c.md'>b</a>\n<a\n  href=\"../../docs/d/e.md#f\">e</a></p>\n\n<a href=\"https://x.example/c.md\">x</a> <!-- <a href=\"c.md\"> -->\n\n```html\n<a href=\"c.md\">f</a>\n```"
+            )
+        );
+    }
+
+    /// A relative link the copy cannot rewrite is returned as the source
+    /// writes it, for the run to name: an `href` that holds a character
+    /// reference, a tag whose quote never closes, an inline destination with a
+    /// reference this does not decode, and an image inside a reference link,
+    /// which is written whole. An external one is left and not named.
+    #[test]
+    fn a_relative_link_the_copy_cannot_rewrite_is_returned_to_be_named() {
+        let source = "---\nid: X\n---\n\n## Rules\n\n<a href=\"c.md?a&amp;b\">a</a> <a href=\"https://x.example/?a&amp;b\">x</a> [n](c&nbsp;d.md) [![i](p.png)][ref] [ok](c.md)\n\n<p><a href=\"c.md>b</p>\n\n## After\n\n[ref]: c.md\n";
+        let document = headwater_doc::parse(source).expect("it parses");
+        let found = section(&document, "Rules").expect("the section is found");
+        let (text, left) = relinked(
+            &found,
+            "docs/a/b.md",
+            &placed(".github/instructions/x.md", ""),
+        );
+        assert_eq!(
+            left,
+            [
+                "href=\"c.md?a&amp;b\"",
+                "<a href=\"c.md>b</p>",
+                "[n](c&nbsp;d.md)",
+                "![i](p.png)",
+            ],
+            "{text}"
+        );
+        assert!(text.contains("[ok](../../docs/a/c.md)"), "{text}");
+
+        // A fragment alone becomes the source's path, and a space in that
+        // path would end an `href` with no quotes, or a quote in it a quoted
+        // one.
+        let source = "---\nid: X\n---\n\n## Rules\n\n<a href=#s>s</a> <a href=\"#t\">t</a> <a href='#u'>u</a>\n";
+        let document = headwater_doc::parse(source).expect("it parses");
+        let found = section(&document, "Rules").expect("the section is found");
+        let (text, left) = relinked(
+            &found,
+            "docs/a/b c'.md",
+            &placed(".github/instructions/x.md", ""),
+        );
+        assert_eq!(left, ["href=#s", "href='#u'"], "{text}");
+        assert!(
+            text.contains("<a href=\"../../docs/a/b c'.md#t\">t</a>"),
+            "{text}"
+        );
+    }
+
+    /// A placeholder is a brace around one or more name characters, and any
+    /// other brace is text: a glob's `{a,b}` and a lone `{` are not one.
+    #[test]
+    fn a_placeholder_is_a_name_in_braces_and_every_other_brace_is_text() {
+        for (output, found) in [
+            (
+                ".github/instructions/{name}.instructions.md",
+                vec!["{name}"],
+            ),
+            (
+                "hw-{folder}-{name}-{id}.md",
+                vec!["{folder}", "{name}", "{id}"],
+            ),
+            (
+                "{component}/{Name}/{a_b-1}",
+                vec!["{component}", "{Name}", "{a_b-1}"],
+            ),
+            ("{}{a,b}{ x}{{name}}", vec!["{name}"]),
+            ("{name", vec![]),
+            ("no braces", vec![]),
+        ] {
+            assert_eq!(placeholders(output), found, "{output}");
+        }
+    }
+
+    /// Each of the three placeholders fills from the source, in one pass, and
+    /// a source that cannot fill one says why (HW-DR-0171).
+    #[test]
+    fn an_output_fills_name_folder_and_id_and_a_source_that_cannot_says_why() {
+        let output = "hw-{folder}-{name}-{id}.md";
+        assert_eq!(
+            filled(output, "docs/specs/a/technical.md", Some("SCR-TS-a")),
+            Ok("hw-a-technical-SCR-TS-a.md".to_string())
+        );
+        // One pass: an identifier that holds a placeholder is not filled again.
+        assert_eq!(
+            filled("{id}-{name}.md", "docs/x.md", Some("{name}")),
+            Ok("{name}-x.md".to_string())
+        );
+        assert_eq!(
+            filled("{name}.md", "top.md", None),
+            Ok("top.md".to_string()),
+            "a source needs no identifier and no folder to fill `{{name}}` alone"
+        );
+        for (output, path, id, says) in [
+            (
+                "{folder}-{name}.md",
+                "top.md",
+                Some("X-1"),
+                "root of the corpus",
+            ),
+            ("{id}.md", "docs/x.md", None, "declares no identifier"),
+            (
+                "{id}.md",
+                "docs/x.md",
+                Some("a/b"),
+                "`a/b`, which is not one file name",
+            ),
+            (
+                "{id}.md",
+                "docs/x.md",
+                Some("a\\b"),
+                "which is not one file name",
+            ),
+            (
+                "{id}.md",
+                "docs/x.md",
+                Some(".hidden"),
+                "which is not one file name",
+            ),
+            (
+                "{id}.md",
+                "docs/x.md",
+                Some(""),
+                "which is not one file name",
+            ),
+        ] {
+            let why = filled(output, path, id).expect_err(output);
+            assert!(why.contains(says), "{output} {path} {id:?}: {why}");
+        }
+    }
 
     /// A pattern maps to its segments before the first wildcard, and a
     /// literal path to its parent. `[` and `{` are literal in the pattern
     /// language, so they do not end the directory (HW-DR-0140).
+    /// The row of a per-directory file: the label escaped as link text, the
+    /// link counted from the directory, the source path, the patterns, the
+    /// summary and the clause for a source that nobody accepted (#2551).
+    #[test]
+    fn a_directory_entry_escapes_its_label_and_names_the_source_and_its_patterns() {
+        let pointer = headwater_query::Pointer {
+            path: "docs/standards/api-design.md".to_string(),
+            id: Some("SCR-STD-api-design".to_string()),
+            kind: "standard".to_string(),
+            name: Some("Retries ] and [ backoff".to_string()),
+            purpose: None,
+            summary: Some("One standard.".to_string()),
+            unwarranted: true,
+            outside: None,
+        };
+        assert_eq!(
+            super::directory_entry(
+                "src/api",
+                &pointer,
+                &["src/api/**".to_string(), "src/api/*.rs".to_string()]
+            ),
+            "- [Retries \\] and \\[ backoff](../../docs/standards/api-design.md) \
+             (`docs/standards/api-design.md`) governs `src/api/**`, `src/api/*.rs`. One standard. \
+             No person has accepted that document.\n"
+        );
+    }
+
     #[test]
     fn a_pattern_maps_to_the_directory_before_its_first_wildcard() {
         for (pattern, directory) in [

@@ -144,12 +144,64 @@ meta_schema: headwater/taxonomy
 # and every scheme then needs its own namespace as it did before. HW-DR-0025
 # still rules who may write it: the adopter's overlay alone.
 #
+# 0.19.0 adds `shelf.comment`, the comment form in which a file on the
+# shelf that is not Markdown carries its front matter (#2106). It is a
+# minor, because a source that wrote none declares none, and a file that
+# is not Markdown is still not a document on each of its shelves.
+# HW-DR-0149 records why.
+#
+# 0.20.0 adds `carried` to the values of `facet.role`, the role of a facet
+# that only a person reads (#2108). It is a minor, because a source that
+# wrote none declares none. The registry of engine roles stays at seven:
+# `carried` claims nothing. HW-DR-0158 records why.
+#
+# 0.21.0 lets an item of `anchor.scope` be a mapping, `{pattern,
+# reached_by}`, beside the pattern string (#2459). `reached_by` names the
+# kinds whose `governance` edges satisfy the entry. It is a minor, because a
+# source that wrote no mapping declares none, and a pattern string reads as
+# it did.
+#
+# 0.22.0 adds `marker` to `scope_entry` (#2460). It names one file, such as
+# `pom.xml`, that marks a folder of the entry as one unit, so a rule that
+# reads the governed scope can report a folder that nothing reaches once and
+# not once per file. It is a minor, because a source that wrote no marker
+# declares none, and an entry with no marker reads per file as it did.
+#
+# 0.23.0 adds `copy_section` to a projection, the heading text of the one
+# section of each source an `agent_rules` copies into its rule file (#2465).
+# It is a minor, because a source that wrote none declares none, and its rule
+# files are the pointer they were. HW-DR-0174 records why.
+#
+# 0.24.0 adds `kind.provenance`, a block whose one member `require` names
+# the members of the provenance block a document of the kind owes (#2376).
+# The set it may name is closed at `evidence_basis`. It is a minor, because a
+# source that wrote no block declares none, and a kind that requires nothing
+# owes what it owed before.
+#
+# 0.25.0 adds `show` to a projection, the list of what each row of a
+# `shelf_index` shows beyond its name: a heading for each folder value the
+# shelf path binds, the identifier beside the name, and the state of a
+# document that is not live (#2378). It is a minor, because a source that
+# wrote none declares none, and its index is the bytes it was. HW-DR-0180
+# records why.
+#
+# 0.26.0 adds `region` to a projection, the name of the one marked region
+# of an authored file that a `shelf_sections` fills with the whole body of
+# each document on its shelf (#2370). It is a minor, because a source that
+# wrote none declares none, and its file is the bytes it was. HW-DR-0181
+# records why.
+#
+# 0.27.0 adds `section_contract.require_when`, the sections a kind owes only
+# while a facet holds a named value (#2374). It is a minor, because a source
+# that wrote none declares none, and every section it requires stays
+# unconditional. HW-DR-0182 records why.
+#
 # No consumer compares this value against anything. `fixtures/schema.record`
 # carries it, so a bump shows up in a diff, and nothing refuses a source for
 # the version it was written against. So the position of a digit here is a
 # statement to a reader and never a gate: the removal above is refused at the
 # member and never at the version.
-version: 0.18.0
+version: 0.27.0
 
 # --- the root of a taxonomy source ------------------------------------------
 #
@@ -291,7 +343,15 @@ definitions:
       # changed lists the old values in the facet in this role, and the
       # identifier index resolves each one to that document. The index finds the
       # facet by this role and never by its name, for the reason `name` gives.
-      role: {enum: [state, state_entered, created, freshness, scent, name, former_identifier]}
+      #
+      # `carried` is the one value here that is outside the registry (#2108).
+      # It says that only a person reads the facet: the engine types it and
+      # exports it, and no rule reads it. It claims nothing, so any number of
+      # facets may hold it, no lookup resolves it, and a core may not require
+      # it, which is why `core_requirement.facet_role` below does not list it.
+      # A carried facet that a declaration reads is refused under the facet
+      # canons, because the role would then be false. HW-DR-0158 records why.
+      role: {enum: [state, state_entered, created, freshness, scent, name, former_identifier, carried]}
       # The one position in a taxonomy source where a reference is written.
       values: {seq: {one_of: [{scalar: string}, {block: vocabulary_value}]}, reference: allowed}
       # guess: the types the base package and the first bundle write.
@@ -461,7 +521,32 @@ definitions:
       # refuses a pattern that matches no entry, and `taxonomy audit` reports
       # the share of in-scope entries that an edge reaches. A kind that
       # declares no scope reads as a corpus that expects nothing (#951).
-      scope: {seq: {scalar: string}}
+      #
+      # An item is a pattern, or a `scope_entry` that names the pattern and
+      # the kinds whose edges satisfy it (#2459). A pattern string is the
+      # entry with no list, which an edge from a document of any kind
+      # satisfies.
+      scope: {seq: {one_of: [{scalar: string}, {block: scope_entry}]}}
+
+  scope_entry:
+    members:
+      pattern: {scalar: string, required: true}
+      # The kinds whose `governance` edges onto this anchor kind satisfy the
+      # entry. A listed kind admits every kind that descends from it, as a
+      # relation endpoint does, so an abstract kind is a legal name. Every
+      # name is a declared kind, or the taxonomy fails referential integrity.
+      # Where two entries admit one file, the file is governed when any of
+      # them is satisfied, so an entry with no list over the same files still
+      # governs them.
+      reached_by: {seq: {scalar: string}}
+      # One file name, such as `pom.xml`, that marks a folder of the entry as
+      # one unit (#2460). The unit of a file is the deepest folder above it
+      # that holds a file of that name which the entry admits, so a nested
+      # module is its own unit. A file with no such folder above it reads per
+      # file. The value is a file name and not a path or a pattern: no `/`,
+      # no `*`, `?`, `[` or `{`, and not empty, or the taxonomy fails anchor
+      # integrity.
+      marker: {scalar: string}
 
   # --- shelves --------------------------------------------------------------
 
@@ -486,6 +571,12 @@ definitions:
       # value, and a stated value that differs is an error. Each name must be
       # a `{name}` segment of `path`. HW-DR-0139 records why.
       overridable: {seq: {scalar: string}}
+      # The comment form in which a file on this shelf that is not Markdown
+      # carries its front matter, as a header at the top of the file (#2106).
+      # The values are named because a literal `#` starts a YAML comment, so
+      # `comment: #` would load as no value. A shelf that declares none reads
+      # no such file as a document. HW-DR-0149 records why.
+      comment: {enum: [hash, double_dash]}
       layout: {scalar: string}
       # The name a reader sees where an emitter prints this shelf. Optional,
       # and a shelf that declares none is printed under its key, which is the
@@ -519,6 +610,11 @@ definitions:
       lifecycle: {scalar: string}
       language: {scalar: string}
       facets: {block: facet_contract}
+      # Optional. The members of the provenance block a document of this kind
+      # owes, through the `is_a` chain as `facets.require` is read. It is not
+      # under `facets`, because the provenance block is the engine's and a
+      # member of it is not a declared facet (#2376).
+      provenance: {block: provenance_contract}
       sections: {block: section_contract}
       relations: {block: kind_relations}
 
@@ -544,10 +640,24 @@ definitions:
       # chain, and only one kind in a chain may name it.
       require_when: {map: {map: {scalar: string}}}
 
+  provenance_contract:
+    members:
+      # Closed at the one member a kind may require. The others are owed by
+      # the value beside them, which the engine reads: `reconstructed` owes
+      # `reconstructed_from`, and `accepted` owes `accepted_by`.
+      require: {seq: {enum: [evidence_basis]}}
+
   section_contract:
     members:
       require: {seq: {scalar: string}}
       optional: {seq: {scalar: string}}
+      # Optional. One key per section this kind owes only while a condition
+      # holds, and the condition: a map from a facet to the one value it must
+      # carry, read as `facet_contract.require_when` is read (HW-DR-0182). The
+      # key is a heading, and a heading can hold a space (`Release criteria`),
+      # which no address can name, so an overlay changes the clause by
+      # `override` of the whole map, as with `facet_values`.
+      require_when: {map: {map: {scalar: string}}, addressable: false}
 
   kind_relations:
     members:
@@ -690,8 +800,10 @@ definitions:
       # builds the file at publish time, so `generate` does not write it and
       # `--check` does not compare it (#1261). Distribution and federation (docs/spec/distribution-and-federation.md) makes whether an export
       # is committed a schema decision, and this is where a schema states it.
-      # The engine takes `false` on a `graph_export` alone, because every other
-      # kind is read in the tree.
+      # The engine takes `false` on a `graph_export`, a `shelf_index` and a
+      # `site_nav` (HW-DR-0154), because every other kind is read in the tree.
+      # A `shelf_index` keeps a pointer page at its path, and `headwater export
+      # --into` writes its full list.
       committed: {scalar: boolean}
       # The labeled top-level sections of a `site_nav` (#1681). A section holds
       # shelves, or labeled groups of shelves, and the navigation nests them
@@ -714,6 +826,29 @@ definitions:
       # the meta-schema cannot say "on one kind". Reading the budget is this
       # member; enforcing it is #2088 and #2090.
       budget: {block: projection_budget}
+      # The heading text of the one section of each source that an
+      # `agent_rules` copies into its rule file, between the pointer and its
+      # last line (HW-DR-0174). The copied bytes count against `budget`. The
+      # engine takes it on an `agent_rules` alone, and refuses it on the
+      # per-directory output `{dir}/AGENTS.md`.
+      copy_section: {scalar: string}
+      # What each row of a `shelf_index` shows beyond its name (HW-DR-0180).
+      # `bound_facets` heads each value of a facet that the shelf path binds,
+      # nested in pattern order. `identifier` labels a row `ID — name`.
+      # `state` marks every state that is not live. The engine takes `show` on
+      # a `shelf_index` alone, and refuses an empty list and a value named
+      # twice. It takes no facet name: the folder binding (HW-DR-0139) is the
+      # one way to partition a shelf, and #2263 removed `group_by`. A shelf
+      # index that states no `show` writes the bytes it wrote before.
+      show: {seq: {enum: [bound_facets, identifier, state]}}
+      # The name of the one region of an authored file that a
+      # `shelf_sections` fills, between the lines `headwater:region <name>`
+      # and `headwater:endregion <name>` (HW-DR-0126, HW-DR-0181). The output
+      # names the authored file, and the engine writes between the markers
+      # and never the whole file. The engine takes `region` on a
+      # `shelf_sections` over one shelf alone, and refuses it with `{shelf}`
+      # in the output, with `identity`, and with `committed: false`.
+      region: {scalar: string}
 
   # The two figures of a `budget`, both in bytes and both required. A budget
   # that stated one figure would leave the other to an engine default, and the

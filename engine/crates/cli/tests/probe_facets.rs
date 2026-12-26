@@ -9,7 +9,7 @@
 //! `.headwater/overlay.yml` as it is, so an edit that drops `action` from the
 //! kind's `require` or from the overlay turns these cases red.
 
-mod common;
+use crate::common;
 
 use common::Root;
 

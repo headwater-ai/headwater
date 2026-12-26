@@ -21,7 +21,7 @@
 //!   `opened-transcribed.md` and `opened-regenerated.md`.
 //! - **A rule that took an absent or misspelled warrant as accepted** reports
 //!   `opened-quiet.md` or `opened-misspelled.md`, which belong to
-//!   `warrant.value.not_permitted` and HW-OBL-0125.
+//!   `warrant.value.not_permitted` and HW-OBL-0288.
 
 use headwater_census::census;
 use headwater_census::shelves::Taxonomy;

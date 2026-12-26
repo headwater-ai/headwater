@@ -11,7 +11,7 @@
 //! It costs four runs of `check` and two of `taxonomy resolve` over the small
 //! fixture root.
 
-mod common;
+use crate::common;
 use common::Root;
 
 /// The fixture decision, which a kind that binds `ste_house` governs.

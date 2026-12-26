@@ -30,6 +30,9 @@ trap 'rm -rf "$scratch"' EXIT HUP INT TERM
 export HEADWATER_RUN_ROOT="$scratch/runs"
 # No host usage snapshot reaches a fixture unless a case plants one.
 export HEADWATER_USAGE_DIR="$scratch/no-usage"
+# Nor does the session that runs this suite: each case names the job directory
+# and the session id it reads.
+unset CLAUDE_JOB_DIR CLAUDE_CODE_SESSION_ID
 
 # The main checkout the stale check judges (#1811). The tool judges its own
 # repository by default, and the host's checkout can be any number of commits
@@ -135,8 +138,8 @@ same() {
 }
 
 printf '# start\n'
-dir=$(sh "$tool" start first 2>"$scratch/err"); status=$?
-same 'start exits 0 and prints the directory' "0 $scratch/runs/first" "$status $dir"
+dir=$(sh "$tool" start 20261001-1 2>"$scratch/err"); status=$?
+same 'start exits 0 and prints the directory' "0 $scratch/runs/20261001-1" "$status $dir"
 for file in doctrine.md log.jsonl findings.jsonl lessons.md decisions.md; do
     if [ -f "$dir/$file" ]; then
         pass "  and $file is there"
@@ -151,7 +154,7 @@ else
 fi
 same '  and the log starts empty' 0 "$(wc -c < "$dir/log.jsonl" | tr -d ' ')"
 
-sh "$tool" start first >/dev/null 2>"$scratch/err"; status=$?
+sh "$tool" start 20261001-1 >/dev/null 2>"$scratch/err"; status=$?
 same 'a second start under the same id is refused' 1 "$status"
 case $(cat "$scratch/err") in
     *'never reused'*) pass '  and the refusal says a run directory is never reused' ;;
@@ -271,7 +274,7 @@ printf 'A lesson the first run learned.\n' > "$dir/lessons.md"
 {
     printf '## A heading of narrative\n\n'
     printf -- '- 2026-10-01 — OWNER (2026-10-01) #7: "Build it"\n'
-    printf -- '- 2026-10-01 — RULED #8 deferred (run first): not this run\n'
+    printf -- '- 2026-10-01 — RULED #8 deferred (run 20261001-1): not this run\n'
     printf -- '- 2026-10-01 — SCOPE: #7 #8 and nothing else\n'
     printf -- '- 2026-10-01 — OWNER (2026-10-01) run: drain the queue, and leave #9 alone.\n'
     printf -- '- 2026-10-02 — OWNER (2026-10-02) #9 #10: "Build both"\n'
@@ -281,13 +284,13 @@ printf 'A lesson the first run learned.\n' > "$dir/lessons.md"
         i=$((i + 1))
     done
 } > "$dir/decisions.md"
-second=$(sh "$tool" start second 2>/dev/null)
+second=$(sh "$tool" start 20261002-1 2>/dev/null)
 same 'no lesson is carried into the next run, and the one line names the file that holds them' \
-    "Lessons of run second alone. No lesson of an earlier run is carried here, and run first kept its own in $scratch/runs/first/lessons.md." \
+    "Lessons of run 20261002-1 alone. No lesson of an earlier run is carried here, and run 20261001-1 kept its own in $scratch/runs/20261001-1/lessons.md." \
     "$(cat "$second/lessons.md")"
-same '  and the file it names still holds the lesson' 'A lesson the first run learned.' "$(cat "$scratch/runs/first/lessons.md")"
+same '  and the file it names still holds the lesson' 'A lesson the first run learned.' "$(cat "$scratch/runs/20261001-1/lessons.md")"
 same '  and decisions.md opens with one line that names the previous file' \
-    "Decisions of run second. The OWNER lines that follow this one are carried from run first, because the answer of the owner binds every run. Nothing else that run decided binds this one, and all of it stays in $scratch/runs/first/decisions.md." \
+    "Decisions of run 20261002-1. The OWNER lines that follow this one are carried from run 20261001-1, because the answer of the owner binds every run. Nothing else that run decided binds this one, and all of it stays in $scratch/runs/20261001-1/decisions.md." \
     "$(sed -n 1p "$second/decisions.md")"
 same '  and every OWNER line that answers an issue follows it, verbatim and in order' \
     '- 2026-10-01 — OWNER (2026-10-01) #7: "Build it"
@@ -296,21 +299,32 @@ same '  and every OWNER line that answers an issue follows it, verbatim and in o
 same '  and no RULED line, no SCOPE line, no heading and no OWNER line that answers no issue is carried' 0 \
     "$(grep -c -e RULED -e SCOPE -e '^## ' -e 'drain the queue' "$second/decisions.md")"
 same '  and four hundred and seven lines of history seed three lines' 3 "$(wc -l < "$second/decisions.md" | tr -d ' ')"
-same '  and the previous file is left whole' 407 "$(wc -l < "$scratch/runs/first/decisions.md" | tr -d ' ')"
+same '  and the previous file is left whole' 407 "$(wc -l < "$scratch/runs/20261001-1/decisions.md" | tr -d ' ')"
 q "$second" 7 mark=ruling; q "$second" 9 mark=ruling; q "$second" 10 mark=ruling
 same '  and next reads each carried answer' '7 9 10' "$(echo $(
     sh "$tool" next "$second" 2>&1; sh "$tool" claim "$second" 7 issue-7 f7 >/dev/null 2>&1
     sh "$tool" next "$second" 2>&1; sh "$tool" claim "$second" 9 issue-9 f9 >/dev/null 2>&1
     sh "$tool" next "$second" 2>&1))"
-third_seed=$(sh "$tool" start second-b 2>/dev/null)
+third_seed=$(sh "$tool" start 20261002-2 2>/dev/null)
 same '  and a third run carries the same answers on, so the chain does not drop one' \
     "$(sed 1d "$second/decisions.md")" "$(sed 1d "$third_seed/decisions.md")"
 same '  and its log starts empty' 0 "$(wc -c < "$second/log.jsonl" | tr -d ' ')"
 rm -rf "$third_seed"
+# The root holds more than runs. On 2026-12-23 `session-821`, which sorts
+# after every dated id, was read as the run before, and the new run began with
+# no OWNER line at all. Only an id that opens with a date is a run.
+mkdir -p "$scratch/runs/session-821" "$scratch/runs/next-1958"
+: > "$scratch/runs/session-821/decisions.md"
+printf 'not a lesson of a run\n' > "$scratch/runs/next-1958/lessons.md"
+beside=$(sh "$tool" start 20261002-3 2>/dev/null)
+same '  and a directory whose name opens with no date is not the run before' \
+    "$(sed 1d "$second/decisions.md")" "$(sed 1d "$beside/decisions.md")"
+same '  and neither file names it' 0 "$(cat "$beside/decisions.md" "$beside/lessons.md" | grep -c -e session-821 -e next-1958)"
+rm -rf "$beside" "$scratch/runs/session-821" "$scratch/runs/next-1958"
 bare_root="$scratch/bare-runs"
-mkdir -p "$bare_root/older"
-: > "$bare_root/older/decisions.md"
-lone=$(HEADWATER_RUN_ROOT="$bare_root" sh "$tool" start lone 2>/dev/null)
+mkdir -p "$bare_root/20261001-1"
+: > "$bare_root/20261001-1/decisions.md"
+lone=$(HEADWATER_RUN_ROOT="$bare_root" sh "$tool" start 20261002-1 2>/dev/null)
 same 'a run after one with no prose starts with both files empty' '0 0' \
     "$(wc -c < "$lone/lessons.md" | tr -d ' ') $(wc -c < "$lone/decisions.md" | tr -d ' ')"
 
@@ -399,7 +413,7 @@ sh "$tool" claim "$ended" 41 issue-41 shared-artifact >/dev/null 2>&1
 still_waits=$(sh "$tool" claim "$ended" 42 issue-42 shared-artifact 2>&1)
 same 'before end, a fresh claimant on the abandoned artifact is made to wait' 'WAITS-ON: 41' "$(printf '%s\n' "$still_waits" | grep '^WAITS-ON:')"
 
-same 'end exits 0 and reports how many claims it dropped' 'ENDED: '"$ended"', 1 claims dropped' "$(sh "$tool" end "$ended" 2>&1)"
+same 'end exits 0 and reports how many claims it dropped' 'ENDED: '"$ended"', 1 claims dropped|VETOES: 0 of 0 rulings on a PASS' "$(sh "$tool" end "$ended" 2>&1 | paste -sd'|')"
 same '  and the claim file is gone' 0 "$(find "$ended/claims" -type f 2>/dev/null | wc -l | tr -d ' ')"
 after=$(sh "$tool" claim "$ended" 42 issue-42 shared-artifact 2>&1)
 same '  and a fresh claimant on the same artifact is no longer made to wait' 0 "$(printf '%s\n' "$after" | grep -c '^WAITS-ON:')"
@@ -407,7 +421,7 @@ same '  and takes the artifact outright' 'CLAIMED: shared-artifact' "$(printf '%
 same '  and lessons.md and decisions.md survive end, unlike claims' 0 "$([ -e "$ended/lessons.md" ] && [ -e "$ended/decisions.md" ]; echo $?)"
 
 bare=$(sh "$tool" start ended-bare 2>/dev/null)
-same 'end on a directory with no claims subtree at all reports zero and does not fail' 'ENDED: '"$bare"', 0 claims dropped' "$(sh "$tool" end "$bare" 2>&1)"
+same 'end on a directory with no claims subtree at all reports zero and does not fail' 'ENDED: '"$bare"', 0 claims dropped|VETOES: 0 of 0 rulings on a PASS' "$(sh "$tool" end "$bare" 2>&1 | paste -sd'|')"
 
 # This case is the reason the claim is a file and not a directory. On a host
 # whose `mkdir` is uutils coreutils, two racing `mkdir` calls on one path both
@@ -452,7 +466,8 @@ plant aaaa1111-parent 400 8 R2 52
 sh "$tool" log "$run" "$merged" >/dev/null
 sh "$tool" end "$run" > "$scratch/ended"
 same 'start, two logs and end leave four samples' 4 "$(wc -l < "$run/usage.jsonl" | tr -d ' ')"
-same '  and end prints the usage after its own line' 4 "$(wc -l < "$scratch/ended" | tr -d ' ')"
+same '  and end prints the veto count and then the usage after its own line' 5 "$(wc -l < "$scratch/ended" | tr -d ' ')"
+same '  and the veto count is the second line' 'VETOES: 0 of 0 rulings on a PASS' "$(sed -n 2p "$scratch/ended")"
 sh "$tool" usage "$run" > "$scratch/out"
 same '  the 5-hour rise counts across a reset as a floor' \
     '5-hour  spent 28+ (1 reset) points, now at 8%, 14 per closed issue, room for 6 more' \
@@ -490,6 +505,16 @@ plant bbbb2222-other 500 20 R2 60
 sh "$tool" log "$multi" "$merged" >/dev/null
 same '  and a sample under two sessions takes the last line, the live session, over a fresher first' 'parent bbbb2222' \
     "$(jq -r '"\(.from) \(.session)"' "$multi/usage.jsonl")"
+# A session that `tools/run/supervise.sh` starts has no CLAUDE_JOB_DIR, and
+# `session` then recorded nothing, so the review hook did not know the parent.
+sid=cccc3333-0000-4000-8000-000000000000
+out=$(CLAUDE_CODE_SESSION_ID=$sid sh "$tool" session "$multi" 2>&1); status=$?
+same '  and a session with no job directory is named by the first segment of its session id' '0|SESSION: cccc3333|cccc3333' \
+    "$status|$out|$(tail -n 1 "$multi/parent.session")"
+out=$(CLAUDE_JOB_DIR=/jobs/bbbb2222 CLAUDE_CODE_SESSION_ID=$sid sh "$tool" session "$multi" 2>&1)
+same '  and the session id names it where both are set, because a loop hands its own job directory on' 'SESSION: cccc3333' "$out"
+byid=$(CLAUDE_CODE_SESSION_ID=$sid sh "$tool" start usage-byid 2>/dev/null)
+same '  and start records the same id' cccc3333 "$(cat "$byid/parent.session" 2>/dev/null)"
 
 printf '\n# resume: next skips what is held, and drain reaches every verb a parent already calls\n'
 # The decisive case for #1275. A resumed parent learns what to dispatch from
@@ -1001,18 +1026,18 @@ printf '\n# a ruling binds the run that wrote it, and an OWNER line binds every 
 # until the owner changes it.
 rm -rf "$HEADWATER_RUN_ROOT"
 mkdir -p "$HEADWATER_RUN_ROOT"
-runa=$(sh "$tool" start 2026-a 2>/dev/null)
+runa=$(sh "$tool" start 20260927-1 2>/dev/null)
 q "$runa" 40; q "$runa" 41 mark=ruling; q "$runa" 42
 sh "$tool" rule "$runa" 40 deferred 'not this run' >/dev/null 2>&1
 printf -- '- 2026-09-27 — OWNER (2026-09-27) #41: build it.\n' >> "$runa/decisions.md"
 same 'in the run that deferred it, next skips the issue' 41 "$(sh "$tool" next "$runa" 2>&1)"
-runb=$(sh "$tool" start 2026-b 2>/dev/null)
+runb=$(sh "$tool" start 20260928-1 2>/dev/null)
 same '  and the next run is seeded with no queue, no rulings and no integrator queue' '1 1 1' \
     "$([ -e "$runb/queue.jsonl" ]; echo $?) $([ -e "$runb/rulings.jsonl" ]; echo $?) $([ -e "$runb/integrate.jsonl" ]; echo $?)"
 q "$runb" 40; q "$runb" 41 mark=ruling; q "$runb" 42
-same '  and the next run is not seeded with the RULED line' 0 "$(grep -c 'RULED #40 deferred (run 2026-a)' "$runb/decisions.md")"
+same '  and the next run is not seeded with the RULED line' 0 "$(grep -c 'RULED #40 deferred (run 20260927-1)' "$runb/decisions.md")"
 same '  so the next run hands the issue out again' 40 "$(sh "$tool" next "$runb" 2>&1)"
-grep 'RULED #40 deferred (run 2026-a)' "$runa/decisions.md" >> "$runb/decisions.md"
+grep 'RULED #40 deferred (run 20260927-1)' "$runa/decisions.md" >> "$runb/decisions.md"
 same '  and a RULED line of the earlier run, copied in by hand, still binds nothing' 40 "$(sh "$tool" next "$runb" 2>&1)"
 sh "$tool" claim "$runb" 40 issue-40 f40 >/dev/null 2>&1
 same '  and the OWNER line of the earlier run still answers the ruling line' 41 "$(sh "$tool" next "$runb" 2>&1)"
@@ -1063,6 +1088,28 @@ sh "$tool" stage "$veto" 50 verified-fail verify=/s/veto-1.md >/dev/null 2>&1
 same 'a veto writes verified-fail with the veto as the finding, and resume sends it to hw-iterate' \
     '50 verified-fail iterate|verify /s/veto-1.md|pr 500|note /s/adj.md' \
     "$(sh "$tool" resume "$veto" 2>&1)|$(grep -E '^(verify|note|pr) ' "$veto/handover/50" | sort -r | paste -sd'|')"
+# The veto verb writes the same checkpoint and one line that a count reads
+# (HW-PD-0031): before it, no run could say how often the parent's ruling on a
+# PASS changed an outcome.
+printf 'mutant M4 of scope.rs survives\n' > "$scratch/veto-2.md"
+sh "$tool" stage "$veto" 50 verified-pass verify=/s/verify.md >/dev/null 2>&1
+sh "$tool" veto "$veto" 50 "$scratch/veto-2.md" >/dev/null 2>&1
+same 'the veto verb writes verified-fail with the veto as the finding, and the fields carry' \
+    "50 verified-fail iterate|verify $scratch/veto-2.md|pr 500" \
+    "$(sh "$tool" resume "$veto" 2>&1)|$(grep -E '^(verify|pr) ' "$veto/handover/50" | sort -r | paste -sd'|')"
+same '  and it appends one line to vetoes.jsonl, with the issue as a number' "50 $scratch/veto-2.md" \
+    "$(jq -r '"\(.issue + 0) \(.veto)"' "$veto/vetoes.jsonl" 2>&1)"
+sh "$tool" veto "$veto" 50 "$scratch/absent.md" >/dev/null 2>&1
+same 'a veto that names no file with a finding is refused, exit 2' "2|1" "$?|$(grep -c . "$veto/vetoes.jsonl")"
+: > "$scratch/empty-veto.md"
+sh "$tool" veto "$veto" 50 "$scratch/empty-veto.md" >/dev/null 2>&1
+same '  and so is an empty one' 2 "$?"
+sh "$tool" veto "$veto" fifty "$scratch/veto-2.md" >/dev/null 2>&1
+same '  and so is an issue that is not a number' "2|1" "$?|$(grep -c . "$veto/vetoes.jsonl")"
+# A branch that a check red on main holds is not a FAIL: its checkpoint has a
+# stage of its own, and a resumed parent hands it to a fresh hw-iterate.
+sh "$tool" stage "$veto" 50 verified-blocked verify=/s/verify-3.md >/dev/null 2>&1
+same 'resume, verified-blocked: iterate' '50 verified-blocked iterate' "$(sh "$tool" resume "$veto" 2>&1)"
 sh "$tool" stage "$veto" 50 ruled-merge >/dev/null 2>&1
 same 'resume, ruled-merge: integrate' '50 ruled-merge integrate' "$(sh "$tool" resume "$veto" 2>&1)"
 # Run 20261028-2310, #1874 and #1875: after a Refs slice merged, resume still
@@ -1072,6 +1119,8 @@ sh "$tool" integrate "$veto" 500 issue=50 branch=issue-50 sha=abc5000 ruling=MER
 printf '{"iter":1,"issue":50,"pr":500,"merge":"5000abcd","verdict":"merge","proved":"p","opened":[],"closed":[]}\n' >> "$veto/log.jsonl"
 same 'resume, ruled-merge whose pull request the log records merged by a Refs slice: adjudicate the next slice' \
     '50 ruled-merge adjudicate' "$(sh "$tool" resume "$veto" 2>&1 | grep '^50 ')"
+same 'the count is the vetoes over the vetoes and the merge rulings together' 'VETOES: 1 of 2 rulings on a PASS' \
+    "$(cp -r "$veto" "$scratch/veto-count" && sh "$tool" end "$scratch/veto-count" 2>&1 | grep '^VETOES')"
 # The next slice's adjudicated checkpoint carries nothing from the slice
 # before: handover/1874 after PR #1906 merged still named pr 1906, rounds 3.
 sh "$tool" stage "$veto" 50 adjudicated note=/s/adj-2.md footprint=f50b >/dev/null 2>&1
@@ -1273,6 +1322,74 @@ same '  and records none of it, not even the good block' 0 "$(grep -cE '"issue":
 printf 'RULING #99 Stray\n  question: q\n  options: a | defer\n  unblocks: u\nthis line is prose\n' > "$scratch/rulings-prose.md"
 sh "$tool" po-rule "$pr" "$scratch/rulings-prose.md" >/dev/null 2>"$scratch/err"; status=$?
 same 'a line that is neither a RULING line nor a field is refused, with its number' '2 1' "$status $(grep -c 'line 5 of the rulings file' "$scratch/err")"
+unset HEADWATER_SCRATCH
+
+printf '\n# an issue adjudicated ahead of its slot: hold, pick, and a note that main moved under\n'
+# An origin of its own, because `origin.git` has `main` checked out in a
+# worktree and so refuses a push to it.
+gitc init -q --bare "$repos/hold-origin.git"
+gitc clone -q "$repos/hold-origin.git" "$repos/hold-other" 2>/dev/null
+gitc -C "$repos/hold-other" commit -q --allow-empty -m first
+gitc -C "$repos/hold-other" branch -q -M main
+gitc -C "$repos/hold-other" push -q -u origin main 2>/dev/null
+gitc clone -q -b main "$repos/hold-origin.git" "$repos/holdco" 2>/dev/null
+hd=$(HW_RUN_CHECKOUT="$repos/holdco" sh "$tool" start hold1 2>/dev/null)
+qrun=$hd
+for n in 61 62 63; do sh "$tool" queue "$hd" "$n" title="t$n" milestone=m ground=correctness >/dev/null 2>&1 || queue_one "$n"; done
+export HW_RUN_CHECKOUT="$repos/holdco" HEADWATER_SCRATCH="$scratch/hold-dispatch"
+at=$(gitc -C "$repos/holdco" rev-parse origin/main | cut -c1-8)
+same 'pick on a run that holds nothing prints EMPTY' EMPTY "$(sh "$tool" pick "$hd" 2>&1)"
+out=$(sh "$tool" hold "$hd" 61 branch=issue-61 note=/s/adj61.md footprint=a/one.txt,b 2>&1); status=$?
+same 'hold exits 0 and names the commit of main' "0|HELD: #61 ahead of its slot, at main $at" "$status|$out"
+same '  and writes the adjudicated checkpoint' adjudicated "$(sed -n 's/^stage //p' "$hd/handover/61")"
+same '  and claims nothing' 0 "$(ls "$hd/claims/issues" 2>/dev/null | grep -c .)"
+same '  and resume prints the issue as held' '61 adjudicated held' "$(sh "$tool" resume "$hd")"
+sh "$tool" hold "$hd" 62 branch=issue-62 note=/s/adj62.md footprint=c >/dev/null 2>&1
+sh "$tool" hold "$hd" 63 branch=issue-63 note=/s/adj63.md footprint=none >/dev/null 2>&1
+same 'pick takes the first held issue in queue order when nothing is claimed' 'PICK: 61 branch=issue-61 note=/s/adj61.md footprint=a/one.txt,b' "$(sh "$tool" pick "$hd" 2>&1)"
+# The attacks of a held issue had no field, so three runs carried them in the
+# last line of the note, and a parent that did not look dispatched without them.
+sh "$tool" hold "$hd" 61 branch=issue-61 note=/s/adj61.md footprint=a/one.txt,b "attacks=Test a gate; the owner's shape" >/dev/null 2>&1
+out=$(sh "$tool" pick "$hd" 2>&1)
+same '  and pick prints the attacks the hold recorded, last and quoted for the shell' \
+    "PICK: 61 branch=issue-61 note=/s/adj61.md footprint=a/one.txt,b attacks='Test a gate; the owner'\\''s shape'" "$out"
+eval "set -- ${out#PICK: }"
+same '  and the shell reads them back as one accept field' "5|attacks=Test a gate; the owner's shape" "$#|${5:-}"
+sh "$tool" hold "$hd" 61 branch=issue-61 note=/s/adj61.md footprint=a/one.txt,b >/dev/null 2>&1
+same '  and a second hold with none prints none' 'PICK: 61 branch=issue-61 note=/s/adj61.md footprint=a/one.txt,b' "$(sh "$tool" pick "$hd" 2>&1)"
+sh "$tool" claim "$hd" 70 issue-70 b >/dev/null 2>&1
+same 'pick passes over a held issue whose footprint a live claim holds' 'PICK: 62 branch=issue-62 note=/s/adj62.md footprint=c' "$(sh "$tool" pick "$hd" 2>&1)"
+sh "$tool" claim "$hd" 71 issue-71 c >/dev/null 2>&1
+same '  and a footprint of none collides with nothing' 'PICK: 63 branch=issue-63 note=/s/adj63.md footprint=none' "$(sh "$tool" pick "$hd" 2>&1)"
+out=$(sh "$tool" accept "$hd" 63 branch=issue-63 note=/s/adj63.md footprint=none 2>&1)
+same 'accept of a held issue dispatches it and spends the hold' "1|0" "$(printf '%s\n' "$out" | grep -c '^DISPATCH: ')|$(ls "$hd/held" | grep -c '^63$')"
+out=$(sh "$tool" pick "$hd" 2>&1)
+same 'when every held issue touches a claim, the first in the queue is picked, with a WAITS line' 'PICK: 61 branch=issue-61 note=/s/adj61.md footprint=a/one.txt,b|WAITS: every held issue touches a claimed artifact, and #61 is first in the queue.' "$(printf '%s\n' "$out" | paste -sd'|')"
+out=$(sh "$tool" hold "$hd" 70 branch=issue-70 note=/s/adj70.md footprint=b 2>&1); status=$?
+same 'hold refuses an issue that is claimed' 2 "$status"
+out=$(sh "$tool" hold "$hd" 64 branch=issue-64 note=/s/adj64.md 2>&1); status=$?
+same 'hold refuses a report with no footprint' 2 "$status"
+# main moves under a/one.txt, and under nothing of #62.
+mkdir -p "$repos/hold-other/a"
+echo moved > "$repos/hold-other/a/one.txt"
+gitc -C "$repos/hold-other" add -A
+gitc -C "$repos/hold-other" commit -q -m 'main moves under a/one.txt'
+gitc -C "$repos/hold-other" push -q origin HEAD:main 2>/dev/null
+gitc -C "$repos/holdco" fetch -q origin
+gitc -C "$repos/holdco" merge -q --ff-only origin/main 2>/dev/null
+out=$(sh "$tool" accept "$hd" 61 branch=issue-61 note=/s/adj61.md footprint=a/one.txt,b 2>&1); status=$?
+same 'accept of a held issue that main moved under prints STALE-NOTE and exits 0' "0|STALE-NOTE: #61 main took 1 commits under its footprint since $at. Dispatch hw-adjudicate for it again, with the note it wrote." "$status|$out"
+same '  and claims nothing and dispatches nothing' "0|0" "$(ls "$hd/claims/issues" | grep -c '^61$')|$(printf '%s\n' "$out" | grep -c '^DISPATCH: ')"
+out=$(sh "$tool" accept "$hd" 61 branch=issue-61 note=/s/adj61b.md footprint=a/one.txt,b 2>&1)
+same '  and the accept after the second adjudication goes through' 1 "$(printf '%s\n' "$out" | grep -c '^DISPATCH: ')"
+out=$(sh "$tool" accept "$hd" 62 branch=issue-62 note=/s/adj62.md footprint=c 2>&1)
+same 'accept of a held issue that main did not move under goes through' "0|1" "$(printf '%s\n' "$out" | grep -c '^STALE-NOTE')|$(printf '%s\n' "$out" | grep -c '^DISPATCH: ')"
+touch "$hd/drain"
+out=$(sh "$tool" hold "$hd" 65 branch=issue-65 note=/s/adj65.md footprint=e 2>&1)
+same 'hold in drain still writes the checkpoint and the hold, then prints DRAIN' "DRAIN|adjudicated|1" "$(printf '%s\n' "$out" | tail -n 1)|$(sed -n 's/^stage //p' "$hd/handover/65")|$(ls "$hd/held" | grep -c '^65$')"
+same 'pick in drain prints DRAIN' DRAIN "$(sh "$tool" pick "$hd" 2>&1)"
+rm -f "$hd/drain"
+export HW_RUN_CHECKOUT="$repos/level"
 unset HEADWATER_SCRATCH
 
 printf '\n%s passed, %s failed\n' "$passed" "$failed"

@@ -2,7 +2,7 @@
 //! What `check --strict` makes of a marked file that no projection declaration
 //! can write.
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! HW-OBL-0038: the census classifies a file as generated from its marker
 //! alone, and every rule leaves a generated file to `headwater generate
@@ -313,9 +313,9 @@ fn a_marker_on_an_authored_document_is_an_error_from_check_alone() {
 #[test]
 fn the_index_of_a_shelf_whose_declaration_was_removed_is_an_error() {
     let root = Root::with_overlay("removed", |overlay| {
-        let listed = "for: [spec_series, obligations, ";
+        let listed = "for: [decisions, obligations, ";
         assert!(overlay.contains(listed), "the overlay moved");
-        overlay.replacen(listed, "for: [spec_series, ", 1)
+        overlay.replacen(listed, "for: [decisions, ", 1)
     });
     let index = |title: &str| {
         format!(
@@ -351,10 +351,13 @@ fn a_generated_tree_raises_nothing() {
     assert!(ran.instanced(), "the rule runs\n{}", ran.out);
     assert!(ran.of_rule().is_empty(), "{}", ran.out);
     // The generated files are there and censused as generated, so the
-    // control reads claimed paths and not an empty set of marked files.
+    // control reads claimed paths and not an empty set of marked files. The
+    // index of the decisions shelf is the one to read: the scratch holds one
+    // decision, and since #2328 no projection writes a document onto the
+    // `spec_series` shelf, so that shelf's index is a reason and not a file.
     assert!(
         ran.census()
-            .contains("docs/spec/README.md generated: `shelf_index`"),
+            .contains("docs/decisions/README.md generated: `shelf_index`"),
         "{}",
         ran.out
     );

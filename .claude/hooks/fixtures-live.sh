@@ -2,7 +2,7 @@
 # What holds the claim `.claude/hooks/fixtures.sh` cannot: that Codex and
 # Copilot actually send the shapes that suite assumes, and actually honor the
 # deny and the block the way harness support (docs/spec/harness-support.md) says they do. `fixtures.sh` proves this
-# repository's own scripts answer a recorded payload correctly. It cannot
+# repository's own hooks answer a recorded payload correctly. It cannot
 # prove a harness still sends that payload, because it never runs a harness.
 # This does: a real `codex exec` and a real `copilot -p`, over a scratch clone
 # of this repository, with the real engine.
@@ -136,24 +136,25 @@ EOF
 }
 
 # What the read position costs a session, per read, on this corpus (#953).
-# It needs no harness and spends no credits: it drives `read.sh` with the
-# payload Claude Code sends and times the whole hook, engine calls included.
+# It needs no harness and spends no credits: it drives `headwater
+# hook read` with the payload Claude Code sends and times the whole verb. The entry
+# in `.claude/settings.json` adds the search for the engine to it.
 # The first run of each path is reported apart, because a cold cache and a warm
 # one differ by more than an order of magnitude, and a figure that does not say
 # which it is cannot be compared with anything. It records and gates nothing.
 #
 # `HEADWATER_HOOK_ROOT` is set on each child alone, for the reason the engine
 # block above gives.
-printf '# read.sh latency, per read, on this corpus\n'
+printf '# headwater hook read: latency, per read, on this corpus\n'
 if date +%s%N | grep -q '^[0-9][0-9]*$'; then
     # The third path is a read that nothing governs. It names a crate that
     # does not exist, because each real crate's `src/**` is governed (#1288).
-    for rel in engine/crates/check/src/lib.rs .claude/hooks/write.sh engine/crates/no-such-crate/src/unrelated.rs; do
+    for rel in engine/crates/check/src/lib.rs .claude/hooks/wait.sh engine/crates/no-such-crate/src/unrelated.rs; do
         payload="{\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"$rel\"}}"
         times=
         for n in 1 2 3 4 5 6; do
             t0=$(date +%s%N)
-            printf '%s' "$payload" | HEADWATER_HOOK_ROOT="$root" sh "$root/.claude/hooks/read.sh" >/dev/null 2>&1
+            printf '%s' "$payload" | HEADWATER_HOOK_ROOT="$root" "$engine" hook read >/dev/null 2>&1
             t1=$(date +%s%N)
             times="$times $(( (t1 - t0) / 1000000 ))"
         done
@@ -163,7 +164,7 @@ if date +%s%N | grep -q '^[0-9][0-9]*$'; then
         printf 'info %s: first run %s ms, warm median %s ms of 5 (%s)\n' "$rel" "$first" "$warm" "$times"
     done
 else
-    skip 'read.sh latency' 'this date(1) prints no nanoseconds'
+    skip 'headwater hook read latency' 'this date(1) prints no nanoseconds'
 fi
 
 printf '# Codex\n'

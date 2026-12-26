@@ -6,11 +6,10 @@ summary: A package digest checks a fetched artifact against a pin that a person 
 last_verified: 2026-08-14
 title: "22 — The integrity posture of a published package"
 provenance:
-  warrant: proposed
+  warrant: asserted
   agency: mixed
   drafted_by: claude-opus-5
   activity: measure+draft
-  accepted_by: j.baxter
   evidence_basis: evidenced
 relations:
   governs:
@@ -49,3 +48,7 @@ The consumer writes the publisher's digest into `.headwater/taxonomy.yml`, which
 **A sentence in the engine is falsified rather than left standing.** `engine/crates/hash/src/lib.rs` and `engine/README.md` both said that this digest should reach for a vetted implementation. Both now state the argument above and cite this record. A reader who meets the old sentence would otherwise conclude that the reuse was an oversight.
 
 **The count of third-party crates in the engine stays at six.** That number is a claim the engine makes about itself in two files. A seventh crate would have moved it, for a property that no test could have shown.
+
+## Amendment (2026-12-15)
+
+**The caller may take the pin from the text of the engine.** [HW-DR-0170](0170-the-engine-names-the-last-released-standard-package-and-its-digest-and-its-setup-advice-is-one-order.md) has the engine print the address and the digest of the last released `headwater/standard` in its setup steps. The caller still types the pin as `--expect`, and the engine still never takes it from the artifact in front of it. So a printed digest is as strong as the install of the engine, and no stronger. [HW-OBL-0115](../obligations/0115-a-pinned-digest-authenticates-the-pin-and-never-the-publisher.md) stays open. `vendor` now also writes the installed version over the placeholder `0.0.0`. The digest already fixes that version, so the write asks for no new trust.

@@ -2,7 +2,7 @@
 //! What `headwater init --harness` writes into a repository that is not this
 //! one, and what it refuses.
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! [#1578]. The skills and the maintainer agent that Headwater offers an agent
 //! lived only in the checkout of the repository that maintains the engine,
@@ -77,8 +77,12 @@ fn succeeded(output: &Output, what: &str) {
     );
 }
 
-/// The paths the contract's table under "The harness step" names: the last
-/// code span of each body row.
+/// The paths the contract's table under "The harness step" names for a
+/// repository that selects no tool: the last code span of each body row.
+///
+/// A row that `copilot-cli` alone holds is a path of that selection, and this
+/// file runs the step with no selection, so the row is not read here.
+/// `init_harness_for.rs` holds those two rows (#2692).
 fn the_paths_the_contract_names() -> BTreeSet<String> {
     let contract = std::fs::read_to_string(repository().join("docs/interfaces/headwater-init.md"))
         .expect("the contract reads");
@@ -93,6 +97,9 @@ fn the_paths_the_contract_names() -> BTreeSet<String> {
         .filter(|line| !line.starts_with("| File "))
         .filter_map(|line| {
             let cells: Vec<&str> = line.trim_matches('|').split('|').collect();
+            if spans(cells.get(1)?) == ["copilot-cli"] {
+                return None;
+            }
             // The first code span of the last cell. A cell may close with a
             // directive comment, which is not part of the path.
             spans(cells.last()?).first().map(|path| (*path).to_string())
@@ -205,15 +212,14 @@ fn internal_names() -> BTreeSet<String> {
     names
 }
 
-/// The name of the skill or the agent a harness path addresses. A hook script
-/// and a JSON file are named by their file name, extension and all, so that
-/// no name of an internal command or agent can be one of them.
+/// The name of the skill or the agent a harness path addresses. A JSON
+/// file is named by its file name, extension and all, so that no name of an
+/// internal command or agent can be one of them.
 fn shipped_name(path: &str) -> Option<String> {
     let segments: Vec<&str> = path.split('/').collect();
     match segments.as_slice() {
         [_, "skills", name, "SKILL.md"] => Some((*name).to_string()),
         [".claude", "agents", file] => file.strip_suffix(".md").map(str::to_string),
-        [".claude", "hooks", file] if file.ends_with(".sh") => Some((*file).to_string()),
         [".claude", "settings.json"] => Some("settings.json".to_string()),
         [".mcp.json"] => Some(".mcp.json".to_string()),
         _ => None,
@@ -560,7 +566,7 @@ fn a_set_git_checked_out_with_crlf_line_endings_passes_the_check_and_a_rerun_wri
     let root = &scratch.0;
     succeeded(&headwater(root, &["init", "--harness"]), "the first run");
     let paths = harness_files(root);
-    assert_eq!(paths.len(), 17, "the step wrote the set");
+    assert_eq!(paths.len(), 11, "the step wrote the set");
 
     // Commit the set as the step wrote it, and clone it with autocrlf.
     let origin = Scratch::new("crlf-origin");
@@ -952,5 +958,54 @@ fn the_authoring_skill_lets_an_agent_stamp_a_document_it_drafts_where_a_named_hu
     assert!(
         forbids.is_none(),
         "a sentence of the provenance section of {skill} forbids the move to `accepted` on every document: {forbids:?}"
+    );
+}
+
+/// Every skill, agent and command of this repository that opens front matter
+/// has front matter a strict YAML reader loads as a mapping. The Copilot CLI
+/// parses front matter as YAML and drops a file it cannot parse, and this
+/// repository's own runs may meet it (#2455).
+#[test]
+fn every_front_matter_of_this_repository_loads_under_a_strict_yaml_reader() {
+    let mut files = Vec::new();
+    for directory in [".claude/agents", ".claude/commands"] {
+        for entry in std::fs::read_dir(repository().join(directory))
+            .expect("the directory reads")
+            .flatten()
+        {
+            files.push(entry.path());
+        }
+    }
+    for entry in std::fs::read_dir(repository().join(".claude/skills"))
+        .expect("the skills read")
+        .flatten()
+    {
+        files.push(entry.path().join("SKILL.md"));
+    }
+    let mut read = 0;
+    let mut refused = Vec::new();
+    for file in files {
+        if file.extension().and_then(|extension| extension.to_str()) != Some("md") {
+            continue;
+        }
+        let Ok(source) = std::fs::read_to_string(&file) else {
+            continue;
+        };
+        let mut lines = source.lines();
+        if lines.next() != Some("---") {
+            continue;
+        }
+        read += 1;
+        let front: Vec<&str> = lines.take_while(|line| *line != "---").collect();
+        let loads = headwater_yaml::load(&(front.join("\n") + "\n"))
+            .is_ok_and(|loaded| loaded.value.as_map().is_some());
+        if !loads {
+            refused.push(file.display().to_string());
+        }
+    }
+    assert!(read > 10, "the walk read {read} files with front matter");
+    assert!(
+        refused.is_empty(),
+        "a strict YAML reader refuses {refused:?}"
     );
 }

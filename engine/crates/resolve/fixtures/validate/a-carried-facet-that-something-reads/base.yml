@@ -1,0 +1,128 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# The role `carried` says that only a person reads a facet: the engine types
+# it and exports it, and no rule reads it (#2108). That is a claim the schema
+# can decide, so `facet canons` refuses a carried facet that a declaration
+# reads, at the address that reads it. Each facet below is read in one
+# position, and each position has its own line in the record:
+#
+#   carried_required      a kind's `facets.require`
+#   carried_owed          the facet a kind's `facets.require_when` owes
+#   carried_condition     the condition of a kind's `facets.require_when`
+#   carried_forbidden     a kind's `facets.forbid`
+#   carried_narrowed      a kind's `facets.values`
+#   carried_discriminator a shelf's `discriminator`
+#   carried_path          a `{name}` in a shelf `path`
+#   carried_layout        a `{name}` in a shelf `layout`
+#   carried_inherited     a relation's `inherits`
+#   carried_invalid       a relation's `invalid_when`
+#   carried_expected      an expectation's `when`
+#   carried_filtered      a projection's `filter`
+#   carried_output        a `{name}` in a projection `output`
+#   slug                  a `{name}` in an identifier scheme `pattern`
+#   carried_twice         a kind's `facets.require` and a projection's
+#                         `filter`, so it has two lines: one for each read
+#
+# `carried_optional` is the counter-case. A kind names it under
+# `facets.optional`, which states which kind expects the facet and enforces
+# nothing, so it has no line in the record.
+
+taxonomy: acme/fixture
+version: 1.0.0
+
+purposes:
+  rationale: {intent: explain why a choice was made and what it forecloses}
+
+facets:
+  status:
+    role: state
+    values: [draft, current]
+    required: true
+    volatility: mutable
+    guidance: {draft: under discussion, current: in force}
+  sponsor: {type: string, required: false, volatility: stable}
+  created_on: {type: date, required: false, volatility: stable, role: created}
+  carried_required: {type: string, required: false, volatility: stable, role: carried}
+  carried_owed: {type: string, required: false, volatility: stable, role: carried}
+  carried_condition:
+    values: [yes, no]
+    required: false
+    volatility: stable
+    role: carried
+    guidance: {yes: it applies, no: it does not}
+  carried_forbidden: {type: string, required: false, volatility: stable, role: carried}
+  carried_narrowed:
+    values: [low, high]
+    required: false
+    volatility: stable
+    role: carried
+    guidance: {low: a small one, high: a large one}
+  carried_discriminator: {type: string, required: false, volatility: stable, role: carried}
+  carried_path: {type: string, required: false, volatility: stable, role: carried}
+  carried_layout: {type: string, required: false, volatility: stable, role: carried}
+  carried_inherited: {type: string, required: false, volatility: stable, role: carried}
+  carried_invalid: {type: string, required: false, volatility: stable, role: carried}
+  carried_expected: {type: string, required: false, volatility: stable, role: carried}
+  carried_filtered: {type: string, required: false, volatility: stable, role: carried}
+  carried_output: {type: string, required: false, volatility: stable, role: carried}
+  slug: {type: string, required: false, volatility: stable, role: carried}
+  carried_twice: {type: string, required: false, volatility: stable, role: carried}
+  carried_optional: {type: string, required: false, volatility: stable, role: carried}
+
+kinds:
+  decision:
+    purpose: rationale
+    facets:
+      require: [status, created_on, carried_required, carried_twice]
+      optional: [carried_optional, carried_narrowed, carried_inherited]
+      require_when:
+        carried_owed: {status: current}
+        sponsor: {carried_condition: yes}
+      values: {carried_narrowed: [low]}
+    relations:
+      expect:
+        - id: decision-refined
+          relation: refines
+          to_kind: note
+          when: {carried_expected: settled}
+          within: 90d
+          since: created
+          rationale: a decision that nothing refines is not yet a decision
+  note:
+    purpose: rationale
+    facets: {require: [status], optional: [carried_inherited], forbid: [carried_forbidden]}
+
+relations:
+  refines:
+    family: derivation
+    from: [decision]
+    to: [note]
+    nucleus: to
+    created_by: agent
+    inherits: [carried_inherited]
+    invalid_when: {both: {carried_invalid: x}}
+
+identifier_schemes:
+  decision_id: {pattern: "DR-{namespace}-{slug}", namespace: repo, allocation: minted-once}
+
+shelves:
+  decisions:
+    path: docs/decisions/{carried_path}/**
+    homogeneous: true
+    kind: decision
+    layout: "{carried_layout}.md"
+  notes:
+    path: docs/notes/**
+    homogeneous: false
+    discriminator: carried_discriminator
+    kinds: [decision, note]
+
+projections:
+  - kind: shelf_index
+    for: [decisions]
+    output: "docs/decisions/{carried_output}.md"
+    filter: {exclude: {carried_filtered: [x], carried_twice: [x]}}
+
+core:
+  requires:
+    - facet_role: state

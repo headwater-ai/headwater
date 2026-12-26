@@ -78,6 +78,10 @@ use headwater_yaml::json::Json;
 /// `1.3` document never writes it, and a reader that took the missing member
 /// for "none" would tell an author that nothing depends on a document that a
 /// sibling does depend on. The route document did not change.
+///
+/// The `summaries` member of the route document, with `ranked` and `without`
+/// (#2464), is a member added to an element, as `ungoverned` was, so it
+/// moved nothing.
 pub const VERSION: &str = "1.4";
 
 /// One route as JSON.
@@ -176,6 +180,7 @@ fn of_route(route: &Route) -> Json {
         withheld,
         silence,
         ungoverned,
+        summaries,
     } = route;
     let mut members: Vec<(&'static str, Json)> = vec![
         ("version", Json::string(VERSION)),
@@ -203,6 +208,15 @@ fn of_route(route: &Route) -> Json {
         (
             "ungoverned",
             Json::Array(ungoverned.iter().map(of_ungoverned).collect()),
+        ),
+        // Written on every run, and 0 and 0 where nothing ranked, for the
+        // reason `ungoverned` is (#2464).
+        (
+            "summaries",
+            Json::object([
+                ("ranked", number(summaries.ranked)),
+                ("without", number(summaries.without)),
+            ]),
         ),
     ];
     if let Some(silence) = silence {
@@ -624,6 +638,7 @@ mod tests {
             withheld: 0,
             silence: Some(silence),
             ungoverned: Vec::new(),
+            summaries: Default::default(),
         }
     }
 

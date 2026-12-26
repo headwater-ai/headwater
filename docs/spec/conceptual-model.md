@@ -132,7 +132,7 @@ An instance attribute takes a facet's value space, and it is never a reference. 
 
 #### Prose links are not relations
 
-A prose link is evidence that an author found a reference worth making at one point in a text. A relation asserts something about two documents that holds wherever a reader meets them. The engine extracts every prose link and checks that it resolves. No syntax promotes one into a relation. Two authoring locations for one edge leave three questions unanswered: which location wins, which span a finding anchors to, and what a fix writes.
+A prose link is evidence that an author found a reference worth making at one point in a text. A relation asserts something about two documents that holds wherever a reader meets them. The engine extracts every prose link of each classified document and checks that it resolves. No syntax promotes one into a relation. Two authoring locations for one edge leave three questions unanswered: which location wins, which span a finding anchors to, and what a fix writes.
 
 The cost of that ruling is a reference written twice. [The assurance model](assurance-model.md#declaration-moves-the-boundary) absorbs most of it: an extracted link with no declared relation is an advisory finding, and the fix writes the declaration.
 
@@ -162,7 +162,7 @@ Seven facet roles are engine-significant, and the registry is closed ([the taxon
 - **`name`** — the text that a projection writes as a heading or as a row (the `title` facet in the default taxonomy). A projection may not read a facet by the name of the facet ([the `headwater generate` contract](../interfaces/headwater-generate.md#what-a-projection-writes-and-why)).
 - **`former_identifier`** — the identifiers that a document held before its current one (the `former_ids` facet in the default taxonomy). The identifier index resolves each one to that document ([authoring and lifecycle](authoring-and-lifecycle.md#identifiers)).
 
-The facet that plays each role is declared, not assumed. A corpus may call its state facet `status`, `stage`, or `état`. But the roles themselves come only from the registry.
+The facet that plays each role is declared, not assumed. A corpus may call its state facet `status`, `stage`, or `état`. But the roles themselves come only from the registry. A facet may also declare `carried`, which is not one of the seven. It says that only a person reads the facet: the engine types and exports its value, and no rule reads it ([the taxonomy model](taxonomy-model.md#facet-acceptance-tests)).
 
 ## Regimes
 

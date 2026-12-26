@@ -39,7 +39,7 @@ Until [#2165](https://github.com/headwater-ai/headwater/issues/2165), a change t
 
 **A bless exits 2 under `CI`.** In CI, a write would correct the figure and then pass, so it would hide the mismatch that the job exists to catch.
 
-**`tools/run/pre-pr.sh` runs the bless.** So a build of the build order writes the n8n figures that its change moved. The workspace suite records its own fixtures again in the same way. The builder reads the diff and commits it.
+**`tools/run/pre-pr.sh` runs the bless.** So a build of the build order writes the n8n figures that its change moved. The builder reads the diff and commits it. The recorded fixtures of the engine have a bless of their own, in the workspace suite. The default run of `pre-pr.sh` leaves that suite to CI (owner, 2026-12-22), and `--full` runs it blessed. So a builder blesses the fixtures of the crates that it changed, as `.claude/agents/hw-build.md` says.
 
 ## Consequences
 

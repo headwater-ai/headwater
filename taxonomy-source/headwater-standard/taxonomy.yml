@@ -169,6 +169,103 @@ taxonomy: headwater/standard
 # delete the line. A value that differs from a strictly bound folder was an
 # error before and is one now.
 #
+# 5.13.1 changes no declaration in this file. `package.yml` beside it raises
+# `requires_engine` from `>=0.16.0 <2` to `>=0.19.0 <2`, because an engine
+# from 0.16.0 to 0.18.0 installs 5.13.0 without refusal, reports nothing for
+# `agent_passive` and prints no line about that. With the new floor, that
+# engine refuses the package at install and names both versions. 5.13.0 is
+# never tagged, so 5.13.1 is the first release that carries the category. No
+# rule id is added or removed, so it is a patch. Migration: upgrade the
+# engine to 0.19.0 or later first.
+#
+# 5.13.0 adds one voice category. The `declarative` regime now forbids
+# `agent_passive`: a passive verb in a sentence that names who does the
+# action after `by`, such as "the file is read by the engine" (#2632,
+# HW-DR-0190). `voice.forbidden_construction` reports it as a warning, so
+# no `--strict` run fails for it, and the remedy is a rewrite with the
+# agent as the subject. An engine before the one that knows the category
+# reports nothing for it and prints no line about that. No rule id is
+# added or removed, so it is a minor. `requires_engine` does not move.
+# Migration: none. To keep the findings out, remove the name from
+# `regimes.voice.declarative.forbid` with an `override` in the overlay.
+#
+# 5.12.2 changes one doctrine paragraph, and no declaration that a check
+# reads. Finding 6 of the decision-record doctrine now says that a pair
+# passes when a document at a live state settles it, as
+# `relation.pair.invalid` has read it since #1541 (#2653). No rule id is
+# added or removed, so it is a patch. `requires_engine` does not move.
+# Migration: none.
+#
+# 5.12.1 changes prose, comments and one obligation statement, and no
+# declaration that a check reads. The statement of `OB-REL-9` now says that a
+# pair which a live document settles passes, as `relation.pair.invalid`
+# has read it since #1541 (#2264). The standards-spec doctrine and the
+# library README say that a strict run over an unknown discriminator value
+# reports `shelf.discriminator.unresolved` as an error and exits 1 (#1763).
+# The design-spec doctrine no longer says that no check reads it (#1830).
+# The header of `package.yml` names the version bump before step one of its
+# loop, and the comment on the namespace below names `corpus.namespace`
+# (#2562). No rule id is added or removed, so it is a patch.
+# `requires_engine` does not move.
+# Migration: none.
+#
+# 5.12.0 adds two obligations, `OB-WARRANT-7` and `OB-WARRANT-8`, and the two
+# controls that discharge them, `CT-WARRANT-7` and `CT-WARRANT-8` (#2376).
+# `CT-WARRANT-7` names `warrant.evidence.absent`: a document that claims
+# `evidence_basis: evidenced` and that no resolving edge of the evidence
+# family reaches at the end that makes the claim is a warning. It is
+# permanently advisory, for the reason `CT-WARRANT-2` gives. `CT-WARRANT-8`
+# names `provenance.member.missing`: `reconstructed` with no
+# `reconstructed_from`, and a kind that declares `provenance: {require:
+# [evidence_basis]}` with no `evidence_basis`, is an error. It is advisory
+# with promotion criteria, and the rule reports an error whatever the
+# posture. Nothing is removed, so it is a minor. At the engine 0.16.0 release
+# commit, `package.yml` beside this file raises `requires_engine` from
+# `>=0.12.0 <2` to `>=0.16.0 <2`. An engine before 0.16.0 does not run
+# `warrant.evidence.absent` or `provenance.member.missing`, so it would
+# install the package and skip the rules that `CT-WARRANT-7` and
+# `CT-WARRANT-8` name without a word. With the floor, that engine refuses the
+# package at install and names both versions. The version stays 5.12.0,
+# because no tag ever named the earlier floor.
+# Migration: a `reconstructed` document that names no source passed `check
+# --strict` before and fails one now. Write `reconstructed_from` with the
+# sources the document already names, or record the finding as adoption debt
+# with `headwater infer --write --owner <name>`. An `evidenced` document with
+# no evidence edge is a warning, and a strict run stays green on it.
+# 5.12.0 also gives the `diataxis` bundle's `reader_mode` facet `role:
+# carried` (HW-DR-0158), and drops its `optional` listing on
+# `governed_document` (#2440). No bundle of this package reads the facet, so
+# every selection of the package's own bundles resolves as before, and it is a
+# minor. Every engine from 0.12.0 reads `carried`, so this change alone does
+# not move the floor.
+# Migration: an overlay or bundle of the adopter that requires `reader_mode`
+# on a kind, or binds `{reader_mode}` in a shelf path, is refused at that read.
+# The overlay removes the role: `remove: [facets.reader_mode.role]`.
+#
+# 5.11.0 adds one control, `CT-COV-6`, and no obligation. It names the rule
+# `census.entry.unread`: an entry under the corpus root that the census could
+# not read, and that no `corpus.exclude` entry names, is an error (#1737,
+# HW-DR-0168). That is a front-matter block or a comment header that does not
+# load, bytes that are not text, a link that leads to no file in the
+# repository, a named pipe, a socket or a device, a directory the walk could
+# not read, and a corpus root that is not there. Each was a census row and no
+# finding, so a strict run passed over documents nobody had read. The control
+# discharges `OB-COV-1`, because the most broken document is the one that
+# classification is most likely to miss. It is advisory with promotion
+# criteria, and the rule reports an error whatever the posture, so a corpus
+# on an older package gets the rule from the engine alone. Nothing is
+# removed, so it is a minor. At the engine 0.12.0 release commit,
+# `package.yml` beside this file raises `requires_engine` from `>=0.9.0 <2`
+# to `>=0.12.0 <2`. An engine at 0.11.0 does not run `census.entry.unread`,
+# so it would install the package and skip the rule that `CT-COV-6` names
+# without a word. With the floor, that engine refuses the package at install
+# and names both versions. The version stays 5.11.0, because no tag ever
+# named the earlier floor.
+# Migration: a corpus that held such an entry passed `check --strict` before
+# and fails one now. Name an entry that is not a document under
+# `corpus.exclude`, with a reason, or record the findings as adoption debt
+# with `headwater infer --write --owner <name>`.
+#
 # 5.10.1 changes prose and no rule. The diataxis doctrine and the comment of
 # its bundle stop recommending `shelves.<s>.group_by`, which meta-schema
 # 0.17.0 removes, because no crate read it (#2263). They name a
@@ -618,7 +715,7 @@ taxonomy: headwater/standard
 # each carries a recipe rather than a bare instruction. One package version
 # covers every content file it publishes, this one included, so the number
 # here moves with a change to either.
-version: 5.10.1
+version: 5.13.1
 
 purposes:
   rationale:
@@ -758,7 +855,7 @@ regimes:
       transitions: {draft: [current, deprecated], current: [superseded, deprecated, discharged]}
       retain_terminal: true
   voice:
-    declarative: {forbid: [future_intent, change_narration, phased_rollout]}
+    declarative: {forbid: [future_intent, change_narration, phased_rollout, agent_passive]}
   language:
     default: {tag: en-US, controlled: none}
 
@@ -881,8 +978,10 @@ shelves:
 # A published package cannot name the namespace. Its own would be inherited by
 # every corpus that adopts it, and a stand-in such as `repo` is a word every
 # adopter also writes, so two adopters would both mint `HW-DR-0001` and the
-# one thing a namespace is for would be gone. The consumer's overlay declares
-# it, and `taxonomy validate` refuses a resolved scheme that carries none.
+# one thing a namespace is for would be gone. The consumer declares it. Since
+# engine 0.17.0 the consumer declaration states it once as `corpus.namespace`
+# (#2579), and an overlay can still state it on one scheme. `taxonomy validate`
+# refuses a resolved scheme that carries none.
 #
 # `{namespace}` opens the pattern because every system with a real namespace
 # renders it outermost, and because `^<namespace>-` is then an anchored match
@@ -1250,6 +1349,20 @@ obligations:
     prevents: content.inconsistent
     severity: medium
 
+  OB-WARRANT-7:
+    statement: "A document that claims `evidence_basis: evidenced` is reached by at least one resolving edge of the evidence family, at the end that makes the claim"
+    rationale: Authoring and lifecycle (docs/spec/authoring-and-lifecycle.md) states that `evidenced` requires a resolving edge of the evidence family. A claim of evidence that points at nothing reads from outside exactly like a claim somebody can follow to its evidence, and a reader who trusts the value takes a reason nobody can check. A link in the prose may name the evidence, but no reader of the graph can follow it, so the claim owes an edge
+    class: cohesion
+    prevents: process.traceability
+    severity: medium
+
+  OB-WARRANT-8:
+    statement: "A document writes every member of its provenance block that its evidence basis or its kind requires: `reconstructed_from` beside `evidence_basis: reconstructed`, and `evidence_basis` where its kind declares `provenance: {require: [evidence_basis]}`"
+    rationale: Authoring and lifecycle (docs/spec/authoring-and-lifecycle.md) states that `reconstructed` requires the sources it was reconstructed from. A reconstructed account that names no source cannot be checked against anything, and it reads like one that can. A kind that requires a basis says that a reader of that kind needs to know what each document rests on, and a document that does not say leaves the reader to guess
+    class: cohesion
+    prevents: content.inconsistent
+    severity: medium
+
   OB-LIFE-8:
     statement: A document that declares a relation which writes a state onto its target does not stay at its initial state while the target stands at another state
     rationale: A source at its initial state retires nothing yet, so its target stays live and the fix writes nothing. An author who reads the edge as done leaves a replaced document current, and every reader who meets it follows guidance the corpus means to replace, while nothing tells the author that the replacement is still pending
@@ -1272,7 +1385,7 @@ obligations:
     severity: medium
 
   OB-REL-9:
-    statement: Two documents that a relation joins do not both meet the condition that the relation declares as invalid at both ends
+    statement: Two documents that a relation joins do not both meet the condition that the relation declares as invalid at both ends, unless a document at a live state succeeds one of them and is the other or links the other
     rationale: The taxonomy model (docs/spec/taxonomy-model.md) declares two current decisions joined by `conflicts_with` an incoherent state. Where both stay current, a reader who meets either one acts on a ruling that the other contradicts, and nothing tells either author that the disagreement is still open
     class: cohesion
     prevents: content.inconsistent
@@ -1473,6 +1586,18 @@ controls:
       criteria:
         window: one release of the taxonomy over an adopting corpus
         threshold: no false positive, because the rule reports a marked file only where no projection declaration of the taxonomy can write its path, which the declarations decide without rendering anything, and it reports nothing at a path a declaration names and declined on one run
+        sample: every finding of one run over the adopting corpus, adjudicated once
+
+  CT-COV-6:
+    mechanism: check:census.entry.unread
+    discharges: [OB-COV-1]
+    trigger: pull_request
+    posture: advisory
+    acts: detective
+    promotion:
+      criteria:
+        window: one release of the taxonomy over an adopting corpus
+        threshold: no false positive, because the rule reports only a census row the census could not read and no exclusion names, and it spares a link with a regular file or a directory of the repository at its end
         sample: every finding of one run over the adopting corpus, adjudicated once
 
   CT-REG-1:
@@ -1920,6 +2045,28 @@ controls:
       criteria:
         window: one release of the taxonomy over an adopting corpus
         threshold: no false positive, because the rule compares the member names of one provenance block against the seven the engine carries, and the kind of each value against the kind the engine states for it
+        sample: every finding of one run over the adopting corpus, adjudicated once
+
+  CT-WARRANT-7:
+    mechanism: check:warrant.evidence.absent
+    discharges: [OB-WARRANT-7]
+    trigger: pull_request
+    posture: advisory
+    acts: detective
+    promotion:
+      permanently_advisory:
+        reasoning: The reading CT-WARRANT-2 takes. The rule sees a claim with no edge and cannot say what to do about it. The claim is repaired by declaring the edge to the evidence, by writing `reconstructed` and the sources the account was reconstructed from, or by writing `unevidenced`, and only the author knows which is true. The rule reads edges and never prose, so a document whose prose names its evidence is reported too, and a posture that stopped a merge would stop it on a question only an author can settle
+
+  CT-WARRANT-8:
+    mechanism: check:provenance.member.missing
+    discharges: [OB-WARRANT-8]
+    trigger: pull_request
+    posture: advisory
+    acts: detective
+    promotion:
+      criteria:
+        window: one release of the taxonomy over an adopting corpus
+        threshold: no false positive, because the rule reads whether a member the engine or the kind requires is written, and never what it says
         sample: every finding of one run over the adopting corpus, adjudicated once
 
   CT-LIFE-7:

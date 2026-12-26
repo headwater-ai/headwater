@@ -777,10 +777,16 @@ fn taxonomy_consumer() -> headwater_resolve::package::Consumer {
         version: "1.0.0".to_string(),
         bundles: Vec::new(),
         digest: None,
+        location: None,
         overlay: None,
         corpus_roots: vec!["docs".to_string()],
+        namespace: None,
         exclusions: Vec::new(),
+        sites: Vec::new(),
         engine: None,
+        engine_label: None,
+        descriptor_committed: true,
+        delivered: Vec::new(),
     }
 }
 
@@ -833,6 +839,124 @@ fn stripping_a_rule_out_of_its_own_level_does_not_let_the_level_pass() {
         "the refusal is not the divergence this test provoked: {refused}"
     );
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A record that this run cannot read stops it where the record is in the
+/// manifest, and a cut record does under a pin. A `release.yml` that cannot be
+/// read is still a gap for `pin.current` to report (HW-DR-0194).
+#[test]
+fn a_record_that_does_not_read_is_a_refusal_in_a_one_file_package_alone() {
+    let (root, dir) = diverged_package_root("one-file-record");
+    let mut consumer = taxonomy_consumer();
+    let mut held = |pinned: bool| {
+        consumer.digest = pinned.then(|| "sha256:pinned".to_string());
+        headwater_conformance::at(&root, &consumer).map(|_| ())
+    };
+    let record = dir.join("release.yml");
+    std::fs::write(&record, "release: none\n").expect("the record is damaged");
+    assert!(held(true).is_ok() && held(false).is_ok(), "a damaged file");
+    std::fs::remove_file(&record).expect("the record is removed");
+    assert!(held(true).is_ok() && held(false).is_ok(), "no file");
+
+    let rules = std::fs::read_to_string(dir.join("conformance.yml")).expect("the rules read");
+    let source = format!(
+        "package: acme/taxonomy\nversion: 1.0.0\ncontents:\n  taxonomy: package.yml\n  \
+         conformance: package.yml\n{rules}"
+    );
+    std::fs::remove_file(dir.join("conformance.yml")).expect("one file");
+    std::fs::remove_file(dir.join("taxonomy.yml")).expect("one file");
+    let (sealed, _) = headwater_resolve::one_file::sealed(&source, &[]).expect("it seals");
+    let manifest = dir.join("package.yml");
+    let write = |text: &str| std::fs::write(&manifest, text).expect("the manifest is written");
+
+    write(&sealed);
+    assert!(
+        held(true).is_ok() && held(false).is_ok(),
+        "the record holds"
+    );
+    write(&source);
+    assert!(held(false).is_ok(), "a maintained package has no record");
+    for (text, pinned) in [
+        (source.clone(), true),
+        (format!("{sealed}# a note\n"), true),
+        (format!("{sealed}# a note\n"), false),
+    ] {
+        write(&text);
+        let refused = held(pinned).expect_err("no rule is read");
+        assert!(matches!(refused, SetError::Unreadable(_)), "{refused}");
+    }
+}
+
+/// An installed one-file package under a pin gives no rule after an edit of
+/// any one byte, wherever that byte is.
+///
+/// The edit can be on the line that says what form the package has, and then
+/// the record under it is one that no reader looks for. So the case edits
+/// every byte and not one in each block. The rule set holds no `pin.current`,
+/// which would report such a package as a gap of its own.
+#[test]
+fn no_rule_is_read_out_of_a_pinned_one_file_package_with_one_byte_edited() {
+    let (root, dir) = diverged_package_root("one-file-bytes");
+    let rules = std::fs::read_to_string(dir.join("conformance.yml")).expect("the rules read");
+    for file in ["conformance.yml", "taxonomy.yml", "release.yml"] {
+        std::fs::remove_file(dir.join(file)).expect("one file");
+    }
+    let source = format!(
+        "package: acme/taxonomy\nversion: 1.0.0\ncontents:\n  conformance: package.yml\n  \
+         taxonomy: ./package.yml\ntaxonomy:\n  taxonomy: acme/taxonomy\n  version: \
+         1.0.0\n{rules}"
+    );
+    let (sealed, record) = headwater_resolve::one_file::sealed(&source, &[]).expect("it seals");
+    let manifest = dir.join("package.yml");
+    let mut consumer = taxonomy_consumer();
+    consumer.digest = Some(record.digest.clone());
+    let read_with = |text: &[u8]| {
+        std::fs::write(&manifest, text).expect("the manifest is written");
+        headwater_conformance::at(&root, &consumer).is_ok()
+    };
+    assert!(read_with(sealed.as_bytes()), "the published bytes read");
+
+    let mut read = Vec::new();
+    for at in 0..sealed.len() {
+        for with in *b"q0 #\n" {
+            let mut edited = sealed.clone().into_bytes();
+            if std::mem::replace(&mut edited[at], with) == with {
+                continue;
+            }
+            if read_with(&edited) {
+                let line = sealed[..at].matches('\n').count() + 1;
+                read.push((line, at, char::from(with)));
+            }
+            let pinned = headwater_resolve::release::pinned(Some(&dir), &record.digest);
+            assert!(pinned.drift.is_some(), "the pin holds over an edit at {at}");
+        }
+    }
+    assert!(read.is_empty(), "rules were read after edits at {read:?}");
+
+    // Each mark of the form on its own is enough.
+    let hidden = sealed.replace("./package.yml", "./package.ymm");
+    for (what, edited) in [
+        (
+            "no `taxonomy:` block",
+            hidden.replace("\ntaxonomy:\n", "\nother:\n"),
+        ),
+        (
+            "no `release:` block",
+            hidden.replace("\nrelease:\n", "\nother:\n"),
+        ),
+        (
+            "neither block",
+            hidden
+                .replace("\ntaxonomy:\n", "\nother:\n")
+                .replace("\nrelease:\n", "\nanother:\n"),
+        ),
+        (
+            "no `contents.taxonomy`",
+            sealed.replace("  taxonomy: ./package.yml\n", ""),
+        ),
+    ] {
+        assert!(!read_with(edited.as_bytes()), "{what}");
+    }
 }
 
 /// The format guard on a rule set is a string inequality on the raw token. It

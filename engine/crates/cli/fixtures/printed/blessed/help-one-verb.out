@@ -32,6 +32,19 @@ Options:
           writes each stamp, and without it each is reported at `info`. An edge
           the change states was re-read takes a reading stamp instead, with no
           marker
+      --build-label
+          the label that the person who built this engine gave the build, on one
+          line of standard output. An engine built with no label writes nothing
+          there, and one sentence on standard error. The status is 0 in both
+          cases, and no repository is needed to ask. A builder sets the label
+          with the variable `HEADWATER_BUILD_LABEL` of the build, and a
+          repository asks for one with the `engine_label` line of
+          `.headwater/taxonomy.yml`. A label is a name that a builder chose, and
+          it proves nothing about the bytes of the executable
+      --no-cache
+          read and write no cache, and evaluate every instance. This run and a
+          cached one write the same bytes to standard output, and a difference
+          between them is a defect in the cache rather than a result
       --wide
           lay the help, and the report of `headwater check`, out at the width
           `COLUMNS` states, held to the range 80 to 120. A reading that is
@@ -42,23 +55,12 @@ Options:
           headwater --wide --help`. A run that lays nothing out, a machine
           format included, refuses it rather than accepting a flag that does
           nothing
-      --no-cache
-          read and write no cache, and evaluate every instance. This run and a
-          cached one write the same bytes to standard output, and a difference
-          between them is a defect in the cache rather than a result
       --no-color
           force plain text on both streams: bold and dim weight and glyphs, no
           escape sequence. Without it, this binary senses whether each stream is
           a terminal and renders color there, plain text otherwise. `NO_COLOR`,
           set to any value, has the same effect. It is declared so that a caller
           who writes it out of habit is answered rather than refused
-      --no-banner
-          suppress the masthead: the line naming this binary and its version,
-          and the rule beneath it, that the root help screen alone prints above
-          `Usage:`. `HEADWATER_NO_BANNER`, set to any value, has the same
-          effect. It is accepted, and inert, on every verb's own page, the same
-          posture `--no-color` already takes for a flag that changes nothing
-          there
       --now <date>
           the date to evaluate against, as `YYYY-MM-DD`. Defaults to today. The
           check layer makes the clock an injected value rather than a syscall
@@ -88,6 +90,13 @@ Options:
           a line that says `added` for a document that already stood, and a
           document the change carried and the manifest omits, are both invisible
           without the history that the check layer rules out as an input
+      --no-banner
+          suppress the masthead: the line naming this binary and its version,
+          and the rule beneath it, that the root help screen alone prints above
+          `Usage:`. `HEADWATER_NO_BANNER`, set to any value, has the same
+          effect. It is accepted, and inert, on every verb's own page, the same
+          posture `--no-color` already takes for a flag that changes nothing
+          there
       --read-set <path>
           write the read set of this run to a file. The report carries it too,
           under `--verbose`. The artifact is what decides whether a verdict
@@ -120,12 +129,15 @@ Options:
           question answered twice. A run that refuses writes nothing here: the
           account is one English sentence on standard error and the status is 1
       --verbose
-          add the scope of each rule, and the read set with a digest for each
-          input, to the report. Without it the report is the census, the counts
-          and the findings, and the checks block gives the size of the read set
-          alone. The flag changes the text report and nothing else, so it is
-          refused beside `--format json`, `--format sarif`, `--format markdown`
-          and `--json`, where it would do nothing
+          add the scope of each rule, the read set with a digest for each input,
+          the census row of each excluded file and of each file that is not a
+          document, and the record of each finding the adoption block holds, to
+          the report. Without it the report is the census, the counts and the
+          findings, the census counts the files of each of those two classes,
+          and the checks block gives the size of the read set alone. The flag
+          changes the text report and nothing else, so it is refused beside
+          `--format json`, `--format sarif`, `--format markdown` and `--json`,
+          where it would do nothing
       --path <pattern>
           report only the findings on a path this pattern matches, repeatable.
           Write the pattern relative to the corpus root, as a finding path is

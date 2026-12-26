@@ -1,0 +1,74 @@
+Check an artifact against the digest this repository pinned, and install it
+under `.headwater/packages/`. The argument is a directory somebody already
+fetched, or the `https://` location of a published artifact zip, which this verb
+fetches and unpacks first. With no argument, it fetches the location that
+`.headwater/taxonomy.yml` states as `taxonomy.location`. It refuses an artifact
+that is not the pinned one, and it names every file that moved. It refuses
+different bytes under the version already installed, because a change ships as a
+new version. Where `--expect` supplied the digest and `.headwater/taxonomy.yml`
+declares none, it records that digest there as `taxonomy.digest` after it
+installed the artifact. It reads two environment variables only when it fetches
+a location: `HEADWATER_VENDOR_AUTHORIZATION` holds the whole value of the
+`Authorization` header, and `HEADWATER_VENDOR_ORIGIN` names the one origin that
+may receive it. The fetch lives in `headwater-fetch`, which only the binary
+links, so no crate of the checking loop opens a socket.
+
+Usage: headwater taxonomy vendor [OPTIONS] [dir-or-location]
+
+Arguments:
+  [dir-or-location]
+          the directory of an artifact somebody already fetched, or the https://
+          location of a published artifact zip, which this verb fetches through
+          `headwater-fetch`, a crate nothing in the checking loop links
+          (HW-DR-0075). With no argument, it fetches the `taxonomy.location` of
+          `.headwater/taxonomy.yml`. A fetch waits at most 10 s for a connection
+          to open and at most 30 s for the whole download, redirects included,
+          and exits 1 past either bound
+
+Options:
+      --expect <digest>
+          the digest to check the artifact against. It defaults to
+          `taxonomy.digest` in `.headwater/taxonomy.yml`, and the verb refuses
+          when neither is there. A pin the engine took from the artifact in
+          front of it would be a pin against itself
+      --root <path>
+          the repository to read. Defaults to the working directory
+  -V, --version
+          the version of this engine. It is the number a package's
+          `requires_engine` range is read against, and it is the number to quote
+          in a bug report. One line on standard output, and no repository is
+          needed to ask
+      --build-label
+          the label that the person who built this engine gave the build, on one
+          line of standard output. An engine built with no label writes nothing
+          there, and one sentence on standard error. The status is 0 in both
+          cases, and no repository is needed to ask. A builder sets the label
+          with the variable `HEADWATER_BUILD_LABEL` of the build, and a
+          repository asks for one with the `engine_label` line of
+          `.headwater/taxonomy.yml`. A label is a name that a builder chose, and
+          it proves nothing about the bytes of the executable
+      --wide
+          lay the help, and the report of `headwater check`, out at the width
+          `COLUMNS` states, held to the range 80 to 120. A reading that is
+          absent or is not a number gives 80, which is what a run with no flag
+          gives. Without it nothing reads `COLUMNS`, so a run piped into a file
+          and a run under a terminal write the same bytes. A shell keeps
+          `COLUMNS` to itself, so the form that carries it is `COLUMNS=100
+          headwater --wide --help`. A run that lays nothing out, a machine
+          format included, refuses it rather than accepting a flag that does
+          nothing
+      --no-color
+          force plain text on both streams: bold and dim weight and glyphs, no
+          escape sequence. Without it, this binary senses whether each stream is
+          a terminal and renders color there, plain text otherwise. `NO_COLOR`,
+          set to any value, has the same effect. It is declared so that a caller
+          who writes it out of habit is answered rather than refused
+      --no-banner
+          suppress the masthead: the line naming this binary and its version,
+          and the rule beneath it, that the root help screen alone prints above
+          `Usage:`. `HEADWATER_NO_BANNER`, set to any value, has the same
+          effect. It is accepted, and inert, on every verb's own page, the same
+          posture `--no-color` already takes for a flag that changes nothing
+          there
+  -h, --help
+          Print help

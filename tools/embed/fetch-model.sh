@@ -15,7 +15,7 @@
 # two models never share a `model.onnx`.
 #
 # The default directory is `<git common dir>/headwater-models`, which every
-# worktree of one clone shares, and which `.claude/hooks/intent.sh` passes to
+# worktree of one clone shares, and which `.claude/hooks/lib.local.sh` passes to
 # `headwater neighbors`. One fetch serves all of them.
 set -eu
 

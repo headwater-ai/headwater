@@ -8,12 +8,39 @@ publish.workspace = true
 license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
+# One test executable for the crate, and `tests/main.rs` names each file of
+# `tests/` with a `mod` line. Cargo compiles a test file only when that root
+# names it, and `tools/engine/build-declaration-fixtures.sh` fails a file
+# that it does not name (#2637). One file is not a module of that root:
+# `tests/probe_oracle_future_date.rs` is the second `[[test]]` below.
+autotests = false
 
 # Off by default, and for measurement alone (#1450). `headwater-cli` turns it
 # on through its own `phase-times` feature, which no released binary carries.
 # `src/phase.rs` says what it writes and how it counts.
 [features]
 phase-times = []
+# Off by default, and it changes no line of the library. It gates the test
+# target that holds the hidden test of a probe oracle, so no released binary
+# needs it and no default `cargo test` links that target (#2637). The oracle
+# command in `.headwater/probe.yml` and one lint step of
+# `.github/workflows/ci.yml` pass it.
+probe-oracle = []
+
+[[test]]
+name = "main"
+path = "tests/main.rs"
+
+# `tools/probe/seal.sh` removes this file from every probe workspace. A `mod`
+# line for a removed file does not compile, so the file cannot be a module of
+# `tests/main.rs`. It is a target of its own, and `required-features` makes
+# cargo skip it when the feature is off, which is also what lets a workspace
+# without the file build its tests. Cargo reads `path` only when it builds
+# the target.
+[[test]]
+name = "probe_oracle_future_date"
+path = "tests/probe_oracle_future_date.rs"
+required-features = ["probe-oracle"]
 
 [dependencies]
 # A cache key is a hash over the in-scope input hashes, the lock digest and the

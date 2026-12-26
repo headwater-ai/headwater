@@ -6,11 +6,16 @@
 //! with no governing edge is the case the hook used to meet in silence, and a
 //! path outside the scope, or one a document governs, must stay silent.
 
-mod common;
+use crate::common;
 use common::Root;
 
 /// The stub root, with one decision that governs `tools/governed.sh`.
 fn root(label: &str) -> Root {
+    root_with(label, |_| ())
+}
+
+/// [`root`], with what `more` adds before the root is read.
+fn root_with(label: &str, more: impl FnOnce(&std::path::Path)) -> Root {
     Root::shaped(label, |at| {
         std::fs::write(at.join("tools/governed.sh"), "").expect("the governed file writes");
         std::fs::write(
@@ -24,6 +29,7 @@ fn root(label: &str) -> Root {
              file.\n\n## Consequences\n\nThe route names it.\n",
         )
         .expect("the decision writes");
+        more(at);
     })
 }
 
@@ -154,6 +160,459 @@ fn a_path_on_the_tree_as_written_is_never_read_as_a_shorter_one() {
         assert_eq!(ran.code, Some(0), "{ran:?}");
         let member = ungoverned(&ran.out);
         assert!(!member.contains("\"path\""), "{task}: {member}");
+    }
+}
+
+/// One more decision of the stub root, which governs `paths`.
+fn a_decision(at: &std::path::Path, number: u32, word: &str, paths: &[&str]) {
+    let governs: String = paths
+        .iter()
+        .map(|path| format!("    - \"{path}\"\n"))
+        .collect();
+    std::fs::write(
+        at.join(format!("docs/decisions/{number:04}-the-{word}-decision.md")),
+        format!(
+            "---\nid: HW-DR-{number:04}\ntitle: The {word} decision\nstatus: \
+             current\nstatus_since: 2026-08-01\nlast_verified: 2026-08-01\nsummary: The {word} \
+             decision of the fixture.\nprovenance:\n  warrant: asserted\n  agency: human\n  \
+             evidence_basis: unevidenced\nrelations:\n  governs:\n{governs}---\n\n# The {word} \
+             decision\n\n## Context\n\nA fixture.\n\n## Decision\n\nIt governs what its edges \
+             name.\n\n## Consequences\n\nThe route names it.\n"
+        ),
+    )
+    .expect("the decision writes");
+}
+
+/// The `anchors` member of the JSON document, as one line.
+fn anchors(json: &str) -> String {
+    let start = json
+        .find("\"anchors\"")
+        .unwrap_or_else(|| panic!("no member in {json}"));
+    let rest = &json[start..];
+    let end = rest.find(']').expect("the array closes");
+    rest[..=end].lines().map(str::trim).collect()
+}
+
+/// A path that is gone is an anchor where a document names it exactly
+/// (#2652). The contract states it under `--path`: the edge binds nothing, and
+/// the pointer is still `by` `anchor`. A dead pattern names no path.
+#[test]
+fn a_path_that_is_gone_names_the_document_that_names_it_exactly() {
+    let root = root_with("route-path-gone", |at| {
+        a_decision(at, 3, "gone", &["tools/gone.sh"]);
+        a_decision(at, 4, "pattern", &["tools/none/**"]);
+    });
+    for call in [
+        &["route", "--json", "--path", "tools/gone.sh"][..],
+        &["route", "--json", "remove tools/gone.sh."],
+    ] {
+        let ran = root.run(call);
+        assert_eq!(ran.code, Some(0), "{ran:?}");
+        assert_eq!(
+            anchors(&ran.out),
+            "\"anchors\": [\"tools/gone.sh\"]",
+            "{call:?}: {}",
+            ran.out
+        );
+        assert!(ran.out.contains("0003-the-gone-decision.md"), "{}", ran.out);
+        assert!(ran.out.contains("\"by\": \"anchor\""), "{}", ran.out);
+        assert!(
+            !ran.out.contains("0004-the-pattern-decision.md"),
+            "{}",
+            ran.out
+        );
+        // The path is governed, so it is not reported as ungoverned.
+        let member = ungoverned(&ran.out);
+        assert!(!member.contains("\"path\""), "{call:?}: {member}");
+    }
+    let ran = root.run(&["route", "--json", "--path", "tools/none/a.sh"]);
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+    assert!(
+        !ran.out.contains("0004-the-pattern-decision.md"),
+        "{}",
+        ran.out
+    );
+    assert!(!ran.out.contains("\"by\": \"anchor\""), "{}", ran.out);
+}
+
+/// `--path` names one path whole (#2649). A path with a space is one anchor,
+/// and the sibling whose name is the text before the space is not named. The
+/// same text as a task is still two words, which is the reading the contract
+/// keeps for prose.
+#[test]
+fn a_path_option_reads_a_path_with_a_space_as_one_path() {
+    let root = root_with("route-path-space", |at| {
+        std::fs::write(at.join("tools/a b.sh"), "").expect("writes");
+        std::fs::write(at.join("tools/a"), "").expect("writes");
+        a_decision(at, 3, "spaced", &["tools/a b.sh"]);
+        a_decision(at, 4, "sibling", &["tools/a"]);
+    });
+    let ran = root.run(&["route", "--json", "--path", "tools/a b.sh"]);
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+    assert_eq!(
+        anchors(&ran.out),
+        "\"anchors\": [\"tools/a b.sh\"]",
+        "{}",
+        ran.out
+    );
+    assert!(
+        ran.out.contains("0003-the-spaced-decision.md"),
+        "{}",
+        ran.out
+    );
+    assert!(
+        !ran.out.contains("0004-the-sibling-decision.md"),
+        "{}",
+        ran.out
+    );
+    assert!(!ran.out.contains("\"silence\": \""), "{}", ran.out);
+
+    // The text report names the same one path.
+    let text = root.run(&["route", "--path", "tools/a b.sh"]);
+    assert_eq!(text.code, Some(0), "{text:?}");
+    assert!(
+        text.out.contains("0003-the-spaced-decision.md"),
+        "{}",
+        text.out
+    );
+    assert!(
+        !text.out.contains("0004-the-sibling-decision.md"),
+        "{}",
+        text.out
+    );
+
+    // The task reads two words, as before: the sibling is the anchor.
+    let task = root.run(&["route", "--json", "tools/a b.sh"]);
+    assert_eq!(task.code, Some(0), "{task:?}");
+    assert_eq!(
+        anchors(&task.out),
+        "\"anchors\": [\"tools/a\"]",
+        "{}",
+        task.out
+    );
+    assert!(
+        task.out.contains("0004-the-sibling-decision.md"),
+        "{}",
+        task.out
+    );
+
+    // The option repeats, and a task word reads beside it. Words come first.
+    let both = root.run(&[
+        "route",
+        "--json",
+        "--path",
+        "tools/a b.sh",
+        "edit",
+        "tools/governed.sh",
+        "--path",
+        "tools/a",
+    ]);
+    assert_eq!(both.code, Some(0), "{both:?}");
+    assert_eq!(
+        anchors(&both.out),
+        "\"anchors\": [\"tools/governed.sh\",\"tools/a b.sh\",\"tools/a\"]",
+        "{}",
+        both.out
+    );
+
+    // A call with no word and no path is refused, as before.
+    let neither = root.run(&["route", "--json"]);
+    assert_eq!(neither.code, Some(1), "{neither:?}");
+    assert!(
+        neither.err.contains("`route` takes a task description"),
+        "{neither:?}"
+    );
+}
+
+/// Nothing comes off either end of a `--path` value: `notes~` is not `notes`,
+/// `_config.yml` is not `config.yml`, and a possessive, a line number and a
+/// trailing dot stay in the path.
+#[test]
+fn a_path_option_takes_nothing_off_either_end_of_its_value() {
+    let root = root_with("route-path-ends", |at| {
+        for file in ["tools/notes~", "tools/notes", "_config.yml", "config.yml"] {
+            std::fs::write(at.join(file), "").expect("writes");
+        }
+        // One more scope pattern, which admits a name at the root.
+        let overlay = at.join(".headwater/overlay.yml");
+        let declared = std::fs::read_to_string(&overlay).expect("reads");
+        let scope = "    - site/**\n";
+        assert_eq!(
+            declared.matches(scope).count(),
+            1,
+            "the scope list ends once"
+        );
+        std::fs::write(
+            &overlay,
+            declared.replace(scope, &format!("{scope}    - \"*.cfg\"\n")),
+        )
+        .expect("writes");
+        std::fs::write(at.join("stub.cfg"), "").expect("writes");
+        a_decision(at, 3, "written", &["tools/notes~", "_config.yml"]);
+        a_decision(at, 4, "shorter", &["tools/notes", "config.yml"]);
+    });
+    for path in ["tools/notes~", "_config.yml"] {
+        let ran = root.run(&["route", "--json", "--path", path]);
+        assert_eq!(ran.code, Some(0), "{ran:?}");
+        assert_eq!(
+            anchors(&ran.out),
+            format!("\"anchors\": [\"{path}\"]"),
+            "{path}: {}",
+            ran.out
+        );
+        assert!(
+            ran.out.contains("0003-the-written-decision.md"),
+            "{path}: {}",
+            ran.out
+        );
+        assert!(
+            !ran.out.contains("0004-the-shorter-decision.md"),
+            "{path}: {}",
+            ran.out
+        );
+    }
+    // Each reading that a word of a task gets is one that a value does not
+    // get. `tools/governed.sh` is on the tree, and none of these names it.
+    for path in [
+        "tools/governed.sh.",
+        "tools/governed.sh's",
+        "tools/governed.sh:12",
+        "(tools/governed.sh)",
+        "tools/governed.sh,",
+    ] {
+        let ran = root.run(&["route", "--json", "--path", path]);
+        assert_eq!(ran.code, Some(0), "{ran:?}");
+        assert_eq!(anchors(&ran.out), "\"anchors\": []", "{path}: {}", ran.out);
+        assert!(
+            !ran.out.contains("0002-the-decision-that-governs-a-tool.md"),
+            "{path}: {}",
+            ran.out
+        );
+    }
+    // An ungoverned value in the scope is named whole, with no `/` test for
+    // a value under a scope pattern, and as written.
+    let ran = root.run(&["route", "--json", "--path", "tools/new file.sh:3."]);
+    let member = ungoverned(&ran.out);
+    assert!(
+        member.contains("\"path\": \"tools/new file.sh:3.\""),
+        "{member}"
+    );
+    assert_eq!(member.matches("\"path\"").count(), 1, "{member}");
+    // A value needs no `/`, because the caller said that it is a path. The
+    // same name as a word of a task has none, and is no path.
+    let ran = root.run(&["route", "--json", "--path", "a new.cfg"]);
+    let member = ungoverned(&ran.out);
+    assert!(member.contains("\"path\": \"a new.cfg\""), "{member}");
+    let ran = root.run(&["route", "--json", "edit", "new.cfg"]);
+    assert!(!ungoverned(&ran.out).contains("\"path\""), "{}", ran.out);
+    // A directory names no ungoverned file, as for a word.
+    // A value that opens with `-` is a value, in the form the hooks write.
+    let ran = root.run(&["route", "--json", "--path=-tools/governed.sh"]);
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+    assert_eq!(anchors(&ran.out), "\"anchors\": []", "{}", ran.out);
+    let ran = root.run(&["route", "--json", "--path", "tools"]);
+    assert!(!ungoverned(&ran.out).contains("\"path\""), "{}", ran.out);
+}
+
+/// The white space of a `--path` value is part of the path (#2649): a space
+/// at an end stays, and two adjacent spaces stay two. An anchor is written
+/// without the white space at its ends, so an exact edge cannot name
+/// `trail/tail `, and a pattern governs it here.
+#[test]
+fn a_path_option_keeps_the_white_space_of_its_value() {
+    let root = root_with("route-path-white-space", |at| {
+        std::fs::create_dir_all(at.join("trail")).expect("made");
+        for file in ["trail/tail", "tools/two  gap.rs", "tools/two gap.rs"] {
+            std::fs::write(at.join(file), "").expect("writes");
+        }
+        a_decision(at, 3, "pattern", &["trail/**"]);
+        a_decision(at, 4, "sibling", &["trail/tail"]);
+        a_decision(at, 5, "double", &["tools/two  gap.rs"]);
+        a_decision(at, 6, "single", &["tools/two gap.rs"]);
+    });
+    let (pattern, sibling) = (
+        "0003-the-pattern-decision.md",
+        "0004-the-sibling-decision.md",
+    );
+    // The sibling with no space is governed by both documents, so the fixture
+    // can tell the two paths apart.
+    let ran = root.run(&["route", "--json", "--path", "trail/tail"]);
+    assert_eq!(
+        anchors(&ran.out),
+        "\"anchors\": [\"trail/tail\"]",
+        "{}",
+        ran.out
+    );
+    assert!(
+        ran.out.contains(pattern) && ran.out.contains(sibling),
+        "{}",
+        ran.out
+    );
+    // A space at either end makes another path, which the pattern alone
+    // reaches. No tree is asked, so the case needs no such file.
+    for path in ["trail/tail ", "trail/ tail", "trail/tail\t"] {
+        let ran = root.run(&["route", "--json", "--path", path]);
+        assert_eq!(ran.code, Some(0), "{ran:?}");
+        assert_eq!(
+            anchors(&ran.out),
+            format!("\"anchors\": [{path:?}]"),
+            "{path:?}: {}",
+            ran.out
+        );
+        assert!(ran.out.contains(pattern), "{path:?}: {}", ran.out);
+        assert!(!ran.out.contains(sibling), "{path:?}: {}", ran.out);
+    }
+    // A space before the first segment makes a path that no edge reaches.
+    let ran = root.run(&["route", "--json", "--path", " trail/tail"]);
+    assert_eq!(anchors(&ran.out), "\"anchors\": []", "{}", ran.out);
+    assert!(!ran.out.contains(sibling), "{}", ran.out);
+
+    // Two adjacent spaces stay two.
+    let (double, single) = ("0005-the-double-decision.md", "0006-the-single-decision.md");
+    let ran = root.run(&["route", "--json", "--path", "tools/two  gap.rs"]);
+    assert_eq!(
+        anchors(&ran.out),
+        "\"anchors\": [\"tools/two  gap.rs\"]",
+        "{}",
+        ran.out
+    );
+    assert!(
+        ran.out.contains(double) && !ran.out.contains(single),
+        "{}",
+        ran.out
+    );
+    let ran = root.run(&["route", "--json", "--path", "tools/two gap.rs"]);
+    assert_eq!(
+        anchors(&ran.out),
+        "\"anchors\": [\"tools/two gap.rs\"]",
+        "{}",
+        ran.out
+    );
+    assert!(
+        ran.out.contains(single) && !ran.out.contains(double),
+        "{}",
+        ran.out
+    );
+
+    // The segments are still read as an anchor's are: `./`, an empty segment
+    // and a last `/` go, and `..` takes the segment before it.
+    for path in [
+        "./tools/governed.sh",
+        "tools//governed.sh",
+        "tools/x/../governed.sh",
+        "tools/governed.sh/",
+    ] {
+        let ran = root.run(&["route", "--json", "--path", path]);
+        assert_eq!(
+            anchors(&ran.out),
+            "\"anchors\": [\"tools/governed.sh\"]",
+            "{path}: {}",
+            ran.out
+        );
+    }
+    // The same for a path that the tree does not hold, where no real path
+    // can stand in for the reading: the pattern reaches `trail/new`.
+    for path in [
+        "./trail/new",
+        "trail/./new",
+        "trail//new",
+        "trail/x/../new",
+        "trail/new/",
+    ] {
+        let ran = root.run(&["route", "--json", "--path", path]);
+        assert_eq!(
+            anchors(&ran.out),
+            "\"anchors\": [\"trail/new\"]",
+            "{path}: {}",
+            ran.out
+        );
+    }
+    // A path that is absolute, or that climbs above the repository, names
+    // nothing.
+    for path in ["/tools/governed.sh", "../tools/governed.sh"] {
+        let ran = root.run(&["route", "--json", "--path", path]);
+        assert_eq!(ran.code, Some(0), "{ran:?}");
+        assert_eq!(anchors(&ran.out), "\"anchors\": []", "{path}: {}", ran.out);
+    }
+
+    // A `\` separates segments on Windows alone. On every other host it is a
+    // character of a name, and `tools\governed.sh` is one name at the root.
+    let ran = root.run(&["route", "--json", "--path", "tools\\governed.sh"]);
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+    match cfg!(windows) {
+        true => assert_eq!(
+            anchors(&ran.out),
+            "\"anchors\": [\"tools/governed.sh\"]",
+            "{}",
+            ran.out
+        ),
+        false => {
+            assert_eq!(anchors(&ran.out), "\"anchors\": []", "{}", ran.out);
+            assert!(
+                !ran.out.contains("0002-the-decision-that-governs-a-tool.md"),
+                "{}",
+                ran.out
+            );
+        }
+    }
+}
+
+/// A route that named an anchor and has no term offers its anchored pointers
+/// (#2649). No part of `x.c` has two characters, so the route has no term.
+#[test]
+fn a_route_with_an_anchor_and_no_term_offers_the_anchored_pointer() {
+    let root = root_with("route-no-term", |at| {
+        std::fs::write(at.join("x.c"), "").expect("writes");
+        a_decision(at, 3, "short", &["x.c"]);
+    });
+    for arguments in [
+        ["route", "--json", "--path", "x.c"].as_slice(),
+        ["route", "--json", "x.c"].as_slice(),
+    ] {
+        let ran = root.run(arguments);
+        assert_eq!(ran.code, Some(0), "{ran:?}");
+        assert!(
+            ran.out.contains("\"terms\": []"),
+            "{arguments:?}: {}",
+            ran.out
+        );
+        assert_eq!(
+            anchors(&ran.out),
+            "\"anchors\": [\"x.c\"]",
+            "{arguments:?}: {}",
+            ran.out
+        );
+        assert_eq!(
+            ran.out.matches("\"by\": ").count(),
+            1,
+            "{arguments:?}: {}",
+            ran.out
+        );
+        assert!(
+            ran.out.contains("\"by\": \"anchor\""),
+            "{arguments:?}: {}",
+            ran.out
+        );
+        assert!(
+            ran.out.contains("0003-the-short-decision.md"),
+            "{arguments:?}: {}",
+            ran.out
+        );
+        assert!(!ran.out.contains("no_terms"), "{arguments:?}: {}", ran.out);
+    }
+    // With no term and no anchor, the route is silent with `no_terms`.
+    for arguments in [
+        ["route", "--json", "--path", "y.c"].as_slice(),
+        ["route", "--json", "y.c"].as_slice(),
+    ] {
+        let ran = root.run(arguments);
+        assert_eq!(ran.code, Some(0), "{ran:?}");
+        assert!(ran.out.contains("no_terms"), "{arguments:?}: {}", ran.out);
+        assert!(
+            ran.out.contains("\"pointers\": []"),
+            "{arguments:?}: {}",
+            ran.out
+        );
     }
 }
 
@@ -893,7 +1352,7 @@ fn full_depth_answer(root: &Root, task: &str, json: bool) -> String {
         &loaded.surface(),
         &loaded.consumer,
         &root.at,
-        task,
+        headwater_cli::route::Asked::task(task),
         headwater_query::Budget::default(),
         json,
         headwater_check::paint::ColorMode::Plain,
@@ -975,7 +1434,7 @@ fn route_prints_the_same_bytes_with_every_body_removed() {
                 &loaded.surface(),
                 loaded.consumer(),
                 &root.at,
-                task,
+                headwater_cli::route::Asked::task(task),
                 headwater_query::Budget::default(),
                 json,
                 headwater_check::paint::ColorMode::Plain,
@@ -1071,4 +1530,194 @@ fn a_route_between_two_checks_leaves_the_cache_and_the_tree_as_they_were() {
     assert_eq!(warm.code, without.code, "{warm:?}");
     assert_eq!(cold.out, without.out, "the cold report differs");
     assert_eq!(warm.out, without.out, "the warm report differs");
+}
+
+/// Four decisions that one task reaches by its terms, the first `summarized`
+/// of them with a `summary` line and the rest with none (#2464).
+fn summary_root(label: &str, summarized: usize) -> Root {
+    Root::shaped(label, |at| {
+        let decisions = at.join("docs/decisions");
+        let titles = [
+            "The zebrafish tank holds fresh water",
+            "The zebrafish tank keeps one heater",
+            "The zebrafish tank feeds twice a day",
+            "The zebrafish tank drains on a Sunday",
+        ];
+        for (place, title) in titles.iter().enumerate() {
+            let number = place + 2;
+            // The third decision writes the line with only white space in
+            // it, which carries no summary either.
+            let summary = match place < summarized {
+                true => {
+                    format!("summary: One decision about the zebrafish tank, number {number}.\n")
+                }
+                false if place == 2 => "summary: \"   \"\n".to_string(),
+                false => String::new(),
+            };
+            let slug = title.to_lowercase().replace(' ', "-");
+            std::fs::write(
+                decisions.join(format!("{number:04}-{slug}.md")),
+                format!(
+                    "---\nid: HW-DR-{number:04}\ntitle: {title}\nstatus: current\nstatus_since: \
+                     2026-08-01\nlast_verified: 2026-08-01\n{summary}provenance:\n  warrant: \
+                     asserted\n  agency: human\n  evidence_basis: unevidenced\n---\n\n# {title}\n\n\
+                     ## Context\n\nA fixture.\n\n## Decision\n\nIt decides one thing.\n\n## \
+                     Consequences\n\nThe route ranks it.\n"
+                ),
+            )
+            .expect("the decision writes");
+        }
+    })
+}
+
+/// The task the summary fixture routes, which reaches its four decisions by
+/// the term they share and no other document.
+const ZEBRAFISH: &str = "why the zebrafish tank";
+
+/// The count of the `summaries` member, read through the JSON reader.
+fn summaries(json: &str, member: &str) -> Option<String> {
+    headwater_yaml::json::field(json, &["summaries".to_string(), member.to_string()])
+}
+
+const UNSUMMARIZED: &str =
+    "3 of 4 ranked documents carry no summary, so the route read only their paths and facet values";
+
+/// `text` with every run of white space as one space, so a line the report
+/// folded at its width reads as the one line it is.
+fn unfolded(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// A route over documents most of which carry no summary says so, with the
+/// count, in the text, in the `summaries` member and in the `text` member that
+/// the intent hook forwards. The same corpus with every summary present
+/// prints no such line (#2464, `docs/interfaces/headwater-route.md`).
+#[test]
+fn a_route_over_documents_that_mostly_carry_no_summary_says_so_with_the_count() {
+    let root = summary_root("route-summaries-thin", 1);
+    let text = root.run(&["route", ZEBRAFISH]);
+    assert_eq!(text.code, Some(0), "{text:?}");
+    assert!(unfolded(&text.out).contains(UNSUMMARIZED), "{}", text.out);
+    let json = root.run(&["route", ZEBRAFISH, "--json"]);
+    assert_eq!(json.code, Some(0), "{json:?}");
+    assert_eq!(
+        summaries(&json.out, "ranked").as_deref(),
+        Some("4"),
+        "{}",
+        json.out
+    );
+    assert_eq!(
+        summaries(&json.out, "without").as_deref(),
+        Some("3"),
+        "{}",
+        json.out
+    );
+    // The count reads every ranked document, and not only the ones the
+    // budget offers: at a budget of two, the one with a summary is offered
+    // first and the count stands.
+    let cut = root.run(&["route", ZEBRAFISH, "--budget", "2", "--json"]);
+    assert_eq!(cut.code, Some(0), "{cut:?}");
+    assert_eq!(
+        summaries(&cut.out, "ranked").as_deref(),
+        Some("4"),
+        "{}",
+        cut.out
+    );
+    assert_eq!(
+        summaries(&cut.out, "without").as_deref(),
+        Some("3"),
+        "{}",
+        cut.out
+    );
+    let forwarded = headwater_yaml::json::field(&json.out, &["text".to_string()])
+        .expect("the text member is there");
+    assert!(unfolded(&forwarded).contains(UNSUMMARIZED), "{forwarded}");
+
+    let full = summary_root("route-summaries-full", 4);
+    let text = full.run(&["route", ZEBRAFISH]);
+    assert_eq!(text.code, Some(0), "{text:?}");
+    assert!(!text.out.contains("carry no summary"), "{}", text.out);
+    let full_json = full.run(&["route", ZEBRAFISH, "--json"]);
+    assert_eq!(
+        summaries(&full_json.out, "ranked").as_deref(),
+        Some("4"),
+        "{}",
+        full_json.out
+    );
+    assert_eq!(
+        summaries(&full_json.out, "without").as_deref(),
+        Some("0"),
+        "{}",
+        full_json.out
+    );
+    // The count changes no pointer: both corpora offer the same four paths.
+    let paths = |json: &str| -> Vec<Option<String>> {
+        (0..5)
+            .map(|place| {
+                headwater_yaml::json::field(
+                    json,
+                    &[
+                        "pointers".to_string(),
+                        place.to_string(),
+                        "path".to_string(),
+                    ],
+                )
+            })
+            .collect()
+    };
+    assert_eq!(paths(&json.out), paths(&full_json.out));
+    assert!(
+        paths(&json.out)[3].is_some() && paths(&json.out)[4].is_none(),
+        "{}",
+        json.out
+    );
+}
+
+/// The shipped intent hook forwards the line to the agent, because it copies
+/// the `text` member of `route --json` byte for byte (#2464). The hook is run
+/// from its own directory, as the harness runs an installed copy.
+#[cfg(unix)]
+#[test]
+fn the_intent_hook_forwards_the_line_that_most_ranked_documents_carry_no_summary() {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let root = summary_root("route-summaries-hook", 1);
+    let hook = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("harness/hooks/intent.sh");
+    let binary = std::path::Path::new(env!("CARGO_BIN_EXE_headwater"))
+        .parent()
+        .expect("the binary has a directory")
+        .display()
+        .to_string();
+    let parent = root.at.parent().expect("a scratch root has a parent");
+    let quoted = |text: &str| format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""));
+    let payload = format!(
+        "{{\"session_id\":\"s1\",\"hook_event_name\":\"UserPromptSubmit\",\"cwd\":{},\"prompt\":{}}}",
+        quoted(&root.at.display().to_string()),
+        quoted(ZEBRAFISH)
+    );
+    let mut child = Command::new("sh")
+        .arg(&hook)
+        .current_dir(&root.at)
+        .env_clear()
+        .env("PATH", format!("{binary}:/usr/bin:/bin"))
+        .env("HOME", &root.at)
+        .env("CLAUDE_PROJECT_DIR", &root.at)
+        .env("GIT_CEILING_DIRECTORIES", parent)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the hook runs");
+    child
+        .stdin
+        .take()
+        .expect("a stdin")
+        .write_all(payload.as_bytes())
+        .expect("the payload writes");
+    let output = child.wait_with_output().expect("the hook ends");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(unfolded(&stdout).contains(UNSUMMARIZED), "{stdout}");
 }

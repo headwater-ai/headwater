@@ -31,8 +31,9 @@
 //! therefore cannot disagree about which document a reader opens first.
 //!
 //! **An entry point carries no summary, and the grain is the reason.** A
-//! descriptor is committed and `generate --check` compares its bytes, so every
-//! member of it is a thing that a contributor must regenerate after changing.
+//! descriptor is committed unless the repository states that it is not (#2578),
+//! and `generate --check` compares its bytes, so every member of it is a thing
+//! that a contributor must regenerate after changing.
 //! A summary is prose in front matter. Carrying one here would make an ordinary
 //! wording edit fail the gate over a corpus whose structure nobody touched,
 //! and a gate that fires on prose teaches everyone to bypass it. A path and an
@@ -59,8 +60,10 @@
 //! # Two things the five did not mention, and one of them is a correction
 //!
 //! **A root with no exclusions is an overstatement of the corpus.** This
-//! repository declares `docs` as its root and excludes `docs/taxonomies/**`,
-//! with a reason. A descriptor that printed the root alone would tell a cold
+//! repository declared `docs` as its root and left out `docs/taxonomies/**`,
+//! with a reason, when this was written. Since #350 (2026-09-25) it leaves out
+//! the fixtures and the templates of that directory, and the doctrines are
+//! corpus content. A descriptor that printed the root alone would tell a cold
 //! reader that every file under `docs` is governed content, which is false
 //! here and false in any repository that declares an exclusion. The exclusion
 //! and its reason are already required to be stated, and no artifact a cold
@@ -121,18 +124,18 @@ pub const EMITTER_SET_MEMBER: &str = "emitter_set";
 /// The member that names where the corpus is: `root` and one path for one root,
 /// as every descriptor before `1.2` wrote it, and `roots` and the list for
 /// several (#2105).
+///
+/// Each root is written in its normal form, and the repository root is `.`,
+/// never an empty string, which a reader takes for a member with no value
+/// (#2528). So `docs/` and `./docs` are written `docs`.
 fn root(identity: &Identity) -> (&'static str, Json) {
+    let shown = |root: &String| {
+        let normal = headwater_resolve::roots::normal(root);
+        Json::string(headwater_resolve::roots::shown(&normal))
+    };
     match identity.corpus_roots.as_slice() {
-        [one] => ("root", Json::string(one.as_str())),
-        several => (
-            "roots",
-            Json::Array(
-                several
-                    .iter()
-                    .map(|root| Json::string(root.as_str()))
-                    .collect(),
-            ),
-        ),
+        [one] => ("root", shown(one)),
+        several => ("roots", Json::Array(several.iter().map(shown).collect())),
     }
 }
 
@@ -188,7 +191,9 @@ pub(crate) fn emit(
     plan.outputs.push(Output {
         path: PATH.to_string(),
         kind: Kind::CorpusDescriptor,
-        committed: true,
+        // A statement of the repository and not a member of the file: the bytes
+        // are the same whether or not it commits them (#2578).
+        committed: !projections.descriptor_uncommitted,
         bytes: value.render_pretty(),
         declared: None,
     });

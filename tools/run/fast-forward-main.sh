@@ -29,7 +29,8 @@
 # whatever the status. `tools/run/run-dir.sh start` calls it when stale-main.sh
 # says the checkout is behind, prints the line on a move, and turns every
 # other status into one `STALE:` line that names the state and the command
-# the owner runs. `tools/run/supervise-fixtures.sh` and
+# the owner runs. The parent of a run calls it after a merge, under the limits
+# that the `hw-run-policy` skill states. `tools/run/supervise-fixtures.sh` and
 # `tools/run/run-dir-fixtures.sh` hold it.
 
 set -u

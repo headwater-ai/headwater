@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The scratch repository that several targets run over, and the version pin
+//! The scratch repository that several test files run over, and the version pin
 //! they all take.
 //!
 //! `diff.rs` and `migration.rs` both build a scratch repository out of this
@@ -7,17 +7,23 @@
 //! a step from one package version to the next.
 //!
 //! [`Root`] moved here from `diff.rs` when `conformance_lock.rs` needed the
-//! same root. A second copy would be a second fixture, and two targets that
+//! same root. A second copy would be a second fixture, and two test files that
 //! disagreed about what the root declares would each be measuring their own.
 //!
-//! A target that includes this module is not obliged to use all of it —
+//! A test file that uses this module is not obliged to use all of it —
 //! `migration.rs` takes [`pin`] and builds its own root — so the module allows
-//! what it does not use rather than each target carrying a list of exemptions.
+//! what it does not use rather than each file carrying a list of exemptions.
 
 #![allow(dead_code)]
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+
+/// The adopter repository that `hook_verb.rs`, `init_harness_plugin.rs`,
+/// `init_harness_retired.rs` and `init_hooks.rs` run the shipped hooks over.
+/// It is declared here once, because one file that four modules load is four
+/// modules (#2637).
+pub(crate) mod hooked;
 
 /// This repository, which every scratch root is copied out of.
 pub(crate) fn repository() -> PathBuf {
@@ -36,6 +42,7 @@ pub(crate) fn repository() -> PathBuf {
 /// because cargo shares the process environment between the cases of one
 /// target, and the census and `headwater-vcs` suites take the same base.
 pub(crate) fn outside_base() -> Option<PathBuf> {
+    sweep_once();
     clean_base(&base_candidates())
         .map_err(|refused| eprintln!("skipped, no scratch base outside git: {refused}"))
         .ok()
@@ -77,7 +84,100 @@ pub(crate) fn clean_base(candidates: &[PathBuf]) -> Result<PathBuf, String> {
 /// nothing printed where there is none, for a scratch tree whose cases do
 /// not all need it outside git.
 pub(crate) fn scratch_base() -> PathBuf {
+    sweep_once();
     clean_base(&base_candidates()).unwrap_or_else(|_| std::env::temp_dir())
+}
+
+/// The prefixes of the scratch directories that the test targets of this
+/// crate and of `headwater-resolve` make, each followed by the identifier of
+/// the process that made it: `headwater-cli-root-<pid>-<call>-<label>`, where
+/// [`root_name`] counts the call.
+const SWEPT_PREFIXES: [&str; 2] = ["headwater-cli-", "headwater-first-run-"];
+
+/// How long a scratch directory stays after its last change before
+/// [`sweep_once`] removes it, whatever its process is.
+const SWEEP_FLOOR: std::time::Duration = std::time::Duration::from_secs(60 * 60);
+
+/// The process a scratch directory names: the first segment of `name`, after
+/// one of [`SWEPT_PREFIXES`], that is all digits. `None` for every other name,
+/// so nothing a test target did not make is ever a candidate.
+pub(crate) fn owner(name: &str) -> Option<u32> {
+    let rest = SWEPT_PREFIXES
+        .iter()
+        .find_map(|prefix| name.strip_prefix(prefix))?;
+    rest.split('-')
+        .find(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))?
+        .parse()
+        .ok()
+}
+
+/// The scratch directories in `base` that no process holds: each one names a
+/// process for which `alive` is false, and `settled` is true of it.
+///
+/// A scratch root removes itself when it is dropped, and a test process that
+/// is killed drops nothing. A run that timed out or was canceled left every
+/// root it held, and on a host whose temporary directory is memory those
+/// roots filled the swap file (1.5 GB under one test name in December 2026).
+/// The directory of a live process is never returned, and neither is a link
+/// or a file.
+pub(crate) fn orphans(
+    base: &Path,
+    alive: &dyn Fn(u32) -> bool,
+    settled: &dyn Fn(&Path) -> bool,
+) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(base) else {
+        return Vec::new();
+    };
+    let mut found: Vec<PathBuf> = entries
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+        .filter(|entry| {
+            entry
+                .file_name()
+                .to_str()
+                .and_then(owner)
+                .is_some_and(|pid| !alive(pid))
+        })
+        .map(|entry| entry.path())
+        .filter(|path| settled(path))
+        .collect();
+    found.sort();
+    found
+}
+
+/// Remove, once for each test process, the scratch directories that a killed
+/// run left in every base a root can sit under.
+///
+/// It reads `/proc` to tell whether a process is alive, so it does nothing on
+/// a host without one. A process in another process namespace that shares
+/// this directory reads as dead here, and [`SWEEP_FLOOR`] is what keeps its
+/// directory: no case of this crate runs for an hour.
+fn sweep_once() {
+    static SWEPT: std::sync::Once = std::sync::Once::new();
+    SWEPT.call_once(|| {
+        if !Path::new("/proc/self").exists() {
+            return;
+        }
+        let alive = |pid: u32| Path::new("/proc").join(pid.to_string()).exists();
+        let settled = |path: &Path| {
+            std::fs::symlink_metadata(path)
+                .and_then(|data| data.modified())
+                .ok()
+                .and_then(|at| at.elapsed().ok())
+                .is_some_and(|age| age >= SWEEP_FLOOR)
+        };
+        let mut bases: Vec<PathBuf> = base_candidates()
+            .iter()
+            .filter_map(|base| base.canonicalize().ok())
+            .collect();
+        bases.sort();
+        bases.dedup();
+        for base in bases {
+            for path in orphans(&base, &alive, &settled) {
+                let _ = std::fs::remove_dir_all(path);
+            }
+        }
+    });
 }
 
 /// Name the parent of `root` as git's ceiling for one command, so neither git
@@ -104,11 +204,26 @@ fn base_candidates() -> Vec<PathBuf> {
     candidates
 }
 
+/// The name of a scratch root: `headwater-cli-root-<pid>-<call>-<label>`.
+///
+/// `<call>` counts the calls in this process, so no two roots share a name,
+/// whatever their labels are. Every test file of the crate is a module of
+/// one executable (#2637), so the cases of every file are threads of one
+/// process, and a root removes what is at its name before it writes. A name
+/// keyed on the process and the label alone was therefore one that a case of
+/// another file could take while this one read it. The process comes first
+/// among the numbers, because [`owner`] reads the first one as the process.
+pub(crate) fn root_name(label: &str) -> String {
+    static CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let call = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    format!("headwater-cli-root-{}-{call}-{label}", std::process::id())
+}
+
 /// A repository root that removes itself.
 ///
-/// `label` names the test and not the case. Cargo runs the cases of one target
-/// as threads of one process, so a directory keyed on the process identifier
-/// alone is a directory one case removes while another is reading it.
+/// `label` says which case made the directory, for a person who reads a
+/// scratch directory that a killed run left. It need not be unique:
+/// [`root_name`] is what keeps two roots apart.
 pub(crate) struct Root {
     pub(crate) at: PathBuf,
 }
@@ -160,7 +275,7 @@ impl Root {
         // Where none is, the root sits under `temp_dir()`, and every run of
         // the binary through [`Root::command`] still sees no repository above
         // the root, because it names the root's parent as a ceiling (#1192).
-        let at = scratch_base().join(format!("headwater-cli-root-{}-{label}", std::process::id()));
+        let at = scratch_base().join(root_name(label));
         let _ = std::fs::remove_dir_all(&at);
         std::fs::create_dir_all(&at).expect("the root is made");
 

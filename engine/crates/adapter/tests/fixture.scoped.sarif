@@ -73,6 +73,34 @@
               }
             },
             {
+              "id": "freshness.window.exceeded",
+              "shortDescription": {
+                "text": "document scope, one document and its front matter, and the injected clock"
+              },
+              "properties": {
+                "headwater": {
+                  "scope": "document",
+                  "version": 1,
+                  "obligations": [],
+                  "exportable_as": []
+                }
+              }
+            },
+            {
+              "id": "facet.date.future",
+              "shortDescription": {
+                "text": "document scope, one document and its front matter, and the injected clock"
+              },
+              "properties": {
+                "headwater": {
+                  "scope": "document",
+                  "version": 1,
+                  "obligations": [],
+                  "exportable_as": []
+                }
+              }
+            },
+            {
               "id": "identifier.pattern.not_met",
               "shortDescription": {
                 "text": "document scope, one document and its front matter"
@@ -96,7 +124,7 @@
               "properties": {
                 "headwater": {
                   "scope": "document",
-                  "version": 3,
+                  "version": 4,
                   "obligations": [
                     "OB-FIX-2"
                   ],
@@ -113,6 +141,20 @@
                 "headwater": {
                   "scope": "document",
                   "version": 2,
+                  "obligations": [],
+                  "exportable_as": []
+                }
+              }
+            },
+            {
+              "id": "shelf.layout.not_met",
+              "shortDescription": {
+                "text": "document scope, one document and its front matter"
+              },
+              "properties": {
+                "headwater": {
+                  "scope": "document",
+                  "version": 1,
                   "obligations": [],
                   "exportable_as": []
                 }
@@ -140,7 +182,7 @@
               "properties": {
                 "headwater": {
                   "scope": "edge",
-                  "version": 4,
+                  "version": 7,
                   "obligations": [
                     "OB-FIX-24"
                   ],
@@ -172,7 +214,7 @@
               "properties": {
                 "headwater": {
                   "scope": "edge",
-                  "version": 14,
+                  "version": 15,
                   "obligations": [
                     "OB-FIX-27"
                   ],
@@ -188,7 +230,7 @@
               "properties": {
                 "headwater": {
                   "scope": "edge",
-                  "version": 1,
+                  "version": 2,
                   "obligations": [],
                   "exportable_as": []
                 }
@@ -326,6 +368,20 @@
               }
             },
             {
+              "id": "warrant.evidence.absent",
+              "shortDescription": {
+                "text": "neighbourhood scope, one document and the documents one relation away from it"
+              },
+              "properties": {
+                "headwater": {
+                  "scope": "neighbourhood",
+                  "version": 1,
+                  "obligations": [],
+                  "exportable_as": []
+                }
+              }
+            },
+            {
               "id": "relation.participation.overdue",
               "shortDescription": {
                 "text": "neighbourhood scope, one document and the documents one relation away from it, and the injected clock"
@@ -333,7 +389,7 @@
               "properties": {
                 "headwater": {
                   "scope": "neighbourhood",
-                  "version": 1,
+                  "version": 2,
                   "obligations": [
                     "OB-FIX-6"
                   ],
@@ -379,7 +435,7 @@
               "properties": {
                 "headwater": {
                   "scope": "document",
-                  "version": 1,
+                  "version": 2,
                   "obligations": [
                     "OB-FIX-26"
                   ],
@@ -395,7 +451,7 @@
               "properties": {
                 "headwater": {
                   "scope": "corpus",
-                  "version": 2,
+                  "version": 3,
                   "obligations": [],
                   "exportable_as": []
                 }
@@ -430,6 +486,34 @@
               }
             },
             {
+              "id": "census.front_matter.missing",
+              "shortDescription": {
+                "text": "corpus scope, every row of the census, and it is a barrier"
+              },
+              "properties": {
+                "headwater": {
+                  "scope": "corpus",
+                  "version": 1,
+                  "obligations": [],
+                  "exportable_as": []
+                }
+              }
+            },
+            {
+              "id": "census.entry.unread",
+              "shortDescription": {
+                "text": "corpus scope, every row of the census, and it is a barrier"
+              },
+              "properties": {
+                "headwater": {
+                  "scope": "corpus",
+                  "version": 1,
+                  "obligations": [],
+                  "exportable_as": []
+                }
+              }
+            },
+            {
               "id": "generated.marker.unclaimed",
               "shortDescription": {
                 "text": "corpus scope, every row of the census, and it is a barrier"
@@ -451,7 +535,7 @@
               "properties": {
                 "headwater": {
                   "scope": "corpus",
-                  "version": 3,
+                  "version": 4,
                   "obligations": [],
                   "exportable_as": []
                 }
@@ -465,7 +549,7 @@
               "properties": {
                 "headwater": {
                   "scope": "corpus",
-                  "version": 3,
+                  "version": 4,
                   "obligations": [],
                   "exportable_as": []
                 }
@@ -479,7 +563,7 @@
               "properties": {
                 "headwater": {
                   "scope": "document",
-                  "version": 7,
+                  "version": 8,
                   "obligations": [
                     "OB-FIX-7"
                   ],
@@ -495,7 +579,7 @@
               "properties": {
                 "headwater": {
                   "scope": "document",
-                  "version": 6,
+                  "version": 7,
                   "obligations": [
                     "OB-FIX-8"
                   ],
@@ -511,7 +595,7 @@
               "properties": {
                 "headwater": {
                   "scope": "document",
-                  "version": 6,
+                  "version": 7,
                   "obligations": [
                     "OB-FIX-22"
                   ],
@@ -555,7 +639,7 @@
               "properties": {
                 "headwater": {
                   "scope": "document",
-                  "version": 1,
+                  "version": 2,
                   "obligations": [
                     "OB-FIX-21"
                   ],
@@ -571,7 +655,7 @@
               "properties": {
                 "headwater": {
                   "scope": "document",
-                  "version": 1,
+                  "version": 4,
                   "obligations": [
                     "OB-FIX-9"
                   ],
@@ -587,7 +671,7 @@
               "properties": {
                 "headwater": {
                   "scope": "document",
-                  "version": 1,
+                  "version": 4,
                   "obligations": [],
                   "exportable_as": []
                 }
@@ -601,7 +685,7 @@
               "properties": {
                 "headwater": {
                   "scope": "corpus",
-                  "version": 4,
+                  "version": 8,
                   "obligations": [
                     "OB-FIX-10"
                   ],
@@ -612,12 +696,12 @@
             {
               "id": "link.path.unresolved",
               "shortDescription": {
-                "text": "corpus scope, every row of the census, and it is a barrier"
+                "text": "corpus scope, every row of the census, and the identifier claim store, and it is a barrier"
               },
               "properties": {
                 "headwater": {
                   "scope": "corpus",
-                  "version": 1,
+                  "version": 5,
                   "obligations": [],
                   "exportable_as": []
                 }
@@ -631,7 +715,7 @@
               "properties": {
                 "headwater": {
                   "scope": "corpus",
-                  "version": 1,
+                  "version": 3,
                   "obligations": [
                     "OB-FIX-28"
                   ],
@@ -647,7 +731,7 @@
               "properties": {
                 "headwater": {
                   "scope": "corpus",
-                  "version": 2,
+                  "version": 3,
                   "obligations": [],
                   "exportable_as": []
                 }
@@ -738,6 +822,20 @@
               }
             },
             {
+              "id": "provenance.member.missing",
+              "shortDescription": {
+                "text": "document scope, one document and its front matter"
+              },
+              "properties": {
+                "headwater": {
+                  "scope": "document",
+                  "version": 1,
+                  "obligations": [],
+                  "exportable_as": []
+                }
+              }
+            },
+            {
               "id": "warrant.acceptance.at_initial",
               "shortDescription": {
                 "text": "document scope, one document and its front matter"
@@ -773,7 +871,7 @@
               "properties": {
                 "headwater": {
                   "scope": "corpus",
-                  "version": 2,
+                  "version": 5,
                   "obligations": [],
                   "exportable_as": []
                 }
@@ -889,7 +987,7 @@
               "properties": {
                 "headwater": {
                   "scope": "taxonomy",
-                  "version": 4,
+                  "version": 6,
                   "obligations": [],
                   "exportable_as": []
                 }
@@ -953,6 +1051,20 @@
             },
             {
               "id": "relation.scope.unmatched",
+              "shortDescription": {
+                "text": "taxonomy scope, the resolved taxonomy, and no document"
+              },
+              "properties": {
+                "headwater": {
+                  "scope": "taxonomy",
+                  "version": 1,
+                  "obligations": [],
+                  "exportable_as": []
+                }
+              }
+            },
+            {
+              "id": "relation.scope.unreached",
               "shortDescription": {
                 "text": "taxonomy scope, the resolved taxonomy, and no document"
               },
@@ -1279,7 +1391,7 @@
             "analysisTarget"
           ],
           "hashes": {
-            "sha-256": "0374176cdaaae0476d0f195b7530f5a93646c00bd9c41fe16bcdaf480ec2410d"
+            "sha-256": "aa5830f510b485226e93208edd4db9e5f720b29048fcb6655b42d6b11585a2a2"
           }
         },
         {
@@ -1449,6 +1561,17 @@
         },
         {
           "location": {
+            "uri": "check/spec/25-agent-passive.md"
+          },
+          "roles": [
+            "analysisTarget"
+          ],
+          "hashes": {
+            "sha-256": "4aa495ddee9676ffbf0e5e82f89d07420efbb3fceb7d725eadca450fa76011d3"
+          }
+        },
+        {
+          "location": {
             "uri": "engine/crates/check/src/change.rs"
           },
           "roles": [
@@ -1462,7 +1585,7 @@
       "results": [
         {
           "ruleId": "relation.reciprocity.missing",
-          "ruleIndex": 12,
+          "ruleIndex": 15,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -1507,7 +1630,7 @@
         },
         {
           "ruleId": "relation.participation.overdue",
-          "ruleIndex": 21,
+          "ruleIndex": 25,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -1540,7 +1663,7 @@
         },
         {
           "ruleId": "relation.endpoint.not_permitted",
-          "ruleIndex": 14,
+          "ruleIndex": 17,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -1571,7 +1694,7 @@
         },
         {
           "ruleId": "shelf.placement_is_primary",
-          "ruleIndex": 5,
+          "ruleIndex": 7,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -1604,7 +1727,7 @@
         },
         {
           "ruleId": "relation.reciprocity.missing",
-          "ruleIndex": 12,
+          "ruleIndex": 15,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -1637,7 +1760,7 @@
         },
         {
           "ruleId": "relation.mention.undeclared",
-          "ruleIndex": 42,
+          "ruleIndex": 48,
           "level": "note",
           "kind": "fail",
           "message": {
@@ -1668,7 +1791,7 @@
         },
         {
           "ruleId": "relation.reciprocity.missing",
-          "ruleIndex": 12,
+          "ruleIndex": 15,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -1701,7 +1824,7 @@
         },
         {
           "ruleId": "language.controlled.not_met",
-          "ruleIndex": 32,
+          "ruleIndex": 38,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -1734,7 +1857,7 @@
         },
         {
           "ruleId": "shelf.discriminator.unresolved",
-          "ruleIndex": 26,
+          "ruleIndex": 30,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -1794,7 +1917,7 @@
         },
         {
           "ruleId": "language.controlled.not_met",
-          "ruleIndex": 32,
+          "ruleIndex": 38,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -1860,7 +1983,7 @@
         },
         {
           "ruleId": "language.controlled.not_met",
-          "ruleIndex": 32,
+          "ruleIndex": 38,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -1893,7 +2016,7 @@
         },
         {
           "ruleId": "voice.forbidden_construction",
-          "ruleIndex": 31,
+          "ruleIndex": 37,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -1926,7 +2049,7 @@
         },
         {
           "ruleId": "voice.forbidden_construction",
-          "ruleIndex": 31,
+          "ruleIndex": 37,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -1959,7 +2082,7 @@
         },
         {
           "ruleId": "voice.forbidden_construction",
-          "ruleIndex": 31,
+          "ruleIndex": 37,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -1992,7 +2115,7 @@
         },
         {
           "ruleId": "language.controlled.not_met",
-          "ruleIndex": 32,
+          "ruleIndex": 38,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -2025,7 +2148,7 @@
         },
         {
           "ruleId": "language.controlled.not_met",
-          "ruleIndex": 32,
+          "ruleIndex": 38,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -2058,7 +2181,7 @@
         },
         {
           "ruleId": "language.controlled.not_met",
-          "ruleIndex": 32,
+          "ruleIndex": 38,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -2091,7 +2214,7 @@
         },
         {
           "ruleId": "language.controlled.not_met",
-          "ruleIndex": 32,
+          "ruleIndex": 38,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -2124,7 +2247,7 @@
         },
         {
           "ruleId": "language.controlled.not_met",
-          "ruleIndex": 32,
+          "ruleIndex": 38,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -2157,7 +2280,7 @@
         },
         {
           "ruleId": "language.retired_term.used",
-          "ruleIndex": 33,
+          "ruleIndex": 39,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -2190,7 +2313,7 @@
         },
         {
           "ruleId": "voice.forbidden_construction",
-          "ruleIndex": 31,
+          "ruleIndex": 37,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -2223,7 +2346,7 @@
         },
         {
           "ruleId": "language.retired_term.used",
-          "ruleIndex": 33,
+          "ruleIndex": 39,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -2256,7 +2379,7 @@
         },
         {
           "ruleId": "voice.forbidden_construction",
-          "ruleIndex": 31,
+          "ruleIndex": 37,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -2288,8 +2411,41 @@
           }
         },
         {
+          "ruleId": "voice.forbidden_construction",
+          "ruleIndex": 37,
+          "level": "warning",
+          "kind": "fail",
+          "message": {
+            "text": "`declarative` forbids agent_passive, and this sentence writes `is read by`",
+            "markdown": "`declarative` forbids agent_passive, and this sentence writes `is read by`\n\n**Fix:** make the agent that the sentence names after `by` the subject, and write the verb in the active voice"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "check/spec/07-prose-defects.md"
+                },
+                "region": {
+                  "startLine": 41,
+                  "startColumn": 1
+                }
+              }
+            }
+          ],
+          "properties": {
+            "headwater": {
+              "severity": "warn",
+              "fixable": false,
+              "remediation": "make the agent that the sentence names after `by` the subject, and write the verb in the active voice",
+              "escape": "none",
+              "obligation": "OB-FIX-7",
+              "obligation_severity": "low"
+            }
+          }
+        },
+        {
           "ruleId": "language.controlled.not_met",
-          "ruleIndex": 32,
+          "ruleIndex": 38,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -2303,7 +2459,7 @@
                   "uri": "check/spec/07-prose-defects.md"
                 },
                 "region": {
-                  "startLine": 47,
+                  "startLine": 49,
                   "startColumn": 1
                 }
               }
@@ -2322,7 +2478,7 @@
         },
         {
           "ruleId": "language.retired_term.used",
-          "ruleIndex": 33,
+          "ruleIndex": 39,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -2336,7 +2492,7 @@
                   "uri": "check/spec/07-prose-defects.md"
                 },
                 "region": {
-                  "startLine": 51,
+                  "startLine": 53,
                   "startColumn": 1
                 }
               }
@@ -2355,7 +2511,7 @@
         },
         {
           "ruleId": "language.retired_term.used",
-          "ruleIndex": 33,
+          "ruleIndex": 39,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -2369,7 +2525,7 @@
                   "uri": "check/spec/07-prose-defects.md"
                 },
                 "region": {
-                  "startLine": 53,
+                  "startLine": 55,
                   "startColumn": 1
                 }
               }
@@ -2388,7 +2544,7 @@
         },
         {
           "ruleId": "language.source_form.not_met",
-          "ruleIndex": 36,
+          "ruleIndex": 42,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -2402,7 +2558,7 @@
                   "uri": "check/spec/07-prose-defects.md"
                 },
                 "region": {
-                  "startLine": 64,
+                  "startLine": 66,
                   "startColumn": 1
                 }
               }
@@ -2421,7 +2577,7 @@
         },
         {
           "ruleId": "language.source_form.not_met",
-          "ruleIndex": 36,
+          "ruleIndex": 42,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -2435,7 +2591,7 @@
                   "uri": "check/spec/07-prose-defects.md"
                 },
                 "region": {
-                  "startLine": 65,
+                  "startLine": 67,
                   "startColumn": 1
                 }
               }
@@ -2454,7 +2610,7 @@
         },
         {
           "ruleId": "link.fragment.unresolved",
-          "ruleIndex": 39,
+          "ruleIndex": 45,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -2468,7 +2624,7 @@
                   "uri": "check/spec/07-prose-defects.md"
                 },
                 "region": {
-                  "startLine": 69,
+                  "startLine": 71,
                   "startColumn": 32
                 }
               }
@@ -2487,7 +2643,7 @@
         },
         {
           "ruleId": "link.path.unresolved",
-          "ruleIndex": 40,
+          "ruleIndex": 46,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -2501,7 +2657,7 @@
                   "uri": "check/spec/07-prose-defects.md"
                 },
                 "region": {
-                  "startLine": 71,
+                  "startLine": 73,
                   "startColumn": 28
                 }
               }
@@ -2518,7 +2674,7 @@
         },
         {
           "ruleId": "link.path.unresolved",
-          "ruleIndex": 40,
+          "ruleIndex": 46,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -2532,7 +2688,7 @@
                   "uri": "check/spec/07-prose-defects.md"
                 },
                 "region": {
-                  "startLine": 73,
+                  "startLine": 75,
                   "startColumn": 91
                 }
               }
@@ -2549,7 +2705,7 @@
         },
         {
           "ruleId": "link.path.unresolved",
-          "ruleIndex": 40,
+          "ruleIndex": 46,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -2563,7 +2719,7 @@
                   "uri": "check/spec/07-prose-defects.md"
                 },
                 "region": {
-                  "startLine": 75,
+                  "startLine": 77,
                   "startColumn": 63
                 }
               }
@@ -2580,7 +2736,7 @@
         },
         {
           "ruleId": "link.path.unresolved",
-          "ruleIndex": 40,
+          "ruleIndex": 46,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -2594,7 +2750,7 @@
                   "uri": "check/spec/07-prose-defects.md"
                 },
                 "region": {
-                  "startLine": 77,
+                  "startLine": 79,
                   "startColumn": 46
                 }
               }
@@ -2611,7 +2767,7 @@
         },
         {
           "ruleId": "link.path.unresolved",
-          "ruleIndex": 40,
+          "ruleIndex": 46,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -2625,7 +2781,7 @@
                   "uri": "check/spec/07-prose-defects.md"
                 },
                 "region": {
-                  "startLine": 79,
+                  "startLine": 81,
                   "startColumn": 90
                 }
               }
@@ -2642,7 +2798,7 @@
         },
         {
           "ruleId": "link.identifier.mismatch",
-          "ruleIndex": 41,
+          "ruleIndex": 47,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -2656,7 +2812,7 @@
                   "uri": "check/spec/07-prose-defects.md"
                 },
                 "region": {
-                  "startLine": 81,
+                  "startLine": 83,
                   "startColumn": 70
                 }
               }
@@ -2675,7 +2831,7 @@
         },
         {
           "ruleId": "relation.mention.undeclared",
-          "ruleIndex": 42,
+          "ruleIndex": 48,
           "level": "note",
           "kind": "fail",
           "message": {
@@ -2689,7 +2845,7 @@
                   "uri": "check/spec/07-prose-defects.md"
                 },
                 "region": {
-                  "startLine": 81,
+                  "startLine": 83,
                   "startColumn": 71
                 }
               }
@@ -2706,7 +2862,7 @@
         },
         {
           "ruleId": "identifier.claim.missing",
-          "ruleIndex": 29,
+          "ruleIndex": 35,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -2737,7 +2893,7 @@
         },
         {
           "ruleId": "section.required.missing",
-          "ruleIndex": 37,
+          "ruleIndex": 43,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -2766,7 +2922,7 @@
         },
         {
           "ruleId": "identifier.claim.missing",
-          "ruleIndex": 29,
+          "ruleIndex": 35,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -2797,7 +2953,7 @@
         },
         {
           "ruleId": "voice.forbidden_construction",
-          "ruleIndex": 31,
+          "ruleIndex": 37,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -2842,7 +2998,7 @@
         },
         {
           "ruleId": "language.controlled.not_met",
-          "ruleIndex": 32,
+          "ruleIndex": 38,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -2887,7 +3043,7 @@
         },
         {
           "ruleId": "language.controlled.not_met",
-          "ruleIndex": 32,
+          "ruleIndex": 38,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -2920,7 +3076,7 @@
         },
         {
           "ruleId": "identifier.pattern.not_met",
-          "ruleIndex": 4,
+          "ruleIndex": 6,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -2953,7 +3109,7 @@
         },
         {
           "ruleId": "relation.target.unresolved",
-          "ruleIndex": 8,
+          "ruleIndex": 11,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -2986,7 +3142,7 @@
         },
         {
           "ruleId": "relation.target.unresolved",
-          "ruleIndex": 8,
+          "ruleIndex": 11,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -3019,7 +3175,7 @@
         },
         {
           "ruleId": "relation.declaration.unusable",
-          "ruleIndex": 23,
+          "ruleIndex": 27,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -3052,7 +3208,7 @@
         },
         {
           "ruleId": "relation.declaration.unusable",
-          "ruleIndex": 23,
+          "ruleIndex": 27,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -3085,7 +3241,7 @@
         },
         {
           "ruleId": "relation.declaration.unusable",
-          "ruleIndex": 23,
+          "ruleIndex": 27,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -3118,7 +3274,7 @@
         },
         {
           "ruleId": "relation.declaration.unusable",
-          "ruleIndex": 23,
+          "ruleIndex": 27,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -3151,7 +3307,7 @@
         },
         {
           "ruleId": "relation.declaration.unusable",
-          "ruleIndex": 23,
+          "ruleIndex": 27,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -3184,7 +3340,7 @@
         },
         {
           "ruleId": "identifier.unusable",
-          "ruleIndex": 24,
+          "ruleIndex": 28,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -3217,7 +3373,7 @@
         },
         {
           "ruleId": "identifier.unusable",
-          "ruleIndex": 24,
+          "ruleIndex": 28,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -3343,7 +3499,7 @@
         },
         {
           "ruleId": "language.controlled.not_met",
-          "ruleIndex": 32,
+          "ruleIndex": 38,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -3376,7 +3532,7 @@
         },
         {
           "ruleId": "language.controlled.not_met",
-          "ruleIndex": 32,
+          "ruleIndex": 38,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -3409,7 +3565,7 @@
         },
         {
           "ruleId": "language.controlled.not_met",
-          "ruleIndex": 32,
+          "ruleIndex": 38,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -3442,7 +3598,7 @@
         },
         {
           "ruleId": "language.retired_term.used",
-          "ruleIndex": 33,
+          "ruleIndex": 39,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -3475,7 +3631,7 @@
         },
         {
           "ruleId": "voice.forbidden_construction",
-          "ruleIndex": 31,
+          "ruleIndex": 37,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -3508,7 +3664,7 @@
         },
         {
           "ruleId": "voice.forbidden_construction",
-          "ruleIndex": 31,
+          "ruleIndex": 37,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -3572,7 +3728,7 @@
         },
         {
           "ruleId": "voice.forbidden_construction",
-          "ruleIndex": 31,
+          "ruleIndex": 37,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -3604,8 +3760,86 @@
           }
         },
         {
+          "ruleId": "voice.forbidden_construction",
+          "ruleIndex": 37,
+          "level": "warning",
+          "kind": "fail",
+          "message": {
+            "text": "`declarative` forbids agent_passive, and this sentence writes `is read by`",
+            "markdown": "`declarative` forbids agent_passive, and this sentence writes `is read by`\n\n**Fix:** make the agent that the sentence names after `by` the subject, and write the verb in the active voice"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "check/spec/25-agent-passive.md"
+                },
+                "region": {
+                  "startLine": 13,
+                  "startColumn": 1
+                }
+              }
+            }
+          ],
+          "properties": {
+            "headwater": {
+              "severity": "warn",
+              "fixable": false,
+              "remediation": "make the agent that the sentence names after `by` the subject, and write the verb in the active voice",
+              "escape": "none",
+              "obligation": "OB-FIX-7",
+              "obligation_severity": "low"
+            }
+          }
+        },
+        {
+          "ruleId": "voice.forbidden_construction",
+          "ruleIndex": 37,
+          "level": "warning",
+          "kind": "fail",
+          "message": {
+            "text": "`declarative` forbids agent_passive, and this sentence writes `is written by`",
+            "markdown": "`declarative` forbids agent_passive, and this sentence writes `is written by`\n\n**Fix:** make the agent that the sentence names after `by` the subject, and write the verb in the active voice\n\n_Not reported: suppressed at check/spec/25-agent-passive.md:29 as accepted_deviation, until 2030-01-01 (the fixture keeps this passive on purpose)._"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "check/spec/25-agent-passive.md"
+                },
+                "region": {
+                  "startLine": 29,
+                  "startColumn": 1
+                }
+              }
+            }
+          ],
+          "suppressions": [
+            {
+              "kind": "inSource",
+              "status": "accepted",
+              "justification": "suppressed at check/spec/25-agent-passive.md:29 as accepted_deviation, until 2030-01-01 (the fixture keeps this passive on purpose)",
+              "properties": {
+                "headwater": {
+                  "escape": "suppression"
+                }
+              }
+            }
+          ],
+          "properties": {
+            "headwater": {
+              "severity": "warn",
+              "fixable": false,
+              "remediation": "make the agent that the sentence names after `by` the subject, and write the verb in the active voice",
+              "escape": "suppression",
+              "obligation": "OB-FIX-7",
+              "obligation_severity": "low"
+            }
+          }
+        },
+        {
           "ruleId": "control.mechanism.unimplemented",
-          "ruleIndex": 54,
+          "ruleIndex": 61,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -3634,7 +3868,7 @@
         },
         {
           "ruleId": "control.mechanism.unimplemented",
-          "ruleIndex": 54,
+          "ruleIndex": 61,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -3663,7 +3897,7 @@
         },
         {
           "ruleId": "obligation.disposition.not_one",
-          "ruleIndex": 53,
+          "ruleIndex": 60,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -3692,7 +3926,7 @@
         },
         {
           "ruleId": "obligation.disposition.not_one",
-          "ruleIndex": 53,
+          "ruleIndex": 60,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -3721,7 +3955,7 @@
         },
         {
           "ruleId": "obligation.disposition.not_one",
-          "ruleIndex": 53,
+          "ruleIndex": 60,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -3750,7 +3984,7 @@
         },
         {
           "ruleId": "obligation.disposition.not_one",
-          "ruleIndex": 53,
+          "ruleIndex": 60,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -3779,7 +4013,7 @@
         },
         {
           "ruleId": "obligation.disposition.not_one",
-          "ruleIndex": 53,
+          "ruleIndex": 60,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -3813,10 +4047,10 @@
           "taxonomy": {
             "package": "headwater/fixture",
             "version": "1.0.0",
-            "lock": "105e82f4b4435094f6bfd8ba5b3c3f3380341b35aeebc9aca2c3d508726d1601"
+            "lock": "37c0e9aa3114593eac9e426b9ebc5f8518f4562aa77baa0c26e05ad4e11d51be"
           },
           "clock": "2026-08-12",
-          "tree": "sha256:8e37fd27ee7df79e96d2f0c1809217ca4dfc9726a462dbfba9cafebf404c1d30",
+          "tree": "sha256:5fa601dd9d5d68c8bf0163f7301474b2d1e1cce5503109d677d8ec8eb4f5d01e",
           "change": {
             "documents": 15,
             "added": 2,
@@ -3835,16 +4069,16 @@
             "promotions": 0
           },
           "coverage": {
-            "seen": 31,
-            "classified": 29,
-            "checked": 29,
+            "seen": 32,
+            "classified": 30,
+            "checked": 30,
             "generated": 1,
-            "instances": 512,
-            "skipped": 120,
+            "instances": 580,
+            "skipped": 154,
             "skips": [
               {
                 "reason": "this document declares no warrant, and an absent warrant is not a value outside the closed set",
-                "instances": 58,
+                "instances": 60,
                 "documents": [
                   {
                     "path": "check/evaluations/alpha.md",
@@ -4072,6 +4306,14 @@
                   },
                   {
                     "path": "check/spec/24-voice-context-section.md",
+                    "rules": [
+                      "warrant.value.not_permitted",
+                      "warrant.acceptance.unpaired"
+                    ],
+                    "routings": 2
+                  },
+                  {
+                    "path": "check/spec/25-agent-passive.md",
                     "rules": [
                       "warrant.value.not_permitted",
                       "warrant.acceptance.unpaired"
@@ -4083,7 +4325,7 @@
               },
               {
                 "reason": "this document writes no provenance block, and an absent block has no shape to read",
-                "instances": 29,
+                "instances": 30,
                 "documents": [
                   {
                     "path": "check/evaluations/alpha.md",
@@ -4285,6 +4527,230 @@
                     "path": "check/spec/24-voice-context-section.md",
                     "rules": [
                       "provenance.shape.invalid"
+                    ],
+                    "routings": 1
+                  },
+                  {
+                    "path": "check/spec/25-agent-passive.md",
+                    "rules": [
+                      "provenance.shape.invalid"
+                    ],
+                    "routings": 1
+                  }
+                ],
+                "unrouted": 0
+              },
+              {
+                "reason": "this document writes no provenance block, and its kind requires no member of one",
+                "instances": 30,
+                "documents": [
+                  {
+                    "path": "check/evaluations/alpha.md",
+                    "rules": [
+                      "provenance.member.missing"
+                    ],
+                    "routings": 1
+                  },
+                  {
+                    "path": "check/evaluations/beta.md",
+                    "rules": [
+                      "provenance.member.missing"
+                    ],
+                    "routings": 1
+                  },
+                  {
+                    "path": "check/evaluations/delta.md",
+                    "rules": [
+                      "provenance.member.missing"
+                    ],
+                    "routings": 1
+                  },
+                  {
+                    "path": "check/evaluations/epsilon.md",
+                    "rules": [
+                      "provenance.member.missing"
+                    ],
+                    "routings": 1
+                  },
+                  {
+                    "path": "check/evaluations/eta.md",
+                    "rules": [
+                      "provenance.member.missing"
+                    ],
+                    "routings": 1
+                  },
+                  {
+                    "path": "check/evaluations/gamma.md",
+                    "rules": [
+                      "provenance.member.missing"
+                    ],
+                    "routings": 1
+                  },
+                  {
+                    "path": "check/evaluations/zeta.md",
+                    "rules": [
+                      "provenance.member.missing"
+                    ],
+                    "routings": 1
+                  },
+                  {
+                    "path": "check/spec/00-both-halves.md",
+                    "rules": [
+                      "provenance.member.missing"
+                    ],
+                    "routings": 1
+                  },
+                  {
+                    "path": "check/spec/01-one-half.md",
+                    "rules": [
+                      "provenance.member.missing"
+                    ],
+                    "routings": 1
+                  },
+                  {
+                    "path": "check/spec/02-cited-only.md",
+                    "rules": [
+                      "provenance.member.missing"
+                    ],
+                    "routings": 1
+                  },
+                  {
+                    "path": "check/spec/03-no-instance.md",
+                    "rules": [
+                      "provenance.member.missing"
+                    ],
+                    "routings": 1
+                  },
+                  {
+                    "path": "check/spec/05-no-summary.md",
+                    "rules": [
+                      "provenance.member.missing"
+                    ],
+                    "routings": 1
+                  },
+                  {
+                    "path": "check/spec/06-retired.md",
+                    "rules": [
+                      "provenance.member.missing"
+                    ],
+                    "routings": 1
+                  },
+                  {
+                    "path": "check/spec/07-prose-defects.md",
+                    "rules": [
+                      "provenance.member.missing"
+                    ],
+                    "routings": 1
+                  },
+                  {
+                    "path": "check/spec/08-contract-met.md",
+                    "rules": [
+                      "provenance.member.missing"
+                    ],
+                    "routings": 1
+                  },
+                  {
+                    "path": "check/spec/09-contract-missing.md",
+                    "rules": [
+                      "provenance.member.missing"
+                    ],
+                    "routings": 1
+                  },
+                  {
+                    "path": "check/spec/10-suppressed.md",
+                    "rules": [
+                      "provenance.member.missing"
+                    ],
+                    "routings": 1
+                  },
+                  {
+                    "path": "check/spec/11-identifier-mismatch.md",
+                    "rules": [
+                      "provenance.member.missing"
+                    ],
+                    "routings": 1
+                  },
+                  {
+                    "path": "check/spec/13-dangling.md",
+                    "rules": [
+                      "provenance.member.missing"
+                    ],
+                    "routings": 1
+                  },
+                  {
+                    "path": "check/spec/14-relations-not-a-mapping.md",
+                    "rules": [
+                      "provenance.member.missing"
+                    ],
+                    "routings": 1
+                  },
+                  {
+                    "path": "check/spec/15-unusable-entries.md",
+                    "rules": [
+                      "provenance.member.missing"
+                    ],
+                    "routings": 1
+                  },
+                  {
+                    "path": "check/spec/16-no-identifier.md",
+                    "rules": [
+                      "provenance.member.missing"
+                    ],
+                    "routings": 1
+                  },
+                  {
+                    "path": "check/spec/17-identifier-not-a-word.md",
+                    "rules": [
+                      "provenance.member.missing"
+                    ],
+                    "routings": 1
+                  },
+                  {
+                    "path": "check/spec/18-blank-facets.md",
+                    "rules": [
+                      "provenance.member.missing"
+                    ],
+                    "routings": 1
+                  },
+                  {
+                    "path": "check/spec/20-fragment-target.md",
+                    "rules": [
+                      "provenance.member.missing"
+                    ],
+                    "routings": 1
+                  },
+                  {
+                    "path": "check/spec/21-summary-facet-prose.md",
+                    "rules": [
+                      "provenance.member.missing"
+                    ],
+                    "routings": 1
+                  },
+                  {
+                    "path": "check/spec/22-voice-facet-prose.md",
+                    "rules": [
+                      "provenance.member.missing"
+                    ],
+                    "routings": 1
+                  },
+                  {
+                    "path": "check/spec/23-voice-empty-population.md",
+                    "rules": [
+                      "provenance.member.missing"
+                    ],
+                    "routings": 1
+                  },
+                  {
+                    "path": "check/spec/24-voice-context-section.md",
+                    "rules": [
+                      "provenance.member.missing"
+                    ],
+                    "routings": 1
+                  },
+                  {
+                    "path": "check/spec/25-agent-passive.md",
+                    "rules": [
+                      "provenance.member.missing"
                     ],
                     "routings": 1
                   }
@@ -4321,7 +4787,7 @@
               },
               {
                 "reason": "the shelf is heterogeneous, so the discriminator is the gap metadata fills, and kind resolution already read it",
-                "instances": 22,
+                "instances": 23,
                 "documents": [
                   {
                     "path": "check/spec/00-both-halves.md",
@@ -4472,6 +4938,13 @@
                   },
                   {
                     "path": "check/spec/24-voice-context-section.md",
+                    "rules": [
+                      "shelf.placement_is_primary"
+                    ],
+                    "routings": 1
+                  },
+                  {
+                    "path": "check/spec/25-agent-passive.md",
                     "rules": [
                       "shelf.placement_is_primary"
                     ],
@@ -4596,10 +5069,10 @@
           "escaped": {
             "waived": "no waiver reaches a check finding",
             "migration_pending": 1,
-            "suppressed": 2
+            "suppressed": 3
           },
           "read_set": {
-            "inputs": 35,
+            "inputs": 36,
             "unhashed": 0
           },
           "loss_set": [

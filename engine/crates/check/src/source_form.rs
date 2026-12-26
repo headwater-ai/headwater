@@ -128,8 +128,14 @@ impl DocumentCheck for SourceForm {
     const RULE: &'static str = self::RULE;
     /// The first edition of this rule.
     ///
+    /// **Edition two, on 2026-12-18 ([#2441](https://github.com/headwater-ai/headwater/issues/2441)).**
+    /// The body scan in `headwater-doc` now skips one byte order mark at byte 0 of a file with no front matter.
+    /// Before, a fence on line 1 of such a file read as a paragraph, which this rule reads, and the prose after its closing fence read as code, which this rule skips.
+    /// Only a path outside the corpus root that a language regime lists reaches this rule with no front matter. The file, the lock and the rule are all unchanged, so a warm cache from the previous engine would serve the old verdict.
+    /// No recorded corpus of `tests/editions.rs` holds such a file, so this number alone holds the change (HW-OBL-0074).
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 1;
+    const VERSION: u32 = 2;
     /// The body, because the soft breaks are on the blocks the scan produced.
     /// Nothing here reads a sentence.
     const NEEDS_BODY: bool = true;

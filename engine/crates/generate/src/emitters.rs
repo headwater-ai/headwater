@@ -48,4 +48,4 @@
 /// and [the interface contract](../../../../docs/interfaces/headwater-generate.md)
 /// states that consequence for the adopter who meets it. `headwater_lock`'s
 /// `FORMAT` already behaves this way for the same reason.
-pub const EMITTER_SET: u32 = 1;
+pub const EMITTER_SET: u32 = 2;

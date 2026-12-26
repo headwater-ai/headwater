@@ -86,11 +86,11 @@
 #
 # # WHAT THIS SUITE DOES NOT HOLD
 #
-# The prose. `docs/taxonomies/README.md` classifies to no kind, so no language
-# rule of this engine reads it, and this suite reimplements none of them — a
-# second copy of a rule living in a script is what this repository refuses
-# everywhere else. Whether the regime should reach this page is a question
-# about the taxonomy and not a gap here.
+# The prose. `docs/taxonomies/README.md` is typed `library_doctrine`, so the
+# language rules of this engine have read it since #350 (2026-09-25), and this
+# suite reimplements none of them — a second copy of a rule living in a script
+# is what this repository refuses everywhere else. Until that date the page
+# classified to no kind and no language rule read it.
 #
 # It also holds no reading of the seven admission criteria. Whether a bundle
 # MERITS a row is a judgment a reviewer makes and a ruling settles. This suite
@@ -956,8 +956,8 @@ same "  a doctrine edited in the artifact, a template only it holds, and a schem
 # `procedure` purpose, and that which tradition should supply one is an open
 # ruling. That sentence is a claim about the bundle sources, and nothing read
 # it. `taxonomy resolve --check` and `headwater check --strict` both exit 0
-# over this page either way, and this repository excludes `docs/taxonomies/**`
-# from its own corpus, so no rule of the engine opens it at all.
+# over this page either way. The language rules have read the page since #350
+# (2026-09-25), and no rule reads a claim about the bundle sources.
 #
 # The failure this guards is the quiet one. A later entry admits a procedure
 # kind, the ruling closes, and the paragraph goes on telling an adopter to
@@ -1348,8 +1348,8 @@ echo "who reads a fixture page, and where the page sends a reader"
 # each as a blocking CI step. A hundred lines further down the same page said
 # of the same entry that "The runner exists, the denominators are recorded, and
 # the row stands", so the page carried both halves of a contradiction. Nothing
-# reported it: this page classifies to no kind, no language rule of the engine
-# reads it, and no rule of any engine reads a claim about a script (#813).
+# reported it: no rule of any engine reads a claim about a script (#813). The
+# language rules have read this page since #350 (2026-09-25), and only its form.
 #
 # In the same claim, three places named `tools/diataxis-fixtures.sh`, and no
 # such file has ever been in this tree. The script is under `tools/repo/`.
@@ -1664,6 +1664,296 @@ printf '# tools/repo/alpha-fixtures.sh is discussed here\nsh tools/repo/alpha-fi
 same "  and the same wrapper once a live line runs it" \
     "" "$(ci_claim_judge "$scratch/rp" "$scratch/rp/.github/workflows/ci.yml" \
         "$scratch/rp/index.md" "$scratch/rp/work" | tr '\n' '|')"
+
+# ---------------------------------------------------------------------------
+# 6. A link into a fixtures README names a heading that the page holds.
+#
+# The library README, each doctrine and each fixtures README link into
+# `docs/taxonomies/<entry>/fixtures/README.md` by fragment, and a fragment is
+# the slug of a heading. Nothing else reads one of these links. This
+# repository excludes `docs/taxonomies/*/fixtures/**` from its corpus, so
+# `link.fragment.unresolved` opens no fixtures README. A carried doctrine
+# writes the link as an absolute `blob/main` URL, because `taxonomy publish`
+# refuses a relative one that leaves the artifact, and no rule opens a URL.
+# `mkdocs.yml` leaves `taxonomies/*/fixtures/` out of the site, so its strict
+# build reads none of them either.
+#
+# #2653 renamed the heading of planted defect 4 in the standards-spec page and
+# moved three links with it. With the heading set back and the links kept,
+# every suite and `headwater check --strict` stayed green (#1763, PR #2650).
+#
+# The slug is GitHub's: lower case, every character dropped that is not a
+# letter, a digit, a space, a hyphen or an underscore, and each space made a
+# hyphen. Two headings of one page with one slug are not told apart here, so
+# a link to the second by its `-1` suffix would be named as missing. No page
+# has one today, and the floor below is on the links and not on that.
+
+# anchor_links ROOT — one line for each link with a fragment into a fixtures
+# README, as `<source>\t<target>\t<fragment>`, both paths relative to ROOT.
+# The sources are the library README, each `doctrine.md` and each `README.md`
+# under a `fixtures/` directory. A planted corpus under `corpus/` is not read.
+anchor_links() {
+    (cd "$1" && find docs/taxonomies -type f \( -name README.md -o -name doctrine.md \) |
+        grep -v '/corpus/' | LC_ALL=C sort) |
+    while IFS= read -r source; do
+        awk -v source="$source" '
+            function normal(path,    parts, n, i, out, depth, kept) {
+                n = split(path, parts, "/"); depth = 0
+                for (i = 1; i <= n; i++) {
+                    if (parts[i] == "" || parts[i] == ".") continue
+                    if (parts[i] == "..") { if (depth > 0) depth--; continue }
+                    kept[++depth] = parts[i]
+                }
+                out = ""
+                for (i = 1; i <= depth; i++) out = out (i > 1 ? "/" : "") kept[i]
+                return out
+            }
+            BEGIN {
+                here = source; sub(/[^\/]*$/, "", here)
+                site = "https://github.com/headwater-ai/headwater/blob/main/"
+            }
+            {
+                line = $0
+                while (match(line, /\]\([^)# ]*#[^) ]*\)/)) {
+                    link = substr(line, RSTART + 2, RLENGTH - 3)
+                    line = substr(line, RSTART + RLENGTH)
+                    at = index(link, "#")
+                    path = substr(link, 1, at - 1); fragment = substr(link, at + 1)
+                    if (index(path, site) == 1) path = substr(path, length(site) + 1)
+                    else if (path ~ /^[a-z]+:/) continue
+                    else if (path == "") path = source
+                    else path = normal(here path)
+                    if (path ~ /^docs\/taxonomies\/[^\/]+\/fixtures\/README\.md$/)
+                        printf "%s\t%s\t%s\n", source, path, fragment
+                }
+            }' "$1/$source"
+    done
+}
+
+# heading_slugs FILE — the slug of every heading of the page, one a line.
+# A line inside a fenced block is not a heading.
+heading_slugs() {
+    awk '
+        /^```/ { fenced = !fenced; next }
+        fenced { next }
+        /^#+ / {
+            text = $0; sub(/^#+ +/, "", text); sub(/ +$/, "", text)
+            text = tolower(text)
+            gsub(/[^a-z0-9 _-]/, "", text); gsub(/ /, "-", text)
+            print text
+        }' "$1"
+}
+
+# anchor_judge ROOT — one line for each link whose fragment is the slug of no
+# heading in its target, and one for each link whose target is not a file.
+anchor_judge() {
+    anchor_links "$1" | while IFS='	' read -r source target fragment; do
+        if [ ! -f "$1/$target" ]; then
+            echo "$source links to $target, which is not a file"
+        elif ! heading_slugs "$1/$target" | grep -q -x -F -e "$fragment"; then
+            echo "$source links to $target#$fragment, and no heading of that page has that slug"
+        fi
+    done
+}
+
+echo
+echo "6. A link into a fixtures README names a heading that the page holds"
+
+more_than "the links with a fragment into a fixtures README are a population" \
+    0 "$(anchor_links "$root" | wc -l | tr -d ' ')"
+more_than "  and a page outside every fixtures directory writes one of them" \
+    0 "$(anchor_links "$root" | awk -F'\t' '$1 !~ /\/fixtures\//' | wc -l | tr -d ' ')"
+same "every such link names a heading of its target" \
+    "" "$(anchor_judge "$root" | tr '\n' '|')"
+same "  and the same holds for the vendored copy of each carried page, read against this tree" \
+    "" "$(mkdir -p "$scratch/av/docs" &&
+          cp -R "$root/docs/taxonomies" "$scratch/av/docs/taxonomies" &&
+          cp "$vendored" "$scratch/av/docs/taxonomies/README.md" &&
+          for carried in "$root"/.headwater/packages/headwater-standard/bundles/*/doctrine.md; do
+              entry=$(basename "$(dirname "$carried")")
+              [ -d "$scratch/av/docs/taxonomies/$entry" ] &&
+                  cp "$carried" "$scratch/av/docs/taxonomies/$entry/doctrine.md"
+          done
+          anchor_judge "$scratch/av" | tr '\n' '|')"
+
+# The arms. Each plants one page set and reads it with the judge above.
+mkdir -p "$scratch/an/docs/taxonomies/alpha/fixtures" "$scratch/an/docs/taxonomies/beta/fixtures"
+plant_anchor_page() {
+    printf '# The alpha corpus\n\n## %s\n\nText.\n\n```\n## Not a heading, a line of a block\n```\n' "$1" \
+        >"$scratch/an/docs/taxonomies/alpha/fixtures/README.md"
+}
+plant_anchor_page 'Planted defect 4 is an error today, and on 2026-08-25 it reported `nothing`'
+slug=planted-defect-4-is-an-error-today-and-on-2026-08-25-it-reported-nothing
+printf 'The [page](https://github.com/headwater-ai/headwater/blob/main/docs/taxonomies/alpha/fixtures/README.md#%s) holds the run, and [a block line](https://example.org/x#frag) is not ours.\n' "$slug" \
+    >"$scratch/an/docs/taxonomies/alpha/doctrine.md"
+printf 'See [the run](../../alpha/fixtures/README.md#%s) and [the top](../../alpha/fixtures/README.md#the-alpha-corpus).\n' "$slug" \
+    >"$scratch/an/docs/taxonomies/beta/fixtures/README.md"
+printf 'An index with [one link](alpha/fixtures/README.md#%s) and [a doctrine link](alpha/doctrine.md#nothing-here).\n' "$slug" \
+    >"$scratch/an/docs/taxonomies/README.md"
+
+same "  a planted tree reads four links, and a link to a doctrine or to another site is not one" \
+    "4" "$(anchor_links "$scratch/an" | wc -l | tr -d ' ')"
+same "  an absolute link, a relative link and an index link to a heading that stands are quiet" \
+    "" "$(anchor_judge "$scratch/an" | tr '\n' '|')"
+
+plant_anchor_page 'Planted defect 4 reports nothing, and that is the measurement'
+same "  the heading set back and the links kept names all three, the absolute one included" \
+    "docs/taxonomies/README.md links to docs/taxonomies/alpha/fixtures/README.md#$slug, and no heading of that page has that slug|docs/taxonomies/alpha/doctrine.md links to docs/taxonomies/alpha/fixtures/README.md#$slug, and no heading of that page has that slug|docs/taxonomies/beta/fixtures/README.md links to docs/taxonomies/alpha/fixtures/README.md#$slug, and no heading of that page has that slug|" \
+    "$(anchor_judge "$scratch/an" | tr '\n' '|')"
+
+plant_anchor_page 'Planted defect 4 is an error today, and on 2026-08-25 it reported `nothing`'
+printf 'See [a block line](../../alpha/fixtures/README.md#not-a-heading-a-line-of-a-block).\n' \
+    >"$scratch/an/docs/taxonomies/beta/fixtures/README.md"
+same "  a line of a fenced block is no heading, so a link to its slug is named" \
+    "docs/taxonomies/beta/fixtures/README.md links to docs/taxonomies/alpha/fixtures/README.md#not-a-heading-a-line-of-a-block, and no heading of that page has that slug|" \
+    "$(anchor_judge "$scratch/an" | tr '\n' '|')"
+
+printf 'See [a page that is gone](../../gamma/fixtures/README.md#anything).\n' \
+    >"$scratch/an/docs/taxonomies/beta/fixtures/README.md"
+same "  a link to a fixtures README that is not a file is named, and not skipped" \
+    "docs/taxonomies/beta/fixtures/README.md links to docs/taxonomies/gamma/fixtures/README.md, which is not a file|" \
+    "$(anchor_judge "$scratch/an" | tr '\n' '|')"
+
+# ---------------------------------------------------------------------------
+# 7. A page that says `relation.pair.invalid` reports a pair says that a
+#    settled pair passes.
+#
+# Since #1541 the rule passes a pair that a document at a live state settles:
+# that document succeeds one of the two, and it is the other one or links the
+# other one (`settles_pair` in `engine/crates/check/src/invalid_pair.rs`).
+# Finding 6 of the decision-record doctrine said that the rule "reports the
+# pair once in each file that declares the edge" and stopped there, in the
+# source and in the vendored copy, in each of the six tagged releases of the
+# package from v5.6.1 to v5.12.0 (#2653). No check reads the sentence: a doctrine is prose, and the
+# rule's own suite holds what the rule does and not what a page says it does.
+#
+# The unit is the paragraph, which is one line of a page with no hard wrap.
+# A paragraph makes the claim when it names the rule and says that something
+# "reports" "the pair", "a pair", "each pair" or "that pair". It states the
+# settlement when it says "passes when a document at a live state settles",
+# so a paragraph that says such a pair is still reported does not state it.
+# "A current decision settles" is the narrowing that the statement
+# of `OB-REL-9` carried until 5.12.1, so a paragraph that says it is named
+# too: the engine reads the lifecycle role and not the one state name.
+#
+# The pages are the library README and each `doctrine.md`. A fixtures README
+# is not one of them: it describes one planted pair that nothing settles, so
+# "reported once in each file" is the whole truth there.
+
+# pair_claims ROOT — one line for each paragraph that makes the claim, as
+# `<source>\t<line>\t<verdict>`, the path relative to ROOT. The verdict is
+# `settled`, `narrowed` or `unstated`.
+pair_claims() {
+    (cd "$1" && find docs/taxonomies -type f \( -name README.md -o -name doctrine.md \) |
+        grep -v -e '/corpus/' -e '/fixtures/' | LC_ALL=C sort) |
+    while IFS= read -r source; do
+        awk -v source="$source" '
+            /^```/ { fenced = !fenced; next }
+            fenced { next }
+            /relation\.pair\.invalid/ && /reports? +(the|a|each|that) +pair/ {
+                verdict = "unstated"
+                if ($0 ~ /passes when a document at a live state settles/) verdict = "settled"
+                if ($0 ~ /current decision settles/) verdict = "narrowed"
+                printf "%s\t%d\t%s\n", source, NR, verdict
+            }' "$1/$source"
+    done
+}
+
+# pair_judge ROOT — one line for each claim that does not state the settlement
+# as the engine reads it.
+pair_judge() {
+    pair_claims "$1" | while IFS='	' read -r source line verdict; do
+        case $verdict in
+            unstated) echo "$source:$line says relation.pair.invalid reports a pair, and does not say that a pair passes when a document at a live state settles it" ;;
+            narrowed) echo "$source:$line says a current decision settles a pair, and the rule accepts a document at any live state" ;;
+        esac
+    done
+}
+
+echo
+echo "7. A page that says relation.pair.invalid reports a pair says that a settled pair passes"
+
+more_than "the paragraphs that say the rule reports a pair are a population" \
+    0 "$(pair_claims "$root" | wc -l | tr -d ' ')"
+same "every such paragraph says that a pair passes when a document at a live state settles it" \
+    "" "$(pair_judge "$root" | tr '\n' '|')"
+same "  and the same holds for the vendored copy of each carried page" \
+    "" "$(mkdir -p "$scratch/pv/docs/taxonomies" &&
+          cp "$vendored" "$scratch/pv/docs/taxonomies/README.md" &&
+          for carried in "$root"/.headwater/packages/headwater-standard/bundles/*/doctrine.md; do
+              entry=$(basename "$(dirname "$carried")")
+              mkdir -p "$scratch/pv/docs/taxonomies/$entry" &&
+                  cp "$carried" "$scratch/pv/docs/taxonomies/$entry/doctrine.md"
+          done
+          pair_judge "$scratch/pv" | tr '\n' '|')"
+more_than "  and the vendored copies hold a claim to read" \
+    0 "$(pair_claims "$scratch/pv" | wc -l | tr -d ' ')"
+
+# The arms. Each plants one page and reads it with the judge above.
+mkdir -p "$scratch/pn/docs/taxonomies/alpha/fixtures"
+plant_pair_page() {
+    printf '# Alpha\n\n%s\n' "$1" >"$scratch/pn/docs/taxonomies/alpha/doctrine.md"
+}
+pair_old='PR 1535 added `relation.pair.invalid`, which reads the condition and reports the pair once in each file that declares the edge.'
+pair_new='A pair passes when a document at a live state settles it: that document succeeds one of the two, and it is the other one or links the other one.'
+
+plant_pair_page "$pair_old"
+same "  the wording of finding 6 before #2653 is named" \
+    "docs/taxonomies/alpha/doctrine.md:3 says relation.pair.invalid reports a pair, and does not say that a pair passes when a document at a live state settles it|" \
+    "$(pair_judge "$scratch/pn" | tr '\n' '|')"
+
+plant_pair_page "$pair_old $pair_new"
+same "  the same paragraph with the settlement stated is quiet" \
+    "" "$(pair_judge "$scratch/pn" | tr '\n' '|')"
+same "    and it is still read as a claim, so the quiet is a verdict" \
+    "docs/taxonomies/alpha/doctrine.md	3	settled|" "$(pair_claims "$scratch/pn" | tr '\n' '|')"
+
+plant_pair_page "$(printf '%s\n\n%s' "$pair_old" "$pair_new")"
+same "  the settlement stated in another paragraph does not answer the claim" \
+    "docs/taxonomies/alpha/doctrine.md:3 says relation.pair.invalid reports a pair, and does not say that a pair passes when a document at a live state settles it|" \
+    "$(pair_judge "$scratch/pn" | tr '\n' '|')"
+
+plant_pair_page "$pair_old A pair passes when a current decision settles it."
+same "  a current decision in place of a document at a live state is named as the narrowing" \
+    "docs/taxonomies/alpha/doctrine.md:3 says a current decision settles a pair, and the rule accepts a document at any live state|" \
+    "$(pair_judge "$scratch/pn" | tr '\n' '|')"
+
+plant_pair_page "$pair_old The rule reads a document at a live state by its lifecycle role."
+same "  a document at a live state with no word of settling is not the settlement" \
+    "docs/taxonomies/alpha/doctrine.md:3 says relation.pair.invalid reports a pair, and does not say that a pair passes when a document at a live state settles it|" \
+    "$(pair_judge "$scratch/pn" | tr '\n' '|')"
+
+plant_pair_page "$pair_old A pair passes when a later decision settles it."
+same "  a settlement that does not name a document at a live state is not the settlement" \
+    "docs/taxonomies/alpha/doctrine.md:3 says relation.pair.invalid reports a pair, and does not say that a pair passes when a document at a live state settles it|" \
+    "$(pair_judge "$scratch/pn" | tr '\n' '|')"
+
+plant_pair_page "$pair_old A pair is reported even when a document at a live state settles it."
+same "  a paragraph that says a settled pair is still reported says the opposite, and is named" \
+    "docs/taxonomies/alpha/doctrine.md:3 says relation.pair.invalid reports a pair, and does not say that a pair passes when a document at a live state settles it|" \
+    "$(pair_judge "$scratch/pn" | tr '\n' '|')"
+
+plant_pair_page "$pair_old A pair passes when a document at a live state links both ends."
+same "  a pair that passes for a document at a live state that settles nothing is not the settlement" \
+    "docs/taxonomies/alpha/doctrine.md:3 says relation.pair.invalid reports a pair, and does not say that a pair passes when a document at a live state settles it|" \
+    "$(pair_judge "$scratch/pn" | tr '\n' '|')"
+
+plant_pair_page 'The rule `relation.pair.invalid` reads the condition as the taxonomy declares it.'
+same "  a paragraph that names the rule and makes no claim about a pair is not read" \
+    "" "$(pair_claims "$scratch/pn" | tr '\n' '|')"
+
+plant_pair_page "$(printf '```\n%s\n```' "$pair_old")"
+same "  a line of a fenced block is no claim" \
+    "" "$(pair_claims "$scratch/pn" | tr '\n' '|')"
+
+printf '# The alpha corpus\n\n%s\n' "$pair_old" >"$scratch/pn/docs/taxonomies/alpha/fixtures/README.md"
+same "  a fixtures README that says a planted pair is reported is not read" \
+    "" "$(pair_claims "$scratch/pn" | tr '\n' '|')"
+
+printf '# The library\n\n%s\n' "$pair_old" >"$scratch/pn/docs/taxonomies/README.md"
+same "  the library README is read, and the old wording there is named" \
+    "docs/taxonomies/README.md:3 says relation.pair.invalid reports a pair, and does not say that a pair passes when a document at a live state settles it|" \
+    "$(pair_judge "$scratch/pn" | tr '\n' '|')"
 
 # Restore standard error and read back what the run captured. A `sort` or a
 # `comm` that wrote anything here — a collation warning above all, #828 — was

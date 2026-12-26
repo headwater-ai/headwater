@@ -24,15 +24,20 @@
 # clean and was never assembled to be — so a strict run exits 1 in both arms
 # and discriminates nothing.
 #
-# Case groups 2-7 are the optional half: the entry attaches the facet to the
-# base's abstract kind and needs no operation on another entry. Case group 8 is
-# the required half, which HW-DR-0095 (Q67) made legal: a bundle that names the
-# sibling entry in `requires` writes `add_to` into the `facets.require` list of
-# a kind that entry declares. The `diataxis` entry itself does not do this, and
-# its bundle comments say why. So group 8 builds a scratch-only bundle, adds it
-# to a scratch copy of the package source and publishes that copy, because a
-# bundle written into the vendored copy would fail `taxonomy.pin.diverged`.
-# Nothing in the tree gains the bundle.
+# Case groups 2-7 are the optional half: the entry declares the facet
+# `role: carried` (HW-DR-0158), requires it on no kind and needs no operation
+# on another entry. Case group 8 is the required half, which HW-DR-0095 (Q67)
+# made legal: a bundle that names the sibling entry in `requires` writes
+# `add_to` into the `facets.require` list of a kind that entry declares. The
+# `diataxis` entry itself does not do this, and its bundle comments say why.
+# So group 8 builds a scratch-only bundle, adds it to a scratch copy of the
+# package source and publishes that copy, because a bundle written into the
+# vendored copy would fail `taxonomy.pin.diverged`. A `require` is a read of a
+# carried facet, so that publish is refused while the entry keeps its role,
+# and group 8 judges the refusal. The library route then runs over a scratch
+# copy of the entry with the role line deleted. The adopter's route keeps the
+# entry as shipped and removes the role in its overlay, and it must report
+# what the library route reports. Nothing in the tree gains the bundle.
 #
 # # WHAT EACH JUDGE READS
 #
@@ -210,11 +215,16 @@ selection_list() {
 # A scratch root that selects the bundles named in $2. $1 = destination. $3
 # and $4, when given, are a published package directory and the digest its
 # publish printed. Without them the root takes the vendored copy and the pin
-# of this repository.
+# of this repository. $5, when given, is a file of overlay operations other
+# than `add`, appended to the overlay: the remedy HW-DR-0158 gives an adopter
+# whose declaration reads a carried facet is one. It goes into the probe
+# overlay too, because the probe is a validate and a read of a carried facet
+# refuses it.
 make_root() {
     at=$1
     bundles=$2
     pkg=${3:-$root/.headwater/packages/headwater-standard}
+    tail_ops=${5:-/dev/null}
     mkdir -p "$at/.headwater/packages" "$at/docs"
     cp -r "$pkg" "$at/.headwater/packages/headwater-standard"
     {
@@ -236,7 +246,7 @@ make_root() {
     # it is derived rather than listed: an overlay that declares a namespace on
     # a scheme the selection does not carry is itself a refusal, so a written
     # list would redden every time the bundle set changed.
-    echo 'add: {}' > "$at/.headwater/overlay.yml"
+    { echo 'add: {}'; cat "$tail_ops"; } > "$at/.headwater/overlay.yml"
     (cd "$at" && "$engine" taxonomy validate) > "$scratch/ns.out" 2> "$scratch/ns.err"
     sed -n 's/.*`identifier_schemes\.\([a-z_]*\)`: identifier integrity: carries no namespace.*/\1/p' \
         "$scratch/ns.out" "$scratch/ns.err" | LC_ALL=C sort -u > "$scratch/ns.list"
@@ -249,6 +259,7 @@ make_root() {
                 [ -n "$scheme" ] || continue
                 echo "  identifier_schemes.${scheme}.namespace: DX"
             done < "$scratch/ns.list"
+            cat "$tail_ops"
         } > "$at/.headwater/overlay.yml"
     fi
     rm -rf "$at/docs"
@@ -564,16 +575,31 @@ echo "case group 8 — a mode made mandatory over another entry's kind"
 # sibling for the list and this entry for the facet, and it is refused if the
 # second is left out, because the facet it names is then declared by nothing.
 #
+# The entry declares the facet `role: carried` (HW-DR-0158), and a `require`
+# is a read of it. `taxonomy publish` composes every bundle a package ships
+# with no overlay, so a package that ships the entry as it is in the tree and
+# the fixture bundle beside it is refused at publish (0). A bundle cannot
+# remove, so the library route runs over a scratch copy of the entry with the
+# `role` line deleted (a)-(c). The adopter's route keeps the entry as shipped,
+# and its overlay removes the role and appends the facet itself (d). Both
+# routes must report the same findings.
+#
 # The bundle cannot go into the vendored copy: `make_root` pins that copy's
 # digest, and one added file fails `taxonomy.pin.diverged`. So the package
 # source and the library are copied into scratch, the bundle is added beside
-# the others, and the copy is published. Every arm below takes that published
-# package and the digest its publish printed, so the only thing that separates
-# the arms is the selection.
+# the others, and the copy is published. Every library arm below takes that
+# published package and the digest its publish printed, so the only thing
+# that separates those arms is the selection.
 required_kind=design_spec
 req_bundle=diataxis-required-fixture
 judge "the sibling entry declares the kind the fixture requires the facet on" 1 \
     "$(grep -c "^  kinds\.$required_kind:" "$root/$sibling/bundle.yml" || true)"
+judge "the entry declares $facet carried" 1 \
+    "$(awk -v f="$facet" '
+        $0 ~ "^  facets\\." f ":$" { inf = 1; next }
+        inf && /^  [^ ]/ { inf = 0 }
+        inf && $1 == "role:" && $2 == "carried" { n++ }
+        END { print n + 0 }' "$root/$entry/bundle.yml")"
 src8="$scratch/src8"
 mkdir -p "$src8/taxonomy-source" "$src8/docs"
 cp -r "$root/taxonomy-source/headwater-standard" "$src8/taxonomy-source/"
@@ -589,6 +615,33 @@ mkdir -p "$src8/docs/taxonomies/$req_bundle"
     echo 'add_to:'
     echo "  kinds.$required_kind.facets.require: [$facet]"
 } > "$src8/docs/taxonomies/$req_bundle/bundle.yml"
+
+# (0) The entry as shipped, with the fixture bundle beside it, is refused at
+# publish, at the read of the carried facet and with the remedy named.
+(cd "$src8" && "$engine" taxonomy publish --from taxonomy-source/headwater-standard \
+    --out "$scratch/pkg8-shipped") > "$scratch/publish8s.out" 2> "$scratch/publish8s.err"
+judge "the package with the entry as shipped and the fixture bundle is refused at publish" 1 "$?"
+tr '\n' ' ' < "$scratch/publish8s.out" > "$scratch/publish8s.msg"
+tr '\n' ' ' < "$scratch/publish8s.err" >> "$scratch/publish8s.msg"
+for needle in "kinds.$required_kind.facets.require" "carried: reads \`$facet\`" \
+    "Remove \`facets.$facet.role\`"; do
+    if grep -qF "$needle" "$scratch/publish8s.msg"; then
+        pass "the refusal names $needle"
+    else
+        fail "the refusal names $needle" "$(head -c 300 "$scratch/publish8s.msg")"
+    fi
+done
+
+# The library route: the scratch entry loses its `role` line, and nothing else.
+awk -v f="$facet" '
+    $0 ~ "^  facets\\." f ":$" { inf = 1; print; next }
+    inf && /^  [^ ]/ { inf = 0 }
+    inf && $1 == "role:" && $2 == "carried" { dropped++; next }
+    { print }
+    END { if (dropped != 1) exit 1 }' "$root/$entry/bundle.yml" \
+    > "$src8/$entry/bundle.yml"
+judge "the scratch entry drops exactly the role line" "0 1" \
+    "$? $(diff "$root/$entry/bundle.yml" "$src8/$entry/bundle.yml" | grep -c '^<' || true)"
 (cd "$src8" && "$engine" taxonomy publish --from taxonomy-source/headwater-standard \
     --out "$scratch/pkg8") > "$scratch/publish8.out" 2> "$scratch/publish8.err"
 judge "the scratch package with the fixture bundle publishes" 0 "$?"
@@ -599,10 +652,10 @@ else
     fail "the publish printed a digest to pin" "none in its output"
 fi
 
-# The four selections: the base selection over the republished package, the
-# same with the fixture bundle, that one in reverse order, and that one less
-# the sibling entry.
-sel8_plain=$selection
+# The three library selections: the base selection with the fixture bundle,
+# that one in reverse order, and that one less the sibling entry. The adopter
+# arm takes the base selection over the vendored package, and its overlay
+# carries the remedy and the requirement.
 sel8_req=$( { selection_list; echo "$req_bundle"; } | LC_ALL=C sort -u |
     tr '\n' ',' | sed -e 's/,/, /g' -e 's/, *$//')
 sel8_rev=$( { selection_list; echo "$req_bundle"; } | LC_ALL=C sort -u -r |
@@ -610,23 +663,46 @@ sel8_rev=$( { selection_list; echo "$req_bundle"; } | LC_ALL=C sort -u -r |
 sel8_nodep=$( { selection_list; echo "$req_bundle"; } | LC_ALL=C sort -u |
     grep -vx "$(basename "$sibling")" | tr '\n' ',' | sed -e 's/,/, /g' -e 's/, *$//')
 echo "  with fixture:  $sel8_req"
-for arm in plain req rev nodep; do
+for arm in req rev nodep; do
     eval "sel=\$sel8_$arm"
     make_root "$scratch/r8-$arm" "$sel" "$scratch/pkg8" "$digest8"
 done
-for arm in plain req rev; do
+printf 'remove:\n  - facets.%s.role\nadd_to:\n  kinds.%s.facets.require: [%s]\n' \
+    "$facet" "$required_kind" "$facet" > "$scratch/adopt.ops"
+make_root "$scratch/r8-adopt" "$selection" "" "" "$scratch/adopt.ops"
+for arm in req rev adopt; do
     run_arm "$scratch/r8-$arm" "r8-$arm"
     judge "the $arm selection resolves" 0 "$(cat "$scratch/r8-$arm-resolve.code")"
     finding_pairs "$scratch/r8-$arm.out" > "$scratch/r8-$arm.pairs"
     required_facet_findings "$scratch/r8-$arm.out" "$facet" > "$scratch/r8-$arm.req"
 done
 
-# (a) The facet is now required on the sibling's kind.
-judge "republishing with the fixture bundle and leaving it unselected changes no finding" \
-    "" "$(LC_ALL=C comm -3 "$scratch/unlabeled.pairs" "$scratch/r8-plain.pairs" |
-        tr '\t' ' ' | tr '\n' ';' | sed 's/;*$//')"
+# (a) The facet is now required on the sibling's kind. The baseline is the
+# unlabeled arm of case group 1: the entry as shipped, the base selection.
+required_facet_findings "$scratch/unlabeled.out" "$facet" > "$scratch/r8-plain.req"
 judge "without the fixture bundle no finding requires $facet" "" \
     "$(tr '\t' ' ' < "$scratch/r8-plain.req" | tr '\n' ';' | sed 's/;*$//')"
+judge "the shipped selection's lock records $facet as carried" 1 \
+    "$(awk -v f="$facet" '
+        $0 ~ "^    " f ":$" { inf = 1; next }
+        inf && /^    [^ ]/ { inf = 0 }
+        inf && $1 == "role:" && $2 == "carried" { n++ }
+        END { print n + 0 }' "$unlabeled/.headwater/taxonomy.lock")"
+# How many block lists under the key $1 name the facet $2 in the lock $3. The
+# required arm's lock holds the guard: the same parser must find the facet in
+# one `require` list there, so a zero below is not a parser that reads nothing.
+listed_under() {
+    awk -v k="$1" -v f="$2" '
+        { match($0, /^ */); ind = RLENGTH }
+        inl && ind <= kind { inl = 0 }
+        inl && $1 == "-" && $2 == f { n++ }
+        $1 == k ":" && NF == 1 { inl = 1; kind = ind }
+        END { print n + 0 }' "$3"
+}
+judge "the shipped selection's lock lists $facet as optional on no kind" 0 \
+    "$(listed_under optional "$facet" "$unlabeled/.headwater/taxonomy.lock")"
+judge "the required arm's lock lists $facet as required on one kind" 1 \
+    "$(listed_under require "$facet" "$scratch/r8-req/.headwater/taxonomy.lock")"
 req8_n=$(grep -c . "$scratch/r8-req.req" || true)
 if [ "$req8_n" -ge 1 ]; then
     pass "with it, unlabeled pages report $facet as required ($req8_n read)"
@@ -635,12 +711,10 @@ else
 fi
 judge "every such finding is against a $required_kind page" "" \
     "$(cut -f 2 "$scratch/r8-req.req" | grep -vx "$required_kind" | LC_ALL=C sort -u | tr '\n' ' ' | sed 's/ *$//')"
-r8p_find=$(report_number "$scratch/r8-plain.out" "findings")
-r8r_find=$(report_number "$scratch/r8-req.out" "findings")
 judge "the fixture bundle adds exactly those findings and no other" \
-    "$((${r8p_find:-0} + req8_n))" "${r8r_find:-0}"
+    "$((${u_find:-0} + req8_n))" "$(report_number "$scratch/r8-req.out" "findings")"
 judge "the fixture bundle loses no finding" "" \
-    "$(LC_ALL=C comm -23 "$scratch/r8-plain.pairs" "$scratch/r8-req.pairs" |
+    "$(LC_ALL=C comm -23 "$scratch/unlabeled.pairs" "$scratch/r8-req.pairs" |
         tr '\t' ' ' | tr '\n' ';' | sed 's/;*$//')"
 
 # (b) Bundle order. The `sources` list of a lock records the order the
@@ -681,6 +755,20 @@ for needle in "\`$req_bundle\`" "\`$(basename "$sibling")\` it names in \`requir
     fi
 done
 
+# (d) The adopter's route: the entry as shipped, and an overlay that removes
+# the role and appends the facet. It reports what the library route reports.
+judge "the adopter's overlay reports the same findings as the fixture bundle" "" \
+    "$(LC_ALL=C comm -3 "$scratch/r8-req.pairs" "$scratch/r8-adopt.pairs" |
+        tr '\t' ' ' | tr '\n' ';' | sed 's/;*$//')"
+# The first number holds the second to a facet the lock declares, so a parser
+# that finds no facet does not read as a lock with no role.
+judge "the adopter's lock declares $facet and records no role on it" "1 0" \
+    "$(awk -v f="$facet" '
+        $0 ~ "^    " f ":$" { inf = 1; seen++; next }
+        inf && /^    [^ ]/ { inf = 0 }
+        inf && $1 == "role:" { n++ }
+        END { print seen + 0, n + 0 }' "$scratch/r8-adopt/.headwater/taxonomy.lock")"
+
 echo
 echo "the run record, recorded and not asserted"
 echo "  engine:        $("$engine" --version)"
@@ -697,9 +785,10 @@ echo "  the one finding:"
 sed 's/^/  /' "$scratch/gained.block"
 echo "  group 8:       $req_bundle requires $(basename "$sibling") and $(basename "$entry"), add_to kinds.$required_kind.facets.require: [$facet]"
 echo "  group 8 pkg:   $digest8"
-echo "  group 8:       ${r8p_find:-0} findings without it, ${r8r_find:-0} with it, $req8_n of them requiring $facet on:"
+echo "  group 8:       ${u_find:-0} findings without it, $(report_number "$scratch/r8-req.out" "findings") with it, $req8_n of them requiring $facet on:"
 cut -f 1 "$scratch/r8-req.req" | sed 's/^/                   /'
 echo "  group 8 lock:  $(sed -n 's/^  digest: //p' "$lock_req" | head -n 1) in both orders"
+echo "  group 8 adopt: $(report_number "$scratch/r8-adopt.out" "findings") findings with the overlay remedy"
 
 exec 2>&3 3>&-
 judge "no sort or comm in this run wrote to standard error" \

@@ -259,12 +259,15 @@ pub struct ShelfReading {
 /// One shelf that declares a layout, measured against the files on it.
 ///
 /// [Authoring and lifecycle](../../../../docs/spec/authoring-and-lifecycle.md#templates-and-scaffolding)
-/// makes a layout a convention at birth: `headwater new` writes the name and no
-/// check reads it afterwards, so a rename answers to nothing
+/// makes a layout a convention at birth: `headwater new` writes the name. Only
+/// `shelf.layout.not_met` reads it afterwards, where a control names that rule,
+/// and the rule holds every part of the name but the slug
+/// ([HW-DR-0178](../../../../docs/decisions/0178-a-shelf-layout-is-held-where-a-control-asks-and-the-slug-is-free-after-birth.md)).
+/// This reading compares the whole name, with the slug rendered from the title,
+/// so it says how far the convention has drifted, slug and all
 /// ([HW-OBL-0106](../../../../docs/obligations/0106-a-shelf-layout-names-a-file-at-birth-and-no-rule-reads-it.md)).
-/// This reading is what says how far the convention has drifted, and it is here
-/// rather than in that record because a figure a document holds is a figure
-/// nobody re-derives.
+/// It is here rather than in that record because a figure a document holds is a
+/// figure nobody re-derives.
 ///
 /// The name is rendered through [`headwater_scaffold::render_layout`], which is
 /// the function `headwater new` writes a file name with. A second renderer here
@@ -716,22 +719,25 @@ pub fn take(
         warrants,
         adoption,
         waiting,
-        scope: scope(graph, relations),
+        scope: scope(graph, relations, shape),
     }
 }
 
 /// The tree side of `governs`, per scope pattern.
 ///
 /// An entry is governed when a `governance` edge onto the pattern's anchor
-/// kind matched it. [`headwater_graph::scope::governed`] is that test, and
-/// `relation.scope.ungoverned` asks the same one (#1573).
-fn scope(graph: &Graph, relations: &Declarations) -> Vec<ScopeReading> {
+/// kind matched it, from a document of a kind the entry's `reached_by` list
+/// admits where it has one (#2459). [`headwater_graph::scope::governed`] is
+/// that test, and `relation.scope.ungoverned` asks the same one (#1573).
+fn scope(graph: &Graph, relations: &Declarations, shape: &Shape) -> Vec<ScopeReading> {
     graph
         .scope
         .iter()
         .map(|reach| {
             let reached =
-                headwater_graph::scope::governed(&graph.edges, relations, &reach.anchor_kind);
+                headwater_graph::scope::governed(&graph.edges, relations, reach, |kind, listed| {
+                    shape.descends_from(kind, listed)
+                });
             let entries: Vec<(String, bool)> = reach
                 .entries
                 .iter()
@@ -1213,9 +1219,15 @@ impl Hole {
     }
 }
 
-/// The last segment of a corpus path, which is the part a layout names.
-fn file_name(path: &str) -> &str {
-    path.rsplit('/').next().unwrap_or(path)
+/// Whether a corpus path carries `name`, the name a layout rendered.
+///
+/// A layout names the last segment of the path, or the last N where it holds
+/// `/`, so `{zone}/{seq:04d}-{slug}.md` is compared with the folder and the
+/// file name together. The folders above those N are the shelf's, and
+/// `shelf.layout.not_met` reads the same tail
+/// ([`headwater_meta::layout::tail`]).
+fn carries(path: &str, name: &str) -> bool {
+    headwater_meta::layout::tail(path, headwater_meta::layout::depth(name)) == name
 }
 
 /// One scalar facet value, as the document declares it.
@@ -1356,7 +1368,7 @@ fn layouts(
                 match rendered(row, kind, graph, shape, layout) {
                     Ok(name) => {
                         measured += 1;
-                        if file_name(&row.path) == name {
+                        if carries(&row.path, &name) {
                             renders += 1;
                         }
                     }
@@ -1470,4 +1482,22 @@ fn dwell(classified: &[&Row], shape: &Shape, now: Date) -> Vec<DwellReading> {
         reading.days.sort_unstable();
     }
     readings
+}
+
+#[cfg(test)]
+mod tests {
+    use super::carries;
+
+    /// A layout that holds `/` is compared on its last two segments: of a
+    /// file in the folder its value names and a file in another folder, one
+    /// of two carries the name. A comparison of the file name alone counts
+    /// neither.
+    #[test]
+    fn a_layout_with_a_folder_is_compared_on_its_last_segments() {
+        let name = "north/0011-a.md";
+        let paths = ["docs/zoned/north/0011-a.md", "docs/zoned/south/0011-a.md"];
+        let adherent = paths.iter().filter(|path| carries(path, name)).count();
+        assert_eq!((adherent, paths.len()), (1, 2));
+        assert!(carries("docs/decisions/0011-a.md", "0011-a.md"));
+    }
 }

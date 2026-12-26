@@ -272,6 +272,14 @@ pub enum Unbound {
     /// string written can be a symlink onto it, or a path through a symlinked
     /// directory, and it still names the document (#1417).
     DocumentByPath { id: String, path: String },
+    /// Two or more typed documents hold this string as their `id`, and no
+    /// identifier scheme covers it, so it is a name another tool owns and not
+    /// an identifier of this corpus
+    /// ([HW-DR-0166](../../../../docs/decisions/0166-an-id-value-is-a-claimed-identifier-only-where-a-scheme-covers-it.md)).
+    /// No duplicate report compares such a value, so the edge that names it is
+    /// where the clash is reported. Binding to the first in path order would
+    /// be a silent choice. `paths` is every holder, in path order.
+    AmbiguousName { id: String, paths: Vec<String> },
 }
 
 impl std::fmt::Display for Unbound {
@@ -315,6 +323,12 @@ impl std::fmt::Display for Unbound {
             Unbound::DocumentByPath { id, path } => write!(
                 f,
                 "is the path of `{id}` ({path}), and a relation names a document by its identifier"
+            ),
+            Unbound::AmbiguousName { id, paths } => write!(
+                f,
+                "names {} documents, {}, and no identifier scheme covers `{id}`",
+                paths.len(),
+                paths.join(" and ")
             ),
         }
     }
@@ -997,6 +1011,23 @@ pub fn bind(
     if let [raw] = raws {
         if admits_a_document {
             if let Some(node) = index.node(raw) {
+                // A live `id` that no scheme covers can be held by several
+                // documents with no duplicate report, so binding to the first
+                // would pick one in silence (HW-DR-0166).
+                if node.id == *raw && !node.counts {
+                    let holders: Vec<String> = index
+                        .typed
+                        .iter()
+                        .filter(|other| other.id == *raw)
+                        .map(|other| other.path.clone())
+                        .collect();
+                    if holders.len() > 1 {
+                        return Target::Unbound(Unbound::AmbiguousName {
+                            id: raw.clone(),
+                            paths: holders,
+                        });
+                    }
+                }
                 return Target::Document {
                     id: node.id.clone(),
                     path: node.path.clone(),

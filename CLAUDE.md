@@ -42,7 +42,7 @@ Every rule above is a check that `headwater check` runs, declared in this reposi
 
 The hook needs a built engine and fails open with one printed line when there is none. Build it with `cargo build --profile dev-release -p headwater-cli --manifest-path engine/Cargo.toml --locked`, never `--release` for a checked commit. Run `headwater check` yourself to read the advisory findings, which the hook does not print.
 
-One harness hook you will meet: `.claude/hooks/write.sh` refuses a raw `Write` of a document under `docs/` that does not exist yet and names `headwater new`; an edit to an existing document passes.
+One harness hook you will meet: `headwater hook write` refuses a raw `Write` of a document under `docs/` that does not exist yet and names `headwater new`; an edit to an existing document passes.
 
 **Two escape hatches.** A directive on the offending block marks a deliberate exception, with the reason in the source where a reader will find it:
 
@@ -77,4 +77,4 @@ Nothing makes a skill load ([AI integration](docs/spec/ai-integration.md#how-a-s
 
 ## The identifier claim store
 
-`headwater new` claims each identifier it mints as one file under `.headwater/ids/<scheme>/<identifier>`, written once, so two branches that claim one value hit an `add/add` conflict ([HW-DR-0054](docs/decisions/0054-the-upper-bound-of-a-reconcile-first-allocator-is-the-corpus-and-a-claim-store.md)). Three things bind a change: **a claim file is never empty**, **`.gitattributes` sets no `merge` attribute on `.headwater/ids/**`**, and **both writers create and never overwrite**. Before minting, scan every remote branch for the highest identifier in use, not only `main`.
+`headwater new` claims each identifier it mints as one file under `.headwater/ids/<scheme>/<identifier>`, so two branches that claim one value get an `add/add` conflict ([HW-DR-0054](docs/decisions/0054-the-upper-bound-of-a-reconcile-first-allocator-is-the-corpus-and-a-claim-store.md)). Three things bind a change: **a claim file is never empty**, **`.gitattributes` sets no `merge` attribute on `.headwater/ids/**`**, and **a mint never overwrites**: only `check --fix` re-points a claim, after a folder move. `headwater new` reads remote-tracking refs too, so fetch first.

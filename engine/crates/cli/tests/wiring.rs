@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! What the binary decides, at the grain where nothing else can see it.
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! Every crate below this one is tested against inputs its own tests build. The
 //! wiring is where a caller decides *which* library value to read, and a test
@@ -529,6 +529,72 @@ fn a_stated_re_verification_records_the_digest_through_the_verbs() {
         !reports_suspect(&clean),
         "the stamped entry is no longer suspect:\n{}",
         clean.out
+    );
+}
+
+/// #2614 through the binary: the base deleted a document that the tree still
+/// holds, because the tree is behind the base. A diff against that base would
+/// name the document `added`, and `--fix --change` would stamp its `governs`
+/// entry although nobody re-read it. The verb refuses the base and names the
+/// merge base, and a change measured from the merge base stamps nothing.
+#[test]
+fn a_base_ahead_of_the_tree_is_refused_and_its_merge_base_stamps_nothing() {
+    let root = Root::over("change", "base-ahead");
+    std::fs::create_dir_all(root.path("docs/interfaces")).expect("the shelf is there");
+    std::fs::create_dir_all(root.path("tools")).expect("the directory is there");
+    std::fs::write(root.path("tools/run.sh"), "#!/bin/sh\necho one\n").expect("it writes");
+    std::fs::write(root.path(GOVERNING), governing("    - tools/run.sh")).expect("it writes");
+    git(&root.at, &["init", "-q"]);
+    git(&root.at, &["config", "user.email", "fixtures@invalid"]);
+    git(&root.at, &["config", "user.name", "fixtures"]);
+    git(&root.at, &["checkout", "-q", "-b", "behind"]);
+    git(&root.at, &["add", "-A"]);
+    git(&root.at, &["commit", "-q", "-m", "base"]);
+    let fork = git(&root.at, &["rev-parse", "HEAD"]);
+
+    git(&root.at, &["checkout", "-q", "-b", "ahead"]);
+    git(&root.at, &["rm", "-q", GOVERNING]);
+    std::fs::write(root.path("tools/run.sh"), "#!/bin/sh\necho two\n").expect("it writes");
+    git(&root.at, &["commit", "-q", "-am", "the base's own change"]);
+    git(&root.at, &["checkout", "-q", "behind"]);
+
+    let refused = out_dir("base-ahead");
+    let ran = root.run(&["change", "ahead", refused.to_str().expect("a UTF-8 path")]);
+    let written = std::fs::read_to_string(refused.join("manifest")).unwrap_or_default();
+    assert_eq!(ran.code, Some(1), "it wrote:\n{written}{}", ran.err);
+    assert_eq!(ran.out, "", "a refusal prints nothing on standard output");
+    assert!(ran.err.contains(&fork), "no merge base in: {}", ran.err);
+    assert!(!refused.exists(), "a refusal wrote into the directory");
+
+    // A stated re-reading does not lift the condition on the base, in either
+    // form, and it is the route on which a wrong manifest would stamp.
+    for stated in [
+        &["--verified", GOVERNING][..],
+        &["--verified-edge", GOVERNING, "tools/run.sh"][..],
+    ] {
+        let mut arguments = vec!["change", "ahead", refused.to_str().expect("a UTF-8 path")];
+        arguments.extend(stated);
+        let ran = root.run(&arguments);
+        assert_eq!(ran.code, Some(1), "{stated:?}: {}", ran.err);
+        assert!(ran.err.contains(&fork), "{stated:?}: {}", ran.err);
+        assert!(!refused.exists(), "{stated:?} wrote into the directory");
+    }
+
+    let out = out_dir("base-ahead-merge-base");
+    let ran = root.run(&["change", &fork, out.to_str().expect("a UTF-8 path")]);
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    let manifest = out.join("manifest");
+    assert_eq!(
+        std::fs::read_to_string(&manifest).expect("the manifest reads"),
+        "headwater change 1\n"
+    );
+    let manifest = manifest.display().to_string();
+    let ran = root.run(&["check", "--no-cache", "--fix", "--change", &manifest]);
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    assert_eq!(
+        recorded(&root),
+        None,
+        "a document nobody re-read is stamped"
     );
 }
 
@@ -2312,7 +2378,7 @@ fn capture_states_the_count_of_denominators_it_pooled_across() {
 /// engine ships binds, and one it does not is refused by name.
 ///
 /// It runs the binary rather than a function, and that is the whole point of
-/// putting it in this target. `Resolvers::over(&corpus)` is called at 37 sites
+/// putting it in this file. `Resolvers::over(&corpus)` is called at 37 sites
 /// under `engine/crates/*/tests/` and at one site in `main.rs`. A case built
 /// through any of the 37 sees no check-rule resolver, so it reports that
 /// `check_rule` names a resolver this run does not have, which is exactly what
@@ -2387,12 +2453,12 @@ fn probe_plan_delta_prints_the_parsed_delta_of_each_arm() {
     let root = Root { at };
     let declared = std::fs::read_to_string(repository().join(".headwater/probe.yml"))
         .expect("this repository declares its probes");
-    let block = "    components:\n      no-hook: [.claude/hooks/intent.sh]\n      no-skills: [.claude/skills]\n      no-claude-md: [CLAUDE.md]\n      mcp: [.mcp.json]\n";
+    let block = "    components:\n      no-hook: [.claude/settings.json]\n      no-skills: [.claude/skills]\n      no-claude-md: [CLAUDE.md]\n      mcp: [.mcp.json]\n";
     assert!(
         declared.contains(block),
         "the campaign tier's components block moved, so this case no longer rewrites it"
     );
-    let awkward = "    components: # the component arms\n      \"no-hook\": [.claude/hooks/intent.sh, ]\n      no-skills: [\n        .claude/skills, # every skill\n        .claude/commands # and every command\n      ]\n      no-claude-md: [CLAUDE.md]\n      mcp: [.mcp.json]\n";
+    let awkward = "    components: # the component arms\n      \"no-hook\": [.claude/settings.json, ]\n      no-skills: [\n        .claude/skills, # every skill\n        .claude/commands # and every command\n      ]\n      no-claude-md: [CLAUDE.md]\n      mcp: [.mcp.json]\n";
     std::fs::write(
         root.path(".headwater/probe.yml"),
         declared.replace(block, awkward),
@@ -2407,11 +2473,7 @@ fn probe_plan_delta_prints_the_parsed_delta_of_each_arm() {
 
     let no_hook = delta("no-hook");
     assert_eq!(no_hook.code, Some(0), "{}{}", no_hook.out, no_hook.err);
-    assert_eq!(
-        no_hook.out, "- .claude/hooks/intent.sh\n",
-        "{}",
-        no_hook.err
-    );
+    assert_eq!(no_hook.out, "- .claude/settings.json\n", "{}", no_hook.err);
 
     let no_skills = delta("no-skills");
     assert_eq!(
@@ -2499,7 +2561,7 @@ fn probe_plan_scenario_delta_prints_what_a_scenario_holds() {
     let lines: Vec<&str> = four.out.lines().collect();
     for line in [
         "= docs docs",
-        "= hooks .claude/hooks/review.sh",
+        "= hooks engine/crates/cli/harness/hooks/review.sh",
         "+ hooks .claude/settings.json",
         "- mcp .mcp.json",
         "- tooling CLAUDE.md",

@@ -24,18 +24,18 @@
 release:
   format: 1
   package: headwater/standard
-  version: 5.10.1
-  requires_engine: ">=0.9.0 <2"
-  digest: sha256:131b2d0571deffac3e7b92fbfe8aa8759a049d868c5cd487696282405d821e56
+  version: 5.13.1
+  requires_engine: ">=0.19.0 <2"
+  digest: sha256:c56d3c788e150bf38ea0c27251fd7d5e068445bff556648626c0cf27a8a75452
   members:
     - path: assemblies/starter/assembly.yml
-      digest: sha256:5b8eed08abc568799b1758a0104ec343877dab87622c2ca37a9a5f4aed10951d
+      digest: sha256:8f024de626a2b39efd3837bc74fa5d879d0a5891c9392e28316b9acfa0fffe7b
     - path: bundles/README.md
-      digest: sha256:603ddfdc5a5789f6205fe1c9b83eac8b1d8576b71eebbf97247d430fc9a5b5fc
+      digest: sha256:52a2fd9b035a219f0e351c69e4484d1c48e23e355edd71c8c769ce1564c42890
     - path: bundles/brd-prd/bundle.yml
-      digest: sha256:0693c8c1ff51623f54f8d00bfbbe66d81d4161ffd24cad87922b718689494f67
+      digest: sha256:1de3b9da3e3f7a8b0786cf1f563b9ca19909df974acfcf0cd583ec1963a91170
     - path: bundles/brd-prd/doctrine.md
-      digest: sha256:1be23568e2c5f1b86df69c4f1dabd253a6feea12360510dbca5853006c131920
+      digest: sha256:883db11f13b159480ee45dd16cb26ce8fa842b435d2f8f5f33f6dacc15aaef86
     - path: bundles/brd-prd/templates/brd.md
       digest: sha256:9e8af08e04e10db061401e5030693f0e0d58edd3dd340c82161f90ea05db25cf
     - path: bundles/brd-prd/templates/prd.md
@@ -43,7 +43,7 @@ release:
     - path: bundles/decision-record/bundle.yml
       digest: sha256:0127152348f4a7d536094c9d1894e0d016aaae7009320184f7ac5e043add0857
     - path: bundles/decision-record/doctrine.md
-      digest: sha256:6f0ff8d0d1c79061acff332ff0bcffc1252980f66f71715fa0ab7083352aea2f
+      digest: sha256:1515e93d2a2f62b43dfce469eca3c1a8d338b0dc9fbd854d2df6c568b836dd4e
     - path: bundles/decision-record/templates/decision.md
       digest: sha256:92472c6e54d089e648bea5c738dd08bfdd0d27aff369aff17703b7f8b33894e8
     - path: bundles/decision-record/templates/obligation_record.md
@@ -51,7 +51,7 @@ release:
     - path: bundles/design-spec/bundle.yml
       digest: sha256:2e36afb0389e52ceed678441acf673f9bf6fcab339cc12e3c567ecbf4efbfda0
     - path: bundles/design-spec/doctrine.md
-      digest: sha256:1d5eae6148624d8a5cb36f268ddb4528820cca12dfb365a8c19abf8241e0d3c0
+      digest: sha256:4b5161e5b507d08a83a904f1616871b62608e892359dd48020dbc77cee42ce82
     - path: bundles/design-spec/templates/decision_register.md
       digest: sha256:0f56406ff6c732a796c0de24b6366c733df553ce7ca1cfc96d06831134aebe91
     - path: bundles/design-spec/templates/design_spec.md
@@ -75,9 +75,9 @@ release:
     - path: bundles/diataxis-site/templates/tutorial.md
       digest: sha256:ade2bc9b5d31e5629cebde2b601118865b28260cf90fea01b15d2ae2751e6f94
     - path: bundles/diataxis/bundle.yml
-      digest: sha256:3ca5d161e8754b1a7e92a7d47f6098649cfc0cc2f3a493278cc6a7de4054bcf9
+      digest: sha256:8287651b1f799240a4f43039197b431190240d8f7a95b244cf0b01de15f3e160
     - path: bundles/diataxis/doctrine.md
-      digest: sha256:fc473a3b644e9ab019a12212e1b1c6e496fbd37dc093862d2bbcfc0b37fcd9a4
+      digest: sha256:cc9e13be2efca518cf16e608d44167ab6d7acdd45339729ab26ef118da0250da
     - path: bundles/evidence-and-obligation/bundle.yml
       digest: sha256:1eb961ae7c82a5e0f161035cc93a670df49524ff9e58bd935972def8ef358bd7
     - path: bundles/evidence-and-obligation/doctrine.md
@@ -87,7 +87,7 @@ release:
     - path: bundles/requirement-verification/bundle.yml
       digest: sha256:98b356a5d6a01d434001dd3dbc8212f6fb71f0834b147a17076c42309d60cad9
     - path: bundles/requirement-verification/doctrine.md
-      digest: sha256:537fb14044cc03928998aef8c4dfe3f59f822372524b6a1ea065ba4026031e6d
+      digest: sha256:1f75deaf886e0b38ee6f2ff2dc794168a15c7f12e2b06a37d348ce0ca96e642f
     - path: bundles/requirement-verification/templates/acceptance_criterion.md
       digest: sha256:8881a3b6f8a89a17415ad5f461d219e0abf26e8b0b5a7bb78e6f58934153c313
     - path: bundles/requirement-verification/templates/requirement.md
@@ -95,9 +95,9 @@ release:
     - path: bundles/requirement-verification/templates/verification.md
       digest: sha256:036de5511948c313d654fa8434334cb3cc5b954a63778736ad70bad9acc209c7
     - path: bundles/standards-spec/bundle.yml
-      digest: sha256:f9fad88cb0a3f2c50066ecd4267c7ada6bbbaeab395410424d8aea75fffd4477
+      digest: sha256:81562d9cd5b65d11f39fa72bdf780a69988f46d7d6dcc46fbabd38dd7fa15158
     - path: bundles/standards-spec/doctrine.md
-      digest: sha256:f663df279b181df0cb3d9febeb1722cf6688425853c363d38332a06210a970df
+      digest: sha256:e71a8dab7de4c403e26f03927bb1313a0efa3d367f89b9744f768b3d5c6b0d0a
     - path: bundles/standards-spec/templates/functional_spec.md
       digest: sha256:90a9ece21501721a8c80d17799b5257c6a74fefe17e73aeb16b474a408588ffd
     - path: bundles/standards-spec/templates/standard.md
@@ -111,6 +111,6 @@ release:
     - path: migrations/4-to-5.yml
       digest: sha256:a222c3ccab454830a756ad3924ec28083c1cd041ccf35cfab827ffea6147426f
     - path: package.yml
-      digest: sha256:34274466e28d093be89909d06327e29888b4f0834baf8ca7aff370e17eb11f19
+      digest: sha256:40f415e937e6c0d04e0c48b3077a3e81a15f7c61e05a600c7de96b31036b24c7
     - path: taxonomy.yml
-      digest: sha256:86d7f97e560b2708fb638038336f4af4c68f998d06cd4b6c126414e4086fa68b
+      digest: sha256:9b89c00838b00aa60eeb56d5593063e9ad50bd9bb5918f24c0d607e649c1f653

@@ -347,6 +347,50 @@ fn one_call_after_adding_a_document_leaves_a_tree_the_check_accepts() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A source with no rule path of its own fails the run and does not stop
+/// the passes, so every other file still settles in one call (HW-DR-0171).
+/// A run that stopped at the first pass would leave the copy behind the list.
+#[test]
+fn a_source_with_no_path_of_its_own_fails_the_run_and_the_chain_still_settles() {
+    let root = scratch("unserved");
+    settle_chain(&root);
+    add_a_decision(&root);
+    let unserved = || {
+        Ok::<_, Infallible>(Plan {
+            unserved: vec![
+                "docs/b/technical.md".to_string(),
+                "docs/a/technical.md".to_string(),
+            ],
+            ..chain(&root)
+        })
+    };
+    let report = match write_settled(&root, unserved) {
+        Ok(report) => report,
+        Err(never) => match never {},
+    };
+    assert!(
+        report.has_errors(),
+        "a source got no file, and the run passed"
+    );
+    assert_eq!(report.unsettled, None, "{:?}", report.wrote);
+    assert!(
+        !report.withheld,
+        "it is not a refusal before the first write"
+    );
+    let remedy = report.remedy().expect("the run fails with a sentence");
+    assert!(
+        remedy.contains("`docs/a/technical.md`, `docs/b/technical.md`")
+            && !remedy.contains("Run `headwater generate`"),
+        "{remedy}"
+    );
+    let left = chain_drifted(&root);
+    assert!(
+        left.is_empty(),
+        "the passes stopped at the first, and left the chain behind: {left:?}"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// Each path once in a report, with what the first pass that changed it did.
 /// The copy changed on both passes, and its line says so once.
 #[test]

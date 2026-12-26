@@ -31,7 +31,7 @@
 //! It reads the kind of a value and never the value. A warrant outside the
 //! closed set is [`crate::warrant::VALUE`]'s. A member with a null value is
 //! not reported, so `warrant:` with nothing after it stays the absent warrant
-//! that [HW-OBL-0125](../../../../docs/obligations/0125-nine-documents-state-a-warrant-outside-the-closed-set-and-only-a-person-can-set-the-value.md)
+//! that [HW-OBL-0288](../../../../docs/obligations/0288-an-absent-warrant-is-a-finding-in-the-specification-and-in-no-rule-of-the-engine.md)
 //! holds. A document with no `provenance` key, or a key with no value, skips
 //! with a reason, as the warrant rules do. The Requires column of the
 //! `asserted` row, which asks for `drafted_by` and `activity`, is not read: the

@@ -12,6 +12,12 @@
 # `form` is the counter-case to `audience`: no kind requires it and it carries
 # no role, and the one thing that reads it is a shelf that discriminates on it.
 # That read alone is relevance, so `form` has no line in the record (#2263).
+#
+# `reviewer` and `options` are the second counter-case: nothing reads either,
+# and each declares the role `carried`, which says that only a person reads
+# it. Neither has a line in the record. They are two, so that the rule that
+# lets one facet hold each engine role is shown not to count `carried`
+# (#2108).
 
 taxonomy: acme/fixture
 version: 1.0.0
@@ -41,6 +47,8 @@ facets:
     type: string
     required: false
     volatility: stable
+  reviewer: {type: string, required: false, volatility: stable, role: carried}
+  options: {required: false, volatility: stable, role: carried}
 
 kinds:
   decision:

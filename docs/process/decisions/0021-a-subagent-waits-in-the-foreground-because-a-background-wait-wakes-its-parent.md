@@ -13,6 +13,8 @@ provenance:
   accepted_by: j.baxter
   evidence_basis: evidenced
 relations:
+  traces_to:
+    - HW-EVAL-the-build-order-as-a-multi-agent-system
   governs:
     - to: .claude/hooks/wait.sh
       verified_revision: sha256:e36e5d743d4167c4762a7a4730cf3164fbe23634a07bc7d8018236e517c7152e

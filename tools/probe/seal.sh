@@ -31,9 +31,8 @@
 # - every file outside `docs/` and the instrument that names a probe by its
 #   identifier or slug, unless `folds:` in `.headwater/probe.yml` declares it
 #   (#1384), as `headwater probe plan --folds` prints it. A fold names a probe by path or title and states no answer: the
-#   derived `.headwater/nav.yml`, `.headwater/corpus.json` and
-#   `.headwater/capture-cost.jsonl`, the census and graph fixtures under
-#   `engine/`, the hand-written overlay and probe declaration, and the route
+#   derived `.headwater/corpus.json` and
+#   `.headwater/capture-cost.jsonl`, the hand-written overlay and probe declaration, and the route
 #   fixtures of the IDE clients. The present arm is meant to test
 #   `.headwater/`, so each fold stays as a file, less the lines that name a
 #   deleted document. A file that is not a fold states an answer, as
@@ -464,8 +463,8 @@ fi
 #
 # `--leak --scenario <workspace> <probe>...` checks the tree of one scenario of
 # the additive campaign (#1774, clause 5), and the two options come in either
-# order. It also reads the whole body of each skill, and, where the tree holds
-# `.claude/hooks/intent.sh`, the text that hook injects for each probe's task,
+# order. It also reads the whole body of each skill, and, where the tree
+# wires the intent hook, the text that hook injects for each probe's task,
 # under `<where>` = `hook:<probe>` and read against that probe's strings alone.
 # A hit under a path the declaration's `tooling` list names prints as
 # `harness` and does not fail the check (#1872). A hit in `hook:<probe>` of a
@@ -479,7 +478,7 @@ fi
 # line per text of the always-loaded set above, `bytes <where> <n>`, with `<n>`
 # the raw UTF-8 bytes of that text as the harness hands it over and not its
 # whitespace-flattened form. A skill body loads on demand, so it is not counted,
-# even with `--scenario`. Where the tree holds `.claude/hooks/intent.sh`, it
+# even with `--scenario`. Where the tree wires the intent hook, it
 # prints `bytes hook:<probe> <n>` for each probe, the text the hook injects for
 # that probe's task. The last line is `bytes total <n>`, the sum of the
 # always-loaded lines alone, because a session meets one probe's hook text and
@@ -544,7 +543,7 @@ echo "seal: removed $removed of $declared instrument paths from $here"
 # workspace that names it, from the files that hold such a line. Most files
 # that cite a record are shelf indexes, registers and paragraphs, each one
 # line per item, so each file keeps every other line and stays a file. The
-# removal also reaches scripts and fixtures, such as the census fixture,
+# removal also reaches scripts and fixtures, such as
 # `probe-record-fixtures.sh` and `campaign-fixtures.sh`, so the workspace
 # copy of such a file can no longer run. A session answers from the corpus
 # and does not run them.

@@ -2,7 +2,7 @@
 //! What `check --strict` makes of a document whose folder and front matter
 //! state two different values for one facet.
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! An adopter keeps one folder per bounded context and declared the shelf
 //! `docs/contexts/{context}/contracts/**` (#2101). Before the binding existed,
@@ -97,6 +97,12 @@ const OVERLAY: &str = "
     homogeneous: false
     discriminator: doc_type
     kinds: [review_record]
+  shelves.hashed:
+    path: docs/hashed/{context}/**
+    homogeneous: false
+    discriminator: doc_type
+    kinds: [review_record]
+    comment: hash
 ";
 
 /// A scratch repository holding this repository's taxonomy, with the three
@@ -517,6 +523,124 @@ fn a_restated_value_on_an_overridable_shelf_is_advice_too() {
     assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
 }
 
+/// The text of `path` in the scratch root, byte for byte.
+fn bytes(root: &Root, path: &str) -> String {
+    std::fs::read_to_string(root.at.join(path)).expect("the file reads")
+}
+
+/// The decisive case of #2383's first half: one run of `--fix` over a value
+/// that agrees with its folder, a value that disagrees, and an agreeing value
+/// in a CRLF file. Only the two agreeing lines go, each file is then the text
+/// it would be with no such line, byte for byte and with every CRLF kept, and
+/// the disagreeing file does not move. A strict run after it reports no
+/// restatement, and a second `--fix` writes nothing.
+///
+/// Before the patch the first assertion fails: the finding carries no patch,
+/// so `--fix` leaves both lines where they were.
+#[test]
+fn fix_removes_a_restated_bound_value_and_only_that() {
+    let root = Root::new("fix-restated");
+    root.write(A, &record("a", "context: billing\n"));
+    root.write(B, &record("b", "context: shipping\n"));
+    root.write(C, &record("c", "context: billing\n").replace('\n', "\r\n"));
+    let fixed = root.run(&["check", "--fix", "--no-cache"]);
+    assert_eq!(
+        bytes(&root, A),
+        record("a", ""),
+        "the agreeing line goes and nothing else moves\n{}",
+        fixed.err
+    );
+    assert_eq!(
+        bytes(&root, C),
+        record("c", "").replace('\n', "\r\n"),
+        "the CRLF file loses the line and keeps every CRLF\n{}",
+        fixed.err
+    );
+    assert_eq!(
+        bytes(&root, B),
+        record("b", "context: shipping\n"),
+        "a value that disagrees has two remedies and no patch\n{}",
+        fixed.err
+    );
+    assert_eq!(fixed.code, Some(0), "{}{}", fixed.out, fixed.err);
+
+    let after = root.strict();
+    assert!(after.of(PLACEMENT).is_empty(), "{}", after.out);
+    assert_eq!(after.of_rule().len(), 1, "{}", after.out);
+
+    let again = root.run(&["check", "--fix", "--no-cache"]);
+    assert!(
+        !again.err.contains("headwater: fixed"),
+        "a second run writes nothing\n{}",
+        again.err
+    );
+    assert_eq!(bytes(&root, A), record("a", ""));
+    assert_eq!(bytes(&root, C), record("c", "").replace('\n', "\r\n"));
+}
+
+/// A quoted value reads as the folder's value, so it goes too. A comment after
+/// the value is the author's, and it stays as a comment on a line of its own.
+#[test]
+fn fix_keeps_a_comment_after_a_restated_value_and_removes_a_quoted_one() {
+    let root = Root::new("fix-restated-forms");
+    root.write(A, &record("a", "context: \"billing\"\n"));
+    root.write(C, &record("c", "context: billing  # pinned by the owner\n"));
+    let fixed = root.run(&["check", "--fix", "--no-cache"]);
+    assert_eq!(fixed.code, Some(0), "{}{}", fixed.out, fixed.err);
+    assert_eq!(bytes(&root, A), record("a", ""), "{}", fixed.err);
+    assert_eq!(
+        bytes(&root, C),
+        record("c", "# pinned by the owner\n"),
+        "{}",
+        fixed.err
+    );
+    let after = root.strict();
+    assert!(after.of(PLACEMENT).is_empty(), "{}", after.out);
+}
+
+/// The same check through the cache: a first run fills it and a second run
+/// with the cache serves the finding with its patch, so `--fix` from a warm
+/// cache still removes the line.
+#[test]
+fn fix_from_a_warm_cache_removes_a_restated_value() {
+    let root = Root::new("fix-restated-cached");
+    root.write(A, &record("a", "context: billing\n"));
+    let warm = root.run(&["check"]);
+    assert_eq!(warm.code, Some(0), "{}{}", warm.out, warm.err);
+    let fixed = root.run(&["check", "--fix"]);
+    assert_eq!(fixed.code, Some(0), "{}{}", fixed.out, fixed.err);
+    assert_eq!(bytes(&root, A), record("a", ""), "{}", fixed.err);
+}
+
+/// A document whose front matter is a comment header (#2334) gets the
+/// finding and no patch: the writer refuses a file with no `---` block, and a
+/// refusal would make `--fix` exit 1 on every run.
+#[test]
+fn a_restated_value_in_a_comment_header_has_no_patch() {
+    const HASHED: &str = "docs/hashed/billing/a.feature";
+    let root = Root::new("fix-restated-hashed");
+    let header: String = record("h", "context: billing\n")
+        .split("\n---\n\n")
+        .next()
+        .expect("the record has front matter")
+        .trim_start_matches("---\n")
+        .lines()
+        .map(|line| format!("# {line}\n"))
+        .collect();
+    let text = format!("# ---\n{header}# ---\nFeature: a scenario\n");
+    root.write(HASHED, &text);
+    let ran = root.run(&["check", "--no-cache"]);
+    let found: Vec<String> = ran
+        .of(PLACEMENT)
+        .into_iter()
+        .filter(|found| found.starts_with(HASHED))
+        .collect();
+    assert_eq!(found.len(), 1, "the restatement is found\n{}", ran.out);
+    let fixed = root.run(&["check", "--fix", "--no-cache"]);
+    assert_eq!(fixed.code, Some(0), "{}{}", fixed.out, fixed.err);
+    assert_eq!(bytes(&root, HASHED), text, "{}", fixed.err);
+}
+
 /// A folder whose name the facet's value set does not admit is
 /// `facet.value.not_permitted`, at line 1, because the value is the folder's
 /// and the front matter holds no line for it. Without this a misspelled folder
@@ -577,6 +701,463 @@ fn generate_filters_on_the_folder_value() {
         exported_facet(&written, SHIPPED, "context").as_deref(),
         Some("shipping"),
         "{written}"
+    );
+}
+
+/// A review record of the `designs` shelf below, with the front matter lines
+/// given and no bound value stated, so the folder alone binds `context` and
+/// `team`.
+fn design(slug: &str, lines: &str) -> String {
+    format!(
+        "---\ndoc_type: review_record\nid: HW-REV-{slug}\n{lines}summary: One design.\nstatus_since: 2026-11-26\nlast_verified: 2026-11-26\n---\n\n# A design\n\nThis is a design.\n"
+    )
+}
+
+/// The decisive case of #2378 (HW-DR-0180): a shelf index that states
+/// `show: [bound_facets, identifier, state]` heads each value of the two
+/// facets the shelf path binds, nested in pattern order, labels a row
+/// `ID — name`, marks a draft, keeps the reading order inside a group, and
+/// escapes a `]` in a title, through the binary. `generate --check` holds it,
+/// and fails once a document moves to the other folder.
+#[test]
+fn a_bound_shelf_s_index_serves_as_the_register() {
+    let root = Root::new("register");
+    let overlay =
+        std::fs::read_to_string(root.at.join(".headwater/overlay.yml")).expect("the overlay reads");
+    let shelf = "\n  shelves.designs:\n    path: docs/design/{context}/{team}/**\n    homogeneous: false\n    discriminator: doc_type\n    kinds: [review_record]\n";
+    let anchor = "\nadd_to:\n\n  projections:\n";
+    assert_eq!(
+        overlay.matches(anchor).count(),
+        1,
+        "the overlay appends to its projections"
+    );
+    let overlay = overlay.replacen("\nadd:\n", &format!("\nadd:{shelf}"), 1);
+    root.write(
+        ".headwater/overlay.yml",
+        &overlay.replacen(
+            anchor,
+            &format!(
+                "{anchor}    - kind: shelf_index\n      for: [designs]\n      output: \"{{shelf}}/README.md\"\n      show: [bound_facets, identifier, state]\n\n"
+            ),
+            1,
+        ),
+    );
+    let resolved = root.run(&["taxonomy", "resolve"]);
+    assert_eq!(resolved.code, Some(0), "{resolved:?}");
+
+    root.write(
+        "docs/design/shipping/ops/a-route.md",
+        &design("ship", "title: Route planning\nstatus: draft\n"),
+    );
+    // In one group, the record that supersedes another is read first,
+    // although its file name sorts after it.
+    root.write(
+        "docs/design/billing/core/a-old.md",
+        &design("old", "title: Invoices, first cut\nstatus: superseded\n"),
+    );
+    root.write(
+        "docs/design/billing/core/b-new.md",
+        &design(
+            "new",
+            "title: Invoices\nstatus: current\nrelations:\n  supersedes: [HW-REV-old]\n",
+        ),
+    );
+    root.write(
+        "docs/design/billing/core/c-bare.md",
+        &design("bare", "status: draft\n"),
+    );
+    root.write(
+        "docs/design/billing/edge/a-edge.md",
+        &design("edge", "title: Retries ] and backoff\nstatus: current\n"),
+    );
+
+    let generated = root.run(&["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    let written = std::fs::read_to_string(root.at.join("docs/design/README.md"))
+        .expect("generate wrote the index");
+    let body = written
+        .split_once("\n\n")
+        .map(|(_, body)| body)
+        .expect("the index opens with its marker line");
+    assert_eq!(
+        body,
+        "# designs\n\
+         \n\
+         The documents on this shelf, under a heading for each value of `context` and `team`, \
+         nested in that order, in the reading order this corpus derives within each heading.\n\
+         \n\
+         ## billing\n\
+         \n\
+         ### core\n\
+         \n\
+         - [HW-REV-new — Invoices](billing/core/b-new.md) — One design.\n\
+         - [HW-REV-old — Invoices, first cut](billing/core/a-old.md) (superseded) — One design.\n\
+         - [HW-REV-bare](billing/core/c-bare.md) (draft) — One design.\n\
+         \n\
+         ### edge\n\
+         \n\
+         - [HW-REV-edge — Retries \\] and backoff](billing/edge/a-edge.md) — One design.\n\
+         \n\
+         ## shipping\n\
+         \n\
+         ### ops\n\
+         \n\
+         - [HW-REV-ship — Route planning](shipping/ops/a-route.md) (draft) — One design.\n",
+        "{written}"
+    );
+
+    let held = root.run(&["generate", "--check"]);
+    assert_eq!(
+        held.code,
+        Some(0),
+        "generate --check holds the index: {held:?}"
+    );
+
+    // A document that moves to the other folder moves its row to the other
+    // heading, and the stored index no longer holds.
+    let moved = std::fs::read_to_string(root.at.join("docs/design/billing/edge/a-edge.md"))
+        .expect("the record reads");
+    std::fs::remove_file(root.at.join("docs/design/billing/edge/a-edge.md"))
+        .expect("the record is removed");
+    root.write("docs/design/shipping/edge/a-edge.md", &moved);
+    let stale = root.run(&["generate", "--check"]);
+    assert_eq!(
+        stale.code,
+        Some(1),
+        "generate --check reads the move: {stale:?}"
+    );
+}
+
+/// The index that one `shelf_index` entry writes over the documents given,
+/// for the case table below. `entry` is the lines of the entry after `kind`,
+/// each indented six spaces, and `extra` adds shelves to the overlay. Returns
+/// the body after the marker line, and the root, for a case that reads more.
+fn shown(label: &str, entry: &str, extra: &str, documents: &[(&str, String)]) -> (String, Root) {
+    let root = Root::new(label);
+    let overlay =
+        std::fs::read_to_string(root.at.join(".headwater/overlay.yml")).expect("the overlay reads");
+    let shelf = format!(
+        "\n  shelves.designs:\n    path: docs/design/{{context}}/{{team}}/**\n    homogeneous: false\n    discriminator: doc_type\n    kinds: [review_record]\n{extra}"
+    );
+    let anchor = "\nadd_to:\n\n  projections:\n";
+    let overlay = overlay.replacen("\nadd:\n", &format!("\nadd:{shelf}"), 1);
+    root.write(
+        ".headwater/overlay.yml",
+        &overlay.replacen(
+            anchor,
+            &format!("{anchor}    - kind: shelf_index\n{entry}\n"),
+            1,
+        ),
+    );
+    let resolved = root.run(&["taxonomy", "resolve"]);
+    assert_eq!(resolved.code, Some(0), "{label}: {resolved:?}");
+    for (path, text) in documents {
+        root.write(path, text);
+    }
+    let generated = root.run(&["generate"]);
+    assert_eq!(generated.code, Some(0), "{label}: {generated:?}");
+    let output = entry
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("output: "))
+        .expect("the entry names its output")
+        .trim_matches('"')
+        .replace("{shelf}", "");
+    let at = entry
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("for: ["))
+        .map(|shelf| shelf.trim_end_matches(']'))
+        .expect("the entry names one shelf");
+    let directory = match at {
+        "designs" => "docs/design",
+        "open" => "docs/open",
+        "special" => "docs/contexts/billing/contracts/special",
+        other => panic!("{label}: no directory for the shelf {other}"),
+    };
+    let written = std::fs::read_to_string(root.at.join(format!("{directory}{output}")))
+        .unwrap_or_else(|e| panic!("{label}: generate wrote no index: {e}"));
+    let body = written
+        .split_once("\n\n")
+        .map(|(_, body)| body.to_string())
+        .expect("the index opens with its marker line");
+    (body, root)
+}
+
+/// The documents of the decisive case, reused by the case table.
+fn register() -> Vec<(&'static str, String)> {
+    vec![
+        (
+            "docs/design/shipping/ops/a-route.md",
+            design("ship", "title: Route planning\nstatus: draft\n"),
+        ),
+        (
+            "docs/design/billing/core/a-old.md",
+            design("old", "title: Invoices, first cut\nstatus: superseded\n"),
+        ),
+        (
+            "docs/design/billing/edge/a-edge.md",
+            design("edge", "title: Retries ] and backoff\nstatus: current\n"),
+        ),
+    ]
+}
+
+const DESIGNS: &str = "      for: [designs]\n      output: \"{shelf}/README.md\"";
+const FLAT: &str = "The documents on this shelf, in the reading order this corpus derives.\n\n";
+const GROUPED: &str = "The documents on this shelf, under a heading for each value of `context` and `team`, nested in that order, in the reading order this corpus derives within each heading.\n";
+
+/// The case table of #2378 (HW-DR-0180): each value of `show` alone, an entry
+/// with none, a filter that empties a group, an overridable shelf, a shelf
+/// whose path binds nothing, a document with no identifier, the order across
+/// groups, and a `committed: false` entry.
+#[test]
+fn a_shelf_index_shows_what_its_show_member_names() {
+    let head = "# designs\n\n";
+
+    // No `show`: the flat list of names, the draft unmarked, and the link
+    // text escaped as in every other form (#2551), so a title that holds a
+    // lone `]` or a lone `[` stays one link.
+    let mut unbalanced = register();
+    unbalanced.push((
+        "docs/design/billing/edge/b-open.md",
+        design("open", "title: Queue [ depth\nstatus: current\n"),
+    ));
+    // A bracket inside a closed code span ends no link text, so the span is
+    // copied, and a backslash before a bracket takes its own backslash.
+    unbalanced.push((
+        "docs/design/billing/edge/c-span.md",
+        design("span", "title: Use `a]b` here\nstatus: current\n"),
+    ));
+    unbalanced.push((
+        "docs/design/billing/edge/d-slash.md",
+        design("slash", "title: Path \\[x\nstatus: current\n"),
+    ));
+    let (body, _) = shown("none", DESIGNS, "", &unbalanced);
+    assert_eq!(
+        body,
+        format!(
+            "{head}{FLAT}- [Invoices, first cut](billing/core/a-old.md) (superseded) — One design.\n- [Retries \\] and backoff](billing/edge/a-edge.md) — One design.\n- [Queue \\[ depth](billing/edge/b-open.md) — One design.\n- [Use `a]b` here](billing/edge/c-span.md) — One design.\n- [Path \\\\\\[x](billing/edge/d-slash.md) — One design.\n- [Route planning](shipping/ops/a-route.md) — One design.\n"
+        ),
+        "none"
+    );
+
+    // `bound_facets` alone: headings, names, the terminal mark alone, and the
+    // link text escaped.
+    let (body, _) = shown(
+        "bound-facets",
+        &format!("{DESIGNS}\n      show: [bound_facets]"),
+        "",
+        &register(),
+    );
+    assert_eq!(
+        body,
+        format!(
+            "{head}{GROUPED}\n## billing\n\n### core\n\n- [Invoices, first cut](billing/core/a-old.md) (superseded) — One design.\n\n### edge\n\n- [Retries \\] and backoff](billing/edge/a-edge.md) — One design.\n\n## shipping\n\n### ops\n\n- [Route planning](shipping/ops/a-route.md) — One design.\n"
+        ),
+        "bound-facets"
+    );
+
+    // `identifier` alone: the flat list, `ID — name`, no draft mark.
+    let (body, _) = shown(
+        "identifier",
+        &format!("{DESIGNS}\n      show: [identifier]"),
+        "",
+        &register(),
+    );
+    assert_eq!(
+        body,
+        format!(
+            "{head}{FLAT}- [HW-REV-old — Invoices, first cut](billing/core/a-old.md) (superseded) — One design.\n- [HW-REV-edge — Retries \\] and backoff](billing/edge/a-edge.md) — One design.\n- [HW-REV-ship — Route planning](shipping/ops/a-route.md) — One design.\n"
+        ),
+        "identifier"
+    );
+
+    // `state` alone: the flat list of names, and the draft marked.
+    let (body, _) = shown(
+        "state",
+        &format!("{DESIGNS}\n      show: [state]"),
+        "",
+        &register(),
+    );
+    assert_eq!(
+        body,
+        format!(
+            "{head}{FLAT}- [Invoices, first cut](billing/core/a-old.md) (superseded) — One design.\n- [Retries \\] and backoff](billing/edge/a-edge.md) — One design.\n- [Route planning](shipping/ops/a-route.md) (draft) — One design.\n"
+        ),
+        "state"
+    );
+
+    // A filter runs before the grouping, so a value whose documents it
+    // withholds gets no heading.
+    let (body, _) = shown(
+        "filtered",
+        &format!(
+            "{DESIGNS}\n      filter: {{exclude: {{status: [draft]}}}}\n      show: [bound_facets]"
+        ),
+        "",
+        &register(),
+    );
+    assert!(!body.contains("shipping"), "filtered: {body}");
+    assert!(
+        body.contains("## billing\n\n### core\n"),
+        "filtered: {body}"
+    );
+
+    // One team under two contexts: the group after `billing/edge` is
+    // `shipping/edge`, which shares `edge` but not the context, so both
+    // headings open again. A heading level opens where the path of values
+    // first differs, never where a later value happens to match.
+    let mut documents = register();
+    documents.push((
+        "docs/design/shipping/edge/a-gate.md",
+        design("gate", "title: Gates\nstatus: current\n"),
+    ));
+    let (body, _) = shown(
+        "shared-team",
+        &format!("{DESIGNS}\n      show: [bound_facets]"),
+        "",
+        &documents,
+    );
+    assert_eq!(
+        body,
+        format!(
+            "{head}{GROUPED}\n## billing\n\n### core\n\n- [Invoices, first cut](billing/core/a-old.md) (superseded) — One design.\n\n### edge\n\n- [Retries \\] and backoff](billing/edge/a-edge.md) — One design.\n\n## shipping\n\n### edge\n\n- [Gates](shipping/edge/a-gate.md) — One design.\n\n### ops\n\n- [Route planning](shipping/ops/a-route.md) — One design.\n"
+        ),
+        "shared-team"
+    );
+
+    // A heading value is a folder name, so `_` there is text. A `*` is held
+    // by the unit test of `heading_text`, because Windows refuses it in a
+    // folder name.
+    let mut documents = register();
+    documents.push((
+        "docs/design/cross_cut/a_b/a-x.md",
+        design("x", "title: Cross\nstatus: current\n"),
+    ));
+    let (body, _) = shown(
+        "heading-escaped",
+        &format!("{DESIGNS}\n      show: [bound_facets]"),
+        "",
+        &documents,
+    );
+    assert!(
+        body.contains("\n## cross\\_cut\n\n### a\\_b\n\n- [Cross](cross_cut/a_b/a-x.md)"),
+        "heading-escaped: {body}"
+    );
+
+    // A document with no identifier is labeled by its name alone.
+    let mut documents = register();
+    documents.push((
+        "docs/design/shipping/ops/b-anon.md",
+        "---\ndoc_type: review_record\ntitle: Anonymous\nsummary: One design.\nstatus: current\nstatus_since: 2026-11-26\nlast_verified: 2026-11-26\n---\n\n# A design\n\nThis is a design.\n".to_string(),
+    ));
+    let (body, _) = shown(
+        "no-identifier",
+        &format!("{DESIGNS}\n      show: [identifier]"),
+        "",
+        &documents,
+    );
+    assert!(
+        body.contains("- [Anonymous](shipping/ops/b-anon.md) — One design.\n"),
+        "no-identifier: {body}"
+    );
+
+    // Across groups the order is by value, whatever the reading order says:
+    // a shipping record that supersedes a billing one is read first on a
+    // flat list, and its group still comes second.
+    let mut documents = register();
+    documents.push((
+        "docs/design/shipping/ops/b-next.md",
+        design(
+            "next",
+            "title: Invoices, shipped\nstatus: current\nrelations:\n  supersedes: [HW-REV-old]\n",
+        ),
+    ));
+    let (flat, _) = shown("order-flat", DESIGNS, "", &documents);
+    assert!(
+        flat.find("b-next.md").expect("listed") < flat.find("a-old.md").expect("listed"),
+        "order-flat: the superseding record is read first on a flat list: {flat}"
+    );
+    let (body, _) = shown(
+        "order-grouped",
+        &format!("{DESIGNS}\n      show: [bound_facets]"),
+        "",
+        &documents,
+    );
+    assert!(
+        body.find("## billing").expect("headed") < body.find("## shipping").expect("headed"),
+        "order-grouped: {body}"
+    );
+
+    // An overridable shelf: a stated value that differs from the folder
+    // decides the heading, and a document that states none takes the folder.
+    let open = "      for: [open]\n      output: \"{shelf}/README.md\"\n      show: [bound_facets]";
+    let (body, _) = shown(
+        "overridable",
+        open,
+        "",
+        &[
+            (
+                "docs/open/billing/a.md",
+                record("oa", "context: shipping\n"),
+            ),
+            ("docs/open/billing/b.md", record("ob", "")),
+        ],
+    );
+    assert_eq!(
+        body,
+        "# open\n\nThe documents on this shelf, under a heading for each value of `context`, in the reading order this corpus derives within each heading.\n\n## billing\n\n- [A contract ob](billing/b.md) — One contract of the billing context.\n\n## shipping\n\n- [A contract oa](billing/a.md) — One contract of the billing context.\n",
+        "overridable"
+    );
+
+    // A shelf whose path binds nothing writes its flat list, with no error.
+    let special =
+        "      for: [special]\n      output: \"{shelf}/README.md\"\n      show: [bound_facets]";
+    let (body, _) = shown(
+        "unbound",
+        special,
+        "",
+        &[(
+            "docs/contexts/billing/contracts/special/s.md",
+            record("s", ""),
+        )],
+    );
+    assert_eq!(
+        body,
+        format!(
+            "# special\n\n{FLAT}- [A contract s](s.md) — One contract of the billing context.\n"
+        ),
+        "unbound"
+    );
+
+    // `committed: false`: the pointer page in the tree ignores `show`, and
+    // the full list that `export --into` writes honors it.
+    let pointer = |label: &str, show: &str| {
+        let (body, root) = shown(
+            label,
+            &format!("{DESIGNS}\n      committed: false{show}"),
+            "",
+            &register(),
+        );
+        (body, root)
+    };
+    let (plain, _) = pointer("pointer-plain", "");
+    let (asked, root) = pointer(
+        "pointer-show",
+        "\n      show: [bound_facets, identifier, state]",
+    );
+    assert_eq!(asked, plain, "the pointer page ignores `show`");
+    assert!(
+        !asked.contains("billing"),
+        "a pointer page names no document: {asked}"
+    );
+    let into = root.at.join("exported");
+    let exported = root.run(&["export", "--into", into.to_str().expect("a UTF-8 path")]);
+    assert_eq!(exported.code, Some(0), "{exported:?}");
+    let full = std::fs::read_to_string(into.join("docs/design/README.md"))
+        .expect("export wrote the full list");
+    assert!(
+        full.contains("## billing\n\n### core\n\n- [HW-REV-old — Invoices, first cut]")
+            && full.contains("(shipping/ops/a-route.md) (draft)"),
+        "the full list honors `show`: {full}"
     );
 }
 
@@ -1068,11 +1649,16 @@ const ZONED_DECISIONS: &str = "  shelves.decisions.path: \"docs/design/{zone}/ac
 /// `new` on a shelf whose path binds a facet to a folder, as `root` states
 /// it, with `extra` after the title and the summary.
 fn new_decision(root: &Root, extra: &[&str]) -> Ran {
+    new_decision_titled(root, "A first one", extra)
+}
+
+/// [`new_decision`], under a title the case chooses.
+fn new_decision_titled(root: &Root, title: &str, extra: &[&str]) -> Ran {
     let mut arguments = vec![
         "new",
         "decision",
         "--title",
-        "A first one",
+        title,
         "--summary",
         "A decision the zone folder places.",
         "--now",
@@ -1217,4 +1803,149 @@ fn new_refuses_a_bound_folder_it_has_no_value_for_and_writes_nothing() {
     assert!(west.err.contains("west"), "{}", west.err);
     assert!(!root.at.join("docs/design").exists(), "{}", west.err);
     assert_eq!(files_under(&root, ".headwater/ids"), claims_before);
+}
+
+/// Every file of the scratch that a run of `new` could add to or extend, with
+/// its length: the documents, the identifier claims and the capture cost.
+fn written_state(root: &Root) -> Vec<(String, u64)> {
+    let mut files = files_under(root, "docs");
+    files.extend(files_under(root, ".headwater/ids"));
+    let ledger = ".headwater/capture-cost.jsonl";
+    if root.at.join(ledger).exists() {
+        files.push(ledger.to_string());
+    }
+    files
+        .into_iter()
+        .map(|path| {
+            let length = std::fs::metadata(root.at.join(&path))
+                .expect("the file reads")
+                .len();
+            (path, length)
+        })
+        .collect()
+}
+
+/// `new` exits 1, its message holds each of `named`, and it wrote no document,
+/// no claim and no capture-cost line.
+fn refuses_and_writes_nothing(root: &Root, title: &str, extra: &[&str], named: &[&str]) {
+    let before = written_state(root);
+    let ran = new_decision_titled(root, title, extra);
+    assert_eq!(ran.code, Some(1), "{extra:?}: {}{}", ran.out, ran.err);
+    for text in named {
+        assert!(
+            ran.err.contains(text),
+            "{extra:?}: the refusal does not name `{text}`: {}",
+            ran.err
+        );
+    }
+    assert_eq!(written_state(root), before, "{extra:?}: {}", ran.err);
+}
+
+/// The decision shelf of the scratch under a folder per title. `title` is the
+/// facet in the `name` role, which `--title` fills, so the folder and the
+/// heading name one thing (#2385).
+const TITLED_DECISIONS: &str = "  shelves.decisions.path: \"docs/design/{title}/acme-*.md\"
+  shelves.decisions.layout: \"acme-{seq:04d}-{slug}.md\"
+";
+
+/// On a shelf whose path binds `{title}`, a folder that disagrees with
+/// `--title` is refused, and the refusal names both values and a folder the
+/// verb accepts. Before #2385 the document landed in `docs/design/other/`
+/// under the heading `A first one`, and a strict run passed.
+///
+/// `slugify` drops every letter outside ASCII, so the last pair has one slug
+/// and two names: a comparison of slugs alone accepts it.
+#[test]
+fn new_refuses_a_title_its_bound_folder_disagrees_with() {
+    let root = Root::overriding("new-titled-refused", TITLED_DECISIONS);
+    for (title, folder, accepted) in [
+        ("A first one", "other", "a-first-one"),
+        ("A first one", "a-first", "a-first-one"),
+        ("A first one", "one-first-a", "a-first-one"),
+        ("A first one", "a-firstone", "a-first-one"),
+        ("日本 guide", "中国 guide", "guide"),
+    ] {
+        refuses_and_writes_nothing(
+            &root,
+            title,
+            &["--facet", &format!("title={folder}")],
+            &[
+                &format!("`{title}`"),
+                &format!("--facet title={folder}"),
+                &format!("`--facet title={accepted}`"),
+            ],
+        );
+    }
+    assert!(!root.at.join("docs/design").exists());
+}
+
+/// The pairs that agree are written: the same words whatever their case and
+/// separators, in any script, and the slug of the title, which is a folder
+/// name for a title that holds a `/`.
+#[test]
+fn new_writes_where_the_bound_folder_and_the_title_agree() {
+    for (at, (title, folder, file)) in [
+        ("A first one", "a-first-one", "a-first-one"),
+        ("A first one", "A first one", "a-first-one"),
+        ("A first one", "A_First_One", "a-first-one"),
+        ("日本 guide", "日本-Guide", "guide"),
+        ("Café menu", "caf-menu", "caf-menu"),
+        ("Input/output", "input-output", "input-output"),
+        ("C++ guide", "C guide", "c-guide"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let root = Root::overriding(&format!("new-titled-{at}"), TITLED_DECISIONS);
+        let ran = new_decision_titled(&root, title, &["--facet", &format!("title={folder}")]);
+        assert_eq!(ran.code, Some(0), "{folder}: {}{}", ran.out, ran.err);
+        assert_eq!(
+            files_under(&root, "docs/design"),
+            vec![format!("docs/design/{folder}/acme-0001-{file}.md")]
+        );
+    }
+}
+
+/// A bound folder that is not the title's keeps no tie to `--title`: the zone
+/// is a place, and any title goes in it.
+#[test]
+fn a_bound_facet_outside_the_name_role_is_not_compared_with_the_title() {
+    let root = Root::overriding("new-zoned-any-title", ZONED_DECISIONS);
+    let ran = new_decision_titled(&root, "Elsewhere", &["--facet", "zone=north"]);
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+}
+
+/// One facet given twice is refused, whether or not the values are equal, and
+/// whether a folder holds the facet or the front matter does (#2385). Before
+/// the change the first value won and the run said nothing of the second.
+#[test]
+fn new_refuses_a_facet_given_twice_and_writes_nothing() {
+    let bound = Root::overriding("new-repeat-bound", ZONED_DECISIONS);
+    let unbound = Root::overriding(
+        "new-repeat-unbound",
+        "  kinds.decision.facets: {require: [zone]}\n",
+    );
+    for root in [&bound, &unbound] {
+        for (first, second) in [("north", "south"), ("north", "north")] {
+            refuses_and_writes_nothing(
+                root,
+                "A first one",
+                &[
+                    "--facet",
+                    &format!("zone={first}"),
+                    "--facet",
+                    &format!("zone={second}"),
+                ],
+                &[
+                    "`zone`",
+                    &format!("--facet zone={first}"),
+                    &format!("then `--facet zone={second}`"),
+                ],
+            );
+        }
+        // The control: one value is written on both shelves, so the refusals
+        // above are the repeat's and not the declaration's.
+        let ran = new_decision(root, &["--facet", "zone=north"]);
+        assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    }
 }

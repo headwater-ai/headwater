@@ -3,7 +3,7 @@ id: HW-EXP-how-a-headwater-release-reaches-an-adopter
 status: current
 status_since: 2026-09-28
 summary: "An engine tag v* ships the binary and a taxonomy tag taxonomy/headwater-standard/v* ships the package zip. Each release states the digest an adopter pins. The APT repository exists only when CI holds the signing subkey, and that subkey signs it."
-last_verified: 2026-09-30
+last_verified: 2026-12-25
 title: "How a Headwater release reaches an adopter"
 provenance:
   warrant: asserted
@@ -11,6 +11,7 @@ provenance:
   drafted_by: claude-opus-5.5
   activity: draft
   evidence_basis: reconstructed
+  reconstructed_from: "the decisions it draws on, and the install section of README.md"
 relations:
   draws_on:
     - to: HW-DR-0088
@@ -50,7 +51,7 @@ The table shows what each route gives an adopter, and what the adopter checks.
 | the `headwater` binary in a Debian package | the APT repository on `headwater.tools` | apt checks the signature of the repository metadata, which the release signs only when the `APT_SIGNING_KEY` secret is set. Without the secret, this route does not exist for that release. |
 | the `headwater/standard` package as a zip | a taxonomy release, tag `taxonomy/headwater-standard/v*` | `headwater taxonomy vendor --expect <digest>`, with the digest from the release notes |
 
-[README.md](https://github.com/headwater-ai/headwater/blob/main/README.md) gives the commands for each route, and the current version of each line.
+[README.md](https://github.com/headwater-ai/headwater/blob/main/README.md) gives the commands for the two engine routes. [Step 3 of the tutorial](../tutorials/your-first-governed-corpus.md) gives the command for the taxonomy route, with the version and the digest to pin.
 
 ## Why it is this way
 

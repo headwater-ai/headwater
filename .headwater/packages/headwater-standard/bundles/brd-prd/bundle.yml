@@ -62,7 +62,8 @@ add:
   # The one departure of this entry, and doctrine.md argues it at length.
   #
   # The base declares one voice regime, `declarative`, which forbids
-  # `future_intent`, `change_narration` and `phased_rollout`. A requirements
+  # `future_intent`, `change_narration`, `phased_rollout` and, from
+  # headwater/standard 5.13.0, `agent_passive`. A requirements
   # document is prospective by construction: a success measure and a release
   # criterion are both statements about a product that does not exist. Binding
   # `declarative` on these two kinds reports the tradition itself.
@@ -91,10 +92,11 @@ add:
   # `kinds` list by identity (`census::resolve`, step 3), so a value of `business`
   # against a kind named `brd` leaves the document untyped and every rule silent.
   #
-  # No `role`. The role registry is closed at seven, none of them is this, and the
-  # diataxis entry took the same reading for `reader_mode`. The relevance canon
-  # is satisfied twice over, because two kinds require the facet and a shelf
-  # discriminates on it.
+  # No `role`. The role registry is closed at seven and none of them is this.
+  # `carried` does not fit either: two kinds require the facet and a shelf
+  # discriminates on it, and HW-DR-0158 refuses a read of a carried facet. The
+  # diataxis entry's `reader_mode` is carried because nothing reads it. Those
+  # two reads satisfy the relevance canon twice over.
   #
   # The address is `requirement_tier` and not `tier`, because a consumer overlay
   # in the repository that hosts this library already holds `facets.tier`.

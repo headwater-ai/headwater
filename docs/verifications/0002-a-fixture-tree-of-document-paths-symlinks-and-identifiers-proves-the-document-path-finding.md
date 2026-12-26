@@ -39,7 +39,7 @@ The cases, and the file that carries each one:
 
 `engine/crates/check/tests/document_path_target.rs` builds the census, the graph and one check run over the tree, with a pinned clock. Each of its seven tests reads the findings of `relation.target.unresolved` on one or more notes, and the graph's target for each entry.
 
-    cargo test -p headwater-check --test document_path_target --manifest-path engine/Cargo.toml --locked
+    cargo test -p headwater-check --test main document_path_target:: --manifest-path engine/Cargo.toml --locked
 
 The two source files under `src/` hold no code that the engine runs. They exist so that a path to a source file, and a symlink onto one, resolve to a real entry on the tree.
 

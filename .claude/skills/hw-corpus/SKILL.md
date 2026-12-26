@@ -1,6 +1,6 @@
 ---
 name: hw-corpus
-description: The rulings, paths and kinds of this repository's own corpus that the four shipped skills and the maintainer agent do not carry, because an adopter has none of them. A settled document goes into its pull request at `status: current`, not `draft` (HW-DR-0052), which is the first settled state of the rule that headwater-authoring ships. Use beside headwater-authoring, headwater-taxonomy, headwater-sweep, headwater-orient or headwater-maintainer whenever the work is on this repository's corpus.
+description: "The rulings, paths and kinds of this repository's own corpus that the four shipped skills and the maintainer agent do not carry, because an adopter has none of them. A settled document goes into its pull request at `status: current`, not `draft` (HW-DR-0052), which is the first settled state of the rule that headwater-authoring ships. Use beside headwater-authoring, headwater-taxonomy, headwater-sweep, headwater-orient or headwater-maintainer whenever the work is on this repository's corpus."
 ---
 
 # This corpus, beside the shipped skills
@@ -9,7 +9,7 @@ description: The rulings, paths and kinds of this repository's own corpus that t
 
 ## Beside headwater-orient
 
-`.claude/hooks/intent.sh` runs `headwater route` on every prompt, and prints the documents it matched above the first tool call.
+`headwater hook intent` runs `headwater route` on every prompt, and prints the documents it matched above the first tool call.
 
 ## Beside headwater-authoring
 
@@ -31,7 +31,7 @@ A `Write` of a new document under `docs/` is refused by the `PreToolUse` hook, w
 
 Prose under `docs/spec/`, `docs/subsystems/`, `docs/decisions/`, `docs/evaluations/`, `docs/obligations/`, `docs/interfaces/`, `docs/requirements/`, `docs/acceptance-criteria/`, `docs/tutorials/`, `docs/how-to/` and every shelf under `docs/process/` answers to the `ste_house` language regime. Invoke the `ste-editor` skill for the rules that no check reads. A probe result over an edited document is under `docs/probe-results/`.
 
-Adding or removing a document under `docs/` moves three recorded fixtures. Run `cargo test --workspace --manifest-path engine/Cargo.toml`, re-record with `HEADWATER_BLESS=1`, and read the diff: `check --strict` and `generate --check` both pass while all three are stale.
+Adding or removing a document under `docs/` moves no recorded fixture under `engine/` ([HW-DR-0154](../../../docs/decisions/0154-a-list-with-one-row-for-each-document-is-not-stored-where-documents-take-consecutive-numbers.md)). Run `headwater generate` for the shelf indexes that this repository stores. The index of a numbered shelf and the navigation are built at publish time, so a new document moves neither. A document that the parser refuses is the one exception: it adds a row to `engine/crates/doc/fixtures/corpus.exceptions`.
 
 ## Beside headwater-taxonomy
 
@@ -60,11 +60,11 @@ Build the engine of the tree you review through `tools/hw-cargo`, never a bare `
 
     HW_CARGO_SLOT=maintainer sh tools/hw-cargo build --profile dev-release -p headwater-cli --manifest-path engine/Cargo.toml --locked
 
-When `hw-build` dispatches you, set `HW_CARGO_SLOT=maintainer-<N>` for the build's issue instead, because builders run in parallel and two reviews on one slot share its target directory. Remove `~/.cache/headwater/cargo-pool/target-maintainer-<N>` and its `.root` file when you report. One review of a taxonomy change ran a two-day-old binary from a scratch directory and reported five errors on a document that has none.
+When `hw-build` dispatches you, set `HW_CARGO_SLOT=maintainer-<N>` for the build's issue instead, because builders run in parallel and two reviews on one slot share its target directory. Remove `target-maintainer-<N>` and its `.root` file when you report. The `target` path that `tools/hw-cargo` prints when a build starts is the directory to remove: it is under the directory `HW_CARGO_POOL_RESERVED` names when that is set, and under the pool otherwise, which is `~/.cache/headwater/cargo-pool/` by default. One review of a taxonomy change ran a two-day-old binary from a scratch directory and reported five errors on a document that has none.
 
 For the `governs` half, run the write hook the way the harness does, once per changed path:
 
-    printf '{"hook_event_name":"PreToolUse","tool_name":"Edit","tool_input":{"file_path":"<path>"}}' | sh .claude/hooks/write.sh
+    printf '{"hook_event_name":"PreToolUse","tool_name":"Edit","tool_input":{"file_path":"<path>"}}' | headwater hook write
 
 It answers by string equality against the value on each edge, and a pattern edge answers for each entry it admits. A silent result is not evidence that no document governs the area — see HW-OBL-0104.
 

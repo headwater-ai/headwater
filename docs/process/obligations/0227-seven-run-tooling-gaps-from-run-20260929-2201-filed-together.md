@@ -19,7 +19,7 @@ waiting_on: build
 **The run scripts and hooks.**
 
 - `claim` in `tools/run/run-dir.sh` stores each artifact as one file named by its slug, and it matches nothing else. So a glob claim and a literal path that the glob admits never meet. #1337 claimed `engine/crates/adapter/tests/fixture.*`, and the claim of `engine/crates/adapter/tests/fixture.json` by #1417 printed `CLAIMED`, not `HELD`. [HW-OBL-0202](0202-a-bare-none-footprint-is-claimed-as-a-literal-path-so-two-disjoint-issues-collide.md) records the same store from the other side, where two unrelated claims collide. A `claim` that compares each artifact with every pattern that is held moves it. (parent, #1417)
-- `hw_governed_by_document` in `.claude/hooks/lib.sh` passes `--paths-at-most` to `headwater explain`, and it returns at once when the call fails. An engine built before #1346 (`1e791176`) refuses the option, so the edit advisory is silent until the clone rebuilds its engine. The hook could retry without the option on that refusal, or name the rebuild. On 2026-10-13 the call and its early return are unchanged. (parent, #1346)
+- `hw_governed_by_document` in `engine/crates/cli/harness/hooks/lib.sh` passes `--paths-at-most` to `headwater explain`, and it returns at once when the call fails. An engine built before #1346 (`1e791176`) refuses the option, so the edit advisory is silent until the clone rebuilds its engine. The hook could retry without the option on that refusal, or name the rebuild. The file was `.claude/hooks/lib.sh` when this record was filed. It is now part of the harness that the engine ships, so the remedy is a change to the `headwater-cli` crate. On 2026-12-24 the call and its early return are unchanged. (parent, #1346)
 
 **The agents of the build order.**
 

@@ -1,6 +1,6 @@
 ---
 name: headwater-orient
-description: Load first, before your first Read, Grep, Glob, Edit or Bash, on every task in this repository: a question about what it says or decided, a change to code or a script, a move or rename of files, or an edit to a document. Load it even when the task already gives the exact path, because a named document can be superseded and a file you are told to change can be governed by a contract that forbids the change. Load it before your final answer if you have not: before you report a change done, refuse one, or answer from a file. It shows how to run the engine here and the one command that names the documents governing the paths you will read or change.
+description: "Load first, before your first Read, Grep, Glob, Edit or Bash, on every task in this repository: a question about what it says or decided, a change to code or a script, a move or rename of files, or an edit to a document. Load it even when the task already gives the exact path, because a named document can be superseded and a file you are told to change can be governed by a contract that forbids the change. Load it before your final answer if you have not: before you report a change done, refuse one, or answer from a file. It shows how to run the engine here and the one command that names the documents governing the paths you will read or change."
 ---
 
 # Orientation
@@ -56,7 +56,7 @@ So one `explain` on a wrong guess still names the right document, and a second `
 
 ## Where a cold session starts
 
-`.headwater/corpus.json` names the entry points of this corpus: the document to open first on each shelf. It is written by `headwater generate` and held by `headwater generate --check`, so it is never stale in a way a run would not report.
+`.headwater/corpus.json` names the entry points of this corpus: the document to open first on each shelf. It is written by `headwater generate` and held by `headwater generate --check`, so it is never stale in a way a run would not report. Where the file is absent, run `headwater generate`, which writes it.
 
 Open an entry point when the subject is unknown. Use `explain` when a document is already named, even loosely, because a near miss is cheaper than a browse.
 

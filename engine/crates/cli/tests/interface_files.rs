@@ -69,6 +69,7 @@ const fn stops(argv: &'static [&'static str], why: &'static str) -> Case {
 
 const CASES: &[Case] = &[
     loads(&["check"]),
+    stops(&["survey"], "it reads git and Markdown, and no lock and no graph"),
     stops(&["change"], "it reads git and no graph"),
     loads(&["observe", "x", "--commit", "abcd"]),
     stops(&["gate"], "it reads a read set and no graph"),
@@ -112,6 +113,31 @@ const CASES: &[Case] = &[
     stops(&["json", "field", "x"], "it reads standard input alone"),
     stops(&["json", "count"], "it reads standard input alone"),
     stops(&["json", "quote"], "it reads standard input alone"),
+    stops(
+        &["hook", "intent"],
+        "an empty payload has no answer",
+    ),
+    stops(
+        &["hook", "read"],
+        "an empty payload has no answer",
+    ),
+    stops(
+        &["hook", "write"],
+        "an empty payload has no answer",
+    ),
+    stops(
+        &["hook", "touch"],
+        "an empty payload has no answer",
+    ),
+    stops(
+        &["hook", "review"],
+        "an empty payload has no answer",
+    ),
+    stops(
+        &["releases", "--index", "no-such-index.json"],
+        "it reads a release index and no corpus, and a path that does not open keeps it off \
+         the network that a run with no `--index` reads",
+    ),
     stops(&["help"], "it prints the grammar alone"),
     stops(&["completions", "bash"], "it prints a script alone"),
 ];

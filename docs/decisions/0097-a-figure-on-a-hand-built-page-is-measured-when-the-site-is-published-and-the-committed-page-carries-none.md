@@ -23,13 +23,13 @@ relations:
     - to: tools/site/refresh-figures.sh
       verified_revision: sha256:7408acc04eb80e92801ee2037319fd873f65522cb8b6d5a7c0f0a1a206a388c7
     - to: tools/site/deploy-site.sh
-      verified_revision: sha256:047119caad486cd1f94a5f0ba25a0768a2fea1f4e223a32c83bc029f06c6b111
+      verified_revision: sha256:5b2a49a1082dfd1662ec072fa36418ee705e3a7fc52fd59adea9b4a71259c040
     - to: tools/site/check-site-figures.sh
       verified_revision: sha256:52ae77f1c1c66f68649935759cb305401f8608cf1b9320b4f69aac207ae88974
     - to: tools/site/figures-fixtures.sh
-      verified_revision: sha256:17601803a83d702cfd5334ac29bb651a4f3064f8ff61d86cfe1a0283f2c35705
+      verified_revision: sha256:3bb6e2c353ed5263a7c7377feeb483476f2d2ef01c301f93bec8080ec6264e28
     - to: .github/workflows/deploy-site.yml
-      verified_revision: sha256:c950d1a2863a05d888d81c7ea6bfac412b3cf2c341585825dcf4db19ff52f5a9
+      verified_revision: sha256:cf905f85dc428b7f9382c86d8af05d7f6c650831a3581c8213fb3f8746eac5e9
 ---
 
 # 97 — A figure on a hand-built page is measured when the site is published, and the committed page carries none
@@ -75,3 +75,5 @@ relations:
 **One known gap survives unchanged.** `used` in `refresh-figures.sh` is a union across pages. A key lost on one page is invisible while another page carries it. The script header records the measurement.
 
 **This record reopens on either of two events.** The deploy job fails on 3 consecutive pushes to `main` for a reason other than the secrets. Or Cloudflare offers a build step that can wait on CI and read its artifact, which would make shape B available.
+
+**On 2026-12-25 a third workflow calls the deploy job.** `release-taxonomy.yml` calls `deploy-site.yml` with `ref: main` after its `artifact` job creates the release ([#1607](https://github.com/headwater-ai/headwater/issues/1607)). The site build now writes the release index, `releases.json`, from the list of releases. [HW-DR-0187](0187-a-second-verb-may-read-a-location-and-the-release-index-is-the-one-thing-it-reads.md) rules that index. No push to `main` follows a taxonomy tag. Without the third call, the index thus lists a taxonomy release only after the next push. `tools/repo/release-guide-fixtures.sh` holds the third caller as it holds the caller in `release.yml`, and it refuses a fourth. The deploy job is still one job with one concurrency group. Its `Deploy` step now also passes `GH_TOKEN`, and the build reads the list of releases with it one time.

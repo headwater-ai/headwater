@@ -22,6 +22,20 @@ shelves:
     homogeneous: true
     kind: evaluation
 
+  # Two shelves that declare a comment form (HW-DR-0149). A file on either
+  # that is not Markdown carries its front matter in a comment header, and
+  # the same bytes on `evaluations`, which declares none, are not a document.
+  scenarios:
+    path: walk/scenarios/**
+    homogeneous: true
+    kind: evaluation
+    comment: hash
+  drafts:
+    path: walk/drafts/**
+    homogeneous: true
+    kind: evaluation
+    comment: double_dash
+
   # Two taxonomy defects, declared on purpose, because the census is where each
   # one first meets a document. The meta-schema (M2) should refuse both before a
   # run starts, and until it does the census is the only thing that reports
@@ -34,6 +48,9 @@ shelves:
     path: walk/tied/**
     homogeneous: true
     kind: evaluation
+    # A comment form on one of two tied shelves reads nothing: a tie is not a
+    # coin flip, so a file that is not Markdown stays `not a document`.
+    comment: hash
   tied_second:
     path: walk/tied/**
     homogeneous: false

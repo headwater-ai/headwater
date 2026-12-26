@@ -1,0 +1,1 @@
+headwater: . is not inside a git repository, and `headwater survey` reads the files that git tracks. Run it inside a clone

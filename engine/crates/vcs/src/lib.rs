@@ -13,15 +13,16 @@
 //!
 //! [`produce`] is the whole of what moves. It is the git plumbing the shell
 //! script ran, carried into a library so `headwater change` can be the verb
-//! that runs it, and the git commands it shells out to are exactly the ones
-//! the hook already ran: `rev-parse`, `diff --name-status`, `show`,
-//! `ls-files`. Nothing here reads a corpus, resolves a taxonomy, or parses a
+//! that runs it, and the git commands it shells out to are the ones the hook
+//! already ran, `rev-parse`, `diff --name-status`, `show` and `ls-files`, and
+//! `merge-base`, which refuses a base that is ahead of the tree. Nothing here reads a corpus, resolves a taxonomy, or parses a
 //! document; that reading happens once the manifest this crate writes reaches
 //! `headwater_check::change::Unbound::at`.
 //!
 //! [manifest]: https://github.com/headwater-ai/headwater/blob/main/docs/spec/check-layer.md#temporal-inputs-the-clock-and-the-prior-version
 
 pub mod attributes;
+pub mod tracked;
 
 use std::ffi::{OsStr, OsString};
 use std::fs;
@@ -48,6 +49,10 @@ const FORMAT: &str = "headwater change 1";
 /// resolved it from its own working directory, so a `--root` that names a
 /// subdirectory of a larger repository still anchors every path this function
 /// writes at the repository root rather than at the subdirectory.
+///
+/// `base` must be an ancestor of `HEAD`, or `HEAD` itself. Any other revision
+/// is refused before anything is written, and the message names the merge base
+/// where git finds one in a history that is not shallow (#2614).
 ///
 /// `verified` names each document the author states they re-read in this
 /// change, and each one is written as a `verified\t<path>` line, as given. A
@@ -148,6 +153,7 @@ pub fn produce_with(
              shallow clone is the usual cause."
         ));
     }
+    require_ancestor(&toplevel, base)?;
 
     let prior_dir = out.join("prior");
     fs::create_dir_all(&prior_dir).map_err(|error| format!("{}: {error}", prior_dir.display()))?;
@@ -331,6 +337,152 @@ pub fn show_prefix(root: &Path) -> Option<String> {
     )
 }
 
+/// The claim files that the local branches and the remote-tracking refs of a
+/// repository carry under one store path, and how many refs were read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RefStores {
+    /// The count of refs under `refs/heads` and `refs/remotes`, each of which
+    /// was read, whether or not it carries a store.
+    pub refs: usize,
+    /// Each `(scheme, identifier, ref)` once, with the first ref in ref-name
+    /// order that carries it.
+    pub claims: Vec<(String, String, String)>,
+}
+
+/// Every claim file under `store` on every ref in `refs/heads` and
+/// `refs/remotes` of the repository `root` is in, with no network (#2433).
+///
+/// `store` is a path from the corpus root, such as `.headwater/ids`; a corpus
+/// root in a subfolder of its repository reads it below its own prefix. A
+/// claim file is `<store>/<scheme>/<identifier>`, the shape
+/// `headwater_check::claim::Claims::at` reads on the tree.
+///
+/// It runs local plumbing only: `for-each-ref`, one `cat-file --batch-check`
+/// for the store tree of every ref, and one `ls-tree` for each distinct tree.
+/// Every command runs with `GIT_NO_LAZY_FETCH=1`, so a partial clone reports
+/// a tree it does not hold as missing rather than fetching it, and the read
+/// stays inside the no-network boundary of HW-REQ-0001 by construction. A ref
+/// whose commit carries no store is read and holds nothing. The bound is as
+/// fresh as the last `git fetch`, and a claim another worktree has not
+/// committed is on no ref.
+///
+/// It is `Err` with the reason when `root` is in no git work tree, when git
+/// does not run, and when any of the commands fails.
+pub fn claims_on_refs(root: &Path, store: &str) -> Result<RefStores, String> {
+    let Some(prefix) = show_prefix(root) else {
+        return Err("this is no git work tree".to_string());
+    };
+    let unreadable = |what: &str| format!("git could not read {what}");
+    let plumbing = |args: &[&str]| {
+        let mut command = Command::new("git");
+        command
+            .arg("-C")
+            .arg(root)
+            .args(args)
+            .env("GIT_NO_LAZY_FETCH", "1");
+        command
+    };
+    let listed = plumbing(&[
+        "for-each-ref",
+        "--format=%(objectname) %(refname)",
+        "refs/heads",
+        "refs/remotes",
+    ])
+    .output()
+    .map_err(|_| unreadable("the refs"))?;
+    if !listed.status.success() {
+        return Err(unreadable("the refs"));
+    }
+    let refs: Vec<(String, String)> = String::from_utf8_lossy(&listed.stdout)
+        .lines()
+        .filter_map(|line| line.split_once(' '))
+        .map(|(oid, name)| (oid.to_string(), name.to_string()))
+        .collect();
+    if refs.is_empty() {
+        return Ok(RefStores {
+            refs: 0,
+            claims: Vec::new(),
+        });
+    }
+
+    // One batch for the store tree of every ref. A ref whose commit has no
+    // store answers `missing`, and is read and holds nothing.
+    let path = format!("{prefix}{}", store.trim_end_matches('/'));
+    let asked: String = refs
+        .iter()
+        .map(|(oid, _)| format!("{oid}:{path}\n"))
+        .collect();
+    let mut batch = plumbing(&["cat-file", "--batch-check=%(objectname) %(objecttype)"]);
+    let mut child = batch
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|_| unreadable("the claim stores"))?;
+    let mut stdin = child
+        .stdin
+        .take()
+        .ok_or_else(|| unreadable("the claim stores"))?;
+    // The writer runs beside the reader, so a pipe that fills cannot stop
+    // either side.
+    let writer = std::thread::spawn(move || {
+        use std::io::Write;
+        stdin.write_all(asked.as_bytes())
+    });
+    let answered = child
+        .wait_with_output()
+        .map_err(|_| unreadable("the claim stores"))?;
+    let written = writer.join().map_err(|_| unreadable("the claim stores"))?;
+    if written.is_err() || !answered.status.success() {
+        return Err(unreadable("the claim stores"));
+    }
+    let answers: Vec<String> = String::from_utf8_lossy(&answered.stdout)
+        .lines()
+        .map(str::to_string)
+        .collect();
+    if answers.len() != refs.len() {
+        return Err(unreadable("the claim stores"));
+    }
+
+    // The trees in the order of their first ref, each listed once.
+    let mut trees: Vec<(String, &str)> = Vec::new();
+    for ((_, name), answer) in refs.iter().zip(&answers) {
+        let mut words = answer.split(' ');
+        if let (Some(tree), Some("tree")) = (words.next(), words.next()) {
+            if !trees.iter().any(|(seen, _)| seen == tree) {
+                trees.push((tree.to_string(), name));
+            }
+        }
+    }
+    let mut claims: Vec<(String, String, String)> = Vec::new();
+    for (tree, name) in trees {
+        // `--full-tree`, because from a subfolder `ls-tree` lists only the
+        // entries below that subfolder of the tree it is given.
+        let output = plumbing(&["ls-tree", "--full-tree", "-r", "-z", "--name-only", &tree])
+            .output()
+            .map_err(|_| unreadable("a claim store"))?;
+        if !output.status.success() {
+            return Err(unreadable("a claim store"));
+        }
+        for entry in split_nul(&output.stdout) {
+            let Some((scheme, id)) = entry.split_once('/') else {
+                continue;
+            };
+            if id.contains('/') {
+                continue;
+            }
+            claims.push((scheme.to_string(), id.to_string(), name.to_string()));
+        }
+    }
+    // The first ref in ref-name order wins for a claim more than one carries.
+    claims.sort_by(|a, b| (&a.0, &a.1, &a.2).cmp(&(&b.0, &b.1, &b.2)));
+    claims.dedup_by(|later, earlier| later.0 == earlier.0 && later.1 == earlier.1);
+    Ok(RefStores {
+        refs: refs.len(),
+        claims,
+    })
+}
+
 /// The `user.name` that git reports for the work tree at `root`, trimmed.
 ///
 /// It is `None` when `root` is in no work tree, when no name is set, when the
@@ -365,6 +517,81 @@ fn commit_exists(root: &Path, base: &str) -> bool {
         .output()
         .map(|output| output.status.success())
         .unwrap_or(false)
+}
+
+/// Refuse a `base` that git does not show to be an ancestor of `HEAD`, or
+/// `HEAD` itself (#2614).
+///
+/// `git diff <base>` against a revision that holds commits the tree does not
+/// have shows those commits in reverse, so a document that only the base
+/// deleted would read as one the tree adds. The refusal names the merge base
+/// rather than measuring from it, because the manifest records no base and a
+/// caller may run commands of its own against the revision it passed.
+///
+/// A shallow clone can hold a true ancestor and not its link to `HEAD`. `git
+/// merge-base` then finds nothing, or an older common commit from which a
+/// manifest would name the base's own changes. So in a shallow clone the
+/// refusal says neither that the base is no ancestor nor which commit to
+/// pass. An exit other than 0 or 1 is no answer, and it is refused in git's
+/// own words.
+fn require_ancestor(root: &Path, base: &str) -> Result<(), String> {
+    let commit = format!("{base}^{{commit}}");
+    let merge_base = |arguments: &[&str]| {
+        let output = Command::new("git")
+            .arg("-C")
+            .arg(root)
+            .arg("merge-base")
+            .args(arguments)
+            .args([commit.as_str(), "HEAD"])
+            .output()
+            .map_err(|error| format!("git did not run: {error}"))?;
+        match output.status.code() {
+            Some(0) => Ok(Some(
+                String::from_utf8_lossy(&output.stdout).trim().to_string(),
+            )),
+            Some(1) => Ok(None),
+            _ => Err(format!(
+                "git could not compare `{base}` with `HEAD`: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            )),
+        }
+    };
+
+    if merge_base(&["--is-ancestor"])?.is_some() {
+        return Ok(());
+    }
+    if is_shallow(root) {
+        return Err(format!(
+            "this clone is shallow, so git cannot show whether `{base}` is an ancestor of `HEAD`, \
+             or find their merge base. Fetch the full history, for example with `git fetch \
+             --unshallow`, and run this again."
+        ));
+    }
+    Err(match merge_base(&[])? {
+        Some(shared) => format!(
+            "`{base}` is not an ancestor of `HEAD`, so a manifest measured from it would name the \
+             base's own changes as changes of the working tree. Pass the merge base instead: \
+             {shared}"
+        ),
+        None => format!(
+            "git found no merge base of `{base}` and `HEAD`. This is not a shallow clone, so the \
+             two histories share no commit, and no base measures one against the other."
+        ),
+    })
+}
+
+/// Whether the history this clone holds is cut off. Anything but a plain
+/// `false` counts as shallow, because a git that does not know the question
+/// echoes it back, and a merge base is named only where git can be trusted to
+/// have found the true one.
+fn is_shallow(root: &Path) -> bool {
+    Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(["rev-parse", "--is-shallow-repository"])
+        .output()
+        .map(|output| String::from_utf8_lossy(&output.stdout).trim() != "false")
+        .unwrap_or(true)
 }
 
 fn show(root: &Path, base: &str, path: &str) -> Option<Vec<u8>> {
@@ -470,6 +697,33 @@ pub fn listed(top: &Path, names: &[&str]) -> Option<Vec<String>> {
             "--",
         ])
         .args(names.iter().map(|name| format!(":(glob)**/{name}")))
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let mut paths = split_nul(&output.stdout);
+    paths.sort();
+    paths.dedup();
+    Some(paths)
+}
+
+/// Every file under `root` that the index tracks, as paths from `root`,
+/// sorted. `None` where git does not run or `root` is in no work tree.
+///
+/// One run of `git -C <root> ls-files --cached -z`. A staged file is in the
+/// index, so it counts. An untracked file does not, and neither does an
+/// ignored one unless somebody force-added it. The resolver of a `code_path`
+/// pattern that opens with `**/` reads this list in place of a walk of the
+/// whole tree
+/// ([HW-DR-0074](../../../../docs/decisions/0074-a-code-path-anchor-is-a-pattern-over-the-tree-and-it-binds-when-the-pattern-matches-at-least-one-entry.md)).
+/// The index lists a file that the work tree has deleted, and a submodule as
+/// one gitlink entry, so the caller tests each path on disk.
+pub fn tracked(root: &Path) -> Option<Vec<String>> {
+    let output = Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(["ls-files", "--cached", "-z"])
         .output()
         .ok()?;
     if !output.status.success() {
@@ -1215,6 +1469,92 @@ mod tests {
         Err(refused.join("; "))
     }
 
+    /// What [`tracked::standing`] says of a path, from a root in a folder of
+    /// the repository: tracked or not, and which `.gitignore` of the work tree
+    /// decides it. A negated pattern decides it too, and a pattern of
+    /// `info/exclude` does not.
+    #[test]
+    fn a_path_stands_as_the_index_and_the_gitignore_files_of_the_tree_say() {
+        let repo = Repo::new("standing");
+        let root = repo.at.join("apps/a [b]");
+        repo.write("apps/a [b]/tracked.txt", "one\n");
+        repo.write("apps/a [b]/loose.txt", "one\n");
+        repo.write("apps/a [b]/both.top", "one\n");
+        repo.git(&["add", "apps/a [b]/tracked.txt", "apps/a [b]/both.top"]);
+        repo.write("apps/a [b]/sub/.gitignore", "/named.log\n!/kept.log\n");
+        repo.write(".gitignore", "*.top\n");
+        repo.write(".git/info/exclude", "*.clone\n");
+        let paths = [
+            "tracked.txt",
+            "loose.txt",
+            "sub/named.log",
+            "sub/kept.log",
+            "x.top",
+            "both.top",
+            "x.clone",
+        ];
+        let standing = tracked::standing(&root, &paths).expect("git answers");
+        let answered: Vec<(bool, Option<&str>)> = standing
+            .iter()
+            .map(|one| (one.tracked, one.decided_by.as_deref()))
+            .collect();
+        let sub = Some("apps/a [b]/sub/.gitignore");
+        assert_eq!(
+            answered,
+            [
+                (true, None),
+                (false, None),
+                (false, sub),
+                (false, sub),
+                (false, Some(".gitignore")),
+                (true, Some(".gitignore")),
+                (false, None),
+            ]
+        );
+        // No path matches, and git exits 1 on that answer.
+        assert_eq!(
+            tracked::standing(&root, &["loose.txt"]).map(|all| all.len()),
+            Ok(1)
+        );
+    }
+
+    /// A repository that git refuses to read is a refusal with git's reason,
+    /// and a tree outside every repository is not one.
+    #[test]
+    fn a_git_that_does_not_answer_for_a_path_is_told_from_no_repository() {
+        let repo = Repo::new("standing-refused");
+        repo.write(".git/config", "[core\n");
+        match tracked::standing(&repo.at, &["a"]) {
+            Err(tracked::Unlisted::Refused(why)) => assert!(why.contains("config"), "{why}"),
+            other => panic!("git refused, and the answer is {other:?}"),
+        }
+        // `ls-files` answers here and `check-ignore` alone refuses, with why.
+        #[cfg(unix)]
+        {
+            let repo = Repo::new("standing-link");
+            repo.write("real/a", "one\n");
+            std::os::unix::fs::symlink("real", repo.at.join("link")).expect("the link is made");
+            match tracked::standing(&repo.at, &["link/a"]) {
+                Err(tracked::Unlisted::Refused(why)) => {
+                    assert!(why.contains("symbolic link"), "{why}");
+                }
+                other => panic!("git refused, and the answer is {other:?}"),
+            }
+        }
+        let Some(base) = outside_base() else {
+            return;
+        };
+        let bare = Scratch(base.join(format!(
+            "headwater-vcs-tests-standing-bare-{}",
+            std::process::id()
+        )));
+        fs::create_dir_all(&bare).expect("the directory is there");
+        assert_eq!(
+            tracked::standing(&bare, &["a"]),
+            Err(tracked::Unlisted::NotARepository)
+        );
+    }
+
     /// The scratch base is the first candidate with no `.git` entry above it.
     ///
     /// A candidate below a directory that holds `.git` is passed over and
@@ -1431,6 +1771,161 @@ mod tests {
         assert!(error.contains("does not hold"), "{error}");
         let _ = fs::remove_dir_all(&out);
         let _ = fs::remove_dir_all(&repo.at);
+    }
+
+    /// #2614: a base that holds a commit the tree does not have is refused, and
+    /// the message names the merge base. A diff against such a base shows the
+    /// base's own changes in reverse. From the merge base, the manifest names
+    /// what the tree changed and nothing that only the base changed.
+    #[test]
+    fn a_base_that_diverged_from_the_tree_is_refused_with_the_merge_base_named() {
+        let repo = Repo::new("diverged-base");
+        repo.write("a.md", "a\n");
+        repo.write("b.md", "b\n");
+        let fork = repo.commit("the fork point");
+        repo.git(&["checkout", "-q", "-b", "ahead"]);
+        fs::remove_file(repo.at.join("a.md")).expect("it is removed");
+        repo.write("b.md", "b, on the base\n");
+        repo.commit("the base's own change");
+        repo.git(&["checkout", "-q", "-b", "tree", &fork]);
+        repo.write("c.md", "c\n");
+        repo.commit("the tree's own change");
+
+        let refused = repo.out("diverged-base");
+        let error = produce(&repo.at, "ahead", &refused, &[], &[]).unwrap_err();
+        assert!(
+            error.contains("`ahead` is not an ancestor of `HEAD`"),
+            "{error}"
+        );
+        assert!(error.contains(&fork), "{error}");
+        assert!(!refused.0.exists(), "a refusal wrote into the directory");
+
+        // A commit gate leaves untracked files out, and the base it passes is
+        // held to the same condition.
+        let error = produce_flat(&repo.at, "ahead", &refused, &[], &[], true).unwrap_err();
+        assert!(error.contains(&fork), "--tracked-only: {error}");
+        assert!(!refused.0.exists(), "a refusal wrote into the directory");
+
+        let out = repo.out("diverged-base-merge-base");
+        let manifest = produce(&repo.at, &fork, &out, &[], &[]).expect("it writes");
+        assert_eq!(
+            fs::read_to_string(manifest).expect("it reads"),
+            "headwater change 1\nadded\tc.md\n"
+        );
+    }
+
+    /// Where two whole histories share no commit, the refusal says that git
+    /// found no merge base, says that the clone is not the shallow one that
+    /// answers the same way, and prints no empty revision.
+    #[test]
+    fn a_base_with_no_merge_base_is_refused_without_naming_one() {
+        let repo = Repo::new("unrelated-base");
+        repo.write("a.md", "a\n");
+        let base = repo.commit("one history");
+        repo.git(&["checkout", "-q", "--orphan", "other"]);
+        repo.write("b.md", "b\n");
+        repo.commit("a second history");
+
+        let out = repo.out("unrelated-base");
+        let error = produce(&repo.at, &base, &out, &[], &[]).unwrap_err();
+        assert!(error.contains("no merge base"), "{error}");
+        assert!(error.contains("shallow clone"), "{error}");
+        assert!(!error.contains("is not an ancestor"), "{error}");
+        assert!(!error.contains("``"), "an empty revision: {error}");
+        assert!(!out.0.exists(), "a refusal wrote into the directory");
+    }
+
+    /// A shallow clone can hold a true ancestor of `HEAD` and an older common
+    /// commit, and not the link between the ancestor and `HEAD`. `git
+    /// merge-base` then names the older commit, and a manifest measured from
+    /// it would name the base's own change. So the refusal names no commit to
+    /// pass and does not state that the base is no ancestor. With the whole
+    /// history, the same base is accepted.
+    #[test]
+    fn a_shallow_clone_that_cannot_show_ancestry_names_no_merge_base() {
+        let origin = Repo::new("shallow-origin");
+        origin.git(&["checkout", "-q", "-b", "trunk"]);
+        origin.write("a.md", "a\n");
+        let older = origin.commit("the older common commit");
+        origin.write("doc.md", "doc\n");
+        let base = origin.commit("the base's own change");
+        for step in ["one", "two", "three"] {
+            origin.write("a.md", step);
+            origin.commit(step);
+        }
+        origin.git(&["checkout", "-q", "-b", "side", &older]);
+        origin.write("side.md", "side\n");
+        origin.commit("side");
+        origin.git(&["checkout", "-q", "trunk"]);
+        origin.git(&["merge", "-q", "--no-edit", "side"]);
+        origin.git(&["config", "uploadpack.allowAnySHA1InWant", "true"]);
+
+        let clone = Repo::new("shallow-clone");
+        let url = format!("file://{}", origin.at.display());
+        clone.git(&["fetch", "-q", "--depth", "3", &url, "trunk"]);
+        clone.git(&["checkout", "-q", "-b", "trunk", "FETCH_HEAD"]);
+        clone.git(&["fetch", "-q", "--depth", "2", &url, &base]);
+        // The premise: git answers with the older commit, and not with the base.
+        assert_eq!(clone.git(&["merge-base", &base, "HEAD"]), older);
+
+        let refused = clone.out("shallow-clone");
+        let error = produce(&clone.at, &base, &refused, &[], &[]).unwrap_err();
+        assert!(error.contains("shallow"), "{error}");
+        assert!(!error.contains(&older), "it names a false base: {error}");
+        assert!(!error.contains("is not an ancestor"), "{error}");
+        assert!(!refused.0.exists(), "a refusal wrote into the directory");
+
+        // An ancestor that the shallow clone does show is still a base.
+        let shown = clone.out("shallow-clone-head");
+        produce(&clone.at, "HEAD", &shown, &[], &[]).expect("HEAD is a base");
+
+        clone.git(&["fetch", "-q", "--unshallow", &url, "trunk"]);
+        let out = clone.out("shallow-clone-whole");
+        let manifest = produce(&clone.at, &base, &out, &[], &[]).expect("it writes");
+        let written = fs::read_to_string(manifest).expect("it reads");
+        assert!(written.contains("added\tside.md\n"), "{written}");
+        assert!(!written.contains("doc.md"), "{written}");
+    }
+
+    /// Where git cannot answer the ancestry question, the refusal carries
+    /// git's own words, and it is read neither as an ancestor nor as a base
+    /// that diverged. A `HEAD` with no commit is the case git exits 128 on.
+    #[test]
+    fn an_ancestry_question_git_cannot_answer_is_refused_in_its_words() {
+        let repo = Repo::new("unborn-head");
+        repo.write("a.md", "a\n");
+        let base = repo.commit("base");
+        repo.git(&["checkout", "-q", "--orphan", "unborn"]);
+
+        let out = repo.out("unborn-head");
+        let error = produce(&repo.at, &base, &out, &[], &[]).unwrap_err();
+        assert!(error.contains("fatal:"), "{error}");
+        assert!(!error.contains("is not an ancestor"), "{error}");
+        assert!(!error.contains("no merge base"), "{error}");
+        assert!(!out.0.exists(), "a refusal wrote into the directory");
+    }
+
+    /// An ancestor older than `HEAD` is a base, and so is a tag onto one.
+    #[test]
+    fn an_older_ancestor_and_a_tag_onto_it_are_bases() {
+        let repo = Repo::new("older-ancestor");
+        repo.write("a.md", "a\n");
+        let base = repo.commit("base");
+        repo.git(&["tag", "-a", "marked", "-m", "marked"]);
+        repo.write("b.md", "b\n");
+        repo.commit("second");
+        repo.write("c.md", "c\n");
+        repo.commit("third");
+
+        for (base, label) in [(base.as_str(), "older-sha"), ("marked", "older-tag")] {
+            let out = repo.out(label);
+            let manifest = produce(&repo.at, base, &out, &[], &[]).expect("it writes");
+            assert_eq!(
+                fs::read_to_string(manifest).expect("it reads"),
+                "headwater change 1\nadded\tb.md\nadded\tc.md\n",
+                "{label}"
+            );
+        }
     }
 
     /// A path a manifest line cannot carry is refused before anything is

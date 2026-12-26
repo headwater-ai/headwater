@@ -103,7 +103,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 DEFAULT_ROOT = Path("site")
-DEFAULT_NAV = Path(".headwater/nav.yml")
+DEFAULT_NAV = Path(".headwater/site-src/.headwater/nav.yml")
 
 SIZES = ((1280, 800), (390, 844))
 SCHEMES = ("light", "dark")

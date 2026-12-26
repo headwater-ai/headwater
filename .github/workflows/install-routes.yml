@@ -3,7 +3,8 @@
 # Every install route of `README.md`, run as a reader runs it, every day
 # (#1490).
 #
-# `## Obtaining a named version` documents nine routes: the static Linux
+# `## Install` documents ten routes: the one line that pipes the install script
+# of the site into `sh`, the static Linux
 # archive, the same archive for ARM Linux, the macOS archives for Apple silicon
 # and for Intel, the Windows zip installed with PowerShell, the APT block, the
 # Debian package installed from its file on Debian 11, `cargo install`, and a
@@ -33,9 +34,10 @@
 #
 # It is not a job of `ci.yml` and not a required check. It depends on
 # `github.com`, `crates.io`, `deb.debian.org`, `archive.ubuntu.com` and
-# `headwater.tools`, and an outage of any of them would stop the merge queue.
-# Every job runs on a GitHub-hosted runner, because a scheduled job on the
-# self-hosted runner competes with the merge queue.
+# `headwater.tools`, and an outage of any of them would hold every merge if
+# it were a required check. Every job runs on a GitHub-hosted runner, because
+# a scheduled job on the self-hosted runner competes with the push runs that
+# every merge waits on (HW-PD-0030).
 name: README install routes
 
 on:
@@ -47,6 +49,30 @@ permissions:
   contents: read
 
 jobs:
+  installer:
+    name: The one-line installer installs headwater into an empty home
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Print the line the page shows
+        run: sh tools/repo/readme-install-block.sh README.md installer > route.sh
+      - name: Run the line, then the binary it installed
+        run: |
+          cat route.sh
+          release=$(sh tools/repo/readme-install-block.sh README.md release)
+          route="$PWD/route.sh"
+          export HOME="$RUNNER_TEMP/home"
+          mkdir -p "$HOME"
+          cd "$RUNNER_TEMP"
+          sh -e "$route"
+          tag=${release##*/}
+          printed=$("$HOME/.local/bin/headwater" --version | awk '{print $NF}')
+          if [ "$printed" != "${tag#v}" ]; then
+              echo "::error::the archive block downloads $tag and the one-line installer installed '$printed'" && exit 1
+          fi
+          echo "the one-line installer installs $printed on $(grep PRETTY_NAME /etc/os-release)"
+
   archive:
     name: The Linux archive block installs headwater into an empty home
     runs-on: ubuntu-24.04
@@ -319,9 +345,9 @@ jobs:
       - uses: actions/checkout@v4
       - name: Fetch the URL, and fail on anything but 200
         run: |
-          url=$(grep -oE 'https://headwater\.tools/tutorials/your-first-governed-corpus/' README.md | head -n 1)
+          url=$(grep -oE 'https://headwater\.tools/tutorial/' README.md | head -n 1)
           if [ -z "$url" ]; then
-              echo "::error::README.md names no https://headwater.tools/tutorials/your-first-governed-corpus/ URL" && exit 1
+              echo "::error::README.md names no https://headwater.tools/tutorial/ URL" && exit 1
           fi
           code=$(curl -sSIL -o /dev/null -w '%{http_code}' "$url")
           if [ "$code" != 200 ]; then
@@ -331,7 +357,7 @@ jobs:
 
   report:
     name: A failed route opens or updates one issue labeled bug
-    needs: [archive, archive-linux-arm, archive-macos, archive-macos-intel, windows, apt, deb-file, cargo, source, tutorial-site]
+    needs: [installer, archive, archive-linux-arm, archive-macos, archive-macos-intel, windows, apt, deb-file, cargo, source, tutorial-site]
     if: failure()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -346,6 +372,7 @@ jobs:
         run: >-
           sh tools/repo/install-route-issue.sh
           "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          installer=${{ needs.installer.result }}
           archive=${{ needs.archive.result }}
           archive-linux-arm=${{ needs.archive-linux-arm.result }}
           archive-macos=${{ needs.archive-macos.result }}

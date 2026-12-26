@@ -2,10 +2,10 @@
 //! The migration payload, from the manifest key that declares it to the report
 //! that accounts it against a measured corpus.
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! A format with no caller is a schema that nobody has been forced to satisfy.
-//! Before this target `contents.migrations` was a key that `taxonomy publish`
+//! Before this file `contents.migrations` was a key that `taxonomy publish`
 //! read and dropped: seven hand-written wrong payloads all published with exit
 //! 0, digest and all, and a consumer would have fetched every one of them. So
 //! the cases below are a caller. `fixtures/migration/1-to-2.yml` is a committed
@@ -34,7 +34,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-mod common;
+use crate::common;
 use common::pin;
 
 fn repository() -> PathBuf {
@@ -1540,7 +1540,7 @@ fn apply_with_no_pinned_digest_writes_no_migration_state() {
 ///
 /// [Distribution and federation](../../../../docs/spec/distribution-and-federation.md) makes `taxonomy migrate` the first verb of an upgrade and `infer` the
 /// verb that records what the upgrade broke as debt. Between them stands
-/// [`merged`](../src/main.rs), which refuses an adoption block that declares no
+/// [`merged`](../src/adoption.rs), which refuses an adoption block that declares no
 /// `tasks` key, because a payload written over an authored block would discard
 /// an owner, an expiry and every pair. The block `--apply` writes is generated
 /// rather than authored, and it declared `from` and `to` and nothing else, so
@@ -2039,6 +2039,41 @@ fn apply_rewrites_the_overlay_address_beside_the_document() {
     );
 }
 
+/// The same step over an overlay that is a block of the declaration (#2731).
+///
+/// The declaration is the file the step writes. One key of the block moves, and
+/// every other byte of the file is the byte it was.
+#[test]
+fn apply_rewrites_the_address_in_a_block_of_the_declaration() {
+    let root = Root::new("address-apply-block");
+    root.addresses(ENTRY);
+    crate::overlay_block::into_a_block(&root.at);
+    let resolved = root.run(&["taxonomy", "resolve"]);
+    assert_eq!(resolved.code, Some(0), "{resolved:?}");
+    assert_eq!(root.publish("1.0.0").code, Some(0));
+    root.candidate_of(&address(), Some(&addresses()));
+    assert_eq!(root.publish("2.0.0").code, Some(0));
+    let before = root.read(".headwater/taxonomy.yml");
+    let was = "\n      kinds.specification.identifier: {scheme: spec_id}\n";
+    assert_eq!(before.matches(was).count(), 1, "the entry is in the block");
+
+    let ran = root.migrate("2.0.0", &["--apply"]);
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+    assert!(ran.out.contains("wrote 2 values in 3 files"), "{ran:?}");
+    assert!(
+        ran.out.contains(
+            ".headwater/taxonomy.yml  add.kinds.specification.identifier  becomes \
+                      `kinds.norm.identifier`"
+        ),
+        "{ran:?}"
+    );
+    assert_eq!(
+        root.read(".headwater/taxonomy.yml"),
+        before.replacen(was, "\n      kinds.norm.identifier: {scheme: spec_id}\n", 1)
+    );
+    assert!(!root.at.join(".headwater/overlay.yml").exists());
+}
+
 /// The property #186 built, over a set that holds an overlay and a document.
 ///
 /// The overlay is read-only. `headwater_scaffold::tree::Reserved` opens every
@@ -2286,6 +2321,196 @@ fn a_lock_already_on_the_artifacts_version_is_refused() {
             "and no remedy records debt for a break that does not exist: {ran:?}"
         );
     }
+}
+
+/// Put the candidate at `version` with `from` and `to` as the ranges of its
+/// payload, and publish it under that name.
+fn publish_revision(root: &Root, version: &str, from: &str, to: &str) -> Ran {
+    let package = root.at.join(".headwater/packages/headwater-standard");
+    for name in ["taxonomy.yml", "package.yml"] {
+        let at = package.join(name);
+        let text = std::fs::read_to_string(&at).expect("the source reads");
+        let line = text
+            .lines()
+            .find(|line| line.starts_with("version: "))
+            .expect("it states a version")
+            .to_string();
+        std::fs::write(&at, text.replacen(&line, &format!("version: {version}"), 1))
+            .expect("the source writes");
+    }
+    let text = payload();
+    for range in ["from: \">=1 <2\"", "to: \">=2 <3\""] {
+        assert!(text.contains(range), "the fixture payload states `{range}`");
+    }
+    std::fs::write(
+        package.join("migrations/1-to-2.yml"),
+        text.replace("from: \">=1 <2\"", &format!("from: \"{from}\""))
+            .replace("to: \">=2 <3\"", &format!("to: \"{to}\"")),
+    )
+    .expect("the payload writes");
+    root.publish(version)
+}
+
+/// Two revisions of one upstream release, `2.0.0-acme.1` and `2.0.0-acme.2`,
+/// and the migration between them (#2371, HW-DR-0157).
+///
+/// The two have the same three numbers. An order over the numbers alone reads
+/// them as one version: `migrate` then says the lock already takes the second,
+/// and no payload is ever selected. Nothing else in the run goes wrong, so this
+/// case and its reverse are what hold the order.
+#[test]
+fn a_migration_runs_between_two_pre_releases_of_one_release_and_only_forward() {
+    let root = Root::new("pre-release-forward");
+    root.candidate(Some(&payload()));
+    let (first, second) = ("2.0.0-acme.1", "2.0.0-acme.2");
+    let published = publish_revision(&root, second, "=2.0.0-acme.1", "=2.0.0-acme.2");
+    assert_eq!(published.code, Some(0), "{published:?}");
+    root.heads(first);
+
+    let ran = root.migrate(second, &[]);
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+    assert!(
+        ran.out.contains("from 2.0.0-acme.1 to 2.0.0-acme.2"),
+        "{ran:?}"
+    );
+    assert!(ran.out.contains("1-to-2.yml"), "{ran:?}");
+    let measured = root.diff(second);
+    assert_eq!(measured.code, Some(0), "{measured:?}");
+    assert!(measured.out.contains("1-to-2.yml"), "{measured:?}");
+    assert!(!measured.out.contains("was not selected"), "{measured:?}");
+    let applied = root.migrate(second, &["--apply"]);
+    assert_eq!(applied.code, Some(0), "{applied:?}");
+
+    // The reverse pair: the lock holds the later revision.
+    let root = Root::new("pre-release-reverse");
+    root.candidate(Some(&payload()));
+    let published = publish_revision(&root, first, "=2.0.0-acme.2", "=2.0.0-acme.1");
+    assert_eq!(published.code, Some(0), "{published:?}");
+    root.heads(second);
+    let ran = root.migrate(first, &[]);
+    assert_eq!(ran.code, Some(1), "{ran:?}");
+    assert!(
+        ran.err
+            .contains("the lock takes 2.0.0-acme.2 and this artifact publishes 2.0.0-acme.1"),
+        "{ran:?}"
+    );
+    assert!(ran.err.contains("runs forward only"), "{ran:?}");
+}
+
+/// Three places read a payload range against a pre-release that the range does
+/// not name, and each says why it was passed over: `publish`, `migrate` and
+/// `diff` in its text and in its document.
+#[test]
+fn a_payload_range_that_passes_over_a_pre_release_says_so() {
+    const WHY: &str = "names a pre-release of the same three numbers";
+    let root = Root::new("pre-release-passed-over");
+    root.candidate(Some(&payload()));
+    let refused = publish_revision(&root, "2.1.0-acme.1", ">=1 <2", ">=2 <3");
+    assert_eq!(refused.code, Some(1), "{refused:?}");
+    assert!(
+        refused.err.contains("this publishes 2.1.0-acme.1"),
+        "{refused:?}"
+    );
+    assert!(refused.err.contains(WHY), "{refused:?}");
+    assert!(refused.err.contains("Write `=2.1.0-acme.1`"), "{refused:?}");
+
+    let published = publish_revision(&root, "2.0.0", ">=1 <2", ">=2 <3");
+    assert_eq!(published.code, Some(0), "{published:?}");
+    root.heads("1.5.0-acme.1");
+    let ran = root.migrate("2.0.0", &[]);
+    assert_eq!(ran.code, Some(1), "{ran:?}");
+    assert!(
+        ran.err
+            .contains("no migration payload for 1.5.0-acme.1 to 2.0.0"),
+        "{ran:?}"
+    );
+    assert!(
+        ran.err
+            .contains("1-to-2.yml was not selected: its `from` range does not take 1.5.0-acme.1"),
+        "{ran:?}"
+    );
+    assert!(ran.err.contains(WHY), "{ran:?}");
+
+    let ran = root.diff("2.0.0");
+    assert!(
+        ran.out
+            .contains("was not selected: its `from` range does not take 1.5.0-acme.1"),
+        "{ran:?}"
+    );
+    assert!(ran.out.contains(WHY), "{ran:?}");
+    let at = root.released("2.0.0");
+    let ran = root.run(&[
+        "taxonomy",
+        "diff",
+        at.to_str().expect("utf-8"),
+        "--json",
+        "--now",
+        "2026-08-01",
+    ]);
+    let (_, member) = ran
+        .out
+        .split_once("\"passed_over_ranges\"")
+        .unwrap_or_else(|| panic!("the document carries the member: {ran:?}"));
+    let (member, _) = member
+        .split_once("\"missing_payload\"")
+        .expect("the next member follows");
+    assert!(member.contains("1-to-2.yml"), "{member}");
+    assert!(member.contains(WHY), "{member}");
+}
+
+/// A payload range is read whole at publish, so a comparator this engine cannot
+/// read is refused wherever it stands (#2396). In `from`, `>=1` does not hold at
+/// 0.0.0 and `<2` does not hold at 2.0.0, so before the range was read whole
+/// neither reader reached `~banana` and the release published.
+#[test]
+fn a_payload_range_with_an_unreadable_comparator_is_refused_at_publish() {
+    for (case, from, to) in [
+        ("from", ">=1 <2 ~banana", ">=2 <3"),
+        ("to", ">=1 <2", ">=2 <3 ~banana"),
+    ] {
+        let root = Root::new(&format!("unreadable-payload-{case}"));
+        root.candidate(Some(&payload()));
+        let refused = publish_revision(&root, "2.0.0", from, to);
+        assert_eq!(refused.code, Some(1), "{case}: {refused:?}");
+        assert!(refused.err.contains("~banana"), "{case}: {refused:?}");
+        assert!(refused.err.contains("1-to-2.yml"), "{case}: {refused:?}");
+    }
+}
+
+/// A version the engine cannot order is refused for the version, and not for a
+/// payload range that it could not be compared with (#2396). Before, the
+/// refusal came from the payload reader and blamed the payload's range.
+#[test]
+fn an_unorderable_version_with_a_payload_is_refused_for_the_version() {
+    let root = Root::new("unorderable-with-payload");
+    root.candidate(Some(&payload()));
+    let refused = publish_revision(&root, "banana", ">=1 <2", ">=2 <3");
+    assert_eq!(refused.code, Some(1), "{refused:?}");
+    assert!(refused.err.contains("`version: banana`"), "{refused:?}");
+    assert!(refused.err.contains("package.yml"), "{refused:?}");
+    assert!(
+        refused.err.contains("no range can select it"),
+        "{refused:?}"
+    );
+    assert!(!refused.err.contains("1-to-2.yml"), "{refused:?}");
+}
+
+/// Two builds of one version have no order, so no migration runs between them
+/// and the refusal does not say the lock already takes the second.
+#[test]
+fn a_migration_between_two_builds_of_one_version_is_refused_for_what_it_is() {
+    let root = Root::new("two-builds");
+    root.candidate(Some(&payload()));
+    let published = publish_revision(&root, "2.0.0+acme.2", ">=1 <2", ">=2 <3");
+    assert_eq!(published.code, Some(0), "{published:?}");
+    root.heads("2.0.0+acme.1");
+    let ran = root.migrate("2.0.0+acme.2", &[]);
+    assert_eq!(ran.code, Some(1), "{ran:?}");
+    assert!(
+        ran.err.contains("the two differ only in build metadata"),
+        "{ran:?}"
+    );
+    assert!(!ran.err.contains("the lock already takes"), "{ran:?}");
 }
 
 /// The ordinary correct upgrade, unchanged.

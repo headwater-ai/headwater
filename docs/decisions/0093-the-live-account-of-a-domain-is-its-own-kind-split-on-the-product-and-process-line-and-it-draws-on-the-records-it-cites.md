@@ -11,6 +11,7 @@ provenance:
   drafted_by: claude-opus-5.5
   activity: draft
   evidence_basis: reconstructed
+  reconstructed_from: "the Done-when of #1005"
 ---
 
 # 93 — The live account of a domain is its own kind, split on the product and process line, and it draws on the records it cites

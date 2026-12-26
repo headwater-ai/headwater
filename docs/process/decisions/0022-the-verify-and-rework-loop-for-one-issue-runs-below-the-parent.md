@@ -13,6 +13,8 @@ provenance:
   accepted_by: j.baxter
   evidence_basis: evidenced
 relations:
+  traces_to:
+    - HW-EVAL-the-build-order-as-a-multi-agent-system
   governs:
     - .claude/agents/hw-iterate.md
     - .claude/commands/next-run.md
@@ -48,6 +50,8 @@ The manager is `.claude/agents/hw-iterate.md`. The parent dispatches it after `h
 `hw-iterate` stops at the third `FAIL` of one issue and reports `STOP`. The parent rules a `STOP` as it rules a refusal. A parent veto of a `PASS` goes to `hw-iterate`, and it counts toward the three.
 
 `hw-iterate` never merges, never enqueues, never moves a board card and never files an issue. It reads verdicts and notes, and it never reads the branch with `git show` or `git diff`.
+
+**Added 2026-12-22: `hw-iterate` has a third child.** Since #1998, a builder whose harness gave it no `Agent` tool reports `UPKEEP: not run`. `hw-iterate` then dispatches `headwater-maintainer` with `isolation: "worktree"`, before the verify. It sends the **Stale** and **Owed** parts of that report to the builder verbatim. The maintainer proposes and never rules, and the verifier stays independent of the builder.
 
 The parent never runs `git show` or `git diff` against a build branch. It rules from the report of `hw-iterate`, from `build.md` and from `verify-report.md`.
 

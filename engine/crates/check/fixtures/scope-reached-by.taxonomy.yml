@@ -1,0 +1,55 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# The shape that exercises a governed scope entry that names the kinds whose
+# edges satisfy it (#2459). One anchor kind declares one scope entry,
+# `scope-reached-by-src/**`, with `reached_by: [spec_fixture]`. `governs` is a
+# `governance` relation onto it from both concrete kinds.
+#
+# `spec_fixture` is a `component_fixture`, an abstract kind, and
+# `standard_fixture` is not. So an entry that lists `component_fixture` admits
+# the edge of a spec and refuses the edge of a standard, as the listed kind
+# does.
+#
+# The corpus under `scope-reached-by/` holds two documents. The standard
+# governs every file under `scope-reached-by-src/`, and the spec governs
+# `a/**` alone. So under the kind list `a/A.java` is governed and `b/B.java` is
+# not, and with the entry written as a plain string both are.
+# `scope-reached-by-before/` holds prior versions: a spec that also governed
+# `b/**`, a standard the change deletes, and a document at a path no shelf
+# places. `tests/scope_ratchet.rs` reads this file, and writes the plain and
+# the abstract variant of the entry by replacing its one line.
+
+identifier_schemes:
+  fixture_id: {pattern: "SRB-{namespace}-{slug}", namespace: FIX, allocation: minted-once}
+
+anchors:
+  code_path:
+    resolver: source-tree
+    scope:
+      - {pattern: scope-reached-by-src/**, reached_by: [spec_fixture]}
+
+kinds:
+  component_fixture:
+    abstract: true
+  spec_fixture:
+    is_a: component_fixture
+    identifier: {scheme: fixture_id}
+  standard_fixture:
+    identifier: {scheme: fixture_id}
+
+relations:
+  governs:
+    family: governance
+    from: [spec_fixture, standard_fixture]
+    to:   [code_path]
+    cardinality: many
+
+shelves:
+  specs:
+    path: scope-reached-by/specs/**
+    homogeneous: true
+    kind: spec_fixture
+  standards:
+    path: scope-reached-by/standards/**
+    homogeneous: true
+    kind: standard_fixture

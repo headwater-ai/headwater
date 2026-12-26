@@ -82,10 +82,26 @@ fn run_with(ctx: &Context, cache: &mut Cache) -> Run {
 /// A run over one fixture corpus: `fixtures/<name>/` with the taxonomy
 /// `fixtures/<name>.taxonomy.yml`.
 fn run_in(name: &str, ctx: &Context, cache: &mut Cache) -> Run {
-    let corpus = Corpus::new(fixtures_dir(), name);
-    let source = std::fs::read_to_string(fixtures_dir().join(format!("{name}.taxonomy.yml")))
-        .expect("the fixture taxonomy");
-    let root = headwater_yaml::load(&source)
+    run_over(name, &taxonomy_text(name), ctx, cache)
+}
+
+/// The fixture taxonomy `fixtures/<name>.taxonomy.yml`, as written.
+fn taxonomy_text(name: &str) -> String {
+    std::fs::read_to_string(fixtures_dir().join(format!("{name}.taxonomy.yml")))
+        .expect("the fixture taxonomy")
+}
+
+/// A run over the fixture corpus `fixtures/<name>/` with the taxonomy `source`,
+/// which a case may have rewritten from the one beside the corpus.
+fn run_over(name: &str, source: &str, ctx: &Context, cache: &mut Cache) -> Run {
+    run_rooted(&[name], name, source, ctx, cache)
+}
+
+/// A run over the fixture corpus under each of `roots`, with the taxonomy
+/// `source`. The source path the run names is `fixtures/<name>.taxonomy.yml`.
+fn run_rooted(roots: &[&str], name: &str, source: &str, ctx: &Context, cache: &mut Cache) -> Run {
+    let corpus = Corpus::rooted(fixtures_dir(), roots);
+    let root = headwater_yaml::load(source)
         .expect("the fixture taxonomy loads")
         .value
         .as_map()
@@ -123,7 +139,7 @@ fn run_in(name: &str, ctx: &Context, cache: &mut Cache) -> Run {
             harvests: &[],
             imports: &[],
             adoption: None,
-            source: "engine/crates/check/fixtures/scope-ratchet.taxonomy.yml",
+            source: &format!("engine/crates/check/fixtures/{name}.taxonomy.yml"),
         },
         &headwater_check::claim::Claims::empty(),
         ctx,
@@ -406,6 +422,88 @@ fn a_change_that_removes_the_last_governance_edge_onto_a_scoped_file_is_reported
     }
 }
 
+// The corpus is `fixtures/scope-ratchet-root/`, and its taxonomy and tree
+// are described in `fixtures/scope-ratchet-root.taxonomy.yml` (#2497).
+
+const ROOTED: &str = "scope-ratchet-root";
+const ROOTED_GOVERNING: &str = "scope-ratchet-root/governing.md";
+const ROOTED_LOST: &str = "scope-ratchet-root/code/lost.rs";
+
+/// A run over the root corpus, with `governing.md`'s prior read from `dir`,
+/// under each of `roots`.
+fn rooted_run(roots: &[&str], dir: &str, cache: &mut Cache) -> Run {
+    let change = unbound(&prior_line(ROOTED_GOVERNING, dir)).bind(|path| path == ROOTED_GOVERNING);
+    run_rooted(
+        roots,
+        ROOTED,
+        &taxonomy_text(ROOTED),
+        &context(change),
+        cache,
+    )
+}
+
+/// The decisive case of #2497. The prior version governed `{root}/code/**`,
+/// and the current one governs `{root}/code/kept.rs`. The removal half fills
+/// the prior `{root}` from the corpus root, as the resolver filled the
+/// current one (HW-DR-0074), so `lost.rs` is one finding that names the
+/// document. Read as a literal folder, the prior pattern matched nothing.
+#[test]
+fn a_removed_governs_edge_that_opens_with_root_is_read_from_the_corpus_root() {
+    let run = rooted_run(
+        &[ROOTED],
+        "scope-ratchet-root-before",
+        &mut Cache::disabled(),
+    );
+    let found = findings(&run);
+    assert_eq!(
+        sorted_paths(&run),
+        [ROOTED_LOST],
+        "the one file the change leaves ungoverned: {found:?}"
+    );
+    assert!(
+        found[0].1.contains(ROOTED_GOVERNING),
+        "the finding names the document whose prior entry reached the file: {found:?}"
+    );
+}
+
+/// The control. A prior that is the current version, `{root}` and all, gives
+/// no finding, so the decisive case reads the prior and not the tree.
+#[test]
+fn a_root_prior_equal_to_the_current_version_reports_nothing() {
+    let run = rooted_run(&[ROOTED], ROOTED, &mut Cache::disabled());
+    assert!(paths(&run).is_empty(), "{:?}", findings(&run));
+}
+
+/// A prior that wrote `./{root}/code/**`. `{root}` must be the whole first
+/// segment, and it is filled before the target is normalized (HW-DR-0074), so
+/// the leading `./` leaves it misplaced. The target is refused and reaches
+/// nothing. Normalized first, it would read as `{root}/code/**` and report
+/// `lost.rs`.
+#[test]
+fn a_root_prior_behind_a_leading_dot_segment_matches_nothing() {
+    let run = rooted_run(
+        &[ROOTED],
+        "scope-ratchet-root-dotted",
+        &mut Cache::disabled(),
+    );
+    assert!(paths(&run).is_empty(), "{:?}", findings(&run));
+}
+
+/// The same prior under two roots. `{root}` stands for no one path there, so
+/// the prior target fills to nothing and matches nothing (HW-DR-0074), and
+/// the rule neither reports `lost.rs` nor panics. The current target is
+/// refused the same way, so a fill that took the first root would report both
+/// files.
+#[test]
+fn a_root_prior_under_several_roots_matches_nothing() {
+    let run = rooted_run(
+        &[ROOTED, "scope-ratchet-root-before"],
+        "scope-ratchet-root-before",
+        &mut Cache::disabled(),
+    );
+    assert!(paths(&run).is_empty(), "{:?}", findings(&run));
+}
+
 /// The control. The same tree, and a manifest whose prior for `narrowing.md`
 /// is its current version, gives no finding. So the rule reads the prior
 /// version and not the tree.
@@ -479,4 +577,454 @@ fn a_cached_pass_does_not_survive_a_prior_that_governed_more() {
         "the prior moved the key, so the rule ran again and found them"
     );
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The cache over the `{root}` case. A warm run of the control is served
+/// from the cache, and a prior that governed `{root}/code/**` moves the key
+/// through its digest, so the rule runs again and fills the root.
+#[test]
+fn a_cached_pass_does_not_survive_a_root_prior_that_governed_more() {
+    let root = scratch("root-cache");
+    let mut cold = Cache::at(&root, LOCK, "rules");
+    let first = rooted_run(&[ROOTED], ROOTED, &mut cold);
+    assert!(paths(&first).is_empty(), "the control is clean");
+    cold.write(&root).expect("the cache writes");
+
+    let mut warm = Cache::at(&root, LOCK, "rules");
+    let again = rooted_run(&[ROOTED], ROOTED, &mut warm);
+    assert!(paths(&again).is_empty());
+    assert!(
+        warm.report().hits > 0,
+        "the second run of one change is served from the cache: {:?}",
+        warm.report()
+    );
+
+    let mut warm = Cache::at(&root, LOCK, "rules");
+    let second = rooted_run(&[ROOTED], "scope-ratchet-root-before", &mut warm);
+    assert_eq!(
+        sorted_paths(&second),
+        [ROOTED_LOST],
+        "the prior moved the key, so the rule ran again and filled the root"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+// A scope entry that names the kinds whose edges satisfy it (#2459).
+//
+// The corpus is `fixtures/scope-reached-by/`, and its taxonomy and tree are
+// described in `fixtures/scope-reached-by.taxonomy.yml`. The entry lists
+// `spec_fixture`. A standard governs every file under the scope and a spec
+// governs `a/` alone, so under the list `b/B.java` is ungoverned. Each case
+// that rewrites the entry replaces its one line, so the corpus, the tree and
+// the change stay the same and only the entry differs.
+
+const REACHED_BY: &str = "scope-reached-by";
+
+/// The two documents of the corpus.
+const REACHED_BY_HELD: [&str; 2] = [
+    "scope-reached-by/specs/spec.md",
+    "scope-reached-by/standards/standard.md",
+];
+
+const SPEC: &str = "scope-reached-by/specs/spec.md";
+const STANDARD: &str = "scope-reached-by/standards/standard.md";
+const A_JAVA: &str = "scope-reached-by-src/a/A.java";
+const B_JAVA: &str = "scope-reached-by-src/b/B.java";
+const REACHED_BY_BEFORE: &str = "scope-reached-by-before";
+
+/// The one line of the fixture taxonomy that declares the scope entry.
+const LISTED: &str = "      - {pattern: scope-reached-by-src/**, reached_by: [spec_fixture]}\n";
+
+/// The fixture taxonomy with the scope entry written as `entry`, one line of
+/// the `scope` sequence.
+fn entry_as(entry: &str) -> String {
+    let text = taxonomy_text(REACHED_BY);
+    assert_eq!(
+        text.matches(LISTED).count(),
+        1,
+        "the fixture declares the entry once"
+    );
+    text.replacen(LISTED, &format!("      - {entry}\n"), 1)
+}
+
+fn reached_by_run(source: &str, lines: &str) -> Run {
+    let change = unbound(lines).bind(|path| REACHED_BY_HELD.contains(&path));
+    run_over(REACHED_BY, source, &context(change), &mut Cache::disabled())
+}
+
+/// The change of the adopter's reproduction: it adds a file under `a/`, which
+/// the spec governs, and one under `b/`, which only the standard governs.
+fn both_added() -> String {
+    format!("added\t{A_JAVA}\nadded\t{B_JAVA}\n")
+}
+
+/// The decisive case (#2459). Under `reached_by: [spec_fixture]`, the
+/// standard's edge onto every file reaches none of the scope, so the file the
+/// change adds under `b/` is ungoverned and the one under `a/` is not. The
+/// same taxonomy with the entry written as a plain string gives no finding,
+/// so the list decides the result and not the fixture.
+#[test]
+fn a_scope_entry_that_lists_kinds_counts_only_their_edges() {
+    let listed = reached_by_run(&taxonomy_text(REACHED_BY), &both_added());
+    assert_eq!(
+        sorted_paths(&listed),
+        [B_JAVA],
+        "only the file no spec governs: {:?}",
+        findings(&listed)
+    );
+    let plain = reached_by_run(&entry_as("scope-reached-by-src/**"), &both_added());
+    assert_eq!(
+        sorted_paths(&plain),
+        Vec::<&str>::new(),
+        "a plain entry counts the standard's edge: {:?}",
+        findings(&plain)
+    );
+}
+
+/// A listed abstract kind admits every kind that descends from it, as a
+/// relation endpoint does, and still refuses a kind outside it.
+#[test]
+fn a_listed_abstract_kind_admits_the_kinds_below_it() {
+    let parent = entry_as("{pattern: scope-reached-by-src/**, reached_by: [component_fixture]}");
+    let run = reached_by_run(&parent, &both_added());
+    assert_eq!(
+        sorted_paths(&run),
+        [B_JAVA],
+        "the spec's edge reaches a/, the standard's reaches nothing: {:?}",
+        findings(&run)
+    );
+}
+
+/// A list of two kinds admits an edge from either one. Each document here is
+/// of one listed kind, so a test that asked every listed kind of one document
+/// would admit no edge and report both files (#2459).
+#[test]
+fn a_list_of_two_kinds_admits_an_edge_from_either() {
+    let both = entry_as(
+        "{pattern: scope-reached-by-src/**, reached_by: [spec_fixture, standard_fixture]}",
+    );
+    let run = reached_by_run(&both, &both_added());
+    assert_eq!(
+        sorted_paths(&run),
+        Vec::<&str>::new(),
+        "the standard's edge governs b/: {:?}",
+        findings(&run)
+    );
+}
+
+/// The removal half reads a prior entry toward a listed scope entry only where
+/// the prior document's kind is admitted. The prior standard governed every
+/// file, as it does now, and `b/` has no spec, so `b/B.java` stood ungoverned
+/// under the list before the change too: no finding. A rule that counted the
+/// standard's prior entry would report a file the change did not touch.
+#[test]
+fn a_prior_entry_of_an_unlisted_kind_is_no_removal() {
+    let run = reached_by_run(
+        &taxonomy_text(REACHED_BY),
+        &prior_line(STANDARD, REACHED_BY_BEFORE),
+    );
+    assert_eq!(
+        sorted_paths(&run),
+        Vec::<&str>::new(),
+        "{:?}",
+        findings(&run)
+    );
+}
+
+/// The removal half: the spec's prior version also governed `b/`, and the
+/// change drops it, so `b/B.java` loses the one edge of a listed kind.
+#[test]
+fn a_dropped_entry_of_a_listed_kind_is_a_removal() {
+    let run = reached_by_run(
+        &taxonomy_text(REACHED_BY),
+        &prior_line(SPEC, REACHED_BY_BEFORE),
+    );
+    let found = findings(&run);
+    assert_eq!(sorted_paths(&run), [B_JAVA], "{found:?}");
+    assert!(
+        found[0].1.contains(SPEC),
+        "the finding names the spec: {found:?}"
+    );
+}
+
+/// A deleted document has no census row, so the removal half classifies its
+/// prior version with the taxonomy. A standard the change deletes is a
+/// `standard_fixture` by its shelf, and is no removal. A document at a path no
+/// shelf places cannot be classified, so its prior entry counts, as every
+/// prior entry did before kind lists.
+#[test]
+fn a_deleted_document_is_classified_by_the_taxonomy_and_counts_where_it_cannot_be() {
+    let retired = format!(
+        "prior\tscope-reached-by/standards/retired.md\t{}\n",
+        fixtures_dir()
+            .join(REACHED_BY_BEFORE)
+            .join("retired.md")
+            .display()
+    );
+    let run = reached_by_run(&taxonomy_text(REACHED_BY), &retired);
+    assert_eq!(
+        sorted_paths(&run),
+        Vec::<&str>::new(),
+        "a deleted standard: {:?}",
+        findings(&run)
+    );
+    let loose = format!(
+        "prior\tscope-reached-by-elsewhere/loose.md\t{}\n",
+        fixtures_dir()
+            .join(REACHED_BY_BEFORE)
+            .join("loose.md")
+            .display()
+    );
+    let run = reached_by_run(&taxonomy_text(REACHED_BY), &loose);
+    assert_eq!(
+        sorted_paths(&run),
+        [B_JAVA],
+        "a deleted document no shelf places: {:?}",
+        findings(&run)
+    );
+}
+
+// A scope entry with a folder marker (#2460).
+//
+// The corpus is `fixtures/scope-marker/`, and its taxonomy and tree are
+// described in `fixtures/scope-marker.taxonomy.yml`. The entry declares
+// `marker: pom.xml`, so the unit of a file is the deepest folder above it that
+// holds a `pom.xml`. Each case that rewrites the entry replaces its one line,
+// so the corpus, the tree and the change stay the same and only the entry
+// differs.
+
+const MARKER: &str = "scope-marker";
+
+/// The one document of the corpus.
+const MARKER_HELD: [&str; 1] = ["scope-marker/specs/spec.md"];
+
+const MARKER_SPEC: &str = "scope-marker/specs/spec.md";
+const MARKER_BEFORE: &str = "scope-marker-before";
+
+/// The one line of the fixture taxonomy that declares the scope entry.
+const MARKED: &str = "      - {pattern: scope-marker-src/**, marker: pom.xml}\n";
+
+/// The fixture taxonomy with the scope entry written as `entries`, one or
+/// more lines of the `scope` sequence.
+fn marker_entries(entries: &[&str]) -> String {
+    let text = taxonomy_text(MARKER);
+    assert_eq!(
+        text.matches(MARKED).count(),
+        1,
+        "the fixture declares the entry once"
+    );
+    let lines: String = entries
+        .iter()
+        .map(|entry| format!("      - {entry}\n"))
+        .collect();
+    text.replacen(MARKED, &lines, 1)
+}
+
+/// The fixture taxonomy with the entry written as a plain pattern string.
+fn unmarked() -> String {
+    marker_entries(&["scope-marker-src/**"])
+}
+
+fn marker_run(source: &str, lines: &str) -> Run {
+    let change = unbound(lines).bind(|path| MARKER_HELD.contains(&path));
+    run_over(MARKER, source, &context(change), &mut Cache::disabled())
+}
+
+/// An `added` line for each file, under `scope-marker-src/`.
+fn adds(files: &[&str]) -> String {
+    files
+        .iter()
+        .map(|file| format!("added\tscope-marker-src/{file}\n"))
+        .collect()
+}
+
+/// The change that adds the module `b/`: its marker and its two sources.
+fn module_b() -> String {
+    adds(&["b/pom.xml", "b/B1.java", "b/B2.java"])
+}
+
+/// The decisive case (#2460). A change that adds a module that nothing
+/// reaches gives one finding for the module, at its folder, and not one for
+/// each file. The same taxonomy with the entry written as a plain string
+/// gives three, so the marker decides the count and not the fixture.
+#[test]
+fn a_new_module_that_nothing_reaches_is_one_finding_under_a_marker() {
+    let marked = marker_run(&taxonomy_text(MARKER), &module_b());
+    let found = findings(&marked);
+    assert_eq!(sorted_paths(&marked), ["scope-marker-src/b"], "{found:?}");
+    assert!(
+        found[0].1.contains("`pom.xml`") && found[0].1.contains("3 files"),
+        "the finding names the marker and counts the files: {found:?}"
+    );
+    let plain = marker_run(&unmarked(), &module_b());
+    assert_eq!(
+        sorted_paths(&plain),
+        [
+            "scope-marker-src/b/B1.java",
+            "scope-marker-src/b/B2.java",
+            "scope-marker-src/b/pom.xml"
+        ],
+        "a plain entry reads per file: {:?}",
+        findings(&plain)
+    );
+}
+
+/// A file added to a module that stood before the change, with nothing
+/// reaching it, is old debt at module grain: no finding under the marker. The
+/// plain entry reads it as new debt at file grain.
+#[test]
+fn a_file_added_to_a_standing_module_that_nothing_reaches_is_old_debt() {
+    let lines = adds(&["c/C2.java"]);
+    let marked = marker_run(&taxonomy_text(MARKER), &lines);
+    assert_eq!(
+        sorted_paths(&marked),
+        Vec::<&str>::new(),
+        "{:?}",
+        findings(&marked)
+    );
+    let plain = marker_run(&unmarked(), &lines);
+    assert_eq!(
+        sorted_paths(&plain),
+        ["scope-marker-src/c/C2.java"],
+        "{:?}",
+        findings(&plain)
+    );
+}
+
+/// A file added to a module that an edge reaches in part is read per file, as
+/// it is with no marker.
+#[test]
+fn a_file_added_to_a_partly_reached_module_is_read_per_file() {
+    let run = marker_run(&taxonomy_text(MARKER), &adds(&["d/D2.java"]));
+    assert_eq!(
+        sorted_paths(&run),
+        ["scope-marker-src/d/D2.java"],
+        "{:?}",
+        findings(&run)
+    );
+}
+
+/// The removal half at module grain. The spec's prior version governed
+/// `c/**`, and the change drops it, so the three files of `c/` lose their
+/// last edge: one finding at the module, naming the spec. The plain entry
+/// gives one finding for each file.
+#[test]
+fn a_module_that_loses_its_last_edge_is_one_finding_under_a_marker() {
+    let lines = prior_line(MARKER_SPEC, MARKER_BEFORE);
+    let marked = marker_run(&taxonomy_text(MARKER), &lines);
+    let found = findings(&marked);
+    assert_eq!(sorted_paths(&marked), ["scope-marker-src/c"], "{found:?}");
+    assert!(
+        found[0].1.contains(MARKER_SPEC),
+        "names the spec: {found:?}"
+    );
+    let plain = marker_run(&unmarked(), &lines);
+    assert_eq!(
+        sorted_paths(&plain),
+        [
+            "scope-marker-src/c/C1.java",
+            "scope-marker-src/c/C2.java",
+            "scope-marker-src/c/pom.xml"
+        ],
+        "{:?}",
+        findings(&plain)
+    );
+}
+
+/// A nested module is its own unit. A change that adds `e/` and `e/sub/`,
+/// each with its marker, gives one finding for each.
+#[test]
+fn a_nested_module_is_its_own_unit() {
+    let lines = adds(&["e/pom.xml", "e/E.java", "e/sub/pom.xml", "e/sub/S.java"]);
+    let run = marker_run(&taxonomy_text(MARKER), &lines);
+    assert_eq!(
+        sorted_paths(&run),
+        ["scope-marker-src/e", "scope-marker-src/e/sub"],
+        "{:?}",
+        findings(&run)
+    );
+}
+
+/// Where two admitting entries declare markers, the deepest unit wins. The
+/// first entry makes `e/` a unit by `E.java`, and the second makes `e/sub/` a
+/// unit by `pom.xml`, so `S.java` belongs to `e/sub` whatever the order.
+#[test]
+fn the_deepest_unit_of_two_marked_entries_wins() {
+    let lines = adds(&["e/pom.xml", "e/E.java", "e/sub/pom.xml", "e/sub/S.java"]);
+    for entries in [
+        [
+            "{pattern: scope-marker-src/e/**, marker: E.java}",
+            "{pattern: scope-marker-src/**, marker: pom.xml}",
+        ],
+        [
+            "{pattern: scope-marker-src/**, marker: pom.xml}",
+            "{pattern: scope-marker-src/e/**, marker: E.java}",
+        ],
+    ] {
+        let run = marker_run(&marker_entries(&entries), &lines);
+        assert_eq!(
+            sorted_paths(&run),
+            ["scope-marker-src/e", "scope-marker-src/e/sub"],
+            "{entries:?}: {:?}",
+            findings(&run)
+        );
+    }
+}
+
+/// A unit that a change both adds and empties of its last edge is one
+/// finding. The spec's prior version governed the two sources of `b/`, and the
+/// change drops them and adds `b/pom.xml`, so the added half and the removal
+/// half each read the unit `b`. The rule reports it once, as the added half.
+#[test]
+fn a_unit_that_both_halves_read_is_reported_once() {
+    let lines = format!(
+        "{}{}",
+        adds(&["b/pom.xml"]),
+        prior_line(MARKER_SPEC, "scope-marker-before-b")
+    );
+    let run = marker_run(&taxonomy_text(MARKER), &lines);
+    let found = findings(&run);
+    assert_eq!(sorted_paths(&run), ["scope-marker-src/b"], "{found:?}");
+    assert!(
+        found[0].1.contains("1 file"),
+        "the added half reports it: {found:?}"
+    );
+}
+
+/// A file's unit comes from an entry that admits the file. The second entry
+/// admits `e/sub/pom.xml` alone, so it makes `e/sub` a unit of one file, and
+/// `S.java`, which only the first entry admits, stays in the first entry's
+/// unit `e`. A reader that asked every marked entry for a unit, admitted or
+/// not, would move `S.java` into `e/sub`.
+#[test]
+fn a_unit_comes_from_an_entry_that_admits_the_file() {
+    let lines = adds(&["e/pom.xml", "e/E.java", "e/sub/pom.xml", "e/sub/S.java"]);
+    let run = marker_run(
+        &marker_entries(&[
+            "{pattern: scope-marker-src/e/**, marker: E.java}",
+            "{pattern: scope-marker-src/e/sub/pom.xml, marker: pom.xml}",
+        ]),
+        &lines,
+    );
+    let found = findings(&run);
+    assert_eq!(
+        sorted_paths(&run),
+        ["scope-marker-src/e", "scope-marker-src/e/sub"],
+        "{found:?}"
+    );
+    let message = |path: &str| {
+        found
+            .iter()
+            .find(|(at, _)| *at == path)
+            .map(|(_, message)| *message)
+            .expect("a finding at the unit")
+    };
+    assert!(
+        message("scope-marker-src/e").contains("3 files"),
+        "{found:?}"
+    );
+    assert!(
+        message("scope-marker-src/e/sub").contains("1 file "),
+        "{found:?}"
+    );
 }

@@ -25,7 +25,7 @@
 //!
 //! To re-record after a deliberate change:
 //!
-//!     HEADWATER_BLESS=1 cargo test -p headwater-resolve --test fixtures
+//!     HEADWATER_BLESS=1 cargo test -p headwater-resolve --test main fixtures::
 //!
 //! Read the diff before committing it. A blessed fixture is the change.
 

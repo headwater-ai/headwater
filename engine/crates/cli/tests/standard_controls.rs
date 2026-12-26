@@ -6,7 +6,7 @@
 //! names it, and nothing tied a new rule to its control. So
 //! `lifecycle.state.not_set_by_edge` landed with #1198 and reached no
 //! obligation, and only a reader of the printed register saw it, and twelve
-//! rules had done the same by the time HW-OBL-0170 counted them. This target
+//! rules had done the same by the time HW-OBL-0170 counted them. This file
 //! copies the maintained package into a root, runs `headwater check` over it
 //! and reads the register block. The first case below fails on every rule that
 //! reaches no single obligation and names each one, so a new rule that ships
@@ -16,7 +16,7 @@
 //! the second case reads the obligation, posture and promotion each control of
 //! that family declares, which the register counts without naming.
 
-mod common;
+use crate::common;
 use common::Root;
 
 /// The lifecycle rules that a control of the package names, one row each:
@@ -142,16 +142,23 @@ fn every_rule_reaches_one_obligation_of_the_standard_package() {
 /// An opt-in rule that no control of the package names makes no instance, so
 /// the register does not name it as a rule that reaches no obligation, and
 /// [`EXCEPTIONS`] stays empty (HW-DR-0148). The package names no control for
-/// `census.document.untyped`, so it is the case. A register that listed every
-/// entry of `RULES` names it here.
+/// `census.document.untyped`, `census.front_matter.missing`,
+/// `shelf.layout.not_met` or either freshness rule, so they are the case. The package ships the window that one of them reads, and it still
+/// turns neither on (HW-DR-0161). A register that listed every entry of
+/// `RULES` names them here.
 #[test]
 fn an_opt_in_rule_that_no_control_names_is_not_unbound() {
     let root = Root::shaped("standard-controls-opt-in", |_| {});
     let unbound = unbound_rules(&root);
-    assert!(
-        !unbound.iter().any(|rule| rule == "census.document.untyped"),
-        "{unbound:?}"
-    );
+    for opt_in in [
+        "census.document.untyped",
+        "census.front_matter.missing",
+        "shelf.layout.not_met",
+        "freshness.window.exceeded",
+        "facet.date.future",
+    ] {
+        assert!(!unbound.iter().any(|rule| rule == opt_in), "{unbound:?}");
+    }
 }
 
 /// The case above passes when [`unbound_rules`] reads nothing, so this case
@@ -451,6 +458,33 @@ const BOUND_IN_5_4: [(&str, &str, &str, &str); 1] = [(
     "criteria",
 )];
 
+/// The rule that 5.11.0 bound, in the same shape (#1737). It is advisory with
+/// promotion criteria, as `generated.marker.unclaimed` is: its severity is
+/// already an error, and its remedy is a choice between repairing, moving and
+/// excluding the entry that the author makes.
+const BOUND_IN_5_11: [(&str, &str, &str, &str); 1] =
+    [("census.entry.unread", "OB-COV-1", "advisory", "criteria")];
+
+/// The two rules that 5.12.0 bound (#2376). `warrant.evidence.absent` is
+/// permanently advisory, as `warrant.evidence.unsupported` is: the author
+/// picks among three repairs. `provenance.member.missing` is advisory with
+/// promotion criteria, as `provenance.shape.invalid` is: its severity is
+/// already an error.
+const BOUND_IN_5_12: [(&str, &str, &str, &str); 2] = [
+    (
+        "warrant.evidence.absent",
+        "OB-WARRANT-7",
+        "advisory",
+        "permanently_advisory",
+    ),
+    (
+        "provenance.member.missing",
+        "OB-WARRANT-8",
+        "advisory",
+        "criteria",
+    ),
+];
+
 /// The declaration of the one control of the maintained package whose
 /// mechanism is `check:<rule>`. Controls sit one to a block, a blank line
 /// separates two blocks, and each block opens with its identifier.
@@ -491,6 +525,8 @@ fn each_lifecycle_control_declares_its_obligation_posture_and_promotion() {
         .chain(BOUND_IN_5_1)
         .chain(BOUND_IN_5_2)
         .chain(BOUND_IN_5_4)
+        .chain(BOUND_IN_5_11)
+        .chain(BOUND_IN_5_12)
     {
         let control = control_of(&taxonomy, rule);
         for line in [

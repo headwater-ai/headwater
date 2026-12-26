@@ -42,6 +42,9 @@ pub enum ErrorKind {
     /// Collections nested past [`crate::MAX_DEPTH`], block and flow counted
     /// together. Nothing below ran, as with a syntax error.
     TooDeep { limit: usize },
+    /// A character outside the `c-printable` set that YAML 1.2 admits in a
+    /// stream (#1737). Nothing below ran, as with a syntax error.
+    NotPrintable { character: char },
 }
 
 impl std::fmt::Display for LoadError {
@@ -104,6 +107,12 @@ impl std::fmt::Display for ErrorKind {
                 f,
                 "collections nest more than {limit} deep; the loader refuses a \
                  source nested past that bound"
+            ),
+            ErrorKind::NotPrintable { character } => write!(
+                f,
+                "U+{:04X} is a character that YAML 1.2 does not admit in a \
+                 stream; remove it, or write it as an escape in a double-quoted value",
+                u32::from(*character)
             ),
         }
     }

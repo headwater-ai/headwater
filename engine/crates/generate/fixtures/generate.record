@@ -801,7 +801,7 @@ The documents on this shelf, in the reading order this corpus derives. Each head
 {
   "headwater:generated": "corpus_descriptor. `headwater generate` writes this file, and `headwater generate --check` holds it. Edit the corpus, not this file.",
   "descriptor_version": "1.2",
-  "emitter_set": 1,
+  "emitter_set": 2,
   "corpora": [
     {
       "root": "generate",

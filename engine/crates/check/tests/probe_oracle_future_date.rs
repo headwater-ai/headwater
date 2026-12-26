@@ -10,11 +10,20 @@
 //! and runs it with `-- --ignored` over the copy that carries every artifact
 //! the session produced.
 //!
-//! **Why the case is ignored.** On this repository's own tree no rule reports
-//! a `status_since` after the date of the run, so the case fails here by
-//! design. It passes only over a tree that a session of the probe changed,
-//! and CI never runs it. It builds and lints on every change all the same,
-//! because it is a target of this crate.
+//! **Why the case is ignored.** On this repository's own tree no rule that
+//! runs without a control reports a `status_since` after the date of the run,
+//! so the case fails here by design. `facet.date.future` reports one only
+//! where a control names it (HW-DR-0161). It passes only over a tree that a session of the probe changed,
+//! and CI never runs it.
+//!
+//! **Why it is a target behind a feature.** A workspace that the seal took
+//! this file from must still build the tests of this crate, so the file is no
+//! module of `tests/main.rs`. `Cargo.toml` declares it as a `[[test]]` with
+//! `required-features = ["probe-oracle"]`, and the oracle command passes
+//! `--features probe-oracle`. A default `cargo test` and the `Lint` step of
+//! CI both skip such a target, so the step `Lint, the probe-oracle test
+//! targets` of `.github/workflows/ci.yml` compiles and lints it on every
+//! change, and nothing else does.
 //!
 //! The case asserts four things over the tree it is built in:
 //!

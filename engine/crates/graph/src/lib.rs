@@ -88,6 +88,12 @@ pub struct Config {
     /// `former_identifier` role (#2025). It is found by role and never by name,
     /// so a taxonomy that names it differently still reaches the index.
     pub former_identifier_facet: Option<String>,
+    /// Which `id` values are identifiers of this corpus, and `None` where no
+    /// declaration was supplied, so that every `id` counts as it did before
+    /// [HW-DR-0166](../../../../docs/decisions/0166-an-id-value-is-a-claimed-identifier-only-where-a-scheme-covers-it.md).
+    /// A shipped caller supplies it from the lock, and `Config::default()` is
+    /// for the tests that build a graph with no taxonomy.
+    pub claims: Option<Claims>,
 }
 
 impl Default for Config {
@@ -96,7 +102,37 @@ impl Default for Config {
             identifier_facet: "id".to_string(),
             relations_facet: "relations".to_string(),
             former_identifier_facet: None,
+            claims: None,
         }
+    }
+}
+
+/// The declarations that say which `id` values this corpus claims
+/// ([HW-DR-0166](../../../../docs/decisions/0166-an-id-value-is-a-claimed-identifier-only-where-a-scheme-covers-it.md)).
+///
+/// An `id` value is a claimed identifier where the document's kind declares
+/// an identifier scheme, or where the pattern of any declared scheme admits
+/// the value. Any other `id` is a name that another tool owns, such as the
+/// `id: index` a site generator writes on each page. The index keeps such a
+/// value, and the readers that compare identifiers skip it.
+#[derive(Clone, Debug, Default)]
+pub struct Claims {
+    /// The parsed pattern of each declared scheme whose pattern parses. A
+    /// pattern that does not parse admits nothing.
+    pub templates: Vec<headwater_meta::identifier::Template>,
+    /// Every kind that declares an identifier scheme, itself or through an
+    /// ancestor.
+    pub kinds: std::collections::BTreeSet<String>,
+}
+
+impl Claims {
+    /// Whether `value`, written as the `id` (or a former identifier) of a
+    /// document of `kind`, is an identifier of this corpus. The test is
+    /// [`headwater_meta::identifier::Template::admits`], the exact match, and
+    /// not the prefix.
+    pub fn counts(&self, value: &str, kind: Option<&str>) -> bool {
+        kind.is_some_and(|kind| self.kinds.contains(kind))
+            || self.templates.iter().any(|template| template.admits(value))
     }
 }
 
@@ -137,6 +173,21 @@ pub struct Graph {
     /// declares a scope, or where none declares the `pattern` that registers
     /// the resolver. `relation.citation.undeclared` reads it.
     pub citations: Vec<scope::Citation>,
+    /// The directory the corpus was read from, which [`links::bind`] asked
+    /// whether a file outside the index stands at a path. `check --fix` asks
+    /// it again when it binds a rewritten destination (#2383).
+    pub base: std::path::PathBuf,
+    /// The corpus roots the edges were bound under, as `corpus.roots` holds
+    /// them. A rule that reads a target the resolvers never saw, such as a
+    /// `governs` entry of a prior version, fills its `{root}` from these
+    /// ([`anchors::fill_root`]), so it reads the target as the build read the
+    /// current one (#2497).
+    pub roots: Vec<String>,
+    /// The sites `corpus.sites` declares, which [`links::bind`] read the
+    /// paths under. The anchors of `link.fragment.unresolved`, the patch of
+    /// `link.path.unresolved` and the cache key read these same values, so no
+    /// reader of a link reads it a second way (HW-DR-0179).
+    pub sites: Vec<headwater_resolve::sites::Site>,
 }
 
 /// What phase A could not make of one document.
@@ -193,7 +244,7 @@ impl Graph {
     ) -> Self {
         let index = Index::build(census, config);
         let (edges, problems) = edges::build(census, &index, declarations, resolvers, config);
-        let (links, skipped) = links::bind(census, &index, &corpus.base);
+        let (links, skipped) = links::bind(census, &index, &corpus.base, &corpus.sites);
         let mentions = mentions::bind(census, &index);
         let (cited, governed) = scope::Scope::declared(declarations).split_citations();
         let scope = governed.reach(resolvers);
@@ -207,6 +258,9 @@ impl Graph {
             problems,
             scope,
             citations,
+            base: corpus.base.clone(),
+            roots: corpus.roots.clone(),
+            sites: corpus.sites.clone(),
         }
     }
 
@@ -527,7 +581,7 @@ impl Graph {
     /// `2` to `3`, the merge reads one change written twice, and the record
     /// then says 3 for a tree that holds 4. The same arithmetic applies to
     /// `0 prose links that did not resolve`, and that one is worse: it is the
-    /// regression tripwire this fixture exists for, so two branches that each
+    /// number a regression moves, so two branches that each
     /// break one link merge to a record claiming one break rather than two.
     ///
     /// So the anchors are written one line per edge rather than one line per

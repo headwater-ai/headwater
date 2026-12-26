@@ -3,7 +3,7 @@
 //! one test that matters: put in the overlay unchanged, it resolves and it
 //! types the documents it read.
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! [Distribution and federation](../../../../docs/spec/distribution-and-federation.md) and HW-DR-0012 say one read of a tree gives three artifacts: an
 //! overlay, a report of what no proposed shelf or kind explains, and the
@@ -14,7 +14,8 @@
 //! fragment and asks the engine what each document became.
 //!
 //! The setup copies the shape of `tests/init.rs` rather than importing it,
-//! because one test target cannot name another's helpers.
+//! because one test target cannot name another's helpers, and each test file
+//! was a target of its own when this one was written (#2637).
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -159,8 +160,106 @@ fn leftovers(report: &str) -> Vec<String> {
         .collect()
 }
 
-const RUNBOOK: &str = "---\ntitle: Restart the API\nowner: ops\nservice: api\n---\n\n# Restart the API\n\n## Steps\n\nRestart it.\n\n## Rollback\n\nStart the old build.\n";
+/// Its `Steps` heading ends in an explicit id, and the proposal names the
+/// section `Steps` all the same, because the id is no part of the section
+/// name (HW-DR-0167).
+const RUNBOOK: &str = "---\ntitle: Restart the API\nowner: ops\nservice: api\n---\n\n# Restart the API\n\n## Steps {#steps}\n\nRestart it.\n\n## Rollback\n\nStart the old build.\n";
 const RUNBOOK_NO_SERVICE: &str = "---\ntitle: Rotate a key\nowner: ops\n---\n\n# Rotate a key\n\n## Steps\n\nRotate it.\n\n## Rollback\n\nRestore the old key.\n";
+
+/// Its headings carry HTML comments, and a comment is no part of the section
+/// a heading gives (#2535). The second one leaves two spaces when the comment
+/// goes, and the proposal writes one.
+const RUNBOOK_COMMENTS: &str = "---\ntitle: Drain a node\nowner: ops\n---\n\n# Drain a node\n\n## Steps <!-- note -->\n\nDrain it.\n\n## Rollback <!-- n --> plan\n\nUndrain it.\n";
+const RUNBOOK_PLAIN: &str = "---\ntitle: Rotate a key\nowner: ops\n---\n\n# Rotate a key\n\n## Steps\n\nRotate it.\n\n## Rollback plan\n\nRestore the old key.\n";
+
+/// The proposal names the section without the comment, whichever document
+/// carries it: the headings come from the first document, so the comment is
+/// in the first file in one corpus and in a later file in the other.
+#[test]
+fn a_comment_in_a_heading_is_in_no_section_infer_proposes() {
+    for (name, first, later) in [
+        ("comment-first", RUNBOOK_COMMENTS, RUNBOOK_PLAIN),
+        ("comment-later", RUNBOOK_PLAIN, RUNBOOK_COMMENTS),
+    ] {
+        let root = Root::over(
+            name,
+            &[("docs/runbooks/a.md", first), ("docs/runbooks/b.md", later)],
+        );
+        root.overlay("");
+        root.resolve();
+        let report = root.infer();
+        let proposed = fragment(&report);
+        assert!(
+            !proposed.contains("<!--"),
+            "{name}: no comment in the proposal:\n{proposed}"
+        );
+        root.overlay(&proposed);
+        root.resolve();
+        for runbook in ["a", "b"] {
+            let explained = text(
+                &root
+                    .run(&["explain", &format!("docs/runbooks/{runbook}.md")])
+                    .stdout,
+            );
+            assert!(
+                explained.contains("requires the sections Steps, Rollback plan\n"),
+                "{name}: the sections without their comments:\n{explained}"
+            );
+        }
+        let check = text(&root.run(&["check", "--format", "json"]).stdout);
+        assert!(
+            !check.contains("\"rule\": \"section.required.missing\",\n      \"severity\""),
+            "{name}: each runbook meets the contract the proposal wrote:\n{check}"
+        );
+    }
+}
+
+/// A heading that holds a comment and nothing else has an empty title, and
+/// an empty title is no section: the proposal requires the headings with a
+/// name and writes no empty one, although every runbook has the heading.
+#[test]
+fn a_heading_that_is_only_a_comment_is_no_section_infer_proposes() {
+    const FIRST: &str = "---\ntitle: Drain a node\nowner: ops\n---\n\n# Drain a node\n\n## <!-- x -->\n\nA note.\n\n## Steps\n\nDrain it.\n";
+    const SECOND: &str = "---\ntitle: Rotate a key\nowner: ops\n---\n\n# Rotate a key\n\n## <!-- x -->\n\nA note.\n\n## Steps\n\nRotate it.\n";
+    let root = Root::over(
+        "comment-only-heading",
+        &[
+            ("docs/runbooks/a.md", FIRST),
+            ("docs/runbooks/b.md", SECOND),
+        ],
+    );
+    root.overlay("");
+    root.resolve();
+    let proposed = fragment(&root.infer());
+    let require: Vec<&str> = proposed
+        .lines()
+        .skip_while(|line| line.trim() != "sections:")
+        .skip(1)
+        .take(1)
+        .collect();
+    assert_eq!(
+        require.len(),
+        1,
+        "the proposal requires sections:\n{proposed}"
+    );
+    assert!(
+        require[0].contains("Steps"),
+        "the heading with a name is required:\n{proposed}"
+    );
+    for empty in ["\"\"", "''", "[,", ", ,", ",]", ", ]"] {
+        assert!(
+            !require[0].contains(empty),
+            "no empty section name, `{empty}`:\n{proposed}"
+        );
+    }
+    root.overlay(&proposed);
+    root.resolve();
+    let explained = text(&root.run(&["explain", "docs/runbooks/a.md"]).stdout);
+    assert!(
+        explained.contains("requires the sections Steps\n"),
+        "the sections with a name and no other:\n{explained}"
+    );
+}
 
 #[test]
 fn the_fragment_infer_proposes_types_the_documents_it_read() {
@@ -593,13 +692,14 @@ fn findings_under(check: &str, rule: &str) -> Vec<(String, String)> {
 
 /// A proposed kind declares no identifier scheme, because a scheme names no
 /// document: only an `id` value does, and the engine allocates none. So a
-/// document of a proposed kind that writes no `id` fails `identifier.unusable`
-/// once the fragment resolves. The fragment says so on the block, with the
-/// count, and names the second `infer --write` run that records each such
-/// pair as adoption debt. Without the comment, an adopter who pastes the
-/// fragment meets one error per document that nothing told them about (#2062).
-/// An `id` that is a sequence names no document either, so the count reads
-/// it as none.
+/// proposed kind with a document that writes no `id` fails
+/// `identifier.unusable` once the fragment resolves, in one finding on the lock
+/// (#2352). The fragment says so on the block, with the count, and names the
+/// second `infer --write` run that records each such pair as adoption debt.
+/// Without the comment, an adopter who pastes the fragment meets an error that
+/// nothing told them about (#2062). An `id` that is a sequence names no
+/// document either, so the count reads it as none, and the check reports it on
+/// its own path.
 #[test]
 fn the_fragment_names_the_documents_that_write_no_id_and_the_run_that_records_them() {
     const GUIDE: &str = "---\nid: G-1\ntitle: A guide\n---\n\n# A guide\n";
@@ -661,24 +761,24 @@ fn the_fragment_names_the_documents_that_write_no_id_and_the_run_that_records_th
     );
 
     // The fragment goes in unchanged and resolves, and the check reports the
-    // gap the comment named: each runbook and the listed memo, and no guide.
+    // gap the comment named: the runbooks as one finding on the lock, the
+    // listed memo on its own path, and no guide.
     root.overlay(&proposed);
     root.resolve();
     let check = text(&root.run(&["check", "--format", "json"]).stdout);
     let unnamed = |escape: &str| {
-        [
-            "docs/memos/listed.md",
-            "docs/runbooks/a.md",
-            "docs/runbooks/b.md",
-            "docs/runbooks/c.md",
-        ]
-        .map(|path| (path.to_owned(), escape.to_owned()))
-        .to_vec()
+        [".headwater/taxonomy.lock", "docs/memos/listed.md"]
+            .map(|path| (path.to_owned(), escape.to_owned()))
+            .to_vec()
     };
     assert_eq!(
         findings_under(&check, "identifier.unusable"),
         unnamed("none"),
         "{check}"
+    );
+    assert!(
+        check.contains("3 of the 3 documents of the kind write no `id`"),
+        "the finding on the lock counts the runbooks:\n{check}"
     );
     // The finding names the key the fragment left the adopter to supply.
     assert!(

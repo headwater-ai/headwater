@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! What the engine makes of one declaration that lists several corpus roots.
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! An adopter keeps a monorepo with one documentation set beside each service
 //! (#2105). The engine read one corpus root, so the adopter ran one declaration
@@ -103,6 +103,15 @@ impl Root {
             overlay.contains("\nadd:\n"),
             "the overlay has an `add` block"
         );
+        // This repository builds its navigation at publish time (HW-DR-0154).
+        // These cases read the navigation `generate` writes over two roots, so
+        // the copy states it committed, and the roots are the one difference.
+        let uncommitted = "      output: .headwater/nav.yml\n      committed: false\n";
+        assert!(
+            overlay.contains(uncommitted),
+            "the overlay builds the navigation at publish time"
+        );
+        let overlay = overlay.replacen(uncommitted, "      output: .headwater/nav.yml\n", 1);
         std::fs::write(
             declarations.join("overlay.yml"),
             overlay.replacen("\nadd:\n", &format!("\nadd:\n{OVERLAY}"), 1),
@@ -671,7 +680,25 @@ impl Adopter {
         let adopter = Adopter { at };
         let init = adopter.run(&["init", "--corpus", "docs"]);
         assert_eq!(init.code, Some(0), "init writes: {init:?}");
+        adopter.set_the_namespace();
         adopter
+    }
+
+    /// Step 4 of the tutorial, which the guide names as its prerequisite:
+    /// `namespace: ACME` in the `corpus:` block, in place of the comment that
+    /// `init` writes there. The guide's blocks are then read on the corpus that its
+    /// reader has, and not on one that owes the guide a namespace.
+    fn set_the_namespace(&self) {
+        let declared = self.read(".headwater/taxonomy.yml");
+        assert!(
+            declared.contains("\n  # namespace: ACME\n"),
+            "init proposes the namespace as a comment in the `corpus:` block\n{declared}"
+        );
+        std::fs::write(
+            self.at.join(".headwater/taxonomy.yml"),
+            declared.replacen("  # namespace: ACME\n", "  namespace: ACME\n", 1),
+        )
+        .expect("the namespace writes");
     }
 
     fn run(&self, arguments: &[&str]) -> Ran {
@@ -744,6 +771,17 @@ fn the_monorepo_guide_declares_two_roots_that_resolve_check_and_navigate() {
     let overlay_block = block(&guide, "yaml", "opens `add:`", |block| {
         block.starts_with("add:\n")
     });
+    // The reader of the guide finished the tutorial, so the corpus already has
+    // a namespace under `corpus:`. A block that sets one is a block that only a
+    // corpus without the prerequisite needs (#2624).
+    let sets_a_namespace: Vec<&str> = overlay_block
+        .lines()
+        .filter(|line| line.contains("identifier_schemes.") && line.contains(".namespace"))
+        .collect();
+    assert!(
+        sets_a_namespace.is_empty(),
+        "the guide's `add:` block sets no namespace: {sets_a_namespace:?}"
+    );
     let check_line = block(&guide, "sh", "runs `check --path`", |block| {
         block.contains("--path")
     });
@@ -828,6 +866,17 @@ fn the_monorepo_guide_declares_two_roots_that_resolve_check_and_navigate() {
     }
     let here = adopter.only_under("docs/decisions");
     let there = adopter.only_under(&shelf_directory);
+    // Both kinds take the namespace of the tutorial's step 4 and the one
+    // sequence of `decision_id`, as the guide says of them.
+    for (path, identifier) in [(&here, "ACME-DR-0001"), (&there, "ACME-DR-0002")] {
+        let written = adopter.read(path);
+        assert!(
+            written
+                .lines()
+                .any(|line| line == format!("id: {identifier}")),
+            "step 2, {path} carries `id: {identifier}`\n{written}"
+        );
+    }
     let link = relative(&there, &here);
     let text = adopter.read(&there);
     std::fs::write(

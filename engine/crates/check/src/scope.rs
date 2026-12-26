@@ -132,7 +132,7 @@
 //! raises it by hand.
 //!
 //! `tests/editions.rs` catches an author who forgets, where a recorded corpus
-//! shows it. `fixtures/editions.ledger` holds, for each rule over each
+//! shows it. `fixtures/editions-ledger/` holds, in one file for each rule over each
 //! recorded corpus it reaches, its `VERSION`, a fingerprint of the corpus and
 //! a digest of what the cache would store for every verdict it reaches there.
 //! A digest that moves while `VERSION` and the corpus stay fails, and
@@ -684,6 +684,19 @@ pub trait DocumentCheck {
     }
 
     fn evaluate(&self, view: &DocumentView<'_>) -> Outcome;
+
+    /// Why this rule cannot read all that the taxonomy asks of it over this
+    /// kind, where [`DocumentCheck::evaluate`] still decides the rest. It
+    /// reads the taxonomy and never the document.
+    ///
+    /// The answer becomes a skipped instance beside the verdict, because an
+    /// outcome is a verdict or a skip and never both (#2666). A rule that can
+    /// decide nothing returns [`Outcome::Skipped`] from `evaluate` and `None`
+    /// here, or the document would carry one reason two times.
+    fn unread(&self, kind: &str) -> Option<String> {
+        let _ = kind;
+        None
+    }
 }
 
 /// What one edge-scoped instance is created over.
@@ -831,18 +844,18 @@ pub trait CorpusCheck {
     /// Whether the view carries every prose link the build bound, with what
     /// each one resolved to.
     ///
-    /// It joins no cache key and it has no [`Scope`] flag, and that is the one
-    /// thing about it worth stating. The four inputs above are each injected
-    /// into a view from outside the read set — a report the graph made, a
-    /// version out of a change, a clock the caller fixed, a store beside the
-    /// corpus — so a key that did not name them would omit an input. The links
-    /// are not that. They are a *reading of* the documents this instance
-    /// already reads, derived by the build from those same bytes, so the read
-    /// set names them already and a key component here would hash the same
-    /// bytes twice and cold-start every cache of every adopting corpus for a
-    /// fact no verdict depends on. [`crate::link_path`] carries the one case
-    /// where that reasoning does not reach, which is a link whose target is
-    /// not a document of this corpus.
+    /// It has no [`Scope`] flag, and it joins the key of a corpus-scoped
+    /// instance as one `resolution` line, `links <digest>`, over what each
+    /// link bound to. The links themselves are a *reading of* the documents
+    /// this instance already reads, derived by the build from those same
+    /// bytes, so the read set names them already. Their bindings are not all
+    /// that. A link whose target is a file outside the corpus root, a census
+    /// row that carries no document, or nothing at all is bound by asking the
+    /// tree, and no row of the read set carries the answer. So the build's
+    /// binding of every link is hashed into the key, and creating or deleting
+    /// such a target moves it (#2454). A line for a binding the read set
+    /// already covers moves no key that a document did not move, so the line
+    /// costs a warm run nothing on an unchanged tree.
     const NEEDS_LINKS: bool = false;
 
     /// Whether the view carries the heading anchors of every document of this
@@ -927,6 +940,27 @@ pub trait CorpusCheck {
     /// difference from [`CorpusCheck::NEEDS_UNRESOLVED`], which keeps only
     /// the rows that carry a document. See [`crate::document_untyped`].
     const NEEDS_UNSHELVED: bool = false;
+
+    /// Whether the view carries every census row that a shelf claims and
+    /// that has no front matter, with the census row's sentence, in census
+    /// order.
+    ///
+    /// It joins the cache key on [`CorpusCheck::NEEDS_UNSHELVED`]'s terms, as
+    /// a `resolution` line over the path and sentence of each row. The row
+    /// carries no document, so it is in no read set, and a warm run would
+    /// serve the verdict from before the file arrived or gained its block.
+    /// See [`crate::front_matter_missing`].
+    const NEEDS_UNTYPED_ON_SHELF: bool = false;
+
+    /// Whether the view carries every census row whose entry the census could
+    /// not read, with the class, the position and the reason, in census order.
+    ///
+    /// It joins the cache key on [`CorpusCheck::NEEDS_UNSHELVED`]'s terms, as
+    /// a `resolution` line over the path, class, position and reason of each
+    /// row. An `unreadable` row and an `unwalkable` row carry no document, so
+    /// neither is in a read set, and a warm run would serve the verdict from
+    /// before an entry broke or was repaired. See [`crate::entry_unread`].
+    const NEEDS_UNREAD: bool = false;
 
     fn evaluate(&self, view: &CorpusView<'_>) -> Outcome;
 }
@@ -1627,6 +1661,26 @@ pub struct Neighbour<'a> {
     pub span: Span,
 }
 
+/// One edge the document at the center declared whose target the source
+/// withheld under a declared export filter.
+///
+/// It is not a neighbour: nothing is at its far end that a rule could read.
+/// It is not a dead edge either, because
+/// [distribution and federation](../../../../docs/spec/distribution-and-federation.md)
+/// rules that a withheld target is never a defect. A rule that counts the
+/// edges a document has needs to tell the two apart, and
+/// [`crate::evidence_absent`] skips with a reason where only a withheld edge
+/// could have satisfied it (#2376).
+#[derive(Clone, Copy, Debug)]
+pub struct WithheldEdge<'a> {
+    /// The relation type, as [`Neighbour::relation`].
+    pub relation: &'a str,
+    /// Which end of that relation the document at the center sits at.
+    pub end: End,
+    /// The entry that declared the edge.
+    pub span: Span,
+}
+
 /// One document, and the documents one relation away from it.
 ///
 /// The centre is a full document view. A neighbour is an identity and a kind
@@ -1637,7 +1691,9 @@ pub struct NeighbourhoodView<'a> {
     path: &'a str,
     kind: &'a str,
     facets: &'a Mapping,
+    resolved: &'a Mapping,
     neighbours: Vec<Neighbour<'a>>,
+    withheld: Vec<WithheldEdge<'a>>,
     clock: Option<Date>,
     reads: Vec<Input>,
 }
@@ -1656,10 +1712,24 @@ impl<'a> NeighbourhoodView<'a> {
         self.facets
     }
 
+    /// The facets of the document at the centre as every other reader reads
+    /// them: the front matter, with each value a bound shelf's folder supplies
+    /// where the front matter states none (HW-DR-0139). See
+    /// [`DocumentView::resolved`].
+    pub fn resolved(&self) -> &'a Mapping {
+        self.resolved
+    }
+
     /// Every document one relation away, without repeats, in the graph's edge
     /// order.
     pub fn neighbours(&self) -> &[Neighbour<'a>] {
         &self.neighbours
+    }
+
+    /// Every edge the center declared whose target was withheld, in the
+    /// graph's edge order. See [`WithheldEdge`].
+    pub fn withheld(&self) -> &[WithheldEdge<'a>] {
+        &self.withheld
     }
 
     /// The injected date, and only for a check that declared `NEEDS_CLOCK`.
@@ -1698,6 +1768,7 @@ pub struct CorpusView<'a> {
     committed: &'a [Committed<'a>],
     added: &'a [&'a str],
     scope: Option<&'a [headwater_graph::scope::Reach]>,
+    roots: Option<&'a [String]>,
     claims: Option<&'a crate::claim::Claims>,
     links: Option<&'a [headwater_graph::links::Link]>,
     mentions: Option<&'a [headwater_graph::mentions::Mention]>,
@@ -1708,6 +1779,8 @@ pub struct CorpusView<'a> {
     unclaimed: Option<&'a std::collections::BTreeMap<String, Option<String>>>,
     unresolved: Option<Vec<Unresolved<'a>>>,
     unshelved: Option<Vec<&'a str>>,
+    untyped_on_shelf: Option<Vec<crate::front_matter_missing::Missing<'a>>>,
+    not_read: Option<Vec<crate::entry_unread::NotRead<'a>>>,
     reads: Vec<Input>,
 }
 
@@ -1796,6 +1869,7 @@ impl<'a> CorpusView<'a> {
             committed: &[],
             added: &[],
             scope: None,
+            roots: None,
             claims: None,
             links: None,
             mentions: None,
@@ -1806,6 +1880,8 @@ impl<'a> CorpusView<'a> {
             unclaimed,
             unresolved: None,
             unshelved: None,
+            untyped_on_shelf: None,
+            not_read: None,
             reads: Vec::new(),
         }
     }
@@ -1823,6 +1899,26 @@ impl<'a> CorpusView<'a> {
         self.unshelved.as_deref()
     }
 
+    /// Every census row that a shelf claims and that has no front matter, in
+    /// census order, and only for a check that declared
+    /// `NEEDS_UNTYPED_ON_SHELF`.
+    pub fn untyped_on_shelf(&self) -> Option<&[crate::front_matter_missing::Missing<'a>]> {
+        self.untyped_on_shelf.as_deref()
+    }
+
+    /// A view carrying nothing but the shelf rows with no front matter, for
+    /// the tests of the rule that reads them, on
+    /// [`CorpusView::only_unshelved`]'s terms.
+    #[cfg(test)]
+    pub(crate) fn only_untyped_on_shelf(
+        untyped_on_shelf: Option<Vec<crate::front_matter_missing::Missing<'a>>>,
+    ) -> Self {
+        CorpusView {
+            untyped_on_shelf,
+            ..CorpusView::only_unresolved(None)
+        }
+    }
+
     /// A view carrying nothing but the paths no shelf claims, for the tests
     /// of the rule that reads them. `cfg(test)` on
     /// [`CorpusView::only_links`]'s terms.
@@ -1830,6 +1926,22 @@ impl<'a> CorpusView<'a> {
     pub(crate) fn only_unshelved(unshelved: Option<Vec<&'a str>>) -> Self {
         CorpusView {
             unshelved,
+            ..CorpusView::only_unresolved(None)
+        }
+    }
+
+    /// Every census row whose entry the census could not read, in census
+    /// order, and only for a check that declared `NEEDS_UNREAD`.
+    pub fn not_read(&self) -> Option<&[crate::entry_unread::NotRead<'a>]> {
+        self.not_read.as_deref()
+    }
+
+    /// A view carrying nothing but the unread rows, for the tests of the rule
+    /// that reads them. `cfg(test)` on [`CorpusView::only_links`]'s terms.
+    #[cfg(test)]
+    pub(crate) fn only_not_read(not_read: Option<Vec<crate::entry_unread::NotRead<'a>>>) -> Self {
+        CorpusView {
+            not_read,
             ..CorpusView::only_unresolved(None)
         }
     }
@@ -1902,6 +2014,14 @@ impl<'a> CorpusView<'a> {
         self.scope
     }
 
+    /// The corpus roots the graph build bound the edges under, and only for a
+    /// check that declared `NEEDS_GRAPH`. A target the resolvers did not read
+    /// fills its `{root}` from these
+    /// ([`headwater_graph::anchors::fill_root`], #2497).
+    pub fn roots(&self) -> Option<&'a [String]> {
+        self.roots
+    }
+
     /// The identifier claim store, and only for a check that declared
     /// `NEEDS_CLAIMS`.
     ///
@@ -1966,6 +2086,7 @@ impl<'a> CorpusView<'a> {
             committed: &[],
             added: &[],
             scope: None,
+            roots: None,
             claims: None,
             links,
             mentions: None,
@@ -1976,6 +2097,8 @@ impl<'a> CorpusView<'a> {
             unclaimed: None,
             unresolved: None,
             unshelved: None,
+            untyped_on_shelf: None,
+            not_read: None,
             reads: Vec::new(),
         }
     }
@@ -1991,6 +2114,7 @@ impl<'a> CorpusView<'a> {
             committed: &[],
             added: &[],
             scope: None,
+            roots: None,
             claims,
             links: None,
             mentions: None,
@@ -2001,6 +2125,8 @@ impl<'a> CorpusView<'a> {
             unclaimed: None,
             unresolved: None,
             unshelved: None,
+            untyped_on_shelf: None,
+            not_read: None,
             reads: Vec::new(),
         }
     }
@@ -2017,6 +2143,7 @@ impl<'a> CorpusView<'a> {
             committed: &[],
             added: &[],
             scope: None,
+            roots: None,
             claims: None,
             links: None,
             mentions: None,
@@ -2027,6 +2154,8 @@ impl<'a> CorpusView<'a> {
             unclaimed: None,
             unresolved,
             unshelved: None,
+            untyped_on_shelf: None,
+            not_read: None,
             reads: Vec::new(),
         }
     }
@@ -2045,6 +2174,7 @@ impl<'a> CorpusView<'a> {
             committed: &[],
             added: &[],
             scope: None,
+            roots: None,
             claims: None,
             links,
             mentions: None,
@@ -2055,6 +2185,8 @@ impl<'a> CorpusView<'a> {
             unclaimed: None,
             unresolved: None,
             unshelved: None,
+            untyped_on_shelf: None,
+            not_read: None,
             reads: Vec::new(),
         }
     }
@@ -2247,6 +2379,18 @@ pub fn over_documents<C: DocumentCheck>(
             || check.evaluate(&view),
         );
         instances.push(Instance::of(C::RULE, Grain::Document, reads, outcome));
+        // Beside the verdict and never through [`Cache::outcome`]: the key
+        // would be the key of the verdict above, so a warm run would serve its
+        // findings a second time in place of this reason (#2666).
+        if let Some(why) = check.unread(kind) {
+            cache.undecided();
+            instances.push(Instance::skipped(
+                C::RULE,
+                Grain::Document,
+                vec![Input::new(&row.path, row.digest.as_deref())],
+                &why,
+            ));
+        }
         // The prior version of the same document, where a control spares
         // `existing` for this rule and the change carries a version that
         // parsed. Never keyed, so it runs on a warm cache too (#2103).
@@ -2626,7 +2770,9 @@ pub fn over_neighbourhoods<C: NeighbourhoodCheck>(
             path: &row.path,
             kind,
             facets: &document.facets,
+            resolved: row.facets().unwrap_or(&document.facets),
             neighbours,
+            withheld: adjacency.withheld_of_path(&row.path),
             clock,
             reads: reads.clone(),
         };
@@ -2778,7 +2924,7 @@ pub fn over_corpus<C: CorpusCheck>(
     // rows already in `reads` above, which is why no input joins the read set
     // with it. See `NEEDS_ANCHORS`.
     let anchors = match C::NEEDS_ANCHORS {
-        true => Some(crate::fragment::Anchors::of(census)),
+        true => Some(crate::fragment::Anchors::of(census, &graph.sites)),
         false => None,
     };
     let view = CorpusView {
@@ -2796,13 +2942,24 @@ pub fn over_corpus<C: CorpusCheck>(
             true => Some(&graph.scope),
             false => None,
         },
+        // The roots the edges were bound under, so a prior target fills its
+        // `{root}` as the resolvers filled a current one (#2497). No input
+        // joins the read set with them, on the terms of `edges` below, which
+        // were filled from the same roots: a root names the folder the census
+        // walks, so a root that moves a document moves its path in the read
+        // set above, and the prior digests are on their own lines.
+        roots: match C::NEEDS_GRAPH {
+            true => Some(&graph.roots),
+            false => None,
+        },
         claims: match C::NEEDS_CLAIMS {
             true => Some(claims),
             false => None,
         },
-        // No input joins the read set with them, and the comment on
-        // `NEEDS_LINKS` is where that is argued: the links are derived from the
-        // documents already listed above rather than injected beside them.
+        // No input joins the read set with them, because the links are
+        // derived from the documents already listed above. What each one bound
+        // to joins the key on a `resolution` line below, and the comment on
+        // `NEEDS_LINKS` is where that is argued.
         links: match C::NEEDS_LINKS {
             true => Some(&graph.links),
             false => None,
@@ -2883,6 +3040,13 @@ pub fn over_corpus<C: CorpusCheck>(
         // row with no front matter is in no read set, so the set joins the
         // key below. See `NEEDS_UNSHELVED`.
         unshelved: C::NEEDS_UNSHELVED.then(|| unshelved(census)),
+        // Every shelf row with no front matter. None carries a document, so
+        // the set joins the key below. See `NEEDS_UNTYPED_ON_SHELF`.
+        untyped_on_shelf: C::NEEDS_UNTYPED_ON_SHELF
+            .then(|| crate::front_matter_missing::rows(census)),
+        // Every row the census could not read. None carries a document, so
+        // the set joins the key below. See `NEEDS_UNREAD`.
+        not_read: C::NEEDS_UNREAD.then(|| crate::entry_unread::rows(census, ctx.tree_absent())),
         reads: reads.clone(),
     };
     // The orphan set, in the key and not in the read set. See
@@ -2945,10 +3109,71 @@ pub fn over_corpus<C: CorpusCheck>(
         let listing: String = paths.iter().map(|path| format!("{path}\n")).collect();
         format!("unshelved {}", headwater_hash::digest(listing.as_bytes()))
     });
-    let lines: Vec<String> = [orphaned, unclaimed, unshelved, committed_key]
-        .into_iter()
+    // The shelf rows with no front matter, in the key on the orphan set's
+    // terms, one line for each with the path and the sentence the finding
+    // prints. See `NEEDS_UNTYPED_ON_SHELF`.
+    let untyped_on_shelf = C::NEEDS_UNTYPED_ON_SHELF.then(|| {
+        let mut listing: Vec<String> = crate::front_matter_missing::rows(census)
+            .iter()
+            .map(crate::front_matter_missing::Missing::key_line)
+            .collect();
+        listing.sort_unstable();
+        format!(
+            "untyped-on-shelf {}",
+            headwater_hash::digest(listing.concat().as_bytes())
+        )
+    });
+    // The rows the census could not read, in the key on the orphan set's
+    // terms, one line for each with every field the finding prints. See
+    // `NEEDS_UNREAD`.
+    let not_read = C::NEEDS_UNREAD.then(|| {
+        let mut listing: Vec<String> = crate::entry_unread::rows(census, ctx.tree_absent())
+            .iter()
+            .map(crate::entry_unread::NotRead::key_line)
+            .collect();
+        listing.sort_unstable();
+        format!(
+            "unread {}",
+            headwater_hash::digest(listing.concat().as_bytes())
+        )
+    });
+    // What each prose link bound to, in the key on the orphan set's terms. See
+    // `NEEDS_LINKS`. A binding to a file outside the corpus root, to a path
+    // where nothing stands, or to a census row with no document is a fact
+    // about the tree that no row of the read set carries, so creating or
+    // deleting that file has to move the key here (#2454). One line for each
+    // link, every binding tagged and none skipped: a line for a binding the
+    // read set already covers moves no key that a document did not move.
+    let bindings = C::NEEDS_LINKS.then(|| {
+        let mut listing: Vec<String> = graph.links.iter().map(binding_line).collect();
+        listing.sort_unstable();
+        format!(
+            "links {}",
+            headwater_hash::digest(listing.concat().as_bytes())
+        )
+    });
+    // How a declared site reads a link and an anchor (HW-DR-0179). A change
+    // of `root` or `page_extension` moves a binding, and the `links` line
+    // follows it, but a change of `anchors` moves no binding, so a rule that
+    // reads links or anchors keys the sites themselves. With no site the line
+    // is absent, and every key is the key of an engine that had no sites.
+    let declared_sites = (C::NEEDS_LINKS || C::NEEDS_ANCHORS)
+        .then(|| headwater_resolve::sites::digest(&graph.sites))
         .flatten()
-        .collect();
+        .map(|digest| format!("sites {digest}"));
+    let lines: Vec<String> = [
+        orphaned,
+        unclaimed,
+        unshelved,
+        untyped_on_shelf,
+        not_read,
+        bindings,
+        declared_sites,
+        committed_key,
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
     let resolution = (!lines.is_empty()).then(|| lines.join("\n"));
     let outcome = cache.outcome(
         C::RULE,
@@ -2963,6 +3188,29 @@ pub fn over_corpus<C: CorpusCheck>(
         || check.evaluate(&view),
     );
     vec![Instance::of(C::RULE, Grain::Corpus, reads, outcome)]
+}
+
+/// One line of the `links` resolution line: the citing path, the destination
+/// as written, and what the build bound it to, tab-separated.
+///
+/// The tag is the binding's variant, with the census class for a corpus
+/// binding, because the class decides whether `link.path.unresolved` reports
+/// the link. `External` and `SameDocument` carry no path, and they are tagged
+/// rather than skipped so that the listing states every link the rule reads.
+fn binding_line(link: &headwater_graph::links::Link) -> String {
+    use headwater_graph::links::Binding;
+    let (tag, path) = match &link.binding {
+        Binding::Corpus { path, class, .. } => (format!("corpus:{class}"), path.as_str()),
+        Binding::Repository { path } => ("repository".to_string(), path.as_str()),
+        Binding::Missing { path } => ("missing".to_string(), path.as_str()),
+        Binding::Unnormalizable { .. } => ("unnormalizable".to_string(), ""),
+        Binding::SameDocument => ("same-document".to_string(), ""),
+        Binding::External => ("external".to_string(), ""),
+    };
+    format!(
+        "{}\t{}\t{tag}\t{path}\n",
+        link.source_path, link.destination
+    )
 }
 
 /// Every document one relation away from each document, built once per run.
@@ -2990,7 +3238,15 @@ struct Adjacency<'a> {
     /// already gives an edge-scoped key one: the identity of a bound anchor is
     /// what it resolved to, not the string an author wrote, so a change to the
     /// binding with no change to any read-set byte still has to move the key.
+    ///
+    /// A withheld target folds in here too. A rule can read a withheld edge
+    /// ([`NeighbourhoodView::withheld`]), and a withheld target that becomes
+    /// a dead one moves no byte of the read set, so without its own binding in
+    /// the key a warm run would serve the verdict the withheld edge decided
+    /// (#2376).
     anchor_resolutions_by_path: HashMap<&'a str, String>,
+    /// The withheld edges of each document that declared one.
+    withheld_by_path: HashMap<&'a str, Vec<WithheldEdge<'a>>>,
 }
 
 /// The neighbours of one document in the order the edges arrived, and the
@@ -3007,6 +3263,7 @@ impl<'a> Adjacency<'a> {
         let mut adjacency = Adjacency {
             by_path: HashMap::new(),
             anchor_resolutions_by_path: HashMap::new(),
+            withheld_by_path: HashMap::new(),
         };
         for edge in &graph.edges {
             match &edge.target {
@@ -3079,6 +3336,23 @@ impl<'a> Adjacency<'a> {
                     );
                     adjacency.push_resolution(&edge.source.path, edge.target.resolution());
                 }
+                Target::Withheld { .. } => {
+                    // As an anchor, only the declaring document holds it.
+                    let near = match edge.direction {
+                        Direction::AsDeclared => End::Source,
+                        Direction::Inverse => End::Target,
+                    };
+                    adjacency
+                        .withheld_by_path
+                        .entry(&edge.source.path)
+                        .or_default()
+                        .push(WithheldEdge {
+                            relation: &edge.declared,
+                            end: near,
+                            span: edge.span,
+                        });
+                    adjacency.push_resolution(&edge.source.path, edge.target.resolution());
+                }
                 _ => continue,
             }
         }
@@ -3117,10 +3391,15 @@ impl<'a> Adjacency<'a> {
             .unwrap_or_default()
     }
 
-    /// Every bound anchor's own binding this document's neighbours reach,
-    /// folded into one string for the cache key. `None` where none of this
-    /// document's edges bind to an anchor, so a document with no such edge
-    /// costs the key nothing new.
+    fn withheld_of_path(&self, path: &str) -> Vec<WithheldEdge<'a>> {
+        self.withheld_by_path.get(path).cloned().unwrap_or_default()
+    }
+
+    /// Every bound anchor's own binding this document's neighbours reach, and
+    /// every withheld target it declares, folded into one string for the
+    /// cache key. `None` where none of this document's edges bind to an
+    /// anchor or is withheld, so a document with no such edge costs the key
+    /// nothing new.
     fn anchor_resolution_of_path(&self, path: &str) -> Option<&str> {
         self.anchor_resolutions_by_path
             .get(path)

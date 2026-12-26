@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # readme-install-block.sh README ROUTE — print the commands of one install
-# route of the page's `## Obtaining a named version` section, as a reader runs
+# route of the page's `## Install` section, as a reader runs
 # them (#1490).
 #
 # `.github/workflows/install-routes.yml` runs what this script prints, on a
@@ -13,6 +13,8 @@
 # The routes, each the first fence after the paragraph whose opening words are
 # given, unless the line says otherwise:
 #
+#   installer      `**One line installs the binary`, the one line that pipes
+#                  the install script of the site into `sh` (#2620)
 #   archive        `**Download the binary`
 #   archive-macos  the archive fence, with the substitution the archive
 #                  paragraph states for it: "put `aarch64-apple-darwin` where
@@ -47,6 +49,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 
 routes() {
     printf '%s\n' \
+        'installer **One line installs the binary' \
         'archive **Download the binary' \
         'windows **On Windows, download the zip with PowerShell' \
         'apt **Install it with apt' \
@@ -75,13 +78,13 @@ refuse() {
 [ -f "$readme" ] || refuse "no such file"
 
 # fence OPENER — the lines of the fence that follows the paragraph that opens
-# with OPENER, inside `## Obtaining a named version`, with only blank lines
+# with OPENER, inside `## Install`, with only blank lines
 # between the two. The fence test is the one `readme-apt-block.sh` uses. A
 # paragraph whose fence is gone prints nothing, rather than the fence of the
 # next paragraph.
 fence() {
     awk -v opener="$1" '
-        /^## / { section = ($0 == "## Obtaining a named version"); next }
+        /^## / { section = ($0 == "## Install"); next }
         !section { next }
         !seen && index($0, opener) == 1 { seen = 1; next }
         !seen { next }
@@ -94,7 +97,7 @@ fence() {
 # paragraph OPENER — the one line of the paragraph that opens with OPENER.
 paragraph() {
     awk -v opener="$1" '
-        /^## / { section = ($0 == "## Obtaining a named version"); next }
+        /^## / { section = ($0 == "## Install"); next }
         section && index($0, opener) == 1 { print; exit }
     ' "$readme"
 }
@@ -138,7 +141,7 @@ substituted() {
 }
 
 case $route in
-    archive | cargo | source | windows)
+    installer | archive | cargo | source | windows)
         block=$(fence "$(opener_of "$route")")
         nonempty "$block" || refuse "no fence with commands after the paragraph that opens \`$(opener_of "$route")\`"
         printf '%s\n' "$block"
@@ -173,7 +176,7 @@ case $route in
         printf '%s\n' "$dir"
         ;;
     *)
-        echo "readme-install-block: no route \`$route\`; the routes are archive, archive-macos, archive-linux-arm, archive-macos-intel, windows, apt, deb-file, cargo, source and release" >&2
+        echo "readme-install-block: no route \`$route\`; the routes are installer, archive, archive-macos, archive-linux-arm, archive-macos-intel, windows, apt, deb-file, cargo, source and release" >&2
         exit 2
         ;;
 esac

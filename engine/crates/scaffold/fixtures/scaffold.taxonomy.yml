@@ -55,7 +55,7 @@ facets:
 
   # The discriminator of the heterogeneous shelf.
   doc_type:
-    values: [design_spec, note]
+    values: [design_spec, note, ambiguous]
     required: false
     volatility: stable
 
@@ -146,10 +146,12 @@ kinds:
     is_a: governed_document
     lifecycle: standard
 
-  # Two shelves claim it. `Refusal::KindOnManyShelves`.
+  # Three shelves claim it. `Refusal::KindOnManyShelves` without `--shelf`.
   ambiguous:
     is_a: governed_document
+    identifier: {scheme: spec_id}
     lifecycle: standard
+    facets: {require: [doc_type]}
 
   # Its lifecycle regime declares no initial state.
   unopened_record:
@@ -185,6 +187,12 @@ kinds:
 
   # The shelf that claims it binds a facet to a folder.
   contexted:
+    is_a: governed_document
+    identifier: {scheme: spec_id}
+    lifecycle: standard
+
+  # The shelf that claims it binds the facet in the `name` role to a folder.
+  titled:
     is_a: governed_document
     identifier: {scheme: spec_id}
     lifecycle: standard
@@ -257,6 +265,19 @@ kinds:
     facets: {require: [status, status_since, summary]}
     lifecycle: standard
 
+  # Its shelf globs a folder and then a file name, so the caller names the
+  # folder, and may name the file (#2457).
+  spec_pair:
+    is_a: governed_document
+    identifier: {scheme: spec_id}
+    lifecycle: standard
+
+  # Its shelf is a lone glob, so the pattern names no folder at all.
+  rootless:
+    is_a: governed_document
+    identifier: {scheme: spec_id}
+    lifecycle: standard
+
 shelves:
 
   spec_series:
@@ -282,8 +303,18 @@ shelves:
     homogeneous: true
     kind: ambiguous
 
+  # Heterogeneous and with a layout, so that a document on it differs from one
+  # on `first_claim` in more than its folder.
   second_claim:
     path: corpus/second/**
+    homogeneous: false
+    discriminator: doc_type
+    kinds: [ambiguous]
+    layout: "second-{slug}.md"
+
+  # Its path binds a facet, so `--facet` is read against the shelf named.
+  third_claim:
+    path: corpus/third/{area}/**
     homogeneous: true
     kind: ambiguous
 
@@ -307,7 +338,8 @@ shelves:
     homogeneous: true
     kind: unmintable
 
-  # A glob before the last segment. No directory follows from it.
+  # A glob before the last segment. No directory follows from it, so the
+  # caller names one with `--directory` (#2457).
   misplacements:
     path: corpus/*/misplaced/**
     homogeneous: true
@@ -320,6 +352,13 @@ shelves:
     path: corpus/contexts/{area}/contracts/**
     homogeneous: true
     kind: contexted
+
+  # A bound segment for the facet that `--title` fills, so the folder the
+  # caller names must agree with the title (#2385).
+  titles:
+    path: corpus/titled/{title}/**
+    homogeneous: true
+    kind: titled
 
   # A fixed file name under a glob. The caller names the directory.
   module_readmes:
@@ -382,6 +421,18 @@ shelves:
     path: corpus-b/**
     homogeneous: true
     kind: seconded
+
+  # A folder per specification, with a file name the shelf leaves open.
+  spec_pairs:
+    path: corpus/specifications/*/*.md
+    homogeneous: true
+    kind: spec_pair
+
+  # A lone glob, which names no folder to write into.
+  rootlesses:
+    path: lone-*.md
+    homogeneous: true
+    kind: rootless
 
 # Two anchor kinds, so the verb binds a target that is not a document through
 # the resolver `headwater check` uses (HW-DR-0074). `test_site` names

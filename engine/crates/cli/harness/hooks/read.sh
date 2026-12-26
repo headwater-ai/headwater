@@ -11,6 +11,12 @@
 # silent when nothing governs the path, when the path is outside the
 # repository, when the payload names no path, and when there is no binary.
 #
+# It also records the base revision of the session in this work tree, where no
+# earlier moment recorded one (#2715). A session can enter a linked work tree
+# after its last prompt, and then no intent hook runs there. The record comes
+# before the hook decides whether a document governs the path, and it changes
+# nothing that the hook prints.
+#
 # A read through a shell command (`cat`, `sed -n`) reaches no hook. Copilot
 # names the path `tool_input.path`, so this reads that field too.
 
@@ -25,6 +31,8 @@ path=$(hw_field "$input" tool_input file_path) \
 [ -n "$path" ] || exit 0
 
 hw_root=$(hw_slash "$(hw_resolve_root "$input")")
+session=$(hw_field "$input" session_id) || session=
+hw_record_base "$session"
 path=$(hw_slash "$path")
 
 case $path in

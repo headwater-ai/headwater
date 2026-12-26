@@ -1,1 +1,3 @@
-headwater: ./.headwater/taxonomy.lock is not there. Everything downstream reads the lock and never the sources, so run `headwater taxonomy resolve` to write one
+headwater: ./.headwater/taxonomy.lock is not there. Everything downstream reads the lock and never the sources. Two steps write one:
+  1. If the package leaves its namespace to you: in `.headwater/taxonomy.yml`, add the line `  namespace: ACME` below `corpus:`. Replace ACME with the prefix of your own document numbers, as in ACME-DR-0001
+  2. headwater taxonomy resolve

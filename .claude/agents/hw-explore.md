@@ -2,7 +2,7 @@
 name: hw-explore
 description: Answers one question about where something is in this repository's code and how it works, and returns a map of paths, line ranges and symbols instead of their contents. Use from hw-build whenever finding the answer would take more than two searches. It reads, it never edits, and it runs on a cheaper model than the stage that dispatches it.
 tools: Bash, Read, Grep, Glob, Skill
-model: claude-haiku-4-5-20251001
+model: claude-haiku-5-5
 effort: low
 ---
 

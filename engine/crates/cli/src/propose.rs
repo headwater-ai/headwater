@@ -74,6 +74,9 @@ impl Declared {
 pub struct Proposal {
     /// Every row the census classified as nothing, untyped or unreadable.
     pub unexplained: usize,
+    /// How many of them are unreadable. Each raises `census.entry.unread`,
+    /// an error, so the payload holds it, and the report says so (#1737).
+    pub unreadable: usize,
     /// The fragment, one line each, already indented to go under `add:`.
     /// Empty where no directory holds two documents with front matter.
     pub fragment: Vec<String>,
@@ -154,6 +157,10 @@ fn nameable(key: &str) -> bool {
 pub fn propose(rows: &[Row], declared: &Declared) -> Proposal {
     let mut proposal = Proposal {
         unexplained: rows.iter().filter(|row| unexplained(row)).count(),
+        unreadable: rows
+            .iter()
+            .filter(|row| row.outcome.class() == "unreadable")
+            .count(),
         ..Proposal::default()
     };
 
@@ -258,7 +265,16 @@ fn block(at: &str, name: &str, members: &[&Row], facets: &mut BTreeSet<String>) 
             .headings()
             .filter(|heading| heading.quote_depth == 0)
         {
-            let text = heading.text().trim().to_owned();
+            // The title: the text without an explicit id, which names the
+            // section on a renderer that reads the id and on one that does not
+            // (HW-DR-0167), and without inline HTML, so that a comment on the
+            // heading of one document is in no contract (#2535). A dropped
+            // comment leaves two spaces, and the proposal writes one.
+            let text = heading
+                .title()
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ");
             let wanted = [text.clone()];
             let everywhere = rest.iter().all(|document| {
                 headwater_check::sections::absent_from_body(&document.body, &wanted).is_empty()
@@ -307,10 +323,12 @@ fn block(at: &str, name: &str, members: &[&Row], facets: &mut BTreeSet<String>) 
     // the evidence would end the comment and start a line that is not YAML.
     .replace(|c: char| c.is_control(), " ")];
     // The fragment declares no identifier scheme, because a scheme names no
-    // document: only an `id` value does, and the engine allocates none. So a
-    // document fails `identifier.unusable` once the fragment resolves where
-    // it writes no `id`, or writes one that is a sequence or a mapping, which
-    // the index reads as no identifier either (`headwater_graph::index`). The
+    // document: only an `id` value does, and the engine allocates none. So the
+    // kind fails `identifier.unusable` once the fragment resolves, in one
+    // finding on the lock, where a document of it writes no `id` (#2352). A
+    // document whose `id` is a sequence or a mapping, which the index reads as
+    // no identifier either (`headwater_graph::index`), fails it on its own
+    // path, and so does one that writes none and has a `relations:` block. The
     // block says so before the adopter meets it.
     let unnamed = documents
         .iter()
@@ -326,9 +344,10 @@ fn block(at: &str, name: &str, members: &[&Row], facets: &mut BTreeSet<String>) 
         lines.push(
             format!(
                 "  # {unnamed} of the {} documents {} no `{id}` that is one value, and \
-                 `identifier.unusable` reports each one until it writes one. After `headwater \
-                 taxonomy resolve`, `headwater infer --write --owner <name>` records them as \
-                 adoption debt.",
+                 `identifier.unusable` reports the kind once for those that write none, and each \
+                 one whose `id` is not one value or whose `relations:` are lost. After `headwater \
+                 taxonomy resolve`, `headwater infer --write --owner <name>` records the findings \
+                 as adoption debt.",
                 documents.len(),
                 match unnamed {
                     1 => "writes",
@@ -413,10 +432,33 @@ pub fn report(proposal: &Proposal) -> Vec<String> {
         1 => ("file", "it"),
         _ => ("files", "them"),
     };
-    lines.push(format!(
-        "  {} {files} classified as nothing, and no payload can hold {them}",
-        proposal.unexplained
-    ));
+    // An untyped file raises no finding, so no payload can hold it. An
+    // unreadable one raises `census.entry.unread`, an error, and the payload
+    // holds that pair like any other (#1737).
+    let untyped = proposal.unexplained - proposal.unreadable;
+    match proposal.unreadable {
+        0 => lines.push(format!(
+            "  {} {files} classified as nothing, and no payload can hold {them}",
+            proposal.unexplained
+        )),
+        unreadable => {
+            lines.push(format!(
+                "  {} {files} classified as nothing, and {unreadable} of {them} {} not load",
+                proposal.unexplained,
+                match unreadable {
+                    1 => "does",
+                    _ => "do",
+                }
+            ));
+            lines.push(match untyped {
+                0 => "  the payload holds each file that does not load, under                       `census.entry.unread`"
+                    .to_owned(),
+                _ => format!(
+                    "  the payload holds each file that does not load, under                      `census.entry.unread`, and no payload can hold the other {untyped}"
+                ),
+            });
+        }
+    }
     match proposal.fragment.is_empty() {
         true => lines.push(
             "  no directory outside every shelf holds two documents with front matter, so there is \
@@ -454,6 +496,40 @@ pub fn report(proposal: &Proposal) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An unreadable file raises `census.entry.unread`, so the payload holds
+    /// it, and only an untyped file is one no payload can hold (#1737). The
+    /// count of each is its own.
+    #[test]
+    fn the_report_separates_what_the_payload_holds_from_what_it_cannot() {
+        let report = |unexplained, unreadable| {
+            super::report(&Proposal {
+                unexplained,
+                unreadable,
+                ..Proposal::default()
+            })
+        };
+        assert_eq!(
+            report(2, 0)[0],
+            "  2 files classified as nothing, and no payload can hold them"
+        );
+        let mixed = report(3, 1);
+        assert_eq!(
+            mixed[0],
+            "  3 files classified as nothing, and 1 of them does not load"
+        );
+        assert!(mixed[1].contains("`census.entry.unread`"), "{mixed:?}");
+        assert!(
+            mixed[1].ends_with("no payload can hold the other 2"),
+            "{mixed:?}"
+        );
+        let all = report(2, 2);
+        assert_eq!(
+            all[0],
+            "  2 files classified as nothing, and 2 of them do not load"
+        );
+        assert!(!all[1].contains("no payload"), "{all:?}");
+    }
 
     /// Each reason the contract names for a document a shelf reached, pinned
     /// to its variant. A validated lock refuses a shelf tie and a shelf of an

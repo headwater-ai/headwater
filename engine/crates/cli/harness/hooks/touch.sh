@@ -13,10 +13,14 @@
 # `<git common dir>/headwater-session/<session id>/touched`. A path outside
 # the repository creates the file and adds no line.
 #
+# It also records the base revision of the session in this work tree, where no
+# earlier moment recorded one, for the reason that `read.sh` states (#2715).
+# It runs before the tool, so the base is older than what the tool writes.
+#
 # It fails open, silently: with no session id, no git common dir, or a
 # directory it cannot create, the tool call goes on and nothing is recorded.
 #
-#     sh .claude/hooks/touch.sh collect   remove the record of every session that has ended
+#     headwater hook touch collect   remove the record of every session that has ended
 #
 # `collect` is not a hook position, and nothing runs it automatically. A
 # session id is never used again, so the record of an ended session names
@@ -88,6 +92,7 @@ path=$(hw_field "$input" tool_input file_path) \
     || path=
 
 hw_root=$(hw_slash "$(hw_resolve_root "$input")")
+hw_record_base "$session"
 path=$(hw_slash "$path")
 file=$(hw_touched_file "$session") || exit 0
 mkdir -p "${file%/*}" 2>/dev/null || exit 0

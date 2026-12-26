@@ -124,7 +124,7 @@ def main(argv):
               file=sys.stderr)
         return 2
     root = pathlib.Path(argv[1])
-    nav = pathlib.Path(argv[2]) if len(argv) == 3 else ROOT / ".headwater" / "nav.yml"
+    nav = pathlib.Path(argv[2]) if len(argv) == 3 else ROOT / ".headwater" / "site-src" / ".headwater" / "nav.yml"
     if not root.is_dir():
         print("check-site-noindex: not a directory: %s" % root, file=sys.stderr)
         return 2

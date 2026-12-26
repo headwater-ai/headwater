@@ -2,7 +2,7 @@
 //! The merge driver as a verb of the binary, run by git over a tree that holds
 //! no file of this repository.
 //!
-//! # What this target holds, and why it is not a case of `census`
+//! # What this file holds, and why it is not a case of `census`
 //!
 //! `engine/crates/census/tests/merge_driver.rs` holds `.githooks/merge-regenerate`,
 //! which is a script of this repository and which no adopter receives.
@@ -30,7 +30,7 @@
 //! tree level, and no driver is called. The census target measures that, and the
 //! contract of `headwater merge-driver` states the gap.
 
-mod common;
+use crate::common;
 use common::{clean_base, outside_base};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -772,6 +772,16 @@ impl Tree {
 /// that each run it conflict there without it.
 const UNION: &str = ".headwater/capture-cost.jsonl merge=union\n";
 
+/// The statement that a repository commits the capture-cost store. `init`
+/// ignores the store in git by default (#2733), and a case that merges two
+/// versions of it measures nothing where neither branch commits one.
+fn commit_the_store(tree: &Tree) {
+    let ignore = tree.read(".headwater/.gitignore");
+    let stated = ignore.replace("\n/capture-cost.jsonl\n", "\n!/capture-cost.jsonl\n");
+    assert_ne!(ignore, stated, "`init` ignores the store:\n{ignore}");
+    tree.write(".headwater/.gitignore", &stated);
+}
+
 /// A specification needs an identifier before `headwater new` writes one, and
 /// the standard package declares none, so the adopted tree declares it.
 const SPEC_ID: &str = "  identifier_schemes.spec_id: {pattern: \"{namespace}-SPEC-{slug}\", namespace: ACME, allocation: minted-once}\n  kinds.specification.identifier: {scheme: spec_id}\n";
@@ -783,6 +793,7 @@ const SPEC_ID: &str = "  identifier_schemes.spec_id: {pattern: \"{namespace}-SPE
 /// initialized before #1263 that never followed the how-to.
 fn governed_tree(label: &str, projections: &str, union: bool) -> Tree {
     let tree = Tree::adopted(label);
+    commit_the_store(&tree);
     let overlay = tree.read(".headwater/overlay.yml");
     // Appended to the `add` block `Tree::adopted` left at the end of the file.
     // A comment above it quotes the namespace line too, so the block is found
@@ -927,6 +938,214 @@ fn this_repository_declares_no_graph_export() {
     );
 }
 
+/// The decisions index and the site navigation of an adopted tree, each
+/// declared `committed: false` when `uncommitted` holds and committed
+/// otherwise. The standard package declares the index together with the
+/// specifications index, so the overlay takes that entry out and declares the
+/// two again, the one that stays committed and the one that may not
+/// (HW-DR-0154).
+fn indexes_and_navigation(uncommitted: bool) -> String {
+    let member = match uncommitted {
+        true => ", committed: false",
+        false => "",
+    };
+    format!(
+        "remove_from:\n  projections:\n    - {{kind: shelf_index, for: [decisions, specifications], output: \"{{shelf}}/README.md\"}}\nadd_to:\n  projections:\n    - {{kind: shelf_index, for: [specifications], output: \"{{shelf}}/README.md\"}}\n    - {{kind: shelf_index, for: [decisions], output: \"{{shelf}}/README.md\"{member}}}\n    - {{kind: site_nav, output: .headwater/nav.yml{member}}}\n"
+    )
+}
+
+/// Branch `a` adds decision 0002. Branch `b` adds the next decision, and
+/// `headwater new` mints 0003, because it reads the claim store on branch `a`
+/// (#2433). Each branch runs `generate`, and `b` merges `a` in a clone with
+/// no driver config, which is the merge a forge runs. The claim files differ
+/// in name, so what the two can still meet on is a list with one row for each
+/// decision, at two adjacent rows.
+fn add_adjacent_decisions(tree: &Tree) -> Output {
+    tree.git(&["checkout", "-q", "-b", "a"]);
+    tree.headwater_ok(&["new", "decision", "--title", "Alpha"]);
+    tree.headwater_ok(&["generate"]);
+    tree.git(&["add", "-A"]);
+    tree.git(&["commit", "-q", "-m", "a decision"]);
+    tree.git(&["checkout", "-q", "main"]);
+    tree.git(&["checkout", "-q", "-b", "b"]);
+    tree.headwater_ok(&["new", "decision", "--title", "Beta"]);
+    assert!(
+        tree.at.join("docs/decisions/0003-beta.md").is_file()
+            && tree
+                .at
+                .join(".headwater/ids/decision_id/ACME-DR-0003")
+                .is_file(),
+        "`new` on `b` did not skip the number that branch `a` claims"
+    );
+    tree.headwater_ok(&["generate"]);
+    tree.git(&["add", "-A"]);
+    tree.git(&["commit", "-q", "-m", "the next decision"]);
+    tree.git_output(&["merge", "--no-edit", "a"])
+}
+
+/// The decisive case of #2328: two pull requests that each add the next
+/// decision merge with no merge attribute on the index or the navigation and
+/// no driver, because neither list is stored (HW-DR-0154).
+///
+/// The tree declares the decisions index and the site navigation `committed:
+/// false`. `generate` writes a pointer page at the index's path, whose bytes do
+/// not depend on the documents, and writes no navigation at all. The control
+/// arm below is the same tree with the two members absent.
+#[test]
+fn two_decisions_with_consecutive_numbers_merge_with_no_attribute_and_no_driver() {
+    let tree = governed_tree("adjacent-uncommitted", &indexes_and_navigation(true), true);
+    let attributes = tree.read(".gitattributes");
+    assert!(
+        !attributes.contains("README.md") && !attributes.contains("nav.yml"),
+        "no merge attribute names the index or the navigation:\n{attributes}"
+    );
+    assert!(
+        !tree.at.join(".headwater/nav.yml").exists(),
+        "`generate` writes no navigation declared `committed: false`"
+    );
+    let merge = add_adjacent_decisions(&tree);
+    assert!(
+        merge.status.success(),
+        "the two branches merge with no conflict, and the conflicted paths are {:?}:\n{}",
+        tree.unmerged(),
+        String::from_utf8_lossy(&merge.stdout)
+    );
+    assert!(tree.unmerged().is_empty(), "no path is left unmerged");
+    tree.headwater_ok(&["generate", "--check"]);
+    tree.headwater_ok(&["check", "--strict"]);
+    assert_every_claim_names_a_document(&tree);
+
+    // The site build reads the two lists in full from `export --into`, and
+    // both decisions are in them. The directory sits beside the tree.
+    let mut site = tree.at.as_os_str().to_owned();
+    site.push("-site");
+    let site = PathBuf::from(site);
+    remove_all(&site);
+    let pointer = tree.read("docs/decisions/README.md");
+    tree.headwater_ok(&["export", "--into", &site.to_string_lossy()]);
+    let index = std::fs::read_to_string(site.join("docs/decisions/README.md"))
+        .expect("`export --into` builds the full index");
+    let nav = std::fs::read_to_string(site.join(".headwater/nav.yml"))
+        .expect("`export --into` builds the navigation");
+    remove_all(&site);
+    for listed in ["0002-alpha.md", "0003-beta.md"] {
+        assert!(
+            index.contains(listed) && nav.contains(listed),
+            "the built index and navigation list {listed}:\n{index}\n{nav}"
+        );
+    }
+    assert_eq!(
+        tree.read("docs/decisions/README.md"),
+        pointer,
+        "`export --into` left the pointer page in the tree as it was"
+    );
+}
+
+/// The control arm of the case above: the same tree and the same two branches,
+/// with the index and the navigation committed. The merge stops on exactly
+/// those two lists, which is what the case above measures the absence of.
+#[test]
+fn the_same_two_decisions_conflict_on_the_index_and_the_navigation_where_both_are_committed() {
+    let tree = governed_tree("adjacent-committed", &indexes_and_navigation(false), true);
+    let merge = add_adjacent_decisions(&tree);
+    assert!(!merge.status.success(), "the merge stops on the two lists");
+    assert_eq!(
+        tree.unmerged(),
+        vec![
+            ".headwater/nav.yml".to_string(),
+            "docs/decisions/README.md".to_string()
+        ],
+        "the navigation and the decisions index are the conflicted paths"
+    );
+}
+
+/// This repository stores no list with one row for each document of a shelf
+/// whose documents take consecutive numbers, and no site navigation
+/// (HW-DR-0154). The lock is read as YAML, as the graph-export guard above
+/// reads it: a shelf whose `layout` numbers its files is a shelf where two
+/// pull requests that each add the next document write two adjacent rows, and
+/// every `shelf_index` that covers one has to state `committed: false`. A
+/// `shelf_index` with no `for` covers every shelf. Without this case a later
+/// overlay edit brings the ejection of #2328 back.
+#[test]
+fn this_repository_stores_no_index_of_a_numbered_shelf_and_no_navigation() {
+    let source = std::fs::read_to_string(repository().join(LOCK)).expect("the lock reads");
+    let lock = headwater_yaml::load(&source).expect("the lock is YAML");
+    let resolved = lock
+        .value
+        .as_map()
+        .and_then(|top| top.get("resolved"))
+        .and_then(|resolved| resolved.value.as_map())
+        .expect("the lock has a `resolved` block");
+    let scalar =
+        |node: &headwater_yaml::Spanned<headwater_yaml::Value>, key: &str| -> Option<String> {
+            node.value
+                .as_map()
+                .and_then(|fields| fields.get(key))
+                .and_then(|field| field.value.as_scalar())
+                .map(|value| value.text.clone())
+        };
+    let numbered: Vec<String> = resolved
+        .get("shelves")
+        .and_then(|shelves| shelves.value.as_map())
+        .expect("the lock declares shelves")
+        .iter()
+        .filter(|entry| {
+            scalar(&entry.value, "layout").is_some_and(|layout| layout.contains("{seq"))
+        })
+        .map(|entry| entry.key.value.clone())
+        .collect();
+    assert!(
+        numbered.contains(&"decisions".to_string()),
+        "the reader finds the numbered shelves, and the decisions shelf is one: {numbered:?}"
+    );
+    let projections = resolved
+        .get("projections")
+        .and_then(|projections| projections.value.as_seq())
+        .map(<[_]>::to_vec)
+        .unwrap_or_default();
+    let mut stored = Vec::new();
+    for projection in &projections {
+        let kind = scalar(projection, "kind").unwrap_or_default();
+        if scalar(projection, "committed").as_deref() == Some("false") {
+            continue;
+        }
+        let output = scalar(projection, "output").unwrap_or_default();
+        match kind.as_str() {
+            "site_nav" => stored.push(format!("the site navigation at {output}")),
+            "shelf_index" => {
+                let covered: Vec<String> = projection
+                    .value
+                    .as_map()
+                    .and_then(|fields| fields.get("for"))
+                    .and_then(|named| named.value.as_seq())
+                    .map(|named| {
+                        named
+                            .iter()
+                            .filter_map(|shelf| shelf.value.as_scalar())
+                            .map(|shelf| shelf.text.clone())
+                            .collect()
+                    })
+                    .unwrap_or_else(|| numbered.clone());
+                stored.extend(
+                    covered
+                        .iter()
+                        .filter(|shelf| numbered.contains(shelf))
+                        .map(|shelf| format!("the index of `{shelf}` at {output}")),
+                );
+            }
+            _ => {}
+        }
+    }
+    assert!(
+        stored.is_empty(),
+        "this repository's lock commits a list with one row for each document of a numbered \
+         shelf, which two pull requests that each add the next document both change at one \
+         place; declare it `committed: false` (HW-DR-0154, #2328):\n{}",
+        stored.join("\n")
+    );
+}
+
 /// How the second branch meets the first: `git merge` from the second branch,
 /// or `git rebase` of the second branch onto the first. The two swap what
 /// `--ours` and `--theirs` name, which is why the remedy names neither.
@@ -969,7 +1188,8 @@ fn assert_every_claim_names_a_document(tree: &Tree) {
 /// The residual #1251 leaves open, and its remedy, over a merge and a rebase.
 ///
 /// Two branches that each run `headwater new decision` both mint the next
-/// number, `ACME-DR-0002`. Meeting them conflicts on the shelf index, because
+/// number, `ACME-DR-0002`, when the first is on no ref the second can read,
+/// as for a clone that has not fetched it (#2433). Meeting them conflicts on the shelf index, because
 /// both insert a row at one position, and on the claim file of the identifier,
 /// by design (HW-DR-0054). Held exactly, so the set cannot grow without this
 /// case moving.
@@ -1000,11 +1220,18 @@ fn mint_twice_and_renumber(meet: Meet) {
     tree.git(&["add", "-A"]);
     tree.git(&["commit", "-q", "-m", "a decision"]);
     tree.git(&["checkout", "-q", "main"]);
+    // `headwater new` reads the claim stores of the local branches and the
+    // remote-tracking refs (#2433), so `a` is parked outside both while `b`
+    // mints. That is the residual the scan leaves: a claim pushed from another
+    // clone and not yet fetched, which still meets this one only at the merge.
+    tree.git(&["update-ref", "refs/parked/a", "a"]);
+    tree.git(&["branch", "-q", "-D", "a"]);
     tree.git(&["checkout", "-q", "-b", "b"]);
     tree.headwater_ok(&["new", "decision", "--title", "Beta"]);
     tree.headwater_ok(&["generate"]);
     tree.git(&["add", "-A"]);
     tree.git(&["commit", "-q", "-m", "another decision"]);
+    tree.git(&["branch", "-q", "a", "refs/parked/a"]);
 
     let met = match meet {
         Meet::Merge => tree.git_output(&["merge", "--no-edit", "a"]),
@@ -1281,6 +1508,7 @@ const ADOPTION: &str = ".headwater/adoption.jsonl";
 #[test]
 fn two_branches_that_each_run_new_merge_the_capture_cost_store_without_a_conflict() {
     let tree = Tree::adopted("two-news");
+    commit_the_store(&tree);
     tree.headwater_ok(&["init", "--git"]);
     tree.git(&["add", "-A"]);
     tree.git(&["commit", "-q", "-m", "adopted"]);

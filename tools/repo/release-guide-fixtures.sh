@@ -600,7 +600,7 @@ contains "a record that governs ./.github/workflows/ci.yml and is not cited ther
 #
 #   - `deploy-site.yml` is started by `workflow_call` alone, and it is the one
 #     workflow whose steps run `tools/site/deploy-site.sh` or `wrangler
-#     deploy`, so two callers share one job and one concurrency group
+#     deploy`, so its callers share one job and one concurrency group
 #     (HW-DR-0097's one deploy job).
 #   - `ci.yml` has a job that calls it.
 #   - `release.yml` has a job that calls it, that `needs` `publish`, that
@@ -609,29 +609,52 @@ contains "a record that governs ./.github/workflows/ci.yml and is not cited ther
 #     back to the tagged tree. With no `if:`, a skipped or failed `publish`
 #     skips the deploy, and an `if: always()` would deploy on a
 #     `publish: false` hand run.
+#   - `release-taxonomy.yml` has a job that calls it, held as the job of
+#     `release.yml` is: it `needs` `artifact`, which creates the release, it
+#     passes `ref: main`, and it carries no `if:`. Without this call the
+#     release index of the site lists a taxonomy release only after the next
+#     push to `main` (#1607).
+#   - The step of `deploy-site.yml` that runs `tools/site/deploy-site.sh`, and
+#     the step of `preview-site.yml` that runs `tools/site/preview-site.sh`,
+#     each pass `GH_TOKEN: ${{ github.token }}`. The build reads the list of
+#     releases with it and stops without it (#1607).
+#   - `release.yml` and `release-taxonomy.yml` each have a job that runs
+#     `tools/site/release-index.py check` against the live index, for the
+#     engine stream and for `headwater/standard`. The job `needs` the job
+#     that calls the deploy, carries no `if:`, and checks out with no `ref`,
+#     because the commit of an older tag has no such script. The job of
+#     `release-taxonomy.yml` reads the digest from an output of `artifact`,
+#     which is the value that `publish` printed (#1607). The step of the
+#     check carries no `if:` and no `shell:`, and it waits 240 seconds or more
+#     for the edge. The `publish` step writes `digest=` to `GITHUB_OUTPUT`,
+#     and the job of `release.yml` reads its checksum files from the `path`
+#     of a `download-artifact` step of the same job.
 #   - `deploy-site.yml` checks out `inputs.ref`, so the `ref: main` a caller
 #     passes reaches the checkout, and each caller passes `secrets`, without
 #     which the deploy has no Cloudflare token.
 #   - A step outside `deploy-site.yml` that uses `cloudflare/wrangler-action`
 #     or `cloudflare/pages-action` in any letter case, or runs `wrangler` and
 #     `deploy` or `publish` on one line after backslash continuations are
-#     joined, is a second deploy path, and no workflow but `ci.yml` and
-#     `release.yml` calls `deploy-site.yml` (#1342).
+#     joined, is a second deploy path, and no workflow but `ci.yml`,
+#     `release.yml` and `release-taxonomy.yml` calls `deploy-site.yml`
+#     (#1342, #1607).
 #   - `deploy-site.yml` declares a `ref` input whose default is empty, so a
 #     push to `main` deploys its own commit, and the `ci.yml` caller passes no
 #     `ref` (#1342).
 #   - Each caller passes `secrets: inherit` and no other value, because
 #     `deploy-site.yml` declares no secrets and a mapping delivers no token
 #     (#1342).
-#   - The `ci.yml` caller `needs` `engine` and `headwater`, and its `if:` is
+#   - The `ci.yml` caller `needs` `engine`, each of the three jobs that hold a
+#     step of the advisory check (`build`, `headwater` and `site`) and the
+#     `verdict` job that carries its name (HW-PD-0037), and its `if:` is
 #     the push term and the `main` term joined by `&&`, with `success()` at
 #     most besides, inside one `${{ }}` or none, so no `!`, `||`, status
 #     function such as `always()` or always-true string template admits
 #     another event (#1342).
 #   - The deploy job of `deploy-site.yml` has one constant concurrency group
 #     with `cancel-in-progress: false`, a workflow-level concurrency, if any,
-#     is held the same way, and neither caller has a concurrency of its own,
-#     so both calls share one queue (#1342).
+#     is held the same way, and no caller has a concurrency of its own,
+#     so every call shares one queue (#1342).
 #   - No file that describes the APT route says that a build service of
 #     Cloudflare deploys it, by any of the names that service goes by (#1339,
 #     #1408). HW-DR-0097 moved the deploy into `deploy-site.yml`,
@@ -741,7 +764,7 @@ if "deploy-site.yml" in docs:
                             for s in checkouts):
         out.append("deploy-site.yml checks out a tree other than inputs.ref, so a caller cannot name main")
 
-for name in ("ci.yml", "release.yml"):
+for name in ("ci.yml", "release.yml", "release-taxonomy.yml"):
     for job, body in sorted(callers(name).items()):
         # deploy-site.yml declares no secrets, so only inherit delivers the
         # token; a mapping such as {} passes the key and no token (#1342).
@@ -752,20 +775,21 @@ for name in ("ci.yml", "release.yml"):
         if "concurrency" in body:
             out.append("%s job %s has a concurrency of its own, so its deploy does not wait in the one deploy-site queue alone" % (name, job))
 
-# Two workflows call the deploy (HW-DR-0097). A third caller is held by
-# none of the clauses here, so it could deploy any ref (#1342 verify round 2).
+# Three workflows call the deploy (HW-DR-0097, and #1607 for the third). A
+# fourth caller is held by none of the clauses here, so it could deploy any
+# ref (#1342 verify round 2).
 for name in sorted(docs):
-    if name not in ("ci.yml", "release.yml", "deploy-site.yml"):
+    if name not in ("ci.yml", "release.yml", "release-taxonomy.yml", "deploy-site.yml"):
         for job in sorted(callers(name)):
-            out.append("%s job %s calls deploy-site.yml, so a third caller deploys a tree that nothing here holds" % (name, job))
+            out.append("%s job %s calls deploy-site.yml, so a fourth caller deploys a tree that nothing here holds" % (name, job))
 
 if not callers("ci.yml"):
     out.append("ci.yml has no job that calls deploy-site.yml, so a push to main deploys nothing")
-# The ci.yml call runs on a push to main alone, after both gating jobs, and
-# deploys that push (#1342).
+# The ci.yml call runs on a push to main alone, after the engine tests and
+# every job of the advisory check, and deploys that push (#1342, #2680).
 for job, body in sorted(callers("ci.yml").items()):
     needs = set(map(str, as_list(body.get("needs"))))
-    missing = [n for n in ("engine", "headwater") if n not in needs]
+    missing = [n for n in ("engine", "build", "headwater", "site", "verdict") if n not in needs]
     if missing:
         out.append("ci.yml job %s does not need %s, so it can deploy a commit that failed CI" % (job, " and ".join(missing)))
     # The condition is exactly the two terms joined by &&, in either order. A
@@ -801,6 +825,106 @@ for job, body in sorted(rel.items()):
         out.append("release.yml job %s does not pass ref: main, so it deploys the tagged tree" % job)
     if "if" in body:
         out.append("release.yml job %s has an if:, so it can deploy when publish did not run" % job)
+
+# The third caller, held as the second is (#1607). The site build writes the
+# release index from the list of releases, so a taxonomy release reaches the
+# index only through a deploy that runs after `artifact` created it.
+tax = callers("release-taxonomy.yml")
+if not tax:
+    out.append("release-taxonomy.yml has no job that calls deploy-site.yml, so the release index lists a taxonomy release only after the next push to main")
+for job, body in sorted(tax.items()):
+    if "artifact" not in as_list(body.get("needs")):
+        out.append("release-taxonomy.yml job %s does not need artifact, so it can deploy before the release exists" % job)
+    w = body.get("with")
+    if not isinstance(w, dict) or w.get("ref") != "main":
+        out.append("release-taxonomy.yml job %s does not pass ref: main, so it deploys the tagged tree" % job)
+    if "if" in body:
+        out.append("release-taxonomy.yml job %s has an if:, so it can deploy when artifact did not run" % job)
+
+# The build writes the release index from the list of releases, and it reads
+# that list with the token of the job. Without the token the build stops, so
+# each step that runs the build passes it, and passes no stronger one (#1607).
+for name, script in (("deploy-site.yml", "tools/site/deploy-site.sh"), ("preview-site.yml", "tools/site/preview-site.sh")):
+    for job, body in sorted(jobs(name).items()):
+        for s in as_list(body.get("steps")):
+            if isinstance(s, dict) and script in str(s.get("run", "")):
+                env = s.get("env") if isinstance(s.get("env"), dict) else {}
+                if str(env.get("GH_TOKEN", "")).replace(" ", "") != "${{github.token}}":
+                    out.append("%s job %s runs %s without GH_TOKEN: ${{ github.token }}, so the build cannot read the list of releases" % (name, job, script))
+
+# Each release reads the live index for its own tag, after the deploy that
+# follows it, and the run is red when the index lacks the release or states
+# another digest (#1607).
+for name, deployers, stream in (("release.yml", rel, "engine"), ("release-taxonomy.yml", tax, "package headwater/standard")):
+    def index_runs(body):
+        return [str(s.get("run", "")) for s in as_list(body.get("steps"))
+                if isinstance(s, dict) and "tools/site/release-index.py check" in str(s.get("run", ""))]
+    checks = {job: body for job, body in jobs(name).items() if index_runs(body)}
+    if not checks:
+        out.append("%s has no job that runs release-index.py check, so a release that the live index lacks leaves the run green" % name)
+    for job, body in sorted(checks.items()):
+        # With no deployer at all, the line above for the missing caller says it.
+        if deployers and not set(map(str, as_list(body.get("needs")))) & set(deployers):
+            out.append("%s job %s does not need the job that deploys the site, so it reads the index of the deploy before" % (name, job))
+        if "if" in body:
+            out.append("%s job %s has an if:, so it can run when the deploy did not" % (name, job))
+        # A check that fails must turn the run red, so neither the job nor the
+        # step may continue on an error, and the run of the step is the check
+        # and nothing after it.
+        steps_of_check = [s for s in as_list(body.get("steps"))
+                          if isinstance(s, dict) and "tools/site/release-index.py check" in str(s.get("run", ""))]
+        if "continue-on-error" in body or any("continue-on-error" in s for s in steps_of_check):
+            out.append("%s job %s has continue-on-error, so a check that fails leaves the run green" % (name, job))
+        # The step runs whenever the job does, and in the shell of the runner:
+        # an `if:` can skip it, and a `shell:` can end in a command of its own.
+        if any("if" in s for s in steps_of_check):
+            out.append("%s job %s has an if: on the step of the check, so the step can be skipped and the run stays green" % (name, job))
+        if any("shell" in s for s in steps_of_check):
+            out.append("%s job %s names a shell for the step of the check, so its exit status can be lost" % (name, job))
+        for run in index_runs(body):
+            if len(run.strip().splitlines()) != 1 or any(mark in run for mark in ("|", ";", "&")) \
+                    or not run.strip().startswith("python3 tools/site/release-index.py check "):
+                out.append("%s job %s runs the check inside another command, so its exit status can be lost" % (name, job))
+        checkouts = [s for s in as_list(body.get("steps")) if isinstance(s, dict) and str(s.get("uses", "")).startswith("actions/checkout@")]
+        if not checkouts:
+            out.append("%s job %s checks out nothing, so it has no release-index.py to run" % (name, job))
+        if any(isinstance(s.get("with"), dict) and s["with"].get("ref") for s in checkouts):
+            out.append("%s job %s checks out a ref, and the commit of an older tag has no release-index.py" % (name, job))
+        for run in index_runs(body):
+            words = run.split()
+            if "https://headwater.tools/releases.json" not in words:
+                out.append("%s job %s does not read https://headwater.tools/releases.json" % (name, job))
+            if (" %s " % stream) not in " ".join(words):
+                out.append("%s job %s does not check the stream %s" % (name, job, stream))
+            # The edge can serve the index of the deploy before for a time, so
+            # a check that states its wait states the 240 seconds of the
+            # script or more.
+            if "--settle" in words:
+                stated = (words[words.index("--settle") + 1:] + [""])[0]
+                if not re.fullmatch(r"[0-9]+", stated) or int(stated) < 240:
+                    out.append("%s job %s waits less than 240 seconds for the edge, so it can read the index of the deploy before" % (name, job))
+            # The engine check reads the checksum files of this run, and they
+            # are where a download-artifact step of the job put them.
+            if name == "release.yml":
+                paths = [str(s["with"].get("path", "")) for s in as_list(body.get("steps"))
+                         if isinstance(s, dict) and str(s.get("uses", "")).startswith("actions/download-artifact@")
+                         and isinstance(s.get("with"), dict)]
+                after = words[words.index("engine") + 1:] if "engine" in words else []
+                if len(after) > 1 and after[1].rstrip(";") not in paths:
+                    out.append("release.yml job %s reads its checksum files from a directory that no download-artifact step of the job writes" % job)
+        if name == "release-taxonomy.yml":
+            envs = [s.get("env") for s in as_list(body.get("steps")) if isinstance(s, dict) and isinstance(s.get("env"), dict)]
+            if not any(str(e.get("DIGEST", "")).replace(" ", "") == "${{needs.artifact.outputs.digest}}" for e in envs):
+                out.append("release-taxonomy.yml job %s does not read the digest from the output of artifact, so it compares the index with nothing that publish printed" % job)
+            if "artifact" not in as_list(body.get("needs")):
+                out.append("release-taxonomy.yml job %s does not need artifact, so the output it reads is empty" % job)
+            artifact = jobs(name).get("artifact", {})
+            outputs = artifact.get("outputs") if isinstance(artifact.get("outputs"), dict) else {}
+            if str(outputs.get("digest", "")).replace(" ", "") != "${{steps.publish.outputs.digest}}":
+                out.append("release-taxonomy.yml job artifact has no output digest from its publish step, so the index is compared with nothing")
+            publishes = [str(s.get("run", "")) for s in as_list(artifact.get("steps")) if isinstance(s, dict) and s.get("id") == "publish"]
+            if not any(re.search(r"^\s*echo \"digest=\$\w+\"\s*>>\s*\"\$GITHUB_OUTPUT\"\s*$", run, re.M) for run in publishes):
+                out.append("release-taxonomy.yml job artifact has no publish step that writes digest= to GITHUB_OUTPUT, so the output that the index is compared with is empty")
 
 # `fetch-apt.sh` reads `releases/latest`, so that release must be an engine
 # release. A taxonomy release carries only its zip, and when one became
@@ -1076,6 +1200,141 @@ else
         "none, so the arms d1 to d4, d7, d16, d41 and d43 have no job to edit"
 fi
 
+# The same eight arms for the caller in release-taxonomy.yml (#1607).
+tax_job=$(python3 -c '
+import sys, yaml
+jobs = yaml.safe_load(open(sys.argv[1] + "/.github/workflows/release-taxonomy.yml", encoding="utf-8"))["jobs"]
+print(" ".join(k for k, v in jobs.items() if isinstance(v, dict) and v.get("uses") == "./.github/workflows/deploy-site.yml"))
+' "$root" 2>/dev/null)
+if [ -n "$tax_job" ]; then
+    # dt1. The deploy job is deleted from release-taxonomy.yml.
+    copy_tree "$scratch/dt1"
+    edit_wf "$scratch/dt1" release-taxonomy.yml "del doc['jobs']['$tax_job']; [j.__setitem__('needs', [n for n in (j['needs'] if isinstance(j['needs'], list) else [j['needs']]) if n != '$tax_job']) for j in doc['jobs'].values() if 'needs' in j]"
+    same "a taxonomy release with no deploy job is red" \
+        "release-taxonomy.yml has no job that calls deploy-site.yml, so the release index lists a taxonomy release only after the next push to main" \
+        "$(deploys "$scratch/dt1" | tr '\n' '|' | sed 's/|$//')"
+
+    # dt2. The deploy no longer waits for artifact, so it races the release.
+    copy_tree "$scratch/dt2"
+    edit_wf "$scratch/dt2" release-taxonomy.yml "doc['jobs']['$tax_job']['needs'] = [n for n in (doc['jobs']['$tax_job']['needs'] if isinstance(doc['jobs']['$tax_job']['needs'], list) else [doc['jobs']['$tax_job']['needs']]) if n != 'artifact'] or ['tag']"
+    same "a taxonomy deploy that does not need artifact is red" \
+        "release-taxonomy.yml job $tax_job does not need artifact, so it can deploy before the release exists" \
+        "$(deploys "$scratch/dt2" | tr '\n' '|' | sed 's/|$//')"
+
+    # dt3. The deploy checks out the caller's ref, which is the tag.
+    copy_tree "$scratch/dt3"
+    edit_wf "$scratch/dt3" release-taxonomy.yml "doc['jobs']['$tax_job']['with'].pop('ref')"
+    same "a taxonomy deploy with no ref: main is red" \
+        "release-taxonomy.yml job $tax_job does not pass ref: main, so it deploys the tagged tree" \
+        "$(deploys "$scratch/dt3" | tr '\n' '|' | sed 's/|$//')"
+
+    # dt4. An if: always() deploys when artifact failed or gate refused.
+    copy_tree "$scratch/dt4"
+    edit_wf "$scratch/dt4" release-taxonomy.yml "doc['jobs']['$tax_job']['if'] = 'always()'"
+    same "a taxonomy deploy with if: always() is red" \
+        "release-taxonomy.yml job $tax_job has an if:, so it can deploy when artifact did not run" \
+        "$(deploys "$scratch/dt4" | tr '\n' '|' | sed 's/|$//')"
+
+    # dt5. The caller passes no secrets, so the deploy fails on the token.
+    copy_tree "$scratch/dt5"
+    edit_wf "$scratch/dt5" release-taxonomy.yml "doc['jobs']['$tax_job'].pop('secrets')"
+    same "a taxonomy deploy that passes no secrets is red" \
+        "release-taxonomy.yml job $tax_job passes no secrets, so the deploy has no Cloudflare token" \
+        "$(deploys "$scratch/dt5" | tr '\n' '|' | sed 's/|$//')"
+
+    # dt6. An empty secrets mapping delivers no token.
+    copy_tree "$scratch/dt6"
+    edit_wf "$scratch/dt6" release-taxonomy.yml "doc['jobs']['$tax_job']['secrets'] = {}"
+    same "a taxonomy deploy that passes secrets: {} is red" \
+        "release-taxonomy.yml job $tax_job passes secrets other than inherit, so the deploy has no Cloudflare token" \
+        "$(deploys "$scratch/dt6" | tr '\n' '|' | sed 's/|$//')"
+
+    # dt7. A mapping that names the token is still not inherit.
+    copy_tree "$scratch/dt7"
+    edit_wf "$scratch/dt7" release-taxonomy.yml "doc['jobs']['$tax_job']['secrets'] = {'CLOUDFLARE_API_TOKEN': '\${{ secrets.CLOUDFLARE_API_TOKEN }}'}"
+    same "a taxonomy deploy that passes the token as a mapping is red" \
+        "release-taxonomy.yml job $tax_job passes secrets other than inherit, so the deploy has no Cloudflare token" \
+        "$(deploys "$scratch/dt7" | tr '\n' '|' | sed 's/|$//')"
+
+    # dt8. The caller with a queue of its own.
+    copy_tree "$scratch/dt8"
+    edit_wf "$scratch/dt8" release-taxonomy.yml "doc['jobs']['$tax_job']['concurrency'] = {'group': 'taxonomy-deploy'}"
+    same "a taxonomy deploy with a concurrency of its own is red" \
+        "release-taxonomy.yml job $tax_job has a concurrency of its own, so its deploy does not wait in the one deploy-site queue alone" \
+        "$(deploys "$scratch/dt8" | tr '\n' '|' | sed 's/|$//')"
+else
+    fail "release-taxonomy.yml has a job that calls deploy-site.yml" \
+        "none, so the arms dt1 to dt8 have no job to edit"
+fi
+
+# The token of the build, and the check of the live index (#1607). Each arm
+# names the one line it expects.
+index_arm() {
+    # index_arm <name> <file> <python> <expected line>
+    copy_tree "$scratch/$1"
+    edit_wf "$scratch/$1" "$2" "$3"
+    same "$1: $4" "$4" "$(deploys "$scratch/$1" | tr '\n' '|' | sed 's/|$//')"
+}
+step_env="[s for j in doc['jobs'].values() for s in j.get('steps', []) if 'tools/site/%s' in str(s.get('run', ''))][0]['env']"
+index_arm di1 deploy-site.yml "$(printf "$step_env" deploy-site.sh).pop('GH_TOKEN')" \
+    'deploy-site.yml job deploy runs tools/site/deploy-site.sh without GH_TOKEN: ${{ github.token }}, so the build cannot read the list of releases'
+index_arm di2 deploy-site.yml "$(printf "$step_env" deploy-site.sh)['GH_TOKEN'] = '\${{ secrets.RELEASE_PAT }}'" \
+    'deploy-site.yml job deploy runs tools/site/deploy-site.sh without GH_TOKEN: ${{ github.token }}, so the build cannot read the list of releases'
+index_arm di3 preview-site.yml "$(printf "$step_env" preview-site.sh).pop('GH_TOKEN')" \
+    'preview-site.yml job preview runs tools/site/preview-site.sh without GH_TOKEN: ${{ github.token }}, so the build cannot read the list of releases'
+for index_wf in release.yml release-taxonomy.yml; do
+    index_arm "di4-$index_wf" "$index_wf" "del doc['jobs']['index']" \
+        "$index_wf has no job that runs release-index.py check, so a release that the live index lacks leaves the run green"
+    index_arm "di5-$index_wf" "$index_wf" "doc['jobs']['index']['needs'] = [n for n in doc['jobs']['index']['needs'] if n != 'deploy-site']" \
+        "$index_wf job index does not need the job that deploys the site, so it reads the index of the deploy before"
+    index_arm "di6-$index_wf" "$index_wf" "doc['jobs']['index']['if'] = 'always()'" \
+        "$index_wf job index has an if:, so it can run when the deploy did not"
+    index_arm "di7-$index_wf" "$index_wf" "doc['jobs']['index']['steps'][0]['with'] = {'ref': '\${{ needs.tag.outputs.tag }}'}" \
+        "$index_wf job index checks out a ref, and the commit of an older tag has no release-index.py"
+    index_arm "di8-$index_wf" "$index_wf" "doc['jobs']['index']['steps'].pop(0)" \
+        "$index_wf job index checks out nothing, so it has no release-index.py to run"
+    index_arm "di9-$index_wf" "$index_wf" "s = doc['jobs']['index']['steps'][-1]; s['run'] = s['run'].replace('https://headwater.tools/releases.json', 'https://example.org/releases.json')" \
+        "$index_wf job index does not read https://headwater.tools/releases.json"
+    index_arm "di15-$index_wf" "$index_wf" "s = doc['jobs']['index']['steps'][-1]; s['run'] = s['run'] + ' || true'" \
+        "$index_wf job index runs the check inside another command, so its exit status can be lost"
+    index_arm "di16-$index_wf" "$index_wf" "s = doc['jobs']['index']['steps'][-1]; s['run'] = s['run'] + '\necho done'" \
+        "$index_wf job index runs the check inside another command, so its exit status can be lost"
+    index_arm "di17-$index_wf" "$index_wf" "s = doc['jobs']['index']['steps'][-1]; s['run'] = 'if ! ' + s['run'] + '; then echo absent; fi'" \
+        "$index_wf job index runs the check inside another command, so its exit status can be lost"
+    index_arm "di18-$index_wf" "$index_wf" "doc['jobs']['index']['continue-on-error'] = True" \
+        "$index_wf job index has continue-on-error, so a check that fails leaves the run green"
+    index_arm "di19-$index_wf" "$index_wf" "doc['jobs']['index']['steps'][-1]['continue-on-error'] = True" \
+        "$index_wf job index has continue-on-error, so a check that fails leaves the run green"
+    index_arm "di20-$index_wf" "$index_wf" "s = doc['jobs']['index']['steps'][-1]; s['run'] = s['run'] + ' &'" \
+        "$index_wf job index runs the check inside another command, so its exit status can be lost"
+    index_arm "di21-$index_wf" "$index_wf" "s = doc['jobs']['index']['steps'][-1]; s['run'] = '! ' + s['run']" \
+        "$index_wf job index runs the check inside another command, so its exit status can be lost"
+    index_arm "di22-$index_wf" "$index_wf" "s = doc['jobs']['index']['steps'][-1]; s['run'] = s['run'] + '; true'" \
+        "$index_wf job index runs the check inside another command, so its exit status can be lost"
+    index_arm "di23-$index_wf" "$index_wf" "doc['jobs']['index']['steps'][-1]['if'] = False" \
+        "$index_wf job index has an if: on the step of the check, so the step can be skipped and the run stays green"
+    index_arm "di24-$index_wf" "$index_wf" "doc['jobs']['index']['steps'][-1]['shell'] = 'bash {0}; true'" \
+        "$index_wf job index names a shell for the step of the check, so its exit status can be lost"
+    index_arm "di25-$index_wf" "$index_wf" "s = doc['jobs']['index']['steps'][-1]; s['run'] = s['run'].replace('--settle 240', '--settle 0')" \
+        "$index_wf job index waits less than 240 seconds for the edge, so it can read the index of the deploy before"
+    index_arm "di26-$index_wf" "$index_wf" "s = doc['jobs']['index']['steps'][-1]; s['run'] = s['run'].replace('--settle 240', '--settle 239')" \
+        "$index_wf job index waits less than 240 seconds for the edge, so it can read the index of the deploy before"
+done
+index_arm di10 release.yml "s = doc['jobs']['index']['steps'][-1]; s['run'] = s['run'].replace(' engine ', ' package ')" \
+    'release.yml job index does not check the stream engine'
+index_arm di11 release-taxonomy.yml "s = doc['jobs']['index']['steps'][-1]; s['run'] = s['run'].replace(' package headwater/standard ', ' package headwater/other ')" \
+    'release-taxonomy.yml job index does not check the stream package headwater/standard'
+index_arm di12 release-taxonomy.yml "doc['jobs']['index']['steps'][-1]['env']['DIGEST'] = '\${{ needs.tag.outputs.version }}'" \
+    'release-taxonomy.yml job index does not read the digest from the output of artifact, so it compares the index with nothing that publish printed'
+index_arm di13 release-taxonomy.yml "doc['jobs']['artifact'].pop('outputs')" \
+    'release-taxonomy.yml job artifact has no output digest from its publish step, so the index is compared with nothing'
+index_arm di27 release-taxonomy.yml "s = [s for s in doc['jobs']['artifact']['steps'] if s.get('id') == 'publish'][0]; s['run'] = s['run'].replace('echo \"digest=', 'echo \"sum=')" \
+    'release-taxonomy.yml job artifact has no publish step that writes digest= to GITHUB_OUTPUT, so the output that the index is compared with is empty'
+index_arm di28 release.yml "[s for s in doc['jobs']['index']['steps'] if 'download-artifact' in str(s.get('uses', ''))][0]['with']['path'] = 'elsewhere'" \
+    'release.yml job index reads its checksum files from a directory that no download-artifact step of the job writes'
+index_arm di14 release-taxonomy.yml "doc['jobs']['index']['needs'] = ['tag', 'deploy-site']" \
+    'release-taxonomy.yml job index does not need artifact, so the output it reads is empty'
+
 # d12. A taxonomy release created without --latest=false can become GitHub's
 # "latest" release, and fetch-apt.sh then finds no InRelease (#1449).
 copy_tree "$scratch/d12"
@@ -1158,13 +1417,13 @@ same "a wrangler pages publish step in release.yml is red" \
     "release.yml job wpub runs the deploy itself, so the site has two deploy paths" \
     "$(deploys "$scratch/d56" | tr '\n' '|' | sed 's/|$//')"
 
-# d57. A third workflow that calls the deploy, by hand, with a tag.
+# d57. A fourth workflow that calls the deploy, by hand, with a tag.
 copy_tree "$scratch/d57"
 printf '%s\n' 'name: Redeploy' 'on: workflow_dispatch' 'jobs:' '  redeploy:' \
     '    uses: ./.github/workflows/deploy-site.yml' '    with:' '      ref: v0.1.0' \
     '    secrets: inherit' > "$scratch/d57/.github/workflows/redeploy.yml"
-same "a third workflow that calls deploy-site.yml is red" \
-    "redeploy.yml job redeploy calls deploy-site.yml, so a third caller deploys a tree that nothing here holds" \
+same "a fourth workflow that calls deploy-site.yml is red" \
+    "redeploy.yml job redeploy calls deploy-site.yml, so a fourth caller deploys a tree that nothing here holds" \
     "$(deploys "$scratch/d57" | tr '\n' '|' | sed 's/|$//')"
 
 # d47. The wrangler command continued onto a second line is one command to
@@ -1281,10 +1540,22 @@ if [ -n "$ci_job" ]; then
 
     # d24. A deploy that does not wait for the engine tests.
     copy_tree "$scratch/d24"
-    edit_wf "$scratch/d24" ci.yml "doc['jobs']['$ci_job']['needs'] = ['headwater']"
+    edit_wf "$scratch/d24" ci.yml "doc['jobs']['$ci_job']['needs'].remove('engine')"
     same "a ci.yml deploy that does not need engine is red" \
         "ci.yml job $ci_job does not need engine, so it can deploy a commit that failed CI" \
         "$(deploys "$scratch/d24" | tr '\n' '|' | sed 's/|$//')"
+
+    # d24b to d24d. A deploy that does not wait for the site job, for the
+    # build job or for the verdict job (#2680). The site job holds the
+    # checks that read the assembled site, so a deploy that did not wait for
+    # it could publish a site whose pages failed them.
+    for left in site build verdict; do
+        copy_tree "$scratch/d24-$left"
+        edit_wf "$scratch/d24-$left" ci.yml "doc['jobs']['$ci_job']['needs'].remove('$left')"
+        same "a ci.yml deploy that does not need $left is red" \
+            "ci.yml job $ci_job does not need $left, so it can deploy a commit that failed CI" \
+            "$(deploys "$scratch/d24-$left" | tr '\n' '|' | sed 's/|$//')"
+    done
 
     # d28. A caller with a queue of its own.
     copy_tree "$scratch/d28"
@@ -1331,7 +1602,7 @@ if [ -n "$ci_job" ]; then
 
     # d37. A deploy that does not wait for the corpus check.
     copy_tree "$scratch/d37"
-    edit_wf "$scratch/d37" ci.yml "doc['jobs']['$ci_job']['needs'] = ['engine']"
+    edit_wf "$scratch/d37" ci.yml "doc['jobs']['$ci_job']['needs'].remove('headwater')"
     same "a ci.yml deploy that does not need headwater is red" \
         "ci.yml job $ci_job does not need headwater, so it can deploy a commit that failed CI" \
         "$(deploys "$scratch/d37" | tr '\n' '|' | sed 's/|$//')"
@@ -1725,6 +1996,42 @@ for page in README.md docs/tutorials/your-first-governed-corpus.md site/tutorial
         "$(step9_misses "$scratch/s1p" | tr '\n' '|')"
 done
 
+# s1w. Every engine tag of the workflow guide is the README's (PR #2697). The
+# guide pins the action at `@v<n>` and the engine at `version: v<n>`, twice
+# each and once more in its prose, and s1 is green when the search finds the
+# lines that name the release. So one line left on the previous release, which
+# names another version, was no miss. This reads the two forms alone: a line of
+# history such as "Engine v0.4.1 and later" has neither.
+workflow_guide_rel=docs/how-to/wire-headwater-check-into-your-own-workflow.md
+# workflow_tags ROOT — prints `<line>:<tag>` for each pin of the two forms.
+workflow_tags() {
+    grep -n -o -E '(integrations/headwater-[a-z]+@|`@|version: )v[0-9][0-9.]*[0-9]' "$1/$workflow_guide_rel" |
+        sed -E 's/^([0-9]+):.*(v[0-9][0-9.]*[0-9])$/\1:\2/'
+}
+# workflow_tag_misses ROOT VERSION — prints one line for each pin that is not v<VERSION>.
+workflow_tag_misses() {
+    workflow_tags "$1" | awk -F: -v want="v$2" -v rel="$workflow_guide_rel" \
+        '$2 != want { print rel ":" $1 " pins " $2 ", and README.md checks out " want }'
+}
+s1w_count=$(workflow_tags "$root" | wc -l | tr -d ' ')
+if [ "$s1w_count" -gt 0 ]; then
+    same "each of the $s1w_count engine tags of the workflow guide is the release README.md checks out" "" \
+        "$(workflow_tag_misses "$root" "$s1_ver" | tr '\n' '|' | sed 's/|$//')"
+else
+    fail "each engine tag of the workflow guide is the release README.md checks out" \
+        "the guide has no \`@v<n>\` and no \`version: v<n>\`, so the case read nothing"
+fi
+step9_copy "$scratch/s1w"
+s1w_line=$(grep -n -m1 '^[[:space:]]*version: v' "$root/$workflow_guide_rel" | cut -d: -f1)
+sed "${s1w_line:-0}s/version: v[0-9][0-9.]*[0-9]/version: v0.0.0/" "$root/$workflow_guide_rel" > "$scratch/s1w/$workflow_guide_rel" 2>/dev/null
+if cmp -s "$root/$workflow_guide_rel" "$scratch/s1w/$workflow_guide_rel"; then
+    fail "one \`version:\` line of the workflow guide left on another release is red" "the plant changed nothing in the guide"
+else
+    same "one \`version:\` line of the workflow guide left on another release is red" \
+        "$workflow_guide_rel:$s1w_line pins v0.0.0, and README.md checks out v$s1_ver" \
+        "$(workflow_tag_misses "$scratch/s1w" "$s1_ver" | tr '\n' '|' | sed 's/|$//')"
+fi
+
 # s2. The #1348 search: narrowed to `v<previous>`, it misses the tutorial's
 # "This installs version X" line, and the group is red.
 step9_copy "$scratch/s2"
@@ -2026,6 +2333,50 @@ sed 's/issues\/2270#issuecomment-7455323754/issues\/2270/g' "$root/$guide_rel" >
 same "a guide that keeps the rule and drops the ruling link is red for the link alone" \
     "the guide does not link the ruling on #2270" \
     "$(tag_rule_misses "$scratch/tr/guide.md" | tr '\n' '|' | sed 's/|$//')"
+
+# ---------------------------------------------------------------------------
+# The two pull requests of a release, and the one branch a release branch
+# merges (#2431). A release that pins its own tag cannot merge, because groups
+# 4b, 6 and 13b of `tools/repo/readme-fixtures.sh` read the tag a page names
+# and the advisory check is required with no merge queue (HW-PD-0030): the
+# first form of #2482 (v0.13.0) did that. The v0.12.0 release branch merged
+# the head of #2421 and met it again as an add/add conflict in #2427. Nothing
+# else reads these sentences, so a guide that loses one passes every other
+# group.
+#
+# two_pr_misses FILE — prints one line for each part FILE lacks: the
+# two-pull-request rule, its reason, and the rule that a release branch merges
+# only `main`, with its reason.
+two_pr_misses() {
+    grep -q '^### A release is two pull requests$' "$1" \
+        || echo "the guide does not state that a release is two pull requests"
+    grep -q 'So a release pull request that names its own tag can never merge' "$1" \
+        || echo "the guide does not give the reason for the two pull requests"
+    grep -q 'A release branch merges only `main`, never the head of an open pull request' "$1" \
+        || echo "the guide does not say that a release branch merges only main"
+    grep -q 'merged the head of #2421, and #2427 then met the same files again as an add/add conflict' "$1" \
+        || echo "the guide does not give the reason a release branch merges only main"
+}
+
+echo
+echo "the guide says a release is two pull requests, and a release branch merges only main"
+
+same "the guide states the two pull requests, the merge rule and the reason for each" "" \
+    "$(two_pr_misses "$root/$guide_rel" | tr '\n' '|' | sed 's/|$//')"
+
+mkdir -p "$scratch/tp"
+grep -v '^### A release is two pull requests$' "$root/$guide_rel" > "$scratch/tp/guide.md"
+same "a guide without the two-pull-request heading is red for that alone" \
+    "the guide does not state that a release is two pull requests" \
+    "$(two_pr_misses "$scratch/tp/guide.md" | tr '\n' '|' | sed 's/|$//')"
+sed 's/So a release pull request that names its own tag can never merge\.//' "$root/$guide_rel" > "$scratch/tp/guide.md"
+same "a guide that drops the reason for the two pull requests is red for the reason alone" \
+    "the guide does not give the reason for the two pull requests" \
+    "$(two_pr_misses "$scratch/tp/guide.md" | tr '\n' '|' | sed 's/|$//')"
+grep -v 'A release branch merges only `main`' "$root/$guide_rel" > "$scratch/tp/guide.md"
+same "a guide without the merge rule is red for the rule and its reason" \
+    "the guide does not say that a release branch merges only main|the guide does not give the reason a release branch merges only main" \
+    "$(two_pr_misses "$scratch/tp/guide.md" | tr '\n' '|' | sed 's/|$//')"
 
 echo
 echo "$passed passed, $failed failed"

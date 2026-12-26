@@ -149,9 +149,12 @@ impl CorpusCheck for Mentioned<'_> {
     const RULE: &'static str = self::RULE;
     /// Edition 2 offers no relation of the `succession` family (#2049).
     /// Edition 1 offered every relation that admits the pair.
+    /// Edition 3 reads as a mention only an `id` that a scheme covers, so a
+    /// word such as `catalog` that another tool wrote as an `id` is not one
+    /// ([HW-DR-0166](../../../../docs/decisions/0166-an-id-value-is-a-claimed-identifier-only-where-a-scheme-covers-it.md)).
     ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 2;
+    const VERSION: u32 = 3;
     const NEEDS_MENTIONS: bool = true;
     const NEEDS_GRAPH: bool = true;
 

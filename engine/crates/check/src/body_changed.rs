@@ -43,7 +43,8 @@
 //!
 //! The change states no re-reading of the edge. The contract names four ways
 //! to state one, and any one keeps this rule silent: a `verified` line names
-//! the document, the change adds the document, the freshness facet moved, or a
+//! the document, the change adds the document, the freshness facet moved to a
+//! later date, or a
 //! `verified <document> <target>` line names this edge. The first three are
 //! `crate::suspect::re_verified`, shared so that the two rules cannot
 //! disagree. A change that only names the target is not a re-reading.
@@ -90,8 +91,12 @@ impl EdgeCheck for BodyChanged<'_> {
     const RULE: &'static str = self::RULE;
     /// See [`crate::scope::EdgeCheck::VERSION`].
     ///
+    /// 2: a freshness facet that moved to an earlier date states no re-reading,
+    /// so it does not silence the report (#2530). A verdict cached at 1 over
+    /// such a document passed.
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 1;
+    const VERSION: u32 = 2;
     /// The change decides, and the clock decides nothing.
     const NEEDS_CLOCK: bool = false;
     /// The prior version of the declaring document is the input this rule

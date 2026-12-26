@@ -14,12 +14,15 @@
 // the IntelliJ Platform; `build.gradle.kts` compiles them.
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.lang.reflect.InvocationTargetException;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Comparator;
 import java.util.List;
+import java.util.stream.Stream;
 import javax.tools.JavaCompiler;
 import javax.tools.ToolProvider;
 
@@ -33,7 +36,15 @@ public class RunTests {
             System.err.println("RunTests: this java has no jdk.compiler module; run the suite with a JDK 22 or later");
             System.exit(2);
         }
-        Path classes = Files.createTempDirectory("hw-jetbrains-classes-");
+        // One directory holds the compiled classes and every scratch directory
+        // of the suite, and it goes when this JVM exits. `ClientTest.main` ends
+        // in `System.exit`, so a hook is the only code that runs after it.
+        // Before this, each run left about 40 directories in the temporary
+        // directory, and 615 were counted on one host.
+        Path root = Files.createTempDirectory("hw-jetbrains-");
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> remove(root)));
+        Path classes = Files.createDirectory(root.resolve("classes"));
+        System.setProperty("hw.scratch", Files.createDirectory(root.resolve("scratch")).toString());
         List<String> argv = List.of(
                 "-d", classes.toString(),
                 "-encoding", "UTF-8",
@@ -55,6 +66,16 @@ public class RunTests {
             } catch (InvocationTargetException e) {
                 throw new RuntimeException(e.getCause());
             }
+        }
+    }
+
+    // Removes `root` and everything under it, deepest first. A file that will
+    // not go is left, because nothing can report it this late.
+    private static void remove(Path root) {
+        try (Stream<Path> walk = Files.walk(root)) {
+            walk.sorted(Comparator.reverseOrder()).forEach(path -> path.toFile().delete());
+        } catch (IOException | UncheckedIOException e) {
+            // The directory is already gone, or it cannot be read.
         }
     }
 

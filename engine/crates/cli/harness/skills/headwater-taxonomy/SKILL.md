@@ -40,7 +40,7 @@ The validator holds a taxonomy to the rules of the taxonomy model. Three of its 
 
 **Kind rigidity.** A kind is what a document *is*, permanently. A kind that collides with a value of the state vocabulary is refused, and so is a bare phase adjective. A kind named for a draft is a state wearing a kind's clothes.
 
-**Facet ascertainability.** A facet with a closed value set owes `guidance` for every value, so that something states when an author picks each one. A facet that no rule reads, no expectation reads, no projection filters on and that carries no engine role is refused as unread.
+**Facet ascertainability.** A facet with a closed value set owes `guidance` for every value, so that something states when an author picks each one. A facet that no rule reads, no expectation reads, no projection filters on and that carries no engine role is refused as unread. A facet that only a person reads, such as a reviewer or a list of options, declares `role: carried`. The engine then types and exports its value, and no rule reads it. Do not list such a facet under `optional` on a kind to pass the refusal, because `optional` states nothing that the engine acts on. A carried facet that a declaration reads, such as `require` on a kind or a `{name}` in a shelf path, is refused, because the role is then false.
 
 **Permanence.** Every facet declares `volatility`. A `mutable` facet may not appear in an identifier pattern, a shelf path or a shelf layout, because every reference to the value dies at the change.
 

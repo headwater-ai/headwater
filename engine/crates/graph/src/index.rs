@@ -67,6 +67,21 @@
 //! Never reused means a former identifier is in the same namespace as the live
 //! ones. One that equals a live identifier, or that two documents list, is the
 //! [`Defect::Duplicate`] that two live identifiers are.
+//!
+//! # An `id` that another tool owns is kept and not compared
+//!
+//! [HW-DR-0166](../../../../docs/decisions/0166-an-id-value-is-a-claimed-identifier-only-where-a-scheme-covers-it.md):
+//! an `id` value is a claimed identifier where the document's kind declares an
+//! identifier scheme, or where the pattern of any declared scheme admits the
+//! value, and [`crate::Claims::counts`] is that test. Any other `id`, such as
+//! the `id: index` that a site generator writes on each page, is a name that
+//! another tool owns. The index keeps it, and marks it with
+//! [`Node::counts`] and [`PathEntry::counts`]. Removing it would be wrong in
+//! three ways: a typed document would read as [`Defect::NoIdentifier`],
+//! [`Index::near_miss`] could not tell "fix that document" from "fix this
+//! link", and a link would no longer say what it reached. So only the
+//! readers that compare identifiers read the mark: the duplicate report here,
+//! the link and mention binders, and the claim rules.
 
 use crate::Config;
 use headwater_census::census::{Census, Row};
@@ -88,6 +103,10 @@ pub struct Node {
     /// facet in the `former_identifier` role or the document lists none. See
     /// the module comment.
     pub former: Vec<(String, Option<Span>)>,
+    /// Whether [`Node::id`] is an identifier of this corpus, and not a name
+    /// another tool owns. See the module comment. A former identifier gets
+    /// its own answer from [`Index::counts`].
+    pub counts: bool,
 }
 
 /// What the index could not make of a document.
@@ -161,6 +180,9 @@ pub struct Index {
     /// corpus excluded says so rather than reading as a broken link.
     pub paths: Vec<PathEntry>,
     pub defects: Vec<Reported>,
+    /// What [`crate::Config::claims`] said, kept so that [`Index::counts`]
+    /// answers a former identifier as the build answered a live one.
+    pub claims: Option<crate::Claims>,
 }
 
 /// One census row, seen from the path side.
@@ -172,22 +194,32 @@ pub struct PathEntry {
     /// The identifier, when the file has one.
     pub id: Option<String>,
     pub kind: Option<String>,
+    /// Whether [`PathEntry::id`] is an identifier of this corpus. False where
+    /// there is no `id`. See the module comment.
+    pub counts: bool,
 }
 
 impl Index {
     /// Build both indexes from a census.
     pub fn build(census: &Census, config: &Config) -> Self {
-        let mut index = Index::default();
+        let mut index = Index {
+            claims: config.claims.clone(),
+            ..Index::default()
+        };
 
         for row in &census.rows {
             let kind = row.outcome.node().map(|(kind, _)| kind.to_string());
             let id = identifier(row, config, &mut index.defects, kind.as_deref());
+            let counts = id
+                .as_ref()
+                .is_some_and(|(id, _)| index.counts(id, kind.as_deref()));
 
             index.paths.push(PathEntry {
                 path: row.path.clone(),
                 class: row.outcome.class(),
                 id: id.as_ref().map(|(id, _)| id.clone()),
                 kind: kind.clone(),
+                counts,
             });
 
             let Some((id, id_span)) = id else { continue };
@@ -197,6 +229,7 @@ impl Index {
                 kind: kind.clone(),
                 id_span,
                 former: former_identifiers(row, config),
+                counts,
             };
             if kind.is_some() {
                 index.typed.push(node);
@@ -236,6 +269,16 @@ impl Index {
         self.paths.iter().find(|entry| entry.path == path)
     }
 
+    /// Whether `value`, written as the live or a former identifier of a
+    /// document of `kind`, is an identifier of this corpus
+    /// ([HW-DR-0166](../../../../docs/decisions/0166-an-id-value-is-a-claimed-identifier-only-where-a-scheme-covers-it.md)).
+    /// Every value counts where the build was given no declaration.
+    pub fn counts(&self, value: &str, kind: Option<&str>) -> bool {
+        self.claims
+            .as_ref()
+            .is_none_or(|claims| claims.counts(value, kind))
+    }
+
     /// Two documents that claim one identifier, reported against the second.
     ///
     /// The comparison is over both shelves at once. An identifier that a typed
@@ -247,13 +290,20 @@ impl Index {
     /// comparison is over every live and every former identifier. A document
     /// that lists one value twice, or its own live identifier as former, claims
     /// nothing twice against anybody, and that is not reported.
+    ///
+    /// Only a value that [`Index::counts`] is compared. Two pages that a site
+    /// generator gave `id: index` claim nothing (HW-DR-0166).
     fn report_duplicates(&mut self) {
         // (identifier, claimant path, span of the claim, whether it is former)
         let mut seen: Vec<(&str, &str, Option<Span>, bool)> = Vec::new();
         let mut found: Vec<Reported> = Vec::new();
         for node in self.typed.iter().chain(self.untyped.iter()) {
-            let live = std::iter::once((&node.id, node.id_span, false));
-            let former = node.former.iter().map(|(id, span)| (id, *span, true));
+            let live = std::iter::once((&node.id, node.id_span, false)).filter(|_| node.counts);
+            let former = node
+                .former
+                .iter()
+                .filter(|(id, _)| self.counts(id, node.kind.as_deref()))
+                .map(|(id, span)| (id, *span, true));
             for (id, span, is_former) in live.chain(former) {
                 match seen.iter().find(|(seen, ..)| *seen == id.as_str()) {
                     Some((_, path, _, _)) if *path == node.path.as_str() => {}

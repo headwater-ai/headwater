@@ -15,7 +15,7 @@ provenance:
 waiting_on: adopter
 relations:
   governs:
-    - .claude/hooks/write.sh
+    - engine/crates/cli/harness/hooks/write.sh
 ---
 
 # The write-time hook still picks pointer lines out of prose by their em dash

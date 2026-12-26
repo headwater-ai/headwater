@@ -3,7 +3,7 @@ id: HW-DR-0091
 status: current
 status_since: 2026-09-27
 summary: "release.yml names each runner image and never reads CI_RUNNER, because the image sets the glibc floor that README.md states. The build is --locked."
-last_verified: 2026-12-02
+last_verified: 2026-12-25
 title: "91 — The runner image of the engine release build is written in the workflow because it sets the glibc floor"
 provenance:
   warrant: asserted
@@ -11,12 +11,13 @@ provenance:
   drafted_by: claude-opus-5.5
   activity: draft
   evidence_basis: reconstructed
+  reconstructed_from: "comments of `.github/workflows/release.yml`: the header, the build matrix and the build step"
 relations:
   governs:
     - to: .github/workflows/release.yml
-      verified_revision: sha256:85f8b3e1633295e4a237306636a19025d9c3be7671e8285a5efc92a9ccad7f85
+      verified_revision: sha256:b94ad76be6a4ab9648d84629e9ce4fc4bde635a3e64b92f05f440746105c3b68
     - to: .github/workflows/release-taxonomy.yml
-      verified_revision: sha256:cc62f8db1425466922c618475983155ec51572a77c846a4634a730e18a804ae4
+      verified_revision: sha256:66147cbd37ca38352be28ad61979062fa8ed75964b2f41b2592691e6fd08fd7d
 ---
 
 # 91 — The runner image of the engine release build is written in the workflow because it sets the glibc floor

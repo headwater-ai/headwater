@@ -33,7 +33,7 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 # Either profile builds the engine this suite stages into its scratch
 # repository, and the newer answers. That is the rule the gate beside this file
 # states for itself, and it is written out here rather than sourced from
-# `.claude/hooks/lib.sh`: this suite drives a git hook, which is the half of
+# `.claude/hooks/lib.local.sh`: this suite drives a git hook, which is the half of
 # this repository that answers to no harness, and reaching into `.claude/` for
 # it would make the git side depend on the harness side.
 #
@@ -556,7 +556,7 @@ judge 'and so are the styles of the footer, which have one copy of their own' 1 
 #
 # The case is stated as a measurement rather than as a path. `boundary` is a
 # document of this corpus whose location line sits in that band today, and the
-# first judge below fails loudly if it stops sitting there — a case that quietly
+# band judge below fails loudly if it stops sitting there — a case that quietly
 # left the band would go on passing while measuring nothing, which is exactly how
 # this defect survived a full suite once.
 boundary="docs/decisions/0041-q41-whether-vale-becomes-a-declared-regime-backend.md"
@@ -568,10 +568,53 @@ printf '\nThe behaviour of this sentence is deliberately wrong.\n' >> "$scratch/
 # The opening word of the location line, at its indent of two. In the band when
 # it reaches the width without passing it: a five-character severity then cannot
 # join it, and 74 is the width less that severity and its space.
-opening=$(cd "$scratch" && ./engine/target/release/headwater check --root . 2>/dev/null \
-    | grep -F "$boundary" | grep -v '^  input ' | head -1 \
-    | awk '{print 2 + length($1)}')
+#
+# The line is selected by the rule of its finding and not by its place in the
+# report. The first line that names the document belongs to whichever finding
+# sorts first, and a new rule put a warning at `:25:818` ahead of this one: the
+# case then measured an 82-column word of a finding it never made. So the awk
+# keeps the location line of this document, and prints its width only when the
+# rule line under it is the spelling rule. A bare severity word between the two
+# is the defect itself, and it is passed over so that the judges below name it.
+spelling_width() {
+    awk -v b="$boundary:" '
+        index($1, b) == 1 { loc = $1; next }
+        loc != "" && NF >= 1 && NF <= 2 { next }
+        loc != "" && index($0, "language.controlled.not_met") { print 2 + length(loc); exit }
+        { loc = "" }'
+}
+opening=$(cd "$scratch" && ./engine/target/release/headwater check --root . 2>/dev/null | spelling_width)
 [ -n "$opening" ] || opening=0
+
+# The selection itself, on three reports written by hand, because the corpus
+# has one report to give and each clause of the awk needs one that breaks it.
+# A finding of another rule on this document, and then the spelling rule on
+# another document: nothing of this document is the spelling rule.
+got=$(printf '  %s:25:818 ▲ warn\n    voice.forbidden_construction (OB-VOICE-1): x\n\n  docs/other.md:3:1 ✗ error\n    language.controlled.not_met (OB-LANG-1): y\n' "$boundary" | spelling_width)
+judge 'the measurement takes no line of a finding that another rule made' 0 0 \
+    'width=;' "width=$got;"
+# Both findings on this document, the other rule first, as the report sorts them.
+got=$(printf '  %s:25:818 ▲ warn\n    voice.forbidden_construction (OB-VOICE-1): x\n\n  %s:49:1 ✗ error\n    language.controlled.not_met (OB-LANG-1): y\n' "$boundary" "$boundary" | spelling_width)
+judge 'and it takes the line of the spelling finding when another finding sorts first' 0 0 \
+    'width=80;' "width=$got;"
+# The defect: the severity on a line of its own under the location.
+got=$(printf '  %s:49:1 ✗\n  error\n    language.controlled.not_met (OB-LANG-1): y\n' "$boundary" | spelling_width)
+judge 'and a severity on a line of its own does not hide the line from it' 0 0 \
+    'width=80;' "width=$got;"
+# The same defect as the engine printed it: the mark and the severity together
+# on the line under the location, two words and not one.
+got=$(printf '  %s:49:1\n    ✗ error\n    language.controlled.not_met (OB-LANG-1): y\n' "$boundary" | spelling_width)
+judge 'and nor does a mark and a severity on the line under it' 0 0 \
+    'width=80;' "width=$got;"
+# Two findings of the spelling rule on this document: one width, the first.
+got=$(printf '  %s:49:1 ✗ error\n    language.controlled.not_met (OB-LANG-1): y\n\n  %s:51:10 ✗ error\n    language.controlled.not_met (OB-LANG-1): z\n' "$boundary" "$boundary" | spelling_width)
+judge 'and it prints one width when the rule has two findings on the document' 0 0 \
+    'width=80;' "width=$got;"
+# Two location lines of this document with no line between them, a shape the
+# engine does not print today: the rule line belongs to the one above it.
+got=$(printf '  %s:25:818 ▲ warn\n  %s:49:1 ✗ error\n    language.controlled.not_met (OB-LANG-1): y\n' "$boundary" "$boundary" | spelling_width)
+judge 'and a rule line belongs to the location line nearest above it' 0 0 \
+    'width=80;' "width=$got;"
 band=no
 [ "$opening" -gt 74 ] && [ "$opening" -le 80 ] && band=yes
 judge 'the boundary case still sits on the width boundary it was chosen for' 0 0 \
@@ -656,12 +699,27 @@ out=$(attempt_merge); status=$?
 judge 'a covered artifact whose two sides differ is refused' 1 "$status" \
     'is a derived artifact, and this merge did not reconcile it' "$out"
 judge 'and the refusal names the command that regenerates it' 1 "$status" \
-    'HEADWATER_BLESS=1 cargo test -p headwater-lock' "$out"
+    'HEADWATER_BLESS=1 cargo test -p headwater-lock --test fixtures --manifest-path' "$out"
 # A driver owns the content of the file it refuses, so git writes no markers.
 # A generated artifact with conflict markers in it is not readable by the tool
 # that reads it, which is why this matters enough to assert.
 markers=$(grep -c '<<<<<<<' "$merges/repo/engine/crates/lock/fixtures/corpus.lock" 2>/dev/null || echo 0)
 judge 'and it leaves no conflict marker in the artifact' 0 0 '0' "$markers"
+
+# The command the refusal names is one cargo accepts. A crate whose manifest
+# says `autotests = false` links one test target, `main`, and cargo refuses
+# `--test fixtures` there, so the driver reads the manifest on the tree
+# (#2637). A manifest that does not say so keeps the target of its own.
+build_merge_repo "$covered" different
+printf '[package]\nname = "headwater-lock"\nautotests = false\n' > "$merges/repo/engine/crates/lock/Cargo.toml"
+out=$(attempt_merge); status=$?
+judge 'the refusal for a crate with one test target names that target and the module' 1 "$status" \
+    'HEADWATER_BLESS=1 cargo test -p headwater-lock --test main fixtures:: --manifest-path' "$out"
+build_merge_repo "$covered" different
+printf '[package]\nname = "headwater-lock"\n# autotests = false\n' > "$merges/repo/engine/crates/lock/Cargo.toml"
+out=$(attempt_merge); status=$?
+judge 'and for a crate whose manifest does not say so it names the file' 1 "$status" \
+    'HEADWATER_BLESS=1 cargo test -p headwater-lock --test fixtures --manifest-path' "$out"
 
 build_merge_repo "$covered" same
 out=$(attempt_merge); status=$?
@@ -779,6 +837,69 @@ judge 'no engine of either profile passes that same tree through, and says so' 0
 judge 'the fail-open line names the cheaper build as well as the shipped one' 0 0 \
     '--profile dev-release -p headwater-cli' "$out"
 mv "$hold/moved-engine" "$scratch/engine/target/release/headwater"
+
+# An engine older than the sources, over that same refusable tree (#2499). The
+# gate counts an engine whose version is lower than `[workspace.package]
+# version` in `engine/Cargo.toml` as no engine: it says so in one line that
+# names both versions and lets the commit through. The two cases above are the
+# control, because each is this tree with the versions equal and the gate
+# refuses it. The `refute` proves the engine never ran, because a stale engine
+# that ran would print the lifecycle finding it prints above.
+reset
+seed_draft
+move "$draft" draft discharged
+staged_version=$("$scratch/engine/target/release/headwater" --version 2>/dev/null | awk '{ print $NF }')
+sed -i '/^\[workspace\.package\]/,/^\[/ s/^version = ".*"$/version = "999.0.0"/' "$scratch/engine/Cargo.toml"
+grep -q '^version = "999.0.0"$' "$scratch/engine/Cargo.toml" || {
+    printf 'FAIL setup: engine/Cargo.toml did not take the raised version\n'
+    exit 1
+}
+out=$(gate); status=$?
+judge 'an engine older than the workspace version passes the tree through, and names both versions' 0 "$status" \
+    "is older than the sources, which are 999.0.0" "$out"
+judge 'the stale-engine line names the version the engine reports' 0 0 \
+    "headwater: engine $staged_version at $scratch/engine/target/release/headwater" "$out"
+judge 'the stale-engine line names the build command' 0 0 \
+    '--profile dev-release -p headwater-cli' "$out"
+refute 'a stale engine never runs, so no finding of it reaches the output' \
+    'lifecycle.transition.not_permitted' "$out"
+
+# A difference in the patch field alone is a stale engine too, so the test
+# reads all three fields. The raised version is derived from the staged
+# engine's own, so the case needs no edit when the version moves.
+reset
+seed_draft
+move "$draft" draft discharged
+patch_version=$(printf '%s\n' "$staged_version" | awk -F. '{ printf "%s.%s.%d", $1, $2, $3 + 1 }')
+sed -i "/^\[workspace\.package\]/,/^\[/ s/^version = \".*\"\$/version = \"$patch_version\"/" "$scratch/engine/Cargo.toml"
+out=$(gate); status=$?
+judge 'an engine one patch behind the workspace version passes the tree through, and names both versions' 0 "$status" \
+    "headwater: engine $staged_version at $scratch/engine/target/release/headwater is older than the sources, which are $patch_version" "$out"
+refute 'an engine one patch behind never runs' \
+    'lifecycle.transition.not_permitted' "$out"
+
+# The other two directions over the same tree. An engine above the workspace
+# version runs, and refuses the movement: the test reads the order of the
+# fields and not only whether they differ. A workspace version that is not
+# `MAJOR.MINOR.PATCH` cannot be compared, so the engine runs as before, even
+# though a reading of its leading fields would call the engine older.
+reset
+seed_draft
+move "$draft" draft discharged
+sed -i '/^\[workspace\.package\]/,/^\[/ s/^version = ".*"$/version = "0.0.1"/' "$scratch/engine/Cargo.toml"
+out=$(gate); status=$?
+judge 'an engine above the workspace version runs, and refuses the movement' 1 "$status" \
+    'lifecycle.transition.not_permitted (OB-LIFE-1): HW-OBL-0126 moved from `draft` to `discharged`' "$out"
+refute 'an engine above the workspace version prints no stale-engine line' \
+    'is older than the sources' "$out"
+
+reset
+seed_draft
+move "$draft" draft discharged
+sed -i '/^\[workspace\.package\]/,/^\[/ s/^version = ".*"$/version = "999.0.0-dev"/' "$scratch/engine/Cargo.toml"
+out=$(gate); status=$?
+judge 'a workspace version that is not MAJOR.MINOR.PATCH leaves the engine to run' 1 "$status" \
+    'lifecycle.transition.not_permitted (OB-LIFE-1): HW-OBL-0126 moved from `draft` to `discharged`' "$out"
 
 # --- the push gate, and the board claim it warns about -----------------------
 #

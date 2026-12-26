@@ -1,0 +1,55 @@
+---
+id: HW-DR-0173
+status: current
+status_since: 2026-12-16
+summary: "`headwater survey` reports the broken links of any git repository with no setup. It is its own verb and writes nothing. It reads every tracked Markdown file, leaves templates and test files out of its text, exits 0, and differs from `check` in one direction only."
+last_verified: 2026-12-16
+title: "A repository with no setup gets its broken links from one verb that writes nothing"
+provenance:
+  warrant: asserted
+  agency: agent
+  drafted_by: claude-opus-5-5
+  activity: measure+draft
+  evidence_basis: evidenced
+relations:
+  governs:
+    - engine/crates/cli/src/survey.rs
+    - engine/crates/cli/src/survey/links.rs
+  traces_to:
+    - HW-IFACE-headwater-survey
+    - HW-IFACE-headwater-check
+---
+
+# A repository with no setup gets its broken links from one verb that writes nothing
+
+## Context
+
+A stranger who runs `headwater check` in a repository that has never used Headwater gets a refusal, because no lock is there. On 2026-12-14, bare `check` refused in this way on log4brains, opentelemetry-specification and backstage. The adoption path gave a result on cosmos-sdk, but only 48 of its 427 findings were useful (11%). No verb read links without a corpus, so the first command of a stranger gave no true result ([#2395](https://github.com/headwater-ai/headwater/issues/2395)).
+
+A scratch program over the link reader of the engine gave the true findings on all three named repositories, and no false one. The owner ruled on the issue on 2026-12-14. The ruling has four parts. It is a separate verb, named `headwater survey`. It writes nothing. It reads every tracked Markdown file, and then it says what adopting would add. It can leave out templates and fixtures.
+
+`headwater check` still reads links only in the documents that a taxonomy classifies ([#1983](https://github.com/headwater-ai/headwater/issues/1983)).
+
+## Decision
+
+**A separate verb.** `headwater survey` reads the index of the git repository that holds the root, and every tracked `.md`, `.mdx` and `.markdown` file. It reads no lock, no overlay and no taxonomy. A broken setup therefore cannot stop it. [The contract](../interfaces/headwater-survey.md) states the case table that gives each link one verdict, and the text and the JSON of the report.
+
+**It writes nothing.** The last line of the text says so. A test holds each byte of the tree and `git status --porcelain --ignored` the same before and after a run.
+
+**Exit 0 when it ran.** A finding does not fail the run, the same as `check` without `--strict`. The verb has no `--strict`, because `check` is the gate. Reopen this when an adopter asks to gate a repository that has no setup.
+
+**Templates and test files.** The verb reads them, and the default text leaves their findings out with a count. `--all` shows them. The list of directory names is in the contract. On log4brains, 5 of the 6 broken links were in templates and integration tests. They are broken as written, and they are of no use to a reader.
+
+**One direction only.** Survey and `check` call one reader of destinations, fragments, percent escapes and slugs, which is `headwater_doc::address`. Where `check` reports a link as broken, survey can say "not judged". Survey never reports a link as broken where `check` reads the page and passes the link. The one exception is a difference in case on a file system that ignores case. The test `survey_never_reports_a_link_that_check_passes` holds this over one corpus.
+
+**Decision records.** The verb counts the files that look like decision records. It names a record that says another record replaced it, when the replacement does not mention it. Each doubt ends in silence. Over 30 repositories, 16 had records, 9 pairs were found, and both of the 2 claims were true by hand.
+
+## Consequences
+
+A stranger gets a true result from one command before any setup. On 2026-12-16 the verb gave 1 finding on log4brains, none on opentelemetry-specification, and 1 on backstage. Each one is true. On backstage it took 0.56 s and 75 MB.
+
+The verb judges the repository as git holds it, and not the built site. A page that a build script copies in gives a finding that is true of the repository and false of the site. The contract states this limit.
+
+The verb does not read the link style that a site declares. When [#1982](https://github.com/headwater-ai/headwater/issues/1982) merges, survey can read it.
+
+Three choices are reversible: no `--strict`, the default list of template and test directories, and a limit of 10 findings in the text.

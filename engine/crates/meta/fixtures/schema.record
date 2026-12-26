@@ -1,4 +1,4 @@
-headwater/taxonomy 0.18.0
+headwater/taxonomy 0.27.0
 
 declarations
   taxonomy (required) scalar:string
@@ -11,7 +11,7 @@ declarations
       intent (required) scalar:string
       answers seq of scalar:string
   facets map of members
-      role enum[state state_entered created freshness scent name former_identifier]
+      role enum[state state_entered created freshness scent name former_identifier carried]
       values seq reference:allowed of one of [scalar:string | members
             value (required) scalar:string
             role enum[initial live terminal-retained]]
@@ -63,7 +63,10 @@ declarations
   anchors map of members
       resolver (required) scalar:string
       pattern scalar:string
-      scope seq of scalar:string
+      scope seq of one of [scalar:string | members
+            pattern (required) scalar:string
+            reached_by seq of scalar:string
+            marker scalar:string]
   shelves map of members
       path (required) scalar:string
       homogeneous (required) scalar:boolean
@@ -72,6 +75,7 @@ declarations
       kinds seq of scalar:string
       default_kind scalar:string
       overridable seq of scalar:string
+      comment enum[hash double_dash]
       layout scalar:string
       title scalar:string
   kinds map of members
@@ -90,9 +94,12 @@ declarations
         forbid seq of scalar:string
         values map of seq of scalar:string
         require_when map of map of scalar:string
+      provenance members
+        require seq of enum[evidence_basis]
       sections members
         require seq of scalar:string
         optional seq of scalar:string
+        require_when map addressable:false of map of scalar:string
       relations members
         expect seq of members
             id (required) scalar:string
@@ -151,6 +158,9 @@ declarations
       budget members
         per_file (required) scalar:integer
         aggregate (required) scalar:integer
+      copy_section scalar:string
+      show seq of enum[bound_facets identifier state]
+      region scalar:string
   obligations map of members
       statement (required) scalar:string
       rationale (required) scalar:string

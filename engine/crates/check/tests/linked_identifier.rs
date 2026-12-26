@@ -184,6 +184,38 @@ tasks:
     .clone()
 }
 
+/// A heading that holds an HTML comment answers to the anchor GitHub gives
+/// it, which drops the comment and keeps the space before it (#2443). So a
+/// link to `#links-` resolves, and a link to the slug of the comment's text,
+/// which the sixth edition of the rule served, is reported.
+#[test]
+fn a_link_to_a_heading_with_an_html_comment_resolves_at_the_anchor_github_gives_it() {
+    const FRAGMENT: &str = headwater_check::fragment::RULE;
+
+    let base = scratch("html-comment-heading");
+    let payload = debt_of(&run_over(&base, None));
+    let landed = append(
+        &base,
+        &[
+            "## Links <!-- optional -->",
+            "GitHub's anchor: [here](#links-).",
+            "The comment's text: [there](#links----optional---).",
+        ],
+    );
+    let after = run_over(&base, Some(&payload));
+    assert!(
+        at(&after, FRAGMENT, landed[1]).is_empty(),
+        "{:#?}",
+        after.findings
+    );
+    assert_eq!(
+        at(&after, FRAGMENT, landed[2]).len(),
+        1,
+        "{:#?}",
+        after.findings
+    );
+}
+
 /// Every finding of one rule on one line of the citing document.
 fn at<'a>(run: &'a Run, rule: &str, line: usize) -> Vec<&'a headwater_check::Finding> {
     run.findings

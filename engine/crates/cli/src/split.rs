@@ -32,8 +32,9 @@ pub struct SplitArgs {
         long,
         value_name = "level",
         help = "split headed sections rather than a table: one document per heading at this \
-                level, 2 for `##`. The body of each document is the section's text, byte for \
-                byte, without its heading line"
+                level, 2 for `##`. The body of each document is the section's text without its \
+                heading line, byte for byte apart from the links the split writes again so \
+                that they reach the same target"
     )]
     pub heading: Option<usize>,
     #[arg(
@@ -42,6 +43,17 @@ pub struct SplitArgs {
                 the rest is its title"
     )]
     pub heading_id: bool,
+    #[arg(
+        long,
+        value_name = "path",
+        help = "the one directory every document of the run is written into, relative to the \
+                root, where the shelf leaves it open, as for `headwater new`. Required on a \
+                shelf with a glob before its last segment, such as `docs/specifications/*/*.md`. \
+                Optional on a shelf whose last segment is a glob, such as `docs/standards/**`, \
+                where it must be the shelf's folder or a directory under it. The path that \
+                results must match the shelf. Refused on a shelf that is one file"
+    )]
+    pub directory: Option<String>,
     #[arg(
         long,
         value_name = "column",
@@ -59,7 +71,7 @@ pub struct SplitArgs {
         long,
         value_name = "column=facet",
         help = "write a column's cell as the value of a front matter facet. Repeat it for each \
-                column. A column that no flag maps is refused rather than dropped"
+                column. Two columns that map to one facet are refused. A column that no flag maps is refused rather than dropped"
     )]
     pub field: Vec<String>,
     #[arg(
@@ -159,8 +171,8 @@ pub fn run(root: &Path, args: &SplitArgs, loaded: &Session) -> Printed {
         }
     };
 
-    let index = headwater_graph::index::Index::build(&loaded.census, &loaded.config);
-    let sources = crate::scaffolding::sources(loaded, &index, root);
+    let held = crate::scaffolding::Held::read(loaded, root);
+    let sources = crate::scaffolding::sources(loaded, &held, root);
     let ask = Ask {
         file: &file,
         text: &text,
@@ -169,6 +181,8 @@ pub fn run(root: &Path, args: &SplitArgs, loaded: &Session) -> Printed {
         mint: args.mint,
         now,
         drafted_by: args.drafted_by.as_deref(),
+        directory: args.directory.as_deref(),
+        sites: &loaded.graph.sites,
     };
     let split = match headwater_scaffold::split::plan(&sources, &ask) {
         Ok(split) => split,

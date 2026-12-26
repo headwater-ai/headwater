@@ -5,6 +5,8 @@ operations that make what they address: 0
 
 shelves that print their key for want of a display name: 0
 
+kinds that a relation admits and that declare no identifier scheme: 0
+
 rules
   structural conformance
     over one source: the declarations, their members, every scalar type and every closed set

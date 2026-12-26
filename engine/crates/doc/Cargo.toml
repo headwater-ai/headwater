@@ -25,5 +25,12 @@ headwater-hash = { workspace = true }
 # inside a fenced code block.
 pulldown-cmark = { version = "0.13", default-features = false }
 
+# The VitePress anchor of a heading opens with a compatibility decomposition
+# (NFKD), as `@mdit-vue/shared` does, so `café` gives `cafe` and `x…y` gives
+# `x-y` (HW-DR-0179). The decomposition table is Unicode's and is not written
+# by hand. `headwater-embed` already takes this crate, so the lock gains no
+# package.
+unicode-normalization = "0.1"
+
 [lints]
 workspace = true

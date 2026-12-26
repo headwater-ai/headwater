@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The `interface_contract` kind, held against the rule its declaration runs.
 //!
-//! # What this target is evidence of
+//! # What this file is evidence of
 //!
 //! `.headwater/overlay.yml` declares one kind, one shelf and one identifier
 //! scheme, and it declares no rule. The rule that reads the declaration is

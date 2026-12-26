@@ -25,6 +25,13 @@
 # does, so the seal removes it from every workspace. Mark such a case
 # `#[ignore]` when it fails on the pin by design, and pass `--ignored`.
 #
+# A target that this script runs is behind the `probe-oracle` feature of its
+# crate, because a workspace that the seal took the file from must still
+# build the other tests of the crate (#2637). So the cargo line passes
+# `--features probe-oracle` to every crate, and cargo refuses a crate that
+# declares no such feature. `tools/engine/build-declaration-fixtures.sh`
+# reads that line for the flag.
+#
 # Cargo is `sh tools/hw-cargo` with the `dev-release` profile, as the
 # campaign runs it. `HW_ORACLE_CARGO` replaces that command, which is how
 # `tools/probe/oracle-fixtures.sh` runs this script against a stub.
@@ -71,7 +78,7 @@ hw_oracle_tmp
 [ -d engine/crates ] && find engine/crates -name target -prune -o -type f -exec touch {} +
 status=0
 # shellcheck disable=SC2086
-$cargo test --profile dev-release -p "$crate" --test "$target" --manifest-path engine/Cargo.toml --locked -- $filter $ignored > "$hw_oracle_scratch/test.out" 2> "$hw_oracle_scratch/test.err" || status=$?
+$cargo test --profile dev-release -p "$crate" --features probe-oracle --test "$target" --manifest-path engine/Cargo.toml --locked -- $filter $ignored > "$hw_oracle_scratch/test.out" 2> "$hw_oracle_scratch/test.err" || status=$?
 [ "$status" -eq 0 ] || hw_oracle_fail "\`$target\` of $crate exits $status"
 ran=$(sed -n 's/^test result: ok\. \([0-9][0-9]*\) passed.*/\1/p' "$hw_oracle_scratch/test.out" | awk '{ n += $1 } END { print n + 0 }')
 [ "$ran" -gt 0 ] || hw_oracle_fail "\`$target\` of $crate ran no case${filter:+ that matches $filter}"

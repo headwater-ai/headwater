@@ -21,6 +21,15 @@
 # inside its parent's process and ends with it, so a drain to zero before the
 # exit is the only way a restart loses nothing (the owner's ruling 1 on #1275).
 #
+# The stream carries the calls of every subagent too. `claude -p` writes each
+# one with the `tool_use` id of its dispatch in `parent_tool_use_id`, and a
+# call of the parent carries that key as null. The threshold reads the calls
+# of the parent alone, and so does `run-census.sh --context`: a builder runs
+# far past 130k. In run 20261028-2310 the reader took such calls for the
+# parent's: no call of the parent passed 130k, 14 of its 20 sessions hold a
+# subagent call past it (the largest 266,550), and the run made 20 sessions
+# for 20 merges.
+#
 # The first session of a run stays interactive, because it puts the product
 # owner's rulings to the owner. This script takes over from that run id.
 #
@@ -68,7 +77,45 @@
 #
 # Each session's stream is kept at `<run>/supervise/session-<n>.jsonl`, in the
 # transcript's shape, so `sh tools/run/run-census.sh --context` reads the bar
-# over all of them; the loop prints that line when it stops.
+# over all of them; the loop prints that line when it stops. The stream keeps
+# the subagent calls, and that line counts the calls of the parent alone.
+#
+# Every session of one loop gets one scratch root in HEADWATER_SCRATCH: the
+# value the caller set, else `$CLAUDE_JOB_DIR/tmp`, else
+# `~/.cache/headwater/scratch/<run-id>` (or under XDG_CACHE_HOME). With none,
+# `run-dir.sh dispatch` refuses, and each resumed parent of run 20261223-0201
+# had to find the root from a handover.
+#
+# How the first session starts it (#2722):
+#
+#     HW_SUPERVISE_TREE=<tree> sh tools/run/supervise.sh --service <run-id> [N]
+#
+# `--service` runs the loop as a systemd user service of its own, named
+# `hw-supervise-<run-id>`, with `OOMPolicy=continue`. Started as a plain child
+# of a session, the loop lives in the unit of that session's terminal, and
+# the default policy of the user manager is `stop`: one process of a unit that
+# the kernel kills for memory ends every process of the unit. On 2026-12-24
+# one test binary did that three times, at 23 to 25 GB, and each kill took the
+# parent, every subagent and the loop with it. With `continue`, the kill takes
+# the one process, and its caller reads the failure.
+#
+#   - The call waits for the unit and then prints the loop's lines from
+#     `STOPPED:` on, so a session that runs it in the background wakes once. A
+#     caller that dies does not end the loop. The loop writes to
+#     `<run>/supervise/service.log` and not to its caller, whose pipe can close.
+#   - A service starts with none of the caller's environment. It is handed
+#     PATH, XDG_CACHE_HOME, CLAUDE_CONFIG_DIR, CLAUDE_JOB_DIR and every HW_*
+#     and HEADWATER_* variable. A credential that a session takes from the
+#     environment is not handed over, because the unit's properties show it.
+#   - `systemctl --user stop hw-supervise-<run-id>` ends the loop and its
+#     session. A test binary runs in a scope of its own, so it runs on.
+#   - It survives the kill of a child of a session. When the kernel kills
+#     `claude` itself, the loop stops on `claude, session <n> exited`.
+#   - A second `--service` start on a run whose unit is running is refused and
+#     exits 2, because two loops on one run would each start a parent. A loop
+#     started without `--service`, or in a unit of another name, is not seen.
+#   - On a host with no systemd user session it says so and exits 1. Run the
+#     same command without `--service` there, and the loop has no protection.
 #
 # Run it from its own worktree (`sh tools/repo/new-worktree.sh`), never the
 # main checkout; HW_SUPERVISE_TREE names another directory for the sessions
@@ -84,8 +131,10 @@
 # `FAST-FORWARD: skipped, <reason>`. `run-dir.sh start` runs the same script
 # for the first session, so the move has one copy (#1997). The move was the
 # integrator's, after each merge, in a serial slot that cost every run one
-# stage's wait per pull request; here it costs nothing, and the checkout is
-# never touched while a session runs. The move matters because
+# stage's wait per pull request; here it costs nothing. The parent
+# runs the same script after a merge inside a session, unless a pending commit
+# touches `.claude/`, `.githooks/` or `tools/run/`: that move waits for this
+# one (owner, 2026-12-25). The move matters because
 # `core.hooksPath` is absolute to that checkout: a stale one runs stale hooks
 # under every worktree. It is skipped, and said, when the checkout is not on
 # `main`, is not clean, or cannot fetch; it never rebases, resets or stashes.
@@ -96,9 +145,11 @@ set -u
 root=$(cd "$(dirname "$0")/../.." && pwd)
 rundir_tool="$root/tools/run/run-dir.sh"
 
+service=
+[ "${1:-}" != --service ] || { service=1; shift; }
 id=${1:-}
 cap=${2:-}
-[ -n "$id" ] || { echo "usage: sh tools/run/supervise.sh <run-id> [N]" >&2; exit 2; }
+[ -n "$id" ] || { echo "usage: sh tools/run/supervise.sh [--service] <run-id> [N]" >&2; exit 2; }
 case $cap in ''|*[!0-9]*) [ -z "$cap" ] || { echo "supervise: N is a number of merges, got \`$cap\`." >&2; exit 2; } ;; esac
 command -v jq >/dev/null 2>&1 || { echo "supervise: \`jq\` is not on the path." >&2; exit 3; }
 
@@ -131,6 +182,54 @@ if [ -n "$gitdir" ] && [ "$gitdir" = "$gitcommon" ]; then
 fi
 
 mkdir -p "$run/supervise"
+
+# The form the header states: this same script, with no --service, as a unit.
+if [ -n "$service" ]; then
+    unit="hw-supervise-$id"
+    if systemctl --user --quiet is-active "$unit.service" 2>/dev/null; then
+        echo "supervise: $unit is already running the loop of this run, and a run has one loop. \`systemctl --user status $unit\` shows it." >&2
+        exit 2
+    fi
+    # The service manager takes an absolute path alone, and the root of the
+    # runs can be a relative one.
+    out="$(cd "$run" && pwd)/supervise/service.log"
+    : >> "$out"
+    from=$(($(wc -l < "$out") + 1))
+    set --
+    for name in $(awk 'BEGIN { for (n in ENVIRON) print n }'); do
+        case $name in
+            PATH | XDG_CACHE_HOME | CLAUDE_CONFIG_DIR | CLAUDE_JOB_DIR | HW_* | HEADWATER_*) set -- "$@" "--setenv=$name" ;;
+        esac
+    done
+    echo "SERVICE: $unit, output in $out"
+    systemd-run --user --wait --collect --quiet --unit="$unit" --same-dir -p OOMPolicy=continue \
+        -p "StandardOutput=append:$out" -p "StandardError=append:$out" "$@" \
+        -- sh "$root/tools/run/supervise.sh" "$id" ${cap:+"$cap"}
+    status=$?
+    # The lines this unit wrote alone, because a restarted loop appends.
+    if tail -n "+$from" "$out" | grep -q '^STOPPED: '; then
+        tail -n "+$from" "$out" | sed -n '/^STOPPED: /,$p'
+        exit "$status"
+    fi
+    echo "supervise: $unit ended with status $status and no STOPPED line. Read $out." >&2
+    # The advice is for a host that cannot start any unit. Where one can start,
+    # the loop of this run may be alive, and the plain form would be a second.
+    systemctl --user show -p Version >/dev/null 2>&1 \
+        || echo "supervise: this host has no systemd user session, so run this command without --service." >&2
+    [ "$status" -ne 0 ] || status=1
+    exit "$status"
+fi
+# `run-dir.sh dispatch` and `pre-pr.sh` write under a scratch root, and a
+# session started here has no CLAUDE_JOB_DIR of its own. The root is not in
+# the run directory, because an isolated shell refuses a path under `.git`.
+if [ -z "${HEADWATER_SCRATCH:-}" ]; then
+    if [ -n "${CLAUDE_JOB_DIR:-}" ]; then
+        HEADWATER_SCRATCH="$CLAUDE_JOB_DIR/tmp"
+    else
+        HEADWATER_SCRATCH="${XDG_CACHE_HOME:-$HOME/.cache}/headwater/scratch/$id"
+    fi
+    export HEADWATER_SCRATCH
+fi
 fifo="$run/supervise/.stream.$$"
 cpid=''
 
@@ -205,13 +304,16 @@ while :; do
     # shellcheck disable=SC2086
     (cd "$tree" && exec "$claude" -p "/next-run --resume $id" --output-format stream-json --verbose ${HW_SUPERVISE_ARGS:-}) > "$fifo" &
     cpid=$!
-    # One reader for the whole stream: keep it, and turn each call into its
-    # context. The loop sees the merge count after each call too. The reader
+    # One reader for the whole stream: keep it, and turn each call of the
+    # parent into its context. A line whose `parent_tool_use_id` is not null is
+    # a call of a subagent, and it is kept and not read: see the header. The
+    # loop sees the merge count after each call of the parent too. The reader
     # runs in the background and the loop blocks in `wait`, because a shell
     # runs a trap only once its foreground command returns, and a foreground
     # pipeline would hold a signal until the session ended by itself.
     tee -a "$log" < "$fifo" \
         | jq --unbuffered -R -r 'try fromjson catch empty | select(type == "object" and .type == "assistant")
+            | select(.parent_tool_use_id == null and .isSidechain != true and .message.model != "<synthetic>")
             | (.message.usage // {}) | (.input_tokens // 0) + (.cache_read_input_tokens // 0) + (.cache_creation_input_tokens // 0)' \
         | while read -r ctx; do
             [ -e "$run/drain" ] && continue

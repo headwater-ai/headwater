@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The decisive fixture for the digest printer and the baseline stamp (#2016).
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! A `governs` edge records `verified_revision`, and `relation.target.suspect`
 //! compares it with the digest the edge reaches now. Before #2016 the only
@@ -18,7 +18,7 @@
 //! the functions would prove they agree inside one process, and not that the
 //! document carries the agreement.
 
-mod common;
+use crate::common;
 
 use common::Root;
 

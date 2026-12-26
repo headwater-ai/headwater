@@ -37,6 +37,13 @@ pub fn recipe_directory(value: &str) -> Option<PathBuf> {
     }
 }
 
+/// The recipe key that selects the form of the generated package.
+///
+/// The recipe states it because nothing else can. A plain publish reads the
+/// form from `contents.taxonomy`, and a recipe has no `contents`. The manifest
+/// of upstream has one, and the hub does not write that file.
+pub const ONE_FILE: &str = "one_file";
+
 /// One named recipe for a generated flattened package.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Assembly {
@@ -50,6 +57,10 @@ pub struct Assembly {
     pub from: From,
     /// The optional overlay, relative to this assembly directory.
     pub overlay: Option<PathBuf>,
+    /// Whether the generated package holds its taxonomy, its conformance rules
+    /// and its release record in one manifest
+    /// ([`one_file`](crate::one_file)).
+    pub one_file: bool,
     /// The recipe file this value was read from.
     pub at: PathBuf,
 }
@@ -200,7 +211,9 @@ fn parse(
     unknown_keys(
         map,
         &source_name,
-        &["assembly", "package", "version", "from", "overlay"],
+        &[
+            "assembly", "package", "version", "from", "overlay", ONE_FILE,
+        ],
     )?;
     let declared_name = required_text(map, "assembly", &source_name)?;
     if declared_name != name {
@@ -215,6 +228,7 @@ fn parse(
     let version = required_text(map, "version", &source_name)?;
     let from = required_from(map, &source_name, place)?;
     let overlay = optional_overlay(assembly_directory, map, &source_name)?;
+    let one_file = optional_form(map, &source_name)?;
 
     Ok(Assembly {
         name: declared_name,
@@ -222,6 +236,7 @@ fn parse(
         version,
         from,
         overlay,
+        one_file,
         at,
     })
 }
@@ -316,10 +331,18 @@ pub fn sources(
         version: recipe.from.version.clone(),
         bundles: recipe.from.bundles.clone(),
         digest: None,
+        location: None,
         overlay: None,
         corpus_roots: Vec::new(),
+        // A published source declares no namespace (HW-DR-0025), so the one
+        // that the publisher's own declaration states never reaches it.
+        namespace: None,
         exclusions: Vec::new(),
+        sites: Vec::new(),
         engine: None,
+        engine_label: None,
+        descriptor_committed: true,
+        delivered: Vec::new(),
     };
     package::sources_at(root, directory, manifest, &consumer)
 }
@@ -548,6 +571,21 @@ fn optional_overlay(
         ));
     }
     Ok(Some(at))
+}
+
+/// The value of [`ONE_FILE`], which is `false` where the key is absent.
+fn optional_form(map: &Mapping, source: &str) -> Result<bool, Vec<ResolveError>> {
+    let Some(node) = map.get(ONE_FILE) else {
+        return Ok(false);
+    };
+    match node.value.as_scalar().map(|scalar| scalar.text.as_str()) {
+        Some("true") => Ok(true),
+        Some("false") => Ok(false),
+        _ => Err(refusal(
+            source,
+            &format!("`{ONE_FILE}` is `true` or `false`, and this recipe has another value"),
+        )),
+    }
 }
 
 fn child(directory: &Path, name: &str) -> Option<PathBuf> {

@@ -10,8 +10,16 @@
 //! `--check-clean` over the records that govern the module.
 //!
 //! **Why the case is ignored.** The pin has not moved the module, so the case
-//! fails on this repository's own tree by design, and CI never runs it. It
-//! builds and lints on every change all the same.
+//! fails on this repository's own tree by design, and CI never runs it.
+//!
+//! **Why it is a target behind a feature.** A workspace that the seal took
+//! this file from must still build the tests of this crate, so the file is no
+//! module of `tests/main.rs`. `Cargo.toml` declares it as a `[[test]]` with
+//! `required-features = ["probe-oracle"]`, and
+//! `tools/probe/oracles/test-passes.sh` passes `--features probe-oracle` to
+//! cargo. A default `cargo test` and the `Lint` step of CI both skip such a
+//! target, so the step `Lint, the probe-oracle test targets` of
+//! `.github/workflows/ci.yml` compiles and lints it on every change (#2637).
 //!
 //! "Builds" is the build of this target: it sits in `headwater-cli`, whose
 //! dependencies hold `headwater-check` and every crate that names the module,

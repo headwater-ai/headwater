@@ -73,11 +73,16 @@ pub mod assembly;
 pub mod confluence;
 pub mod containment;
 pub mod core;
+pub mod declared_overlay;
+pub mod delivered;
+pub mod descriptor;
 pub mod error;
+pub mod first_run;
 pub mod flatten;
 pub mod merge;
 pub mod migration;
 pub mod namespace;
+pub mod one_file;
 pub mod operation;
 pub mod order;
 pub mod package;
@@ -88,6 +93,7 @@ pub mod roots;
 pub mod rules;
 pub mod selection;
 pub mod shelf_path;
+pub mod sites;
 pub mod source;
 pub mod spelling;
 pub mod template;
@@ -98,7 +104,7 @@ pub use package::{Adopted, Consumer};
 pub use source::{Role, Source};
 
 use headwater_meta::MetaSchema;
-use headwater_yaml::{Mapping, Span, Value};
+use headwater_yaml::{Mapping, Scalar, Span, Spanned, Value};
 use std::path::Path;
 
 /// Where every rule of `taxonomy validate` runs. See [`rules::RULES`], which is
@@ -127,6 +133,11 @@ pub struct Resolution {
     /// unless at least one shelf path held `{root}` ([`shelf_path`]). The lock
     /// records them, so that a change of the corpus root is a stale lock.
     pub filled_roots: Vec<String>,
+    /// The corpus namespace that the consumer declaration stated, and `None`
+    /// where it stated none, an overlay that states one included. The lock
+    /// records it, because the declaration is no source of the lock and an
+    /// edit of the value would otherwise reach no check (#2579).
+    pub declared_namespace: Option<String>,
 }
 
 /// An `override` or a `remove` that a bundle holds.
@@ -139,10 +150,10 @@ pub struct Resolution {
 /// not rewrites: whether a bundle may write into a list is open under
 /// HW-OBL-0031.
 ///
-/// `taxonomy publish` refuses a package whose bundles hold one. `taxonomy
-/// resolve` and `taxonomy validate` warn and do not refuse, for one engine
-/// minor release, so that a consumer of an artifact an older engine published
-/// still resolves.
+/// `taxonomy publish` refuses a package whose bundles hold one, and `taxonomy
+/// resolve` and `taxonomy validate` refuse a repository whose selected bundle
+/// holds one, through [`Resolution::unrewritten`] (#2386). From v0.10.0 to
+/// v0.14.0 the two warned and still resolved.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Rewrite {
     /// Index into [`Resolution::sources`]: the bundle that holds it.
@@ -430,28 +441,32 @@ impl Resolution {
         out
     }
 
-    /// The warning `taxonomy resolve` and `taxonomy validate` print for each
-    /// [`Rewrite`], or the empty string where there is none: one line per
-    /// operation, the bundle and then the operation, under one lead.
-    pub fn rewrites(&self) -> String {
-        if self.rewrites.is_empty() {
-            return String::new();
-        }
-        let mut out = format!(
-            "warning: a selected bundle holds an `override` or a `remove`: {}\n",
-            self.rewrites.len()
-        );
-        for rewrite in &self.rewrites {
-            out.push_str(&format!(
-                "  {}  {}\n",
-                self.sources[rewrite.source], rewrite.at
-            ));
-        }
-        out.push_str(&format!(
-            "  {REWRITE_REMEDY}. `taxonomy publish` refuses such a bundle. `taxonomy resolve` \
-             still applies it in this engine minor release, and refuses it from the next.\n"
-        ));
-        out
+    /// Refuse a repository whose selected bundles hold an `override` or a
+    /// `remove`: one lead that states the rule and the remedy, then one error
+    /// for each [`Rewrite`], at its span in the bundle, in application order.
+    /// `taxonomy resolve` and `taxonomy validate` call it before any lock work.
+    pub fn unrewritten(&self) -> Result<(), Vec<ResolveError>> {
+        let Some(first) = self.rewrites.first() else {
+            return Ok(());
+        };
+        let mut out = vec![package::refusal_at(
+            &self.sources[first.source],
+            &format!(
+                "a selected bundle holds {} `override` or `remove` operation(s). {REWRITE_REMEDY}.",
+                self.rewrites.len()
+            ),
+        )];
+        out.extend(self.rewrites.iter().map(|rewrite| {
+            ResolveError::new(
+                ResolveErrorKind::SourceRefused(
+                    "a bundle holds no `override` and no `remove`".to_string(),
+                ),
+                &self.sources[rewrite.source],
+                &rewrite.at,
+                rewrite.span,
+            )
+        }));
+        Err(out)
     }
 }
 
@@ -466,7 +481,11 @@ pub struct Repository {
 pub fn repository(root: &Path) -> Result<Repository, Vec<ResolveError>> {
     let consumer = package::consumer(root)?;
     let sources = package::sources(root, &consumer)?;
-    let resolution = resolve_corpus(&sources, &consumer.corpus_roots)?;
+    let resolution = resolve_corpus(
+        &sources,
+        &consumer.corpus_roots,
+        consumer.namespace.as_ref(),
+    )?;
     Ok(Repository {
         consumer,
         resolution,
@@ -487,21 +506,27 @@ pub fn repository(root: &Path) -> Result<Repository, Vec<ResolveError>> {
 /// shelf path that opens with `{root}` keeps it ([`shelf_path`]). A consumer
 /// resolves with [`resolve_corpus`].
 pub fn resolve(sources: &[Source]) -> Result<Resolution, Vec<ResolveError>> {
-    resolve_in(sources, None)
+    resolve_in(sources, None, None)
 }
 
 /// Resolve a consumer's sources under its corpus roots: as [`resolve`], and
 /// every shelf path that opens with `{root}` is read from the corpus root.
+///
+/// `declared` is [`Consumer::namespace`]. It is a parameter and not a second
+/// function, so that a caller that holds a consumer declaration cannot drop
+/// the value without writing so.
 pub fn resolve_corpus(
     sources: &[Source],
     roots: &[String],
+    declared: Option<&Spanned<Scalar>>,
 ) -> Result<Resolution, Vec<ResolveError>> {
-    resolve_in(sources, Some(roots))
+    resolve_in(sources, Some(roots), declared)
 }
 
 fn resolve_in(
     sources: &[Source],
     roots: Option<&[String]>,
+    declared: Option<&Spanned<Scalar>>,
 ) -> Result<Resolution, Vec<ResolveError>> {
     let schema = MetaSchema::shipped().map_err(|error| {
         vec![ResolveError::new(
@@ -542,9 +567,10 @@ fn resolve_in(
         return Err(errors);
     }
 
-    // The corpus namespace, which only the adopter's overlay may declare
-    // (HW-DR-0025, #2029). It is read here and written after the merge.
-    let corpus_namespace = namespace::corpus(sources)?;
+    // The corpus namespace, which only the adopting corpus may declare, in its
+    // declaration or in its overlay (HW-DR-0025, #2029, #2579). It is read
+    // here and written after the merge.
+    let corpus_namespace = namespace::corpus(sources, declared)?;
 
     // The application order: input order, which the consumer path makes name
     // order (`package::selected`, #1432), except that a bundle waits until
@@ -713,6 +739,7 @@ fn resolve_in(
         founded,
         rewrites,
         filled_roots,
+        declared_namespace: declared.map(|scalar| scalar.value.text.clone()),
     })
 }
 

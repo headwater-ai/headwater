@@ -3,7 +3,7 @@ id: HW-IFACE-headwater-route
 status: current
 status_since: 2026-09-06
 summary: "How a task description becomes ranked document pointers, when routing stays silent, and what the budget limits."
-last_verified: 2026-11-24
+last_verified: 2026-12-25
 title: "headwater route"
 relations:
   governs:
@@ -18,9 +18,9 @@ relations:
 
 ## Synopsis
 
-    headwater route <task description> [--budget <n>] [--json] [--root <path>]
+    headwater route [<task description>] [--path <path>]... [--budget <n>] [--json] [--root <path>]
 
-Every word after `route` forms the task description. The verb takes no separate path operand.
+Every word after `route` that is no option, and no value of an option, forms the task description. `--path <path>` names one path whole, and a caller can give it more than once. A call gives a task description, one `--path` or more, or both.
 
 ## Description
 
@@ -36,6 +36,8 @@ Route does not follow a call or an import. A document that governs only a file w
 
 The default budget is five ranked pointers. The budget never removes an anchored, identified or named pointer. But each one takes a place that a ranked pointer would otherwise take. The report states how many ranked pointers the budget withheld. The anchored pointers come first, then the identified and named pointers, then the ranked pointers. Derived reading precedence orders the identified and named pointers among themselves. A document that is both anchored and named, or both anchored and identified, is offered once, as anchored. A document that is both identified and named is offered once, as identified.
 
+**The report states how many of the ranked documents carry no summary** ([#2464](https://github.com/headwater-ai/headwater/issues/2464)). A summary is the value of the facet in the `scent` role, and a value that holds only white space counts as no summary. The count reads every document that the lexical step ranked, before the turns and before the budget. It does not read only the offered pointers. A summary can raise the rank of a document, so the offered pointers can hide the gap. An anchored, identified or named document is not ranked, so the count does not read it. When more than half of the ranked documents carry no summary, the text report prints one dim line after the pointers, for example `3 of 4 ranked documents carry no summary, so the route read only their paths and facet values`. The line writes the facet by its declared name. Where the taxonomy declares no facet in the `scent` role, the line says so and gives the number of ranked documents. The line states a count, and never a score or a confidence. In JSON, the `summaries` member is an object with `ranked` and `without`. The member is present on every run, and both numbers are 0 when the route ranked nothing. A summary helps a pointer to rank, so write the `summary` of each document before you rely on `route` and on the intent hook. The pointers and the silence token do not change.
+
 The matched purposes take turns at the budget, highest score first, and each offers its best remaining document at its turn. Inside one purpose, the kinds that serve it take turns the same way. So a task that matches several purposes receives pointers from several kinds. [HW-DR-0070](../decisions/0070-the-matched-purposes-take-turns-at-a-route-budget-and-each-pointer-states-what-reached-it.md) rules this.
 
 Each pointer states what reached it. An anchored pointer names the paths of the task that it governs. An identified pointer gives each identifier that the task wrote, and it tells a former identifier from the live one. A named pointer gives the words of its name that the task repeats. A ranked pointer names the distinctive task terms that reached it. It also gives its rank in the order by score before the turns. The text report prints this on a dim line under the pointer. No pointer carries a score or a confidence.
@@ -46,7 +48,11 @@ Text prints the task, matched purposes, pointers with their evidence and any sil
 
 **No control character that a document supplies reaches the text that this verb writes** ([#2069](https://github.com/headwater-ai/headwater/issues/2069)). A file name, an identifier and every other value from a document can hold a control character. A terminal or a CI log reads one as an instruction. The text report on standard output and every refusal on standard error write each one as visible backslash text. For example, a line feed is `\n` and an escape is `\x1b`. A value that opens with `::` has its first colon written as `\x3a`, so it cannot open a workflow command in a CI log. A backslash itself is not escaped, as in [`headwater check`](headwater-check.md). `--json` writes each value with the string escape of JSON, so a parser gets back the exact value.
 
-A task can name a path that the governed scope admits and that no document governs. A word of the task is read as the path it names as written, where the tree holds that path. A file named `src/a:b.rs` or `src/notes.` is never read as a shorter path. Where the word as written names nothing, the verb reads it without the prose around it. That prose is a trailing period, brackets, a comma, a possessive `'s` and a `:<line>` suffix. It first takes the first reading that the tree holds. Only when the tree holds no reading does it take the first reading that an edge reaches. So a `**` edge that admits `write.sh's` as a string does not win over the file `write.sh` on the tree. If no reading qualifies and something had to come off, the word names no path. A URL names no path. The MCP `route` tool holds no tree, so it reads a word through the edges alone. It keeps the longer reading that a glob edge admits. A path that reaches its file through a symlink inside the root is also read as that file ([#1433](https://github.com/headwater-ai/headwater/issues/1433)). The documents that govern the file are named, and an ungoverned path is reported as the file and never as the link. A link that dangles, loops or leaves the root is read as written. A word names such a path when five conditions hold. The word holds a `/`, and a scope pattern admits the path. The path is not a directory on the tree, git does not ignore it, and no governing edge reaches it. For each such path, the report states that the path is in the governed scope and that nothing governs it. It also prints the front-matter lines that declare the edge. It prints them once for each relation that governs and whose target admits the anchor kind of the scope pattern. The route writes nothing. A path outside the scope gets no such line. In JSON, the `ungoverned` array carries one object for each such path, with its `path` and its `relations`. The member is present on every run, and it is empty when no word names such a path. The pointers and the silence token do not change.
+A task can name a path that the governed scope admits and that no document governs. A word of the task is read as the path it names as written, where the tree holds that path. A file named `src/a:b.rs` or `src/notes.` is never read as a shorter path. Where the word as written names nothing, the verb reads it without the prose around it. That prose is a trailing period, brackets, a comma, a possessive `'s` and a `:<line>` suffix. It first takes the first reading that the tree holds. Only when the tree holds no reading does it take the first reading that an edge reaches. So a `**` edge that admits `write.sh's` as a string does not win over the file `write.sh` on the tree. If no reading qualifies and something had to come off, the word names no path. A URL names no path. A word of a task never holds a space, and it loses the punctuation at its two ends. So the task `src/a b.rs` names `src/a` and `b.rs`. `notes~` names `notes` and `_config.yml` names `config.yml`, also where the tree holds a file with the name as written. The MCP `route` tool holds no tree, so it reads a word through the edges alone. It keeps the longer reading that a glob edge admits. A path that reaches its file through a symlink inside the root is also read as that file ([#1433](https://github.com/headwater-ai/headwater/issues/1433)). The documents that govern the file are named, and an ungoverned path is reported as the file and never as the link. A link that dangles, loops or leaves the root is read as written.
+
+**`--path <path>` is how a caller names a path exactly** ([#2649](https://github.com/headwater-ai/headwater/issues/2649)). To find the path, the verb reads the value as one path. It reads the segments of the value as it reads the segments of an anchor. A `.` segment and an empty segment go, and a `..` segment takes the segment before it. A value that opens with `/`, or that goes above the repository, names no path. It does not split the value at a space, and it takes no white space and no punctuation off the two ends. White space at an end is part of the path, so `src/tail ` with a last space is not `src/tail`. A `\` separates segments on Windows only. On every other host a `\` is a character of a name. So `src\main.rs` is one name there, and it is not `src/main.rs`. So the verb reads no possessive, no `:<line>` suffix and no URL in the value, and it does not ask the tree which reading to take. The path is an anchor when an edge reaches it, and the symlink rule above applies to it. An edge that names one path and no wildcard also reaches that path when the file is gone ([#2652](https://github.com/headwater-ai/headwater/issues/2652)). That edge binds nothing, and [`headwater check`](headwater-check.md) still reports it as unresolved. The route names its document, so a caller that deletes a file learns which document named it. The pointer is `by` `anchor` in the JSON document, as for a bound edge, and its `suspect` array is empty. A dead pattern, and a list with a dead member, reach no path. A target that opens with `{root}` reaches no path once its file is gone, because the comparison reads the target as the author wrote it. A word of a task reads such a path by the same rule. The value also gives its words to the lexical step, after the words of the task description. So the ranked pointers are those that the same text gives as a task. The identifier step and the name step read that text too, word by word. So a value that holds an identifier as one of its words also names the document of that identifier. `task` in the JSON document is the task description and then each value, with one space between them. A caller that holds a path and no prose, such as a hook, uses `--path`. The moments of [`headwater hook`](headwater-hook.md) that ask about a path use it.
+
+A word names an ungoverned path when five conditions hold. The word holds a `/`, and a scope pattern admits the path. A `--path` value needs no `/`, because the caller said that it is a path, and the other four conditions apply to it. The path is not a directory on the tree, git does not ignore it, and no governing edge reaches it. For each such path, the report states that the path is in the governed scope and that nothing governs it. It also prints the front-matter lines that declare the edge. It prints them once for each relation that governs and whose target admits the anchor kind of the scope pattern. The route writes nothing. A path outside the scope gets no such line. In JSON, the `ungoverned` array carries one object for each such path, with its `path` and its `relations`. The member is present on every run, and it is empty when no word and no `--path` value names such a path. The pointers and the silence token do not change.
 
 An anchored pointer can govern a named path through an edge that records a `verified_revision`. When the revision that the edge reaches now differs from the recorded one, the edge is suspect. The text report then prints one dim line under the pointer for each suspect edge. The line names the edge target and both revisions, and it says that `headwater check` reports the edge. An edge with no recorded revision is never suspect here. An edge whose target has no revision, such as a literal directory, is never suspect here. `headwater check` makes the same comparison, from the same function.
 
@@ -56,25 +62,26 @@ In JSON, each pointer carries an `evidence` object. Its `by` member is `anchor`,
 
 The repository must carry a readable `.headwater/taxonomy.lock`, consumer declaration and corpus. The corpus is loaded through the resolved taxonomy.
 
-The task must contain at least one word of two characters or more after parsing. An empty task is refused before the corpus is loaded.
+A call must give a task description or one `--path`. A call with neither is refused before the corpus is loaded. A route offers a ranked pointer only when the task holds a word of two characters or more. It offers a pointer without such a word when the call names a path that a document governs, an identifier or a declared name. So `headwater route x.c` gives the documents that govern `x.c`, although no part of `x.c` has two characters. With no such word and no such pointer, the route is silent with `no_terms`.
 
 ## Options
 
 | Option | What it does |
 |---|---|
+| `--path <path>` | Name one path whole, with no split at a space, and with no white space and no punctuation taken off its ends. A caller can repeat it. |
 | `--budget <n>` | Set the maximum number of ranked pointers. The default is 5. |
 | `--json` | Write the route as a machine-readable JSON document. |
 | `--root <path>` | Select the repository to read. |
 | `--no-color` | Force plain text on both streams: bold and dim weight plus glyphs, no escape sequence. The default already senses whether each stream is a terminal, and renders color only there. |
 | `--no-banner` | Suppress the masthead: the line naming this binary and its version, that the root help screen alone prints. It is accepted here and does nothing, since only the root screen prints one. |
 
-`--format` is not an option of this verb. `--wide` is refused because the verb prints no help layout. Global `--help`, `--version` and `--no-banner` are answered before the verb runs.
+`--format` is not an option of this verb. `--wide` is refused because the verb prints no help layout. Global `--help`, `--version`, `--build-label` and `--no-banner` are answered before the verb runs.
 
 ## Exit status
 
 **0** means that the task was evaluated, whether pointers were offered or the route was silent.
 
-**1** means that the task was missing, an option was invalid, or the repository could not load. A silent route writes its normal report and still exits 0.
+**1** means that the call gave no task and no `--path`, an option was invalid, or the repository could not load. A silent route writes its normal report and still exits 0.
 
 **All three reasons for exit 1 are refusals, so standard output is empty on every one of them.** Each is decided before anything is written, and the account is one English sentence on standard error. That holds under `--json` as under the report a person reads, which is what [HW-DR-0043](../decisions/0043-q43-whether-a-refusal-under-json-is-a-json-document.md) rules.
 
@@ -82,7 +89,7 @@ The task must contain at least one word of two characters or more after parsing.
 
 ## Environment
 
-No environment variable reaches this verb. The task, budget and repository come from the command line, and the graph and corpus come from the tree.
+No environment variable reaches this verb. The task, the paths, the budget and the repository come from the command line, and the graph and corpus come from the tree.
 
 ## Files
 

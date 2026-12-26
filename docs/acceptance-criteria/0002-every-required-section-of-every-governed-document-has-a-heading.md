@@ -35,7 +35,7 @@ Test. `engine/crates/check/src/sections.rs` carries the rule and no case table o
 
 Two commands produce what a reader inspects.
 
-    cargo test -p headwater-check --test fixtures --manifest-path engine/Cargo.toml --locked
+    cargo test -p headwater-check --test main fixtures:: --manifest-path engine/Cargo.toml --locked
     headwater check --root . --strict
 
 The first holds the rule to the two fixture documents and the report they produce. That is what makes the method `test` rather than `inspection`: the fixture documents decide the verdict, not a person who reads a tree. The second command runs the rule over this corpus and reports what it found.

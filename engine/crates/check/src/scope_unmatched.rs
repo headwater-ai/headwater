@@ -26,12 +26,14 @@
 //! test (#2118).
 //!
 //! **Where it differs from `validate`.** The check counts with nothing
-//! ignored, because [the check layer](../../../../docs/spec/check-layer.md) keeps every version control command off the check
+//! ignored, because [the check layer](../../../../docs/spec/check-layer.md) keeps the version control commands off the check
 //! loop, and `validate` leaves out what git ignores. So a pattern whose only
 //! matches are files git ignores passes the check and fails `validate`, and a
 //! top directory git ignores counts as a tree here and not there. A pattern
-//! that opens on a wildcard is refused before any walk and before any ignore
-//! rule, so the adopter's case is not affected.
+//! that opens with `**/` is read over the files git tracks in both verbs, so
+//! it shows no difference (#2461). Every other pattern that opens on a
+//! wildcard is refused before any walk and before any ignore rule, so the
+//! adopter's case is not affected.
 //!
 //! **The resolver set.** The caller binds through the session's resolvers,
 //! so the walks the graph build already took are reused. That set adds the

@@ -2,7 +2,7 @@
 # The capture rate of the shadow-mode routing log over one UTC day, and a test
 # that the prompts it lost were lost at random.
 #
-# HW-DR-0064's evidence is the shadow log that `.claude/hooks/intent.sh`
+# HW-DR-0064's evidence is the shadow log that `headwater hook intent`
 # writes, one line per prompt, and #917 found that the log missed whole classes
 # of prompt. Every figure on that issue was computed by hand, with a join stated
 # in its comments, and #927's mining needs the same join again. This is that

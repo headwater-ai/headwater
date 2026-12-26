@@ -1,0 +1,13 @@
+1 broken link, 1 dead heading link.
+
+notes/page.md:3
+  links to missing.md, and no file is there.
+
+notes/page.md:3
+  links to #nowhere in notes/page.md, which has no such heading.
+
+Read 3 Markdown files and 2 links inside this repository.
+
+This repository already uses Headwater. For its full report, run: headwater check
+
+Nothing was written to this repository.

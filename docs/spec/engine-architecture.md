@@ -160,6 +160,7 @@ A filtered export claims one boundary and states beside it what it does not clai
 headwater check       [--strict] [--fix] [--no-cache] [--now <date>] [--change <manifest>]
                       [--read-set <path>] [--register <path>]
                       [--format text|json|sarif|markdown | --json]
+headwater survey      [--exclude <glob>]... [--all] [--json]
 headwater change      <base-rev> <out-dir>
 headwater observe     <verification>... --commit <sha>
 headwater gate        --read-set <path> [--now <date>] [--json]
@@ -169,7 +170,8 @@ headwater merge-driver <ancestor> <current> <other> <path>
 headwater generate    [--check]
 headwater new         <kind> --title <text> [--summary <text>]
                       [--relates <relation>=<identifier>] [--facet <facet>=<value>]
-                      [--directory <path>] [--now <date>]
+                      [--shelf <name>] [--directory <path>] [--file-name <name>]
+                      [--now <date>]
 headwater capture     [--format text|json | --json]
 headwater sweep       plan [--under <path>]
                     | report <path> [--format text|json | --json]
@@ -181,7 +183,7 @@ headwater show        <path|identifier>
 headwater mcp         [--now <date>] [--write]
 headwater import      [<name>] [--expect <digest>] [--write]
 headwater split       <file> --kind <kind> (--title <column> [--id <column>] [--field <column=facet>]... [--section <column>]...
-                      | --heading <level> [--heading-id]) [--mint] [--write] [--drafted-by <name>] [--now <date>]
+                      | --heading <level> [--heading-id]) [--directory <path>] [--mint] [--write] [--drafted-by <name>] [--now <date>]
 headwater export      [--profile ...]
                       [--format json|jsonschema|shacl|rdf|skos|okf|linkml | --json]
                       [--at <date>] [--check]
@@ -194,7 +196,7 @@ headwater taxonomy    validate | resolve [--check]
                     | audit [--now <date>] [--record]
                     | publish [--package <name> | --from <dir>] [--assembly <name-or-dir>] --out <dir>
                               [--clear-killed] [--json]
-                    | vendor <dir-or-location> [--expect <digest>]
+                    | vendor [<dir-or-location>] [--expect <digest>]
                     | graph [--view concrete|abstract] [--legend]
                     | kinds [--json]
 headwater coverage    [--format ...]
@@ -212,6 +214,8 @@ headwater probe       plan [--tier regression|campaign|documentation|additive] [
 headwater json        field <key>...
                     | count [<key>...]
                     | quote
+headwater hook        intent | read | write | touch [collect] | review
+headwater releases    [<package>] [--range <range>] [--index <path-or-location>]
 headwater help        [<verb> [<word>]]
 headwater completions bash|zsh|fish|powershell
 ```

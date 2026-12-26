@@ -220,6 +220,16 @@ pub struct Lock {
     /// `taxonomy.lock.stale` reads it: a lock whose roots are not the roots
     /// the consumer declares now types documents under the old root.
     pub corpus_roots: Vec<String>,
+    /// The corpus namespace that `corpus.namespace` of the consumer declaration
+    /// stated, and `None` where it stated none (#2579).
+    ///
+    /// It is written only where the declaration states one, and kept outside
+    /// the digest, on the terms of [`Lock::corpus_roots`]. So the lock of a
+    /// corpus whose overlay states its namespace is the file it always was.
+    /// The declaration is no source of the lock, so without this record an edit
+    /// of the value would reach no check until somebody resolved.
+    /// `taxonomy.lock.stale` compares the two in both directions.
+    pub corpus_namespace: Option<String>,
     /// The resolved taxonomy itself.
     pub taxonomy: Mapping,
     /// The adoption payload, as it was written, or `None` where the file
@@ -301,19 +311,50 @@ pub enum LockError {
 impl std::fmt::Display for LockError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            LockError::Absent(path) => write!(
-                f,
-                "{} is not there. Everything downstream reads the lock and never the sources, \
-                 so run `headwater taxonomy resolve` to write one",
-                headwater_resolve::spelling::slash(path)
-            ),
-            LockError::Uninitialized(path) => write!(
-                f,
-                "{} is not there, so nobody has started a corpus in this tree. Run \
-                 `headwater init` to write a consumer declaration and an overlay, then \
-                 `headwater taxonomy resolve` to write the lock that every other verb reads",
-                headwater_resolve::spelling::slash(path)
-            ),
+            LockError::Absent(path) => {
+                // The steps left are read off the tree beside the lock, where
+                // a declaration is there. Where the resolve is all that is
+                // left, or the declaration does not read, the sentence names
+                // the resolve alone (#2391).
+                let steps = path
+                    .parent()
+                    .and_then(Path::parent)
+                    .filter(|root| root.join(headwater_resolve::package::CONSUMER).is_file())
+                    .and_then(headwater_resolve::first_run::left)
+                    .filter(|steps| steps.len() > 1);
+                match steps {
+                    Some(steps) => write!(
+                        f,
+                        "{} is not there. Everything downstream reads the lock and never the \
+                         sources. {} write one:\n{}",
+                        headwater_resolve::spelling::slash(path),
+                        headwater_resolve::first_run::count(&steps),
+                        headwater_resolve::first_run::numbered(&steps).trim_end()
+                    ),
+                    None => write!(
+                        f,
+                        "{} is not there. Everything downstream reads the lock and never the \
+                         sources, so run `headwater taxonomy resolve` to write one",
+                        headwater_resolve::spelling::slash(path)
+                    ),
+                }
+            }
+            LockError::Uninitialized(path) => {
+                // Every step from nothing to a lock, in the one order, with the
+                // package named (#2391).
+                let steps = path
+                    .parent()
+                    .and_then(headwater_resolve::first_run::left)
+                    .unwrap_or_default();
+                write!(
+                    f,
+                    "{} is not there, so nobody has started a corpus in this tree. {} start \
+                     one:\n{}\nTo see broken links first, with no setup, run `headwater survey`",
+                    headwater_resolve::spelling::slash(path),
+                    headwater_resolve::first_run::count(&steps),
+                    headwater_resolve::first_run::numbered(&steps).trim_end()
+                )
+            }
             LockError::Unreadable(why) => write!(f, "the lock cannot be read: {why}"),
             LockError::Malformed(what) => write!(f, "the lock is malformed: {what}"),
             LockError::Format { found } => write!(
@@ -404,6 +445,7 @@ pub fn write(
         rules: headwater_resolve::rules::RULE_SET,
         founded: resolution.founding_records(),
         corpus_roots: resolution.filled_roots.clone(),
+        corpus_namespace: resolution.declared_namespace.clone(),
         taxonomy: resolution.taxonomy.clone(),
         adoption: adoption.cloned(),
     };
@@ -552,6 +594,8 @@ pub fn read(text: &str) -> Result<Lock, LockError> {
         })
         .unwrap_or_default();
 
+    let corpus_namespace = text_of(map, "corpus_namespace").map(str::to_string);
+
     // A block that is present and is not a mapping is malformed rather than
     // absent. The two read the same downstream and mean opposite things: one
     // adopter declared no debt, the other wrote a payload this cannot see.
@@ -576,6 +620,7 @@ pub fn read(text: &str) -> Result<Lock, LockError> {
         rules,
         founded,
         corpus_roots,
+        corpus_namespace,
         taxonomy,
         adoption,
     })
@@ -852,10 +897,28 @@ corpus_roots:
         );
         for root in &lock.corpus_roots {
             // Double-quoted, so a root no plain scalar can carry reads back
-            // as written.
-            let escaped = root.replace('\\', "\\\\").replace('"', "\\\"");
+            // as written. The repository root is `.`, because an empty
+            // scalar reads as a root that is missing (#2528).
+            let escaped = headwater_resolve::roots::shown(root)
+                .replace('\\', "\\\\")
+                .replace('"', "\\\"");
             out.push_str(&format!("    - \"{escaped}\"\n"));
         }
+    }
+
+    if let Some(namespace) = &lock.corpus_namespace {
+        out.push_str(
+            "
+# The namespace that `corpus.namespace` in `.headwater/taxonomy.yml` stated.
+# Every identifier scheme that states none of its own takes it. `headwater check`
+# reports this lock as stale when the declaration states another one, or none.
+
+",
+        );
+        out.push_str(&format!(
+            "corpus_namespace: {}\n",
+            headwater_resolve::render::quoted(namespace)
+        ));
     }
 
     if let Some(adoption) = &lock.adoption {
@@ -1028,16 +1091,19 @@ impl Lock {
     ///
     /// A source reads unmoved where its recorded digest is either form of its
     /// bytes: [`headwater_hash::content_digest`], or the raw digest a lock
-    /// written before #2224 holds. That is the read-compatibly rule.
+    /// written before #2224 holds. That is the read-compatibly rule. An overlay
+    /// that is a block of the declaration is read as that block alone (#2731).
     pub fn moved(&self, root: &Path) -> Vec<String> {
         self.sources
             .iter()
-            .filter(|source| match std::fs::read(root.join(&source.path)) {
-                Ok(bytes) => {
-                    headwater_hash::content_digest(&bytes) != source.digest
-                        && headwater_hash::digest(&bytes) != source.digest
+            .filter(|source| {
+                match headwater_resolve::declared_overlay::source_bytes(root, &source.path) {
+                    Some(bytes) => {
+                        headwater_hash::content_digest(&bytes) != source.digest
+                            && headwater_hash::digest(&bytes) != source.digest
+                    }
+                    None => true,
                 }
-                Err(_) => true,
             })
             .map(|source| source.path.clone())
             .collect()
@@ -1134,9 +1200,9 @@ mod tests {
         match at(&root) {
             Err(why @ LockError::Uninitialized(_)) => {
                 let message = why.to_string();
-                let init = message.find("`headwater init`").expect("names init");
+                let init = message.find("1. headwater init").expect("names init");
                 let resolve = message
-                    .find("`headwater taxonomy resolve`")
+                    .find("4. headwater taxonomy resolve")
                     .expect("names the resolve");
                 assert!(init < resolve, "init comes first: {message}");
             }
@@ -1754,6 +1820,7 @@ core:
             rules: stale,
             founded: resolution.founding_records(),
             corpus_roots: Vec::new(),
+            corpus_namespace: None,
             taxonomy: resolution.taxonomy.clone(),
             adoption: None,
         };

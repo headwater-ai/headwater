@@ -66,3 +66,5 @@ The rule reads every census row whose resolution stopped because no shelf claims
 `spares: [existing]` is not available to the rule. The resolver admits that member only on a rule that reads one document at a time, and this rule reads the corpus.
 
 Reopen this decision when HW-OBL-0076 is ruled and severity becomes taxonomy data, or when a second rule must be opt-in.
+
+**The second condition fired on 2026-12-14.** `freshness.window.exceeded` and `facet.date.future` are the second opt-in rule and the third (#2382). [HW-DR-0161](0161-a-check-takes-the-date-from-the-run-and-time-alone-fails-a-strict-run-only-where-the-team-asked.md) answers it: `OPT_IN` stands unchanged, because neither of the options that were rejected here became better.

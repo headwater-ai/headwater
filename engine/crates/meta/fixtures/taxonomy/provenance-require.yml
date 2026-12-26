@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# What a kind may require of the provenance block (#2376). The first kind
+# names the one member the list admits. The second names `warrant`, which no
+# kind can owe through this list: every other member is owed because of the
+# value beside it, and the engine reads that value, so the list stays closed
+# at `evidence_basis`. The third writes a member the block does not declare.
+taxonomy: acme-provenance
+version: 1.0.0
+kinds:
+  ruling:
+    provenance:
+      require: [evidence_basis]
+  memo:
+    provenance:
+      require: [warrant]
+  note:
+    provenance:
+      forbid: [evidence_basis]

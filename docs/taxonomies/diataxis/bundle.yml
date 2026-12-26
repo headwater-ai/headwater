@@ -68,21 +68,37 @@ add:
   # that path dying at an edit. `mutable` would forbid the mode-partitioned site
   # that is the most common reason to adopt the method at all.
   #
-  # No `role`. The role registry is closed at seven, none of them is this, and a
-  # role is the only thing about a facet that an emitter may read by name.
+  # `role: carried` (HW-DR-0158). No rule of the engine reads this facet: the
+  # value is for a reader, a filter or a projection, and the engine only checks
+  # it against the four values above. The role says so, and it is the one route
+  # past the relevance canon of [the taxonomy model](https://github.com/headwater-ai/headwater/blob/main/docs/spec/taxonomy-model.md#facet-acceptance-tests),
+  # which refuses a facet that nothing reads. The canon still counts an
+  # `optional` listing on a kind, but `optional` only states which kind expects
+  # the facet and no rule acts on it, so this entry lists the facet on no kind.
+  # `facet.value.not_permitted` instantiates over every kind that does not
+  # `forbid` an enumerated facet, so a value outside the four is refused on any
+  # kind in the corpus with no kind listing the facet.
+  #
+  # The role refuses a read. A kind that requires the facet, and a shelf path
+  # that binds it as a `{reader_mode}` segment, are both reads, and the
+  # resolver refuses each one with the remedy: the adopter's overlay removes
+  # `facets.reader_mode.role`. A bundle cannot remove, so the remedy is always
+  # the adopter's.
   #
   # An adopter who wants the corpus laid out by mode binds this facet as a
   # `{reader_mode}` segment of a shelf path, such as `docs/{reader_mode}/**`,
-  # and the folder then supplies the value (HW-DR-0139). A shelf path is a
-  # placement rule, and the projection block has no member that does this. So
-  # to partition by mode is a placement decision, it belongs to whoever owns
-  # the placement axis, and that is the adopter and never this entry.
-  # `volatility: stable` above is what permits it.
+  # and the folder then supplies the value (HW-DR-0139). With the role in
+  # place that binding is refused, so the same overlay removes the role. A
+  # shelf path is a placement rule, and the projection block has no member that
+  # does this. So to partition by mode is a placement decision, it belongs to
+  # whoever owns the placement axis, and that is the adopter and never this
+  # entry. `volatility: stable` above is what permits it.
   facets.reader_mode:
     type: string
     values: [tutorial, how-to, reference, explanation]
     required: false
     volatility: stable
+    role: carried
     guidance:
       tutorial: a lesson that takes a beginner through one worked exercise, where the reader learns by doing and the author guarantees the outcome
       how-to: a recipe that takes a competent reader to one result, where the reader already has a goal and the author states the steps to it
@@ -90,31 +106,14 @@ add:
       explanation: a discussion that gives the reader the reasoning, where the reader is away from the keyboard and the author argues rather than instructs
 
   # --- kinds ----------------------------------------------------------------
-  # The one line that attaches the facet, and the one that makes the entry
-  # admissible at all.
-  #
-  # `governed_document` is the base's abstract kind, and every concrete kind of
-  # every entry inherits from it. So one `optional` line offers the facet to a
-  # whole corpus without this entry naming one kind of any other entry.
-  #
-  # `optional` rather than `require`, for the reason the facet declares
-  # `required: false` above, and for a second reason: an entry that required the
-  # facet on a kind would write `kinds.<k>.facets.require` on a kind whose
-  # `facets` block another entry already wrote. HW-DR-0095 permits that only
-  # with `add_to` from a bundle that names the other entry in `requires`, and
-  # this entry names no entry there, so that an adopter can select it alone.
-  #
-  # **What this line does in the engine, exactly.** It satisfies the relevance
-  # canon of [the taxonomy model](https://github.com/headwater-ai/headwater/blob/main/docs/spec/taxonomy-model.md#facet-acceptance-tests),
-  # which `headwater taxonomy validate` refuses a facet without: a facet that no
-  # kind requires *or lists as optional*, that no shelf discriminates on, that
-  # no expectation reads and that carries no role, is refused as unread. It does
-  # not decide which documents are value-checked. `facet.value.not_permitted`
-  # instantiates over every kind that does not `forbid` an enumerated facet, so
-  # a value outside the four is refused on any kind in the corpus whether or not
-  # that kind lists the facet. Remove this line and the taxonomy stops
-  # resolving; it does not stop checking.
-  kinds.governed_document.facets.optional: [reader_mode]
+  # None. The facet is declared at the top level, so every kind of every entry
+  # can carry it, and the role above satisfies relevance. This entry requires
+  # the facet on no kind, for the reason the facet declares `required: false`
+  # above, and for a second reason: an entry that required the facet on a kind
+  # would write `kinds.<k>.facets.require` on a kind whose `facets` block
+  # another entry already wrote. HW-DR-0095 permits that only with `add_to`
+  # from a bundle that names the other entry in `requires`, and this entry
+  # names no entry there, so that an adopter can select it alone.
 
   # --- obligations ----------------------------------------------------------
   # The one invariant of the tradition, and no control discharges it.

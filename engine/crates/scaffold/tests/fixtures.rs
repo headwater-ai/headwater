@@ -24,7 +24,7 @@
 //! scheme of this repository's committed lock, so a scheme added to either
 //! reaches it with no edit here.
 //!
-//!     HEADWATER_BLESS=1 cargo test -p headwater-scaffold --test fixtures
+//!     HEADWATER_BLESS=1 cargo test -p headwater-scaffold --test main fixtures::
 //!
 //! Read the diff before committing it. A blessed fixture is the change.
 
@@ -38,7 +38,7 @@ use headwater_graph::declarations::Declarations;
 use headwater_graph::index::Index;
 use headwater_graph::Config;
 use headwater_meta::identifier::Template;
-use headwater_scaffold::{propose, write, Plan, Refusal, Request, Sources};
+use headwater_scaffold::{propose, write, Place, Plan, Refusal, Request, Sources};
 use headwater_yaml::Mapping;
 use std::path::{Path, PathBuf};
 
@@ -212,6 +212,7 @@ impl Loaded {
             index: &self.index,
             config: &self.config,
             claims: &self.claims,
+            refs: None,
             resolvers: &self.resolvers,
             root: &self.root,
             roots: &self.roots,
@@ -279,9 +280,15 @@ struct Case {
     relates: Vec<(String, String)>,
     /// What the caller stated with `--facet`, in the order they named it.
     given: Vec<(String, String)>,
+    /// What the caller stated with `--shelf`, absent when the case does not
+    /// pass the flag.
+    shelf: Option<&'static str>,
     /// What the caller stated with `--directory`, absent when the case does
     /// not pass the flag.
     directory: Option<&'static str>,
+    /// What the caller stated with `--file-name`, absent when the case does
+    /// not pass the flag.
+    file_name: Option<&'static str>,
 }
 
 fn case(kind: &'static str, title: &'static str) -> Case {
@@ -291,7 +298,9 @@ fn case(kind: &'static str, title: &'static str) -> Case {
         summary: None,
         relates: Vec::new(),
         given: Vec::new(),
+        shelf: None,
         directory: None,
+        file_name: None,
     }
 }
 
@@ -314,9 +323,21 @@ impl Case {
         self
     }
 
+    /// A `--shelf <name>` the caller states on the command line.
+    fn on(mut self, shelf: &'static str) -> Self {
+        self.shelf = Some(shelf);
+        self
+    }
+
     /// A `--directory <path>` the caller states on the command line.
     fn within(mut self, directory: &'static str) -> Self {
         self.directory = Some(directory);
+        self
+    }
+
+    /// A `--file-name <name>` the caller states on the command line.
+    fn file(mut self, name: &'static str) -> Self {
+        self.file_name = Some(name);
         self
     }
 }
@@ -335,8 +356,14 @@ fn invocation(case: &Case) -> String {
     for (facet, value) in &case.given {
         line.push_str(&format!(" --facet {facet}={value}"));
     }
+    if let Some(shelf) = case.shelf {
+        line.push_str(&format!(" --shelf {shelf}"));
+    }
     if let Some(directory) = case.directory {
         line.push_str(&format!(" --directory {directory}"));
+    }
+    if let Some(name) = case.file_name {
+        line.push_str(&format!(" --file-name {name}"));
     }
     line
 }
@@ -349,7 +376,11 @@ fn request<'a>(case: &'a Case) -> Request<'a> {
         now: pinned(),
         relates: &case.relates,
         given: &case.given,
-        directory: case.directory,
+        place: Place {
+            shelf: case.shelf,
+            directory: case.directory,
+            file_name: case.file_name,
+        },
         drafted_by: None,
     }
 }
@@ -394,11 +425,31 @@ fn cases() -> Vec<Case> {
         case("decision_record", TWO_PATTERNS)
             .relating("governs", "corpus/code/*.txt")
             .relating("governs", "@scoped/widget.txt"),
+        // A kind on three shelves, on the second. The folder, the layout and the
+        // discriminator are that shelf's, and so is the folder that
+        // `--directory` is held to.
+        case("ambiguous", "On the second shelf").on("second_claim"),
+        case("ambiguous", "Under the second shelf")
+            .on("second_claim")
+            .within("corpus/second/deeper"),
+        case("ambiguous", "In the folder of the first shelf")
+            .on("second_claim")
+            .within("corpus/first"),
+        // The third binds a folder, and `--facet` supplies it there.
+        case("ambiguous", "On the third shelf")
+            .on("third_claim")
+            .stating("area", "billing")
+            .stating("doc_type", "ambiguous"),
+        case("decision_record", "On the only shelf").on("decisions"),
         // What it refuses. One case per branch of `Refusal`.
         case("nonesuch", "A kind nobody declared"),
         case("governed_document", "An abstract kind"),
         case("orphan", "A kind on no shelf"),
-        case("ambiguous", "A kind on two shelves"),
+        case("ambiguous", "A kind on three shelves"),
+        case("ambiguous", "A shelf of another kind").on("decisions"),
+        case("ambiguous", "A shelf nobody declared").on("nonesuch"),
+        case("decision_record", "The wrong shelf of a kind on one").on("first_claim"),
+        case("orphan", "A shelf named for a kind on none").on("decisions"),
         case("misplaced", "A shelf that globs early"),
         case("contexted", "A shelf that binds a folder"),
         case("holed", "A layout with nothing to fill it"),
@@ -497,6 +548,41 @@ fn cases() -> Vec<Case> {
         case("contexted", "A bound folder with a close brace").stating("area", "bill}ing"),
         case("contexted", "A bound folder that is two").stating("area", "bill/ing"),
         case("contexted", "A bound folder with a backslash").stating("area", "bill\\ing"),
+        // A facet named twice (#2385), in front matter and in a folder, with
+        // two values and with one. In the last two a value is wrong for a
+        // second reason, and the repeat is what each reports.
+        case("addressed", "A closed set stated twice")
+            .stating("audience", "internal")
+            .stating("audience", "public"),
+        case("addressed", "A closed set stated twice alike")
+            .stating("audience", "internal")
+            .stating("audience", "internal"),
+        case("contexted", "A bound folder named twice")
+            .stating("area", "billing")
+            .stating("area", "shipping"),
+        // A repeat with another facet between, so that a reader of the
+        // flag before alone does not see it.
+        case("addressed", "A closed set stated twice apart")
+            .stating("audience", "internal")
+            .stating("chapter", "3")
+            .stating("audience", "public"),
+        case("contexted", "A bound folder named twice and once wrongly")
+            .stating("area", "..")
+            .stating("area", "billing"),
+        case("design_spec", "A facet nobody asked for twice")
+            .stating("chapter", "3")
+            .stating("chapter", "4"),
+        // A bound folder for the facet `--title` fills (#2385): the same
+        // words, the slug, another title, and two titles of one slug.
+        case("titled", "A folder of the same words").stating("title", "A folder of the same words"),
+        case("titled", "A folder of the slug").stating("title", "a-folder-of-the-slug"),
+        case("titled", "A folder of another title").stating("title", "other"),
+        case("titled", "日本 guide").stating("title", "中国 guide"),
+        // The folder rules come first, so a value that is no folder name
+        // reports that, whether or not it names another title.
+        case("titled", "A title folder that climbs").stating("title", ".."),
+        case("titled", "Input/output").stating("title", "Input/output"),
+        case("titled", "Input/output").stating("title", "input-output"),
         // What `--directory` does. A shelf that fixes the file name under a
         // glob does not decide the directory, so the caller names it; a shelf
         // that is one file needs no directory at all; and every other shelf
@@ -512,6 +598,55 @@ fn cases() -> Vec<Case> {
         case("index_page", "A shelf that is one file"),
         case("index_page", "A single file with a directory").within("corpus"),
         case("decision_record", "A directory shelf with a directory").within("corpus/decisions"),
+        // What a shelf that leaves a folder or a file name open takes (#2457).
+        // A shelf whose last segment is a glob takes a folder under its own,
+        // and refuses one outside it, compared by segments. A glob before the
+        // last segment needs the folder. `--file-name` names the file where
+        // the shelf's pattern and layout do not.
+        case("decision_record", "A record in a domain folder").within("corpus/decisions/billing"),
+        case("decision_record", "A record outside its shelf").within("corpus/elsewhere"),
+        case("decision_record", "A record beside its shelf").within("corpus/decisionsx/billing"),
+        case("decision_record", "A record that climbs out").within("corpus/decisions/../standards"),
+        case("decision_record", "A record in a globbed folder").within("corpus/decisions/a*"),
+        case("decision_record", "A proposal folder")
+            .within("corpus/decisions/0007-a-proposal")
+            .file("README.md"),
+        case("decision_record", "A named file in the shelf folder").file("named.md"),
+        case("spec_pair", "The technical half")
+            .within("corpus/specifications/alpha")
+            .file("technical.md"),
+        case("spec_pair", "A specification with its slug").within("corpus/specifications/alpha"),
+        case("spec_pair", "A specification with no folder").file("technical.md"),
+        case("spec_pair", "A specification too deep")
+            .within("corpus/specifications/alpha/deeper")
+            .file("technical.md"),
+        case("spec_pair", "A specification folder that climbs")
+            .within("corpus/specifications/..")
+            .file("technical.md"),
+        case("spec_pair", "A specification in a globbed folder")
+            .within("corpus/specifications/a*")
+            .file("technical.md"),
+        // A bound segment takes its value before the folder is read, so a
+        // directory under another value's folder is off the shelf.
+        case("contexted", "A bound folder with a folder under it")
+            .stating("area", "billing")
+            .within("corpus/contexts/billing/contracts/v2")
+            .file("README.md"),
+        case("contexted", "A bound folder with another value's folder")
+            .stating("area", "billing")
+            .within("corpus/contexts/shipping/contracts"),
+        case("annexed", "An annex the deeper shelf claims").within("corpus/annexes/deep"),
+        case("module_readme", "A fixed name renamed")
+            .within("corpus/modules/alpha")
+            .file("OTHER.md"),
+        case("index_page", "A single file renamed").file("OTHER.md"),
+        case("numbered", "A numbered record renamed").file("renamed.md"),
+        case("decision_record", "A file name with a folder").file("x/y.md"),
+        case("decision_record", "A file name that climbs").file(".."),
+        case("decision_record", "A file name with a glob").file("a*.md"),
+        case("decision_record", "A file name with no suffix").file("README"),
+        case("decision_record", "A file name that is only the suffix").file(".md"),
+        case("rootless", "A shelf that is a lone glob"),
         // What a shelf outside the corpus does. The census reads only what is
         // under a declared root, so a document written there would be
         // governed by nothing and named by no finding (#2253). The second
@@ -553,6 +688,76 @@ fn a_shelf_under_no_corpus_root_is_refused_and_one_under_the_second_root_is_plac
     let plan = propose(&loaded.sources(), &request(&seconded))
         .unwrap_or_else(|refusal| panic!("a shelf under the second root is refused: {refusal}"));
     assert!(plan.path.starts_with("corpus-b/"), "{}", plan.path);
+}
+
+/// A shelf whose path is a lone glob names the repository root where that
+/// root is a corpus root, and the document is written there with no `/` in
+/// front (#2528). Under any other root the refusal of the transcript stands,
+/// because the pattern then names no directory of the corpus.
+#[test]
+fn a_lone_glob_places_at_the_repository_root_where_that_root_is_a_corpus_root() {
+    let rootless = case("rootless", "A shelf that is a lone glob").file("lone-one.md");
+    for root in [".", "./", ""] {
+        let loaded = Loaded::over_roots(
+            &fixtures_dir(),
+            &[root],
+            &fixtures_dir().join("scaffold.taxonomy.yml"),
+        );
+        let plan = propose(&loaded.sources(), &request(&rootless))
+            .unwrap_or_else(|refusal| panic!("`{root}`: refused: {refusal}"));
+        assert_eq!(plan.path, "lone-one.md", "`{root}`");
+    }
+    let loaded = Loaded::over_roots(
+        &fixtures_dir(),
+        &["corpus"],
+        &fixtures_dir().join("scaffold.taxonomy.yml"),
+    );
+    match propose(&loaded.sources(), &request(&rootless)) {
+        Err(refusal) => assert_eq!(variant(&refusal), "ShelfPathNotLiteral", "{refusal}"),
+        Ok(plan) => panic!("placed {} outside the corpus", plan.path),
+    }
+}
+
+/// The facet that `--title` fills is the one in the `name` role, whatever the
+/// taxonomy calls it, so that role decides which bound folder is compared with
+/// the title (#2385). Two taxonomies hold the two directions: one calls the
+/// facet `label`, and the other binds a facet called `title` with no role.
+#[test]
+fn the_name_role_decides_which_bound_folder_is_compared_with_the_title() {
+    let path = fixtures_dir().join("scaffold.taxonomy.yml");
+    let source = std::fs::read_to_string(&path).expect("the fixture taxonomy reads");
+    let over = |text: String| {
+        let resolved = headwater_yaml::load(&text)
+            .unwrap_or_else(|errors| panic!("{errors:?}"))
+            .value
+            .as_map()
+            .expect("a mapping")
+            .clone();
+        Loaded::resolved(&fixtures_dir(), &["corpus"], resolved)
+    };
+    let stated = |from: &str, to: &str| {
+        assert_eq!(source.matches(from).count(), 1, "{from}");
+        source.replace(from, to)
+    };
+
+    let renamed = stated("\n  title:\n", "\n  label:\n")
+        .replace("{title}", "{label}")
+        .replace("require: [title]", "require: [label]");
+    let loaded = over(renamed);
+    let other = case("titled", "A first one").stating("label", "other");
+    match propose(&loaded.sources(), &request(&other)) {
+        Err(refusal) => {
+            assert_eq!(variant(&refusal), "TitleDisagreesWithFolder", "{refusal}");
+            assert!(refusal.to_string().contains("--facet label=a-first-one"));
+        }
+        Ok(plan) => panic!("the verb placed {} under another name", plan.path),
+    }
+
+    let loaded = over(stated("\n  title:\n    role: name\n", "\n  title:\n"));
+    let other = case("titled", "A first one").stating("title", "other");
+    let plan = propose(&loaded.sources(), &request(&other))
+        .unwrap_or_else(|refusal| panic!("a facet with no role is compared: {refusal}"));
+    assert_eq!(plan.path, "corpus/titled/other/a-first-one.md");
 }
 
 /// The root a corpus declares is read by segments, as the resolver reads it:
@@ -802,15 +1007,20 @@ branches![
     KindAbstract,
     KindUnshelved,
     KindOnManyShelves,
+    KindNotOnShelf,
     ShelfPathNotLiteral,
     FolderFacetNeeded,
     FolderValueNotASegment,
+    TitleDisagreesWithFolder,
     DirectoryNeeded,
     DirectoryOffShelf,
     DirectoryNotAsked,
+    FileNameNotAsked,
+    FileNameNotASegment,
     LayoutUnresolved,
     TitleEmpty,
     FacetUndeterminable,
+    FacetRepeated,
     FacetNotAsked,
     FacetDetermined,
     FacetIsDiscriminator,
@@ -853,7 +1063,7 @@ fn render_plan(plan: &Plan) -> String {
     }
     // What the identifier claim store is owed, which is a member of the plan
     // rather than a reading a caller makes. It is printed for every case so
-    // that a change to `headwater_check::claim::takes_a_claim` moves a recorded
+    // that a change to `headwater_check::claim::kind_takes_a_claim` moves a recorded
     // transcript rather than passing silently.
     out.push_str(&match headwater_scaffold::claim::claimed(plan) {
         Some(claim) => format!("claim {claim}\n"),
@@ -1142,7 +1352,7 @@ fn a_value_the_store_holds_is_taken_and_the_allocator_mints_past_it() {
             now: pinned(),
             relates: &[],
             given: &[],
-            directory: None,
+            place: Default::default(),
             drafted_by: None,
         }
     }
@@ -1189,6 +1399,113 @@ fn a_value_the_store_holds_is_taken_and_the_allocator_mints_past_it() {
     assert_eq!(
         claims.claimant("decision_id", &taken),
         Some("corpus/decisions/on-another-branch.md")
+    );
+}
+
+/// A value that only a ref of the local repository claims is skipped by the
+/// allocator, and it is not taken on this tree (#2433).
+///
+/// The tree's own store is empty here, so the claim on the ref is the only
+/// reader that knows `DR-FIX-0008` is spent. The mint is `DR-FIX-0009`, the
+/// plan names the ref that raised the bound, and `propose` refuses nothing:
+/// the ref's claims move the maximum and are never asked whether a value is
+/// taken.
+#[test]
+fn a_value_only_a_ref_claims_is_skipped_and_not_taken() {
+    let loaded = Loaded::over(
+        &fixtures_dir(),
+        "corpus",
+        &fixtures_dir().join("scaffold.taxonomy.yml"),
+    );
+    let ask = Request {
+        kind: "decision_record",
+        title: "A decision minted against a ref",
+        summary: None,
+        now: pinned(),
+        relates: &[],
+        given: &[],
+        place: Default::default(),
+        drafted_by: None,
+    };
+    let empty = headwater_check::claim::Claims::empty();
+    let refs = headwater_scaffold::OnRefs {
+        read: Ok(2),
+        claims: vec![
+            headwater_scaffold::RefClaim {
+                scheme: "decision_id".to_string(),
+                id: "DR-FIX-0008".to_string(),
+                reference: "refs/heads/peer".to_string(),
+            },
+            // Another scheme's claim, at a higher value, moves nothing here.
+            headwater_scaffold::RefClaim {
+                scheme: "requirement_id".to_string(),
+                id: "DR-FIX-0042".to_string(),
+                reference: "refs/remotes/origin/other".to_string(),
+            },
+        ],
+    };
+    let sources = Sources {
+        claims: &empty,
+        refs: Some(&refs),
+        ..loaded.sources()
+    };
+    let plan = propose(&sources, &ask).expect("a value a ref claims is skipped, not taken");
+    let minting = plan.minting.as_ref().expect("a minted identifier");
+    assert_eq!(
+        minting.id, "DR-FIX-0009",
+        "the allocator took the maximum of the corpus and the refs"
+    );
+    assert_eq!(
+        minting.coverage,
+        Some(headwater_scaffold::Coverage::Refs {
+            refs: 2,
+            raised_by: Some("refs/heads/peer".to_string()),
+        })
+    );
+
+    // A ref whose claim the tree's own store already passes raises nothing,
+    // so the plan names no ref.
+    let ahead = headwater_check::claim::Claims::of(vec![headwater_check::claim::Claim {
+        scheme: "decision_id".to_string(),
+        id: "DR-FIX-0010".to_string(),
+        claimant: "corpus/decisions/on-this-tree.md".to_string(),
+        special: false,
+    }]);
+    let sources = Sources {
+        claims: &ahead,
+        refs: Some(&refs),
+        ..loaded.sources()
+    };
+    let plan = propose(&sources, &ask).expect("the tree's store bounds the mint");
+    let minting = plan.minting.as_ref().expect("a minted identifier");
+    assert_eq!(minting.id, "DR-FIX-0011");
+    assert_eq!(
+        minting.coverage,
+        Some(headwater_scaffold::Coverage::Refs {
+            refs: 2,
+            raised_by: None,
+        }),
+        "a ref that raised nothing is not named"
+    );
+
+    // Refs that could not be read leave today's bound, and say why.
+    let unread = headwater_scaffold::OnRefs {
+        read: Err("no git work tree".to_string()),
+        claims: Vec::new(),
+    };
+    let sources = Sources {
+        claims: &empty,
+        refs: Some(&unread),
+        ..loaded.sources()
+    };
+    let plan = propose(&sources, &ask).expect("the tree alone offers a value");
+    let minting = plan.minting.as_ref().expect("a minted identifier");
+    assert_eq!(minting.id, "DR-FIX-0008");
+    assert_eq!(
+        minting.coverage,
+        Some(headwater_scaffold::Coverage::TreeOnly {
+            why: "no git work tree".to_string(),
+        })
     );
 }
 

@@ -29,10 +29,10 @@
 //!
 //! # What it skips
 //!
-//! An absent warrant, and a warrant outside the closed set, skip with a
-//! reason: [`crate::warrant`] and
-//! [HW-OBL-0125](../../../../docs/obligations/0125-nine-documents-state-a-warrant-outside-the-closed-set-and-only-a-person-can-set-the-value.md)
-//! hold them. A document that writes no state, or a value the state facet
+//! A warrant outside the closed set, and an absent warrant, skip with a
+//! reason: [`crate::warrant`] reports the first, and
+//! [HW-OBL-0288](../../../../docs/obligations/0288-an-absent-warrant-is-a-finding-in-the-specification-and-in-no-rule-of-the-engine.md)
+//! holds the second. A document that writes no state, or a value the state facet
 //! does not admit, or a state its regime never names, skips too, because the
 //! facet rules and `lifecycle.state.not_admitted` report those. A generated
 //! file gets no instance, through [`crate::scope::over_documents`].

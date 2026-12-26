@@ -209,6 +209,12 @@ fn is_lifecycle_sensitive(body: &Mapping) -> bool {
             .is_some()
 }
 
+/// What the refusal of an unsatisfied `facet_role: freshness` adds after the
+/// sentence that requires the window: the long window for a team with no
+/// review cycle.
+const FRESHNESS_REMEDY: &str = "Keep a facet in the freshness role. A team with no review cycle \
+                                sets a long `stale_after_days` on it, such as 3650";
+
 /// Check the core on the result, and blame the operation that emptied it.
 pub fn check(
     base: &Mapping,
@@ -225,10 +231,18 @@ pub fn check(
         let blame = before
             .iter()
             .find_map(|lost| culprit(operations, sources, lost));
+        let hint = match &requirement.kind {
+            Kind::FacetRole(role) if role == "freshness" => Some(format!(
+                "{}. {FRESHNESS_REMEDY}",
+                crate::rules::WINDOW_REQUIRED
+            )),
+            _ => None,
+        };
         out.push(ResolveError::new(
             ResolveErrorKind::CoreUnsatisfied {
                 requirement: requirement.text.clone(),
                 blame,
+                hint,
             },
             "",
             "core.requires",
@@ -529,6 +543,39 @@ core:
                 .contains("`remove.facets.status` in overlay.yml removed its last satisfier"),
             "{}",
             found[0]
+        );
+        assert!(
+            !found[0].to_string().contains("freshness window"),
+            "only the freshness requirement names the window: {}",
+            found[0]
+        );
+    }
+
+    /// The freshness requirement, and no other, cites the sentence that
+    /// requires a window and names the long window.
+    #[test]
+    fn an_unsatisfied_freshness_requirement_names_the_window_and_the_remedy() {
+        let source = BASE.replace(
+            "    - facet_role: state\n",
+            "    - facet_role: state\n    - facet_role: freshness\n",
+        );
+        let base = tree(&source.replace(
+            "  status: {role: state}\n",
+            "  status: {role: state}\n  checked: {role: freshness}\n",
+        ));
+        let after = tree(&source);
+        let found = check(&base, &after, &[], &[]);
+        assert_eq!(found.len(), 1, "{}", crate::render_errors(&found));
+        let message = found[0].to_string();
+        assert!(
+            message
+                .starts_with("the core requires facet_role: freshness, and nothing satisfies it. "),
+            "{message}"
+        );
+        assert!(message.contains(crate::rules::WINDOW_REQUIRED), "{message}");
+        assert!(
+            message.contains("sets a long `stale_after_days`"),
+            "{message}"
         );
     }
 }

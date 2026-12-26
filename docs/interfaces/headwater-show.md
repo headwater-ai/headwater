@@ -50,7 +50,7 @@ An identifier resolves only to a typed document. An untyped document resolves on
 | `--no-color` | Force plain text on both streams: bold and dim weight plus glyphs, no escape sequence. The default already senses whether each stream is a terminal, and renders color only there. Standard output is the document's own bytes, so this flag changes only a refusal on standard error. |
 | `--no-banner` | Suppress the masthead: the line naming this binary and its version, that the root help screen alone prints. It is accepted here and does nothing, since only the root screen prints one. |
 
-`--json` is not an option of this verb, because the output is the document and not a report about it. Global `--help`, `--version` and `--no-banner` are answered before the verb runs.
+`--json` is not an option of this verb, because the output is the document and not a report about it. Global `--help`, `--version`, `--build-label` and `--no-banner` are answered before the verb runs.
 
 ## Exit status
 

@@ -30,7 +30,7 @@ WHAT THIS READS, AND THE RULE IT APPLIES TO EACH FENCED BLOCK
   The document's headings, prose paragraphs and fenced code blocks, walked
   one step at a time. Every split — into top-level `## ` sections, into
   `### Step N —` steps, into paragraphs — tracks fence state as it goes and
-  never treats a line inside a fence as a heading, because step 8 quotes a
+  never treats a line inside a fence as a heading, because step 6 quotes a
   scaffolded document whose own body carries `## Context`, `## Decision` and
   `## Consequences`, and a naive split on `\n## ` cuts the document there.
 
@@ -52,7 +52,7 @@ WHAT THIS READS, AND THE RULE IT APPLIES TO EACH FENCED BLOCK
     5. anything else, including no paragraph at all           -> a command
 
   This reproduces every block classification the hand-built page carried
-  except one: step 5's `grep 'version:'` block, which the page styled as an
+  except one: step 4's `grep 'version:'` block, which the page styled as an
   edit block because it doubles as the line to type. Rule 2 reads it as
   output here instead, which keeps the check that produced it visible rather
   than treating a verification command as invisible scaffolding. Documented
@@ -114,14 +114,19 @@ def esc(text):
 
 # --------------------------------------------------------------------------
 # inline markdown -> HTML, restricted to the forms this document uses:
-# `code`, **bold**, *em*, and [text](url). The link is kept as plain text:
-# every occurrence in this document points at a spec part outside this
+# `code`, **bold**, *em*, and [text](url). A link to a path of this
+# repository is kept as plain text: it points at a document outside this
 # script's job to re-derive a site URL for, and dropping the href rather
 # than guessing one is the same refusal this repository states elsewhere
-# against a hand-typed fact with no source.
+# against a hand-typed fact with no source. A link whose target is an
+# absolute `https://` address needs no guess, so it stays a link (#2621):
+# the pointer from *Before you start* to the install page is one, and a
+# reader must be able to follow it.
 def inline(text):
     escaped = esc(text)
     escaped = re.sub(r"`([^`]+)`", r"<code>\1</code>", escaped)
+    escaped = re.sub(r"\[([^\]]+)\]\((https://[^)\s\"]+)\)",
+                     r'<a href="\2">\1</a>', escaped)
     escaped = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", escaped)
     escaped = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", escaped)
     escaped = re.sub(r"(?<!\*)\*([^*]+)\*(?!\*)", r"<em>\1</em>", escaped)
@@ -327,7 +332,7 @@ def render_right_column(fences, folded):
                     % (f.role, esc(f.text)))
         # The trimnote closes a run of trimmed blocks right where the run
         # ends, rather than trailing every block in the step — a step can
-        # run a command after a trimmed block (step 16 does), and the note
+        # run a command after a trimmed block (step 14 does), and the note
         # belongs to the trim, not to the step.
         at_run_end = f.trimmed and (
             i + 1 >= len(visible) or not visible[i + 1].trimmed)
@@ -447,6 +452,12 @@ VERSION_MENTIONS = (re.compile(r"(?<![\w.])v(\d+\.\d+\.\d+)\b"),
                                re.IGNORECASE))
 
 
+def version_key(version):
+    """Order versions by number, so 0.9.0 comes before 0.10.0. A string sort
+    put 0.10.0 first, and v0.10.0 was the first two-digit minor."""
+    return tuple(int(part) for part in version.split("."))
+
+
 def check_version_pin(chunk):
     """Stop when the section names a version other than the tag in its
     download link. The two used to be edited by hand in step, one release
@@ -455,7 +466,7 @@ def check_version_pin(chunk):
     if len(pins) != 1:
         sys.exit("render-tutorial: Before you start must pin one release in "
                  "its download link, and it pins %d (%s)"
-                 % (len(pins), ", ".join(sorted(pins)) or "none"))
+                 % (len(pins), ", ".join(sorted(pins, key=version_key)) or "none"))
     pin = pins.pop()
     for pattern in VERSION_MENTIONS:
         for found in pattern.findall(chunk):

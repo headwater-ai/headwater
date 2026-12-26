@@ -2,8 +2,8 @@
 id: HW-DR-0145
 status: current
 status_since: 2026-12-07
-summary: "An assembly overlay is the hub layer. It may add, override and remove at any address. It applies after the base and every selected bundle, in the order of the adopter's overlay. Each repository pins the flattened package that publish --assembly writes, and it writes one overlay. The owner ruled it on 2026-12-08."
-last_verified: 2026-12-07
+summary: "An assembly overlay is the hub layer. It may add, override and remove at any address. It applies after the base and every selected bundle, in the order of the adopter's overlay. Each repository pins the flattened package that publish --assembly writes, and it writes one overlay for its local values. The owner ruled it on 2026-12-08."
+last_verified: 2026-12-22
 title: "145 — An assembly overlay is a hub layer that may add, override and remove, and it applies after every bundle it selects"
 provenance:
   warrant: asserted
@@ -76,6 +76,8 @@ The first enforcement point then reads "an assembly reads the package that carri
 - `override` in a bundle. Add-only bundles over disjoint addresses commute, and that proves that every subset of bundles closed under `requires` resolves. One `override` in a bundle breaks that proof for every selection that holds it.
 
 **The composer form still exists.** A composer pins the source package and selects bundles. It may take the overlay of the hub as its own overlay, and then the hub layer is the adopter's overlay of that composer.
+
+**Amended on 2026-12-22 by [#2579](https://github.com/headwater-ai/headwater/issues/2579): a repository with no local values needs no overlay.** The text above says that each repository writes one overlay for its namespace and its local values. The declaration can now state the namespace, as `corpus.namespace` ([HW-DR-0185](0185-the-consumer-declaration-states-the-corpus-namespace-and-an-x-key-belongs-to-the-adopter.md)). So the overlay holds the local values alone, and a repository that has none writes no overlay.
 
 **A bundle still holds no `override` and no `remove`.** [#2342](https://github.com/headwater-ai/headwater/issues/2342) refuses both in a bundle, and its refusal names the hub layer as the remedy.
 

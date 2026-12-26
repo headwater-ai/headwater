@@ -4,8 +4,11 @@
 //! [The check layer](../../../../docs/spec/check-layer.md#temporal-inputs-the-clock-and-the-prior-version)
 //! names two inputs that are about time, and rules that both are injected and
 //! never fetched: "`ctx.now` is a bound value, never a syscall". A windowed
-//! participation expectation reads a declared origin date from the document and
-//! compares it against that value, with no history walk.
+//! participation expectation, a freshness window and a date that must not be in
+//! the future each read a declared date from the document and compare it against
+//! that value, with no history walk.
+//! [HW-DR-0161](../../../../docs/decisions/0161-a-check-takes-the-date-from-the-run-and-time-alone-fails-a-strict-run-only-where-the-team-asked.md)
+//! holds the contract of every rule that reads it.
 //!
 //! Both are here now. The clock is a date. The prior version "is available
 //! **only** in change-scoped evaluation", so it is the set of documents one
@@ -26,8 +29,8 @@
 //!
 //! # The grain is a day, and that is a decision rather than a convenience
 //!
-//! A participation expectation is declared in days (`within: 30d`), so a
-//! verdict changes at a day boundary and at no finer one. A clock of finer
+//! Every window is declared in days (`within: 30d`, `stale_after_days: 180`),
+//! so a verdict changes at a day boundary and at no finer one. A clock of finer
 //! grain would put a value in every key that is different on every run, which
 //! turns a cache into a store that never hits. A day is the coarsest value that
 //! cannot change a verdict, which is the same rule the key applies to every
@@ -64,6 +67,10 @@ pub struct Context {
     base: Option<std::path::PathBuf>,
     /// See [`Context::with_corpora`].
     corpora: Option<std::sync::Arc<crate::corpora::Found>>,
+    /// See [`Context::with_tree_absent`].
+    tree_absent: bool,
+    /// See [`Context::with_regions`].
+    regions: std::collections::BTreeMap<String, Vec<String>>,
 }
 
 impl Context {
@@ -79,6 +86,8 @@ impl Context {
             baseline: false,
             base: None,
             corpora: None,
+            tree_absent: false,
+            regions: std::collections::BTreeMap::new(),
         }
     }
 
@@ -96,6 +105,8 @@ impl Context {
             baseline: false,
             base: None,
             corpora: None,
+            tree_absent: false,
+            regions: std::collections::BTreeMap::new(),
         }
     }
 
@@ -126,6 +137,8 @@ impl Context {
             baseline: false,
             base: None,
             corpora: None,
+            tree_absent: false,
+            regions: std::collections::BTreeMap::new(),
         })
     }
 
@@ -240,6 +253,47 @@ impl Context {
             corpora: Some(std::sync::Arc::new(corpora)),
             ..self
         }
+    }
+
+    /// The same run, told whether a tree stands beside the taxonomy, as
+    /// `headwater_graph::scope::tree_directories` decides it (#2117, #1737).
+    ///
+    /// A root that holds a taxonomy and no tree, such as a package published
+    /// as its own repository, has no corpus root on disk, and that is not a
+    /// defect: the governed-scope count skips it for the same reason. So
+    /// `census.entry.unread` reads no missing corpus root where this is set.
+    /// `false` unless a caller sets it, which is every test of this crate.
+    pub fn with_tree_absent(self, tree_absent: bool) -> Self {
+        Context {
+            tree_absent,
+            ..self
+        }
+    }
+
+    /// The same run, told which regions of which files a projection fills
+    /// ([HW-DR-0181](../../../../docs/decisions/0181-a-shelf-sections-projection-may-fill-a-marked-region-of-an-authored-document-with-the-full-text-of-each-document-on-its-shelf.md)),
+    /// as region names by path.
+    ///
+    /// The lines of such a region are a copy of documents the run checks on
+    /// their own, so no document rule reads them and no directive there is
+    /// read: a defect is reported once, on its source, and a copied directive
+    /// suppresses nothing in the file the copy lands in. The set comes from
+    /// the declarations and never from the markers, so a region that no
+    /// declaration names is prose its author wrote, and every rule reads it.
+    /// Empty unless a caller sets it, which is every test of this crate.
+    pub fn with_regions(self, regions: std::collections::BTreeMap<String, Vec<String>>) -> Self {
+        Context { regions, ..self }
+    }
+
+    /// The regions a projection fills, by path. See [`Context::with_regions`].
+    pub fn regions(&self) -> &std::collections::BTreeMap<String, Vec<String>> {
+        &self.regions
+    }
+
+    /// Whether no tree stands beside the taxonomy. See
+    /// [`Context::with_tree_absent`].
+    pub fn tree_absent(&self) -> bool {
+        self.tree_absent
     }
 
     /// Every corpus of the repository. See [`Context::with_corpora`].

@@ -26,14 +26,18 @@
 //! carries both.
 
 use crate::profile::Admission;
-use crate::{pointers, shelf_of, Declaration, Kind, Output, Plan, Unwritten};
+use crate::{pointers, shelf_of, Declaration, Kind, Output, Plan, Show, Unwritten};
 use headwater_census::census::Census;
+use headwater_census::shelves::Shelf;
 use headwater_query::{Document, Pointer, Surface};
+use std::collections::BTreeMap;
 
 /// The placeholder a shelf index's output path may carry.
 pub(crate) const SHELF: &str = "{shelf}";
 
-/// The documents of a shelf that this declaration's filter admits.
+/// The documents of a shelf that this declaration's filter admits. For an
+/// entry of a named profile that states no filter, that is the profile's
+/// filter, which [`crate::Projections::read`] gave it (#2397).
 ///
 /// `projections[].filter` is declared in the meta-schema for every projection
 /// kind, and it reached one caller: the graph export. A shelf projection took
@@ -116,6 +120,21 @@ pub(crate) fn emit(
         return;
     }
 
+    // An identity makes the index a document of the corpus, which is read in
+    // the tree, and the pointer page that stands at the path of an index
+    // declared `committed: false` carries no front matter. The two do not
+    // combine (HW-DR-0154).
+    if !declaration.committed && declaration.identity.is_some() {
+        plan.unwritten.push(Unwritten {
+            at: declaration.output.clone(),
+            kind: Kind::ShelfIndex,
+            reason: "states `committed: false` and an `identity`, and a document of the corpus \
+                     is read in the tree, so its list cannot be built at publish time alone"
+                .to_string(),
+        });
+        return;
+    }
+
     for name in wanted {
         let Some(shelf) = taxonomy.shelves.iter().find(|shelf| shelf.name == name) else {
             plan.unwritten.push(Unwritten {
@@ -126,7 +145,7 @@ pub(crate) fn emit(
             continue;
         };
         let directory = directory_of(shelf.pattern.source());
-        let path = declaration.output.replace(SHELF, &directory);
+        let path = placed(&declaration.output, &directory);
 
         let on_shelf: Vec<_> = surface
             .documents()
@@ -162,7 +181,16 @@ pub(crate) fn emit(
 
         let mut ordered = pointers(surface, &on_shelf);
         surface.by_precedence(&mut ordered);
-        let marks = crate::terminal_marks(surface, &on_shelf);
+        // `show: [state]` marks every state that is not live, and an index
+        // that does not ask marks the terminal ones alone, as it always has.
+        let marks = match declaration.show.state {
+            true => crate::unlive_marks(surface, &on_shelf),
+            false => crate::terminal_marks(surface, &on_shelf),
+        };
+        let groups = match declaration.show.bound_facets {
+            true => grouping(shelf, &on_shelf),
+            false => None,
+        };
         let front = match &declaration.identity {
             None => None,
             Some(identity) => {
@@ -203,6 +231,11 @@ pub(crate) fn emit(
             &ordered,
             &marks,
             front.as_deref(),
+            !declaration.committed,
+            &Layout {
+                show: declaration.show,
+                groups,
+            },
         );
         if let Some(declared) = &declaration.identity {
             if let Err(reason) = crate::identity::unheld(surface, &declared.kind, &bytes) {
@@ -214,14 +247,48 @@ pub(crate) fn emit(
                 continue;
             }
         }
+        // An index declared `committed: false` is two files at one path
+        // (HW-DR-0154). The tree holds a pointer page, whose bytes name no
+        // document and no count, so two branches that each add a document
+        // leave it as it was. `headwater export --into` writes the full list,
+        // and the site build serves that one in its place.
+        if !declaration.committed {
+            plan.outputs.push(Output {
+                bytes: pointer_page(&crate::shelf_label(shelf), &path),
+                path: path.clone(),
+                kind: Kind::ShelfIndex,
+                committed: true,
+                declared: Some(declaration.output.clone()),
+            });
+        }
         plan.outputs.push(Output {
             bytes,
             path,
             kind: Kind::ShelfIndex,
-            committed: true,
+            committed: declaration.committed,
             declared: Some(declaration.output.clone()),
         });
     }
+}
+
+/// The page the tree holds at the path of a shelf index declared `committed:
+/// false` (HW-DR-0154).
+///
+/// It names the shelf and says where the list is, and it names no document and
+/// no count, so its bytes are a function of the shelf's title and the path
+/// alone. A reader who follows a link to the index, or opens the directory on
+/// a forge, finds a page that says why the list is not here and how to build
+/// it. `generate --check` holds it like any committed output.
+pub(crate) fn pointer_page(shelf: &str, output: &str) -> String {
+    let mark = headwater_mark::marker(Kind::ShelfIndex.name(), output)
+        .unwrap_or_else(|| format!("<!-- {} -->", headwater_mark::MARKER));
+    format!(
+        "{mark}\n\n# {shelf}\n\nThe list of the documents on this shelf is built when the site is \
+         published, and this repository does not store it. Two changes that each add the next \
+         document of this shelf would both change one line of a stored list, and so they \
+         would conflict.\n\nTo read the list without the site, open the files in this \
+         directory, or run `headwater export --into <dir>` and open `<dir>/{output}`.\n"
+    )
 }
 
 /// One line for each shelf of the taxonomy that no `shelf_index` declaration
@@ -275,17 +342,107 @@ pub(crate) fn uncovered(surface: &Surface<'_>, declared: &[Declaration]) -> Vec<
 
 /// The directory a shelf's glob claims: everything before the first glob
 /// construct, with no trailing separator.
+///
+/// The pattern is read in its plain form, so `./decisions/**` claims
+/// `decisions`. A shelf that sits at the repository root, `*.md` or `./**`,
+/// claims the empty directory, and [`placed`] is how an output is written
+/// under it (#2528).
 pub(crate) fn directory_of(pattern: &str) -> String {
+    let pattern = headwater_census::pattern::plain(pattern);
     let stop = pattern.find(['*', '?', '[', '{']).unwrap_or(pattern.len());
     pattern[..stop].trim_end_matches('/').to_string()
+}
+
+/// `output` with [`SHELF`] filled by `directory`, which [`directory_of`] gave.
+///
+/// The repository root is the empty directory. A join of it would write
+/// `/README.md` for `{shelf}/README.md`, which is an absolute path, so there
+/// `{shelf}/` is read away and the output is `README.md`. A `{shelf}` with no
+/// `/` after it is `.` under the repository root.
+pub(crate) fn placed(output: &str, directory: &str) -> String {
+    match directory {
+        "" => output.replace(&format!("{SHELF}/"), "").replace(SHELF, "."),
+        _ => output.replace(SHELF, directory),
+    }
+}
+
+/// What a `show` member asks of the rows, and the headings it groups them
+/// under (HW-DR-0180).
+///
+/// The default is an index that states no `show`, and [`render`] writes its
+/// flat list of names with the terminal marks alone. Its link text is escaped
+/// as in every other form (#2551).
+#[derive(Default)]
+pub(crate) struct Layout {
+    pub(crate) show: Show,
+    /// The bound facets in pattern order, and the value each document holds
+    /// for each of them, keyed by path. `None` where `show` does not name
+    /// `bound_facets`, and where the shelf path binds nothing.
+    pub(crate) groups: Option<Groups>,
+}
+
+/// The headings of a grouped index.
+pub(crate) struct Groups {
+    /// The facets the shelf path binds, in pattern order.
+    pub(crate) facets: Vec<String>,
+    /// The value of each of those facets that a document holds, keyed by path.
+    pub(crate) values: BTreeMap<String, Vec<String>>,
+}
+
+/// The headings of a shelf whose path binds a facet, or `None` for one whose
+/// path binds nothing, which then writes its flat list (HW-DR-0180).
+///
+/// The value is the one every reader reads: the census fills a bound facet
+/// from the folder (HW-DR-0139), so a stated value that differs on an
+/// `overridable` shelf decides the heading. Where the facet holds no scalar,
+/// or a blank one, the folder decides, so no document drops from the list.
+pub(crate) fn grouping(shelf: &Shelf, documents: &[Document<'_>]) -> Option<Groups> {
+    let facets: Vec<String> = shelf
+        .pattern
+        .bound()
+        .into_iter()
+        .map(|(_, name)| name.to_string())
+        .collect();
+    if facets.is_empty() {
+        return None;
+    }
+    let values = documents
+        .iter()
+        .map(|document| {
+            let folder = shelf.pattern.bindings(document.path).unwrap_or_default();
+            let held = facets
+                .iter()
+                .map(|facet| {
+                    let stated = document
+                        .facets
+                        .entry(facet)
+                        .and_then(|entry| entry.value.value.as_scalar())
+                        .map(|scalar| scalar.text.trim().to_string())
+                        .filter(|text| !text.is_empty());
+                    stated
+                        .or_else(|| {
+                            folder
+                                .iter()
+                                .find(|(name, _)| name == facet)
+                                .map(|(_, value)| value.clone())
+                        })
+                        .unwrap_or_default()
+                })
+                .collect();
+            (document.path.to_string(), held)
+        })
+        .collect();
+    Some(Groups { facets, values })
 }
 
 fn render(
     shelf: &str,
     output: &str,
     ordered: &[Pointer],
-    marks: &std::collections::BTreeMap<String, String>,
+    marks: &BTreeMap<String, String>,
     front: Option<&str>,
+    published: bool,
+    layout: &Layout,
 ) -> String {
     let mut out = String::new();
     // One marker, in whichever of the two places the file's shape admits: a
@@ -300,8 +457,14 @@ fn render(
     match front {
         Some(block) => out.push_str(block),
         None => {
-            let mark = headwater_mark::marker(Kind::ShelfIndex.name(), output)
-                .unwrap_or_else(|| format!("<!-- {} -->", headwater_mark::MARKER));
+            // The full list of an index declared `committed: false` is
+            // built by `headwater export` and compared by no gate, so its
+            // marker says that and not that a gate holds it.
+            let mark = match published {
+                true => headwater_mark::published_marker(Kind::ShelfIndex.name(), output),
+                false => headwater_mark::marker(Kind::ShelfIndex.name(), output),
+            }
+            .unwrap_or_else(|| format!("<!-- {} -->", headwater_mark::MARKER));
             out.push_str(&mark);
             out.push_str("\n\n");
         }
@@ -312,11 +475,79 @@ fn render(
     // No count of the rows. A count is a fold over the shelf that a text merge
     // of two branches writes wrong with no conflict (#1058, HW-DR-0049), and
     // the rows below already say how many there are.
-    out.push_str("The documents on this shelf, in the reading order this corpus derives.\n\n");
+    let Some(groups) = &layout.groups else {
+        out.push_str("The documents on this shelf, in the reading order this corpus derives.\n\n");
+        rows(&mut out, output, ordered, marks, layout.show);
+        return out;
+    };
+    let named: Vec<String> = groups
+        .facets
+        .iter()
+        .map(|facet| format!("`{facet}`"))
+        .collect();
+    let nested = match named.len() {
+        1 => String::new(),
+        _ => ", nested in that order".to_string(),
+    };
+    out.push_str(&format!(
+        "The documents on this shelf, under a heading for each value of {}{nested}, in the \
+         reading order this corpus derives within each heading.\n",
+        named.join(" and ")
+    ));
+    // The whole shelf is in the reading order already, and a stable sort by
+    // the heading values keeps that order inside each group. Groups follow
+    // the bytes of each value, which is the path order of the sidebar
+    // (HW-DR-0108).
+    let none = Vec::new();
+    let key = |pointer: &Pointer| groups.values.get(&pointer.path).unwrap_or(&none).clone();
+    let mut grouped: Vec<Pointer> = ordered.to_vec();
+    grouped.sort_by_key(key);
+    let mut previous: Option<Vec<String>> = None;
+    let mut start = 0;
+    while start < grouped.len() {
+        let current = key(&grouped[start]);
+        let end = grouped[start..]
+            .iter()
+            .position(|pointer| key(pointer) != current)
+            .map_or(grouped.len(), |at| start + at);
+        // The first level at which this group differs from the last one, and
+        // a heading for that level and every level under it.
+        let from = match &previous {
+            None => 0,
+            Some(previous) => previous
+                .iter()
+                .zip(&current)
+                .take_while(|(a, b)| a == b)
+                .count(),
+        };
+        for (level, value) in current.iter().enumerate().skip(from) {
+            let hashes = "#".repeat((level + 2).min(6));
+            out.push_str(&format!("\n{hashes} {}\n", heading_text(value)));
+        }
+        out.push('\n');
+        rows(&mut out, output, &grouped[start..end], marks, layout.show);
+        previous = Some(current);
+        start = end;
+    }
+    out
+}
+
+/// One bullet for each pointer, in the order given.
+fn rows(
+    out: &mut String,
+    output: &str,
+    ordered: &[Pointer],
+    marks: &BTreeMap<String, String>,
+    show: Show,
+) {
     let base = parent_of(output);
     for pointer in ordered {
         let target = relative(&base, &pointer.path);
-        let label = crate::label(pointer);
+        // Every form escapes the label, with `show` or with none, so a title
+        // that holds an unbalanced `[` or `]` stays one link (#2551, emitter
+        // set 2). `paired_label` answers `crate::label` where the entry does
+        // not ask for the identifier.
+        let label = link_text(&paired_label(pointer, show.identifier));
         out.push_str(&format!("- [{label}]({target})"));
         // A terminal document is a record, and the row says so. See
         // [`crate::terminal_marks`].
@@ -339,6 +570,95 @@ fn render(
         }
         out.push('\n');
     }
+}
+
+/// The label of a row of an index that states `show: [identifier]`: `ID —
+/// name` where the document has both. With one of the two it is that one, and
+/// with neither the file name, which is what [`crate::label`] answers.
+/// `crate::label` is not changed, because `site_nav` reads it too.
+fn paired_label(pointer: &Pointer, identifier: bool) -> String {
+    match (identifier, &pointer.id, &pointer.name) {
+        (true, Some(id), Some(name)) => format!("{id} — {name}"),
+        _ => crate::label(pointer),
+    }
+}
+
+/// Link text that a Markdown reader reads as the text it holds.
+///
+/// A closed code span is copied as it stands, because brackets inside one do
+/// not end the link text. Outside one, `\`, `[`, `]` and `<` take a
+/// backslash, and so does each backtick of a run that nothing closes. A line
+/// break becomes a space, because link text is one line here. `*` and `_` are
+/// left alone: a title that uses them for emphasis renders as it would in the
+/// document itself.
+pub(crate) fn link_text(text: &str) -> String {
+    escape(text, &['\\', '[', ']', '<'])
+}
+
+/// A heading value, which is a folder name and never means emphasis or code,
+/// so `` ` ``, `*` and `_` take a backslash too.
+pub(crate) fn heading_text(text: &str) -> String {
+    let flat: String = text
+        .chars()
+        .map(|c| if c == '\n' || c == '\r' { ' ' } else { c })
+        .collect();
+    let mut out = String::new();
+    for c in flat.chars() {
+        if matches!(c, '\\' | '[' | ']' | '<' | '`' | '*' | '_') {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
+fn escape(text: &str, special: &[char]) -> String {
+    let flat: Vec<char> = text
+        .replace("\r\n", " ")
+        .chars()
+        .map(|c| if c == '\n' || c == '\r' { ' ' } else { c })
+        .collect();
+    let run_at = |at: usize| flat[at..].iter().take_while(|c| **c == '`').count();
+    let mut out = String::new();
+    let mut at = 0;
+    while at < flat.len() {
+        if flat[at] == '`' {
+            let run = run_at(at);
+            // A run closes at the next run of exactly its length.
+            let mut probe = at + run;
+            let mut close = None;
+            while probe < flat.len() {
+                if flat[probe] == '`' {
+                    let length = run_at(probe);
+                    if length == run {
+                        close = Some(probe);
+                        break;
+                    }
+                    probe += length;
+                } else {
+                    probe += 1;
+                }
+            }
+            match close {
+                Some(close) => {
+                    out.extend(&flat[at..close + run]);
+                    at = close + run;
+                }
+                None => {
+                    for _ in 0..run {
+                        out.push_str("\\`");
+                    }
+                    at += run;
+                }
+            }
+            continue;
+        }
+        if special.contains(&flat[at]) {
+            out.push('\\');
+        }
+        out.push(flat[at]);
+        at += 1;
+    }
     out
 }
 
@@ -357,43 +677,104 @@ pub(crate) fn file_name(path: &str) -> String {
 }
 
 /// A link from the output to a document, relative to the output's own
-/// directory.
-///
-/// Both arguments are repository-relative and both are known, so the `../` hops
-/// are counted rather than guessed. That matters to
-/// [`crate::shelf_sections`] and not to this module: a shelf index lands on the
-/// shelf it indexes, so every document is under the base and the walk up never
-/// runs. A projection whose output path a declaration chooses is under no such
-/// rule, and this repository would declare one that sits two directories from
-/// the shelf.
-///
-/// A leading `/` was the earlier answer and it is not one. Markdown has no
-/// repository root, so a renderer reads `/docs/x.md` as a path on the host and
-/// leaves the corpus entirely.
-pub(crate) fn relative(base: &str, path: &str) -> String {
-    if base.is_empty() {
-        return path.to_string();
-    }
-    let from: Vec<&str> = base.split('/').collect();
-    let to: Vec<&str> = path.split('/').collect();
-    // The file name is never part of the common directory prefix, so the walk
-    // stops one short of the end of `to`.
-    let shared = from
-        .iter()
-        .zip(&to[..to.len() - 1])
-        .take_while(|(a, b)| a == b)
-        .count();
-    let mut out = String::new();
-    for _ in shared..from.len() {
-        out.push_str("../");
-    }
-    out.push_str(&to[shared..].join("/"));
-    out
-}
+/// directory. [`headwater_doc::relink::relative`] is the one copy of it.
+pub(crate) use headwater_doc::relink::relative;
 
 #[cfg(test)]
 mod tests {
-    use super::{relative, render};
+    use super::{directory_of, heading_text, link_text, placed, relative, render};
+
+    /// #2528: a shelf at the repository root claims the empty directory, in
+    /// every spelling of its path, and an output under it is a path from the
+    /// repository root with no `/` and no `./` in front.
+    #[test]
+    fn a_shelf_at_the_repository_root_places_its_output_there() {
+        for pattern in ["*.md", "./*.md", "**", "./**", "././*.md"] {
+            assert_eq!(directory_of(pattern), "", "`{pattern}`");
+        }
+        for pattern in ["decisions/**", "./decisions/**", "decisions/./*.md"] {
+            assert_eq!(directory_of(pattern), "decisions", "`{pattern}`");
+        }
+        assert_eq!(placed("{shelf}/README.md", ""), "README.md");
+        assert_eq!(placed("{shelf}/views/{shelf}/a.md", ""), "views/a.md");
+        assert_eq!(placed("out/{shelf}", ""), "out/.");
+        assert_eq!(
+            placed("{shelf}/README.md", "docs/adr"),
+            "docs/adr/README.md"
+        );
+        assert_eq!(placed(".headwater/nav.yml", ""), ".headwater/nav.yml");
+    }
+
+    /// The escaping table of #2378: link text that a Markdown reader reads
+    /// as the text it holds, so the row stays one link.
+    #[test]
+    fn link_text_keeps_a_row_one_link() {
+        for (title, text) in [
+            ("Retries ] and backoff", r"Retries \] and backoff"),
+            ("A [x] box", r"A \[x\] box"),
+            ("Bold <b> here", r"Bold \<b> here"),
+            ("The `[0]` index", "The `[0]` index"),
+            ("A `tick and ]", r"A \`tick and \]"),
+            ("Ends in \\", r"Ends in \\"),
+            ("Two ``a ` b`` spans", "Two ``a ` b`` spans"),
+            ("Line\nbreak", "Line break"),
+            ("Line\r\nbreak", "Line break"),
+            ("*Stays* _as is_", "*Stays* _as is_"),
+        ] {
+            assert_eq!(link_text(title), text, "{title:?}");
+        }
+    }
+
+    /// A heading nests one level for each bound facet, from `##`, and stops
+    /// at `######`, the deepest heading Markdown has. A seven-facet path puts
+    /// its fifth, sixth and seventh values at level six.
+    #[test]
+    fn a_heading_nests_to_level_six_and_no_deeper() {
+        let facets: Vec<String> = ["a", "b", "c", "d", "e", "f", "g"]
+            .iter()
+            .map(|facet| facet.to_string())
+            .collect();
+        let path = "d/a/b/c/d/e/f/g/x.md".to_string();
+        let values = std::collections::BTreeMap::from([(path.clone(), facets.clone())]);
+        let out = render(
+            "deep",
+            "d/README.md",
+            &[Pointer {
+                path,
+                id: None,
+                kind: "decision".to_string(),
+                name: Some("X".to_string()),
+                purpose: None,
+                summary: None,
+                unwarranted: false,
+                outside: None,
+            }],
+            &std::collections::BTreeMap::new(),
+            None,
+            false,
+            &super::Layout {
+                show: crate::Show {
+                    bound_facets: true,
+                    ..crate::Show::default()
+                },
+                groups: Some(super::Groups { facets, values }),
+            },
+        );
+        assert!(
+            out.contains(
+                "\n## a\n\n### b\n\n#### c\n\n##### d\n\n###### e\n\n###### f\n\n###### g\n\n- [X](a/b/c/d/e/f/g/x.md)\n"
+            ),
+            "{out}"
+        );
+    }
+
+    /// A heading value is a folder name, so it never means emphasis or code.
+    #[test]
+    fn heading_text_escapes_emphasis_and_code_too() {
+        assert_eq!(heading_text("billing"), "billing");
+        assert_eq!(heading_text("a_b*c`d"), r"a\_b\*c\`d");
+        assert_eq!(heading_text(r"x[y]<z\"), r"x\[y\]\<z\\");
+    }
     use headwater_query::Pointer;
 
     /// A warrant outside [authoring and lifecycle](../../../../docs/spec/authoring-and-lifecycle.md)'s closed set is stated as what it is, and is
@@ -419,6 +800,8 @@ mod tests {
             ],
             &std::collections::BTreeMap::new(),
             None,
+            false,
+            &super::Layout::default(),
         );
         assert!(
             out.contains(

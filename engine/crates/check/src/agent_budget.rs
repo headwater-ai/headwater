@@ -60,6 +60,9 @@ pub struct Over {
     pub source: String,
     /// The size of the rendered rule file, in bytes.
     pub bytes: u64,
+    /// The section the rule copies, which is a layer to trim beside the
+    /// summary (HW-DR-0174). `None` where it copies none.
+    pub section: Option<String>,
 }
 
 /// One `agent_rules` projection that declares a budget, measured.
@@ -86,20 +89,37 @@ pub fn findings(readings: &[Reading], source: &str) -> Vec<Finding> {
     for reading in readings {
         let at = format!("projections.{}", reading.index);
         for over in &reading.over {
-            out.push(finding(
-                over.path.clone(),
-                format!(
-                    "`{}` is {} bytes, and `{at}.budget.per_file` is {}, so `headwater \
-                     generate` does not write it. The layer to trim is the `summary` of `{}`, \
-                     or `{at}.budget.per_file`",
-                    over.path, over.bytes, reading.per_file, over.source
+            let (message, remediation) = match &over.section {
+                None => (
+                    format!(
+                        "`{}` is {} bytes, and `{at}.budget.per_file` is {}, so `headwater \
+                         generate` does not write it. The layer to trim is the `summary` of \
+                         `{}`, or `{at}.budget.per_file`",
+                        over.path, over.bytes, reading.per_file, over.source
+                    ),
+                    format!(
+                        "shorten the `summary` of `{}`, or raise `{at}.budget.per_file`, then \
+                         run `headwater generate`",
+                        over.source
+                    ),
                 ),
-                format!(
-                    "shorten the `summary` of `{}`, or raise `{at}.budget.per_file`, then run \
-                     `headwater generate`",
-                    over.source
+                Some(section) => (
+                    format!(
+                        "`{}` is {} bytes with the `{section}` section it copies, and \
+                         `{at}.budget.per_file` is {}, so `headwater generate` does not write \
+                         it. The layers to trim are the `{section}` section and the `summary` \
+                         of `{}`, or `{at}.copy_section`, or `{at}.budget.per_file`",
+                        over.path, over.bytes, reading.per_file, over.source
+                    ),
+                    format!(
+                        "shorten the `{section}` section or the `summary` of `{}`, drop \
+                         `{at}.copy_section`, or raise `{at}.budget.per_file`, then run \
+                         `headwater generate`",
+                        over.source
+                    ),
                 ),
-            ));
+            };
+            out.push(finding(over.path.clone(), message, remediation));
         }
         if reading.total > reading.aggregate {
             out.push(finding(
@@ -181,6 +201,7 @@ mod tests {
             path: ".github/instructions/a.instructions.md".to_string(),
             source: "docs/a.md".to_string(),
             bytes: 700,
+            section: None,
         });
         let found = findings(&[held], ".headwater/taxonomy.lock");
         assert_eq!(found.len(), 1, "{found:?}");

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //! What `headwater init` writes, byte for byte.
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
-//! `headwater init` writes two files, and until this target no test of this
+//! `headwater init` writes two files, and until this file no test of this
 //! workspace read one byte of either. One `match` arm of the verb emits two
 //! messages under one condition: the comment it writes above `version: 0.0.0`,
 //! and the line it prints in its report. #276 found those two drifted apart —
@@ -18,7 +18,7 @@
 //! is about a sixteen-step tutorial rather than about `init`. Its own comment
 //! named #174 as the missing test's home, and #174 is closed.
 //!
-//! This target is a characterization of the verb rather than a statement of
+//! This file is a characterization of the verb rather than a statement of
 //! what the verb should write. It passed on the day it was written, against an
 //! unmodified `init`. Its value is that the bytes now have a reader.
 //!
@@ -39,7 +39,7 @@
 //! splices the reader's edit in at exactly that offset. Holding it here makes
 //! a break point at `init`, which is where it belongs.
 //!
-//! # One oddity this target pins rather than repairs
+//! # One oddity this file pins rather than repairs
 //!
 //! The declaration carries one comment at column zero — `# A bundle is an
 //! optional part of the package` — where every comment around it carries two
@@ -79,15 +79,12 @@ taxonomy:
 /// nothing but itself is what #641 cost. The last case in this file runs the
 /// route these bytes name, so the bytes have a reader that is not another copy
 /// of them.
-const NO_PACKAGE_VERSION: &str = r"  # INTERVIEW: no package of this name is under `.headwater/packages/`. Two routes
-  # reach a lock, and each one needs a different field below.
-  # Copy a package directory into `.headwater/packages/`, and pin `version` at
-  # the version that package declares. Or run
-  # `headwater taxonomy vendor <dir-or-location>` on a published artifact,
-  # unpacked or at the `https://` location of its zip: that verb reads `digest`
-  # and refuses until it holds the digest the publisher printed, and
-  # `headwater taxonomy resolve` reads `version` after it, so the vendor route
-  # needs the digest first and the version as well.
+const NO_PACKAGE_VERSION: &str = r"  # INTERVIEW: no package of this name is under `.headwater/packages/` yet.
+  # `headwater taxonomy vendor <dir-or-location> --expect <digest>` installs a
+  # published artifact, unpacked or at the `https://` location of its zip. It
+  # writes the digest on the line below and the version over 0.0.0. A package
+  # directory copied into `.headwater/packages/` by hand writes neither: set
+  # `version` to the version that package declares.
   # digest: sha256:<the digest the publisher printed>
   version: 0.0.0
 ";
@@ -107,10 +104,12 @@ const DECLARATION_TAIL: &str = r"# A bundle is an optional part of the package, 
 ///
 /// The value is the caret range of the engine that ran `init`, so it is built
 /// from the engine version constant rather than written here: a literal would fail
-/// this target on the next release for a reason that is not a defect.
+/// this file on the next release for a reason that is not a defect.
 fn engine_line() -> String {
-    let (major, minor, _) = headwater_resolve::release::parts(headwater_resolve::release::ENGINE)
-        .expect("this engine has a version");
+    let (major, minor, _) =
+        headwater_resolve::release::Version::read(headwater_resolve::release::ENGINE)
+            .expect("this engine has a version")
+            .core();
     let range = if major == 0 {
         format!(">=0.{minor} <0.{}", minor + 1)
     } else {
@@ -125,8 +124,11 @@ fn engine_line() -> String {
 
 /// The `corpus:` block, the last thing the declaration carries.
 const DECLARATION_CORPUS: &str = r"corpus:
-  # Proposed from this tree: the directory holding the most Markdown.
+  # Written by `headwater init`. Edit it here to move the corpus root.
   root: docs
+  # The prefix of this corpus's own document numbers, as in ACME-DR-0001. Every
+  # identifier scheme that states no namespace of its own takes it.
+  # namespace: ACME
   # An exclusion states a reason. A pattern with none is a silent pass with a
   # configuration file in front of it, so the reason is not optional.
   # exclude:
@@ -160,15 +162,14 @@ const OVERLAY: &str = r#"# The adopter overlay, written by `headwater init`. It 
 # A relation names its target by identifier. A corpus whose documents carry none
 # has no edges, and no check about an edge can say anything about it.
 #
-# A package leaves each scheme's namespace to the corpus, and the top-level
-# `namespace` line below answers it once: every scheme that states none takes
-# it, in `headwater/standard` and in any bundle selected later. A scheme can still
-# state its own at `identifier_schemes.<scheme>.namespace`. `headwater/standard`
-# gives `decision` the scheme `decision_id`, so the kind below is an
-# `override`, because `add` over a value the package already states is
-# refused. Replace ACME with the prefix this corpus uses.
+# A package leaves each scheme's namespace to the corpus, and the `namespace`
+# line under `corpus:` in `.headwater/taxonomy.yml` answers it once: every
+# scheme that states none takes it, in `headwater/standard` and in any bundle
+# selected later. A scheme can still state its own at
+# `identifier_schemes.<scheme>.namespace`. `headwater/standard` gives `decision`
+# the scheme `decision_id`, so the kind below is an `override`, because `add`
+# over a value the package already states is refused.
 #
-#   namespace: ACME
 #   add:
 #     identifier_schemes.doc_id: {pattern: "{namespace}-DOC-{slug}", allocation: minted-once}
 #   override:
@@ -204,9 +205,8 @@ impl Drop for Root {
 
 impl Root {
     /// A tree holding one Markdown file under `docs/`, which is the least that
-    /// reaches the write path: `busiest_directory` proposes a corpus root from
-    /// the directory holding the most Markdown, and a tree with none is
-    /// refused.
+    /// reaches the write path: `corpus_root::propose` proposes a corpus root
+    /// from the directories that hold Markdown, and a tree with none is refused.
     ///
     /// `label` names the case rather than the process, for the reason
     /// `wiring.rs` records beside its own helper. Cargo runs the cases of one
@@ -229,7 +229,7 @@ impl Root {
     ///
     /// The manifest alone is the whole of the package-present arm, because
     /// `find_version` reads `package.yml` and opens nothing else. Copying the
-    /// real one rather than writing a stand-in is what couples this target to
+    /// real one rather than writing a stand-in is what couples this file to
     /// the version the repository actually ships.
     fn with_package(label: &str) -> Root {
         let root = Root::over(label);
@@ -283,7 +283,7 @@ impl Root {
     /// the tree `init` reads.
     ///
     /// A published artifact under the root would join the tree that
-    /// `busiest_directory` walks, so it goes outside rather than inside.
+    /// `corpus_root::propose` walks, so it goes outside rather than inside.
     fn beside(&self, label: &str) -> PathBuf {
         let at = self.at.with_file_name(format!(
             "{}-{label}",
@@ -481,7 +481,7 @@ fn the_last_line_of_the_overlay_is_the_line_the_tutorial_replaces() {
 ///
 /// # Why this case exists
 ///
-/// Every other case in this target asserts that the declaration *says*
+/// Every other case in this file asserts that the declaration *says*
 /// something. None of them runs a command it names, so the comment `init`
 /// writes was a claim about this engine sitting in a string literal, checked
 /// only against a copy of itself in this file. [#641] is what that costs: the
@@ -662,6 +662,24 @@ fn the_overlay_example_the_interview_prints_reaches_a_lock() {
     );
     root.write(".headwater/overlay.yml", &patched);
 
+    // The other half of the instruction: the overlay sends the reader to the
+    // `namespace` line of the declaration, which `init` writes as a comment.
+    assert!(
+        overlay.contains("# line under `corpus:` in `.headwater/taxonomy.yml` answers it once"),
+        "the interview says where the namespace goes:\n{overlay}"
+    );
+    let declaration = root.read(".headwater/taxonomy.yml");
+    let commented = "  # namespace: ACME\n";
+    assert_eq!(
+        declaration.matches(commented).count(),
+        1,
+        "the declaration holds the line, commented:\n{declaration}"
+    );
+    root.write(
+        ".headwater/taxonomy.yml",
+        &declaration.replace(commented, "  namespace: ACME\n"),
+    );
+
     let (code, stderr) = root.run(&["taxonomy", "resolve"], None);
     assert_eq!(
         code,
@@ -763,11 +781,11 @@ fn one_corpus_namespace_covers_every_scheme_of_two_selected_bundles() {
          each:\n{stderr}"
     );
     assert!(
-        stderr.contains("`namespace: <PREFIX>` once at the top of the overlay"),
+        stderr.contains("Write `namespace: <PREFIX>` under `corpus:` in `.headwater/taxonomy.yml`"),
         "the refusal names the one-line remedy:\n{stderr}"
     );
 
-    // The remedy: one line, at the top of the overlay.
+    // The same line at the top of the overlay, which the refusal names second.
     root.write(
         ".headwater/overlay.yml",
         &format!("{}\nnamespace: ACME\n", overlay.trim_end_matches('\n')),
@@ -1088,7 +1106,7 @@ fn the_vendor_argument_the_contract_states() -> String {
             .expect("the interface contract reads");
     let rows: Vec<String> = contract
         .lines()
-        .filter_map(|line| line.strip_prefix("| `vendor <"))
+        .filter_map(|line| line.strip_prefix("| `vendor [<"))
         .filter_map(|rest| {
             rest.split_once('>')
                 .map(|(argument, _)| argument.to_string())
@@ -1244,16 +1262,25 @@ fn the_vendor_route_init_names_takes_the_location_a_release_publishes() {
     let declaration = root.read(".headwater/taxonomy.yml");
 
     let argument = the_vendor_argument_the_contract_states();
+    assert_eq!(
+        vendor_placeholders(&declaration),
+        vec![argument.clone()],
+        "the declaration names `headwater taxonomy vendor <{argument}>`, the argument the \
+         contract states:\n{declaration}"
+    );
+    // The report names the command itself, with the address and the digest
+    // of the last released package (#2391, HW-DR-0170).
+    assert!(
+        report.contains(&format!(
+            "  1. {}\n",
+            headwater_resolve::first_run::vendor_command()
+        )),
+        "the printed report names the `vendor` command with its address:\n{report}"
+    );
     for (name, text) in [
         ("the printed report", &report),
         ("the declaration", &declaration),
     ] {
-        assert_eq!(
-            vendor_placeholders(text),
-            vec![argument.clone()],
-            "{name} names `headwater taxonomy vendor <{argument}>`, the argument the contract \
-             states:\n{text}"
-        );
         assert!(
             !text.contains("fetches one"),
             "{name} no longer says that nothing fetches a package:\n{text}"
@@ -1437,9 +1464,14 @@ fn vendor_with_expect_never_overwrites_a_declared_pin() {
             Some(0),
             "`vendor --expect` installs the artifact:\n{stderr}"
         );
+        // The pin keeps its bytes, and the one line that moves is the
+        // placeholder version, which `vendor` writes over (#2391).
         assert_eq!(
             root.read(".headwater/taxonomy.yml"),
-            pinned,
+            pinned.replace(
+                "  version: 0.0.0\n",
+                &format!("  version: {}\n", maintained_version())
+            ),
             "{label} `--expect` leaves a declared pin byte-identical"
         );
     }
@@ -1657,9 +1689,10 @@ fn vendor_with_expect_keeps_every_comment_it_does_not_own() {
 
 /// An edit that does not read back as this pin is undone, byte for byte.
 ///
-/// `digest: []` declares no pin that `vendor` can read, so the run goes ahead
-/// on `--expect` and adds a second `digest` key. The read-back refuses that
-/// file, and the verb puts the original bytes back rather than leave it.
+/// The version here is one quoted value that crosses a blank line. The edit is
+/// by line, so it puts the pin after the first line of that value and inside
+/// it. The file then reads back with no pin, and the verb puts the original
+/// bytes back rather than leave it.
 #[test]
 fn a_pin_that_does_not_read_back_leaves_the_declaration_byte_identical() {
     let root = Root::over("vendor-expect-restore");
@@ -1668,7 +1701,11 @@ fn a_pin_that_does_not_read_back_leaves_the_declaration_byte_identical() {
     root.init();
     let before = root
         .read(".headwater/taxonomy.yml")
-        .replace("  version: 0.0.0\n", "  version: 0.0.0\n  digest: []\n");
+        .replace("  version: 0.0.0\n", "  version: \"1.0\n\n    .0\"\n")
+        .replace(
+            "  # digest: sha256:<the digest the publisher printed>\n",
+            "",
+        );
     root.write(".headwater/taxonomy.yml", &before);
 
     let (code, stderr) = root.run(
@@ -1688,5 +1725,529 @@ fn a_pin_that_does_not_read_back_leaves_the_declaration_byte_identical() {
         root.read(".headwater/taxonomy.yml"),
         before,
         "the declaration is byte for byte what it was"
+    );
+}
+
+/// A pin written as a list is a declaration that does not read (#2730), so
+/// `vendor` with `--expect` installs, says so and edits nothing, and without
+/// `--expect` it names the key rather than say that nothing pins the artifact.
+#[test]
+fn vendor_over_a_pin_of_a_wrong_shape_reads_no_key_and_edits_nothing() {
+    let root = Root::over("vendor-digest-list");
+    let artifact = root.beside("artifact");
+    let digest = publish_maintained_source_into(&artifact);
+    root.init();
+    let before = root
+        .read(".headwater/taxonomy.yml")
+        .replace("  version: 0.0.0\n", "  version: 0.0.0\n  digest: []\n");
+    root.write(".headwater/taxonomy.yml", &before);
+    let installed = root.at.join(".headwater/packages/headwater-standard");
+
+    let (code, stderr) = root.run(&["taxonomy", "vendor"], Some(&artifact));
+    assert_eq!(code, Some(1), "no digest is given:\n{stderr}");
+    assert!(
+        stderr.contains("`taxonomy.digest` takes one `sha256:` digest"),
+        "the refusal names the key:\n{stderr}"
+    );
+    assert!(!installed.exists(), "nothing is installed");
+
+    let output = Command::new(env!("CARGO_BIN_EXE_headwater"))
+        .args(["taxonomy", "vendor", "--expect", digest.as_str()])
+        .arg(&artifact)
+        .arg("--root")
+        .arg(&root.at)
+        .output()
+        .expect("the binary runs");
+    let report = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "the command line gives the pin:\n{report}{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        report.contains(
+            ".headwater/taxonomy.yml does not read as a consumer declaration, so nothing was \
+             written there"
+        ),
+        "it says that the declaration does not read:\n{report}"
+    );
+    assert!(installed.exists(), "it is installed");
+    assert_eq!(
+        root.read(".headwater/taxonomy.yml"),
+        before,
+        "the declaration is byte for byte what it was"
+    );
+}
+
+/// A scratch repository holding `count` Markdown files under each named
+/// directory, and nothing under `docs/` unless the list names it.
+///
+/// It is a [`Root`], so dropping it removes the tree.
+fn tree(label: &str, directories: &[(&str, usize)]) -> Root {
+    let at =
+        std::env::temp_dir().join(format!("headwater-cli-init-{}-{label}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&at);
+    std::fs::create_dir_all(&at).expect("the scratch root is made");
+    for (directory, count) in directories {
+        let path = at.join(directory);
+        std::fs::create_dir_all(&path).expect("the directory is made");
+        for page in 0..*count {
+            std::fs::write(path.join(format!("page-{page}.md")), "# a page\n")
+                .expect("the page writes");
+        }
+    }
+    Root {
+        at,
+        beside: std::cell::RefCell::default(),
+    }
+}
+
+/// One run of `init` over `root` with `arguments`, which must succeed, and
+/// its standard output.
+fn init_output(root: &Root, arguments: &[&str]) -> String {
+    let output = Command::new(env!("CARGO_BIN_EXE_headwater"))
+        .arg("init")
+        .args(arguments)
+        .arg("--root")
+        .arg(&root.at)
+        .output()
+        .expect("the binary runs");
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "`headwater init` writes both files:\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+/// The `root:` line of the declaration `init` wrote.
+fn proposed_root(root: &Root) -> String {
+    let declaration = root.read(".headwater/taxonomy.yml");
+    let lines: Vec<&str> = declaration
+        .lines()
+        .filter_map(|line| line.strip_prefix("  root: "))
+        .collect();
+    assert_eq!(lines.len(), 1, "one root line in:\n{declaration}");
+    lines[0].to_string()
+}
+
+/// The decisive case of #2392: a directory named for documentation is the
+/// root even where another directory holds more Markdown, and the other is
+/// printed with its count. log4brains at `17e32021` is this tree at scale:
+/// `packages` 48, `docs` 14.
+#[test]
+fn a_directory_named_docs_is_the_root_beside_more_markdown_elsewhere() {
+    let root = tree("named-docs", &[("docs", 2), ("packages", 5)]);
+    let output = init_output(&root, &[]);
+    assert_eq!(proposed_root(&root), "docs");
+    assert!(
+        output.contains(
+            "\n  corpus root docs (2 Markdown files), the directory named for documentation\n    \
+             also found: packages (5)\n    \
+             to change it, edit `corpus.root` in `.headwater/taxonomy.yml`\n"
+        ),
+        "the root, its reason, the runner-up and the key are printed:\n{output}"
+    );
+}
+
+/// With no directory named for documentation, the most Markdown still wins.
+#[test]
+fn with_no_named_directory_the_most_markdown_is_the_root() {
+    let root = tree("most", &[("specification", 5), ("oteps", 3)]);
+    let output = init_output(&root, &[]);
+    assert_eq!(proposed_root(&root), "specification");
+    assert!(
+        output.contains(
+            "\n  corpus root specification (5 Markdown files), the directory holding the most \
+             Markdown\n    also found: oteps (3)\n"
+        ),
+        "{output}"
+    );
+}
+
+/// A tree with one directory of Markdown prints the two lines it printed
+/// before #2392, byte for byte. The tutorial's step 2 runs this tree.
+#[test]
+fn a_tree_with_one_directory_prints_the_root_alone() {
+    let root = Root::over("one-directory");
+    let output = init_output(&root, &[]);
+    assert!(
+        output.contains("\nwhat this read off the tree\n  corpus root docs\n  package "),
+        "{output}"
+    );
+    assert!(!output.contains("also found"), "{output}");
+}
+
+/// A directory named `docs` that holds no Markdown is not the root, and a
+/// directory named `Docs` that holds some is.
+#[test]
+fn a_named_directory_counts_only_with_markdown_and_without_case() {
+    let empty = tree("empty-docs", &[("docs", 0), ("notes", 1)]);
+    std::fs::write(empty.at.join("docs/readme.txt"), "text\n").expect("the file writes");
+    init_output(&empty, &[]);
+    assert_eq!(proposed_root(&empty), "notes");
+
+    let capital = tree("capital-docs", &[("Docs", 1), ("notes", 4)]);
+    init_output(&capital, &[]);
+    assert_eq!(proposed_root(&capital), "Docs");
+}
+
+/// `node_modules`, `vendor` and a dot-directory are never the root and never
+/// printed, however much Markdown they hold. After `npm install`,
+/// `node_modules` holds the most Markdown of most JavaScript repositories.
+#[test]
+fn installed_and_hidden_directories_are_neither_the_root_nor_a_runner_up() {
+    let root = tree(
+        "skipped",
+        &[
+            ("node_modules", 40),
+            ("vendor", 30),
+            (".git", 20),
+            (".notes", 20),
+            ("guides", 2),
+            ("src", 1),
+        ],
+    );
+    let output = init_output(&root, &[]);
+    assert_eq!(proposed_root(&root), "guides");
+    assert!(output.contains("also found: src (1)\n"), "{output}");
+    for skipped in ["node_modules", "vendor", ".git", ".notes"] {
+        assert!(
+            !output.contains(&format!("{skipped} (")),
+            "{skipped} is printed:\n{output}"
+        );
+    }
+}
+
+/// The count `init` prints is the count of the census: no depth cap, and no
+/// symbolic link followed.
+#[cfg(unix)]
+#[test]
+fn the_printed_count_follows_no_link_and_has_no_depth_cap() {
+    let root = tree("count", &[("notes", 1), ("other", 1)]);
+    let deep = root.at.join("notes/1/2/3/4/5/6/7/8");
+    std::fs::create_dir_all(&deep).expect("the deep directory is made");
+    std::fs::write(deep.join("deep.md"), "# deep\n").expect("the page writes");
+    let outside = root.beside("outside");
+    for page in 0..9 {
+        std::fs::write(outside.join(format!("{page}.md")), "# far\n").expect("the page writes");
+    }
+    std::os::unix::fs::symlink(&outside, root.at.join("notes/linked")).expect("the link is made");
+    std::os::unix::fs::symlink(&outside, root.at.join("mirror")).expect("the link is made");
+    std::os::unix::fs::symlink(outside.join("0.md"), root.at.join("notes/alias.md"))
+        .expect("the link is made");
+    let output = init_output(&root, &[]);
+    assert_eq!(proposed_root(&root), "notes");
+    assert!(
+        output.contains("corpus root notes (2 Markdown files)"),
+        "{output}"
+    );
+    assert!(output.contains("also found: other (1)\n"), "{output}");
+}
+
+/// `--corpus` names the root, so nothing was weighed and nothing is printed
+/// beside it.
+#[test]
+fn a_named_corpus_prints_no_runners_up() {
+    let root = tree("named-corpus", &[("docs", 2), ("packages", 5)]);
+    let output = init_output(&root, &["--corpus", "packages"]);
+    assert_eq!(proposed_root(&root), "packages");
+    assert!(
+        output.contains("\n  corpus root packages\n  package "),
+        "{output}"
+    );
+    assert!(!output.contains("also found"), "{output}");
+}
+
+/// #2528: the example exclusion is a path from the repository root, as the
+/// census writes one. Under the corpus root `.` it is `vendor/**`, and a root
+/// written `./docs/` gives the example that `docs` gives.
+#[test]
+fn the_example_exclusion_is_written_from_the_repository_root() {
+    for (label, corpus, example) in [
+        ("dot", ".", "vendor/**"),
+        ("dot-slash", "./", "vendor/**"),
+        ("plain", "docs", "docs/vendor/**"),
+        ("spelled", "./docs/", "docs/vendor/**"),
+    ] {
+        let root = tree(&format!("example-{label}"), &[("docs", 2)]);
+        init_output(&root, &["--corpus", corpus]);
+        let declaration = std::fs::read_to_string(root.at.join(".headwater/taxonomy.yml"))
+            .expect("the declaration reads");
+        assert!(
+            declaration.contains(&format!("\n  root: {corpus}\n")),
+            "{label}: the root is kept as the adopter named it: {declaration}"
+        );
+        assert!(
+            declaration.contains(&format!("\n  #   - path: {example}\n")),
+            "{label}: {declaration}"
+        );
+    }
+}
+
+/// A tree whose only Markdown is under a directory `init` skips is refused,
+/// and the refusal names what was skipped rather than saying no Markdown is
+/// there.
+#[test]
+fn a_tree_whose_markdown_is_all_skipped_is_refused_with_what_was_skipped() {
+    let root = tree("all-skipped", &[("node_modules", 3), (".notes", 2)]);
+    let (status, stderr) = root.run(&["init"], None);
+    assert_eq!(status, Some(1), "{stderr}");
+    assert!(
+        stderr.contains(
+            "apart from `node_modules`, `vendor` and a directory whose name starts with `.`"
+        ),
+        "{stderr}"
+    );
+    assert!(
+        !root.at.join(".headwater/taxonomy.yml").exists(),
+        "a refusal writes no declaration"
+    );
+}
+
+/// `node_modules`, `vendor` and dot-directories are skipped at every depth, not
+/// only at the top. A JavaScript monorepo with its dependencies installed has a
+/// `node_modules` under each package, and each installed package carries a
+/// README.md that would otherwise make `packages` win.
+#[test]
+fn installed_and_hidden_directories_are_skipped_at_every_depth() {
+    let root = tree(
+        "nested-skipped",
+        &[
+            ("guides", 3),
+            ("packages/a/node_modules/x", 0),
+            ("packages/a/vendor/y", 0),
+            ("packages/a/.cache", 0),
+        ],
+    );
+    std::fs::write(root.at.join("packages/a/README.md"), "# a\n").expect("the page writes");
+    for page in 0..10 {
+        for nested in ["node_modules/x", "vendor/y", ".cache"] {
+            std::fs::write(
+                root.at
+                    .join(format!("packages/a/{nested}/README-{page}.md")),
+                "# installed\n",
+            )
+            .expect("the page writes");
+        }
+    }
+    let output = init_output(&root, &[]);
+    assert_eq!(proposed_root(&root), "guides");
+    assert!(output.contains("also found: packages (1)\n"), "{output}");
+}
+
+/// Only a file whose name ends `.md`, exact and in lower case, counts, because
+/// that is the one test the census applies before it reads a file as a
+/// document. Three `.mdx` files lose to one `.md`, and a `.MD` file counts for
+/// nothing, so `init` never proposes a root that `check` reads as no
+/// documents.
+#[test]
+fn only_a_lower_case_md_file_counts_as_markdown() {
+    let root = tree("extension-md-only", &[("notes", 1)]);
+    for (directory, file) in [
+        ("site", "a.mdx"),
+        ("site", "b.mdx"),
+        ("site", "c.mdx"),
+        ("pages", "a.markdown"),
+        ("pages", "b.markdown"),
+        ("upper", "A.MD"),
+        ("upper", "B.MD"),
+        ("upper", "C.Md"),
+    ] {
+        std::fs::create_dir_all(root.at.join(directory)).expect("the directory is made");
+        std::fs::write(root.at.join(directory).join(file), "# a page\n").expect("the page writes");
+    }
+    let output = init_output(&root, &[]);
+    assert_eq!(proposed_root(&root), "notes");
+    assert!(
+        output.contains("\n  corpus root notes\n"),
+        "no other directory holds a counted file, so the root is printed alone:\n{output}"
+    );
+}
+
+/// `vendor` writes the installed version over the placeholder `0.0.0`, and
+/// over nothing else (#2391, HW-DR-0170).
+///
+/// Three declarations, each one held byte for byte: a version other than the
+/// placeholder stands, a declaration that names another package is not
+/// touched, and the placeholder becomes the installed version with no other
+/// byte moved.
+#[test]
+fn vendor_writes_the_version_over_the_placeholder_alone() {
+    let root = Root::over("vendor-version");
+    let artifact = root.beside("artifact");
+    let digest = publish_maintained_source_into(&artifact);
+    let version = maintained_version();
+    root.init();
+    let written = root.read(".headwater/taxonomy.yml");
+    let commented = written
+        .lines()
+        .find(|line| line.trim_start().starts_with("# digest:"))
+        .expect("the declaration names the field `taxonomy vendor` reads")
+        .to_string();
+    let pinned = written.replace(&commented, &format!("  digest: {digest}"));
+
+    for (label, declared, expected) in [
+        (
+            "the placeholder",
+            pinned.clone(),
+            pinned.replace("  version: 0.0.0\n", &format!("  version: {version}\n")),
+        ),
+        (
+            "another version",
+            pinned.replace("  version: 0.0.0\n", "  version: 1.2.3\n"),
+            pinned.replace("  version: 0.0.0\n", "  version: 1.2.3\n"),
+        ),
+        (
+            "another package",
+            pinned.replace("package: headwater/standard", "package: acme/other"),
+            pinned.replace("package: headwater/standard", "package: acme/other"),
+        ),
+    ] {
+        root.write(".headwater/taxonomy.yml", &declared);
+        let before = outside_the_packages(&root);
+        let (code, stderr) = root.run(&["taxonomy", "vendor"], Some(&artifact));
+        assert_eq!(code, Some(0), "{label}: `vendor` installs:\n{stderr}");
+        assert_eq!(
+            root.read(".headwater/taxonomy.yml"),
+            expected,
+            "{label}: `vendor` writes the version over `0.0.0` alone"
+        );
+        let mut after = outside_the_packages(&root);
+        after.retain(|(path, _)| path != ".headwater/taxonomy.yml");
+        let mut before = before;
+        before.retain(|(path, _)| path != ".headwater/taxonomy.yml");
+        assert_eq!(
+            after, before,
+            "{label}: every other file outside `.headwater/packages/` keeps its bytes"
+        );
+    }
+}
+
+/// Every file of the tree outside `.headwater/packages/`, with its bytes.
+fn outside_the_packages(root: &Root) -> Vec<(String, Vec<u8>)> {
+    let mut files = Vec::new();
+    let mut pending = vec![root.at.clone()];
+    while let Some(dir) = pending.pop() {
+        for entry in std::fs::read_dir(&dir).expect("the directory reads") {
+            let path = entry.expect("the entry reads").path();
+            let relative = path
+                .strip_prefix(&root.at)
+                .expect("under the root")
+                .to_string_lossy()
+                .replace('\\', "/");
+            if relative == ".headwater/packages" {
+                continue;
+            }
+            if path.is_dir() {
+                pending.push(path);
+            } else {
+                files.push((relative, std::fs::read(&path).expect("the file reads")));
+            }
+        }
+    }
+    files.sort();
+    files
+}
+
+/// `vendor` before `init`: `init` finds the package, pins its version, and
+/// says that nothing is pinned, with the `digest:` line to add.
+#[test]
+fn init_after_vendor_says_nothing_is_pinned_and_prints_the_line() {
+    let root = Root::over("vendor-then-init");
+    let artifact = root.beside("artifact");
+    let digest = publish_maintained_source_into(&artifact);
+    let (code, stderr) = root.run(
+        &["taxonomy", "vendor", "--expect", digest.as_str()],
+        Some(&artifact),
+    );
+    assert_eq!(code, Some(0), "`vendor` installs before `init`:\n{stderr}");
+
+    let report = init_output(&root, &[]);
+    assert!(
+        report.contains("Nothing is pinned."),
+        "`init` says that nothing is pinned:\n{report}"
+    );
+    assert!(
+        report.contains(&format!("\n  digest: {digest}\n")),
+        "`init` prints the line to add:\n{report}"
+    );
+    assert_eq!(
+        pinned_digest(&root),
+        None,
+        "`init` writes no digest itself, because the value is the reader's to compare"
+    );
+    assert!(
+        report
+            .contains("  1. In `.headwater/taxonomy.yml`, add the line `  namespace: ACME` below")
+            && report.contains("  2. headwater taxonomy resolve\n"),
+        "the steps left are the namespace and the resolve:\n{report}"
+    );
+}
+
+/// The two refusals a first run meets name what to write: the placeholder
+/// version names `init` and the value, and a missing package names `vendor`.
+#[test]
+fn the_version_and_the_package_refusals_name_the_value_and_the_command() {
+    let root = Root::over("first-run-refusals");
+    root.init();
+    let (code, stderr) = root.run(&["taxonomy", "resolve"], None);
+    assert_eq!(code, Some(1), "no package is installed:\n{stderr}");
+    assert!(
+        stderr.contains(&headwater_resolve::first_run::vendor_command())
+            && !stderr.contains("os error"),
+        "the refusal names the `vendor` command, not an operating system error:\n{stderr}"
+    );
+
+    let artifact = root.beside("artifact");
+    let digest = publish_maintained_source_into(&artifact);
+    let (code, stderr) = root.run(
+        &["taxonomy", "vendor", "--expect", digest.as_str()],
+        Some(&artifact),
+    );
+    assert_eq!(code, Some(0), "`vendor` installs:\n{stderr}");
+    let version = maintained_version();
+    let declaration = root
+        .read(".headwater/taxonomy.yml")
+        .replace(&format!("  version: {version}\n"), "  version: 0.0.0\n");
+    root.write(".headwater/taxonomy.yml", &declaration);
+    let (code, stderr) = root.run(&["taxonomy", "resolve"], None);
+    assert_eq!(code, Some(1), "the placeholder is refused:\n{stderr}");
+    assert!(
+        stderr.contains("`headwater init` wrote 0.0.0 as a placeholder")
+            && stderr.contains(&format!("Write `version: {version}` under `taxonomy:`")),
+        "the refusal says who wrote 0.0.0 and names the value to write:\n{stderr}"
+    );
+}
+
+/// A fetch that fails names the directory form, which needs no network.
+#[cfg(feature = "fetch")]
+#[test]
+fn a_failed_fetch_names_the_directory_form() {
+    let root = Root::over("offline");
+    root.init();
+    let closed = std::net::TcpListener::bind("127.0.0.1:0").expect("a loopback port binds");
+    let location = format!(
+        "http://{}/headwater-standard.zip",
+        closed.local_addr().expect("the port reads")
+    );
+    drop(closed);
+    let (code, stderr) = root.run(
+        &[
+            "taxonomy",
+            "vendor",
+            location.as_str(),
+            "--expect",
+            "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+        ],
+        None,
+    );
+    assert_eq!(code, Some(1), "the fetch fails:\n{stderr}");
+    assert!(
+        stderr.contains("With no network, get the zip another way, unpack it outside this")
+            && stderr.contains("give `vendor` the directory in place of the address"),
+        "the failure names the directory form:\n{stderr}"
     );
 }

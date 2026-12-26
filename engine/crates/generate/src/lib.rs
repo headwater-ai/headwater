@@ -73,6 +73,11 @@
 //! repointed, or a marker somebody wrote by hand. Both are errors, and the
 //! remedy for both is to delete the file or to restore the declaration.
 //!
+//! One marked file that no output claims is not an orphan: a file that the
+//! consumer declaration states another repository generated, where the tree
+//! bears the statement out (#2557). [`delivered`] says what a run holds the
+//! statement to, and the report names each file that it accepts.
+//!
 //! # No output states when it was generated, and the export verb is where the
 //! # exception lives
 //!
@@ -100,10 +105,13 @@ use headwater_census::shelves::DeclarationError;
 use headwater_check::paint::{dim, paint, visible, ColorMode, Role};
 use headwater_query::{Document, Pointer, Surface};
 use headwater_yaml::value::{Mapping, Value};
+use headwater_yaml::Span;
 use std::path::Path;
 
 pub mod agent_rules;
 pub mod consumer_surface;
+mod copy;
+pub mod delivered;
 mod derived;
 pub mod descriptor;
 pub mod emitters;
@@ -154,22 +162,36 @@ impl Identity {
     /// directory that holds every corpus root ([`headwater site`]).
     ///
     /// No root is the repository root, `""`, as an empty `corpus_root` was
-    /// before. One root is that root byte for byte as declared, so a corpus
-    /// with one root writes the navigation it wrote before. Several roots give
+    /// before. One root is that root in its normal form, so `docs`, `docs/`
+    /// and `./docs` write one navigation, and `.` is the repository root
+    /// (#2252, #2528). Several roots give
     /// their common directory, compared by whole directory name: `docs` and
     /// `docs-b` give `""`, never `docs`. MkDocs reads one `docs_dir`, so a site
     /// of several roots needs one directory that every `nav:` path starts
     /// from; taking the first root instead would write a navigation that names
     /// no page of the others and reads as complete (#2105).
     ///
-    /// A root arrives as the declaration wrote it, so an empty segment and `.`
-    /// are read away, and `..` takes one segment back, as
-    /// `headwater_resolve::roots` reads a root. The resolver has already
-    /// refused a root that climbs out of the repository.
+    /// A root from a consumer declaration arrives in its normal form already.
+    /// A caller that fills [`Identity`] by hand may write a root in another
+    /// spelling, so each one is read through `headwater_resolve::roots::normal`
+    /// here too: an empty segment and `.` are read away, and `..` takes one
+    /// segment back. The resolver has already refused a root that climbs out
+    /// of the repository.
     ///
     /// [`headwater site`]: ../../../../docs/interfaces/headwater-site.md#the-site-root
     pub fn site_root(&self) -> String {
-        let (first, rest) = match self.corpus_roots.as_slice() {
+        let normal: Vec<String> = self
+            .corpus_roots
+            .iter()
+            .map(|root| headwater_resolve::roots::normal(root))
+            .collect();
+        let segments = |root: &'_ String| -> Vec<String> {
+            root.split('/')
+                .filter(|segment| !segment.is_empty())
+                .map(str::to_string)
+                .collect()
+        };
+        let (first, rest) = match normal.as_slice() {
             [] => return String::new(),
             [one] => return one.clone(),
             [first, rest @ ..] => (first, rest),
@@ -186,22 +208,6 @@ impl Identity {
         }
         common.join("/")
     }
-}
-
-/// The directories of a declared root from the repository root down, read
-/// lexically: an empty segment and `.` are dropped, and `..` takes one back.
-fn segments(root: &str) -> Vec<&str> {
-    let mut out = Vec::new();
-    for segment in root.split(['/', '\\']) {
-        match segment {
-            "" | "." => {}
-            ".." => {
-                out.pop();
-            }
-            other => out.push(other),
-        }
-    }
-    out
 }
 
 #[cfg(test)]
@@ -222,11 +228,23 @@ mod site_root_tests {
         assert_eq!(site_root(&[]), "");
     }
 
-    /// One root is the site root byte for byte as declared, so a corpus with
-    /// one root writes the navigation it wrote before.
+    /// One root is the site root, so a corpus with one root writes the
+    /// navigation it wrote before.
     #[test]
     fn one_root_is_the_site_root_as_declared() {
         assert_eq!(site_root(&["docs"]), "docs");
+    }
+
+    /// #2252 and #2528: one root in another spelling is the same site root,
+    /// and the repository root is the empty site root that no root gives.
+    #[test]
+    fn one_root_is_read_in_its_normal_form() {
+        for spelling in ["docs/", "./docs", "./docs/"] {
+            assert_eq!(site_root(&[spelling]), "docs", "`{spelling}`");
+        }
+        for spelling in ["", ".", "./"] {
+            assert_eq!(site_root(&[spelling]), "", "`{spelling}`");
+        }
     }
 
     #[test]
@@ -524,6 +542,50 @@ pub struct Declaration {
     /// rules past it, and `projection.budget.exceeded` reports them: see
     /// [`agent_rules::measure`].
     pub budget: Option<Budget>,
+    /// The heading text of the one section of each source that an
+    /// `agent_rules` copies into its rule file
+    /// ([HW-DR-0174](../../../../docs/decisions/0174-an-agent-rules-projection-may-copy-one-named-section-of-its-source-into-the-rule-file.md)).
+    /// `None` for every other kind, which [`copy_section`] refuses the member
+    /// on, and for an `agent_rules` that names none, which writes the pointer
+    /// alone, byte for byte as before the member existed.
+    pub copy_section: Option<String>,
+    /// What each row of a `shelf_index` shows beyond its name
+    /// ([HW-DR-0180](../../../../docs/decisions/0180-a-shelf-index-that-asks-for-it-heads-each-bound-folder-labels-a-document-by-identifier-and-name-and-marks-every-state-that-is-not-live.md)).
+    /// The default for every other kind, which [`show`] refuses the member on,
+    /// and for a `shelf_index` that states none, which writes the flat list of
+    /// names byte for byte as before the member existed.
+    pub show: Show,
+    /// The one marked region of an authored file that a `shelf_sections`
+    /// fills with the whole body of each document on its shelf
+    /// ([HW-DR-0181](../../../../docs/decisions/0181-a-shelf-sections-projection-may-fill-a-marked-region-of-an-authored-document-with-the-full-text-of-each-document-on-its-shelf.md)).
+    /// `None` for every other kind, which [`region`] refuses the member on,
+    /// and for a `shelf_sections` that names none, which writes its whole file
+    /// byte for byte as before the member existed.
+    pub region: Option<String>,
+}
+
+/// The `show` member of a `shelf_index`: three independent asks, each `false`
+/// where the declaration does not name it (#2378).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Show {
+    /// A heading for each value of a facet that the shelf path binds, nested
+    /// in pattern order.
+    pub bound_facets: bool,
+    /// The identifier beside the name, as `ID — name`.
+    pub identifier: bool,
+    /// A mark after every row whose state is not the live one.
+    pub state: bool,
+}
+
+impl Show {
+    /// The three values `show` may name, in the order a refusal lists them.
+    pub const VALUES: [&'static str; 3] = ["bound_facets", "identifier", "state"];
+
+    /// Whether the declaration asked for anything, which is whether its bytes
+    /// may differ from an index that states no `show`.
+    pub fn any(&self) -> bool {
+        self.bound_facets || self.identifier || self.state
+    }
 }
 
 /// The two figures of a `budget`, in bytes (HW-DR-0115).
@@ -607,6 +669,17 @@ pub struct Projections {
     /// writes outside the root (HW-DR-0128). [`agent_rules`] says what it
     /// moves.
     pub prefix: String,
+    /// Whether this repository states that it does not commit
+    /// [`descriptor::PATH`] (#2578). Not read from the lock: the caller that
+    /// opens the corpus fills it with
+    /// [`Projections::with_descriptor_committed`]. It names the departure, so
+    /// that the default value is the default of the engine.
+    pub descriptor_uncommitted: bool,
+    /// Each generated file of another repository that the consumer
+    /// declaration states this repository holds (#2557). Not read from the
+    /// lock: the caller that opens the corpus fills it with
+    /// [`Projections::with_delivered`]. See [`delivered`].
+    pub delivered: Vec<headwater_resolve::delivered::Delivered>,
 }
 
 impl Projections {
@@ -614,6 +687,21 @@ impl Projections {
     /// `prefix`.
     pub fn under(self, prefix: String) -> Self {
         Projections { prefix, ..self }
+    }
+
+    /// These projections, for a repository that states whether it commits its
+    /// corpus descriptor.
+    pub fn with_descriptor_committed(self, committed: bool) -> Self {
+        Projections {
+            descriptor_uncommitted: !committed,
+            ..self
+        }
+    }
+
+    /// These projections, for a repository that states the generated files
+    /// that another repository delivered to it.
+    pub fn with_delivered(self, delivered: Vec<headwater_resolve::delivered::Delivered>) -> Self {
+        Projections { delivered, ..self }
     }
 
     /// Whether any declaration is an `agent_rules`, which is the one kind
@@ -662,6 +750,9 @@ impl Projections {
         // Every `agent_rules` output as declared, with its index, for the
         // refusal of two on one template after the loop.
         let mut rule_outputs = Vec::new();
+        // Every `shelf_index` and `shelf_sections` entry, for the refusal of
+        // two shelves whose files expand onto one path (#2445).
+        let mut shelf_outputs = Vec::new();
         for (index, item) in items.iter().enumerate() {
             let Value::Map(body) = &item.value else {
                 errors.push(DeclarationError {
@@ -739,6 +830,40 @@ impl Projections {
                     continue;
                 }
             };
+            let copy_section = match copy_section(body, kind, index, &output.text) {
+                Ok(copy_section) => copy_section,
+                Err(message) => {
+                    errors.push(DeclarationError {
+                        message,
+                        span: item.span,
+                    });
+                    continue;
+                }
+            };
+            let show = match show(body, kind, index) {
+                Ok(show) => show,
+                Err(message) => {
+                    errors.push(DeclarationError {
+                        message,
+                        span: item.span,
+                    });
+                    continue;
+                }
+            };
+            if let Err(message) = filter_on(body, kind, index) {
+                errors.push(DeclarationError {
+                    message,
+                    span: item.span,
+                });
+                continue;
+            }
+            if let Err(message) = ignored_keys(body, kind, index) {
+                errors.push(DeclarationError {
+                    message,
+                    span: item.span,
+                });
+                continue;
+            }
             let view = match relation_view::read(root, body, kind, index, &shelves, &output.text) {
                 Ok(view) => view,
                 Err(message) => {
@@ -785,6 +910,13 @@ impl Projections {
                 }
                 false => profile::Membership::read(body, index, item.span, &mut errors),
             };
+            if let Err(message) = filter_facets(root, &membership.filter, kind, index, None) {
+                errors.push(DeclarationError {
+                    message,
+                    span: item.span,
+                });
+                continue;
+            }
             let identity = identity::read(body, kind, index, item.span, &mut errors);
             let committed = match committed(body, kind, index) {
                 Ok(committed) => committed,
@@ -796,8 +928,56 @@ impl Projections {
                     continue;
                 }
             };
+            let region = match region(
+                body,
+                kind,
+                index,
+                &output.text,
+                &shelves,
+                identity.is_some(),
+            ) {
+                Ok(region) => region,
+                Err(message) => {
+                    errors.push(DeclarationError {
+                        message,
+                        span: item.span,
+                    });
+                    continue;
+                }
+            };
+            if matches!(kind, Kind::ShelfIndex | Kind::ShelfSections) {
+                shelf_outputs.push(ShelfOutput {
+                    index,
+                    shelves: shelves.clone(),
+                    output: output.text.clone(),
+                    kind,
+                    identity: identity.is_some(),
+                    committed,
+                    region: region.clone(),
+                    span: item.span,
+                });
+            }
             if kind == Kind::AgentRules {
                 rule_outputs.push((index, output.text.clone(), item.span));
+                // A placeholder the emitter cannot fill would be text in a
+                // file name (HW-DR-0171). `{dir}` is the per-directory form's,
+                // which the plan polices whole (HW-DR-0140).
+                for placeholder in agent_rules::placeholders(&output.text) {
+                    if agent_rules::FILLED.contains(&placeholder) || placeholder == agent_rules::DIR
+                    {
+                        continue;
+                    }
+                    errors.push(DeclarationError {
+                        message: format!(
+                            "`projections.{index}.output` holds the placeholder `{placeholder}`, \
+                             and an `agent_rules` output fills only `{{name}}`, `{{id}}` and \
+                             `{{folder}}`, besides `{{dir}}` in the output `{{dir}}/AGENTS.md`. \
+                             HW-DR-0171 refuses a placeholder the emitter cannot fill, rather \
+                             than write it into a file name"
+                        ),
+                        span: item.span,
+                    });
+                }
             }
             out.declared.push(Declaration {
                 kind,
@@ -810,6 +990,9 @@ impl Projections {
                 precedence,
                 view,
                 budget,
+                copy_section,
+                show,
+                region,
             });
         }
         // Two `agent_rules` on one template would put two budgets on every
@@ -832,6 +1015,7 @@ impl Projections {
                 });
             }
         }
+        errors.extend(shelf_path_clashes(root, &shelf_outputs));
         // The grouping runs over what read, so a taxonomy with one bad entry
         // reports that entry rather than a disagreement between it and the rest.
         if errors.is_empty() {
@@ -845,6 +1029,47 @@ impl Projections {
                 Err(found) => errors.extend(found),
             }
         }
+        // A named profile is one audience, so a shelf projection in it that
+        // states no filter takes the profile's (#2397). `default` passes none
+        // on, by the owner's ruling on #2397: an entry that names no profile
+        // prints what it printed before unless it states a filter of its own.
+        // A `graph_export` is not filled here. It reads the profile's filter
+        // already, in every profile, `default` included (HW-DR-0169).
+        if errors.is_empty() {
+            for (index, declaration) in out.declared.iter_mut().enumerate() {
+                if !inherits(declaration) {
+                    continue;
+                }
+                let Some(profile) = out
+                    .profiles
+                    .iter()
+                    .find(|profile| profile.name == declaration.membership.name)
+                else {
+                    continue;
+                };
+                if profile.filter.is_empty() {
+                    continue;
+                }
+                // The filter was written on another entry, and a filter on a
+                // `graph_export` has had no facet name checked at read. Read it
+                // here as this entry's, or an inherited clause over an
+                // undeclared facet would make this entry admit nothing.
+                if let Err(message) = filter_facets(
+                    root,
+                    &profile.filter,
+                    declaration.kind,
+                    index,
+                    Some(&profile.name),
+                ) {
+                    errors.push(DeclarationError {
+                        message,
+                        span: declaration.membership.span,
+                    });
+                    continue;
+                }
+                declaration.membership.filter = profile.filter.clone();
+            }
+        }
         match errors.is_empty() {
             true => Ok(out),
             false => Err(errors),
@@ -854,13 +1079,21 @@ impl Projections {
 
 /// The `committed` member of one projection, `true` where it is absent.
 ///
-/// `false` is refused on every kind but `graph_export`. Every other kind is
-/// read in the tree: a `site_nav` links a shelf index by its path, a shelf
-/// index is a page, and a projection with an `identity` is a document of the
-/// corpus. An absent file there breaks a reader, and the reader that
-/// `committed: false` serves is the build step that runs `headwater export`.
-/// The meta-schema refuses a value that is not a boolean over the sources, and
-/// this refuses it over a lock for the reason [`Projections::read`] gives.
+/// `false` is taken by three kinds, each read by a build step that runs
+/// `headwater export`. A `graph_export` is the first (#1261). A `shelf_index`
+/// and a `site_nav` are the other two (HW-DR-0154): each holds one row for each
+/// document, so two pull requests that each add the next document of a
+/// numbered shelf change one place of it and conflict. A `shelf_index` keeps a
+/// pointer page at its path, so a link to it still resolves in the tree, and a
+/// `site_nav` writes nothing there. `false` is refused on every other kind,
+/// because each is read in the tree: a verb index and a consumer surface are
+/// pages a reader opens, and a projection with an `identity` is a document of
+/// the corpus. The meta-schema refuses a value that is not a boolean over the
+/// sources, and this refuses it over a lock for the reason
+/// [`Projections::read`] gives.
+/// The kinds that take `committed: false`. See [`committed`].
+pub const UNCOMMITTABLE: &[Kind] = &[Kind::GraphExport, Kind::ShelfIndex, Kind::SiteNav];
+
 fn committed(body: &Mapping, kind: Kind, index: usize) -> Result<bool, String> {
     let Some(node) = body.get("committed") else {
         return Ok(true);
@@ -874,13 +1107,17 @@ fn committed(body: &Mapping, kind: Kind, index: usize) -> Result<bool, String> {
             ))
         }
     };
-    match committed || kind == Kind::GraphExport {
+    match committed || UNCOMMITTABLE.contains(&kind) {
         true => Ok(committed),
         false => Err(format!(
-            "`projections.{index}` is a `{}` and states `committed: false`, and only a \
-             `graph_export` takes that member. Every other kind is read in the tree, so its \
-             file is committed",
-            kind.name()
+            "`projections.{index}` is a `{}` and states `committed: false`, and only a {} \
+             takes that member. Every other kind is read in the tree, so its file is committed",
+            kind.name(),
+            UNCOMMITTABLE
+                .iter()
+                .map(|kind| format!("`{}`", kind.name()))
+                .collect::<Vec<_>>()
+                .join(", a ")
         )),
     }
 }
@@ -947,6 +1184,517 @@ fn budget(body: &Mapping, kind: Kind, index: usize) -> Result<Option<Budget>, St
         per_file,
         aggregate,
     }))
+}
+
+/// The `copy_section` member of one projection, `None` where it is absent
+/// ([HW-DR-0174](../../../../docs/decisions/0174-an-agent-rules-projection-may-copy-one-named-section-of-its-source-into-the-rule-file.md)).
+///
+/// Only an `agent_rules` takes it, for the reason only one takes `budget`: no
+/// other kind writes for an agent. The per-directory output refuses it too,
+/// because a file there holds one list entry for each source in a directory
+/// (HW-DR-0140), and a section in each entry would put the text of several
+/// documents into one file. An empty name matches no heading anybody meant.
+fn copy_section(
+    body: &Mapping,
+    kind: Kind,
+    index: usize,
+    output: &str,
+) -> Result<Option<String>, String> {
+    let Some(node) = body.get("copy_section") else {
+        return Ok(None);
+    };
+    if kind != Kind::AgentRules {
+        return Err(format!(
+            "`projections.{index}` is a `{}` and states `copy_section`, and only an \
+             `agent_rules` takes `copy_section`. It copies a section of a source into the \
+             rule file an agent loads, and no other kind writes for an agent",
+            kind.name()
+        ));
+    }
+    let Some(name) = node.value.as_scalar() else {
+        return Err(format!(
+            "`projections.{index}.copy_section` is {}, and it names one heading as its text",
+            node.value.kind_name()
+        ));
+    };
+    let name = name.text.trim();
+    if name.is_empty() {
+        return Err(format!(
+            "`projections.{index}.copy_section` is empty, and it names one heading as its \
+             text, such as `Requirements`"
+        ));
+    }
+    if agent_rules::per_directory(output) {
+        return Err(format!(
+            "`projections.{index}` states `copy_section`, and the output \
+             `{{dir}}/AGENTS.md` writes one list entry for each source (HW-DR-0140), so a \
+             copied section would put the text of several documents into one file. \
+             HW-DR-0174 refuses it there. Declare a `.github/instructions/` or a \
+             `.claude/rules/` output, or drop `copy_section`"
+        ));
+    }
+    Ok(Some(name.to_string()))
+}
+
+/// The `region` member of one projection, `None` where it is absent
+/// ([HW-DR-0181](../../../../docs/decisions/0181-a-shelf-sections-projection-may-fill-a-marked-region-of-an-authored-document-with-the-full-text-of-each-document-on-its-shelf.md)).
+///
+/// Only a `shelf_sections` takes it, and only over one shelf into one
+/// authored Markdown file. Each refusal is a shape the writer could not hold:
+/// `{shelf}` and several shelves write several files, and an `identity`
+/// writes front matter into a file whose author already wrote it. [`committed`]
+/// already refuses `committed: false` on a `shelf_sections`.
+/// The name is held to the marker grammar of HW-DR-0126, so a name that no
+/// marker can carry is refused here and not at the first write.
+fn region(
+    body: &Mapping,
+    kind: Kind,
+    index: usize,
+    output: &str,
+    shelves: &[String],
+    identity: bool,
+) -> Result<Option<String>, String> {
+    let Some(node) = body.get("region") else {
+        return Ok(None);
+    };
+    if kind != Kind::ShelfSections {
+        return Err(format!(
+            "`projections.{index}` is a `{}` and states `region`, and only a `shelf_sections` \
+             takes `region`. It fills one marked region of an authored file with the documents \
+             of one shelf",
+            kind.name()
+        ));
+    }
+    let Some(name) = node.value.as_scalar() else {
+        return Err(format!(
+            "`projections.{index}.region` is {}, and it names one region of the output file",
+            node.value.kind_name()
+        ));
+    };
+    let name = name.text.trim();
+    if !headwater_graph::anchors::is_region_name(name) {
+        return Err(format!(
+            "`projections.{index}.region` is `{name}`, and a region name opens with a letter or \
+             a digit and holds only letters, digits, `_`, `.` and `-`, as the marker \
+             `headwater:region <name>` reads it (HW-DR-0126)"
+        ));
+    }
+    let refuse = |why: &str| {
+        Err(format!(
+            "`projections.{index}` states `region`, and {why}. HW-DR-0181 fills one region of \
+             one authored file with the documents of one shelf"
+        ))
+    };
+    if output.contains(shelf_index::SHELF) {
+        return refuse("its output holds `{shelf}`, which writes one file for each shelf");
+    }
+    if shelves.len() != 1 {
+        return refuse(&format!(
+            "its `for` names {} shelves. Name exactly one",
+            shelves.len()
+        ));
+    }
+    if identity {
+        return refuse(
+            "it states `identity`, and the authored file already carries its own front matter",
+        );
+    }
+    let markdown = std::path::Path::new(output)
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| matches!(extension, "md" | "markdown"));
+    if !markdown {
+        return refuse(&format!(
+            "its output `{output}` is not a Markdown file, which is the one format whose region \
+             this engine fills"
+        ));
+    }
+    Ok(Some(name.to_string()))
+}
+
+/// The `show` member of one projection, all `false` where it is absent
+/// ([HW-DR-0180](../../../../docs/decisions/0180-a-shelf-index-that-asks-for-it-heads-each-bound-folder-labels-a-document-by-identifier-and-name-and-marks-every-state-that-is-not-live.md)).
+///
+/// Only a `shelf_index` takes it. A `shelf_sections` already heads each
+/// document with its name and links its identifier, and every other kind
+/// writes no row of a shelf. The meta-schema closes the value set, and this
+/// reader states the refusal in the engine's words for a source that the
+/// meta-schema did not read first. It takes no facet name: the folder binding
+/// is the one way a shelf is partitioned (HW-DR-0139), and #2263 removed the
+/// member that grouped by a named facet.
+fn show(body: &Mapping, kind: Kind, index: usize) -> Result<Show, String> {
+    let Some(node) = body.get("show") else {
+        return Ok(Show::default());
+    };
+    let values = "`bound_facets`, `identifier` and `state`";
+    if kind != Kind::ShelfIndex {
+        return Err(format!(
+            "`projections.{index}` is a `{}` and states `show`, and only a `shelf_index` takes \
+             `show`. It asks what each row of the list shows, and no other kind writes one row \
+             for each document of a shelf",
+            kind.name()
+        ));
+    }
+    let Value::Seq(items) = &node.value else {
+        return Err(format!(
+            "`projections.{index}.show` is {}, and it lists what each row shows: one or more of \
+             {values}",
+            node.value.kind_name()
+        ));
+    };
+    if items.is_empty() {
+        return Err(format!(
+            "`projections.{index}.show` is empty, and an empty list asks for nothing. Name one \
+             or more of {values}, or drop `show`"
+        ));
+    }
+    let mut out = Show::default();
+    let mut named: Vec<String> = Vec::new();
+    for item in items {
+        let text = match item.value.as_scalar() {
+            Some(scalar) => scalar.text.trim().to_string(),
+            None => {
+                return Err(format!(
+                    "`projections.{index}.show` holds {}, and it names one or more of {values}",
+                    item.value.kind_name()
+                ))
+            }
+        };
+        if named.contains(&text) {
+            return Err(format!(
+                "`projections.{index}.show` names `{text}` twice, and each of {values} is \
+                 named once"
+            ));
+        }
+        match text.as_str() {
+            "bound_facets" => out.bound_facets = true,
+            "identifier" => out.identifier = true,
+            "state" => out.state = true,
+            _ => {
+                return Err(format!(
+                    "`projections.{index}.show` names `{text}`, and it takes {values}. It names \
+                     no facet: a heading comes from the folder that the shelf path binds"
+                ))
+            }
+        }
+        named.push(text);
+    }
+    Ok(out)
+}
+
+/// The kinds whose emitter applies a `filter`, in the order the meta-schema
+/// lists them
+/// ([HW-DR-0169](../../../../docs/decisions/0169-a-filter-on-a-relation-view-chooses-its-start-documents-and-a-kind-that-cannot-apply-a-filter-refuses-one.md)).
+pub const FILTERED: [Kind; 4] = [
+    Kind::ShelfIndex,
+    Kind::ShelfSections,
+    Kind::RelationView,
+    Kind::GraphExport,
+];
+
+/// The refusal of a `filter` on a kind whose emitter never reads one (#2379).
+///
+/// The meta-schema declares `filter` on every kind and cannot say "on four",
+/// so before this a filter on an `agent_rules` validated, resolved and
+/// generated, and the file came out byte for byte as if it had none. A
+/// declaration that changes nothing is refused rather than kept, in the form
+/// [`budget`] uses. `template` and `transcription` are not built, and each
+/// already says why it writes nothing, so neither is refused here.
+fn filter_on(body: &Mapping, kind: Kind, index: usize) -> Result<(), String> {
+    if body.get("filter").is_none() {
+        return Ok(());
+    }
+    // Refused unless the kind is listed as one that applies a filter, so a
+    // kind added later refuses a filter until its emitter reads one.
+    let unbuilt = matches!(kind, Kind::Template | Kind::Transcription);
+    if FILTERED.contains(&kind) || unbuilt {
+        return Ok(());
+    }
+    Err(format!(
+        "`projections.{index}` is a `{}` and states `filter`, and only {} apply a filter. A \
+         `{}` writes what it writes whatever a filter says, so this one would change nothing. \
+         Remove it, or state it on the `graph_export` of the same `profile`",
+        kind.name(),
+        names(&FILTERED),
+        kind.name()
+    ))
+}
+
+/// Whether a declaration takes the filter of its profile when it states none
+/// (#2397): a shelf projection in a profile other than `default`.
+fn inherits(declaration: &Declaration) -> bool {
+    matches!(
+        declaration.kind,
+        Kind::ShelfIndex | Kind::ShelfSections | Kind::RelationView
+    ) && declaration.membership.name != profile::DEFAULT
+        && declaration.membership.filter.is_empty()
+}
+
+/// The refusal of a `tombstone`, a `format` or a `for` on a kind whose emitter
+/// never reads it (#2397).
+///
+/// The meta-schema declares the three keys on every kind, so before this each
+/// one validated, resolved and generated on a kind that writes the same bytes
+/// whatever it says. A `tombstone` on a shelf entry was worse than inert: the
+/// grain reached the `graph_export` of the same profile through
+/// [`profile::group`], from an entry whose own file writes no tombstone. Each
+/// refusal is in the form [`filter_on`] uses, and for the reason it gives,
+/// `template` and `transcription` are not refused here.
+fn ignored_keys(body: &Mapping, kind: Kind, index: usize) -> Result<(), String> {
+    if matches!(kind, Kind::Template | Kind::Transcription) {
+        return Ok(());
+    }
+    let name = kind.name();
+    if body.get("tombstone").is_some() && kind != Kind::GraphExport {
+        return Err(format!(
+            "`projections.{index}` is a `{name}` and states `tombstone`, and only a \
+             `graph_export` takes `tombstone`. A `{name}` writes no tombstone. State it on the \
+             `graph_export` of the same `profile`, which is the one artifact a grain changes"
+        ));
+    }
+    if body.get("format").is_some() && !matches!(kind, Kind::GraphExport | Kind::RelationView) {
+        return Err(format!(
+            "`projections.{index}` is a `{name}` and states `format`, and only a \
+             `graph_export` and a `relation_view` take `format`. A `{name}` writes one format \
+             whatever this says, so it would change nothing. Remove it"
+        ));
+    }
+    if body.get("for").is_some() && kind == Kind::ConsumerSurface {
+        return Err(format!(
+            "`projections.{index}` is a `{name}` and states `for`, and a `{name}` reads no \
+             shelf. It renders the `surface` block of the taxonomy whatever `for` names, so \
+             this would change nothing. Remove it"
+        ));
+    }
+    Ok(())
+}
+
+/// The refusal of a filter clause over a facet the taxonomy does not declare,
+/// on a shelf projection (#2379), and of a clause value the facet does not
+/// declare, on every kind that applies a filter (#2397).
+///
+/// A clause over a facet no document can state admits nothing when it
+/// includes and withholds nothing when it excludes, so one misspelled facet
+/// turns a filtered view back into an unfiltered one at exit 0. A
+/// `graph_export` is not read for the facet name: its export refuses the same
+/// clause as [`export::Refusal::Unevaluable`], and moving that refusal would
+/// change what `headwater export` does. A misspelled value, such as
+/// `supersedd`, does the same thing one value at a time, and nothing refused
+/// it on any kind, so the value check reads the `graph_export` too. A facet
+/// that declares no `values` is an open set, and any value is one a document
+/// may state.
+///
+/// `inherited` names the profile when the filter is not the entry's own but
+/// the one [`Projections::read`] gave it, so that the refusal does not point
+/// at a `filter` the entry never wrote.
+fn filter_facets(
+    root: &Mapping,
+    filter: &profile::Filter,
+    kind: Kind,
+    index: usize,
+    inherited: Option<&str>,
+) -> Result<(), String> {
+    if !FILTERED.contains(&kind) {
+        return Ok(());
+    }
+    let declared = root.get("facets").and_then(|node| node.value.as_map());
+    for (direction, clauses) in [("include", &filter.include), ("exclude", &filter.exclude)] {
+        let at = match inherited {
+            None => format!("`projections.{index}.filter.{direction}`"),
+            Some(profile) => format!(
+                "`projections.{index}` takes the filter of the profile `{profile}`, and its \
+                 `{direction}`"
+            ),
+        };
+        for clause in clauses {
+            let Some(facet) = declared.and_then(|facets| facets.get(&clause.facet)) else {
+                if kind == Kind::GraphExport {
+                    continue;
+                }
+                return Err(format!(
+                    "{at} names the facet `{}`, and this taxonomy declares no such facet. No \
+                     document states it, so the `{}` {}. Name a facet the taxonomy declares",
+                    clause.facet,
+                    kind.name(),
+                    match direction {
+                        "include" => "would admit no document and write nothing",
+                        _ => "would withhold nothing, as if the filter were not there",
+                    }
+                ));
+            };
+            let Some(values) = facet.value.as_map().and_then(declared_values) else {
+                continue;
+            };
+            if let Some(value) = clause.values.iter().find(|value| !values.contains(value)) {
+                return Err(format!(
+                    "{at} names the value `{value}` of the facet `{}`, which declares only {}. \
+                     A document that conforms states no other value, so the clause {} by it. \
+                     Name a value the facet declares",
+                    clause.facet,
+                    values
+                        .iter()
+                        .map(|value| format!("`{value}`"))
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                    match direction {
+                        "include" => "would admit no document",
+                        _ => "would withhold no document",
+                    }
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The values a facet declares, in the two forms a resolved taxonomy writes:
+/// a scalar, or a block whose `value` is the scalar. `None` where the facet
+/// declares no `values` list, which is an open set.
+fn declared_values(facet: &Mapping) -> Option<Vec<String>> {
+    let Value::Seq(items) = &facet.get("values")?.value else {
+        return None;
+    };
+    Some(
+        items
+            .iter()
+            .filter_map(|item| match &item.value {
+                Value::Scalar(scalar) => Some(scalar.text.clone()),
+                Value::Map(map) => map
+                    .get("value")
+                    .and_then(|node| node.value.as_scalar())
+                    .map(|scalar| scalar.text.clone()),
+                Value::Seq(_) => None,
+            })
+            .collect(),
+    )
+}
+
+/// One `shelf_index` or `shelf_sections` entry as read, for
+/// [`shelf_path_clashes`].
+struct ShelfOutput {
+    index: usize,
+    shelves: Vec<String>,
+    output: String,
+    kind: Kind,
+    identity: bool,
+    committed: bool,
+    /// The region of the output that the entry fills, where it states one.
+    region: Option<String>,
+    span: Span,
+}
+
+/// Whether the emitter withholds every file of this entry. These are the
+/// shapes that `shelf_index::emit` and `shelf_sections::emit` report as
+/// unwritten before they reach a shelf, and each of them names its own reason
+/// there. A literal output over several shelves is one of them, so this
+/// refusal does not report that shape a second time.
+fn writes_nothing(entry: &ShelfOutput, shelves: usize) -> bool {
+    let several = shelves > 1;
+    (several && (!entry.output.contains(shelf_index::SHELF) || entry.identity))
+        || (entry.kind == Kind::ShelfIndex && !entry.committed && entry.identity)
+}
+
+/// Two shelves whose shelf files expand onto one path (#2445).
+///
+/// `{shelf}` expands to the literal prefix of a shelf's `path`
+/// ([`shelf_index::directory_of`]), so `docs/design/{domain}/**` and
+/// `docs/design/{domain}/notes/**` both expand to `docs/design`. Each shelf's
+/// file would then write over the other's, and `generate` would end on a cycle
+/// that names neither shelf. The plan is read here, before any document is
+/// read, so an empty shelf or a filter that admits nothing does not hide the
+/// clash until a document arrives. One shelf on one path in two entries is
+/// not refused here: that is one file planned twice, such as one index in two
+/// profiles, and not two shelves over one file. A shelf name the taxonomy does
+/// not declare is skipped, because referential integrity reports it.
+fn shelf_path_clashes(root: &Mapping, entries: &[ShelfOutput]) -> Vec<DeclarationError> {
+    let declared: Vec<(String, String)> = match root.get("shelves").map(|node| &node.value) {
+        Some(Value::Map(shelves)) => shelves
+            .iter()
+            .filter_map(|entry| {
+                let Value::Map(body) = &entry.value.value else {
+                    return None;
+                };
+                let path = body.get("path")?.value.as_scalar()?.text.clone();
+                Some((entry.key.value.clone(), path))
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    // (path, index of the entry, shelf), in declaration order and then `for`
+    // order, so each clash is reported once and in a stable order.
+    let mut planned: Vec<(String, usize, String)> = Vec::new();
+    let mut errors = Vec::new();
+    // A region entry writes inside one file and never the file, so it meets
+    // another entry only on the same region of the same file. Two regions of
+    // one file are two entries that never meet (HW-DR-0181).
+    let mut regions: Vec<(&str, &str, usize)> = Vec::new();
+    for entry in entries {
+        let Some(region) = entry.region.as_deref() else {
+            continue;
+        };
+        if let Some((_, _, first)) = regions
+            .iter()
+            .find(|(output, name, _)| *output == entry.output && *name == region)
+        {
+            errors.push(DeclarationError {
+                message: format!(
+                    "`projections.{first}` and `projections.{}` both fill the region `{region}` \
+                     of `{}`, and each would write over the other. Give one of them its own \
+                     region",
+                    entry.index, entry.output
+                ),
+                span: entry.span,
+            });
+            continue;
+        }
+        regions.push((&entry.output, region, entry.index));
+    }
+    for entry in entries.iter().filter(|entry| entry.region.is_none()) {
+        let wanted: Vec<&String> = match entry.shelves.is_empty() {
+            true => declared.iter().map(|(name, _)| name).collect(),
+            false => entry.shelves.iter().collect(),
+        };
+        if writes_nothing(entry, wanted.len()) {
+            continue;
+        }
+        for name in wanted {
+            let Some((_, pattern)) = declared.iter().find(|(declared, _)| declared == name) else {
+                continue;
+            };
+            let directory = shelf_index::directory_of(pattern);
+            let path = shelf_index::placed(&entry.output, &directory);
+            if let Some((_, first, other)) = planned
+                .iter()
+                .find(|(earlier, _, other)| *earlier == path && other != name)
+            {
+                let which = match *first == entry.index {
+                    true => format!("`projections.{first}` writes `{path}` for"),
+                    false => format!(
+                        "`projections.{first}` and `projections.{}` both write `{path}`, for",
+                        entry.index
+                    ),
+                };
+                // The prefix is named only where it is what made the path.
+                let why = match entry.output.contains(shelf_index::SHELF) {
+                    true => format!(
+                        " `{{shelf}}` is the literal prefix of a shelf's `path`, and for \
+                         `{name}` that is `{directory}`."
+                    ),
+                    false => String::new(),
+                };
+                errors.push(DeclarationError {
+                    message: format!(
+                        "{which} the shelves `{other}` and `{name}`.{why} The second file would \
+                         write over the first. Give one of them its own `output`"
+                    ),
+                    span: entry.span,
+                });
+                continue;
+            }
+            planned.push((path, entry.index, name.clone()));
+        }
+    }
+    errors
 }
 
 /// The scalar items of a sequence member, in order. A member that is absent or
@@ -1110,9 +1858,13 @@ pub struct Output {
     /// The whole file, marker included.
     pub bytes: String,
     /// Whether the tree holds this file, from [`Declaration::committed`].
+    /// For the corpus descriptor, which no declaration names, it is what the
+    /// repository states ([`Projections::descriptor_uncommitted`]).
     /// An uncommitted output stays in the plan, so the orphan rule still sees
     /// its path as claimed. [`write`](fn@write) and [`check`] skip it, and [`publish`]
-    /// writes it.
+    /// writes it. An uncommitted descriptor is the exception: [`write`](fn@write)
+    /// writes it, because a reader opens it in the tree, and [`check`] reads it
+    /// and never fails for its absence or its content.
     pub committed: bool,
     /// The `output` of the declaration that produced this file, as the
     /// taxonomy wrote it, template and all. `None` for the corpus descriptor,
@@ -1132,6 +1884,31 @@ impl Output {
                 .declared
                 .as_deref()
                 .is_some_and(agent_rules::per_directory)
+    }
+}
+
+/// One region of an authored file that this run would fill
+/// ([HW-DR-0181](../../../../docs/decisions/0181-a-shelf-sections-projection-may-fill-a-marked-region-of-an-authored-document-with-the-full-text-of-each-document-on-its-shelf.md)).
+///
+/// The engine owns the bytes between the two marker lines and nothing else,
+/// so this carries those bytes alone. [`run`] reads the file, finds the region
+/// with [`headwater_graph::anchors::region_range`], and compares or replaces
+/// exactly those bytes.
+#[derive(Clone, Debug)]
+pub struct Region {
+    /// The authored file, relative to the root, as the declaration names it.
+    pub path: String,
+    /// The region name, between the markers.
+    pub name: String,
+    /// The bytes of the region, without either marker line.
+    pub bytes: String,
+}
+
+impl Region {
+    /// `path#name`, the form a report line and a stale region take, and the
+    /// identity HW-DR-0126 gives a region.
+    pub fn at(&self) -> String {
+        headwater_graph::anchors::region_identity(&self.path, &self.name)
     }
 }
 
@@ -1577,6 +2354,11 @@ impl UnreadableDocument {
 #[derive(Clone, Debug, Default)]
 pub struct Plan {
     pub outputs: Vec<Output>,
+    /// The regions of authored files this run would fill (HW-DR-0181). Apart
+    /// from [`Plan::outputs`], because an output is a whole file that the
+    /// engine owns and a region is not: nothing that reads an output's path,
+    /// such as the orphan rule or a site navigation, reads a region.
+    pub regions: Vec<Region>,
     pub unwritten: Vec<Unwritten>,
     /// Committed transcripts a confirmation refused. Where the state of the
     /// transcript holds the refusal, a write run refuses before its first
@@ -1602,6 +2384,12 @@ pub struct Plan {
     /// tell a file it does not write from a file nobody writes: see
     /// [`export_plan`].
     pub orphaned: Vec<Orphaned>,
+    /// The stated files of another repository that this plan accepts, which
+    /// are therefore not in [`Plan::orphaned`] (#2557). See [`delivered`].
+    pub delivered: Vec<delivered::Accepted>,
+    /// The stated entries that this plan refuses, each with the reason. See
+    /// [`delivered::Refused`].
+    pub misdelivered: Vec<delivered::Refused>,
     /// The paths of the rule files an `agent_rules` budget withholds (#2090).
     /// Each one is also an [`Unwritten`] that says why. A marked file at one
     /// of these paths is what an earlier run wrote under a larger budget, and
@@ -1615,6 +2403,12 @@ pub struct Plan {
     /// `agent_rules` declarations name is therefore pruned once and written by
     /// neither.
     pub pruned: Vec<String>,
+    /// The sources an `agent_rules` output gives no path of their own: two
+    /// sources on one path, a source that cannot fill a placeholder, and the
+    /// sources on a path two declarations name. Each is also named by an
+    /// [`Unwritten`] that says why. A source here gets no file, so the run
+    /// fails, without and with `--check` (HW-DR-0171).
+    pub unserved: Vec<String>,
     /// Every path a `site_nav` output names, in the order it names them, as a
     /// path from the repository root. `headwater site` reads this rather than
     /// the YAML a nav writes, so the verb and the file hold one list. Empty for
@@ -1627,6 +2421,11 @@ pub struct Plan {
     /// a write strips exactly this from such a path and holds the rest, so no
     /// other kind and no longer walk passes it. Empty at the top level.
     pub above: String,
+    /// [`Projections::descriptor_uncommitted`], which [`plan`] and
+    /// [`export_plan`] both carry here. [`check`] reads it before it reads an
+    /// output, because the plan of an export holds no descriptor and the
+    /// emitter set is compared there too.
+    pub descriptor_uncommitted: bool,
 }
 
 /// What the engine writes with no declaration at all.
@@ -1705,6 +2504,7 @@ pub fn plan(
     let mut plan = Plan {
         unreadable: UnreadableDocument::of(census),
         above: agent_rules::above(&projections.prefix),
+        descriptor_uncommitted: projections.descriptor_uncommitted,
         ..Plan::default()
     };
     // A `site_nav` reads the outputs of every other declaration, so it runs
@@ -1712,7 +2512,7 @@ pub fn plan(
     let mut navs: Vec<&Declaration> = Vec::new();
     // Every `agent_rules` is measured before any emits, because a path two of
     // them name is withheld from both, and neither can know that alone (#2111).
-    let mut rules = agent_rules::Measurements::of(surface, projections);
+    let mut rules = agent_rules::Measurements::of(surface, census, projections);
     for (index, declaration) in projections.declared.iter().enumerate() {
         match declaration.kind {
             Kind::ShelfIndex => shelf_index::emit(surface, census, declaration, &mut plan),
@@ -1761,6 +2561,11 @@ pub fn plan(
     // declaration order is what makes the result independent of the order the
     // overlay lists its projections in: a nav declared above a shelf index
     // and a nav declared below one write the same file.
+    //
+    // A shelf index declared `committed: false` is two outputs at one path, a
+    // pointer page and the full list (HW-DR-0154). The navigation links the
+    // path once all the same: it takes the first of a shelf's index paths in
+    // order, and a shelf index carries no page label.
     for declaration in navs {
         let written: Vec<String> = plan
             .outputs
@@ -1794,8 +2599,23 @@ pub fn plan(
     plan.unwritten.extend(undeclared(projections));
     plan.unwritten.extend(engine_defined());
     // Every declaration has had its turn, so the output set is complete and a
-    // marked file outside it is a marked file nothing writes.
-    plan.orphaned = orphaned(census, &plan.outputs, &plan.unwritten, &plan.pruned);
+    // marked file outside it is a marked file nothing writes. The one
+    // exception is a file that the declaration states another repository
+    // delivered, where the tree bears the statement out.
+    (plan.delivered, plan.misdelivered) = delivered::held(
+        census,
+        &projections.delivered,
+        &plan.outputs,
+        &plan.unwritten,
+        &plan.pruned,
+    );
+    plan.orphaned = orphaned(
+        census,
+        &plan.outputs,
+        &plan.unwritten,
+        &plan.pruned,
+        &plan.delivered,
+    );
     plan
 }
 
@@ -1806,14 +2626,19 @@ pub fn plan(
 /// would disagree by reporting a file as unwritten that the other never saw.
 ///
 /// The census rows are read, and so are the marked files the census kept in an
-/// agent harness's rule directories outside the corpus root (#2091). A path in
+/// agent harness's rule directories outside the corpus root (#2091). A leftover
+/// `AGENTS.md` is among them only where the caller asked for that walk, which
+/// `generate` and `conformance` do and `check` does not (#2524). A path in
 /// `pruned` is not an orphan, because a budget withholds it and the write
-/// removes it as [`Verdict::Pruned`].
+/// removes it as [`Verdict::Pruned`]. A path in `accepted` is not an orphan,
+/// because the declaration states that another repository wrote the file and
+/// [`delivered::held`] accepted the statement.
 fn orphaned(
     census: &Census,
     outputs: &[Output],
     unwritten: &[Unwritten],
     pruned: &[String],
+    accepted: &[delivered::Accepted],
 ) -> Vec<Orphaned> {
     let rows = census.rows.iter().filter_map(|row| match &row.outcome {
         headwater_census::census::Outcome::Generated { projection, .. } => {
@@ -1828,6 +2653,7 @@ fn orphaned(
         .map(|marked| (&marked.path, &marked.projection));
     rows.chain(outside)
         .filter(|(path, _)| !outputs.iter().any(|output| &output.path == *path))
+        .filter(|(path, _)| !accepted.iter().any(|accepted| &accepted.path == *path))
         .map(|(path, projection)| Orphaned {
             path: path.clone(),
             kind: projection.clone(),
@@ -1907,7 +2733,10 @@ pub fn export_plan(
             ));
         }
     }
-    let mut plan = Plan::default();
+    let mut plan = Plan {
+        descriptor_uncommitted: projections.descriptor_uncommitted,
+        ..Plan::default()
+    };
     for declaration in chosen {
         graph_export(
             surface,
@@ -1919,6 +2748,35 @@ pub fn export_plan(
         );
     }
     Ok(plan)
+}
+
+/// The plan for `headwater export --into`: every output declared `committed:
+/// false` (HW-DR-0154).
+///
+/// `full` is the plan `generate` builds, and its uncommitted outputs other
+/// than a graph export are taken from it: the full list of a shelf index, a
+/// site navigation, and the corpus descriptor of a repository that does not
+/// commit it (#2578). `exports` is what [`export_plan`] builds, and its
+/// uncommitted outputs are the graph exports, so `--profile` and `--at` reach
+/// them as they do without `--into`. A committed output of either plan is left
+/// out, because the tree holds it and `generate` writes it there. Nothing is
+/// orphaned in a plan that covers a subset, for the reason [`Plan::orphaned`]
+/// gives. The plan keeps what `exports` could not write, so the report names
+/// an export that was refused or not built. It takes no [`Plan::above`],
+/// because no `agent_rules` file states `committed: false`.
+pub fn published(full: &Plan, exports: &Plan) -> Plan {
+    let outputs = full
+        .outputs
+        .iter()
+        .filter(|output| !output.committed && output.kind != Kind::GraphExport)
+        .chain(exports.outputs.iter().filter(|output| !output.committed))
+        .cloned()
+        .collect();
+    Plan {
+        outputs,
+        unwritten: exports.unwritten.clone(),
+        ..Plan::default()
+    }
 }
 
 /// One declared `graph_export`, written through the emitter its profile names.
@@ -2064,6 +2922,16 @@ pub enum Verdict {
         kind: Kind,
         declared: Option<String>,
     },
+    /// Something is at the path, and this engine cannot read it: a file that
+    /// is not UTF-8, a directory, or a file with no read permission (#2603).
+    /// The engine read no marker, so it does not know whose the content is,
+    /// and it will not destroy it. `error` is the reason that the read failed.
+    /// `kind` and `declared` are as in `Occupied`.
+    Unread {
+        kind: Kind,
+        declared: Option<String>,
+        error: String,
+    },
     /// `--check` only: committed bytes differ from what this corpus produces.
     Differs,
     /// `--check` only: nothing is committed at the path.
@@ -2072,6 +2940,15 @@ pub enum Verdict {
     /// false`, so `headwater export` builds the file at publish time and the
     /// tree does not hold it. A copy a local export left there is not read.
     Uncommitted,
+    /// `--check` only: the repository states that it does not commit its
+    /// corpus descriptor, and the tree does not hold one (#2578). Not an
+    /// error, because this is the state of every clean clone.
+    DescriptorAbsent,
+    /// `--check` only: the repository states that it does not commit its
+    /// corpus descriptor, and the copy in the tree is not current (#2578). Not
+    /// an error, because a failure on a file that no commit holds would fail
+    /// on one machine and pass on another for one commit.
+    DescriptorNotCurrent,
     /// Not written and not compared: the kind writes content whose marker the
     /// census does not read at this path's extension, so the census would not
     /// count the file as generated and the orphan rule could never report it.
@@ -2099,6 +2976,16 @@ pub enum Verdict {
     /// that keeps its own `AGENTS.md`, so the projection yields to it, and a
     /// symlink is never followed or written through.
     Yielded,
+    /// Not written and not compared: a region of an authored file
+    /// (HW-DR-0181) that the file does not hold, or a file that is absent or
+    /// generated. `name` and `reason` say which, and `declared` names the
+    /// `output` of the declaration, so the line names what to change
+    /// (HW-DR-0135).
+    RegionRefused {
+        declared: String,
+        name: String,
+        reason: String,
+    },
 }
 
 impl Verdict {
@@ -2114,12 +3001,14 @@ impl Verdict {
         matches!(
             self,
             Verdict::Occupied { .. }
+                | Verdict::Unread { .. }
                 | Verdict::Differs
                 | Verdict::Missing
                 | Verdict::MarkerUnread
                 | Verdict::Escapes
                 | Verdict::Pruned
                 | Verdict::Failed(_)
+                | Verdict::RegionRefused { .. }
         )
     }
 
@@ -2143,12 +3032,40 @@ impl Verdict {
                     ),
                 }
             }
+            Verdict::Unread {
+                kind,
+                declared,
+                error,
+            } => {
+                let held = format!(
+                    "something is there that this engine cannot read ({error}), so this engine \
+                     will not write over it"
+                );
+                match declared {
+                    Some(declared) => format!(
+                        "{held}. The `{}` declaration with output `{declared}` owns this path: \
+                         change that `output`, or move what is there",
+                        kind.name()
+                    ),
+                    None => format!(
+                        "{held}. The engine defines this path itself, and no \
+                         declaration names it: move what is there"
+                    ),
+                }
+            }
             Verdict::Differs => {
                 "committed, and it is not what this corpus and this lock produce".to_string()
             }
             Verdict::Missing => "not committed, and this run would write it".to_string(),
             Verdict::Uncommitted => "built at publish time by `headwater export`, and not \
                  written or compared here"
+                .to_string(),
+            Verdict::DescriptorAbsent => "not committed, as this repository states in \
+                 `descriptor.committed`, and not in this tree. `headwater generate` writes it"
+                .to_string(),
+            Verdict::DescriptorNotCurrent => "not committed, as this repository states in \
+                 `descriptor.committed`, and the copy in this tree is not current. \
+                 `headwater generate` writes it again"
                 .to_string(),
             Verdict::MarkerUnread => "not written: this kind writes content whose marker the \
                  census does not read at this extension, so a copy left behind would be an \
@@ -2170,6 +3087,15 @@ impl Verdict {
                  is there, and a per-directory `AGENTS.md` never writes over one (HW-DR-0140). \
                  The pointers it would hold are not in this directory"
                 .to_string(),
+            Verdict::RegionRefused {
+                declared,
+                name,
+                reason,
+            } => format!(
+                "not written: {reason}. The `shelf_sections` declaration with output \
+                 `{declared}` and region `{name}` names it: mark the region in that file, or \
+                 change the declaration"
+            ),
         }
     }
 }
@@ -2245,6 +3171,20 @@ pub struct Report {
     /// verb: `generate` does not delete files, so writing the plan does not
     /// clear one.
     pub orphaned: Vec<Orphaned>,
+    /// Carried from the plan: the stated files of another repository that the
+    /// run accepted. Never an error, and printed by both directions of the
+    /// verb, because an acceptance that prints nothing is a silent pass
+    /// (#2557).
+    pub delivered: Vec<delivered::Accepted>,
+    /// Carried from the plan: the stated entries that the run refused. An
+    /// error in both directions of the verb, and a refusal before the first
+    /// write.
+    pub misdelivered: Vec<delivered::Refused>,
+    /// Carried from the plan, sorted and once each. An error in both
+    /// directions of the verb, and not a refusal before the first write, so a
+    /// write still writes every other file (HW-DR-0171). See
+    /// [`Plan::unserved`].
+    pub unserved: Vec<String>,
     /// Whether this run wrote anything, or only compared.
     pub checked: bool,
     /// `--check` only: the committed artifacts name an emitter set that is not
@@ -2252,6 +3192,11 @@ pub struct Report {
     /// descriptor records none at all, because an absent member is a descriptor
     /// an earlier engine wrote rather than a disagreement.
     pub producer: Option<Producer>,
+    /// `--check` only: this run did not compare the emitter set, because the
+    /// repository states that it does not commit its corpus descriptor
+    /// (#2578). The number in an ignored file says nothing about which engine
+    /// wrote the committed projections.
+    pub producer_unread: bool,
     /// A write only: the number of passes [`write_settled`] ran, where every
     /// one of them wrote a file and the last therefore proves nothing. `None`
     /// for a run that settled and for every `--check`.
@@ -2265,10 +3210,19 @@ pub struct Report {
 
 impl Report {
     pub fn has_errors(&self) -> bool {
+        self.halts() || !self.unserved.is_empty()
+    }
+
+    /// Every term of [`Report::has_errors`] but [`Report::unserved`], which
+    /// is what stops [`write_settled`] from writing another pass. A source
+    /// with no path of its own fails the run and does not stop the passes,
+    /// because another pass can still settle every other file.
+    fn halts(&self) -> bool {
         self.producer.is_some()
             || self.unsettled.is_some()
             || self.wrote.iter().any(|wrote| wrote.verdict.is_error())
             || !self.orphaned.is_empty()
+            || !self.misdelivered.is_empty()
             || self.refused.iter().any(|refused| refused.held)
             || !self.defective_arms.is_empty()
             || !self.ambiguous_arms.is_empty()
@@ -2277,8 +3231,10 @@ impl Report {
     /// Whether a write or a publish run refuses before its first write
     /// (#1466 for `generate`, #1510 for `headwater export`).
     ///
-    /// These are the six terms of [`Report::has_errors`] that a run knows
-    /// before it writes a file. The other six are not here: `producer`,
+    /// These are the seven terms of [`Report::has_errors`] that a run knows
+    /// before it writes a file. A path that the engine cannot read (`Unread`,
+    /// #2603) is one of the verdicts that a run gives before it writes, so it
+    /// adds no term. The other six are not here: `producer`,
     /// `Differs` and `Missing` are `--check` only, and a `Failed` write, an
     /// unsettled run and a refusal on a later pass can only follow a write, as
     /// [`write_settled`] says. A refusal whose state releases it is not a
@@ -2288,10 +3244,15 @@ impl Report {
             || !self.defective_arms.is_empty()
             || self.refused.iter().any(|refused| refused.held)
             || !self.orphaned.is_empty()
+            || !self.misdelivered.is_empty()
             || self.wrote.iter().any(|wrote| {
                 matches!(
                     wrote.verdict,
-                    Verdict::Occupied { .. } | Verdict::MarkerUnread | Verdict::Escapes
+                    Verdict::Occupied { .. }
+                        | Verdict::Unread { .. }
+                        | Verdict::MarkerUnread
+                        | Verdict::Escapes
+                        | Verdict::RegionRefused { .. }
                 )
             })
     }
@@ -2372,6 +3333,50 @@ impl Report {
                 refused.transcript, refused.confirmation
             ));
         }
+        // Before the drift sentences, because a second run of this verb
+        // writes these sources no more than this one did (HW-DR-0171).
+        if !self.unserved.is_empty() {
+            let named: Vec<String> = self
+                .unserved
+                .iter()
+                .map(|source| format!("`{source}`"))
+                .collect();
+            let (count, them) = match named.len() {
+                1 => ("1 source".to_string(), "it"),
+                n => (format!("{n} sources"), "them"),
+            };
+            return Some(format!(
+                "an `agent_rules` output gives {count} no rule path of {} own, so no file is \
+                 written for {them}: {}. The line under each path above says why. Change the \
+                 output template, for example with `{{folder}}` or `{{id}}`, or rename a source",
+                match named.len() {
+                    1 => "its",
+                    _ => "their",
+                },
+                named.join(", ")
+            ));
+        }
+        // Before the drift sentences, because a refused entry is a statement
+        // of the declaration that the tree does not bear out. No marked file
+        // need be there, and a second run of this verb refuses again (#2557).
+        if !self.misdelivered.is_empty() {
+            let named: Vec<String> = self
+                .misdelivered
+                .iter()
+                .map(|refused| format!("`{}`", refused.path))
+                .collect();
+            return Some(format!(
+                "`{}` in `.headwater/taxonomy.yml` states {} that this tree does not bear out: \
+                 {}. The line under each path above says why. Correct or remove each entry, \
+                 because a second run of this verb refuses again",
+                headwater_resolve::delivered::DELIVERED,
+                match named.len() {
+                    1 => "1 entry".to_string(),
+                    n => format!("{n} entries"),
+                },
+                named.join(", ")
+            ));
+        }
         // A projection that drifted and a marked file this run did not write
         // are two failures with two remedies, and printing the first remedy
         // for the second tells a reader to run the verb that cannot help.
@@ -2421,6 +3426,14 @@ impl Report {
                 "  this engine: emitter set {}\n\n",
                 producer.current
             ));
+        }
+        if self.producer_unread {
+            out.push_str(&dim(
+                "emitter set: not compared, because this repository states in \
+                 `descriptor.committed` that it does not commit the file that records it",
+                mode,
+            ));
+            out.push_str("\n\n");
         }
         match self.checked {
             true => out.push_str(&paint(
@@ -2545,6 +3558,32 @@ impl Report {
                     paint(Role::Path, &visible(&orphaned.path), mode)
                 ));
                 out.push_str(&dim(&format!("    {}", visible(&orphaned.line())), mode));
+                out.push('\n');
+            }
+        }
+        if !self.misdelivered.is_empty() {
+            out.push('\n');
+            out.push_str(&paint(Role::Heading, delivered::REFUSED, mode));
+            out.push('\n');
+            for refused in &self.misdelivered {
+                out.push_str(&format!(
+                    "  {}\n",
+                    paint(Role::Path, &visible(&refused.path), mode)
+                ));
+                out.push_str(&dim(&format!("    {}", visible(&refused.line())), mode));
+                out.push('\n');
+            }
+        }
+        if !self.delivered.is_empty() {
+            out.push('\n');
+            out.push_str(&paint(Role::Heading, delivered::ACCEPTED, mode));
+            out.push('\n');
+            for accepted in &self.delivered {
+                out.push_str(&format!(
+                    "  {}\n",
+                    paint(Role::Path, &visible(&accepted.path), mode)
+                ));
+                out.push_str(&dim(&format!("    {}", visible(&accepted.line())), mode));
                 out.push('\n');
             }
         }
@@ -2692,7 +3731,7 @@ pub fn write_settled<E>(
                 None => seen.push(wrote.clone()),
             }
         }
-        if !changed || report.has_errors() || pass == PASSES {
+        if !changed || report.halts() || pass == PASSES {
             report.wrote = seen;
             // A later pass that refused wrote nothing itself, and an earlier
             // pass did write, so the run as a whole did not leave the tree as
@@ -2705,7 +3744,7 @@ pub fn write_settled<E>(
             }) {
                 report.withheld = false;
             }
-            if changed && !report.has_errors() {
+            if changed && !report.halts() {
                 report.unsettled = Some(pass);
             }
             return Ok(report);
@@ -2756,7 +3795,10 @@ fn run(root: &Path, plan: &Plan, mode: Mode) -> Report {
     // Before any artifact's bytes are compared, and only under `--check`: a
     // write stamps the current emitter set, so the writing path can never
     // produce a tree it would then refuse to trust.
-    let producer = match checking {
+    // A repository that does not commit the descriptor has no committed record
+    // of the set, and the number in a local copy is not one.
+    let producer_unread = checking && plan.descriptor_uncommitted;
+    let producer = match checking && !producer_unread {
         false => None,
         true => committed_emitter_set(root).and_then(|recorded| {
             match recorded == emitters::EMITTER_SET {
@@ -2772,12 +3814,21 @@ fn run(root: &Path, plan: &Plan, mode: Mode) -> Report {
         checked: checking,
         unwritten: plan.unwritten.clone(),
         orphaned: plan.orphaned.clone(),
+        delivered: plan.delivered.clone(),
+        misdelivered: plan.misdelivered.clone(),
         refused: plan.refused.clone(),
         moved_since_recording: plan.moved_since_recording.clone(),
         defective_arms: plan.defective_arms.clone(),
         ambiguous_arms: plan.ambiguous_arms.clone(),
         unreadable: plan.unreadable.clone(),
+        unserved: {
+            let mut unserved = plan.unserved.clone();
+            unserved.sort();
+            unserved.dedup();
+            unserved
+        },
         producer,
+        producer_unread,
         ..Report::default()
     };
     // Each output this run would write, by its line in the report. Nothing is
@@ -2787,8 +3838,11 @@ fn run(root: &Path, plan: &Plan, mode: Mode) -> Report {
     for output in &plan.outputs {
         // Neither written nor compared, and the file is not read: a copy that
         // a local `headwater export` left there is the publish step's output,
-        // and neither `generate` nor its gate owns it.
-        if !output.committed && mode != Mode::Publish {
+        // and neither `generate` nor its gate owns it. The corpus descriptor is
+        // not one of these: `generate` writes it whether or not the repository
+        // commits it, because an agent opens it in the tree (#2578).
+        let descriptor = output.kind == Kind::CorpusDescriptor;
+        if !output.committed && !descriptor && mode != Mode::Publish {
             report.wrote.push(Wrote {
                 path: output.path.clone(),
                 kind: output.kind,
@@ -2839,22 +3893,46 @@ fn run(root: &Path, plan: &Plan, mode: Mode) -> Report {
             });
             continue;
         }
-        let committed = std::fs::read_to_string(&path).ok();
-        let verdict = match (&committed, checking) {
-            (Some(text), _) if text == &output.bytes => Verdict::Unchanged,
+        let read = std::fs::read_to_string(&path);
+        // Nothing at the path is one answer, and something there that this
+        // engine cannot read is another. The second is a directory, a file
+        // with no read permission, or one that is not UTF-8 and so shows no
+        // marker. Only the first is a path this run may write (#2603): a
+        // failed read taken for an absent file wrote over an authored file.
+        // A path below a regular file is the second too, and Windows reports
+        // it as not found, so the error kind alone does not answer.
+        let unread = match &read {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Some(error.to_string()),
+            Err(_) => below_a_file(&path),
+            Ok(_) => None,
+        };
+        let committed = read.ok();
+        let verdict = match (unread, &committed, checking) {
+            // The failed read decides before everything else does, and under
+            // every declaration: no arm below may take it for an absent file.
+            (Some(error), _, _) => Verdict::Unread {
+                kind: output.kind,
+                declared: output.declared.clone(),
+                error,
+            },
+            (None, Some(text), _) if text == &output.bytes => Verdict::Unchanged,
             // The marker decides before the difference does. A file that is
             // there and unmarked is authored, and reporting it as drift would
             // tell a reader to run the verb that destroys it.
-            (Some(text), _) if !headwater_mark::carries_marker(&output.path, text) => {
+            (None, Some(text), _) if !headwater_mark::carries_marker(&output.path, text) => {
                 Verdict::Occupied {
                     kind: output.kind,
                     declared: output.declared.clone(),
                 }
             }
-            (Some(_), true) => Verdict::Differs,
-            (None, true) => Verdict::Missing,
-            (Some(_), false) => Verdict::Rewritten,
-            (None, false) => Verdict::Written,
+            (None, Some(_), true) if descriptor && !output.committed => {
+                Verdict::DescriptorNotCurrent
+            }
+            (None, None, true) if descriptor && !output.committed => Verdict::DescriptorAbsent,
+            (None, Some(_), true) => Verdict::Differs,
+            (None, None, true) => Verdict::Missing,
+            (None, Some(_), false) => Verdict::Rewritten,
+            (None, None, false) => Verdict::Written,
         };
         if matches!(verdict, Verdict::Written | Verdict::Rewritten) {
             pending.push((report.wrote.len(), path, &output.bytes));
@@ -2869,6 +3947,71 @@ fn run(root: &Path, plan: &Plan, mode: Mode) -> Report {
             kind: output.kind,
             verdict,
             digest,
+        });
+    }
+    // Each region of an authored file (HW-DR-0181). The file is read once and
+    // every region of it is spliced into one text, so two regions of one file
+    // are one write that holds both.
+    let mut filled: std::collections::BTreeMap<std::path::PathBuf, (String, Vec<usize>)> =
+        std::collections::BTreeMap::new();
+    for region in &plan.regions {
+        let at = region.at();
+        if escapes(plan, Kind::ShelfSections, &region.path) {
+            report.wrote.push(Wrote {
+                path: at,
+                kind: Kind::ShelfSections,
+                verdict: Verdict::Escapes,
+                digest: None,
+            });
+            continue;
+        }
+        let path = root.join(&region.path);
+        let refused = |reason: String| Verdict::RegionRefused {
+            declared: region.path.clone(),
+            name: region.name.clone(),
+            reason,
+        };
+        let text = match filled.get(&path) {
+            Some((text, _)) => Some(text.clone()),
+            None => std::fs::read_to_string(&path).ok(),
+        };
+        let verdict = match text {
+            None => refused(format!(
+                "`{}` is not there, and a region projection never makes a file",
+                region.path
+            )),
+            Some(text) if headwater_mark::carries_marker(&region.path, &text) => refused(format!(
+                "`{}` carries the generated-file marker, and a region is filled only in a file \
+                 that a person wrote",
+                region.path
+            )),
+            Some(text) => match headwater_graph::anchors::region_range(
+                text.as_bytes(),
+                &region.path,
+                &region.name,
+            ) {
+                Err(reason) => refused(reason),
+                Ok(range) if text[range.clone()] == region.bytes => Verdict::Unchanged,
+                Ok(_) if checking => Verdict::Differs,
+                Ok(range) => {
+                    let spliced = format!(
+                        "{}{}{}",
+                        &text[..range.start],
+                        region.bytes,
+                        &text[range.end..]
+                    );
+                    let entry = filled.entry(path).or_default();
+                    entry.0 = spliced;
+                    entry.1.push(report.wrote.len());
+                    Verdict::Rewritten
+                }
+            },
+        };
+        report.wrote.push(Wrote {
+            path: at,
+            kind: Kind::ShelfSections,
+            verdict,
+            digest: None,
         });
     }
     // A marked rule file at a path the budget withholds is held as stale by
@@ -2913,9 +4056,19 @@ fn run(root: &Path, plan: &Plan, mode: Mode) -> Report {
             false => put(&path, bytes, verdict.clone()),
         };
     }
+    for (path, (text, lines)) in filled {
+        let verdict = match report.withheld {
+            true => Verdict::Withheld,
+            false => put(&path, &text, Verdict::Rewritten),
+        };
+        for line in lines {
+            report.wrote[line].verdict = verdict.clone();
+        }
+    }
     // A digest names a file that holds the plan's bytes. An occupied path
-    // holds authored bytes, and a write that was withheld or failed left no
-    // such file.
+    // holds authored bytes, a path that the engine cannot read holds bytes
+    // that are not the plan's, and a write that was withheld or failed left
+    // no such file.
     for wrote in &mut report.wrote {
         if !matches!(
             wrote.verdict,
@@ -3014,6 +4167,33 @@ pub(crate) fn terminal_marks(
         .collect()
 }
 
+/// The mark a list row carries for a document whose state is not the live
+/// one, keyed by path, in the form of [`terminal_marks`]: ` (draft)`.
+///
+/// A `shelf_index` that states `show: [state]` asks for it (HW-DR-0180), and
+/// a `shelf_sections` file or region always carries it, because that kind
+/// takes no `show` (#2551).
+/// An initial, a terminal and a role-less state are marked. A live state, a
+/// document that states none, and a value the facet does not declare are not:
+/// the last is `check`'s finding, and a mark would print it as a state. The
+/// role is read and never a state name, as in [`terminal_marks`].
+pub(crate) fn unlive_marks(
+    surface: &Surface<'_>,
+    documents: &[Document<'_>],
+) -> std::collections::BTreeMap<String, String> {
+    use headwater_check::lifecycle_state::{Standing, StateFacet, Stood};
+    let facet = StateFacet::of(surface.shape());
+    documents
+        .iter()
+        .filter_map(|document| match facet.stood(document.facets) {
+            Stood::At(state) if facet.standing(state) != Standing::Live => {
+                Some((document.path.to_string(), format!(" ({state})")))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
 /// A pointer per document, which is the form the reading order sorts.
 pub(crate) fn pointers(surface: &Surface<'_>, documents: &[Document<'_>]) -> Vec<Pointer> {
     documents
@@ -3083,6 +4263,88 @@ pub(crate) fn label(pointer: &Pointer) -> String {
 /// written and cannot reach it.
 pub(crate) fn shelf_label(shelf: &headwater_census::shelves::Shelf) -> String {
     shelf.title.clone().unwrap_or_else(|| shelf.name.clone())
+}
+
+/// Why a path that the operating system reports as not found is still not a
+/// path this run can write: a file is where one of its directories belongs.
+///
+/// Linux gives the read of such a path its own error kind. Windows gives the
+/// kind of an absent file (#2603), and a write there fails after the run has
+/// written its other files. So `run` asks this for every absent output, and
+/// the usual answer costs one read of the parent directory's metadata.
+fn below_a_file(path: &Path) -> Option<String> {
+    for above in path.ancestors().skip(1) {
+        match std::fs::metadata(above) {
+            Ok(found) if found.is_dir() => return None,
+            Ok(_) => return Some("a file is where a directory of this path belongs".to_string()),
+            // Neither says what is higher up: Windows gives the first for a
+            // path below a file, and Linux gives the second.
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+                ) => {}
+            Err(_) => return None,
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod below_a_file_tests {
+    use super::below_a_file;
+
+    /// A scratch directory of one case, removed when this value is dropped.
+    struct Scratch(std::path::PathBuf);
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn scratch(name: &str) -> Scratch {
+        let at = std::env::temp_dir().join(format!(
+            "headwater-generate-below-a-file-{}-{name}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&at);
+        std::fs::create_dir_all(&at).expect("the scratch directory is made");
+        Scratch(at)
+    }
+
+    /// The answer does not read the error kind of the platform, so this case
+    /// holds on Linux what the read gives only on Windows.
+    #[test]
+    fn a_path_below_a_regular_file_is_named_at_each_depth() {
+        let scratch = scratch("file");
+        let root = &scratch.0;
+        std::fs::write(root.join("exports"), "a file\n").expect("the file is written");
+        for path in ["exports/control.json", "exports/deep/er/control.json"] {
+            let said = below_a_file(&root.join(path));
+            assert_eq!(
+                said.as_deref(),
+                Some("a file is where a directory of this path belongs"),
+                "{path}"
+            );
+        }
+    }
+
+    /// An absent file in a directory, and one whose directories are absent
+    /// too, are paths a run writes.
+    #[test]
+    fn an_absent_path_below_directories_is_not() {
+        let scratch = scratch("absent");
+        let root = &scratch.0;
+        std::fs::create_dir(root.join("exports")).expect("the directory is made");
+        for path in [
+            "exports/control.json",
+            "exports/deep/er/control.json",
+            "new/a.json",
+        ] {
+            assert_eq!(below_a_file(&root.join(path)), None, "{path}");
+        }
+    }
 }
 
 #[cfg(test)]
@@ -3238,11 +4500,27 @@ mod paint_tests {
                 kind: Some("shelf_index".to_string()),
                 declined: None,
             }],
+            delivered: vec![delivered::Accepted {
+                path: ".github/instructions/python.instructions.md".to_string(),
+                by: "acme/hub".to_string(),
+                kind: Some("agent_rules".to_string()),
+            }],
+            misdelivered: vec![delivered::Refused {
+                path: ".github/instructions/go.instructions.md".to_string(),
+                by: "acme/absent".to_string(),
+                why: delivered::Why::NoPackage,
+            }],
+            // The report prints no section for it: the closing sentence
+            // names each source, and the unwritten lines say why.
+            unserved: Vec::new(),
             checked: true,
             producer: Some(Producer {
                 recorded: 1,
                 current: 2,
             }),
+            // No run sets this beside `producer`. It is here so that the cases
+            // below reach the line.
+            producer_unread: true,
             unsettled: None,
             withheld: false,
         }

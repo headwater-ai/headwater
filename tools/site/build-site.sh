@@ -11,7 +11,9 @@
 #
 # WHAT IT DOES, IN ORDER
 #
-#   1. `mkdocs build --strict`, the generated half.
+#   1. `tools/site/export-site-src.sh`, the navigation and the full shelf
+#      indexes the tree does not store (HW-DR-0154), then `mkdocs build
+#      --strict`, the generated half.
 #   2. `tools/site/assemble-site.sh`, the two halves into `.headwater/site-deploy`.
 #   3. `tools/site/refresh-figures.sh --into .headwater/site-deploy`, which
 #      measures this tree and fills every `data-figure` element of the copies.
@@ -25,7 +27,18 @@
 #      returned. A taxonomy release that became GitHub's "latest" release
 #      once made step 4 exit 0 with no `apt/`, and every deploy then took
 #      the APT repository off the live site (#1449).
-#   6. A last look at the assembled directory: an empty `data-figure` element
+#   6. `tools/site/release-index.py generate .headwater/site-deploy/releases.json`,
+#      the release index, from the list of releases (#1607, HW-DR-0187). It
+#      reads the GitHub API once, with the token in `GH_TOKEN`, and it stops
+#      the build when a release cannot give a whole entry. The index is
+#      committed nowhere (HW-DR-0049).
+#   7. Two reads of that file with the built engine, `headwater releases` for
+#      the engine and for `headwater/standard`. The engine did not write the
+#      file, so a refusal here is a second opinion, and it stops the build. A
+#      tree with no `releases.json` stops it too, whatever step 6 returned,
+#      for the reason step 5 gives. `tools/site/release-index-fixtures.sh`
+#      holds steps 6 and 7.
+#   8. A last look at the assembled directory: an empty `data-figure` element
 #      there refuses the build.
 #
 #   Each step runs under `set -eu`, so a step that fails exits with its own
@@ -40,6 +53,9 @@ set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$root"
 out=.headwater/site-deploy
+
+echo "build-site.sh: writing the lists the tree does not store"
+sh tools/site/export-site-src.sh
 
 echo "build-site.sh: rendering the generated half"
 python3 -m mkdocs build --strict
@@ -58,6 +74,34 @@ if [ ! -f "$out/apt/dists/stable/Release" ] || [ ! -f "$out/apt/dists/stable/InR
     echo "build-site.sh: the served tree has no apt/dists/stable/Release or InRelease, so this build stops and the site keeps its APT repository" >&2
     exit 1
 fi
+
+echo "build-site.sh: writing the release index from the list of releases"
+python3 tools/site/release-index.py generate "$out/releases.json"
+
+echo "build-site.sh: refusing a release index that the engine does not read"
+if [ ! -f "$out/releases.json" ]; then
+    echo "build-site.sh: the served tree has no releases.json, so this build stops and the site keeps its release index" >&2
+    exit 1
+fi
+hw=
+for candidate in engine/target/release/headwater engine/target/dev-release/headwater; do
+    if [ -x "$candidate" ] && { [ -z "$hw" ] || [ "$candidate" -nt "$hw" ]; }; then
+        hw=$candidate
+    fi
+done
+if [ -z "$hw" ]; then
+    echo "build-site.sh: no built engine under engine/target, so nothing can read the release index and this build stops" >&2
+    exit 1
+fi
+for stream in "" headwater/standard; do
+    # $stream is unquoted on purpose: the engine stream is no argument at all.
+    # shellcheck disable=SC2086
+    if ! "$hw" releases $stream --index "$out/releases.json" >/dev/null; then
+        echo "build-site.sh: the engine refuses the release index for ${stream:-the engine}, so this build stops and the site keeps its release index" >&2
+        rm -f "$out/releases.json"
+        exit 1
+    fi
+done
 
 echo "build-site.sh: refusing a blank figure in the assembled directory"
 sh tools/site/check-site-figures.sh "$out"

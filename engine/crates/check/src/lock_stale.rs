@@ -13,7 +13,9 @@
 //!
 //! This rule makes the cheap half of `taxonomy resolve --check` on every run,
 //! and takes no declaration from the sources. It hashes each source the lock
-//! records against the digest recorded for it, and it compares the package,
+//! records against the digest recorded for it. An overlay that is a block of
+//! `.headwater/taxonomy.yml` is a source under that path, and its digest is
+//! over the block alone (#2731). The rule also compares the package,
 //! the version and the source list that `.headwater/taxonomy.yml` selects now,
 //! in the order a resolve applies it (bundles in name order, each after every
 //! bundle its `requires` names, `headwater_resolve::order`), with the ones the
@@ -28,7 +30,10 @@
 //! one into a shelf path (`corpus_roots`, HW-DR-0146). Where it does, roots
 //! that are not the recorded ones are a stale lock, because every `{root}`
 //! shelf still reads from the old root and the documents under the new one
-//! are untyped.
+//! are untyped. The corpus namespace that the declaration states is held the
+//! same way (`corpus_namespace`, #2579): the lock records the declared value,
+//! and a value that was added, removed or changed since is a stale lock,
+//! because every scheme still mints under the old prefix.
 //!
 //! **Why not the full resolve.** `headwater_conformance::lock_current`
 //! re-resolves and compares the result with the committed file, which is the
@@ -85,7 +90,14 @@ pub const SCOPE: Scope = Scope::taxonomy();
 ///
 /// 4: corpus roots that are not the ones a lock filled into a `{root}` shelf
 /// path are a stale lock (#2340, HW-DR-0146).
-pub const VERSION: u32 = 4;
+///
+/// 5: a `corpus.namespace` that is not the one the lock records from the
+/// declaration, in either direction, is a stale lock (#2579).
+///
+/// 6: an overlay that is a block of the declaration is hashed on its own, and
+/// a selection that changed is reported beside a source file that is gone
+/// (#2731).
+pub const VERSION: u32 = 6;
 
 /// Empty: a front-matter schema has no instance to hold this against.
 pub const EXPORTABLE_AS: crate::scope::ExportTargets = &[];
@@ -125,6 +137,10 @@ pub struct Stale {
     /// the lock filled into its `{root}` shelf paths, and `None` where they
     /// are or where the lock filled none.
     pub roots: Option<String>,
+    /// Why the `corpus.namespace` in `.headwater/taxonomy.yml` is not the one
+    /// the lock records from it, and `None` where the two agree, two absences
+    /// included.
+    pub namespace: Option<String>,
     /// Whether `.headwater/taxonomy.yml` declares a digest pin, so that a
     /// moved vendored file names the pin finding beside this one.
     pub pinned: bool,
@@ -138,6 +154,11 @@ impl Stale {
     /// `filled_roots` is the lock's `corpus_roots`: the roots its `{root}`
     /// shelf paths were filled with, and empty where it filled none.
     ///
+    /// `recorded_namespace` is the lock's `corpus_namespace`: the namespace the
+    /// declaration stated when the lock was written. A namespace that only the
+    /// overlay states is `None` on both sides, and the overlay's own digest
+    /// holds it.
+    ///
     /// `None` where the package is not on disk, for the reason the module doc
     /// gives.
     pub fn read(
@@ -147,14 +168,16 @@ impl Stale {
         version: &str,
         recorded: &[(String, String)],
         filled_roots: &[String],
+        recorded_namespace: Option<&str>,
     ) -> Option<Stale> {
         headwater_resolve::package::located(root, &consumer.package)?;
-        let declaration =
-            hashed(&root.join(CONSUMER)).map(|(computed, raw)| raw.unwrap_or(computed));
+        let declaration = std::fs::read(root.join(CONSUMER))
+            .ok()
+            .map(|bytes| headwater_hash::digest(&bytes));
         let sources: Vec<Source> = recorded
             .iter()
             .map(|(path, digest)| {
-                let (computed, raw) = match hashed(&root.join(path)) {
+                let (computed, raw) = match hashed(root, path) {
                     Some((computed, raw)) => (Some(computed), raw),
                     None => (None, None),
                 };
@@ -173,10 +196,13 @@ impl Stale {
             engine: None,
             ..consumer.clone()
         };
-        let selection = if sources.iter().any(|source| source.computed.is_none()) {
-            // A source that does not read is already one finding, and the
-            // resolver would read the same file again, so the selection waits
-            // for the next run.
+        let gone = |source: &Source| source.computed.is_none();
+        let selection = if sources
+            .iter()
+            .any(|source| gone(source) && source.path == CONSUMER)
+        {
+            // A block that is gone is already one finding on the declaration,
+            // and it says all that a second one would.
             None
         } else if consumer.package != package || consumer.version != version {
             Some(format!(
@@ -185,6 +211,10 @@ impl Stale {
             ))
         } else {
             match headwater_resolve::package::sources(root, consumer).and_then(applied) {
+                // A source that does not read is already one finding, and the
+                // resolver read the same file again, so the selection waits
+                // for the next run.
+                Err(_) if sources.iter().any(gone) => None,
                 Err(errors) => Some(format!(
                     "the sources it selects do not resolve: {}",
                     errors
@@ -227,11 +257,27 @@ impl Stale {
                 listed_roots(filled_roots)
             )
         });
+        let declared = consumer
+            .namespace
+            .as_ref()
+            .map(|scalar| scalar.value.text.as_str());
+        let namespace = (declared != recorded_namespace).then(|| {
+            let now = match declared {
+                Some(value) => format!("it states the corpus namespace `{value}`"),
+                None => "it states no corpus namespace".to_string(),
+            };
+            let then = match recorded_namespace {
+                Some(value) => format!("the lock was resolved with `{value}` from it"),
+                None => "the lock records none from it".to_string(),
+            };
+            format!("{now}, and {then}")
+        });
         Some(Stale {
             declaration,
             sources,
             selection,
             roots,
+            namespace,
             pinned: consumer.digest.is_some(),
         })
     }
@@ -251,21 +297,20 @@ impl Stale {
                 source.raw.as_deref().or(source.computed.as_deref()),
             ));
         }
+        // A gate compares digests of files. An overlay block has the path of the
+        // declaration, which was pushed first, so the stable sort and this
+        // dedup keep the digest of the file and drop the digest of the block.
         out.sort_by(|a, b| a.path.cmp(&b.path));
         out.dedup_by(|a, b| a.path == b.path);
         out
     }
 }
 
-/// The content digest of one file, where it is a regular file that reads, and
-/// its raw digest where that differs. A named pipe or a device is refused
-/// before it is opened, as the lock reader refuses one, so a run never waits
-/// on it (#1366).
-fn hashed(path: &Path) -> Option<(String, Option<String>)> {
-    if !std::fs::metadata(path).ok()?.is_file() {
-        return None;
-    }
-    std::fs::read(path).ok().map(|bytes| {
+/// The content digest of one source, where it reads, and its raw digest where
+/// that differs. An overlay block is hashed on its own
+/// ([`headwater_resolve::declared_overlay::source_bytes`]).
+fn hashed(root: &Path, path: &str) -> Option<(String, Option<String>)> {
+    headwater_resolve::declared_overlay::source_bytes(root, path).map(|bytes| {
         let computed = headwater_hash::content_digest(&bytes);
         let raw = headwater_hash::digest(&bytes);
         let raw = (raw != computed).then_some(raw);
@@ -289,12 +334,21 @@ fn applied(
         .collect())
 }
 
+/// A source as a message names it. The path of the declaration names its
+/// `overlay` block, because the declaration as a whole is no source.
+fn named(path: &str) -> String {
+    match path == CONSUMER {
+        true => format!("the `overlay` block of `{CONSUMER}`"),
+        false => format!("`{path}`"),
+    }
+}
+
 fn listed(paths: &[&str]) -> String {
     match paths.is_empty() {
         true => "none".to_string(),
         false => paths
             .iter()
-            .map(|path| format!("`{path}`"))
+            .map(|path| named(path))
             .collect::<Vec<_>>()
             .join(", "),
     }
@@ -332,9 +386,15 @@ pub fn findings(stale: Option<&Stale>) -> Vec<Finding> {
         }
         let what = match &source.computed {
             Some(computed) => format!(
-                "`{}` hashes to {computed}, and `.headwater/taxonomy.lock` was resolved from \
+                "{} hashes to {computed}, and `.headwater/taxonomy.lock` was resolved from \
                  bytes that hash to {}",
-                source.path, source.recorded
+                named(&source.path),
+                source.recorded
+            ),
+            None if source.path == CONSUMER => format!(
+                "`{CONSUMER}` holds no `overlay` block now, and `.headwater/taxonomy.lock` was \
+                 resolved from one, at {}",
+                source.recorded
             ),
             None => format!(
                 "`{}` is a source `.headwater/taxonomy.lock` was resolved from, at {}, and it \
@@ -362,7 +422,7 @@ pub fn findings(stale: Option<&Stale>) -> Vec<Finding> {
             ),
         ));
     }
-    if let Some(why) = &stale.roots {
+    for why in [&stale.roots, &stale.namespace].into_iter().flatten() {
         out.push(finding(
             CONSUMER.to_string(),
             format!("`{CONSUMER}` no longer matches `.headwater/taxonomy.lock`: {why}"),
@@ -371,11 +431,12 @@ pub fn findings(stale: Option<&Stale>) -> Vec<Finding> {
     out
 }
 
-/// Roots as a reader sees them: each in backticks, comma-separated.
+/// Roots as a reader sees them: each in backticks, comma-separated. The
+/// repository root is `.`, never an empty pair of backticks (#2528).
 fn listed_roots(roots: &[String]) -> String {
     roots
         .iter()
-        .map(|root| format!("`{root}`"))
+        .map(|root| format!("`{}`", headwater_resolve::roots::shown(root)))
         .collect::<Vec<_>>()
         .join(", ")
 }
@@ -398,6 +459,14 @@ fn finding(path: String, message: String) -> Finding {
 mod tests {
     use super::*;
 
+    /// #2528: a root is listed as a reader sees it, and the repository root
+    /// is `.`, whether the declaration gave it or an older lock recorded it.
+    #[test]
+    fn the_repository_root_is_listed_as_a_dot() {
+        let roots = [String::new(), "docs".to_string(), ".".to_string()];
+        assert_eq!(listed_roots(&roots), "`.`, `docs`, `.`");
+    }
+
     fn source(path: &str, recorded: &str, computed: Option<&str>) -> Source {
         Source {
             path: path.to_string(),
@@ -413,6 +482,7 @@ mod tests {
             sources,
             selection: selection.map(str::to_string),
             roots: None,
+            namespace: None,
             pinned,
         }
     }
@@ -448,6 +518,19 @@ mod tests {
             .iter()
             .any(|input| input.path == ".headwater/overlay.yml"
                 && input.digest.as_deref() == Some("sha256:raw")));
+    }
+
+    /// A gate compares digests of files, so the digest of an overlay block is no
+    /// input, and the declaration is one input under its own (#2731).
+    #[test]
+    fn an_overlay_block_is_no_input_beside_its_declaration() {
+        let block = source(CONSUMER, "sha256:block", Some("sha256:block"));
+        let inputs = stale(vec![block], None, false).inputs();
+        let read: Vec<_> = inputs
+            .iter()
+            .map(|input| (input.path.as_str(), input.digest.as_deref()))
+            .collect();
+        assert_eq!(read, [(CONSUMER, Some("sha256:decl"))]);
     }
 
     #[test]
@@ -560,6 +643,7 @@ mod tests {
                 &lock.version,
                 &recorded,
                 &lock.corpus_roots,
+                lock.corpus_namespace.as_deref(),
             )
             .expect("the package is vendored");
             assert_eq!(reading.selection, None, "bundles {:?}", trial.bundles);

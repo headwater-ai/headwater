@@ -1,9 +1,9 @@
 ---
 id: HW-OBL-0254
-status: current
-status_since: 2026-11-24
+status: discharged
+status_since: 2026-12-22
 summary: "Since #1998 hw-iterate dispatches headwater-maintainer on UPKEEP not run. The orchestration spec and the decision on the loop below the parent do not name that child."
-last_verified: 2026-11-24
+last_verified: 2026-12-22
 title: "The orchestration spec and HW-PD-0022 do not name the maintainer that hw-iterate now dispatches"
 waiting_on: build
 provenance:
@@ -27,3 +27,5 @@ relations:
 ## Discharge
 
 This record discharges when both documents name `headwater-maintainer` as the child that hw-iterate dispatches on `UPKEEP: not run`. A process decision that rules otherwise, with agent definitions that follow it, also discharges it.
+
+The record is discharged on 2026-12-22. The loop stage of `docs/process/specs/orchestration-architecture.md` and its diagram now name `headwater-maintainer`, and so does a dated paragraph in the decision of HW-PD-0022. The summary of HW-PD-0022 stands as its owner accepted it.

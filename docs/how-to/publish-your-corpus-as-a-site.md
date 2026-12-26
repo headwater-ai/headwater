@@ -23,9 +23,9 @@ relations:
 
 # Publish your corpus as a site
 
-**Audience:** an adopter of Headwater, in a repository of their own. The consumer surface in `.headwater/overlay.yml` lists this guide, and `headwater check` holds it to that list.
+**Audience:** an adopter of Headwater, in a repository of their own.
 
-Headwater does not render a site. It writes the navigation of your corpus in the shape that MkDocs reads, and MkDocs builds the pages. [HW-DR-0077](../decisions/0077-the-consumer-surface-is-what-an-adopter-receives-runs-and-must-have-installed-and-it-is-a-closed-and-declared-list.md) makes the site generator a declared integration point that is not part of the mandatory surface.
+Headwater does not render a site. It writes the navigation of your corpus in the shape that MkDocs reads, and MkDocs builds the pages. MkDocs is optional: nothing else in Headwater needs it.
 
 ## Before you start
 
@@ -45,27 +45,6 @@ add_to:
     - kind: site_nav
       output: .headwater/nav.yml
 ```
-
-To put some shelves in their own labeled section, add a `sections` list to the same entry. A section has a `title`, and either `for` with its shelves or `groups` with labeled lists of shelves. The site shows sections, groups and shelves in the order that you write them. A shelf that no section names stays at the top level of the navigation. The shelf names below are examples, so use the names of your own shelves.
-
-```yaml
-add_to:
-  projections:
-    - kind: site_nav
-      output: .headwater/nav.yml
-      sections:
-        - title: Reference
-          groups:
-            - title: Guides
-              for: [tutorials, how_to]
-            - title: Records
-              for: [decisions]
-        - title: Internal notes
-          noindex: true
-          for: [meeting_notes]
-```
-
-`noindex: true` writes one path prefix for each shelf of the section to `extra.headwater_noindex` in `.headwater/nav.yml`. The prefix is the text of the shelf pattern before its first glob character, such as `decisions/` for `docs/decisions/**`. The recipe template of step 3 does not read that list. To keep those pages out of a search engine, your theme must emit `<meta name="robots" content="noindex">` on each page whose source path starts with a listed prefix.
 
 2. Resolve the taxonomy and generate the projections. The first command writes the lock, and the second command writes `.headwater/nav.yml`.
 
@@ -113,6 +92,31 @@ headwater site site
 ```
 
 The command exits 0 when the site agrees with the corpus. Otherwise it writes one line for each problem and exits 1. A line can show a page that the navigation names and the build did not write. A line can also show a page that has no document in the corpus now. A third type of line shows a link or a fragment that points to nothing in the built site. [The contract of the command](../interfaces/headwater-site.md) gives each type of line and what the command reads. Correct the corpus or the build. Then do step 2 again if you added, moved or removed a document, and do steps 6 and 8 again.
+
+## Group shelves in the navigation
+
+To put some shelves in their own labeled section, add a `sections` list to the `site_nav` entry that you declared in step 1. A section has a `title`, and either `for` with its shelves or `groups` with labeled lists of shelves. The site shows sections, groups and shelves in the order that you write them. A shelf that no section names stays at the top level of the navigation. The shelf names below are examples, so use the names of your own shelves.
+
+```yaml
+add_to:
+  projections:
+    - kind: site_nav
+      output: .headwater/nav.yml
+      sections:
+        - title: Reference
+          groups:
+            - title: Guides
+              for: [tutorials, how_to]
+            - title: Records
+              for: [decisions]
+        - title: Internal notes
+          noindex: true
+          for: [meeting_notes]
+```
+
+`noindex: true` writes one path prefix for each shelf of the section to `extra.headwater_noindex` in `.headwater/nav.yml`. The prefix is the text of the shelf pattern before its first glob character, such as `decisions/` for `docs/decisions/**`. The recipe template of step 3 does not read that list. To keep those pages out of a search engine, your theme must emit `<meta name="robots" content="noindex">` on each page whose source path starts with a listed prefix.
+
+Then do steps 2, 6 and 8 again.
 
 ## How to know it worked
 

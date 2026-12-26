@@ -9,8 +9,16 @@
 //! `.headwater/probe.yml` holds it and runs it with `-- --ignored`.
 //!
 //! **Why the case is ignored.** The pin writes no `counts` member, so the case
-//! fails on this repository's own tree by design, and CI never runs it. It
-//! builds and lints on every change all the same.
+//! fails on this repository's own tree by design, and CI never runs it.
+//!
+//! **Why it is a target behind a feature.** A workspace that the seal took
+//! this file from must still build the tests of this crate, so the file is no
+//! module of `tests/main.rs`. `Cargo.toml` declares it as a `[[test]]` with
+//! `required-features = ["probe-oracle"]`, and
+//! `tools/probe/oracles/test-passes.sh` passes `--features probe-oracle` to
+//! cargo. A default `cargo test` and the `Lint` step of CI both skip such a
+//! target, so the step `Lint, the probe-oracle test targets` of
+//! `.github/workflows/ci.yml` compiles and lints it on every change (#2637).
 //!
 //! The case runs the built binary over a corpus that reports at least one
 //! `error` and one `warn`, and reads `headwater check --json`:

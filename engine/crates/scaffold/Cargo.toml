@@ -8,6 +8,15 @@ publish.workspace = true
 license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
+# One test executable for the crate, and `tests/main.rs` names each file of
+# `tests/` with a `mod` line. Cargo compiles a test file only when that root
+# names it, and `tools/engine/build-declaration-fixtures.sh` fails a file
+# that it does not name (#2637).
+autotests = false
+
+[[test]]
+name = "main"
+path = "tests/main.rs"
 
 [dependencies]
 # The kind, facet and identifier-scheme declarations.

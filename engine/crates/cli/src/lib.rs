@@ -69,14 +69,32 @@
 //! this workspace and the feature that would let it reads the terminal. So the
 //! strings here are written as one long line each and reach a caller folded.
 
+pub mod adoption;
+pub mod attributes;
+pub mod corpus_root;
+pub mod engine_line;
+pub mod export;
 pub mod harness;
+pub mod harness_plugin;
+pub mod harness_retired;
+pub mod harness_selection;
+pub mod hook;
+pub mod ignore_file;
+pub mod moving;
 pub mod paint;
 pub mod propose;
+pub mod published;
 pub mod refusals;
+pub mod releases;
 pub mod route;
 pub mod scaffolding;
+pub mod schemeless;
+pub mod setup;
 pub mod split;
+pub mod strict_json;
+pub mod survey;
 pub mod taxonomy_graph;
+pub mod vendor_argument;
 
 /// What every output-target help says about a run that refuses.
 ///
@@ -150,6 +168,14 @@ const ROOT_TEXT: &str = "the repository to read. Defaults to the working directo
 const VERSION_TEXT: &str = "the version of this engine. It is the number a package's \
     `requires_engine` range is read against, and it is the number to quote in a bug report. One \
     line on standard output, and no repository is needed to ask";
+
+/// What `--build-label` says on a verb page.
+const BUILD_LABEL_TEXT: &str = "the label that the person who built this engine gave the build, \
+    on one line of standard output. An engine built with no label writes nothing there, and one \
+    sentence on standard error. The status is 0 in both cases, and no repository is needed to \
+    ask. A builder sets the label with the variable `HEADWATER_BUILD_LABEL` of the build, and a \
+    repository asks for one with the `engine_label` line of `.headwater/taxonomy.yml`. A label \
+    is a name that a builder chose, and it proves nothing about the bytes of the executable";
 
 /// What `--wide` says on a verb page.
 const WIDE_TEXT: &str = "lay the help, and the report of `headwater check`, out at the width \
@@ -263,6 +289,13 @@ const VERSION: Global = Global {
     description: VERSION_TEXT,
 };
 
+const BUILD_LABEL: Global = Global {
+    id: "build_label",
+    name: "--build-label",
+    summary: "the label this engine was built with, on one line",
+    description: BUILD_LABEL_TEXT,
+};
+
 const WIDE: Global = Global {
     id: "wide",
     name: "--wide",
@@ -306,7 +339,15 @@ const HELP: Global = Global {
 ///
 /// Named constants rather than positions, so that a reordering here cannot
 /// silently give one flag another flag's summary.
-pub const GLOBALS: &[&Global] = &[&ROOT, &VERSION, &WIDE, &NO_COLOR, &NO_BANNER, &HELP];
+pub const GLOBALS: &[&Global] = &[
+    &ROOT,
+    &VERSION,
+    &BUILD_LABEL,
+    &WIDE,
+    &NO_COLOR,
+    &NO_BANNER,
+    &HELP,
+];
 
 use clap::{Command, CommandFactory, FromArgMatches, Parser, Subcommand};
 use headwater_check::Date;
@@ -347,6 +388,17 @@ pub struct Cli {
         help = VERSION_TEXT
     )]
     pub version: bool,
+
+    // `--build-label`, the second fact about this binary, beside the version
+    // and never joined to it. A command line that asks for both is refused,
+    // because the two answers would then share one standard output.
+    #[arg(
+        long,
+        global = true,
+        conflicts_with = "version",
+        help = BUILD_LABEL_TEXT
+    )]
+    pub build_label: bool,
 
     // `--wide`, which is the one reader of `COLUMNS` in this binary.
     //
@@ -514,9 +566,12 @@ pub enum Verb {
         json: bool,
         #[arg(
             long,
-            help = "add the scope of each rule, and the read set with a digest for each input, to \
-                    the report. Without it the report is the census, the counts and the findings, \
-                    and the checks block gives the size of the read set alone. The flag changes the \
+            help = "add the scope of each rule, the read set with a digest for each input, the \
+                    census row of each excluded file and of each file that is not a document, and \
+                    the record of each finding the adoption block holds, to the report. Without it \
+                    the report is the census, the counts and the findings, the census counts the \
+                    files of each of those two classes, and the checks block gives the size of the \
+                    read set alone. The flag changes the \
                     text report and nothing else, so it is refused beside `--format json`, \
                     `--format sarif`, `--format markdown` and `--json`, where it would do \
                     nothing"
@@ -534,6 +589,7 @@ pub enum Verb {
         )]
         path: Vec<String>,
     },
+    Survey(survey::SurveyArgs),
     Change {
         // Optional here and required by the verb, on the terms `gate` already
         // states for `--read-set`: the refusal names what a base revision is
@@ -543,8 +599,9 @@ pub enum Verb {
             value_name = "base-rev",
             help = "the revision to compare the working tree against. The check layer fixes two: the \
                     committed `HEAD` for a working-tree hook, and the merge base of a proposed \
-                    change for a CI job. This verb runs no history walk beyond `git diff` and \
-                    `git show` against this one revision"
+                    change for a CI job. It must be an ancestor of `HEAD`: this verb refuses \
+                    any other revision, and names the merge base to pass, except in a \
+                    shallow clone or where there is none"
         )]
         base: Option<String>,
         #[arg(
@@ -692,10 +749,18 @@ pub enum Verb {
     Route {
         #[arg(
             value_name = "task description",
-            help = "what you are about to do, in your own words. Every word after the verb is one \
-                    description, so it needs no quoting to hold together"
+            help = "what you are about to do, in your own words. Every word after the verb that is \
+                    no option is one description, so it needs no quoting to hold together"
         )]
         task: Vec<String>,
+        #[arg(
+            long = "path",
+            value_name = "path",
+            help = "one path, read whole: never split at a space, and with no white space and no \
+                    punctuation taken off its ends. Give it once for each path. A caller that holds a path and no prose, \
+                    such as a hook, asks with this and needs no task description"
+        )]
+        paths: Vec<String>,
         #[arg(
             long,
             value_name = "n",
@@ -811,8 +876,9 @@ pub enum Verb {
         #[arg(
             long,
             value_name = "text",
-            help = "what the document is called. Required, because the file name and the facet in \
-                    the `name` role both come from it"
+            help = "what the document is called. Required, because the facet in the `name` role \
+                    comes from it, and so does the file name unless the shelf's layout or \
+                    `--file-name` names the file"
         )]
         title: Option<String>,
         #[arg(
@@ -843,22 +909,17 @@ pub enum Verb {
             value_name = "facet=value",
             value_parser = a_pair,
             help = "a value for a facet this kind requires, or for a facet the shelf path binds \
-                    to a folder, as `<facet>=<value>`. Repeatable. A bound facet's value names \
-                    the folder and is not written into the document. Any other facet is refused, \
+                    to a folder, as `<facet>=<value>`. Give it once for each facet: a \
+                    facet given twice is refused. A bound facet's value names the folder and is \
+                    not written into the document, and where `--title` fills that facet the two \
+                    must name one title. Any other facet is refused, \
                     and so is a value outside a closed set, with the set printed. A facet that a \
                     declaration decides is refused too: an engine role decides its facet's \
                     value, and the kind decides the discriminator of a heterogeneous shelf"
         )]
         facet: Vec<(String, String)>,
-        #[arg(
-            long,
-            value_name = "path",
-            help = "the directory to write into, relative to the root, for a kind whose shelf \
-                    fixes the file name under a glob, such as `docs/modules/*/README.md`. The \
-                    document is written as `<path>/` and the file name the shelf fixes, and must match the \
-                    shelf. Refused on any other shelf, whose path already decides the directory"
-        )]
-        directory: Option<String>,
+        #[command(flatten)]
+        placing: scaffolding::Placing,
         #[arg(
             long,
             value_name = "who",
@@ -903,6 +964,16 @@ pub enum Verb {
                     discharges. Advisory findings stay live in the report"
         )]
         write: bool,
+        #[arg(
+            long = "move",
+            num_args = 2,
+            value_names = ["from", "to"],
+            conflicts_with_all = ["write", "owner", "until"],
+            help = "after a document or a directory moved, carry every pair of debt that names \
+                    `<from>` to `<to>`, in the task that holds it. It runs no check and changes \
+                    nothing else in the lock"
+        )]
+        moved: Option<Vec<String>>,
         #[arg(
             long,
             value_name = "date",
@@ -983,6 +1054,16 @@ pub enum Verb {
                     produces. It holds every export the taxonomy names a path for to regeneration"
         )]
         check: bool,
+        #[arg(
+            long,
+            value_name = "dir",
+            conflicts_with_all = ["check", "format", "json"],
+            help = "write every projection declared `committed: false` in full under this \
+                    directory, at its declared path, and nothing in the tree. A shelf index \
+                    declared so keeps a pointer page in the tree, and this is where its full list \
+                    is built. The directory is made if it is not there"
+        )]
+        into: Option<std::path::PathBuf>,
         #[arg(long, conflicts_with = "format", help = JSON_BESIDE_FORMAT)]
         json: bool,
     },
@@ -1015,7 +1096,9 @@ pub enum Verb {
                     `.headwater/** eol=lf` line where no line sets `eol` there, and \
                     print the two `git config` lines that name `headwater merge-driver` and the \
                     `info/attributes` lines that select it. A clone that already names the driver \
-                    gets those lines written. It runs after the first `headwater generate`, and on \
+                    gets those lines written. It also appends to `.headwater/.gitignore` a line for \
+                    each file the engine writes that this repository does not commit. It \
+                    runs after the first `headwater generate`, and on \
                     a repository that is already bound it does this and nothing else"
         )]
         git: bool,
@@ -1032,18 +1115,47 @@ pub enum Verb {
             long,
             help = "write the agent support Headwater ships for an agent harness: four skills \
                     under `.claude/skills/` and `.agents/skills/`, one agent under \
-                    `.claude/agents/`, six hook scripts under `.claude/hooks/`, their entries in \
-                    `.claude/settings.json`, and the `headwater` MCP server in `.mcp.json`. A file \
+                    `.claude/agents/`, the hook entries in `.claude/settings.json` that call \
+                    `headwater hook`, and the `headwater` MCP server in `.mcp.json`. Where \
+                    the line `harness: <tool>` of `.headwater/taxonomy.yml` names one tool, only \
+                    the files that tool reads are written, and `copilot-cli` gets the agent \
+                    and the hook entries under `.github/` and nothing under `.claude/`. A file \
                     the step did not write is refused and never overwritten, a JSON file gains \
-                    each entry it lacks and keeps every other, and a second run writes nothing. On \
+                    each entry it lacks and keeps every entry of yours, and a second run writes \
+                    nothing. It removes each hook script that an earlier release wrote and nobody \
+                    edited. On \
                     a repository that is already bound it does this and nothing else"
         )]
         harness: bool,
         #[arg(
+            long = "for",
+            value_name = "tool",
+            requires = "harness",
+            conflicts_with = "check",
+            help = "write the files that one agent tool reads, and no other. The run records the \
+                    tool as the line `harness: <tool>` of `.headwater/taxonomy.yml`, which every \
+                    later run and `--check` read, so no later command repeats this flag. It \
+                    removes each skill and agent file of an earlier run that the tool does not \
+                    read, where nobody edited it"
+        )]
+        for_tool: Option<harness_selection::Tool>,
+        #[arg(
+            long,
+            value_name = "dir",
+            requires = "harness",
+            conflicts_with_all = ["for_tool", "git", "corpus", "package"],
+            help = "write the set as one agent plugin into this folder, for Claude Code and the \
+                    Copilot CLI, and do nothing else. A repository that enables the plugin commits \
+                    no harness file. A file that somebody edited is refused and never overwritten. \
+                    With `--check`, compare the folder with this release"
+        )]
+        plugin: Option<String>,
+        #[arg(
             long,
             requires = "harness",
             help = "write nothing, and exit 1 when a path of the harness set does not hold the \
-                    bytes of this release, or a JSON file of it lacks an entry"
+                    bytes of this release, a JSON file of it lacks an entry, or a hook \
+                    script of an earlier release is there"
         )]
         check: bool,
     },
@@ -1051,13 +1163,22 @@ pub enum Verb {
         #[command(subcommand)]
         word: Option<TaxonomyWord>,
     },
-    // The one verb that reads no corpus. `headwater_verbs` states why it is a
+    // A verb that reads no corpus, as `releases` is. `headwater_verbs` states why it is a
     // verb at all, and what the hook contract's third term does and does not
     // forbid.
     Json {
         #[command(subcommand)]
         word: Option<JsonWord>,
     },
+    // What a harness calls, and the one verb that can exit 2. `hook.rs` states
+    // both.
+    Hook {
+        #[command(subcommand)]
+        word: Option<HookWord>,
+    },
+    // The second verb that may read a location, and the release index is the
+    // one thing it reads (HW-DR-0187). `releases.rs` holds its flags.
+    Releases(releases::ReleasesArgs),
     // `headwater help <verb>`, which is a variant here rather than the
     // subcommand `clap` injects during `build()`.
     //
@@ -1175,6 +1296,32 @@ pub enum JsonWord {
     Quote,
     #[command(external_subcommand)]
     Other(Vec<String>),
+}
+
+// The second word of `hook`: the moment. The payload of the harness is on
+// standard input and never picks it.
+#[derive(Subcommand, Debug)]
+pub enum HookWord {
+    Intent,
+    Read,
+    Write,
+    Touch {
+        #[arg(
+            value_name = "collect",
+            help = "`collect` removes the record of each session that ended, and reads no \
+                    payload. Without it, the path in the payload is recorded"
+        )]
+        collect: Option<Collect>,
+    },
+    Review,
+    #[command(external_subcommand)]
+    Other(Vec<String>),
+}
+
+/// The one word `headwater hook touch` takes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub enum Collect {
+    Collect,
 }
 
 // The second word of `sweep`.
@@ -1549,6 +1696,8 @@ pub enum TaxonomyWord {
             help = "the directory of an artifact somebody already fetched, or the https:// \
                     location of a published artifact zip, which this verb fetches through \
                     `headwater-fetch`, a crate nothing in the checking loop links (HW-DR-0075). \
+                    With no argument, it fetches the `taxonomy.location` of \
+                    `.headwater/taxonomy.yml`. \
                     A fetch waits at most 10 s for a connection to open and at most 30 s for the \
                     whole download, redirects included, and exits 1 past either bound"
         )]
@@ -2080,9 +2229,10 @@ fn a_pair(text: &str) -> Result<(String, String), String> {
 ///
 /// The message text is `clap`'s, which is the whole reason for taking the
 /// crate: it names the offending word, and it enumerates the legal values of a
-/// flag that has a closed set.
+/// flag that has a closed set. A word that can be a signed address is not named
+/// (#2735).
 pub fn headline(error: &clap::Error) -> String {
-    let rendered = error.render().to_string();
+    let rendered = vendor_argument::refused_by_the_parser(error);
     let head: Vec<String> = rendered
         .lines()
         .take_while(|line| !line.starts_with("Usage:") && !line.starts_with("For more information"))

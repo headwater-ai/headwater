@@ -47,7 +47,7 @@ Every one of the seven is a `standard`. Five of the six directories are represen
 
 ## How to run this corpus
 
-`headwater check` reads one corpus root, and this tree sits inside a directory that this repository excludes from its own corpus. Assemble a scratch root out of three committed things and run the engine over it:
+This tree sits inside a directory that this repository excludes from its own corpus, `docs/taxonomies/*/fixtures/**`, so `headwater check` does not read it here. Assemble a scratch root out of three committed things and run the engine over it:
 
     ROOT=$(mktemp -d)
     cp -R docs/taxonomies/standards-spec/fixtures/n8n/corpus/.agents "$ROOT/.agents"
@@ -79,11 +79,11 @@ The entry sits outside the corpus root on purpose, the same reason the Beacon fi
 
 **The overlay declares four namespaces and the corpus uses one.** `taxonomy validate` refuses a resolved scheme that carries none, and it refuses every scheme of the closure rather than every scheme the corpus mints under. So a corpus of standards alone declares a namespace for `functional_spec_id` and `technical_spec_id`, which no document here is, and for the base's `decision_id`, which nothing here selects a kind for. Only `standard_id` is live. The [Beacon fixtures](../README.md#how-to-run-this-corpus) record the same four, and this run confirms the cost is paid by a corpus that holds one of the three kinds as much as by one that holds all three.
 
-**And these identifiers are usable, which the design-spec ones are not.** That entry declares no identifier scheme for any of its five kinds, so its four typed documents each report `identifier.unusable` and the graph reads **0 nodes**. This entry mints one scheme per kind, so all seven documents here carry an `N8N-STD-{slug}` identifier, the graph reads **7 nodes**, `identifier.unusable` instantiates seven times and reports nothing, and both ends of a proposed edge can be named. Same library, two entries, and one of them can be pointed at.
+**And these identifiers are usable, which the design-spec ones are not.** That entry declares no identifier scheme for any of its five kinds, so one `identifier.unusable` finding on the lock counts its four typed documents and the graph reads **0 nodes**. This entry mints one scheme per kind, so all seven documents here carry an `N8N-STD-{slug}` identifier, the graph reads **7 nodes**, `identifier.unusable` instantiates seven times and reports nothing, and both ends of a proposed edge can be named. Same library, two entries, and one of them can be pointed at.
 
 ## What a run reports
 
-`headwater taxonomy resolve` then `headwater check --no-cache --now 2026-09-01` over the assembled root, with the committed `.headwater/`: **7 files under the corpus root, 7 typed, 0 excluded, 7 checked, 151 check instances, 21 findings, all 21 of them errors.** The census reads 7 `standard`. The graph reads 7 nodes, 0 declared edge halves, and 0 prose links that did not resolve. `headwater check --strict` exits 1.
+`headwater taxonomy resolve` then `headwater check --no-cache --now 2026-09-01` over the assembled root, with the committed `.headwater/`: **7 files under the corpus root, 7 typed, 0 excluded, 7 checked, 166 check instances, 29 findings, 21 of them errors and 8 warnings.** Seven of the warnings are `warrant.evidence.absent`: the front matter added here states `evidence_basis: evidenced` on each document, and no document declares an evidence edge (#2376). The eighth is `voice.forbidden_construction` on "are assembled by", a passive whose sentence names the agent, since headwater/standard 5.13.0. The census reads 7 `standard`. The graph reads 7 nodes, 0 declared edge halves, and 0 prose links that did not resolve. `headwater check --strict` exits 1.
 
 Every count but one moves only when this corpus moves, and there is no excluded count to drift with the vendored package. The exception is the check instance count, which says how many rules the resolved taxonomy had to run rather than anything about these seven files: it read 93 at `headwater/standard` 4.0.0 and 97 at 4.3.0, and no finding moved with it.
 

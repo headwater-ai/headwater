@@ -45,4 +45,4 @@ The corpus owed a reading that separates two files whose bytes do not parse. One
 
 The residual stays on the terms of this record. A departure whose prior version does not read is reported as a skip, and it is never refused. The engine reads the bytes that the caller names and states no opinion about the state of a document that it cannot read. A refusal there would block a deletion that the regime permits.
 
-A document whose front matter does not load still passes a strict run while it stands in the corpus. That gap is a different defect, and this record does not close it.
+A document whose front matter does not load passed a strict run while it stood in the corpus. That gap was a different defect, and this record did not close it. Since [HW-DR-0168](../decisions/0168-an-entry-the-census-could-not-read-is-an-error-on-the-second-ground-and-an-exclusion-wins-over-what-the-walk-found.md), `census.entry.unread` reports such a document as an error while it stands in the corpus.

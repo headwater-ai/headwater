@@ -66,10 +66,16 @@ fn consumer(version: &str, digest: Option<&str>) -> Consumer {
         version: version.to_string(),
         bundles: Vec::new(),
         digest: digest.map(str::to_string),
+        location: None,
         overlay: None,
         corpus_roots: vec!["docs".to_string()],
+        namespace: None,
         exclusions: Vec::new(),
+        sites: Vec::new(),
         engine: None,
+        engine_label: None,
+        descriptor_committed: true,
+        delivered: Vec::new(),
     }
 }
 
@@ -813,6 +819,7 @@ fn the_reading_counts_a_file_with_no_kind_and_no_stated_reason_and_no_other() {
         rows: vec![row(
             "docs/loose.md",
             Outcome::Untyped(Untyped::NoFrontMatter {
+                comment: None,
                 shelf: "decisions".to_string(),
                 placement: Placement::Kind {
                     kind: "decision".to_string(),
@@ -851,6 +858,7 @@ fn a_shelf_claimed_gap_names_the_shelf_and_the_front_matter_that_types_it_in_pla
         rows: vec![row(
             "docs/decisions/loose.md",
             Outcome::Untyped(Untyped::NoFrontMatter {
+                comment: None,
                 shelf: "decisions".to_string(),
                 placement: Placement::Kind {
                     kind: "decision".to_string(),
@@ -874,6 +882,7 @@ fn a_shelf_claimed_gap_names_the_shelf_and_the_front_matter_that_types_it_in_pla
         rows: vec![row(
             "walk/spec/loose.md",
             Outcome::Untyped(Untyped::NoFrontMatter {
+                comment: None,
                 shelf: "spec_series".to_string(),
                 placement: Placement::Admits {
                     discriminator: "type".to_string(),
@@ -947,5 +956,55 @@ fn a_projection_that_is_not_what_the_plan_produces_is_a_gap() {
     )
     .expect("the regenerated file");
     assert_eq!(projections_current(&root, &plan), Verdict::Met);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A stated entry that `generate --check` refuses is a gap here too, and the
+/// gap names its path. A stated file that the plan accepts is not one (#2557).
+#[test]
+fn a_delivered_entry_that_the_plan_refuses_is_a_gap_and_an_accepted_one_is_not() {
+    let root = scratch("projection-delivered");
+    let refused = headwater_generate::Plan {
+        misdelivered: vec![headwater_generate::delivered::Refused {
+            path: ".github/instructions/python.instructions.md".to_string(),
+            by: "acme/hub".to_string(),
+            why: headwater_generate::delivered::Why::NoPackage,
+        }],
+        ..Default::default()
+    };
+    let detail = gap(&projections_current(&root, &refused));
+    assert!(
+        detail.contains(".github/instructions/python.instructions.md"),
+        "{detail}"
+    );
+    assert!(detail.starts_with("1 projection is"), "{detail}");
+
+    // Where the package is not installed, the file is an orphan too, and the
+    // gap counts the one file once.
+    let both = headwater_generate::Plan {
+        orphaned: vec![headwater_generate::Orphaned {
+            path: ".github/instructions/python.instructions.md".to_string(),
+            kind: Some("agent_rules".to_string()),
+            declined: None,
+        }],
+        ..refused.clone()
+    };
+    let detail = gap(&projections_current(&root, &both));
+    assert!(detail.starts_with("1 projection is"), "{detail}");
+    assert_eq!(
+        detail.matches("python.instructions.md").count(),
+        1,
+        "{detail}"
+    );
+
+    let accepted = headwater_generate::Plan {
+        delivered: vec![headwater_generate::delivered::Accepted {
+            path: ".github/instructions/python.instructions.md".to_string(),
+            by: "acme/hub".to_string(),
+            kind: Some("agent_rules".to_string()),
+        }],
+        ..Default::default()
+    };
+    assert_eq!(projections_current(&root, &accepted), Verdict::Met);
     let _ = std::fs::remove_dir_all(&root);
 }

@@ -381,6 +381,11 @@ pub enum Carried {
     /// A payload whose version range this engine cannot read, so nothing
     /// selected it. `why` is the range reader's own sentence.
     Unread { at: String, why: String },
+    /// A payload whose range reads as if it should take a pre-release at one
+    /// end of the upgrade and does not, because it names no pre-release of the
+    /// same three numbers (HW-DR-0157). Nothing selected it, and `why` says
+    /// which end and what to write.
+    PassedOver { at: String, why: String },
     /// A payload whose range covers the upgrade, accounted against the corpus.
     Selected(Accounting),
 }
@@ -455,7 +460,12 @@ pub fn select(
                 at: payload.at.clone(),
                 why,
             }),
-            Ok(false) => None,
+            Ok(false) => payload
+                .passed_over(from, to)
+                .map(|why| Carried::PassedOver {
+                    at: payload.at.clone(),
+                    why,
+                }),
             Ok(true) => Some(Carried::Selected(account(
                 payload,
                 census,
@@ -494,6 +504,10 @@ impl Selection {
                      {why}\n",
                     paint(Role::Path, at, mode)
                 )),
+                Carried::PassedOver { at, why } => out.push_str(&format!(
+                    "\n{} was not selected: {why}\n",
+                    paint(Role::Path, at, mode)
+                )),
                 Carried::Selected(accounting) => out.push_str(&accounting.render(mode)),
             }
         }
@@ -525,14 +539,20 @@ impl Selection {
         out
     }
 
-    /// The three members of the `taxonomy diff --json` document this value
-    /// fills: `payloads`, `unread_ranges` and `missing_payload`.
-    pub fn members(&self) -> [(&'static str, Json); 3] {
+    /// The four members of the `taxonomy diff --json` document this value
+    /// fills: `payloads`, `unread_ranges`, `passed_over_ranges` and
+    /// `missing_payload`.
+    pub fn members(&self) -> [(&'static str, Json); 4] {
         let mut payloads = Vec::new();
         let mut unread = Vec::new();
+        let mut passed_over = Vec::new();
         for entry in &self.carried {
             match entry {
                 Carried::Unread { at, why } => unread.push(Json::object([
+                    ("at", Json::string(at.clone())),
+                    ("reason", Json::string(why.clone())),
+                ])),
+                Carried::PassedOver { at, why } => passed_over.push(Json::object([
                     ("at", Json::string(at.clone())),
                     ("reason", Json::string(why.clone())),
                 ])),
@@ -542,6 +562,7 @@ impl Selection {
         [
             ("payloads", Json::Array(payloads)),
             ("unread_ranges", Json::Array(unread)),
+            ("passed_over_ranges", Json::Array(passed_over)),
             (
                 "missing_payload",
                 match self.missing {

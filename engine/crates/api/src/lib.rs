@@ -220,6 +220,12 @@ pub struct Session {
     /// `None` only where a caller builds a session with no reading, as the
     /// check crate's own tests do. See [`headwater_check::scope_unmatched`].
     pub scope_coverage: Option<headwater_graph::scope::Coverage>,
+    /// Whether no tree stands beside the taxonomy, by the test that
+    /// [`Session::scope_coverage`] takes, and whatever the scope declares.
+    /// A root that holds a taxonomy alone has no corpus root on disk, and
+    /// `census.entry.unread` does not read that as a defect (#2117, #1737).
+    /// `false` where a caller builds a session with no reading.
+    pub tree_absent: bool,
     /// Each pinned corpus export, as the resolver built for it read it: whether
     /// it binds, and why not. Read once per load beside the resolver set and
     /// never cached, for the reason `pin` is. See
@@ -261,6 +267,21 @@ pub fn engine_unmet(consumer: &headwater_resolve::package::Consumer) -> Option<&
     }
 }
 
+/// The build label the corpus asks for, where `carried` is another one or none.
+///
+/// `carried` is the label of the engine, `headwater_resolve::release::BUILD_LABEL`
+/// for this one. It is an argument so that a test reads both sides without a
+/// second build. The comparison is exact.
+pub fn build_label_unmet<'a>(
+    consumer: &'a headwater_resolve::package::Consumer,
+    carried: Option<&str>,
+) -> Option<&'a str> {
+    consumer
+        .engine_label
+        .as_deref()
+        .filter(|asked| Some(*asked) != carried)
+}
+
 /// The version this library was built at.
 ///
 /// `headwater-cli` holds its own version equal to this one in a test, so no
@@ -283,8 +304,8 @@ pub fn did_not_read(what: &str) -> String {
 /// prints it, and an in-process caller reports it on its own channel.
 ///
 /// A refusal that comes after the consumer declaration read carries the engine
-/// range the corpus asks for, where this engine is outside it. The binary says
-/// so before it prints the refusal, as it did when the load printed both.
+/// range the corpus asks for, where this engine is outside it, and the build
+/// label, where this engine carries another or none. The binary says so before it prints the refusal, as it did when the load printed both.
 #[derive(Debug)]
 pub enum LoadError {
     /// `.headwater/taxonomy.lock` did not read.
@@ -300,6 +321,9 @@ pub enum LoadError {
         errors: Vec<DeclarationError>,
         /// The range the corpus asks for, where this engine is outside it.
         engine_unmet: Option<String>,
+        /// The build label the corpus asks for, where this engine has another
+        /// or none.
+        build_label_unmet: Option<String>,
     },
     /// Two resolvers carry one name.
     AmbiguousResolvers {
@@ -307,6 +331,9 @@ pub enum LoadError {
         why: String,
         /// The range the corpus asks for, where this engine is outside it.
         engine_unmet: Option<String>,
+        /// The build label the corpus asks for, where this engine has another
+        /// or none.
+        build_label_unmet: Option<String>,
     },
     /// The `imports` block did not read.
     Imports {
@@ -314,6 +341,9 @@ pub enum LoadError {
         why: String,
         /// The range the corpus asks for, where this engine is outside it.
         engine_unmet: Option<String>,
+        /// The build label the corpus asks for, where this engine has another
+        /// or none.
+        build_label_unmet: Option<String>,
     },
     /// The `harvests` block of pinned exports did not read.
     Harvests {
@@ -321,6 +351,9 @@ pub enum LoadError {
         why: String,
         /// The range the corpus asks for, where this engine is outside it.
         engine_unmet: Option<String>,
+        /// The build label the corpus asks for, where this engine has another
+        /// or none.
+        build_label_unmet: Option<String>,
     },
 }
 
@@ -361,6 +394,26 @@ impl LoadError {
             | LoadError::AmbiguousResolvers { engine_unmet, .. }
             | LoadError::Imports { engine_unmet, .. }
             | LoadError::Harvests { engine_unmet, .. } => engine_unmet.as_deref(),
+        }
+    }
+
+    /// The build label the corpus asks for, where this engine has another or
+    /// none. `None` wherever [`LoadError::engine_unmet`] can never hold a range.
+    pub fn build_label_unmet(&self) -> Option<&str> {
+        match self {
+            LoadError::Lock(_) | LoadError::Consumer(_) => None,
+            LoadError::Declaration {
+                build_label_unmet, ..
+            }
+            | LoadError::AmbiguousResolvers {
+                build_label_unmet, ..
+            }
+            | LoadError::Imports {
+                build_label_unmet, ..
+            }
+            | LoadError::Harvests {
+                build_label_unmet, ..
+            } => build_label_unmet.as_deref(),
         }
     }
 }
@@ -432,17 +485,22 @@ impl Session {
         // binary says it once per process, and a caller that opens many
         // sessions reads it on each (#1959).
         let unmet = engine_unmet(&consumer).map(str::to_string);
+        let label = build_label_unmet(&consumer, headwater_resolve::release::BUILD_LABEL)
+            .map(str::to_string);
         let declaration =
             |what: &'static str, errors: Vec<DeclarationError>| LoadError::Declaration {
                 what,
                 errors,
                 engine_unmet: unmet.clone(),
+                build_label_unmet: label.clone(),
             };
         let ambiguous = |why: String| LoadError::AmbiguousResolvers {
             why,
             engine_unmet: unmet.clone(),
+            build_label_unmet: label.clone(),
         };
-        let corpus = Corpus::declared(root, &consumer.corpus_roots, &consumer.exclusions);
+        let corpus = Corpus::declared(root, &consumer.corpus_roots, &consumer.exclusions)
+            .sited(consumer.sites.clone());
         let resolved = &bound.taxonomy;
         let taxonomy =
             Taxonomy::read(resolved).map_err(|errors| declaration("the taxonomy", errors))?;
@@ -466,6 +524,7 @@ impl Session {
         let imports = headwater_import::declared(root).map_err(|why| LoadError::Imports {
             why,
             engine_unmet: unmet.clone(),
+            build_label_unmet: label.clone(),
         })?;
         let snapshots = headwater_import::anchors::over(root, &imports);
         let imported = headwater_import::anchors::readings(root, &imports, &snapshots);
@@ -479,6 +538,7 @@ impl Session {
             headwater_import::harvest::entries(root).map_err(|why| LoadError::Harvests {
                 why,
                 engine_unmet: unmet.clone(),
+                build_label_unmet: label.clone(),
             })?;
         let harvests = entries.pins;
         // What each pin read, kept beside the resolvers so the check layer can
@@ -532,6 +592,10 @@ impl Session {
             former_identifier_facet: shape
                 .facet_in_role("former_identifier")
                 .map(|facet| facet.name.clone()),
+            // Which `id` values are this corpus's identifiers (HW-DR-0166).
+            // Left at `None`, every `id` counts and another tool's `index`
+            // is a clash.
+            claims: Some(shape.claims()),
             ..Config::default()
         };
         let graph = Graph::build(&census, &relations, &resolvers, &corpus, &config);
@@ -546,10 +610,18 @@ impl Session {
         // This reading, the lock against its sources and the agent budgets
         // below are read by the checks alone, so a front-matter session,
         // which runs none, takes none of them (#2225).
+        let own = headwater_resolve::package::manifest_at(&corpus.base)
+            .map(|manifest| headwater_resolve::package::content_roots(&manifest))
+            .unwrap_or_default();
+        let tree_absent = full
+            && headwater_graph::scope::tree_directories(
+                &corpus.base,
+                &bound.sources,
+                &own,
+                &headwater_graph::scope::Ignored::default(),
+            )
+            .is_empty();
         let scope_coverage = full.then(|| {
-            let own = headwater_resolve::package::manifest_at(&corpus.base)
-                .map(|manifest| headwater_resolve::package::content_roots(&manifest))
-                .unwrap_or_default();
             headwater_graph::scope::Scope::declared(&relations).coverage(
                 &resolvers,
                 &corpus.base,
@@ -582,6 +654,7 @@ impl Session {
                 &lock.version,
                 &recorded,
                 &lock.corpus_roots,
+                lock.corpus_namespace.as_deref(),
             )
         });
         let mut session = Session {
@@ -595,6 +668,7 @@ impl Session {
             prefix: String::new(),
             agent_budgets: Vec::new(),
             scope_coverage,
+            tree_absent,
             harvests: harvested,
             imported,
             consumer,
@@ -631,12 +705,43 @@ impl Session {
                             outside.dedup_by(|a, b| a.path == b.path);
                         }
                         let projections = projections.under(session.prefix.clone());
-                        headwater_generate::agent_rules::readings(&session.surface(), &projections)
+                        headwater_generate::agent_rules::readings(
+                            &session.surface(),
+                            &session.census,
+                            &projections,
+                        )
                     }
                     Err(_) => Vec::new(),
                 };
         }
         Ok(session)
+    }
+
+    /// This session with each leftover `AGENTS.md` outside the corpus root in
+    /// its census, for a verb that reports the orphans of a projection plan
+    /// (HW-DR-0140, #2524).
+    ///
+    /// The walk lists every directory of the work tree, and no rule of the
+    /// check layer reads its answer. So [`Session::open`] does not run it, and
+    /// `headwater generate` and `headwater conformance` ask for it here. A plan
+    /// over a session that did not ask names no such file as an orphan.
+    ///
+    /// It asks git once for what it ignores, and it lists no ignored
+    /// directory. Outside a git work tree nothing is ignored. A load for the
+    /// checks must not call this, because [the check layer](../../../../docs/spec/check-layer.md)
+    /// keeps every version control command off the check loop.
+    pub fn with_directory_files(mut self, root: &Path) -> Session {
+        let corpus = Corpus::rooted(root, &self.consumer.corpus_roots);
+        let ignored = headwater_graph::scope::Ignored::read(&corpus.base);
+        let outside = &mut self.census.marked_outside;
+        outside.extend(headwater_census::harness::directory_files(
+            &corpus,
+            &|path| ignored.covers(path),
+        ));
+        outside.sort_by(|a, b| a.path.cmp(&b.path));
+        // An `AGENTS.md` in a rule directory is in both lists.
+        outside.dedup_by(|a, b| a.path == b.path);
+        self
     }
 
     /// The engine range this corpus asks for, where this engine is outside it.
@@ -646,6 +751,12 @@ impl Session {
     /// that opens many sessions reads it on each.
     pub fn engine_unmet(&self) -> Option<&str> {
         engine_unmet(&self.consumer)
+    }
+
+    /// The build label this corpus asks for, where this engine has another or
+    /// none. Read on every call, as [`Session::engine_unmet`] is.
+    pub fn build_label_unmet(&self) -> Option<&str> {
+        build_label_unmet(&self.consumer, headwater_resolve::release::BUILD_LABEL)
     }
 }
 
@@ -754,13 +865,20 @@ impl Session {
 
     /// The `projections` of the lock this session bound, for a root at
     /// [`Session::prefix`], which every plan and the claim set read so that
-    /// each places a rule file where `generate` writes it (HW-DR-0128).
+    /// each places a rule file where `generate` writes it (HW-DR-0128). They
+    /// also carry whether this repository commits its corpus descriptor, which
+    /// the consumer declaration states and the lock does not (#2578), and the
+    /// generated files that it states another repository delivered (#2557).
     pub fn projections(
         &self,
     ) -> Result<headwater_generate::Projections, Vec<headwater_census::shelves::DeclarationError>>
     {
-        headwater_generate::Projections::read(&self.bound.taxonomy)
-            .map(|projections| projections.under(self.prefix.clone()))
+        headwater_generate::Projections::read(&self.bound.taxonomy).map(|projections| {
+            projections
+                .under(self.prefix.clone())
+                .with_descriptor_committed(self.consumer.descriptor_committed)
+                .with_delivered(self.consumer.delivered.clone())
+        })
     }
 
     pub fn identity(&self) -> headwater_generate::Identity {
@@ -868,6 +986,9 @@ impl Session {
     /// A lock whose projections do not read reaches no other verb, because
     /// `taxonomy resolve` refuses to write one.
     pub fn check_context(&self, ctx: Context, root: &Path) -> Context {
+        // Whether a tree stands beside the taxonomy, for the one rule that
+        // reads a missing corpus root (#1737).
+        let ctx = ctx.with_tree_absent(self.tree_absent);
         // Every corpus of the repository, for the two rules that compare
         // them (HW-DR-0127). This is the one caller of the search on the way
         // to a check, so `route` and `explain` run none.
@@ -884,6 +1005,20 @@ impl Session {
                 .map(|unclaimed| (unclaimed.path, unclaimed.kind))
                 .collect(),
         );
+        // The regions a projection fills, which no document rule reads
+        // (HW-DR-0181). From the declarations, so a marker no declaration
+        // names is prose that every rule reads.
+        let mut regions: std::collections::BTreeMap<String, Vec<String>> =
+            std::collections::BTreeMap::new();
+        for declaration in &projections.declared {
+            if let Some(region) = &declaration.region {
+                regions
+                    .entry(declaration.output.clone())
+                    .or_default()
+                    .push(region.clone());
+            }
+        }
+        let ctx = ctx.with_regions(regions);
         if !headwater_check::state_set_twice::StateSetTwice::over(&self.relations, &self.shape)
             .can_clash()
         {
@@ -952,6 +1087,11 @@ impl FrontMatterSession {
     /// See [`Session::engine_unmet`].
     pub fn engine_unmet(&self) -> Option<&str> {
         self.session.engine_unmet()
+    }
+
+    /// See [`Session::build_label_unmet`].
+    pub fn build_label_unmet(&self) -> Option<&str> {
+        self.session.build_label_unmet()
     }
 }
 

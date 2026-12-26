@@ -10,10 +10,10 @@
 #                      and the treatment of its record, and the command that
 #                      rebuilds it on the merged tree.
 #
-# The edit moment is `write.sh`, on `PreToolUse` for `Write|Edit`. It gives the
+# The edit moment is `headwater hook write`, on `PreToolUse` for `Write|Edit`. It gives the
 # same account of the same path from the same reader, `hw_derived_report` in
-# `lib.sh`, which reads `headwater derived`. That is an existing verb, and no
-# hook introduces a verb (AI integration (docs/spec/ai-integration.md), "The hook contract").
+# `lib.sh`, which reads `headwater derived`. That is an existing verb, and a
+# hook has no answer of its own (AI integration (docs/spec/ai-integration.md), "The hook contract").
 #
 # Cost: most `Bash` calls meet no merge. Every call reads the event name and
 # the `cwd` of its payload with `headwater json field`, two small engine calls,
@@ -31,16 +31,21 @@
 # one `HEAD` and one set of unmerged members, and every later `Bash` call of
 # the same merge is silent. The stamp is a file under
 # `<git common dir>/headwater-session/<session id>/`, the directory
-# `touch.sh` uses. A payload with no session id speaks on every call.
+# `headwater hook touch` uses. A payload with no session id speaks on every call.
 #
-# Claude Code only. Codex and Copilot bind `write.sh` for the edit moment, and
+# Claude Code only. Codex and Copilot bind `headwater hook write` for the edit moment, and
 # the name of their shell tool on a `PostToolUse` payload is not measured, so
 # neither binds this position. Harness support (docs/spec/harness-support.md) C5 records that.
 #
 # It fails open, silently: no engine, no git, no payload it can read, and the
 # call has already happened.
 
-. "$(dirname "$0")/lib.sh"
+# The library is the text that the engine carries for `headwater hook`. A `.` of
+# a missing file ends this shell with 2, which blocks the call, so the read is
+# guarded and a tree without it goes on.
+lib="${0%/*}/../../engine/crates/cli/harness/hooks/lib.sh"
+[ -r "$lib" ] || exit 0
+. "$lib"
 
 input=$(cat)
 event=$(hw_field "$input" hook_event_name) || exit 0

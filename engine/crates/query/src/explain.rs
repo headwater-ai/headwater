@@ -380,10 +380,21 @@ pub enum Answer {
     Governed(Governed),
 }
 
+impl Answer {
+    /// The path the answer is about.
+    pub fn path(&self) -> &str {
+        match self {
+            Answer::Document(explanation) => &explanation.path,
+            Answer::Governed(governed) => &governed.path,
+        }
+    }
+}
+
 /// A code file, and the documents whose governing edges reach it.
 ///
 /// `docs/interfaces/headwater-explain.md` states when `explain` answers with
-/// this: the file is on the tree, it is not a census row, and at least one
+/// this: the file is on the tree, it is not a census row or it is a row that
+/// is not a document (not Markdown, or excluded, #2498), and at least one
 /// governing edge reaches it. A path with no file keeps its refusal, because
 /// `.claude/hooks/write.sh` reads that refusal for a document not yet written.
 #[derive(Clone, Debug)]
@@ -427,6 +438,30 @@ impl Surface<'_> {
                 pointers,
             }),
         }
+    }
+
+    /// `explain`'s answer for a census row or an identifier, and `None` where
+    /// neither names one. `code` asks for the code-file answer for a row that
+    /// is not a document: a file that is not Markdown, or one an exclusion
+    /// matches, gets [`Surface::explain_code`] when a governing edge reaches
+    /// it (#2498). Every other row keeps [`Surface::explain`], which the MCP
+    /// `explain` tool reads unchanged.
+    pub fn answer(&self, root: &Path, target: &str, code: bool) -> Option<Answer> {
+        let explanation = self.explain(target)?;
+        let not_a_document = self.census.rows.iter().any(|row| {
+            row.path == explanation.path
+                && matches!(
+                    row.outcome,
+                    Outcome::NotADocument | Outcome::Excluded { .. }
+                )
+        });
+        let governed = (code && not_a_document)
+            .then(|| self.explain_code(root, &explanation.path))
+            .flatten();
+        Some(match governed {
+            Some(governed) => Answer::Governed(governed),
+            None => Answer::Document(Box::new(explanation)),
+        })
     }
 }
 

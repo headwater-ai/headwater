@@ -2,7 +2,7 @@
 //! What `control.mechanism.unimplemented` says about a control a vendored
 //! package declares, and about one the adopter's overlay declares (#2228).
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! On 2026-12-03, engine v0.8.5 ran `headwater/standard` 5.4.0, 5.5.0 and
 //! 5.6.0. Each package added a control whose `check:` rule that engine did not
@@ -19,7 +19,7 @@
 //! because the decisive code is the reading of where a control came from,
 //! which `Session::load` takes off the tree, and no unit test reaches it.
 
-mod common;
+use crate::common;
 
 use common::Root;
 use headwater_resolve::release::ENGINE;
@@ -128,6 +128,23 @@ fn resolve(root: &Root) {
     assert_eq!(resolved.code, Some(0), "the root resolves: {resolved:?}");
 }
 
+/// A control in an overlay that is a block of the declaration is the adopter's
+/// as well, so its finding never blames the package (#2731).
+#[test]
+fn a_control_in_a_block_of_the_declaration_keeps_the_text_of_an_overlay_control() {
+    let root = Root::new("mechanism-block");
+    add_overlay_control(&root.at, "CT-UP-2", "check:no.such.rule.either");
+    crate::overlay_block::into_a_block(&root.at);
+    resolve(&root);
+    let found = findings(&root);
+    let control = on(&found, "CT-UP-2");
+    assert_eq!(control.remediation, OVERLAY_REMEDIATION);
+    assert!(
+        !control.message.contains("headwater/standard"),
+        "{control:?}"
+    );
+}
+
 /// The decisive case. A package control names the package, this engine's
 /// version and the package's range, and its remediation puts a later engine
 /// before any edit. An overlay control keeps today's remediation exactly.
@@ -151,7 +168,7 @@ fn a_package_control_names_the_engine_and_the_range_and_an_overlay_control_keeps
         "the finding names this engine's version {engine}: {package:#?}"
     );
     assert!(
-        package.message.contains(">=0.9.0 <2"),
+        package.message.contains(">=0.19.0 <2"),
         "the message names the package's requires_engine: {package:#?}"
     );
     let later = package
@@ -201,7 +218,7 @@ fn an_overlay_override_of_a_package_control_mechanism_takes_the_overlay_text() {
 fn a_package_with_no_requires_engine_says_it_states_none() {
     let root = Root::new("mechanism-upgrade-no-range");
     append(&root.at, PACKAGE, PACKAGE_CONTROL);
-    replace(&root.at, MANIFEST, "requires_engine: \">=0.9.0 <2\"\n", "");
+    replace(&root.at, MANIFEST, "requires_engine: \">=0.19.0 <2\"\n", "");
     resolve(&root);
     let found = findings(&root);
     let control = on(&found, "CT-UP-1");

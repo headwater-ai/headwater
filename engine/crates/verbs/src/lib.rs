@@ -153,10 +153,17 @@ pub const VERBS: &[Verb] = &[
         words: &[],
     },
     Verb {
+        name: "survey",
+        group: "Checking a corpus",
+        summary: "report broken links in any git repository, with no setup",
+        description: "Report the broken links and the links to missing headings in every Markdown file that git tracks, in a repository with no setup. It reads no lock and no taxonomy, writes nothing, and exits 0 when it ran. It leaves the findings in templates and test files out of its text, counts the links it cannot judge, and says what adopting Headwater would add.",
+        words: &[],
+    },
+    Verb {
         name: "change",
         group: "Checking a corpus",
         summary: "write the manifest that `check --change` reads",
-        description: "Write the manifest that `check --change` reads, anchored at a base revision and the working tree in front of it. It is the git plumbing the check layer rules out of the check-evaluation path, carried into a verb rather than left to a hook a corpus this repository does not own could never reach. It runs `git diff`, `git show` and `git ls-files` against the base revision, and nothing else in this binary runs a version control command. The manifest and the prior versions it names are written under the directory given, and the manifest's own path is printed on standard output. It refuses a base revision this clone does not hold, and a path a manifest line cannot carry without corrupting it.",
+        description: "Write the manifest that `check --change` reads, anchored at a base revision and the working tree in front of it. It is the git plumbing the check layer rules out of the check-evaluation path, carried into a verb rather than left to a hook a corpus this repository does not own could never reach. It asks `git merge-base` whether the base revision is an ancestor of `HEAD`, and then runs `git diff`, `git show` and `git ls-files` against it. The manifest and the prior versions it names are written under the directory given, and the manifest's own path is printed on standard output. It refuses a base revision this clone does not hold, one that is not an ancestor of `HEAD`, and a path a manifest line cannot carry without corrupting it.",
         words: &[],
     },
     Verb {
@@ -195,10 +202,10 @@ pub const VERBS: &[Verb] = &[
         words: &[],
     },
     // The one verb git calls rather than a person. HW-DR-0077 rules that merge
-    // safety ships as a verb of the binary and gives the reason AI integration's (docs/spec/ai-integration.md) "no
-    // hook introduces a verb" does not forbid it: that rule forbids a second
-    // entry point to `route` or `check`, and this answers a question no verb
-    // answers, which is what a merge does with a derived fold.
+    // safety ships as a verb of the binary. The hook contract (docs/spec/ai-integration.md)
+    // does not reach it: that rule is about a second answer beside `route` or
+    // `check`, and this answers a question no verb answers, which is what a
+    // merge does with a derived fold.
     Verb {
         name: "merge-driver",
         group: "Checking a corpus",
@@ -241,7 +248,7 @@ pub const VERBS: &[Verb] = &[
     Verb {
         name: "query",
         group: "Reading a corpus",
-        summary: "listed in the engine architecture, and no document says what an expression is",
+        summary: "not built: no document says what an expression is",
         description: "Listed in the engine architecture, and no document states what an expression is, so this engine implements none. It states that wait and exits non-zero. It is here because a wait a caller cannot discover is a wait nobody reads. `route` and `explain` are the reads that exist.",
         words: &[],
     },
@@ -356,7 +363,7 @@ pub const VERBS: &[Verb] = &[
         name: "init",
         group: "The taxonomy",
         summary: "scaffold the consumer declaration and the overlay",
-        description: "Scaffold the consumer declaration and the overlay for a repository that has neither, and print the questions that no tree answers. It refuses to overwrite a binding. With `--git` it also appends a `-merge` line to `.gitattributes` for each file the two verb producers write, so an unconfigured clone reports a conflict on it, and a `merge=union` line for each append-only store the engine writes, so a merge keeps the lines of both branches. It prints the `git config` lines that name `headwater merge-driver` and the `info/attributes` lines that select the driver in one clone. It writes them under `--git-config`, or where the clone already names the driver. On a bound repository `--git` does that alone. With `--harness` it writes the four skills, the maintainer agent, the six hook scripts, their entries in `.claude/settings.json` and the `headwater` MCP server in `.mcp.json` that Headwater ships for an agent harness, from text compiled into the binary. It refuses a file at one of those paths that it did not write, and it adds to a JSON file each entry it lacks and changes no other entry. `--harness --check` writes nothing and exits 1 when a path does not hold this release.",
+        description: "Scaffold the consumer declaration and the overlay for a repository that has neither, and print the questions that no tree answers. It refuses to overwrite a binding. It also writes `.headwater/.gitignore`, with a line for the capture-cost log, and with a line for the corpus descriptor where the declaration states `descriptor: {committed: false}`. It writes no line for a file that git tracks or that a `.gitignore` of the repository already names. With `--git` it also appends a `-merge` line to `.gitattributes` for each file the two verb producers write, so an unconfigured clone reports a conflict on it, and a `merge=union` line for each append-only store the engine writes, so a merge keeps the lines of both branches. It prints the `git config` lines that name `headwater merge-driver` and the `info/attributes` lines that select the driver in one clone. It writes them under `--git-config`, or where the clone already names the driver. On a bound repository `--git` does that and appends the ignore lines that are owed, and nothing else. With `--harness` it writes the four skills, the maintainer agent, the hook entries in `.claude/settings.json` that call `headwater hook`, and the `headwater` MCP server in `.mcp.json` that Headwater ships for an agent harness, from text compiled into the binary. It refuses a file at one of those paths that it did not write, and it adds to a JSON file each entry it lacks, puts the entry of this release in place of the one an earlier release wrote, and changes no other entry. It removes each hook script that an earlier release wrote and nobody edited. `--harness --check` writes nothing and exits 1 when a path does not hold this release.",
         words: &[],
     },
     Verb {
@@ -388,7 +395,7 @@ pub const VERBS: &[Verb] = &[
             Word {
                 name: "vendor",
                 summary: "check an artifact against the pinned digest and install it",
-                description: "Check an artifact against the digest this repository pinned, and install it under `.headwater/packages/`. The argument is a directory somebody already fetched, or the `https://` location of a published artifact zip, which this verb fetches and unpacks first. It refuses an artifact that is not the pinned one, and it names every file that moved. Where `--expect` supplied the digest and `.headwater/taxonomy.yml` declares none, it records that digest there as `taxonomy.digest` after the artifact matched it. The fetch lives in `headwater-fetch`, which only the binary links, so no crate of the checking loop opens a socket.",
+                description: "Check an artifact against the digest this repository pinned, and install it under `.headwater/packages/`. The argument is a directory somebody already fetched, or the `https://` location of a published artifact zip, which this verb fetches and unpacks first. With no argument, it fetches the location that `.headwater/taxonomy.yml` states as `taxonomy.location`. It refuses an artifact that is not the pinned one, and it names every file that moved. It refuses different bytes under the version already installed, because a change ships as a new version. Where `--expect` supplied the digest and `.headwater/taxonomy.yml` declares none, it records that digest there as `taxonomy.digest` after it installed the artifact. It reads two environment variables only when it fetches a location: `HEADWATER_VENDOR_AUTHORIZATION` holds the whole value of the `Authorization` header, and `HEADWATER_VENDOR_ORIGIN` names the one origin that may receive it. The fetch lives in `headwater-fetch`, which only the binary links, so no crate of the checking loop opens a socket.",
             },
             Word {
                 name: "diff",
@@ -412,7 +419,7 @@ pub const VERBS: &[Verb] = &[
             },
         ],
     },
-    // A verb that reads no corpus, and the only one.
+    // A verb that reads no corpus. `releases` below is the other one.
     //
     // A harness hands a hook one JSON object on standard input, and the hook
     // needs three words of it: which moment fired, which path a tool is about
@@ -424,12 +431,10 @@ pub const VERBS: &[Verb] = &[
     // turn with no way out.
     //
     // The [hook contract](../../../../docs/spec/ai-integration.md#the-hook-contract-and-what-a-hook-cannot-bind)
-    // forbids a `headwater hook <moment>` verb, and the reason it gives is
-    // drift: two entry points to one answer are two answers. This verb is
-    // outside that reason rather than inside an exception to it. It answers
-    // nothing about a corpus, so there is no second answer for it to drift
-    // from, and it names no moment, so no position of a harness is spelled
-    // anywhere in this binary.
+    // forbids a second answer to a question that a verb answers, and the reason
+    // it gives is drift. This verb is outside that reason. It answers nothing
+    // about a corpus, so there is no second answer for it to drift from. It
+    // names no moment, and `hook` below is the one verb that does.
     // [HW-DR-0055](../../../../docs/decisions/0055-a-hook-reads-a-wire-format-through-the-engine-and-not-through-an-interpreter.md)
     // is the ruling.
     Verb {
@@ -454,6 +459,54 @@ pub const VERBS: &[Verb] = &[
                 description: "Read standard input and write it back as one JSON string literal, quoted and escaped. A caller needs this to put a path or a report inside the JSON object it writes back to a harness. It is the writer that every JSON this engine emits is written with.",
             },
         ],
+    },
+    // The verb a harness calls. It has no answer of its own: each moment reads
+    // its facts from a verb above, which is what the hook contract requires of
+    // it. HW-DR-0077 rules it in its amendment of 2026-12-23.
+    Verb {
+        name: "hook",
+        group: "Reading a wire format, and no corpus",
+        summary: "what an agent harness calls at one moment of the work",
+        description: "Read the JSON payload of an agent harness on standard input, and answer one moment of the work: before a prompt, a read or an edit, after an edit, and at the end of a turn. `headwater init --harness` writes the entries that call it, and a person has no reason to. Each moment gets its facts from `route`, `explain`, `derived`, `check` and `json`. `intent` and `review` write the form of the Copilot CLI where `COPILOT_CLI` has a value, and the form that Claude Code reads where it has none. `read` and `write` write one form, which both tools read. It exits 0, or 2 where `review` blocks the turn. It exits 1 only for a word it does not carry. `.claude/hooks/lib.local.sh` can extend it, and `sh`, `git`, `awk`, `sed` and `cat` are what it needs.",
+        words: &[
+            Word {
+                name: "intent",
+                summary: "before a prompt: the documents that govern the task",
+                description: "Route the prompt of a person, and print the pointers to the documents that govern the task. It prints nothing where the route has none, or where the prompt is a notification of the harness.",
+            },
+            Word {
+                name: "read",
+                summary: "before a read: the documents that govern the path",
+                description: "Name the documents that govern the path that the agent is about to read. It never refuses a read. It prints one JSON object with the member `hookSpecificOutput`. The object is the same where `COPILOT_CLI` has a value and where it has none.",
+            },
+            Word {
+                name: "write",
+                summary: "around an edit: refuse a raw new document, and name what the edit affects",
+                description: "Before an edit, refuse a raw write of a new document and name `headwater new`, or name the documents that the edit affects. After an edit, name each governing edge that the edit left suspect. The payload says which of the two events it is. It prints one JSON object with the member `hookSpecificOutput`. The object is the same where `COPILOT_CLI` has a value and where it has none.",
+            },
+            Word {
+                name: "touch",
+                summary: "before an edit: record the path for the review",
+                description: "Record the path that the agent is about to write, for the review at the end of the turn. It prints nothing. `headwater hook touch collect` reads no payload, and removes the record of each session that ended.",
+            },
+            Word {
+                name: "review",
+                summary: "at the end of a turn: check the files that the session wrote",
+                description: "Run `headwater check --strict` and block the turn where a finding is in a file that the session wrote. A session that recorded no path gets no check. Then read the changed paths from git, and name each one that a document governs where that document did not change. That advisory stops no turn, and the person reads it. A block is plain text on standard error with exit status 2, or an object with the member `decision` on standard output where `COPILOT_CLI` has a value. The advisory is an object with the member `systemMessage`, or one with the member `message` where `COPILOT_CLI` has a value.",
+            },
+        ],
+    },
+    // The second verb that may reach the network, after `taxonomy vendor`.
+    // [HW-DR-0187](../../../../docs/decisions/0187-a-second-verb-may-read-a-location-and-the-release-index-is-the-one-thing-it-reads.md)
+    // rules it: the release index is the one thing it fetches, the request
+    // carries no credential, and the verb that fetches the bytes still checks
+    // them. It reads no corpus, which is why it is in this group.
+    Verb {
+        name: "releases",
+        group: "Reading a wire format, and no corpus",
+        summary: "the versions a release index lists, with each location and digest",
+        description: "Read a release index and answer, as one JSON object on standard output, the versions of the engine or of one named package, highest first, with the location and the digest of each. `--range` keeps the versions that satisfy a requirement range. `--index` names the index as a file or an https:// location. With no `--index` the verb reads https://headwater.tools/releases.json, where the site publishes the index. This verb reads no corpus and writes no file. An entry of the index with no digest is refused by name and never answered. The digest is never the only check: `taxonomy vendor --expect` still compares the artifact it fetches, and an installer still hashes the archive it downloads.",
+        words: &[],
     },
     // `help` is a verb of this table and a variant of the parser, rather than
     // the subcommand `clap` injects during `build()`. The injected one carries a

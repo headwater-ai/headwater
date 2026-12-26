@@ -47,9 +47,10 @@ inputs:
     description: >-
       The `headwater-ai/headwater` release tag to install, for example
       `v0.4.0`, or `latest`. It resolves exactly as it does for
-      `integrations/headwater-check`, so `latest` is the newest release that
-      the `engine:` range of `<root>/.headwater/taxonomy.yml` admits when the
-      corpus states one. The engine verbs this action runs
+      `integrations/headwater-check`, so `latest` reads the release index
+      at headwater.tools, and it is the newest release that the `engine:`
+      range of `<root>/.headwater/taxonomy.yml` admits when the corpus states
+      one. The engine verbs this action runs
       (`change`, `check --change`, `route --json`, `explain --json`) are in
       v0.4.0. An engine whose `explain --json` lists the paths each pattern
       matches lets the report name every file a deleted document governed
@@ -65,7 +66,9 @@ inputs:
       The revision to measure the change from. Empty (the default) means the
       merge base of the pull request's base commit and `HEAD`, which needs a
       checkout with the history to find it (`fetch-depth: 0`). Outside a
-      pull request, set it.
+      pull request, set it. A revision you set must be an ancestor of
+      `HEAD`: `headwater change` refuses any other one, and with the full
+      history it names the merge base to pass.
     required: false
     default: ""
   report-path:
@@ -83,8 +86,8 @@ inputs:
     default: "false"
   github-token:
     description: >-
-      Used to resolve `latest` at a higher rate limit, and to post the
-      comment when `comment` is `true`. Optional otherwise.
+      Used to post the comment when `comment` is `true`. Optional: that step
+      uses the token of the job when this is empty. No other step reads it.
     required: false
     default: ""
 
@@ -96,12 +99,12 @@ outputs:
 runs:
   using: composite
   steps:
-    - name: Refuse a platform this release does not cover
+    - name: Refuse a runner that is not Linux x86_64
       shell: bash
       run: |
         set -euo pipefail
         if [ "${{ runner.os }}" != "Linux" ] || [ "${{ runner.arch }}" != "X64" ]; then
-          echo "::error::headwater-ai/headwater publishes a release binary for Linux x86_64 (glibc >= 2.39) alone. This runner is ${{ runner.os }}/${{ runner.arch }}, so this action refuses rather than skipping the report." >&2
+          echo "::error::This action runs on Linux x86_64 runners (glibc >= 2.39) alone. This runner is ${{ runner.os }}/${{ runner.arch }}, so the action stops rather than skipping the report. To write the report on this platform, install the engine yourself or build it from source (see README.md's 'Install')." >&2
           exit 1
         fi
 
@@ -109,7 +112,6 @@ runs:
       id: resolve
       shell: bash
       env:
-        GH_TOKEN: ${{ inputs.github-token }}
         REQUESTED: ${{ inputs.version }}
         ROOT: ${{ inputs.root }}
       run: sh "${{ github.action_path }}/../headwater-check/resolve-version.sh"
@@ -118,6 +120,7 @@ runs:
       shell: bash
       env:
         TAG: ${{ steps.resolve.outputs.tag }}
+        SHA256: ${{ steps.resolve.outputs.sha256 }}
         STAGE: ${{ runner.temp }}/headwater-upkeep-action
       run: sh "${{ github.action_path }}/../headwater-check/install.sh"
 

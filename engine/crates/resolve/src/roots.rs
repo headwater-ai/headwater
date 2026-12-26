@@ -24,9 +24,25 @@ pub const ROOT: &str = "corpus.root";
 /// The key that lists several roots.
 pub const ROOTS: &str = "corpus.roots";
 
-/// The roots that the `corpus` block of a consumer declaration names, as
-/// written, in the order written, or the sentence that refuses them.
-pub fn read(corpus: &Mapping) -> Result<Vec<String>, String> {
+/// The roots that the `corpus` block of a consumer declaration names, each in
+/// its [`normal`] form, in the order written, or the sentence that refuses
+/// them.
+///
+/// This is the one place a declared root is normalized (#2528). `.`, `./` and
+/// `./.` are one root, the repository root, and it is the empty string here,
+/// so that a path under it is `decisions/x.md` and never `./decisions/x.md`.
+/// `docs/` and `./docs` are `docs`. Every reader downstream takes the normal
+/// form and joins nothing to a root that it has not tested for the empty
+/// string. A place that shows a root to a reader prints [`shown`].
+///
+/// `leads_out` is the caller's own refusal of one root, asked with the root
+/// as written: the caller holds the repository on disk and this module opens
+/// no file. Every refusal quotes the root as the author wrote it, which is why
+/// the normal form is taken after the last of them.
+pub fn read(
+    corpus: &Mapping,
+    leads_out: impl Fn(&str) -> Option<String>,
+) -> Result<Vec<String>, String> {
     let roots = match (corpus.get("root"), corpus.get("roots")) {
         (Some(_), Some(_)) => {
             return Err(format!(
@@ -105,7 +121,23 @@ pub fn read(corpus: &Mapping) -> Result<Vec<String>, String> {
             ));
         }
     }
-    Ok(roots)
+    for root in &roots {
+        if let Some(reason) = leads_out(root) {
+            return Err(format!("`{key}` names `{root}`, {reason}"));
+        }
+    }
+    Ok(normal.iter().map(|segments| segments.join("/")).collect())
+}
+
+/// `root` as a reader sees it: the repository root is `.`, because an empty
+/// string in a message, in `corpus.json` or in the lock reads as a value that
+/// is missing. Every other root is its [`normal`] form already.
+#[must_use]
+pub fn shown(root: &str) -> &str {
+    match root {
+        "" => ".",
+        other => other,
+    }
 }
 
 /// `root` written in its normal form: its [`segments`] joined by `/`, so
@@ -140,7 +172,70 @@ mod tests {
 
     fn corpus(text: &str) -> Result<Vec<String>, String> {
         let loaded = headwater_yaml::load(text).expect("the block loads");
-        read(loaded.value.as_map().expect("a mapping"))
+        read(loaded.value.as_map().expect("a mapping"), |_| None)
+    }
+
+    /// Done-when 3 of #2528: `.`, `./` and `./.` name one root, the
+    /// repository root, and it is the empty string after the read.
+    #[test]
+    fn every_spelling_of_the_repository_root_reads_as_one_root() {
+        for spelling in [".", "./", "./.", "\"./\"", "\".//\""] {
+            assert_eq!(
+                corpus(&format!("root: {spelling}\n")),
+                Ok(vec![String::new()]),
+                "`{spelling}`"
+            );
+        }
+        assert_eq!(corpus("roots:\n  - .\n"), Ok(vec![String::new()]));
+        assert_eq!(shown(""), ".");
+        assert_eq!(shown("docs"), "docs");
+    }
+
+    /// #2252: a root is its directories joined by `/`, whatever the author
+    /// wrote around them.
+    #[test]
+    fn a_root_reads_in_its_normal_form() {
+        for spelling in ["docs", "docs/", "./docs", "./docs/", "docs/."] {
+            assert_eq!(
+                corpus(&format!("root: {spelling}\n")),
+                Ok(vec!["docs".to_string()]),
+                "`{spelling}`"
+            );
+        }
+        assert_eq!(
+            corpus("roots:\n  - ./docs/\n  - svc//b/./docs\n"),
+            Ok(vec!["docs".to_string(), "svc/b/docs".to_string()])
+        );
+    }
+
+    /// A refusal quotes the root as the author wrote it, so the normal form
+    /// is taken after the last refusal, and the caller's own refusal is asked
+    /// with the written root.
+    #[test]
+    fn a_refusal_quotes_the_root_as_written() {
+        let refused = corpus("roots:\n  - ./docs/\n  - docs\n").expect_err("a duplicate");
+        assert!(refused.contains("as `./docs/` and `docs`"), "{refused}");
+        let refused = corpus("root: ./docs/*\n").expect_err("a wildcard");
+        assert!(refused.contains("names `./docs/*`"), "{refused}");
+        let loaded = headwater_yaml::load("root: ./docs/\n").expect("the block loads");
+        let refused = read(loaded.value.as_map().expect("a mapping"), |root| {
+            Some(format!("which the caller refuses as `{root}`"))
+        })
+        .expect_err("the caller refuses it");
+        assert_eq!(
+            refused,
+            "`corpus.root` names `./docs/`, which the caller refuses as `./docs/`"
+        );
+    }
+
+    /// The repository root holds every other root, so the two together are
+    /// an overlap, in either order.
+    #[test]
+    fn the_repository_root_overlaps_every_other_root() {
+        for roots in ["roots:\n  - .\n  - docs\n", "roots:\n  - docs\n  - ./\n"] {
+            let refused = corpus(roots).expect_err("an overlap");
+            assert!(refused.contains("overlap"), "{refused}");
+        }
     }
 
     #[test]

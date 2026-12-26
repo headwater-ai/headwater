@@ -23,7 +23,7 @@ relations:
 
 `headwater_check::Detail` names how much of a run a report accounts for, and `Detail::EveryInstance` is the widest of its values. It renders one line per check instance rather than one line per finding.
 
-Every file that names the value was enumerated from the tree on 2026-09-07, and the declaration in `engine/crates/check/src/lib.rs` was excluded. Four files remain: `engine/crates/check/tests/cache.rs`, `engine/crates/check/tests/fixtures.rs`, `engine/crates/import/tests/drift.rs` and `engine/crates/scaffold/tests/pipeline.rs`. All four are test targets.
+Every file that names the value was enumerated from the tree on 2026-09-07, and the declaration in `engine/crates/check/src/lib.rs` was excluded. Four files remain: `engine/crates/check/tests/cache.rs`, `engine/crates/check/tests/fixtures.rs`, `engine/crates/import/tests/drift.rs` and `engine/crates/scaffold/tests/pipeline.rs`. All four are test files.
 
 Two routes could carry the value to somebody else, and neither does. `headwater check --help` on the built binary names no detail option. `[workspace.package]` in `engine/Cargo.toml` declares `publish = false`, and `cargo metadata --locked --no-deps` reports it on all 23 members. So no outside author can link this crate and select the value in code.
 

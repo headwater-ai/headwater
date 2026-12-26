@@ -28,7 +28,10 @@
 #
 # Exit status: 0; 1 when `--floor <G>` is given and the pool's volume has
 # less than <G> free (the worktrees volume never fails the floor); 2 on a bad
-# argument or when a path cannot be measured.
+# argument or when a path cannot be measured. Without `--floor` it is a
+# reader and exits 0 on any reading, so a caller that decides whether to
+# start a build passes `--floor`: hw-iterate before a verify, and
+# `tools/run/verify-setup.sh` (#2430).
 #
 # Fixtures: `sh tools/run/disk-free-fixtures.sh`.
 

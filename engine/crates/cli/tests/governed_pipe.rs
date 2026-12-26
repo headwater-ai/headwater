@@ -12,7 +12,7 @@
 
 #![cfg(unix)]
 
-mod common;
+use crate::common;
 use common::Root;
 
 /// One decision that governs `target` and records no `verified_revision`.
@@ -364,6 +364,59 @@ fn explain_refuses_a_named_pipe_at_a_document_path() {
         assert!(
             err.contains("so `explain` prints nothing"),
             "{args:?}: {err}"
+        );
+    }
+}
+
+/// A named pipe at a document path that `corpus.exclude` names. The census
+/// tests the exclusion before what the walk found, so the row reads
+/// `excluded`, and no verb may read an excluded row's bytes on that account:
+/// `check --no-cache`, `show`, `explain`, `derived` and `sweep plan` each end
+/// under the deadline (#1737).
+fn excluded_pipe(label: &str) -> Root {
+    Root::shaped(label, |at| {
+        let declaration = at.join(".headwater/taxonomy.yml");
+        let text = std::fs::read_to_string(&declaration).expect("the declaration reads");
+        let from = "  exclude:\n";
+        assert!(text.contains(from), "the declaration has an exclude block");
+        std::fs::write(
+            &declaration,
+            text.replacen(
+                from,
+                "  exclude:\n    - path: docs/x.md\n      reason: a named pipe, not a document\n",
+                1,
+            ),
+        )
+        .expect("the declaration writes");
+        fifo(&at.join("docs/x.md"));
+    })
+}
+
+#[test]
+fn every_verb_finishes_when_an_excluded_named_pipe_takes_a_document_path() {
+    let root = excluded_pipe("excluded-document-pipe");
+    let (out, _) = under_deadline(
+        &root,
+        &["check", "--no-cache", "--verbose"],
+        "check opened the excluded named pipe at docs/x.md, and waited on it",
+    );
+    let out = flat(&out);
+    assert!(
+        out.contains("docs/x.md excluded: docs/x.md"),
+        "the row reads excluded: {out}"
+    );
+    assert!(!out.contains("census.entry.unread: "), "no finding: {out}");
+    for (args, hung) in [
+        (&["show", "docs/x.md"][..], "show"),
+        (&["explain", "docs/x.md"][..], "explain"),
+        (&["explain", "docs/x.md", "--json"][..], "explain --json"),
+        (&["derived"][..], "derived"),
+        (&["sweep", "plan"][..], "sweep plan"),
+    ] {
+        ended(
+            &root,
+            args,
+            &format!("{hung} opened the excluded named pipe at docs/x.md, and waited on it"),
         );
     }
 }
@@ -812,8 +865,7 @@ fn check_and_resolve_read_a_lock_declaration_or_overlay_that_is_a_link_to_a_regu
 /// [`Root::shaped`] takes its package from source and declares no pin, so it
 /// never reaches the reader that hashes the vendored files.
 fn pinned(label: &str) -> Root {
-    let at =
-        common::scratch_base().join(format!("headwater-cli-root-{}-{label}", std::process::id()));
+    let at = common::scratch_base().join(common::root_name(label));
     let _ = std::fs::remove_dir_all(&at);
     let repository = common::repository();
     std::fs::create_dir_all(at.join(".headwater")).expect("the directory is made");

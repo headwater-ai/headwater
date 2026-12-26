@@ -55,7 +55,8 @@
 use crate::{terms, Document, Pointer, Surface};
 use headwater_check::paint::{dim, paint, visible, ColorMode, Role};
 use headwater_graph::declarations::Governs;
-use headwater_graph::Target;
+use headwater_graph::{Edge, Target};
+use std::collections::{HashMap, HashSet};
 
 /// How much of a route a ranking may fill, which [AI integration](../../../../docs/spec/ai-integration.md) calls a budget.
 ///
@@ -174,6 +175,61 @@ pub struct Route {
     /// The paths of the task that the governed scope admits and that no
     /// document governs, in task order (#953). Empty where the task names none.
     pub ungoverned: Vec<Ungoverned>,
+    /// How many of the ranked documents carry no summary (#2464). It is read
+    /// before the turns and the budget, so the offered pointers, where a
+    /// summary helps a document to rank, do not hide the gap.
+    pub summaries: Coverage,
+}
+
+/// How many documents the lexical step ranked, and how many of them carry no
+/// summary. A document that an anchor, an identifier or a name reached is
+/// not ranked, so it is in neither count. Both are 0 where nothing ranked.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Coverage {
+    pub ranked: usize,
+    pub without: usize,
+    /// The declared name of the facet in the `scent` role, and `None` where
+    /// the taxonomy declares none. The text line names it.
+    pub facet: Option<String>,
+}
+
+impl Coverage {
+    /// More than half of the ranked documents carry no summary, which is when
+    /// the text report says so. One ranked document of one counts.
+    pub fn thin(&self) -> bool {
+        self.without * 2 > self.ranked
+    }
+
+    /// The line the text report prints, where [`Coverage::thin`] holds. It
+    /// states a count and never a score or a confidence (HW-DR-0070), and it
+    /// carries no em dash, for the reason the withheld line gives.
+    pub fn line(&self) -> Option<String> {
+        if !self.thin() {
+            return None;
+        }
+        let documents = match self.ranked {
+            1 => "document",
+            _ => "documents",
+        };
+        Some(match &self.facet {
+            Some(facet) => {
+                let (carry, their) = match self.without {
+                    1 => ("carries", "its"),
+                    _ => ("carry", "their"),
+                };
+                format!(
+                    "{} of {} ranked {documents} {carry} no {facet}, so the route read only {their} \
+                     paths and facet values",
+                    self.without, self.ranked
+                )
+            }
+            None => format!(
+                "the taxonomy declares no facet in the summary role, so the route read only the \
+                 paths and facet values of {} ranked {documents}",
+                self.ranked
+            ),
+        })
+    }
 }
 
 /// A path of the task that the governed scope admits and that nothing governs.
@@ -383,6 +439,47 @@ fn readings(word: &str) -> Vec<String> {
     found
 }
 
+/// The path that one value of `--path` names, or `None` where it names none.
+///
+/// Its segments are read as [`headwater_graph::anchors::normalize`] reads the
+/// segments of an anchor: a `.` segment and an empty one go, a `..` takes the
+/// segment before it, and a path that opens with `/` or that climbs above the
+/// repository names nothing. Two things that `normalize` does to an anchor are
+/// not done to a value, because each one changes which file the value names
+/// (#2649):
+///
+/// - No white space comes off the ends. An author writes an anchor in a
+///   document, where a space at an end is an accident. A caller that gives a
+///   path whole gives the name of a file, and `src/tail ` is not `src/tail`.
+/// - A `\` becomes `/` on Windows alone, where it separates segments. On every
+///   other host it is a character of a name, and `src\main.rs` is one name.
+///
+/// [`readings`] is for a word of prose, and a caller that gives a path whole
+/// gave no prose.
+fn whole(path: &str) -> Option<String> {
+    let text = match cfg!(windows) {
+        true => std::borrow::Cow::Owned(path.replace('\\', "/")),
+        false => std::borrow::Cow::Borrowed(path),
+    };
+    if text.starts_with('/') {
+        return None;
+    }
+    let mut segments: Vec<&str> = Vec::new();
+    for segment in text.split('/') {
+        match segment {
+            "" | "." => {}
+            ".." => {
+                segments.pop()?;
+            }
+            other => segments.push(other),
+        }
+    }
+    match segments.is_empty() {
+        true => None,
+        false => Some(segments.join("/")),
+    }
+}
+
 /// The four surfaces [AI integration](../../../../docs/spec/ai-integration.md) lets a route read, for one document.
 ///
 /// Held apart rather than joined, because each one weighs differently: a term
@@ -477,6 +574,37 @@ impl Surface<'_> {
         tree: &dyn Fn(&str) -> Entry,
         real: &dyn Fn(&str) -> Option<String>,
     ) -> Route {
+        self.route_paths(task, &[], budget, tree, real)
+    }
+
+    /// Route a task description as [`Surface::route_through`] does, and each
+    /// path of `paths` whole (#2649).
+    ///
+    /// A caller that holds a path and no prose, such as a hook, gives it here.
+    /// A value has its segments read as an anchor has ([`whole`]) and is read
+    /// as one path: it is never split on white space, no white space and no
+    /// punctuation is taken off its ends, and the tree
+    /// is not asked which reading it names, because it has one. So a file named
+    /// `src/a b.rs` is never read as `src/a`, and `notes~` never as `notes`.
+    ///
+    /// The lexical steps read one text: the task, then each value, with a
+    /// space between. So a route for one path as a value ranks what the route
+    /// for that path as a task ranked, and [`Route::task`] holds that text.
+    pub fn route_paths(
+        &self,
+        task: &str,
+        paths: &[String],
+        budget: Budget,
+        tree: &dyn Fn(&str) -> Entry,
+        real: &dyn Fn(&str) -> Option<String>,
+    ) -> Route {
+        let words = task;
+        let text = std::iter::once(task)
+            .chain(paths.iter().map(String::as_str))
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<&str>>()
+            .join(" ");
+        let task = text.as_str();
         let terms = terms(task);
         let mut route = Route {
             task: task.to_string(),
@@ -490,6 +618,10 @@ impl Surface<'_> {
             withheld: 0,
             silence: None,
             ungoverned: Vec::new(),
+            summaries: Coverage {
+                facet: self.scent.clone(),
+                ..Coverage::default()
+            },
         };
 
         // Step 0. An anchor the task named outright. This is an identity and
@@ -502,8 +634,11 @@ impl Surface<'_> {
         // set: `governing_docs_for_path` deduplicates inside one anchor and
         // cannot see across them, so a document that governs two of the named
         // paths would otherwise be offered twice.
-        route.anchors = self.named_anchors(task, tree, real);
-        route.ungoverned = self.ungoverned_in_scope(task, tree, real);
+        // The anchors and the ungoverned paths read the words of the task
+        // and the values apart, and never the joined text: a value is one
+        // path, whatever white space it holds.
+        route.anchors = self.named_anchors(words, paths, tree, real);
+        route.ungoverned = self.ungoverned_in_scope(words, paths, tree, real);
         let mut anchored: Vec<Pointer> = Vec::new();
         let mut evidence: Vec<(String, Evidence)> = Vec::new();
         for anchor in &route.anchors {
@@ -568,9 +703,11 @@ impl Surface<'_> {
         if self.shape().purposes.is_empty() {
             return route.on_anchors_alone(alone, &evidence, Silence::NoPurposes);
         }
+        // A route with no term still offers what it identified (#2649):
+        // `x.c` holds no word of two characters, and the documents that
+        // govern it are its answer all the same.
         if terms.is_empty() {
-            route.silence = Some(Silence::NoTerms);
-            return route;
+            return route.on_anchors_alone(alone, &evidence, Silence::NoTerms);
         }
 
         // Step 1. The purposes, on the terms that separate them.
@@ -667,6 +804,17 @@ impl Surface<'_> {
         // The rank is a place in that order, taken before the turns reorder it,
         // because it is the answer to "where did this stand overall".
         let of = candidates.len();
+        route.summaries.ranked = of;
+        route.summaries.without = candidates
+            .iter()
+            .filter(|candidate| {
+                candidate
+                    .pointer
+                    .summary
+                    .as_deref()
+                    .is_none_or(|summary| summary.trim().is_empty())
+            })
+            .count();
         for (place, candidate) in candidates.iter().enumerate() {
             evidence.push((
                 candidate.pointer.path.clone(),
@@ -826,29 +974,30 @@ impl Surface<'_> {
 
     /// The anchors the task names. A path is read as written and, where it
     /// reaches its file through a symlink inside the root, as that file too
-    /// (#1433), and each reading that an edge reaches is an anchor.
+    /// (#1433), and each reading that an edge reaches is an anchor. An edge
+    /// reaches a path as [`Surface::anchor_reaches`] states, so the exact path
+    /// of a file that is gone is an anchor where an edge names it (#2652).
+    ///
+    /// The words of the task come first, each read through
+    /// [`Surface::read_path`], and then each value of `paths` whole (#2649).
     fn named_anchors(
         &self,
         task: &str,
+        paths: &[String],
         tree: &dyn Fn(&str) -> Entry,
         real: &dyn Fn(&str) -> Option<String>,
     ) -> Vec<String> {
         let mut found: Vec<String> = Vec::new();
-        for word in task.split_whitespace() {
-            let Some(normalized) = self.read_path(word, tree) else {
-                continue;
-            };
+        let words = task
+            .split_whitespace()
+            .filter_map(|word| self.read_path(word, tree));
+        for normalized in words.chain(paths.iter().filter_map(|path| whole(path))) {
             let resolved = real(&normalized).filter(|path| *path != normalized);
             for path in std::iter::once(normalized).chain(resolved) {
                 if found.contains(&path) {
                     continue;
                 }
-                let reached = self
-                    .graph
-                    .edges
-                    .iter()
-                    .any(|edge| edge.target.reaches(&path));
-                if reached {
+                if self.anchor_reaches(&path) {
                     found.push(path);
                 }
             }
@@ -864,7 +1013,9 @@ impl Surface<'_> {
     /// and `tools/hw-cargo's` names `tools/hw-cargo`. A glob edge admits the
     /// longer string too, and it used to win over the file on the tree
     /// (#953). Where no reading is on the tree, the first that an edge reaches
-    /// is the path. The MCP tool holds no tree, so it reads the edges alone.
+    /// is the path. An edge that names a path that is gone reaches that path
+    /// (#2652), so `src/gone.rs.` at the end of a sentence names `src/gone.rs`.
+    /// The MCP tool holds no tree, so it reads the edges alone.
     ///
     /// A word that no reading resolves names the path as written when nothing
     /// was taken off it, which is how a write of a new file is named. Where
@@ -873,16 +1024,10 @@ impl Surface<'_> {
     /// than a missing one, because the route would propose an edge onto it.
     fn read_path(&self, word: &str, tree: &dyn Fn(&str) -> Entry) -> Option<String> {
         let readings = readings(word);
-        let reached = |path: &str| {
-            self.graph
-                .edges
-                .iter()
-                .any(|edge| edge.target.reaches(path))
-        };
         if let Some(found) = readings
             .iter()
             .find(|reading| tree(reading) != Entry::Absent)
-            .or_else(|| readings.iter().find(|reading| reached(reading)))
+            .or_else(|| readings.iter().find(|reading| self.anchor_reaches(reading)))
         {
             return Some(found.clone());
         }
@@ -909,9 +1054,13 @@ impl Surface<'_> {
     /// tested as that file (#1433): it is not ungoverned where a document
     /// governs either spelling, and the edge it proposes names the file and
     /// never the link.
+    ///
+    /// A value of `paths` is tested whole and needs no `/`, because the caller
+    /// said that it is a path (#2649).
     fn ungoverned_in_scope(
         &self,
         task: &str,
+        paths: &[String],
         tree: &dyn Fn(&str) -> Entry,
         real: &dyn Fn(&str) -> Option<String>,
     ) -> Vec<Ungoverned> {
@@ -920,13 +1069,11 @@ impl Surface<'_> {
         if scope.is_empty() {
             return found;
         }
-        for word in task.split_whitespace() {
-            if !word.contains('/') {
-                continue;
-            }
-            let Some(normalized) = self.read_path(word, tree) else {
-                continue;
-            };
+        let words = task
+            .split_whitespace()
+            .filter(|word| word.contains('/'))
+            .filter_map(|word| self.read_path(word, tree));
+        for normalized in words.chain(paths.iter().filter_map(|path| whole(path))) {
             // A directory is not a path an edge governs one file of.
             if tree(&normalized) == Entry::Directory {
                 continue;
@@ -1036,38 +1183,76 @@ impl Surface<'_> {
     /// its entries by any other rule would disagree with what `route` and
     /// `explain` already tell a reader about the same two documents.
     pub fn by_precedence(&self, pointers: &mut Vec<Pointer>) {
-        for _ in 0..pointers.len() {
-            let mut moved = false;
-            'pass: for i in 0..pointers.len() {
-                for j in (i + 1)..pointers.len() {
-                    if self.governs_pair(&pointers[j], &pointers[i]) {
-                        let governing = pointers.remove(j);
-                        pointers.insert(i, governing);
-                        moved = true;
-                        break 'pass;
-                    }
-                }
-            }
-            if !moved {
-                return;
-            }
-        }
+        order_by_precedence(pointers, &self.graph.edges, |edge| {
+            self.governing_pair(edge)
+        });
     }
 
-    /// Whether an edge between the two makes the first govern the reading.
-    fn governs_pair(&self, first: &Pointer, second: &Pointer) -> bool {
-        self.graph.edges.iter().any(|edge| {
-            let Target::Document { path, .. } = &edge.target else {
-                return false;
-            };
-            let (source, target) = (&edge.source.path, path);
-            match self.governs_of(edge) {
-                Governs::Source => source == &first.path && target == &second.path,
-                Governs::Target => target == &first.path && source == &second.path,
-                Governs::Neither => false,
-            }
-        })
+    /// The governing path and then the governed path of one edge, or `None`
+    /// where the edge ends outside the corpus or its relation governs neither
+    /// end.
+    fn governing_pair<'e>(&self, edge: &'e Edge) -> Option<(&'e str, &'e str)> {
+        let Target::Document { path, .. } = &edge.target else {
+            return None;
+        };
+        match self.governs_of(edge) {
+            Governs::Source => Some((&edge.source.path, path)),
+            Governs::Target => Some((path, &edge.source.path)),
+            Governs::Neither => None,
+        }
     }
+}
+
+/// [`Surface::by_precedence`] over any list of edges, so that a test can state
+/// its cost and its order without a corpus.
+///
+/// `pair` answers the governing path and then the governed path of one edge.
+///
+/// The edges are read once, before the first pass, and `pair` is called once
+/// for each edge (#2664). Before that, each test of two pointers walked every
+/// edge and resolved its relation by name, so one `headwater generate` over
+/// this repository spent about three quarters of its time here. A path of the
+/// list gets a number, an edge between two paths of the list becomes a pair of
+/// numbers, and the passes read that set. The passes themselves did not
+/// change, because their search order decides the bytes of every projection
+/// that calls this.
+fn order_by_precedence<E, F>(pointers: &mut Vec<Pointer>, edges: &[E], pair: F)
+where
+    F: for<'e> Fn(&'e E) -> Option<(&'e str, &'e str)>,
+{
+    let mut numbers: HashMap<&str, usize> = HashMap::new();
+    // The number of the path at each place, beside the place it started at.
+    let mut places: Vec<(usize, usize)> = Vec::with_capacity(pointers.len());
+    for (start, pointer) in pointers.iter().enumerate() {
+        let next = numbers.len();
+        let number = *numbers.entry(pointer.path.as_str()).or_insert(next);
+        places.push((number, start));
+    }
+    let governs: HashSet<(usize, usize)> = edges
+        .iter()
+        .filter_map(|edge| {
+            let (governing, governed) = pair(edge)?;
+            Some((*numbers.get(governing)?, *numbers.get(governed)?))
+        })
+        .collect();
+    for _ in 0..places.len() {
+        let mut moved = false;
+        'pass: for i in 0..places.len() {
+            for j in (i + 1)..places.len() {
+                if governs.contains(&(places[j].0, places[i].0)) {
+                    let governing = places.remove(j);
+                    places.insert(i, governing);
+                    moved = true;
+                    break 'pass;
+                }
+            }
+        }
+        if !moved {
+            break;
+        }
+    }
+    let mut taken: Vec<Option<Pointer>> = std::mem::take(pointers).into_iter().map(Some).collect();
+    pointers.extend(places.iter().filter_map(|&(_, start)| taken[start].take()));
 }
 
 /// The task terms that separate one document of the corpus from the others.
@@ -1461,6 +1646,13 @@ impl Route {
                 )
             );
         }
+        // Printed only where most ranked documents carry no summary, so a route
+        // over a summarized corpus renders as it did before (#2464).
+        if let Some(line) = self.summaries.line() {
+            for folded in fold(&format!("  {}\n", visible(&line))).lines() {
+                let _ = writeln!(out, "{}", dim(folded, mode));
+            }
+        }
         out
     }
 }
@@ -1533,7 +1725,410 @@ mod tests {
             withheld: 3,
             silence: None,
             ungoverned: Vec::new(),
+            summaries: Coverage {
+                ranked: 5,
+                without: 3,
+                facet: Some("summary".to_string()),
+            },
         }
+    }
+
+    /// A pointer with a path and nothing else that an order reads.
+    fn at(path: &str) -> Pointer {
+        Pointer {
+            path: path.to_string(),
+            id: None,
+            kind: "decision".to_string(),
+            name: None,
+            purpose: None,
+            summary: None,
+            unwarranted: false,
+            outside: None,
+        }
+    }
+
+    /// An edge as the order reads one: the declaring path, the target path and
+    /// which end the relation makes govern, with the direction already applied.
+    type Ends = (String, String, Governs);
+
+    fn edge(source: &str, target: &str, governs: Governs) -> Ends {
+        (source.to_string(), target.to_string(), governs)
+    }
+
+    /// What `Surface::governing_pair` answers for an edge between two documents.
+    fn pair(edge: &Ends) -> Option<(&str, &str)> {
+        match edge.2 {
+            Governs::Source => Some((&edge.0, &edge.1)),
+            Governs::Target => Some((&edge.1, &edge.0)),
+            Governs::Neither => None,
+        }
+    }
+
+    fn paths(pointers: &[Pointer]) -> Vec<&str> {
+        pointers
+            .iter()
+            .map(|pointer| pointer.path.as_str())
+            .collect()
+    }
+
+    /// The cost of an order does not grow with pairs times edges (#2664).
+    ///
+    /// 2,000 pointers and 20,000 edges, none of which makes one pointer of the
+    /// list govern another, so one pass reads every pair and moves nothing. An
+    /// order that walks the edges for each pair makes 2,000,000 pair tests of
+    /// 20,000 edges each, which is minutes. An order that reads the edges once
+    /// is milliseconds, so the bound of 5 seconds has three orders of margin
+    /// and a busy host does not reach it.
+    #[test]
+    fn an_order_reads_the_edges_once_and_not_once_for_each_pair() {
+        let mut pointers: Vec<Pointer> = (0..2_000)
+            .map(|n| at(&format!("docs/in/{n:04}.md")))
+            .collect();
+        let edges: Vec<Ends> = (0..20_000)
+            .map(|n| {
+                let inside = format!("docs/in/{:04}.md", n % 2_000);
+                let other = format!("docs/in/{:04}.md", (n + 1) % 2_000);
+                match n % 4 {
+                    // A list member governs a document outside the list.
+                    0 => edge(&inside, &format!("docs/out/{n}.md"), Governs::Source),
+                    // A document outside the list governs a list member.
+                    1 => edge(&inside, &format!("docs/out/{n}.md"), Governs::Target),
+                    // Two list members, and the relation governs neither.
+                    2 => edge(&inside, &other, Governs::Neither),
+                    // Two documents outside the list.
+                    _ => edge(
+                        &format!("docs/out/{n}.md"),
+                        &format!("docs/out/{}.md", n + 1),
+                        Governs::Source,
+                    ),
+                }
+            })
+            .collect();
+        let before: Vec<String> = pointers
+            .iter()
+            .map(|pointer| pointer.path.clone())
+            .collect();
+        let started = std::time::Instant::now();
+        order_by_precedence(&mut pointers, &edges, pair);
+        let took = started.elapsed();
+        assert_eq!(
+            paths(&pointers),
+            before,
+            "no edge governs inside the list, so nothing moves"
+        );
+        assert!(
+            took < std::time::Duration::from_secs(5),
+            "ordering 2,000 pointers against 20,000 edges took {took:?}"
+        );
+    }
+
+    /// An order that needs several passes still reads each edge once (#2664).
+    ///
+    /// The cost case above moves nothing, so it makes one pass and cannot tell
+    /// a set built before the passes from one built again inside each pass.
+    /// This list is a chain written in reverse, which takes a pass for each
+    /// move, and the closure counts how often the order asks it for an edge.
+    #[test]
+    fn an_order_of_several_passes_asks_for_each_edge_once() {
+        let mut pointers = vec![at("c"), at("b"), at("a")];
+        let edges = vec![
+            edge("a", "b", Governs::Source),
+            edge("b", "c", Governs::Source),
+        ];
+        let asked = std::cell::Cell::new(0_usize);
+        order_by_precedence(&mut pointers, &edges, |edge| {
+            asked.set(asked.get() + 1);
+            pair(edge)
+        });
+        assert_eq!(
+            paths(&pointers),
+            ["a", "b", "c"],
+            "the chain was reordered, so more than one pass ran"
+        );
+        assert_eq!(asked.get(), edges.len());
+    }
+
+    /// The order as it was before #2664, kept as the reference: every test of
+    /// two pointers walks every edge. [`order_by_precedence`] must write what
+    /// this writes, because the stored projections were written by it.
+    fn order_by_walking_the_edges(pointers: &mut Vec<Pointer>, edges: &[Ends]) {
+        let governs = |first: &Pointer, second: &Pointer| {
+            edges.iter().any(|edge| {
+                pair(edge).is_some_and(|(governing, governed)| {
+                    governing == first.path && governed == second.path
+                })
+            })
+        };
+        for _ in 0..pointers.len() {
+            let mut moved = false;
+            'pass: for i in 0..pointers.len() {
+                for j in (i + 1)..pointers.len() {
+                    if governs(&pointers[j], &pointers[i]) {
+                        let governing = pointers.remove(j);
+                        pointers.insert(i, governing);
+                        moved = true;
+                        break 'pass;
+                    }
+                }
+            }
+            if !moved {
+                return;
+            }
+        }
+    }
+
+    /// Both orders of one list, as `summary: path` so that two pointers with
+    /// one path stay apart.
+    fn both(list: &[&str], edges: &[Ends]) -> (Vec<String>, Vec<String>) {
+        let pointers: Vec<Pointer> = list
+            .iter()
+            .enumerate()
+            .map(|(n, path)| Pointer {
+                summary: Some(n.to_string()),
+                ..at(path)
+            })
+            .collect();
+        let written = |pointers: &[Pointer]| -> Vec<String> {
+            pointers
+                .iter()
+                .map(|pointer| {
+                    format!(
+                        "{}: {}",
+                        pointer.summary.as_deref().unwrap_or(""),
+                        pointer.path
+                    )
+                })
+                .collect()
+        };
+        let (mut new, mut reference) = (pointers.clone(), pointers);
+        order_by_precedence(&mut new, edges, pair);
+        order_by_walking_the_edges(&mut reference, edges);
+        (written(&new), written(&reference))
+    }
+
+    /// A name, a list, its edges, and the order where one reading of the rule
+    /// states it. A cycle states none, and the reference decides.
+    type Case = (
+        &'static str,
+        Vec<&'static str>,
+        Vec<Ends>,
+        Option<Vec<&'static str>>,
+    );
+
+    /// The order that reads the edges once is the order that walked them, on
+    /// each shape that can separate the two (#2664).
+    #[test]
+    fn an_order_that_reads_the_edges_once_is_the_order_that_walked_them() {
+        use Governs::{Neither, Source, Target};
+        let cases: Vec<Case> = vec![
+            (
+                "no edge",
+                vec!["c", "a", "b"],
+                vec![],
+                Some(vec!["0: c", "1: a", "2: b"]),
+            ),
+            (
+                "an empty list",
+                vec![],
+                vec![edge("a", "b", Source)],
+                Some(vec![]),
+            ),
+            (
+                "one pointer",
+                vec!["a"],
+                vec![edge("a", "a", Source)],
+                Some(vec!["0: a"]),
+            ),
+            (
+                "a chain, written in reverse",
+                vec!["c", "b", "a"],
+                vec![edge("a", "b", Source), edge("b", "c", Source)],
+                Some(vec!["2: a", "1: b", "0: c"]),
+            ),
+            (
+                "a nucleus four places below its satellite",
+                vec!["satellite", "w", "x", "y", "nucleus"],
+                vec![edge("nucleus", "satellite", Source)],
+                Some(vec!["4: nucleus", "0: satellite", "1: w", "2: x", "3: y"]),
+            ),
+            (
+                "an edge whose target governs",
+                vec!["b", "a"],
+                vec![edge("b", "a", Target)],
+                Some(vec!["1: a", "0: b"]),
+            ),
+            (
+                "an edge that governs neither end",
+                vec!["b", "a"],
+                vec![edge("a", "b", Neither)],
+                Some(vec!["0: b", "1: a"]),
+            ),
+            (
+                "an edge to a document outside the list",
+                vec!["b", "a"],
+                vec![edge("a", "out", Source), edge("out", "b", Source)],
+                Some(vec!["0: b", "1: a"]),
+            ),
+            (
+                "one edge written twice",
+                vec!["b", "a"],
+                vec![edge("a", "b", Source), edge("a", "b", Source)],
+                Some(vec!["1: a", "0: b"]),
+            ),
+            (
+                "a cycle of two",
+                vec!["a", "b"],
+                vec![edge("a", "b", Source), edge("b", "a", Source)],
+                None,
+            ),
+            (
+                "a cycle of three",
+                vec!["a", "b", "c"],
+                vec![
+                    edge("a", "b", Source),
+                    edge("b", "c", Source),
+                    edge("c", "a", Source),
+                ],
+                None,
+            ),
+            (
+                "a cycle of three beside a document that governs into it",
+                vec!["x", "a", "b", "c", "top"],
+                vec![
+                    edge("a", "b", Source),
+                    edge("b", "c", Source),
+                    edge("c", "a", Source),
+                    edge("top", "b", Source),
+                ],
+                None,
+            ),
+            (
+                "two pointers with one path",
+                vec!["b", "a", "b", "a"],
+                vec![edge("a", "b", Source)],
+                None,
+            ),
+            (
+                "two pointers with one path that an edge joins to itself",
+                vec!["a", "b", "a"],
+                vec![edge("a", "a", Source)],
+                None,
+            ),
+        ];
+        for (name, list, edges, expected) in &cases {
+            let (new, reference) = both(list, edges);
+            assert_eq!(new, reference, "{name}");
+            if let Some(expected) = expected {
+                assert_eq!(&new, expected, "{name}");
+            }
+        }
+    }
+
+    /// The same equality over 2,000 lists that no person chose: up to eight
+    /// pointers over six paths, up to nine edges, every third one written from
+    /// the governed end and every fifth governing neither. The generator is a
+    /// fixed sequence, so a failure names a list that fails again.
+    #[test]
+    fn the_two_orders_agree_on_lists_that_nobody_chose() {
+        const PATHS: [&str; 6] = ["a", "b", "c", "d", "e", "f"];
+        let mut state: u64 = 0x2664;
+        let mut next = |below: u64| {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            usize::try_from((state >> 33) % below).unwrap_or(0)
+        };
+        let mut reordered = 0;
+        for round in 0..2_000 {
+            let list: Vec<&str> = (0..next(9)).map(|_| PATHS[next(6)]).collect();
+            let edges: Vec<Ends> = (0..next(10))
+                .map(|n| {
+                    let governs = if n % 5 == 4 {
+                        Governs::Neither
+                    } else if n % 3 == 2 {
+                        Governs::Target
+                    } else {
+                        Governs::Source
+                    };
+                    edge(PATHS[next(6)], PATHS[next(6)], governs)
+                })
+                .collect();
+            let (new, reference) = both(&list, &edges);
+            assert_eq!(new, reference, "round {round}: {list:?} under {edges:?}");
+            let unordered: Vec<String> = list
+                .iter()
+                .enumerate()
+                .map(|(n, path)| format!("{n}: {path}"))
+                .collect();
+            if new != unordered {
+                reordered += 1;
+            }
+        }
+        // A generator that never made a governing pair would hold nothing.
+        assert!(
+            reordered > 500,
+            "only {reordered} of 2,000 lists were reordered"
+        );
+    }
+
+    /// The line prints where more than half of the ranked documents carry no
+    /// summary, and nowhere else (#2464). Half is not more than half, one of
+    /// one is, and a route that ranked nothing prints nothing.
+    #[test]
+    fn the_summary_line_prints_where_more_than_half_carry_none() {
+        let coverage = |ranked, without| Coverage {
+            ranked,
+            without,
+            facet: Some("summary".to_string()),
+        };
+        let cases = [
+            (4, 2, None),
+            (
+                4,
+                3,
+                Some("3 of 4 ranked documents carry no summary, so the route read only their paths and facet values"),
+            ),
+            (
+                1,
+                1,
+                Some("1 of 1 ranked document carries no summary, so the route read only its paths and facet values"),
+            ),
+            (4, 0, None),
+            (0, 0, None),
+        ];
+        for (ranked, without, line) in cases {
+            assert_eq!(
+                coverage(ranked, without).line().as_deref(),
+                line,
+                "{without} of {ranked}"
+            );
+        }
+        let undeclared = Coverage {
+            ranked: 2,
+            without: 2,
+            facet: None,
+        };
+        assert_eq!(
+            undeclared.line().as_deref(),
+            Some(
+                "the taxonomy declares no facet in the summary role, so the route read only the \
+                 paths and facet values of 2 ranked documents"
+            )
+        );
+        let mut route = route();
+        route.summaries = coverage(4, 2);
+        assert!(!route.render(ColorMode::Plain).contains("carry no summary"));
+        route.summaries = coverage(4, 3);
+        let plain = route.render(ColorMode::Plain);
+        assert!(
+            plain.contains("  3 of 4 ranked documents carry no summary"),
+            "{plain}"
+        );
+        assert!(!plain.contains('\u{1b}'), "{}", plain.escape_debug());
+        // A silent route returns before the pointers, so it prints no line
+        // whatever its count says.
+        route.silence = Some(Silence::NoDocumentReached);
+        assert!(!route.render(ColorMode::Plain).contains("carry no summary"));
     }
 
     #[test]
@@ -1566,6 +2161,10 @@ mod tests {
             Case {
                 what: "the withheld count is a count, dim",
                 opens_with: "\u{1b}[2m  the budget withheld 3 more pointers",
+            },
+            Case {
+                what: "the count of ranked documents with no summary is a count, dim",
+                opens_with: "\u{1b}[2m  3 of 5 ranked documents carry no summary",
             },
         ];
         let painted = route().render(ColorMode::Ansi);

@@ -19,7 +19,7 @@
 //! refuses every form. A grader that returned a single verdict for everything
 //! passes exactly one of the three, and nothing else in this file would notice.
 //!
-//!     HEADWATER_BLESS=1 cargo test -p headwater-probe --test fixtures
+//!     HEADWATER_BLESS=1 cargo test -p headwater-probe --test main fixtures::
 //!
 //! Read the diff before committing it. A blessed fixture is the change.
 //!

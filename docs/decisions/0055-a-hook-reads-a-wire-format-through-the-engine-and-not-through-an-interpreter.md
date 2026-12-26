@@ -2,7 +2,7 @@
 id: HW-DR-0055
 status: current
 status_since: 2026-09-06
-summary: "A harness payload is read by a verb of this engine rather than by an interpreter a session does not otherwise require. The verb answers nothing about a corpus, which is what puts it outside the term that forbids a hook verb."
+summary: "A harness payload is read by a verb of this engine rather than by an interpreter a session does not otherwise require. The verb answers nothing about a corpus, so it is no second answer to a question that another verb answers."
 last_verified: 2026-09-06
 title: "55 — A hook reads a wire format through the engine and not through an interpreter"
 provenance:
@@ -13,9 +13,9 @@ provenance:
   evidence_basis: evidenced
 relations:
   governs:
-    - .claude/hooks/lib.sh
-    - .claude/hooks/intent.sh
-    - .claude/hooks/review.sh
+    - engine/crates/cli/harness/hooks/lib.sh
+    - engine/crates/cli/harness/hooks/intent.sh
+    - engine/crates/cli/harness/hooks/review.sh
 ---
 
 # 55 — A hook reads a wire format through the engine and not through an interpreter
@@ -28,13 +28,13 @@ A harness hands a hook one JSON object on standard input. Each of the three posi
 
 The engine is the one program a session running these hooks already has. It parses JSON today: `engine/crates/yaml/src/json.rs` states that the reader is the YAML loader, because JSON is a subset of the YAML 1.2 core schema. The MCP server reads every request through that loader, over standard input. The matching writer in the same file is what one line of the interpreter reimplemented.
 
-Three answers were open, and the hook contract constrains all three. Its third term forbids a `headwater hook <moment>` verb, and the reason it gives is drift. Two entry points to one answer are two answers as soon as one drifts.
+Three answers were open, and the hook contract constrains all three. On 2026-09-06 its third term forbade a `headwater hook <moment>` verb, and the reason it gave was drift. Two entry points to one answer are two answers as soon as one drifts.
 
 ## Decision
 
 `headwater json` reads the JSON object on standard input. `field` prints one member, addressed by a path of steps. A step is a key into an object or a decimal index into an array. The index step arrived on 2026-09-24 (#1008), because a hook must read each element of the `related` array that `headwater explain --json` writes. `count` prints how many elements the array or the object at a path holds. `quote` writes standard input back as one JSON string literal. The three hooks call these and call no interpreter.
 
-**The verb is outside the third term rather than inside an exception to it.** It answers nothing about a corpus, so no second answer exists for it to drift from. It names no moment, so no position of a harness is spelled anywhere in the engine. A harness field name stays in the hook, which is the file that knows which harness it serves.
+**The verb is outside the third term rather than inside an exception to it.** It answers nothing about a corpus, so no second answer exists for it to drift from. It names no moment. A harness field name stays in the hook, which is the file that knows which harness it serves.
 
 **A tool such as `yq` or `jq` is refused for the reason the interpreter is refused.** Either one is a dependency beyond the engine, and neither is installed as widely as the interpreter that this ruling removes. A parser written in the shell is refused as well. It is a second implementation of a format the engine already reads, and it is the weaker of the two.
 
@@ -43,6 +43,8 @@ Three answers were open, and the hook contract constrains all three. Its third t
 **The verb prints its member and nothing else, and it exits non-zero where the read reaches no scalar.** Six states share that one answer. They are a document that does not parse, and a step of the path that the member cannot take. The other four are an absent key, an array, an object, and a null. A caller that told them apart would act on the shape of a message it did not write.
 
 **Segregation is the group and not the name.** The verb prints under a heading of its own, which is the mechanism the first screen already carries. A hidden verb is refused for three reasons. `engine/crates/cli/tests/verbs.rs` holds the parsed command tree against `headwater_verbs::VERBS` in both directions. `headwater generate` writes the verb index out of the same table. A name a reader cannot discover is a name nobody types.
+
+**Amended 2026-12-23: the third term now permits one hook verb, and this ruling does not change.** [HW-DR-0077](0077-the-consumer-surface-is-what-an-adopter-receives-runs-and-must-have-installed-and-it-is-a-closed-and-declared-list.md) records the ruling. [`headwater hook`](../interfaces/headwater-hook.md) has no answer of its own, and it reads each payload through `headwater json`. The text of the hooks is under `engine/crates/cli/harness/hooks/` since [#1648](https://github.com/headwater-ai/headwater/issues/1648), and the passages above name the place that it had on 2026-09-06.
 
 ## Consequences
 

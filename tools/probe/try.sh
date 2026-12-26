@@ -277,7 +277,10 @@
 #   that is not on `origin/main` or on a branch under `origin/tune/`, a
 #   dirty tree, and, for `relaunch`, a
 #   `HEAD` that is no longer the pin of `driver.argv`. The driver checks the
-#   harness and the token itself.
+#   harness and the token itself. Its first `campaign.sh` runs the grader
+#   check (`tools/probe/grader-check.sh`) before any session, and a driver
+#   that it refused has exited with 15 and spent nothing: repair the grader,
+#   and `relaunch` or launch at the repaired commit.
 # - `rank <root>` prints the best so far of the open layer, with its use, and
 #   then each screened variant of the open round that `result` recorded, in
 #   rank order: its use, its pass rate, and `gain` or `no gain` in use over
@@ -1824,6 +1827,7 @@ case $verb in
     plan)
         read_env 0
         plan_check
+        sh "$here/grader-check.sh" --notice
         ;;
 
     rank)

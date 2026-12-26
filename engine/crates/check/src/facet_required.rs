@@ -137,14 +137,7 @@ impl DocumentCheck for Required {
         let findings = self
             .owed_by(kind)
             .iter()
-            .filter(|(_, condition)| {
-                condition.iter().all(|(facet, value)| {
-                    view.resolved()
-                        .get(facet)
-                        .and_then(|node| node.value.as_scalar())
-                        .is_some_and(|scalar| &scalar.text == value)
-                })
-            })
+            .filter(|(_, condition)| crate::shape::condition_holds(condition, view.resolved()))
             .map(|(facet, _)| facet)
             .filter(|facet| view.resolved().entry(facet).is_none())
             .map(|facet| Finding {

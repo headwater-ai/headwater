@@ -130,8 +130,12 @@ impl CorpusCheck for Duplicate {
     /// (#2025), so a verdict that the first edition cached over a corpus that
     /// lists one is not this edition's verdict.
     ///
+    /// The third edition compares only an `id` that a scheme covers, so two
+    /// pages that another tool gave one `id` are no longer a clash
+    /// ([HW-DR-0166](../../../../docs/decisions/0166-an-id-value-is-a-claimed-identifier-only-where-a-scheme-covers-it.md)).
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 2;
+    const VERSION: u32 = 3;
     /// The build's own report over every document, which is the only thing this
     /// rule reads. A second reading of the corpus would be a second definition
     /// of the defect, and the build's is the one every edge was bound against.

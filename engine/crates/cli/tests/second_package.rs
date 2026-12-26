@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Every publisher verb, over a package that this repository does not consume.
 //!
-//! # Why this target exists
+//! # Why this file exists
 //!
 //! Until #2199 every case of `publish`, `vendor`, `diff` and `conformance` ran
 //! over `headwater/standard` or over an assembly of it. A verb can hold a

@@ -1603,27 +1603,34 @@ fn the_committed_scenarios_are_the_seven_of_hw_dr_0112_and_none_holds_the_toolin
 }
 
 /// The settings file the hooks layer writes is the one `headwater init
-/// --harness` writes into a fresh repository (#1872): six entries over four
-/// events, each running a script the hooks layer holds.
+/// --harness` writes into a fresh repository (#1872): seven entries over five
+/// events. Six call a moment of `headwater hook`, and the one on `SessionStart`
+/// calls no verb (#2613).
 ///
 /// The probe crate does not link the CLI, so this reads the arms file and the
 /// engine's source of the entries, `engine/crates/cli/src/harness.rs`, and
 /// checks that each script and event the source names is wired in the file.
 /// `engine/crates/cli/tests/init_hooks.rs` holds the byte equality.
 #[test]
-fn the_hooks_arms_settings_wire_every_script_the_hooks_layer_holds() {
+fn the_hooks_arms_settings_wire_every_moment_and_the_hooks_layer_holds_no_script() {
     let root = repository_root();
     let path = root.join("tools/probe/arms/hooks/.claude/settings.json");
     let settings =
         std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    for event in ["UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop"] {
+    for event in [
+        "UserPromptSubmit",
+        "PreToolUse",
+        "PostToolUse",
+        "Stop",
+        "SessionStart",
+    ] {
         assert!(
             settings.contains(&format!("\"{event}\"")),
             "the arms settings file wires no {event} hook"
         );
     }
     let commands = settings.matches("\"type\": \"command\"").count();
-    assert_eq!(commands, 6, "six hook entries over four events");
+    assert_eq!(commands, 7, "seven hook entries over five events");
     let source =
         std::fs::read_to_string(root.join(headwater_probe::budget::PATH)).expect("the declaration");
     let budgets = headwater_probe::Budgets::read(&source).unwrap_or_else(|e| panic!("{e}"));
@@ -1633,15 +1640,15 @@ fn the_hooks_arms_settings_wire_every_script_the_hooks_layer_holds() {
         .find(|layer| layer.name == "hooks")
         .expect("the hooks layer");
     assert_eq!(hooks.arms, [".claude/settings.json"]);
-    for script in ["intent", "read", "write", "review", "touch"] {
-        let wired = format!(".claude/hooks/{script}.sh");
+    for moment in ["intent", "read", "write", "review", "touch"] {
         assert!(
-            settings.contains(&wired),
-            "the arms settings file does not run {wired}"
+            settings.contains(&format!("\\\"$hw_e\\\" hook {moment} ")),
+            "the arms settings file does not call `headwater hook {moment}`"
         );
+        let script = format!(".claude/hooks/{moment}.sh");
         assert!(
-            hooks.paths.contains(&wired),
-            "the hooks layer does not hold {wired}"
+            !settings.contains(&script) && !hooks.paths.contains(&script),
+            "{script} is no file of the harness"
         );
     }
 }

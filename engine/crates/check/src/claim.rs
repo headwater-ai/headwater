@@ -57,7 +57,8 @@
 //!
 //! `identifier.claim.stale` is advisory: a claim that does not name the
 //! document holding its identifier. Choosing whether the store or the document
-//! moved is a rewrite, so no patch rides with it.
+//! moved is a rewrite in general, so a patch rides with one state alone: a
+//! folder move that [`crate::moved`] proves.
 //!
 //! **A claim naming an identifier the corpus no longer holds is correct, and no
 //! rule reports it.** [Authoring and lifecycle](../../../../docs/spec/authoring-and-lifecycle.md): "**Never reused.** … A deleted document does not
@@ -72,13 +73,18 @@
 //! produces this state, and so does a claim edited by hand, and the rule
 //! cannot tell the two apart, so its message names neither as the cause.
 //! Never-reuse does not cover either, because neither reuses anything. The
-//! finding names the current path. It carries no patch: both writers of the
-//! store create and never overwrite, and [`Patch::Create`] refuses an occupied
-//! path. Where two documents hold the identifier, `identifier.claimed_twice`
-//! reports the pair and this rule reports nothing.
+//! finding names the current path. A mint creates and never overwrites, and
+//! [`Patch::Create`] refuses an occupied path. **One exception, which the owner
+//! ruled (#2383, HW-DR-0054):** where [`crate::moved`] proves that the
+//! document kept its file name and changed folder, the finding carries
+//! [`Patch::Repoint`], a compare-and-swap of the old path for the new one.
+//! Every other state of this finding carries no patch. Where two documents
+//! hold the identifier, `identifier.claimed_twice` reports the pair and this
+//! rule reports nothing.
 
 use crate::finding::{at, Finding, Severity};
 use crate::instance::Outcome;
+use crate::moved::Moves;
 use crate::patch::Patch;
 use crate::scope::{CorpusCheck, CorpusView};
 use crate::shape::{IdentifierScheme, Shape};
@@ -123,12 +129,30 @@ pub const RECONCILE_FIRST: &str = "reconcile-first";
 /// [HW-DR-0057](../../../../docs/decisions/0057-a-shelf-layout-is-the-second-half-of-what-the-identifier-claim-store-covers.md)
 /// adds the first, which is a widening and takes nothing away.
 ///
-/// This is the one reader of that predicate. `headwater_scaffold` asks it once,
-/// at plan time, and carries the answer on the plan, so the writer of a claim
-/// and the rule that reports a missing one can not disagree about what the
-/// store covers.
+/// This reads one shelf. [`kind_takes_a_claim`] is the answer for a document,
+/// because its kind can sit on several.
 pub fn takes_a_claim(shelf: &Shelf, scheme: &IdentifierScheme) -> bool {
     shelf.layout.is_some() || scheme.allocation.as_deref() == Some(RECONCILE_FIRST)
+}
+
+/// Whether a document of `kind`, which mints under `scheme`, takes a claim.
+///
+/// A kind on several shelves takes a claim where any one of them admits it: the
+/// store covers an identifier the moment one placement of it can be renamed
+/// away from a collision. So the shelf a document stands on does not decide it
+/// alone. A kind on no shelf at all still reaches the allocation half, because
+/// a scheme that reconciles over a tree collides wherever its documents stand.
+///
+/// `headwater_scaffold` asks this once, at plan time, and carries the answer on
+/// the plan, and [`MISSING`] asks it of each kind. So the writer of a claim and
+/// the rule that reports a missing one can not disagree about what the store
+/// covers. They did when the writer read only the shelf it wrote on (#2349).
+pub fn kind_takes_a_claim(kind: &str, scheme: &IdentifierScheme, taxonomy: &Taxonomy) -> bool {
+    scheme.allocation.as_deref() == Some(RECONCILE_FIRST)
+        || taxonomy
+            .shelves
+            .iter()
+            .any(|shelf| shelf.carries(kind) && takes_a_claim(shelf, scheme))
 }
 
 pub const MISSING: &str = "identifier.claim.missing";
@@ -359,13 +383,17 @@ pub fn contents_for(claimant: &str) -> String {
 /// `former` flag. The index compares each claim with the first one only, so
 /// where a former claim comes first in path order, two live claims of one
 /// value are both reported as former pairs.
+///
+/// A live holder counts only where its `id` is an identifier of this corpus
+/// ([HW-DR-0166](../../../../docs/decisions/0166-an-id-value-is-a-claimed-identifier-only-where-a-scheme-covers-it.md)), so that this and the duplicate
+/// report agree on who claims a value.
 fn contended<'a>(identity: &'a [headwater_graph::index::Reported], index: &Index) -> Vec<&'a str> {
     let live_holders = |id: &str| {
         index
             .typed
             .iter()
             .chain(index.untyped.iter())
-            .filter(|node| node.id == id)
+            .filter(|node| node.counts && node.id == id)
             .count()
     };
     let mut out: Vec<&str> = identity
@@ -404,30 +432,16 @@ impl<'a> Missing<'a> {
     }
 }
 
-/// Each kind [`takes_a_claim`] admits, with the name of the scheme it mints
-/// under.
-///
-/// A kind on several shelves takes a claim where any one of them admits it: the
-/// store covers an identifier the moment one placement of it can be renamed
-/// away from a collision. A kind on no shelf at all still reaches the
-/// allocation half, because a scheme that reconciles over a tree collides
-/// wherever its documents stand.
+/// Each kind [`kind_takes_a_claim`] admits, with the name of the scheme it
+/// mints under.
 fn claiming(shape: &Shape, taxonomy: &Taxonomy) -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = shape
         .kinds
         .iter()
         .filter_map(|kind| {
             let scheme = shape.identifier_scheme_of(&kind.name)?;
-            let shelves: Vec<&Shelf> = taxonomy
-                .shelves
-                .iter()
-                .filter(|shelf| shelf.carries(&kind.name))
-                .collect();
-            let claims = match shelves.is_empty() {
-                true => scheme.allocation.as_deref() == Some(RECONCILE_FIRST),
-                false => shelves.iter().any(|shelf| takes_a_claim(shelf, scheme)),
-            };
-            claims.then(|| (kind.name.clone(), scheme.name.clone()))
+            kind_takes_a_claim(&kind.name, scheme, taxonomy)
+                .then(|| (kind.name.clone(), scheme.name.clone()))
         })
         .collect();
     out.sort();
@@ -456,8 +470,12 @@ impl CorpusCheck for Missing<'_> {
     /// Edition 3 owes the claim of a value that one document holds live and
     /// another lists as former, which edition 2 skipped as contended (#2025).
     ///
+    /// Edition 4 counts as a live holder only a document whose `id` a scheme
+    /// covers, so a page that another tool gave the same value no longer makes
+    /// the claim contended ([HW-DR-0166](../../../../docs/decisions/0166-an-id-value-is-a-claimed-identifier-only-where-a-scheme-covers-it.md)).
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 3;
+    const VERSION: u32 = 4;
     /// The duplicate guard reads the build's own report, on
     /// [`crate::duplicate`]'s terms, and counts the live holders of each value
     /// it reports on the index, as [`contended`] says.
@@ -527,10 +545,13 @@ pub struct Stale<'a> {
     /// under the claim's scheme, so an untyped file or a document of another
     /// scheme that carries the same string is no holder.
     schemes: Vec<(String, String)>,
+    /// The taxonomy's shelves, which [`crate::moved`] reads for its fifth
+    /// condition: a shelf that names every file alike proves no move.
+    shelves: Vec<Shelf>,
 }
 
 impl<'a> Stale<'a> {
-    pub fn over(facet: &str, shape: &Shape, index: &'a Index) -> Self {
+    pub fn over(facet: &str, shape: &Shape, taxonomy: &Taxonomy, index: &'a Index) -> Self {
         let schemes = shape
             .kinds
             .iter()
@@ -539,7 +560,7 @@ impl<'a> Stale<'a> {
                 Some((kind.name.clone(), scheme.name.clone()))
             })
             .collect();
-        Stale::with_schemes(facet, schemes, index)
+        Stale::with_schemes(facet, schemes, index).shelved(taxonomy.shelves.clone())
     }
 
     fn with_schemes(facet: &str, mut schemes: Vec<(String, String)>, index: &'a Index) -> Self {
@@ -548,7 +569,13 @@ impl<'a> Stale<'a> {
             index,
             facet: facet.to_string(),
             schemes,
+            shelves: Vec::new(),
         }
+    }
+
+    fn shelved(mut self, shelves: Vec<Shelf>) -> Self {
+        self.shelves = shelves;
+        self
     }
 
     /// Whether a typed document of `kind` mints under `scheme`.
@@ -570,14 +597,20 @@ impl CorpusCheck for Stale<'_> {
     /// second reported it as a claim that names nobody and told the reader to
     /// write into it, and a write to a named pipe blocks (#1366).
     ///
+    /// The fourth edition: a claim that names the path its one holder stood
+    /// at before a folder move carries [`Patch::Repoint`], where
+    /// [`crate::moved`] proves the move. The third carried no patch, so a
+    /// warm cache of it would serve `fixable: false` for ever (#2383).
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 3;
+    const VERSION: u32 = 4;
     const NEEDS_CLAIMS: bool = true;
 
     fn evaluate(&self, view: &CorpusView<'_>) -> Outcome {
         let Some(claims) = view.claims() else {
             return Outcome::Skipped(NO_STORE.to_string());
         };
+        let moves = Moves::over(claims, self.index, &self.schemes, &self.shelves);
         let mut findings = Vec::new();
         for claim in claims.entries() {
             let at_path = path_of(&claim.scheme, &claim.id);
@@ -677,7 +710,18 @@ impl CorpusCheck for Stale<'_> {
                         "write {} into `{at_path}` in place of {}",
                         current.path, claim.claimant
                     ),
-                    patch: None,
+                    // Only where the store proves a folder move. A slug
+                    // rename and a number reused by hand keep the prose
+                    // above and no patch, because the tree can not tell them
+                    // apart. See [`crate::moved`].
+                    patch: moves
+                        .moved(&claim.claimant)
+                        .filter(|moved| moved.to == current.path)
+                        .map(|moved| Patch::Repoint {
+                            path: at_path.clone(),
+                            from: claim.claimant.clone(),
+                            to: moved.to.clone(),
+                        }),
                 });
                 continue;
             };
@@ -719,7 +763,84 @@ impl CorpusCheck for Stale<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use headwater_graph::index::PathEntry;
+    use headwater_graph::index::{Node, PathEntry};
+
+    fn node(path: &str, id: &str, kind: Option<&str>, former: &[&str], counts: bool) -> Node {
+        Node {
+            id: id.to_string(),
+            path: path.to_string(),
+            kind: kind.map(str::to_string),
+            id_span: None,
+            former: former.iter().map(|id| (id.to_string(), None)).collect(),
+            counts,
+        }
+    }
+
+    /// A kind on no shelf takes a claim from its scheme alone: a sequence read
+    /// off the tree collides wherever its documents stand, and a value minted
+    /// once has no layout here to be renamed under.
+    #[test]
+    fn a_kind_on_no_shelf_takes_a_claim_only_where_its_scheme_reconciles() {
+        let scheme = |allocation: &str| IdentifierScheme {
+            name: "record_id".to_string(),
+            pattern: "{namespace}-{seq:04d}".to_string(),
+            namespace: "FIX".to_string(),
+            allocation: Some(allocation.to_string()),
+            span: Default::default(),
+        };
+        let none = Taxonomy::default();
+        assert!(kind_takes_a_claim(
+            "record",
+            &scheme(RECONCILE_FIRST),
+            &none
+        ));
+        assert!(!kind_takes_a_claim("record", &scheme("minted-once"), &none));
+    }
+
+    /// HW-DR-0166: a live holder whose `id` no scheme covers is not a second
+    /// claimant. One decision holds `DR-0009` live, another lists it as
+    /// former, and an untyped page that a scheme does not cover holds it too.
+    /// The duplicate report names the former pair, and the claim of the one
+    /// counted live holder is owed rather than skipped as contended.
+    #[test]
+    fn a_live_holder_no_scheme_covers_does_not_make_a_claim_contended() {
+        let index = Index {
+            typed: vec![
+                node(
+                    "docs/decisions/0009-a.md",
+                    "DR-0009",
+                    Some("decision"),
+                    &[],
+                    true,
+                ),
+                node(
+                    "docs/decisions/0010-b.md",
+                    "DR-0010",
+                    Some("decision"),
+                    &["DR-0009"],
+                    true,
+                ),
+            ],
+            untyped: vec![node("docs/site/copy.md", "DR-0009", None, &[], false)],
+            ..Index::default()
+        };
+        let identity = vec![headwater_graph::index::Reported {
+            path: "docs/decisions/0010-b.md".to_string(),
+            span: None,
+            defect: Defect::Duplicate {
+                id: "DR-0009".to_string(),
+                other: "docs/decisions/0009-a.md".to_string(),
+                other_span: None,
+                former: true,
+            },
+        }];
+        assert!(contended(&identity, &index).is_empty());
+
+        // The same page, counted, is a second live claimant.
+        let mut counted = index.clone();
+        counted.untyped[0].counts = true;
+        assert_eq!(contended(&identity, &counted), vec!["DR-0009"]);
+    }
 
     /// A scratch path that is removed when this value is dropped, so a test that
     /// panics leaves no tree in the temporary directory (#2164).
@@ -785,6 +906,7 @@ mod tests {
             },
             id: Some(id.to_string()),
             kind: kind.map(str::to_string),
+            counts: true,
         }
     }
 
@@ -893,6 +1015,47 @@ mod tests {
             "{finding:#?}"
         );
         assert!(!finding.message.contains("renamed"), "{finding:#?}");
+    }
+
+    /// A claimant that kept its file name and changed folder carries a
+    /// re-point from the path the claim holds to the path its holder stands
+    /// at, and nothing else does: a slug rename, a reuse on another file name
+    /// and a special entry keep their prose and no patch (#2383).
+    #[test]
+    fn a_folder_move_carries_a_repoint_and_a_rename_does_not() {
+        let index = Index {
+            paths: vec![
+                entry("docs/decisions/old/0001-one.md", "DR-0001"),
+                entry("docs/decisions/0002-new-name.md", "DR-0002"),
+                entry("docs/decisions/old/0003-other.md", "DR-0003"),
+            ],
+            ..Index::default()
+        };
+        let claims = Claims::of(vec![
+            claim("DR-0001", "docs/decisions/0001-one.md"),
+            claim("DR-0002", "docs/decisions/0002-old-name.md"),
+            claim("DR-0003", "docs/decisions/0003-three.md"),
+        ]);
+        let found = findings(&index, &claims);
+        let patches: Vec<(&str, Option<&Patch>)> = found
+            .iter()
+            .map(|finding| (finding.path.as_str(), finding.patch.as_ref()))
+            .collect();
+        assert_eq!(
+            patches,
+            vec![
+                (
+                    "docs/decisions/old/0001-one.md",
+                    Some(&Patch::Repoint {
+                        path: ".headwater/ids/decision_id/DR-0001".to_string(),
+                        from: "docs/decisions/0001-one.md".to_string(),
+                        to: "docs/decisions/old/0001-one.md".to_string(),
+                    })
+                ),
+                ("docs/decisions/0002-new-name.md", None),
+                ("docs/decisions/old/0003-other.md", None),
+            ]
+        );
     }
 
     /// A claim edited by hand to a path that no document ever stood at, while

@@ -95,7 +95,8 @@
 //! a document and change nothing in it (#1376).
 //!
 //! It exists for the second change of one day. A change states a
-//! re-verification by moving the document's freshness facet, and a facet that
+//! re-verification by moving the document's freshness facet to a later date,
+//! and a facet that
 //! already reads today cannot move. The date does not decide instead, for the
 //! reason [`crate::suspect`] gives.
 //!

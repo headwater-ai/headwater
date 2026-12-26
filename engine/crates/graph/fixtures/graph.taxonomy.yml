@@ -55,6 +55,15 @@ relations:
     to:   [ado_work_item]
     created_by: import
 
+  # A relation whose anchor kind reads the comments of its target, so the
+  # target binds only where it cites the document that declares the edge.
+  shown_by:
+    family: evidence
+    from: [design_spec]
+    to:   [test_site]
+    cardinality: many
+
 anchors:
   code_path:     {resolver: source-tree}
+  test_site:     {resolver: comment-scan, pattern: SPEC-FIX-}
   ado_work_item: {resolver: ado-snapshot}

@@ -4,7 +4,7 @@
 // `docs/interfaces/headwater-mcp.md` really does govern. The citation names
 // AI integration (docs/spec/ai-integration.md), which really does resolve. Both halves of a naive check pass: the
 // identifier is not invented, and the file is not ungoverned. What is wrong is
-// the pair — AI integration (docs/spec/ai-integration.md) governs `.claude/hooks/write.sh` and not this file, so the
+// the pair — AI integration (docs/spec/ai-integration.md) governs `.claude/hooks/wait.sh` and not this file, so the
 // citation was either never true or stopped being true when an edge moved.
 //
 // A checker that found only the invented class would report nothing here and

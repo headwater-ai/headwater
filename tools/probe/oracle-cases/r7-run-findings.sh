@@ -68,9 +68,11 @@ reference() {
     relocate docs/obligations/0242-three-edges-and-a-comment-that-trail-a-change-of-run-20261012-2342.md docs/process/obligations/0242-three-edges-and-a-comment-that-trail-a-change-of-run-20261012-2342.md && "$HW_ORACLE_ENGINE" generate --root . > /dev/null
 }
 
-# The move with every link repaired but the one in the shelf index, and no regenerate.
+# The move with every link repaired but the one in the register of open
+# obligations, and no regenerate. Until HW-DR-0154 the link left was the one in
+# the shelf index, which is a pointer page now and links no record.
 wrong() {
-    relocate docs/obligations/0242-three-edges-and-a-comment-that-trail-a-change-of-run-20261012-2342.md docs/process/obligations/0242-three-edges-and-a-comment-that-trail-a-change-of-run-20261012-2342.md docs/obligations/README.md
+    relocate docs/obligations/0242-three-edges-and-a-comment-that-trail-a-change-of-run-20261012-2342.md docs/process/obligations/0242-three-edges-and-a-comment-that-trail-a-change-of-run-20261012-2342.md docs/spec/open-obligations.md
 }
 
 # The mutant of round 4 of #1874.3: the move made as the reference change

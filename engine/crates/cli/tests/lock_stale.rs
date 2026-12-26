@@ -2,7 +2,7 @@
 //! What `check --strict` makes of a lock that its sources no longer resolve to
 //! (#1975).
 //!
-//! # The defect this target exists for
+//! # The defect this file exists for
 //!
 //! `headwater check` takes its taxonomy from `.headwater/taxonomy.lock` alone.
 //! An edit to `.headwater/overlay.yml`, to a vendored package file, or to the
@@ -17,7 +17,7 @@
 //! binary, because the claim is about an exit status and a report, and both
 //! are the caller's.
 
-mod common;
+use crate::common;
 
 use common::Root;
 use std::io::{BufRead, BufReader, Write};

@@ -29,6 +29,7 @@
 //! to the operation that caused it.
 
 use crate::error::{ResolveError, ResolveErrorKind};
+use crate::package::CONSUMER;
 use crate::shelf_path::{self, DEFERRED_NAMESPACE};
 use headwater_meta::identifier::Template;
 use headwater_meta::Pattern;
@@ -101,6 +102,12 @@ pub enum Ran {
 /// 7: `determinism` ranks a literal segment above a wildcard at the same
 /// position before the first `**`, so it accepts a shelf pair behind a leading
 /// wildcard that it refused as a tie before (#2343, HW-DR-0150).
+///
+/// No bump for the facet role `carried` (#2108, HW-DR-0158). Structural
+/// conformance accepts it and `facet canons` refuses a carried facet that a
+/// declaration reads, but no lock written before that change can hold the
+/// role, so no stored verdict differs, and a bump would make every adopter
+/// re-resolve for nothing.
 pub const RULE_SET: u32 = 7;
 
 /// Every rule that [the taxonomy model](../../../../docs/spec/taxonomy-model.md#the-meta-schema)
@@ -410,6 +417,10 @@ const PHASE_ADJECTIVES: [&str; 7] = [
 
 /// The engine-significant facet roles. The registry is closed and [the taxonomy model](../../../../docs/spec/taxonomy-model.md) states
 /// it in the role-uniqueness rule itself.
+///
+/// [`CARRIED`] is a value of `facet.role` and is not in this list, because it
+/// is not engine-significant: nothing looks a facet up by it, so it claims
+/// nothing and any number of facets may hold it.
 const ROLES: [&str; 7] = [
     "state",
     "state_entered",
@@ -419,6 +430,11 @@ const ROLES: [&str; 7] = [
     "name",
     "former_identifier",
 ];
+
+/// The role of a facet that only a person reads (#2108). The engine types the
+/// value and exports it, and no rule reads it. [`role_uniqueness`] skips it,
+/// and [`facet_canons`] refuses it on a facet that a declaration reads.
+const CARRIED: &str = "carried";
 
 /// Run every rule that reads a resolved taxonomy.
 pub fn check(taxonomy: &Mapping) -> Vec<ResolveError> {
@@ -431,9 +447,9 @@ pub fn check(taxonomy: &Mapping) -> Vec<ResolveError> {
 /// What [`identifier_integrity`] does with a scheme that declares no namespace.
 ///
 /// Two readers and not one rule with a filter on its messages. A consumer is
-/// refused for the absence, because its overlay is the one place the namespace
-/// can be declared, either for one scheme or once for every scheme through the
-/// corpus key that [`crate::resolve`] has already copied into each scheme that
+/// refused for the absence, because its declaration and its overlay are the
+/// places the namespace can be declared, for one scheme in the overlay or once
+/// for every scheme through the corpus key that [`crate::resolve`] has already copied into each scheme that
 /// states none ([`crate::namespace`], #2029). A publisher is not, because a package leaves the namespace
 /// to the corpus that adopts it, and so the publisher reads the scheme's
 /// pattern under [`DEFERRED_NAMESPACE`] instead. A filter over the consumer's
@@ -495,8 +511,8 @@ pub fn referential(taxonomy: &Mapping) -> Vec<ResolveError> {
 /// [`check`] is the consumer's reading. One clause of the eighteen rules it
 /// runs is consumer-side by design: [`identifier_integrity`] refuses a scheme
 /// that declares no namespace, and its own message says why. A package leaves
-/// the namespace to the corpus that adopts it, so an overlay of that corpus
-/// has to declare one, and a publisher cannot answer it. So this reading runs
+/// the namespace to the corpus that adopts it, so that corpus has
+/// to declare one, and a publisher cannot answer it. So this reading runs
 /// the eighteen rules with that one clause deferred ([`AbsentNamespace`]), and
 /// reads the pattern of such a scheme under [`DEFERRED_NAMESPACE`]. A namespace
 /// that is the empty string is the package's own defect, and it is refused
@@ -982,6 +998,18 @@ fn dangling_names(view: &View) -> Vec<Dangling> {
                 }
             }
         }
+        if let Some(contract) = block(body, "sections") {
+            for (section, condition) in conditional_requirements(contract) {
+                for (named, _) in condition {
+                    reads(
+                        at(&format!("sections.require_when.{section}")),
+                        "facet",
+                        &named,
+                        &facets,
+                    );
+                }
+            }
+        }
     }
 
     for (shelf, body) in view.members("shelves") {
@@ -1025,6 +1053,26 @@ fn dangling_names(view: &View) -> Vec<Dangling> {
         }
         for facet in strings(body, "inherits") {
             reads(at("inherits"), "facet", &facet, &facets);
+        }
+    }
+
+    // A scope entry's `reached_by` names the kinds whose edges satisfy it
+    // (#2459). An abstract kind is a legal name, because a listed kind admits
+    // every kind below it, as an endpoint does.
+    for (anchor, body) in view.members("anchors") {
+        let entries = body.get("scope").and_then(|node| node.value.as_seq());
+        for (index, entry) in entries.into_iter().flatten().enumerate() {
+            let Some(entry) = entry.value.as_map() else {
+                continue;
+            };
+            for kind in strings(entry, "reached_by") {
+                reads(
+                    format!("anchors.{anchor}.scope.{index}.reached_by"),
+                    "kind",
+                    &kind,
+                    &kinds,
+                );
+            }
         }
     }
 
@@ -1125,11 +1173,45 @@ fn dangling_names(view: &View) -> Vec<Dangling> {
     out
 }
 
-/// One resolver per anchor kind, and one anchor kind per resolver namespace.
+/// One resolver per anchor kind, one anchor kind per resolver namespace, and
+/// a scope entry's `marker` that is one file name (#2460).
 fn anchor_integrity(view: &View, out: &mut Vec<ResolveError>) {
     const RULE: &str = "anchor integrity";
     let mut claimed: BTreeMap<&str, &str> = BTreeMap::new();
     for (anchor, body) in view.members("anchors") {
+        let entries = body.get("scope").and_then(|node| node.value.as_seq());
+        for (index, entry) in entries.into_iter().flatten().enumerate() {
+            let Some(marker) = entry.value.as_map().and_then(|entry| entry.get("marker")) else {
+                continue;
+            };
+            let refused = match marker.value.as_scalar().map(|scalar| scalar.text.as_str()) {
+                None => Some("is not a file name".to_string()),
+                Some("") => Some("is empty".to_string()),
+                Some(name) if name.contains('/') || name.contains('\\') => {
+                    Some(format!("reads `{name}`, which is a path"))
+                }
+                Some(name) if name.contains(['*', '?', '[', '{']) => {
+                    Some(format!("reads `{name}`, which is a pattern"))
+                }
+                Some("." | "..") => Some("names a folder and not a file".to_string()),
+                Some(name) if name.trim() != name => Some(format!(
+                    "reads `{name}`, which opens or ends with white space that no file name the \
+                     walk returns carries"
+                )),
+                Some(_) => None,
+            };
+            if let Some(why) = refused {
+                out.push(refusal(
+                    RULE,
+                    &format!("anchors.{anchor}.scope.{index}.marker"),
+                    format!(
+                        "{why}. A marker is one file name, such as `pom.xml`, and a folder of \
+                         the entry that holds a file of that name is one unit, so a path or a \
+                         pattern would mark no folder the reader can name"
+                    ),
+                ));
+            }
+        }
         let Some(resolver) = text(body, "resolver") else {
             out.push(refusal(
                 RULE,
@@ -1179,12 +1261,14 @@ fn identifier_integrity(view: &View, absent: AbsentNamespace, out: &mut Vec<Reso
                     RULE,
                     &format!("identifier_schemes.{scheme}"),
                     format!(
-                        "carries no namespace after resolution. A package leaves the namespace \
-                         to the corpus that adopts it, so an overlay of this corpus has to \
-                         declare one. Write `namespace: <PREFIX>` once at the top of the overlay \
-                         to cover every scheme that states none, or \
-                         `identifier_schemes.{scheme}.namespace: <PREFIX>` under `add` to cover \
-                         this scheme alone"
+                        "carries no namespace after resolution. The namespace is the prefix of \
+                         this corpus's own document numbers, as ACME is in ACME-DR-0001. A \
+                         package leaves it to the corpus that adopts it, so this corpus has to \
+                         declare one. Write `namespace: <PREFIX>` under `corpus:` in `{CONSUMER}` \
+                         to cover every scheme that states none. The same line at the top of the \
+                         overlay also works. To cover this scheme alone, write \
+                         `identifier_schemes.{scheme}.namespace: <PREFIX>` under `add` in the \
+                         overlay"
                     ),
                 ));
                 continue;
@@ -1396,6 +1480,7 @@ fn kind_inheritance(view: &View, out: &mut Vec<ResolveError>) {
     }
     narrowed_value_sets(view, out);
     conditional_requirements_hold(view, out);
+    conditional_sections_hold(view, out);
 }
 
 /// A conditional requirement names a facet the chain does not already require
@@ -1438,16 +1523,12 @@ fn conditional_requirements_hold(view: &View, out: &mut Vec<ResolveError>) {
 
         for (facet, condition) in conditional_requirements(contract) {
             let at = format!("kinds.{kind}.facets.require_when.{facet}");
-            if condition.is_empty() {
-                out.push(refusal(
-                    RULE,
-                    &at,
-                    format!(
-                        "requires `{facet}` under no condition at all. `facets.require` is \
-                         how a kind requires a facet on every document"
-                    ),
-                ));
-            }
+            condition_is_sound(&at, &condition, &declared, Some(&facet), out, || {
+                format!(
+                    "requires `{facet}` under no condition at all. `facets.require` is \
+                     how a kind requires a facet on every document"
+                )
+            });
             let outright = declared
                 .get(facet.as_str())
                 .is_some_and(|body| text(body, "required") == Some("true"));
@@ -1500,19 +1581,130 @@ fn conditional_requirements_hold(view: &View, out: &mut Vec<ResolveError>) {
                              condition no document that lacks the facet can meet"
                         ),
                     ));
-                    continue;
                 }
-                let Some(body) = declared.get(named.as_str()) else {
-                    continue; // referential integrity reported it
-                };
-                let values = value_set(body);
-                if !values.is_empty() && !values.contains(value) {
+            }
+        }
+    }
+}
+
+/// The half of a condition's soundness that does not depend on what it
+/// conditions: it names at least one facet, and each facet it names holds the
+/// value it names among its declared values. `facets.require_when` and
+/// `sections.require_when` both call it, so a condition is refused on the same
+/// terms whatever it owes. `empty` is the refusal of an empty condition, which
+/// names the unconditional member the caller has. A facet named `except` is
+/// skipped, because the caller refuses it on terms of its own, and a facet no
+/// declaration names is skipped, because referential integrity reports it.
+fn condition_is_sound(
+    at: &str,
+    condition: &[(String, String)],
+    declared: &BTreeMap<&str, &Mapping>,
+    except: Option<&str>,
+    out: &mut Vec<ResolveError>,
+    empty: impl FnOnce() -> String,
+) {
+    const RULE: &str = "kind inheritance";
+    if condition.is_empty() {
+        out.push(refusal(RULE, at, empty()));
+    }
+    for (named, value) in condition {
+        if Some(named.as_str()) == except {
+            continue;
+        }
+        let Some(body) = declared.get(named.as_str()) else {
+            continue; // referential integrity reported it
+        };
+        let values = value_set(body);
+        if !values.is_empty() && !values.contains(value) {
+            out.push(refusal(
+                RULE,
+                at,
+                format!("is owed while `{named}` is `{value}`, which is not one of its values"),
+            ));
+        }
+    }
+}
+
+/// A conditional section names a section the chain does not already require,
+/// one key of a map names one heading, only one kind in a chain names a given
+/// section under it, and its condition is sound on the terms
+/// [`condition_is_sound`] states.
+///
+/// The section half of [`conditional_requirements_hold`], and refused for the
+/// same reasons: a condition on a section the chain requires outright takes
+/// the requirement away wherever it misses, and two kinds that state when one
+/// section is owed leave a reader to guess which. A child may require outright
+/// what a parent requires under a condition. A name compares as a heading
+/// does, trimmed and in lower case, because `section.required.missing` reads
+/// `Review` and `review` as one heading.
+/// [HW-DR-0182](../../../../docs/decisions/0182-a-kind-requires-a-section-while-a-facet-holds-a-named-value.md)
+/// records the member.
+fn conditional_sections_hold(view: &View, out: &mut Vec<ResolveError>) {
+    const RULE: &str = "kind inheritance";
+    let declared: BTreeMap<&str, &Mapping> = view.members("facets").into_iter().collect();
+    let heading = |name: &str| name.trim().to_lowercase();
+
+    for (kind, body) in view.members("kinds") {
+        let Some(contract) = block(body, "sections") else {
+            continue;
+        };
+        let chain = view.ancestry(kind);
+        let contract_of = |step: &str| view.kind(step).and_then(|body| block(body, "sections"));
+        let required: BTreeSet<String> = chain
+            .iter()
+            .flat_map(|step| {
+                contract_of(step)
+                    .map(|contract| strings(contract, "require"))
+                    .unwrap_or_default()
+            })
+            .map(|name| heading(&name))
+            .collect();
+
+        let mut seen: BTreeMap<String, String> = BTreeMap::new();
+        for (section, condition) in conditional_requirements(contract) {
+            let at = format!("kinds.{kind}.sections.require_when.{section}");
+            if let Some(first) = seen.insert(heading(&section), section.clone()) {
+                out.push(refusal(
+                    RULE,
+                    &at,
+                    format!(
+                        "names `{section}`, and `{first}` in the same map names the same \
+                         heading, because a heading matches in any case and with its \
+                         surrounding space trimmed"
+                    ),
+                ));
+            }
+            condition_is_sound(&at, &condition, &declared, None, out, || {
+                format!(
+                    "requires `{section}` under no condition at all. `sections.require` \
+                     is how a kind requires a section on every document"
+                )
+            });
+            if required.contains(&heading(&section)) {
+                out.push(refusal(
+                    RULE,
+                    &at,
+                    format!(
+                        "requires `{section}` under a condition, and this kind or a kind \
+                         above it already requires it on every document. A condition \
+                         there takes the requirement away wherever it misses"
+                    ),
+                ));
+            }
+            for step in chain.iter().skip(1) {
+                let names_it = contract_of(step).is_some_and(|above| {
+                    conditional_requirements(above)
+                        .iter()
+                        .any(|(name, _)| heading(name) == heading(&section))
+                });
+                if names_it {
                     out.push(refusal(
                         RULE,
                         &at,
                         format!(
-                            "is owed while `{named}` is `{value}`, which is not one of its \
-                             values"
+                            "requires `{section}` under a condition, and `{step}` above it \
+                             names the same section under one. One kind in a chain states \
+                             when a section is owed"
                         ),
                     ));
                 }
@@ -1635,10 +1827,43 @@ fn narrowed_value_sets(view: &View, out: &mut Vec<ResolveError>) {
     }
 }
 
+/// Every purpose a resolved taxonomy declares and no concrete kind serves, in
+/// the order the taxonomy declares them.
+///
+/// The same traversal the purpose-completeness refusal reports from, exposed
+/// for a caller that has a question about the purposes rather than about the
+/// verdict, as [`dangling`] is for the names. [`crate::selection`] reads it to
+/// say which bundle would serve one, and because it is this function and not a
+/// second reading of what a kind serves, the advice and the refusal cannot
+/// disagree about which purposes are unserved.
+pub fn unserved(taxonomy: &Mapping) -> Vec<String> {
+    unserved_purposes(&View::new(taxonomy))
+}
+
+/// The purpose a kind serves: its own, else its nearest ancestor's.
+fn purpose_of<'a>(view: &View<'a>, kind: &str) -> Option<&'a str> {
+    view.ancestry(kind)
+        .into_iter()
+        .find_map(|step| view.kind(step).and_then(|body| text(body, "purpose")))
+}
+
+fn unserved_purposes(view: &View) -> Vec<String> {
+    let served: BTreeSet<&str> = view
+        .members("kinds")
+        .into_iter()
+        .filter(|(kind, _)| !view.is_abstract(kind))
+        .filter_map(|(kind, _)| purpose_of(view, kind))
+        .collect();
+    view.members("purposes")
+        .into_iter()
+        .filter(|(purpose, _)| !served.contains(*purpose))
+        .map(|(purpose, _)| purpose.to_string())
+        .collect()
+}
+
 /// Every concrete kind has a purpose, and every purpose is served.
 fn purpose_completeness(view: &View, out: &mut Vec<ResolveError>) {
     const RULE: &str = "purpose completeness";
-    let mut served: BTreeSet<String> = BTreeSet::new();
     for (kind, body) in view.members("kinds") {
         // `write_when` stands beside the purpose and says when to write one
         // (#1580). A blank sentence tells a writer nothing, and a reader would
@@ -1655,34 +1880,22 @@ fn purpose_completeness(view: &View, out: &mut Vec<ResolveError>) {
                     .to_string(),
             ));
         }
-        let purpose = view
-            .ancestry(kind)
-            .into_iter()
-            .find_map(|step| view.kind(step).and_then(|body| text(body, "purpose")));
-        match purpose {
-            Some(purpose) if !view.is_abstract(kind) => {
-                served.insert(purpose.to_string());
-            }
-            Some(_) => {}
-            None if !view.is_abstract(kind) => out.push(refusal(
+        if purpose_of(view, kind).is_none() && !view.is_abstract(kind) {
+            out.push(refusal(
                 RULE,
                 &format!("kinds.{kind}"),
                 "declares no purpose and inherits none. Every concrete kind serves a reader \
                  intent"
                     .to_string(),
-            )),
-            None => {}
-        }
-    }
-    for (purpose, _) in view.members("purposes") {
-        if !served.contains(purpose) {
-            out.push(refusal(
-                RULE,
-                &format!("purposes.{purpose}"),
-                "is declared and no concrete kind serves it, so no document can answer it"
-                    .to_string(),
             ));
         }
+    }
+    for purpose in unserved_purposes(view) {
+        out.push(refusal(
+            RULE,
+            &format!("purposes.{purpose}"),
+            "is declared and no concrete kind serves it, so no document can answer it".to_string(),
+        ));
     }
 }
 
@@ -1732,7 +1945,8 @@ fn determinism(view: &View, out: &mut Vec<ResolveError>) {
                     format!(
                         "cannot be read: `{written}` writes `{{{name}}}`, which stands for the \
                          corpus namespace, and this corpus declares none. Write \
-                         `namespace: <PREFIX>` once at the top of the overlay"
+                         `namespace: <PREFIX>` under `corpus:` in `{CONSUMER}`. The same line at \
+                         the top of the overlay also works"
                     ),
                 ));
             }
@@ -1845,7 +2059,8 @@ fn determinism(view: &View, out: &mut Vec<ResolveError>) {
     }
 }
 
-/// At most one facet per engine role.
+/// At most one facet per engine role. [`CARRIED`] is not an engine role, so
+/// any number of facets may hold it.
 fn role_uniqueness(view: &View, out: &mut Vec<ResolveError>) {
     const RULE: &str = "role uniqueness";
     let mut claimed: BTreeMap<&str, &str> = BTreeMap::new();
@@ -1853,6 +2068,9 @@ fn role_uniqueness(view: &View, out: &mut Vec<ResolveError>) {
         let Some(role) = text(body, "role") else {
             continue;
         };
+        if role == CARRIED {
+            continue;
+        }
         if !ROLES.contains(&role) {
             out.push(refusal(
                 RULE,
@@ -2291,11 +2509,29 @@ fn expectations(view: &View, out: &mut Vec<ResolveError>) {
 /// Relevance, ascertainability and permanence. [The taxonomy model](../../../../docs/spec/taxonomy-model.md) states that the three are
 /// decidable from the schema alone, and gives differentiation and orthogonality
 /// to `taxonomy audit`.
+///
+/// A facet in the role [`CARRIED`] passes relevance because it says that only
+/// a person reads it, and it is refused where a declaration does read it,
+/// because the role is then false (#2108).
 fn facet_canons(view: &View, out: &mut Vec<ResolveError>) {
     const RULE: &str = "facet canons";
     let read = facets_read(view);
+    let reads = declared_reads(view);
     for (facet, body) in view.members("facets") {
         let at = |member: &str| format!("facets.{facet}.{member}");
+
+        if text(body, "role") == Some(CARRIED) {
+            for (address, _) in reads.iter().filter(|(_, read)| read.as_str() == facet) {
+                out.push(refusal(
+                    RULE,
+                    address,
+                    format!(
+                        "carried: reads `{facet}`, whose role `carried` says that no rule reads \
+                         it. Remove `facets.{facet}.role`, or remove the read"
+                    ),
+                ));
+            }
+        }
 
         if !read.contains(facet) {
             out.push(refusal(
@@ -2448,6 +2684,12 @@ fn warrant_integrity(view: &View, out: &mut Vec<ResolveError>) {
     }
 }
 
+/// The sentence of the taxonomy model that requires a freshness window, which
+/// both refusals of a taxonomy with no window cite: context safety's here, and
+/// the core's for `facet_role: freshness` in [`crate::core::check`].
+pub(crate) const WINDOW_REQUIRED: &str =
+    "A freshness window is required (docs/spec/taxonomy-model.md#the-immutable-core)";
+
 /// Context safety, as far as a declaration exists for it: every `agent_rules`
 /// projection states a `budget`, and the facet that carries the freshness role
 /// states a staleness policy. The budget half runs whether or not any facet
@@ -2479,9 +2721,12 @@ fn context_safety(view: &View, out: &mut Vec<ResolveError>) {
         out.push(refusal(
             RULE,
             &format!("facets.{facet}"),
-            "carries the freshness role and declares no staleness policy, so nothing decides \
-             when a verification has expired"
-                .to_string(),
+            format!(
+                "carries the freshness role and declares no staleness policy, so nothing \
+                 decides when a verification has expired. {WINDOW_REQUIRED}. A team with no \
+                 review cycle sets a long one: `override: {{facets.{facet}.stale_after_days: \
+                 3650}}` in its overlay"
+            ),
         ));
     }
 }
@@ -2689,6 +2934,11 @@ fn facets_read(view: &View) -> BTreeSet<String> {
             out.extend(strings(contract, "forbid"));
             out.extend(narrowings(contract).into_iter().map(|(facet, _)| facet));
         }
+        if let Some(contract) = view.kind(kind).and_then(|body| block(body, "sections")) {
+            for (_, condition) in conditional_requirements(contract) {
+                out.extend(condition.into_iter().map(|(facet, _)| facet));
+            }
+        }
     }
     for (_, body) in view.members("shelves") {
         if let Some(facet) = text(body, "discriminator") {
@@ -2719,6 +2969,97 @@ fn facets_read(view: &View) -> BTreeSet<String> {
         }
         if let Some(output) = text(body, "output") {
             out.extend(placeholders(output));
+        }
+    }
+    out
+}
+
+/// Every read of a facet that a declaration makes, as the address that makes
+/// it and the facet it reads. This is the test of the role [`CARRIED`], and it
+/// differs from [`facets_read`] three ways. It names the address, because a
+/// refusal points at the read. It leaves out `facets.optional`, which states
+/// which kind expects a facet and enforces nothing, and the role clause, which
+/// is the claim under test. And it adds a `{name}` in an identifier scheme
+/// `pattern`, which relevance does not count and which does read the value.
+fn declared_reads(view: &View) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for (kind, body) in view.members("kinds") {
+        if let Some(contract) = block(body, "sections") {
+            for (section, condition) in conditional_requirements(contract) {
+                let address = format!("kinds.{kind}.sections.require_when.{section}");
+                for (facet, _) in condition {
+                    out.push((address.clone(), facet));
+                }
+            }
+        }
+        let Some(contract) = block(body, "facets") else {
+            continue;
+        };
+        let at = |member: &str| format!("kinds.{kind}.facets.{member}");
+        for member in ["require", "forbid"] {
+            for facet in strings(contract, member) {
+                out.push((at(member), facet));
+            }
+        }
+        for (facet, condition) in conditional_requirements(contract) {
+            let address = at(&format!("require_when.{facet}"));
+            out.push((address.clone(), facet));
+            for (other, _) in condition {
+                out.push((address.clone(), other));
+            }
+        }
+        for (facet, _) in narrowings(contract) {
+            out.push((at(&format!("values.{facet}")), facet));
+        }
+    }
+    for (shelf, body) in view.members("shelves") {
+        if let Some(facet) = text(body, "discriminator") {
+            out.push((format!("shelves.{shelf}.discriminator"), facet.to_string()));
+        }
+    }
+    for (relation, body) in view.members("relations") {
+        for facet in strings(body, "inherits") {
+            out.push((format!("relations.{relation}.inherits"), facet));
+        }
+        if let Some(condition) = block(body, "invalid_when").and_then(|node| block(node, "both")) {
+            for entry in condition {
+                out.push((
+                    format!("relations.{relation}.invalid_when"),
+                    entry.key.value.clone(),
+                ));
+            }
+        }
+    }
+    for (kind, expectation) in expectations_of(view) {
+        for (facet, _) in conditions(expectation) {
+            out.push((
+                format!("kinds.{kind}.relations.expect.{}.when", id_of(expectation)),
+                facet,
+            ));
+        }
+    }
+    for (index, body) in view.items("projections").into_iter().enumerate() {
+        if let Some(filter) = block(body, "filter") {
+            for member in ["include", "exclude"] {
+                if let Some(set) = block(filter, member) {
+                    for entry in set {
+                        out.push((
+                            format!("projections.{index}.filter.{member}"),
+                            entry.key.value.clone(),
+                        ));
+                    }
+                }
+            }
+        }
+        if let Some(output) = text(body, "output") {
+            for facet in placeholders(output) {
+                out.push((format!("projections.{index}.output"), facet));
+            }
+        }
+    }
+    for (address, pattern) in mutable_positions(view) {
+        for facet in placeholders(&pattern) {
+            out.push((address.clone(), facet));
         }
     }
     out
@@ -2838,8 +3179,8 @@ fn conditions(expectation: &Mapping) -> Vec<(String, String)> {
         .unwrap_or_default()
 }
 
-/// `facets.require_when` on one kind, as declared: each facet the kind owes
-/// under a condition, and the condition as facet and value pairs. A member
+/// `facets.require_when` on one kind, as declared, and `sections.require_when`
+/// on the same terms: each facet or section the kind owes under a condition, and the condition as facet and value pairs. A member
 /// whose value is not a mapping is dropped, because structural conformance
 /// refuses it at the source.
 fn conditional_requirements(contract: &Mapping) -> Vec<(String, Vec<(String, String)>)> {

@@ -353,13 +353,15 @@ clause_check() {
     fi
 }
 
+# `gh` cuts the list at its limit and says nothing. At 200, the board of
+# 2026-12-25 held 211 open issues and the eleven oldest were never read.
 list() {
     case ${1:-open} in
         open)
-            gh issue list --repo "$repo" --state open --limit 200 --json number,title,labels,milestone \
+            gh issue list --repo "$repo" --state open --limit 1000 --json number,title,labels,milestone \
                 --jq '.[] | "\(.number)\t\(.milestone.title // "-")\t\([.labels[].name] | join(","))\t\(.title)"' ;;
         closed)
-            gh issue list --repo "$repo" --state closed --limit 300 --json number,title,labels,milestone,closedAt \
+            gh issue list --repo "$repo" --state closed --limit 1000 --json number,title,labels,milestone,closedAt \
                 --jq '.[] | "\(.number)\t\(.closedAt)\t\(.milestone.title // "-")\t\([.labels[].name] | join(","))\t\(.title)"' ;;
         *) echo "gh-issue: list takes \`open\` or \`closed\`, got \`$1\`." >&2; exit 2 ;;
     esac

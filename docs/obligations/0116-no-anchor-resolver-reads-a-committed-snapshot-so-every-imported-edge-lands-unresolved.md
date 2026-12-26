@@ -7,11 +7,10 @@ summary: "An import writes an edge onto an anchor kind, one resolver ships, and 
 last_verified: 2026-08-14
 title: "No anchor resolver reads a committed snapshot, so every imported edge lands unresolved"
 provenance:
-  warrant: proposed
+  warrant: asserted
   agency: mixed
   drafted_by: claude-opus-5
   activity: measure+draft
-  accepted_by: j.baxter
   evidence_basis: evidenced
 relations:
   traces_to:
