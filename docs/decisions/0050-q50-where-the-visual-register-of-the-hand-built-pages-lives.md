@@ -2,14 +2,15 @@
 id: HW-DR-0050
 status: current
 status_since: 2026-09-06
-summary: "The hand-built pages read as a specification rather than as a product page, and one file holds the color tokens and type stacks that carry it. A script writes that file into each hand-built page before the commit, because the content policy of those pages admits no linked stylesheet, and the generated half links the same file because its own policy admits one."
-last_verified: 2026-09-08
+summary: "The register, which is the tone, and the layout of every hand-built page are open. Three rules stay: no invented social proof, terminal output as text a reader can copy, and the shared design tokens. One file holds the color tokens and type stacks, and a script writes it into each hand-built page before the commit. The content policy of those pages admits no linked stylesheet. The generated half links the same file, because its own policy admits one."
+last_verified: 2026-12-26
 title: "50 — Where the visual register of the hand-built pages lives"
 provenance:
-  warrant: asserted
+  warrant: accepted
   agency: agent
   drafted_by: claude-opus-5
   activity: measure+draft
+  accepted_by: j.baxter
   evidence_basis: evidenced
 relations:
   constrains:
@@ -35,7 +36,19 @@ relations:
 
 ## Decision
 
-**The register is a document rather than a product page, and that is the ruling.** The pages set body prose in a serif face. They use a sans face for structure alone, which is labels, table headers, navigation and code annotations. They set terminal output as text and never as an image. They prefer a table to a card, because the reader [HW-DR-0016](0016-public-presence.md) names reads tables. They carry no stock illustration and no logo wall, because this project has no customer logos and an invented one would break principle 8. Nothing checks any sentence of this paragraph, and it is a ruling so that a later page has something to answer to.
+**The register and the layout of every hand-built page are open, and three rules stay.** In this clause and its amendment, the register is the tone of a page. The clauses after the amendment also call the shared tokens the register, and those tokens are not open. Open means that this record rules no tone and no layout, and it does not choose a replacement for the ones it first ruled. The three rules bind every `index.html` under `site/`:
+
+- A page carries no invented social proof, such as the logo of a customer that this project does not have.
+- A page sets terminal output as real text that a reader can copy, and never as an image.
+- A page uses the shared design tokens, as the rest of this decision rules them.
+
+`tools/site/refresh-site-tokens.sh --check` holds the third rule. Nothing checks any other sentence of this clause, and the reader of a pull request holds it. HW-DR-0037 still governs each figure on these pages, and nothing here relaxes it.
+
+**Amended 2026-12-26: the owner reopened the tone and the layout.** The first text ruled that the pages read as a document rather than as a product page. It ruled a serif face for body prose and a sans face for structure alone. It preferred a table to a card, and it refused stock illustration. The owner ruled on 2026-12-14: "I would go further for HW-DR-0050 and treat that ruling as open for all hand-build pages in the website." The same exchange kept the three rules above. So a promotional page, or a page of cards, does not break this record. This record is not superseded, and the other clauses of this decision do not change.
+
+**The owner added a clause on 2026-12-26 for the home page alone, and this paragraph paraphrases it.** The home page is a promotional entry point. It may be more positive than the other pages, and it may give the negatives less prominence. The caveats still exist, and the page makes no claim that is unmeasured.
+
+**Cold readings on [#2388](https://github.com/headwater-ai/headwater/issues/2388) were the method for the home page that shipped under this ruling.** Each reader was a language model that took one persona. It got the rendered text of one version of the page, and it answered a fixed set of questions. That issue holds the scores and the limits of the method. No person did a cold reading. The owner read the result and chose the version that [#2772](https://github.com/headwater-ai/headwater/pull/2772) merged.
 
 **One file holds the values that carry it, and a script writes that file into each page before the commit.** `tools/site/site-tokens.css` is the copy a person edits. `tools/site/refresh-site-tokens.sh` writes the block between the two `headwater:tokens` markers of every `index.html` under `site/`. This is the form HW-DR-0039 ruled for a figure on these same pages, applied to a declaration instead of to a measurement. The interpolation runs on the machine of the person who writes the page, so the committed bytes are the served bytes.
 
@@ -55,10 +68,10 @@ relations:
 
 **The check runs at two places, and a person is neither of them.** `.githooks/pre-commit` refuses a commit whose page disagrees with the file, under `HEADWATER_SKIP_TOKEN_CHECK`. The CI step named "Every hand-built page carries the same visual register" reads the committed tree, which is the half that holds. Five cases of `.githooks/fixtures.sh` drive the stale block, the missing marker pair, the two lines the refusal prints, and the escape hatch.
 
-**Four SVG text elements keep a literal type stack.** `site/index.html` draws a small corpus as a diagram, and its `<text>` elements set `font-family` as a presentation attribute. An attribute takes no `var()`, so those four name `ui-monospace, Menlo, monospace` and this decision does not reach them. The stack there is shorter than the one in the register, and it was shorter before this record.
+**No page keeps a literal type stack today.** When this record was written, `site/index.html` drew a small corpus as a diagram. Four of its `<text>` elements set `font-family` as a presentation attribute, which takes no `var()`, so this decision did not reach them. [#1953](https://github.com/headwater-ai/headwater/pull/1953) removed that diagram.
 
 **A change to the register is one edit and one command.** The cost that moves is the cost of disagreement, which was eight files that nothing compared.
 
 **This is the second check that reads `site/`, and no engine rule is either of them.** `.headwater/corpus.json` names `docs` as the one corpus root, so `headwater check` reads no byte under `site/`. A hand-built page can therefore state something this corpus has falsified while every gate stays green. `tools/site/refresh-crawler-files.sh --check` was the first shell check written to cover that gap, and this is the second. Both had to be written by hand for the same reason.
 
-**This record states no value that a reader can see on the page.** It names where the values live. What the pages should look like is the first paragraph of the decision, and no rule of this engine reads it.
+**This record states no value that a reader can see on the page.** It names where the values live. It does not say what the pages should look like, because the first clause of the decision leaves the tone and the layout open. That clause states the three rules that stay.
