@@ -987,7 +987,7 @@
               "properties": {
                 "headwater": {
                   "scope": "taxonomy",
-                  "version": 6,
+                  "version": 7,
                   "obligations": [],
                   "exportable_as": []
                 }
