@@ -1458,7 +1458,10 @@ fn infer_headers_finds_each_facet_by_its_role() {
 #[test]
 fn infer_headers_reads_the_claims_of_the_other_branches() {
     use crate::common::hooked::git;
-    let files = [("docs/decisions/0007-a.md", "# A\n")];
+    let files = [
+        ("docs/decisions/0007-a.md", "# A\n"),
+        ("docs/decisions/0008-b.md", "# B\n"),
+    ];
     let root = shelved("headers-branch", &files);
     let unread = "the branches of the repository were not read";
     assert!(root.headers(&[]).contains(unread));
@@ -1488,6 +1491,8 @@ fn infer_headers_reads_the_claims_of_the_other_branches() {
             && part.contains("other"),
         "{part}"
     );
+    // A claim holds its own identifier and no other of the scheme.
+    assert!(about(&report, files[1].0).contains("id: ACME-DR-0008 #"));
 }
 
 /// The whole report, for a page that shows all that its kind owes and for a

@@ -15,6 +15,7 @@ relations:
   traces_to:
     - HW-DR-0012
     - HW-OBL-0057
+    - HW-OBL-0126
     - HW-IFACE-headwater-infer
   governs:
     - engine/crates/scaffold/src/headers.rs

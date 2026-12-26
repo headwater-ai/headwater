@@ -2,7 +2,7 @@
 id: HW-IFACE-headwater-infer
 status: current
 status_since: 2026-09-06
-summary: "How to report uncovered findings as adoption tasks, propose an overlay fragment for unshelved directories, and name the files it leaves untyped."
+summary: "How to record uncovered findings as adoption tasks, propose an overlay fragment for unshelved directories, and propose front matter for existing pages that have none."
 last_verified: 2026-08-25
 title: "headwater infer"
 relations:
@@ -19,11 +19,11 @@ relations:
     headwater infer --move <from> <to> [--root <path>]
     headwater infer --headers <folder> [--write] [--root <path>]
 
-The command reports the findings that would fail `headwater check --strict` and that no existing adoption task accounts for, grouped into document and rule pairs. It also proposes a shelf and a kind for each directory of documents that no shelf claims. It names each file that the proposal leaves untyped.
+A run without `--move` and `--headers` reports findings as document and rule pairs. They are the findings that would fail `headwater check --strict` and that no adoption task accounts for. It also proposes a shelf and a kind for each directory of documents that no shelf claims. It names each file that the proposal leaves untyped.
 
 ## Description
 
-Without `--write`, the command prints the proposed payload and changes nothing. With `--write`, it appends new tasks to the authored adoption block in `.headwater/taxonomy.lock`.
+Without `--write`, that run prints the proposed payload and changes nothing. With `--write`, it appends new tasks to the authored adoption block in `.headwater/taxonomy.lock`.
 
 It mints identifiers above every declared one, deduplicates pairs by document and rule, and prints what it carried through. A second run with the same inputs proposes no new task.
 
@@ -75,7 +75,7 @@ The run finds each facet by its role in the taxonomy, not by its name. The names
 | Value | Source in the file | Not proposed when |
 |---|---|---|
 | `id` | The number in the file name, such as `0001-use-git.md`, `adr-010-queues.md` or `12-hosts.md`, written in the form of the identifier scheme of the kind. A letter prefix is `adr`, `dr`, `rfc` or `decision`. | The kind has no scheme. The scheme needs more than a number. The number does not fit the scheme. A second number follows the first, as in a date. Another Markdown file of the same directory has the number, or another file of the run gets the same `id`. A document, a claim file or a claim on a branch of the local repository already has the `id`. |
-| `title`, role `name` | The first level-1 heading, without its number. The number goes only where it is the number in the file name and a `:`, `.`, `)` or dash follows it, as in `ADR 002: ` or `1. `. | No level-1 heading has text. |
+| `title`, role `name` | The first level-1 heading, without its number. The number must be the one in the file name, with a `:`, `.`, `)` or dash after it, as in `ADR 002: `. | No level-1 heading has text. |
 | `status`, role `state` | A `Status:` line above the first section, a heading such as `## Status: Accepted`, or the first line under a heading `Status`. | The first word is not a state that the table of words below gives. A second word or a later line of the section names another state, or says that the record ended. Two such lines disagree. |
 | `status_since`, role `state_entered` | A `Date:` line above the first section or in the `Status` section, whose whole value is one date in the form `YYYY-MM-DD`. | The date has another form, or is not a date of the calendar. Two dates disagree. The run proposes no `status`. The proposed state is terminal, because the date is then usually the date of the first decision. |
 | `summary`, role `scent` | The first sentence under a heading `Summary` or `Abstract`. | No such heading has a paragraph directly under it. The run never takes the first sentence of the page. |
@@ -120,7 +120,7 @@ The run writes every header or none. It opens every file before it changes one, 
 
 The report gives the header of each file and what the header leaves for a person. Then it counts the files that it read, the headers, and each required value as proposed out of owed.
 
-**A strict run can pass before the write and fail after it.** A file with no front matter raises no finding that fails `headwater check --strict`. The same file with a header owes each required facet of its kind. The report prints the steps that end the failure: review the diff, run `headwater check --fix` for the claim files, and then accept each document or run `headwater infer --write --owner <name>`.
+**A strict run can pass before the write and fail after it.** A file with no front matter raises no finding that fails `headwater check --strict`. The same file with a header owes each required facet of its kind. The report prints the steps that end the failure. Review the diff, and run `headwater check --fix` for the claim files. Then accept each document, or run `headwater infer --write --owner <name>`.
 
 The command refuses, and writes nothing, when:
 

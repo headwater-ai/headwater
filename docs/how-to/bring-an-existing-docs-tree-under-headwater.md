@@ -114,11 +114,12 @@ Run `headwater taxonomy resolve` again. A kind that `is_a: governed_document` al
 
 Many pages already show some of those facets, such as a title, a status line, a date or a number in the file name. Let the command read them:
 
-1. Exclude each file that is not a document, as [Exclude what is not a document](#exclude-what-is-not-a-document) shows. The command proposes a header for each page that the shelf claims, and that includes a template and a `README.md`.
-2. Run `headwater infer --headers docs/guides`. It prints a header for each page and names what each page does not show. It writes nothing.
+1. Exclude each file that is not a document, as [Exclude what is not a document](#exclude-what-is-not-a-document) shows. The command reads each page that the shelf claims, and that includes a template and a `README.md`.
+2. Run `headwater infer --headers docs/guides`. It prints a header for each page that has none, and names what that page does not show. It also names each page that gets no header, with the reason. It writes nothing.
 3. Run the same command with `--write`. It puts each header at the top of its page and changes no other byte.
-4. Read each header against its page. Correct a wrong value, remove each `# proposed` comment, and add the facets that the report named.
-5. Write `warrant: accepted` and `accepted_by` in the `provenance` block of each page that you read.
+4. Run `headwater check --fix`, which writes the claim file of each new `id`.
+5. Read each header against its page. Correct a wrong value, remove each `# proposed` comment, and add the facets that the report named.
+6. Write `warrant: accepted` and `accepted_by` in the `provenance` block of each page that you read.
 
 The command never writes `last_verified` or `accepted_by`, because a file does not show who read it or when ([HW-DR-0199](../decisions/0199-a-command-proposes-the-header-of-each-existing-file-from-that-file-alone-and-a-person-accepts-each-one.md)). After step 3, `headwater check --strict` fails until each required facet is in the page or is [recorded as adoption debt](#record-the-rest-as-adoption-debt). [The contract](../interfaces/headwater-infer.md#a-header-for-each-existing-file) gives the source of each value.
 
@@ -140,7 +141,7 @@ Give each facet that the line names. A facet with a closed set of values, such a
 
 A kind can declare an identifier scheme, as `decision` in `headwater/standard` does. Where the scheme sets `allocation: reconcile-first`, or the shelf declares a `layout`, each identifier needs a claim file. With claim files, two branches that give one identifier to two pages get a merge conflict. A page of a kind with no scheme, such as `guides` above, needs no claim.
 
-A page that you typed by hand has no claim file. So the first check after you write the `id` values reports one `identifier.claim.missing` error for each page that needs one. Run `headwater check --fix`, which writes the claim files, one for each identifier, under `.headwater/ids/`. The command also makes the other corrections that need no judgment, so read the diff. Then commit the claim files with the pages.
+A page that you typed by hand, or with `infer --headers`, has no claim file. So the first check after you write the `id` values reports one `identifier.claim.missing` error for each page that needs one. Run `headwater check --fix`, which writes the claim files, one for each identifier, under `.headwater/ids/`. The command also makes the other corrections that need no judgment, so read the diff. Then commit the claim files with the pages.
 
 An `id` that two pages share gets no claim and no `identifier.claim.missing` error. Each of the two pages keeps an `identifier.claimed_twice` error. Correct the `id` of one page, and run `headwater check --fix` again.
 

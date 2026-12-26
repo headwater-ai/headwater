@@ -871,6 +871,7 @@ mod tests {
             ("docs/0001-use-git.md", Some((None, 1))),
             ("docs/12_hosts.md", Some((None, 12))),
             ("0007.md", Some((None, 7))),
+            ("0007--x.md", Some((None, 7))),
             ("adr-010-queues.md", Some((Some("adr"), 10))),
             ("ADR010-queues.md", Some((Some("ADR"), 10))),
             ("rfc_3_x.md", Some((Some("rfc"), 3))),
