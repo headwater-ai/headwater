@@ -221,7 +221,7 @@
        appears in that document, so a change to the tutorial that this page
        does not follow fails rather than drifts quietly. The run date below is
        read from the same document. -->
-  <p class="lede">Headwater is an open-source docs linter for Markdown. You start from an empty directory and write two decision records (ADRs: short files that say why a choice was made). One replaces the other, only one of them says so, and Headwater finds that and repairs it. After fourteen steps <code>headwater check --strict</code> passes. CI runs every command of the steps below against the release that this page installs, and every output block is what that run printed. The dates in the blocks are fixed at <span data-tutorial-date>2026-09-09</span>, so that the page does not change each day.</p>
+  <p class="lede">Headwater is an open-source docs linter for Markdown. You start from an empty directory and write two decision records (ADRs: short files that say why a choice was made). The new one says that it replaces the old one, and the old one does not say that it was replaced. <code>headwater check</code> reports that, and <code>headwater check --fix</code> writes the missing line. After fourteen steps <code>headwater check --strict</code> passes. CI runs every command of the steps below against the release that this page installs, and every output block is what that run printed. The dates in the blocks are fixed at <span data-tutorial-date>2026-09-09</span>, so that the page does not change each day.</p>
 </header>
 
 <section>
