@@ -87,6 +87,15 @@
 # to `tools/taxonomy/n8n-fixtures.sh` read the corpus, run offline and took
 # 0-19 s each on 2026-11-22, and #1959 broke the README one in CI after
 # `PRE-PR: ok`, so the product owner ruled them in (run 20261122-0114).
+# `tools/site/render-tutorial-fixtures.sh` holds the tutorial pins (#2408) and
+# `tools/ci/route-fixtures.sh` reads `ci.yml` (#2680): a build that edits
+# either passed here and failed in CI, and each took under a second on
+# 2026-12-26.
+#
+# Every suite runs with SIGPIPE ignored, as the Actions runner runs it. A
+# script that writes to a reader that stopped early gets a write error there,
+# and with the default action it ended quietly here: PR #2739 failed 26 cases
+# in CI after `PRE-PR: ok`.
 # `tools/taxonomy/n8n-fixtures.sh` runs with `HEADWATER_BLESS=1`, so it
 # re-records the n8n fixture figures the way the suite re-records the engine's
 # recorded fixtures, and a person no longer retypes them (#2165).
@@ -125,7 +134,6 @@
 #   not run here: .githooks/fixtures.sh  tests the commit gate's refusals on planted commits; this script runs that gate itself
 #   not run here: tools/ci/beside-fixtures.sh  tests a CI helper on planted suites; reads no corpus content a build edits
 #   not run here: tools/ci/governed-scope-fixtures.sh  tests a jq filter of the CI job summary on planted JSON; reads no corpus content a build edits
-#   not run here: tools/ci/route-fixtures.sh  tests the CI router against a stub gh; reads no corpus content a build edits
 #   not run here: tools/ci/verdict-fixtures.sh  tests the verdict of the advisory check on planted results; reads no corpus content a build edits
 #   not run here: tools/engine/color-fixtures.sh  takes about three minutes on the host (measured 2026-11-22)
 #   not run here: tools/hw-cargo-fixtures.sh  tests the cargo slot wrapper against a stub cargo; reads no corpus content a build edits
@@ -156,9 +164,8 @@
 #   not run here: tools/run/verify-setup-fixtures.sh  tests a run tool on scratch repositories; reads no corpus content a build edits
 #   not run here: tools/run/wait-for-fixtures.sh  tests a run tool on planted conditions; reads no corpus content a build edits
 #   not run here: tools/site/fetch-apt-fixtures.sh  serves a release from a local HTTP server; a step of the site deploy job
-#   not run here: tools/site/figures-fixtures.sh  runs the site's publish steps on a scratch tree; a step of the site deploy job
+#   not run here: tools/site/figures-fixtures.sh  runs the site's publish steps on a scratch tree; a step of the `headwater` job of ci.yml, which runs after the merge alone
 #   not run here: tools/site/release-index-fixtures.sh  serves a list of releases from a local HTTP server; a step of the site deploy job
-#   not run here: tools/site/render-tutorial-fixtures.sh  tests the site's tutorial renderer, which needs Python; a step of the site jobs
 #   not run here: tools/site/site-asset-size-fixtures.sh  tests a site checker on planted files; a step of the site jobs
 #   not run here: tools/site/site-canonical-fixtures.sh  tests a site checker on planted pages; a step of the site jobs
 #   not run here: tools/site/site-console-fixtures.sh  tests a site checker that needs a browser; a step of the site jobs
@@ -184,12 +191,17 @@
 #     LOGS: <dir>            one log per step and per suite, the record `--failed` reads, and `jobs/` with the exit status of each suite; the last line of every run that exits 0 or 1
 #     a step that a run did not get to reads `not reached`, and one that a partial run did not select reads `not selected`
 #
-# The logs go under `$CLAUDE_JOB_DIR/tmp/issue-<N>/pre-pr/`, so the tree is
-# left with nothing but the files the regenerate moved; `HEADWATER_SCRATCH`
-# overrides that root, and a shell outside the harness gets a temporary
+# The logs go under `$CLAUDE_JOB_DIR/tmp/issue-<N>/pre-pr/<branch>/`, with `~`
+# for each `/` of the branch, so the tree is left with nothing but the files
+# the regenerate moved. `none` puts `run-lessons` for the issue. The branch is
+# in the path because two slices of one issue in one job ran at once and each
+# deleted the status files of the other (#2405, #2452). A pid would keep them
+# apart too, and `--failed` could then not find the record of the run before.
+# `HEADWATER_SCRATCH` overrides that root, and a shell outside the harness gets a temporary
 # directory. Every cargo command goes through `tools/hw-cargo`, as the run
 # policy requires, and the engine is resolved as every other consumer
-# resolves it, by `tools/repo/resolve-engine.sh`. For a fixture:
+# resolves it, by `tools/repo/resolve-engine.sh`. `HW_FETCH_TIMEOUT` is the
+# bound of the fetch in seconds, 120 by default. For a fixture:
 # `HEADWATER_ENGINE` names the engine, `HW_CARGO` the wrapper,
 # `HW_SITE_REVIEW` the site review and `HW_PRE_PR_FIXTURES` the fixture list.
 
@@ -198,13 +210,14 @@ set -u
 root=$(cd "$(dirname "$0")/../.." && pwd)
 cargo=${HW_CARGO:-$root/tools/hw-cargo}
 review=${HW_SITE_REVIEW:-$root/tools/site/review-site.py}
-fixtures=${HW_PRE_PR_FIXTURES:-".claude/agents/fixtures.sh .claude/skills/fixtures.sh .claude/hooks/fixtures.sh tools/repo/developing-fixtures.sh tools/repo/engine-resolver-fixtures.sh tools/repo/collation-fixtures.sh tools/repo/scratch-cleanup-fixtures.sh tools/engine/build-declaration-fixtures.sh tools/engine/engine-readme-fixtures.sh tools/cite/check-citations-fixtures.sh tools/repo/decision-record-fixtures.sh tools/repo/decision-register-fixtures.sh tools/repo/diataxis-facet-fixtures.sh tools/repo/diataxis-fixtures.sh tools/repo/integrations-fixtures.sh tools/repo/library-index-fixtures.sh tools/repo/obligation-register-fixtures.sh tools/repo/readme-fixtures.sh tools/repo/release-guide-fixtures.sh tools/taxonomy/n8n-fixtures.sh tools/ci/probe-gate-fixtures.sh tools/ci/release-gate-fixtures.sh tools/ci/merge-gate-fixtures.sh"}
+fixtures=${HW_PRE_PR_FIXTURES:-".claude/agents/fixtures.sh .claude/skills/fixtures.sh .claude/hooks/fixtures.sh tools/repo/developing-fixtures.sh tools/repo/engine-resolver-fixtures.sh tools/repo/collation-fixtures.sh tools/repo/scratch-cleanup-fixtures.sh tools/engine/build-declaration-fixtures.sh tools/engine/engine-readme-fixtures.sh tools/cite/check-citations-fixtures.sh tools/repo/decision-record-fixtures.sh tools/repo/decision-register-fixtures.sh tools/repo/diataxis-facet-fixtures.sh tools/repo/diataxis-fixtures.sh tools/repo/integrations-fixtures.sh tools/repo/library-index-fixtures.sh tools/repo/obligation-register-fixtures.sh tools/repo/readme-fixtures.sh tools/repo/release-guide-fixtures.sh tools/taxonomy/n8n-fixtures.sh tools/ci/probe-gate-fixtures.sh tools/ci/release-gate-fixtures.sh tools/ci/merge-gate-fixtures.sh tools/ci/route-fixtures.sh tools/site/render-tutorial-fixtures.sh"}
 # The suites that only `--only`, or a `--failed` after one, runs. The header says why.
 by_name='tools/probe/probe-record-fixtures.sh tools/probe/campaign-fixtures.sh tools/probe/oracle-fixtures.sh tools/probe/probe-oracle-fixtures.sh'
 # The suites of the list that run alone, after the concurrent batch. The
 # header gives the reason for each.
 serial='.claude/hooks/fixtures.sh tools/taxonomy/n8n-fixtures.sh'
 jobs=${HW_PRE_PR_JOBS:-4}
+fetch_bound=${HW_FETCH_TIMEOUT:-120}
 steps='merge fmt site build generate suite check fixtures'
 
 usage() {
@@ -253,10 +266,12 @@ if [ -z "$branch" ] || [ "$branch" = main ]; then
     exit 2
 fi
 
+# git refuses `~` in a branch name, so no two branches share one directory.
+own="$tag/pre-pr/$(printf '%s' "$branch" | tr / '~')"
 if [ -n "${HEADWATER_SCRATCH:-}" ]; then
-    logs="$HEADWATER_SCRATCH/$tag/pre-pr"
+    logs="$HEADWATER_SCRATCH/$own"
 elif [ -n "${CLAUDE_JOB_DIR:-}" ]; then
-    logs="$CLAUDE_JOB_DIR/tmp/$tag/pre-pr"
+    logs="$CLAUDE_JOB_DIR/tmp/$own"
 else
     logs=$(mktemp -d) || exit 1
 fi
@@ -378,7 +393,17 @@ step_failed() {
 
 # --- merge -------------------------------------------------------------------
 if want merge; then
-    git fetch -q origin > "$logs/fetch.log" 2>&1 || { merged="fetch failed ($logs/fetch.log)"; failed_names="$failed_names merge"; finish 'failed at fetch'; }
+    # Bounded, because SSH to github.com can hang with no error (#2443). A
+    # host with no `timeout` fetches with no bound.
+    set -- git fetch -q origin
+    command -v timeout > /dev/null 2>&1 && set -- timeout "$fetch_bound" "$@"
+    "$@" > "$logs/fetch.log" 2>&1
+    case $? in
+        0) merged='' ;;
+        124) merged="fetch stopped after $fetch_bound s with no answer ($logs/fetch.log)" ;;
+        *) merged="fetch failed ($logs/fetch.log)" ;;
+    esac
+    [ -z "$merged" ] || { failed_names="$failed_names merge"; finish 'failed at fetch'; }
     before=$(git rev-parse HEAD)
     if ! git merge --no-edit origin/main > "$logs/merge.log" 2>&1; then
         conflicts=$(git diff --name-only --diff-filter=U 2>/dev/null | tr '\n' ' ')
@@ -487,6 +512,17 @@ if want check; then
         check="fail, check --strict ($logs/check.log)"
         step_failed check
     fi
+    # What CI runs in "The change this branch carries" (#2497). A blocking
+    # control on the change alone, such as CT-REL-12 on an added file, is no
+    # finding of the run over the whole tree.
+    if ! manifest=$("$engine" change "$(git merge-base origin/main HEAD)" "$logs/change" --root "$tree" 2> "$logs/change.log"); then
+        check="fail, headwater change ($logs/change.log)"
+        step_failed check
+    fi
+    if ! "$engine" check --strict --change "$manifest" --root "$tree" > "$logs/check-change.log" 2>&1; then
+        check="fail, check --strict --change ($logs/check-change.log)"
+        step_failed check
+    fi
     check=ok
     passed_names="$passed_names check"
 fi
@@ -510,8 +546,10 @@ if want_fixtures; then
     done
     # run_suite <path>: one suite, blessed if it is the n8n suite. It is always
     # started with `&`, so its exec replaces only the job, and the pid that
-    # `$!` names is the suite itself.
+    # `$!` names is the suite itself. An ignored signal stays ignored over
+    # the exec, and the header says why SIGPIPE is.
     run_suite() {
+        trap '' PIPE
         case $1 in
             # Blessed like the engine's recorded fixtures: it writes the n8n figures
             # from the run, and the files it wrote show on `MOVED:` (#2165).

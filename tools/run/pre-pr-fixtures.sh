@@ -223,7 +223,7 @@ same '  and the skip does not clear the recorded failure' site "$(cat "$scratch/
 out=$(SITE_EXIT=3 run 7 2>&1); status=$?
 same 'no browser on a default run is exit 0, and the first line and the SITE line both say skipped' \
     "0 PRE-PR: ok, workspace suite not run, site review skipped|BUILT: $scratch/engine|SITE: skipped, no browser on this host, so no page was read ($site_log)" "$status $(site_lines)"
-same '  and the steps after it still ran' 1 "$(grep -c '^engine check --strict' "$LOG")"
+same '  and the steps after it still ran' 1 "$(grep -c '^engine check --strict --root' "$LOG")"
 same '  and that run keeps the recorded failure too, because it read no page' site "$(cat "$scratch/jobtmp/issue-7/pre-pr/issue-7/failed" 2>/dev/null)"
 git -C "$wt" checkout -q -- docs/derived.md
 out=$(SITE_EXIT=3 run 7 --full 2>&1); status=$?
