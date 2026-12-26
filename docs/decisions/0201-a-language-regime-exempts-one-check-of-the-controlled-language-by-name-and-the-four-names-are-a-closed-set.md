@@ -70,4 +70,4 @@ The owner ruled on 2026-12-26 that the standard package turns its style checks o
 
 **An overlay that states `exempt` needs an engine that knows it.** An earlier engine refuses the overlay at `headwater taxonomy resolve`, because its meta-schema does not declare the member.
 
-**No package states the member here, and no kind of a package binds a regime.** The default of the standard package is a later change of the same issue, with its own record.
+**No package states the member here, and no kind of a package binds a regime.** The default of the standard package is a later change of the same issue, with its own record. That change is [HW-DR-0203](0203-the-standard-package-reads-the-style-of-prose-and-writes-agent-rule-files-by-default-and-an-overlay-turns-each-one-off.md).
