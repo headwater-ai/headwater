@@ -972,6 +972,16 @@ fn each_wording_and_each_doubt_has_one_answer() {
         ("a status field", "---\nstatus: superseded\n---\n# Login\n", false),
         ("a status in a list", "---\ntags: [obsolete]\n---\n# Login\n", false),
         ("superseded", "# Login\n\nStatus: Superseded\n", false),
+        ("a bare status", "# Login\n\n## Status\n\nReplaced\n", false),
+        ("a status line", "# Login\n\nStatus: Replaced\n", false),
+        ("a replaced status field", "---\nstatus: replaced\n---\n# Login\n", false),
+        ("a status row", "# Login\n\n| a | b |\n|---|---|\n| Status | Replaced |\n", false),
+        ("replaced, see", "# Login\n\nReplaced, see [it](passkeys.md).\n", false),
+        ("is now replaced", "# Login\n\nThis decision is now replaced.\n", false),
+        ("replaced in a year by", "# Login\n\nReplaced in 2024 by [it](passkeys.md).\n", false),
+        ("what replaced it", "# Login\n\nPasskeys are what replaced this page.\n", false),
+        ("the replacement", "# Login\n\nThe replacement is [it](passkeys.md).\n", false),
+        ("an active sentence", "# Login\n\nIt replaced a form, and we replaced a script.\n", true),
         ("replaced by", "# Login\n\nThis was **replaced** by\nsomething.\n", false),
         ("replaced with", "# Login\n\nReplaced with passkeys.\n", false),
         ("obsolete", "# Login (obsolete)\n", false),
@@ -1195,6 +1205,31 @@ fn records_and_groups_of_files_are_paired_one_line_each() {
             &[],
         ),
         (
+            "a field value with a fragment",
+            &[
+                ("a/old.md", "# Old\n"),
+                ("a/new.md", "---\nsupersedes: old.md#x\n---\n# New\n"),
+            ],
+            &["a/new.md says it replaces old.md, which does not say it was replaced."],
+        ),
+        (
+            "a field value that is a path from the file and from the top",
+            &[
+                ("a/old.md", "# Old\n"),
+                ("old.md", "# Old\n"),
+                ("a/new.md", "---\nsupersedes: old.md\n---\n# New\n"),
+            ],
+            &["a/new.md says it replaces old.md, which does not say it was replaced."],
+        ),
+        (
+            "an active wording in the status field",
+            &[
+                ("a/old.md", "# Old\n"),
+                ("a/new.md", "---\nstatus: supersedes old.md\n---\n# New\n"),
+            ],
+            &[],
+        ),
+        (
             "an id with two holders",
             &[
                 ("a.md", "---\nid: X-1\n---\n# A\n"),
@@ -1283,6 +1318,27 @@ fn ten_replacements_print_and_the_rest_are_counted() {
         assert_eq!(replacements(&all.out).len(), count, "{}", all.out);
         assert!(!all.out.contains("more. See"), "{}", all.out);
     }
+}
+
+/// The lines of records that say they were replaced have no limit.
+#[test]
+fn every_record_that_says_a_silent_record_replaced_it_prints() {
+    let files: Vec<(String, String)> = (1..=11)
+        .flat_map(|n| {
+            [
+                (
+                    format!("adr/{n:04}-old.md"),
+                    format!("# Old\n\nSuperseded by [new](1{n:03}-new.md)\n"),
+                ),
+                (format!("adr/1{n:03}-new.md"), "# New\n".to_string()),
+            ]
+        })
+        .collect();
+    let files: Vec<(&str, &str)> = files.iter().map(|(p, t)| (&p[..], &t[..])).collect();
+    let repo = Repo::new("record-no-cap", &files);
+    let ran = repo.unchanged(&[]);
+    assert_eq!(replacements(&ran.out).len(), 11, "{}", ran.out);
+    assert!(!ran.out.contains("more. See"), "{}", ran.out);
 }
 
 /// A pair is of records only when both files are, and the other pairs print
