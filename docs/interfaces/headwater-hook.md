@@ -57,7 +57,7 @@ The command reads the JSON payload of an agent harness on standard input, and it
 
 **The read and write moments mark a governing document that is not in force.** The line of that document ends in the bracket that [`headwater route`](headwater-route.md#description) prints, with the state and the replacement. The moment lists the document all the same, because its edge onto the path is still declared ([HW-DR-0198](../decisions/0198-every-answer-an-agent-reads-marks-a-document-that-is-not-in-force-and-names-what-replaced-it.md)). A live document gets no bracket.
 
-**The read moment also speaks of the document that the agent reads.** For a path that ends in `.md`, the moment asks `headwater explain` about the document. When the document is not live, the moment prints its path with the same bracket. It says to read the replacement where the bracket names one. A live document gets no line, and neither does a file that the taxonomy does not type. A read of a path with another ending runs no `explain`.
+**The read moment also speaks of the document that the agent reads.** For a path that ends in `.md`, the moment asks `headwater explain` about the document. When the document is not live, the moment prints its path with the same bracket. It says to read the replacement where the bracket names one that is in force. A live document gets no line, and neither does a file that the taxonomy does not type. A read of a path with another ending runs no `explain`.
 
 **The write moment** gives one advisory with up to three parts. On an edit to a source of the lock, it names `headwater taxonomy resolve` and gives the count of the documents that govern the path. For a path that a producer writes, it names the command that rebuilds the path.
 

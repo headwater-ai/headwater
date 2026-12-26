@@ -2519,7 +2519,7 @@ fn explain_states_the_state_and_the_replacement_and_says_nothing_of_an_untyped_d
     assert!(
         json.contains(
             "\"state\": \"superseded\", \"live\": false, \"replaced_by\": [ { \"path\": \
-             \"query/decisions/edge-throttling.md\", \"id\": \"DR-FIX-0031\" } ]"
+             \"query/decisions/edge-throttling.md\", \"id\": \"DR-FIX-0031\", \"live\": true } ]"
         ),
         "{json}"
     );

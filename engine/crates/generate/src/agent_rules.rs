@@ -724,6 +724,9 @@ fn directory_entry(
             (shelf_index::relative(directory, path), path.to_string())
         }));
         out.push_str(match replacements {
+            _ if dead_end(replacements) => {
+                " None of these documents is in force. Do not take a rule from them.\n"
+            }
             [] => " Do not take a rule from that document.\n",
             [_] => " Read the replacement in its place.\n",
             _ => " Read the replacements in its place.\n",
@@ -757,6 +760,27 @@ fn replacements(
         .collect()
 }
 
+/// Whether a source was replaced and no replacement is in force, so that a rule
+/// file has no document to send the agent to. [`headwater_query::Lifecycle`]
+/// names a live end alone where one exists, so the replacements are all live
+/// or none is.
+fn dead_end(replacements: &[headwater_query::Pointer]) -> bool {
+    !replacements.is_empty() && !replacements.iter().any(|it| it.lifecycle.live())
+}
+
+/// What a rule file says of a replacement that is not in force: its state, or
+/// that another document replaced it where its state is still a live one.
+fn out_of_force(replacement: &headwater_query::Pointer) -> String {
+    let lifecycle = &replacement.lifecycle;
+    match &lifecycle.state {
+        _ if lifecycle.live() => String::new(),
+        Some(state) if lifecycle.standing != Some(Standing::Live) => {
+            format!(", whose state is `{state}`")
+        }
+        _ => ", which another document replaced".to_string(),
+    }
+}
+
 /// The sentence of a retired source: its state, and each document that
 /// replaced it as a link, or that nothing did (#2775). It stands where the
 /// summary of a live source stands, because that summary states the replaced
@@ -780,8 +804,9 @@ fn retired(
         .map(|replacement| {
             let (link, shown) = place(&replacement.path);
             format!(
-                "[{}]({link}) (`{shown}`{})",
+                "[{}]({link}) (`{shown}`{}{})",
                 shelf_index::link_text(&label(replacement)),
+                out_of_force(replacement),
                 match replacement.unwarranted {
                     true => ", which no person has accepted",
                     false => "",
@@ -1350,6 +1375,9 @@ fn render(
         out.push_str(&format!("{opening} no longer governs these files."));
         out.push_str(&retired(pointer, replacements, place));
         out.push_str(match replacements {
+            _ if dead_end(replacements) => {
+                "\n\nNone of these documents is in force. Do not take a rule for these files from them.\n"
+            }
             [] => "\n\nDo not take a rule for these files from that document.\n",
             [_] => "\n\nRead the replacement before you edit these files.\n",
             _ => "\n\nRead the replacements before you edit these files.\n",

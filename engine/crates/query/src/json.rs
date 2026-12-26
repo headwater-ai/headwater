@@ -389,6 +389,7 @@ fn of_lifecycle(lifecycle: &Lifecycle) -> Vec<(&'static str, Json)> {
                     if let Some(id) = &successor.id {
                         members.push(("id", Json::string(id.clone())));
                     }
+                    members.push(("live", Json::Bool(successor.live)));
                     Json::object(members)
                 })
                 .collect(),

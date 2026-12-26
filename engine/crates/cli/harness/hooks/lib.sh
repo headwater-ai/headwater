@@ -200,7 +200,9 @@ hw_lifecycle_mark() {
     while [ "$_end" -lt "$_ends" ]; do
         _by_id=$(hw_field "$_json" "$@" replaced_by "$_end" id) || _by_id=
         _by_path=$(hw_field "$_json" "$@" replaced_by "$_end" path) || _by_path=
-        _named="$_named${_named:+; }${_by_id:+$_by_id, }$_by_path"
+        _by_live=
+        [ "$(hw_field "$_json" "$@" replaced_by "$_end" live)" = false ] && _by_live=', not in force'
+        _named="$_named${_named:+; }${_by_id:+$_by_id, }$_by_path$_by_live"
         _end=$((_end + 1))
     done
     if [ -n "$_named" ]; then

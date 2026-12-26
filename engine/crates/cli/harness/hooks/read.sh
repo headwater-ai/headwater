@@ -54,7 +54,7 @@ case $rel in
 
   $rel $mark
 
-Do not take a rule from it as one in force. Where a replacement is named, read that document. This is context, and it blocks nothing."
+Do not take a rule from it as one in force. Where a replacement is named and is in force, read that document. This is context, and it blocks nothing."
         fi
         ;;
 esac

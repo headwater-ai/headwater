@@ -9,7 +9,8 @@
 //!
 //! The state is read through [`StateFacet`], which folds the `role` of each
 //! value and never its name. The replacement is read through
-//! `on_target.set_state`, and never through the name `supersedes` or the
+//! `on_target.set_state`, where the state it sets is not a live one and not
+//! the initial one, and never through the name `supersedes` or the
 //! `succession` family: `overrides` is in that family, and it leaves the
 //! document it overrides in force. A taxonomy that renames every state and
 //! every relation is read unchanged.
@@ -33,6 +34,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 pub struct Successor {
     pub path: String,
     pub id: Option<String>,
+    /// Whether the successor is in force. It is false only where the chain has
+    /// no live end, and then nothing stands in the place of the old document.
+    pub live: bool,
 }
 
 /// Where a document stands in its lifecycle. The default is a document that
@@ -82,9 +86,16 @@ impl Lifecycle {
         let named: Vec<String> = self
             .replaced_by
             .iter()
-            .map(|successor| match &successor.id {
-                Some(id) => format!("{}, {}", visible(id), visible(&successor.path)),
-                None => visible(&successor.path).into_owned(),
+            .map(|successor| {
+                let path = visible(&successor.path);
+                let named = match &successor.id {
+                    Some(id) => format!("{}, {path}", visible(id)),
+                    None => path.into_owned(),
+                };
+                match successor.live {
+                    true => named,
+                    false => format!("{named}, not in force"),
+                }
             })
             .collect();
         Some(format!("{state}replaced by {}", named.join("; ")))
@@ -109,7 +120,11 @@ pub(crate) fn replaced(surface: &Surface<'_>) -> Replaced {
                 .relations
                 .named(&edge.declared)
                 .is_some_and(|named| {
-                    named.relation.sets_target_state.is_some()
+                    named
+                        .relation
+                        .sets_target_state
+                        .as_deref()
+                        .is_some_and(|state| retires(&surface.state, state))
                         && named.relation.governs() == Governs::Source
                 })
         })
@@ -159,6 +174,7 @@ pub(crate) fn replaced(surface: &Surface<'_>) -> Replaced {
                 .iter()
                 .map(|path| Successor {
                     path: path.to_string(),
+                    live: !live.is_empty(),
                     id: by_path
                         .get(path)
                         .and_then(|document| document.id.map(str::to_string)),
@@ -183,6 +199,13 @@ fn ends<'p>(direct: &BTreeMap<&'p str, BTreeSet<&'p str>>, retired: &'p str) -> 
         }
     }
     found
+}
+
+/// Whether an edge that sets its target to `state` takes the target out of
+/// force. A relation can also set a live state, as one that ratifies its target
+/// does, or the initial one, and neither replaces the target.
+fn retires(facet: &StateFacet, state: &str) -> bool {
+    !matches!(facet.standing(state), Standing::Live | Standing::Initial)
 }
 
 /// The state a document stands at, and what the taxonomy makes of it. `None`
