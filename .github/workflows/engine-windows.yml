@@ -140,21 +140,21 @@ jobs:
         run: |
           sh tools/ci/toolchain.sh
           cargo --version
-      - name: Every test target compiles
-        # `--keep-going` so that one run names every compile error at once,
-        # rather than the first crate's.
-        run: cargo check --tests --workspace --locked --keep-going
+      - name: Diagnose
+        run: cargo test --locked -p headwater-fetch --lib -- --nocapture --test-threads=1 diag
         working-directory: engine
-      - name: Test
-        # `--no-fail-fast` so that a failing test target does not stop the
-        # run, and one run measures every crate. This step and the next run
-        # after a failed step above as well, for the same reason.
+      - name: Unit tests
         if: ${{ !cancelled() }}
-        run: cargo test --locked --workspace --exclude headwater-resolve --no-fail-fast
+        run: cargo test --locked -p headwater-fetch --lib
         working-directory: engine
-      - name: Test, headwater-resolve
-        # Split and single-threaded for the reason the same step of `ci.yml`
-        # states.
+      - name: Loopback, forty times
         if: ${{ !cancelled() }}
-        run: cargo test --locked -p headwater-resolve --no-fail-fast -- --test-threads=1
+        run: |
+          failed=0
+          for i in $(seq 40); do
+            cargo test --locked -p headwater-fetch --test loopback > out.txt 2>&1 || failed=$((failed+1))
+            grep FAILED out.txt || true
+          done
+          echo "LOOPBACK failed $failed of 40"
+          test "$failed" = 0
         working-directory: engine

@@ -1234,6 +1234,55 @@ mod tests {
         assert_eq!(kept, 0, "of 1000 drops, this many left their directory");
     }
 
+    fn arm(name: &str, sweepers: usize, hold_lock: bool) {
+        let temp = temp("arm");
+        let done = std::sync::atomic::AtomicBool::new(false);
+        let mut kept = Vec::new();
+        let mut errors = std::collections::BTreeMap::<String, u32>::new();
+        std::thread::scope(|scope| {
+            for _ in 0..sweepers {
+                scope.spawn(|| {
+                    while !done.load(Ordering::Relaxed) {
+                        sweep(&temp);
+                    }
+                });
+            }
+            for _ in 0..3000 {
+                let mut fetched = scratch_in(&temp).unwrap();
+                let schema = fetched.path().join("schema");
+                std::fs::create_dir(&schema).unwrap();
+                std::fs::write(schema.join("kinds.yml"), b"kinds: []\n").unwrap();
+                let dir = fetched.dir.clone();
+                let mut lock = fetched.lock.take();
+                if !hold_lock {
+                    drop(lock.take());
+                }
+                let result = std::fs::remove_dir_all(&dir);
+                if dir.exists() {
+                    *errors.entry(format!("KEPT {result:?}")).or_default() += 1;
+                    kept.push(dir.clone());
+                } else if result.is_err() {
+                    *errors.entry(format!("gone {result:?}")).or_default() += 1;
+                }
+                drop(lock);
+                std::mem::forget(fetched);
+            }
+            done.store(true, Ordering::Relaxed);
+        });
+        std::thread::sleep(Duration::from_millis(500));
+        let still = kept.iter().filter(|dir| dir.exists()).count();
+        println!("DIAG {name}: kept {} of 3000, still there after 500 ms {still}, {errors:?}", kept.len());
+    }
+
+    #[test]
+    fn diag() {
+        for _ in 0..3 {
+            arm("no sweeper, lock released first", 0, false);
+            arm("3 sweepers, lock released first", 3, false);
+            arm("3 sweepers, lock held", 3, true);
+        }
+    }
+
     /// #1971: the directory a fetch hands back holds the lock, so a sweep in
     /// another fetch leaves it, and the artifact directory holds no lock file.
     #[test]
