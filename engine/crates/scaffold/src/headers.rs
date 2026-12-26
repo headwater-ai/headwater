@@ -38,17 +38,22 @@ const FROM_ABSTRACT: &str = "from the Abstract section";
 const PREFIXES: [&str; 4] = ["adr", "dr", "rfc", "decision"];
 
 /// Words that say a record ended, in a taxonomy that may name no such state.
-/// One of them beside `Accepted` means that the first word is history.
-const ENDED: [&str; 12] = [
+/// One of them beside `Accepted` means that the first word is history. The
+/// contract of `infer` lists them. `WAS_REPLACED` in `survey` is a second list
+/// because it compares parts of a line, and this one compares whole words.
+const ENDED: [&str; 15] = [
     "superseded",
     "superceded",
     "replaced",
+    "replacement",
+    "succeeded",
     "deprecated",
     "rejected",
     "withdrawn",
     "abandoned",
     "retired",
     "obsolete",
+    "obsoleted",
     "reverted",
     "cancelled",
     "canceled",
