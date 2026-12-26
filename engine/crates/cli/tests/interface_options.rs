@@ -497,8 +497,8 @@ fn parser_flags() -> FlagsByLine {
     out
 }
 
-/// The global flags the root declares, less `--help` and `--version`, which
-/// the parser answers before any verb runs. `headwater-help.md` says so in the
+/// The global flags the root declares, less `--help`, `--version` and
+/// `--build-label`, which this binary answers before any verb runs. `headwater-help.md` says so in the
 /// sentence under its table.
 fn global_flags() -> BTreeSet<Flag> {
     built_command()
@@ -506,7 +506,7 @@ fn global_flags() -> BTreeSet<Flag> {
         .filter(|argument| argument.is_global_set())
         .filter_map(|argument| {
             let long = argument.get_long()?;
-            if long == "help" || long == "version" {
+            if ["help", "version", "build-label"].contains(&long) {
                 return None;
             }
             Some((format!("--{long}"), placeholder(argument)))

@@ -976,6 +976,46 @@ fn the_shipped_review_hook_blocks_on_an_engine_outside_the_corpus_range() {
     );
 }
 
+/// An engine in the range and without the build label that the corpus asks for
+/// blocks the turn too, and the hook does not say that the engine is outside
+/// the range (#2734). The one sentence after the engine's line serves both
+/// facts, so it names both lines of the declaration.
+#[test]
+fn the_shipped_review_hook_names_no_range_when_the_build_label_alone_is_unmet() {
+    let scratch = an_adopter("review-label");
+    let root = &scratch.0;
+    let consumer = root.join(".headwater/taxonomy.yml");
+    let declared = std::fs::read_to_string(&consumer).expect("the consumer declaration reads");
+    std::fs::write(
+        &consumer,
+        format!("{declared}\nengine_label: a-label-no-build-has\n"),
+    )
+    .expect("the consumer declaration writes");
+    succeeded(
+        &hook(
+            root,
+            "touch",
+            &tool_payload(root, "PreToolUse", "Edit", "e1", "src/other.rs"),
+        ),
+        "the touch hook",
+    );
+    let review = hook(root, "review", &stop_payload(root, "e1", false));
+    let stderr = text(&review.stderr);
+    assert_eq!(review.status.code(), Some(2), "{stderr}");
+    assert!(
+        stderr.contains("this corpus asks for engine build \"a-label-no-build-has\""),
+        "the engine's line comes through verbatim:\n{stderr}"
+    );
+    assert!(
+        !stderr.contains("range"),
+        "the engine is in the range, so nothing names one:\n{stderr}"
+    );
+    assert!(
+        stderr.contains("`engine` or `engine_label` line"),
+        "the remedy names the line that is unmet:\n{stderr}"
+    );
+}
+
 /// #2456: with no engine, the write hook and the review hook each say so in
 /// one line, in the channel each harness shows, and let the session go on. The
 /// intent, read and touch hooks stay silent, because they run on every prompt

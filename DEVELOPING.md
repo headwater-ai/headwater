@@ -157,7 +157,7 @@ Each job that builds the engine first installs current stable Rust:
 
 It is a setup step and not a gate, and you never run it by hand. When `rustup update` fails, it uninstalls stable and installs it again, because the self-hosted runner's image holds the old toolchain in a layer that refuses the rename an update makes. Its header has the measurement.
 
-The cargo commands. The `engine` job runs the first nine. The `build` job runs the build, because the `headwater` job and the `site` job need the binary before they can run a verb over the corpus:
+The cargo commands. The `engine` job runs the first ten. The `build` job runs the build, because the `headwater` job and the `site` job need the binary before they can run a verb over the corpus:
 
     cargo --version
     cargo fmt --check
@@ -166,11 +166,12 @@ The cargo commands. The `engine` job runs the first nine. The `build` job runs t
     cargo clippy --locked -p headwater-cli --features probe-oracle --test 'probe_oracle_*' -- -D warnings
     cargo doc --no-deps --workspace --locked
     cargo test --locked
+    cargo test -p headwater-cli --locked --test build_label
     cargo test -p headwater-cli --no-default-features --locked --test no_fetch
     cargo tree -e normal --no-default-features -p headwater-cli --locked
     cargo build --release -p headwater-cli --locked
 
-The second and third clippy commands lint the nine test targets that the first skips. `headwater-check` declares one hidden test of a probe oracle as a target behind its `probe-oracle` feature, and `headwater-cli` declares eight, which the glob names. `--all-targets` skips a target whose feature is off. `cargo doc` is the one command that reads `[workspace.lints.rustdoc]` in `engine/Cargo.toml`, which denies a doc-comment link that names no item or two items. Clippy does not read that table, so a green clippy says nothing about the links. Run the same command from `engine/` to see what CI will report. The two commands with `--no-default-features` hold the binary without the `fetch` feature. The first runs its refusal of a location, and the second fails when `headwater-fetch` is in its tree.
+The second and third clippy commands lint the nine test targets that the first skips. `headwater-check` declares one hidden test of a probe oracle as a target behind its `probe-oracle` feature, and `headwater-cli` declares eight, which the glob names. `--all-targets` skips a target whose feature is off. `cargo doc` is the one command that reads `[workspace.lints.rustdoc]` in `engine/Cargo.toml`, which denies a doc-comment link that names no item or two items. Clippy does not read that table, so a green clippy says nothing about the links. Run the same command from `engine/` to see what CI will report. The two commands with `--no-default-features` hold the binary without the `fetch` feature. The first runs its refusal of a location, and the second fails when `headwater-fetch` is in its tree. CI runs the `build_label` command with `HEADWATER_BUILD_LABEL=acme-r3`, which builds the engine again with that label. `cargo test --locked` runs the same file on an engine with no label ([HW-DR-0195](docs/decisions/0195-a-build-label-is-a-name-of-its-own-and-a-corpus-asks-for-it-with-the-engine-label-key.md)).
 
 A green clippy on your host is not evidence about CI. Three toolchains disagree about this source — the floor container, your host, and CI's — and a host clippy has reported zero warnings on a tree that CI rejected with two errors. CI's toolchain is the version in `tools/ci/rust-version`, which `tools/ci/toolchain.sh` installs in every job that judges a branch, so a new stable release no longer changes the verdict of a branch nobody touched. `sh tools/engine/clippy.sh` runs the command above on that same version in a container, with the caches kept under `~/.cache/headwater/clippy/` and one run at a time on the host. Its exit status is evidence about CI, and a host `cargo clippy` is not. Run it once before the first push of a branch, and again only after a change that could move a lint. To move the pin, edit `tools/ci/rust-version` in a pull request that also repairs what the new version reports.
 
@@ -350,7 +351,7 @@ Every rule in `CLAUDE.md` is a check that `headwater check` runs, and the taxono
 
 | Position | Moment | What it does |
 |---|---|---|
-| `UserPromptSubmit` | `hook intent` | `headwater route` on your prompt, and nothing at all when the route is silent and the engine is in the range the corpus asks for. The engine's line about an engine outside that range comes first |
+| `UserPromptSubmit` | `hook intent` | `headwater route` on your prompt, and nothing at all when the route is silent and the engine is the one the corpus asks for. The engine's line about an engine outside the range, or without the build label, comes first |
 | `PreToolUse` on `Read` | `hook read` | names the documents that declare `governs` over the path you are about to read. Context only, and it blocks nothing |
 | `PreToolUse` on `Write`/`Edit` | `hook write` | refuses a raw write of a document that does not exist yet, and names `headwater new`. Every other call gets the documents that declare `governs` over the path you are about to change. Advisory, and it blocks nothing |
 | `PostToolUse` on `Write`/`Edit` | `hook write` | nothing yet. [#952](https://github.com/headwater-ai/headwater/issues/952) gives it one line: the edges the edit made suspect |

@@ -38,6 +38,15 @@ Options:
           `requires_engine` range is read against, and it is the number to quote
           in a bug report. One line on standard output, and no repository is
           needed to ask
+      --build-label
+          the label that the person who built this engine gave the build, on one
+          line of standard output. An engine built with no label writes nothing
+          there, and one sentence on standard error. The status is 0 in both
+          cases, and no repository is needed to ask. A builder sets the label
+          with the variable `HEADWATER_BUILD_LABEL` of the build, and a
+          repository asks for one with the `engine_label` line of
+          `.headwater/taxonomy.yml`. A label is a name that a builder chose, and
+          it proves nothing about the bytes of the executable
       --wide
           lay the help, and the report of `headwater check`, out at the width
           `COLUMNS` states, held to the range 80 to 120. A reading that is

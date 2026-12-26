@@ -20,7 +20,7 @@
 //! another reads it, so `common::Root` counts its calls into the name, and
 //! `scratch_sweep.rs` holds that.
 //!
-//! Nine files have no `mod` line here, and must never get one.
+//! Ten files have no `mod` line here, and must never get one.
 //!
 //! The eight `probe_oracle_r2_*.rs` and `probe_oracle_r3_*.rs` files are the
 //! hidden tests of probe oracles. `tools/probe/seal.sh` removes each of them
@@ -33,6 +33,9 @@
 //! compile every test of the crate a second time, for a build that no other
 //! case reads. It is a target of its own with no feature, and CI runs it with
 //! `--no-default-features --test no_fetch`.
+//!
+//! `build_label.rs` is a target of its own for the same reason. CI runs it a
+//! second time with `HEADWATER_BUILD_LABEL` set, which builds the engine again.
 
 mod common;
 mod relocations;

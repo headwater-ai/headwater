@@ -47,7 +47,7 @@ None. The command tree is available in the binary.
 | `--no-color` | Force plain text on both streams: bold and dim weight plus glyphs, no escape sequence. The default already senses whether each stream is a terminal, and renders color only there. |
 | `--no-banner` | Suppress the masthead. It is accepted here and does nothing beyond the root screen, since only the root screen prints one. |
 
-The global `--help` and `--version` flags are answered before this command runs. The global `--root`, `--wide`, `--no-color` and `--no-banner` flags are accepted when the parser reaches this command. An option that belongs to another verb is refused.
+The global `--help`, `--version` and `--build-label` flags are answered before this command runs. The global `--root`, `--wide`, `--no-color` and `--no-banner` flags are accepted when the parser reaches this command. An option that belongs to another verb is refused.
 
 **The refusals below do not print a value that can be a signed address** ([#2735](https://github.com/headwater-ai/headwater/issues/2735)). [`headwater taxonomy`](headwater-taxonomy.md) states the three cases of such a value. This applies to each verb, in these places:
 

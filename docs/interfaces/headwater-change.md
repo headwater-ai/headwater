@@ -65,7 +65,7 @@ The verb first asks `git merge-base --is-ancestor` whether `<base-rev>` is an an
 | `--no-color` | Force plain text on both streams: bold and dim weight plus glyphs, no escape sequence. The default already senses whether each stream is a terminal, and renders color only there. |
 | `--no-banner` | Suppress the masthead: the line naming this binary and its version, that the root help screen alone prints. It is accepted here and does nothing, since only the root screen prints one. |
 
-`--format` and `--json` are not options of this verb. Its one artifact is the manifest file. The one line this verb writes to standard output is that file's own path. `--wide` is refused, because the verb prints no help layout of its own beyond the two global screens. Global `--help`, `--version` and `--no-banner` are answered before the verb runs.
+`--format` and `--json` are not options of this verb. Its one artifact is the manifest file. The one line this verb writes to standard output is that file's own path. `--wide` is refused, because the verb prints no help layout of its own beyond the two global screens. Global `--help`, `--version`, `--build-label` and `--no-banner` are answered before the verb runs.
 
 ## Exit status
 

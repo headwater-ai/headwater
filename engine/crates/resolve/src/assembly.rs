@@ -340,6 +340,7 @@ pub fn sources(
         exclusions: Vec::new(),
         sites: Vec::new(),
         engine: None,
+        engine_label: None,
         descriptor_committed: true,
         delivered: Vec::new(),
     };

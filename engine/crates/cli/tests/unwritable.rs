@@ -150,6 +150,12 @@ const ROWS: &[Row] = &[
         args: &["--version"],
         input: None,
     },
+    Row {
+        verb: None,
+        at: At::Nowhere,
+        args: &["--build-label"],
+        input: None,
+    },
 ];
 
 /// Which of the two streams a run points at `/dev/full`.

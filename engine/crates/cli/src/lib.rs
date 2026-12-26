@@ -72,6 +72,7 @@
 pub mod adoption;
 pub mod attributes;
 pub mod corpus_root;
+pub mod engine_line;
 pub mod export;
 pub mod harness;
 pub mod harness_plugin;
@@ -167,6 +168,14 @@ const ROOT_TEXT: &str = "the repository to read. Defaults to the working directo
 const VERSION_TEXT: &str = "the version of this engine. It is the number a package's \
     `requires_engine` range is read against, and it is the number to quote in a bug report. One \
     line on standard output, and no repository is needed to ask";
+
+/// What `--build-label` says on a verb page.
+const BUILD_LABEL_TEXT: &str = "the label that the person who built this engine gave the build, \
+    on one line of standard output. An engine built with no label writes nothing there, and one \
+    sentence on standard error. The status is 0 in both cases, and no repository is needed to \
+    ask. A builder sets the label with the variable `HEADWATER_BUILD_LABEL` of the build, and a \
+    repository asks for one with the `engine_label` line of `.headwater/taxonomy.yml`. A label \
+    is a name that a builder chose, and it proves nothing about the bytes of the executable";
 
 /// What `--wide` says on a verb page.
 const WIDE_TEXT: &str = "lay the help, and the report of `headwater check`, out at the width \
@@ -280,6 +289,13 @@ const VERSION: Global = Global {
     description: VERSION_TEXT,
 };
 
+const BUILD_LABEL: Global = Global {
+    id: "build_label",
+    name: "--build-label",
+    summary: "the label this engine was built with, on one line",
+    description: BUILD_LABEL_TEXT,
+};
+
 const WIDE: Global = Global {
     id: "wide",
     name: "--wide",
@@ -323,7 +339,15 @@ const HELP: Global = Global {
 ///
 /// Named constants rather than positions, so that a reordering here cannot
 /// silently give one flag another flag's summary.
-pub const GLOBALS: &[&Global] = &[&ROOT, &VERSION, &WIDE, &NO_COLOR, &NO_BANNER, &HELP];
+pub const GLOBALS: &[&Global] = &[
+    &ROOT,
+    &VERSION,
+    &BUILD_LABEL,
+    &WIDE,
+    &NO_COLOR,
+    &NO_BANNER,
+    &HELP,
+];
 
 use clap::{Command, CommandFactory, FromArgMatches, Parser, Subcommand};
 use headwater_check::Date;
@@ -364,6 +388,17 @@ pub struct Cli {
         help = VERSION_TEXT
     )]
     pub version: bool,
+
+    // `--build-label`, the second fact about this binary, beside the version
+    // and never joined to it. A command line that asks for both is refused,
+    // because the two answers would then share one standard output.
+    #[arg(
+        long,
+        global = true,
+        conflicts_with = "version",
+        help = BUILD_LABEL_TEXT
+    )]
+    pub build_label: bool,
 
     // `--wide`, which is the one reader of `COLUMNS` in this binary.
     //
@@ -565,7 +600,8 @@ pub enum Verb {
             help = "the revision to compare the working tree against. The check layer fixes two: the \
                     committed `HEAD` for a working-tree hook, and the merge base of a proposed \
                     change for a CI job. It must be an ancestor of `HEAD`: this verb refuses \
-                    any other revision and names the merge base to pass"
+                    any other revision, and names the merge base to pass, except in a \
+                    shallow clone or where there is none"
         )]
         base: Option<String>,
         #[arg(

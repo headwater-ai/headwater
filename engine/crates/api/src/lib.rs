@@ -267,6 +267,21 @@ pub fn engine_unmet(consumer: &headwater_resolve::package::Consumer) -> Option<&
     }
 }
 
+/// The build label the corpus asks for, where `carried` is another one or none.
+///
+/// `carried` is the label of the engine, `headwater_resolve::release::BUILD_LABEL`
+/// for this one. It is an argument so that a test reads both sides without a
+/// second build. The comparison is exact.
+pub fn build_label_unmet<'a>(
+    consumer: &'a headwater_resolve::package::Consumer,
+    carried: Option<&str>,
+) -> Option<&'a str> {
+    consumer
+        .engine_label
+        .as_deref()
+        .filter(|asked| Some(*asked) != carried)
+}
+
 /// The version this library was built at.
 ///
 /// `headwater-cli` holds its own version equal to this one in a test, so no
@@ -289,8 +304,8 @@ pub fn did_not_read(what: &str) -> String {
 /// prints it, and an in-process caller reports it on its own channel.
 ///
 /// A refusal that comes after the consumer declaration read carries the engine
-/// range the corpus asks for, where this engine is outside it. The binary says
-/// so before it prints the refusal, as it did when the load printed both.
+/// range the corpus asks for, where this engine is outside it, and the build
+/// label, where this engine carries another or none. The binary says so before it prints the refusal, as it did when the load printed both.
 #[derive(Debug)]
 pub enum LoadError {
     /// `.headwater/taxonomy.lock` did not read.
@@ -306,6 +321,9 @@ pub enum LoadError {
         errors: Vec<DeclarationError>,
         /// The range the corpus asks for, where this engine is outside it.
         engine_unmet: Option<String>,
+        /// The build label the corpus asks for, where this engine has another
+        /// or none.
+        build_label_unmet: Option<String>,
     },
     /// Two resolvers carry one name.
     AmbiguousResolvers {
@@ -313,6 +331,9 @@ pub enum LoadError {
         why: String,
         /// The range the corpus asks for, where this engine is outside it.
         engine_unmet: Option<String>,
+        /// The build label the corpus asks for, where this engine has another
+        /// or none.
+        build_label_unmet: Option<String>,
     },
     /// The `imports` block did not read.
     Imports {
@@ -320,6 +341,9 @@ pub enum LoadError {
         why: String,
         /// The range the corpus asks for, where this engine is outside it.
         engine_unmet: Option<String>,
+        /// The build label the corpus asks for, where this engine has another
+        /// or none.
+        build_label_unmet: Option<String>,
     },
     /// The `harvests` block of pinned exports did not read.
     Harvests {
@@ -327,6 +351,9 @@ pub enum LoadError {
         why: String,
         /// The range the corpus asks for, where this engine is outside it.
         engine_unmet: Option<String>,
+        /// The build label the corpus asks for, where this engine has another
+        /// or none.
+        build_label_unmet: Option<String>,
     },
 }
 
@@ -367,6 +394,26 @@ impl LoadError {
             | LoadError::AmbiguousResolvers { engine_unmet, .. }
             | LoadError::Imports { engine_unmet, .. }
             | LoadError::Harvests { engine_unmet, .. } => engine_unmet.as_deref(),
+        }
+    }
+
+    /// The build label the corpus asks for, where this engine has another or
+    /// none. `None` wherever [`LoadError::engine_unmet`] can never hold a range.
+    pub fn build_label_unmet(&self) -> Option<&str> {
+        match self {
+            LoadError::Lock(_) | LoadError::Consumer(_) => None,
+            LoadError::Declaration {
+                build_label_unmet, ..
+            }
+            | LoadError::AmbiguousResolvers {
+                build_label_unmet, ..
+            }
+            | LoadError::Imports {
+                build_label_unmet, ..
+            }
+            | LoadError::Harvests {
+                build_label_unmet, ..
+            } => build_label_unmet.as_deref(),
         }
     }
 }
@@ -438,15 +485,19 @@ impl Session {
         // binary says it once per process, and a caller that opens many
         // sessions reads it on each (#1959).
         let unmet = engine_unmet(&consumer).map(str::to_string);
+        let label = build_label_unmet(&consumer, headwater_resolve::release::BUILD_LABEL)
+            .map(str::to_string);
         let declaration =
             |what: &'static str, errors: Vec<DeclarationError>| LoadError::Declaration {
                 what,
                 errors,
                 engine_unmet: unmet.clone(),
+                build_label_unmet: label.clone(),
             };
         let ambiguous = |why: String| LoadError::AmbiguousResolvers {
             why,
             engine_unmet: unmet.clone(),
+            build_label_unmet: label.clone(),
         };
         let corpus = Corpus::declared(root, &consumer.corpus_roots, &consumer.exclusions)
             .sited(consumer.sites.clone());
@@ -473,6 +524,7 @@ impl Session {
         let imports = headwater_import::declared(root).map_err(|why| LoadError::Imports {
             why,
             engine_unmet: unmet.clone(),
+            build_label_unmet: label.clone(),
         })?;
         let snapshots = headwater_import::anchors::over(root, &imports);
         let imported = headwater_import::anchors::readings(root, &imports, &snapshots);
@@ -486,6 +538,7 @@ impl Session {
             headwater_import::harvest::entries(root).map_err(|why| LoadError::Harvests {
                 why,
                 engine_unmet: unmet.clone(),
+                build_label_unmet: label.clone(),
             })?;
         let harvests = entries.pins;
         // What each pin read, kept beside the resolvers so the check layer can
@@ -698,6 +751,12 @@ impl Session {
     /// that opens many sessions reads it on each.
     pub fn engine_unmet(&self) -> Option<&str> {
         engine_unmet(&self.consumer)
+    }
+
+    /// The build label this corpus asks for, where this engine has another or
+    /// none. Read on every call, as [`Session::engine_unmet`] is.
+    pub fn build_label_unmet(&self) -> Option<&str> {
+        build_label_unmet(&self.consumer, headwater_resolve::release::BUILD_LABEL)
     }
 }
 
@@ -1028,6 +1087,11 @@ impl FrontMatterSession {
     /// See [`Session::engine_unmet`].
     pub fn engine_unmet(&self) -> Option<&str> {
         self.session.engine_unmet()
+    }
+
+    /// See [`Session::build_label_unmet`].
+    pub fn build_label_unmet(&self) -> Option<&str> {
+        self.session.build_label_unmet()
     }
 }
 

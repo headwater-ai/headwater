@@ -73,6 +73,7 @@ fn consumer(version: &str, digest: Option<&str>) -> Consumer {
         exclusions: Vec::new(),
         sites: Vec::new(),
         engine: None,
+        engine_label: None,
         descriptor_committed: true,
         delivered: Vec::new(),
     }
