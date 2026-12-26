@@ -39,8 +39,12 @@ pub struct Records {
 pub fn number(path: &str) -> Option<&str> {
     let name = path.rsplit('/').next().unwrap_or(path);
     let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
-    if stem.len() > 3 && stem[..3].eq_ignore_ascii_case("adr") {
-        let rest = stem[3..].trim_start_matches(['-', '_', ' ']);
+    // By characters: a name such as `æøå` has no boundary at its third byte.
+    if let Some((head, rest)) = stem.split_at_checked(3) {
+        let rest = match head.eq_ignore_ascii_case("adr") {
+            true => rest.trim_start_matches(['-', '_', ' ']),
+            false => "",
+        };
         let digits = leading_digits(rest);
         if !digits.is_empty() {
             return Some(digits);
