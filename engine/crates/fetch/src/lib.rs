@@ -247,7 +247,8 @@ impl Drop for Fetched {
 /// is why the later attempts run with the lock closed.
 ///
 /// When every attempt fails, the directory stays and nothing says so, because
-/// a cleanup must never stop a vendor. The next fetch then sweeps it.
+/// a cleanup must never stop a vendor. Where the artifact is what stays, the
+/// lock file stays too, and the next fetch sweeps the directory.
 fn remove(dir: &Path, lock: Option<std::fs::File>, pauses: u32) {
     if removed(dir) {
         return;
