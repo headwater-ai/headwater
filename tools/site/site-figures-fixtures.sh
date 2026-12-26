@@ -643,6 +643,12 @@ else
         "-links to #retry-schedule" "$(quoted "$(page 's/^  links to #retry/links to #retry/')" "$sample" "$engine")"
     expect "a page that adds a line to the block is found" \
         "-One more line." "$(quoted "$(page 's/^Read 10 Markdown files/One more line.\n&/')" "$sample" "$engine")"
+    expect "a page with a blank line at the end of the block is found" \
+        "does not quote what headwater survey prints" \
+        "$(quoted "$(page 's/^\(<span class="dim">Nothing was written.*\)<\/pre>/\1\n<\/pre>/')" "$sample" "$engine")"
+    expect "an engine that prints a blank line at the end is found" \
+        "does not quote what headwater survey prints" \
+        "$(quoted "$home" "$sample" "$(wrapped '"$real" "$@"; echo')")"
 
     # 28. No block, a block in a comment, an empty block and two blocks.
     expect "a page with no survey block is refused, not passed" \
@@ -661,6 +667,9 @@ else
     expect "an annotation that stops inside a line number is found" \
         "names 'docs/guide/getting-started.md:1'" \
         "$(quoted "$(page 's/<b>docs\/guide\/getting-started\.md:11/<b>docs\/guide\/getting-started.md:1/')" "$sample" "$engine")"
+    expect "a dot in an annotation is a dot and not any character" \
+        "names 'docs/guide/getting-started.md.11'" \
+        "$(quoted "$(page 's/<b>docs\/guide\/getting-started\.md:11/<b>docs\/guide\/getting-started.md.11/')" "$sample" "$engine")"
     expect "an annotation that names the middle of a line is found" \
         "names 'Markdown files and 15 links'" \
         "$(quoted "$(page 's/<b>3 files look like decision records\./<b>Markdown files and 15 links/')" "$sample" "$engine")"
@@ -701,6 +710,8 @@ else
         "$(quoted "$home" "$sample" "$scratch/no-engine")"
     expect "an engine that prints the right text and fails is found" "exited 3" \
         "$(quoted "$home" "$sample" "$(wrapped '"$real" "$@"; exit 3')")"
+    expect "  and so is one that fails with status 1" "exited 1" \
+        "$(quoted "$home" "$sample" "$(wrapped '"$real" "$@"; exit 1')")"
     expect "a page that is not there is refused, not passed" "the comparison itself exited 1" \
         "$(quoted "$scratch/no-page" "$sample" "$engine" 2>/dev/null)"
 
