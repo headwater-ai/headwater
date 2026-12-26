@@ -127,6 +127,7 @@ sh tools/site/check-site-asset-size.sh .headwater/site-deploy
 sh tools/site/site-asset-size-fixtures.sh
 python3 tools/site/check-site-noindex.py .headwater/site-deploy
 sh tools/site/site-noindex-fixtures.sh
+sh tools/site/site-indexnow-fixtures.sh
 python3 tools/site/check-site-links.py .headwater/site-deploy
 sh tools/site/site-links-fixtures.sh
 python3 tools/site/check-site-redirects.py .headwater/site-deploy --base "$(git merge-base origin/main HEAD)"
@@ -968,7 +969,7 @@ same 'one step of ci.yml for each declared script suite carries the tools condit
 same 'two steps of ci.yml carry the jetbrains condition as text' 2 "$(grep -c -E "$cond_j_re" "$workflow")"
 same 'three jobs of ci.yml carry the job-level condition as text' 3 "$(grep -c -E "$job_if_re" "$workflow")"
 same 'one job of ci.yml carries the name of the advisory check as text' 1 "$(grep -c -x -F '    name: headwater check (advisory)' "$workflow")"
-same 'the declared site checks are 34' 34 "$(printf '%s\n' "$site_checks" | grep -c .)"
+same 'the declared site checks are 35' 35 "$(printf '%s\n' "$site_checks" | grep -c .)"
 
 printf '# an edit that is not about the gate passes\n'
 passes 'another step renamed' sed 's/^      - name: The skills say what this engine does$/      - name: The skills say something else/'

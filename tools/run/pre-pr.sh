@@ -172,6 +172,7 @@
 #   not run here: tools/site/site-figures-fixtures.sh  tests the hand-built site pages; a step of the site jobs
 #   not run here: tools/site/site-footer-fixtures.sh  tests a site checker on planted pages; a step of the site jobs
 #   not run here: tools/site/site-fragments-fixtures.sh  tests a site checker on planted pages; a step of the site jobs
+#   not run here: tools/site/site-indexnow-fixtures.sh  tests the sitemap dates and a dry run of the IndexNow submission; a step of the site jobs
 #   not run here: tools/site/site-links-fixtures.sh  tests a site checker on planted pages; a step of the site jobs
 #   not run here: tools/site/site-live-fixtures.sh  tests a site checker on planted pages; a step of the site jobs
 #   not run here: tools/site/site-noindex-fixtures.sh  tests a site checker on planted pages; a step of the site jobs
