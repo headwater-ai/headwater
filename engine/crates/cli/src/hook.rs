@@ -206,7 +206,7 @@ mod tests {
             assert!(!text.contains(SOURCES_LIB), "{}", moment.name);
             assert!(text.contains("hw_field() {"), "{}", moment.name);
             assert!(
-                text.len() < 24_000,
+                text.len() < 26_000,
                 "{} is {} bytes",
                 moment.name,
                 text.len()

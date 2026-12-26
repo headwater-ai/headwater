@@ -103,6 +103,8 @@ relations:
     to:   [governed_document]
     inverse: superseded_by
     reciprocal: required
+    # What a pointer reads to say that a document was replaced (#2775).
+    on_target: {set_state: superseded}
 
   # Nucleus–satellite: the nucleus governs, and `nucleus: to` names it. This is
   # the case a family default cannot decide, because the satellite is the end

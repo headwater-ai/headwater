@@ -4,4 +4,5 @@ docs/answers/recovery.md
     `answers` is homogeneous, so placement carries the kind `answer`
   purpose rationale, to explain why a choice was made and what it forecloses
   summary The recovery word is amber.
+  state draft: not live, and nothing replaced it
   requires the facets status, summary, title

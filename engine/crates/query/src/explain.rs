@@ -24,7 +24,7 @@
 //! and so no requirements. A verb that answered only for documents that already
 //! worked would be a verb nobody needs.
 
-use crate::{Neighbour, Pointer, Surface};
+use crate::{Lifecycle, Neighbour, Pointer, Surface};
 use headwater_census::census::Outcome;
 use headwater_check::paint::{dim, paint, visible, ColorMode, Role};
 use std::path::Path;
@@ -45,6 +45,11 @@ pub struct Explanation {
     /// The warrant, printed always rather than only when it is `asserted`. A
     /// pointer is a glance and this is the answer to a question somebody asked.
     pub warrant: Option<String>,
+    /// The state of the document and what replaced it (#2775), printed always
+    /// for the reason the warrant is. `None` for a document the census did not
+    /// type: nothing resolves its state, and a value here would say that it is
+    /// live.
+    pub lifecycle: Option<Lifecycle>,
     /// The facets the kind requires, inherited along the `is_a` chain.
     pub facets: Vec<String>,
     /// The sections it requires, on the same terms.
@@ -126,6 +131,7 @@ impl Surface<'_> {
                     .map(|purpose| (purpose.name.clone(), purpose.intent.clone())),
                 summary: self.summary(&document),
                 warrant: self.warrant(&document),
+                lifecycle: Some(self.lifecycle(&document)),
                 facets: self.shape().required_facets(document.kind),
                 sections: self.shape().required_sections(document.kind),
                 permitted,
@@ -151,6 +157,7 @@ impl Surface<'_> {
             purpose: None,
             summary: None,
             warrant: None,
+            lifecycle: None,
             facets: Vec::new(),
             sections: Vec::new(),
             permitted: Vec::new(),
@@ -271,6 +278,15 @@ impl Explanation {
                 &format!("  {} {}\n", dim("warrant", mode), visible(warrant)),
                 headwater_check::fill::WIDTH,
             ));
+        }
+        if let Some(lifecycle) = &self.lifecycle {
+            let state = lifecycle.state.as_deref().map(visible);
+            if let Some(said) = lifecycle.said().or(state.map(|state| state.into_owned())) {
+                out.push_str(&headwater_check::fill::filled(
+                    &format!("  {} {said}\n", dim("state", mode)),
+                    headwater_check::fill::WIDTH,
+                ));
+            }
         }
         if !self.facets.is_empty() {
             out.push_str(&headwater_check::fill::filled(
@@ -576,6 +592,7 @@ mod tests {
             purpose: Some(("evidence".to_string(), Some("say why".to_string()))),
             summary: None,
             warrant: None,
+            lifecycle: None,
             facets: Vec::new(),
             sections: Vec::new(),
             permitted: Vec::new(),
