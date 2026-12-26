@@ -162,8 +162,8 @@ fn one(header: &Header) -> String {
     }
     if header.replaced {
         out.push_str(
-            "    the status says that another record replaced this one, and this run proposes no \
-             replacement. Write the relation by hand\n",
+            "    the status line names a replacement, and this run proposes no relation. Write it by \
+             hand\n",
         );
     }
     out.push('\n');

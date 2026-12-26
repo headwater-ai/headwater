@@ -75,7 +75,7 @@ pub struct Header {
     pub values: Vec<Value>,
     /// Each value the kind owes that the file does not show, with the reason.
     pub left: Vec<(String, String)>,
-    /// Whether the status line says that another record replaced this one.
+    /// Whether the status line has a word for a replacement.
     pub replaced: bool,
     /// The block, both fences included, with `\n` line ends.
     pub block: String,
@@ -359,26 +359,31 @@ fn shown(text: &str) -> String {
 #[derive(Default)]
 struct Facts {
     title: Option<String>,
-    statuses: Vec<Status>,
+    status: Status,
     dates: Vec<String>,
     summary: Option<(String, &'static str)>,
 }
 
-/// The part of the page that states a status: all above the first section, or
-/// the whole `Status` section.
+/// What the one region of a page that states its status holds: all above the
+/// first section, and each `Status` section with its heading.
 #[derive(Default)]
 struct Status {
-    /// The level of the heading that opens it, and 0 above the first section.
-    level: u8,
     /// The value of each status line.
     named: Vec<Line>,
     /// Every other line, whatever block holds it.
-    rest: Vec<Line>,
+    near: Vec<Line>,
 }
 
 impl Status {
-    fn lines(&self) -> impl Iterator<Item = &Line> {
-        self.named.iter().chain(&self.rest)
+    /// Take one line, with the value it states where it is a status line.
+    fn add(&mut self, value: Option<&str>, line: &Line) {
+        match value.map(str::to_string) {
+            Some(text) => self.named.push(Line {
+                text,
+                struck: line.struck,
+            }),
+            None => self.near.push(line.clone()),
+        }
     }
 }
 
@@ -394,17 +399,19 @@ enum Section {
 fn facts(source: &str, body: &Body) -> Facts {
     let mut facts = Facts::default();
     let mut section = Section::Head;
-    let mut open = Some(Status::default());
+    // The level of the `Status` section that is open, and whether its first
+    // line is still to come.
+    let mut open: Option<(u8, bool)> = None;
     let markup = Markup::of(source, body);
     for block in &body.blocks {
         let authored = block.quote_depth == 0;
-        let head = matches!(section, Section::Head);
+        let mut head = matches!(section, Section::Head);
         if let (true, BlockKind::Heading(level)) = (authored, block.kind) {
             let text = collapsed(&block.title());
             let title = level == 1 && facts.title.is_none() && !text.is_empty();
             if !(title && head) {
-                let closed = open.take_if(|status| head || level <= status.level);
-                facts.statuses.extend(closed);
+                head = false;
+                open = open.filter(|(opened, _)| level > *opened);
             }
             if title {
                 facts.title = Some(text);
@@ -413,7 +420,7 @@ fn facts(source: &str, body: &Body) -> Facts {
         }
         let prose = authored && matches!(block.kind, BlockKind::Paragraph | BlockKind::Item);
         let lines = markup.lines(source, block);
-        if let Some(status) = &mut open {
+        if head || open.is_some() {
             for line in &lines {
                 let date = keyed(&line.text, "date");
                 if prose && !line.struck {
@@ -425,15 +432,10 @@ fn facts(source: &str, body: &Body) -> Facts {
                     None if !head && date.is_none() => Some(line.text.as_str()),
                     value => value,
                 };
-                let value = value.filter(|value| !value.is_empty());
-                let states = prose && (head || status.named.is_empty());
-                match value.filter(|_| states) {
-                    Some(value) => status.named.push(Line {
-                        text: value.to_string(),
-                        struck: line.struck,
-                    }),
-                    None => status.rest.push(line.clone()),
-                }
+                let states = prose && (head || open.is_some_and(|(_, first)| first));
+                let value = value.filter(|value| states && !value.is_empty());
+                facts.status.add(value, line);
+                open = open.map(|(level, first)| (level, first && value.is_none()));
             }
         }
         if !authored {
@@ -451,15 +453,12 @@ fn facts(source: &str, body: &Body) -> Facts {
                     true => Some(""),
                     false => keyed(&text, "status"),
                 };
-                if let (Some(value), None) = (status, &open) {
+                if let (Some(value), None) = (status, open) {
                     let struck = lines.iter().any(|line| line.struck);
-                    let text = value.to_string();
-                    let value = (!value.is_empty()).then_some(Line { text, struck });
-                    open = Some(Status {
-                        level,
-                        named: value.into_iter().collect(),
-                        rest: Vec::new(),
-                    });
+                    let value = Some(value).filter(|value| !value.is_empty());
+                    open = Some((level, value.is_none()));
+                    let text = text.clone();
+                    facts.status.add(value, &Line { text, struck });
                 }
             }
             BlockKind::Paragraph | BlockKind::Item => match section {
@@ -485,8 +484,6 @@ fn facts(source: &str, body: &Body) -> Facts {
             }
         }
     }
-    facts.statuses.extend(open);
-    facts.statuses.retain(|status| !status.named.is_empty());
     facts
 }
 
@@ -553,8 +550,15 @@ impl Markup {
     /// paragraph.
     fn lines(&self, source: &str, block: &Block) -> Vec<Line> {
         let mut lines = vec![Line::default()];
+        let mut end = block.runs.first().map_or(0, |run| range(&run.span).start);
         for run in &block.runs {
             let at = range(&run.span);
+            // A fence or a rule inside a list item stands between two words.
+            let between = source.get(end..at.start).unwrap_or_default();
+            if let Some(line) = lines.last_mut().filter(|_| between.contains(['\n', '\r'])) {
+                line.text.push(' ');
+            }
+            end = at.end;
             let within = |held: &Range<usize>| held.start < at.end && at.start < held.end;
             let struck = run.struck || self.struck.iter().any(within);
             if block.kind == BlockKind::Html {
@@ -712,35 +716,61 @@ impl<'a> States<'a> {
         }
     }
 
-    /// Whether a line names a state other than `held`, or says that the record
-    /// ended where `held` does not.
-    fn against(&self, line: &Line, held: Option<&str>, ended: bool) -> bool {
+    /// Whether a line is struck, names a state other than `held`, or says that
+    /// the record ended where `held` does not.
+    fn against(&self, line: &Line, held: &str, ended: bool) -> bool {
         let said = words(&line.text);
-        (0..said.len()).any(|at| {
-            let named = self.named(&said[at..]);
-            named.is_some_and(|state| Some(state) != held)
-                || (!ended && ENDED.contains(&said[at].as_str()))
-        })
+        line.struck
+            || (0..said.len()).any(|at| {
+                let named = self.named(&said[at..]);
+                named.is_some_and(|state| state != held)
+                    || (!ended && ENDED.contains(&said[at].as_str()))
+            })
     }
 
-    /// The one state that the status of the file names, or `None`. A history of
-    /// states and a sentence about one read alike from here, so any other
-    /// state beside a status line leaves the value out.
-    fn stated(&self, statuses: &[Status]) -> Option<&'a str> {
-        let mut agreed = None;
-        for status in statuses {
-            for line in &status.named {
-                let said = words(&line.text);
-                let state = self.named(&said)?;
-                let ended = ENDED.contains(&said[0].as_str());
-                let doubt = |line: &Line| line.struck || self.against(line, Some(state), ended);
-                if status.lines().any(doubt) || agreed.is_some_and(|held| held != state) {
-                    return None;
-                }
-                agreed = Some(state);
-            }
+    /// The one state that the status of the file names, or why there is none.
+    /// A history of states and a sentence about one read alike from here, so
+    /// any other state in the region leaves the value out.
+    fn stated(&self, status: &Status) -> Result<&'a str, String> {
+        let Some(first) = status.named.first() else {
+            return Err("the file has no status line".to_string());
+        };
+        let quoted = |reason: &str, lines: Vec<&Line>| {
+            let lines = lines.iter().take(3);
+            let lines = lines.map(|line| format!("`{}`", shown(&shortened(&line.text))));
+            Err(format!(
+                "{reason}: {}",
+                lines.collect::<Vec<_>>().join(", ")
+            ))
+        };
+        let named: Vec<&Line> = status.named.iter().collect();
+        if named.iter().any(|line| line.struck) {
+            return quoted("a part of the status is struck through", named);
         }
-        agreed
+        let said = words(&first.text);
+        let ended = said
+            .first()
+            .is_some_and(|word| ENDED.contains(&word.as_str()));
+        let state = self.named(&said).filter(|state| {
+            let same = |line: &&Line| self.named(&words(&line.text)) == Some(*state);
+            named.iter().all(same) && !named.iter().any(|line| self.against(line, state, ended))
+        });
+        let Some(state) = state else {
+            return quoted("the status names no one state that the kind permits", named);
+        };
+        let mut near: Vec<&Line> = status.near.iter().collect();
+        near.retain(|line| self.against(line, state, ended));
+        if near.is_empty() {
+            return Ok(state);
+        }
+        if near.iter().any(|line| line.struck) {
+            near.retain(|line| line.struck);
+            return quoted("a part of the text near the status is struck through", near);
+        }
+        quoted(
+            "the text near the status names another state or a replacement",
+            near,
+        )
     }
 }
 
@@ -835,36 +865,18 @@ fn header(
 
     let mut state = None;
     if let Some(facet) = role("state").filter(owed) {
-        let states = States::of(sources, kind, facet);
-        state = states.stated(&facts.statuses);
-        match (state, facts.statuses.first()) {
-            (Some(state), _) => values.push(Value {
-                key: facet.to_string(),
-                yaml: scalar(state),
-                plain: state.to_string(),
-                source: FROM_STATUS,
-            }),
-            (None, None) => {
-                why.insert(facet.to_string(), "the file has no status line".to_string());
+        match States::of(sources, kind, facet).stated(&facts.status) {
+            Ok(named) => {
+                state = Some(named);
+                values.push(Value {
+                    key: facet.to_string(),
+                    yaml: scalar(named),
+                    plain: named.to_string(),
+                    source: FROM_STATUS,
+                });
             }
-            (None, Some(_)) => {
-                // The status lines, and then only what speaks against them.
-                let doubt = |line: &&Line| line.struck || states.against(line, None, false);
-                let quoted = facts
-                    .statuses
-                    .iter()
-                    .flat_map(|status| status.named.iter().chain(status.rest.iter().filter(doubt)));
-                let lines = quoted
-                    .take(3)
-                    .map(|line| format!("`{}`", shown(&shortened(&line.text))))
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                let mut all = facts.statuses.iter().flat_map(Status::lines);
-                let reason = match all.any(|line| line.struck) {
-                    true => "a part of the status is struck through",
-                    false => "the status names no one state that the kind permits",
-                };
-                why.insert(facet.to_string(), format!("{reason}: {lines}"));
+            Err(reason) => {
+                why.insert(facet.to_string(), reason);
             }
         }
     }
@@ -950,10 +962,8 @@ fn header(
         _ => "\n",
     };
     let text = format!("{mark}{}{ends}{content}", block.replace('\n', ends));
-    let replaced = facts
-        .statuses
-        .iter()
-        .flat_map(Status::lines)
+    let named = facts.status.named.iter();
+    let replaced = named
         .flat_map(|line| words(&line.text))
         .any(|word| REPLACED.contains(&word.as_str()));
     let header = Header {

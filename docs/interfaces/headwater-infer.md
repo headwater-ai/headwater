@@ -76,15 +76,17 @@ The run finds each facet by its role in the taxonomy, not by its name. The names
 |---|---|---|
 | `id` | The number in the file name, such as `0001-use-git.md`, `adr-010-queues.md` or `12-hosts.md`, written in the form of the identifier scheme of the kind. A letter prefix is `adr`, `dr`, `rfc` or `decision`. | The kind has no scheme. The scheme needs more than a number. The number does not fit the scheme. A second number follows the first, as in a date. Another Markdown file of the same directory has the number, or another file of the run gets the same `id`. A document, a claim file or a claim on a branch of the local repository already has the `id`. |
 | `title`, role `name` | The first level-1 heading, without its number. The number must be the one in the file name, with a `:`, `.`, `)` or dash after it, as in `ADR 002: `. | No level-1 heading has text. |
-| `status`, role `state` | A `Status:` line above the first section, a heading such as `## Status: Accepted`, or the first line under a heading `Status`. | The first word is not a state that the table of words below gives. The text beside it names another state, says that the record ended, or has a part that is struck through. Two such lines disagree. |
+| `status`, role `state` | A `Status:` line above the first section, a heading such as `## Status: Accepted`, or the first line under a heading `Status`. | The first word is not a state that the table of words below gives. Other text of the status region names another state or says that the record ended. A part of the status region is struck through. Two such lines disagree. |
 | `status_since`, role `state_entered` | A `Date:` line above the first section or in the `Status` section, whose whole value is one date in the form `YYYY-MM-DD`. | The date has another form, or is not a date of the calendar. Two dates disagree. The run proposes no `status`. The proposed state is terminal, because the date is then usually the date of the first decision. |
 | `summary`, role `scent` | The first sentence under a heading `Summary` or `Abstract`. | No such heading has a paragraph directly under it. The run never takes the first sentence of the page. |
 
 The run leaves out a title or a summary that holds a control character. It proposes the state, the date of the state and the summary only where the kind requires them. It leaves out a facet that the folder of the shelf supplies.
 
-The text beside a status line is all the other text of its part of the page. It comes before the line or after it, in any form. For a status line above the first section, that part is everything above the first section. For a status in a `Status` section, it is the whole section, up to the next heading of the same or a higher level. A sub-heading, a table, a quotation, code and HTML all count. The title of the page and a comment do not count.
+A page has one status region, wherever its status lines are. The region is everything above the first section, and the whole of each `Status` section with its heading. A `Status` section ends at the next heading of the same or a higher level. All the text of the region counts, in any form: a sub-heading, a list, a table, a quotation, code or HTML. The title of the page and a comment do not count.
 
-A word is a run of letters or a run of digits, so `Accepted-2020-03-01` holds the word `accepted`. Where a state has more than one word, all its words must be there in order. The report quotes the status line, and then the text that speaks against it.
+A word is a run of letters or a run of digits, so `Accepted-2020-03-01` holds the word `accepted`. Where a state has more than one word, all its words must be there in order.
+
+The report quotes the text that is the reason. Where the status line itself is clear, the report says that the text near the status names another state or a replacement. It does not say which record replaced the other.
 
 The first word of a status line gives the state:
 
@@ -95,7 +97,7 @@ The first word of a status line gives the state:
 | `proposed` | The initial state of the lifecycle regime of the kind. |
 | Any other word, such as `rejected`, `pending` or `partly` | No state. |
 
-The run never proposes a value for any other facet. In particular, it never writes `last_verified`, `accepted_by`, `drafted_by` or `evidence_basis`, a date from git or from the clock, or a relation. Where a status line says that another record replaced this one, the report says that the replacement is not proposed.
+The run never proposes a value for any other facet. In particular, it never writes `last_verified`, `accepted_by`, `drafted_by` or `evidence_basis`, a date from git or from the clock, or a relation. Where a status line has the word `superseded` or `replaced`, the report says that the run proposes no relation.
 
 #### The mark, and how a person accepts a value
 
