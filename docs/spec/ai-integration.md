@@ -58,6 +58,8 @@ Silence for weak scent and silence for a withheld document are different facts, 
 
 A third case joins those two. A pointer to a document with the `asserted` [warrant](conceptual-model.md#warrant) states that warrant beside the summary. Nobody accepted the document, and an agent that follows the pointer has to know that before it reads. To offer such a pointer silently is the failure that [Q15](decisions.md#q15--a-synthesized-content-tier) exists to prevent, reached through our own routing surface.
 
+A pointer to a document that is not in force states that too, with the document that replaced it. The corpus keeps a replaced record, and that record is often the best match for a question about an old choice. So a route offers it, and the pointer says that its ruling is not in force. The same words are on each answer that an agent reads: a route, an explanation, a hook advisory and an MCP tool. A generated agent rule file sends the agent to the replacement and does not repeat the old summary ([HW-DR-0198](../decisions/0198-every-answer-an-agent-reads-marks-a-document-that-is-not-in-force-and-names-what-replaced-it.md)).
+
 #### Scent is the thing being engineered
 
 Information-foraging theory names what routing actually trades in: **scent** — the proximal cue that predicts distal value. A reader or an agent follows scent, and abandons a patch when the scent weakens. Thus scent quality, not corpus quality, decides whether anything is found. A perfect document with a vague summary is invisible.

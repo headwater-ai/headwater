@@ -41,7 +41,7 @@ The command reads the JSON payload of an agent harness on standard input, and it
 | Moment | Event that calls it | What it does |
 |---|---|---|
 | `intent` | `UserPromptSubmit` | Routes the prompt of a person, and gives the agent the pointers to the documents that govern the task. Records the base revision of the session. |
-| `read` | `PreToolUse` on `Read` | Names the documents that govern the path, before the agent reads it. Records the base revision of the session where no earlier moment did. |
+| `read` | `PreToolUse` on `Read` | Names the documents that govern the path, before the agent reads it. Says when the path is a document that is not in force. Records the base revision of the session where no earlier moment did. |
 | `write` | `PreToolUse` on `Write` and `Edit` | Refuses a raw write of a new document, and names `headwater new`. On each other edit, it names the documents that the edit affects. |
 | `write` | `PostToolUse` on `Write` and `Edit` | Names each governing edge that the edit left suspect. |
 | `touch` | `PreToolUse` on `Write` and `Edit` | Records the path for the review at the end of the turn. Records the base revision of the session where no earlier moment did. |
@@ -54,6 +54,10 @@ The command reads the JSON payload of an agent harness on standard input, and it
 **A work tree that the session enters after its last prompt gets its base from `read` or `touch`** ([#2715](https://github.com/headwater-ai/headwater/issues/2715)). No `intent` runs there, so the first Read, Write or Edit in that work tree records the base. The path can be outside the work tree, because the `cwd` of the payload names the work tree. A commit that is older than that first moment is not a change of the session.
 
 **The record changes nothing that a moment prints.** The intent moment records the base for each prompt that names a session, also for a prompt that no person wrote. The read moment records none when the payload names no path. When the payload names no session, or the repository has no commit, or the moment cannot write the file, the moment records nothing. It also says nothing about it.
+
+**The read and write moments mark a governing document that is not in force.** The line of that document ends in the bracket that [`headwater route`](headwater-route.md#description) prints, with the state and the replacement. The moment lists the document all the same, because its edge onto the path is still declared ([HW-DR-0198](../decisions/0198-every-answer-an-agent-reads-marks-a-document-that-is-not-in-force-and-names-what-replaced-it.md)). A live document gets no bracket.
+
+**The read moment also speaks of the document that the agent reads.** For a path that ends in `.md`, the moment asks `headwater explain` about the document. When the document is not live, the moment prints its path with the same bracket. It says to read the replacement where the bracket names one. A live document gets no line, and neither does a file that the taxonomy does not type. A read of a path with another ending runs no `explain`.
 
 **The write moment** gives one advisory with up to three parts. On an edit to a source of the lock, it names `headwater taxonomy resolve` and gives the count of the documents that govern the path. For a path that a producer writes, it names the command that rebuilds the path.
 
