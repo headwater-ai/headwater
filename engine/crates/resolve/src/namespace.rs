@@ -161,3 +161,27 @@ pub fn fill(merged: Mapping, namespace: &Spanned<Value>) -> Mapping {
         .collect();
     Mapping::new(entries)
 }
+
+/// Whether `merged`, resolved with no corpus namespace, still waits for one: an
+/// identifier scheme that [`fill`] would give it to, or a shelf `path` or
+/// `layout` that still writes a namespace placeholder. The namespace of a
+/// scheme never fills a shelf, so the second holds with every scheme answered.
+#[must_use]
+pub fn awaited(merged: &Mapping) -> bool {
+    let members = |block: &str| {
+        merged
+            .get(block)
+            .and_then(|block| block.value.as_map())
+            .into_iter()
+            .flat_map(Mapping::entries)
+            .filter_map(|member| member.value.value.as_map())
+    };
+    members("identifier_schemes").any(|body| body.entry(KEY).is_none())
+        || members("shelves").any(|body| {
+            crate::shelf_path::MEMBERS
+                .iter()
+                .filter_map(|member| body.get(member)?.value.as_scalar())
+                .flat_map(|written| crate::rules::placeholders(&written.text))
+                .any(|name| crate::shelf_path::is_namespace(&name))
+        })
+}

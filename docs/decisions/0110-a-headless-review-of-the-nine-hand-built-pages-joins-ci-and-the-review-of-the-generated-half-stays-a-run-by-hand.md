@@ -2,7 +2,7 @@
 id: HW-DR-0110
 status: current
 status_since: 2026-10-14
-summary: "CI reads the nine hand-built pages at 390 and 1280 pixels wide for 2.4 seconds a run. The same reading over 623 generated pages flags 81 for one table defect, so it stays a run by hand until that defect is fixed."
+summary: "CI reads each hand-built page at 390 and 1280 pixels wide, and nine pages took 2.4 seconds. The same reading over 623 generated pages flags 81 for one table defect, so it stays a run by hand until that defect is fixed."
 last_verified: 2026-10-14
 title: "110 — A headless review of the nine hand-built pages joins CI, and the review of the generated half stays a run by hand"
 provenance:

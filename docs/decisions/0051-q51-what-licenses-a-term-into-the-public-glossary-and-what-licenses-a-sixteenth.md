@@ -29,7 +29,7 @@ relations:
 
 ## Decision
 
-**A term is licensed by recurrence in the visitor-facing pages of the site, and by nothing else.** The sources are the hand-built pages that address a visitor: `site/index.html`, `site/how-it-works/index.html`, `site/compare/index.html`, `site/proof/index.html`, `site/ns/index.html` and `site/changelog/index.html`. A term that appears more than once across them is admitted. Editorial judgment about what sounds important admits nothing.
+**A term is licensed by recurrence in the visitor-facing pages of the site, and by nothing else.** The sources are the hand-built pages that address a visitor: `site/index.html`, `site/how-it-works/index.html`, `site/compare/index.html`, `site/proof/index.html`, `site/ns/index.html`, `site/changelog/index.html`, `site/decision-records/index.html` and `site/front-matter/index.html`. A term that appears more than once across them is admitted. Editorial judgment about what sounds important admits nothing.
 
 **The tutorial is not a source.** It is a walkthrough that defines its vocabulary inline, as the reader meets each term. Restating that vocabulary on the glossary page repeats the defect the removed terms page had against the Terms section of `/ns/`. That defect is a second page competing with a first one that already says the thing.
 
@@ -45,6 +45,6 @@ relations:
 
 **Nothing checks this.** `.headwater/corpus.json` names `docs` as the one corpus root, so no rule of this engine reads a byte under `site/`. The page is held by [HW-DR-0037](0037-q37-which-parts-of-the-site-are-hand-built-and-which-are-a-projection-of-this-corpus.md), which governs it, and by this record, which states what belongs on it. A term added with no measurement behind it is caught by a reader or by nobody.
 
-**The measurement moves as the site does.** `site/changelog/index.html` did not exist when the fifteen were drawn, and it is a source now. Every term it uses more than once is already on the list, so the count it changes is zero. That reading is what a seventh page has to be given as well.
+**The measurement moves as the site does.** `site/changelog/index.html` did not exist when the fifteen were drawn, and it is a source now. Every term it uses more than once is already on the list, so the count it changes is zero. That reading is what a seventh page has to be given as well. `site/decision-records/index.html` and `site/front-matter/index.html` joined the sources on 2026-12-26, and nobody has given them that reading yet.
 
 **The specification glossary is unaffected.** It keeps its own scope, its own reader and its own 175 terms. Neither page is a subset of the other, and neither one is the place to look for what the other holds.

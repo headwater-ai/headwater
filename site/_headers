@@ -94,6 +94,12 @@
 /install/*
   Content-Security-Policy: default-src 'none'; script-src 'sha256-01oNP2IsO630bR2PZWPuE0GQslT5KwkEz+Gv7tk7xMQ='; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
 
+/decision-records/*
+  Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+
+/front-matter/*
+  Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+
 # The install script that `curl -fsSL https://headwater.tools/install.sh | sh`
 # runs. Served as text, so a reader who opens the link reads the script in the
 # browser rather than downloading it.

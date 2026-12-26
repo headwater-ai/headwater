@@ -67,5 +67,31 @@ mkdir -p "$empty"
 status=$(run "$empty")
 report "an empty directory fails for the denominator" 2 "$status" "denominator is 0" "$scratch/err"
 
+# The shared footer reaches a reader before any page that defines a term, so
+# three words of this repository stay out of it (#2782). The words are read in
+# the text between the markers and not in the links, because `/obligations/` is
+# the address of a shelf. `refresh-site-tokens.sh --check` holds each copy to
+# this source.
+#
+# own_words FILE prints each such word that the footer shows, then the number
+# of text lines it read.
+own_words() {
+    sed -n '/<!-- headwater:footer -->/,/<!-- headwater:footer end -->/p' "$1" |
+        sed 's/<[^>]*>//g' | grep '[^[:space:]]' >"$scratch/text"
+    grep -oiE 'taxonom(y|ies)|corpus|corpora|obligations?' "$scratch/text"
+    echo "$(grep -c . "$scratch/text") lines of footer text read"
+}
+
+echo "the words of the shared footer"
+source="$root/tools/site/site-footer.html"
+own_words "$source" >"$scratch/words"
+status=$(($(grep -c . "$scratch/words") - 1))
+report "the footer shows none of the three words" 0 "$status" "lines of footer text read" "$scratch/words"
+lines=$(grep -c . "$scratch/text")
+report "  and the text it read is not empty" yes "$([ "$lines" -ge 10 ] && echo yes || echo no)" "Decision records" "$scratch/text"
+sed 's/>Known gaps and owed work</>Obligations</' "$source" >"$scratch/words.html"
+own_words "$scratch/words.html" >"$scratch/words"
+report "  a footer that shows one of them is refused" 2 "$(grep -c . "$scratch/words")" "Obligations" "$scratch/words"
+
 echo "$passed passed; $failed failed"
 [ "$failed" -eq 0 ]
