@@ -22,7 +22,7 @@
 
 lock:
   format: 3
-  digest: sha256:19b1bea49556bc7f3fc1b26d1c80309fb04c47995b3a98b4a8ada562416094ba
+  digest: sha256:c92aed230dc44d780c0f90010f79867e8ae7810c57cd64a44efbd8fb0df784d3
   rules: 7
   package: headwater/standard
   version: 6.0.0
@@ -38,7 +38,7 @@ lock:
     - path: .headwater/packages/headwater-standard/bundles/requirement-verification/bundle.yml
       digest: sha256:296aee41ee96de9b5b928fcffde3104417bc20760eb4e5cd0dabf8f400100016
     - path: .headwater/overlay.yml
-      digest: sha256:11f29c3fa3849dfd3f4eb713932127cda1bdf0d3d4e46115cb40e915f0db8b3f
+      digest: sha256:eea0df90c399a0d587399a6ee92284bf1bbdd87fbf94aaad50716404d5a1daef
 
 # The agent tool that `harness` in `.headwater/taxonomy.yml` selected, or
 # `unselected` where it selected none. A projection that names other tools is not
@@ -1707,11 +1707,12 @@ resolved:
                 - evaluations
                 - obligations
                 - reviews
-            - title: Probes
-              for:
-                - probes
-                - probe_runs
-                - probe_results
+        - title: Experiments
+          noindex: true
+          for:
+            - probes
+            - probe_runs
+            - probe_results
         - title: "Project process"
           noindex: true
           for:
