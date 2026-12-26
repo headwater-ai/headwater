@@ -1202,6 +1202,38 @@ mod tests {
         assert_eq!(lost, 0, "a sweep removed the directory of a live fetch");
     }
 
+    /// The drop of one fetch removes its directory while the sweeps of other
+    /// fetches run.
+    #[test]
+    fn a_drop_removes_its_directory_while_other_fetches_sweep() {
+        let temp = temp("dropping");
+        let done = std::sync::atomic::AtomicBool::new(false);
+        let kept = std::thread::scope(|scope| {
+            for _ in 0..3 {
+                scope.spawn(|| {
+                    while !done.load(Ordering::Relaxed) {
+                        sweep(&temp);
+                    }
+                });
+            }
+            let kept = (0..1000)
+                .filter(|_| {
+                    let fetched = scratch_in(&temp).unwrap();
+                    let schema = fetched.path().join("schema");
+                    std::fs::create_dir(&schema).unwrap();
+                    std::fs::write(schema.join("kinds.yml"), b"kinds: []\n").unwrap();
+                    let dir = fetched.dir.clone();
+                    drop(fetched);
+                    dir.exists()
+                })
+                .count();
+            done.store(true, Ordering::Relaxed);
+            kept
+        });
+        let _ = std::fs::remove_dir_all(&temp);
+        assert_eq!(kept, 0, "of 1000 drops, this many left their directory");
+    }
+
     /// #1971: the directory a fetch hands back holds the lock, so a sweep in
     /// another fetch leaves it, and the artifact directory holds no lock file.
     #[test]

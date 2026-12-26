@@ -112,6 +112,66 @@ fn a_loopback_zip_unpacks_with_its_members_at_the_root() {
     assert!(!dir.exists(), "the temporary directory outlived its handle");
 }
 
+/// Hold the file at `path` against removal until the value drops. Windows
+/// refuses to delete a file that is open without sharing its deletion, which
+/// is how a scanner or an indexer can hold one. Unix deletes an open file, so
+/// there the hold also takes the write permission from the parent directory,
+/// which refuses the removal of an entry for any user but root.
+struct Held {
+    file: Option<std::fs::File>,
+    #[cfg(unix)]
+    parent: std::path::PathBuf,
+}
+
+impl Held {
+    fn new(path: &std::path::Path) -> Self {
+        let mut options = std::fs::OpenOptions::new();
+        options.read(true);
+        #[cfg(windows)]
+        std::os::windows::fs::OpenOptionsExt::share_mode(&mut options, 0);
+        let held = Held {
+            file: Some(options.open(path).unwrap()),
+            #[cfg(unix)]
+            parent: path.parent().unwrap().to_path_buf(),
+        };
+        #[cfg(unix)]
+        held.mode(0o555);
+        held
+    }
+
+    #[cfg(unix)]
+    fn mode(&self, mode: u32) {
+        let mode = std::os::unix::fs::PermissionsExt::from_mode(mode);
+        std::fs::set_permissions(&self.parent, mode).unwrap();
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        drop(self.file.take());
+        #[cfg(unix)]
+        self.mode(0o755);
+    }
+}
+
+/// Another process can hold a file of the directory for a moment, and the
+/// drop waits for it rather than leaving the directory behind.
+#[test]
+fn a_directory_with_a_file_held_for_a_moment_is_gone_after_the_drop() {
+    let base = serve(1);
+    let fetched = headwater_fetch::fetch(&format!("{base}/x.zip"), None).unwrap();
+    let dir = fetched.path().parent().unwrap().to_path_buf();
+    let held = Held::new(&fetched.path().join("schema/kinds.yml"));
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        drop(held);
+    });
+    drop(fetched);
+    let gone = !dir.exists();
+    release.join().unwrap();
+    assert!(gone, "the temporary directory outlived its handle");
+}
+
 #[test]
 fn a_redirect_is_followed() {
     let base = serve(2);
