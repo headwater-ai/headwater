@@ -231,6 +231,12 @@ fn an_exemption_belongs_to_its_regime() {
 fn answers_to(root: &Root) -> String {
     let made = root.run(&["new", "decision", "--title", "A scratch ruling"]);
     assert_eq!(made.code, Some(0), "the verb writes: {made:?}");
+    assert!(
+        made.out
+            .contains("  it grades no other rule of the controlled language,"),
+        "an exempt check is one the engine can grade and does not: {}",
+        made.out
+    );
     made.out
         .lines()
         .find(|line| line.trim_start().starts_with("`headwater check`"))
@@ -263,7 +269,7 @@ fn headwater_new_names_the_checks_that_run() {
         ),
         (
             "sentence_length, semicolon, contraction, spelling",
-            "39 retired terms this taxonomy names, and no other rule of this regime",
+            "39 retired terms this taxonomy names, and runs no check of the controlled language",
         ),
     ];
     for (names, reads) in cases {

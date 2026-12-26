@@ -310,7 +310,7 @@ pub fn report(
             );
             let checks: Vec<&str> = language.checks.iter().map(|check| check.reads()).collect();
             let reads = match checks.split_last() {
-                None => format!("{terms}, and no other rule of this regime"),
+                None => format!("{terms}, and runs no check of the controlled language"),
                 Some((only, [])) => format!("{only} mechanically, plus {terms}"),
                 Some((last, rest)) => {
                     format!("{} and {last} mechanically, plus {terms}", rest.join(", "))
@@ -340,7 +340,7 @@ pub fn report(
         }
         let _ = writeln!(
             out,
-            "  every other rule the regime states is a rewrite this engine cannot grade"
+            "  it grades no other rule of the controlled language, so a person reads for the rest"
         );
     }
 

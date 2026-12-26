@@ -361,7 +361,7 @@ The language rule holds a built-in table of 24 British spellings, and it reads t
 
 ### The language regime exempts one check by name
 
-The rule `language.controlled.not_met` is four checks, and a regime whose `controlled` profile the engine knows runs all four. `exempt` is a list of the checks that the regime does not run. The set is closed: `sentence_length`, `semicolon`, `contraction` and `spelling`. An absent member exempts nothing. This overlay turns off the semicolon check of a regime that a package declares:
+The rule `language.controlled.not_met` is four checks. A regime runs them where the engine knows its `controlled` profile, and the spelling check also needs a table to read. `exempt` is a list of the checks that the regime does not run. The set is closed: `sentence_length`, `semicolon`, `contraction` and `spelling`. An absent member exempts nothing. This overlay turns off the semicolon check of a regime that a package declares:
 
 ```yaml
 add:

@@ -582,7 +582,9 @@ pub struct LanguageHint {
     /// it, which is the skip [`headwater_check::language`] itself reports.
     pub mechanically_checked: bool,
     /// The checks of the controlled language that run, in the order a report
-    /// names them. Empty where the regime exempts every one (#2794).
+    /// names them, as [`headwater_check::language::runs`] decides it (#2794).
+    /// Empty where the regime exempts every one, and where
+    /// `mechanically_checked` is `false`.
     pub checks: Vec<headwater_check::language::Check>,
     pub retired_terms: usize,
     pub voice_forbids: Vec<String>,

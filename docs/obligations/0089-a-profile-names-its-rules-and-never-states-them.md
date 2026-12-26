@@ -28,6 +28,8 @@ relations:
 
 So an adopter who wants 20 words has no declaration to write. One who wants the semicolon rule without the spelling rule waits for a build.
 
+**Note of 2026-12-26: the second sentence above is out of date.** A regime takes `exempt`, so `exempt: [spelling]` turns off the spelling rule and keeps the semicolon rule ([HW-DR-0201](../decisions/0201-a-language-regime-exempts-one-check-of-the-controlled-language-by-name-and-the-four-names-are-a-closed-set.md)). The word limit is still a constant.
+
 **The spelling rule was also smaller than the sentence it prints, and that half is now a declaration.** The finding says that the regime declares the tag `en-US`. The rule reads a built-in table of 24 words, built from the seven stems that `CLAUDE.md` names. Since #1471 a regime adds words through its `spellings` member. So an adopter declares `colour`, `centre` or `defence` and does not wait for a build. The word limit, the contraction table and the semicolon rule are still constants.
 
 ## Discharge

@@ -2,7 +2,7 @@
 id: HW-DR-0201
 status: current
 status_since: 2026-12-26
-summary: "`exempt` on a language regime turns off one of four checks by name: `sentence_length`, `semicolon`, `contraction` or `spelling`. An absent member runs all four. A retired term is not in the set, because removing its entry turns it off."
+summary: "`exempt` on a language regime turns off one of four checks by name: `sentence_length`, `semicolon`, `contraction` or `spelling`. An absent member exempts nothing. A retired term is not in the set, because removing its entry turns it off."
 last_verified: 2026-12-26
 title: "A language regime exempts one check of the controlled language by name, and the four names are a closed set"
 provenance:
@@ -16,6 +16,7 @@ relations:
   constrains:
     - HW-DR-0056
   traces_to:
+    - HW-OBL-0089
     - HW-DR-0084
   governs:
     - engine/crates/check/src/language.rs
@@ -40,7 +41,7 @@ The owner ruled on 2026-12-26 that the standard package turns its style checks o
 
 ## Decision
 
-**A language regime takes `exempt`, a list of the checks that it does not run.** The meta-schema moves from 0.28.0 to 0.29.0, and the member is optional. A regime that does not state it runs all four checks, so no verdict of a corpus moves with the engine.
+**A language regime takes `exempt`, a list of the checks that it does not run.** The meta-schema moves from 0.28.0 to 0.29.0, and the member is optional. A regime that does not state it exempts nothing, so no verdict of a corpus moves with the engine.
 
 **The set is closed, and it has four names.** `headwater taxonomy resolve` refuses any other value and lists the set.
 
