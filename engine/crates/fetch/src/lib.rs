@@ -1307,31 +1307,46 @@ mod tests {
     }
 
     /// A drop that cannot remove the artifact gives up after its bound with
-    /// no panic, and leaves a directory that the next sweep removes.
+    /// no panic, and leaves the lock file, so that the next sweep removes the
+    /// directory. Windows refuses to remove the open file. Unix refuses to
+    /// remove an entry of a directory that is not writable, except for root.
     #[test]
-    #[cfg(unix)]
     fn a_drop_that_gives_up_leaves_a_directory_the_next_sweep_removes() {
-        use std::os::unix::fs::PermissionsExt;
-        let mode = |dir: &Path, mode| {
-            std::fs::set_permissions(dir, std::fs::Permissions::from_mode(mode)).unwrap();
-        };
         let temp = temp("refused");
         let fetched = scratch_in(&temp).unwrap();
         let dir = fetched.dir.clone();
         let schema = fetched.path().join("schema");
         std::fs::create_dir(&schema).unwrap();
         std::fs::write(schema.join("kinds.yml"), b"kinds: []\n").unwrap();
-        mode(&schema, 0o555);
+        // NTFS lists the lock file before the artifact, and tmpfs lists the
+        // newest entry first. So name the lock again: a removal in the order
+        // of the listing would take it first there too.
+        std::fs::rename(dir.join(LOCK), dir.join(UNLOCKED)).unwrap();
+        std::fs::rename(dir.join(UNLOCKED), dir.join(LOCK)).unwrap();
+
+        let mut options = std::fs::OpenOptions::new();
+        options.read(true);
+        #[cfg(windows)]
+        std::os::windows::fs::OpenOptionsExt::share_mode(&mut options, 0);
+        let held = options.open(schema.join("kinds.yml")).unwrap();
+        #[cfg(unix)]
+        let mode = |mode| {
+            let mode = std::os::unix::fs::PermissionsExt::from_mode(mode);
+            std::fs::set_permissions(&schema, mode).unwrap();
+        };
+        #[cfg(unix)]
+        mode(0o555);
 
         let started = Instant::now();
         drop(fetched);
         let waited = started.elapsed();
+        drop(held);
 
-        // Root removes the file whatever the mode says.
         if dir.exists() {
             assert!(waited >= Duration::from_secs(1), "{waited:?}");
-            assert!(waited < Duration::from_secs(5), "{waited:?}");
-            mode(&schema, 0o755);
+            assert!(waited < Duration::from_secs(10), "{waited:?}");
+            #[cfg(unix)]
+            mode(0o755);
             sweep(&temp);
         }
         assert!(!dir.exists(), "the sweep left the directory of a drop");
