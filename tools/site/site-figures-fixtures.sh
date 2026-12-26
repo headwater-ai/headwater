@@ -205,7 +205,8 @@ audit() {
 # and sets the files aside, so it gives another output there. The survey reads
 # the files that git tracks, so the copy is a repository with every file added.
 # A caller such as a hook can export the three variables, and git would then
-# read the caller's repository.
+# read the caller's repository. The survey also asks git which missing files are
+# ignored, so the copy reads no ignore file of the user.
 quoted() {
     if [ ! -d "$2" ]; then
         echo "the sample repository $2 is not there"
@@ -219,7 +220,8 @@ quoted() {
     cp -R "$2/." "$work/sample/"
     (
         unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
-        cd "$work/sample" && git init -q . && git add -f -A &&
+        cd "$work/sample" && git init -q . &&
+            git config core.excludesFile /dev/null && git add -A &&
             "$3" survey > "$work/out" 2> "$work/err"
     ) 2> "$work/shell"
     status=$?
@@ -708,9 +710,9 @@ else
         "$(GIT_DIR="$scratch/x" GIT_WORK_TREE="$scratch/x" GIT_INDEX_FILE="$scratch/x/index" && \
             export GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE && quoted "$home" "$sample" "$engine")"
     printf '*.md\n' > "$scratch/ignored"
+    printf '[core]\n\texcludesFile = %s\n' "$scratch/ignored" > "$scratch/gitconfig"
     expect "a user who ignores Markdown files in every repository gets the same output" "" \
-        "$(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.excludesFile GIT_CONFIG_VALUE_0="$scratch/ignored" && \
-            export GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0 && quoted "$home" "$sample" "$engine")"
+        "$(GIT_CONFIG_GLOBAL="$scratch/gitconfig" && export GIT_CONFIG_GLOBAL && quoted "$home" "$sample" "$engine")"
 
     # 34. An edit to the text around the quote is not a finding. Neither is a
     #     character that the markup escapes, or a name of an indented line.
