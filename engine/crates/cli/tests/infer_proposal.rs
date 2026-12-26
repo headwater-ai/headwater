@@ -805,3 +805,153 @@ fn the_fragment_names_the_documents_that_write_no_id_and_the_run_that_records_th
         "an adoption task holds each pair:\n{held}"
     );
 }
+
+// `infer --headers`: a header proposed for each existing file (#2785).
+
+const NYGARD: &str = "# 1. Use a \"flat\" file\n\nDate: 2024-02-03\n\n## Status\n\nAccepted\n\n## Context\n\nA.\n\n## Decision\n\nB.\n\n## Consequences\n\nC.\n";
+const INLINE: &str = "# ADR 002: Keep one queue\n\nStatus: Proposed\nDate: 2024-03-04\n\n## Context\n\nA.\n\n## Decision\n\nB.\n\n## Consequences\n\nC.\n";
+const BULLETS: &str = "# Name each host\n\n* **Status**: approved\n* **Date**: 2024-05-06\n\n## Context\n\nA.\n\n## Decision\n\nB.\n\n## Consequences\n\nC.\n";
+
+/// The tree of `files` over the shipped package, with a namespace and a lock.
+fn shelved(label: &str, files: &[(&str, &str)]) -> Root {
+    let root = Root::over(label, files);
+    root.overlay("");
+    root.resolve();
+    root
+}
+
+impl Root {
+    fn read(&self, path: &str) -> String {
+        std::fs::read_to_string(self.at.join(path)).expect("the file reads")
+    }
+
+    /// Run `infer --headers docs/decisions` with `more`, and require exit 0.
+    fn headers(&self, more: &[&str]) -> String {
+        let mut args = vec!["infer", "--headers", "docs/decisions"];
+        args.extend(more);
+        let run = self.run(&args);
+        assert_eq!(run.status.code(), Some(0), "{}", text(&run.stderr));
+        text(&run.stdout)
+    }
+
+    /// The exit status of a strict run, and each `rule path` it fails on.
+    fn strict(&self) -> (Option<i32>, Vec<String>) {
+        let status = self.run(&["check", "--strict"]).status.code();
+        let json = self.run(&["check", "--format", "json"]);
+        let mut errors: Vec<String> = Vec::new();
+        for finding in text(&json.stdout).split("\"rule\":").skip(1) {
+            let field = |name: &str| {
+                let rest = finding.split(&format!("\"{name}\":")).nth(1)?;
+                rest.split('"').nth(1).map(str::to_string)
+            };
+            if field("severity").as_deref() == Some("error") {
+                let rule = finding.split('"').nth(1).expect("a rule");
+                errors.push(format!(
+                    "{rule} {} {}",
+                    field("path").unwrap_or_default(),
+                    field("message").unwrap_or_default()
+                ));
+            }
+        }
+        errors.sort();
+        (status, errors)
+    }
+}
+
+/// The decisive case of #2785: a folder of plain decision records gets a
+/// header that a strict run passes once a person has accepted it, or once the
+/// missing values are held as debt, and not before.
+#[test]
+fn infer_headers_a_folder_of_plain_decision_records_and_strict_passes_after_acceptance() {
+    let paths = [
+        "docs/decisions/0001-flat-file.md",
+        "docs/decisions/0002-one-queue.md",
+        "docs/decisions/adr-003-host-names.md",
+    ];
+    let files = [(paths[0], NYGARD), (paths[1], INLINE), (paths[2], BULLETS)];
+    let root = shelved("headers-decisive", &files);
+
+    let plan = root.headers(&[]);
+    assert!(plan.contains("nothing was written"), "{plan}");
+    for (path, before) in files {
+        assert_eq!(
+            root.read(path),
+            before,
+            "{path} is unchanged with no --write"
+        );
+    }
+
+    root.headers(&["--write"]);
+    let header = |id, title, status, since| {
+        format!(
+            "---\nid: {id} # proposed, from the file name\ntitle: {title} # proposed, from the first heading\nstatus: {status} # proposed, from the status line\nstatus_since: {since} # proposed, from the date line\nprovenance:\n  warrant: asserted\n---\n\n"
+        )
+    };
+    let written = [
+        header(
+            "ACME-DR-0001",
+            r#""Use a \"flat\" file""#,
+            "current",
+            "2024-02-03",
+        ) + NYGARD,
+        header("ACME-DR-0002", "\"Keep one queue\"", "draft", "2024-03-04") + INLINE,
+        header(
+            "ACME-DR-0003",
+            "\"Name each host\"",
+            "current",
+            "2024-05-06",
+        ) + BULLETS,
+    ];
+    for (path, now) in paths.iter().zip(&written) {
+        assert_eq!(&root.read(path), now, "{path}");
+    }
+
+    let fix = root.run(&["check", "--fix"]);
+    assert_eq!(fix.status.code(), Some(0), "{}", text(&fix.stderr));
+    for (path, now) in paths.iter().zip(&written) {
+        assert_eq!(&root.read(path), now, "`--fix` keeps the marks of {path}");
+    }
+    let (status, errors) = root.strict();
+    assert_eq!(status, Some(1), "{errors:?}");
+    assert_eq!(errors.len(), 6, "{errors:#?}");
+    for path in paths {
+        for facet in ["summary", "last_verified"] {
+            assert!(
+                errors.iter().any(|error| error
+                    .starts_with(&format!("facet.required.missing {path} "))
+                    && error.contains(&format!("`{facet}`"))),
+                "{path} {facet}: {errors:#?}"
+            );
+        }
+    }
+
+    // One end: a person reads each document and accepts it.
+    let debt = shelved("headers-decisive-debt", &files);
+    for (path, now) in paths.iter().zip(&written) {
+        let accepted: String = now
+            .lines()
+            .map(|line| match line.split_once(" # proposed, from ") {
+                Some((value, _)) => format!("{value}\n"),
+                None if line == "  warrant: asserted" => "  warrant: accepted\n  accepted_by: j.doe\nsummary: \"One choice, with its reason.\"\nlast_verified: 2024-06-01\n".to_string(),
+                None => format!("{line}\n"),
+            })
+            .collect();
+        assert!(!accepted.contains("# proposed"), "{accepted}");
+        std::fs::write(root.at.join(path), accepted).expect("the acceptance writes");
+    }
+    assert_eq!(root.strict(), (Some(0), Vec::new()));
+
+    // The other end: the missing values become adoption debt.
+    debt.headers(&["--write"]);
+    debt.run(&["check", "--fix"]);
+    let infer = debt.run(&["infer", "--write", "--owner", "t"]);
+    assert_eq!(infer.status.code(), Some(0), "{}", text(&infer.stderr));
+    assert_eq!(debt.strict().0, Some(0));
+    assert_eq!(
+        debt.read(".headwater/taxonomy.lock")
+            .matches("rule: facet.required.missing")
+            .count(),
+        3,
+        "one pair for each record"
+    );
+}
