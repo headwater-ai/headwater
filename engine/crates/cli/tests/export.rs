@@ -1137,3 +1137,197 @@ fn every_member_the_graph_export_writes_is_named_on_its_page() {
         );
     }
 }
+
+/// The how-to that cuts the JSON Schema export for tools outside Headwater.
+const SCHEMA_GUIDE: &str = "docs/how-to/use-the-json-schema-export-in-your-editor-and-ci.md";
+
+/// The one `python` block of [`SCHEMA_GUIDE`] whose first line is `# <file>`.
+fn schema_guide_script(file: &str) -> String {
+    let path = repository().join(SCHEMA_GUIDE);
+    let page = std::fs::read_to_string(&path)
+        .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+    let opening = format!("```python\n# {file}\n");
+    let found: Vec<&str> = page
+        .split(opening.as_str())
+        .skip(1)
+        .map(|rest| rest.split("```").next().expect("the block has a body"))
+        .collect();
+    assert_eq!(
+        found.len(),
+        1,
+        "{} holds {} python blocks that open with `# {file}`",
+        path.display(),
+        found.len()
+    );
+    found[0].to_string()
+}
+
+/// One JSON file, or one JSON text, as a value of the in-tree reader.
+fn json_value(text: &str, name: &str) -> headwater_yaml::Value {
+    headwater_yaml::load(text)
+        .unwrap_or_else(|errors| panic!("{name} does not parse: {errors:?}"))
+        .value
+}
+
+/// The string under `key` of a mapping, where there is one.
+fn text_member(value: &headwater_yaml::Value, key: &str) -> Option<String> {
+    value
+        .as_map()?
+        .get(key)?
+        .value
+        .as_scalar()
+        .map(headwater_yaml::core_schema::as_str)
+        .map(str::to_string)
+}
+
+/// Every `$ref` target below `value`.
+fn references(value: &headwater_yaml::Value, into: &mut Vec<String>) {
+    into.extend(text_member(value, "$ref"));
+    if let Some(map) = value.as_map() {
+        for entry in map.entries() {
+            references(&entry.value.value, into);
+        }
+    } else if let Some(items) = value.as_seq() {
+        for item in items {
+            references(&item.value, into);
+        }
+    }
+}
+
+/// The script that the how-to prints cuts the export of this repository into a
+/// usable schema for every binding (#2787).
+///
+/// The script is read off the page, so the page and the shape of the export
+/// cannot drift apart. This repository is the corpus because it has the case
+/// that the standard package alone does not: a shelf with more than one kind,
+/// whose binding points at `#`. A script with no branch for `#` stops on it.
+///
+/// The runs of the page over `remark` and Neovim are not here, because each
+/// needs a download. The page states the versions that ran.
+#[test]
+fn the_splitter_the_guide_prints_writes_a_usable_schema_for_every_binding() {
+    use std::io::Write as _;
+
+    let script = schema_guide_script("split_schema.py");
+    let exported = run(&repository(), &["export", "--format", "jsonschema"]);
+    let (code, said) = status(&exported);
+    assert_eq!(code, Some(0), "the export failed\n{said}");
+
+    let work = scratch();
+    std::fs::create_dir_all(&work).expect("the scratch directory is made");
+    std::fs::write(work.join("split_schema.py"), script).expect("the script writes");
+
+    // The absence of `python3` is a note, and `HEADWATER_JSON_ORACLE` makes it
+    // a failure, as `oracle` in `json.rs` does. A script that ran and refused
+    // is a failure on every host.
+    let required = std::env::var_os("HEADWATER_JSON_ORACLE").is_some();
+    let spawned = Command::new("python3")
+        .args(["split_schema.py", "schemas"])
+        .current_dir(&work)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn();
+    let mut child = match spawned {
+        Ok(child) => child,
+        Err(error) => {
+            assert!(
+                !required,
+                "HEADWATER_JSON_ORACLE is set and `python3` did not run: {error}"
+            );
+            eprintln!("note: `python3` did not run ({error}), so nothing ran the printed script");
+            return;
+        }
+    };
+    // A script that stops before it reads leaves a broken pipe here, and its
+    // own status below is the finding.
+    let _ = child
+        .stdin
+        .take()
+        .expect("the script has a standard input")
+        .write_all(&exported.stdout);
+    let split = child.wait_with_output().expect("the script ends");
+    let (code, said) = status(&split);
+    assert_eq!(code, Some(0), "the script the guide prints failed\n{said}");
+
+    let read = |name: &str| {
+        std::fs::read_to_string(work.join(name)).unwrap_or_else(|error| panic!("{name}: {error}"))
+    };
+    let map = json_value(&read("schemas/bindings.json"), "schemas/bindings.json");
+    let mut mapped: Vec<(String, String)> = Vec::new();
+    for entry in map.as_map().expect("the map is an object").entries() {
+        for path in entry.value.value.as_seq().expect("a list of globs") {
+            let path = path.value.as_scalar().expect("a glob is a string");
+            mapped.push((
+                headwater_yaml::core_schema::as_str(path).to_string(),
+                entry.key.value.to_string(),
+            ));
+        }
+    }
+
+    let export = json_value(&String::from_utf8_lossy(&exported.stdout), "the export");
+    let bindings = export
+        .as_map()
+        .and_then(|map| map.get("headwater:bindings"))
+        .and_then(|bindings| bindings.value.as_seq())
+        .expect("the export states its bindings");
+    assert_eq!(
+        mapped.len(),
+        bindings.len(),
+        "the map holds one glob for each binding: {mapped:?}"
+    );
+
+    let mut roots = 0;
+    for binding in bindings {
+        let path = text_member(&binding.value, "path").expect("a binding has a path");
+        let pointer = text_member(&binding.value, "schema").expect("a binding has a schema");
+        let (_, name) = mapped
+            .iter()
+            .find(|(glob, _)| *glob == path)
+            .unwrap_or_else(|| panic!("no schema of the map takes `{path}`"));
+        let schema = json_value(&read(name), name);
+        let members = schema.as_map().expect("a schema is an object");
+        assert!(
+            members.get("$schema").is_none(),
+            "{name} states a `$schema`, and the remark plugin of the guide refuses the dialect"
+        );
+
+        if pointer == "#" {
+            roots += 1;
+            let branches = members
+                .get("allOf")
+                .and_then(|all| all.value.as_seq())
+                .unwrap_or_else(|| panic!("{name} takes `{path}`, and it has no `allOf`"));
+            assert!(!branches.is_empty(), "{name} selects no kind for `{path}`");
+        } else {
+            assert_eq!(
+                text_member(&schema, "$ref").as_deref(),
+                Some(pointer.as_str()),
+                "{name} takes `{path}`, whose binding points at `{pointer}`"
+            );
+        }
+
+        let defined = members
+            .get("$defs")
+            .and_then(|defs| defs.value.as_map())
+            .unwrap_or_else(|| panic!("{name} has no `$defs`"));
+        let mut targets = Vec::new();
+        references(&schema, &mut targets);
+        assert!(!targets.is_empty(), "{name} points at no definition");
+        for target in targets {
+            let kind = target
+                .strip_prefix("#/$defs/")
+                .unwrap_or_else(|| panic!("{name} points at `{target}`"))
+                .replace("~1", "/")
+                .replace("~0", "~");
+            assert!(
+                defined.get(&kind).is_some(),
+                "{name} points at `{target}`, and its `$defs` does not hold it"
+            );
+        }
+    }
+    assert!(
+        roots > 0,
+        "no binding of this repository points at `#`, so nothing here ran that branch"
+    );
+}
