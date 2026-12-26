@@ -2,7 +2,7 @@
 id: HW-TUT-your-first-governed-corpus
 status: current
 status_since: 2026-09-06
-summary: "An empty directory reaches a passing strict check in fourteen steps: two decision records, a replacement that only one of them states, the command that repairs it, and the twelve words a finding uses."
+summary: "Two decision records, one of which replaces the other, pass a strict check after fourteen steps. The reader learns the twelve words that a finding uses."
 last_verified: 2026-12-26
 title: "Your first governed corpus"
 provenance:
@@ -18,7 +18,7 @@ relations:
 
 # Your first governed corpus
 
-This tutorial takes an empty directory to a repository that passes `headwater check --strict`. You write two decision records (ADRs), the check finds that one replaced the other and only one of them says so, and one command repairs it. The tutorial explains each word of the vocabulary where it first needs it. Every step ends in a state that a command reports, so no step asks you to judge the result by eye.
+This tutorial takes an empty directory to a repository that passes `headwater check --strict`. You write two decision records (ADRs), and one replaces the other. The check finds that only one of them says so, and one command repairs that. The tutorial explains each word of the vocabulary where it first needs it. Every step ends in a state that a command reports, so no step asks you to judge the result by eye.
 
 **CI runs every command of the steps below against the release that this page installs, and every output block below is what that run printed.** The dates in the blocks are fixed at 2026-09-09, so that the page does not change each day.
 
@@ -142,7 +142,7 @@ release.yml
 taxonomy.yml
 ```
 
-A **package** carries a taxonomy: the types of document (**kinds**), the fields they declare (**facets**), the folders they live in (**shelves**) and the rules. `headwater/standard` is the base package, and the taxonomy it declares is deliberately small. Five of the eight entries are not taxonomy at all. `assemblies/` holds the publisher recipes this package ships. `bundles/` holds optional traditions nothing here selects. `doctrine/` holds the prose that explains them to a person. `migrations/` holds the edits that carry a corpus from version 4 of this package to version 5. `release.yml` is the publish record that carries the digest that this fetch checked. Nothing you run in this tutorial reads any of the five.
+A **package** carries a taxonomy. That is the types of document (**kinds**), their fields (**facets**), the folders they live in (**shelves**) and the rules. `headwater/standard` is the base package, and the taxonomy it declares is deliberately small. Five of the eight entries are not taxonomy at all. `assemblies/` holds the publisher recipes this package ships. `bundles/` holds optional traditions nothing here selects. `doctrine/` holds the prose that explains them to a person. `migrations/` holds the edits that carry a corpus from version 4 of this package to version 5. `release.yml` is the publish record that carries the digest that this fetch checked. Nothing you run in this tutorial reads any of the five.
 
 After the install, `headwater taxonomy vendor` is the one command in this tutorial that uses the network. Your organization can refuse a tool that reaches the network. Then get the zip by a means it allows, such as a mirror or an air-gapped copy. Unpack it, and give `vendor` that directory in place of the location. The digest check is the same for the two forms.
 
@@ -194,7 +194,7 @@ The lock is the one file every later command reads. `headwater taxonomy resolve`
 
 ### Step 5 — Check a corpus that nobody has typed
 
-The output of a check has a part named the **census**: the list of the files under `docs`, and what the engine made of each one.
+One part of the output of a check is the **census**. It lists the files under `docs`, and it says what the engine made of each one.
 
 ```sh
 headwater check
@@ -411,7 +411,7 @@ Trimmed to the head of the register and to the last line of it. The same run pri
 
 The obligations and their severities come from `headwater/standard`, which declares no gap, so this block reads `0 gap` on every run of yours.
 
-The word `mechanical` on the fix line is the second thing to read. A finding is an error when the repair takes no judgment, when a value the taxonomy requires is missing or not allowed, or when a link names a file that is not there. It is advisory when the repair is a rewrite. This one takes no judgment, so the next step is a command rather than an edit.
+The word `mechanical` on the fix line is the second thing to read. A finding is an error when the repair takes no judgment, or when a value the taxonomy requires is missing or not allowed. A link to a file that is not there is an error too. A finding is advisory when the repair is a rewrite. This one takes no judgment, so the next step is a command rather than an edit.
 
 ### Step 11 — Let the engine make the repair
 
