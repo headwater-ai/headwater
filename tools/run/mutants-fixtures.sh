@@ -44,7 +44,8 @@ while [ $# -gt 0 ]; do
     shift
 done
 at=${HW_CARGO_POOL_RESERVED:-$HW_CARGO_POOL}
-[ -z "$(ls -A "$at/target-$HW_CARGO_SLOT" 2>/dev/null)" ] && echo fresh >> "$LOG"
+[ -d "$at" ] && [ -w "$at" ] || at=$HW_CARGO_POOL
+[ -d "$at/target-$HW_CARGO_SLOT" ] && [ -z "$(ls -A "$at/target-$HW_CARGO_SLOT")" ] && echo fresh >> "$LOG"
 mkdir -p "$out/mutants.out" "$at/target-$HW_CARGO_SLOT/debug"
 : > "$at/target-$HW_CARGO_SLOT.root"
 : > "$at/slot.$HW_CARGO_SLOT.lock"
@@ -108,6 +109,9 @@ out=$(CAUGHT=1 HEADWATER_SCRATCH="$scratch/set" run 77 2>&1)
 same 'HEADWATER_SCRATCH names the root of the logs, ahead of the job directory' "$scratch/set/issue-77/mutants-X" "$(masked "$(logs_of "$out")")"
 out=$(CAUGHT=1 CLAUDE_JOB_DIR= HEADWATER_SCRATCH="$scratch/set" run none 2>&1)
 same '  and with no job directory at all' "$scratch/set/run-lessons/mutants-X" "$(masked "$(logs_of "$out")")"
+out=$(CAUGHT=1 HEADWATER_SCRATCH="$scratch/change.diff" run 77 2>&1); status=$?
+same '  and a root that cannot hold a directory is refused, with no run' "2|mutants: cannot make a log directory at $scratch/change.diff/issue-77/mutants-XXXXXX.|0" \
+    "$status|$(printf '%s\n' "$out" | grep '^mutants:')|$(grep -c . "$LOG")"
 mkdir -p "$scratch/tmpdir"
 out=$(CAUGHT=1 CLAUDE_JOB_DIR= TMPDIR="$scratch/tmpdir" run 77 2>&1)
 same '  and with neither, the logs go to a directory of their own under TMPDIR' "$scratch/tmpdir/headwater-mutants-77-X" "$(masked "$(logs_of "$out")")"
@@ -139,8 +143,17 @@ same '  and the slot is gone from the second root, and another slot there stays'
 same '  and it was built on the second root' 1 "$(grep -c '^fresh$' "$LOG")"
 same '  and what an earlier run left on the pool stays' 'target-mutants-77' "$(ls "$HW_CARGO_POOL")"
 rmdir "$HW_CARGO_POOL/target-mutants-77"
-out=$(CAUGHT=6 HW_CARGO_POOL_RESERVED="$scratch/no-such-root" run 77 2>&1 >/dev/null)
-same 'a second root that is not a directory is not created' absent "$([ -e "$scratch/no-such-root" ] && echo present || echo absent)"
+out=$(CAUGHT=6 HW_CARGO_POOL_RESERVED="$scratch/no-such-root" run 77 2>&1)
+same 'a second root that is not a directory is not created, and the slot is built on the pool and removed there' 'absent|1|' \
+    "$([ -e "$scratch/no-such-root" ] && echo present || echo absent)|$(grep -c '^fresh$' "$LOG")|$(ls "$HW_CARGO_POOL")"
+mkdir -p "$scratch/read-only"
+chmod 555 "$scratch/read-only"
+if [ -w "$scratch/read-only" ]; then
+    echo 'skip a second root that this user cannot write: this user is root'
+else
+    out=$(CAUGHT=6 HW_CARGO_POOL_RESERVED="$scratch/read-only" run 77 2>&1)
+    same '  and one that this user cannot write is not used' 'MUTANTS: none survived of 6 tried|1|' "$(first "$out")|$(grep -c '^fresh$' "$LOG")|$(ls "$HW_CARGO_POOL")"
+fi
 
 printf '\n# it removes only the target directory it made itself, and refuses every other path before it builds\n'
 # In each case below `mktemp` hands back a path that this suite chose, and
@@ -160,7 +173,7 @@ refused() {
     out=$(PLANT="$3" PATH="$scratch/bin:$PATH" HOME="$scratch/home" tool="$scratch/repo/tools/run/mutants.sh" && export PLANT PATH HOME &&
         CAUGHT=1 run 77 2>&1); status=$?
     same "$name is refused, nothing is built and nothing is removed" \
-        "2|mutants: refused \`$3\` as a target directory: it is $want|0|" \
+        "2|mutants: refused \`$3\` as a target directory: it is $want.|0|" \
         "$status|$(printf '%s\n' "$out" | grep '^mutants:')|$(grep -c . "$LOG")|$(cat "$scratch/rm.log")"
 }
 refused 'an empty path' 'an empty path' ''

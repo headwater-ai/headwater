@@ -18,8 +18,14 @@
 # tool mutates only the lines of the diff, and for each mutant it runs the
 # tests of the crate that holds it. The run goes through `tools/hw-cargo` in a
 # slot of its own, `mutants-<issue>`, because a mutant must never be built
-# into a target directory that another build reads. The slot's target is
-# removed when the run ends.
+# into a target directory that another build reads. It makes that target
+# directory itself, new and empty, with `mktemp` in the pool: the slot is
+# `mutants-<issue>-` and six characters. It removes the directory when the run
+# ends, and it removes no other one. A path that is empty, the root of the file
+# system, the home directory, the root of the repository, or not the directory
+# it just made is refused, before it builds and again before the delete. A run
+# that a kill stopped leaves its target, and the prune of `tools/hw-cargo` takes
+# it when it is idle and the volume is short of space.
 #
 # The tool writes each mutant into this worktree, with `--in-place`, and not
 # into a copy. Its copy holds `engine/` alone, and tests of this workspace
@@ -40,7 +46,11 @@
 #     MUTANTS: stopped at the cap of <s> s, <k> survived of <n> tried so far
 #
 # then one line for each survivor, as the tool names it: the file, the line
-# and the replacement. A `LOGS:` line names the directory the run wrote.
+# and the replacement. A `LEFT:` line names a target directory that it did not
+# remove, and why. A `LOGS:` line names the directory the run wrote. Each run
+# makes its own, under the scratch directory of the issue: `issue-<N>` in
+# `HEADWATER_SCRATCH`, else in `$CLAUDE_JOB_DIR/tmp`, with `run-lessons` for
+# `none`. A shell with neither gets one under `$TMPDIR`. It removes no logs.
 #
 # It always exits 0 on a reading, a survivor included. A survivor is not a
 # failed gate: the builder holds it with a case, or lists it in `build.md`
@@ -48,7 +58,8 @@
 # reasons are a host with no `cargo-mutants`, an uncommitted change under
 # `engine/`, a baseline whose tests fail
 # before any mutant is tried, a diff that does not match the tree, and an exit
-# the tool gives no meaning to. Only a refused argument is exit 2.
+# the tool gives no meaning to. A refused argument, a refused
+# target directory and a log directory that it cannot make are exit 2.
 #
 # A survivor is a line to judge and not a proven gap. The tool runs the tests
 # of the crate that holds a mutant and of no other crate, and a test in
@@ -78,12 +89,12 @@ cap=${HW_MUTANTS_CAP:-1500}
 wrapper=${HW_MUTANTS_CARGO:-$root/tools/hw-cargo}
 tree=${HW_MUTANTS_TREE:-$root}
 pool=${HW_CARGO_POOL:-${XDG_CACHE_HOME:-$HOME/.cache}/headwater/cargo-pool}
-# The second root, where the wrapper builds a reserved slot when
-# `HW_CARGO_POOL_RESERVED` names a directory (#2638). The slot is removed
-# from both, because the wrapper falls back to the pool when the directory is
-# not there.
+# The root the wrapper builds a reserved slot on: the second one when
+# `HW_CARGO_POOL_RESERVED` names a directory that this user can write (#2638),
+# and the pool when it does not. This is the rule of `tools/hw-cargo`.
+at=$pool
 pool2=${HW_CARGO_POOL_RESERVED:-}
-pool2=${pool2%/}
+if [ -n "$pool2" ] && [ -d "$pool2" ] && [ -w "$pool2" ]; then at=${pool2%/}; fi
 
 usage() {
     sed -n '/^#     sh tools\/run\/mutants.sh/p' "$0" | sed 's/^# *//' >&2
@@ -108,10 +119,15 @@ if [ ! -x "$tool" ]; then
     exit 0
 fi
 
-logs=${CLAUDE_JOB_DIR:-${TMPDIR:-/tmp}}/tmp/issue-$issue/mutants
-[ "$issue" = none ] && logs=${CLAUDE_JOB_DIR:-${TMPDIR:-/tmp}}/tmp/run-lessons/mutants
-rm -rf "$logs"
-mkdir -p "$logs" || { echo "mutants: cannot make $logs." >&2; exit 2; }
+case $issue in none) own=run-lessons ;; *) own=issue-$issue ;; esac
+if [ -n "${HEADWATER_SCRATCH:-}" ]; then
+    stem=$HEADWATER_SCRATCH/$own/mutants
+elif [ -n "${CLAUDE_JOB_DIR:-}" ]; then
+    stem=$CLAUDE_JOB_DIR/tmp/$own/mutants
+else
+    stem=${TMPDIR:-/tmp}/headwater-mutants-$issue
+fi
+{ mkdir -p "$(dirname "$stem")" && logs=$(mktemp -d "$stem-XXXXXX"); } || { echo "mutants: cannot make a log directory at $stem-XXXXXX." >&2; exit 2; }
 
 diff=$logs/change.diff
 if [ -n "${HW_MUTANTS_DIFF:-}" ]; then
@@ -136,7 +152,36 @@ if [ -n "$(git -C "$tree" status --porcelain -- engine 2>/dev/null)" ]; then
     exit 0
 fi
 
-slot=mutants-$issue
+# not_ours <path>: why this script must not remove <path>, or nothing when it
+# is a target directory of this issue in the pool. The four named refusals come
+# first, so the line says which one it is.
+not_ours() {
+    [ -n "$1" ] || { echo 'an empty path'; return; }
+    here=$(cd "$1" 2>/dev/null && pwd -P)
+    [ "$here" != / ] || { echo 'the root of the file system'; return; }
+    if [ -n "$here" ]; then
+        [ "$here" != "$(cd "${HOME:-/}" 2>/dev/null && pwd -P)" ] || { echo 'the home directory'; return; }
+        for top in "$root" "$tree"; do
+            [ "$here" != "$(cd "$top" 2>/dev/null && pwd -P)" ] || { echo 'the root of the repository'; return; }
+        done
+    fi
+    # One name directly under the pool, with the prefix `mktemp` was given, and
+    # a directory there and not a link to one somewhere else.
+    name=${1#"$at/target-mutants-$issue-"}
+    case $name in "$1" | '' | */*) echo 'a path that this script did not make'; return ;; esac
+    if [ -L "$1" ] || [ ! -d "$1" ]; then echo 'a path that this script did not make'; fi
+}
+
+mkdir -p "$at"
+target=$(mktemp -d "$at/target-mutants-$issue-XXXXXX")
+why=$(not_ours "$target")
+# `mktemp` makes an empty directory, so one that holds a file is another run's.
+[ -n "$why" ] || [ -z "$(ls -A "$target")" ] || why='a path that this script did not make'
+if [ -n "$why" ]; then
+    echo "mutants: refused \`$target\` as a target directory: it is $why." >&2
+    exit 2
+fi
+slot=${target##*/target-}
 status=0
 # The tool is a cargo subcommand, so its directory goes on PATH and the
 # wrapper runs it as `cargo mutants`, with the slot's target and job count.
@@ -144,9 +189,11 @@ PATH="$(dirname "$tool"):$PATH" HW_CARGO_SLOT=$slot timeout "$cap" sh "$wrapper"
     --manifest-path "$tree/engine/Cargo.toml" --in-place --in-diff "$diff" --output "$logs" --no-shuffle \
     > "$logs/run.out" 2> "$logs/run.err" || status=$?
 
-rm -rf "$pool/target-$slot" "$pool/target-$slot.root" "$pool/slot.$slot.lock"
-if [ -n "$pool2" ] && [ -d "$pool2" ]; then
-    rm -rf "$pool2/target-$slot" "$pool2/target-$slot.root" "$pool2/slot.$slot.lock"
+# Read again, because a build of up to the cap ran since the first reading.
+why=$(not_ours "$target")
+if [ -z "$why" ]; then
+    rm -rf -- "$target"
+    rm -f -- "$target.root" "$at/slot.$slot.lock"
 fi
 
 restored=
@@ -178,5 +225,6 @@ case $restored in
     yes) echo 'RESTORED: the run left a mutant in the tree, and engine/ is back at HEAD' ;;
     failed) echo "RESTORED: failed, engine/ still holds a mutant: run \`git checkout -- engine\` ($logs/restore.err)" ;;
 esac
+[ -z "$why" ] || echo "LEFT: $target, $why"
 echo "LOGS: $logs"
 exit 0
