@@ -2034,6 +2034,9 @@ fn the_scope_of_every_rule_comes_from_the_trait_that_binds_it() {
             // The defect is an edge nobody declared, so the unit is the
             // document that owes it, with its neighbours (#2376).
             Grain::Neighbourhood { depth: 1 },
+            // A document at the state a succession relation sets, and no edge
+            // that names what replaced it (#2404).
+            Grain::Neighbourhood { depth: 1 },
             Grain::Neighbourhood { depth: 1 },
             // Two relations telling one generated document two states. A
             // neighbourhood centers on a typed document and a generated one is
@@ -2349,15 +2352,15 @@ fn the_scope_of_every_rule_comes_from_the_trait_that_binds_it() {
         )
     );
     assert_eq!(
-        run.served[27].scope.render(),
+        run.served[28].scope.render(),
         "document scope, one document and its front matter, and what phase A could not make of it"
     );
     // The same declaration at the other grain, and the sentence says what the
     // difference is: one document's news against the identity of every
     // document. A reader counting the barriers finds the word here.
-    assert_eq!(run.served[29].rule, duplicate::RULE);
+    assert_eq!(run.served[30].rule, duplicate::RULE);
     assert_eq!(
-        run.served[29].scope.render(),
+        run.served[30].scope.render(),
         "corpus scope, every row of the census, and what phase A could not make of each \
          document's identity, and it is a barrier"
     );
@@ -2395,9 +2398,9 @@ fn the_scope_of_every_rule_comes_from_the_trait_that_binds_it() {
             headwater_check::body_changed::RULE
         ]
     );
-    assert_eq!(run.served[25].rule, participation::RULE);
+    assert_eq!(run.served[26].rule, participation::RULE);
     assert_eq!(
-        run.served[25].scope.render(),
+        run.served[26].scope.render(),
         "neighbourhood scope, one document and the documents one relation away from it, \
          and the injected clock"
     );

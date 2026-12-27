@@ -592,6 +592,20 @@ fn recorded() -> Vec<Recorded> {
             full: false,
             inputs: "evidence-absent",
         },
+        // The corpus of `lifecycle.successor.absent` (#2404). The `remote_item`
+        // resolver of its own test is not here, so the withheld target reads as
+        // one that does not resolve.
+        Recorded {
+            label: "successor-absent",
+            base: "",
+            name: "successor-absent",
+            taxonomy: "successor-absent.taxonomy.yml",
+            lock: Some("sha256:successor-absent-fixture"),
+            clock: "2026-12-27",
+            observations: Observations::empty(),
+            full: false,
+            inputs: "successor-absent",
+        },
         Recorded {
             label: "editions/governs-suspect",
             base: "editions",

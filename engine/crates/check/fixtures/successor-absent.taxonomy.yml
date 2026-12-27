@@ -1,0 +1,181 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# The taxonomy the successor-absent tree is checked against (#2404). It runs
+# twice: as written, and with every state and every relation renamed, so a rule
+# that held one of those names fails the second run.
+#
+# Four relations are in the `succession` family. `supersedes` and `folds_in`
+# retire their target. `overrides` sets no state. `renews` sets a live state,
+# and `yields_to` sets a retired one with its target governing, so neither puts
+# its source in the target's place. `withdraws` retires its target and is in
+# another family: an edge of it names a replacement, and a document at the
+# state it sets owes none.
+#
+# `replaces_minute` declares no inverse, and `minute` binds no regime.
+# `remote_item` is an anchor kind whose resolver the test supplies, because the
+# one producer of a withheld target is a pinned export.
+
+facets:
+  status:
+    role: state
+    values:
+      - {value: draft, role: initial}
+      - {value: current, role: live}
+      - {value: superseded, role: terminal-retained}
+      - {value: deprecated, role: terminal}
+      - {value: shelved, role: terminal}
+      - {value: absorbed, role: terminal}
+      # A terminal role on a state that the regime leaves, so no document ends
+      # there and the remedy does not offer it.
+      - {value: paused, role: terminal}
+  summary:
+    role: scent
+  # A facet that shares its name with an inverse is that facet.
+  minuted_by:
+    type: string
+    required: false
+    volatility: stable
+
+regimes:
+  lifecycle:
+    full:
+      initial: draft
+      transitions:
+        draft: [current]
+        current: [superseded, deprecated, shelved, absorbed, paused]
+        paused: [current]
+      retain_terminal: true
+    narrow:
+      initial: draft
+      transitions: {draft: [current], current: [shelved]}
+      retain_terminal: true
+
+identifier_schemes:
+  note_id: {pattern: "NOTE-{namespace}-{slug}", namespace: FIX, allocation: minted-once}
+
+anchors:
+  remote_item: {resolver: fixture-withheld}
+
+relations:
+  supersedes:
+    family: succession
+    from: [ruling, charter, brief, remote_item]
+    to: [ruling, charter, brief]
+    inverse: superseded_by
+    cardinality: many
+    created_by: author
+    on_target: {set_state: superseded}
+  folds_in:
+    family: succession
+    from: [charter]
+    to: [charter]
+    inverse: folded_into
+    cardinality: many
+    created_by: author
+    on_target: {set_state: superseded}
+  replaces_minute:
+    family: succession
+    from: [minute, charter]
+    to: [minute, charter]
+    cardinality: many
+    created_by: author
+    on_target: {set_state: superseded}
+  overrides:
+    family: succession
+    from: [ruling]
+    to: [ruling]
+    inverse: overridden_by
+    cardinality: many
+    created_by: author
+  renews:
+    family: succession
+    from: [ruling]
+    to: [ruling]
+    inverse: renewed_by
+    cardinality: many
+    created_by: author
+    on_target: {set_state: current}
+  yields_to:
+    family: succession
+    from: [ruling]
+    to: [ruling]
+    inverse: yielded_from
+    nuclearity: nucleus-satellite
+    nucleus: to
+    cardinality: many
+    created_by: author
+    on_target: {set_state: absorbed}
+  withdraws:
+    family: governance
+    from: [ruling]
+    to: [ruling]
+    inverse: withdrawn_by
+    cardinality: many
+    created_by: author
+    on_target: {set_state: deprecated}
+  minutes:
+    family: governance
+    from: [ruling]
+    to: [ruling]
+    inverse: minuted_by
+    cardinality: many
+    created_by: author
+    on_target: {set_state: deprecated}
+
+kinds:
+  ruling:
+    identifier: {scheme: note_id}
+    lifecycle: full
+    facets: {require: [status]}
+  # The relations name the parent, and the child is admitted through it.
+  standing_ruling:
+    is_a: ruling
+    identifier: {scheme: note_id}
+    facets: {require: [status]}
+  charter:
+    identifier: {scheme: note_id}
+    lifecycle: full
+    facets: {require: [status]}
+  minute:
+    identifier: {scheme: note_id}
+    facets: {require: [status]}
+  brief:
+    identifier: {scheme: note_id}
+    lifecycle: narrow
+    facets: {require: [status]}
+  # No relation admits a memo at its target end, so a memo has no instance.
+  memo:
+    identifier: {scheme: note_id}
+    lifecycle: full
+    facets: {require: [status]}
+
+shelves:
+  rulings:
+    path: successor-absent/rulings/**
+    homogeneous: true
+    kind: ruling
+  standing:
+    path: successor-absent/standing/**
+    homogeneous: true
+    kind: standing_ruling
+  charters:
+    path: successor-absent/charters/**
+    homogeneous: true
+    kind: charter
+  minutes:
+    path: successor-absent/minutes/**
+    homogeneous: true
+    kind: minute
+  briefs:
+    path: successor-absent/briefs/**
+    homogeneous: true
+    kind: brief
+  memos:
+    path: successor-absent/memos/**
+    homogeneous: true
+    kind: memo
+  # The folder supplies the state where the front matter states none.
+  filed:
+    path: successor-absent/filed/{status}/**
+    homogeneous: true
+    kind: ruling

@@ -2318,7 +2318,7 @@ fn a_pointer_marks_a_document_that_is_not_live_and_names_the_live_end_of_the_cha
 
     let by = |relation: &str, stem: &str| format!("relations:\n  {relation}:\n    - DR-{stem}\n");
     let replaced_by = |stem: &str| format!("replaced by DR-{stem}, query/decisions/{stem}.md");
-    let nothing = "not live, and nothing replaced it";
+    let nothing = "not live, and no replacement in force is named";
     // Stem, state, relations, and the words of the mark.
     let table: Vec<(&str, &str, String, Option<String>)> = vec![
         // A chain of three names its live end from each document in it.
@@ -2357,6 +2357,21 @@ fn a_pointer_marks_a_document_that_is_not_live_and_names_the_live_end_of_the_cha
             "d2",
             "draft",
             by("supersedes", "d1"),
+            Some(format!("draft: {nothing}")),
+        ),
+        // A retired document whose one successor is a draft. A replacement is
+        // named, and it is not in force, so the words may not say that nothing
+        // replaced the document (#2404).
+        (
+            "q1",
+            "superseded",
+            String::new(),
+            Some(format!("superseded: {nothing}")),
+        ),
+        (
+            "q2",
+            "draft",
+            by("supersedes", "q1"),
             Some(format!("draft: {nothing}")),
         ),
         // An override leaves the loser in force.

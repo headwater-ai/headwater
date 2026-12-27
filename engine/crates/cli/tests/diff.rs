@@ -1591,7 +1591,8 @@ fn a_shelf_that_moves_reaches_classification_identifier_and_projection() {
         "BROKEN, 23 no longer measured",
         "no document failed here, so no count of failures may be printed: {ran:?}"
     );
-    // The same twenty-three, plus `warrant.evidence.absent` (#2376), plus the
+    // The same twenty-three, plus `warrant.evidence.absent` (#2376) and
+    // `lifecycle.successor.absent` (#2404), plus the
     // corpus-grained claim rule, which went from
     // `failed: …` to `passed` because the identifier it reported as unclaimed
     // left the index with the document. An improvement, inside a total the
@@ -1599,7 +1600,7 @@ fn a_shelf_that_moves_reaches_classification_identifier_and_projection() {
     // failure.
     assert_eq!(
         ran.dimension("consequence"),
-        "BROKEN, 24 no longer measured / 1 now passing",
+        "BROKEN, 25 no longer measured / 1 now passing",
         "a check that started passing is not a failure: {ran:?}"
     );
     assert!(

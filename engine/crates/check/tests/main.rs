@@ -55,6 +55,7 @@ mod self_target;
 mod state_not_set_by_edge;
 mod state_set_after_initial;
 mod state_set_twice;
+mod successor_absent;
 mod terminal_dependency;
 mod transition;
 mod verification_suspect;

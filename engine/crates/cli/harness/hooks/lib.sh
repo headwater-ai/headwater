@@ -208,7 +208,7 @@ hw_lifecycle_mark() {
     if [ -n "$_named" ]; then
         printf '[%sreplaced by %s]' "${_state:+$_state: }" "$_named"
     else
-        printf '[%snot live, and nothing replaced it]' "${_state:+$_state: }"
+        printf '[%snot live, and no replacement in force is named]' "${_state:+$_state: }"
     fi
 }
 
@@ -587,7 +587,7 @@ hw_review_lines=20
 # document is never left out. When a printed line names a document that
 # something replaced, one sentence says to leave that document as it is
 # (#2790). `replaced_by` decides it and no state name does, because the states
-# are the adopter's. A draft that nothing replaced gets its mark alone, because
+# are the adopter's. A draft with no replacement gets its mark alone, because
 # it is still owed the change.
 #
 # It prints nothing, with a non-zero status, when there is nothing to say:
