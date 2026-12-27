@@ -177,7 +177,7 @@ fn a_blank_target_binds_to_nothing(shelves: &[&'static str]) {
             ("empty", "\"\"", "\"\""),
             ("spaces", "\"  \"", "\"  \""),
             ("item", "[\"\"]", "\"\""),
-            ("former", "\"\"", "HW-DR-0002\nformer_ids: [\"\"]"),
+            ("blank-former", "\"\"", "HW-DR-0002\nformer_ids: [\"\"]"),
             ("mapping", "[{to: \"\"}]", "\"\""),
         ] {
             let root = Root::replaced(label, shelf, target, id);
