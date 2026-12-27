@@ -47,6 +47,7 @@ mod argument_not_shown;
 mod backward_freshness;
 mod baseline_stamp;
 mod blank_facet;
+mod blank_target;
 mod blocking_posture;
 mod bound_facet;
 mod bundle_rewrite;

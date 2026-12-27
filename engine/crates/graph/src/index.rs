@@ -371,7 +371,13 @@ fn identifier(
 /// Live first, so that a former identifier that collides with a live one
 /// still finds the document that holds it live. That collision is a
 /// [`Defect::Duplicate`] in any case.
+///
+/// A blank value names nothing, so it finds no document, also where one
+/// document writes `id: ""` (#2834).
 fn find<'a>(shelf: &'a [Node], id: &str) -> Option<&'a Node> {
+    if id.trim().is_empty() {
+        return None;
+    }
     shelf.iter().find(|node| node.id == id).or_else(|| {
         shelf
             .iter()
@@ -408,4 +414,39 @@ fn former_identifiers(row: &Row, config: &Config) -> Vec<(String, Option<Span>)>
                 .map(|scalar| (scalar.text.clone(), Some(item.span)))
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn node(id: &str, former: &str) -> Node {
+        Node {
+            id: id.to_string(),
+            path: "docs/a.md".to_string(),
+            kind: None,
+            id_span: None,
+            former: vec![(former.to_string(), None)],
+            counts: true,
+        }
+    }
+
+    /// The binary's side of this is `blank_target.rs` in `headwater-cli`.
+    #[test]
+    fn a_blank_value_finds_no_node_on_either_shelf() {
+        for blank in ["", "  "] {
+            for held in [node(blank, "OLD-1"), node("NEW-1", blank)] {
+                let index = Index {
+                    typed: vec![held.clone()],
+                    untyped: vec![held.clone()],
+                    ..Index::default()
+                };
+                assert!(index.node(blank).is_none(), "{held:?}");
+                assert!(index.near_miss(blank).is_none(), "{held:?}");
+                let other = if held.id == blank { "OLD-1" } else { "NEW-1" };
+                assert!(index.node(other).is_some(), "{held:?}");
+                assert!(index.near_miss(other).is_some(), "{held:?}");
+            }
+        }
+    }
 }
