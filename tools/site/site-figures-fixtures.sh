@@ -503,10 +503,21 @@ def same(name, real, what):
         print("  " + line)
 
 
+def caption(name, path):
+    # The caption is the paragraph that comes straight after the block.
+    found = re.search(r'<pre\b[^>]*\b%s"[^>]*>.*?</pre>\s*<p\b[^>]*>(.*?)</p>' % name, text, re.S)
+    if not found or not re.search(r"(?<![\w./-])%s(?![\w/-])" % re.escape(path), shown(found.group(1))):
+        print("the caption of %s does not name %s" % (name, path))
+
+
 header = re.match(r"---\n.*?\n---", (made / "record.md").read_text(), re.S).group()
 header = re.sub(r"^(?:status_since|last_verified):.*\n|^provenance:\n(?:  .*\n)+", "", header, flags=re.M)
 same("quotes-record", header, "the header of the record")
+sample = made / "claude-code.repository"
+for record in sample.glob("docs/decisions/0*.md"):
+    caption("quotes-record", record.relative_to(sample).as_posix())
 
+codes = [shown(code) for code in re.findall(r"<code\b[^>]*>(.*?)</code>", text, re.S)]
 files = {}
 for tool, name in (("claude-code", "Claude Code"), ("copilot-cli", "Copilot CLI"), ("codex", "Codex")):
     found = [p.relative_to(made / tool).as_posix() for p in (made / tool).rglob("*") if p.is_file()]
@@ -514,7 +525,7 @@ for tool, name in (("claude-code", "Claude Code"), ("copilot-cli", "Copilot CLI"
         print("generate wrote %d rule files for %s, and it must write one" % (len(found), tool))
         continue
     files[name] = found[0]
-    if tool != "claude-code" and "harness: " + tool not in shown(text):
+    if tool != "claude-code" and "harness: " + tool not in codes:
         print("the page does not give the line `harness: %s`" % tool)
 
 if "Claude Code" in files:
@@ -523,15 +534,16 @@ if "Claude Code" in files:
     if marks != 1:
         print("the rule file has %d lines that mark it as generated, and the page says one" % marks)
     same("quotes-rule-file", rule.removesuffix("\n"), "the rule file that headwater generate writes")
+    caption("quotes-rule-file", files["Claude Code"])
 
 table = one("table", "agent-files")
 if table is not None:
     rows = [[shown(cell).strip() for cell in re.findall(r"<td\b[^>]*>(.*?)</td>", row, re.S)]
             for row in re.findall(r"<tr\b[^>]*>(.*?)</tr>", table, re.S)]
     rows = [row for row in rows if row]
-    # A name is followed by nothing or by a note in brackets.
-    rows = [[re.sub(r" \(.*\)$", "", row[0])] + row[1:] for row in rows]
-    real = [[name, path] for name, path in files.items()]
+    # The run for Claude Code is the run with no setting, so it is the default.
+    real = [[name + " (default)" if name == "Claude Code" else name, path]
+            for name, path in files.items()]
     if sorted(rows) != sorted(real):
         print("the table gives %r, and headwater generate writes %r" % (rows, real))
 
@@ -1038,6 +1050,16 @@ else
         "$(ruled "$(agent 's/<td>Codex</<td>CodeX</;s/<td>Copilot CLI</<td>Codex</;s/<td>CodeX</<td>Copilot CLI</')" "$made")"
     expect "a page that names another setting is found" 'does not give the line `harness: codex`' \
         "$(ruled "$(agent 's/harness: codex/harness: openai/')" "$made")"
+    expect "a setting that only starts with the right one is found" 'does not give the line `harness: codex`' \
+        "$(ruled "$(agent 's/harness: codex</harness: codexx</')" "$made")"
+    expect "a table that gives the default to another tool is found" "the table gives" \
+        "$(ruled "$(agent 's/<td>Claude Code (default)</<td>Claude Code</;s/<td>Codex</<td>Codex (default)</')" "$made")"
+    expect "a caption that names another rule file is found" \
+        "the caption of quotes-rule-file does not name .claude/rules/ACME-DR-0001.md" \
+        "$(ruled "$(agent '/The whole of/s/ACME-DR-0001\.md/ACME-DR-0009.md/')" "$made")"
+    expect "a caption that names another record is found" \
+        "the caption of quotes-record does not name docs/decisions/0001-deliver-at-least-once.md" \
+        "$(ruled "$(agent '/The header of/s/0001-deliver-at-least-once\.md/0002-deliver-at-least-once.md/')" "$made")"
     expect "an output of generate --check with other words is found" \
         "+    committed, and it is not what this corpus and this lock produce" \
         "$(ruled "$(agent 's/^    committed, and it is not what/    old, and not what/')" "$made")"
