@@ -41,12 +41,16 @@
 # nothing else, because the page and the output count the files, and this
 # header is where the sample is explained.
 #
+# The survey block of `site/outdated-docs/index.html` is held the same way,
+# over a sample of two files that `replaced` below writes (#2782). One of the
+# two says that it replaces the other, and the other says nothing.
+#
 # The engine here is the one of this checkout, and a visitor installs the last
 # release. So a change to what survey prints changes the page in the same pull
 # request, and until the next release the page shows the newer words.
 #
 # The review record under `docs/reviews/` names this file for each of them,
-# and names what holds every other figure on the nine pages.
+# and names what holds every other figure on the nine pages of that date.
 #
 # Run it from anywhere:
 #     sh tools/site/site-figures-fixtures.sh
@@ -306,6 +310,64 @@ for name in names:
     if not any(re.match(re.escape(name) + r"(?!\w)", line.strip())
                for line in printed.split("\n")):
         print("an annotation names %r, and no line of the output starts with it" % name)
+PY
+    status=$?
+    [ "$status" -eq 0 ] || echo "the comparison itself exited $status"
+}
+
+# replaced PAGE ENGINE — prints a finding when the one block of the class
+# `quotes-survey` on PAGE is not, line for line, what ENGINE prints for `survey`
+# over two pages of which one says that it replaces the other. Prints nothing
+# when it is. The sample is written here, because the page describes it in one
+# sentence and no reader opens the files. It is made into a repository in the
+# way that `quoted` above does it, and for the same reasons.
+replaced() {
+    work=$(mktemp -d "$scratch/replaced.XXXXXX") || {
+        echo "no scratch directory for the two pages"
+        return
+    }
+    guides="$work/sample/docs/guides"
+    mkdir -p "$guides"
+    printf '# Deploy with containers\n\nThis page replaces [Deploy by hand](deploy-by-hand.md).\n' \
+        > "$guides/deploy-with-containers.md"
+    printf '# Deploy by hand\n\nCopy the build to the server.\n' > "$guides/deploy-by-hand.md"
+    (
+        unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+        cd "$work/sample" && git init -q . &&
+            git config core.excludesFile /dev/null && git add -A &&
+            "$2" survey > "$work/out" 2> "$work/err"
+    ) 2> "$work/shell"
+    status=$?
+    if [ "$status" -ne 0 ]; then
+        echo "headwater survey over the two pages exited $status: $(cat "$work/shell" "$work/err" 2>/dev/null)"
+        return
+    fi
+    python3 - "$1" "$work/out" <<'PY'
+import difflib
+import html
+import pathlib
+import re
+import sys
+
+page, out = map(pathlib.Path, sys.argv[1:])
+# What a comment holds is not on the page.
+text = re.sub(r"<!--.*?-->", "", page.read_text(), flags=re.S)
+blocks = [
+    body
+    for attributes, body in re.findall(r"<pre\b([^>]*)>(.*?)</pre>", text, re.S)
+    if "quotes-survey" in " ".join(re.findall(r'class="([^"]*)"', attributes)).split()
+]
+if len(blocks) != 1:
+    print("the page has %d blocks of the class quotes-survey, and it must have one"
+          % len(blocks))
+real = ["$ headwater survey"] + out.read_bytes().decode().removesuffix("\n").split("\n")
+for block in blocks:
+    quote = html.unescape(re.sub(r"<[^>]+>", "", block)).split("\n")
+    if quote != real:
+        print("the page does not quote what headwater survey prints over the two pages:")
+        for line in difflib.unified_diff(
+                quote, real, "the page", "headwater survey", n=0, lineterm=""):
+            print("  " + line)
 PY
     status=$?
     [ "$status" -eq 0 ] || echo "the comparison itself exited $status"
@@ -733,6 +795,46 @@ else
         "$(quoted "$(page 's/^Read 10 Markdown files/Read 10 Markdown \&#102;iles/;s/<b>3 files look/<b>3 \&#102;iles look/')" "$sample" "$engine")"
     expect "an annotation that names an indented line passes" "" \
         "$(quoted "$(page 's/<b>docs\/release-notes\.md:5</<b>links to #retry-schedule</')" "$sample" "$engine")"
+
+    echo "the survey output on the page on outdated documents"
+
+    # 35. The page on outdated documents quotes the whole output of the survey
+    #     over two pages, and its first step rests on the pair that it names.
+    outdated="$root/site/outdated-docs/index.html"
+    # other SCRIPT — the path of a new copy of that page after a sed SCRIPT.
+    other() {
+        edited=$(mktemp "$scratch/outdated.XXXXXX")
+        sed "$1" "$outdated" > "$edited"
+        echo "$edited"
+    }
+    pair="docs/guides/deploy-with-containers.md says it replaces deploy-by-hand.md, which does not say it was replaced."
+    expect "the page on outdated documents quotes what survey prints over two pages" "" \
+        "$(replaced "$outdated" "$engine")"
+    got=$(replaced "$(other 's/which does not say it was replaced/which is silent/')" "$engine")
+    expect "a page with other words for the pair is found" \
+        "-  docs/guides/deploy-with-containers.md says it replaces deploy-by-hand.md, which is silent." "$got"
+    expect "  and the finding shows the line of the engine" "+  $pair" "$got"
+    expect "a page that drops a line of the block is found" "+Read 2 Markdown files" \
+        "$(replaced "$(other '/^Read 2 Markdown files/d')" "$engine")"
+    expect "an engine that names no pair is found" "-  $pair" \
+        "$(replaced "$outdated" "$(wrapped '"$real" "$@" | grep -v "says it replaces"')")"
+    expect "a page with no survey block is refused, not passed" "has 0 blocks" \
+        "$(replaced "$(other 's/ quotes-survey"/"/')" "$engine")"
+    expect "a survey block in a comment is not on the page" "has 0 blocks" \
+        "$(replaced "$(other 's/<pre class="block wrapped quotes-survey">/<!--&/;s/^Nothing was written.*<\/pre>/&-->/')" "$engine")"
+    expect "a second survey block is refused" "has 2 blocks" \
+        "$(replaced "$(other 's/^<\/body>/<pre class="quotes-survey">x<\/pre>&/')" "$engine")"
+    expect "a page that is not there is refused, not passed" "the comparison itself exited 1" \
+        "$(replaced "$scratch/no-page" "$engine" 2>/dev/null)"
+    expect "an engine that prints the right text and fails is found" "exited 3" \
+        "$(replaced "$outdated" "$(wrapped '"$real" "$@"; exit 3')")"
+    expect "the variables of a git hook do not reach the two pages" "" \
+        "$(GIT_DIR="$scratch/x" GIT_WORK_TREE="$scratch/x" GIT_INDEX_FILE="$scratch/x/index" && \
+            export GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE && replaced "$outdated" "$engine")"
+    expect "a user who ignores Markdown files gets the same pair" "" \
+        "$(GIT_CONFIG_GLOBAL="$scratch/gitconfig" && export GIT_CONFIG_GLOBAL && replaced "$outdated" "$engine")"
+    expect "an edit to the page outside the block passes" "" \
+        "$(replaced "$(other 's/<title>[^<]*/<title>Another title/')" "$engine")"
 fi
 
 echo

@@ -27,6 +27,7 @@ relations:
     - site/install/index.html
     - site/decision-records/index.html
     - site/front-matter/index.html
+    - site/outdated-docs/index.html
     - site/**
   traces_to:
     - .headwater/notes/website-design-brief.md
