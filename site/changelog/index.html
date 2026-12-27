@@ -148,6 +148,16 @@
 
   <p class="note"><strong>An entry arrives when a tag is cut.</strong> A tag is the only condition that fills this page, and not a date and not a milestone. There is no cadence, and this page says so rather than promise one.</p>
 
+  <h2>v0.20.2</h2>
+
+  <p><a href="https://github.com/headwater-ai/headwater/releases/tag/v0.20.2">A patch release</a>, written on 2026-12-27, corrects one error: a relation line with no value could link two documents. <code>headwater/standard</code> stays at 6.0.0.</p>
+
+  <p><strong>What was wrong.</strong> A blank line such as <code>superseded_by: ""</code> linked to a document whose <code>id</code> was also blank. <code>headwater check</code> reported nothing. <code>headwater check --fix</code> could then write a <code>supersedes</code> line that nobody stated into the document with the blank <code>id</code>. A coding agent then read that document as the replacement.</p>
+
+  <p><strong>What changes.</strong> A blank line now links to no document, and <code>headwater check</code> reports it as <code>relation.<wbr>target.<wbr>unresolved</code>. That is an error, so <code>check --strict</code> fails until you correct the line. Remove the line, or write the identifier that you mean. If <code>check --fix</code> wrote a <code>supersedes</code> line into a document with a blank <code>id</code>, remove that line too. Then run <code>headwater generate</code>.</p>
+
+  <p><strong>To upgrade, install the new release.</strong> If no document has a blank <code>id</code>, the generated files stay the same. The line <code>engine: "&gt;=0.20 &lt;0.21"</code> in <code>.headwater/<wbr>taxonomy.yml</code> admits this release. The files that <code>headwater init --harness</code> put in a repository are the same as in 0.20.1. If you use the agent plugin, write it again with <code>headwater init --harness --plugin &lt;dir&gt;</code>, because it records the version of its engine.</p>
+
   <h2>v0.20.1</h2>
 
   <p><a href="https://github.com/headwater-ai/headwater/releases/tag/v0.20.1">A patch release</a>, written on 2026-12-27, warns about a replaced document that does not name its replacement, and corrects what your coding agent reads about one. <code>headwater/standard</code> stays at 6.0.0, and the new warning also runs on 5.13.1.</p>
