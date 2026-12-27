@@ -162,7 +162,7 @@ done
 out=$(cd "$scratch" && CAUGHT=1 HW_CARGO_POOL=pool run 77 2>&1); status=$?
 same 'and so is a pool named by a relative path' '0|MUTANTS: none survived of 1 tried|1|' "$status|$(first "$out")|$(grep -c '^fresh$' "$LOG")|$(ls "$HW_CARGO_POOL")"
 out=$(CAUGHT=1 HW_CARGO_POOL="$scratch/change.diff/pool" run 77 2>&1); status=$?
-same 'a pool that cannot be made is refused, with no run' '2|1|0' "$status|$(printf '%s\n' "$out" | grep -c '^mutants: cannot make the pool at ')|$(grep -c . "$LOG")"
+same 'a pool that cannot be made is refused, with no run' "2|mutants: cannot make the pool at $scratch/change.diff/pool.|0" "$status|$(printf '%s\n' "$out" | grep '^mutants:')|$(grep -c . "$LOG")"
 mkdir -p "$scratch/read-only"
 chmod 555 "$scratch/read-only"
 if [ -w "$scratch/read-only" ]; then
