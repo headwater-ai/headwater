@@ -1055,9 +1055,20 @@ else
         "$(rulefiles "$scratch/agents-fails" "$(wrapped '"$real" "$@"; exit 3')")"
     expect "an engine whose check passes an old rule file is found" "exited 0, and it must exit 1" \
         "$(rulefiles "$scratch/agents-passes" "$(wrapped '"$real" "$@" || [ "$*" = "generate --check" ]')")"
-    expect "the variables of a git hook do not reach the sample record" "" \
-        "$(GIT_DIR="$scratch/x" GIT_WORK_TREE="$scratch/x" GIT_INDEX_FILE="$scratch/x/index" && \
+    expect "an engine that drops the line that marks the file still runs" "" \
+        "$(rulefiles "$scratch/agents-mark" "$(wrapped '"$real" "$@"; status=$?; [ ! -d .claude/rules ] || sed -i "/headwater:generated/d" .claude/rules/*.md; exit $status')")"
+    expect "  and the page is then found" "has 0 lines that mark it as generated" \
+        "$(ruled "$agents" "$scratch/agents-mark")"
+    expect "an engine that names a second file for a tool still runs" "" \
+        "$(rulefiles "$scratch/agents-two" "$(wrapped '"$real" "$@"; status=$?; [ "$*" != generate ] || echo "  agent_rules src/queue/deliver.rs"; exit $status')")"
+    expect "  and the page is then found" "generate wrote 2 rule files for codex" \
+        "$(ruled "$agents" "$scratch/agents-two")"
+    # The caller's repository is a path that nothing has made. A git command
+    # that reads its variables makes it.
+    expect "a caller that is a git hook gets the same rule files" "" \
+        "$(GIT_DIR="$scratch/caller" GIT_WORK_TREE="$scratch/caller" GIT_INDEX_FILE="$scratch/caller/index" && \
             export GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE && rulefiles "$scratch/agents-hook" "$engine")"
+    expect "  and its own repository is not written" "" "$(ls -d "$scratch/caller" 2>/dev/null)"
 fi
 
 echo
