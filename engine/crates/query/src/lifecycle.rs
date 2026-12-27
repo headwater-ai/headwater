@@ -9,11 +9,11 @@
 //!
 //! The state is read through [`StateFacet`], which folds the `role` of each
 //! value and never its name. The replacement is read through
-//! [`StateFacet::retires`], which reads `on_target.set_state`, where the state it sets is not a live one and not
-//! the initial one, and never through the name `supersedes` or the
-//! `succession` family: `overrides` is in that family, and it leaves the
-//! document it overrides in force. A taxonomy that renames every state and
-//! every relation is read unchanged.
+//! [`StateFacet::retires`], which reads `on_target.set_state`, where the state
+//! it sets is not a live one and not the initial one. It is never read through
+//! the name `supersedes` or the `succession` family: `overrides` is in that
+//! family, and it leaves the document it overrides in force. A taxonomy that
+//! renames every state and every relation is read unchanged.
 //!
 //! # An edge that has landed is enough
 //!
