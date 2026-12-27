@@ -263,7 +263,7 @@ relations:
   <div class="bar pad split">
     <div>
       <h2 class="step"><span class="n">4 ·</span>What an AI coding agent is told</h2>
-      <p style="max-width: 34rem;"><code>headwater generate</code> writes a rule file for a document that covers code. By default the file goes in <code>.claude/rules/</code>, where Claude Code reads it. A setting writes the form that the Copilot CLI or Codex reads, in place of that one.</p>
+      <p style="max-width: 34rem;"><code>headwater generate</code> writes a rule file for a document that covers code. By default the file goes in <code>.claude/rules/</code>, where Claude Code reads it. <a href="/docs-for-ai-agents/">A setting writes the form that the Copilot CLI or Codex reads</a>, in place of that one.</p>
       <p style="max-width: 34rem;">After a document is replaced, <code>headwater generate</code> writes its rule file again. The old summary goes, and the file points to the replacement. Until you run it, <code>headwater generate --check</code> exits non-zero.</p>
       <p style="max-width: 34rem;"><code>headwater init --harness</code> adds hooks for Claude Code. Before Claude Code opens the old record with its Read tool, the hook says that the record “is not a live document” and names the replacement. It blocks nothing.</p>
     </div>
@@ -310,6 +310,7 @@ headwater survey</pre>
     <ul style="max-width: 44rem; margin: 0; padding-left: 1.2rem;">
       <li><a href="/decision-records/">How do I supersede an ADR so the old record links to its replacement?</a></li>
       <li><a href="/front-matter/">How do I validate Markdown front matter in CI?</a></li>
+      <li><a href="/docs-for-ai-agents/">Which file does my AI coding agent read, and how do I generate it from my docs?</a></li>
     </ul>
   </div>
 </section>
@@ -343,6 +344,7 @@ headwater survey</pre>
           <a href="/decision-records/">Decision records</a>
           <a href="/front-matter/">Front matter</a>
           <a href="/outdated-docs/">Outdated docs</a>
+          <a href="/docs-for-ai-agents/">Docs for AI agents</a>
         </div>
       </div>
     </div>
