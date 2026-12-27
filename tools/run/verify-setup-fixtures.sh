@@ -134,6 +134,16 @@ printf '#!/bin/sh\n[ "$1" != fetch ] || exit 128\nexec %s "$@"\n' "$(command -v 
 (cd "$wt" && PATH="$scratch/slow:$PATH" FAKE_FREE=120 sh "$tool" 5 issue-5) >/dev/null 2>"$scratch/err"; status=$?
 same '  and a fetch that fails at once is still a failed fetch' '2|verify-setup: git fetch origin failed.' "$status|$(cat "$scratch/err")"
 
+# A host with no `timeout` fetches with no bound, and does not fail.
+mkdir -p "$scratch/no-timeout"
+for name in git sh dirname sed head; do ln -s "$(command -v "$name")" "$scratch/no-timeout/$name"; done
+same 'the PATH of the next case holds no timeout' none "$(PATH="$scratch/no-timeout" command -v timeout || echo none)"
+git -C "$scratch/builder" -c user.name=t -c user.email=t@t commit -q --allow-empty -m 'a later push'
+git -C "$scratch/builder" push -q origin issue-5 2>/dev/null
+tip=$(git -C "$scratch/builder" rev-parse HEAD)
+(cd "$wt" && PATH="$scratch/no-timeout" FAKE_FREE=120 sh "$tool" 5 issue-5) >"$scratch/out" 2>/dev/null; status=$?
+same '  and there the fetch still brings the later push' "0|HEAD: $tip" "$status|$(grep '^HEAD:' "$scratch/out")"
+
 printf '\n# --clean drops the slot from the pool\n'
 mkdir -p "$HW_CARGO_POOL/target-verify-5/dev-release" "$HW_CARGO_POOL/target-verify-7"
 : > "$HW_CARGO_POOL/target-verify-5.root"

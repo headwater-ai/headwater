@@ -214,6 +214,23 @@ same 'fast-forward-main.sh stops a fetch that hangs at its bound, and says so' \
 out=$(unset HW_FETCH_TIMEOUT; PATH="$scratch/bound:$PATH" sh "$root/tools/run/fast-forward-main.sh" "$repos/nofetch" 2>/dev/null); status=$?
 same '  and the bound is 120 seconds where the caller names none, and a fetch that fails at once is still a failed fetch' \
     '6|FAST-FORWARD: skipped, fetch from origin failed|120' "$status|$out|$(cat "$scratch/bound/seen" 2>/dev/null)"
+# A host with no `timeout` fetches with no bound, and does not fail. The case
+# has an origin of its own, because the cases around it read the tip of theirs.
+mkdir -p "$scratch/no-timeout"
+for name in git sh dirname sed head; do ln -s "$(command -v "$name")" "$scratch/no-timeout/$name"; done
+same 'the PATH of the next case holds no timeout' none "$(PATH="$scratch/no-timeout" command -v timeout || echo none)"
+git init -q --bare -b main "$scratch/unbounded.git"
+git clone -q "$scratch/unbounded.git" "$scratch/unbounded-writer" 2>/dev/null
+gitc -C "$scratch/unbounded-writer" switch -q -c main 2>/dev/null
+gitc -C "$scratch/unbounded-writer" commit -q --allow-empty -m first
+gitc -C "$scratch/unbounded-writer" push -q origin main 2>/dev/null
+git clone -q "$scratch/unbounded.git" "$scratch/unbounded" 2>/dev/null
+gitc -C "$scratch/unbounded-writer" commit -q --allow-empty -m later
+gitc -C "$scratch/unbounded-writer" push -q origin main 2>/dev/null
+out=$(PATH="$scratch/no-timeout" sh "$root/tools/run/fast-forward-main.sh" "$scratch/unbounded" 2>/dev/null); status=$?
+same '  and there fast-forward-main.sh still fetches and moves the checkout' \
+    "0|FAST-FORWARD: main at $(git -C "$scratch/unbounded" rev-parse --short HEAD)|$(git -C "$scratch/unbounded-writer" rev-parse HEAD)" \
+    "$status|$out|$(git -C "$scratch/unbounded" rev-parse HEAD)"
 # The shared script on its own: a directory with no main checkout above it is
 # skipped with status 3 and touched nowhere, whether it is in no repository or
 # in a worktree of a bare one.
@@ -914,6 +931,12 @@ sh "$tool" owe owes-part 154 title=t question=q 'options=a | defer' unblocks=u >
 same '  and a block on an issue whose number is a part of another is open' '  answered: no' "$(grep answered "$part/rulings.md")"
 sh "$tool" decide owes-part --owner 154 -- '"a"' >/dev/null 2>&1
 same '  and its own first answer marks it' '  answered: yes, an OWNER line in decisions.md' "$(sh "$tool" rulings owes-part | grep answered)"
+# Two answers count as two, so a third question is not answered by the second.
+twice=$(sh "$tool" start owes-twice 2>/dev/null)
+sh "$tool" decide owes-twice --owner 1541 -- '"a"' >/dev/null 2>&1
+sh "$tool" decide owes-twice --owner 1541 -- '"b"' >/dev/null 2>&1
+sh "$tool" owe owes-twice 1541 title=t question=q 'options=a | defer' unblocks=u >/dev/null 2>&1
+same '  and a block owed after two answers on its issue is not answered' '  answered: no' "$(grep answered "$twice/rulings.md")"
 # A block of a run that began before the count was kept reads as it did.
 printf '{"issue":1541,"title":"old","question":"q","options":["a","defer"],"unblocks":"u"}\n' >> "$again/rulings.jsonl"
 same '  and a block with no count is answered by any OWNER line on its issue' 0 "$(sh "$tool" rulings owes-again | grep -c 'answered: no')"
