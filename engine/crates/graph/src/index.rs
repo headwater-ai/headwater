@@ -371,7 +371,13 @@ fn identifier(
 /// Live first, so that a former identifier that collides with a live one
 /// still finds the document that holds it live. That collision is a
 /// [`Defect::Duplicate`] in any case.
+///
+/// A blank value names nothing, so it finds no document, also where one
+/// document writes `id: ""` (#2834).
 fn find<'a>(shelf: &'a [Node], id: &str) -> Option<&'a Node> {
+    if id.trim().is_empty() {
+        return None;
+    }
     shelf.iter().find(|node| node.id == id).or_else(|| {
         shelf
             .iter()

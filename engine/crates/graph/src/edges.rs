@@ -852,7 +852,8 @@ pub fn item_targets(item: &headwater_yaml::Spanned<Value>, anchor_only: bool) ->
         // `[]`, whether it is the whole value or one item of a sequence
         // ([#1902](https://github.com/headwater-ai/headwater/issues/1902)).
         // A quoted `""` or `"~"` is text that the author wrote and stays a
-        // target, which is the split `facet_blank` makes for a facet. The
+        // target, which is the split `facet_blank` makes for a facet. A blank
+        // one binds to no document, so it is reported as unresolved (#2834). The
         // relation name was already looked up, so an unknown name with a null
         // value is still reported.
         Value::Scalar(scalar) if as_null(scalar) => Item::Null,

@@ -107,9 +107,7 @@ impl Root {
         Root::new(
             label,
             shelf,
-            &format!(
-                "id: HW-DR-0001\nstatus: superseded\nrelations:\n  superseded_by: {target}\n"
-            ),
+            &format!("id: HW-DR-0001\nstatus: superseded\nrelations:\n  superseded_by: {target}\n"),
             &format!("id: {id}\nstatus: current\n"),
         )
     }
@@ -159,7 +157,9 @@ impl Drop for Root {
     }
 }
 
-const UNRESOLVED: &str = "edge: `superseded_by` -> ";
+/// The finding, as it opens for the relation of these cases.
+const UNRESOLVED: &str =
+    "relation.target.unresolved (OB-REL-4): `HW-DR-0001` declares `superseded_by:";
 
 #[test]
 fn a_blank_target_binds_to_no_document_of_a_kind_with_a_scheme() {
@@ -177,18 +177,24 @@ fn a_blank_target_binds_to_nothing(shelves: &[&'static str]) {
             ("empty", "\"\"", "\"\""),
             ("spaces", "\"  \"", "\"  \""),
             ("item", "[\"\"]", "\"\""),
+            ("former", "\"\"", "HW-DR-0002\nformer_ids: [\"\"]"),
             ("mapping", "[{to: \"\"}]", "\"\""),
         ] {
             let root = Root::replaced(label, shelf, target, id);
             let check = root.check();
             assert!(
-                check.contains(UNRESOLVED) && check.contains("relation.target.unresolved"),
+                check.contains(UNRESOLVED),
                 "{shelf} {label}: the blank target is reported\n{check}"
             );
             let explain = root.explain_first();
             assert!(
                 explain.contains("superseded_by") && !explain.contains("0002-b.md"),
                 "{shelf} {label}: `explain` names no replacement\n{explain}"
+            );
+            let blank = root.run(&["explain", ""]);
+            assert!(
+                !blank.contains("0002-b.md"),
+                "{shelf} {label}: a blank name finds no document\n{blank}"
             );
             root.fix_writes_no_relation();
         }
