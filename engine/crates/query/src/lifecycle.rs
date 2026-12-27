@@ -9,7 +9,7 @@
 //!
 //! The state is read through [`StateFacet`], which folds the `role` of each
 //! value and never its name. The replacement is read through
-//! `on_target.set_state`, where the state it sets is not a live one and not
+//! [`StateFacet::retires`], which reads `on_target.set_state`, where the state it sets is not a live one and not
 //! the initial one, and never through the name `supersedes` or the
 //! `succession` family: `overrides` is in that family, and it leaves the
 //! document it overrides in force. A taxonomy that renames every state and
@@ -25,7 +25,7 @@
 use crate::{Document, Surface};
 use headwater_check::lifecycle_state::{Standing, StateFacet, Stood};
 use headwater_check::paint::visible;
-use headwater_graph::declarations::{Direction, Governs};
+use headwater_graph::declarations::Direction;
 use headwater_graph::Target;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -68,6 +68,11 @@ impl Lifecycle {
 
     /// The state and the replacement in words, and `None` for a live document.
     ///
+    /// An empty [`Lifecycle::replaced_by`] is not a statement that nothing
+    /// replaced the document. The successor can be a draft, the link can fail
+    /// to resolve, and the author can have written none. So the words say only
+    /// what is true in all of them: no replacement in force is named (#2404).
+    ///
     /// The words read [`Lifecycle::live`], the state and the replacement, and
     /// nothing else. Those are the three members of the JSON document, so the
     /// hooks compose the same words from it (`hw_lifecycle_mark` in `lib.sh`).
@@ -81,7 +86,7 @@ impl Lifecycle {
             None => String::new(),
         };
         if self.replaced_by.is_empty() {
-            return Some(format!("{state}not live, and nothing replaced it"));
+            return Some(format!("{state}not live, and no replacement in force is named"));
         }
         let named: Vec<String> = self
             .replaced_by
@@ -119,14 +124,7 @@ pub(crate) fn replaced(surface: &Surface<'_>) -> Replaced {
             surface
                 .relations
                 .named(&edge.declared)
-                .is_some_and(|named| {
-                    named
-                        .relation
-                        .sets_target_state
-                        .as_deref()
-                        .is_some_and(|state| retires(&surface.state, state))
-                        && named.relation.governs() == Governs::Source
-                })
+                .is_some_and(|named| surface.state.retires(named.relation))
         })
         .collect();
     if set.is_empty() {
@@ -199,13 +197,6 @@ fn ends<'p>(direct: &BTreeMap<&'p str, BTreeSet<&'p str>>, retired: &'p str) -> 
         }
     }
     found
-}
-
-/// Whether an edge that sets its target to `state` takes the target out of
-/// force. A relation can also set a live state, as one that ratifies its target
-/// does, or the initial one, and neither replaces the target.
-fn retires(facet: &StateFacet, state: &str) -> bool {
-    !matches!(facet.standing(state), Standing::Live | Standing::Initial)
 }
 
 /// The state a document stands at, and what the taxonomy makes of it. `None`

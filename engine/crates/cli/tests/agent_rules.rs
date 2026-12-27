@@ -1517,7 +1517,7 @@ fn body(text: &str) -> &str {
 /// its file, so that no governed path loses its rule in silence, and a draft
 /// keeps its summary and its section.
 #[test]
-fn a_rule_file_says_that_nothing_replaced_a_retired_source_and_that_a_draft_is_not_live() {
+fn a_rule_file_says_that_a_retired_source_names_no_replacement_and_that_a_draft_is_not_live() {
     let root = Root::scratch("retired");
     let consumer = beacon_declaring(&root, THREE_FORMS);
     restate(&consumer, "deprecated");
@@ -1540,14 +1540,14 @@ fn a_rule_file_says_that_nothing_replaced_a_retired_source_and_that_a_draft_is_n
     for form in [RULE, CLAUDE_RULE] {
         assert_eq!(
             body(&read(&consumer.join(form))),
-            "[SCR-STD-api-design](../../docs/standards/api-design.md) (`docs/standards/api-design.md`) no longer governs these files. Its state is `deprecated`, and nothing replaced it.\n\nDo not take a rule for these files from that document.\n",
+            "[SCR-STD-api-design](../../docs/standards/api-design.md) (`docs/standards/api-design.md`) no longer governs these files. Its state is `deprecated`, and no replacement in force is named.\n\nDo not take a rule for these files from that document.\n",
             "{form}"
         );
     }
     let entry = "- [SCR-STD-api-design](../../docs/standards/api-design.md) (`docs/standards/api-design.md`)";
     let agents = read(&consumer.join(API_AGENTS));
     assert!(
-        agents.ends_with(&format!("{entry} no longer governs `src/api/**`. Its state is `deprecated`, and nothing replaced it. Do not take a rule from that document.\n")),
+        agents.ends_with(&format!("{entry} no longer governs `src/api/**`. Its state is `deprecated`, and no replacement in force is named. Do not take a rule from that document.\n")),
         "{agents}"
     );
 
@@ -1882,12 +1882,12 @@ fn a_why_query_that_only_a_replaced_record_answers_offers_it_marked_with_its_rep
     // The hook writes the line that the engine writes, from the members.
     let hook = hook_read(&consumer, "src/api/x.rs");
     assert!(hook.contains(&line), "{hook}");
-    // A draft and a retired record that nothing replaced, by the same words.
+    // A draft and a retired record with no replacement, by the same words.
     for (status, words) in [
-        ("draft", "[draft: not live, and nothing replaced it]"),
+        ("draft", "[draft: not live, and no replacement in force is named]"),
         (
             "deprecated",
-            "[deprecated: not live, and nothing replaced it]",
+            "[deprecated: not live, and no replacement in force is named]",
         ),
     ] {
         record(

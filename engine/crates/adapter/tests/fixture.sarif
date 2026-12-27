@@ -382,6 +382,20 @@
               }
             },
             {
+              "id": "lifecycle.successor.absent",
+              "shortDescription": {
+                "text": "neighbourhood scope, one document and the documents one relation away from it"
+              },
+              "properties": {
+                "headwater": {
+                  "scope": "neighbourhood",
+                  "version": 1,
+                  "obligations": [],
+                  "exportable_as": []
+                }
+              }
+            },
+            {
               "id": "relation.participation.overdue",
               "shortDescription": {
                 "text": "neighbourhood scope, one document and the documents one relation away from it, and the injected clock"
@@ -1586,7 +1600,7 @@
         },
         {
           "ruleId": "relation.participation.overdue",
-          "ruleIndex": 25,
+          "ruleIndex": 26,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -1716,7 +1730,7 @@
         },
         {
           "ruleId": "relation.mention.undeclared",
-          "ruleIndex": 48,
+          "ruleIndex": 49,
           "level": "note",
           "kind": "fail",
           "message": {
@@ -1780,7 +1794,7 @@
         },
         {
           "ruleId": "language.controlled.not_met",
-          "ruleIndex": 38,
+          "ruleIndex": 39,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -1813,7 +1827,7 @@
         },
         {
           "ruleId": "coverage.document_unchecked",
-          "ruleIndex": 59,
+          "ruleIndex": 60,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -1840,7 +1854,7 @@
         },
         {
           "ruleId": "shelf.discriminator.unresolved",
-          "ruleIndex": 30,
+          "ruleIndex": 31,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -1900,7 +1914,7 @@
         },
         {
           "ruleId": "language.controlled.not_met",
-          "ruleIndex": 38,
+          "ruleIndex": 39,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -1966,7 +1980,7 @@
         },
         {
           "ruleId": "language.controlled.not_met",
-          "ruleIndex": 38,
+          "ruleIndex": 39,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -1999,7 +2013,7 @@
         },
         {
           "ruleId": "voice.forbidden_construction",
-          "ruleIndex": 37,
+          "ruleIndex": 38,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -2032,7 +2046,7 @@
         },
         {
           "ruleId": "voice.forbidden_construction",
-          "ruleIndex": 37,
+          "ruleIndex": 38,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -2065,7 +2079,7 @@
         },
         {
           "ruleId": "voice.forbidden_construction",
-          "ruleIndex": 37,
+          "ruleIndex": 38,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -2098,7 +2112,7 @@
         },
         {
           "ruleId": "language.controlled.not_met",
-          "ruleIndex": 38,
+          "ruleIndex": 39,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -2131,7 +2145,7 @@
         },
         {
           "ruleId": "language.controlled.not_met",
-          "ruleIndex": 38,
+          "ruleIndex": 39,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -2164,7 +2178,7 @@
         },
         {
           "ruleId": "language.controlled.not_met",
-          "ruleIndex": 38,
+          "ruleIndex": 39,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -2197,7 +2211,7 @@
         },
         {
           "ruleId": "language.controlled.not_met",
-          "ruleIndex": 38,
+          "ruleIndex": 39,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -2230,7 +2244,7 @@
         },
         {
           "ruleId": "language.controlled.not_met",
-          "ruleIndex": 38,
+          "ruleIndex": 39,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -2263,7 +2277,7 @@
         },
         {
           "ruleId": "language.retired_term.used",
-          "ruleIndex": 39,
+          "ruleIndex": 40,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -2296,7 +2310,7 @@
         },
         {
           "ruleId": "voice.forbidden_construction",
-          "ruleIndex": 37,
+          "ruleIndex": 38,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -2329,7 +2343,7 @@
         },
         {
           "ruleId": "language.retired_term.used",
-          "ruleIndex": 39,
+          "ruleIndex": 40,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -2362,7 +2376,7 @@
         },
         {
           "ruleId": "voice.forbidden_construction",
-          "ruleIndex": 37,
+          "ruleIndex": 38,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -2395,7 +2409,7 @@
         },
         {
           "ruleId": "voice.forbidden_construction",
-          "ruleIndex": 37,
+          "ruleIndex": 38,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -2428,7 +2442,7 @@
         },
         {
           "ruleId": "language.controlled.not_met",
-          "ruleIndex": 38,
+          "ruleIndex": 39,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -2461,7 +2475,7 @@
         },
         {
           "ruleId": "language.retired_term.used",
-          "ruleIndex": 39,
+          "ruleIndex": 40,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -2494,7 +2508,7 @@
         },
         {
           "ruleId": "language.retired_term.used",
-          "ruleIndex": 39,
+          "ruleIndex": 40,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -2527,7 +2541,7 @@
         },
         {
           "ruleId": "language.source_form.not_met",
-          "ruleIndex": 42,
+          "ruleIndex": 43,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -2560,7 +2574,7 @@
         },
         {
           "ruleId": "language.source_form.not_met",
-          "ruleIndex": 42,
+          "ruleIndex": 43,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -2593,7 +2607,7 @@
         },
         {
           "ruleId": "link.fragment.unresolved",
-          "ruleIndex": 45,
+          "ruleIndex": 46,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -2626,7 +2640,7 @@
         },
         {
           "ruleId": "link.path.unresolved",
-          "ruleIndex": 46,
+          "ruleIndex": 47,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -2657,7 +2671,7 @@
         },
         {
           "ruleId": "link.path.unresolved",
-          "ruleIndex": 46,
+          "ruleIndex": 47,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -2688,7 +2702,7 @@
         },
         {
           "ruleId": "link.path.unresolved",
-          "ruleIndex": 46,
+          "ruleIndex": 47,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -2719,7 +2733,7 @@
         },
         {
           "ruleId": "link.path.unresolved",
-          "ruleIndex": 46,
+          "ruleIndex": 47,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -2750,7 +2764,7 @@
         },
         {
           "ruleId": "link.path.unresolved",
-          "ruleIndex": 46,
+          "ruleIndex": 47,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -2781,7 +2795,7 @@
         },
         {
           "ruleId": "link.identifier.mismatch",
-          "ruleIndex": 47,
+          "ruleIndex": 48,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -2814,7 +2828,7 @@
         },
         {
           "ruleId": "relation.mention.undeclared",
-          "ruleIndex": 48,
+          "ruleIndex": 49,
           "level": "note",
           "kind": "fail",
           "message": {
@@ -2845,7 +2859,7 @@
         },
         {
           "ruleId": "identifier.claim.missing",
-          "ruleIndex": 35,
+          "ruleIndex": 36,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -2876,7 +2890,7 @@
         },
         {
           "ruleId": "section.required.missing",
-          "ruleIndex": 43,
+          "ruleIndex": 44,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -2905,7 +2919,7 @@
         },
         {
           "ruleId": "identifier.claim.missing",
-          "ruleIndex": 35,
+          "ruleIndex": 36,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -2936,7 +2950,7 @@
         },
         {
           "ruleId": "voice.forbidden_construction",
-          "ruleIndex": 37,
+          "ruleIndex": 38,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -2981,7 +2995,7 @@
         },
         {
           "ruleId": "language.controlled.not_met",
-          "ruleIndex": 38,
+          "ruleIndex": 39,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -3026,7 +3040,7 @@
         },
         {
           "ruleId": "language.controlled.not_met",
-          "ruleIndex": 38,
+          "ruleIndex": 39,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -3158,7 +3172,7 @@
         },
         {
           "ruleId": "relation.declaration.unusable",
-          "ruleIndex": 27,
+          "ruleIndex": 28,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -3191,7 +3205,7 @@
         },
         {
           "ruleId": "relation.declaration.unusable",
-          "ruleIndex": 27,
+          "ruleIndex": 28,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -3224,7 +3238,7 @@
         },
         {
           "ruleId": "relation.declaration.unusable",
-          "ruleIndex": 27,
+          "ruleIndex": 28,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -3257,7 +3271,7 @@
         },
         {
           "ruleId": "relation.declaration.unusable",
-          "ruleIndex": 27,
+          "ruleIndex": 28,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -3290,7 +3304,7 @@
         },
         {
           "ruleId": "relation.declaration.unusable",
-          "ruleIndex": 27,
+          "ruleIndex": 28,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -3323,7 +3337,7 @@
         },
         {
           "ruleId": "identifier.unusable",
-          "ruleIndex": 28,
+          "ruleIndex": 29,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -3356,7 +3370,7 @@
         },
         {
           "ruleId": "identifier.unusable",
-          "ruleIndex": 28,
+          "ruleIndex": 29,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -3482,7 +3496,7 @@
         },
         {
           "ruleId": "language.controlled.not_met",
-          "ruleIndex": 38,
+          "ruleIndex": 39,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -3515,7 +3529,7 @@
         },
         {
           "ruleId": "language.controlled.not_met",
-          "ruleIndex": 38,
+          "ruleIndex": 39,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -3548,7 +3562,7 @@
         },
         {
           "ruleId": "language.controlled.not_met",
-          "ruleIndex": 38,
+          "ruleIndex": 39,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -3581,7 +3595,7 @@
         },
         {
           "ruleId": "language.retired_term.used",
-          "ruleIndex": 39,
+          "ruleIndex": 40,
           "level": "error",
           "kind": "fail",
           "message": {
@@ -3614,7 +3628,7 @@
         },
         {
           "ruleId": "voice.forbidden_construction",
-          "ruleIndex": 37,
+          "ruleIndex": 38,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -3647,7 +3661,7 @@
         },
         {
           "ruleId": "voice.forbidden_construction",
-          "ruleIndex": 37,
+          "ruleIndex": 38,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -3711,7 +3725,7 @@
         },
         {
           "ruleId": "voice.forbidden_construction",
-          "ruleIndex": 37,
+          "ruleIndex": 38,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -3744,7 +3758,7 @@
         },
         {
           "ruleId": "voice.forbidden_construction",
-          "ruleIndex": 37,
+          "ruleIndex": 38,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -3777,7 +3791,7 @@
         },
         {
           "ruleId": "voice.forbidden_construction",
-          "ruleIndex": 37,
+          "ruleIndex": 38,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -3822,7 +3836,7 @@
         },
         {
           "ruleId": "control.mechanism.unimplemented",
-          "ruleIndex": 61,
+          "ruleIndex": 62,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -3851,7 +3865,7 @@
         },
         {
           "ruleId": "control.mechanism.unimplemented",
-          "ruleIndex": 61,
+          "ruleIndex": 62,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -3880,7 +3894,7 @@
         },
         {
           "ruleId": "obligation.disposition.not_one",
-          "ruleIndex": 60,
+          "ruleIndex": 61,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -3909,7 +3923,7 @@
         },
         {
           "ruleId": "obligation.disposition.not_one",
-          "ruleIndex": 60,
+          "ruleIndex": 61,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -3938,7 +3952,7 @@
         },
         {
           "ruleId": "obligation.disposition.not_one",
-          "ruleIndex": 60,
+          "ruleIndex": 61,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -3967,7 +3981,7 @@
         },
         {
           "ruleId": "obligation.disposition.not_one",
-          "ruleIndex": 60,
+          "ruleIndex": 61,
           "level": "warning",
           "kind": "fail",
           "message": {
@@ -3996,7 +4010,7 @@
         },
         {
           "ruleId": "obligation.disposition.not_one",
-          "ruleIndex": 60,
+          "ruleIndex": 61,
           "level": "warning",
           "kind": "fail",
           "message": {

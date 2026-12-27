@@ -225,6 +225,7 @@ pub mod spare;
 pub mod state_not_set_by_edge;
 pub mod state_set_after_initial;
 pub mod state_set_twice;
+pub mod successor_absent;
 pub mod suppression;
 pub mod surface;
 pub mod suspect;
@@ -271,7 +272,7 @@ use headwater_graph::{Declarations, Graph};
 /// The order is the five origins of
 /// [the check layer](../../../../docs/spec/check-layer.md#the-five-origins-of-a-check),
 /// which is Shape, then Graph, then the runner's own accounting.
-pub const RULES: [&str; 80] = [
+pub const RULES: [&str; 81] = [
     facet_required::RULE,
     facet_value::RULE,
     facet_blank::RULE,
@@ -297,6 +298,7 @@ pub const RULES: [&str; 80] = [
     invalid_pair::RULE,
     basis::RULE,
     evidence_absent::RULE,
+    successor_absent::RULE,
     participation::RULE,
     state_set_twice::RULE,
     declaration::RULE,
@@ -731,6 +733,12 @@ fn registry() -> [(&'static str, Scope, u32, scope::ExportTargets); RULES.len()]
             scope::neighbourhood_scope::<evidence_absent::EvidenceAbsent<'_>>(),
             scope::neighbourhood_version::<evidence_absent::EvidenceAbsent<'_>>(),
             scope::neighbourhood_exports::<evidence_absent::EvidenceAbsent<'_>>(),
+        ),
+        (
+            successor_absent::RULE,
+            scope::neighbourhood_scope::<successor_absent::SuccessorAbsent<'_>>(),
+            scope::neighbourhood_version::<successor_absent::SuccessorAbsent<'_>>(),
+            scope::neighbourhood_exports::<successor_absent::SuccessorAbsent<'_>>(),
         ),
         (
             participation::RULE,
@@ -1243,6 +1251,15 @@ pub fn run(
     // that makes the claim. Neighbourhood-scoped for [`participation`]'s
     // reason: the defect is an edge nobody declared. See [`evidence_absent`].
     let evidence_absent = evidence_absent::EvidenceAbsent::over(declared.shape, declared.relations);
+    // A document at the state a succession relation sets, and no edge that
+    // names what replaced it. Neighbourhood-scoped for [`evidence_absent`]'s
+    // reason. See [`successor_absent`].
+    let successor_absent = successor_absent::SuccessorAbsent::over(
+        declared.shape,
+        declared.relations,
+        &declared.config.relations_facet,
+        &declared.config.identifier_facet,
+    );
     // Two relations telling one generated document two states, over the
     // relations that declare `on_target.set_state`. See [`state_set_twice`].
     let set_twice = state_set_twice::StateSetTwice::over(declared.relations, declared.shape);
@@ -1551,6 +1568,14 @@ pub fn run(
     ));
     instances.extend(scope::over_neighbourhoods(
         &evidence_absent,
+        census,
+        graph,
+        &digests,
+        ctx,
+        cache,
+    ));
+    instances.extend(scope::over_neighbourhoods(
+        &successor_absent,
         census,
         graph,
         &digests,

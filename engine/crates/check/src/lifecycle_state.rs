@@ -69,6 +69,7 @@ use crate::finding::{at, Finding, Severity};
 use crate::instance::Outcome;
 use crate::scope::{DocumentCheck, DocumentView};
 use crate::shape::{FacetValue, Shape};
+use headwater_graph::declarations::{Governs, Relation};
 use headwater_yaml::Mapping;
 
 pub const RULE: &str = "lifecycle.state.not_admitted";
@@ -196,6 +197,27 @@ impl StateFacet {
             Some(INITIAL) => Standing::Initial,
             _ => Standing::Neither,
         }
+    }
+
+    /// Whether a landed edge of this relation takes its target out of force
+    /// and puts its source in the target's place.
+    ///
+    /// The state it sets is neither a live one nor the initial one: a relation
+    /// that ratifies its target sets a live state, and one that reopens it sets
+    /// the initial one. The source end governs, so the source is the document
+    /// to read. No relation is named, and the family is not asked, because
+    /// `overrides` is in the `succession` family and leaves its target in
+    /// force. `headwater-query` reads this for the mark that agents see, and
+    /// [`crate::successor_absent`] reads it for its finding, so the two agree
+    /// on which edges name a replacement (#2404).
+    pub fn retires(&self, relation: &Relation) -> bool {
+        relation
+            .sets_target_state
+            .as_deref()
+            .is_some_and(|state| {
+                !matches!(self.standing(state), Standing::Live | Standing::Initial)
+            })
+            && relation.governs() == Governs::Source
     }
 
     /// What one version of a document reads as.
