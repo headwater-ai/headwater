@@ -28,6 +28,7 @@ relations:
     - site/decision-records/index.html
     - site/front-matter/index.html
     - site/outdated-docs/index.html
+    - site/docs-for-ai-agents/index.html
     - site/**
   traces_to:
     - .headwater/notes/website-design-brief.md

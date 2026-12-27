@@ -12,6 +12,7 @@ paths:
   - 'site/decision-records/index.html'
   - 'site/front-matter/index.html'
   - 'site/outdated-docs/index.html'
+  - 'site/docs-for-ai-agents/index.html'
   - 'site/**'
 "headwater:generated": "agent_rules. `headwater generate` writes this file, and `headwater generate --check` holds it. Edit the corpus, not this file."
 ---
