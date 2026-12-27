@@ -392,10 +392,10 @@ page "$other" other.html "<script async src=\"${tag_url}X\"></script>"
 status=$(run "$other")
 report "  and the tag of another property is one" 1 "$status" "gtag/js?id=G-4DJ9K52SWZX" "$scratch/out"
 thrown="$scratch/thrown"
-page "$thrown" thrown.html "<script async src=\"$tag_url\"></script><script>throw new Error(\"$tag_url\");</script>"
+page "$thrown" thrown.html "<script async src=\"$tag_url\"></script><script>dispatchEvent(new ErrorEvent('error', {message: 'the tag broke', filename: '$tag_url'}));</script>"
 status=$(run "$thrown")
-report "  and so is an error that a page throws and that names the tag" 1 "$status" \
-    "the page threw and nothing caught it: Uncaught Error: $tag_url" "$scratch/out"
+report "  and so is an error that the tag itself throws" 1 "$status" \
+    "the page threw and nothing caught it: the tag broke ($tag_url" "$scratch/out"
 
 echo "the assumptions this tool states rather than reporting zero over"
 

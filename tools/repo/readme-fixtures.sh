@@ -6148,6 +6148,8 @@ for folder, _, files in sorted(os.walk(site)):
         print("%s asks for the tag %d times and carries %d analytics blocks, not one of each" % (page, len(asked), len(found)))
         continue
     blocks[page] = found[0]
+    if not re.search(r'<p id="privacy">[^<]*Google Analytics[^<]* cookie ', text):
+        print("%s counts a visit and says nothing of the cookie" % page)
     if "gtag('config', '%s'," % asked[0] not in found[0]:
         print("%s asks for the tag of %s and configures another" % (page, asked[0]))
 if len(set(blocks.values())) > 1:
@@ -6194,6 +6196,8 @@ an_case "  and so is a page that does not ask for the tag" glossary/index.html '
     "/glossary/ asks for the tag 0 times and carries 1 analytics blocks, not one of each"
 an_case "  a page that asks for the tag of another property is refused" ns/index.html 's/gtag\/js?id=G-[A-Z0-9]*/gtag\/js?id=G-OTHER/' \
     "/ns/ asks for the tag of G-OTHER and configures another"
+an_case "  a page with no privacy notice is refused" install/index.html '/<p id="privacy">/d' \
+    "/install/ counts a visit and says nothing of the cookie"
 an_case "  a block edited on one page alone is refused" proof/index.html "s/gtag('js', new Date());/gtag('js',  new Date());/" \
     "the analytics blocks differ, so one hash cannot admit them all"
 an_case "  a rule that does not admit the tag host is refused" _headers '/^\/compare\/\*/,/^$/s/script-src https:\/\/www.googletagmanager.com/script-src/' \

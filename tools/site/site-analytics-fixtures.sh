@@ -28,7 +28,7 @@ tool="$root/tools/site/check-site-analytics.py"
 
 scratch=$(mktemp -d "${HEADWATER_SCRATCH:-${TMPDIR:-/tmp}}/site-analytics-fixtures.XXXXXX") || exit 1
 tidy() {
-    rm -f "$scratch/site/_headers" "$scratch/site/index.html" "$scratch/site/glossary/index.html" \
+    rm -f "$scratch/browser" "$scratch/site/_headers" "$scratch/site/index.html" "$scratch/site/glossary/index.html" \
         "$scratch/tag.js" "$scratch/more.js" "$scratch/out"
     rmdir "$scratch/site/glossary" "$scratch/site" "$scratch" 2>/dev/null
 }
@@ -148,6 +148,10 @@ expect "a tag that stores a cookie where it may not" 1 \
 sed 's/document.cookie = /void /' "$scratch/tag.js" >"$scratch/more.js"
 expect "a tag whose cookie is not kept" 1 "the cookie of the load before did not come back" --tag "$scratch/more.js" --loads 2
 
+tag "gtag('config', 'G-4DJ9K52SWZ');"
+expect "a tag that sends a visit from another host name" 1 \
+    "events left a page served as preview.example" --tag "$scratch/more.js" --host preview.example
+
 echo "a page that carries no working tag"
 
 plant glossary/index.html '/<script async src=/d'
@@ -157,6 +161,19 @@ expect "a page that asks for another property's" 1 "and the page asked for the t
 plant glossary/index.html '/headwater:footer end/d'
 expect "a page that is not whole" 1 "/glossary/: the page the browser built has no footer"
 expect "a page that is not there" 1 "/absent/: the browser never asked for the page, or no page is there" --path /absent/
+
+# A browser sends no report for a policy that a page states itself.
+plant glossary/index.html "s/<head>/<head><meta http-equiv=\"Content-Security-Policy\" content=\"img-src 'none'\">/"
+expect "a policy that a page states itself and that refuses the tag" 1 \
+    "/glossary/: the console says a content policy refused something"
+
+echo "a browser that does not do its work"
+
+printf '#!/bin/sh\nexit 7\n' >"$scratch/browser"
+chmod +x "$scratch/browser"
+expect "a browser that fails" 1 "the browser exited 7" --chrome "$scratch/browser"
+printf '#!/bin/sh\nexec sleep 5\n' >"$scratch/browser"
+expect "a browser that does not finish" 1 "the browser did not finish in 1s" --chrome "$scratch/browser" --timeout 1
 
 echo "the assumptions this tool states rather than reporting zero over"
 
