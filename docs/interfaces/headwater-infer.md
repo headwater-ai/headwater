@@ -120,6 +120,8 @@ The comments come from a fixed set and hold no text of the file. `warrant: asser
 
 A person accepts one document at a time. Read each value against the file, correct it, and remove its comment. Add the values that the report names as missing. Then write `warrant: accepted` and `accepted_by`. No option accepts a folder, because one acceptance of many documents is not a reading of each one.
 
+**A proposed header owes the sources of its content, and the comments are where it states them.** [Authoring and lifecycle](../spec/authoring-and-lifecycle.md#the-warrant-and-what-each-value-requires) asks for the sources of a document whose warrant is `asserted`. The source of each proposed value is a part of the file itself, and the comment on that line names the part. The provenance block has no member for the sources of an `asserted` document, so the run adds none, and no rule reports their absence. The row for `accepted` asks for no sources, so the comments can go when a person accepts the document.
+
 No rule reads the comments. So a comment that stays on a document with `warrant: accepted` is not reported.
 
 #### What the write does
