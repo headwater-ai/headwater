@@ -607,6 +607,11 @@ judge() {
     LC_ALL=C comm -13 "$scratch/j-ci" "$scratch/j-excluded" | LC_ALL=C sort -u | sed 's/^/stale: /'
     awk -F'\t' '$2 == "" { print "no reason: " $1 }' "$scratch/j-excl"
     grep -E '[][*?]|/$' "$scratch/j-excluded" | sed 's/^/glob: /'
+    # A reason that names the deploy job is read against that job: two suites
+    # of ci.yml said it of a workflow that runs no suite.
+    awk -F'\t' '$2 ~ /site deploy job/ { print $1 }' "$scratch/j-excl" | while read -r suite; do
+        grep -v '^[[:space:]]*#' "$1/deploy-site.yml" | grep -qF "$suite" || echo "not in the deploy job: $suite"
+    done
 }
 
 ci_count=$(ci_suites "$root/.github/workflows" | grep -c .)
@@ -635,6 +640,8 @@ same 'an exclusion CI no longer runs is named stale' 'stale: tools/x/gone-fixtur
 printf '#   not run here: tools/run/wait-for-fixtures.sh\n' > "$scratch/bare.sh"
 grep -v 'not run here: tools/run/wait-for-fixtures.sh ' "$tool" >> "$scratch/bare.sh"
 same 'an exclusion with no reason is named' 'no reason: tools/run/wait-for-fixtures.sh' "$(judge "$scratch/wf" "$scratch/bare.sh" | grep '^no reason:')"
+sed 's/^\(#   not run here: tools\/run\/wait-for-fixtures.sh\) .*/\1  a step of the site deploy job/' "$tool" > "$scratch/job.sh"
+same 'a reason that puts a suite in the deploy job, which does not run it, is named' 'not in the deploy job: tools/run/wait-for-fixtures.sh' "$(judge "$root/.github/workflows" "$scratch/job.sh" | paste -sd'|' -)"
 printf '#   not run here: tools/site/*-fixtures.sh  needs a built site\n' > "$scratch/glob.sh"
 cat "$tool" >> "$scratch/glob.sh"
 same 'an exclusion by glob is named' 'glob: tools/site/*-fixtures.sh' "$(judge "$scratch/wf" "$scratch/glob.sh" | grep '^glob:')"

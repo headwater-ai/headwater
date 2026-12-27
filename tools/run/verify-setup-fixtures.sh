@@ -119,6 +119,20 @@ same 'a branch that opens with a dash is refused' 2 "$status"
 same 'one argument is a usage error' 2 "$status"
 (cd "$scratch" && FAKE_FREE=120 sh "$tool" 5 issue-5) >/dev/null 2>&1; status=$?
 same 'outside a git tree is refused' 2 "$status"
+# SSH to github.com can hang with no error, and the verifier then waits with
+# no line that says so (#2443).
+mkdir -p "$scratch/slow" "$scratch/bound"
+printf '#!/bin/sh\n[ "$1" != fetch ] || exec sleep 20\nexec %s "$@"\n' "$(command -v git)" > "$scratch/slow/git"
+printf '#!/bin/sh\nprintf "%%s\\n" "$1" > "%s"\nshift\nexec "$@"\n' "$scratch/bound/seen" > "$scratch/bound/timeout"
+chmod +x "$scratch/slow/git" "$scratch/bound/timeout"
+(cd "$wt" && PATH="$scratch/slow:$PATH" HW_FETCH_TIMEOUT=1 FAKE_FREE=120 sh "$tool" 5 issue-5) >/dev/null 2>"$scratch/err"; status=$?
+same 'a fetch that hangs is stopped at its bound, and the line says so' \
+    '2|verify-setup: git fetch origin stopped after 1 s with no answer.' "$status|$(cat "$scratch/err")"
+(cd "$wt" && unset HW_FETCH_TIMEOUT && PATH="$scratch/bound:$PATH" FAKE_FREE=120 sh "$tool" 5 issue-5) >/dev/null 2>&1; status=$?
+same '  and the bound is 120 seconds where the caller names none' '0 120' "$status $(cat "$scratch/bound/seen" 2>/dev/null)"
+printf '#!/bin/sh\n[ "$1" != fetch ] || exit 128\nexec %s "$@"\n' "$(command -v git)" > "$scratch/slow/git"
+(cd "$wt" && PATH="$scratch/slow:$PATH" FAKE_FREE=120 sh "$tool" 5 issue-5) >/dev/null 2>"$scratch/err"; status=$?
+same '  and a fetch that fails at once is still a failed fetch' '2|verify-setup: git fetch origin failed.' "$status|$(cat "$scratch/err")"
 
 printf '\n# --clean drops the slot from the pool\n'
 mkdir -p "$HW_CARGO_POOL/target-verify-5/dev-release" "$HW_CARGO_POOL/target-verify-7"

@@ -19,7 +19,7 @@ set -u
 # environment that starts a run, and may raise `HW_CARGO_RESERVED_SLOTS`
 # (#2638). A suite that inherited either would build, prune and clean in that
 # real root and read the host's cap as the default, so both are dropped here.
-unset HW_CARGO_POOL_RESERVED HW_CARGO_RESERVED_SLOTS
+unset HW_CARGO_POOL_RESERVED HW_CARGO_RESERVED_SLOTS HEADWATER_SCRATCH
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
 tool="$root/tools/run/mutants.sh"
@@ -44,7 +44,8 @@ while [ $# -gt 0 ]; do
     shift
 done
 at=${HW_CARGO_POOL_RESERVED:-$HW_CARGO_POOL}
-mkdir -p "$out/mutants.out" "$at/target-$HW_CARGO_SLOT"
+[ -z "$(ls -A "$at/target-$HW_CARGO_SLOT" 2>/dev/null)" ] && echo fresh >> "$LOG"
+mkdir -p "$out/mutants.out" "$at/target-$HW_CARGO_SLOT/debug"
 : > "$at/target-$HW_CARGO_SLOT.root"
 : > "$at/slot.$HW_CARGO_SLOT.lock"
 lines() { i=0; while [ "$i" -lt "$1" ]; do i=$((i + 1)); printf 'engine/crates/check/src/scope.rs:%s:9: replace == with != in holds\n' "$i"; done; }
@@ -53,6 +54,10 @@ lines "${CAUGHT:-0}" > "$out/mutants.out/caught.txt"
 lines "${UNVIABLE:-0}" > "$out/mutants.out/unviable.txt"
 lines "${TIMEOUT:-0}" > "$out/mutants.out/timeout.txt"
 [ "${LEAVE:-0}" = 1 ] && echo mutant >> "$HW_MUTANTS_TREE/engine/crates/check/src/scope.rs"
+# A target swapped for a link in the run: the script made a directory there.
+if [ -n "${SWAP:-}" ]; then
+    mv "$at/target-$HW_CARGO_SLOT" "$at/moved" && ln -s "$SWAP" "$at/target-$HW_CARGO_SLOT"
+fi
 [ "${FAKE_SLEEP:-0}" -gt 0 ] && sleep "$FAKE_SLEEP"
 exit "${FAKE_STATUS:-0}"
 FAKE
@@ -76,20 +81,36 @@ run() {
         FAKE_SLEEP="${FAKE_SLEEP:-0}" LEAVE="${LEAVE:-0}" sh "$tool" "$@"
 }
 first() { printf '%s\n' "$1" | sed -n 1p; }
+# The directory a run names on its last line, and the same with the part that
+# `mktemp` chose replaced by X.
+logs_of() { printf '%s\n' "$1" | tail -n 1 | sed 's/^LOGS: //'; }
+masked() { printf '%s\n' "$1" | sed 's/[A-Za-z0-9]\{6\}$/X/'; }
 
 printf '# survivors are counted against everything tried, named, and never a failed gate\n'
 out=$(MISSED=2 CAUGHT=5 UNVIABLE=1 FAKE_STATUS=2 run 77 2>&1); status=$?
 same 'two missed of eight: exit 0' 0 "$status"
 same '  and the first line counts them' 'MUTANTS: 2 survived of 8 tried' "$(first "$out")"
 same '  and each survivor is a line under it' 2 "$(printf '%s\n' "$out" | grep -c '^  engine/crates/check/src/scope.rs:[12]:9: replace')"
-same '  and the last line names the logs of the issue' "LOGS: $scratch/job/tmp/issue-77/mutants" "$(printf '%s\n' "$out" | tail -n 1)"
-same '  and the run took the slot of the issue, in place, and read the diff' 1 "$(grep -c "^mutants-77|mutants --manifest-path $scratch/tree/engine/Cargo.toml --in-place --in-diff $scratch/job/tmp/issue-77/mutants/change.diff" "$LOG")"
+same '  and the last line names the logs of the issue' "$scratch/job/tmp/issue-77/mutants-X" "$(masked "$(logs_of "$out")")"
+logs77=$(logs_of "$out")
+same '  and the run took the slot of the issue, in place, and read the diff' 1 "$(grep -cE "^mutants-77-[A-Za-z0-9]{6}\|mutants --manifest-path $scratch/tree/engine/Cargo.toml --in-place --in-diff $logs77/change.diff" "$LOG")"
+same '  and the target was a new and empty directory' 1 "$(grep -c '^fresh$' "$LOG")"
 same '  and the slot'"'"'s target, root file and lock are gone' '' "$(ls "$HW_CARGO_POOL")"
 out=$(CAUGHT=6 run 77 2>&1)
 same 'none missed: the line says none survived' 'MUTANTS: none survived of 6 tried' "$(first "$out")"
+same '  and a second run of the issue has a directory of its own, and leaves the logs of the first' '2 different' \
+    "$(grep -c . "$logs77/mutants.out/missed.txt") $([ "$(logs_of "$out")" = "$logs77" ] && echo same || echo different)"
 out=$(MISSED=1 CAUGHT=1 TIMEOUT=1 FAKE_STATUS=3 run none 2>&1)
 same 'a timed-out mutant is tried and is not a survivor, and `none` is the run-lessons build' \
-    "MUTANTS: 1 survived of 3 tried|LOGS: $scratch/job/tmp/run-lessons/mutants" "$(first "$out")|$(printf '%s\n' "$out" | tail -n 1)"
+    "MUTANTS: 1 survived of 3 tried|$scratch/job/tmp/run-lessons/mutants-X" "$(first "$out")|$(masked "$(logs_of "$out")")"
+# A session that supervise.sh starts has HEADWATER_SCRATCH and no job directory.
+out=$(CAUGHT=1 HEADWATER_SCRATCH="$scratch/set" run 77 2>&1)
+same 'HEADWATER_SCRATCH names the root of the logs, ahead of the job directory' "$scratch/set/issue-77/mutants-X" "$(masked "$(logs_of "$out")")"
+out=$(CAUGHT=1 CLAUDE_JOB_DIR= HEADWATER_SCRATCH="$scratch/set" run none 2>&1)
+same '  and with no job directory at all' "$scratch/set/run-lessons/mutants-X" "$(masked "$(logs_of "$out")")"
+mkdir -p "$scratch/tmpdir"
+out=$(CAUGHT=1 CLAUDE_JOB_DIR= TMPDIR="$scratch/tmpdir" run 77 2>&1)
+same '  and with neither, the logs go to a directory of their own under TMPDIR' "$scratch/tmpdir/headwater-mutants-77-X" "$(masked "$(logs_of "$out")")"
 out=$(run 77 2>&1)
 same 'a diff the tool finds nothing to mutate in says so' 'MUTANTS: none, the changed lines hold nothing the tool mutates' "$(first "$out")"
 
@@ -109,13 +130,64 @@ out=$(MISSED=1 CAUGHT=2 FAKE_SLEEP=3 HW_MUTANTS_CAP=1 run 77 2>&1)
 same 'a run past the cap: stopped, with what it had' 'MUTANTS: stopped at the cap of 1 s, 1 survived of 3 tried so far' "$(first "$out")"
 same '  and the slot is still removed' '' "$(ls "$HW_CARGO_POOL")"
 # The wrapper builds a reserved slot on the second root when one is named
-# (#2638), and a run before the variable was set left its slot on the pool.
+# (#2638). A target that an earlier run left is not one this run made, so it
+# stays, and the prune of `tools/hw-cargo` takes it when it is idle.
 mkdir -p "$scratch/pool2/target-mutants-78" "$HW_CARGO_POOL/target-mutants-77"
-: > "$HW_CARGO_POOL/target-mutants-77.root"
 out=$(CAUGHT=6 HW_CARGO_POOL_RESERVED="$scratch/pool2" run 77 2>&1)
 same 'with a second root named: the run is read as before' 'MUTANTS: none survived of 6 tried' "$(first "$out")"
 same '  and the slot is gone from the second root, and another slot there stays' 'target-mutants-78' "$(ls "$scratch/pool2")"
-same '  and what an earlier run left on the pool is gone' '' "$(ls "$HW_CARGO_POOL")"
+same '  and it was built on the second root' 1 "$(grep -c '^fresh$' "$LOG")"
+same '  and what an earlier run left on the pool stays' 'target-mutants-77' "$(ls "$HW_CARGO_POOL")"
+rmdir "$HW_CARGO_POOL/target-mutants-77"
+out=$(CAUGHT=6 HW_CARGO_POOL_RESERVED="$scratch/no-such-root" run 77 2>&1 >/dev/null)
+same 'a second root that is not a directory is not created' absent "$([ -e "$scratch/no-such-root" ] && echo present || echo absent)"
+
+printf '\n# it removes only the target directory it made itself, and refuses every other path before it builds\n'
+# In each case below `mktemp` hands back a path that this suite chose, and
+# `rm` is a stub that writes down its arguments and removes nothing. The tool
+# runs as a copy in a scratch repository, so no path here is a real checkout
+# or a real home.
+mkdir -p "$scratch/bin" "$scratch/repo/tools/run" "$scratch/home" "$scratch/other" "$HW_CARGO_POOL/target-mutants-77-abcdef"
+cp "$tool" "$scratch/repo/tools/run/mutants.sh"
+echo kept > "$HW_CARGO_POOL/target-mutants-77-abcdef/kept"
+ln -s "$scratch/home" "$scratch/link"
+printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s"\n' "$scratch/rm.log" > "$scratch/bin/rm"
+printf '#!/bin/sh\ncase "$*" in *target-*) printf "%%s\\n" "$PLANT" ;; *) exec %s "$@" ;; esac\n' "$(command -v mktemp)" > "$scratch/bin/mktemp"
+chmod +x "$scratch/bin/rm" "$scratch/bin/mktemp"
+refused() {
+    name=$1 want=$2
+    : > "$scratch/rm.log"
+    out=$(PLANT="$3" PATH="$scratch/bin:$PATH" HOME="$scratch/home" tool="$scratch/repo/tools/run/mutants.sh" && export PLANT PATH HOME &&
+        CAUGHT=1 run 77 2>&1); status=$?
+    same "$name is refused, nothing is built and nothing is removed" \
+        "2|mutants: refused \`$3\` as a target directory: it is $want|0|" \
+        "$status|$(printf '%s\n' "$out" | grep '^mutants:')|$(grep -c . "$LOG")|$(cat "$scratch/rm.log")"
+}
+refused 'an empty path' 'an empty path' ''
+refused 'the root of the file system' 'the root of the file system' /
+refused '  and by another spelling' 'the root of the file system' /..
+refused 'the home directory' 'the home directory' "$scratch/home"
+refused '  and through a link' 'the home directory' "$scratch/link"
+refused 'the root of the repository' 'the root of the repository' "$scratch/repo"
+refused 'the root of the tree it mutates' 'the root of the repository' "$HW_MUTANTS_TREE"
+refused 'a directory beside the pool' 'a path that this script did not make' "$scratch/other"
+refused 'the pool itself' 'a path that this script did not make' "$HW_CARGO_POOL"
+refused 'the target of another slot' 'a path that this script did not make' "$HW_CARGO_POOL/target-verify-77"
+refused 'a path that climbs out of a target' 'a path that this script did not make' "$HW_CARGO_POOL/target-mutants-77-abcdef/../../other"
+refused 'a target of the issue that already holds files' 'a path that this script did not make' "$HW_CARGO_POOL/target-mutants-77-abcdef"
+refused 'a target that does not exist' 'a path that this script did not make' "$HW_CARGO_POOL/target-mutants-77-absent"
+same '  and the files in it are still there' kept "$(cat "$HW_CARGO_POOL/target-mutants-77-abcdef/kept")"
+# The path is read again before the delete, because a build ran in between.
+mkdir -p "$scratch/pool3"
+echo kept > "$scratch/other/kept"
+: > "$scratch/rm.log"
+mkdir -p "$scratch/bin-rm"
+cp "$scratch/bin/rm" "$scratch/bin-rm/rm"
+out=$(PATH="$scratch/bin-rm:$PATH"; export PATH; CAUGHT=1 SWAP="$scratch/other" HW_CARGO_POOL="$scratch/pool3" run 77 2>&1); status=$?
+same 'a target that became a link in the run is left, and the block says so' \
+    "0|MUTANTS: none survived of 1 tried|LEFT: $scratch/pool3/target-mutants-77-X, a path that this script did not make|" \
+    "$status|$(first "$out")|$(printf '%s\n' "$out" | grep '^LEFT:' | sed 's/[A-Za-z0-9]\{6\},/X,/')|$(cat "$scratch/rm.log")"
+same '  and what it points at is still there' kept "$(cat "$scratch/other/kept")"
 
 printf '\n# the tree is held: no run over an uncommitted change, and a mutant left behind is removed\n'
 out=$(MISSED=1 CAUGHT=1 FAKE_STATUS=2 LEAVE=1 run 77 2>&1)
