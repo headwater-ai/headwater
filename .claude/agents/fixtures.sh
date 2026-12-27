@@ -1703,7 +1703,18 @@ agents/hw-build.md@F@Give that call a `timeout` of 3600000
 skills/hw-run-policy/SKILL.md@F@Send it on to the id of that `hw-iterate` by `SendMessage`, verbatim
 skills/hw-run-policy/SKILL.md@F@run `git fetch origin` as `timeout 120 git fetch origin`
 skills/hw-run-policy/SKILL.md@F@A test of what the engine does outside a repository runs in a
-skills/hw-run-policy/SKILL.md@F@footprint=<a,b> attacks=<headings>`, which keeps the attacks'
+skills/hw-run-policy/SKILL.md@F@footprint=<a,b> attacks=<headings>`, which keeps the attacks
+agents/hw-integrate.md@F@The parent also runs it after a merge
+agents/hw-build.md@F@Before that push, run `pre-pr.sh` with `--only` and without the step `merge`
+agents/hw-build.md@F@Your scratch directory is the path on the `scratch:` line of your dispatch
+skills/hw-run-policy/SKILL.md@F@ directory, and it stays there** (owner, 2026-12-26
+skills/hw-run-policy/SKILL.md@F@Never empty a directory to use it again: leave each one, and name it in your report.
+skills/hw-run-policy/SKILL.md@F@delete nothing recursively through a variable, through a glob or after a `cd`
+skills/hw-run-policy/SKILL.md@F@Run no `git clean` in any form, a dry run included, and no `git reset --hard`
+skills/hw-run-policy/SKILL.md@F@Change no remote and no tag of the shared repository, pipe no downloaded script to a shell
+skills/hw-run-policy/SKILL.md@F@list no process with its full arguments
+skills/hw-run-policy/SKILL.md@F@Report a refused command, and never reword it to get it through
+skills/hw-run-policy/SKILL.md@F@This rule does not cover a committed fixture suite that removes the `mktemp` directory it made itself'
 printf '\n# the applied lessons of run 20261223-0201 keep their operative words\n'
 lost=$(lesson_lost "$root/.claude")
 if [ -z "$lost" ]; then

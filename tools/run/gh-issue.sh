@@ -354,14 +354,25 @@ clause_check() {
 }
 
 # `gh` cuts the list at its limit and says nothing. At 200, the board of
-# 2026-12-25 held 211 open issues and the eleven oldest were never read.
+# 2026-12-25 held 211 open issues and the eleven oldest were never read. At
+# 1000, one closed issue of 1001 was not read. So the limit is far above the
+# board, and a list that reaches it says so on standard error.
+list_limit=5000
 list() {
-    case ${1:-open} in
+    rows=$(list_rows "${1:-open}") || exit $?
+    [ -n "$rows" ] || return 0
+    printf '%s\n' "$rows"
+    if [ "$(printf '%s\n' "$rows" | wc -l)" -ge "$list_limit" ]; then
+        echo "gh-issue: the list of ${1:-open} issues stopped at its limit of $list_limit, so it can leave out the oldest. Raise the limit in tools/run/gh-issue.sh." >&2
+    fi
+}
+list_rows() {
+    case $1 in
         open)
-            gh issue list --repo "$repo" --state open --limit 1000 --json number,title,labels,milestone \
+            gh issue list --repo "$repo" --state open --limit "$list_limit" --json number,title,labels,milestone \
                 --jq '.[] | "\(.number)\t\(.milestone.title // "-")\t\([.labels[].name] | join(","))\t\(.title)"' ;;
         closed)
-            gh issue list --repo "$repo" --state closed --limit 1000 --json number,title,labels,milestone,closedAt \
+            gh issue list --repo "$repo" --state closed --limit "$list_limit" --json number,title,labels,milestone,closedAt \
                 --jq '.[] | "\(.number)\t\(.closedAt)\t\(.milestone.title // "-")\t\([.labels[].name] | join(","))\t\(.title)"' ;;
         *) echo "gh-issue: list takes \`open\` or \`closed\`, got \`$1\`." >&2; exit 2 ;;
     esac

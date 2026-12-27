@@ -1192,7 +1192,11 @@ convert() {
 # A ruling the owner owes, one object per decision in rulings.jsonl, written
 # by headwater-product-owner. rulings.md renders each in the block shape of
 # that definition, with an `answered:` line derived from the OWNER lines of
-# decisions.md, so no block is ever edited to mark it answered.
+# decisions.md, so no block is ever edited to mark it answered. `before` is
+# the number of answers its issue had when the block was owed. Those answered
+# an older question, so only a later one marks this block (HW-OBL-0255). A
+# block with no `before` was written before the count was kept, and any answer
+# on its issue marks it.
 owe_fields='title question options unblocks'
 
 owe() {
@@ -1201,7 +1205,8 @@ owe() {
     shift 2
     need_dir "$dir"
     need_issue "$issue" 'an issue'
-    entry=$(jq -cn --argjson n "$issue" '{issue: $n}')
+    before=$(answered_issues "$dir" | tr ' ' '\n' | grep -cx "$issue")
+    entry=$(jq -cn --argjson n "$issue" --argjson b "$before" '{issue: $n, before: $b}')
     seen=''
     for pair in "$@"; do
         pair_value "$pair"
@@ -1236,9 +1241,9 @@ owe() {
 render_rulings() {
     [ -f "$1/rulings.jsonl" ] || return 0
     need_jq
-    jq -r --arg answered " $(answered_issues "$1")" '
+    jq -r --arg answered "$(answered_issues "$1")" '
         .issue as $i |
-        "RULING #\(.issue) \(.title)\n  question: \(.question)\n  options:  \(.options | join(" | "))\n  unblocks: \(.unblocks)\n  answered: \(if ($answered | contains(" \($i) ")) then "yes, an OWNER line in decisions.md" else "no" end)\n"' \
+        "RULING #\(.issue) \(.title)\n  question: \(.question)\n  options:  \(.options | join(" | "))\n  unblocks: \(.unblocks)\n  answered: \(if ([$answered | splits(" ") | select(. == ($i | tostring))] | length) > (.before // 0) then "yes, an OWNER line in decisions.md" else "no" end)\n"' \
         "$1/rulings.jsonl" > "$1/.rulings.md.$$" && mv "$1/.rulings.md.$$" "$1/rulings.md"
 }
 

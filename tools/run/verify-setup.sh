@@ -26,7 +26,10 @@
 # which prunes stale locks and the build products of idle slots when the
 # volume is under the prune threshold, so a pool that a prune can bring back
 # over the floor does not fail the verify (#2430). Exit 2 on a refused argument, on the main checkout, and on
-# a fetch or a detach that failed, each with one line on stderr.
+# a fetch or a detach that failed, each with one line on stderr. The fetch is
+# bounded, because SSH to github.com can hang with no error (#2443), and a host
+# with no `timeout` fetches with no bound. `HW_FETCH_TIMEOUT` is the bound in
+# seconds, 120 by default, as in `tools/run/pre-pr.sh`.
 #
 # It refuses the main checkout: a worktree's git dir is not its common dir,
 # and the shared checkout is never detached by a stage (the #978 adjudicator
@@ -112,7 +115,15 @@ if [ "$gitdir" = "$common" ]; then
     exit 2
 fi
 
-git fetch -q origin || { echo "verify-setup: git fetch origin failed." >&2; exit 2; }
+bound=${HW_FETCH_TIMEOUT:-120}
+set -- git fetch -q origin
+command -v timeout > /dev/null 2>&1 && set -- timeout "$bound" "$@"
+"$@"
+case $? in
+    0) ;;
+    124) echo "verify-setup: git fetch origin stopped after $bound s with no answer." >&2; exit 2 ;;
+    *) echo "verify-setup: git fetch origin failed." >&2; exit 2 ;;
+esac
 git switch -q --detach "origin/$branch" || { echo "verify-setup: no \`origin/$branch\` to detach at." >&2; exit 2; }
 head=$(git rev-parse HEAD)
 
