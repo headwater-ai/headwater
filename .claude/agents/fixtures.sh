@@ -1696,6 +1696,7 @@ agents/hw-iterate.md@F@A verify after a `FAIL` keeps every attack of the round b
 agents/hw-iterate.md@F@The parent then sends it to you by `SendMessage`, and you treat it as that child'"'"'s return
 agents/hw-verify.md@F@never a unit table under `src/`, because `tools/run/cases-only.sh` refuses that path
 agents/hw-verify.md@F@Four suites are CI steps that run after the merge alone
+agents/hw-verify.md@F@Before a scenario calls `run-dir.sh start`, set `HW_RUN_CHECKOUT` to a scratch checkout
 agents/hw-build.md@F@take a local branch of another name, start it from `origin/<branch>` where that branch has commits
 agents/hw-build.md@F@Commit your tests before you mutate
 agents/hw-build.md@F@A script of mutants that a time limit stops skips its last restore
