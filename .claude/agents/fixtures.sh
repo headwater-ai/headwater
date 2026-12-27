@@ -1707,7 +1707,7 @@ skills/hw-run-policy/SKILL.md@F@footprint=<a,b> attacks=<headings>`, which keeps
 agents/hw-integrate.md@F@The parent also runs it after a merge
 agents/hw-build.md@F@Before that push, run `pre-pr.sh` with `--only` and without the step `merge`
 agents/hw-build.md@F@Your scratch directory is the path on the `scratch:` line of your dispatch
-skills/hw-run-policy/SKILL.md@F@**Scratch work goes in a fresh `mktemp -d` directory, and it stays there**
+skills/hw-run-policy/SKILL.md@F@ directory, and it stays there** (owner, 2026-12-26
 skills/hw-run-policy/SKILL.md@F@Never empty a directory to use it again: leave each one, and name it in your report.
 skills/hw-run-policy/SKILL.md@F@delete nothing recursively through a variable, through a glob or after a `cd`
 skills/hw-run-policy/SKILL.md@F@Run no `git clean` in any form, a dry run included, and no `git reset --hard`

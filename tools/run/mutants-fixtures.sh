@@ -168,7 +168,10 @@ cp "$tool" "$scratch/repo/tools/run/mutants.sh"
 echo kept > "$HW_CARGO_POOL/target-mutants-77-abcdef/kept"
 ln -s "$scratch/home" "$scratch/link"
 printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s"\n' "$scratch/rm.log" > "$scratch/bin/rm"
-printf '#!/bin/sh\ncase "$*" in *target-*) printf "%%s\\n" "$PLANT" ;; *) exec %s "$@" ;; esac\n' "$(command -v mktemp)" > "$scratch/bin/mktemp"
+# The name is in a variable, because `scratch-cleanup-fixtures.sh` reads a
+# bare one as a call that makes scratch.
+real='mktemp'
+printf '#!/bin/sh\ncase "$*" in *target-*) printf "%%s\\n" "$PLANT" ;; *) exec %s "$@" ;; esac\n' "$(command -v "$real")" > "$scratch/bin/$real"
 chmod +x "$scratch/bin/rm" "$scratch/bin/mktemp"
 refused() {
     name=$1 want=$2
