@@ -1,9 +1,9 @@
 ---
 id: HW-OBL-0255
-status: current
-status_since: 2026-11-24
-summary: "answered_issues in run-dir.sh reads every OWNER line of decisions.md. So a block owed after the last answer on its issue renders as answered."
-last_verified: 2026-11-24
+status: discharged
+status_since: 2026-12-27
+summary: "`run-dir.sh rulings` read any OWNER line on an issue as the answer to every block on it. Each block now records how many answers its issue had when it was owed, and only a later one marks it."
+last_verified: 2026-12-27
 title: "A RULING block reads as answered when any OWNER line of any date names its issue"
 waiting_on: build
 provenance:
@@ -23,3 +23,7 @@ provenance:
 ## Discharge
 
 This record discharges when `rulings` marks a block answered only by an `OWNER` line written after the block was owed. A fixture holds a block owed after the last answer.
+
+The record is discharged on 2026-12-27, by the second pull request of the lessons of run `20261223-0201`. `run-dir.sh owe` now writes `before` on each block, which is the number of answers on its issue at that time. `rulings` marks the block answered when the issue has more answers than that. A case in `tools/run/run-dir-fixtures.sh` owes a block after the last answer, and it failed on the tool as it stood. A block of a run that began before this change has no `before`, and any answer on its issue still marks it.
+
+Two limits stay. One `OWNER` line marks every open block on its issue. `run-dir.sh next` still releases a queue entry marked `ruling` on any `OWNER` line that names its issue.

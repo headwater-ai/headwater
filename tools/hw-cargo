@@ -90,7 +90,7 @@
 #                   When it names a directory, every slot that HW_CARGO_SLOT
 #                   names by a name takes its `target-<name>`, its
 #                   `target-<name>.root` and its `slot.<name>.lock` from that
-#                   directory: `verify-<N>`, `maintainer-<N>`, `mutants-<N>`
+#                   directory: `verify-<N>`, `maintainer-<N>`, `mutants-<N>-<x>`
 #                   and any other name. The numbered slots stay on
 #                   HW_CARGO_POOL, and so does a HW_CARGO_SLOT that is a
 #                   number from 1 to HW_CARGO_SLOTS. A reserved target is

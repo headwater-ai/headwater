@@ -45,6 +45,9 @@ case "$*" in
     *"--jq .body"*)
         if [ "${ISSUE_FAIL:-}" = 1 ]; then echo "HTTP 502" >&2; exit 1; fi
         if [ -n "${ISSUE_BODY:-}" ]; then cat "$ISSUE_BODY"; else printf 'the issue body\n'; fi ;;
+    "issue list "*)
+        [ "${LIST_FAIL:-}" != 1 ] || { echo "HTTP 502" >&2; exit 1; }
+        i=0; while [ "$i" -lt "${LIST_ROWS:-0}" ]; do i=$((i + 1)); echo "$i"; done ;;
     *"api graphql"*) printf '%s\n' "${CLOSES_JSON:-[]}" ;;
     *) : ;;
 esac
@@ -58,7 +61,7 @@ run() {
     : > "$log"
     PATH="$fakebin:$PATH" LOG="$log" CLOSE_STATE="${CLOSE_STATE:-closed}" \
         ISSUE_BODY="${ISSUE_BODY:-}" PR_BODY="${PR_BODY:-/dev/null}" CLOSES_JSON="${CLOSES_JSON:-[]}" \
-        ISSUE_FAIL="${ISSUE_FAIL:-}" \
+        ISSUE_FAIL="${ISSUE_FAIL:-}" LIST_ROWS="${LIST_ROWS:-0}" LIST_FAIL="${LIST_FAIL:-}" \
         sh "$tool" "$@"
 }
 
@@ -164,10 +167,35 @@ check_logged "  and the closingIssuesReferences field" "closingIssuesReferences"
 
 echo "list builds the one board read, open by default, and closed on request"
 run list > "$scratch/out"
-check_logged "open: the repo, the state, the limit and the four fields" "issue list --repo headwater-ai/headwater --state open --limit 1000 --json number,title,labels,milestone"
+check_logged "open: the repo, the state, the limit and the four fields" "issue list --repo headwater-ai/headwater --state open --limit 5000 --json number,title,labels,milestone"
 check_logged "  and a jq that joins the label names" '[.labels[].name] | join(",")'
 run list closed > "$scratch/out"
-check_logged "closed: the state, the same limit and closedAt" "--state closed --limit 1000 --json number,title,labels,milestone,closedAt"
+check_logged "closed: the state, the same limit and closedAt" "--state closed --limit 5000 --json number,title,labels,milestone,closedAt"
+# `gh` cuts at the limit and says nothing: at 1000, one closed issue of 1001
+# was not read (verify of PR #2765).
+for state in open closed; do
+    LIST_ROWS=5000 run list $state > "$scratch/out" 2>"$scratch/err"; status=$?
+    want="gh-issue: the list of $state issues stopped at its limit of 5000, so it can leave out the oldest. Raise the limit in tools/run/gh-issue.sh."
+    if [ "$status" -eq 0 ] && [ "$(grep -c . "$scratch/out")" -eq 5000 ] && [ "$(cat "$scratch/err")" = "$want" ]; then
+        passed=$((passed + 1)); echo "  ok    $state: a list that reaches the limit is printed whole, and standard error says so"
+    else
+        failed=$((failed + 1)); echo "  FAIL  $state: a list that reaches the limit says so (exit $status, err: $(cat "$scratch/err"))"
+    fi
+    LIST_ROWS=4999 run list $state > "$scratch/out" 2>"$scratch/err"
+    if [ "$(grep -c . "$scratch/out")" -eq 4999 ] && [ ! -s "$scratch/err" ]; then
+        passed=$((passed + 1)); echo "  ok    $state: a list under the limit says nothing"
+    else
+        failed=$((failed + 1)); echo "  FAIL  $state: a list under the limit says nothing (err: $(cat "$scratch/err"))"
+    fi
+    LIST_FAIL=1 run list $state > "$scratch/out" 2>"$scratch/err"
+    check_status "$state: a list that gh could not read is not an empty list" nonzero $?
+done
+run list > "$scratch/out"
+if [ ! -s "$scratch/out" ]; then
+    passed=$((passed + 1)); echo "  ok    a board with no issue prints no line, not an empty one"
+else
+    failed=$((failed + 1)); echo "  FAIL  a board with no issue prints no line"
+fi
 : > "$log"
 PATH="$fakebin:$PATH" LOG="$log" sh "$tool" list stale > "$scratch/out" 2>"$scratch/err"
 check_status "a state that is neither is refused" nonzero $?

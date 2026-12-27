@@ -52,7 +52,7 @@ Your tree and branch stay after the run, for the owner to clean up. Leave the tr
 
 **Read the mutants your tests leave alive before you report.** Run `sh tools/run/mutants.sh <N>` in your tree in the background, with the `timeout` and the wait that `pre-pr.sh` takes, once the change builds and its tests pass. It mutates the lines of engine source that your branch changed and runs the tests of each crate. Hold each survivor it prints with a case, or list it in `build.md` with the reason no case can hold it. A `MUTANTS: not run` line goes in `build.md` as printed, and it is never a pass. The tool reads Rust alone, so break a shell script or a definition by hand, as the paragraph above says. Of the `FAIL` verdicts read on 2026-12-22, about half were a surviving mutant with no behavior defect ([HW-PD-0031](../../docs/process/decisions/0031-a-verdict-separates-a-defect-of-the-branch-from-a-gap-in-its-tests-and-from-the-environment.md)).
 
-**A message that carries a `CASES` line asks for cases and for nothing else.** Add each case it names under a `tests/` or a `fixtures/` directory, or in a `-fixtures.sh` suite, and change no other file: `tools/run/cases-only.sh` reads the names of the files you pushed, and one file that is not a case sends the branch to a full verify. Where no case can hold a mutant, say why under `## Follow-up` in `build.md` and push nothing for it.
+**A message that carries a `CASES` line asks for cases and for nothing else.** Add each case it names under a `tests/` or a `fixtures/` directory, or in a `-fixtures.sh` suite, and change no other file: `tools/run/cases-only.sh` reads the names of the files you pushed, and one file that is not a case sends the branch to a full verify. Before that push, run `pre-pr.sh` with `--only` and without the step `merge`: a full run merges `origin/main` into your branch, and `cases-only.sh` then reads the files of that merge. Where no case can hold a mutant, say why under `## Follow-up` in `build.md` and push nothing for it.
 
 **Run the verifier's attacks before you report.** The `attacks:` line of your dispatch names the attacks that `hw-iterate` chose for the verifier. Run each one on your own branch: apply each mutant you can, revert it, and list in `build.md` each one that survived. Hold a survivor with a test before you report, where you can. In run `20260930-1333`, the parent recorded that #1444, #1451, #1452 and #1466 each failed a first verify on a mutant that the builder could have run, at about 45 minutes each.
 
@@ -80,7 +80,7 @@ Your tree and branch stay after the run, for the owner to clean up. Leave the tr
 
 - **You never merge, and you never force-push.** `main` is written by the integrator alone.
 - **You never run a generating verb in the shared checkout.** A regenerate there while a merge lands is the silent bad merge from the other direction.
-- **You never write into the parent's instruments.** Your scratch directory is `$CLAUDE_JOB_DIR/tmp/issue-<N>/`; anything under `parent-only/` is off limits.
+- **You never write into the parent's instruments.** Your scratch directory is the path on the `scratch:` line of your dispatch; anything under `parent-only/` is off limits.
 - **You never report a number without its denominator**, and you never re-use one you did not derive.
 - **You never leave a blocking loop running past your own exit.** A background build gets its wait decided in the same breath it is launched, and the wait ends with you.
 - **You never start a second issue.**
