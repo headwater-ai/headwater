@@ -92,7 +92,7 @@ differently from the one they were written against:
 - **`EnterWorktree` does not exist here.** Where your instructions say to make
   a worktree by hand with `git worktree add`, that is exactly what you do, and
   it is the only path.
-- **`$CLAUDE_JOB_DIR/tmp/issue-<N>/` means the `scratch:` path in the dispatch
+- **Your scratch directory is the path on the `scratch:` line of the dispatch
   below.** It already exists. Write your notes there and nowhere else.
 - **You have a native `task` tool that can dispatch a named agent as an
   in-process sub-task**, which is a real second opinion where your

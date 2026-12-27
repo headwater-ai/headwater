@@ -32,7 +32,7 @@ One `copilot -p` process per dispatch, driven by `tools/run/copilot-dispatch.sh`
 
 ### The composed prompt
 
-Far shorter than Codex's, because there is far less to translate. Three gaps, not a whole mechanism vocabulary: `EnterWorktree` does not exist, so a worktree is `git worktree add` by hand, exactly as the personas already document as their fallback. The scratch directory is stated once, in the harness's own terms, mapping `$CLAUDE_JOB_DIR/tmp/issue-<N>/` onto the run's own scratch path. And a second opinion from another model is named as a real, available capability (the native `task` tool) rather than an absent one, though this driver does not exercise it — a stage that wants one can call it directly, and reports whether it did.
+Far shorter than Codex's, because there is far less to translate. Three gaps, not a whole mechanism vocabulary: `EnterWorktree` does not exist, so a worktree is `git worktree add` by hand, exactly as the personas already document as their fallback. The scratch directory is the path on the `scratch:` line of the dispatch. And a second opinion from another model is named as a real, available capability (the native `task` tool) rather than an absent one, though this driver does not exercise it — a stage that wants one can call it directly, and reports whether it did.
 
 ### The veto
 
