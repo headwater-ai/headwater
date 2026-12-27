@@ -148,6 +148,19 @@ same 'a second root that is not a directory is not created, and the slot is buil
     "$([ -e "$scratch/no-such-root" ] && echo present || echo absent)|$(grep -c '^fresh$' "$LOG")|$(ls "$HW_CARGO_POOL")"
 out=$(CAUGHT=6 HW_CARGO_POOL_RESERVED="$scratch/change.diff" run 77 2>&1)
 same '  and one that is a file is not used' 'MUTANTS: none survived of 6 tried|1|' "$(first "$out")|$(grep -c '^fresh$' "$LOG")|$(ls "$HW_CARGO_POOL")"
+# `mktemp` can hand back its path with a doubled or a last slash dropped, and
+# the directory the run just made then read as one it did not make (PR #2826).
+for spelling in "$scratch/pool/" "$scratch/pool//" "$scratch//pool" "$scratch/./pool"; do
+    out=$(CAUGHT=1 HW_CARGO_POOL="$spelling" run 77 2>&1); status=$?
+    same "a pool written \`${spelling#"$scratch"}\` is read as the pool, and is empty after the run" '0|MUTANTS: none survived of 1 tried|1|' \
+        "$status|$(first "$out")|$(grep -c '^fresh$' "$LOG")|$(ls "$HW_CARGO_POOL")"
+    case $spelling in */)
+        out=$(CAUGHT=1 HW_CARGO_POOL_RESERVED="$scratch/pool2${spelling#"$scratch/pool"}" run 77 2>&1); status=$?
+        same '  and so is a second root written so' '0|MUTANTS: none survived of 1 tried|1|target-mutants-78' \
+        "$status|$(first "$out")|$(grep -c '^fresh$' "$LOG")|$(ls "$scratch/pool2")" ;; esac
+done
+out=$(cd "$scratch" && CAUGHT=1 HW_CARGO_POOL=pool run 77 2>&1); status=$?
+same 'and so is a pool named by a relative path' '0|MUTANTS: none survived of 1 tried|1|' "$status|$(first "$out")|$(grep -c '^fresh$' "$LOG")|$(ls "$HW_CARGO_POOL")"
 mkdir -p "$scratch/read-only"
 chmod 555 "$scratch/read-only"
 if [ -w "$scratch/read-only" ]; then

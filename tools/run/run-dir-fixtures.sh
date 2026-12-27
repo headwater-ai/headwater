@@ -907,6 +907,13 @@ sh "$tool" decide owes-again --owner 1540 -- '"Another issue"' >/dev/null 2>&1
 same '  and an answer on another issue does not answer it' 1 "$(sh "$tool" rulings owes-again | grep -c 'answered: no')"
 sh "$tool" decide owes-again --owner 1540 1541 -- '"a"' >/dev/null 2>&1
 same '  and the next OWNER line on its issue does' 0 "$(sh "$tool" rulings owes-again | grep -c 'answered: no')"
+# The count is of the whole number: an answer on #1541 is none on #154.
+part=$(sh "$tool" start owes-part 2>/dev/null)
+sh "$tool" decide owes-part --owner 1541 -- '"a"' >/dev/null 2>&1
+sh "$tool" owe owes-part 154 title=t question=q 'options=a | defer' unblocks=u >/dev/null 2>&1
+same '  and a block on an issue whose number is a part of another is open' '  answered: no' "$(grep answered "$part/rulings.md")"
+sh "$tool" decide owes-part --owner 154 -- '"a"' >/dev/null 2>&1
+same '  and its own first answer marks it' '  answered: yes, an OWNER line in decisions.md' "$(sh "$tool" rulings owes-part | grep answered)"
 # A block of a run that began before the count was kept reads as it did.
 printf '{"issue":1541,"title":"old","question":"q","options":["a","defer"],"unblocks":"u"}\n' >> "$again/rulings.jsonl"
 same '  and a block with no count is answered by any OWNER line on its issue' 0 "$(sh "$tool" rulings owes-again | grep -c 'answered: no')"
