@@ -10,22 +10,15 @@ provenance:
   agency: agent
   drafted_by: claude-opus-5.5
   activity: measure+draft
-  evidence_basis: evidenced
-relations:
-  governs:
-    - to: tools/engine/harper-spike/**
-      verified_revision: sha256:432b2bb624a36c45c456b9a88d5af8ce8644f1cf26ab32c744ef7e0fe09161ca
-  traces_to:
-    - tools/engine/harper-spike/build.sh
 ---
 
 # Harper over this corpus finds no error on a 25-document sample, and version 2.11.0 does not build at the engine's floor of rustc 1.91
 
-[#1013](https://github.com/headwater-ai/headwater/issues/1013) asks whether `harper-core` is worth a place in this engine as a deterministic grammar and autofix layer. This page holds the measurements. The ruling that reads them is [HW-DR-0096](../decisions/0096-harper-does-not-become-part-of-the-engine-now-and-q41-stands.md). The code is in [`tools/engine/harper-spike/`](https://github.com/headwater-ai/headwater/tree/main/tools/engine/harper-spike), and `tools/engine/harper-spike/build.sh` reproduces every number.
+[#1013](https://github.com/headwater-ai/headwater/issues/1013) asks whether `harper-core` is worth a place in this engine as a deterministic grammar and autofix layer. This page holds the measurements. The ruling that reads them is [HW-DR-0096](../decisions/0096-harper-does-not-become-part-of-the-engine-now-and-q41-stands.md). The code left the tree on 2026-12-27: its lockfile held nine open security alerts, nothing ships that lockfile, and the question is answered. It stays readable in [`tools/engine/harper-spike/` at commit 0fafc78d7](https://github.com/headwater-ai/headwater/tree/0fafc78d7/tools/engine/harper-spike). In a checkout of that commit, `tools/engine/harper-spike/build.sh` reproduces every number. Each spike file that this page names is in that folder at that commit.
 
 ## The setup
 
-**The spike is its own cargo workspace, and `engine/Cargo.lock` does not change.** It pins `harper-core = "=2.11.0"`, the newest version on crates.io on 2026-09-27. It takes `headwater-doc` by a path dependency, so the input is `Body::sentences()` and the runs of each block.
+**The spike was its own cargo workspace, and `engine/Cargo.lock` did not change.** It pins `harper-core = "=2.11.0"`, the newest version on crates.io on 2026-09-27. It takes `headwater-doc` by a path dependency, so the input is `Body::sentences()` and the runs of each block.
 
 **Harper reads one sentence at a time, through its plain-English constructor, and never through its own Markdown parser.** The text of a sentence keeps its code spans and quotations. A Harper finding that touches a run the author did not write is dropped. A `--raw` mode gives Harper the whole file through its Markdown parser, for comparison.
 
