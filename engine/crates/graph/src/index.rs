@@ -415,3 +415,38 @@ fn former_identifiers(row: &Row, config: &Config) -> Vec<(String, Option<Span>)>
         })
         .collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn node(id: &str, former: &str) -> Node {
+        Node {
+            id: id.to_string(),
+            path: "docs/a.md".to_string(),
+            kind: None,
+            id_span: None,
+            former: vec![(former.to_string(), None)],
+            counts: true,
+        }
+    }
+
+    /// The binary's side of this is `blank_target.rs` in `headwater-cli`.
+    #[test]
+    fn a_blank_value_finds_no_node_on_either_shelf() {
+        for blank in ["", "  "] {
+            for held in [node(blank, "OLD-1"), node("NEW-1", blank)] {
+                let index = Index {
+                    typed: vec![held.clone()],
+                    untyped: vec![held.clone()],
+                    ..Index::default()
+                };
+                assert!(index.node(blank).is_none(), "{held:?}");
+                assert!(index.near_miss(blank).is_none(), "{held:?}");
+                let other = if held.id == blank { "OLD-1" } else { "NEW-1" };
+                assert!(index.node(other).is_some(), "{held:?}");
+                assert!(index.near_miss(other).is_some(), "{held:?}");
+            }
+        }
+    }
+}
