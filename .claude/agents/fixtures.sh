@@ -1714,7 +1714,7 @@ skills/hw-run-policy/SKILL.md@F@Run no `git clean` in any form, a dry run includ
 skills/hw-run-policy/SKILL.md@F@Change no remote and no tag of the shared repository, pipe no downloaded script to a shell
 skills/hw-run-policy/SKILL.md@F@list no process with its full arguments
 skills/hw-run-policy/SKILL.md@F@Report a refused command, and never reword it to get it through
-skills/hw-run-policy/SKILL.md@F@A committed fixture suite that removes the `mktemp` directory it made itself is outside this rule'
+skills/hw-run-policy/SKILL.md@F@This rule does not cover a committed fixture suite that removes the `mktemp` directory it made itself'
 printf '\n# the applied lessons of run 20261223-0201 keep their operative words\n'
 lost=$(lesson_lost "$root/.claude")
 if [ -z "$lost" ]; then

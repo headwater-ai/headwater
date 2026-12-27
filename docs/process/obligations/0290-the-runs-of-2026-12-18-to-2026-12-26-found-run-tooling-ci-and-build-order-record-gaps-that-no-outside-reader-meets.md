@@ -78,7 +78,7 @@ Each item was checked on `main` when its line was ruled, by the file and the sym
 55. **`tools/run/copilot-dispatch.sh` records confirmations on copilot-cli 1.0.83**, and the host runs a later version with another last event (#2691).
 56. **No case fails when one of the five tag lines of `wire-headwater-check-into-your-own-workflow.md` names the old release (#2654).** The next release moves these lines.
 57. **A cancelled job of `install-routes.yml` does not start the `report` job (#2654).** The outage of 2026-12-22 is over. The gap in the report stays.
-58. **`pre-pr.sh` merges `origin/main` before each push (#2557).** So a push that adds cases alone cannot stay such a push when `main` moved, and a full verify follows.
+58. **`pre-pr.sh` merges `origin/main` before each push (#2557).** So a push that adds cases alone cannot stay such a push when `main` moved, and a full verify follows. Settled on 2026-12-27: `.claude/agents/hw-build.md` has a builder run it with `--only` and without the step `merge` before such a push.
 59. **`run-dir.sh integrate footprint=` does not narrow the claim that `accept` recorded (#2557).** The claims of a dead loop hold other issues until somebody releases them by hand.
 60. **`hw_local_review` in `.claude/hooks/lib.local.sh` replaces the whole review moment (#2652).** So this repository never sees the advisory that an adopter gets.
 61. **`mutants.sh` left 16 of 52 mutants of #2692 unread**, in the functions that the change touched most. Items 10 and 30 hold the cause.

@@ -17,7 +17,7 @@
 # changed against <base>, which is `origin/main` when it is not given. The
 # tool mutates only the lines of the diff, and for each mutant it runs the
 # tests of the crate that holds it. The run goes through `tools/hw-cargo` in a
-# slot of its own, `mutants-<issue>`, because a mutant must never be built
+# slot of its own because a mutant must never be built
 # into a target directory that another build reads. It makes that target
 # directory itself, new and empty, with `mktemp` in the pool: the slot is
 # `mutants-<issue>-` and six characters. It removes the directory when the run
