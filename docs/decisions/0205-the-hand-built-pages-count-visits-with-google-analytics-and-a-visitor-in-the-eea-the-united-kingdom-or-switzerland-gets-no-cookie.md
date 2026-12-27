@@ -2,7 +2,7 @@
 id: HW-DR-0205
 status: current
 status_since: 2026-12-27
-summary: "The owner ruled that Google Analytics stays and must work. Each hand-built page carries one tag, and its content policy admits the tag by a hash and three host names. A visitor in Europe gets no cookie and is not in the reports. The generated half carries no tag."
+summary: "The owner ruled that Google Analytics stays and must work. Each hand-built page carries one tag, and its content policy admits the tag by a hash and two host names. A visitor in Europe gets no cookie and is not in the reports. The generated half carries no tag."
 last_verified: 2026-12-27
 title: "The hand-built pages count visits with Google Analytics, and a visitor in the EEA, the United Kingdom or Switzerland gets no cookie"
 provenance:
@@ -14,6 +14,7 @@ relations:
     - HW-DR-0047
   governs:
     - site/_headers
+    - tools/site/site-footer.html
     - tools/site/check-site-analytics.py
     - tools/site/site-analytics-fixtures.sh
 ---
@@ -52,7 +53,7 @@ The guide also lists `https://*.google.com`, and 400 loads of the real script ne
 
 **The generated half carries no tag.** The ruling is about the tag that was there, and no generated page had one.
 
-**The shared footer tells a visitor.** It names Google Analytics, the cookie, how long the cookie stays and where none is stored. It links the text of Google on how Google uses the data. The generated pages show the same footer, so the sentence names the pages it is about.
+**The shared footer tells a visitor.** It names Google Analytics, says that a cookie stays after the visit, and says where none is stored. It gives no length of time, because [HW-DR-0037](0037-q37-which-parts-of-the-site-are-hand-built-and-which-are-a-projection-of-this-corpus.md) admits no typed figure on a hand-built page. It links the text of Google on how Google uses the data. The generated pages show the same footer, so the sentence names the pages it is about.
 
 **Two checks hold this.** `tools/site/check-site-analytics.py` opens each page in a browser under the committed policies. It fails when a policy refuses something, or when the page does not send exactly one visit. It answers for every host name on the test host, so no run reaches Google. Case 11o of `tools/repo/readme-fixtures.sh` reads the same facts from the files, with no browser.
 

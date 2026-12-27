@@ -60,8 +60,8 @@
 # (<names>)`. The `PRE-PR: ok` that a pull request cites comes from one run
 # with no selection on its final head. `--full` takes no selection beside it.
 #
-# The `site` step runs `python3 tools/site/review-site.py site`, the reading
-# that CI takes of the hand-built pages: a page that scrolls sideways at phone
+# The `site` step runs `python3 tools/site/review-site.py site`, one of the
+# readings that CI takes of the hand-built pages: a page that scrolls sideways at phone
 # width, or a first focusable element that shows no focus. #2360, #2368 and
 # #2369 each met that finding in CI, after this script had passed. It runs on
 # every branch and not only on one that touches `site/`, because it took 2.6 s
