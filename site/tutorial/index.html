@@ -247,12 +247,12 @@
       <div>
         <p>Install the engine once. The block below downloads the release archive for Linux on x86_64 and puts the <code>headwater</code> binary in <code>~/.local/bin</code>. The archive holds a static build, so it needs no particular C library.</p>
         <pre class="cmd verbatim">mkdir -p ~/.local/bin
-curl -fsSLO https://github.com/headwater-ai/headwater/releases/download/v0.20.0/headwater-v0.20.0-x86_64-unknown-linux-musl.tar.gz
-tar -xzf headwater-v0.20.0-x86_64-unknown-linux-musl.tar.gz -C ~/.local/bin headwater</pre>
+curl -fsSLO https://github.com/headwater-ai/headwater/releases/download/v0.20.1/headwater-v0.20.1-x86_64-unknown-linux-musl.tar.gz
+tar -xzf headwater-v0.20.1-x86_64-unknown-linux-musl.tar.gz -C ~/.local/bin headwater</pre>
         <p>On another machine, follow <a href="https://headwater.tools/install/">the install page</a> in place of the block above. It gives the archive for ARM Linux and for macOS, the PowerShell lines for Windows, and the checksum file of each archive. The blocks in the steps below are POSIX shell commands. On Windows, run them in Git Bash, which Git for Windows installs.</p>
         <p class="check"><span class="checkword">Check</span> <span><code>headwater --version</code> prints a number.</span></p>
         <p>If your shell cannot find <code>headwater</code>, run the binary as <code>~/.local/bin/headwater</code>, or add <code>~/.local/bin</code> to your <code>PATH</code> and open a new shell.</p>
-        <p>This installs version 0.20.0 of the engine. It does not install a <strong>taxonomy</strong>, which is the list of document types and the fields each one needs. Step 3 fetches a published one. If you have a Rust toolchain, <code>cargo install headwater-cli --locked</code> is an alternative route, and the README's <em>Install</em> section describes it.</p>
+        <p>This installs version 0.20.1 of the engine. It does not install a <strong>taxonomy</strong>, which is the list of document types and the fields each one needs. Step 3 fetches a published one. If you have a Rust toolchain, <code>cargo install headwater-cli --locked</code> is an alternative route, and the README's <em>Install</em> section describes it.</p>
       </div>
     </div>
   </div>
@@ -514,7 +514,7 @@ TODO write this section.</pre>
     <div class="stepgrid">
       <div>
         <h2><span class="n">07</span>Check again, and read the difference</h2>
-        <p class="prose">The corpus did not grow. The count of checks that ran went from 12 to 35, because a typed document is a document that rules can reach. That is the whole trade this system asks for: type a document, and twenty-three more questions become answerable about it.</p>
+        <p class="prose">The corpus did not grow. The count of checks that ran went from 12 to 36, because a typed document is a document that rules can reach. That is the whole trade this system asks for: type a document, and twenty-four more questions become answerable about it.</p>
         <p class="check"><span class="checkword">Check</span> <span><code>headwater check 2&gt;/dev/null | grep 'check instances'</code> prints the second block above.</span></p>
       </div>
       <div>
@@ -524,7 +524,7 @@ TODO write this section.</pre>
   1 files under the corpus root
         1 typed
         1 typed decision</pre>
-          <pre class="out verbatim">  1 seen, 1 classified, 1 checked, 35 check instances</pre>
+          <pre class="out verbatim">  1 seen, 1 classified, 1 checked, 36 check instances</pre>
           <p class="trimnote">Output trimmed to the lines that matter — the full run prints more.</p>
       </div>
     </div>
@@ -600,8 +600,8 @@ git commit -m "A first governed corpus"</pre>
         <p class="prose">Open <code>docs/decisions/0002-deliver-at-least-once.md</code>. Change <code>status: draft</code> to <code>status: current</code>. A document states the state it will hold once your change lands, so a decision you propose as settled is <code>current</code>.</p>
         <p class="prose">The new decision is live now, so the far half is owed. One edge has one end.</p>
         <p class="prose">The six warnings are <code>scaffold.placeholder.unwritten</code>. <code>headwater new</code> wrote the prompt <code>TODO write this section.</code> into the three sections of each decision, and each warning asks you to replace one prompt with your text. A warning does not fail a strict run, so this tutorial leaves the prompts in place. Write those sections before you commit a real decision.</p>
-        <p class="prose">Read the identifier in parentheses. An <strong>obligation</strong> is a claim that this system makes about itself, and it names the rule that verifies the claim. <code>OB-REL-1</code> is the obligation that this rule discharges, and every finding names the one it serves.</p>
-        <p class="prose">The obligations and their severities come from <code>headwater/standard</code>, which declares no gap, so this block reads <code>0 gap</code> on every run of yours.</p>
+        <p class="prose">Read the identifier in parentheses. An <strong>obligation</strong> is a claim that this system makes about itself, and it names the rule that verifies the claim. <code>OB-REL-1</code> is the obligation that this rule discharges, and a finding names the one it serves.</p>
+        <p class="prose">The obligations and their severities come from <code>headwater/standard</code>, which declares no gap, so this block reads <code>0 gap</code> on every run of yours. The rule on the last line gives a warning for a document that says it was replaced and names no replacement. The package does not name that rule yet, so its warning shows no obligation.</p>
         <p class="prose">The word <code>mechanical</code> on the fix line is the second thing to read. A finding is an error when the repair takes no judgment, or when a value the taxonomy requires is missing or not allowed. A link to a file that is not there is an error too. A finding is advisory when the repair is a rewrite. This one takes no judgment, so the next step is a command rather than an edit.</p>
         <p class="check"><span class="checkword">Check</span> <span><code>headwater check --strict &gt; /dev/null 2&gt;&amp;1; echo $?</code> prints <code>1</code>. <code>headwater check 2&gt;/dev/null | grep 'obligations:'</code> prints the <code>67 obligations:</code> line of the register block above, and nothing else.</span></p>
       </div>
@@ -624,7 +624,7 @@ git commit -m "A first governed corpus"</pre>
        20 high, 20 verified
        41 medium, 41 verified
         6 low, 6 verified</pre>
-          <pre class="out verbatim">    every rule this engine carries reaches one obligation</pre>
+          <pre class="out verbatim">    lifecycle.successor.absent reaches no obligation, so it names none</pre>
           <p class="trimnote">Output trimmed to the lines that matter — the full run prints more.</p>
       </div>
     </div>

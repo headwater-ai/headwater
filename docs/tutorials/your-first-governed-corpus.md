@@ -41,8 +41,8 @@ Install the engine once. The block below downloads the release archive for Linux
 
 ```sh
 mkdir -p ~/.local/bin
-curl -fsSLO https://github.com/headwater-ai/headwater/releases/download/v0.20.0/headwater-v0.20.0-x86_64-unknown-linux-musl.tar.gz
-tar -xzf headwater-v0.20.0-x86_64-unknown-linux-musl.tar.gz -C ~/.local/bin headwater
+curl -fsSLO https://github.com/headwater-ai/headwater/releases/download/v0.20.1/headwater-v0.20.1-x86_64-unknown-linux-musl.tar.gz
+tar -xzf headwater-v0.20.1-x86_64-unknown-linux-musl.tar.gz -C ~/.local/bin headwater
 ```
 
 On another machine, follow [the install page](https://headwater.tools/install/) in place of the block above. It gives the archive for ARM Linux and for macOS, the PowerShell lines for Windows, and the checksum file of each archive. The blocks in the steps below are POSIX shell commands. On Windows, run them in Git Bash, which Git for Windows installs.
@@ -51,7 +51,7 @@ On another machine, follow [the install page](https://headwater.tools/install/) 
 
 If your shell cannot find `headwater`, run the binary as `~/.local/bin/headwater`, or add `~/.local/bin` to your `PATH` and open a new shell.
 
-This installs version 0.20.0 of the engine. It does not install a **taxonomy**, which is the list of document types and the fields each one needs. Step 3 fetches a published one. If you have a Rust toolchain, `cargo install headwater-cli --locked` is an alternative route, and the README's *Install* section describes it.
+This installs version 0.20.1 of the engine. It does not install a **taxonomy**, which is the list of document types and the fields each one needs. Step 3 fetches a published one. If you have a Rust toolchain, `cargo install headwater-cli --locked` is an alternative route, and the README's *Install* section describes it.
 
 ## Steps
 
@@ -309,12 +309,12 @@ census
 ```
 
 ```
-  1 seen, 1 classified, 1 checked, 35 check instances
+  1 seen, 1 classified, 1 checked, 36 check instances
 ```
 
 **Check.** `headwater check 2>/dev/null | grep 'check instances'` prints the second block above.
 
-The corpus did not grow. The count of checks that ran went from 12 to 35, because a typed document is a document that rules can reach. That is the whole trade this system asks for: type a document, and twenty-three more questions become answerable about it.
+The corpus did not grow. The count of checks that ran went from 12 to 36, because a typed document is a document that rules can reach. That is the whole trade this system asks for: type a document, and twenty-four more questions become answerable about it.
 
 ### Step 8 — Commit the first governed corpus
 
@@ -391,7 +391,7 @@ The new decision is live now, so the far half is owed. One edge has one end.
 
 The six warnings are `scaffold.placeholder.unwritten`. `headwater new` wrote the prompt `TODO write this section.` into the three sections of each decision, and each warning asks you to replace one prompt with your text. A warning does not fail a strict run, so this tutorial leaves the prompts in place. Write those sections before you commit a real decision.
 
-Read the identifier in parentheses. An **obligation** is a claim that this system makes about itself, and it names the rule that verifies the claim. `OB-REL-1` is the obligation that this rule discharges, and every finding names the one it serves.
+Read the identifier in parentheses. An **obligation** is a claim that this system makes about itself, and it names the rule that verifies the claim. `OB-REL-1` is the obligation that this rule discharges, and a finding names the one it serves.
 
 Trimmed to the head of the register and to the last line of it. The same run printed both, above the findings:
 
@@ -404,12 +404,12 @@ Trimmed to the head of the register and to the last line of it. The same run pri
 ```
 
 ```
-    every rule this engine carries reaches one obligation
+    lifecycle.successor.absent reaches no obligation, so it names none
 ```
 
 **Check.** `headwater check 2>/dev/null | grep 'obligations:'` prints the `67 obligations:` line of the register block above, and nothing else.
 
-The obligations and their severities come from `headwater/standard`, which declares no gap, so this block reads `0 gap` on every run of yours.
+The obligations and their severities come from `headwater/standard`, which declares no gap, so this block reads `0 gap` on every run of yours. The rule on the last line gives a warning for a document that says it was replaced and names no replacement. The package does not name that rule yet, so its warning shows no obligation.
 
 The word `mechanical` on the fix line is the second thing to read. A finding is an error when the repair takes no judgment, or when a value the taxonomy requires is missing or not allowed. A link to a file that is not there is an error too. A finding is advisory when the repair is a rewrite. This one takes no judgment, so the next step is a command rather than an edit.
 
@@ -546,7 +546,7 @@ Say each of these twelve words back before you leave. A finding you meet later n
 
 **Overlay.** What your repository declares on top of the package it takes. An overlay adds what a package cannot know: your phrases, your extra kinds. `headwater taxonomy resolve` merges the package and the overlay into one lock, and every later command reads the lock.
 
-**Obligation.** A claim that this system makes about itself. It names the rule that verifies the claim. Every finding prints the obligation it discharges, in parentheses after the rule name. The register block of every run counts them. When an author declares that nothing verifies an obligation, the register counts it as a gap and names an owner.
+**Obligation.** A claim that this system makes about itself. It names the rule that verifies the claim. When the package names the rule of a finding, the finding prints the obligation it discharges, in parentheses after the rule name. The register block of every run counts them. When an author declares that nothing verifies an obligation, the register counts it as a gap and names an owner.
 
 **Package.** A versioned bundle of taxonomy that somebody publishes and you take.
 

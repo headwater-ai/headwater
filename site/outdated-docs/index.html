@@ -282,12 +282,10 @@ Read the replacement before you edit these files.</pre>
   </div>
 </section>
 
-<!-- Issue 2404 is the third sentence below: a superseded document that names
-     no replacement. When it is fixed, change that sentence. -->
 <section id="boundary">
   <div class="bar pad">
     <h2 class="label">What it does not do</h2>
-    <p style="max-width: 44rem;">Headwater does not read prose for meaning, and it does not compare a document with your code. If nobody marked a document as replaced, the document passes the check, and a rule file for it tells an agent to read it like a current one. A document at the status <code>superseded</code> that names no replacement also passes <code>headwater check --strict</code>, and an agent is then told that nothing replaced it.</p>
+    <p style="max-width: 44rem;">Headwater does not read prose for meaning, and it does not compare a document with your code. If nobody marked a document as replaced, the document passes the check, and a rule file for it tells an agent to read it like a current one. A document at the status <code>superseded</code> that names no replacement gets a warning, and <code>headwater check --strict</code> still passes. An agent is then told that no replacement in force is named.</p>
     <p style="max-width: 44rem; margin: 0;">We have not measured whether an agent works better with these marks.</p>
   </div>
 </section>
