@@ -102,9 +102,16 @@ fn every_lifecycle_rule_reaches_one_obligation_of_the_standard_package() {
 /// The rules that may reach no single obligation of `headwater/standard`, each
 /// with the reason it stands outside the package. A rule is named here one at
 /// a time and never by a pattern, so a new rule that ships without a control
-/// fails the case below and names itself (#1492). It is empty since 4.31.0,
-/// which bound the last rule it named.
-const EXCEPTIONS: &[(&str, &str)] = &[];
+/// fails the case below and names itself (#1492).
+///
+/// 4.31.0 bound every rule of its day. A rule that ships in an engine patch
+/// reaches no obligation until the next release of the package, because a
+/// package that names it needs a new version and a higher engine floor.
+const EXCEPTIONS: &[(&str, &str)] = &[(
+    "lifecycle.successor.absent",
+    "it ships in an engine patch, and the next headwater/standard release binds it to an \
+     advisory control (#2404)",
+)];
 
 /// Every rule the engine carries reaches exactly one obligation of the
 /// maintained package, except the rules [`EXCEPTIONS`] names (#1492,
@@ -141,7 +148,7 @@ fn every_rule_reaches_one_obligation_of_the_standard_package() {
 
 /// An opt-in rule that no control of the package names makes no instance, so
 /// the register does not name it as a rule that reaches no obligation, and
-/// [`EXCEPTIONS`] stays empty (HW-DR-0148). The package names no control for
+/// [`EXCEPTIONS`] needs no row for it (HW-DR-0148). The package names no control for
 /// `census.document.untyped`, `census.front_matter.missing`,
 /// `shelf.layout.not_met` or either freshness rule, so they are the case. The package ships the window that one of them reads, and it still
 /// turns neither on (HW-DR-0161). A register that listed every entry of

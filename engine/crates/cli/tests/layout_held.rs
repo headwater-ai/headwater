@@ -329,9 +329,7 @@ fn with_no_control_the_rule_makes_no_instance() {
     assert!(checked.of(RULE).is_empty(), "{}", checked.out);
     assert!(!checked.instantiates(RULE), "{}", checked.out);
     assert!(
-        checked
-            .out
-            .contains("every rule this engine carries reaches one obligation"),
+        !checked.out.contains(&format!("{RULE} reaches ")),
         "{}",
         checked.out
     );

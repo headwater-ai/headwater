@@ -2144,7 +2144,7 @@ fn the_review_marks_a_document_that_nothing_replaced_and_adds_no_sentence() {
         let out = advisory(&review(root, "unreplaced", false), false);
         assert_eq!(
             review_line(&out, "docs/answers/main.md"),
-            format!("  src/main.rs — docs/answers/main.md (AC-A-0001) [{state}: not live, and nothing replaced it]"),
+            format!("  src/main.rs — docs/answers/main.md (AC-A-0001) [{state}: not live, and no replacement in force is named]"),
         );
         assert!(!review_line(&out, "docs/answers/next.md").contains('['));
         assert!(!out.contains(LEAVE_THE_REPLACED), "{out}");

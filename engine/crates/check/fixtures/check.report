@@ -112,6 +112,8 @@ rules, and for each the scope that binds it
     edge scope, one relation instance and both endpoints
   warrant.evidence.absent
     neighbourhood scope, one document and the documents one relation away from it
+  lifecycle.successor.absent
+    neighbourhood scope, one document and the documents one relation away from it
   relation.participation.overdue
     neighbourhood scope, one document and the documents one relation away from it, and the injected clock
   lifecycle.state.set_twice
@@ -265,6 +267,7 @@ register
   relation.pair.invalid reaches no obligation, so it names none
   warrant.evidence.unsupported reaches no obligation, so it names none
   warrant.evidence.absent reaches no obligation, so it names none
+  lifecycle.successor.absent reaches no obligation, so it names none
   lifecycle.state.set_twice reaches no obligation, so it names none
   identifier.claimed_twice reaches no obligation, so it names none
   shelf.discriminator.unresolved reaches no obligation, so it names none

@@ -1361,6 +1361,12 @@
       "obligations": []
     },
     {
+      "rule": "lifecycle.successor.absent",
+      "scope": "neighbourhood",
+      "version": 1,
+      "obligations": []
+    },
+    {
       "rule": "relation.participation.overdue",
       "scope": "neighbourhood",
       "version": 2,

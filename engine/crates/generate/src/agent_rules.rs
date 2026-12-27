@@ -782,7 +782,8 @@ fn out_of_force(replacement: &headwater_query::Pointer) -> String {
 }
 
 /// The sentence of a retired source: its state, and each document that
-/// replaced it as a link, or that nothing did (#2775). It stands where the
+/// replaced it as a link, or that no replacement in force is named (#2775,
+/// #2404). It stands where the
 /// summary of a live source stands, because that summary states the replaced
 /// ruling as a fact.
 ///
@@ -815,12 +816,14 @@ fn retired(
         })
         .collect();
     match (state, named.is_empty()) {
-        (Some(state), true) => format!(" Its state is `{state}`, and nothing replaced it."),
+        (Some(state), true) => {
+            format!(" Its state is `{state}`, and no replacement in force is named.")
+        }
         (Some(state), false) => format!(
             " Its state is `{state}`, and {} replaced it.",
             named.join(" and ")
         ),
-        (None, true) => " Nothing replaced it.".to_string(),
+        (None, true) => " No replacement in force is named.".to_string(),
         (None, false) => format!(" {} replaced it.", named.join(" and ")),
     }
 }
