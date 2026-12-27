@@ -157,7 +157,7 @@
   <p><strong>The new warning is <code>lifecycle.<wbr>successor.<wbr>absent</code>.</strong> <code>headwater check</code> gives it for a document that says it was replaced when no document is named as its replacement. In the standard package, that is a document at <code>superseded</code>. The warning does not fail a strict run, and <code>check --fix</code> does not correct it. There are three ways to answer it:</p>
 
   <ul>
-    <li><strong>A document replaced it.</strong> Write <code>superseded_by</code> under <code>relations:</code> in the old document, or <code>supersedes</code> in the new one. Then run <code>headwater check --fix</code>, which writes the other half of the link. A strict run fails on a link that only one of the two documents states.</li>
+    <li><strong>A document replaced it.</strong> Write <code>superseded_by</code> under <code>relations:</code> in the old document, or <code>supersedes</code> in the new one. Then run <code>headwater check --fix</code>, which writes the other half of the link. A strict run fails on a link that only one of the two documents states. The exception is a new document that is still a draft and writes <code>supersedes</code>. A strict run then passes, and <code>check --fix</code> writes nothing in the old document. Run it again when the new document leaves <code>draft</code>.</li>
     <li><strong>Nothing replaced it, and <code>superseded</code> is already committed.</strong> Copy the <code>headwater allow=</code> comment that the warning prints into the body of the document, with an end date and your reason. The warning is then hidden until that date.</li>
     <li><strong>Nothing replaced it, and <code>superseded</code> is not committed yet.</strong> Write <code>deprecated</code> in its place.</li>
   </ul>
@@ -165,6 +165,8 @@
   <p><strong>An agent no longer reads "nothing replaced it" about a retired document.</strong> Earlier releases said that when the link was absent, when it did not resolve, and when the replacement was still a draft. An agent now reads "no replacement in force is named". The change is in <code>headwater route</code>, <code>headwater explain</code>, the hooks and the generated rule files.</p>
 
   <p>The site has two new pages: <a href="/outdated-docs/">how to show which document is current and which one was replaced</a>, and <a href="/docs-for-ai-agents/">documentation for AI coding agents</a>. The README now opens with what Headwater is, what it cannot see and the first command to run.</p>
+
+  <p>The hand-built pages of this site now count visits with Google Analytics. Outside the EEA, the UK and Switzerland, it stores a cookie in the browser, and the cookie stays after the visit. In those places it stores none. Advertising features are off, and the footer of each of these pages says so. The <code>headwater</code> tool does not change for this.</p>
 
   <h2>v0.20.0</h2>
 
