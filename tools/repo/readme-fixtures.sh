@@ -6175,6 +6175,11 @@ for block in sorted(set(blocks.values())):
                  "'allow_google_signals': false", "'allow_ad_personalization_signals': false", "location.hostname === 'headwater.tools'"):
         if said not in block:
             print("the block does not say %s" % said)
+    if block.count("consent") != 2:
+        print("the block names consent %d times, and the two defaults are all it may say" % block.count("consent"))
+    region = re.search(r"gtag\('consent', 'default', \{([^{}]*'region'[^{}]*)\}\);", block)
+    if re.findall(r"'(\w+)':", region.group(1) if region else "") != ["analytics_storage", "region"]:
+        print("the default for the 32 countries sets more than the cookie")
 if len(blocks) < 10:
     print("read %d pages, and 10 is the least it can be" % len(blocks))
 PY
@@ -6237,6 +6242,11 @@ an_edit "  a block that lets the advertising signals on is refused" "s/'allow_go
     "the block does not say 'allow_google_signals': false"
 an_edit "  a block that counts a visit on another host name is refused" "s/if (location.hostname === 'headwater.tools') //" \
     "the block does not say location.hostname === 'headwater.tools'"
+an_edit "  a block that grants the cookie after the two defaults is refused" \
+    "s/gtag('js', new Date());/gtag('consent', 'update', {'analytics_storage': 'granted'}); &/" \
+    "the block names consent 3 times, and the two defaults are all it may say"
+an_edit "  a block that grants an advertising answer in the 32 countries is refused" "s/'GB', 'CH'\]/&, 'ad_user_data': 'granted'/" \
+    "the default for the 32 countries sets more than the cookie"
 
 echo
 echo "the APT block the page offers, against the job that runs it"
