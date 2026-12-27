@@ -189,7 +189,7 @@
       <h2 class="step"><span class="n">1 ·</span>Find a replacement that only one document records</h2>
       <p style="max-width: 34rem;"><code>headwater survey</code> reads the Markdown files that git tracks, and it writes nothing. It looks for a line near the top of a file that starts with words such as “This page replaces”, “Supersedes” or “Obsoletes” and then links to another file. If that other file has no word such as “replaced” or “superseded” near its own top, the survey names the pair.</p>
       <p style="max-width: 34rem;">It reads the opposite case too: an old page that starts a line with “Replaced by” and a link, where the new page does not mention the old one.</p>
-      <p style="max-width: 34rem;">The survey reads <a href="/interfaces/headwater-survey/">a fixed list of wordings</a>, so it can miss a page that says the same thing in another way or in the middle of a sentence. A stale page that says only “Outdated. Do not use.” names no replacement, and it gets no line.</p>
+      <p style="max-width: 34rem;">The survey reads <a href="/interfaces/headwater-survey/">a fixed list of wordings</a>, so it can miss a page that says the same thing in another way or in the middle of a sentence. A stale page that says only “Outdated. Do not use.” names no replacement, and it gets no line. The survey leaves out templates and test files.</p>
     </div>
     <div style="min-width: 0;">
       <pre class="block wrapped quotes-survey"><span class="dim" style="user-select: none;">$ </span><span class="key">headwater survey</span>
@@ -212,7 +212,7 @@ Nothing was written to this repository.</pre>
   <div class="bar pad split">
     <div>
       <h2 class="step"><span class="n">2 ·</span>Record the replacement on both documents</h2>
-      <p style="max-width: 34rem;">This step needs <a href="/tutorial/">the setup that the tutorial walks through</a>. Each document then has <strong>front matter</strong>, the block of fields at the top of the file, with a status from a fixed list. The list includes <code>draft</code>, <code>current</code>, <code>superseded</code> and <code>deprecated</code>.</p>
+      <p style="max-width: 34rem;">This step needs <a href="/tutorial/">the setup that the tutorial walks through</a>. Each document then needs <strong>front matter</strong>, the block of fields at the top of the file, with a status from a fixed list. The list includes <code>draft</code>, <code>current</code>, <code>superseded</code> and <code>deprecated</code>.</p>
       <p style="max-width: 34rem;">The new document declares <code>supersedes</code> with the identifier of the old one. When the new one leaves <code>draft</code>, <code>headwater check</code> reports errors until the old one has <code>superseded_by</code> and the status <code>superseded</code>. If the old one is at <code>current</code>, <code>headwater check --fix</code> writes both. <a href="/decision-records/">See the repair step by step →</a></p>
       <p style="max-width: 34rem;"><code>headwater check --strict</code> exits non-zero on an error, so a pre-commit hook or a CI job can hold the rule. Headwater does not install the git hook.</p>
       <p style="max-width: 34rem;">The check also reports a decision record whose front matter has no status, or a status that is not on the list. It lists a file that has no front matter at all, and it does not fail the run for it. <a href="/front-matter/">A review date is a separate check →</a></p>
@@ -282,7 +282,7 @@ Read the replacement before you edit these files.</pre>
 <section id="boundary">
   <div class="bar pad">
     <h2 class="label">What it does not do</h2>
-    <p style="max-width: 44rem;">Headwater does not read prose for meaning, and it does not compare a document with your code. If nobody marked a document as replaced, the document passes the check, and the rule file tells an agent to read it like a current one. A document at the status <code>superseded</code> that names no replacement also passes <code>headwater check --strict</code>, and an agent is then told that nothing replaced it.</p>
+    <p style="max-width: 44rem;">Headwater does not read prose for meaning, and it does not compare a document with your code. If nobody marked a document as replaced, the document passes the check, and a rule file for it tells an agent to read it like a current one. A document at the status <code>superseded</code> that names no replacement also passes <code>headwater check --strict</code>, and an agent is then told that nothing replaced it.</p>
     <p style="max-width: 44rem; margin: 0;">We have not measured whether an agent works better with these marks.</p>
   </div>
 </section>
