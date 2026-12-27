@@ -910,6 +910,8 @@ same '  and the next OWNER line on its issue does' 0 "$(sh "$tool" rulings owes-
 # A block of a run that began before the count was kept reads as it did.
 printf '{"issue":1541,"title":"old","question":"q","options":["a","defer"],"unblocks":"u"}\n' >> "$again/rulings.jsonl"
 same '  and a block with no count is answered by any OWNER line on its issue' 0 "$(sh "$tool" rulings owes-again | grep -c 'answered: no')"
+printf '{"issue":1999,"title":"old","question":"q","options":["a","defer"],"unblocks":"u"}\n' >> "$again/rulings.jsonl"
+same '  and by nothing when its issue has none' 1 "$(sh "$tool" rulings owes-again | grep -c 'answered: no')"
 for call in 'options=a | b' 'options=defer' 'options=a |  | defer' 'colour=red'; do
     sh "$tool" owe owes 1542 title=t question=q unblocks=u "$call" >/dev/null 2>"$scratch/err"; status=$?
     same "owe carrying \`$call\` exits 2" 2 "$status"

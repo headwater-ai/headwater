@@ -146,6 +146,8 @@ rmdir "$HW_CARGO_POOL/target-mutants-77"
 out=$(CAUGHT=6 HW_CARGO_POOL_RESERVED="$scratch/no-such-root" run 77 2>&1)
 same 'a second root that is not a directory is not created, and the slot is built on the pool and removed there' 'absent|1|' \
     "$([ -e "$scratch/no-such-root" ] && echo present || echo absent)|$(grep -c '^fresh$' "$LOG")|$(ls "$HW_CARGO_POOL")"
+out=$(CAUGHT=6 HW_CARGO_POOL_RESERVED="$scratch/change.diff" run 77 2>&1)
+same '  and one that is a file is not used' 'MUTANTS: none survived of 6 tried|1|' "$(first "$out")|$(grep -c '^fresh$' "$LOG")|$(ls "$HW_CARGO_POOL")"
 mkdir -p "$scratch/read-only"
 chmod 555 "$scratch/read-only"
 if [ -w "$scratch/read-only" ]; then
@@ -160,7 +162,8 @@ printf '\n# it removes only the target directory it made itself, and refuses eve
 # `rm` is a stub that writes down its arguments and removes nothing. The tool
 # runs as a copy in a scratch repository, so no path here is a real checkout
 # or a real home.
-mkdir -p "$scratch/bin" "$scratch/repo/tools/run" "$scratch/home" "$scratch/other" "$HW_CARGO_POOL/target-mutants-77-abcdef"
+mkdir -p "$scratch/bin" "$scratch/repo/tools/run" "$scratch/home" "$scratch/other" "$scratch/relative" \
+    "$HW_CARGO_POOL/target-mutants-77-abcdef" "$HW_CARGO_POOL/target-mutants-77-" "$HW_CARGO_POOL/target-verify-77"
 cp "$tool" "$scratch/repo/tools/run/mutants.sh"
 echo kept > "$HW_CARGO_POOL/target-mutants-77-abcdef/kept"
 ln -s "$scratch/home" "$scratch/link"
@@ -170,7 +173,7 @@ chmod +x "$scratch/bin/rm" "$scratch/bin/mktemp"
 refused() {
     name=$1 want=$2
     : > "$scratch/rm.log"
-    out=$(PLANT="$3" PATH="$scratch/bin:$PATH" HOME="$scratch/home" tool="$scratch/repo/tools/run/mutants.sh" && export PLANT PATH HOME &&
+    out=$(cd "$scratch" && PLANT="$3" PATH="$scratch/bin:$PATH" HOME="$scratch/home" tool="$scratch/repo/tools/run/mutants.sh" && export PLANT PATH HOME &&
         CAUGHT=1 run 77 2>&1); status=$?
     same "$name is refused, nothing is built and nothing is removed" \
         "2|mutants: refused \`$3\` as a target directory: it is $want.|0|" \
@@ -186,6 +189,8 @@ refused 'the root of the tree it mutates' 'the root of the repository' "$HW_MUTA
 refused 'a directory beside the pool' 'a path that this script did not make' "$scratch/other"
 refused 'the pool itself' 'a path that this script did not make' "$HW_CARGO_POOL"
 refused 'the target of another slot' 'a path that this script did not make' "$HW_CARGO_POOL/target-verify-77"
+refused 'a target of the issue with no name of its own' 'a path that this script did not make' "$HW_CARGO_POOL/target-mutants-77-"
+refused 'a relative path' 'a path that this script did not make' relative
 refused 'a path that climbs out of a target' 'a path that this script did not make' "$HW_CARGO_POOL/target-mutants-77-abcdef/../../other"
 refused 'a target of the issue that already holds files' 'a path that this script did not make' "$HW_CARGO_POOL/target-mutants-77-abcdef"
 refused 'a target that does not exist' 'a path that this script did not make' "$HW_CARGO_POOL/target-mutants-77-absent"
