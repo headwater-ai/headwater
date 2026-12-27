@@ -25,6 +25,9 @@ facets:
       - {value: deprecated, role: terminal}
       - {value: shelved, role: terminal}
       - {value: absorbed, role: terminal}
+      # A terminal role on a state that the regime leaves, so no document ends
+      # there and the remedy does not offer it.
+      - {value: paused, role: terminal}
   summary:
     role: scent
   # A facet that shares its name with an inverse is that facet.
@@ -39,7 +42,8 @@ regimes:
       initial: draft
       transitions:
         draft: [current]
-        current: [superseded, deprecated, shelved, absorbed]
+        current: [superseded, deprecated, shelved, absorbed, paused]
+        paused: [current]
       retain_terminal: true
     narrow:
       initial: draft
@@ -71,8 +75,8 @@ relations:
     on_target: {set_state: superseded}
   replaces_minute:
     family: succession
-    from: [minute]
-    to: [minute]
+    from: [minute, charter]
+    to: [minute, charter]
     cardinality: many
     created_by: author
     on_target: {set_state: superseded}

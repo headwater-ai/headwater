@@ -55,7 +55,7 @@ fn fixtures() -> PathBuf {
 
 /// Every state and every relation, and the name the second run gives it. An
 /// inverse stands before the word it contains.
-const RENAMES: [(&str, &str); 19] = [
+const RENAMES: [(&str, &str); 20] = [
     ("superseded_by", "ousted_by"),
     ("supersedes", "ousts"),
     ("superseded", "gone"),
@@ -73,6 +73,7 @@ const RENAMES: [(&str, &str); 19] = [
     ("deprecated", "dropped"),
     ("shelved", "parked"),
     ("absorbed", "merged"),
+    ("paused", "resting"),
     ("draft", "idea"),
     ("current", "in_force"),
 ];
@@ -373,13 +374,15 @@ fn the_message_and_the_remedy_take_every_name_from_the_declarations() {
         (
             "charters/two-relations",
             "`NOTE-FIX-two-relations` stands at `superseded`, the state that `supersedes` or \
-             `folds_in` sets on the document it replaces, and no document is named as its \
+             `folds_in` or `replaces_minute` sets on the document it replaces, and no document is named as its \
              replacement"
                 .to_string(),
             format!(
                 "write `superseded_by: <identifier>` or `folded_into: <identifier>` under \
                  `relations:` in successor-absent/charters/two-relations.md, with the identifier \
-                 of the document that replaced it{none}{elsewhere}"
+                 of the document that replaced it, or write `replaces_minute: \
+                 NOTE-FIX-two-relations` under `relations:` in the document that replaced \
+                 it{none}{elsewhere}"
             ),
         ),
         (
