@@ -164,13 +164,16 @@
     <li>Correct the errors that remain, or run <code>headwater infer --owner &lt;name&gt; --write</code>. That command records every error that remains as pending work with an end date, and not the style errors alone.</li>
   </ol>
 
-  <p><strong>Step 4 can stop on an overlay that 5.13.1 accepted</strong>, because 6.0.0 states values that 5.13.1 left open. <code>headwater taxonomy resolve</code> then exits 1 and names the line. Look for these three lines before you resolve:</p>
+  <p><strong>Step 4 can stop on an overlay that 5.13.1 accepted</strong>, because 6.0.0 states values that 5.13.1 left open. <code>headwater taxonomy resolve</code> then exits 1 and names the value that conflicts. Look for these lines before you resolve:</p>
 
   <ul>
     <li><code>kinds.<wbr>governed_document.<wbr>language</code> under <code>add:</code>. Move it to <code>override:</code>, and your regime applies as before.</li>
     <li><code>regimes.<wbr>language.<wbr>default.<wbr>retired_terms</code> under <code>add:</code>. Move it to <code>add_to:</code>, and your terms join the list of the package.</li>
     <li><code>regimes.<wbr>language.<wbr>default</code> under <code>remove:</code>. Replace it with <code>kinds.<wbr>governed_document.<wbr>language</code>, which turns the style checks off.</li>
+    <li><code>regimes.<wbr>language</code> under <code>remove:</code>, or under <code>override:</code> with no <code>default</code> member. Keep the line and add <code>kinds.<wbr>governed_document.<wbr>language</code> under <code>remove:</code>, which turns the style checks off. An override of the whole <code>regimes</code> map that names no language regime <code>default</code> stops in the same way, and the same line repairs it.</li>
   </ul>
+
+  <p>These are the cases that we know of, with the one for <code>agent_rules</code> below. If <code>resolve</code> stops for another reason, its message names the value and the cause.</p>
 
   <p><strong>A document that passed <code>check --strict</code> can now fail on its style.</strong> A contraction, a British spelling and 14 wordy phrases, such as "prior to", are errors. A sentence of more than 25 words, a semicolon and 25 more words and phrases, such as "simply", are warnings, and a warning fails nothing. The spelling check knows 24 British words, such as "behaviour" and "licence", and not every one: "colour" passes. A kind that names a language regime other than <code>default</code> on its own declaration keeps that regime. The new checks do not reach it. To turn all of the style checks off, put this line in your overlay after you install 6.0.0:</p>
 
@@ -190,7 +193,7 @@
 
   <p>We made these counts on 2026-12-26 with an earlier candidate of the package. We counted the first project again on 6.0.0 and got the same numbers. We did not count the other three again. In a new repository, a document that <code>headwater new</code> writes has no style finding.</p>
 
-  <p><strong><code>headwater generate</code> writes a rule file for each document that governs code.</strong> Each one points your agent tool from the code to the document. With <code>harness: claude-code</code>, or with no <code>harness:</code> line, the files are in <code>.claude/<wbr>rules/</code>. With <code>copilot-cli</code> they are in <code>.github/<wbr>instructions/</code>. With <code>codex</code>, each governed directory gets an <code>AGENTS.md</code>. A repository where no document governs code gets no file. Nobody has measured what these files change in the work of an agent, and nobody has run an agent on the Copilot files or the Codex files.</p>
+  <p><strong><code>headwater generate</code> writes a rule file for each document that governs code.</strong> Each one points your agent tool from the code to the document. With <code>harness: claude-code</code>, or with no <code>harness:</code> line, the files are in <code>.claude/<wbr>rules/</code>. With <code>copilot-cli</code> they are in <code>.github/<wbr>instructions/</code>. With <code>codex</code>, each governed directory gets an <code>AGENTS.md</code>. If a governed directory already holds an <code>AGENTS.md</code> that a person wrote, <code>generate</code> leaves that file as it is, writes no pointer for the directory, and says so. A repository where no document governs code gets no file. Nobody has measured what these files change in the work of an agent, and nobody has run an agent on the Copilot files or the Codex files.</p>
 
   <p>To turn the rule files off, copy the overlay from <a href="https://github.com/headwater-ai/headwater/blob/main/docs/interfaces/headwater-generate.md#agent-rules-by-default">the <code>headwater generate</code> page</a>. If <code>generate</code> already wrote the files, delete them too, because it refuses to run while a file that nothing declares is there. If git ignores <code>.claude/</code>, commit <code>.claude/<wbr>rules/</code> or turn the files off, because <code>headwater generate --check</code> fails in every other clone. If you already declare an <code>agent_rules</code> projection, remove one of the two. With the same output path, <code>headwater taxonomy resolve</code> stops. With another path, you get two files for each document.</p>
 

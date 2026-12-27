@@ -240,6 +240,7 @@
       <div class="stagebody">
         <span class="chip">indexes</span>
         <span class="chip">a JSON file for tools</span>
+        <span class="chip">agent rule files</span>
         <span class="chip">more, when you declare them</span>
       </div>
     </div>
@@ -298,6 +299,7 @@ corpus:
       <h2 class="step"><span class="n">3 ·</span>Rules check what the documents declare</h2>
       <p style="max-width: 34rem;">Each finding names the place, the rule and the repair. The code in parentheses is the number of an <strong>obligation</strong>: a claim that Headwater makes about its own checks, with the rule that verifies it. You do not need the code to make the repair.</p>
       <p class="quiet">A finding is an <em>error</em> when its repair takes no judgment, when a required field is missing or holds a value that is not allowed, or when a link names a file that is not there. It is <em>advisory</em> when the repair is a rewrite. An error fails <code>headwater check --strict</code>, which is the command for a pre-commit hook or CI. <code>headwater check --fix</code> applies each mechanical repair and leaves the rest to a person.</p>
+      <p class="quiet" style="margin-top: 1rem;">The published package also turns on a few checks of style. A contraction, some British spellings and 14 wordy phrases, such as “prior to”, are errors. A long sentence and a semicolon are advice. <a href="/how-to/bring-an-existing-docs-tree-under-headwater/#decide-what-the-style-checks-do-to-old-text">One line in your overlay turns them off</a>.</p>
     </div>
     <div>
       <!-- The finding that step 10 of
@@ -320,17 +322,19 @@ docs/decisions/0001-store-attempts-in-postgres.md</span></pre>
   <div class="bar pad split">
     <div>
       <h2 class="step"><span class="n">4 ·</span>Headwater writes the indexes</h2>
-      <p style="max-width: 34rem;">With the published package and nothing more, <code>headwater generate</code> writes an index of your decision records and a JSON file that tells another tool where your documents are. When you declare them, it also writes the history of which decision replaced which, the navigation of a documentation site, and the rule files that an AI coding agent reads. Nobody maintains any of these by hand.</p>
+      <p style="max-width: 34rem;">With the published package and nothing more, <code>headwater generate</code> writes an index of your decision records and a JSON file that tells another tool where your documents are. Where a document governs code, it also writes short rule files for the AI coding agent that you select: Claude Code, Copilot CLI or Codex. Each one points from the code to the document. <a href="/interfaces/headwater-generate/#agent-rules-by-default">An overlay block turns the rule files off</a>.</p>
+      <p style="max-width: 34rem;">When you declare them, it also writes the history of which decision replaced which, and the navigation of a documentation site. Nobody maintains any of these by hand.</p>
       <p style="max-width: 34rem;"><code>headwater generate --check</code> fails when a generated file and its sources differ. Run it in CI, and a hand edit or an outdated index does not pass unseen.</p>
     </div>
     <div class="box" style="line-height: 2.1;">
       <div class="dim" style="margin-bottom: 0.2rem;">in a new repository:</div>
       <div><code>docs/decisions/README.md</code> <span class="dim">← index</span></div>
       <div><code>.headwater/corpus.json</code> <span class="dim">← for other tools</span></div>
+      <div class="dim" style="margin: 0.4rem 0 0.2rem;">when a document governs code:</div>
+      <div><code>.claude/rules/ACME-DR-0001.md</code> <span class="dim">← for Claude Code</span></div>
       <div class="dim" style="margin: 0.4rem 0 0.2rem;">when you declare them:</div>
       <div>decision history <span class="dim">← what replaced what</span></div>
       <div>site navigation <span class="dim">← MkDocs configuration</span></div>
-      <div>agent rule files <span class="dim">← what each document governs</span></div>
       <div class="key" style="margin-top: 0.4rem;">$ headwater generate --check</div>
     </div>
   </div>
@@ -339,7 +343,7 @@ docs/decisions/0001-store-attempts-in-postgres.md</span></pre>
 <section id="boundary">
   <div class="bar pad">
     <h2 class="label">What Headwater does not check</h2>
-    <p style="max-width: 44rem;">Headwater checks facts about documents: one exists, has a type, governs a code path, replaces another. It does not check what the prose claims. Take <em>The service returns 404 on a missing key</em>. Headwater can say whether the document that says it is current, and not whether the service does it.</p>
+    <p style="max-width: 44rem;">Apart from the few checks of style, Headwater checks facts about documents: one exists, has a type, governs a code path, replaces another. It does not check what the prose claims. Take <em>The service returns 404 on a missing key</em>. Headwater can say whether the document that says it is current, and not whether the service does it.</p>
   </div>
 </section>
 

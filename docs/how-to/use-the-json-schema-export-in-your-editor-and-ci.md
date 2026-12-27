@@ -37,7 +37,7 @@ You need these things:
 
 Take the examples that you need. Each one stands on step 1.
 
-Each example ran on 2026-12-26 on Linux x86_64, against engine 0.19.0 and `headwater/standard` 5.13.1. The corpus was new, with an empty overlay and the namespace `ACME`. No example ran on macOS or on Windows. The surface of Headwater does not list `npm`, `npx`, `node` or `nvim` as programs of an adopter. The shell blocks below run them on purpose, and each block says so in its source.
+Each example ran on 2026-12-26 on Linux x86_64, against engine 0.19.0 and `headwater/standard` 5.13.1. The corpus was new, with an empty overlay and the namespace `ACME`. On 2026-12-27, step 1 gave the same schemas, byte for byte, with engine 0.20.0 and `headwater/standard` 6.0.0. No example ran on macOS or on Windows. The surface of Headwater does not list `npm`, `npx`, `node` or `nvim` as programs of an adopter. The shell blocks below run them on purpose, and each block says so in its source.
 
 ## Steps
 
@@ -377,8 +377,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install headwater
         run: |
-          curl -fsSL -o headwater.tar.gz https://github.com/headwater-ai/headwater/releases/download/v0.19.0/headwater-v0.19.0-x86_64-unknown-linux-musl.tar.gz
-          echo "e7794681463e53b5cc9ee3960acb27a34514d175d7522f9ad17e87452be1db1b  headwater.tar.gz" | sha256sum -c -
+          curl -fsSL -o headwater.tar.gz https://github.com/headwater-ai/headwater/releases/download/v0.20.0/headwater-v0.20.0-x86_64-unknown-linux-musl.tar.gz
+          echo "6e32beacd876f5999dfca530e398e62defd493b9ba2d8f0c5ceefa82de5caa34  headwater.tar.gz" | sha256sum -c -
           mkdir -p "$HOME/.local/bin"
           tar -xzf headwater.tar.gz -C "$HOME/.local/bin" headwater
       - name: The schemas are what the taxonomy exports
@@ -395,7 +395,7 @@ jobs:
           .venv/bin/python check_front_matter.py
 ```
 
-The digest in the first step is the one that release 0.19.0 gives for its archive. When you change the version, change the digest in the same edit.
+The digest in the first step is the one that release 0.20.0 gives for its archive. When you change the version, change the digest in the same edit.
 
 The comparison fails in three cases. A schema is not what your lock exports, nobody committed a schema, or a schema is for a kind that you removed.
 
