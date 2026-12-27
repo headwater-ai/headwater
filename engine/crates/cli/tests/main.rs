@@ -184,6 +184,7 @@ mod stray_generated;
 mod subsystem_map;
 mod superseded_at_draft;
 mod superseded_left_current;
+mod superseded_names_no_successor;
 mod survey;
 mod sweep;
 mod taxonomy_graph;
