@@ -1697,6 +1697,9 @@ agents/hw-iterate.md@F@The parent then sends it to you by `SendMessage`, and you
 agents/hw-verify.md@F@never a unit table under `src/`, because `tools/run/cases-only.sh` refuses that path
 agents/hw-verify.md@F@Four suites are CI steps that run after the merge alone
 agents/hw-verify.md@F@Before a scenario calls `run-dir.sh start`, set `HW_RUN_CHECKOUT` to a scratch clone, never to a worktree of this repository
+agents/hw-verify.md@F@because `start` moves the main checkout of the repository that it names, and the default is this one
+../tools/run/copilot-dispatch.sh@F@Your scratch directory is the path on the `scratch:` line of the dispatch
+../tools/run/copilot-next-run.md@F@The scratch directory is the path on the `scratch:` line of the dispatch.
 agents/hw-build.md@F@take a local branch of another name, start it from `origin/<branch>` where that branch has commits
 agents/hw-build.md@F@Commit your tests before you mutate
 agents/hw-build.md@F@A script of mutants that a time limit stops skips its last restore
