@@ -43,6 +43,8 @@ relations:
 
 **Three files hold the string over the assembled directory on 2026-09-08.** They are the comment in `site/_headers`, this record's own rendered page, and the search index that reads it. No served page loads anything from that origin.
 
+**Since 2026-12-27 the hand-built pages load the analytics script of Google, by a ruling of the owner.** [HW-DR-0205](../decisions/0205-the-hand-built-pages-count-visits-with-google-analytics-and-a-visitor-in-the-eea-the-united-kingdom-or-switzerland-gets-no-cookie.md) is the record. So the first sentence of this section holds for the generated half, which is the half that this record is about.
+
 **The count in this record was 277, and it was 325 on the day it was paid.** The page population grew by 48 while the record stood. An absolute count of a moving corpus is stale from the day after it is written, which is HW-OBL-0142's subject.
 
 **The coloring is gone, and that is the cost this remedy pays.** Vendoring the three files keeps it. That was refused: it puts a third party's minified bytes in this repository, to color a fenced block. `tools/site/check-site-console.py` carried one `ALLOWANCES` entry for that highlighter's unknown-language warning, and the population behind it is zero.

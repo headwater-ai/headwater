@@ -339,6 +339,64 @@ report "a subresource that fails to load is named" 1 "$status" \
     "a subresource failed to load" "$scratch/out"
 report "  and the report says which one" 1 "$status" "no-such-script.js" "$scratch/out"
 
+# 15b. NO THIRD PARTY IS REACHED. Until 2026-12-27 each run of this tool sent
+#      13 false visits to Google Analytics, and a slow answer from that host
+#      failed a build. The third party of this case is a server on this host
+#      under the name `localhost`, so a broken flag sends nothing off it. The
+#      server counts what it was asked for, because a page whose script failed
+#      reads the same whether the request left or not.
+cat >"$scratch/third.py" <<'PY'
+import http.server, pathlib, subprocess, sys, threading
+
+asked = []
+
+class Third(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        asked.append(self.path)
+        self.send_response(200)
+        self.send_header("Content-Type", "application/javascript")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def log_message(self, fmt, *args):
+        return
+
+tool, folder = sys.argv[1:3]
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Third)
+threading.Thread(target=server.serve_forever, daemon=True).start()
+address = "http://localhost:%d/third.js" % server.server_address[1]
+page = pathlib.Path(folder, "third.html")
+page.write_text(page.read_text().replace("THIRD", address))
+status = subprocess.run([sys.executable, tool, folder] + sys.argv[3:]).returncode
+print("the third party was asked %d times" % len(asked))
+sys.exit(status)
+PY
+third="$scratch/third"
+page "$third" third.html '<script src="THIRD"></script>'
+python3 "$scratch/third.py" "$tool" "$third" --chrome "$browser" >"$scratch/out" 2>"$scratch/err"
+status=$?
+report "a script from a third party is a finding" 1 "$status" \
+    "a subresource failed to load: <script> (http://localhost:" "$scratch/out"
+report "  and the third party never heard of it" 1 "$status" "the third party was asked 0 times" "$scratch/out"
+
+# 15c. The analytics tag is the one failed load that is passed over, by its
+#      exact address and in the resource arm alone, and the run counts it.
+tagged="$scratch/tagged"
+tag_url="https://www.googletagmanager.com/gtag/js?id=G-4DJ9K52SWZ"
+page "$tagged" tag.html "<script async src=\"$tag_url\"></script>"
+status=$(run "$tagged")
+report "the analytics tag that does not arrive is no finding" 0 "$status" \
+    "1 failed load of the analytics tag passed over" "$scratch/out"
+other="$scratch/other"
+page "$other" other.html "<script async src=\"${tag_url}X\"></script>"
+status=$(run "$other")
+report "  and the tag of another property is one" 1 "$status" "gtag/js?id=G-4DJ9K52SWZX" "$scratch/out"
+thrown="$scratch/thrown"
+page "$thrown" thrown.html "<script async src=\"$tag_url\"></script><script>throw new Error(\"$tag_url\");</script>"
+status=$(run "$thrown")
+report "  and so is an error that a page throws and that names the tag" 1 "$status" \
+    "the page threw and nothing caught it: Uncaught Error: $tag_url" "$scratch/out"
+
 echo "the assumptions this tool states rather than reporting zero over"
 
 # 11. An empty directory is not a pass. This separates "nothing is wrong" from

@@ -145,13 +145,13 @@ expect "a tag that counts one visit twice" 1 "the tag sent 2 visits, not one" --
 tag "document.cookie = '_ga=GA1.1.1.1; path=/; max-age=60; secure';"
 expect "a tag that stores a cookie where it may not" 1 \
     "a cookie came back from a visitor who must get none" --tag "$scratch/more.js" --denied --loads 2
-sed "s/document.cookie = [^;]*;/'';/" "$scratch/tag.js" >"$scratch/more.js"
+sed 's/document.cookie = /void /' "$scratch/tag.js" >"$scratch/more.js"
 expect "a tag whose cookie is not kept" 1 "the cookie of the load before did not come back" --tag "$scratch/more.js" --loads 2
 
 echo "a page that carries no working tag"
 
 plant glossary/index.html '/<script async src=/d'
-expect "a page that never asks for it" 1 "/glossary/: the page asked for the tag 0 times, not once"
+expect "a page that never asks for it" 1 "/glossary/: the page never asked for the tag"
 plant glossary/index.html 's/gtag\/js?id=G-[A-Z0-9]*/gtag\/js?id=G-OTHER/'
 expect "a page that asks for another property's" 1 "and the page asked for the tag of G-OTHER"
 plant glossary/index.html '/headwater:footer end/d'

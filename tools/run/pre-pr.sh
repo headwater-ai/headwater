@@ -166,6 +166,7 @@
 #   not run here: tools/site/fetch-apt-fixtures.sh  serves a release from a local HTTP server; a step of the `headwater` job of ci.yml
 #   not run here: tools/site/figures-fixtures.sh  runs the site's publish steps on a scratch tree; a step of the `headwater` job of ci.yml, which runs after the merge alone
 #   not run here: tools/site/release-index-fixtures.sh  serves a list of releases from a local HTTP server; a step of the `headwater` job of ci.yml
+#   not run here: tools/site/site-analytics-fixtures.sh  tests a site checker that needs a browser; a step of the site jobs
 #   not run here: tools/site/site-asset-size-fixtures.sh  tests a site checker on planted files; a step of the site jobs
 #   not run here: tools/site/site-canonical-fixtures.sh  tests a site checker on planted pages; a step of the site jobs
 #   not run here: tools/site/site-console-fixtures.sh  tests a site checker that needs a browser; a step of the site jobs

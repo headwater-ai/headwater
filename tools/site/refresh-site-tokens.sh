@@ -12,8 +12,8 @@
 # WHY A COPY RATHER THAN A LINK
 #
 #   `site/_headers` gives every hand-built path `default-src 'none'` with
-#   `style-src 'unsafe-inline'` and no `'self'`, so a hand-built page fetches
-#   nothing at read time. HW-DR-0037 states that as a measurement and HW-DR-0039
+#   `style-src 'unsafe-inline'` and no `'self'`, so a hand-built page reads no
+#   file of this site. HW-DR-0037 states that as a measurement and HW-DR-0039
 #   relies on it. A linked stylesheet would need `'self'` added to `style-src`
 #   on all eight paths. So the copy runs before the commit, and the committed
 #   bytes are what Cloudflare serves — the same move HW-DR-0039 made for a

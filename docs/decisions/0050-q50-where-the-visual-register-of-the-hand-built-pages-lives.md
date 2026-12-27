@@ -34,6 +34,8 @@ relations:
 
 **A linked stylesheet is what the content policy of these pages refuses.** `site/_headers` gives every hand-built path `default-src 'none'` with `style-src 'unsafe-inline'` and no `'self'`. HW-DR-0037 states as a measurement that a hand-built page inlines what it uses and reaches nothing at read time. [HW-DR-0039](0039-q39-how-a-figure-reaches-a-hand-built-page.md) reads the same header and relies on the same property. A served stylesheet needs `'self'` added to `style-src` at all eight paths.
 
+**Amended 2026-12-27: a hand-built page now asks for one thing at read time, the analytics tag.** [HW-DR-0205](0205-the-hand-built-pages-count-visits-with-google-analytics-and-a-visitor-in-the-eea-the-united-kingdom-or-switzerland-gets-no-cookie.md) rules it. Such a page still reads no file of this site, and `style-src` still has no `'self'`. So these pages still refuse a linked stylesheet, and every ruling of this record stands.
+
 ## Decision
 
 **The register and the layout of every hand-built page are open, and three rules stay.** In this clause and its amendment, the register is the tone of a page. The clauses after the amendment also call the shared tokens the register, and those tokens are not open. Open means that this record rules no tone and no layout, and it does not choose a replacement for the ones it first ruled. The three rules bind every `index.html` under `site/`:

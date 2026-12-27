@@ -2452,7 +2452,7 @@ jobs:
         #
         # A page cannot link the file instead. `site/_headers` gives every
         # hand-built path `default-src 'none'` with `style-src 'unsafe-inline'`
-        # and no `'self'`, so a hand-built page fetches nothing at read time —
+        # and no `'self'`, so a hand-built page reads no file of this site —
         # the property HW-DR-0037 states and HW-DR-0039 relies on. So the copy
         # runs before the commit, which is the move HW-DR-0039 already made for
         # a figure on the same pages.
@@ -2746,7 +2746,7 @@ jobs:
         # page links its stylesheet, its script, its fonts and its search
         # index as files beside it. Each hand-built path then re-asserts the
         # narrow policy that half has always carried, and HW-DR-0037 is the
-        # record stating that a hand-built page reaches nothing at read time.
+        # record stating that a hand-built page reads no file of this site.
         #
         # A hand-built page with no rule of its own falls through to the wide
         # policy, in silence and with nothing to read. That already happened:
@@ -2879,6 +2879,34 @@ jobs:
           sh tools/site/site-console-fixtures.sh || status=$?
           if [ "$status" = 3 ]; then
             echo "::warning title=Browser console fixtures skipped::No Chrome or Chromium on this runner, so none of these cases ran."
+            exit 0
+          fi
+          exit "$status"
+      - name: A visit to each hand-built page is counted, and nothing refuses the tag
+        # The console check above serves a page with no content policy, so it
+        # cannot see a policy that refuses the analytics tag. From 2026-09-06
+        # to 2026-12-27 `site/_headers` did that on every page, and every gate
+        # here was green (#2388). This one opens each page under the policies
+        # as committed. It answers for every host name on 127.0.0.1, so it
+        # sends no visit, and the tag it runs is a stub. HW-DR-0205 rules what
+        # the tag may do. Exit 3 is the skip the steps above take.
+        run: |
+          status=0
+          python3 tools/site/check-site-analytics.py site || status=$?
+          if [ "$status" = 3 ]; then
+            echo "::warning title=Site analytics check skipped::No Chrome or Chromium on this runner, so no visit was counted."
+            exit 0
+          fi
+          exit "$status"
+      - name: The analytics check refuses what it claims to refuse
+        # The check layer (docs/spec/check-layer.md) refuses a check that ships with no failing fixture. Each case
+        # breaks one policy, one page or the tag in a copy of two pages, and
+        # the check must name it. No case reaches a third party.
+        run: |
+          status=0
+          sh tools/site/site-analytics-fixtures.sh || status=$?
+          if [ "$status" = 3 ]; then
+            echo "::warning title=Site analytics fixtures skipped::No Chrome or Chromium on this runner, so none of these cases ran."
             exit 0
           fi
           exit "$status"

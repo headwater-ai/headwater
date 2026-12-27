@@ -5,12 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- Google tag (gtag.js) -->
 <script async src="https://www.googletagmanager.com/gtag/js?id=G-4DJ9K52SWZ"></script>
-<script>
+<script data-headwater="analytics">
   window.dataLayer = window.dataLayer || [];
   function gtag(){dataLayer.push(arguments);}
+  gtag('consent', 'default', {'ad_storage': 'denied', 'ad_user_data': 'denied', 'ad_personalization': 'denied', 'analytics_storage': 'granted'});
+  gtag('consent', 'default', {'analytics_storage': 'denied', 'region': ['AT', 'BE', 'BG', 'HR', 'CY', 'CZ', 'DK', 'EE', 'FI', 'FR', 'DE', 'GR', 'HU', 'IE', 'IT', 'LV', 'LT', 'LU', 'MT', 'NL', 'PL', 'PT', 'RO', 'SK', 'SI', 'ES', 'SE', 'IS', 'LI', 'NO', 'GB', 'CH']});
   gtag('js', new Date());
-
-  gtag('config', 'G-4DJ9K52SWZ');
+  if (location.hostname === 'headwater.tools') gtag('config', 'G-4DJ9K52SWZ', {'allow_google_signals': false, 'allow_ad_personalization_signals': false});
 </script>
 <title>The Headwater namespace — https://w3id.org/headwater/</title>
 <meta name="description" content="The permanent identifier that Headwater artifacts carry, what resolves under it, and why it is not the project domain.">
@@ -211,6 +212,7 @@
         </div>
       </div>
     </div>
+    <p id="privacy">Privacy: the pages listed under “This site — hand-built” count visits with Google Analytics. Outside the EEA, the UK and Switzerland, it stores a cookie in your browser for up to two years. In those places it stores none. Advertising features are off. <a href="https://policies.google.com/technologies/partner-sites">How Google uses this data</a>. The pages work the same if you block it.</p>
     <!-- headwater:footer end -->
   </div>
 </footer>

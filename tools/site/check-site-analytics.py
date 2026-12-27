@@ -330,8 +330,8 @@ def browser_argv(browser, profile, host, port, tag_down):
     ]
 
 
-def judge(seen, result, options, first):
-    """What is wrong with one load."""
+def judge(seen, result, options, stored):
+    """What is wrong with one load. `stored`: the load before it sent a visit."""
     wrong = []
     kinds = {}
     for entry in seen:
@@ -362,8 +362,10 @@ def judge(seen, result, options, first):
     if options["tag_down"]:
         return wrong
     asked = kinds.get("tag", [])
-    if len(asked) != 1:
-        wrong.append("the page asked for the tag %d times, not once" % len(asked))
+    # Not "once": on about 1 load in 100 the real script sends a diagnostic to
+    # its own address, and it still sends one visit.
+    if not asked:
+        wrong.append("the page never asked for the tag")
     if options["host"] != LIVE_HOST:
         if kinds.get("event"):
             wrong.append("%d events left a page served as %s, which is not the live site" % (len(kinds["event"]), options["host"]))
@@ -378,7 +380,7 @@ def judge(seen, result, options, first):
             wrong.append("the visit says gcs=%s, not %s" % (visit.get("gcs"), want))
     if options["denied"] and "_ga" in cookies:
         wrong.append("a cookie came back from a visitor who must get none: " + cookies)
-    if not options["denied"] and not first and "_ga=" not in cookies:
+    if not options["denied"] and stored and "_ga=" not in cookies:
         wrong.append("the cookie of the load before did not come back")
     return wrong
 
@@ -479,7 +481,7 @@ def check(options, browser, work):
     server = serve(recorder, work)
     argv = browser_argv(browser, work / "profile", options["host"], server.server_address[1], options["tag_down"])
 
-    failed = visits = refused = diagnostics = loads = 0
+    failed = visits = refused = diagnostics = loads = sent = 0
     for path in pages:
         for _ in range(options["loads"]):
             recorder.take()
@@ -491,12 +493,13 @@ def check(options, browser, work):
                     check=False,
                 )
                 seen = recorder.take()
-                wrong = judge(seen, result, options, first=loads == 0)
+                wrong = judge(seen, result, options, stored=sent > 0)
             except subprocess.TimeoutExpired:
                 seen = recorder.take()
                 wrong = ["the browser did not finish in %ds" % options["timeout"]]
             loads += 1
-            visits += sum(1 for e in seen if e["kind"] == "event" and e["fields"].get("en") == "page_view")
+            sent = sum(1 for e in seen if e["kind"] == "event" and e["fields"].get("en") == "page_view")
+            visits += sent
             refused += sum(1 for e in seen if e["kind"] == "refused")
             diagnostics += sum(1 for e in seen if e["kind"] == "diagnostic")
             failed += bool(wrong)

@@ -6,8 +6,9 @@
 # WHY THE POLICY IS WRITTEN LOOSE FIRST AND STRICT SECOND
 #
 #   The two halves need different content policies. A hand-built page inlines
-#   everything it uses and reaches nothing at read time, which is the
-#   measurement HW-DR-0037 states. A generated page links its stylesheet, its
+#   everything it uses and reads no file of this site, which is the measurement
+#   HW-DR-0037 states. The one thing it asks for is the analytics tag, which
+#   HW-DR-0205 rules. A generated page links its stylesheet, its
 #   script, its web fonts and its search index as files beside it, so a policy
 #   of `default-src 'none'` serves it with no stylesheet, no script and no
 #   search.
@@ -46,9 +47,13 @@
 #   are this comment, HW-OBL-0160's own rendered page, and the search index
 #   that reads it.
 #
-#   Nothing on either half now reaches a third-party origin at read time. That
-#   was already the measured property of the hand-built half under HW-DR-0037,
-#   and it is a property of the whole host.
+#   No generated page reaches a third-party origin at read time. The two hosts
+#   below are Google's, for the analytics tag of the hand-built pages. A
+#   hand-built page is sent this policy and its own, and a browser enforces
+#   both, so a host that either one leaves out is refused. Until 2026-12-27
+#   both left them out, and the tag counted nobody. HW-DR-0205 gives the reason
+#   for each host. NEVER PUT A HASH IN THIS POLICY: a browser that reads one
+#   ignores `'unsafe-inline'`, and search stops on every generated page.
 #
 #   `worker-src` and `connect-src` are what search needs: `search/main.js`
 #   starts a worker, and the worker reads `search/search_index.json`.
@@ -57,54 +62,58 @@
   Strict-Transport-Security: max-age=31536000; includeSubDomains; preload
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
-  Content-Security-Policy: default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'none'; script-src 'self' 'unsafe-inline' https://www.googletagmanager.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://www.googletagmanager.com; font-src 'self'; connect-src 'self' https://www.googletagmanager.com https://*.google-analytics.com; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
 
 # The hand-built half, which HW-DR-0037 governs by name. Each path re-asserts
-# the policy that half has always carried, unchanged from what it served
-# before the generated half shared the host.
+# the policy of that half: nothing by default, then its own inline styles, and
+# the analytics tag. The tag is the script Google serves, admitted by its host,
+# and the `<script data-headwater="analytics">` block, the same bytes on every
+# page, admitted by its hash. `connect-src` names no `'self'`, so a hand-built
+# page still reads no data file of this site. `tools/site/check-site-analytics.py`
+# opens every page under these policies and counts the visit.
 #
-# `/` and `/install/*` also admit one inline script by its hash: the
+# `/` and `/install/*` also admit a second inline script by its hash: the
 # `<script data-headwater="site-script">` block, the same bytes on both pages,
 # which opens the phone menu and shows the copy button beside the install
 # line. A hash admits those bytes and nothing else, and the script fetches
-# nothing, so the page still reaches nothing at read time. Every other script
-# on those pages stays blocked. Group 11 of `tools/repo/readme-fixtures.sh`
-# recomputes the hash from each page and refuses a rule that does not carry it.
+# nothing. Every script that is not named here stays blocked. Group 11 of
+# `tools/repo/readme-fixtures.sh` recomputes both hashes from each page and
+# refuses a rule that does not carry them.
 /
-  Content-Security-Policy: default-src 'none'; script-src 'sha256-01oNP2IsO630bR2PZWPuE0GQslT5KwkEz+Gv7tk7xMQ='; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'none'; script-src https://www.googletagmanager.com 'sha256-01oNP2IsO630bR2PZWPuE0GQslT5KwkEz+Gv7tk7xMQ=' 'sha256-1I5gP/lUMF/FafuFJbKJUW5YqB7Jb2EcUWVzmVimTrA='; style-src 'unsafe-inline'; img-src data: https://www.googletagmanager.com; connect-src https://www.googletagmanager.com https://*.google-analytics.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
 
 /how-it-works/*
-  Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'none'; script-src https://www.googletagmanager.com 'sha256-1I5gP/lUMF/FafuFJbKJUW5YqB7Jb2EcUWVzmVimTrA='; style-src 'unsafe-inline'; img-src data: https://www.googletagmanager.com; connect-src https://www.googletagmanager.com https://*.google-analytics.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
 
 /compare/*
-  Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'none'; script-src https://www.googletagmanager.com 'sha256-1I5gP/lUMF/FafuFJbKJUW5YqB7Jb2EcUWVzmVimTrA='; style-src 'unsafe-inline'; img-src data: https://www.googletagmanager.com; connect-src https://www.googletagmanager.com https://*.google-analytics.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
 
 /proof/*
-  Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'none'; script-src https://www.googletagmanager.com 'sha256-1I5gP/lUMF/FafuFJbKJUW5YqB7Jb2EcUWVzmVimTrA='; style-src 'unsafe-inline'; img-src data: https://www.googletagmanager.com; connect-src https://www.googletagmanager.com https://*.google-analytics.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
 
 /tutorial/*
-  Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'none'; script-src https://www.googletagmanager.com 'sha256-1I5gP/lUMF/FafuFJbKJUW5YqB7Jb2EcUWVzmVimTrA='; style-src 'unsafe-inline'; img-src data: https://www.googletagmanager.com; connect-src https://www.googletagmanager.com https://*.google-analytics.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
 
 /glossary/*
-  Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'none'; script-src https://www.googletagmanager.com 'sha256-1I5gP/lUMF/FafuFJbKJUW5YqB7Jb2EcUWVzmVimTrA='; style-src 'unsafe-inline'; img-src data: https://www.googletagmanager.com; connect-src https://www.googletagmanager.com https://*.google-analytics.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
 
 /changelog/*
-  Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'none'; script-src https://www.googletagmanager.com 'sha256-1I5gP/lUMF/FafuFJbKJUW5YqB7Jb2EcUWVzmVimTrA='; style-src 'unsafe-inline'; img-src data: https://www.googletagmanager.com; connect-src https://www.googletagmanager.com https://*.google-analytics.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
 
 /install/*
-  Content-Security-Policy: default-src 'none'; script-src 'sha256-01oNP2IsO630bR2PZWPuE0GQslT5KwkEz+Gv7tk7xMQ='; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'none'; script-src https://www.googletagmanager.com 'sha256-01oNP2IsO630bR2PZWPuE0GQslT5KwkEz+Gv7tk7xMQ=' 'sha256-1I5gP/lUMF/FafuFJbKJUW5YqB7Jb2EcUWVzmVimTrA='; style-src 'unsafe-inline'; img-src data: https://www.googletagmanager.com; connect-src https://www.googletagmanager.com https://*.google-analytics.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
 
 /decision-records/*
-  Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'none'; script-src https://www.googletagmanager.com 'sha256-1I5gP/lUMF/FafuFJbKJUW5YqB7Jb2EcUWVzmVimTrA='; style-src 'unsafe-inline'; img-src data: https://www.googletagmanager.com; connect-src https://www.googletagmanager.com https://*.google-analytics.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
 
 /front-matter/*
-  Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'none'; script-src https://www.googletagmanager.com 'sha256-1I5gP/lUMF/FafuFJbKJUW5YqB7Jb2EcUWVzmVimTrA='; style-src 'unsafe-inline'; img-src data: https://www.googletagmanager.com; connect-src https://www.googletagmanager.com https://*.google-analytics.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
 
 /outdated-docs/*
-  Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'none'; script-src https://www.googletagmanager.com 'sha256-1I5gP/lUMF/FafuFJbKJUW5YqB7Jb2EcUWVzmVimTrA='; style-src 'unsafe-inline'; img-src data: https://www.googletagmanager.com; connect-src https://www.googletagmanager.com https://*.google-analytics.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
 
 /docs-for-ai-agents/*
-  Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'none'; script-src https://www.googletagmanager.com 'sha256-1I5gP/lUMF/FafuFJbKJUW5YqB7Jb2EcUWVzmVimTrA='; style-src 'unsafe-inline'; img-src data: https://www.googletagmanager.com; connect-src https://www.googletagmanager.com https://*.google-analytics.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
 
 # The install script that `curl -fsSL https://headwater.tools/install.sh | sh`
 # runs. Served as text, so a reader who opens the link reads the script in the
@@ -113,7 +122,7 @@
   Content-Type: text/plain; charset=utf-8
 
 /ns/*
-  Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'none'; script-src https://www.googletagmanager.com 'sha256-1I5gP/lUMF/FafuFJbKJUW5YqB7Jb2EcUWVzmVimTrA='; style-src 'unsafe-inline'; img-src data: https://www.googletagmanager.com; connect-src https://www.googletagmanager.com https://*.google-analytics.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
   Access-Control-Allow-Origin: *
 
 # The corpus descriptor is what every generated page names in its

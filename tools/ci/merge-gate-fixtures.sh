@@ -137,6 +137,8 @@ python3 tools/site/check-site-fragments.py
 sh tools/site/site-fragments-fixtures.sh
 sh tools/ci/beside.sh wait site-console || status=$?
 sh tools/site/site-console-fixtures.sh || status=$?
+python3 tools/site/check-site-analytics.py site || status=$?
+sh tools/site/site-analytics-fixtures.sh || status=$?
 python3 tools/site/review-site.py site || status=$?
 sh tools/site/site-review-fixtures.sh || status=$?
 sh tools/site/site-figures-fixtures.sh'
