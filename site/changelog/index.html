@@ -147,6 +147,24 @@
 
   <p class="note"><strong>An entry arrives when a tag is cut.</strong> A tag is the only condition that fills this page, and not a date and not a milestone. There is no cadence, and this page says so rather than promise one.</p>
 
+  <h2>v0.20.1</h2>
+
+  <p><a href="https://github.com/headwater-ai/headwater/releases/tag/v0.20.1">A patch release</a>, written on 2026-12-27, warns about a replaced document that does not name its replacement, and corrects what your coding agent reads about one. <code>headwater/standard</code> stays at 6.0.0, and the new warning also runs on 5.13.1.</p>
+
+  <p><strong>To upgrade, run <code>headwater generate</code> once and commit what it writes.</strong> <code>headwater generate --check</code> fails until you do, in every repository, because <code>.headwater/<wbr>corpus.json</code> records a new number for the generated text. <code>headwater check --strict</code> does not fail for it. An <code>engine</code> line that admits 0.20.0, such as <code>engine: "&gt;=0.20 &lt;0.21"</code>, admits this release too. The files that <code>headwater init --harness</code> put in a repository are the same as in 0.20.0. If you use the agent plugin, write it again with <code>headwater init --harness --plugin &lt;dir&gt;</code>, because it records the version of its engine.</p>
+
+  <p><strong>The new warning is <code>lifecycle.<wbr>successor.<wbr>absent</code>.</strong> <code>headwater check</code> gives it for a document that says it was replaced when no document is named as its replacement. In the standard package, that is a document at <code>superseded</code>. The warning does not fail a strict run, and <code>check --fix</code> does not correct it. There are three ways to answer it:</p>
+
+  <ul>
+    <li><strong>A document replaced it.</strong> Write <code>superseded_by</code> under <code>relations:</code> in the old document, or <code>supersedes</code> in the new one. Then run <code>headwater check --fix</code>, which writes the other half of the link. A strict run fails on a link that only one of the two documents states.</li>
+    <li><strong>Nothing replaced it, and <code>superseded</code> is already committed.</strong> Copy the <code>headwater allow=</code> comment that the warning prints into the body of the document, with an end date and your reason. The warning is then hidden until that date.</li>
+    <li><strong>Nothing replaced it, and <code>superseded</code> is not committed yet.</strong> Write <code>deprecated</code> in its place.</li>
+  </ul>
+
+  <p><strong>An agent no longer reads "nothing replaced it" about a retired document.</strong> Earlier releases said that when the link was absent, when it did not resolve, and when the replacement was still a draft. An agent now reads "no replacement in force is named". The change is in <code>headwater route</code>, <code>headwater explain</code>, the hooks and the generated rule files.</p>
+
+  <p>The site has two new pages: <a href="/outdated-docs/">how to show which document is current and which one was replaced</a>, and <a href="/docs-for-ai-agents/">documentation for AI coding agents</a>. The README now opens with what Headwater is, what it cannot see and the first command to run.</p>
+
   <h2>v0.20.0</h2>
 
   <p><a href="https://github.com/headwater-ai/headwater/releases/tag/v0.20.0">A minor release</a>, written on 2026-12-27, comes with a new major version of the standard package. <code>headwater/standard</code> 6.0.0 turns on two features that were off. <code>headwater check</code> reads the style of your prose, and <code>headwater generate</code> writes rule files for your agent tool. A new repository gets both from its first run. A repository on 5.13.1 gets neither until it takes 6.0.0, and 6.0.0 needs this engine. The engine release is minor because it adds options, declaration keys and JSON members.</p>
