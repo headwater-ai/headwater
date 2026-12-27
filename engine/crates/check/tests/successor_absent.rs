@@ -219,10 +219,7 @@ const TABLE: &[(&str, Verdict)] = &[
     ("rulings/absorbed", Passed),
     ("rulings/renewed-state", Passed),
     ("rulings/no-state", Passed),
-    (
-        "rulings/unknown-state",
-        Skipped("facet.value.not_permitted"),
-    ),
+    ("rulings/unknown-state", Passed),
     ("rulings/no-identifier", Found(2)),
     ("standing/child", Found(3)),
     ("charters/two-relations", Found(3)),
@@ -310,7 +307,6 @@ fn each_skip_names_a_rule_that_reports_the_document() {
         ("rulings/blank", headwater_check::target::RULE),
         ("rulings/itself", headwater_check::self_target::RULE),
         ("rulings/outside", headwater_check::outside_block::RULE),
-        ("rulings/unknown-state", headwater_check::facet_value::RULE),
         (
             "briefs/not-admitted",
             headwater_check::lifecycle_state::RULE,

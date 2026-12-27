@@ -211,13 +211,9 @@ impl StateFacet {
     /// [`crate::successor_absent`] reads it for its finding, so the two agree
     /// on which edges name a replacement (#2404).
     pub fn retires(&self, relation: &Relation) -> bool {
-        relation
-            .sets_target_state
-            .as_deref()
-            .is_some_and(|state| {
-                !matches!(self.standing(state), Standing::Live | Standing::Initial)
-            })
-            && relation.governs() == Governs::Source
+        relation.sets_target_state.as_deref().is_some_and(|state| {
+            !matches!(self.standing(state), Standing::Live | Standing::Initial)
+        }) && relation.governs() == Governs::Source
     }
 
     /// What one version of a document reads as.

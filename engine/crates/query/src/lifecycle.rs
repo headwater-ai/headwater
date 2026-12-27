@@ -86,7 +86,9 @@ impl Lifecycle {
             None => String::new(),
         };
         if self.replaced_by.is_empty() {
-            return Some(format!("{state}not live, and no replacement in force is named"));
+            return Some(format!(
+                "{state}not live, and no replacement in force is named"
+            ));
         }
         let named: Vec<String> = self
             .replaced_by

@@ -239,9 +239,7 @@ fn the_r3_reproduction_fails_strict_with_one_finding_per_untyped_document_when_a
         checked.out
     );
     assert!(
-        checked
-            .out
-            .contains("every rule this engine carries reaches one obligation"),
+        !checked.out.contains(&format!("{RULE} reaches ")),
         "an opt-in rule that no control names is not reported as unbound\n{}",
         checked.out
     );

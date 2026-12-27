@@ -190,15 +190,10 @@ impl NeighbourhoodCheck for SuccessorAbsent<'_> {
     fn evaluate(&self, view: &NeighbourhoodView<'_>) -> Outcome {
         // The resolved facets, because `explain` reads the state from them and
         // the two may not disagree about one document.
-        let state = match self.facet.stood(view.resolved()) {
-            Stood::At(state) => state,
-            Stood::Undeclared => return Outcome::Passed,
-            Stood::NotAState(value) => {
-                return Outcome::Skipped(format!(
-                    "this document stands at `{value}`, which the state facet does not admit, and \
-                     `facet.value.not_permitted` reports that"
-                ))
-            }
+        // A value the facet does not admit is not a state, and
+        // `facet.value.not_permitted` reports it.
+        let Stood::At(state) = self.facet.stood(view.resolved()) else {
+            return Outcome::Passed;
         };
         let counted: Vec<&Relation> = self
             .counted(view.kind())

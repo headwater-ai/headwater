@@ -166,37 +166,12 @@ fn into_front_matter(path: &Path, lines: &str) {
     std::fs::write(path, format!("---\n{block}\n{lines}---\n{rest}")).expect("the document writes");
 }
 
-/// Every file under `at`, in path order.
-fn files(at: &Path) -> Vec<PathBuf> {
-    let mut found = Vec::new();
-    let mut open = vec![at.to_path_buf()];
-    while let Some(directory) = open.pop() {
-        let Ok(entries) = std::fs::read_dir(&directory) else {
-            continue;
-        };
-        for entry in entries {
-            let path = entry.expect("the entry reads").path();
-            match path.is_dir() {
-                true => open.push(path),
-                false => found.push(path),
-            }
-        }
-    }
-    found.sort();
-    found
-}
-
-/// The rule files of `root` that name the decision `id`, joined.
-fn rule_file(root: &Root, id: &str) -> String {
+/// The rule file that `headwater generate` writes for `document`.
+fn rule_file(root: &Root, document: &Path) -> String {
     let generated = root.run(&["generate"]);
     assert_eq!(generated.code, Some(0), "generate runs\n{generated:?}");
-    let text: String = files(&root.at.join(".claude/rules"))
-        .iter()
-        .map(|path| std::fs::read_to_string(path).expect("the rule file reads"))
-        .filter(|text| text.contains(id))
-        .collect();
-    assert!(!text.is_empty(), "no rule file names {id}");
-    text
+    let name = document.file_name().expect("a document has a name");
+    std::fs::read_to_string(root.at.join(".claude/rules").join(name)).expect("the rule file reads")
 }
 
 #[test]
@@ -213,6 +188,22 @@ fn a_superseded_decision_with_no_link_is_one_warning_and_no_surface_says_nothing
         let to = root.at.join(file);
         std::fs::create_dir_all(to.parent().expect("a parent")).expect("the directory is made");
         std::fs::copy(repository().join(file), &to).expect("the outside-root file copies");
+    }
+    // One entry for each scope pattern of the overlay, which
+    // `relation.scope.unmatched` reads against the tree.
+    for file in [
+        ".claude/agents/one.md",
+        ".claude/hooks/one.sh",
+        ".claude/skills/one.md",
+        ".githooks/one.sh",
+        "engine/crates/one/src/lib.rs",
+        "engine/crates/cli/harness/one.sh",
+        "site/one.txt",
+        "tools/one.sh",
+    ] {
+        let to = root.at.join(file);
+        std::fs::create_dir_all(to.parent().expect("a parent")).expect("the directory is made");
+        std::fs::write(&to, "").expect("the entry writes");
     }
     std::fs::create_dir_all(root.at.join("src")).expect("the directory is made");
     std::fs::write(root.at.join("src/store.rs"), "fn main() {}\n").expect("the source writes");
@@ -274,7 +265,7 @@ fn a_superseded_decision_with_no_link_is_one_warning_and_no_surface_says_nothing
     for (surface, text) in [
         ("explain", explained.out),
         ("route", routed.out),
-        ("the rule file", rule_file(&root, &id)),
+        ("the rule file", rule_file(&root, &orphan)),
     ] {
         assert!(text.contains(SAID), "{surface}\n{text}");
         assert!(!text.contains(UNSAID), "{surface}\n{text}");
@@ -282,12 +273,16 @@ fn a_superseded_decision_with_no_link_is_one_warning_and_no_surface_says_nothing
 
     // The successor alone writes the link. The finding goes, and the agent
     // text names the successor.
-    let (successor, successor_id) = root.decision("Every record is stored in one table");
+    let (successor, _) = root.decision("Every record is stored in one table");
     set_facet(&successor, "status", "current");
     set_facet(&successor, "status_since", "2026-07-01");
     into_front_matter(
         &successor,
         &format!("relations:\n  supersedes:\n    - {id}\n"),
+    );
+    let named = format!(
+        "docs/decisions/{}",
+        successor.file_name().expect("a name").to_string_lossy()
     );
     let checked = root.run(&["check", "--no-cache", "--now", NOW]);
     assert!(
@@ -300,9 +295,9 @@ fn a_superseded_decision_with_no_link_is_one_warning_and_no_surface_says_nothing
     for (surface, text) in [
         ("explain", explained.out),
         ("route", routed.out),
-        ("the rule file", rule_file(&root, &id)),
+        ("the rule file", rule_file(&root, &orphan)),
     ] {
-        assert!(text.contains(&successor_id), "{surface}\n{text}");
+        assert!(text.contains(&named), "{surface}\n{text}");
         assert!(!text.contains(SAID), "{surface}\n{text}");
     }
 }
@@ -317,9 +312,10 @@ fn the_directive_that_the_remedy_names_suppresses_the_finding() {
     set_facet(&orphan, "status", "superseded");
     set_facet(&orphan, "status_since", "2026-07-01");
     let reported = |root: &Root| {
-        root.run(&["check", "--no-cache", "--now", NOW])
-            .out
-            .contains(&format!("{RULE}: "))
+        // The report lists a suppressed finding under a heading of its own.
+        let ran = root.run(&["check", "--no-cache", "--now", NOW]);
+        let live = ran.out.split("\nnot reported\n").next().expect("a part");
+        flat(live).contains("no document is named as its replacement")
     };
     assert!(reported(&root), "the finding stands before the directive");
     let mut text = std::fs::read_to_string(&orphan).expect("the decision reads");

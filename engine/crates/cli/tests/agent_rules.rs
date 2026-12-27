@@ -1884,7 +1884,10 @@ fn a_why_query_that_only_a_replaced_record_answers_offers_it_marked_with_its_rep
     assert!(hook.contains(&line), "{hook}");
     // A draft and a retired record with no replacement, by the same words.
     for (status, words) in [
-        ("draft", "[draft: not live, and no replacement in force is named]"),
+        (
+            "draft",
+            "[draft: not live, and no replacement in force is named]",
+        ),
         (
             "deprecated",
             "[deprecated: not live, and no replacement in force is named]",

@@ -340,13 +340,12 @@ fn a_corpus_whose_controls_name_neither_rule_sees_neither() {
     for rule in [WINDOW, FUTURE] {
         assert!(ran.of(rule).is_empty(), "{}", ran.out);
         assert!(!ran.instantiates(rule), "{}", ran.out);
+        assert!(
+            !ran.out.contains(&format!("{rule} reaches ")),
+            "{}",
+            ran.out
+        );
     }
-    assert!(
-        ran.out
-            .contains("every rule this engine carries reaches one obligation"),
-        "{}",
-        ran.out
-    );
     assert_eq!(ran.code, Some(0), "{ran:?}");
 
     for (on, off) in [(WINDOW, FUTURE), (FUTURE, WINDOW)] {

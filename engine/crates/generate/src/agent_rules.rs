@@ -816,7 +816,9 @@ fn retired(
         })
         .collect();
     match (state, named.is_empty()) {
-        (Some(state), true) => format!(" Its state is `{state}`, and no replacement in force is named."),
+        (Some(state), true) => {
+            format!(" Its state is `{state}`, and no replacement in force is named.")
+        }
         (Some(state), false) => format!(
             " Its state is `{state}`, and {} replaced it.",
             named.join(" and ")
