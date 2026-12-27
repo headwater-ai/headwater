@@ -171,7 +171,7 @@
 <header class="bar" style="padding-top: 4.5rem; padding-bottom: 3.5rem;">
   <p class="eyebrow">Comparison</p>
   <h1>A Markdown docs linter, compared with Vale, LeanCTX and TrustGraph.</h1>
-  <p class="lede">Headwater checks the links and the front matter of the Markdown docs in a git repository, and where one decision record (ADR) says that it replaces another, the other must agree. Authors <em class="a">declare</em> how the documents relate. No language model <em class="b">extracts</em> it. Headwater also checks a few fixed points of style, such as contractions. Vale checks the prose against style rules that you write, so you can use both. None of these projects is a competitor: each does a different job. The arguments against Headwater follow the table.</p>
+  <p class="lede">Headwater checks the links and the front matter of the Markdown docs in a git repository, and where one decision record (ADR) says that it replaces another, the other must agree. Authors <em class="a">declare</em> how the documents relate. No language model <em class="b">extracts</em> it. Headwater also checks a few fixed points of style, such as contractions. Vale checks the prose against style rules, from a ready-made package or of your own, so you can use both. None of these projects is a competitor: each does a different job. The arguments against Headwater follow the table.</p>
 </header>
 
 <section>
@@ -198,7 +198,7 @@
             <td class="us">A command-line docs linter for links, front matter and which document replaced which.</td>
             <td>A local engine between an AI tool and what it reads. It hands over the part a task needs, applies access rules and records what was delivered.</td>
             <td>A platform that you deploy in containers. It extracts facts from documents and other data, for AI agents to query.</td>
-            <td>A command-line tool that checks writing against your own style rules.</td>
+            <td>A command-line tool that checks writing against style rules: <a href="https://vale.sh/explorer">ready-made packages</a>, or rules that you write.</td>
           </tr>
           <tr>
             <th class="rowlab" scope="row">The graph</th>
@@ -212,7 +212,7 @@
             <td class="us">Deterministic. No language model.</td>
             <td>Not a checker of documents. Its access rules decide what a tool may read.</td>
             <td>A language model extracts the facts. Rules that you write can reject one.</td>
-            <td>Deterministic, by rules that you write about one page at a time. A script rule can read the links of that page, and no other file.</td>
+            <td>Deterministic, by rules about one page at a time. A script rule can read the links of that page, and no other file.</td>
           </tr>
           <tr>
             <th class="rowlab" scope="row">Terms</th>
@@ -226,7 +226,7 @@
             <td class="us">—</td>
             <td>LeanCTX <a href="https://github.com/yvgude/lean-ctx/blob/main/docs/guides/okf-interop.md">can export its knowledge base</a> to the Open Knowledge Format, a vendor-neutral Markdown format. We plan the same export. It is not built.</td>
             <td>A possible integration: checked documents would give its extraction links and types that authors declared. It is not built.</td>
-            <td>Use both: Vale for your own style rules, Headwater for the links and the fields. Headwater's ready-made document types also turn on a few style checks. If they repeat your Vale rules, <a href="/how-to/bring-an-existing-docs-tree-under-headwater/#decide-what-the-style-checks-do-to-old-text">one line turns them off</a>.</td>
+            <td>Use both: Vale for style rules, Headwater for the links and the fields. Headwater's ready-made document types also turn on a few style checks. If they repeat your Vale rules, <a href="/how-to/bring-an-existing-docs-tree-under-headwater/#decide-what-the-style-checks-do-to-old-text">one line turns them off</a>.</td>
           </tr>
         </tbody>
       </table>
@@ -293,6 +293,7 @@
           <a href="/changelog/">Changelog</a>
           <a href="/decision-records/">Decision records</a>
           <a href="/front-matter/">Front matter</a>
+          <a href="/outdated-docs/">Outdated docs</a>
         </div>
       </div>
     </div>

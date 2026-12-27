@@ -467,7 +467,7 @@
           <button class="copy" type="button" aria-label="Copy the survey command" title="Copy" hidden><svg class="icon-copy" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="icon-done" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button>
           <div class="note">It writes nothing. Your files need no header and no configuration.</div>
         </div>
-        <p class="runnote" style="font-size: 0.98rem; font-family: var(--serif); color: var(--fg); margin-top: 1.4rem;">The first command reads links between files, links to headings, and each document that says it replaced another or was replaced.</p>
+        <p class="runnote" style="font-size: 0.98rem; font-family: var(--serif); color: var(--fg); margin-top: 1.4rem;">The first command reads links between files, links to headings, and a line near the top of a document that says it replaced another or was replaced.</p>
         <p class="runnote" style="font-size: 0.98rem; font-family: var(--serif); color: var(--fg);">Already have a link checker? The same run also reads your decision records, and it is the first step toward the check on every commit.</p>
         <div class="doors" style="margin-top: 1.4rem;">
           <a href="/how-it-works/#boundary">What it does not check →</a>
@@ -608,7 +608,7 @@ docs/decisions/0001-store-attempts-in-postgres.md</span></pre>
       <div class="commit" id="compare">
         <div class="roman">compared with other tools</div>
         <h3>Authors declare it. No model extracts it.</h3>
-        <div class="fieldrow" style="grid-template-columns: 1fr; gap: 0.1rem;"><b>Vale</b><span>Checks prose against your own style rules. Headwater checks structure, and a few fixed points of style. Use both.</span></div>
+        <div class="fieldrow" style="grid-template-columns: 1fr; gap: 0.1rem;"><b>Vale</b><span>Checks prose against style rules, ready-made or your own. Headwater checks structure, and a few fixed points of style. Use both.</span></div>
         <div class="fieldrow" style="grid-template-columns: 1fr; gap: 0.1rem;"><b>Plain linters</b><span>Check lines in one file, not links between files.</span></div>
         <div class="fieldrow" style="grid-template-columns: 1fr; gap: 0.1rem;"><b>Site generators</b><span>Publish what you give them, correct or not.</span></div>
         <p class="sans" style="font-size: 0.92rem; margin-top: 1rem; color: inherit;"><a href="/compare/">The comparison, with the arguments against Headwater →</a></p>
@@ -639,6 +639,7 @@ docs/decisions/0001-store-attempts-in-postgres.md</span></pre>
     <div class="footgroup" style="margin-bottom: 1.5rem;">
       <div class="footlabel">Common questions</div>
       <div class="footlinks">
+        <a href="/outdated-docs/">How do I show which document is current and which one was replaced?</a>
         <a href="/decision-records/">How do I supersede an ADR so the old record links to its replacement?</a>
         <a href="/front-matter/">How do I validate Markdown front matter in CI?</a>
       </div>
@@ -669,6 +670,7 @@ docs/decisions/0001-store-attempts-in-postgres.md</span></pre>
           <a href="/changelog/">Changelog</a>
           <a href="/decision-records/">Decision records</a>
           <a href="/front-matter/">Front matter</a>
+          <a href="/outdated-docs/">Outdated docs</a>
         </div>
       </div>
     </div>
