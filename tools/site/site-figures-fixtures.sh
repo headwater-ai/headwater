@@ -45,8 +45,14 @@
 # over a sample of two files that `replaced` below writes (#2782). One of the
 # two says that it replaces the other, and the other says nothing.
 #
+# `site/docs-for-ai-agents/index.html` shows a record, the rule file that
+# `headwater generate` writes for it, the path of that file for each of three
+# agent tools, and the output of `generate --check` after an edit. `rulefiles`
+# below runs the engine over that record with the package of this checkout, and
+# `ruled` compares the page with the result (#2782).
+#
 # The engine here is the one of this checkout, and a visitor installs the last
-# release. So a change to what survey prints changes the page in the same pull
+# release. So a change to what the engine prints changes the page in the same pull
 # request, and until the next release the page shows the newer words.
 #
 # The review record under `docs/reviews/` names this file for each of them,
@@ -55,9 +61,9 @@
 # Run it from anywhere:
 #     sh tools/site/site-figures-fixtures.sh
 #
-# It needs no browser. The cases of the tutorial's fixed date and of the
-# survey output need a built engine of either profile, and the rest need none. It writes only under
-# `mktemp -d`.
+# It needs no browser. The cases of the tutorial's fixed date, of the
+# survey output and of the rule files need a built engine of either profile,
+# and the rest need none. It writes only under `mktemp -d`.
 
 set -u
 
@@ -368,6 +374,169 @@ for block in blocks:
         for line in difflib.unified_diff(
                 quote, real, "the page", "headwater survey", n=0, lineterm=""):
             print("  " + line)
+PY
+    status=$?
+    [ "$status" -eq 0 ] || echo "the comparison itself exited $status"
+}
+
+# rulefiles DIR ENGINE — makes DIR and leaves in it what ENGINE writes for the
+# sample record of `site/docs-for-ai-agents/index.html`: `record.md`, one
+# directory for each agent tool with the rule files that `generate` named, and
+# `stale`, which is what `generate --check` prints after an edit of the summary.
+# Prints a finding when a command does not exit as it must, and nothing when
+# each one does. The package is the one of this checkout, copied in before
+# `init`, so nothing here reads the network.
+rulefiles() {
+    mkdir -p "$1" || return
+    cat > "$1/record.md" <<'MD'
+---
+id: ACME-DR-0001
+status: current
+status_since: 2026-12-27
+summary: "The queue delivers each message at least once, and every consumer is idempotent."
+last_verified: 2026-12-27
+provenance:
+  warrant: accepted
+  accepted_by: Sam Rivera
+relations:
+  governs:
+    - src/queue/**
+---
+
+# Deliver at least once
+
+## Context
+
+The network can fail after a send.
+
+## Decision
+
+The queue sends again until it gets an answer.
+
+## Consequences
+
+A consumer can get one message twice.
+MD
+    for tool in claude-code copilot-cli codex; do
+        repo="$1/$tool.repository"
+        record="$repo/docs/decisions/0001-deliver-at-least-once.md"
+        mkdir -p "$repo/docs/decisions" "$repo/src/queue" "$repo/.headwater/packages" "$1/$tool"
+        cp "$1/record.md" "$record"
+        : > "$repo/src/queue/deliver.rs"
+        cp -R "$root/.headwater/packages/headwater-standard" "$repo/.headwater/packages/"
+        (
+            unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+            cd "$repo" && git init -q . &&
+                git config core.excludesFile /dev/null && git add -A &&
+                "$2" init < /dev/null &&
+                sed -i 's/^corpus:$/&\n  namespace: ACME/' .headwater/taxonomy.yml || exit
+            # No setting is the default that the page calls Claude Code.
+            if [ "$tool" != claude-code ]; then
+                printf '\nharness: %s\n' "$tool" >> .headwater/taxonomy.yml
+            fi
+            "$2" taxonomy resolve < /dev/null && "$2" generate < /dev/null > "$1/$tool.out"
+        ) > "$1/$tool.log" 2>&1
+        status=$?
+        if [ "$status" -ne 0 ]; then
+            echo "the engine exited $status before it had written the rule file for $tool: $(tail -n 3 "$1/$tool.log")"
+            return
+        fi
+        for path in $(sed -n 's/^  agent_rules //p' "$1/$tool.out"); do
+            mkdir -p "$1/$tool/$(dirname "$path")"
+            cp "$repo/$path" "$1/$tool/$path"
+        done
+    done
+    repo="$1/claude-code.repository"
+    (
+        unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+        cd "$repo" || exit 2
+        sed -i 's/every consumer is idempotent/a consumer can get one twice/' \
+            docs/decisions/0001-deliver-at-least-once.md
+        "$2" generate --check < /dev/null > "$1/check.out" 2> "$1/check.err"
+    )
+    status=$?
+    [ "$status" -eq 1 ] || echo "generate --check over an edited summary exited $status, and it must exit 1"
+    { grep -A 1 '^  agent_rules ' "$1/check.out"; tail -n 1 "$1/check.err"; } > "$1/stale"
+}
+
+# ruled PAGE DIR — prints a finding when what PAGE shows is not what
+# `rulefiles` left in DIR. Four things are held: the header of the record, the
+# whole rule file less the line that marks it as generated, the path that the
+# table gives for each agent tool, and the output of `generate --check`. Prints
+# nothing when all four agree.
+ruled() {
+    python3 - "$1" "$2" <<'PY'
+import difflib
+import html
+import pathlib
+import re
+import sys
+
+page, made = map(pathlib.Path, sys.argv[1:])
+# What a comment holds is not on the page.
+text = re.sub(r"<!--.*?-->", "", page.read_text(), flags=re.S)
+
+
+def shown(markup):
+    return html.unescape(re.sub(r"<[^>]+>", "", markup))
+
+
+def one(tag, name):
+    found = [
+        body
+        for attributes, body in re.findall(r"<%s\b([^>]*)>(.*?)</%s>" % (tag, tag), text, re.S)
+        if name in " ".join(re.findall(r'class="([^"]*)"', attributes)).split()
+    ]
+    if len(found) != 1:
+        print("the page has %d blocks of the class %s, and it must have one" % (len(found), name))
+        return None
+    return found[0]
+
+
+def same(name, real, what):
+    block = one("pre", name)
+    if block is None or shown(block) == real:
+        return
+    print("the page does not quote %s:" % what)
+    for line in difflib.unified_diff(
+            shown(block).split("\n"), real.split("\n"), "the page", what, n=0, lineterm=""):
+        print("  " + line)
+
+
+header = re.match(r"---\n.*?\n---", (made / "record.md").read_text(), re.S).group()
+header = re.sub(r"^(?:status_since|last_verified):.*\n|^provenance:\n(?:  .*\n)+", "", header, flags=re.M)
+same("quotes-record", header, "the header of the record")
+
+files = {}
+for tool, name in (("claude-code", "Claude Code"), ("copilot-cli", "Copilot CLI"), ("codex", "Codex")):
+    found = [p.relative_to(made / tool).as_posix() for p in (made / tool).rglob("*") if p.is_file()]
+    if len(found) != 1:
+        print("generate wrote %d rule files for %s, and it must write one" % (len(found), tool))
+        continue
+    files[name] = found[0]
+    if tool != "claude-code" and "harness: " + tool not in shown(text):
+        print("the page does not give the line `harness: %s`" % tool)
+
+if "Claude Code" in files:
+    rule = (made / "claude-code" / files["Claude Code"]).read_text()
+    rule, marks = re.subn(r'^"headwater:generated":.*\n', "", rule, flags=re.M)
+    if marks != 1:
+        print("the rule file has %d lines that mark it as generated, and the page says one" % marks)
+    same("quotes-rule-file", rule.removesuffix("\n"), "the rule file that headwater generate writes")
+
+table = one("table", "agent-files")
+if table is not None:
+    rows = [[shown(cell).strip() for cell in re.findall(r"<td\b[^>]*>(.*?)</td>", row, re.S)]
+            for row in re.findall(r"<tr\b[^>]*>(.*?)</tr>", table, re.S)]
+    rows = [row for row in rows if row]
+    # A name is followed by nothing or by a note in brackets.
+    rows = [[re.sub(r" \(.*\)$", "", row[0])] + row[1:] for row in rows]
+    real = [[name, path] for name, path in files.items()]
+    if sorted(rows) != sorted(real):
+        print("the table gives %r, and headwater generate writes %r" % (rows, real))
+
+same("quotes-check", "$ headwater generate --check\n" + (made / "stale").read_text().removesuffix("\n"),
+     "what headwater generate --check prints")
 PY
     status=$?
     [ "$status" -eq 0 ] || echo "the comparison itself exited $status"
@@ -835,6 +1004,60 @@ else
         "$(GIT_CONFIG_GLOBAL="$scratch/gitconfig" && export GIT_CONFIG_GLOBAL && replaced "$outdated" "$engine")"
     expect "an edit to the page outside the block passes" "" \
         "$(replaced "$(other 's/<title>[^<]*/<title>Another title/')" "$engine")"
+
+    echo "the rule files on the page on AI coding agents"
+
+    # 36. The page on AI coding agents shows one record, the rule file that it
+    #     gives, the path for each of three agent tools, and the output for a
+    #     rule file that is out of date. All of them come from one run.
+    agents="$root/site/docs-for-ai-agents/index.html"
+    made="$scratch/agents"
+    # agent SCRIPT — the path of a new copy of that page after a sed SCRIPT.
+    agent() {
+        edited=$(mktemp "$scratch/agent.XXXXXX")
+        sed "$1" "$agents" > "$edited"
+        echo "$edited"
+    }
+    expect "the engine writes a rule file for each of the three agent tools" "" \
+        "$(rulefiles "$made" "$engine")"
+    expect "the page on AI coding agents shows what generate writes" "" "$(ruled "$agents" "$made")"
+    got=$(ruled "$(agent 's/^Read that document before you edit/Obey that document before you edit/')" "$made")
+    expect "a rule file with one other word is found" "-Obey that document before you edit these files." "$got"
+    expect "  and the finding shows the line of the engine" "+Read that document before you edit these files." "$got"
+    expect "a page with no rule file is refused, not passed" "has 0 blocks of the class quotes-rule-file" \
+        "$(ruled "$(agent 's/ quotes-rule-file"/"/')" "$made")"
+    expect "a rule file in a comment is not on the page" "has 0 blocks of the class quotes-rule-file" \
+        "$(ruled "$(agent 's/<pre class="block wrapped quotes-rule-file">/<!--&/;s/^Read that document.*<\/pre>/&-->/')" "$made")"
+    expect "a second rule file is refused" "has 2 blocks of the class quotes-rule-file" \
+        "$(ruled "$(agent 's/^<\/body>/<pre class="quotes-rule-file">x<\/pre>&/')" "$made")"
+    expect "a record with another pattern than the rule file is found" "+    - src/queue/**" \
+        "$(ruled "$(agent 's/^    - src\/queue\/\*\*/    - src\/api\/**/')" "$made")"
+    expect "a table with a wrong path is found" "the table gives" \
+        "$(ruled "$(agent 's/<wbr>AGENTS\.md<\/code><\/td>/<wbr>AGENT.md<\/code><\/td>/')" "$made")"
+    expect "a table that gives a path to the wrong tool is found" "the table gives" \
+        "$(ruled "$(agent 's/<td>Codex</<td>CodeX</;s/<td>Copilot CLI</<td>Codex</;s/<td>CodeX</<td>Copilot CLI</')" "$made")"
+    expect "a page that names another setting is found" 'does not give the line `harness: codex`' \
+        "$(ruled "$(agent 's/harness: codex/harness: openai/')" "$made")"
+    expect "an output of generate --check with other words is found" \
+        "+    committed, and it is not what this corpus and this lock produce" \
+        "$(ruled "$(agent 's/^    committed, and it is not what/    old, and not what/')" "$made")"
+    expect "a page that is not there is refused, not passed" "the comparison itself exited 1" \
+        "$(ruled "$scratch/no-page" "$made" 2>/dev/null)"
+    expect "an edit to the page outside what is held passes" "" \
+        "$(ruled "$(agent 's/<title>[^<]*/<title>Another title/')" "$made")"
+
+    # 37. An engine that writes other words, and engines that fail.
+    expect "an engine that writes another rule file still runs" "" \
+        "$(rulefiles "$scratch/agents-words" "$(wrapped '"$real" "$@"; status=$?; [ ! -d .claude/rules ] || sed -i "s/^Read that/Open that/" .claude/rules/*.md; exit $status')")"
+    expect "  and the page is then found" "+Open that document before you edit these files." \
+        "$(ruled "$agents" "$scratch/agents-words")"
+    expect "an engine that does the work and exits 3 is found" "the engine exited 3" \
+        "$(rulefiles "$scratch/agents-fails" "$(wrapped '"$real" "$@"; exit 3')")"
+    expect "an engine whose check passes an old rule file is found" "exited 0, and it must exit 1" \
+        "$(rulefiles "$scratch/agents-passes" "$(wrapped '"$real" "$@" || [ "$*" = "generate --check" ]')")"
+    expect "the variables of a git hook do not reach the sample record" "" \
+        "$(GIT_DIR="$scratch/x" GIT_WORK_TREE="$scratch/x" GIT_INDEX_FILE="$scratch/x/index" && \
+            export GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE && rulefiles "$scratch/agents-hook" "$engine")"
 fi
 
 echo
