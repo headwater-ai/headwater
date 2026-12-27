@@ -21,6 +21,8 @@ relations:
     - HW-EVAL-the-measurement-layer
     - HW-EVAL-warrant-and-adjudication
     - HW-EVAL-what-a-check-can-know
+  traces_to:
+    - HW-DR-0204
 ---
 
 # Authoring and lifecycle
