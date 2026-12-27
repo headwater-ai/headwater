@@ -831,6 +831,8 @@ else
     expect "the variables of a git hook do not reach the two pages" "" \
         "$(GIT_DIR="$scratch/x" GIT_WORK_TREE="$scratch/x" GIT_INDEX_FILE="$scratch/x/index" && \
             export GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE && replaced "$outdated" "$engine")"
+    expect "a user who ignores Markdown files gets the same pair" "" \
+        "$(GIT_CONFIG_GLOBAL="$scratch/gitconfig" && export GIT_CONFIG_GLOBAL && replaced "$outdated" "$engine")"
     expect "an edit to the page outside the block passes" "" \
         "$(replaced "$(other 's/<title>[^<]*/<title>Another title/')" "$engine")"
 fi
