@@ -176,6 +176,7 @@ fn a_blank_target_binds_to_nothing(shelves: &[&'static str]) {
         for (label, target, id) in [
             ("empty", "\"\"", "\"\""),
             ("spaces", "\"  \"", "\"  \""),
+            ("tab", "\"\\t\"", "\"\\t\""),
             ("item", "[\"\"]", "\"\""),
             ("blank-former", "\"\"", "HW-DR-0002\nformer_ids: [\"\"]"),
             ("mapping", "[{to: \"\"}]", "\"\""),
