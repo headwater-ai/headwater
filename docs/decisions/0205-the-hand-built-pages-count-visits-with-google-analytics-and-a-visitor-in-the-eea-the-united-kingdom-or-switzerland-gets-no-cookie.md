@@ -33,7 +33,7 @@ relations:
 
 **Each hand-built page carries one tag, for the property `G-4DJ9K52SWZ`.** The tag is the script that Google serves and one inline block, marked `data-headwater="analytics"`. The bytes of the block are the same on every page, because one hash admits them all.
 
-**The block sets consent before it counts anything.** Three advertising answers are `denied` everywhere: `ad_storage`, `ad_user_data` and `ad_personalization`. The answer `analytics_storage` is `granted`, and it is `denied` for the 30 countries of the EEA, for the United Kingdom and for Switzerland. Google decides which country a visitor is in. The two advertising options of the configuration are `false`.
+**The block sets consent before it counts anything.** Three advertising answers are `denied` everywhere: `ad_storage`, `ad_user_data` and `ad_personalization`. The answer `analytics_storage` is `granted`, and it is `denied` for the 30 countries of the EEA, for the United Kingdom and for Switzerland. The list also names `GP`, `GF`, `MQ`, `YT`, `RE`, `MF` and `AX`, because these territories of France and Finland are in the EU and have country codes of their own. Google decides which country a visitor is in. The two advertising options of the configuration are `false`.
 
 **A visitor who is granted gets the cookies `_ga` and `_ga_4DJ9K52SWZ` for up to two years.** A visitor who is denied gets no cookie. That visitor's browser still sends one request to Google with no cookie in it, and the reports do not show the visit.
 

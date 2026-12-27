@@ -6127,8 +6127,9 @@ import base64, hashlib, os, re, sys
 site = sys.argv[1]
 TAG, COLLECT = "https://www.googletagmanager.com", "https://*.google-analytics.com"
 NEEDS = {"script-src": [TAG], "connect-src": [TAG, COLLECT], "img-src": [TAG]}
-# The 30 countries of the EEA, the United Kingdom and Switzerland.
-NO_COOKIE = set("AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE IS LI NO GB CH".split())
+# The 30 countries of the EEA, the United Kingdom and Switzerland, and the seven
+# territories of the EU and of Finland that have a code of their own.
+NO_COOKIE = set("AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE GP GF MQ YT RE MF AX IS LI NO GB CH".split())
 rules, current = {}, None
 for line in open(os.path.join(site, "_headers"), encoding="utf-8"):
     if line.startswith("/"):
@@ -6235,6 +6236,8 @@ print("sha256-" + base64.b64encode(hashlib.sha256(b.group(1).encode("utf-8")).di
     cp -R "$root/site/." "$an_site/"
 }
 an_edit "  a block that gives a visitor in one of the 32 countries a cookie is refused" "s/'FR', //" \
+    "the block does not refuse the cookie in exactly the EEA, the United Kingdom and Switzerland"
+an_edit "  and so is one that gives a visitor in Réunion a cookie" "s/'RE', //" \
     "the block does not refuse the cookie in exactly the EEA, the United Kingdom and Switzerland"
 an_edit "  a block that does not grant the cookie elsewhere is refused" "s/, 'analytics_storage': 'granted'//" \
     "the block does not say 'analytics_storage': 'granted'"
