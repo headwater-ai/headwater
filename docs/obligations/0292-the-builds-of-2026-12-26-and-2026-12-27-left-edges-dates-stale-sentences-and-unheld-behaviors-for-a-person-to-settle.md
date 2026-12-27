@@ -2,7 +2,7 @@
 id: HW-OBL-0292
 status: current
 status_since: 2026-12-27
-summary: "Nineteen intake items of run 20261223-0201 about this corpus, its site and its engine. None names an outside reader. Each names the file and the symbol to read."
+summary: "Twenty-one intake items of run 20261223-0201 about this corpus, its site and its engine. None names an outside reader. Each names the file and the symbol to read."
 last_verified: 2026-12-27
 title: "The builds of 2026-12-26 and 2026-12-27 left edges, dates, stale sentences and unheld behaviors for a person to settle"
 waiting_on: build
@@ -17,7 +17,7 @@ provenance:
 
 The product owner ruled the intake lines of run `20261223-0201` on 2026-12-26 and 2026-12-27. The items below come from the reports of the maintainer, the builders and the verifiers, and none names a reader outside this repository. [HW-OBL-0289](0289-the-builds-of-2026-12-18-to-2026-12-26-left-edges-dates-stale-sentences-unwritten-decisions-and-unheld-behaviors-for-a-person-to-settle.md) is the same kind of list for the days before.
 
-Each item was checked on `main` by the file and the symbol that it names. Items 1 to 6 were checked at `71d3f46aa`, and every item at `159a336ac`. That reading ran no fixture suite, no mutant and no timing again. The intake cites the numbers of this list, so a settled item keeps its number.
+Each item was checked on `main` by the file and the symbol that it names. Items 1 to 6 were checked at `71d3f46aa`, and items 1 to 19 at `159a336ac`. Items 20 and 21 were added later on 2026-12-27, and they were checked at `0d742d55d`. That reading ran no fixture suite, no mutant and no timing again. The intake cites the numbers of this list, so a settled item keeps its number.
 
 ## Obligation
 
@@ -40,6 +40,8 @@ Each item was checked on `main` by the file and the symbol that it names. Items 
 17. **Two test helpers read two copies of one package (#2794).** `Corpus::new` in `engine/crates/cli/tests/declared_namespace.rs` copies the vendored package under `.headwater/packages/`. `Root` in `engine/crates/cli/tests/common/mod.rs` copies `taxonomy-source/`. A mutant of the source alone moves no case of the first.
 18. **A test fails in a tree that holds a local site build (#2795).** `the_redirect_map_is_authored_and_keeps_every_anchor_that_this_corpus_cites_into_it` in `engine/crates/generate/tests/fixtures.rs` walks all of `.headwater/`. That includes `.headwater/site-build`, which git ignores.
 19. **The write moment of `headwater hook` is close to its bound (#2790).** The builder measured 25,501 bytes, and the test in `engine/crates/cli/src/hook.rs` allows fewer than 26,000. `lib.sh` goes into all five moments. `hw_review_advisory` serves `review` alone, so it can move to `review.sh`.
+20. **HW-DR-0096 rests on an evaluation and declares no edge to it (#2785).** Its Context links `docs/evaluations/harper-spike-results.md`. Its `traces_to` list names three decisions and not HW-EVAL-harper-spike-results.
+21. **Two edges of HW-DR-0204 wait on a reading (#2404).** It declares `constrains: HW-DR-0142`, and its body applies that record and narrows nothing in it. `traces_to` can be the correct relation. The record also rules that the check and the bracket call one function, `StateFacet::retires` in `engine/crates/check/src/lifecycle_state.rs`. It declares no `governs` edge to that file.
 
 ## Discharge
 
