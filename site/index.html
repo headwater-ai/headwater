@@ -430,7 +430,7 @@
         <p class="prose" style="max-width: 34rem; margin-bottom: 1.6rem;">If you own the documentation and not the code: on day one, with no setup, you get each broken link across the whole tree, to a file or to a heading. That first command does not judge your prose.</p>
         <p class="runhead" style="font-size: 1.15rem; margin-bottom: 0.6rem;">What it checks and generates</p>
         <ul class="checks" style="margin: 0;">
-          <li>Each document states its status. A replacement that one record names is recorded on both: <span class="mono">supersedes</span> on the new one and <span class="mono">superseded_by</span> on the old one.</li>
+          <li>Each document states its status. A replacement that one record names, once that record is not a draft, is recorded on both: <span class="mono">supersedes</span> on the new one and <span class="mono">superseded_by</span> on the old one.</li>
           <li>The front matter of each file holds the fields that its type of document requires.</li>
           <li>Each link leads to a file that exists, and each heading link (a link to one heading of a file) leads to a heading that exists.</li>
           <li>A few points of style, such as contractions and wordy phrases. The ready-made document types turn this on, and <a href="/how-to/bring-an-existing-docs-tree-under-headwater/#decide-what-the-style-checks-do-to-old-text">one line turns it off</a>.</li>
@@ -548,7 +548,7 @@ To start: headwater init
       <div class="commit">
         <div class="roman">for the team</div>
         <h3>A replaced decision is marked in the same commit</h3>
-        <p>When one record names the other as its replacement, the commit fails until both say so. Each finding names the file, the line and the repair, and one command writes each repair that needs no judgment.</p>
+        <p>When a record that is not a draft names the other, the commit fails until both say so. Each finding names the file, the line and the repair, and one command writes each repair that needs no judgment.</p>
       </div>
     </div>
     <p class="prose" style="max-width: 46rem; font-size: 1rem; margin-bottom: 1.2rem;">Start with one folder, such as your decision records. The commit-time check works from front matter: a short header at the top of each file that states what the document is, its status and which documents it links to. <span class="mono">headwater new</span> writes it for a new document. For a file you already have, <span class="mono">headwater check</span> names the file and the fields that its type of document requires, and a person writes those few lines. A file that has no header yet is a row in the report, and it does not fail the commit. <a href="https://github.com/headwater-ai/headwater/blob/main/docs/how-to/bring-an-existing-docs-tree-under-headwater.md">How to bring in documents you already have →</a></p>

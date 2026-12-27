@@ -299,7 +299,7 @@ corpus:
       <h2 class="step"><span class="n">3 ·</span>Rules check what the documents declare</h2>
       <p style="max-width: 34rem;">Each finding names the place, the rule and the repair. The code in parentheses is the number of an <strong>obligation</strong>: a claim that Headwater makes about its own checks, with the rule that verifies it. You do not need the code to make the repair.</p>
       <p class="quiet">A finding is an <em>error</em> when its repair takes no judgment, when a required field is missing or holds a value that is not allowed, or when a link names a file that is not there. It is <em>advisory</em> when the repair is a rewrite. An error fails <code>headwater check --strict</code>, which is the command for a pre-commit hook or CI. <code>headwater check --fix</code> applies each mechanical repair and leaves the rest to a person.</p>
-      <p class="quiet" style="margin-top: 1rem;">The published package also turns on a few checks of style. A contraction, some British spellings and 14 wordy phrases, such as “prior to”, are errors. A long sentence and a semicolon are advice. <a href="/how-to/bring-an-existing-docs-tree-under-headwater/#decide-what-the-style-checks-do-to-old-text">One line in your overlay turns them off</a>.</p>
+      <p class="quiet" style="margin-top: 1rem;">The published package also turns on a few checks of style. A contraction, some British spellings and some wordy phrases, such as “prior to”, are errors. A long sentence and a semicolon are advice. <a href="/how-to/bring-an-existing-docs-tree-under-headwater/#decide-what-the-style-checks-do-to-old-text">One line in your overlay turns them off</a>.</p>
     </div>
     <div>
       <!-- The finding that step 10 of
