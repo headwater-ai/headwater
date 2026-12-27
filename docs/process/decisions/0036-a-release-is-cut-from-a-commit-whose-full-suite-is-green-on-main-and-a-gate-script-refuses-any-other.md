@@ -22,6 +22,7 @@ relations:
     - .github/workflows/engine-windows.yml
     - tools/ci/release-gate.sh
     - tools/ci/release-gate-fixtures.sh
+    - tools/repo/release.py
   traces_to:
     - HW-PD-0030
     - HW-PD-0015
@@ -83,3 +84,5 @@ The gate reads the conclusion of a workflow run. It does not read which steps of
 A taxonomy tag on a commit that reached `main` before 2026-12-23 has no Windows run, because the push trigger of `engine-windows.yml` dates from that day. A person starts the Windows workflow by hand at that commit, as the paragraph above permits, and then runs the refused jobs again. A hand run of `publish-crates.yml` or `release-taxonomy.yml` for an older tag asks the gate the same question, so the same remedy applies.
 
 This record opens again when a release ships a defect that a suite outside the two runs would have found. It also opens again when the ruleset requires the Windows job.
+
+**Note of 2026-12-27.** `tools/repo/release.py publish` runs the same gate on the commit before it pushes the tag, and it stops when the gate refuses. The workflows still run the gate on the tagged commit.

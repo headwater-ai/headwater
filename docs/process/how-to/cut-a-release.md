@@ -50,6 +50,24 @@ Before an engine release, make sure that these conditions are true:
 - CI on `main` is green. A merge does not wait for every suite, so step 6 of the engine release reads the commit that you tag.
 - You have push access to tags on `headwater-ai/headwater`. The crates.io token is the `CARGO_REGISTRY_TOKEN` secret, and only the workflows use it.
 
+## The script that does the mechanical steps
+
+`tools/repo/release.py` does the steps of an engine release that need no judgment. Use it for a release that keeps the `headwater/standard` package. The steps below stay the reference, and they say why each step exists.
+
+| command | what it does | steps |
+|---|---|---|
+| `python3 tools/repo/release.py prepare <version>` | On a clean branch `release-<version>`, it moves the version in the manifest, the lock and the recorded fixtures. It drafts the changelog entry. | 1 to 4 |
+| `python3 tools/repo/release.py publish <version> <sha>` | It waits for CI, runs the gate, pushes the tag, waits for both workflows and then runs `verify`. | 6 to 8 |
+| `python3 tools/repo/release.py verify <version>` | It reads the release page, one archive, crates.io, the APT repository and the release index. | 8 |
+| `python3 tools/repo/release.py text <version>` | On a clean branch, it runs the new installer. It moves the install lines, the pinned digest and the rendered tutorial. | 9 |
+
+A person or an agent does the rest:
+
+- Edit the draft of the changelog entry, because the script only copies the text of each pull request.
+- For a minor or a major version, move the `engine` line of `.headwater/taxonomy.yml` before you commit.
+- Read each `READ`, `HAND`, `EDIT` and `left` line that the script prints.
+- Open and merge the two pull requests. CI walks the tutorial against the release, so a count that moved fails there.
+
 ## Steps
 
 ### A release is two pull requests
@@ -81,7 +99,7 @@ Do not put the two pull requests into one. Groups 4b, 6 and 13b of `tools/repo/r
     The loop prints each pull request in merge order, and its text below it. The text `none` means that an adopter meets nothing. If no text follows a number, the body has no `## Changelog` heading. Read that pull request, and decide what an adopter meets. A pull request that merges after you run the loop is not in the entry. Thus, run the loop again immediately before you merge the release pull request. If step 6 tags a commit after that merge, the pull requests between the two commits are in this release and not in its entry. The loop for the next release starts at the new tag and does not find them. Add their texts to this entry in the pull request of step 9.
 
     Add an `<h2>` section for the new version at the top of `site/changelog/index.html`. Link the release page for the tag, give the date, and put the texts together in one account of what an adopter meets. The v0.3.0 entry is the model.
-5. **Merge the release pull request.** This is the first of the [two pull requests](#a-release-is-two-pull-requests), and it does not change the install text. It changes these classes of file: `engine/Cargo.toml`, `engine/Cargo.lock`, the recorded fixtures under `engine/crates/*/fixtures/`, the records under `docs/probe-results/`, and `site/changelog/index.html`. The number of files is different for each release, so this page does not give one. Pull requests #1124 (v0.2.1) and #1169 (v0.3.0) show the shape, and none of their files is an install page.
+5. **Merge the release pull request.** This is the first of the [two pull requests](#a-release-is-two-pull-requests), and it does not change the install text. It changes these classes of file: `engine/Cargo.toml`, `engine/Cargo.lock`, the recorded fixtures under `engine/crates/*/fixtures/`, and `site/changelog/index.html`. The number of files is different for each release, so this page does not give one. Pull requests #1124 (v0.2.1) and #1169 (v0.3.0) show the shape, and none of their files is an install page.
 6. **Choose the commit to tag.** Use a commit on `main` that carries the version bump, and run the release gate on it:
 
         sh tools/ci/release-gate.sh <sha>
@@ -141,6 +159,8 @@ When the package is out before the engine release starts, the release pull reque
 **A crates.io publish stops partway.** Run the failed job again. Do not yank. The loop in `publish-crates.yml` skips each crate that crates.io already has at this version. So a second run starts where the first run stopped. For v0.3.0, the first attempt stopped at `headwater-compat`, because the crates.io index did not yet list `headwater-scaffold` after a fixed 30-second wait. Four crates were not published. For v0.4.0, the first attempt stopped at `headwater-import` for the same reason. In both releases, a second run of the failed job published the rest. The loop now waits until the index lists each dependency. When the index is too slow, the loop stops with an error that names the dependency. After the second run, go back to step 8 and do both checks again before you do step 9. [HW-PD-0011](../decisions/0011-crates-publish-in-one-fixed-order-that-a-test-holds-and-a-rerun-continues-where-the-last-run-stopped.md) records the fixed order, the skip and both waits. The loop waits out a 429 from crates.io and tries again, and [HW-OBL-0182](../../obligations/0182-the-publish-crates-retry-loop-has-no-retry-ceiling.md) records that this wait has no ceiling.
 
 **A `gate` job refuses the tag.** `release.yml`, `publish-crates.yml` and `release-taxonomy.yml` each have one. The job log names the run that is missing on the commit of the tag. The refused workflow published nothing, because the job that needs `gate` did not run. Each workflow asks the gate for itself, so one of the two workflows of an engine tag can pass while the other is refused. Do the checks under [How to know it worked](#how-to-know-it-worked) to see what exists. If the run is in progress, wait until it is complete. If a run of `Engine tests (Windows)` was cancelled, or the commit has none, start one with `gh run rerun <run-id>` or with `gh workflow run engine-windows.yml --ref <tag>`. Then run the failed jobs of each refused run again with `gh run rerun <run-id> --failed`. That command runs the `gate` job again, and then the job that publishes. An engine tag starts a run of `release.yml` and a run of `publish-crates.yml`, so run the command for each one that the gate refused. If a run is red, read its log first. Run it again only when the cause was the runner and not the commit. When the cause is a defect of the commit, no later run makes that commit pass. Fix `main` forward, and cut a new patch version from a commit that the gate passes. For a taxonomy tag, the new version is a new version of the package. A taxonomy tag on a commit that `main` got before 2026-12-23 has no Windows run of its own, so start one for it as above.
+
+**No hosted runner took a job.** GitHub cancels such a job after 15 minutes, and the job shows zero steps. In the run of v0.20.1, this happened to the job "The macOS archive runs on a host that did not build it", and the `publish` job was skipped. Run `gh run rerun <run-id> --failed`. The command `release.py publish` does this itself, five times at most.
 
 **A release has no archive, or an archive is wrong.** Run `release.yml` by hand with the `tag` input. It attaches the archives to a tag that exists, and it cuts no new tag. Its `gate` job must pass the commit of the tag first, as the paragraph above says. A commit that `main` got before 2026-12-23 has no Windows run of its own, so start one for it. With `publish` set to `false`, it builds and runs the smoke jobs and creates no release. The header of `release.yml` gives the command. A hand run cannot repair a tag that already has a release, because GitHub makes a release immutable when it is created. To run again, delete the release, keep the tag, and run the workflow. [HW-PD-0009](../decisions/0009-a-release-gets-all-its-assets-in-one-create-call-and-a-person-deletes-it-to-run-again.md) records why.
 
