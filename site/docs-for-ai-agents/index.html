@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Google tag (gtag.js) -->
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-4DJ9K52SWZ"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+
+  gtag('config', 'G-4DJ9K52SWZ');
+</script>
+<title>Documentation for AI coding agents: AGENTS.md and rule files</title>
+<meta name="description" content="Generate Claude Code rules, Copilot instructions or AGENTS.md files from your Markdown docs. Each one names the document that covers the code.">
+<link rel="canonical" href="https://headwater.tools/docs-for-ai-agents/">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🜄</text></svg>">
+<style>
+  /* headwater:tokens */
+  :root {
+    --bg: #fbfaf8; --fg: #1a1917; --muted: #5f5b54;
+    --rule: #e2ddd4; --accent: #1d5c54; --code-bg: #f1eee8;
+    --accent-on-ink: #6fb3a6;
+    --serif: ui-serif, Charter, "Iowan Old Style", Georgia, serif;
+    --sans: ui-sans-serif, system-ui, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #14161a; --fg: #e6e3dd; --muted: #9b968c;
+      --rule: #2a2e35; --accent: #6fb3a6; --code-bg: #1c1f25;
+      --accent-on-ink: #1d5c54;
+    }
+  }
+  .sans { font-family: var(--sans); }
+  .mono { font-family: var(--mono); }
+  /* headwater:tokens end */
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 17px/1.65 var(--serif);
+    -webkit-text-size-adjust: 100%; overflow-wrap: break-word;
+  }
+  a { color: var(--accent); text-underline-offset: 2px; }
+
+  .topbar { height: 4px; background: var(--accent); }
+  .bar { max-width: 78rem; margin: 0 auto; padding: 0 3rem; }
+  nav.top {
+    display: flex; justify-content: space-between; align-items: center;
+    gap: 1.5rem; flex-wrap: wrap; padding-top: 1.2rem; padding-bottom: 1.2rem;
+    border-bottom: 1px solid var(--rule);
+  }
+  .brand {
+    font-weight: 600; font-size: 1.1rem; display: flex; align-items: center;
+    gap: 0.5rem; color: var(--fg); text-decoration: none;
+  }
+  .brand .glyph { color: var(--accent); font-size: 1.3rem; }
+  .navlinks {
+    display: flex; gap: 1.7rem; flex-wrap: wrap;
+    font-family: var(--sans); font-size: 0.82rem;
+  }
+  .navlinks a { color: var(--muted); text-decoration: none; }
+  .navlinks a:hover { color: var(--accent); }
+  .navlinks a.here { color: var(--fg); border-bottom: 2px solid var(--accent); }
+
+  section { border-top: 1px solid var(--rule); }
+  .pad { padding-top: 3.5rem; padding-bottom: 3.5rem; }
+  .tint { background: var(--code-bg); }
+
+  .eyebrow {
+    font-family: var(--sans); font-size: 0.78rem;
+    text-transform: uppercase; letter-spacing: 0.14em; font-weight: 650;
+    color: var(--accent); margin: 0 0 1.5rem;
+  }
+  h1 {
+    font-size: 3.2rem; line-height: 1.08; letter-spacing: -0.02em;
+    font-weight: 600; margin: 0 0 1.4rem; max-width: 46rem; text-wrap: balance;
+  }
+  .lede { font-size: 1.15rem; max-width: 44rem; margin: 0; }
+
+  .split {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(min(22rem, 100%), 1fr));
+    gap: 3rem; align-items: start;
+  }
+  h2.step {
+    font-size: 2rem; font-weight: 600; margin: 0 0 0.7rem;
+  }
+  h2.step .n {
+    color: var(--accent); font-family: var(--mono);
+    font-size: 1.2rem; margin-right: 0.7rem;
+  }
+  h2.label {
+    font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.12em;
+    font-family: var(--sans); font-weight: 650;
+    color: var(--muted); margin: 0 0 1.2rem;
+    padding-bottom: 0.5rem; border-bottom: 1px solid var(--rule);
+  }
+  p { margin: 0 0 1rem; }
+  .quiet { font-size: 0.95rem; color: var(--muted); margin: 0; }
+  pre.block, .box {
+    margin: 0; background: var(--code-bg); border: 1px solid var(--rule);
+    border-left: 3px solid var(--accent); padding: 1.2rem 1.4rem;
+    font-family: var(--mono);
+    font-size: 0.8rem; line-height: 1.75; color: var(--fg);
+  }
+  .tint pre.block, .tint .box { background: var(--bg); }
+  pre.block { white-space: pre; overflow-x: auto; }
+  pre.wrapped { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .key { color: var(--accent); }
+  .dim { color: var(--muted); }
+
+  code {
+    font-family: var(--mono);
+    font-size: 0.87em; background: var(--code-bg);
+    padding: 0.12em 0.36em; border-radius: 3px;
+  }
+  .tint code { background: var(--bg); }
+  table { border-collapse: collapse; width: 100%; max-width: 34rem; margin: 0 0 1.2rem; font-size: 0.94rem; }
+  th, td {
+    text-align: left; padding: 0.6rem 0.9rem 0.6rem 0;
+    border-bottom: 1px solid var(--rule); vertical-align: top;
+  }
+  th {
+    font-family: var(--sans); font-size: 0.72rem;
+    text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted);
+    font-weight: 650;
+  }
+  .cta {
+    font-family: var(--sans); font-size: 0.95rem;
+    font-weight: 600; background: var(--accent); color: var(--bg);
+    text-decoration: none; padding: 0.75rem 1.5rem; border-radius: 2px;
+  }
+  .ctarow { display: flex; align-items: center; gap: 1.75rem; flex-wrap: wrap; }
+
+  /* headwater:footer */
+  footer { border-top: 1px solid var(--rule); }
+  .foot {
+    padding-top: 1.5rem; padding-bottom: 2.5rem;
+    font-family: var(--sans); font-size: 0.87rem;
+    color: var(--muted);
+  }
+  .foot p { margin: 0 0 1rem; max-width: 46rem; }
+  .footgroups { display: flex; gap: 2.5rem; flex-wrap: wrap; margin-top: 0.4rem; }
+  .footgroup { flex: 1 1 14rem; min-width: 0; }
+  .footlabel {
+    font-family: var(--sans); font-size: 0.72rem; text-transform: uppercase;
+    letter-spacing: 0.08em; color: var(--muted); margin-bottom: 0.7rem;
+  }
+  .footlinks { display: flex; gap: 0.5rem 1.25rem; flex-wrap: wrap; }
+  @media (max-width: 62rem) {
+    .footlinks { flex-direction: column; gap: 0.75rem; }
+    .footlinks a { display: block; }
+  }
+  /* headwater:footer end */
+
+  @media (max-width: 62rem) {
+    .bar { padding-left: 1.5rem; padding-right: 1.5rem; }
+    h1 { font-size: 2.4rem; }
+  }
+  @media (max-width: 34rem) {
+    h1 { font-size: 2rem; }
+    h2.step { font-size: 1.6rem; }
+  }
+</style>
+</head>
+<body>
+
+<div class="topbar"></div>
+
+<div class="bar">
+  <nav class="top">
+    <a class="brand" href="/"><span class="glyph">🜄</span>Headwater</a>
+    <div class="navlinks">
+      <a href="/how-it-works/">How it works</a>
+      <a href="/compare/">Compare</a>
+      <a href="/proof/">Proof</a>
+      <a href="/tutorial/">Tutorial</a>
+    </div>
+  </nav>
+</div>
+
+<header class="bar" style="padding-top: 4.5rem; padding-bottom: 3.5rem;">
+  <p class="eyebrow">Docs for AI agents</p>
+  <h1>Documentation for AI coding agents: a rule file that names the document behind the code.</h1>
+  <p class="lede">Your design decisions are in Markdown, and a code file does not name the document that explains it. <code>headwater generate</code> writes a short rule file that does, for Claude Code, the Copilot CLI or Codex. Headwater is an open-source command-line tool, under Apache-2.0, that checks the Markdown documentation in a git repository with no language model.</p>
+</header>
+
+<section>
+  <div class="bar" style="padding-top: 3.5rem;">
+    <h2 class="label" style="margin: 0;">How it works here</h2>
+  </div>
+  <div class="bar pad split">
+    <div>
+      <h2 class="step"><span class="n">1 ·</span>Name the code that a document covers</h2>
+      <p style="max-width: 34rem;">Start with <a href="/tutorial/">the setup that the tutorial walks through</a>. Then add <code>governs</code> and a path pattern to the <strong>front matter</strong> of a decision record, the block of fields at the top of the file.</p>
+      <p style="max-width: 34rem;">A document gets a rule file when it has an <code>id</code> and its folder is one that your setup declares. The tutorial's setup declares <code>docs/decisions/</code> and <code>docs/specifications/</code>. <a href="/how-to/bring-an-existing-docs-tree-under-headwater/#declare-a-shelf-and-a-kind-from-the-fragment">Declare another folder →</a></p>
+      <p style="max-width: 34rem;"><code>headwater explain src/queue/deliver.rs</code> lists the documents that cover that file.</p>
+    </div>
+    <div style="min-width: 0;">
+      <pre class="block wrapped quotes-record">---
+id: ACME-DR-0001
+status: current
+summary: &quot;The queue delivers each message at least once, and every consumer is idempotent.&quot;
+relations:
+  governs:
+    - src/queue/**
+---</pre>
+      <p class="sans" style="font-size: 0.8rem; color: var(--muted); margin: 0.8rem 0 0;">The header of docs/<wbr>decisions/<wbr>0001-deliver-at-least-once.md, with some fields left out.</p>
+    </div>
+  </div>
+</section>
+
+<section class="tint">
+  <div class="bar pad split">
+    <div>
+      <h2 class="step"><span class="n">2 ·</span>Generate the file that your agent tool reads</h2>
+      <p style="max-width: 34rem;"><code>headwater generate</code> writes the file for one tool. With no setting, that is Claude Code. For another tool, add the line <code>harness: copilot-cli</code> or <code>harness: codex</code> to <code>.headwater/<wbr>taxonomy.yml</code>, and run <code>headwater taxonomy resolve</code> first. <a href="/interfaces/headwater-init/#one-agent-tool">How to select a tool →</a></p>
+      <table class="agent-files">
+        <thead><tr><th scope="col">Tool</th><th scope="col">File for this example</th></tr></thead>
+        <tbody>
+          <tr><td>Claude Code (default)</td><td><code>.claude/<wbr>rules/<wbr>ACME-DR-0001.md</code></td></tr>
+          <tr><td>Copilot CLI</td><td><code>.github/<wbr>instructions/<wbr>ACME-DR-0001<wbr>.instructions.md</code></td></tr>
+          <tr><td>Codex</td><td><code>src/<wbr>queue/<wbr>AGENTS.md</code></td></tr>
+        </tbody>
+      </table>
+      <p style="max-width: 34rem; margin: 0;">Codex reads an <code>AGENTS.md</code> when a session starts in that folder or below it. If you already have one there, Headwater leaves it as it is, and writes no pointer for that folder.</p>
+    </div>
+    <div style="min-width: 0;">
+      <pre class="block wrapped quotes-rule-file">---
+paths:
+  - 'src/queue/**'
+---
+
+[ACME-DR-0001](../../docs/decisions/0001-deliver-at-least-once.md) (`docs/decisions/0001-deliver-at-least-once.md`) governs these files. The queue delivers each message at least once, and every consumer is idempotent.
+
+Read that document before you edit these files.</pre>
+      <p class="sans" style="font-size: 0.8rem; color: var(--muted); margin: 0.8rem 0 0;">The whole of .claude/<wbr>rules/<wbr>ACME-DR-0001.md, without the line that marks it as generated. A person has accepted the record. If nobody has, the file says so.</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="bar pad split">
+    <div>
+      <h2 class="step"><span class="n">3 ·</span>Fail the build when a rule file is out of date</h2>
+      <p style="max-width: 34rem;"><code>headwater generate --check</code> writes nothing. It exits non-zero when a committed rule file no longer matches the summary or the path pattern of its document. An edit to the body of the document needs no new file, because the rule file links to it.</p>
+      <p style="max-width: 34rem;"><code>headwater check --strict</code> does not test this, so run both. <a href="/how-to/wire-headwater-check-into-your-own-workflow/">The GitHub Action</a> does.</p>
+    </div>
+    <div style="min-width: 0;">
+      <pre class="block wrapped quotes-check"><span class="dim" style="user-select: none;">$ </span><span class="key">headwater generate --check</span>
+  agent_rules .claude/rules/ACME-DR-0001.md
+    committed, and it is not what this corpus and this lock produce
+headwater: a projection is not what this corpus and this lock produce. Run `headwater generate` and commit the result</pre>
+      <p class="sans" style="font-size: 0.8rem; color: var(--muted); margin: 0.8rem 0 0;">After an edit to the summary, trimmed to the rule file and the last line. “Corpus” is your documents, and “lock” is your saved setup.</p>
+    </div>
+  </div>
+</section>
+
+<section class="tint" id="boundary">
+  <div class="bar pad">
+    <h2 class="label">What it does not do</h2>
+    <p style="max-width: 44rem;">Headwater does not write your root <code>CLAUDE.md</code> or root <code>AGENTS.md</code>, and it cannot make an agent read a file. It does not compare a document with your code: if the code changes and the document does not, both checks still pass.</p>
+    <p style="max-width: 44rem; margin: 0;">We have not measured whether an agent works better with these rule files, and we have not run an agent on the Copilot or Codex files. <a href="/proof/">What we did measure, on this project's own repository →</a></p>
+  </div>
+</section>
+
+<section id="try-it">
+  <div class="bar pad">
+    <h2 class="label">Try it on your repository</h2>
+    <pre class="block wrapped" style="max-width: 44rem;">curl -fsSL https://headwater.tools/install.sh | sh
+headwater survey</pre>
+    <p class="quiet" style="margin: 0.8rem 0 0;"><code>headwater survey</code> needs no setup and reports broken links. The rule files start after the setup, which the tutorial walks through.</p>
+    <p class="quiet" style="margin: 0.8rem 0 1.8rem;">Linux and macOS, on x86_64 or ARM. <a href="/install/" style="white-space: nowrap">Windows and other installs →</a></p>
+    <div class="ctarow">
+      <a class="cta" href="/tutorial/">Run the tutorial →</a>
+      <a class="sans" href="/how-it-works/">How it works</a>
+    </div>
+  </div>
+</section>
+
+<section class="tint" id="related">
+  <div class="bar pad">
+    <h2 class="label">Related questions</h2>
+    <ul style="max-width: 44rem; margin: 0; padding-left: 1.2rem;">
+      <li><a href="/outdated-docs/">How do I show which document is current and which one was replaced?</a></li>
+      <li><a href="/decision-records/">How do I supersede an ADR so the old record links to its replacement?</a></li>
+      <li><a href="/front-matter/">How do I validate Markdown front matter in CI?</a></li>
+    </ul>
+  </div>
+</section>
+
+<footer>
+  <div class="bar foot">
+    <!-- headwater:footer -->
+    <p>The source of this project is <a href="https://github.com/headwater-ai/headwater">github.com/headwater-ai/headwater</a>, under Apache-2.0. The tool, the ready-made document types and the documentation that these pages describe are all in it.</p>
+    <div class="footgroups">
+      <div class="footgroup">
+        <div class="footlabel">This project's own documentation</div>
+        <div class="footlinks">
+          <a href="/spec/">Specification</a>
+          <a href="/decisions/">Decisions</a>
+          <a href="/obligations/">Known gaps and owed work</a>
+          <a href="/corpus.json">Machine-readable index</a>
+        </div>
+      </div>
+      <div class="footgroup">
+        <div class="footlabel">This site — hand-built</div>
+        <div class="footlinks">
+          <a href="/">Home</a>
+          <a href="/how-it-works/">How it works</a>
+          <a href="/compare/">Compare</a>
+          <a href="/proof/">Proof</a>
+          <a href="/install/">Install</a>
+          <a href="/tutorial/">Tutorial</a>
+          <a href="/glossary/">Glossary</a>
+          <a href="/ns/">Namespace</a>
+          <a href="/changelog/">Changelog</a>
+          <a href="/decision-records/">Decision records</a>
+          <a href="/front-matter/">Front matter</a>
+          <a href="/outdated-docs/">Outdated docs</a>
+          <a href="/docs-for-ai-agents/">Docs for AI agents</a>
+        </div>
+      </div>
+    </div>
+    <!-- headwater:footer end -->
+  </div>
+</footer>
+
+</body>
+</html>
