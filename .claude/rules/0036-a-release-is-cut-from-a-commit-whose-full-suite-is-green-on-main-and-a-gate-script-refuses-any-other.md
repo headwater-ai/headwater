@@ -6,6 +6,7 @@ paths:
   - '.github/workflows/engine-windows.yml'
   - 'tools/ci/release-gate.sh'
   - 'tools/ci/release-gate-fixtures.sh'
+  - 'tools/repo/release.py'
 "headwater:generated": "agent_rules. `headwater generate` writes this file, and `headwater generate --check` holds it. Edit the corpus, not this file."
 ---
 
