@@ -115,8 +115,8 @@
         },
         {
           "shelf": "spec_series",
-          "path": "docs/spec/ai-integration.md",
-          "id": "HW-SPEC-ai-integration"
+          "path": "docs/spec/vision-and-scope.md",
+          "id": "HW-SPEC-vision-and-scope"
         },
         {
           "shelf": "subsystems",
