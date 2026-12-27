@@ -14,7 +14,7 @@ provenance:
 
 # Harper over this corpus finds no error on a 25-document sample, and version 2.11.0 does not build at the engine's floor of rustc 1.91
 
-[#1013](https://github.com/headwater-ai/headwater/issues/1013) asks whether `harper-core` is worth a place in this engine as a deterministic grammar and autofix layer. This page holds the measurements. The ruling that reads them is [HW-DR-0096](../decisions/0096-harper-does-not-become-part-of-the-engine-now-and-q41-stands.md). The code left the tree on 2026-12-27: its lockfile held nine open security alerts, nothing ships that lockfile, and the question is answered. It stays readable in [`tools/engine/harper-spike/` at commit 0fafc78d7](https://github.com/headwater-ai/headwater/tree/0fafc78d7/tools/engine/harper-spike). In a checkout of that commit, `tools/engine/harper-spike/build.sh` reproduces every number. Each spike file that this page names is in that folder at that commit.
+[#1013](https://github.com/headwater-ai/headwater/issues/1013) asks whether `harper-core` is worth a place in this engine as a deterministic grammar and autofix layer. This page holds the measurements. The ruling that reads them is [HW-DR-0096](../decisions/0096-harper-does-not-become-part-of-the-engine-now-and-q41-stands.md). The code left the tree on 2026-12-27: its lockfile held nine open security alerts, nothing ships that lockfile, and the question is answered. It stays readable in [`tools/engine/harper-spike/` at commit 0fafc78d7](https://github.com/headwater-ai/headwater/tree/0fafc78d7/tools/engine/harper-spike). In a checkout of that commit, `tools/engine/harper-spike/build.sh` runs the measurements again. Each spike file that this page names is in that folder at that commit.
 
 ## The setup
 
