@@ -60,8 +60,8 @@
 # (<names>)`. The `PRE-PR: ok` that a pull request cites comes from one run
 # with no selection on its final head. `--full` takes no selection beside it.
 #
-# The `site` step runs `python3 tools/site/review-site.py site`, the reading
-# that CI takes of the hand-built pages: a page that scrolls sideways at phone
+# The `site` step runs `python3 tools/site/review-site.py site`, one of the
+# readings that CI takes of the hand-built pages: a page that scrolls sideways at phone
 # width, or a first focusable element that shows no focus. #2360, #2368 and
 # #2369 each met that finding in CI, after this script had passed. It runs on
 # every branch and not only on one that touches `site/`, because it took 2.6 s
@@ -166,6 +166,7 @@
 #   not run here: tools/site/fetch-apt-fixtures.sh  serves a release from a local HTTP server; a step of the `headwater` job of ci.yml
 #   not run here: tools/site/figures-fixtures.sh  runs the site's publish steps on a scratch tree; a step of the `headwater` job of ci.yml, which runs after the merge alone
 #   not run here: tools/site/release-index-fixtures.sh  serves a list of releases from a local HTTP server; a step of the `headwater` job of ci.yml
+#   not run here: tools/site/site-analytics-fixtures.sh  tests a site checker that needs a browser; a step of the site jobs
 #   not run here: tools/site/site-asset-size-fixtures.sh  tests a site checker on planted files; a step of the site jobs
 #   not run here: tools/site/site-canonical-fixtures.sh  tests a site checker on planted pages; a step of the site jobs
 #   not run here: tools/site/site-console-fixtures.sh  tests a site checker that needs a browser; a step of the site jobs

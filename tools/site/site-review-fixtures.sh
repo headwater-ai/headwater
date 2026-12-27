@@ -322,6 +322,63 @@ status=$(run "$clean" --chrome "$scratch/hang.sh" --timeout 2)
 report "a browser that does not finish flags the page" 1 "$status" \
     "a.html: the browser did not finish 1280x800, light in 2s" "$scratch/out"
 
+echo "what the browser may reach"
+
+# 7d. No third party is reached. Until 2026-12-27 each run over `site/` sent 24
+#     false visits to Google Analytics. The third party of this case is a server
+#     on this host under the name `localhost`, and it counts what it was asked
+#     for, because the page is clean whether the request left or not.
+cat >"$scratch/third.py" <<'PY'
+import http.server, pathlib, subprocess, sys, threading
+
+asked = []
+
+class Third(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        asked.append(self.path)
+        self.send_response(200)
+        self.send_header("Content-Type", "application/javascript")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def log_message(self, fmt, *args):
+        return
+
+tool, folder = sys.argv[1:3]
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Third)
+threading.Thread(target=server.serve_forever, daemon=True).start()
+address = "http://localhost:%d/third.js" % server.server_address[1]
+page = pathlib.Path(folder, "third.html")
+page.write_text(page.read_text().replace("THIRD", address))
+status = subprocess.run([sys.executable, tool, folder] + sys.argv[3:]).returncode
+print("the third party was asked %d times" % len(asked))
+sys.exit(status)
+PY
+third="$scratch/third"
+page "$third" third.html '<p>Text.</p><script src="THIRD"></script>'
+python3 "$scratch/third.py" "$tool" "$third" --chrome "$browser" >"$scratch/out" 2>"$scratch/err"
+status=$?
+report "a page that asks a third party for a script reaches nobody" 0 "$status" \
+    "the third party was asked 0 times" "$scratch/out"
+
+# 7e. Under `--base`, the host under review is the one other name that resolves,
+#     because the page loads its own styles and scripts from there.
+cat >"$scratch/resolver.py" <<'PY'
+import importlib.util
+import sys
+
+spec = importlib.util.spec_from_file_location("review", sys.argv[1])
+review = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(review)
+print(review.resolver_rules(sys.argv[2]))
+PY
+said=$(python3 "$scratch/resolver.py" "$tool" "https://headwater.tools/")
+if [ "$said" = "MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE headwater.tools" ]; then
+    tally "a run with \`--base\` reaches that host and no other" yes ""
+else
+    tally "a run with \`--base\` reaches that host and no other" no "$said"
+fi
+
 echo "the assumptions this tool states rather than reporting zero over"
 
 # 8. An empty directory is not a pass. HW-OBL-0165 is the reason.

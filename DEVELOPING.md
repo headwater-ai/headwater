@@ -265,6 +265,7 @@ The fixture suites, which are shell and Python rather than cargo, and which you 
     sh tools/site/fetch-apt-fixtures.sh
     sh tools/site/release-index-fixtures.sh
     sh tools/site/render-tutorial-fixtures.sh
+    sh tools/site/site-analytics-fixtures.sh
     sh tools/site/site-asset-size-fixtures.sh
     sh tools/site/site-canonical-fixtures.sh
     sh tools/site/site-console-fixtures.sh
@@ -277,6 +278,7 @@ The fixture suites, which are shell and Python rather than cargo, and which you 
     sh tools/site/site-noindex-fixtures.sh
     sh tools/site/site-redirects-fixtures.sh
     sh tools/site/site-review-fixtures.sh
+    python3 tools/site/check-site-analytics.py site
     python3 tools/site/check-site-canonical.py .headwater/site-build
     python3 tools/site/check-site-console.py
     python3 tools/site/check-site-fragments.py

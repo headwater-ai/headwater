@@ -6109,6 +6109,148 @@ apt_planted "  and a front page with no such panel, and the limit in a comment a
     "the front page has no command in its \`install run\` panel
 the front page does not say that the check does not read prose for meaning" "$(opening_judge "$readme" "$op_page")"
 
+# 11o. Each hand-built page carries one Google Analytics block, and its content
+#      policy must admit that block, the script Google serves and what the
+#      script sends (#2388). From 2026-09-06 to 2026-12-27 no policy did, so
+#      the tag counted nobody. One hash admits the block on every page, so its
+#      bytes are the same on all of them. A page is found by a walk. The hosts
+#      of `/*` are read too, because a browser enforces that policy as well,
+#      and a hash there would switch its 'unsafe-inline' off, and search on
+#      every generated page with it. HW-DR-0205 rules what the block says.
+#      `tools/site/check-site-analytics.py` opens the pages in a browser. This
+#      case needs none, so it holds on a host that has no browser.
+#
+# analytics_judge SITE — one line for each defect.
+analytics_judge() {
+    python3 - "$1" <<'PY'
+import base64, hashlib, os, re, sys
+site = sys.argv[1]
+TAG, COLLECT = "https://www.googletagmanager.com", "https://*.google-analytics.com"
+NEEDS = {"script-src": [TAG], "connect-src": [TAG, COLLECT], "img-src": [TAG]}
+# The 30 countries of the EEA, the United Kingdom and Switzerland, and the seven
+# territories of the EU and of Finland that have a code of their own.
+NO_COOKIE = set("AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE GP GF MQ YT RE MF AX IS LI NO GB CH".split())
+rules, current = {}, None
+for line in open(os.path.join(site, "_headers"), encoding="utf-8"):
+    if line.startswith("/"):
+        current = line.strip()
+    elif current and line.strip().lower().startswith("content-security-policy:"):
+        rules[current] = {d.split()[0]: d.split()[1:] for d in line.split(":", 1)[1].split(";") if d.split()}
+blocks = {}
+for folder, _, files in sorted(os.walk(site)):
+    if "index.html" not in files:
+        continue
+    page = "/" + os.path.relpath(folder, site).replace(os.sep, "/") + "/"
+    page = "/" if page == "/./" else page
+    text = open(os.path.join(folder, "index.html"), encoding="utf-8").read()
+    asked = re.findall(re.escape('<script async src="' + TAG + "/gtag/js?id=") + r'([^"]*)"></script>', text)
+    found = re.findall(r'<script data-headwater="analytics">(.*?)</script>', text, re.S)
+    if len(asked) != 1 or len(found) != 1:
+        print("%s asks for the tag %d times and carries %d analytics blocks, not one of each" % (page, len(asked), len(found)))
+        continue
+    blocks[page] = found[0]
+    if not re.search(r'<p id="privacy">[^<]*Google Analytics[^<]* cookie ', text):
+        print("%s counts a visit and says nothing of the cookie" % page)
+    if "gtag('config', '%s'," % asked[0] not in found[0]:
+        print("%s asks for the tag of %s and configures another" % (page, asked[0]))
+if len(set(blocks.values())) > 1:
+    print("the analytics blocks differ, so one hash cannot admit them all")
+for page in sorted(blocks):
+    rule = page if page == "/" else page + "*"
+    said = rules.get(rule, {})
+    digest = "'sha256-%s'" % base64.b64encode(hashlib.sha256(blocks[page].encode("utf-8")).digest()).decode()
+    if digest not in said.get("script-src", []):
+        print("the %s rule does not name %s, so the browser blocks the analytics block there" % (rule, digest))
+for rule in ["/*"] + sorted(p if p == "/" else p + "*" for p in blocks):
+    for directive, hosts in NEEDS.items():
+        for host in hosts:
+            if host not in rules.get(rule, {}).get(directive, []):
+                print("the %s rule does not admit %s in %s" % (rule, host, directive))
+if any(source.startswith("'sha") for source in rules.get("/*", {}).get("script-src", [])):
+    print("the /* rule names a hash, so the browser ignores its 'unsafe-inline'")
+for block in sorted(set(blocks.values())):
+    listed = re.search(r"'analytics_storage': 'denied', 'region': \[([^\]]*)\]", block)
+    if set(re.findall(r"'([A-Z]{2})'", listed.group(1) if listed else "")) != NO_COOKIE:
+        print("the block does not refuse the cookie in exactly the EEA, the United Kingdom and Switzerland")
+    for said in ("'ad_storage': 'denied'", "'ad_user_data': 'denied'", "'ad_personalization': 'denied'", "'analytics_storage': 'granted'",
+                 "'allow_google_signals': false", "'allow_ad_personalization_signals': false", "location.hostname === 'headwater.tools'"):
+        if said not in block:
+            print("the block does not say %s" % said)
+    if block.count("consent") != 2:
+        print("the block names consent %d times, and the two defaults are all it may say" % block.count("consent"))
+    region = re.search(r"gtag\('consent', 'default', \{([^{}]*'region'[^{}]*)\}\);", block)
+    if re.findall(r"'(\w+)':", region.group(1) if region else "") != ["analytics_storage", "region"]:
+        print("the default for the 32 countries sets more than the cookie")
+if len(blocks) < 10:
+    print("read %d pages, and 10 is the least it can be" % len(blocks))
+PY
+}
+same "the analytics block of each hand-built page is admitted by its content policy" "" "$(analytics_judge "$root/site")"
+mkdir -p "$scratch/site/analytics"
+cp -R "$root/site/." "$scratch/site/analytics/"
+an_site=$scratch/site/analytics
+# an_case NAME FILE SED EXPECTED — one edit to one file of the copy, the first
+# line the judge then prints, and the file put back.
+an_case() {
+    sed "$3" "$root/site/$2" >"$an_site/$2"
+    apt_planted "$1" "$root/site/$2" "$an_site/$2" "$4" "$(analytics_judge "$an_site" | head -n 1)"
+    cp "$root/site/$2" "$an_site/$2"
+}
+an_case "  a page with no block is refused" glossary/index.html 's/<script data-headwater="analytics">/<script>/' \
+    "/glossary/ asks for the tag 1 times and carries 0 analytics blocks, not one of each"
+an_case "  and so is a page that does not ask for the tag" glossary/index.html '/<script async src=/d' \
+    "/glossary/ asks for the tag 0 times and carries 1 analytics blocks, not one of each"
+an_case "  a page that asks for the tag of another property is refused" ns/index.html 's/gtag\/js?id=G-[A-Z0-9]*/gtag\/js?id=G-OTHER/' \
+    "/ns/ asks for the tag of G-OTHER and configures another"
+an_case "  a page with no privacy notice is refused" install/index.html '/<p id="privacy">/d' \
+    "/install/ counts a visit and says nothing of the cookie"
+an_case "  a block edited on one page alone is refused" proof/index.html "s/gtag('js', new Date());/gtag('js',  new Date());/" \
+    "the analytics blocks differ, so one hash cannot admit them all"
+an_case "  a rule that does not admit the tag host is refused" _headers '/^\/compare\/\*/,/^$/s/script-src https:\/\/www.googletagmanager.com/script-src/' \
+    "the /compare/* rule does not admit https://www.googletagmanager.com in script-src"
+an_case "  and so is one that leaves it out of the images, where 1 load in 20 needs it" _headers '/^\/compare\/\*/,/^$/s/img-src data: https:\/\/www.googletagmanager.com/img-src data:/' \
+    "the /compare/* rule does not admit https://www.googletagmanager.com in img-src"
+an_case "  and so is one that leaves it out of the connections, for the same reason" _headers '/^\/compare\/\*/,/^$/s/connect-src https:\/\/www.googletagmanager.com/connect-src/' \
+    "the /compare/* rule does not admit https://www.googletagmanager.com in connect-src"
+an_case "  and so is a wide rule that does not admit the collect hosts" _headers '/^\/\*$/,/^$/s/ https:\/\/\*\.google-analytics\.com//' \
+    "the /* rule does not admit https://*.google-analytics.com in connect-src"
+an_case "  a hash in the wide rule is refused, because it stops search" _headers "/^\\/\\*\$/,/^\$/s/'unsafe-inline' https/'unsafe-inline' 'sha256-x' https/" \
+    "the /* rule names a hash, so the browser ignores its 'unsafe-inline'"
+an_hash=$(grep -A1 -xF '/glossary/*' "$root/site/_headers" | grep -o 'sha256-[A-Za-z0-9+/=]*')
+an_case "  a rule with an old hash is refused" _headers '/^\/glossary\/\*/,/^$/s/sha256-[A-Za-z0-9+\/=]*/sha256-old/' \
+    "the /glossary/* rule does not name '$an_hash', so the browser blocks the analytics block there"
+# an_edit NAME SED EXPECTED — one edit to the block of every page of the copy,
+# with the hash in the copy's policy moved to match, so that only what the
+# block says is wrong.
+an_edit() {
+    (cd "$root/site" && find . -name index.html) | while IFS= read -r an_page; do
+        sed "/data-headwater=\"analytics\"/,/<\\/script>/$2" "$root/site/$an_page" >"$an_site/$an_page"
+    done
+    an_new=$(python3 -c '
+import base64, hashlib, re, sys
+b = re.search(r"<script data-headwater=\"analytics\">(.*?)</script>", open(sys.argv[1], encoding="utf-8").read(), re.S)
+print("sha256-" + base64.b64encode(hashlib.sha256(b.group(1).encode("utf-8")).digest()).decode() if b else "")
+' "$an_site/index.html")
+    sed "s|$an_hash|$an_new|g" "$root/site/_headers" >"$an_site/_headers"
+    apt_planted "$1" "$root/site/index.html" "$an_site/index.html" "$3" "$(analytics_judge "$an_site")"
+    cp -R "$root/site/." "$an_site/"
+}
+an_edit "  a block that gives a visitor in one of the 32 countries a cookie is refused" "s/'FR', //" \
+    "the block does not refuse the cookie in exactly the EEA, the United Kingdom and Switzerland"
+an_edit "  and so is one that gives a visitor in Réunion a cookie" "s/'RE', //" \
+    "the block does not refuse the cookie in exactly the EEA, the United Kingdom and Switzerland"
+an_edit "  a block that does not grant the cookie elsewhere is refused" "s/, 'analytics_storage': 'granted'//" \
+    "the block does not say 'analytics_storage': 'granted'"
+an_edit "  a block that lets the advertising signals on is refused" "s/'allow_google_signals': false, //" \
+    "the block does not say 'allow_google_signals': false"
+an_edit "  a block that counts a visit on another host name is refused" "s/if (location.hostname === 'headwater.tools') //" \
+    "the block does not say location.hostname === 'headwater.tools'"
+an_edit "  a block that grants the cookie after the two defaults is refused" \
+    "s/gtag('js', new Date());/gtag('consent', 'update', {'analytics_storage': 'granted'}); &/" \
+    "the block names consent 3 times, and the two defaults are all it may say"
+an_edit "  a block that grants an advertising answer in the 32 countries is refused" "s/'GB', 'CH'\]/&, 'ad_user_data': 'granted'/" \
+    "the default for the 32 countries sets more than the cookie"
+
 echo
 echo "the APT block the page offers, against the job that runs it"
 

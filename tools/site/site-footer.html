@@ -12,16 +12,18 @@
   WHY A COPY RATHER THAN AN INCLUDE
 
     A hand-built page is a committed file with no build step, and its content
-    policy admits nothing fetched at read time (HW-DR-0037). The generated
+    policy admits no file of this site at read time (HW-DR-0037). The generated
     half could include a file, and it takes the same copy instead so that one
     check reads both halves the same way.
 
   WHAT IS BETWEEN THE MARKERS
 
-    The source line and the two link groups. The links are absolute, because
-    the generated half cannot make a relative path to a hand-built page. A
-    page that says something of its own in its footer says it outside the
-    markers: the landing page carries one paragraph above them.
+    The source line, the two link groups and the privacy notice, which
+    HW-DR-0205 rules. The notice names the pages it is about, because every
+    generated page carries it and none of them counts a visit. The links are
+    absolute, because the generated half cannot make a relative path to a
+    hand-built page. A page that says something of its own in its footer says
+    it outside the markers: the landing page carries one paragraph above them.
 
   A NEW PAGE
 
@@ -67,4 +69,5 @@
         </div>
       </div>
     </div>
+    <p id="privacy">Privacy: the pages listed under “This site — hand-built” count visits with Google Analytics. Outside the EEA, the UK and Switzerland, it stores a cookie in your browser, and the cookie stays after you leave. In those places it stores none. Advertising features are off. <a href="https://policies.google.com/technologies/partner-sites">How Google uses this data</a>. The pages work the same if you block it.</p>
     <!-- headwater:footer end -->
