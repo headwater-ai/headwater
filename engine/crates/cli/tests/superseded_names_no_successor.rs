@@ -225,11 +225,13 @@ fn a_superseded_decision_with_no_link_is_one_warning_and_no_surface_says_nothing
         checked.out,
         checked.err
     );
+    // The report prints forward slashes on every host.
     let relative = orphan
         .strip_prefix(&root.at)
         .expect("under the root")
         .display()
-        .to_string();
+        .to_string()
+        .replace('\\', "/");
     let told = flat(&checked.out);
     assert!(
         told.contains(&format!(
@@ -263,8 +265,8 @@ fn a_superseded_decision_with_no_link_is_one_warning_and_no_surface_says_nothing
     let explained = root.run(&["explain", &id]);
     let routed = root.run(&["route", "change src/store.rs"]);
     for (surface, text) in [
-        ("explain", explained.out),
-        ("route", routed.out),
+        ("explain", flat(&explained.out)),
+        ("route", flat(&routed.out)),
         ("the rule file", rule_file(&root, &orphan)),
     ] {
         assert!(text.contains(SAID), "{surface}\n{text}");
@@ -293,8 +295,8 @@ fn a_superseded_decision_with_no_link_is_one_warning_and_no_surface_says_nothing
     let explained = root.run(&["explain", &id]);
     let routed = root.run(&["route", "change src/store.rs"]);
     for (surface, text) in [
-        ("explain", explained.out),
-        ("route", routed.out),
+        ("explain", flat(&explained.out)),
+        ("route", flat(&routed.out)),
         ("the rule file", rule_file(&root, &orphan)),
     ] {
         assert!(text.contains(&named), "{surface}\n{text}");

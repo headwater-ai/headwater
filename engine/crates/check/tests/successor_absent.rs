@@ -198,6 +198,7 @@ const TABLE: &[(&str, Verdict)] = &[
     // Another rule owns each of these.
     ("rulings/dead", Skipped("does not resolve")),
     ("rulings/blank", Skipped("does not resolve")),
+    ("rulings/mapping", Skipped("does not resolve")),
     ("rulings/remote", Skipped("withheld")),
     ("rulings/itself", Skipped("this document")),
     ("rulings/outside", Skipped("relation.key.outside_block")),
@@ -221,6 +222,7 @@ const TABLE: &[(&str, Verdict)] = &[
     ("rulings/no-state", Passed),
     ("rulings/unknown-state", Passed),
     ("rulings/no-identifier", Found(2)),
+    ("rulings/blank-identifier", Found(3)),
     ("standing/child", Found(3)),
     ("charters/two-relations", Found(3)),
     ("minutes/no-inverse", Found(3)),
@@ -305,6 +307,7 @@ fn each_skip_names_a_rule_that_reports_the_document() {
     for (stem, owner) in [
         ("rulings/dead", headwater_check::target::RULE),
         ("rulings/blank", headwater_check::target::RULE),
+        ("rulings/mapping", headwater_check::declaration::RULE),
         ("rulings/itself", headwater_check::self_target::RULE),
         ("rulings/outside", headwater_check::outside_block::RULE),
         (
@@ -353,6 +356,18 @@ fn the_message_and_the_remedy_take_every_name_from_the_declarations() {
                 "write `superseded_by: <identifier>` under `relations:` in \
                  successor-absent/rulings/no-identifier.md, with the identifier of the document \
                  that replaced it{none}{elsewhere}"
+            ),
+        ),
+        (
+            "rulings/blank-identifier",
+            "`successor-absent/rulings/blank-identifier.md` stands at `superseded`, the state \
+             that `supersedes` sets on the document it replaces, and no document is named as its \
+             replacement"
+                .to_string(),
+            format!(
+                "write `superseded_by: <identifier>` under `relations:` in \
+                 successor-absent/rulings/blank-identifier.md, with the identifier of the \
+                 document that replaced it{none}{elsewhere}"
             ),
         ),
         (
