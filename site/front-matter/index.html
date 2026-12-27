@@ -239,7 +239,7 @@ last_verified: 2026-01-15
     <div>
       <h2 class="step"><span class="n">4 ·</span>Run it in a pre-commit hook and in CI</h2>
       <p style="max-width: 34rem;"><code>headwater check --strict</code> exits non-zero on an error, so a two-line pre-commit hook stops the commit. Git runs a hook only when the file is executable. In GitHub Actions, the <code>headwater-check</code> action downloads a released binary and fails the pull request on the same errors, and also on a generated file that is out of date. <a href="/how-to/wire-headwater-check-into-your-own-workflow/">The workflow guide</a> has the YAML.</p>
-      <p style="max-width: 34rem;">A prose linter covers a different part, the style of the sentences, and the two run side by side.</p>
+      <p style="max-width: 34rem;">With the ready-made document types, a strict run also fails on a few points of style, such as a contraction. <a href="/how-to/bring-an-existing-docs-tree-under-headwater/#decide-what-the-style-checks-do-to-old-text">One line turns the style checks off</a>. A prose linter reads the sentences against your own style rules, and the two run side by side.</p>
     </div>
     <div style="min-width: 0;">
       <pre class="block wrapped">#!/bin/sh

@@ -246,12 +246,12 @@
       <div>
         <p>Install the engine once. The block below downloads the release archive for Linux on x86_64 and puts the <code>headwater</code> binary in <code>~/.local/bin</code>. The archive holds a static build, so it needs no particular C library.</p>
         <pre class="cmd verbatim">mkdir -p ~/.local/bin
-curl -fsSLO https://github.com/headwater-ai/headwater/releases/download/v0.19.0/headwater-v0.19.0-x86_64-unknown-linux-musl.tar.gz
-tar -xzf headwater-v0.19.0-x86_64-unknown-linux-musl.tar.gz -C ~/.local/bin headwater</pre>
+curl -fsSLO https://github.com/headwater-ai/headwater/releases/download/v0.20.0/headwater-v0.20.0-x86_64-unknown-linux-musl.tar.gz
+tar -xzf headwater-v0.20.0-x86_64-unknown-linux-musl.tar.gz -C ~/.local/bin headwater</pre>
         <p>On another machine, follow <a href="https://headwater.tools/install/">the install page</a> in place of the block above. It gives the archive for ARM Linux and for macOS, the PowerShell lines for Windows, and the checksum file of each archive. The blocks in the steps below are POSIX shell commands. On Windows, run them in Git Bash, which Git for Windows installs.</p>
         <p class="check"><span class="checkword">Check</span> <span><code>headwater --version</code> prints a number.</span></p>
         <p>If your shell cannot find <code>headwater</code>, run the binary as <code>~/.local/bin/headwater</code>, or add <code>~/.local/bin</code> to your <code>PATH</code> and open a new shell.</p>
-        <p>This installs version 0.19.0 of the engine. It does not install a <strong>taxonomy</strong>, which is the list of document types and the fields each one needs. Step 3 fetches a published one. If you have a Rust toolchain, <code>cargo install headwater-cli --locked</code> is an alternative route, and the README's <em>Install</em> section describes it.</p>
+        <p>This installs version 0.20.0 of the engine. It does not install a <strong>taxonomy</strong>, which is the list of document types and the fields each one needs. Step 3 fetches a published one. If you have a Rust toolchain, <code>cargo install headwater-cli --locked</code> is an alternative route, and the README's <em>Install</em> section describes it.</p>
       </div>
     </div>
   </div>
@@ -311,7 +311,7 @@ what it cannot read off a tree, and asked instead
   which bundles this corpus already follows
 
 Three steps are left:
-  1. headwater taxonomy vendor https://github.com/headwater-ai/headwater/releases/download/taxonomy/headwater-standard/v5.13.1/headwater-standard-5.13.1.zip --expect sha256:c56d3c788e150bf38ea0c27251fd7d5e068445bff556648626c0cf27a8a75452
+  1. headwater taxonomy vendor https://github.com/headwater-ai/headwater/releases/download/taxonomy/headwater-standard/v6.0.0/headwater-standard-6.0.0.zip --expect sha256:434e328e12814d012af77c48c4d12492a93fbe319468288d0810ee59489c3a7b
   2. In `.headwater/taxonomy.yml`, add the line `  namespace: ACME` below `corpus:`. Replace ACME with the prefix of your own document numbers, as in ACME-DR-0001
   3. headwater taxonomy resolve
 Step 1 downloads the package. With no network, get that zip another way, unpack it outside this repository, and give `vendor` the directory in place of the address
@@ -332,21 +332,21 @@ Then answer the questions in .headwater/overlay.yml, and run `headwater infer`.<
     <div class="stepgrid">
       <div>
         <h2><span class="n">03</span>Fetch the package into your tree</h2>
-        <p class="prose"><code>headwater taxonomy vendor</code> is the first of the three steps that step 2 printed. Give it the <code>https://</code> location of a published zip and the digest that its publisher printed. It fetches the zip, checks every file against the digest, and installs the result. The command below fetches version 5.13.1 of <code>headwater/standard</code> from its release page.</p>
+        <p class="prose"><code>headwater taxonomy vendor</code> is the first of the three steps that step 2 printed. Give it the <code>https://</code> location of a published zip and the digest that its publisher printed. It fetches the zip, checks every file against the digest, and installs the result. The command below fetches version 6.0.0 of <code>headwater/standard</code> from its release page.</p>
         <p class="prose">The last line says that <code>vendor</code> wrote the digest you passed into <code>.headwater/taxonomy.yml</code>, in place of the commented <code># digest:</code> line that step 2 wrote. It writes it only after the files match it, and only where the file pins no digest yet.</p>
         <p class="prose">The <code>from</code> line is the location that <code>vendor</code> fetched. The <code>digest</code> line says that the files are the bytes the publisher pinned. <code>.headwater/packages/headwater-standard</code> is where <code>vendor</code> installed the package in your tree (HW-DR-0067).</p>
-        <p class="prose">A <strong>package</strong> carries a taxonomy. That is the types of document (<strong>kinds</strong>), their fields (<strong>facets</strong>), the folders they live in (<strong>shelves</strong>) and the rules. <code>headwater/standard</code> is the base package, and the taxonomy it declares is deliberately small. Five of the eight entries are not taxonomy at all. <code>assemblies/</code> holds the publisher recipes this package ships. <code>bundles/</code> holds optional traditions nothing here selects. <code>doctrine/</code> holds the prose that explains them to a person. <code>migrations/</code> holds the edits that carry a corpus from version 4 of this package to version 5. <code>release.yml</code> is the publish record that carries the digest that this fetch checked. Nothing you run in this tutorial reads any of the five.</p>
+        <p class="prose">A <strong>package</strong> carries a taxonomy. That is the types of document (<strong>kinds</strong>), their fields (<strong>facets</strong>), the folders they live in (<strong>shelves</strong>) and the rules. <code>headwater/standard</code> is the base package, and the taxonomy it declares is deliberately small. Five of the eight entries are not taxonomy at all. <code>assemblies/</code> holds the publisher recipes this package ships. <code>bundles/</code> holds optional traditions nothing here selects. <code>doctrine/</code> holds the prose that explains them to a person. <code>migrations/</code> holds the edits that carry a corpus from version 4 of this package to version 6. <code>release.yml</code> is the publish record that carries the digest that this fetch checked. Nothing you run in this tutorial reads any of the five.</p>
         <p class="prose">After the install, <code>headwater taxonomy vendor</code> is the one command in this tutorial that uses the network. Your organization can refuse a tool that reaches the network. Then get the zip by a means it allows, such as a mirror or an air-gapped copy. Unpack it, and give <code>vendor</code> that directory in place of the location. The digest check is the same for the two forms.</p>
-        <p class="prose">This step pinned two values in <code>.headwater/taxonomy.yml</code>: the version that it fetched, <code>5.13.1</code>, and the digest. Step 4 shows the two lines, and step 14 reads back what the digest buys.</p>
+        <p class="prose">This step pinned two values in <code>.headwater/taxonomy.yml</code>: the version that it fetched, <code>6.0.0</code>, and the digest. Step 4 shows the two lines, and step 14 reads back what the digest buys.</p>
         <p class="check"><span class="checkword">Check</span> <span><code>ls .headwater/packages/headwater-standard</code> prints eight lines:</span></p>
       </div>
       <div>
-          <pre class="cmd verbatim">headwater taxonomy vendor https://github.com/headwater-ai/headwater/releases/download/taxonomy/headwater-standard/v5.13.1/headwater-standard-5.13.1.zip --expect sha256:c56d3c788e150bf38ea0c27251fd7d5e068445bff556648626c0cf27a8a75452</pre>
+          <pre class="cmd verbatim">headwater taxonomy vendor https://github.com/headwater-ai/headwater/releases/download/taxonomy/headwater-standard/v6.0.0/headwater-standard-6.0.0.zip --expect sha256:434e328e12814d012af77c48c4d12492a93fbe319468288d0810ee59489c3a7b</pre>
           <p class="blocklabel">what that prints</p>
-          <pre class="out verbatim">vendored headwater/standard 5.13.1
-  from https://github.com/headwater-ai/headwater/releases/download/taxonomy/headwater-standard/v5.13.1/headwater-standard-5.13.1.zip
+          <pre class="out verbatim">vendored headwater/standard 6.0.0
+  from https://github.com/headwater-ai/headwater/releases/download/taxonomy/headwater-standard/v6.0.0/headwater-standard-6.0.0.zip
   43 files, all of them the pinned bytes
-  digest sha256:c56d3c788e150bf38ea0c27251fd7d5e068445bff556648626c0cf27a8a75452
+  digest sha256:434e328e12814d012af77c48c4d12492a93fbe319468288d0810ee59489c3a7b
   doctrine at .headwater/packages/headwater-standard/doctrine/
   pinned taxonomy.digest in .headwater/taxonomy.yml</pre>
           <p class="trimnote">Output trimmed to the lines that matter — the full run prints more.</p>
@@ -375,7 +375,7 @@ taxonomy.yml</pre>
       <div>
         <h2><span class="n">04</span>Answer what the package cannot know, and resolve</h2>
         <p class="prose">A <strong>lock</strong> is a validated taxonomy or it is nothing, and <code>headwater taxonomy resolve</code> writes it. Before it can, you give two answers that no package can know. One is the version of the package that your corpus takes, and one is the namespace of your own documents. A resolve without them refuses, and its message names the answer that is missing.</p>
-        <p class="prose">Open <code>.headwater/taxonomy.yml</code>. <code>headwater init</code> wrote <code>version: 0.0.0</code> as a placeholder, because it had no package to read a number from. Step 3 wrote <code>version: 5.13.1</code> over it, and the <code>digest</code> line above it. If the <code>version</code> line still says <code>version: 0.0.0</code>, change it to <code>version: 5.13.1</code>.</p>
+        <p class="prose">Open <code>.headwater/taxonomy.yml</code>. <code>headwater init</code> wrote <code>version: 0.0.0</code> as a placeholder, because it had no package to read a number from. Step 3 wrote <code>version: 6.0.0</code> over it, and the <code>digest</code> line above it. If the <code>version</code> line still says <code>version: 0.0.0</code>, change it to <code>version: 6.0.0</code>.</p>
         <p class="prose">In the same file, add the line <code>  namespace: ACME</code> below the line <code>corpus:</code>. Those two lines then read:</p>
         <p class="prose">A <strong>namespace</strong> is the prefix of the numbers of your own documents, as <code>ACME</code> is in <code>ACME-DR-0001</code>, the decision that step 6 writes. A package ships no namespace, because then every corpus that takes it would get the same one. Now resolve.</p>
         <p class="prose">An <strong>overlay</strong> is what your repository says on top of the package it takes. <code>headwater init</code> wrote yours in <code>.headwater/overlay.yml</code>, and it adds nothing yet. The last lines of the output name <code>specification</code>, a kind of the package that gives its documents no number. No document here is a <code>specification</code>, so you have nothing to do.</p>
@@ -384,8 +384,8 @@ taxonomy.yml</pre>
       </div>
       <div>
           <p class="blocklabel">what that prints</p>
-          <pre class="out verbatim">  digest: sha256:c56d3c788e150bf38ea0c27251fd7d5e068445bff556648626c0cf27a8a75452
-  version: 5.13.1</pre>
+          <pre class="out verbatim">  digest: sha256:434e328e12814d012af77c48c4d12492a93fbe319468288d0810ee59489c3a7b
+  version: 6.0.0</pre>
           <pre class="cmd verbatim">corpus:
   namespace: ACME</pre>
           <pre class="cmd verbatim">headwater taxonomy resolve</pre>
@@ -513,7 +513,7 @@ TODO write this section.</pre>
     <div class="stepgrid">
       <div>
         <h2><span class="n">07</span>Check again, and read the difference</h2>
-        <p class="prose">The corpus did not grow. The count of checks that ran went from 12 to 33, because a typed document is a document that rules can reach. That is the whole trade this system asks for: type a document, and twenty-one more questions become answerable about it.</p>
+        <p class="prose">The corpus did not grow. The count of checks that ran went from 12 to 35, because a typed document is a document that rules can reach. That is the whole trade this system asks for: type a document, and twenty-three more questions become answerable about it.</p>
         <p class="check"><span class="checkword">Check</span> <span><code>headwater check 2&gt;/dev/null | grep 'check instances'</code> prints the second block above.</span></p>
       </div>
       <div>
@@ -523,7 +523,7 @@ TODO write this section.</pre>
   1 files under the corpus root
         1 typed
         1 typed decision</pre>
-          <pre class="out verbatim">  1 seen, 1 classified, 1 checked, 33 check instances</pre>
+          <pre class="out verbatim">  1 seen, 1 classified, 1 checked, 35 check instances</pre>
           <p class="trimnote">Output trimmed to the lines that matter — the full run prints more.</p>
       </div>
     </div>
@@ -666,7 +666,7 @@ git commit -m "A first governed corpus"</pre>
     <div class="stepgrid">
       <div>
         <h2><span class="n">12</span>Ask the engine what it knows about one document</h2>
-        <p class="prose">Every word this tutorial taught is on that screen at once. There you read the shelf, the kind, the facets, the sections, the relations and both halves of the edge. The line to ACME-DR-0001 names the relation as this document wrote it, <code>supersedes</code>. The line from it names the relation the same way, as it reads from this document, although that document wrote it as <code>superseded_by</code>. This is the verb to reach for before you open a file.</p>
+        <p class="prose">Every word this tutorial taught is on that screen at once. There you read the shelf, the kind, the state, the facets, the sections, the relations and both halves of the edge. The line to ACME-DR-0001 names the relation as this document wrote it, <code>supersedes</code>. The line from it names the relation the same way, as it reads from this document, although that document wrote it as <code>superseded_by</code>. This is the verb to reach for before you open a file.</p>
         <p class="check"><span class="checkword">Check</span> <span>The first line of that output is the path of the document whose identifier you named.</span></p>
       </div>
       <div>
@@ -680,6 +680,7 @@ git commit -m "A first governed corpus"</pre>
   purpose rationale, to explain why a choice was made and what it forecloses
   summary Retrying a delivery is safe, so the queue may send one attempt twice.
   warrant asserted
+  state current
   requires the facets status, status_since, summary, last_verified
   requires the sections Context, Decision, Consequences
   may declare supersedes to governed_document, and the other end writes
@@ -710,7 +711,8 @@ git commit -m "A first governed corpus"</pre>
       <div>
         <h2><span class="n">13</span>Ask a question in your own words</h2>
         <p class="prose">A <strong>purpose</strong> is the reader intent that a kind exists to serve. The base package declares two, <code>rationale</code> and <code>behavior</code>, and the route scored your question against both before it looked at any prose. That is why the <code>summary</code> facet deserves the most care in any document. Routing serves it as the only pointer a reader gets.</p>
-        <p class="prose">The pointer ends in <code>[asserted: nobody accepted this document]</code>, because the decision still states the warrant that <code>headwater new</code> wrote. When a person accepts the decision, they change <code>warrant: asserted</code> to <code>warrant: accepted</code> and add their name in <code>accepted_by</code>. Then the mark goes away.</p>
+        <p class="prose">The pointer ends in two marks. The first is <code>[asserted: nobody accepted this document]</code>, because the decision still states the warrant that <code>headwater new</code> wrote. When a person accepts the decision, they change <code>warrant: asserted</code> to <code>warrant: accepted</code> and add their name in <code>accepted_by</code>. Then that mark goes away.</p>
+        <p class="prose">The second mark says that the document is not in force. It gives the status of the document, <code>draft</code>, and the document that replaced it. So you know to read <code>ACME-DR-0002</code> before you act on this one.</p>
         <p class="check"><span class="checkword">Check</span> <span>The pointer line names <code>docs/decisions/0001-store-attempts-in-postgres.md</code>. The line under it names the words of your question that reached that document.</span></p>
       </div>
       <div>
@@ -723,6 +725,8 @@ git commit -m "A first governed corpus"</pre>
   purpose rationale 3
   docs/decisions/0001-store-attempts-in-postgres.md — The queue keeps every
     delivery attempt in Postgres. [asserted: nobody accepted this document]
+    [draft: replaced by ACME-DR-0002,
+    docs/decisions/0002-deliver-at-least-once.md]
     matched attempts in postgres, rank 1 of 1</pre>
       </div>
     </div>
@@ -741,7 +745,7 @@ git commit -m "A first governed corpus"</pre>
         <h2><span class="n">14</span>Ask what you have not wired up</h2>
         <p class="prose">Your corpus already stands on the first two rungs. <code>pin.current</code> is what carried you there. It reads the digest that step 3 pinned against the record that <code>.headwater/packages/headwater-standard/release.yml</code> carries, and step 3 gave you both. A package that you copy from a source directory has no digest to pin, because nobody has published it, so it never reaches this rung. One gap remains, and one command closes it:</p>
         <p class="prose"><code>headwater generate</code> wrote the two projections that were missing, <code>docs/decisions/README.md</code> and <code>.headwater/corpus.json</code>, and that closed <code>projections.current</code>, the last rule L2 asks for. You have reached every rung of this ladder. The climb here took one pin and two commands, not a better decision record.</p>
-        <p class="check"><span class="checkword">Check</span> <span>The last line of the levels block reads <code>L1 reached, against headwater/standard 5.13.1</code>. <code>headwater conformance 2&gt;/dev/null | grep 'L2'</code> prints <code>  L2 Regenerated — reached, 4 of 4 rules met</code> and, further down, <code>L2 reached, against headwater/standard 5.13.1</code>.</span></p>
+        <p class="check"><span class="checkword">Check</span> <span>The last line of the levels block reads <code>L1 reached, against headwater/standard 6.0.0</code>. <code>headwater conformance 2&gt;/dev/null | grep 'L2'</code> prints <code>  L2 Regenerated — reached, 4 of 4 rules met</code> and, further down, <code>L2 reached, against headwater/standard 6.0.0</code>.</span></p>
       </div>
       <div>
           <pre class="cmd verbatim">headwater conformance</pre>
@@ -752,7 +756,7 @@ git commit -m "A first governed corpus"</pre>
   L2 Regenerated — not reached, 3 of 4 rules met
     1 gap, 0 of them waived
 
-L1 reached, against headwater/standard 5.13.1
+L1 reached, against headwater/standard 6.0.0
   a level states what this repository wired up. It measures nothing about the
   corpus, no key declares one, and a waiver moves the exit status and never the
   level.</pre>

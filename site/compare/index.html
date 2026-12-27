@@ -171,7 +171,7 @@
 <header class="bar" style="padding-top: 4.5rem; padding-bottom: 3.5rem;">
   <p class="eyebrow">Comparison</p>
   <h1>A Markdown docs linter, compared with Vale, LeanCTX and TrustGraph.</h1>
-  <p class="lede">Headwater checks the links and the front matter of the Markdown docs in a git repository, and where one decision record (ADR) says that it replaces another, the other must agree. Authors <em class="a">declare</em> how the documents relate. No language model <em class="b">extracts</em> it. Vale checks how the prose is written, so you can use both. None of these projects is a competitor: each does a different job. The arguments against Headwater follow the table.</p>
+  <p class="lede">Headwater checks the links and the front matter of the Markdown docs in a git repository, and where one decision record (ADR) says that it replaces another, the other must agree. Authors <em class="a">declare</em> how the documents relate. No language model <em class="b">extracts</em> it. Headwater also checks a few fixed points of style, such as contractions. Vale checks the prose against style rules that you write, so you can use both. None of these projects is a competitor: each does a different job. The arguments against Headwater follow the table.</p>
 </header>
 
 <section>
@@ -226,7 +226,7 @@
             <td class="us">—</td>
             <td>LeanCTX <a href="https://github.com/yvgude/lean-ctx/blob/main/docs/guides/okf-interop.md">can export its knowledge base</a> to the Open Knowledge Format, a vendor-neutral Markdown format. We plan the same export. It is not built.</td>
             <td>A possible integration: checked documents would give its extraction links and types that authors declared. It is not built.</td>
-            <td>Use both: Vale for the wording, Headwater for the links and the fields.</td>
+            <td>Use both: Vale for your own style rules, Headwater for the links and the fields. Headwater's ready-made document types also turn on a few style checks. If they repeat your Vale rules, <a href="/how-to/bring-an-existing-docs-tree-under-headwater/#decide-what-the-style-checks-do-to-old-text">one line turns them off</a>.</td>
           </tr>
         </tbody>
       </table>

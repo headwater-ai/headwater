@@ -426,13 +426,14 @@
         <h1 class="problem">When one document replaces another, both must say so. <em>Headwater fails the commit until they do.</em></h1>
         <p class="lede" style="margin-bottom: 1.2rem;">Design documents and decision records (ADRs: short files that say why a choice was made) state a system's purpose and design, so a new hire or an AI coding agent need not read the whole codebase or depend on tribal knowledge. That works only when readers can tell which document is the source of truth.</p>
         <p class="lede" style="margin-bottom: 1.2rem;"><b>Headwater is an open-source command-line tool that checks the Markdown documentation in a git repository.</b> Run it from a pre-commit hook or in CI, and a commit with an error fails.</p>
-        <p class="lede" style="margin-bottom: 1.2rem;">It checks what documents declare, their links and their front matter (the fields at the top of each file). It does not read prose for meaning, and <em>it uses no language model.</em> Headwater checks what your documents say about each other in their front matter, and it keeps no record of its own. If nobody wrote that a document was replaced, it passes. Once either document says so, the commit fails until the other one agrees. The generated index and the files an agent is given are rebuilt from the same documents.</p>
+        <p class="lede" style="margin-bottom: 1.2rem;">It checks what documents declare, their links and their front matter (the fields at the top of each file). It does not read prose for meaning, and <em>it uses no language model.</em> Headwater checks what your documents say about each other in their front matter, and it keeps no record of its own. If nobody wrote that a document was replaced, it passes. Once a document names the one it replaced, or the one that replaced it, the commit fails until the other names it back. Two cases still pass: the document that names the other is a draft, or a document is marked <span class="mono">superseded</span> and names no replacement. The generated index and the files an agent is given are rebuilt from the same documents.</p>
         <p class="prose" style="max-width: 34rem; margin-bottom: 1.6rem;">If you own the documentation and not the code: on day one, with no setup, you get each broken link across the whole tree, to a file or to a heading. That first command does not judge your prose.</p>
         <p class="runhead" style="font-size: 1.15rem; margin-bottom: 0.6rem;">What it checks and generates</p>
         <ul class="checks" style="margin: 0;">
-          <li>Each document states its status, and a replacement is recorded on both records: <span class="mono">supersedes</span> on the new one and <span class="mono">superseded_by</span> on the old one.</li>
+          <li>Each document states its status. A replacement that one record names, once that record is not a draft, is recorded on both: <span class="mono">supersedes</span> on the new one and <span class="mono">superseded_by</span> on the old one.</li>
           <li>The front matter of each file holds the fields that its type of document requires.</li>
           <li>Each link leads to a file that exists, and each heading link (a link to one heading of a file) leads to a heading that exists.</li>
+          <li>A few points of style, such as contractions and wordy phrases. The ready-made document types turn this on, and <a href="/how-to/bring-an-existing-docs-tree-under-headwater/#decide-what-the-style-checks-do-to-old-text">one line turns it off</a>.</li>
           <li>A generated index lists each document of a directory, and the check fails when the index is out of date.</li>
           <li>An AI coding agent is given the documents that govern the code file it is changing, as <span class="mono">AGENTS.md</span> or the rule files of its own tool.</li>
         </ul>
@@ -449,8 +450,8 @@
                on x86_64 or ARM, checks its published checksum, and unpacks
                the binary into ~/.local/bin. On Windows it installs nothing
                and names the PowerShell lines of /install/. It was run with sh
-               against the v0.19.0 release on 2026-12-26 on Linux x86_64 and
-               installed a binary that printed 0.19.0. Group 11 of
+               against the v0.20.0 release on 2026-12-27 on Linux x86_64 and
+               installed a binary that printed 0.20.0. Group 11 of
                tools/repo/readme-fixtures.sh holds this panel to that one
                line and the script to the README's release. Every other route
                lives on /install/. -->
@@ -466,7 +467,7 @@
           <button class="copy" type="button" aria-label="Copy the survey command" title="Copy" hidden><svg class="icon-copy" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="icon-done" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button>
           <div class="note">It writes nothing. Your files need no header and no configuration.</div>
         </div>
-        <p class="runnote" style="font-size: 0.98rem; font-family: var(--serif); color: var(--fg); margin-top: 1.4rem;">The first command reads decision records that say they were replaced, links between files and links to headings.</p>
+        <p class="runnote" style="font-size: 0.98rem; font-family: var(--serif); color: var(--fg); margin-top: 1.4rem;">The first command reads links between files, links to headings, and each document that says it replaced another or was replaced.</p>
         <p class="runnote" style="font-size: 0.98rem; font-family: var(--serif); color: var(--fg);">Already have a link checker? The same run also reads your decision records, and it is the first step toward the check on every commit.</p>
         <div class="doors" style="margin-top: 1.4rem;">
           <a href="/how-it-works/#boundary">What it does not check →</a>
@@ -517,7 +518,7 @@ To start: headwater init
           <li><b>1 broken link, 1 dead heading link.</b>The first line counts only what is broken. A repository with nothing broken gets the line “No broken links.” That is a true result, and it is what a tidy repository gets.</li>
           <li><b>docs/guide/getting-started.md:11</b>The file and the line of the finding. This is an ordinary product page, a user guide, and not a decision record. It links to a page that was renamed, so no file is there.</li>
           <li><b>docs/release-notes.md:5</b>A dead heading link. The release notes link to a heading of the user guide, and the guide no longer has a heading with that name.</li>
-          <li><b>3 files look like decision records.</b>The command finds decision records by their directory and their numbered file names. Record 0001 says in its own text that 0002 replaced it, and 0002 does not mention 0001. It reports this case only when a record holds the words “superseded by”.</li>
+          <li><b>3 files look like decision records.</b>The command finds decision records by their directory and their numbered file names. Record 0001 says in its own text that 0002 replaced it, and 0002 does not mention 0001. The command reads the other direction too: a new record that says it replaces an old one, when the old one does not say so. It finds only what a file states, in words such as “superseded by” or “replaces”.</li>
           <li><b>Nothing was written to this repository.</b>The command reads and never writes. If you would rather be sure, run it in a scratch clone.</li>
         </ul>
       </div>
@@ -547,7 +548,7 @@ To start: headwater init
       <div class="commit">
         <div class="roman">for the team</div>
         <h3>A replaced decision is marked in the same commit</h3>
-        <p>A commit that replaces a decision fails until both records say so. Each finding names the file, the line and the repair, and one command writes each repair that needs no judgment.</p>
+        <p>When a record that is not a draft names the other, the commit fails until both say so. Each finding names the file, the line and the repair, and one command writes each repair that needs no judgment.</p>
       </div>
     </div>
     <p class="prose" style="max-width: 46rem; font-size: 1rem; margin-bottom: 1.2rem;">Start with one folder, such as your decision records. The commit-time check works from front matter: a short header at the top of each file that states what the document is, its status and which documents it links to. <span class="mono">headwater new</span> writes it for a new document. For a file you already have, <span class="mono">headwater check</span> names the file and the fields that its type of document requires, and a person writes those few lines. A file that has no header yet is a row in the report, and it does not fail the commit. <a href="https://github.com/headwater-ai/headwater/blob/main/docs/how-to/bring-an-existing-docs-tree-under-headwater.md">How to bring in documents you already have →</a></p>
@@ -607,7 +608,7 @@ docs/decisions/0001-store-attempts-in-postgres.md</span></pre>
       <div class="commit" id="compare">
         <div class="roman">compared with other tools</div>
         <h3>Authors declare it. No model extracts it.</h3>
-        <div class="fieldrow" style="grid-template-columns: 1fr; gap: 0.1rem;"><b>Vale</b><span>Checks prose style. Headwater checks structure. Use both.</span></div>
+        <div class="fieldrow" style="grid-template-columns: 1fr; gap: 0.1rem;"><b>Vale</b><span>Checks prose against your own style rules. Headwater checks structure, and a few fixed points of style. Use both.</span></div>
         <div class="fieldrow" style="grid-template-columns: 1fr; gap: 0.1rem;"><b>Plain linters</b><span>Check lines in one file, not links between files.</span></div>
         <div class="fieldrow" style="grid-template-columns: 1fr; gap: 0.1rem;"><b>Site generators</b><span>Publish what you give them, correct or not.</span></div>
         <p class="sans" style="font-size: 0.92rem; margin-top: 1rem; color: inherit;"><a href="/compare/">The comparison, with the arguments against Headwater →</a></p>

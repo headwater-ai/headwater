@@ -6,7 +6,7 @@
 
 ![The first steps of the Headwater tutorial in a terminal: init, taxonomy vendor, taxonomy resolve and check](.github/assets/headwater-demo.gif)
 
-*Recorded on 2026-12-26 with engine 0.19.0. This is a frozen recording, so the output of a later engine can differ from it. `.github/assets/headwater-demo.tape` records it again.*
+*Recorded on 2026-12-27 with engine 0.20.0. This is a frozen recording, so the output of a later engine can differ from it. `.github/assets/headwater-demo.tape` records it again.*
 
 ## What problem this solves
 
@@ -19,10 +19,11 @@ You list the types of document you keep, the folder for each type and the fields
 - Its status. If `supersedes` or `superseded_by` names another document, that document must name it back. A draft passes without this, and so does a `superseded` status that names no replacement.
 - The fields that its type of document requires.
 - Its Markdown links to files and headings, which must exist. It skips images, HTML links and block quotes.
+- A few points of style, which the standard package turns on. A contraction, some British spellings and 14 wordy phrases are errors. [One line turns this off](docs/how-to/bring-an-existing-docs-tree-under-headwater.md#decide-what-the-style-checks-do-to-old-text).
 
 A broken link in a file with no front matter does not fail the commit, so start with one folder.
 
-`headwater generate` writes an index of your decision records, and `headwater generate --check` fails when it is outdated. With more setup, it writes a documentation site's navigation and rule files for an AI coding agent. On this repository, Headwater [helped an AI agent with some tasks and not with others](#status).
+`headwater generate` writes an index of your decision records, and `headwater generate --check` fails when it is outdated. With the standard package, it also writes short rule files for Claude Code, Copilot CLI or Codex, where a document governs code. Each one points from the code to the document, and [an overlay block turns this off](docs/interfaces/headwater-generate.md#agent-rules-by-default). With more setup, it writes a documentation site's navigation. On this repository, Headwater [helped an AI agent with some tasks and not with others](#status).
 
 **Start here: [Check your first decision records in a git repository](https://headwater.tools/tutorial/)** ([source in this repository](docs/tutorials/your-first-governed-corpus.md)). Fourteen steps and about twenty minutes, from an empty directory to a passing check. CI runs every command on that page against the release it installs. More documentation is at <https://headwater.tools/>, and [`docs/spec/README.md`](docs/spec/README.md) indexes the specification.
 
@@ -34,23 +35,23 @@ A broken link in a file with no front matter does not fail the commit, so start 
 curl -fsSL https://headwater.tools/install.sh | sh
 ```
 
-**Download the binary. You need no Rust toolchain.** The release carries a static Linux archive for x86_64 and for ARM, a macOS archive for Apple silicon and for Intel, and a Windows zip. The block below installs `v0.19.0` on Linux x86_64 into `~/.local/bin`. On ARM Linux, put `aarch64-unknown-linux-musl` where the block says `x86_64-unknown-linux-musl`. On macOS on Apple silicon, put `aarch64-apple-darwin` where the block says `x86_64-unknown-linux-musl`. On macOS on Intel, put `x86_64-apple-darwin` where the block says `x86_64-unknown-linux-musl`. On Windows, use the PowerShell block below.
+**Download the binary. You need no Rust toolchain.** The release carries a static Linux archive for x86_64 and for ARM, a macOS archive for Apple silicon and for Intel, and a Windows zip. The block below installs `v0.20.0` on Linux x86_64 into `~/.local/bin`. On ARM Linux, put `aarch64-unknown-linux-musl` where the block says `x86_64-unknown-linux-musl`. On macOS on Apple silicon, put `aarch64-apple-darwin` where the block says `x86_64-unknown-linux-musl`. On macOS on Intel, put `x86_64-apple-darwin` where the block says `x86_64-unknown-linux-musl`. On Windows, use the PowerShell block below.
 
 ```
 mkdir -p ~/.local/bin
-curl -fsSLO https://github.com/headwater-ai/headwater/releases/download/v0.19.0/headwater-v0.19.0-x86_64-unknown-linux-musl.tar.gz
-tar -xzf headwater-v0.19.0-x86_64-unknown-linux-musl.tar.gz -C ~/.local/bin headwater
+curl -fsSLO https://github.com/headwater-ai/headwater/releases/download/v0.20.0/headwater-v0.20.0-x86_64-unknown-linux-musl.tar.gz
+tar -xzf headwater-v0.20.0-x86_64-unknown-linux-musl.tar.gz -C ~/.local/bin headwater
 ```
 
 Each archive has a `.sha256` file beside it on the release, which `sha256sum -c` reads, and `shasum -a 256 -c` on macOS. The archive holds the `headwater` binary and the license, and nothing else. It holds no taxonomy package, and [step 3 of the tutorial](https://headwater.tools/tutorial/) fetches one.
 
-**On Windows, download the zip with PowerShell.** The block below installs `v0.19.0` into `$env:LOCALAPPDATA\Programs\headwater`. It runs in Windows PowerShell 5.1, which Windows 10 and 11 include, and in PowerShell 7. It downloads the zip and its `.sha256` file. The last line compares the hash that `Get-FileHash` computes with the checksum file. It unpacks the zip only when the two agree, and otherwise it stops with an error. The zip holds `headwater.exe` and the license. Add the directory to your `PATH`, or run `headwater.exe` by its full path.
+**On Windows, download the zip with PowerShell.** The block below installs `v0.20.0` into `$env:LOCALAPPDATA\Programs\headwater`. It runs in Windows PowerShell 5.1, which Windows 10 and 11 include, and in PowerShell 7. It downloads the zip and its `.sha256` file. The last line compares the hash that `Get-FileHash` computes with the checksum file. It unpacks the zip only when the two agree, and otherwise it stops with an error. The zip holds `headwater.exe` and the license. Add the directory to your `PATH`, or run `headwater.exe` by its full path.
 
 ```powershell
 New-Item -ItemType Directory -Force -Path "$env:LOCALAPPDATA\Programs\headwater"
-Invoke-WebRequest -UseBasicParsing -Uri https://github.com/headwater-ai/headwater/releases/download/v0.19.0/headwater-v0.19.0-x86_64-pc-windows-msvc.zip -OutFile headwater-v0.19.0-x86_64-pc-windows-msvc.zip
-Invoke-WebRequest -UseBasicParsing -Uri https://github.com/headwater-ai/headwater/releases/download/v0.19.0/headwater-v0.19.0-x86_64-pc-windows-msvc.zip.sha256 -OutFile headwater-v0.19.0-x86_64-pc-windows-msvc.zip.sha256
-if ((Get-FileHash -Algorithm SHA256 headwater-v0.19.0-x86_64-pc-windows-msvc.zip).Hash -eq (Get-Content headwater-v0.19.0-x86_64-pc-windows-msvc.zip.sha256).Split(' ')[0]) { Expand-Archive -Path headwater-v0.19.0-x86_64-pc-windows-msvc.zip -DestinationPath "$env:LOCALAPPDATA\Programs\headwater" -Force } else { throw 'the zip does not match its checksum, so nothing was unpacked' }
+Invoke-WebRequest -UseBasicParsing -Uri https://github.com/headwater-ai/headwater/releases/download/v0.20.0/headwater-v0.20.0-x86_64-pc-windows-msvc.zip -OutFile headwater-v0.20.0-x86_64-pc-windows-msvc.zip
+Invoke-WebRequest -UseBasicParsing -Uri https://github.com/headwater-ai/headwater/releases/download/v0.20.0/headwater-v0.20.0-x86_64-pc-windows-msvc.zip.sha256 -OutFile headwater-v0.20.0-x86_64-pc-windows-msvc.zip.sha256
+if ((Get-FileHash -Algorithm SHA256 headwater-v0.20.0-x86_64-pc-windows-msvc.zip).Hash -eq (Get-Content headwater-v0.20.0-x86_64-pc-windows-msvc.zip.sha256).Split(' ')[0]) { Expand-Archive -Path headwater-v0.20.0-x86_64-pc-windows-msvc.zip -DestinationPath "$env:LOCALAPPDATA\Programs\headwater" -Force } else { throw 'the zip does not match its checksum, so nothing was unpacked' }
 ```
 
 **Install it with apt on Debian or Ubuntu.** From `v0.4.1`, every engine release builds the `headwater` package. A release cut with the APT signing key set publishes it to a signed APT repository at `https://headwater.tools/apt`. A release cut without that key carries only the Debian package on its release page. The site then keeps the APT repository of the last signed release. It is for `amd64` only. After you install it, `apt upgrade` brings each new release. The block below runs on Debian 12 or later and Ubuntu 20.04 or later. The package itself also installs on Debian 11, and the `smoke-apt` release job holds that. On Debian 11 the block stops at `apt-get install -y ca-certificates curl`, because the Debian 11 security archive no longer serves those packages, and no download tool installs there. On Debian 11, download `headwater_<version>_amd64.deb` from the release page on another machine and copy it across. Then run `sudo apt-get install ./headwater_<version>_amd64.deb`, which needs no network and no `apt-get update`. A package installed this way gets no update from `apt upgrade`. The block installs `ca-certificates` and `curl` first, because a minimal image has neither. It runs each command with `sudo`, so where you are already root and have no `sudo`, as in a container, remove `sudo` from each line.
@@ -76,12 +77,12 @@ cargo install headwater-cli --locked
 
 The command needs nothing this repository ships: no clone, no toolchain floor beyond what `cargo` itself resolves from the crate's declared `rust-version`. It gets you the `headwater` binary alone, at whatever the newest published version is. `--locked` builds it with the dependency versions that the release was published and tested with. A later release or a yank of a dependency then cannot break the install, and a yanked version only prints a warning.
 
-**A fixed version built from source, with the taxonomy package beside it.** `v0.19.0` is the newest tagged release, and the block below builds it from source. It needs a Rust toolchain at **1.91 or later**, a floor `engine/README.md` explains and `engine/Cargo.toml` declares.
+**A fixed version built from source, with the taxonomy package beside it.** `v0.20.0` is the newest tagged release, and the block below builds it from source. It needs a Rust toolchain at **1.91 or later**, a floor `engine/README.md` explains and `engine/Cargo.toml` declares.
 
 ```
 git clone https://github.com/headwater-ai/headwater.git
 cd headwater
-git checkout v0.19.0
+git checkout v0.20.0
 cargo build --release -p headwater-cli --manifest-path engine/Cargo.toml --locked
 ```
 
