@@ -81,6 +81,18 @@ unknown-language warning, which HW-OBL-0160 owns. Every run prints how many
 records each of the two absorbed, so neither goes quiet, and `--no-allowances`
 runs with the second one off.
 
+NO PAGE HERE REACHES ANOTHER HOST, AND ONE FAILED LOAD IS PASSED OVER FOR IT
+
+The browser gets `RESOLVER`, which answers for 127.0.0.1 and for no other name.
+A visit from a test would be a false one in the reports, and a third party that
+is slow would fail a build that changed nothing. Until 2026-12-27 this tool sent
+both. So a page that asks for a third party has a subresource that fails to
+load, and that is fatal, as it is for a missing file of this site. The one
+exception is `ANALYTICS`, the tag that every hand-built page carries and that
+HW-DR-0205 rules. Its failure is passed over by its exact address and in the
+`resource` arm alone, and every run prints how many it passed over.
+`tools/site/check-site-analytics.py` is the reader of whether the tag works.
+
 WHAT IT WRITES
 
 Nothing inside the checkout. One temporary browser profile per worker, removed
@@ -170,6 +182,12 @@ ALLOWANCES = (
     ),
 )
 
+# No name but the loopback address of this tool's own server resolves.
+RESOLVER = "MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"
+
+# The analytics tag of the hand-built pages. The header says what this admits.
+ANALYTICS = "https://www.googletagmanager.com/gtag/js?id=G-4DJ9K52SWZ"
+
 # THE FATAL ARM, AND WHY IT IS THE PAGE AND NOT THE BROWSER'S LOG
 #
 # This goes into `<head>`, before any script the page loads, and it records
@@ -258,7 +276,7 @@ ERRORS_ATTRIBUTE = re.compile(r'data-headwater-errors="([A-Za-z0-9+/=]*)"')
 
 # A page that names this loads the theme script #532 is about, and only such a
 # page owes the `keyCodes` marker. The hand-built half of the site loads no
-# script at all and is held to the other two bars.
+# script of this site and is held to the other two bars.
 BASE_JS = b"js/base.js"
 
 
@@ -390,6 +408,7 @@ def load(browser, url, profile, timeout):
         "--enable-logging=stderr",
         "--v=1",
         "--virtual-time-budget=8000",
+        "--host-resolver-rules=" + RESOLVER,
         "--user-data-dir=" + profile,
         "--dump-dom",
         url,
@@ -417,7 +436,7 @@ def classify(record, allowances):
 
 
 def check_page(root, page, base, browser, profiles, timeout, allowances, strict_console):
-    """Return (path, findings, loads_base, allowed, noise, reported)."""
+    """Return (path, findings, loads_base, allowed, noise, reported, passed)."""
     relative = page.relative_to(root).as_posix()
     source = page.read_bytes()
     loads_base = BASE_JS in source
@@ -425,6 +444,7 @@ def check_page(root, page, base, browser, profiles, timeout, allowances, strict_
     allowed = []
     noise = 0
     reported = []
+    passed = 0
     url = base + url_for(root, page)
 
     try:
@@ -435,7 +455,7 @@ def check_page(root, page, base, browser, profiles, timeout, allowances, strict_
         status, served = error.code, 0
     except OSError as error:
         findings.append("the server did not answer for it: %s" % error)
-        return relative, findings, loads_base, allowed, noise, reported
+        return relative, findings, loads_base, allowed, noise, reported, passed
 
     if status != 200:
         findings.append("the server answered %d for it, not 200" % status)
@@ -446,7 +466,7 @@ def check_page(root, page, base, browser, profiles, timeout, allowances, strict_
         result = load(browser, url, profile_dir(profiles), timeout)
     except subprocess.TimeoutExpired:
         findings.append("the browser did not finish in %ds" % timeout)
-        return relative, findings, loads_base, allowed, noise, reported
+        return relative, findings, loads_base, allowed, noise, reported, passed
 
     dom = result.stdout.decode("utf-8", "replace")
     log = result.stderr.decode("utf-8", "replace")
@@ -463,6 +483,9 @@ def check_page(root, page, base, browser, profiles, timeout, allowances, strict_
         )
 
     for entry in page_errors(dom):
+        if entry.get("kind") == "resource" and entry.get("source") == ANALYTICS:
+            passed += 1
+            continue
         findings.append(
             "the page threw and nothing caught it: %s (%s:%s)"
             % (entry.get("message"), entry.get("source") or "inline", entry.get("line"))
@@ -482,7 +505,7 @@ def check_page(root, page, base, browser, profiles, timeout, allowances, strict_
         else:
             reported.append("the console said: " + record)
 
-    return relative, findings, loads_base, allowed, noise, reported
+    return relative, findings, loads_base, allowed, noise, reported, passed
 
 
 def parse(argv):
@@ -591,12 +614,12 @@ def run(argv):
     finally:
         shutil.rmtree(profiles, ignore_errors=True)
 
-    failed = [(name, f) for name, f, _, _, _, _ in results if f]
-    with_base = sum(1 for _, _, loads, _, _, _ in results if loads)
-    allowed = [r for _, _, _, rs, _, _ in results for r in rs]
-    allowed_pages = sum(1 for _, _, _, rs, _, _ in results if rs)
-    noise = sum(c for _, _, _, _, c, _ in results)
-    reported = [(name, r) for name, _, _, _, _, rs in results for r in rs]
+    failed = [(name, f) for name, f, *_ in results if f]
+    with_base = sum(1 for _, _, loads, *_ in results if loads)
+    allowed = [r for _, _, _, rs, *_ in results for r in rs]
+    allowed_pages = sum(1 for _, _, _, rs, *_ in results if rs)
+    noise = sum(c for *_, c, _, _ in results)
+    reported = [(name, r) for name, *_, rs, _ in results for r in rs]
 
     for name, findings in failed:
         for finding in findings:
@@ -628,6 +651,11 @@ def run(argv):
             "" if len(reported) == 1 else "s",
             "" if strict_console else " (`--strict-console` makes them fatal)",
         )
+    )
+    passed = sum(count for *_, count in results)
+    print(
+        "%d failed load%s of the analytics tag passed over: no host but this one answers here"
+        % (passed, "" if passed == 1 else "s")
     )
     if allowances:
         print(

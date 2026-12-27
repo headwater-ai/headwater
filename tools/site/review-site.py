@@ -58,6 +58,13 @@ headless Chrome makes no window narrower than 500 pixels. `FRAME` says what
 was measured. A reading whose page saw any other width is reported as not
 taken, and never judged under its label.
 
+WHAT IT NEVER REACHES
+
+A third party. `resolver_rules` gives the browser the loopback address, the host
+of `--base` where one is named, and no other name. The hand-built pages carry an
+analytics tag (HW-DR-0205), and until 2026-12-27 each reading of one counted a
+visit that nobody made.
+
 WHAT IT WRITES
 
 Screenshots, into `--shots` only, and a JSON file of every reading under
@@ -370,7 +377,12 @@ def profile_dir(parent):
     return existing
 
 
-def browser_argv(browser, profile, size, scheme):
+def resolver_rules(base_url):
+    """The names the browser may look up: this host, and the host under review."""
+    return "MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE " + urllib.parse.urlsplit(base_url).hostname
+
+
+def browser_argv(browser, profile, size, scheme, resolver):
     return [
         browser,
         "--headless=new",
@@ -380,6 +392,7 @@ def browser_argv(browser, profile, size, scheme):
         "--virtual-time-budget=8000",
         "--window-size=%d,%d" % size,
         "--blink-settings=preferredColorScheme=" + SCHEME_SETTING[scheme],
+        "--host-resolver-rules=" + resolver,
         "--user-data-dir=" + profile,
     ]
 
@@ -546,7 +559,7 @@ def review_page(
     taken = 0
     for size, scheme, shoot in readings:
         url = frame_url(base, path, size)
-        argv = browser_argv(browser, profile_dir(profiles), size, scheme)
+        argv = browser_argv(browser, profile_dir(profiles), size, scheme, resolver_rules(base_url))
         taken += 1
         try:
             result = subprocess.run(

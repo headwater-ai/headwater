@@ -9,8 +9,8 @@
  * IT IS INLINED INTO EACH PAGE RATHER THAN LINKED, AND THAT IS THE POINT
  *
  *   `site/_headers` gives every hand-built path `default-src 'none'` with
- *   `style-src 'unsafe-inline'` and no `'self'`. So a hand-built page reaches
- *   nothing at read time, which is the property HW-DR-0037 states as a
+ *   `style-src 'unsafe-inline'` and no `'self'`. So a hand-built page reads no
+ *   file of this site, which is the property HW-DR-0037 states as a
  *   measurement and HW-DR-0039 relies on. Serving this file as a stylesheet
  *   would need `'self'` added to `style-src` on all eight paths, which trades a
  *   recorded security posture for a saved copy-paste. The interpolation runs
