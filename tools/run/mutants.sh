@@ -94,7 +94,7 @@ pool=${HW_CARGO_POOL:-${XDG_CACHE_HOME:-$HOME/.cache}/headwater/cargo-pool}
 # and the pool when it does not. This is the rule of `tools/hw-cargo`.
 at=$pool
 pool2=${HW_CARGO_POOL_RESERVED:-}
-if [ -n "$pool2" ] && [ -d "$pool2" ] && [ -w "$pool2" ]; then at=${pool2%/}; fi
+if [ -n "$pool2" ] && [ -d "$pool2" ] && [ -w "$pool2" ]; then at=$pool2; fi
 
 usage() {
     sed -n '/^#     sh tools\/run\/mutants.sh/p' "$0" | sed 's/^# *//' >&2
@@ -172,7 +172,9 @@ not_ours() {
     if [ -L "$1" ] || [ ! -d "$1" ]; then echo 'a path that this script did not make'; fi
 }
 
-mkdir -p "$at"
+# The pool in one spelling: a last or doubled slash that `mktemp` drops from the
+# path it prints would make that path read as one from somewhere else.
+mkdir -p "$at" && at=$(cd "$at" && pwd -P) || { echo "mutants: cannot make the pool at $at." >&2; exit 2; }
 target=$(mktemp -d "$at/target-mutants-$issue-XXXXXX")
 why=$(not_ours "$target")
 # `mktemp` makes an empty directory, so one that holds a file is another run's.
