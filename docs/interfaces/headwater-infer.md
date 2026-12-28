@@ -142,7 +142,7 @@ The command refuses, and writes nothing, when:
 
 ### The overlay fragment
 
-The section `what this taxonomy does not explain` prints a candidate overlay fragment from the same read of the tree. Each line of the fragment goes under the `add:` key of the overlay without an edit, and `headwater taxonomy resolve` then accepts it. The text above the fragment names the overlay file, or the `overlay` block of `.headwater/taxonomy.yml` where the declaration holds one. For a block, each line is indented to fit there. The verb never writes the fragment. An author reads it, edits it if necessary, and puts it in the overlay.
+The section `what this taxonomy does not explain` prints a candidate overlay fragment from the same read of the tree. Each line of the fragment goes under the `add:` key of the overlay without an edit, and `headwater taxonomy resolve` then accepts it. The text above the fragment names the overlay file, or the `overlay` block of `.headwater/taxonomy.yml` where the declaration holds one. Where the declaration has no `overlay` key, the text names the `overlay:` block to write. For a block, each line is indented to fit there. The verb never writes the fragment. An author reads it, edits it if necessary, and puts it in the overlay.
 
 The grouping rule:
 
