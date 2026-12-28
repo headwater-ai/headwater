@@ -317,4 +317,104 @@ mod tests {
             assert_eq!(text(same), one, "{same:?}");
         }
     }
+
+    fn named(path: &str) -> Overlay {
+        Overlay::File(path.to_string())
+    }
+
+    fn inline() -> Overlay {
+        Overlay::Block(headwater_yaml::load("add: {}\n").expect("it loads"))
+    }
+
+    /// Each form of the declaration has one place, as a message prints it with
+    /// a path in backticks and without, and one form of a pasted line.
+    #[test]
+    fn a_message_names_the_place_that_the_declaration_states() {
+        let block = "the `overlay` block of `.headwater/taxonomy.yml`";
+        let unwritten =
+            "an `overlay:` block that you write below `taxonomy:` in `.headwater/taxonomy.yml`";
+        for (overlay, bare, quoted, pasted) in [
+            (
+                Some(named(DEFAULT)),
+                DEFAULT,
+                "`.headwater/overlay.yml`",
+                "  a: b",
+            ),
+            (
+                Some(named("a\tb.yml")),
+                "a\\tb.yml",
+                "`a\\tb.yml`",
+                "  a: b",
+            ),
+            (Some(inline()), block, block, "      a: b"),
+            (None, unwritten, unwritten, "      a: b"),
+        ] {
+            let place = Place::of(overlay.as_ref());
+            assert_eq!(place.to_string(), bare);
+            assert_eq!(place.quoted(), quoted);
+            assert_eq!(place.pasted("  a: b"), pasted);
+            assert_eq!(place.pasted(""), "", "an empty line stays empty");
+        }
+    }
+
+    /// The reading over one tree of this case's own, in each form, with the
+    /// default file absent, present, and a directory.
+    #[test]
+    fn a_default_file_that_the_declaration_does_not_name_is_unread() {
+        let root = std::env::temp_dir().join(format!(
+            "headwater-resolve-unread-overlay-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(root.join(".headwater")).expect("the tree is made");
+        std::fs::write(root.join("ours.yml"), "add: {}\n").expect("a file");
+        let read = |overlay: Option<Overlay>| Unread::read(&root, overlay.as_ref());
+        assert_eq!(read(None), None, "no file is there");
+
+        let at = root.join(DEFAULT);
+        std::fs::write(&at, "add: {}\n").expect("a file");
+        assert_eq!(read(Some(named(DEFAULT))), None);
+        assert_eq!(
+            read(Some(named("./.headwater/../.headwater/overlay.yml"))),
+            None
+        );
+        for (overlay, why, remedy) in [
+            (
+                Some(inline()),
+                "`taxonomy.overlay` in `.headwater/taxonomy.yml` holds the overlay as a block",
+                "move what you want to keep into the block, then delete this file",
+            ),
+            (
+                Some(named("ours.yml")),
+                "`taxonomy.overlay` in `.headwater/taxonomy.yml` names `ours.yml`",
+                "move what you want to keep into `ours.yml`, then delete this file",
+            ),
+            (
+                // A declared file that is gone names another file too.
+                Some(named("gone.yml")),
+                "`taxonomy.overlay` in `.headwater/taxonomy.yml` names `gone.yml`",
+                "move what you want to keep into `gone.yml`, then delete this file",
+            ),
+            (
+                None,
+                "`.headwater/taxonomy.yml` has no `taxonomy.overlay` key",
+                "write `overlay: .headwater/overlay.yml` below `taxonomy:` in \
+                 `.headwater/taxonomy.yml` to use this file, or delete it",
+            ),
+        ] {
+            let unread = read(overlay).expect("nothing reads the file");
+            assert_eq!(unread.digest, Some(headwater_hash::digest(b"add: {}\n")));
+            let why = format!("{why}, so nothing reads this file");
+            assert_eq!(unread.why(), why);
+            assert_eq!(unread.remedy(), remedy);
+            assert_eq!(
+                unread.line(),
+                format!("{DEFAULT}: {why}. To correct it, {remedy}")
+            );
+        }
+
+        std::fs::remove_file(&at).expect("the file goes");
+        std::fs::create_dir(&at).expect("a directory");
+        assert_eq!(read(None), None, "a directory is no overlay file");
+        std::fs::remove_dir_all(&root).expect("the tree goes");
+    }
 }
