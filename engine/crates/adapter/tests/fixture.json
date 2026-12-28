@@ -1268,7 +1268,7 @@
     {
       "rule": "relation.target.unresolved",
       "scope": "edge",
-      "version": 7,
+      "version": 8,
       "obligations": [
         "OB-FIX-24"
       ]
@@ -1589,7 +1589,7 @@
     {
       "rule": "relation.scope.ungoverned",
       "scope": "corpus",
-      "version": 5,
+      "version": 6,
       "obligations": []
     },
     {
@@ -1641,7 +1641,7 @@
     {
       "rule": "taxonomy.lock.stale",
       "scope": "taxonomy",
-      "version": 7,
+      "version": 8,
       "obligations": []
     },
     {
