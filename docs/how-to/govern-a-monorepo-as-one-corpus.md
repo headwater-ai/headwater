@@ -75,7 +75,7 @@ Run `headwater taxonomy resolve`. Then `headwater new billing_decision --title "
 
 ### Name a root and put a file in it
 
-This step is optional, and it needs an engine after 0.20.2. To put one generated file into one of the roots, give each root an identifier. Write `roots:` as a mapping in place of the list:
+This step is optional, and it needs engine 0.21.0 or later. To put one generated file into one of the roots, give each root an identifier. Write `roots:` as a mapping in place of the list:
 
 ```yaml
 corpus:
