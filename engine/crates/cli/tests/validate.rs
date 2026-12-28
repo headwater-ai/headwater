@@ -2068,13 +2068,13 @@ fn resolve_refuses_two_shelves_whose_indexes_plan_one_path() {
     }
 }
 
-/// A lock with one projection output changed by hand and its digest computed
-/// again. The sources do not move, so it stands for a lock that an engine
-/// before the refusal wrote.
-fn older_lock(clean: &str, output: &str) -> String {
-    let was = "output: docs/design/notes/README.md";
-    assert_eq!(clean.matches(was).count(), 1, "the lock holds `{was}` once");
-    redigest(&clean.replacen(was, &format!("output: \"{output}\""), 1))
+/// A lock with each projection output `was` changed by hand to `output`, and
+/// its digest computed again. The sources do not move, so it stands for a lock
+/// that an engine before the refusal wrote.
+fn older_lock(clean: &str, was: &str, output: &str) -> String {
+    let was = format!("output: {was}\n");
+    assert!(clean.contains(&was), "the lock holds `{was}`");
+    redigest(&clean.replace(&was, &format!("output: \"{output}\"\n")))
 }
 
 /// A report without its digest lines. The digest of the lock is the one line
@@ -2094,7 +2094,8 @@ fn without_digest(report: &str) -> Vec<&str> {
 /// `taxonomy resolve` refuses to write such a lock, so an engine from before
 /// the refusal wrote it, and `check` said nothing about it. The first output
 /// makes two shelves plan one path (#2445). The second holds a `{root}` that
-/// no resolve filled (#2842). The report on standard output is whole in every
+/// no resolve filled (#2842), and the third holds it in more than one entry, so
+/// more than one refusal reaches the reader. The report on standard output is whole in every
 /// run, because the cause is a fact about the lock and not a finding.
 #[test]
 fn check_strict_fails_on_a_lock_whose_projections_generate_refuses() {
@@ -2114,11 +2115,16 @@ fn check_strict_fails_on_a_lock_whose_projections_generate_refuses() {
 
     let lock = root.at.join(".headwater/taxonomy.lock");
     let clean = std::fs::read_to_string(&lock).expect("the lock reads");
-    for (output, names) in [
-        ("{shelf}/README.md", "both write"),
-        ("{root}/INDEX.md", "nothing filled the corpus root"),
+    let notes = "docs/design/notes/README.md";
+    let unfilled = "nothing filled the corpus root";
+    // (the output to change, what it becomes, what the refusal says, and
+    // whether one entry holds it).
+    for (was, output, names, one) in [
+        (notes, "{shelf}/README.md", "both write", true),
+        (notes, "{root}/INDEX.md", unfilled, true),
+        ("\"{shelf}/README.md\"", "{root}/INDEX.md", unfilled, false),
     ] {
-        std::fs::write(&lock, older_lock(&clean, output)).expect("the lock writes");
+        std::fs::write(&lock, older_lock(&clean, was, output)).expect("the lock writes");
         let generated = root.run(&["generate"]);
         assert_eq!(generated.code, Some(1), "{output}: {generated:?}");
         let refusals: Vec<&str> = generated
@@ -2130,6 +2136,7 @@ fn check_strict_fails_on_a_lock_whose_projections_generate_refuses() {
             refusals.iter().any(|line| line.contains(names)),
             "{output}: `generate` names the cause: {generated:?}"
         );
+        assert_eq!(refusals.len() == 1, one, "{output}: {generated:?}");
 
         // (arguments, exit). The first run reads a cache that another lock
         // wrote and the second reads its own.
