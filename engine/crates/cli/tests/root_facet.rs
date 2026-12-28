@@ -296,3 +296,50 @@ fn a_proposed_header_leaves_the_facet_out_and_reads_its_value() {
         assert_eq!(ran.out.contains("reviewer: "), owed, "{ran:?}");
     }
 }
+
+/// A folder and the corpus root can each give a facet of one document. A stated
+/// folder value names another folder to move to, and a null names none.
+#[test]
+fn a_folder_and_the_root_each_give_a_facet_of_one_document() {
+    let overlay = "add:
+  facets.service: {type: string, volatility: stable, value_from: root}
+  facets.area: {type: string, volatility: stable}
+  kinds.decision.facets: {require: [service, area]}
+override:
+  shelves.decisions.path: \"{root}/decisions/{area}/**\"
+";
+    let consumer = shared("facet-both", NAMED, overlay);
+    consumer.resolved();
+    let path = "docs/a/decisions/pay/0001-one.md";
+    consumer.written(path, 1);
+    let ran = consumer.run(&["explain", path]);
+    let (_, steps) = ran.out.split_once("`pay`").expect("the folder first");
+    assert!(steps.contains("gives `service: planner`"), "{ran:?}");
+    for rule in [DISAGREES, RESTATED, MISSING] {
+        assert!(findings_of(&consumer, rule).is_empty(), "{rule}");
+    }
+    for (line, moves) in [("area: null", false), ("area: tax", true)] {
+        consumer.write(path, &stating(1, line));
+        let found = findings_of(&consumer, DISAGREES);
+        assert_eq!(found.len(), 1, "{line}: {found:?}");
+        assert_eq!(found[0].remediation.contains("or move"), moves, "{found:?}");
+    }
+}
+
+/// Under a stale lock, a document can stand under no root that the lock holds.
+/// The rule then skips it for that reason, and not for a shelf that binds none.
+#[test]
+fn a_document_under_no_root_of_the_lock_is_skipped_by_name() {
+    let shelf =
+        "  shelves.later: {title: Later, path: \"docs/c/**\", homogeneous: true, kind: decision}\n";
+    let consumer = shared("facet-unrooted", NAMED, &format!("{REQUIRED}{shelf}"));
+    consumer.resolved();
+    let declared = consumer.read(".headwater/taxonomy.yml");
+    let moved = declared.replacen("planner: docs/a", "planner: docs/c", 1);
+    consumer.write(".headwater/taxonomy.yml", &moved);
+    consumer.written("docs/c/0001-one.md", 1);
+    let ran = consumer.run(&["check", "--no-cache"]);
+    let words: Vec<&str> = ran.out.split_whitespace().collect();
+    let said = "skipped: the document is under no corpus root and on a shelf";
+    assert!(words.join(" ").contains(said), "{ran:?}");
+}

@@ -742,6 +742,9 @@ shelves:
             let stated = facets("id: HW-EVAL-naming\n");
             let resolved = resolve("docs/evaluations/n.md", &stated, &rooted(roots));
             assert_eq!(resolved.kind(), Some("evaluation"));
+            let gives: Vec<bool> = resolved.steps.iter().map(Step::gives_facet).collect();
+            assert_eq!(gives.last(), Some(&value.is_some()), "{roots}");
+            assert!(!gives[0], "the shelf gives no facet");
             let filled = resolved.fill(&stated, Span::default());
             let entry = filled.as_ref().and_then(|filled| filled.entry("service"));
             let given = entry.and_then(|entry| entry.value.value.as_scalar());
@@ -810,6 +813,7 @@ shelves:
             ("{plan: docs}", true),
             ("{plan: docs/evaluations}", true),
             ("{plan: docs/evaluations/deep}", true),
+            ("{plan: docs/evaluations/deep/er}", true),
             ("{all: .}", true),
             ("{b: svc/b, plan: docs}", true),
             ("{b: svc/b}", false),
