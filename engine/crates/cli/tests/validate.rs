@@ -2095,7 +2095,8 @@ fn without_digest(report: &str) -> Vec<&str> {
 /// the refusal wrote it, and `check` said nothing about it. The first output
 /// makes two shelves plan one path (#2445). The second holds a `{root}` that
 /// no resolve filled (#2842), and the third holds it in more than one entry, so
-/// more than one refusal reaches the reader. The report on standard output is whole in every
+/// more than one refusal reaches the reader. The fourth is a cause of neither
+/// kind, so the verb cannot pick the causes it reports. The report on standard output is whole in every
 /// run, because the cause is a fact about the lock and not a finding.
 #[test]
 fn check_strict_fails_on_a_lock_whose_projections_generate_refuses() {
@@ -2117,12 +2118,14 @@ fn check_strict_fails_on_a_lock_whose_projections_generate_refuses() {
     let clean = std::fs::read_to_string(&lock).expect("the lock reads");
     let notes = "docs/design/notes/README.md";
     let unfilled = "nothing filled the corpus root";
+    let unread = "census reads the generated-file marker";
     // (the output to change, what it becomes, what the refusal says, and
     // whether one entry holds it).
     for (was, output, names, one) in [
         (notes, "{shelf}/README.md", "both write", true),
         (notes, "{root}/INDEX.md", unfilled, true),
         ("\"{shelf}/README.md\"", "{root}/INDEX.md", unfilled, false),
+        (notes, "docs/design/notes/README.txt", unread, true),
     ] {
         std::fs::write(&lock, older_lock(&clean, was, output)).expect("the lock writes");
         let generated = root.run(&["generate"]);
