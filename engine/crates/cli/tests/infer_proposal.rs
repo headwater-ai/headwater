@@ -1105,6 +1105,11 @@ fn infer_headers_leaves_out_each_value_a_page_does_not_state() {
         ("0146-s.md", page("Accepted\n\nReplacements: ADR 9 and ADR 10", "2024-01-02"), &["status: the text near the status names another state or a replacement: `Replacements: ADR 9 and ADR 10`"], &["# proposed, from the status"]),
         ("0147-s.md", page("Deprecated", "2024-01-02"), &["status: deprecated #"], &[]),
         ("0148-s.md", page("Proposed\n\nObsoleted by ADR 3", "2024-01-02"), &["status: the text near the status names another state or a replacement: `Obsoleted by ADR 3`"], &["# proposed, from the status"]),
+        // A footnote is text near the status, and it states nothing itself (#2817).
+        ("0149-s.md", "# T\n\nStatus: Accepted[^1]\n\n[^1]: Rejected.\n".into(), &["status: the text near the status names another state or a replacement: `Rejected.`"], &["# proposed, from the status"]),
+        ("0150-s.md", "# T\n\n## Status\n\n[^1]: Accepted\n\nIt was agreed.\n".into(), &["status: the status names no one state that the kind permits: `It was agreed.`"], &["# proposed, from the status"]),
+        ("0151-s.md", "# T\n\n## Status\n\n[^1]: Agreed.\n\nAccepted[^1]\n".into(), &["status: current #"], &[]),
+        ("0152-s.md", "# T\n\nStatus: Accepted[^1]\n\n[^1]: Agreed.\n".into(), &["status: current #"], &[]),
         // The date.
         ("0050-d.md", page("Accepted", "2 January 2024"), &["status_since: the `Date:` line is not one `YYYY-MM-DD` date"], &["# proposed, from the date"]),
         ("0051-d.md", page("Accepted", "2024-02-31"), &["status_since: the `Date:` line is not one"], &["# proposed, from the date"]),
@@ -1115,6 +1120,7 @@ fn infer_headers_leaves_out_each_value_a_page_does_not_state() {
         ("0061-m.md", "# T\n\n## Abstract\n\n<!-- one line -->\n\nWrapped\nhere.\n".into(), &["summary: \"Wrapped here.\" # proposed, from the Abstract section"], &["one line"]),
         ("0062-m.md", "# T\n\nThe first sentence.\n\n## Summary\n\n- a list\n\nThen prose.\n".into(), &["summary: no `Summary` or `Abstract` heading"], &["first sentence", "Then prose"]),
         ("0063-m.md", "# T\n\n## Summary\n\n```\ncode\n```\n\nThen prose.\n".into(), &["summary: no `Summary` or `Abstract` heading"], &["Then prose"]),
+        ("0153-m.md", "# T\n\n## Summary\n\n[^1]: A note.\n\nOne choice[^1].\n".into(), &["summary: \"One choice[^1].\" # proposed, from the Summary section"], &["A note"]),
     ];
     const HOLDER: &str = "---\nid: ACME-DR-0012\nformer_ids: [ACME-DR-0014]\n---\n\n# Holder\n";
     let paths: Vec<String> = rows
