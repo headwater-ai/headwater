@@ -63,7 +63,7 @@ The front matter loads through `headwater_yaml`, so the parser has no second YAM
 
 ### A CommonMark parse, not a regular expression
 
-`body.rs` scans the body with a CommonMark parser. [The check layer](../spec/check-layer.md) names the spans of the parser a correctness root, and the failure is a silent pass. A scan by regular expression reads a `# heading` inside a fenced code block as a heading, and a section contract then holds with no finding. A setext heading has no leading `#`, so a pattern match does not see it at all. The parser also reads a footnote in the GitHub form as text (#2817). CommonMark alone reads `[^1]: Rejected.` as a link to a file with that name. A footnote that holds only addresses, paths or file names is code, so no fix rewrites one.
+`body.rs` scans the body with a CommonMark parser. [The check layer](../spec/check-layer.md) names the spans of the parser a correctness root, and the failure is a silent pass. A scan by regular expression reads a `# heading` inside a fenced code block as a heading, and a section contract then holds with no finding. A setext heading has no leading `#`, so a pattern match does not see it at all. The parser also reads a footnote in the GitHub form as text (#2817). CommonMark alone reads `[^1]: Rejected.` as a link to a file with that name. A footnote is code where it holds one address, path or file name on each line, each with or without a link title. So no fix rewrites one.
 
 Before the parse, `body.rs` changes each tab at the end of a fence-only line to a space. CommonMark lets a tab follow a closing fence, and pulldown-cmark reads only a space there. Without the repair, the block stays open and each heading after it is code (#2395). One byte replaces one byte, so each span stays true.
 

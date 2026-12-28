@@ -149,6 +149,8 @@ fn a_footnote_is_text() {
         "One[^1] choice.\n\n[^1]: https://example.org/behaviour",
         "One[^1] choice.\n\n[^1]: <https://example.org/behaviour>",
         "One[^1] choice.\n\n[^1]: https://example.org/behaviour \"Title\"",
+        "One[^1] choice.\n\n[^1]: https://example.org/behaviour\t\"Title\"",
+        "No marker uses it.\n\n[^1]: https://example.org/behaviour\t\"Title\"",
         "One[^1] choice.\n\n[^1]: www.example.org/behaviour",
         "One[^1] choice.\n\n[^1]: mailto:behaviour@example.org",
         "One[^1] choice.\n\n[^1]: <mailto:behaviour@example.org>",
@@ -199,6 +201,16 @@ fn a_link_inside_a_footnote_is_a_link_and_its_prose_is_prose() {
             "One[^1].\n\n[^1]: Behaviour.",
             "language.controlled.not_met",
             "ehaviour",
+        ),
+        (
+            "One[^1].\n\n[^1]: x.md (old) was not organised well (it moved)",
+            "language.controlled.not_met",
+            "organised",
+        ),
+        (
+            "One[^1].\n\n[^1]: example.org/paper \"One\" and why we don't \"move\"",
+            "language.controlled.not_met",
+            "don't",
         ),
     ];
     let bodies: Vec<&str> = rows.iter().map(|(body, ..)| *body).collect();

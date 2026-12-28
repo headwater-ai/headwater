@@ -592,7 +592,7 @@ pub fn scan(source: &str, body: &str, offset: usize) -> Body {
                 | TagEnd::Heading(_)
                 | TagEnd::Item
                 | TagEnd::TableCell
-                | TagEnd::CodeBlock => close(&mut open, &mut out, footnotes > 0),
+                | TagEnd::CodeBlock => close(source, &mut open, &mut out, footnotes > 0),
                 TagEnd::Link | TagEnd::Image => {
                     if let Some(link) = links.pop() {
                         out.links.push(link);
@@ -655,7 +655,7 @@ pub fn scan(source: &str, body: &str, offset: usize) -> Body {
     // parser, which balances its own events. Draining is cheap insurance
     // against a future extension that does not.
     while !open.is_empty() {
-        close(&mut open, &mut out, false);
+        close(source, &mut open, &mut out, false);
     }
 
     out.blocks
@@ -686,11 +686,11 @@ fn block(kind: BlockKind, span: Span, quote_depth: usize) -> Block {
 ///
 /// `footnote` is whether a definition holds the block. Blocks and definitions
 /// nest, so the answer at the end of a block is the answer at its start.
-fn close(open: &mut Vec<Block>, out: &mut Body, footnote: bool) {
+fn close(source: &str, open: &mut Vec<Block>, out: &mut Body, footnote: bool) {
     if let Some(mut block) = open.pop() {
         if !block.runs.is_empty() {
             block.footnote = footnote;
-            mark_footnote_address(&mut block);
+            mark_footnote_address(source, &mut block);
             mark_inline_quotations(&mut block);
             out.blocks.push(block);
         }
@@ -702,42 +702,69 @@ fn close(open: &mut Vec<Block>, out: &mut Body, footnote: bool) {
 /// `[^1]: https://example.org/behaviour` is a common footnote, and its text is
 /// an address and no prose. So is `behaviour.md` or `www.example.org/behaviour`.
 /// A language rule that reads it reports the spelling of the address, and
-/// `check --fix` then writes a different address (#2817). The title that a
-/// link definition can have after its address goes with it. An address among
+/// `check --fix` then writes a different address (#2817). An address among
 /// other words stays prose, in a footnote as in a paragraph. A heading keeps
 /// its runs, because its anchor is made from them.
-fn mark_footnote_address(block: &mut Block) {
+fn mark_footnote_address(source: &str, block: &mut Block) {
     if !block.footnote || matches!(block.kind, BlockKind::Heading(_)) {
         return;
     }
-    // Without the inline HTML, because the `/` of `<br/>` is no path.
-    let text = block.anchor_text();
-    if without_title(text.trim())
-        .split_whitespace()
-        .all(is_address)
-    {
+    if holds_addresses_alone(&as_written(source, block)) {
         for run in &mut block.runs {
             run.ownership = Ownership::Code;
         }
     }
 }
 
-/// `text` without the link title at its end: `x.md` of `x.md "A title"`.
-fn without_title(text: &str) -> &str {
-    [(" \"", '"'), (" '", '\''), (" (", ')')]
-        .into_iter()
-        .filter(|(_, closes)| text.ends_with(*closes))
-        .find_map(|(opens, _)| text.split_once(opens))
-        .map_or(text, |(before, _)| before)
+/// The text of a block with each escape, character reference and line end as
+/// the source has it, and without its inline HTML, because the `/` of `<br/>`
+/// is no path.
+fn as_written(source: &str, block: &Block) -> String {
+    let mut text = String::new();
+    let mut end = block.span.start.offset;
+    for run in &block.runs {
+        let span = run.span.start.offset..run.span.end.offset;
+        // The parser leaves the backslash of an escape between two runs.
+        if source[end..span.start].ends_with('\\') {
+            text.push('\\');
+        }
+        end = span.end;
+        if !run.is_inline_html() {
+            text.push_str(&source[span]);
+        }
+    }
+    text
 }
 
-/// Whether a word is an address, a path, a file name or a fragment: it holds
+/// Whether `text` is one or more addresses, each with the title that a link
+/// can have after its address, and holds nothing else.
+///
+/// The parser answers it. CommonMark alone reads such a note as link reference
+/// definitions, `[^1]: x.md "A title"`, and no rule read their text before the
+/// scan read footnotes. A second reading of a title here would take prose for
+/// one, as in `x.md (old) is not here (it moved)`.
+fn holds_addresses_alone(text: &str) -> bool {
+    const LABEL: &str = "[x]: ";
+    let mut rest = text.trim();
+    while !rest.is_empty() {
+        let line = format!("{LABEL}{rest}");
+        let parser = Parser::new_ext(&line, Options::empty());
+        let end = match parser.reference_definitions().get("x") {
+            Some(definition) if is_address(&definition.dest) => definition.span.end,
+            _ => return false,
+        };
+        rest = rest[end - LABEL.len()..].trim_start();
+    }
+    true
+}
+
+/// Whether a destination is an address, a path, a file name or a fragment: it holds
 /// `/` or `@`, it opens with `#`, or a `:` or a `.` inside it joins two parts.
 /// The `.` that ends a sentence and the `:` that ends a word join nothing.
-fn is_address(word: &str) -> bool {
-    word.starts_with('#')
-        || word.contains(['/', '@'])
-        || word
+fn is_address(destination: &str) -> bool {
+    destination.starts_with('#')
+        || destination.contains(['/', '@'])
+        || destination
             .split([':', '.'])
             .skip(1)
             .any(|part| part.starts_with(char::is_alphanumeric))
@@ -1401,6 +1428,21 @@ mod tests {
             ("[^1]: behaviour.md 'One title'\n", true),
             ("[^1]: behaviour.md (One title)\n", true),
             ("[^1]: behaviour.md\n    colour.md\n", true),
+            ("[^1]: behaviour.md\t\"One title\"\n", true),
+            (
+                "[^1]: behaviour.md\n    \"One title\"\n    colour.md 'Two'\n",
+                true,
+            ),
+            ("[^1]: behaviour.md \"One \\\" title\"\n", true),
+            ("[^1]: behaviour.md \"One &quot; title\"\n", true),
+            ("[^1]: <my behaviour.md>\n", true),
+            ("[^1]: [behaviour.md](x.md)\n", true),
+            ("[^1]: behaviour.md (one) is not (two)\n", false),
+            ("[^1]: behaviour.md \"One\" is not \"two\"\n", false),
+            ("[^1]: behaviour.md 'One' is not 'two'\n", false),
+            ("[^1]: behaviour.md \"One\"\n    Two.\n", false),
+            ("[^1]: behaviour.md and colour.md\n", false),
+            ("[^1]: <the 2 behaviours>\n", false),
             ("[^1]: Behaviour.\n", false),
             ("[^1]: Behaviour:\n", false),
             ("[^1]: Behaviour...\n", false),
