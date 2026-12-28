@@ -85,11 +85,11 @@ Four rules follow for a shelf that stands in several folders:
 
 ## Consequences
 
-**The engine carries all of this record but the root facet.** `{root}` in a shelf path, `{shelf}` in an output, named roots and the rule of `headwater new` are in force. So are `{root}` and `{root:<id>}` in an output and in a `governs` target. The root facet has no code yet, and #2842 stays open for it. So nothing can filter the list of an index by the root of a document yet.
+**The engine carries all of this record but the root facet and the scope of an anchor.** `{root}` in a shelf path, `{shelf}` in an output, named roots and the rule of `headwater new` are in force. So are `{root}` and `{root:<id>}` in an output and in a `governs` target. The scope of an anchor waits for #2529. The root facet has no code yet, and #2842 stays open for it. So nothing can filter the list of an index by the root of a document yet.
 
 **No taxonomy that resolved before changes.** Every declaration that this first part gives a meaning was refused. A lock with one root, or with literal shelves, keeps its bytes. So the rule set of the engine and the format of the lock keep their numbers. An older engine that reads a list says that the shelf declares no `path`, and it stops.
 
-**One output form changed.** An engine before named roots wrote `{root}/INDEX.md` into a folder with the name `{root}`. A repository with one root and such an output now gets the file under its root. The old folder stays for its owner to delete. The lock of the earlier engine holds the output unfilled. Each verb that reads the outputs refuses that lock and names `headwater taxonomy resolve`.
+**One output form changed.** An engine before named roots wrote `{root}/INDEX.md` into a folder with the name `{root}`. A repository with one root and such an output now gets the file under its root. The old folder stays for its owner to delete. The lock of the earlier engine holds the output unfilled. `headwater generate` refuses that lock and names `headwater taxonomy resolve`.
 
 **The lock records the identifiers with the roots.** Its `corpus_roots:` block is a mapping where the roots have identifiers, and a list where they have none. A lock has the block when a shelf path or an output took a root. An identifier that moves to another path changes where an output goes. So a renamed identifier, two exchanged identifiers and a moved root each make the lock stale. A `governs` target is read at check time, so it puts no root in the lock.
 
