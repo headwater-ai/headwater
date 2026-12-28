@@ -578,7 +578,9 @@ impl Markup {
                 lines[0].struck |= struck;
                 continue;
             }
-            let markup = block.kind != BlockKind::Code && run.is_inline_html();
+            // An address in a footnote is code as long as its span, and no tag.
+            let tag = run.is_inline_html() && (!block.footnote || run.text.contains('<'));
+            let markup = block.kind != BlockKind::Code && tag;
             let written = source.get(at.clone()).unwrap_or_default();
             if run.text == " " && written.contains(['\n', '\r']) {
                 lines.push(Line::default());

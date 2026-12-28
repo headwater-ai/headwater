@@ -697,23 +697,50 @@ fn close(open: &mut Vec<Block>, out: &mut Body, footnote: bool) {
     }
 }
 
-/// Mark a footnote that is one address as code.
+/// Mark a footnote that holds addresses and nothing else as code.
 ///
 /// `[^1]: https://example.org/behaviour` is a common footnote, and its text is
-/// an address and no prose. A language rule that reads it reports the spelling
-/// of the address, and `check --fix` then writes a different address (#2817).
-/// An address among other words stays prose, in a footnote as in a paragraph.
-/// A heading keeps its runs, because its anchor is made from them.
+/// an address and no prose. So is `behaviour.md` or `www.example.org/behaviour`.
+/// A language rule that reads it reports the spelling of the address, and
+/// `check --fix` then writes a different address (#2817). The title that a
+/// link definition can have after its address goes with it. An address among
+/// other words stays prose, in a footnote as in a paragraph. A heading keeps
+/// its runs, because its anchor is made from them.
 fn mark_footnote_address(block: &mut Block) {
     if !block.footnote || matches!(block.kind, BlockKind::Heading(_)) {
         return;
     }
-    let text = block.text();
-    if text.contains("://") && !text.contains(char::is_whitespace) {
+    // Without the inline HTML, because the `/` of `<br/>` is no path.
+    let text = block.anchor_text();
+    if without_title(text.trim())
+        .split_whitespace()
+        .all(is_address)
+    {
         for run in &mut block.runs {
             run.ownership = Ownership::Code;
         }
     }
+}
+
+/// `text` without the link title at its end: `x.md` of `x.md "A title"`.
+fn without_title(text: &str) -> &str {
+    [(" \"", '"'), (" '", '\''), (" (", ')')]
+        .into_iter()
+        .filter(|(_, closes)| text.ends_with(*closes))
+        .find_map(|(opens, _)| text.split_once(opens))
+        .map_or(text, |(before, _)| before)
+}
+
+/// Whether a word is an address, a path, a file name or a fragment: it holds
+/// `/` or `@`, it opens with `#`, or a `:` or a `.` inside it joins two parts.
+/// The `.` that ends a sentence and the `:` that ends a word join nothing.
+fn is_address(word: &str) -> bool {
+    word.starts_with('#')
+        || word.contains(['/', '@'])
+        || word
+            .split([':', '.'])
+            .skip(1)
+            .any(|part| part.starts_with(char::is_alphanumeric))
 }
 
 /// Mark the inline quotations inside one closed block.
@@ -1335,6 +1362,13 @@ mod tests {
         assert!(body.blocks[1].footnote);
     }
 
+    /// The `/` of a tag makes no path of the word beside it.
+    #[test]
+    fn a_tag_beside_a_word_makes_no_address() {
+        let body = body_of("[^1]: Behaviour.<br/>\n");
+        assert_eq!(body.blocks[0].runs[0].ownership, Ownership::Authored);
+    }
+
     /// A heading opens a section on the page and nowhere else.
     #[test]
     fn a_heading_in_a_quote_or_a_footnote_opens_no_section() {
@@ -1344,7 +1378,7 @@ mod tests {
         assert_eq!(body.headings().count(), 4);
     }
 
-    /// A footnote that is one address is code, so that no rule spells it and
+    /// A footnote that holds addresses alone is code, so that no rule spells it and
     /// no fix writes it. An address among words, one outside a footnote and
     /// one that is a heading are what they were.
     #[test]
@@ -1353,7 +1387,26 @@ mod tests {
             ("[^1]: https://example.org/behaviour\n", true),
             ("[^1]: <https://example.org/behaviour>\n", true),
             ("[^1]: https://example.org/a_b_c&amp;d\n", true),
+            ("[^1]: www.example.org/behaviour\n", true),
+            ("[^1]: mailto:behaviour@example.org\n", true),
+            ("[^1]: <mailto:behaviour@example.org>\n", true),
+            ("[^1]: behaviour@localhost\n", true),
+            ("[^1]: urn:example:behaviour\n", true),
+            ("[^1]: doi:10.1000/behaviour\n", true),
+            ("[^1]: behaviour.md\n", true),
+            ("[^1]: <behaviour.md>\n", true),
+            ("[^1]: src/behaviour\n", true),
+            ("[^1]: #behaviour\n", true),
+            ("[^1]: behaviour.md \"One title\"\n", true),
+            ("[^1]: behaviour.md 'One title'\n", true),
+            ("[^1]: behaviour.md (One title)\n", true),
+            ("[^1]: behaviour.md\n    colour.md\n", true),
             ("[^1]: Behaviour.\n", false),
+            ("[^1]: Behaviour:\n", false),
+            ("[^1]: Behaviour...\n", false),
+            ("[^1]: Behaviour \"One title\"\n", false),
+            ("[^1]: behaviour.md \"One\" more\n", false),
+            ("[^1]: behaviour.md is (one)\n", false),
             ("[^1]: See https://example.org/behaviour\n", false),
             ("[^1]: [Behaviour](https://example.org/)\n", false),
             ("[^1]: # https://example.org/behaviour\n", false),

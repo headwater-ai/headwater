@@ -137,8 +137,8 @@ fn findings(out: &str, path: &str) -> Vec<String> {
 
 /// Footnotes that a strict run passes and that `--fix` leaves alone.
 ///
-/// The address rows hold the trap of the change. A footnote that is one
-/// address is text now, so without a rule of its own the spelling check
+/// The address rows hold the trap of the change. A footnote that is only an
+/// address, a path or a file name is text now, so without a rule of its own the spelling check
 /// reports `behaviour` in it and `--fix` rewrites the address.
 #[test]
 fn a_footnote_is_text() {
@@ -148,6 +148,16 @@ fn a_footnote_is_text() {
         "One[^1] choice[^3].\n\n[^1]: Rejected.\n[^3]: [the other](0001-case.md)",
         "One[^1] choice.\n\n[^1]: https://example.org/behaviour",
         "One[^1] choice.\n\n[^1]: <https://example.org/behaviour>",
+        "One[^1] choice.\n\n[^1]: https://example.org/behaviour \"Title\"",
+        "One[^1] choice.\n\n[^1]: www.example.org/behaviour",
+        "One[^1] choice.\n\n[^1]: mailto:behaviour@example.org",
+        "One[^1] choice.\n\n[^1]: <mailto:behaviour@example.org>",
+        "One[^1] choice.\n\n[^1]: urn:example:behaviour",
+        "One[^1] choice.\n\n[^1]: doi:10.1000/behaviour",
+        "One[^1] choice.\n\n[^1]: behaviour.md",
+        "No marker uses it.\n\n[^1]: www.example.org/behaviour",
+        "No marker uses it.\n\n[^1]: src/behaviour.rs",
+        "No marker uses it.\n\n[^1]: behaviour@example.org",
         "No marker uses it.\n\n[^1]: Rejected.",
     ];
     let root = Root::over("footnote-text", &rows);
