@@ -176,6 +176,7 @@ mod second_package;
 mod shared_taxonomy;
 mod shelf_region;
 mod shelf_root;
+mod shelf_unread;
 mod shipped_terms;
 mod show;
 mod sibling_backlinks;

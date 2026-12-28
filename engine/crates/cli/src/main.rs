@@ -3487,9 +3487,13 @@ fn run_of(root: &Path, loaded: &Session, ctx: &Context) -> headwater_check::Run 
     loaded.check(root, &loaded.declared(), ctx, &mut Cache::disabled())
 }
 
-/// Write the line of an overlay file that nothing reads, where there is one.
+/// Write the line of an overlay file that nothing reads, where there is one,
+/// and one for each shelf of the overlay outside every corpus root.
 fn report_unread(root: &Path, consumer: &headwater_resolve::package::Consumer) {
     if let Some(unread) = Unread::read(root, consumer.overlay.as_ref()) {
+        eprintln!("headwater: {}", err(&unread.line()));
+    }
+    for unread in headwater_resolve::unread_shelf::read(root, consumer) {
         eprintln!("headwater: {}", err(&unread.line()));
     }
 }

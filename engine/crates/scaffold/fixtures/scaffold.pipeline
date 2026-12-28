@@ -194,6 +194,8 @@ rules, and for each the scope that binds it
     taxonomy scope, the resolved taxonomy, and no document
   taxonomy.overlay.unread
     taxonomy scope, the resolved taxonomy, and no document
+  taxonomy.shelf.unread
+    taxonomy scope, the resolved taxonomy, and no document
   harvest.pin.unread
     taxonomy scope, the resolved taxonomy, and no document
   import.pin.unread
@@ -292,6 +294,7 @@ register
   taxonomy.pin.diverged reaches no obligation, so it names none
   taxonomy.lock.stale reaches no obligation, so it names none
   taxonomy.overlay.unread reaches no obligation, so it names none
+  taxonomy.shelf.unread reaches no obligation, so it names none
   harvest.pin.unread reaches no obligation, so it names none
   import.pin.unread reaches no obligation, so it names none
   relation.target.verification.suspect reaches no obligation, so it names none

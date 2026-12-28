@@ -118,6 +118,11 @@ const EXCEPTIONS: &[(&str, &str)] = &[
         "it ships in an engine release with no change of the package, and no \
          headwater/standard release binds it yet (#2759)",
     ),
+    (
+        "taxonomy.shelf.unread",
+        "it ships in an engine release with no change of the package, and no \
+         headwater/standard release binds it yet (#2818)",
+    ),
 ];
 
 /// Every rule the engine carries reaches exactly one obligation of the

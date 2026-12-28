@@ -188,18 +188,31 @@ fn outside_git_a_leading_globstar_is_unresolved_and_a_literal_prefix_still_binds
 }
 
 /// The forms the ruling does not admit keep today's refusal: a pattern that
-/// opens with `*`, and `**` with nothing after it.
+/// opens with `*`, and `**` with nothing after it. A bare `**` and a bare `*`
+/// name the form that matches every file, and `*/x.scala` does not, because
+/// `**/*` is not what its author means (#2556).
 #[test]
 fn a_single_star_lead_and_a_bare_globstar_are_still_refused() {
-    let root = root("globstar-refused", &["*/x.scala", "**"], true);
+    let root = root("globstar-refused", &["*/x.scala", "**", "*", "./**"], true);
     let lines = unresolved(&root);
-    assert_eq!(lines.len(), 2, "{lines:?}");
-    for pattern in ["`*/x.scala`", "`**`"] {
+    assert_eq!(lines.len(), 4, "{lines:?}");
+    // `./**` is `**` in its normal form, and the edge keeps what its author
+    // wrote, so the finding is found by that.
+    let dotted = lines.iter().find(|line| line.contains("`governs: ./**`"));
+    assert!(
+        dotted.is_some_and(|line| line.contains("write `**/*`")),
+        "{lines:?}"
+    );
+    for (pattern, names_the_form) in [("*/x.scala", false), ("**", true), ("*", true)] {
+        let opening = format!("`{pattern}` opens with a wildcard");
+        let line = lines
+            .iter()
+            .find(|line| line.contains(&opening))
+            .unwrap_or_else(|| panic!("{pattern}: {lines:?}"));
+        assert_eq!(line.contains("write `**/*`"), names_the_form, "{line}");
         assert!(
-            lines
-                .iter()
-                .any(|line| line.contains(pattern) && line.contains("opens with a wildcard")),
-            "{pattern}: {lines:?}"
+            line.contains("a literal directory before the first `*` or `**`"),
+            "{line}"
         );
     }
 }
