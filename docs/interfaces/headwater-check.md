@@ -2,7 +2,7 @@
 id: HW-IFACE-headwater-check
 status: current
 status_since: 2026-09-06
-summary: "What headwater check reads, what goes to each of its two streams, and the fifteen causes behind its one non-zero exit."
+summary: "What headwater check reads, what goes to each of its two streams, and the sixteen causes behind its one non-zero exit."
 last_verified: 2026-11-26
 title: "headwater check"
 provenance:
@@ -188,6 +188,8 @@ No key reads VitePress `rewrites`, `base`, a `public/` directory or a custom slu
 
 **The `engine_label` key of the same file states the build of the engine that the corpus asks for.** When this engine has another build label or none, the verb writes one line on standard error that names the label and this engine. An engine that is also outside the range writes one line for both facts. The exit status follows the rule of the paragraph above, with and without `--strict`. A value that no build can carry stops the load, and so does a range that names a build after a `+`. `engine/crates/cli/tests/build_label.rs` holds this paragraph on an engine with a label and on one without.
 
+**A lock can hold `projections` that `headwater generate` refuses.** `headwater taxonomy resolve` refuses to write such a lock, but an earlier engine did not always refuse it. The verb then writes one line on standard error that names `.headwater/taxonomy.lock`. Under it, the verb writes each refusal line that `headwater generate` prints. The report on standard output does not change, because the cause is a fact about the lock and not a finding. The exit status follows the rule of the `engine` paragraph above, with and without `--strict`, and `--path` does not change it. Run `headwater taxonomy resolve`. It writes a lock that `headwater generate` reads, or it names the source to change. `check_strict_fails_on_a_lock_whose_projections_generate_refuses` in `engine/crates/cli/tests/validate.rs` holds this paragraph.
+
 **A language regime can list paths outside the corpus root, and the census reports them on their own line.** The line reads `outside the corpus root: 4 paths, ste_house 4`, with the number of paths that each regime binds. Such a path is not a row of the census. So it does not change the count of files under the root or the coverage account. The three language rules read it and no other rule does ([HW-DR-0084](../decisions/0084-a-language-rule-reaches-front-door-prose-outside-the-corpus-root-and-no-other-rule-does.md)). The report names under that line each pattern that matches no file and each pattern that the record refuses. Each of these is also an error of `language.outside_root.refused`, so `--strict` fails on it. Where no tree stands beside the taxonomy, the rule does not report a pattern that matches no file. It uses the test that `relation.scope.unmatched` uses, with the one difference that the paragraph on that rule below states, so the check and `headwater taxonomy validate` agree. The census line still names such a pattern, because the line is a reading and not a finding. The rule still reports each pattern that the record refuses there. A symlink is never followed: a listed path that is a link, or that a wildcard matches as a link, is refused and reads nothing. A corpus that lists no such path prints no line.
 
 **The host states a date, or `--now` states one.** The clock is read once, in this verb, before any check runs. [The check layer](../spec/check-layer.md) makes the date an injected value rather than a call inside a check. One corpus, one lock and one date therefore write one set of bytes. A host with no readable clock and no `--now` is refused rather than guessed at. The host date is the UTC day, whatever zone the host is in. A rule that reads the date has the date in its cache key. So a cached run and a `--no-cache` run write the same bytes at one date. On another date, the run evaluates only those rules again. The same commit can therefore give another report on another day. Time alone fails `--strict` only where the team wrote one of three things. These are an expiry date, an error severity on a window, and a blocking posture on a rule that reads the date ([HW-DR-0161](../decisions/0161-a-check-takes-the-date-from-the-run-and-time-alone-fails-a-strict-run-only-where-the-team-asked.md)).
@@ -295,7 +297,7 @@ A section that the kind owes under `sections.require_when` is owed only where it
 
 **0** where the run completed and no reason below applied. A finding of any severity, including an error, leaves the status at 0 unless `--strict` was passed.
 
-**1** for each of the fifteen reasons below. There is no third status, so a caller reads the message to tell them apart.
+**1** for each of the sixteen reasons below. There is no third status, so a caller reads the message to tell them apart.
 
 | The reason | Where it is decided |
 |---|---|
@@ -314,8 +316,9 @@ A section that the kind owes under `sections.require_when` is owed only where it
 | `--strict` was passed and at least one live finding is an error. Or a control that declares `posture: blocking` discharges at least one live finding, at any severity, and does not spare it | the last reading of the verb |
 | `--strict` was passed and this engine is outside the `engine` range that `.headwater/taxonomy.yml` declares. Or it does not have the build label that the `engine_label` key states | the last reading of the verb |
 | `--strict` was passed and a `--path` pattern matches no row of the census and no finding | the last reading of the verb |
+| `--strict` was passed and `headwater generate` refuses the `projections` of the lock | the last reading of the verb |
 
-Two of those are worth separating. **A refused patch is not a finding**, so no absence of `--strict` softens it. The verb was asked to write and did not, and a caller who read a 0 would believe a corpus was fixed. And **the report is written before the last seven rows are decided**. A run that exits 1 for one of those seven still put a complete report on standard output. That holds in `text`, `json`, `sarif` and `markdown` alike.
+Two of those are worth separating. **A refused patch is not a finding**, so no absence of `--strict` softens it. The verb was asked to write and did not, and a caller who read a 0 would believe a corpus was fixed. And **the report is written before the last eight rows are decided**. A run that exits 1 for one of those eight still put a complete report on standard output. That holds in `text`, `json`, `sarif` and `markdown` alike.
 
 **The first seven rows are refusals, and a refusal writes nothing to standard output.** The account of a refusal is one English sentence on standard error, under `--json` and `--format json` alike. So the property is that a refusal writes no document, and not that a non-zero exit writes none. [HW-DR-0043](../decisions/0043-q43-whether-a-refusal-under-json-is-a-json-document.md) rules it, and `a_refusal_writes_no_document_and_accounts_for_itself_on_the_other_stream` in `engine/crates/cli/tests/json.rs` holds both halves.
 

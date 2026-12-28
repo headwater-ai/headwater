@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 //! What `taxonomy resolve` and `taxonomy validate` refuse before a lock is
-//! written, because a later verb would refuse to read it. Moved out of
-//! `main.rs` with the register's refusals (#2103), so the shell does not grow.
+//! written, because a later verb would refuse to read it, and what `check`
+//! says about a lock that an older engine wrote before such a refusal. Moved
+//! out of `main.rs` with the register's refusals (#2103), so the shell does
+//! not grow.
+
+use crate::paint::{paint, stderr_color, Role};
 
 /// The heading `taxonomy resolve` prints over [`register_refusals`].
 pub const REGISTER_REFUSED: &str = "the taxonomy declares an obligation or a control that \
@@ -78,6 +82,33 @@ pub fn projections_read(taxonomy: &headwater_yaml::Mapping) -> Result<(), Vec<St
     headwater_generate::Projections::read(taxonomy)
         .map(|_| ())
         .map_err(|errors| errors.into_iter().map(|error| error.message).collect())
+}
+
+/// What `headwater check` writes on standard error where `headwater generate`
+/// refuses the `projections` of the lock, and `None` where they read (#2548).
+///
+/// `taxonomy resolve` refuses to write such a lock, so one is here only where
+/// an engine from before the refusal wrote it. Each line under the headline is
+/// the line that `generate` prints, with its byte offset, because the offset
+/// points into the lock that both verbs read. The headline is not the one
+/// `generate` prints, which says that no run is possible: this run completed.
+pub fn projections_of_lock(
+    read: Result<headwater_generate::Projections, Vec<headwater_census::shelves::DeclarationError>>,
+) -> Option<String> {
+    let errors = read.err()?;
+    let red = |text: &str| paint(Role::Error, text, stderr_color());
+    let mut said = format!(
+        "headwater: {}\n",
+        red(
+            "`headwater generate` refuses the projections of `.headwater/taxonomy.lock`, so \
+             `headwater check --strict` fails. Run `headwater taxonomy resolve`, which writes \
+             the lock again or names the source to change"
+        )
+    );
+    for error in errors {
+        said.push_str(&format!("  {}\n", red(&error.to_string())));
+    }
+    Some(said)
 }
 
 /// The generator's refusals of the resolved `projections`, each line prefixed
