@@ -11,7 +11,7 @@
 //! `resolve/src/unread_shelf.rs` holds each edge of "can match" as a unit
 //! case. The cases here are what a user of the binary sees.
 
-use crate::declared_namespace::{Corpus, DECLARATION, OVERLAY};
+use crate::declared_namespace::{Corpus, DECLARATION, LOCK, OVERLAY};
 
 const RULE: &str = "taxonomy.shelf.unread";
 
@@ -257,4 +257,46 @@ fn resolve_and_validate_print_one_line_for_each_shelf() {
         assert!(!ran.err.contains("which matches no file"), "{}", ran.err);
         assert_eq!(ran.out, out, "{arguments:?}");
     }
+}
+
+/// An `override` of the whole `shelves` block takes away the shelf that the
+/// same overlay added, so that shelf is in no lock and gives no warning.
+#[test]
+fn a_shelf_that_a_later_override_of_the_block_takes_away_gives_no_warning() {
+    let block: String = [
+        ("decisions", "decision"),
+        ("specifications", "specification"),
+    ]
+    .iter()
+    .map(|(shelf, kind)| {
+        format!(
+            "    {shelf}:\n      title: Pages\n      path: \"docs/{shelf}/**\"\n      \
+                 homogeneous: true\n      kind: {kind}\n"
+        )
+    })
+    .collect();
+    let corpus = corpus(
+        "whole-block",
+        "root: docs",
+        &format!(
+            "{}override:\n  shelves:\n{block}",
+            shelf("wikis", "wiki/*.md")
+        ),
+    );
+    assert!(!corpus.read(LOCK).contains("wiki/*.md"));
+    assert_eq!(unread(&corpus), Vec::<[String; 3]>::new());
+}
+
+/// The path is text of the adopter, so a control byte in it reaches the
+/// terminal as visible text.
+#[test]
+fn a_control_byte_in_the_path_is_printed_as_visible_text() {
+    let corpus = corpus("escape", "root: docs", &shelf("wikis", "wiki\\e[31m/*.md"));
+    let said = corpus.passes(&["taxonomy", "resolve"]).err;
+    let line = said
+        .lines()
+        .find(|line| line.contains("which matches no file"))
+        .unwrap_or_else(|| panic!("the shelf is reported: {said}"));
+    assert!(line.contains("`wiki\\x1b[31m/*.md`"), "{line}");
+    assert!(!said.contains('\u{1b}'), "{said:?}");
 }
