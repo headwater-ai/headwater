@@ -82,9 +82,9 @@ use headwater_check::{
     adoption, agent_budget, attribute_diverged, basis, body_changed, citation, command, corpora,
     coverage, dependency, document_untyped, endpoint, freshness, front_matter_missing,
     generated_unclaimed, harvest, harvest_live, import_pin, initial_dependency, layout_held,
-    lock_stale, outside_root, pin, reciprocity, register, scope_unmatched, scope_unreached,
-    surface, suspect, target, verification, Cache, Context, Date, Declared, Observation,
-    Observations, Outcome, Register, Run, Severity, Shape, RULES,
+    lock_stale, outside_root, overlay_unread, pin, reciprocity, register, scope_unmatched,
+    scope_unreached, surface, suspect, target, verification, Cache, Context, Date, Declared,
+    Observation, Observations, Outcome, Register, Run, Severity, Shape, RULES,
 };
 use headwater_graph::anchors::Resolvers;
 use headwater_graph::declarations::Declarations;
@@ -179,6 +179,12 @@ const UNCOVERED: &[(&str, &str)] = &[
         "the runner reaches it from the lock and its sources outside any instance, so no cache \
          entry holds its verdict; its cases are unit tests in src/lock_stale.rs and the CLI \
          cases in cli/tests/lock_stale.rs",
+    ),
+    (
+        overlay_unread::RULE,
+        "the runner reaches it from the declaration and the tree outside any instance, so no \
+         cache entry holds its verdict; its cases are the CLI cases in \
+         cli/tests/overlay_block.rs",
     ),
     (
         agent_budget::RULE,

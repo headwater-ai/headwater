@@ -35,8 +35,9 @@ pub fn run(root: &Path, folder: &str, write: bool, loaded: &Session) -> Printed 
     let Some(plan) = headwater_scaffold::headers::plan(&sources, &folder, &read) else {
         return Printed::refused(&format!(
             "no declared shelf claims a file under `{named}`, so nothing says what kind its \
-             pages are. Declare a shelf for it under `add:` in .headwater/overlay.yml, run \
-             `headwater taxonomy resolve`, and run this again"
+             pages are. Declare a shelf for it under `add:` in {}, run \
+             `headwater taxonomy resolve`, and run this again",
+            headwater_resolve::declared_overlay::Place::of(loaded.consumer.overlay.as_ref())
         ));
     };
 

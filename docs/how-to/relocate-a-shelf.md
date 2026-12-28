@@ -36,7 +36,7 @@ This guide moves this repository's own `decisions` shelf, from `docs/decisions/*
 
 ### Add the override
 
-An overlay's `override` key replaces a value at a path that already exists. Add one line under it, naming your shelf and the new path.
+An overlay's `override` key replaces a value at a path that already exists. Add one line under it, naming your shelf and the new path. If your overlay is a block of `.headwater/taxonomy.yml`, write the key in that block, four spaces further in ([the two forms of the overlay](../spec/distribution-and-federation.md#consuming)).
 
 ```yaml
 override:

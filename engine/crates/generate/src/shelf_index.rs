@@ -30,6 +30,7 @@ use crate::{pointers, shelf_of, Declaration, Kind, Output, Plan, Show, Unwritten
 use headwater_census::census::Census;
 use headwater_census::shelves::Shelf;
 use headwater_query::{Document, Pointer, Surface};
+use headwater_resolve::declared_overlay::Place;
 use std::collections::BTreeMap;
 
 /// The placeholder a shelf index's output path may carry.
@@ -303,7 +304,13 @@ pub(crate) fn pointer_page(shelf: &str, output: &str) -> String {
 ///
 /// `at` names the shelf and is no corpus path: [`crate::orphaned`] matches
 /// `at` against the path of a marked file, and a path here would excuse one.
-pub(crate) fn uncovered(surface: &Surface<'_>, declared: &[Declaration]) -> Vec<Unwritten> {
+///
+/// `overlay` is the place that the line tells its reader to edit (#2759).
+pub(crate) fn uncovered(
+    surface: &Surface<'_>,
+    declared: &[Declaration],
+    overlay: &Place,
+) -> Vec<Unwritten> {
     let indexes: Vec<&Declaration> = declared
         .iter()
         .filter(|declaration| declaration.kind == Kind::ShelfIndex)
@@ -332,8 +339,8 @@ pub(crate) fn uncovered(surface: &Surface<'_>, declared: &[Declaration]) -> Vec<
                     "no `shelf_index` declaration names the shelf `{name}`, so no index is \
                      written for it. To add one, name `{name}` in the `for` of a `shelf_index` \
                      declaration, or declare `{{kind: shelf_index, for: [{name}], output: \
-                     \"{{shelf}}/README.md\"}}` under `add_to: projections:` in \
-                     `.headwater/overlay.yml`"
+                     \"{{shelf}}/README.md\"}}` under `add_to: projections:` in {}",
+                    overlay.quoted()
                 ),
             }
         })

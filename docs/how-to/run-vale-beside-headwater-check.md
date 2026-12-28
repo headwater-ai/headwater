@@ -51,7 +51,7 @@ The rows are not all on in each corpus. The `voice.forbidden_construction` row r
 | Three of the four categories that a voice regime can forbid: `future_intent`, `change_narration` and `phased_rollout` | `voice.forbidden_construction`, a warning | No counterpart |
 | A passive verb in a sentence that names who does the action | `voice.forbidden_construction`, a warning, on each kind whose voice regime forbids the fourth category, `agent_passive`. The `declarative` regime of `headwater/standard` forbids it from version 5.13.0 | `Headwater.PassiveAgent`, the one rule of this guide |
 
-To hold a kind to rules of your own, declare a language regime in your overlay. That regime then replaces the default of the package for that kind. Then bind it to each kind whose prose you want the engine to read. Put these keys in the `add` block of `.headwater/overlay.yml`. `house` is a name that you choose, and `decision` is one kind of the standard package.
+To hold a kind to rules of your own, declare a language regime in your overlay. That regime then replaces the default of the package for that kind. Then bind it to each kind whose prose you want the engine to read. Put these keys in the `add` block of `.headwater/overlay.yml`. If your overlay is a block of `.headwater/taxonomy.yml`, write them there, four spaces further in ([the two forms of the overlay](../spec/distribution-and-federation.md#consuming)). `house` is a name that you choose, and `decision` is one kind of the standard package.
 
 ```yaml
 add:

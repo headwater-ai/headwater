@@ -75,6 +75,7 @@ fn scaffold(kind: &str, relation: &str) -> (Plan, Vec<(String, String)>) {
         resolvers: &headwater_graph::anchors::Resolvers::over(&corpus),
         root: &root,
         roots: &[TREE.to_string()],
+        overlay: None,
     };
     let relates = vec![(relation.to_string(), "NOTE-FIX-the-anchor".to_string())];
     let title = format!("A new {kind}");

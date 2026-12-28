@@ -68,6 +68,7 @@ pub fn sources<'a>(
         resolvers: &loaded.resolvers,
         root,
         roots: &loaded.consumer.corpus_roots,
+        overlay: loaded.consumer.overlay.as_ref(),
     }
 }
 

@@ -871,7 +871,8 @@ impl Session {
     /// each places a rule file where `generate` writes it (HW-DR-0128). They
     /// also carry whether this repository commits its corpus descriptor, which
     /// the consumer declaration states and the lock does not (#2578), and the
-    /// generated files that it states another repository delivered (#2557).
+    /// generated files that it states another repository delivered (#2557), and
+    /// the place of its overlay (#2759).
     pub fn projections(
         &self,
     ) -> Result<headwater_generate::Projections, Vec<headwater_census::shelves::DeclarationError>>
@@ -881,6 +882,9 @@ impl Session {
                 .under(self.prefix.clone())
                 .with_descriptor_committed(self.consumer.descriptor_committed)
                 .with_delivered(self.consumer.delivered.clone())
+                .with_overlay(headwater_resolve::declared_overlay::Place::of(
+                    self.consumer.overlay.as_ref(),
+                ))
         })
     }
 

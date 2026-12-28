@@ -67,7 +67,7 @@ The workflow names two refs, and you move them together. `@v0.20.2` names the co
 
 The action runs three checks, and you add no step of your own for the lock. `headwater check --strict` reads your documents against your lock. `headwater generate --check` compares each committed projection with what your corpus and your lock produce. `headwater taxonomy resolve --check` compares your lock with what your overlay and your vendored packages resolve to. Neither of the first two checks reads the overlay or the packages, so only the third check finds a lock that is out of date. When the lock fails, the job log and the job summary show the message of the engine, which names the source that changed.
 
-Commit `.headwater/overlay.yml` and every package under `.headwater/packages/` together with the lock. The third check resolves the lock again from those files, in the checkout of the job. When they are not in the repository, the check cannot read them, and the job fails with a line that names the missing file. A corpus that commits only the lock fails this check.
+Commit `.headwater/overlay.yml` and every package under `.headwater/packages/` together with the lock. The third check resolves the lock again from those files, in the checkout of the job. When they are not in the repository, the check cannot read them, and the job fails with a line that names the missing file. A corpus that commits only the lock fails this check. If your overlay is a block of `.headwater/taxonomy.yml`, there is no overlay file, and you commit `.headwater/taxonomy.yml` in its place ([the two forms of the overlay](../spec/distribution-and-federation.md#consuming)).
 
 ## Make it cover a merge
 

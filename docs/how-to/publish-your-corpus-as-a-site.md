@@ -37,7 +37,7 @@ You need Python 3 and MkDocs 1.6.1. MkDocs installs PyYAML, Jinja2 and Markdown 
 
 ## Steps
 
-1. Declare the navigation in your overlay. The base package declares no `site_nav` projection, so `headwater generate` writes no navigation until your overlay adds one. Add these lines at the end of `.headwater/overlay.yml`. If your overlay already has an `add_to:` key, do not add a second one, because the resolve refuses a duplicate key. Put `projections:` under the key you have, or add the list item to its `projections:` list.
+1. Declare the navigation in your overlay. The base package declares no `site_nav` projection, so `headwater generate` writes no navigation until your overlay adds one. Add these lines at the end of `.headwater/overlay.yml`. If your overlay is a block of `.headwater/taxonomy.yml`, write them at the end of that block, four spaces further in ([the two forms of the overlay](../spec/distribution-and-federation.md#consuming)). If your overlay already has an `add_to:` key, do not add a second one, because the resolve refuses a duplicate key. Put `projections:` under the key you have, or add the list item to its `projections:` list.
 
 ```yaml
 add_to:

@@ -680,6 +680,10 @@ pub struct Projections {
     /// lock: the caller that opens the corpus fills it with
     /// [`Projections::with_delivered`]. See [`delivered`].
     pub delivered: Vec<headwater_resolve::delivered::Delivered>,
+    /// Where this repository writes its overlay (#2759). Not read from the
+    /// lock: the caller that opens the corpus fills it with
+    /// [`Projections::with_overlay`].
+    pub overlay: headwater_resolve::declared_overlay::Place,
 }
 
 impl Projections {
@@ -702,6 +706,12 @@ impl Projections {
     /// that another repository delivered to it.
     pub fn with_delivered(self, delivered: Vec<headwater_resolve::delivered::Delivered>) -> Self {
         Projections { delivered, ..self }
+    }
+
+    /// These projections, for a repository whose overlay is at `overlay`,
+    /// which is the place that a report tells its reader to edit.
+    pub fn with_overlay(self, overlay: headwater_resolve::declared_overlay::Place) -> Self {
+        Projections { overlay, ..self }
     }
 
     /// Whether any declaration is an `agent_rules`, which is the one kind
@@ -2594,8 +2604,11 @@ pub fn plan(
         );
     }
     descriptor::emit(surface, identity, projections, &mut plan);
-    plan.unwritten
-        .extend(shelf_index::uncovered(surface, &projections.declared));
+    plan.unwritten.extend(shelf_index::uncovered(
+        surface,
+        &projections.declared,
+        &projections.overlay,
+    ));
     plan.unwritten.extend(undeclared(projections));
     plan.unwritten.extend(engine_defined());
     // Every declaration has had its turn, so the output set is complete and a
@@ -4526,6 +4539,18 @@ mod paint_tests {
             unsettled: None,
             withheld: false,
         }
+    }
+
+    /// The place of the overlay goes on the projections and moves nothing else
+    /// of them (#2759).
+    #[test]
+    fn the_place_of_the_overlay_is_the_one_field_that_with_overlay_moves() {
+        use headwater_resolve::declared_overlay::Place;
+        let placed = super::Projections::default()
+            .under("ctx/".to_string())
+            .with_overlay(Place::Block);
+        assert_eq!(placed.overlay, Place::Block);
+        assert_eq!(placed.prefix, "ctx/");
     }
 
     /// No control character from a path reaches the report or the remedy,

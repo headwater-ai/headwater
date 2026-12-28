@@ -67,7 +67,7 @@ On a tree with no `.headwater/` directory, each verb that reads the lock refuses
 
 #### Declare a shelf and a kind from the fragment
 
-`headwater infer` prints a section, `what this taxonomy does not explain`. It proposes an overlay fragment: one shelf, one kind and one purpose for each directory that holds two or more pages with front matter. Each line of the fragment goes under the `add:` key of `.headwater/overlay.yml` without an edit.
+`headwater infer` prints a section, `what this taxonomy does not explain`. It proposes an overlay fragment: one shelf, one kind and one purpose for each directory that holds two or more pages with front matter. Each line of the fragment goes under the `add:` key of `.headwater/overlay.yml` without an edit. An overlay can also be a block of `.headwater/taxonomy.yml` ([the two forms of the overlay](../spec/distribution-and-federation.md#consuming)). The section then names that block, and it indents the fragment to fit there.
 
 Read the fragment before you paste it. The purpose is a first draft, because a tree does not say what a page is for. The kind requires each front-matter key that every page of the directory writes, so remove a requirement that you do not mean. It also requires each heading that every page writes. A heading that ends in an explicit id, such as `## Setup {#install}` on a Docusaurus site, gives the section `Setup`. A link to `#install` also resolves ([HW-DR-0167](../decisions/0167-a-heading-that-ends-in-an-explicit-id-answers-to-that-id-and-to-the-anchor-it-had-before.md)).
 
