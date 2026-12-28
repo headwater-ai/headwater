@@ -576,7 +576,7 @@ fn two_members_that_would_be_written_to_one_path_are_refused_and_both_are_named(
         "the flattened taxonomy, which `contents.taxonomy` names",
         "the file that `contents.glossary` carries",
     ];
-    let rows: [(&str, &str, &[&[&str]]); 7] = [
+    let rows: [(&str, &str, &[&[&str]]); 8] = [
         ("taxonomy", "  glossary: taxonomy.yml\n", &[&TAXONOMY_CLASH]),
         ("dot", "  glossary: ./taxonomy.yml\n", &[&TAXONOMY_CLASH]),
         // Every clash is in the message, and not the first alone.
@@ -633,6 +633,16 @@ fn two_members_that_would_be_written_to_one_path_are_refused_and_both_are_named(
                 "`contents.other`",
             ]],
         ),
+        // The two files differ in their bytes and not in their length.
+        (
+            "same-length",
+            "  other: doctrine/starter/guide.md\n",
+            &[&[
+                "`doctrine/starter/guide.md`",
+                "`contents.doctrine`",
+                "`contents.other`",
+            ]],
+        ),
         // Two keys that agree do not hide a third that does not.
         (
             "third",
@@ -646,6 +656,12 @@ fn two_members_that_would_be_written_to_one_path_are_refused_and_both_are_named(
     for (label, contents, clashes) in rows {
         let scratch = Scratch::new(&format!("one-path-{label}"));
         one_path_publisher(&scratch, contents);
+        if label == "same-length" {
+            scratch.write(
+                ".headwater/packages/acme-fixture/doctrine/starter/guide.md",
+                "# Fixture doctrinX\n",
+            );
+        }
         let out = scratch.0.join("out");
         let why = publish_starter(&scratch, &out).expect_err(label);
         assert_eq!(
