@@ -21,6 +21,7 @@
 //! the caller, [`crate::package::consumer`], which holds the repository root
 //! (HW-DR-0141).
 
+use headwater_yaml::core_schema::as_null;
 use headwater_yaml::{Mapping, Value};
 
 /// The key that names one root.
@@ -257,6 +258,15 @@ pub fn read(corpus: &Mapping, leads_out: impl Fn(&str) -> Option<String>) -> Res
                          root as one path on its own line"
                     ));
                 };
+                // An identifier with nothing after it reads as an unfinished
+                // line, and `""` is the repository root. The list form keeps
+                // what it read before there were identifiers.
+                if let Some(id) = ids.get(roots.len()).filter(|_| as_null(scalar)) {
+                    return Err(format!(
+                        "`{ROOTS}` gives the root `{id}` no directory; write the path after the \
+                         identifier, and `.` for the repository root"
+                    ));
+                }
                 roots.push(scalar.text.clone());
             }
             if roots.is_empty() {
@@ -471,6 +481,15 @@ mod tests {
             assert_eq!(
                 corpus(&format!("roots: {mapping}\n")).expect_err(mapping),
                 refused
+            );
+        }
+        for nothing in ["", "~", "null"] {
+            let refused = declared(&format!("roots: {{main: docs, planner: {nothing}}}\n"));
+            assert!(
+                refused
+                    .as_ref()
+                    .is_err_and(|why| why.contains("gives the root `planner` no directory")),
+                "{nothing:?}: {refused:?}"
             );
         }
         for id in ["Planner", "2b", "-a", "a.b", "a b", "\"\"", "\"a}\""] {
