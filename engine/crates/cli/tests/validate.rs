@@ -2166,12 +2166,15 @@ fn check_strict_fails_on_a_lock_whose_projections_generate_refuses() {
                 1,
                 "{output}: {arguments:?}: said once: {ran:?}"
             );
+            // SARIF names every rule, and neither form writes the text report.
+            if arguments.contains(&"--format") {
+                continue;
+            }
             assert!(
                 !ran.out.contains("taxonomy.lock.stale"),
                 "{output}: {arguments:?}: the sources did not move: {ran:?}"
             );
-            // The other two forms write a report that is not this one.
-            if !arguments.contains(&"--path") && !arguments.contains(&"--format") {
+            if !arguments.contains(&"--path") {
                 assert_eq!(
                     without_digest(&ran.out),
                     report,
