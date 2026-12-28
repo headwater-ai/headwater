@@ -860,9 +860,17 @@ impl Resolver for SourceTree {
             // fixed is a walk of everything under the repository root, `.git`
             // and every `target/` included. `**/` alone escapes it, because
             // git lists the tracked files without a walk.
+            //
+            // A bare `**` or `*` asks for every file, so the message names the
+            // form that gives it (#2556). A longer pattern asks for less, and
+            // `**/*` is not what its author means.
+            let every_file = match normalized.as_str() {
+                "**" | "*" => "`**/*` to match every file git tracks, or ",
+                _ => "",
+            };
             return Binding::Unresolved(format!(
                 "`{normalized}` opens with a wildcard, and no literal segment bounds the search; \
-                 write a literal directory before the first `*` or `**`"
+                 write {every_file}a literal directory before the first `*` or `**`"
             ));
         }
         // HW-DR-0074: "the resolver reads the tree once, not once per edge."
