@@ -32,6 +32,10 @@
 //! judgment, which is the bar
 //! [the check layer](../../../../docs/spec/check-layer.md#fixability) sets.
 //!
+//! The entry names the source by its `id`, so a source with a blank one gets no
+//! patch. A back-link reaches such a source by a former identifier, and the
+//! remediation tells the author to give the source its `id` first (#2849).
+//!
 //! A pair with one half is `relation.reciprocity.missing`'s, and its patch
 //! writes the missing half with the value already, so this rule reads only a
 //! pair with both halves.
@@ -75,9 +79,10 @@ impl<'a> AttributeDiverged<'a> {
 impl EdgeCheck for AttributeDiverged<'_> {
     const RULE: &'static str = self::RULE;
     /// See [`crate::scope::EdgeCheck::VERSION`].
+    /// 2: a pair whose source has a blank `id` carries no patch (#2849).
     ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 1;
+    const VERSION: u32 = 2;
 
     fn instantiates(&self, relation: &str) -> bool {
         self.mirrored.iter().any(|known| known.name == relation)
@@ -104,6 +109,25 @@ impl EdgeCheck for AttributeDiverged<'_> {
             return Outcome::Passed;
         };
 
+        // The entry names the source, and a blank `id` names nothing.
+        let blank = source.source.id.trim().is_empty();
+        let values = diverged
+            .iter()
+            .map(|name| shown(name, source.attribute(name)))
+            .collect::<Vec<_>>()
+            .join(" and ");
+        let remediation = if blank {
+            format!(
+                "give {} its `id` first, because `{}` in {} has to name it, and then write {values} on that entry",
+                source.source.path, back.name, back.source.path,
+            )
+        } else {
+            format!(
+                "write {values} on the entry `{}: {}`, as `{}` does on `{}: {}`",
+                back.name, back.raw_target, source.source.id, source.name, source.raw_target,
+            )
+        };
+
         let (line, column) = at(Some(back.span));
         Outcome::failed_with(Finding {
             rule: self::RULE,
@@ -120,20 +144,8 @@ impl EdgeCheck for AttributeDiverged<'_> {
                 source.source.id,
                 shown(first, source.attribute(first)),
             ),
-            remediation: format!(
-                "write {} on the entry `{}: {}`, as `{}` does on `{}: {}`",
-                diverged
-                    .iter()
-                    .map(|name| shown(name, source.attribute(name)))
-                    .collect::<Vec<_>>()
-                    .join(" and "),
-                back.name,
-                back.raw_target,
-                source.source.id,
-                source.name,
-                source.raw_target,
-            ),
-            patch: Some(crate::Patch::Half {
+            remediation,
+            patch: (!blank).then(|| crate::Patch::Half {
                 path: back.source.path.clone(),
                 relation: back.name.clone(),
                 id: source.source.id.clone(),

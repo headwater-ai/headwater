@@ -370,8 +370,8 @@ const GROUNDS: &[(&str, Ground)] = &[
     ("provenance.shape.invalid", Ground::DeclaredValue),
     ("relation.declaration.unusable", Ground::DeclaredValue),
     ("relation.endpoint.not_permitted", Ground::DeclaredValue),
-    // The far half is owed. The engine writes it on every path but the one
-    // where the edge names its own document.
+    // The far half is owed. The engine writes it on every path but two: the edge
+    // names its own document, or the document that wrote it has a blank `id`.
     ("relation.reciprocity.missing", Ground::Mechanical),
     ("relation.scope.unmatched", Ground::DeclaredValue),
     ("relation.target.is_source", Ground::DeclaredValue),

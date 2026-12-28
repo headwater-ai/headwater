@@ -907,12 +907,12 @@ read set
   version shelf.bound_facet.disagrees 2
   version shelf.layout.not_met 1
   version relation.key.outside_block 1
-  version relation.target.unresolved 9
+  version relation.target.unresolved 10
   version relation.target.is_source 3
   version relation.target.suspect 15
   version relation.source.body_changed 2
-  version relation.reciprocity.missing 4
-  version relation.attribute.diverged 1
+  version relation.reciprocity.missing 5
+  version relation.attribute.diverged 2
   version relation.endpoint.not_permitted 1
   version lifecycle.dependency.on_terminal 1
   version lifecycle.dependency.on_initial 1
@@ -932,7 +932,7 @@ read set
   version census.front_matter.missing 1
   version census.entry.unread 1
   version generated.marker.unclaimed 1
-  version identifier.claim.missing 4
+  version identifier.claim.missing 5
   version identifier.claim.stale 4
   version voice.forbidden_construction 8
   version language.controlled.not_met 9

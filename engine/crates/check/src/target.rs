@@ -123,12 +123,15 @@ impl EdgeCheck for Targets<'_> {
     /// refused with the identifiers listed, where it was read as a folder of
     /// that name (#2842, HW-DR-0207).
     ///
-    /// 9: the refusal of a bare `**` or a bare `*` names `**/*`, the pattern
+    /// 9: the remedy for a blank target says that the entry is blank, where it
+    /// offered to mint or to correct the empty text (#2849).
+    ///
+    /// 10: the refusal of a bare `**` or a bare `*` names `**/*`, the pattern
     /// that matches every file git tracks. The verdict is the same, and a
     /// verdict from the cache holds the earlier text (#2556).
     ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 9;
+    const VERSION: u32 = 10;
     /// See the module comment: a pair cannot carry an edge that bound to
     /// nothing, and those are the edges this rule exists for.
     const UNIT: EdgeUnit = EdgeUnit::Entry;
@@ -163,7 +166,7 @@ impl EdgeCheck for Targets<'_> {
                 "`{}` declares `{}: {}`, and that target {unbound}",
                 edge.source.id, edge.name, edge.raw_target
             ),
-            remediation: remediation(unbound, &edge.name, &edge.raw_target),
+            remediation: remediation(unbound, &edge.name, &edge.raw_target, &edge.raw_targets),
             // No fix, and the reason is the check layer's (docs/spec/check-layer.md) own bar rather than a
             // judgment about effort. A target that names nothing has no one
             // correct outcome: the repair is another identifier, a new
@@ -177,7 +180,16 @@ impl EdgeCheck for Targets<'_> {
 /// What to do about it, which is a different sentence for each way a target can
 /// bind to nothing. The variants send an author to three different files, and
 /// one sentence for all five would send every author to the link.
-fn remediation(unbound: &Unbound, name: &str, raw: &str) -> String {
+///
+/// A target whose every member is blank comes first, whatever variant it bound
+/// to, because no document can hold the empty text and no resolver admits it.
+/// `members` answers that and `raw` cannot: two blank members join to a comma.
+fn remediation(unbound: &Unbound, name: &str, raw: &str, members: &[String]) -> String {
+    if members.iter().all(|member| member.trim().is_empty()) {
+        return format!(
+            "the entry under `{name}` is blank, so write the identifier or the path that it means, or delete the entry"
+        );
+    }
     match unbound {
         Unbound::NoSuchTarget { .. } => format!(
             "write the identifier of a document that exists under `{name}`, or mint `{raw}` on the document this entry means"
@@ -284,13 +296,29 @@ mod tests {
 
         let mut seen: Vec<String> = Vec::new();
         for (unbound, expected) in cases {
-            let text = remediation(&unbound, "traces_to", "DR-FIX-0001");
+            let real = ["DR-FIX-0001".to_string()];
+            let text = remediation(&unbound, "traces_to", "DR-FIX-0001", &real);
             assert!(text.contains(expected), "{text}");
             assert!(
                 !seen.contains(&text),
                 "two variants share one remedy: {text}"
             );
             seen.push(text);
+
+            // A blank entry is one defect with one remedy, whatever it bound
+            // to, and it holds no text to mint or to correct.
+            for blank in [vec![""], vec!["  "], vec!["", "\t"]] {
+                let raw = blank.join(", ");
+                let members: Vec<String> = blank.iter().map(ToString::to_string).collect();
+                assert_eq!(
+                    remediation(&unbound, "traces_to", &raw, &members),
+                    "the entry under `traces_to` is blank, so write the identifier or the path that it means, or delete the entry"
+                );
+            }
+            // One real member is a target, so the entry keeps its own remedy.
+            let mixed = ["".to_string(), "DR-FIX-0001".to_string()];
+            let text = remediation(&unbound, "traces_to", ", DR-FIX-0001", &mixed);
+            assert!(!text.contains("is blank"), "{text}");
         }
     }
 }

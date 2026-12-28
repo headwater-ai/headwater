@@ -1101,7 +1101,7 @@
     {
       "rule": "relation.target.unresolved",
       "scope": "edge",
-      "version": 9,
+      "version": 10,
       "obligations": [
         "OB-FIX-24"
       ]
@@ -1131,7 +1131,7 @@
     {
       "rule": "relation.reciprocity.missing",
       "scope": "edge",
-      "version": 4,
+      "version": 5,
       "obligations": [
         "OB-FIX-1"
       ]
@@ -1139,7 +1139,7 @@
     {
       "rule": "relation.attribute.diverged",
       "scope": "edge",
-      "version": 1,
+      "version": 2,
       "obligations": []
     },
     {
@@ -1268,7 +1268,7 @@
     {
       "rule": "identifier.claim.missing",
       "scope": "corpus",
-      "version": 4,
+      "version": 5,
       "obligations": []
     },
     {
