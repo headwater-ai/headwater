@@ -578,6 +578,12 @@ const INDEX: &str =
 /// As [`shared`], with the entries `projections` in the package too, each one a
 /// line of the list its publisher wrote.
 fn shared_with(label: &str, corpus: &str, overlay: &str, projections: &str) -> Root {
+    shared_by(label, corpus, overlay, projections, "")
+}
+
+/// As [`shared_with`], with the declarations `facets` in the package too, each
+/// one a line of the block its publisher wrote.
+fn shared_by(label: &str, corpus: &str, overlay: &str, projections: &str, facets: &str) -> Root {
     let at = |name: &str| {
         let at = std::env::temp_dir().join(format!(
             "headwater-cli-shelf-roots-{}-{label}-{name}",
@@ -601,6 +607,12 @@ fn shared_with(label: &str, corpus: &str, overlay: &str, projections: &str) -> R
     }
     assert_eq!(text.matches(INDEX).count(), 1, "the package's own index");
     text = text.replacen(INDEX, &format!("{INDEX}{projections}"), 1);
+    assert_eq!(
+        text.matches("\nfacets:\n").count(),
+        1,
+        "one block of facets"
+    );
+    text = text.replacen("\nfacets:\n", &format!("\nfacets:\n{facets}"), 1);
     publisher.write("source/taxonomy.yml", &text);
 
     let consumer = at("consumer");
@@ -791,6 +803,86 @@ fn an_index_goes_into_the_root_that_the_package_names() {
     consumer.resolved();
     let lock = consumer.read(".headwater/taxonomy.lock");
     assert!(lock.contains("svc/b/docs/INDEX.md") && !lock.contains("docs/a/INDEX.md"));
+}
+
+/// A facet that takes its value from the corpus root, as a package declares it.
+const SERVICE: &str = "  service: {type: string, volatility: stable, value_from: root}\n";
+
+/// An index in the root `billing` of the decisions under that root alone.
+const BILLING: &str = "  - {kind: shelf_index, for: [decisions], output: \"{root:billing}/INDEX.md\", filter: {include: {service: [billing]}}}\n";
+
+/// A decision owes a reviewer where its corpus root is `billing`.
+const OWES_REVIEWER: &str = "add:
+  facets.reviewer: {type: string, volatility: stable}
+  kinds.decision.facets: {require_when: {reviewer: {service: billing}}}
+";
+
+/// The findings of a strict run, one line each, with and without the cache. A
+/// warm cache holds the verdicts of the run before.
+fn findings_of(consumer: &Root, rule: &str) -> Vec<String> {
+    let lines = |arguments: &[&str]| -> Vec<String> {
+        let ran = consumer.run(arguments);
+        let found = ran.out.lines().filter(|line| line.contains(rule));
+        found.map(str::to_string).collect()
+    };
+    let warm = lines(&["check"]);
+    assert_eq!(warm, lines(&["check", "--no-cache"]), "the cache agrees");
+    warm
+}
+
+/// The decisive case of the root facet (#2842). The package declares that
+/// `service` is the identifier of the corpus root, and an index that lists one
+/// service. Two documents that differ only in their root then differ in what a
+/// condition owes and in what the index lists, and neither states a value. The
+/// two paths change places, and each verdict changes sides.
+#[test]
+fn a_facet_takes_its_value_from_the_root_of_the_document() {
+    let consumer = shared_by("facet", NAMED, OWES_REVIEWER, BILLING, SERVICE);
+    let released = consumer.read(".headwater/packages/headwater-standard/taxonomy.yml");
+    assert!(
+        released.contains("value_from: root") && !released.contains("planner"),
+        "the published package keeps the member and knows no root"
+    );
+    consumer.resolved();
+    consumer.written(HERE, 1);
+    consumer.written(THERE, 2);
+    let holds = |index: &str, one: &str, other: &str| {
+        let owed = findings_of(&consumer, "facet.required.missing");
+        assert_eq!(owed.len(), 1, "{owed:?}");
+        assert!(
+            owed[0].contains(one) && owed[0].contains("reviewer"),
+            "{owed:?}"
+        );
+        let ran = consumer.run(&["generate"]);
+        assert_eq!(ran.code, Some(0), "generate writes: {ran:?}");
+        let index = consumer.read(index);
+        let name = |path: &str| path.rsplit('/').next().expect("a name").to_string();
+        assert!(
+            index.contains(&name(one)) && !index.contains(&name(other)),
+            "the index lists the documents of one root\n{index}"
+        );
+        let check = consumer.run(&["generate", "--check"]);
+        assert_eq!(check.code, Some(0), "{check:?}");
+    };
+    holds("svc/b/docs/INDEX.md", THERE, HERE);
+
+    let declared = consumer.read(".headwater/taxonomy.yml");
+    let exchanged = "  roots: {billing: docs/a, planner: svc/b/docs}\n";
+    assert!(declared.contains(NAMED));
+    consumer.write(
+        ".headwater/taxonomy.yml",
+        &declared.replacen(NAMED, exchanged, 1),
+    );
+    let stale = consumer.strict();
+    assert_eq!(stale.code, Some(1), "{stale:?}");
+    assert_eq!(
+        stale.out.matches("taxonomy.lock.stale (").count(),
+        1,
+        "{}",
+        stale.out
+    );
+    consumer.resolved();
+    holds("docs/a/INDEX.md", HERE, THERE);
 }
 
 /// The overlay that keeps every shelf of [`shared`] out of the roots, so that a
