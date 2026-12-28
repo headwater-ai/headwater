@@ -443,6 +443,24 @@ fn a_blank_id_is_written_into_no_other_half() {
     }
 }
 
+/// A half that names its own document keeps its own remedy, because an `id`
+/// does not repair it (#2849).
+#[test]
+fn a_blank_id_that_names_its_own_document_keeps_that_remedy() {
+    let root = Root::new(
+        "own",
+        SHELVES[0],
+        "id: \"\"\nformer_ids: [HW-DR-0009]\nstatus: current\nrelations:\n  supersedes: [HW-DR-0009]\n",
+        "id: HW-DR-0002\nstatus: current\n",
+    );
+    let check = root.check();
+    assert!(
+        check.contains("the entry `supersedes: HW-DR-0009` names its own document, so retarget it"),
+        "{check}"
+    );
+    assert!(!check.contains("its `id` first"), "{check}");
+}
+
 /// A back-link can reach a document with a blank `id` by a former one. The
 /// entry is not rewritten to the blank value (#2849).
 #[test]
