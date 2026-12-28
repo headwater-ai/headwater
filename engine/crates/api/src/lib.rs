@@ -991,8 +991,9 @@ impl Session {
     /// stopped reading would otherwise also break `consequence` for the one
     /// cause that `projection` already reports as not measured
     /// (`a_projection_declaration_the_generator_refuses_does_not_measure_projection`).
-    /// A lock whose projections do not read reaches no other verb, because
-    /// `taxonomy resolve` refuses to write one.
+    /// `taxonomy resolve` refuses to write a lock whose projections do not
+    /// read, but an engine from before the refusal can have written one. The
+    /// `check` verb reports that lock itself, outside this context (#2548).
     pub fn check_context(&self, ctx: Context, root: &Path) -> Context {
         // Whether a tree stands beside the taxonomy, for the one rule that
         // reads a missing corpus root (#1737).

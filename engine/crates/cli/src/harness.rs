@@ -6,8 +6,9 @@
 //! checkout of the repository that maintains this engine reached no adopter.
 //! Each file is read here with `include_str!`, the way the meta-schema is, so
 //! one release of the binary and one version of the set are the same thing.
-//! One line of the declaration is the one other input: where it names a policy
-//! file, [`Member::rendered`] writes that path into one member (#2612).
+//! Two lines of the declaration are the other inputs of [`Member::rendered`]:
+//! where one names a policy file, that path goes into one member (#2612), and
+//! where one selects the Copilot CLI, the agent has no `effort` (#2553).
 //!
 //! **No file of the set names the corpus that maintains this engine.** A skill
 //! that cites one of its decisions, a path under its `docs/`, or a kind that
@@ -224,13 +225,37 @@ pub fn earlier(
     }
 }
 
+/// The two texts of the agent that speak of `effort`: the member of the front
+/// matter, and the sentence of its comment. Claude Code alone reads the
+/// member, and the Copilot CLI prints a warning for it at each start, so the
+/// copy of the Copilot CLI holds neither of them (#2553).
+///
+/// The step takes each one out by these words, so a test of this module fails
+/// when the shipped text does not hold each of them once. An edit of the
+/// agent cannot then bring the member back in silence.
+const EFFORT_TEXTS: [&str; 2] = [
+    "effort: medium\n",
+    " Claude Code\n# alone reads `effort`, and the Copilot CLI ignores it with one warning (#2455).",
+];
+
 impl Member {
-    /// The text the step writes for this member, before the record line.
-    /// `policy` is the path that the declaration names, and it reaches the
-    /// text of [`POLICY_MEMBER`] alone.
-    pub fn rendered(&self, policy: Option<&str>) -> std::borrow::Cow<'static, str> {
-        match policy {
-            Some(path) if self.name == POLICY_MEMBER => with_policy(self.text, path).into(),
+    /// The text the step writes for this member under the selection `tool`,
+    /// before the record line. The agent of the Copilot CLI goes without
+    /// [`EFFORT_TEXTS`]. `policy` is the path that the declaration names, and
+    /// it reaches the text of [`POLICY_MEMBER`] alone.
+    pub fn rendered(
+        &self,
+        tool: Option<Tool>,
+        policy: Option<&str>,
+    ) -> std::borrow::Cow<'static, str> {
+        match (self.form, tool, policy) {
+            (Form::Agent, Some(Tool::CopilotCli), _) => EFFORT_TEXTS
+                .iter()
+                .fold(self.text.to_string(), |text, gone| {
+                    text.replacen(gone, "", 1)
+                })
+                .into(),
+            (_, _, Some(path)) if self.name == POLICY_MEMBER => with_policy(self.text, path).into(),
             _ => self.text.into(),
         }
     }
@@ -247,7 +272,7 @@ pub fn files() -> Vec<File> {
 pub fn files_for(tool: Option<Tool>, policy: Option<&str>) -> Vec<File> {
     SET.iter()
         .flat_map(|member| {
-            let bytes = installed(&member.rendered(policy));
+            let bytes = installed(&member.rendered(tool, policy));
             member.paths(tool).into_iter().map(move |path| File {
                 path,
                 bytes: bytes.clone(),
@@ -1524,8 +1549,8 @@ mod tests {
         assert!(block.starts_with('\n') && block.ends_with(".\n"), "{block}");
         assert!(block.contains(&format!("`{path}`")), "{block}");
         for member in SET {
-            let rendered = member.rendered(Some(path));
-            assert_eq!(member.rendered(None), member.text, "{}", member.name);
+            let rendered = member.rendered(None, Some(path));
+            assert_eq!(member.rendered(None, None), member.text, "{}", member.name);
             if member.name != POLICY_MEMBER {
                 assert_eq!(rendered, member.text, "{}", member.name);
                 continue;
@@ -1573,6 +1598,32 @@ mod tests {
         assert_eq!(classify(Some(other.as_bytes()), &current), Found::Earlier);
         assert_eq!(classify(Some(none.as_bytes()), &current), Found::Earlier);
         assert_eq!(classify(Some(current.as_bytes()), &none), Found::Earlier);
+    }
+
+    /// The Copilot CLI gets the agent without the two texts on `effort`, and
+    /// every other rendering of every member is the shipped text (#2553).
+    #[test]
+    fn the_copilot_cli_alone_gets_the_agent_without_its_effort() {
+        for member in SET {
+            for tool in [None, Some(Tool::ClaudeCode), Some(Tool::Codex)] {
+                assert_eq!(member.rendered(tool, None), member.text, "{}", member.name);
+            }
+            let copilot = member.rendered(Some(Tool::CopilotCli), None);
+            if member.form != Form::Agent {
+                assert_eq!(copilot, member.text, "{}", member.name);
+                continue;
+            }
+            for gone in EFFORT_TEXTS {
+                assert_eq!(member.text.matches(gone).count(), 1, "{gone:?}");
+            }
+            assert!(!copilot.contains("effort"), "{copilot}");
+            assert!(
+                copilot.contains("fails on a model it does not have.\n---\n"),
+                "{copilot}"
+            );
+            let taken: usize = EFFORT_TEXTS.iter().map(|gone| gone.len()).sum();
+            assert_eq!(copilot.len() + taken, member.text.len());
+        }
     }
 
     /// A scratch tree that removes itself, so a failed case leaves nothing in
