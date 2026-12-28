@@ -53,7 +53,8 @@
 //! [`takes_a_claim`] is the predicate that decides which those are. The
 //! correction is one file whose content is the document's own path, with no
 //! judgment in it, which is the [fixability](../../../../docs/spec/check-layer.md#fixability)
-//! bar.
+//! bar. A blank `id` spends no identifier, so it owes no claim, and the claim
+//! file would have no name (#2849). [`crate::identifier`] reports that `id`.
 //!
 //! `identifier.claim.stale` is advisory: a claim that does not name the
 //! document holding its identifier. Choosing whether the store or the document
@@ -474,8 +475,11 @@ impl CorpusCheck for Missing<'_> {
     /// covers, so a page that another tool gave the same value no longer makes
     /// the claim contended ([HW-DR-0166](../../../../docs/decisions/0166-an-id-value-is-a-claimed-identifier-only-where-a-scheme-covers-it.md)).
     ///
+    /// Edition 5 owes no claim for a blank `id`, where it offered a claim file
+    /// with no name (#2849).
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 4;
+    const VERSION: u32 = 5;
     /// The duplicate guard reads the build's own report, on
     /// [`crate::duplicate`]'s terms, and counts the live holders of each value
     /// it reports on the index, as [`contended`] says.
@@ -498,6 +502,10 @@ impl CorpusCheck for Missing<'_> {
             let Some(scheme) = self.scheme_of(kind) else {
                 continue;
             };
+            // A blank `id` names no file, and its author has to write one first.
+            if node.id.trim().is_empty() {
+                continue;
+            }
             if contended.binary_search(&node.id.as_str()).is_ok() {
                 continue;
             }

@@ -65,6 +65,11 @@
 //! stays, with the same message and location, and its remediation tells the
 //! author to retarget the entry or delete it (#1335).
 //!
+//! A half that a document with a blank `id` writes gets no fix either. The
+//! other half names that document by its `id`, and a blank one is not
+//! derivable. The remediation tells the author to give the document its `id`
+//! first (#2849).
+//!
 //! # The scope
 //!
 //! [`EdgeCheck`] is the declaration, and it is the whole of it: one relation
@@ -121,9 +126,11 @@ impl EdgeCheck for Reciprocity<'_> {
     /// 3: a half that names its own document carries no patch.
     /// 4: the patch carries each source-owned attribute of the half that
     /// exists (#1721).
+    /// 5: a half that a document with a blank `id` writes carries no patch
+    /// (#2849).
     ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 4;
+    const VERSION: u32 = 5;
 
     fn instantiates(&self, relation: &str) -> bool {
         self.required.iter().any(|known| known.name == relation)
@@ -183,6 +190,8 @@ impl EdgeCheck for Reciprocity<'_> {
         // the finding carries no patch and says what the author does instead.
         // See the module comment.
         let names_itself = owed_by == written.source.path;
+        // The other half names the writer, and a blank `id` names nothing.
+        let blank = target.trim().is_empty();
         let remediation = if names_itself {
             let also = match relation.family.as_deref() {
                 Some(crate::self_target::EXEMPT_FAMILY) => String::new(),
@@ -192,10 +201,15 @@ impl EdgeCheck for Reciprocity<'_> {
                 "the entry `{}: {}` names its own document, so retarget it at another document or delete it{also}",
                 written.name, written.raw_target,
             )
+        } else if blank {
+            format!(
+                "give {} its `id` first, because `{name}` in {owed_by} has to name it",
+                written.source.path,
+            )
         } else {
             format!("add `{name}: {target}` under `relations:` in {owed_by}")
         };
-        let patch = (!names_itself).then(|| crate::Patch::Half {
+        let patch = (!names_itself && !blank).then(|| crate::Patch::Half {
             path: owed_by.clone(),
             relation: name.clone(),
             id: target.clone(),
