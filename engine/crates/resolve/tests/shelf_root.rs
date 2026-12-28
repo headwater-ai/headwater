@@ -317,9 +317,8 @@ fn a_root_facet_needs_an_identifier_for_each_root() {
             "`roots: {<id>: docs/a, <id>: svc/b}`",
         ),
     ] {
-        let errors = resolve_corpus(&[base(), adopter(SERVICE)], &under(&paths))
-            .err()
-            .expect("it is refused");
+        let errors =
+            resolve_corpus(&[base(), adopter(SERVICE)], &under(&paths)).expect_err("it is refused");
         assert_eq!(errors.len(), 1, "{:?}", texts(&errors));
         assert_eq!(errors[0].at, "facets.service.value_from");
         assert!(texts(&errors)[0].contains(says), "{:?}", texts(&errors));
