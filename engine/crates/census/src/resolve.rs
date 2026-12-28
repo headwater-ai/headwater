@@ -29,6 +29,7 @@
 //! caller to use `?`, and the file would leave the denominator at that line.
 
 use crate::shelves::{Shelf, ShelfBody, Taxonomy};
+use headwater_meta::pattern::Pattern;
 use headwater_yaml::{Mapping, Span};
 
 /// What resolution made of one path and its front matter.
@@ -294,7 +295,7 @@ pub fn resolve(path: &str, facets: &Mapping, taxonomy: &Taxonomy) -> Resolution 
 
 /// One [`Step::FolderBindsFacet`] for each facet the shelf's path binds.
 fn folder_binds(path: &str, facets: &Mapping, shelf: &Shelf) -> Vec<Step> {
-    let Some(bindings) = shelf.pattern.bindings(path) else {
+    let Some(bindings) = shelf.path.bindings(path) else {
         return Vec::new();
     };
     bindings
@@ -446,14 +447,17 @@ pub enum ShelfMatch<'a> {
 /// has a place in the tree, so "no shelf claims this path" is a thing the census
 /// can say about it and "the discriminator is missing" is not.
 pub fn shelf_for<'a>(path: &str, taxonomy: &'a Taxonomy) -> ShelfMatch<'a> {
-    let mut matched: Vec<&Shelf> = taxonomy
+    // Each shelf with the member of its path that matched. The specificity is
+    // that member's own, so a literal shelf in one corpus root is ranked
+    // against the path under that root and against no other.
+    let mut matched: Vec<(&Shelf, &Pattern)> = taxonomy
         .shelves
         .iter()
-        .filter(|shelf| shelf.pattern.matches(path))
+        .filter_map(|shelf| Some((shelf, shelf.path.on(path)?)))
         .collect();
-    matched.sort_by_key(|shelf| std::cmp::Reverse(shelf.pattern.specificity()));
+    matched.sort_by_key(|(_, pattern)| std::cmp::Reverse(pattern.specificity()));
 
-    let Some((winner, rest)) = matched.split_first() else {
+    let Some(((winner, pattern), rest)) = matched.split_first() else {
         return ShelfMatch::Stopped(Stop {
             reason: Untyped::NoShelf,
             span: None,
@@ -462,8 +466,8 @@ pub fn shelf_for<'a>(path: &str, taxonomy: &'a Taxonomy) -> ShelfMatch<'a> {
 
     let tied: Vec<String> = rest
         .iter()
-        .filter(|other| other.pattern.specificity() == winner.pattern.specificity())
-        .map(|other| other.name.clone())
+        .filter(|(_, other)| other.specificity() == pattern.specificity())
+        .map(|(other, _)| other.name.clone())
         .collect();
     if !tied.is_empty() {
         let mut shelves = vec![winner.name.clone()];
@@ -479,8 +483,8 @@ pub fn shelf_for<'a>(path: &str, taxonomy: &'a Taxonomy) -> ShelfMatch<'a> {
         shelf: winner,
         step: Step::ShelfMatched {
             shelf: winner.name.clone(),
-            pattern: winner.pattern.source().to_string(),
-            beaten: rest.iter().map(|other| other.name.clone()).collect(),
+            pattern: pattern.source().to_string(),
+            beaten: rest.iter().map(|(other, _)| other.name.clone()).collect(),
         },
     }
 }

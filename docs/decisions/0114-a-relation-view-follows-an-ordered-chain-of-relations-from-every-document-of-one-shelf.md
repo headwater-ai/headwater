@@ -65,6 +65,8 @@ The observation of a cell is the commit of the snapshot entry that names its doc
 
 **A view's `format` is not an export emitter.** The export emitters serialize the graph, and a view serializes its own rows. So `format: json` on a view does not put the entry in the emitter set of its profile. An output path may hold `{shelf}`, which is the directory of the start shelf, as it is for a `shelf_index`.
 
+**Note, 2026-12-28.** A start shelf can have a directory under each of several corpus roots ([HW-DR-0207](0207-a-root-shelf-path-stands-for-each-corpus-root.md)). A view over it that writes `{shelf}` writes nothing, so give that view a literal path. A `shelf_index` writes one file in each directory.
+
 **The owner accepted the four choices on 2026-11-25.** The ruling is a [comment on #2082](https://github.com/headwater-ai/headwater/issues/2082#issuecomment-7155484923).
 
 - Choice 1 is the owner's own ruling. One row for each chain is accepted. One row for each document would join several criteria in one cell. Such a cell cannot be filtered or compared line by line, and it cannot show the test of each criterion.

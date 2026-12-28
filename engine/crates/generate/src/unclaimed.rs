@@ -94,11 +94,12 @@ pub fn claimed(
 ) -> BTreeSet<String> {
     let mut claimed = BTreeSet::from([crate::descriptor::PATH.to_string()]);
     let shelves = &surface.taxonomy().shelves;
-    let directory = |name: &str| {
+    let folders = |name: &str| -> Vec<String> {
         shelves
             .iter()
             .find(|shelf| shelf.name == name)
-            .map(|shelf| shelf_index::directory_of(shelf.pattern.source()))
+            .map(shelf_index::folders_of)
+            .unwrap_or_default()
     };
     for declaration in &projections.declared {
         let output = &declaration.output;
@@ -115,15 +116,16 @@ pub fn claimed(
                 claimed.extend(
                     wanted
                         .into_iter()
-                        .filter_map(directory)
+                        .flat_map(folders)
                         .map(|at| shelf_index::placed(output, &at)),
                 );
             }
-            // A view covers exactly one shelf, and writes nothing otherwise.
+            // A view covers exactly one shelf in one folder, and writes
+            // nothing otherwise.
             Kind::RelationView => {
                 if let [shelf] = declaration.shelves.as_slice() {
-                    if let Some(at) = directory(shelf) {
-                        claimed.insert(shelf_index::placed(output, &at));
+                    if let [at] = folders(shelf).as_slice() {
+                        claimed.insert(shelf_index::placed(output, at));
                     }
                 }
             }

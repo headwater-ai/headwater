@@ -186,16 +186,14 @@ pub fn linked_out(root: &Path, taxonomy: &Mapping) -> Vec<(String, String, Linke
     let mut out = Vec::new();
     if let Some(shelves) = taxonomy.get("shelves").and_then(|node| node.value.as_map()) {
         for entry in shelves {
-            let Some(path) = entry
-                .value
-                .value
-                .as_map()
-                .and_then(|body| text(body, "path"))
-            else {
+            let Some(body) = entry.value.value.as_map() else {
                 continue;
             };
-            if let Some(found) = leads_out(root, &path) {
-                out.push((format!("shelves.{}.path", entry.key.value), path, found));
+            for path in crate::shelf_path::paths(body) {
+                if let Some(found) = leads_out(root, path) {
+                    let at = format!("shelves.{}.path", entry.key.value);
+                    out.push((at, path.to_string(), found));
+                }
             }
         }
     }
@@ -459,7 +457,8 @@ mod tests {
         let (root, outside) = (&scratch.root, &scratch.outside);
         link(&outside.to_string_lossy(), &root.join("docs/probes"));
         let taxonomy = headwater_yaml::load(
-            "shelves:\n  probes:\n    path: docs/probes/**\n  notes:\n    path: docs/notes/**\n\
+            "shelves:\n  probes:\n    path: docs/probes/**\n  notes:\n    path: docs/notes/**\n  \
+             listed:\n    path: [svc/probes/**, docs/probes/**]\n\
              projections:\n  - output: \"{shelf}/README.md\"\n  - output: docs/probes/index.md\n",
         )
         .expect("the taxonomy loads");
@@ -473,6 +472,10 @@ mod tests {
             vec![
                 (
                     "shelves.probes.path".to_string(),
+                    "docs/probes/**".to_string()
+                ),
+                (
+                    "shelves.listed.path".to_string(),
                     "docs/probes/**".to_string()
                 ),
                 (

@@ -257,6 +257,23 @@ fn a_moved_corpus_root_is_stale_only_where_the_lock_filled_one() {
     );
     assert_eq!(code, Some(1), "strict fails");
 
+    // A root added to the list, and one taken from it: the lock holds one path
+    // for each root it was resolved under (HW-DR-0207).
+    declaration(
+        &filled,
+        "  root: docs/decisions\n",
+        "  roots:\n    - docs\n    - svc/b/docs\n",
+    );
+    let (_, added) = strict(&filled);
+    assert_eq!(stale(&added).len(), 1, "{:?}", stale(&added));
+    let resolved = filled.run(&["taxonomy", "resolve"]);
+    assert_eq!(resolved.code, Some(0), "the root resolves: {resolved:?}");
+    let (_, control) = strict(&filled);
+    assert!(stale(&control).is_empty(), "{:?}", stale(&control));
+    declaration(&filled, "    - svc/b/docs\n", "");
+    let (_, removed) = strict(&filled);
+    assert_eq!(stale(&removed).len(), 1, "{:?}", stale(&removed));
+
     let plain = Root::new("lock-stale-root-plain");
     declaration(&plain, "  root: docs\n", "  root: docs/decisions\n");
     let (_, edited) = strict(&plain);

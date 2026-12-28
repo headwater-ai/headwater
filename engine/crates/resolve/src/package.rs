@@ -1324,8 +1324,18 @@ fn publish_assembly_referential(
 
 /// Run a [`Gate`] over the taxonomy a publish would ship, and refuse with each
 /// message it returns, attributed to `at`.
+///
+/// The gate reads the copy that [`crate::rules::publishable`] reads, with each
+/// placeholder a consumer fills under its deferred value. Unfilled, `{root}`
+/// reads as a pattern with no literal prefix, so every `{root}` shelf would
+/// expand `{shelf}` to one empty directory, and a package with two of them
+/// under one `{shelf}/README.md` could not be published (#2842).
 fn gated(at: &str, taxonomy: &Mapping, gate: Gate<'_>) -> Result<(), Vec<ResolveError>> {
-    gate(taxonomy).map_err(|messages| {
+    let (deferred, _) = crate::shelf_path::fill(
+        taxonomy.clone(),
+        &crate::shelf_path::Placeholders::deferred(),
+    )?;
+    gate(&deferred).map_err(|messages| {
         messages
             .iter()
             .map(|message| {

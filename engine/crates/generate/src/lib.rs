@@ -1617,15 +1617,20 @@ fn writes_nothing(entry: &ShelfOutput, shelves: usize) -> bool {
 /// profiles, and not two shelves over one file. A shelf name the taxonomy does
 /// not declare is skipped, because referential integrity reports it.
 fn shelf_path_clashes(root: &Mapping, entries: &[ShelfOutput]) -> Vec<DeclarationError> {
-    let declared: Vec<(String, String)> = match root.get("shelves").map(|node| &node.value) {
+    let declared: Vec<(String, Vec<String>)> = match root.get("shelves").map(|node| &node.value) {
         Some(Value::Map(shelves)) => shelves
             .iter()
             .filter_map(|entry| {
                 let Value::Map(body) = &entry.value.value else {
                     return None;
                 };
-                let path = body.get("path")?.value.as_scalar()?.text.clone();
-                Some((entry.key.value.clone(), path))
+                // Every path: a shelf under several corpus roots has one for
+                // each, and each gets a file of its own (HW-DR-0207).
+                let folders = headwater_resolve::shelf_path::paths(body)
+                    .into_iter()
+                    .map(shelf_index::directory_of)
+                    .collect();
+                Some((entry.key.value.clone(), folders))
             })
             .collect(),
         _ => Vec::new(),
@@ -1668,40 +1673,48 @@ fn shelf_path_clashes(root: &Mapping, entries: &[ShelfOutput]) -> Vec<Declaratio
             continue;
         }
         for name in wanted {
-            let Some((_, pattern)) = declared.iter().find(|(declared, _)| declared == name) else {
+            let Some((_, folders)) = declared.iter().find(|(declared, _)| declared == name) else {
                 continue;
             };
-            let directory = shelf_index::directory_of(pattern);
-            let path = shelf_index::placed(&entry.output, &directory);
-            if let Some((_, first, other)) = planned
-                .iter()
-                .find(|(earlier, _, other)| *earlier == path && other != name)
-            {
-                let which = match *first == entry.index {
-                    true => format!("`projections.{first}` writes `{path}` for"),
-                    false => format!(
-                        "`projections.{first}` and `projections.{}` both write `{path}`, for",
-                        entry.index
-                    ),
-                };
-                // The prefix is named only where it is what made the path.
-                let why = match entry.output.contains(shelf_index::SHELF) {
-                    true => format!(
-                        " `{{shelf}}` is the literal prefix of a shelf's `path`, and for \
+            // One identity names one file, so the emitter writes none of these.
+            let expands = entry.output.contains(shelf_index::SHELF);
+            if entry.identity && expands && folders.len() > 1 {
+                continue;
+            }
+            // The first clash of two shelves is the whole report: two `{root}`
+            // shelves that share a folder share it under every corpus root.
+            for directory in folders {
+                let path = shelf_index::placed(&entry.output, directory);
+                if let Some((_, first, other)) = planned
+                    .iter()
+                    .find(|(earlier, _, other)| *earlier == path && other != name)
+                {
+                    let which = match *first == entry.index {
+                        true => format!("`projections.{first}` writes `{path}` for"),
+                        false => format!(
+                            "`projections.{first}` and `projections.{}` both write `{path}`, for",
+                            entry.index
+                        ),
+                    };
+                    // The prefix is named only where it is what made the path.
+                    let why = match entry.output.contains(shelf_index::SHELF) {
+                        true => format!(
+                            " `{{shelf}}` is the literal prefix of a shelf's `path`, and for \
                          `{name}` that is `{directory}`."
-                    ),
-                    false => String::new(),
-                };
-                errors.push(DeclarationError {
-                    message: format!(
+                        ),
+                        false => String::new(),
+                    };
+                    errors.push(DeclarationError {
+                        message: format!(
                         "{which} the shelves `{other}` and `{name}`.{why} The second file would \
                          write over the first. Give one of them its own `output`"
                     ),
-                    span: entry.span,
-                });
-                continue;
+                        span: entry.span,
+                    });
+                    break;
+                }
+                planned.push((path, entry.index, name.clone()));
             }
-            planned.push((path, entry.index, name.clone()));
         }
     }
     errors
@@ -1930,7 +1943,10 @@ impl Region {
 /// else, and the reason is the part a reader acts on.
 #[derive(Clone, Debug)]
 pub struct Unwritten {
-    /// What the declaration or the engine named, for a reader to find it.
+    /// What the declaration or the engine named, for a reader to find it. A path
+    /// is one path and never several joined, because a folder name can hold
+    /// any separator, and a reader compares this member with a path. The
+    /// paths that share one line of the report are in [`Plan::one_line`].
     pub at: String,
     pub kind: Kind,
     pub reason: String,
@@ -2370,6 +2386,9 @@ pub struct Plan {
     /// such as the orphan rule or a site navigation, reads a region.
     pub regions: Vec<Region>,
     pub unwritten: Vec<Unwritten>,
+    /// The reasons that speak for several folders of one shelf. The report
+    /// prints the paths that share such a reason on one line (HW-DR-0207).
+    pub one_line: std::collections::BTreeSet<String>,
     /// Committed transcripts a confirmation refused. Where the state of the
     /// transcript holds the refusal, a write run refuses before its first
     /// write and writes nothing (#1466). Where the state releases it, the file
@@ -3165,6 +3184,8 @@ pub struct Wrote {
 pub struct Report {
     pub wrote: Vec<Wrote>,
     pub unwritten: Vec<Unwritten>,
+    /// Carried from the plan. See [`Plan::one_line`].
+    pub one_line: std::collections::BTreeSet<String>,
     /// Carried from the plan, because a reader of a run reads a report and
     /// never a plan.
     pub refused: Vec<RefusedTranscript>,
@@ -3608,11 +3629,17 @@ impl Report {
                 mode,
             ));
             out.push('\n');
-            for unwritten in &self.unwritten {
+            for lines in self.unwritten.chunk_by(|one, next| {
+                one.kind == next.kind
+                    && one.reason == next.reason
+                    && self.one_line.contains(&one.reason)
+            }) {
+                let unwritten = &lines[0];
+                let paths: Vec<&str> = lines.iter().map(|line| line.at.as_str()).collect();
                 out.push_str(&format!(
                     "  {} {}\n",
                     unwritten.kind.name(),
-                    paint(Role::Path, &visible(&unwritten.at), mode)
+                    paint(Role::Path, &visible(&paths.join(", ")), mode)
                 ));
                 out.push_str(&dim(&format!("    {}", visible(&unwritten.reason)), mode));
                 out.push('\n');
@@ -3826,6 +3853,7 @@ fn run(root: &Path, plan: &Plan, mode: Mode) -> Report {
     let mut report = Report {
         checked: checking,
         unwritten: plan.unwritten.clone(),
+        one_line: plan.one_line.clone(),
         orphaned: plan.orphaned.clone(),
         delivered: plan.delivered.clone(),
         misdelivered: plan.misdelivered.clone(),
@@ -4467,6 +4495,7 @@ mod paint_tests {
                 kind: Kind::ProbeResult,
                 reason: "no run composed a selection to grade".to_string(),
             }],
+            one_line: Default::default(),
             refused: vec![RefusedTranscript {
                 transcript: "docs/probe-runs/one.md".to_string(),
                 output: "docs/probe-results/one.md".to_string(),

@@ -812,13 +812,20 @@ fn schema(surface: &Surface<'_>, all: &[Node<'_>]) -> Body {
     let mut conditionals = Vec::new();
     let mut bindings = Vec::new();
     for shelf in &taxonomy.shelves {
-        let bound: Vec<&str> = shelf
-            .pattern
-            .bound()
-            .into_iter()
-            .map(|(_, name)| name)
+        let bound: Vec<&str> = shelf.path.binds();
+        // One binding for each path: an editor applies one schema to one glob,
+        // and a shelf under several corpus roots stands at one for each.
+        let paths: Vec<String> = (shelf.path.members().iter())
+            .map(|member| glob(member.source(), &bound))
             .collect();
-        let path = glob(shelf.pattern.source(), &bound);
+        let mut bind = |schema: String| {
+            for path in &paths {
+                bindings.push(Json::object([
+                    ("path", Json::string(path.as_str())),
+                    ("schema", Json::string(schema.as_str())),
+                ]));
+            }
+        };
         let kinds: Vec<&String> = match &shelf.body {
             headwater_census::shelves::ShelfBody::Homogeneous { kind } => vec![kind],
             headwater_census::shelves::ShelfBody::Heterogeneous { kinds, .. } => {
@@ -844,10 +851,7 @@ fn schema(surface: &Surface<'_>, all: &[Node<'_>]) -> Body {
         }
         match &shelf.body {
             headwater_census::shelves::ShelfBody::Homogeneous { kind } => {
-                bindings.push(Json::object([
-                    ("path", Json::string(path)),
-                    ("schema", Json::string(target(kind))),
-                ]));
+                bind(target(kind));
             }
             headwater_census::shelves::ShelfBody::Heterogeneous {
                 discriminator,
@@ -892,10 +896,7 @@ fn schema(surface: &Surface<'_>, all: &[Node<'_>]) -> Body {
                     // The root's own conditionals, as before any shelf bound a
                     // facet, so a taxonomy with no bound shelf emits the same
                     // bytes it always did.
-                    bindings.push(Json::object([
-                        ("path", Json::string(path)),
-                        ("schema", Json::string("#")),
-                    ]));
+                    bind("#".to_string());
                     conditionals.extend(selections);
                 } else {
                     // A root of the shelf's own, whose conditionals point at
@@ -908,13 +909,7 @@ fn schema(surface: &Surface<'_>, all: &[Node<'_>]) -> Body {
                             ("allOf", Json::Array(selections)),
                         ]),
                     ));
-                    bindings.push(Json::object([
-                        ("path", Json::string(path)),
-                        (
-                            "schema",
-                            Json::string(format!("#/$defs/{}", pointer_token(&name))),
-                        ),
-                    ]));
+                    bind(format!("#/$defs/{}", pointer_token(&name)));
                 }
             }
         }

@@ -79,7 +79,7 @@ impl BoundFacet {
     pub fn over(taxonomy: &Taxonomy) -> Self {
         let mut kinds = BTreeSet::new();
         for shelf in &taxonomy.shelves {
-            if shelf.pattern.bound().is_empty() {
+            if shelf.path.binds().is_empty() {
                 continue;
             }
             match &shelf.body {
@@ -118,7 +118,7 @@ impl DocumentCheck for BoundFacet {
         let ShelfMatch::Matched { shelf, .. } = shelf_for(view.path(), &self.shelves) else {
             return Outcome::Skipped(OFF_SHELF.to_string());
         };
-        let bindings = shelf.pattern.bindings(view.path()).unwrap_or_default();
+        let bindings = shelf.path.bindings(view.path()).unwrap_or_default();
         if bindings.is_empty() {
             return Outcome::Skipped(UNBOUND.to_string());
         }

@@ -416,10 +416,27 @@ pub(crate) fn emit(
         );
         return;
     };
-    let path = shelf_index::placed(
-        &declaration.output,
-        &shelf_index::directory_of(shelf.pattern.source()),
-    );
+    let folders = shelf_index::folders_of(shelf);
+    let path = match folders.as_slice() {
+        [folder] => shelf_index::placed(&declaration.output, folder),
+        _ => declaration.output.clone(),
+    };
+    // A view is one file over the whole shelf, because a row can cross from one
+    // folder to another, so `{shelf}` has no one folder to stand for here.
+    if path.contains(shelf_index::SHELF) {
+        decline(
+            plan,
+            path,
+            format!(
+                "the shelf `{shelf_name}` stands in {} folders (`{}`), and a view is one file, \
+                 so `{}` names no one folder. Write the output as one path",
+                folders.len(),
+                folders.join("`, `"),
+                shelf_index::SHELF
+            ),
+        );
+        return;
+    }
 
     let starts: Vec<_> = surface
         .documents()

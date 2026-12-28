@@ -69,6 +69,7 @@
 use crate::claim::{path_of, Claims};
 use headwater_census::shelves::Shelf;
 use headwater_graph::index::Index;
+use headwater_meta::pattern::Pattern;
 use std::collections::{BTreeMap, HashMap};
 
 /// Every move the store proves, both ways.
@@ -150,9 +151,9 @@ impl Moves {
             }
             // Condition 5.
             let kind = holder.kind.as_deref().unwrap_or_default();
-            let fixed_name = shelves.iter().any(|shelf| {
-                shelf.carries(kind) && shelf.pattern.matches(to) && ends_in_a_name(shelf)
-            });
+            let fixed_name = shelves
+                .iter()
+                .any(|shelf| shelf.carries(kind) && shelf.path.on(to).is_some_and(ends_in_a_name));
             let namesakes = index
                 .paths
                 .iter()
@@ -192,12 +193,16 @@ impl Moves {
     ) -> BTreeMap<String, Move> {
         // The shelves by their root, so that two shelves over one directory
         // are one body of evidence. A pattern with no literal root says
-        // nothing about where the shelf stands.
-        let mut roots: BTreeMap<String, Vec<&Shelf>> = BTreeMap::new();
+        // nothing about where the shelf stands. A shelf with a path under each
+        // corpus root stands in a directory of its own under each, and the
+        // claims of one directory say nothing about another (HW-DR-0207).
+        let mut roots: BTreeMap<String, Vec<Standing<'_>>> = BTreeMap::new();
         for shelf in shelves {
-            let root = shelf.pattern.literal_prefix();
-            if !root.is_empty() {
-                roots.entry(root).or_default().push(shelf);
+            for member in shelf.path.members() {
+                let root = member.literal_prefix();
+                if !root.is_empty() {
+                    roots.entry(root).or_default().push((shelf, member));
+                }
             }
         }
         // Each root the claims give an old root for: (old, new, claims).
@@ -246,7 +251,7 @@ impl Moves {
     fn old_root(
         &self,
         root: &str,
-        shelves: &[&Shelf],
+        shelves: &[Standing<'_>],
         claims: &Claims,
         index: &Index,
         schemes: &[(String, String)],
@@ -259,7 +264,7 @@ impl Moves {
             };
             let stands = shelves
                 .iter()
-                .any(|shelf| shelf.carries(kind) && shelf.pattern.matches(&entry.path));
+                .any(|(shelf, member)| shelf.carries(kind) && member.matches(&entry.path));
             let scheme = schemes.iter().find(|(named, _)| named == kind);
             let (true, Some((_, scheme))) = (stands, scheme) else {
                 continue;
@@ -348,11 +353,13 @@ fn split(path: &str) -> (&str, &str) {
     path.rsplit_once('/').unwrap_or(("", path))
 }
 
+/// A shelf and the one member of its path that stands under a directory.
+type Standing<'a> = (&'a Shelf, &'a Pattern);
+
 /// Whether the last segment of a shelf's path is a literal file name, so that
 /// every document on it carries the same name and the name proves nothing.
-fn ends_in_a_name(shelf: &Shelf) -> bool {
-    let last = shelf
-        .pattern
+fn ends_in_a_name(member: &Pattern) -> bool {
+    let last = member
         .source()
         .rsplit('/')
         .find(|segment| !segment.is_empty())
@@ -364,9 +371,8 @@ fn ends_in_a_name(shelf: &Shelf) -> bool {
 mod tests {
     use super::*;
     use crate::claim::Claim;
-    use headwater_census::shelves::{Shelf, ShelfBody};
+    use headwater_census::shelves::{ShelfBody, ShelfPath};
     use headwater_graph::index::PathEntry;
-    use headwater_meta::pattern::Pattern;
 
     fn entry(path: &str, id: &str, kind: &str) -> PathEntry {
         PathEntry {
@@ -391,7 +397,7 @@ mod tests {
         Shelf {
             name: "decisions".to_string(),
             title: None,
-            pattern: Pattern::shelf(path),
+            path: ShelfPath::one(path),
             layout: None,
             overridable: Vec::new(),
             comment: None,
@@ -539,6 +545,45 @@ mod tests {
             id: None,
             kind: None,
             counts: false,
+        }
+    }
+
+    /// A shelf that stands under two corpus roots has an index under each, and
+    /// the claims under one root say nothing about the other (HW-DR-0207). One
+    /// root moves with every record on it, the other stays, and the index that
+    /// moved is led to.
+    #[test]
+    fn an_index_move_is_proven_for_each_root_of_a_shelf() {
+        for path in [
+            "[svc/a/decisions/**, docs/decisions/**]",
+            "[docs/decisions/**, svc/a/decisions/**]",
+        ] {
+            let source = format!("kinds: {{decision: {{}}}}\nshelves:\n  decisions:\n    path: {path}\n    homogeneous: true\n    kind: decision\n");
+            let loaded = headwater_yaml::load(&source).expect("it loads");
+            let taxonomy = headwater_census::shelves::Taxonomy::read(
+                loaded.value.as_map().expect("a mapping"),
+            )
+            .expect("it reads");
+            let held = moves(
+                vec![
+                    claim("DR-1", "docs/a/decisions/0001-one.md"),
+                    claim("DR-2", "docs/decisions/0002-two.md"),
+                ],
+                vec![
+                    entry("svc/a/decisions/0001-one.md", "DR-1", "decision"),
+                    entry("docs/decisions/0002-two.md", "DR-2", "decision"),
+                    generated("svc/a/decisions/README.md"),
+                    generated("docs/decisions/README.md"),
+                ],
+                &taxonomy.shelves,
+            );
+            assert_eq!(
+                held.led("docs/a/decisions/README.md"),
+                Some(&Move {
+                    to: "svc/a/decisions/README.md".to_string(),
+                    claims: vec![".headwater/ids/decision_id/DR-1".to_string()],
+                })
+            );
         }
     }
 

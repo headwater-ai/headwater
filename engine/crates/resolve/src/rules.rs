@@ -111,6 +111,11 @@ pub enum Ran {
 ///
 /// No bump for the `harness` of a projection (#2791, HW-DR-0202), for the same
 /// reason: no lock written before that member can hold it.
+///
+/// No bump for a shelf path that is a list (#2842, HW-DR-0207). A `{root}` shelf
+/// under several corpus roots was refused before, so no lock in hand changes
+/// verdict, and an engine from before the list says that the shelf declares no
+/// `path` and stops.
 pub const RULE_SET: u32 = 7;
 
 /// Every rule that [the taxonomy model](../../../../docs/spec/taxonomy-model.md#the-meta-schema)
@@ -1028,7 +1033,7 @@ fn dangling_names(view: &View) -> Vec<Dangling> {
         // A whole `{name}` segment of a shelf path binds the facet `name`,
         // except a reserved name, which `resolve` fills and binds nothing. A
         // publisher reads this rule over a taxonomy that still holds them.
-        if let Some(path) = text(body, "path") {
+        if let Some(path) = as_written(body) {
             let pattern = Pattern::shelf(path);
             for (_, facet) in pattern.bound() {
                 if !shelf_path::is_reserved(facet) {
@@ -1927,15 +1932,15 @@ fn determinism(view: &View, out: &mut Vec<ResolveError>) {
         }
     }
     for (shelf, body) in view.members("shelves") {
-        let Some(path) = text(body, "path") else {
+        let Some(path) = as_written(body) else {
             continue;
         };
         let at = format!("shelves.{shelf}.path");
         // A reserved name left after `resolve` means this corpus declares no
         // namespace to fill it with. A publisher reads a filled copy, so it
         // never reaches here (`publishable`).
-        for member in ["path", "layout"] {
-            let Some(written) = text(body, member) else {
+        for (member, written) in [("path", Some(path)), ("layout", text(body, "layout"))] {
+            let Some(written) = written else {
                 continue;
             };
             for name in placeholders(written)
@@ -2037,16 +2042,26 @@ fn determinism(view: &View, out: &mut Vec<ResolveError>) {
             }
         }
     }
-    let shelves: Vec<(&str, Pattern)> = view
+    let shelves: Vec<(&str, Vec<Pattern>)> = view
         .members("shelves")
         .into_iter()
-        .filter_map(|(name, body)| text(body, "path").map(|path| (name, Pattern::shelf(path))))
+        .map(|(name, body)| {
+            let paths = shelf_path::paths(body);
+            (name, paths.into_iter().map(Pattern::shelf).collect())
+        })
         .collect();
-    for (index, (shelf, pattern)) in shelves.iter().enumerate() {
-        for (other, other_pattern) in &shelves[index + 1..] {
-            if pattern.overlaps(other_pattern)
-                && pattern.specificity() == other_pattern.specificity()
-            {
+    for (index, (shelf, patterns)) in shelves.iter().enumerate() {
+        for (other, other_patterns) in &shelves[index + 1..] {
+            // The first tied pair is the whole report: two `{root}` shelves
+            // that tie under one corpus root tie under each of them, and one
+            // edit repairs them all.
+            let tied = patterns.iter().find_map(|pattern| {
+                let tie = |other: &&Pattern| {
+                    pattern.overlaps(other) && pattern.specificity() == other.specificity()
+                };
+                Some((pattern, other_patterns.iter().find(tie)?))
+            });
+            if let Some((pattern, other_pattern)) = tied {
                 out.push(refusal(
                     RULE,
                     &format!("shelves.{shelf}.path"),
@@ -2819,15 +2834,14 @@ fn declared_paths(view: &View, out: &mut Vec<ResolveError>) {
     // that is absolute or climbs out names a place outside the repository that
     // `new` would write into and the census would walk (#1967).
     for (name, body) in view.members("shelves") {
-        let Some(path) = text(body, "path") else {
-            continue;
-        };
-        if let Some(escape) = crate::containment::escapes(path) {
-            out.push(refusal(
-                RULE,
-                &format!("shelves.{name}.path"),
-                format!("is `{path}`, {}", escape.reason()),
-            ));
+        for path in shelf_path::paths(body) {
+            if let Some(escape) = crate::containment::escapes(path) {
+                out.push(refusal(
+                    RULE,
+                    &format!("shelves.{name}.path"),
+                    format!("is `{path}`, {}", escape.reason()),
+                ));
+            }
         }
     }
     for (index, body) in view.items("projections").into_iter().enumerate() {
@@ -2951,10 +2965,11 @@ fn facets_read(view: &View) -> BTreeSet<String> {
         if let Some(facet) = text(body, "discriminator") {
             out.insert(facet.to_string());
         }
-        for member in ["path", "layout"] {
-            if let Some(text) = text(body, member) {
-                out.extend(placeholders(text));
-            }
+        for text in [as_written(body), text(body, "layout")]
+            .into_iter()
+            .flatten()
+        {
+            out.extend(placeholders(text));
         }
     }
     for (_, body) in view.members("relations") {
@@ -3085,8 +3100,8 @@ fn mutable_positions(view: &View) -> Vec<(String, String)> {
         }
     }
     for (shelf, body) in view.members("shelves") {
-        for member in ["path", "layout"] {
-            if let Some(text) = text(body, member) {
+        for (member, text) in [("path", as_written(body)), ("layout", text(body, "layout"))] {
+            if let Some(text) = text {
                 out.push((format!("shelves.{shelf}.{member}"), text.to_string()));
             }
         }
@@ -3261,6 +3276,16 @@ fn text<'a>(map: &'a Mapping, key: &str) -> Option<&'a str> {
     map.get(key)
         .and_then(|node| node.value.as_scalar())
         .map(|scalar| scalar.text.as_str())
+}
+
+/// The path of a shelf for a rule that judges what its author wrote after the
+/// root: the bindings and the placeholders. Under several corpus roots every
+/// member of the list has them alike, because one declared path made them all
+/// and a root holds no placeholder, so the first member answers for the shelf
+/// and a defect is reported once. A rule about where the paths stand reads
+/// [`shelf_path::paths`] instead.
+fn as_written(shelf: &Mapping) -> Option<&str> {
+    shelf_path::paths(shelf).into_iter().next()
 }
 
 fn strings(map: &Mapping, key: &str) -> Vec<String> {

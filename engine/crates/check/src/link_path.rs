@@ -910,7 +910,7 @@ mod tests {
         let shelf = |path: &str| Shelf {
             name: path.to_string(),
             title: None,
-            pattern: headwater_meta::pattern::Pattern::shelf(path),
+            path: headwater_census::shelves::ShelfPath::one(path),
             layout: None,
             overridable: Vec::new(),
             comment: None,

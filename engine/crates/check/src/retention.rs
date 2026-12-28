@@ -254,7 +254,7 @@ impl Retention<'_> {
     /// needs the taxonomy.
     fn may_be_governed(&self, entry: &crate::change::Unread<'_>) -> bool {
         entry.may_be_a_document()
-            && (self.taxonomy.shelves.iter()).any(|shelf| shelf.pattern.matches(entry.path))
+            && (self.taxonomy.shelves.iter()).any(|shelf| shelf.path.matches(entry.path))
     }
 }
 

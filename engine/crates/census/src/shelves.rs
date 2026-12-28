@@ -25,6 +25,85 @@
 use headwater_meta::pattern::Pattern;
 use headwater_yaml::{core_schema, Mapping, Span, Value};
 
+/// Where a shelf stands: one path, or one path under each corpus root for a
+/// shelf whose declared path opens with `{root}` in a corpus of several roots
+/// (HW-DR-0207).
+///
+/// It answers no "the path of this shelf", because under several roots there
+/// is none. A caller asks which member a file matched ([`ShelfPath::on`]) or
+/// goes over [`ShelfPath::members`], and each member keeps its own segment
+/// positions: the roots can differ in depth, so an index taken from one member
+/// is wrong in another. The corpus roots never overlap, so at most one member
+/// matches a file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShelfPath {
+    /// Never empty.
+    members: Vec<Pattern>,
+}
+
+impl ShelfPath {
+    /// The shelf that stands at one path.
+    #[must_use]
+    pub fn one(path: &str) -> Self {
+        ShelfPath {
+            members: vec![Self::member(path)],
+        }
+    }
+
+    /// In its plain form, with no `.` segment: every reader of a shelf builds
+    /// its directory from the source of a member (#2528).
+    fn member(path: &str) -> Pattern {
+        Pattern::shelf(&headwater_meta::pattern::plain(path))
+    }
+
+    /// The path of the shelf under each corpus root, in declaration order.
+    #[must_use]
+    pub fn members(&self) -> &[Pattern] {
+        &self.members
+    }
+
+    /// The member that matches a file, where one does.
+    #[must_use]
+    pub fn on(&self, path: &str) -> Option<&Pattern> {
+        self.members.iter().find(|member| member.matches(path))
+    }
+
+    #[must_use]
+    pub fn matches(&self, path: &str) -> bool {
+        self.on(path).is_some()
+    }
+
+    /// [`Pattern::bindings`] of the member that matches a file.
+    #[must_use]
+    pub fn bindings(&self, path: &str) -> Option<Vec<(String, String)>> {
+        self.on(path)?.bindings(path)
+    }
+
+    /// The facets the path binds, in pattern order. [`Taxonomy::read`] holds
+    /// every member to the same names, and the positions differ, so this
+    /// states none.
+    #[must_use]
+    pub fn binds(&self) -> Vec<&str> {
+        self.members
+            .first()
+            .map(|member| member.bound().into_iter().map(|(_, name)| name).collect())
+            .unwrap_or_default()
+    }
+}
+
+/// Every member as declared, for a message that quotes the path in backquotes.
+impl std::fmt::Display for ShelfPath {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        for (index, member) in self.members.iter().enumerate() {
+            if index > 0 {
+                f.write_str("`, `")?;
+            }
+            f.write_str(member.source())?;
+        }
+        Ok(())
+    }
+}
+
 /// The resolved shelves, in declaration order.
 #[derive(Clone, Debug, Default)]
 pub struct Taxonomy {
@@ -41,7 +120,7 @@ pub struct Shelf {
     /// here: a reading that filled this in would leave no caller able to tell
     /// a declared display name from a key that happens to read well.
     pub title: Option<String>,
-    pub pattern: Pattern,
+    pub path: ShelfPath,
     /// `layout`, the template a file name on this shelf is written from, where
     /// the shelf declares one. `None` is the shelf that declares none, and it
     /// names each file from the slug alone.
@@ -221,10 +300,7 @@ fn read_shelf(name: &str, value: &Value, span: Span) -> Result<Shelf, Declaratio
         span,
     })?;
 
-    let path = scalar(map, "path").ok_or_else(|| DeclarationError {
-        message: format!("shelf `{name}` declares no `path`, so no file can reach it"),
-        span,
-    })?;
+    let path = shelf_path(name, map, span)?;
 
     // `homogeneous` is declared in every shelf this project has written, and the
     // body is what decides the meaning: a shelf that says it is homogeneous and
@@ -282,13 +358,9 @@ fn read_shelf(name: &str, value: &Value, span: Span) -> Result<Shelf, Declaratio
         }
     };
 
-    // In its plain form, with no `.` segment: every reader of a shelf builds
-    // its directory from the source of this pattern (#2528).
-    let path = headwater_meta::pattern::plain(&path);
-    let pattern = Pattern::shelf(&path);
     let overridable = sequence(map, "overridable").unwrap_or_default();
     for facet in &overridable {
-        if !pattern.bound().iter().any(|(_, bound)| bound == facet) {
+        if !path.binds().contains(&facet.as_str()) {
             return Err(DeclarationError {
                 message: format!(
                     "shelf `{name}` declares `{facet}` overridable, \
@@ -322,13 +394,57 @@ fn read_shelf(name: &str, value: &Value, span: Span) -> Result<Shelf, Declaratio
     Ok(Shelf {
         name: name.to_string(),
         title: scalar(map, "title"),
-        pattern,
+        path,
         layout: scalar(map, "layout"),
         overridable,
         comment,
         body,
         span,
     })
+}
+
+/// The `path` of a shelf: a string, or the list that `taxonomy resolve` writes
+/// under several corpus roots (HW-DR-0207). A list that is empty, that holds
+/// anything but strings, or whose members bind different facets is no reading
+/// of one declared path, and it is refused rather than read in part.
+fn shelf_path(name: &str, map: &Mapping, span: Span) -> Result<ShelfPath, DeclarationError> {
+    let refuse = |message: String| DeclarationError { message, span };
+    let absent = || {
+        refuse(format!(
+            "shelf `{name}` declares no `path`, so no file can reach it"
+        ))
+    };
+    let items = match map.get("path").map(|node| &node.value) {
+        Some(Value::Scalar(scalar)) => return Ok(ShelfPath::one(&scalar.text)),
+        Some(Value::Seq(items)) if !items.is_empty() => items,
+        _ => return Err(absent()),
+    };
+    let mut members = Vec::with_capacity(items.len());
+    for item in items {
+        let Some(scalar) = item.value.as_scalar() else {
+            return Err(refuse(format!(
+                "shelf `{name}` lists a `path` that is {}, and each member is one path",
+                item.value.kind_name()
+            )));
+        };
+        members.push(ShelfPath::member(&scalar.text));
+    }
+    let path = ShelfPath { members };
+    let binds = path.binds();
+    let alike = |member: &Pattern| {
+        member
+            .bound()
+            .into_iter()
+            .map(|(_, name)| name)
+            .eq(binds.iter().copied())
+    };
+    if !path.members.iter().all(alike) {
+        return Err(refuse(format!(
+            "shelf `{name}` lists the paths `{path}`, which do not bind the same facets, and \
+             each member is one declared path under one corpus root"
+        )));
+    }
+    Ok(path)
 }
 
 fn scalar(map: &Mapping, key: &str) -> Option<String> {
@@ -373,6 +489,58 @@ shelves:
     homogeneous: true
     kind: evaluation
 ";
+
+    /// A `path` that is a list is one shelf that stands in several places
+    /// (HW-DR-0207). A file takes the member that matches it, and the folder it
+    /// binds is read at the position it has in that member.
+    #[test]
+    fn a_path_that_is_a_list_is_one_shelf_in_each_place() {
+        let listed = |paths: &str| {
+            read(&format!(
+                "kinds:\n  note: {{}}\nshelves:\n  notes:\n    path: {paths}\n    homogeneous: true\n    kind: note\n"
+            ))
+        };
+        let taxonomy =
+            listed("[\"./docs/{area}/**\", \"svc/b/docs/{area}/**\"]").expect("the list reads");
+        assert_eq!(taxonomy.shelves.len(), 1);
+        let path = &taxonomy.shelves[0].path;
+        let sources: Vec<&str> = path.members().iter().map(Pattern::source).collect();
+        assert_eq!(sources, ["docs/{area}/**", "svc/b/docs/{area}/**"]);
+        assert_eq!(path.to_string(), "docs/{area}/**`, `svc/b/docs/{area}/**");
+        assert_eq!(path.binds(), ["area"]);
+        assert_eq!(
+            path.on("svc/b/docs/billing/x.md").map(Pattern::source),
+            Some("svc/b/docs/{area}/**")
+        );
+        assert!(path.matches("docs/billing/x.md") && !path.matches("svc/docs/billing/x.md"));
+        for at in ["docs/billing/x.md", "svc/b/docs/billing/x.md"] {
+            assert_eq!(
+                path.bindings(at),
+                Some(vec![("area".to_string(), "billing".to_string())]),
+                "{at}"
+            );
+        }
+
+        for (paths, why) in [
+            ("[]", "declares no `path`"),
+            ("{a: b}", "declares no `path`"),
+            ("[docs/**, {a: b}]", "each member is one path"),
+            (
+                "[\"docs/{area}/**\", svc/**]",
+                "do not bind the same facets",
+            ),
+            (
+                "[docs/**, \"svc/{area}/**\"]",
+                "do not bind the same facets",
+            ),
+        ] {
+            let errors = listed(paths).expect_err(paths);
+            assert!(
+                errors.iter().any(|error| error.message.contains(why)),
+                "{paths}: {errors:?}"
+            );
+        }
+    }
 
     #[test]
     fn both_shelf_bodies_read() {

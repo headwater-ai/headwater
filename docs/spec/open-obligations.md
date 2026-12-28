@@ -183,7 +183,6 @@ The second said that a control declares one posture and that [the assurance mode
 - [HW-OBL-0037](../obligations/0037-the-register-is-not-a-projection-of-the-lock-alone-so-generate.md) — The register is not a projection of the lock alone, so `generate --check` cannot hold it
 - [HW-OBL-0041](../obligations/0041-no-declaration-expresses-a-rule-about-content-or-state-over.md) — No declaration expresses a rule about content or state over time
 - [HW-OBL-0043](../obligations/0043-two-meta-schema-surfaces-have-a-required-declaration.md) — Two meta-schema surfaces have a required declaration and no stated form
-- [HW-OBL-0045](../obligations/0045-what-shelf-expands-to-in-a-projection-output.md) — What `{shelf}` expands to in a projection output
 - [HW-OBL-0046](../obligations/0046-the-identifier-scheme-grammar.md) — The identifier scheme grammar
 - [HW-OBL-0047](../obligations/0047-the-scope-of-a-sub-document-identifier.md) — The scope of a sub-document identifier
 - [HW-OBL-0048](../obligations/0048-a-mapping-key-holds-a-dot-and-no-address-reaches.md) — A mapping key holds a dot, and no address reaches it
@@ -270,6 +269,8 @@ The second said that a control declares one posture and that [the assurance mode
 [HW-OBL-0028](../obligations/0028-a-run-cannot-report-the-corpus-tree-because-nothing-computes.md) is discharged and it is not in the list above. A run reported the lock hash and the read set, and no format wrote the corpus tree. Every format of `headwater check` now writes one tree over every row of the census, from one function of the census. When a file that no check reads arrives or leaves, that tree changes and the read set does not.
 
 [HW-OBL-0127](../obligations/0127-a-deletion-is-invisible-where-the-version-that-stood-there-does-not-parse.md) is discharged and it is not in the list above. A change that deleted a governed document whose prior front matter did not parse reached no rule, and the retention rule passed. `lifecycle.deletion.not_permitted` now skips its instance and names each such path that a shelf claims. It never refuses one, because it cannot read the state of the document that stood there.
+
+[HW-OBL-0045](../obligations/0045-what-shelf-expands-to-in-a-projection-output.md) is discharged and it is not in the list above. The base package writes `output: "{shelf}/README.md"`, and no specification part stated what the placeholder holds. [The taxonomy model](taxonomy-model.md#the-thirteen-declarations) now states it.
 
 ## What else each decision left open
 

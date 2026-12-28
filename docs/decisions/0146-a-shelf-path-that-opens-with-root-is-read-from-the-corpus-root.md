@@ -2,7 +2,7 @@
 id: HW-DR-0146
 status: current
 status_since: 2026-12-08
-summary: "A shelf path whose first segment is `{root}` is read from the corpus root. `taxonomy resolve` writes the filled path and the roots into the lock. A publisher keeps `{root}`. A `{root}` shelf under several roots is refused, and the refusal names the remedy. `root` is reserved and never binds a facet."
+summary: "A shelf path whose first segment is `{root}` is read from the corpus root. `taxonomy resolve` writes the filled path and the roots into the lock. A publisher keeps `{root}`. Under several roots it stands for each of them (HW-DR-0207). `root` is reserved and never binds a facet."
 last_verified: 2026-12-08
 title: "146 — A shelf path that opens with `{root}` is read from the corpus root"
 provenance:
@@ -46,6 +46,8 @@ The engine matches a shelf path against the path of a file from the repository r
 
 **Several roots are refused.** A lock records one shelf path as one string. One declared shelf under several roots needs several paths. That needs a shelf path that is a list in the lock, which changes every reader of a shelf path. Or it needs one shelf for each root, which breaks every reference to a shelf by name. So a `{root}` shelf under `corpus.roots` with more than one root is refused. The refusal names the remedy: override the `path` of that shelf in the consumer's overlay with one path from the repository root. A shelf written from the repository root under `corpus.roots` does not change. **Reopen condition:** a consumer with several roots needs one declared shelf under each root. The remedy then is a list-valued shelf path in the lock, and that is a change to the readers and a decision of its own.
 
+**Amendment, 2026-12-28.** The reopen condition above is met ([#2842](https://github.com/headwater-ai/headwater/issues/2842)), and [HW-DR-0207](0207-a-root-shelf-path-stands-for-each-corpus-root.md) replaces the paragraph before this one. A `{root}` shelf under several roots stands for each root, and its path in the lock is a list. The override stays available, and it is no longer necessary.
+
 **A publisher keeps `{root}`.** `taxonomy publish` and `publish --assembly` read no consumer declaration, so the published package carries `{root}` and each consumer fills its own root. The publisher validates a copy that is filled under one deferred root, the literal segment `ROOT`. That follows the deferred namespace of [HW-DR-0025](0025-q25-where-the-namespace-goes-in-an-identifier-and-who-declares-it.md). So a tie between two `{root}` shelves is found at publish. A tie between a `{root}` shelf and a shelf from the repository root depends on the root of the consumer. So the resolve of the consumer finds it.
 
 **The lock records the roots it filled.** A lock that filled `{root}` into at least one shelf path writes a top-level `corpus_roots:` block with those roots. A lock that filled none writes no block. The block is outside the digest, for the reasons the `founded:` block is, so the lock `format` stays 3. `taxonomy.lock.stale` reads the block. Where the roots in the consumer declaration are not the recorded roots, the lock is stale, as an error on `.headwater/taxonomy.yml`. Without this clause, a change of `corpus.root` with no resolve leaves every `{root}` shelf on the old root. Then `check --strict` exits 0 with the documents untyped. That is the defect of #2340 again. The rule version of `taxonomy.lock.stale` goes from 3 to 4.
@@ -57,10 +59,10 @@ The engine matches a shelf path against the path of a file from the repository r
 **Out of scope.** These stay as they are:
 
 - `{namespace}` and `{namespace_lower}` in a shelf path or a layout belong to [#2339](https://github.com/headwater-ai/headwater/issues/2339). That change adds its names to `shelf_path.rs`: a constant in `RESERVED`, a member of `Placeholders` and of `Filled`, and the `layout` member in `MEMBERS`.
-- A projection output path (`projections.*.path`), the `outside_root` list of a language regime and `corpus.exclude` are still read from the repository root. Reopen this when a hub declares an output under the corpus root.
+- A projection output path (`projections.*.path`), the `outside_root` list of a language regime and `corpus.exclude` are still read from the repository root. Reopen this when a hub declares an output under the corpus root. On 2026-12-28 an adopter reported such an output, and [HW-DR-0207](0207-a-root-shelf-path-stands-for-each-corpus-root.md) rules how it reads `{root}`. No code carries that part yet.
 - The meta-schema does not change: `path` stays a string. No package changes, so the lock of this repository and the package versions do not move.
 
-**[HW-DR-0125](0125-a-monorepo-is-one-corpus-whose-declaration-lists-several-roots-under-one-lock.md) holds.** One corpus with several roots keeps one lock. This record adds a refusal for one form under several roots and changes nothing else in that record.
+**[HW-DR-0125](0125-a-monorepo-is-one-corpus-whose-declaration-lists-several-roots-under-one-lock.md) holds.** One corpus with several roots keeps one lock. A `{root}` shelf under several roots has one path for each of them in that lock.
 
 **HW-DR-0139 holds.** A `{domain}` binding after `{root}` keeps its segment at its place in the filled path. `{root}/design/{domain}/**` under `docs/planner` binds `domain` at segment 3. The census reads the lock, and the lock holds no `{root}`, so the census never sees one. `overridable: [root]` is refused as it is today, because the filled path binds no `root`.
 
