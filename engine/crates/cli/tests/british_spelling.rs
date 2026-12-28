@@ -258,7 +258,8 @@ fn each_way_to_name_a_required_section_is_left_alone() {
 /// The setting that both pages show, over each word of the built-in table. The
 /// first half shows that each word is an error with no overlay, so the second
 /// half cannot pass on a word that nothing reads. `en-AU` is the tag that both
-/// pages name for Australian English, in the place of `en-GB`.
+/// pages name for Australian English, in the place of `en-GB`, and `en-NZ`
+/// stands for a tag that neither page names.
 #[test]
 fn the_documented_overlay_accepts_each_british_word_of_the_table() {
     let written = sentences(&WORDS);
@@ -275,7 +276,7 @@ fn the_documented_overlay_accepts_each_british_word_of_the_table() {
     for page in PAGES {
         let british = common::printed(page, BRITISH);
         assert!(british.contains("tag: en-GB\n"), "{page}: {british}");
-        for tag in ["en-GB", "en-AU"] {
+        for tag in ["en-GB", "en-AU", "en-NZ"] {
             redeclare(&corpus, &british.replacen("en-GB", tag, 1));
             assert_found(&corpus, &[], &format!("{page} at {tag}"));
         }
