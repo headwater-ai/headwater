@@ -55,7 +55,7 @@ The export is one file. Its `$defs` member holds a schema for each kind. Its `he
 Each `path` is a glob from the root of your repository. Each `schema` is a pointer into the same file, in one of three forms:
 
 - `#/$defs/<kind>` is a shelf that holds one kind.
-- `#/$defs/<kind>@<shelf>` is a shelf that takes a facet from its folder names. `#/$defs/@<shelf>` is such a shelf with more than one kind.
+- `#/$defs/<kind>@<shelf>` is a shelf that takes a facet from its folder names or from the corpus root. `#/$defs/@<shelf>` is such a shelf with more than one kind.
 - `#` is a shelf that holds more than one kind. It points at the root of the export. The `allOf` member there selects a schema by the discriminator that the front matter states, for example `kind`.
 
 No tool of this guide reads `headwater:bindings`, so a script turns it into files. Make `split_schema.py` at the root of your repository:

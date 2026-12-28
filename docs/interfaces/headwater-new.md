@@ -32,7 +32,7 @@ The command decides the complete artifact before it writes any file. It derives 
 
 The command writes `provenance: {warrant: asserted}` into each document, because nobody has accepted the document yet. It also writes `drafted_by` when it can name who drafted the document. The value is `--drafted-by` when the caller gives it. Otherwise, when the root is inside a git work tree, the value is the name that `git config user.name` prints. Outside a work tree, or with no name set, the command writes no `drafted_by` and still exits 0. The report prints `drafted_by —` and the origin of the value, beside the origin of each field. An agent passes its own identifier, because the git default names the person whose checkout the agent runs in. The command writes no other member of the provenance block ([HW-DR-0118](../decisions/0118-headwater-new-records-drafted-by-from-an-override-or-the-git-identity-and-the-asserted-row-recommends-it.md)). A person who accepts the document sets `warrant: accepted` and adds their name in `accepted_by`.
 
-The command writes a heading, with a prompt under it, for each section that the document owes at the values it writes. A section that the kind owes under `sections.require_when` is owed only while its condition holds on those values. The values are the facets that the command writes and the folders that the path binds. The command leaves out a section that is not owed yet, and its report names the section and its condition:
+The command writes a heading, with a prompt under it, for each section that the document owes at the values it writes. A section that the kind owes under `sections.require_when` is owed only while its condition holds on those values. The values are the facets that the command writes, the folders that the path binds and the value that the corpus root gives. The command leaves out a section that is not owed yet, and its report names the section and its condition:
 
     section `Review` — owed while `status` is `accepted`, so this run did not write it
 
@@ -99,7 +99,7 @@ The document must be under one of the corpus roots that `corpus.root` or `corpus
 | `--title <text>` | Supplies the document title and name facet. |
 | `--relates <relation=identifier>` | Adds a repeatable relation that a scaffold or an agent creates. The value is an identifier, or a path or pattern where the relation admits an anchor. |
 | `--summary <text>` | Supplies the value of the facet in the `scent` role. |
-| `--facet <facet=value>` | Supplies a hand-entered facet value, or the folder of a facet that the shelf path binds. Give it once for each facet. |
+| `--facet <facet=value>` | Supplies a hand-entered facet value, or the folder of a facet that the shelf path binds. A facet that the corpus root gives is refused. Give it once for each facet. |
 | `--shelf <name>` | Names the shelf that the document joins, by its name in the taxonomy. Required for a kind that sits on more than one shelf, and optional for a kind on one shelf. |
 | `--directory <path>` | Names the directory where the shelf leaves it open. That is a shelf with a glob before its last segment, a folder under a shelf whose last segment is a glob, or a shelf that stands under several corpus roots. |
 | `--file-name <name>` | Names the file, in place of the slug of the title, on a shelf whose last segment is a glob and that declares no `layout`. |

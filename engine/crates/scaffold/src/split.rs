@@ -376,6 +376,18 @@ pub fn plan(sources: &Sources<'_>, ask: &Ask<'_>) -> Result<Split, Vec<Refused>>
                 },
             ));
         }
+        // The directory of the run is in one corpus root, which gives the value
+        // to every entry, as `new` refuses `--facet` for it (HW-DR-0207).
+        let mut from_root = sources.shelves.root_facets.iter();
+        if from_root.any(|root| &root.name == facet) {
+            refused.push(refuse(
+                None,
+                format!(
+                    "a column cannot map to `{facet}`, because the corpus root of the document \
+                     gives its value. Leave the column out, and pick the root with `--directory`"
+                ),
+            ));
+        }
     }
 
     // The identifiers the register keeps, and the first line that carries each,

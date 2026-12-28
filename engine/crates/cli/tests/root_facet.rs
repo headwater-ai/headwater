@@ -267,6 +267,38 @@ fn split_leaves_the_facet_out_and_reads_its_value() {
     }
 }
 
+/// A column cannot carry the facet, because the root of the directory gives its
+/// value to every entry. `split` refuses the mapping as `new` refuses `--facet`.
+#[test]
+fn split_refuses_a_column_that_maps_to_the_facet() {
+    let consumer = shared("facet-split-field", NAMED, BILLED);
+    consumer.resolved();
+    let table = "| ID | Title | Team |\n|---|---|---|\n| X-1 | One | planner |\n";
+    consumer.write("register.md", table);
+    let ran = consumer.run(&[
+        "split",
+        "register.md",
+        "--kind",
+        "decision",
+        "--id",
+        "ID",
+        "--title",
+        "Title",
+        "--field",
+        "Team=service",
+        "--directory",
+        "docs/a/decisions",
+        "--write",
+    ]);
+    assert_eq!(ran.code, Some(1), "{ran:?}");
+    let said = format!("{}{}", ran.out, ran.err);
+    assert!(
+        said.contains("a column cannot map to `service`, because the corpus root"),
+        "{ran:?}"
+    );
+    assert!(!consumer.at.join("docs/a/decisions/0001-one.md").exists());
+}
+
 /// `infer --headers` proposes a header for an existing page. It states no value
 /// that the corpus root gives, and it names what a condition over that value
 /// makes a person owe.
