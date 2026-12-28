@@ -747,19 +747,162 @@ fn an_empty_folder_gets_no_index_and_shares_one_line() {
     let declared = consumer.read(".headwater/taxonomy.yml");
     for path in ["docs/a/specifications/README.md", left] {
         consumer.write(path, &index);
-        consumer.write(
-            ".headwater/taxonomy.yml",
-            &format!("{declared}delivered:\n  - path: {path}\n    by: headwater/standard\n"),
-        );
-        let ran = consumer.run(&["generate", "--check"]);
-        assert_eq!(ran.code, Some(1), "{path}: {ran:?}");
-        let said = format!("{}{}", ran.out, ran.err);
-        let said = said.split_whitespace().collect::<Vec<_>>().join(" ");
+        let (code, said) = stated(&consumer, &declared, path);
+        assert_eq!(code, Some(1), "{path}: {said}");
         assert!(
             said.contains("a `shelf_index` declaration of this repository names the same path"),
             "{path}: {said}"
         );
     }
+}
+
+/// What `generate --check` says of `path` when the declaration states it as
+/// delivered, with each run of whitespace folded, and the exit status.
+fn stated(consumer: &Root, declared: &str, path: &str) -> (Option<i32>, String) {
+    consumer.write(
+        ".headwater/taxonomy.yml",
+        &format!("{declared}delivered:\n  - path: \"{path}\"\n    by: headwater/standard\n"),
+    );
+    let ran = consumer.run(&["generate", "--check"]);
+    let said = format!("{}{}", ran.out, ran.err);
+    (
+        ran.code,
+        said.split_whitespace().collect::<Vec<_>>().join(" "),
+    )
+}
+
+/// A folder name can hold `, `, which is also what stands between two paths of
+/// one line in the report. The path is read whole all the same: a delivered
+/// entry there is refused, and a leftover there carries its reason.
+#[test]
+fn a_path_that_holds_a_comma_is_one_path() {
+    for (label, corpus, holds, left) in [
+        ("comma-one", one_root("\"docs, x\""), "docs, x", "docs, x"),
+        (
+            "comma-two",
+            "  roots:\n    - docs/a\n    - \"svc/b, x/docs\"\n".to_string(),
+            "docs/a",
+            "svc/b, x/docs",
+        ),
+    ] {
+        let consumer = shared(label, &corpus, "{}\n");
+        consumer.resolved();
+        consumer.written(&format!("{holds}/decisions/0001-one.md"), 1);
+        let ran = consumer.run(&["generate"]);
+        assert_eq!(ran.code, Some(0), "{ran:?}");
+        let index = consumer.read(&format!("{holds}/decisions/README.md"));
+        let path = format!("{left}/specifications/README.md");
+        consumer.write(&path, &index);
+
+        let ran = consumer.run(&["generate", "--check"]);
+        let out = ran.out.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert_eq!(ran.code, Some(1), "{ran:?}");
+        assert!(
+            out.contains("produced nothing on this run: the shelf `specifications`"),
+            "{label}: {out}"
+        );
+
+        let declared = consumer.read(".headwater/taxonomy.yml");
+        let (code, said) = stated(&consumer, &declared, &path);
+        assert_eq!(code, Some(1), "{label}: {said}");
+        assert!(
+            said.contains("a `shelf_index` declaration of this repository names the same path"),
+            "{label}: {said}"
+        );
+    }
+}
+
+/// A delivered path that is only a part of a declared one is not declared.
+#[test]
+fn a_delivered_path_inside_a_longer_declared_path_is_accepted() {
+    let overlay = "add:
+  shelves.notes:
+    path: svc/docs/a/notes/**
+    homogeneous: true
+    kind: specification
+add_to:
+  projections:
+    - {kind: shelf_index, for: [notes], output: \"{shelf}/README.md\"}
+";
+    let consumer = shared("inside", "  roots:\n    - docs/a\n    - svc\n", overlay);
+    consumer.resolved();
+    consumer.written(HERE, 1);
+    let ran = consumer.run(&["generate"]);
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+    assert!(
+        withheld(&ran).contains("shelf_index svc/docs/a/notes/README.md the shelf `notes`"),
+        "{ran:?}"
+    );
+    let path = "docs/a/notes/README.md";
+    consumer.write(path, &consumer.read("docs/a/decisions/README.md"));
+    let declared = consumer.read(".headwater/taxonomy.yml");
+    let (code, said) = stated(&consumer, &declared, path);
+    assert_eq!(code, Some(0), "{said}");
+    assert!(
+        said.contains(
+            "delivered by another repository, and not written here docs/a/notes/README.md"
+        ),
+        "{said}"
+    );
+}
+
+/// A folder that holds documents, none of which the filter admits, gets no
+/// file, and the report says which folder and which filter.
+#[test]
+fn a_folder_whose_documents_a_filter_excludes_is_reported() {
+    let overlay = "add_to:
+  projections:
+    - {kind: shelf_index, for: [decisions], output: \"{shelf}/LIVE.md\", filter: {exclude: {status: [draft]}}}
+";
+    let consumer = shared("filtered", TWO, overlay);
+    consumer.resolved();
+    consumer.written(HERE, 1);
+    consumer.written(THERE, 2);
+    let draft = decision(2).replace("status: current", "status: draft");
+    consumer.write(THERE, &draft);
+    let ran = consumer.run(&["generate"]);
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+    assert!(consumer.at.join("docs/a/decisions/LIVE.md").exists());
+    assert!(!consumer.at.join("svc/b/docs/decisions/LIVE.md").exists());
+    let reported = withheld(&ran);
+    assert!(
+        reported.contains("shelf_index svc/b/docs/decisions/LIVE.md the shelf `decisions` holds documents in `svc/b/docs/decisions` and the `default` filter admits none of them"),
+        "{reported}"
+    );
+}
+
+/// An index with an identity and one literal path is one file over the whole
+/// shelf, so several folders do not repeat the identifier.
+#[test]
+fn an_identity_at_a_literal_path_is_written_over_several_roots() {
+    let overlay = "add:
+  kinds.listing:
+    is_a: governed_document
+    purpose: behavior
+    write_when: a reader needs the whole list
+    voice: declarative
+    lifecycle: standard
+  shelves.listings:
+    path: docs/a/listings/**
+    homogeneous: true
+    kind: listing
+add_to:
+  projections:
+    - {kind: shelf_index, for: [decisions], output: docs/a/listings/all.md, identity: {id: ACME-X, kind: listing}}
+";
+    let consumer = shared("identity-literal", TWO, overlay);
+    consumer.resolved();
+    consumer.written(HERE, 1);
+    consumer.written(THERE, 2);
+    let ran = consumer.run(&["generate"]);
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+    let at = "docs/a/listings/all.md";
+    assert!(consumer.at.join(at).exists(), "{}", withheld(&ran));
+    let text = consumer.read(at);
+    assert!(
+        text.contains("ACME-X") && text.contains("0001-one.md") && text.contains("0002-two.md"),
+        "{text}"
+    );
 }
 
 /// Every projection over a shelf that stands in two folders. `{shelf}` writes
