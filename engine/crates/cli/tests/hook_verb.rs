@@ -750,6 +750,96 @@ fn an_option_that_the_layer_of_the_repository_sets_changes_no_answer() {
     }
 }
 
+/// The decisive case of #2757. The file of the repository loads, and it leaves
+/// an option of the shell on. Each moment then answers byte for byte as it
+/// answers with an empty file: a pipeline that ends on a failing command ended
+/// `write` and `review` under `set -e`, and no reader got a word of it.
+#[test]
+fn an_option_that_the_layer_leaves_on_silences_no_moment() {
+    let scratch = a_committed_adopter("options-left-on");
+    let root = &scratch.0;
+    let settings = new_settings(root);
+    let layer = root.join(".claude/hooks/lib.local.sh");
+    std::fs::create_dir_all(root.join(".claude/hooks")).expect("made");
+    // The review has a governed file that changed, and a recorded document
+    // with an error for one session of the two.
+    std::fs::write(root.join("lib/a.rs"), "fn a() { b() }\n").expect("writes");
+    let main = root.join("docs/answers/main.md");
+    let body = std::fs::read_to_string(&main).expect("reads");
+    std::fs::write(&main, format!("{body}\nSee [the other](gone.md).\n")).expect("writes");
+    let held = root.join(".git/headwater-session/held");
+    std::fs::create_dir_all(&held).expect("made");
+    std::fs::write(held.join("touched"), "docs/answers/main.md\n").expect("writes");
+
+    let write = tool_payload(root, "PreToolUse", "Write", "left", "docs/answers/new.md");
+    let edit = tool_payload(root, "PreToolUse", "Edit", "left", "src/main.rs");
+    let read = tool_payload(root, "PreToolUse", "Read", "left", "src/main.rs");
+    let asked = prompt(root, "left", "change src/main.rs");
+    let advises = stop_payload(root, "left", false);
+    let blocks = stop_payload(root, "held", false);
+    let pair = "lib/a.rs — docs/answers/wild.md";
+    let answers = |option: &str| -> Vec<(String, Option<i32>, String, String)> {
+        std::fs::write(&layer, format!("{option}\n")).expect("writes");
+        let mut found = Vec::new();
+        for copilot in [&[][..], &[("COPILOT_CLI", "1")][..]] {
+            for (moment, payload, said) in [
+                ("intent", &asked, "docs/answers/main.md"),
+                ("read", &read, "docs/answers/main.md"),
+                ("write", &edit, "docs/answers/main.md"),
+                ("write", &write, "headwater new"),
+                ("review", &advises, pair),
+                ("review", &blocks, "gone.md"),
+            ] {
+                let output = run_command(
+                    root,
+                    &command_of(&settings, moment),
+                    payload,
+                    &path_with_the_binary(),
+                    &[],
+                    copilot,
+                );
+                let (out, err) = (text(&output.stdout), text(&output.stderr));
+                let what = format!("`{option}`, {moment} {copilot:?} says {said}");
+                assert!(
+                    out.contains(said) || err.contains(said),
+                    "{what}\n{out}\n{err}"
+                );
+                found.push((what.replace(option, ""), output.status.code(), out, err));
+            }
+        }
+        found
+    };
+    let control = answers(":");
+    assert!(control[3].2.contains("\"deny\""), "{}", control[3].2);
+    assert_eq!(control[5].1, Some(2));
+    for option in ["set -e", "set -eu", "set -C", "set -a"] {
+        assert_eq!(answers(option), control, "{option}");
+    }
+
+    // A review of the repository says with its return alone whether the turn
+    // ends, so a command in it that exits 2 blocks nothing under `set -e`.
+    for (last, status) in [("return 0", 0), ("return 2", 2)] {
+        std::fs::write(
+            &layer,
+            format!("hw_local_review() {{\n    sh -c 'exit 2'\n    {last}\n}}\nset -e\n"),
+        )
+        .expect("writes");
+        let output = review(root, "left", false);
+        assert_eq!(output.status.code(), Some(status), "{last}: {output:?}");
+    }
+
+    // `set -a` ends a moment only where the variables of a corpus outgrow the
+    // environment of a command, and this one is small. So a variable that is
+    // set after the load is asked for here, in a command that a review runs.
+    std::fs::write(
+        &layer,
+        "hw_local_review() {\n    hw_left=1\n    sh -c '[ -z \"$hw_left\" ]' || return 2\n}\nset -a\n",
+    )
+    .expect("writes");
+    let output = review(root, "left", false);
+    assert_eq!(output.status.code(), Some(0), "exported: {output:?}");
+}
+
 /// The verb reads `lib.local.sh` again, so it meets the same failure where the
 /// entry went on past it. A 2 of the shell there was a block of the harness.
 /// The verb prints what the entry prints, and it exits 0 (#2605).
@@ -2820,6 +2910,135 @@ fn a_linked_work_tree_has_a_base_of_its_own() {
     );
 }
 
+/// A linked work tree that is removed and made again under one name is another
+/// work tree (#2757). The record of the first one is no base of the second:
+/// the review would read each commit between the two as a change of the
+/// session. A record of the work tree that is there still does not move.
+#[test]
+fn a_work_tree_made_again_under_one_name_gets_a_new_base() {
+    let scratch = a_committed_adopter("review-made-again");
+    let root = &scratch.0;
+    let side = Scratch::new("review-made-again-side");
+    let linked = &side.0;
+    let at = linked.display().to_string();
+    let add = || git(root, &["worktree", "add", "--quiet", "--detach", &at]);
+    let read = || {
+        let payload = tool_payload(linked, "PreToolUse", "Read", "again", "lib/a.rs");
+        before_a_tool(root, "read", &payload);
+    };
+    let name = linked
+        .file_name()
+        .expect("a name")
+        .to_string_lossy()
+        .into_owned();
+    let record = root.join(format!(".git/headwater-session/again/base.{name}"));
+    let recorded = || std::fs::read_to_string(&record).ok();
+
+    intent(root, "again", "what is next");
+    add();
+    let first = format!("{}\n", head_of(linked));
+    read();
+    assert_eq!(recorded(), Some(first.clone()));
+    // A commit in the work tree that is there moves nothing.
+    std::fs::write(linked.join("lib/a.rs"), "fn a() { b() }\n").expect("writes");
+    commit(linked);
+    read();
+    assert_eq!(recorded(), Some(first.clone()));
+    let stop = stop_payload(linked, "again", false);
+    let out = advisory(&review_of(root, &stop, false), false);
+    assert!(out.contains("lib/a.rs — docs/answers/wild.md"), "{out}");
+
+    git(root, &["worktree", "remove", "--force", &at]);
+    std::fs::write(root.join("lib/b.rs"), "fn b() { a() }\n").expect("writes");
+    commit(root);
+    // Some shells compare whole seconds, and this case is faster than one.
+    let earlier = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+    std::fs::File::options()
+        .write(true)
+        .open(&record)
+        .and_then(|file| file.set_modified(earlier))
+        .expect("the record gets an earlier time");
+    add();
+    let second = format!("{}\n", head_of(linked));
+    assert_ne!(first, second);
+    assert_eq!(recorded(), Some(first.clone()));
+
+    // No moment ran in the new work tree, so the review reads against `HEAD`.
+    silent(
+        &review_of(root, &stop, false),
+        "a work tree made again where no moment recorded a base",
+    );
+    read();
+    assert_eq!(recorded(), Some(second.clone()));
+    std::fs::write(linked.join("lib/a.rs"), "fn a() { c() }\n").expect("writes");
+    commit(linked);
+    read();
+    assert_eq!(recorded(), Some(second));
+    let out = advisory(&review_of(root, &stop, false), false);
+    assert!(out.contains("lib/a.rs — docs/answers/wild.md"), "{out}");
+    assert_eq!(out.matches(" — ").count(), 1, "{out}");
+    // The base of the main work tree is not touched by any of it.
+    assert_eq!(
+        std::fs::read_to_string(root.join(".git/headwater-session/again/base")).expect("reads"),
+        first
+    );
+    git(root, &["worktree", "remove", "--force", &at]);
+}
+
+/// A linked work tree that git moves is the same work tree, so its record
+/// stays (#2757). `git worktree move` writes the `gitdir` file of the work
+/// tree again and leaves `commondir` alone, and the age of a record is read
+/// against `commondir`.
+#[test]
+fn a_work_tree_that_git_moves_keeps_its_base() {
+    let scratch = a_committed_adopter("review-moved");
+    let root = &scratch.0;
+    let side = Scratch::new("review-moved-side");
+    let linked = &side.0;
+    let target = Scratch::new("review-moved-to");
+    let moved = target.0.join("to");
+    let at = linked.display().to_string();
+    let to = moved.display().to_string();
+    git(root, &["worktree", "add", "--quiet", "--detach", &at]);
+    let name = linked
+        .file_name()
+        .expect("a name")
+        .to_string_lossy()
+        .into_owned();
+    let admin = root.join(".git/worktrees").join(&name);
+    let record = root.join(format!(".git/headwater-session/moved/base.{name}"));
+    let read = |tree: &Path| {
+        let payload = tool_payload(tree, "PreToolUse", "Read", "moved", "lib/a.rs");
+        before_a_tool(root, "read", &payload);
+    };
+
+    read(linked);
+    let first = format!("{}\n", head_of(linked));
+    assert_eq!(std::fs::read_to_string(&record).ok(), Some(first.clone()));
+    std::fs::write(linked.join("lib/a.rs"), "fn a() { b() }\n").expect("writes");
+    commit(linked);
+
+    // The work tree is older than its record, and the record is older than
+    // the move, each by more than the second that some shells compare.
+    let now = std::time::SystemTime::now();
+    let earlier = |path: &Path, seconds: u64| {
+        std::fs::File::options()
+            .write(true)
+            .open(path)
+            .and_then(|file| file.set_modified(now - std::time::Duration::from_secs(seconds)))
+            .expect("the file gets an earlier time");
+    };
+    earlier(&admin.join("commondir"), 120);
+    earlier(&admin.join("gitdir"), 120);
+    earlier(&record, 60);
+    git(root, &["worktree", "move", &at, &to]);
+
+    read(&moved);
+    assert_ne!(first, format!("{}\n", head_of(&moved)));
+    assert_eq!(std::fs::read_to_string(&record).ok(), Some(first));
+    git(root, &["worktree", "remove", "--force", &to]);
+}
+
 /// Run the `read` or the `touch` entry with `payload`. Neither one blocks a
 /// tool call, and neither prints anything on standard error.
 fn before_a_tool(root: &Path, moment: &str, payload: &str) -> String {
@@ -3333,6 +3552,20 @@ fn the_help_of_read_and_write_names_the_form_that_each_prints() {
             review.contains(&format!("the member `{member}`")),
             "{review}"
         );
+    }
+}
+
+/// The help of each moment that records the base revision says so, and the
+/// help of the two others does not (#2757).
+#[test]
+fn the_help_of_each_moment_that_records_the_base_revision_says_so() {
+    for word in ["intent", "read", "touch"] {
+        let help = help_of(word);
+        assert!(help.contains("base revision of the session"), "{help}");
+    }
+    for word in ["write", "review"] {
+        let help = help_of(word);
+        assert!(!help.contains("base revision"), "{help}");
     }
 }
 

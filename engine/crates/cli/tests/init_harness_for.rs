@@ -210,14 +210,45 @@ fn every_path() -> BTreeSet<String> {
         .collect()
 }
 
-/// The path of this repository that holds the bytes the step writes at
-/// `path`. This repository keeps a hand-written stub at the agent path of the
-/// Copilot CLI, so the shipped agent is read from the path of Claude Code.
-fn shipped(path: &str) -> PathBuf {
-    repository().join(match path {
-        COPILOT_AGENT => CLAUDE_AGENT,
-        path => path,
-    })
+/// The bytes that the step writes at `path`, read from the installed set of
+/// this repository. This repository keeps a hand-written stub at the agent
+/// path of the Copilot CLI, so that copy is made here from the committed copy
+/// of Claude Code: the two texts that speak of `effort` go, and the record
+/// line holds the digest of what is left (#2553).
+fn shipped(path: &str) -> Vec<u8> {
+    let read = |path: &str| std::fs::read(repository().join(path)).expect("reads");
+    if path != COPILOT_AGENT {
+        return read(path);
+    }
+    let mut text = String::from_utf8(read(CLAUDE_AGENT)).expect("UTF-8");
+    let record = text.rfind("<!-- installed by").expect("a record line");
+    text.truncate(record);
+    for gone in [
+        "effort: medium\n",
+        " Claude Code\n# alone reads `effort`, and the Copilot CLI ignores it with one warning (#2455).",
+    ] {
+        assert_eq!(text.matches(gone).count(), 1, "{gone}");
+        text = text.replace(gone, "");
+    }
+    let digest = headwater_hash::digest(text.as_bytes());
+    format!("{text}<!-- installed by headwater init --harness, digest {digest} -->\n").into_bytes()
+}
+
+/// The members of the front matter of `text`, in order, as a YAML reader
+/// loads them.
+fn members(text: &str) -> Vec<String> {
+    let front = text
+        .strip_prefix("---\n")
+        .and_then(|rest| rest.split("\n---\n").next())
+        .expect("front matter");
+    let loaded = headwater_yaml::load(&format!("{front}\n"))
+        .unwrap_or_else(|errors| panic!("{errors:?}\n{front}"));
+    let map = loaded.value.as_map().expect("a mapping");
+    ["name", "description", "tools", "effort", "model"]
+        .into_iter()
+        .filter(|key| map.get(key).is_some())
+        .map(str::to_string)
+        .collect()
 }
 
 fn set_of(tool: &str) -> BTreeSet<String> {
@@ -318,7 +349,7 @@ fn each_selection_writes_the_set_of_that_tool_only_into_a_fresh_repository() {
                 if !path.ends_with(".json") {
                     assert_eq!(
                         std::fs::read(scratch.0.join(&path)).expect("reads"),
-                        std::fs::read(shipped(&path)).expect("reads"),
+                        shipped(&path),
                         "{path}"
                     );
                 }
@@ -363,8 +394,12 @@ fn a_copilot_cli_selection_over_a_full_install_leaves_nothing_under_the_folder_o
     assert_eq!(under_claude, [""; 0], "{}", out(&ran));
     assert!(!scratch.0.join(".claude").exists(), "an empty folder stays");
 
-    // One text, at the path of the tool: the same bytes, record line and digest.
-    assert_eq!(scratch.read(COPILOT_AGENT), agent);
+    // One text, at the path of the tool, without what it says of `effort`.
+    assert_eq!(agent.as_bytes(), shipped(CLAUDE_AGENT));
+    assert_eq!(
+        scratch.read(COPILOT_AGENT).as_bytes(),
+        shipped(COPILOT_AGENT)
+    );
     let hooks = scratch.read(COPILOT_HOOKS);
     assert!(
         hooks.starts_with("{\n  \"version\": 1,\n  \"hooks\": {"),
@@ -427,6 +462,75 @@ fn a_copilot_cli_selection_over_a_full_install_leaves_nothing_under_the_folder_o
         out(&second)
     );
     assert_eq!(scratch.tree(), before);
+}
+
+/// The decisive case of #2553. The Copilot CLI does not read `effort` and
+/// prints a warning for it at each start, so its copy of the agent has no word
+/// of it. Claude Code reads it, so its copy keeps it, with no selection too.
+#[test]
+fn the_agent_of_the_copilot_cli_names_no_effort_and_the_claude_code_form_keeps_it() {
+    for (tool, path) in [
+        (None, CLAUDE_AGENT),
+        (Some("claude-code"), CLAUDE_AGENT),
+        (Some("copilot-cli"), COPILOT_AGENT),
+    ] {
+        let scratch = Scratch::bound(&format!("effort-{}", tool.unwrap_or("none")));
+        if let Some(tool) = tool {
+            scratch.select(tool);
+        }
+        succeeded(&scratch.run(&["init", "--harness"]), "the step");
+        let text = scratch.read(path);
+        if tool == Some("copilot-cli") {
+            assert!(!text.contains("effort"), "{text}");
+            assert_eq!(members(&text), ["name", "description", "tools"]);
+        } else {
+            assert_eq!(text.matches("\neffort: medium\n").count(), 1, "{text}");
+            assert_eq!(members(&text), ["name", "description", "tools", "effort"]);
+        }
+        assert_eq!(text.as_bytes(), shipped(path), "{path}");
+    }
+}
+
+/// The agent that 0.20.2 wrote for the Copilot CLI is the copy of Claude Code
+/// with its record line. It is a copy of an earlier release, so the check
+/// names it and one run writes over it. An edited one is refused (#2553).
+#[test]
+fn a_copilot_cli_agent_of_an_earlier_release_loses_its_effort_line_in_one_run() {
+    let scratch = Scratch::bound("effort-upgrade");
+    scratch.select("copilot-cli");
+    succeeded(&scratch.run(&["init", "--harness"]), "the step");
+    let earlier = String::from_utf8(shipped(CLAUDE_AGENT)).expect("UTF-8");
+    scratch.write(COPILOT_AGENT, &earlier);
+
+    let checked = scratch.check();
+    refused(&checked, "the check over the earlier copy");
+    assert!(
+        err(&checked).contains(&format!("{COPILOT_AGENT} holds an earlier release")),
+        "{}",
+        err(&checked)
+    );
+    let ran = scratch.run(&["init", "--harness"]);
+    succeeded(&ran, "the run after the upgrade");
+    assert!(
+        out(&ran).contains(&format!("wrote {COPILOT_AGENT} over the copy")),
+        "{}",
+        out(&ran)
+    );
+    assert_eq!(
+        scratch.read(COPILOT_AGENT).as_bytes(),
+        shipped(COPILOT_AGENT)
+    );
+    succeeded(&scratch.check(), "the check after the run");
+    let before = scratch.tree();
+    let second = scratch.run(&["init", "--harness"]);
+    succeeded(&second, "the second run");
+    assert!(out(&second).contains("nothing was written"));
+    assert_eq!(scratch.tree(), before);
+
+    let edited = earlier.replace("effort: medium", "effort: high");
+    scratch.write(COPILOT_AGENT, &edited);
+    refused(&scratch.run(&["init", "--harness"]), "an edited copy");
+    assert_eq!(scratch.read(COPILOT_AGENT), edited);
 }
 
 #[test]

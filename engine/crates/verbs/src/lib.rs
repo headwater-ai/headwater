@@ -472,12 +472,12 @@ pub const VERBS: &[Verb] = &[
             Word {
                 name: "intent",
                 summary: "before a prompt: the documents that govern the task",
-                description: "Route the prompt of a person, and print the pointers to the documents that govern the task. It prints nothing where the route has none, or where the prompt is a notification of the harness.",
+                description: "Route the prompt of a person, and print the pointers to the documents that govern the task. It prints nothing where the route has none, or where the prompt is a notification of the harness. For each prompt that names a session, it also records the base revision of the session, which `review` reads the changes against. The first record stays.",
             },
             Word {
                 name: "read",
                 summary: "before a read: the documents that govern the path",
-                description: "Name the documents that govern the path that the agent is about to read. It never refuses a read. It prints one JSON object with the member `hookSpecificOutput`. The object is the same where `COPILOT_CLI` has a value and where it has none.",
+                description: "Name the documents that govern the path that the agent is about to read. It never refuses a read. It also records the base revision of the session where no earlier moment did. It prints one JSON object with the member `hookSpecificOutput`. The object is the same where `COPILOT_CLI` has a value and where it has none.",
             },
             Word {
                 name: "write",
@@ -487,7 +487,7 @@ pub const VERBS: &[Verb] = &[
             Word {
                 name: "touch",
                 summary: "before an edit: record the path for the review",
-                description: "Record the path that the agent is about to write, for the review at the end of the turn. It prints nothing. `headwater hook touch collect` reads no payload, and removes the record of each session that ended.",
+                description: "Record the path that the agent is about to write, for the review at the end of the turn. It also records the base revision of the session where no earlier moment did. It prints nothing. `headwater hook touch collect` reads no payload, and removes the record of each session that ended.",
             },
             Word {
                 name: "review",
