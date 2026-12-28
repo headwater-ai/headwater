@@ -2,8 +2,8 @@
 id: HW-OBL-0293
 status: current
 status_since: 2026-12-27
-summary: "Seventeen intake items of run 20261223-0201 about the build order, CI and the release guide. None names an outside reader. Each names the file and the symbol to read."
-last_verified: 2026-12-27
+summary: "Twenty intake items of run 20261223-0201 about the build order, CI and the release guide. None names an outside reader. Each names the file and the symbol to read."
+last_verified: 2026-12-28
 title: "The run of 2026-12-26 and 2026-12-27 found run tooling, CI and release guide gaps that no outside reader meets"
 waiting_on: build
 provenance:
@@ -15,9 +15,9 @@ provenance:
 
 ## Context
 
-The product owner ruled the intake lines of run `20261223-0201` on 2026-12-26 and 2026-12-27. The items below come from the reports of the maintainer, the builders and the verifiers, and none names a reader outside this repository. [HW-OBL-0290](0290-the-runs-of-2026-12-18-to-2026-12-26-found-run-tooling-ci-and-build-order-record-gaps-that-no-outside-reader-meets.md) is the same kind of list for the days before.
+The product owner ruled the intake lines of run `20261223-0201` from 2026-12-26 to 2026-12-28. The items below come from the reports of the maintainer, the builders and the verifiers, and none names a reader outside this repository. [HW-OBL-0290](0290-the-runs-of-2026-12-18-to-2026-12-26-found-run-tooling-ci-and-build-order-record-gaps-that-no-outside-reader-meets.md) is the same kind of list for the days before.
 
-Each item was checked on `main` by the file and the symbol that it names. Items 1 to 4 were checked at `71d3f46aa`, and items 1 to 12 at `159a336ac`. Items 13 to 17 were added later on 2026-12-27, and they were checked at `0d742d55d`. That reading ran no fixture suite, no mutant and no timing again. The intake cites the numbers of this list, so a settled item keeps its number.
+Each item was checked on `main` by the file and the symbol that it names. Items 1 to 4 were checked at `71d3f46aa`, and items 1 to 12 at `159a336ac`. Items 13 to 17 were added later on 2026-12-27, and they were checked at `0d742d55d`. Items 18 to 20 were added on 2026-12-28, and they were checked at `c9a2f61e9`. That reading ran no fixture suite, no mutant and no timing again. The intake cites the numbers of this list, so a settled item keeps its number.
 
 ## Obligation
 
@@ -38,6 +38,9 @@ Each item was checked on `main` by the file and the symbol that it names. Items 
 15. **Edges after the second run-lessons pull request (#2826).** HW-PD-0033 and the orchestration architecture read suspect on `.claude/agents/hw-integrate.md`. Item 8 of HW-OBL-0290 and item 12 of this record name HW-OBL-0255, and neither record declares a relation to it.
 16. **`tools/repo/scratch-cleanup-fixtures.sh` reads quoted prose as a call (#2826).** Its scanner matches the word `mktemp` on each line that is not a comment. A fixture row that quotes the word in a sentence therefore fails the suite.
 17. **`cut-a-release.md` has one contradiction and one gap (release 0.20.1).** Engine step 5 lists the records under `docs/probe-results/` among the files that the release pull request changes. Step 3 says that a release does not move them. *When a step fails* has no entry for a job that no hosted runner acquires. It happened in the run of v0.20.1, to the job "The macOS archive runs on a host that did not build it". GitHub cancelled the job after 15 minutes with zero steps, and the publish job was skipped. `gh run rerun <run-id> --failed` completed the release. Settled on 2026-12-27: the guide corrects step 5 and has the entry, and `release.py publish` runs such a job again.
+18. **`tools/run/integrate.sh next` leaves two ruled pull requests that each hold a claim on a file of the other (#2843).** `accept` in `tools/run/run-dir.sh` claims each free file and lists the rest under `WAITS-ON`. Thus, two parallel builds that share files can each hold a part. `holder_of` then finds a holder for both, so `next_step` picks neither. Each `LEFT:` line says that nothing in the queue releases the claim, although the holder is in the queue. It happened on 2026-12-28, and the parent released the claims of one by hand. One remedy is in `next_step`: when every holder is itself a ruled pull request of the queue, take the widest one first. `ready` already refuses a head that conflicts with `main`. The other remedy is an `accept` that claims every file or none.
+19. **A skill cannot name the key `taxonomy.overlay` in backticks (#2759).** `rule_names_in` in `.claude/skills/fixtures.sh` reads each dotted lower-case code span as the name of a rule. The skills say "the `overlay:` key" in its place.
+20. **`keep-derived-files-from-conflicting-in-parallel-pull-requests.md` names `.headwater/overlay.yml` alone (#2759).** Its step *Compute a file that only a build step reads* does not name an overlay that is a block of `.headwater/taxonomy.yml`.
 
 ## Discharge
 
