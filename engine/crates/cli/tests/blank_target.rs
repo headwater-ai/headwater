@@ -346,7 +346,11 @@ fn a_blank_target_is_never_offered_as_an_identifier() {
 /// the correction of the document beside it are written (#2849).
 #[test]
 fn a_blank_id_owes_no_claim_and_stops_no_other_correction() {
-    for (label, id) in [("claim-empty", "\"\""), ("claim-spaces", "\"  \"")] {
+    for (label, id) in [
+        ("claim-empty", "\"\""),
+        ("claim-spaces", "\"  \""),
+        ("claim-tab", "\"\\t\""),
+    ] {
         let root = Root::with_body(
             label,
             SHELVES[0],
@@ -391,6 +395,13 @@ fn a_blank_id_is_written_into_no_other_half() {
             (
                 "half-spaces",
                 "\"  \"",
+                "supersedes",
+                "superseded_by",
+                "superseded",
+            ),
+            (
+                "half-tab",
+                "\"\\t\"",
                 "supersedes",
                 "superseded_by",
                 "superseded",
@@ -482,7 +493,7 @@ fn a_blank_id_replaces_no_back_link_with_another_scope() {
         );
         let check = root.check();
         assert!(
-            check.contains("give docs/decisions/0001-a.md its `id` first, because `overridden_by` in docs/decisions/0002-b.md has to name it"),
+            check.contains("give docs/decisions/0001-a.md its `id` first, because `overridden_by` in docs/decisions/0002-b.md has to name it, and then write `scope: \"retries\"` on that entry"),
             "{label}: the advice names the blank document\n{check}"
         );
         let second = root.fix_writes_the_contraction(label);
