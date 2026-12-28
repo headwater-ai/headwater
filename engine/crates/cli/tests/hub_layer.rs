@@ -379,3 +379,57 @@ fn a_hub_that_adds_a_facet_nothing_reads_does_not_publish() {
     );
     assert!(!out.exists(), "the refused run left output at {out:?}");
 }
+
+/// **A package states British spelling once for its consumers (#2843).** The
+/// hub layer holds the tag, and a consumer with no overlay writes each of the
+/// 24 British words of the built-in table with no style finding. The control
+/// is the same hub with no tag, where the same page has one error for each
+/// word.
+#[test]
+fn a_hub_states_british_spelling_for_its_consumers() {
+    let words = crate::british_spelling::WORDS;
+    let tag = "override:\n  regimes.language.default.tag: en-GB\n";
+    for (label, overlay, expected) in [("tagged", tag, 0), ("control", "", words.len())] {
+        let root = Root::scratch(&format!("british-{label}"));
+        let more = HUB_OVERLAY.split_once("remove:\n").expect("a removal").0;
+        let layer = match overlay.strip_prefix("override:\n") {
+            Some(line) => more.replacen("override:\n", &format!("override:\n{line}"), 1),
+            None => more.to_string(),
+        };
+        let hub = hub(&root, &layer);
+        let out = root.path().join("hub-out");
+        let (code, stdout, stderr) = publish(&root, &hub, &out);
+        assert_eq!(code, Some(0), "{label}: {stderr}");
+
+        let consumer = root.path().join("consumer");
+        write(
+            &consumer.join(".headwater/taxonomy.yml"),
+            &format!(
+                "taxonomy:\n  package: acme/taxonomy\n  version: 1.0.0\n  digest: {}\ncorpus:\n  root: docs\n  namespace: ACME\n",
+                printed_digest(&stdout)
+            ),
+        );
+        write(
+            &consumer.join("docs/specifications/the-run.md"),
+            &format!(
+                "---\nstatus: draft\n---\n\n# The run\n\n## Scope\n\n{}\n",
+                crate::british_spelling::sentences(&words).join("\n\n")
+            ),
+        );
+        let vendored = out.to_str().expect("the output path is UTF-8");
+        for step in [
+            &["taxonomy", "vendor", vendored][..],
+            &["taxonomy", "resolve"],
+        ] {
+            let (code, _stdout, stderr) = run(&consumer, step);
+            assert_eq!(code, Some(0), "{label}, {step:?}: {stderr}");
+        }
+        let (_code, stdout, stderr) = run(&consumer, &["check", "--format", "json"]);
+        assert!(
+            stdout.contains("docs/specifications/the-run.md"),
+            "{stderr}"
+        );
+        let found = stdout.matches("declares the tag `en-US`").count();
+        assert_eq!(found, expected, "{label}:\n{stdout}");
+    }
+}
