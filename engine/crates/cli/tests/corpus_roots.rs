@@ -463,12 +463,15 @@ fn a_mapping_of_roots_gives_what_its_list_gives() {
         ] {
             out.push(std::fs::read_to_string(root.at.join(path)).expect("the file reads"));
         }
-        let site = root.run(&[
-            "site",
-            "--out",
-            root.at.join("public").to_str().expect("utf-8"),
-        ]);
-        out.push(format!("site {:?}", site.code));
+        // A site that lacks each page and holds one that no document answers.
+        root.write("public/svc/b/docs/none/index.html", "<p>x</p>\n");
+        let public = root.at.join("public");
+        let site = root.run(&["site", public.to_str().expect("utf-8")]);
+        assert!(
+            site.out.contains("svc/b/docs"),
+            "the site is read: {site:?}"
+        );
+        out.push(format!("site {:?}\n{}{}", site.code, site.out, site.err));
         out.iter()
             .map(|text| text.replace(root.at.to_str().expect("utf-8"), "<root>"))
             .collect::<Vec<_>>()
