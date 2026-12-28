@@ -827,6 +827,17 @@ fn an_option_that_the_layer_leaves_on_silences_no_moment() {
         let output = review(root, "left", false);
         assert_eq!(output.status.code(), Some(status), "{last}: {output:?}");
     }
+
+    // `set -a` ends a moment only where the variables of a corpus outgrow the
+    // environment of a command, and this one is small. So a variable that is
+    // set after the load is asked for here, in a command that a review runs.
+    std::fs::write(
+        &layer,
+        "hw_local_review() {\n    hw_left=1\n    sh -c '[ -z \"$hw_left\" ]' || return 2\n}\nset -a\n",
+    )
+    .expect("writes");
+    let output = review(root, "left", false);
+    assert_eq!(output.status.code(), Some(0), "exported: {output:?}");
 }
 
 /// The verb reads `lib.local.sh` again, so it meets the same failure where the
