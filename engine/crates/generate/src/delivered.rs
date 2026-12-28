@@ -139,7 +139,7 @@ pub(crate) fn held(
             .or_else(|| {
                 unwritten
                     .iter()
-                    .find(|unwritten| unwritten.at == entry.path)
+                    .find(|unwritten| unwritten.names(&entry.path))
                     .map(|unwritten| unwritten.kind)
             });
         if let Some(kind) = declared {

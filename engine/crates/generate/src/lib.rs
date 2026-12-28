@@ -1937,10 +1937,20 @@ impl Region {
 /// else, and the reason is the part a reader acts on.
 #[derive(Clone, Debug)]
 pub struct Unwritten {
-    /// What the declaration or the engine named, for a reader to find it.
+    /// What the declaration or the engine named, for a reader to find it. One
+    /// line can name several paths, so a test of one path asks
+    /// [`Unwritten::names`] and never compares this member.
     pub at: String,
     pub kind: Kind,
     pub reason: String,
+}
+
+impl Unwritten {
+    /// Whether this line names `path`, alone or beside the other folders of
+    /// its shelf.
+    pub(crate) fn names(&self, path: &str) -> bool {
+        self.at.split(BESIDE).any(|at| at == path)
+    }
 }
 
 /// A file inside the corpus root that carries the marker and that no
@@ -2676,7 +2686,7 @@ fn orphaned(
             kind: projection.clone(),
             declined: unwritten
                 .iter()
-                .find(|unwritten| unwritten.at.split(BESIDE).any(|at| at == path))
+                .find(|unwritten| unwritten.names(path))
                 .map(|unwritten| unwritten.reason.clone()),
         })
         .collect()
