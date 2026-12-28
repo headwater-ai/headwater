@@ -143,27 +143,29 @@ impl Kinds {
                 continue;
             }
             let purpose = shape.purpose_of(&kind.name);
+            // One carrier for each path, so a shelf that stands under each of
+            // several corpus roots is one row for each (HW-DR-0207), and `path`
+            // stays one string in every surface that prints it.
             let carriers = taxonomy
                 .shelves
                 .iter()
                 .filter_map(|shelf| match &shelf.body {
                     ShelfBody::Homogeneous { kind: carried } if *carried == kind.name => {
-                        Some(Carrier {
-                            shelf: shelf.name.clone(),
-                            path: shelf.pattern.source().to_string(),
-                            discriminator: None,
-                        })
+                        Some((shelf, None))
                     }
                     ShelfBody::Heterogeneous {
                         discriminator,
                         kinds,
                         ..
-                    } if kinds.contains(&kind.name) => Some(Carrier {
-                        shelf: shelf.name.clone(),
-                        path: shelf.pattern.source().to_string(),
-                        discriminator: Some(discriminator.clone()),
-                    }),
+                    } if kinds.contains(&kind.name) => Some((shelf, Some(discriminator))),
                     _ => None,
+                })
+                .flat_map(|(shelf, discriminator)| {
+                    shelf.path.members().iter().map(move |member| Carrier {
+                        shelf: shelf.name.clone(),
+                        path: member.source().to_string(),
+                        discriminator: discriminator.cloned(),
+                    })
                 })
                 .collect();
             kinds.push(Entry {

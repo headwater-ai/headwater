@@ -80,6 +80,71 @@ fn a_consumer_resolve_fills_the_root_and_records_it() {
     assert!(plain.filled_roots.is_empty(), "{:?}", plain.filled_roots);
 }
 
+/// Under several roots the resolved path is one path for each root, the
+/// result validates, and the namespace fill and the layout are untouched by it.
+/// A defect of the declared path is one refusal and not one for each root.
+#[test]
+fn several_roots_resolve_to_a_list_and_a_defect_is_reported_once() {
+    let two = under(&["./docs/a/", "svc/b/docs"]);
+    let resolved = |path: &str| {
+        resolve_corpus(&[base(), adopter(&shelf("shared", path))], &two)
+            .unwrap_or_else(|errors| panic!("it resolves: {:?}", texts(&errors)))
+    };
+    let good = resolved("{root}/proposals/{namespace_lower}-*.md");
+    let shelves = good
+        .taxonomy
+        .get("shelves")
+        .expect("shelves")
+        .value
+        .as_map();
+    let body = shelves
+        .and_then(|shelves| shelves.get("shared"))
+        .and_then(|body| body.value.as_map())
+        .expect("the shelf");
+    assert_eq!(
+        headwater_resolve::shelf_path::paths(body),
+        [
+            "docs/a/proposals/acme-*.md",
+            "svc/b/docs/proposals/acme-*.md"
+        ]
+    );
+    assert_eq!(good.filled_roots, roots(&["./docs/a/", "svc/b/docs"]));
+    assert_eq!(texts(&good.validate()), Vec::<String>::new());
+
+    for (path, why, times) in [
+        ("{root}/x/{status}/**", "`mutable`", 1),
+        ("{root}/x/{nobody}/**", "`nobody`", 1),
+        ("{root}/x/{slug}-*.md", "slug", 1),
+        // Three folders up leaves the repository from the first root, and four
+        // from both, so this one names a path for each.
+        ("{root}/../../../x/**", "`docs/a/../../../x/**`", 1),
+        ("{root}/../../../x/**", "`svc/b/docs/../../../x/**`", 0),
+        ("{root}/../../../../x/**", "/../../../../x/**`", 2),
+    ] {
+        let errors = resolved(path).validate();
+        let naming = errors
+            .iter()
+            .filter(|error| error.at == "shelves.shared.path" && error.to_string().contains(why))
+            .count();
+        let refused = texts(&errors);
+        assert_eq!(naming, times, "`{path}`: {refused:?}");
+    }
+}
+
+/// A `{root}` shelf that also writes the corpus namespace waits for one under
+/// several roots as it does under one: the list is read member by member.
+#[test]
+fn a_listed_path_still_waits_for_a_corpus_namespace() {
+    let waits = |path: &str| {
+        let text = format!("shelves:\n  shared:\n    path: {path}\n");
+        let loaded = headwater_yaml::load(&text).expect("it loads");
+        let map = loaded.value.as_map().expect("a mapping");
+        headwater_resolve::namespace::awaited(map)
+    };
+    assert!(waits("[\"a/{namespace}/**\", \"b/{namespace}/**\"]"));
+    assert!(!waits("[a/x/**, b/x/**]"));
+}
+
 /// The publisher's resolve keeps `{root}`. The consumer's rules refuse it
 /// there, because no consumer declaration was read to fill it, and the
 /// publisher's rules read it under the deferred root and pass it.

@@ -136,6 +136,13 @@ impl Root {
         }
     }
 
+    /// A decision `ACME-DR-000<n>` at `path`, and its claim.
+    fn written(&self, path: &str, n: usize) {
+        self.write(path, &decision(n));
+        let claim = format!(".headwater/ids/decision_id/ACME-DR-000{n}");
+        self.write(&claim, &format!("{path}\n"));
+    }
+
     fn resolve(&self) -> Ran {
         self.run(&["taxonomy", "resolve"])
     }
@@ -302,6 +309,65 @@ fn determinism_reads_the_filled_path() {
     );
     let apart = Root::new("apart", &one_root("docs/planner"), overlay);
     apart.resolved();
+
+    // Under several roots each path is held, and not the first alone: the pair
+    // ties under the second root, and the message names the path that ties.
+    let second = Root::new("tie-second", "  roots:\n    - svc/b\n    - docs\n", overlay);
+    let ran = second.resolve();
+    assert_eq!(ran.code, Some(1), "{ran:?}");
+    assert!(
+        ran.err.contains("`docs/specs/**`") && !ran.err.contains("svc/b/specs"),
+        "the tie names the path under the root that ties: {ran:?}"
+    );
+}
+
+/// Two `{root}` shelves that tie do so under every corpus root, and one edit
+/// repairs them all, so the report is one line and no line for each root.
+#[test]
+fn two_root_shelves_that_tie_under_several_roots_are_reported_once() {
+    let shelf = |name: &str| {
+        format!("  shelves.{name}:\n    path: \"{{root}}/specs/**\"\n    homogeneous: false\n    discriminator: doc_type\n    kinds: [review_record]\n")
+    };
+    let overlay = format!("\n{}{}", shelf("one"), shelf("other"));
+    let tied = Root::new("tie-both", TWO, &overlay);
+    let ran = tied.resolve();
+    assert_eq!(ran.code, Some(1), "{ran:?}");
+    assert_eq!(ran.err.matches("determinism").count(), 1, "{ran:?}");
+    assert!(ran.err.contains("`docs/a/specs/**`"), "{ran:?}");
+}
+
+/// A literal shelf inside one root takes its documents there and nowhere else:
+/// it is ranked against the path under that root, so the shared shelf keeps
+/// the same folder under the other root.
+#[test]
+fn a_narrower_literal_shelf_wins_under_one_root_alone() {
+    let overlay = "
+  shelves.root_proposals:
+    path: \"{root}/proposals/**\"
+    homogeneous: false
+    discriminator: doc_type
+    kinds: [review_record]
+  shelves.deep:
+    path: docs/a/proposals/deep/**
+    homogeneous: false
+    discriminator: doc_type
+    kinds: [review_record]
+";
+    let repository = Root::new("narrower", TWO, overlay);
+    repository.resolved();
+    for (path, shelf) in [
+        ("docs/a/proposals/deep/x.md", "deep"),
+        ("docs/a/proposals/x.md", "root_proposals"),
+        ("svc/b/docs/proposals/deep/x.md", "root_proposals"),
+    ] {
+        repository.write(path, &record("narrower"));
+        assert_eq!(repository.shelf_of(path).as_deref(), Some(shelf), "{path}");
+    }
+    let ran = repository.run(&["explain", "svc/b/docs/proposals/deep/x.md"]);
+    assert!(
+        ran.out.contains("svc/b/docs/proposals/**"),
+        "it quotes the path that matched: {ran:?}"
+    );
 }
 
 /// The census tie reads the filled path: where a `{root}` shelf and a
@@ -348,22 +414,19 @@ fn the_census_tie_reads_the_filled_path() {
     }
 }
 
-/// Several roots: a `{root}` shelf is refused and the refusal names the
-/// remedy, and the same repository with that shelf overridden to one
-/// repository-relative path resolves.
+/// Several roots: a `{root}` shelf stands under each of them, and an adopter who
+/// overrides its path with one repository-relative path keeps the one shelf that
+/// was the only form before #2842.
 #[test]
-fn a_root_shelf_under_several_roots_is_refused_with_its_remedy() {
+fn a_root_shelf_stands_under_each_of_several_roots_and_an_override_keeps_one() {
     let roots = "  roots:\n    - docs\n    - svc/b/docs\n";
-    let refused = Root::new("several", roots, SHARED);
-    let ran = refused.resolve();
-    assert_eq!(ran.code, Some(1), "{ran:?}");
-    assert!(
-        ran.err.contains("shelves.shared_proposals.path")
-            && ran.err.contains("Override this shelf's `path`")
-            && ran.err.contains(".headwater/overlay.yml"),
-        "the refusal names the shelf, the remedy and the source: {ran:?}"
-    );
-    // The remedy: an override of the shelf's path in the overlay.
+    let shared = Root::new("several", roots, SHARED);
+    shared.resolved();
+    for path in ["docs/proposals/x.md", "svc/b/docs/proposals/y.md"] {
+        shared.write(path, &record("several"));
+        assert_eq!(shared.shelf_of(path).as_deref(), Some("shared_proposals"));
+    }
+    // One override of the shelf's path in the overlay.
     let remedied = Root::new("remedied", roots, SHARED);
     let overlay = remedied.read(".headwater/overlay.yml");
     assert_eq!(
@@ -385,6 +448,8 @@ fn a_root_shelf_under_several_roots_is_refused_with_its_remedy() {
         remedied.shelf_of("docs/proposals/x.md").as_deref(),
         Some("shared_proposals")
     );
+    remedied.write("svc/b/docs/proposals/y.md", &record("beside"));
+    assert_eq!(remedied.shelf_of("svc/b/docs/proposals/y.md"), None);
 }
 
 /// `{root}` anywhere but the whole first segment is refused at the shelf path.
@@ -394,13 +459,16 @@ fn a_misplaced_root_is_refused_at_the_shelf_path() {
         let overlay = format!(
             "\n  shelves.misplaced:\n    path: \"{path}\"\n    homogeneous: false\n    discriminator: doc_type\n    kinds: [review_record]\n"
         );
-        let repository = Root::new(label, &one_root("docs"), &overlay);
-        let ran = repository.resolve();
-        assert_eq!(ran.code, Some(1), "{label}: {ran:?}");
-        assert!(
-            ran.err.contains("shelves.misplaced.path") && ran.err.contains("whole first segment"),
-            "{label}: {ran:?}"
-        );
+        for (roots, corpus) in [("one", one_root("docs")), ("two", TWO.to_string())] {
+            let repository = Root::new(&format!("{label}-{roots}"), &corpus, &overlay);
+            let ran = repository.resolve();
+            assert_eq!(ran.code, Some(1), "{label} {roots}: {ran:?}");
+            assert!(
+                ran.err.contains("shelves.misplaced.path")
+                    && ran.err.contains("whole first segment"),
+                "{label} {roots}: {ran:?}"
+            );
+        }
     }
 }
 
@@ -472,8 +540,7 @@ fn shared(label: &str, corpus: &str, overlay: &str) -> Root {
             "headwater-cli-shelf-roots-{}-{label}-{name}",
             std::process::id()
         ));
-        let _ = std::fs::remove_dir_all(&at);
-        std::fs::create_dir_all(&at).expect("the directory is made");
+        std::fs::create_dir(&at).expect("a fresh directory is made");
         Root { at }
     };
     let publisher = at("publisher");
@@ -545,7 +612,9 @@ fn one_shared_package_types_a_document_under_each_of_several_roots() {
     consumer.resolved();
     let lock = consumer.read(".headwater/taxonomy.lock");
     assert!(
-        lock.contains("path:\n                - \"docs/a/decisions/**\"\n                - \"svc/b/docs/decisions/**\"\n"),
+        lock.contains(
+            "path:\n        - \"docs/a/decisions/**\"\n        - \"svc/b/docs/decisions/**\"\n"
+        ),
         "one shelf holds one path for each root, in declaration order\n{}",
         near(&lock, "decisions/**")
     );
@@ -557,8 +626,8 @@ fn one_shared_package_types_a_document_under_each_of_several_roots() {
     let here = "docs/a/decisions/0001-one.md";
     let there = "svc/b/docs/decisions/0002-two.md";
     let outside = "svc/c/decisions/0003-three.md";
-    consumer.write(here, &decision(1));
-    consumer.write(there, &decision(2));
+    consumer.written(here, 1);
+    consumer.written(there, 2);
     consumer.write(outside, &decision(3));
     for path in [here, there] {
         assert_eq!(
@@ -604,4 +673,413 @@ fn near(text: &str, needle: &str) -> String {
         }
     }
     out
+}
+
+const HERE: &str = "docs/a/decisions/0001-one.md";
+const THERE: &str = "svc/b/docs/decisions/0002-two.md";
+
+/// The part of a `generate` report that says what was not written, with each run
+/// of whitespace folded.
+fn withheld(ran: &Ran) -> String {
+    let (_, rest) = ran
+        .out
+        .split_once("what this verb does not write")
+        .expect("the part");
+    rest.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// `{shelf}` is each folder of the shelf. The folders that hold nothing share
+/// one line, and an index left behind in a folder that was emptied is reported
+/// with the reason of that line, whichever folder it is.
+#[test]
+fn an_empty_folder_gets_no_index_and_shares_one_line() {
+    let consumer = shared("empty", TWO, "{}\n");
+    consumer.resolved();
+    consumer.written(THERE, 2);
+    let ran = consumer.run(&["generate"]);
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+    assert!(!consumer.at.join("docs/a/decisions").exists());
+    let reported = withheld(&ran);
+    assert!(
+        reported.contains("shelf_index docs/a/decisions/README.md the shelf `decisions` holds no document in `docs/a/decisions`, and an index of nothing"),
+        "{reported}"
+    );
+    assert!(
+        reported.contains("shelf_index docs/a/specifications/README.md, svc/b/docs/specifications/README.md the shelf `specifications` holds no document in `docs/a/specifications`, `svc/b/docs/specifications`, and"),
+        "one line for both folders: {reported}"
+    );
+
+    let index = consumer.read("svc/b/docs/decisions/README.md");
+    let left = "svc/b/docs/specifications/README.md";
+    consumer.write(left, &index);
+    let ran = consumer.run(&["generate", "--check"]);
+    assert_eq!(ran.code, Some(1), "{ran:?}");
+    let (_, marked) = ran.out.split_once("marked, and").expect("the marked part");
+    let marked = marked.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        marked.contains(left)
+            && marked.contains("produced nothing on this run: the shelf `specifications`"),
+        "the leftover carries the reason: {marked}"
+    );
+}
+
+/// Every projection over a shelf that stands in two folders. `{shelf}` writes
+/// one file for each folder, an output that is one path covers the whole
+/// shelf, and a declaration that has one identity, or is one view, writes
+/// nothing for `{shelf}` and says why.
+#[test]
+fn every_projection_reads_each_folder_of_a_shelf() {
+    let overlay = "add_to:
+  projections:
+    - kind: site_nav
+      output: docs/nav.yml
+      sections:
+        - {title: Records, noindex: true, for: [decisions]}
+    - {kind: shelf_sections, for: [decisions], output: \"{shelf}/SECTIONS.md\"}
+    - {kind: shelf_index, for: [decisions], output: docs/a/all.md}
+    - {kind: shelf_sections, for: [decisions], output: docs/a/sections.md}
+    - {kind: shelf_index, for: [decisions], output: \"{shelf}/OWN.md\", identity: {id: ACME-X, kind: specification}}
+    - {kind: shelf_sections, for: [decisions], output: \"{shelf}/OWNS.md\", identity: {id: ACME-Y, kind: specification}}
+    - {kind: relation_view, for: [decisions], relations: [constrains], output: \"{shelf}/VIEW.md\"}
+    - {kind: relation_view, for: [decisions], relations: [constrains], output: docs/a/view.md}
+";
+    let consumer = shared("projections", TWO, overlay);
+    consumer.resolved();
+    consumer.written(HERE, 1);
+    consumer.written(THERE, 2);
+    let ran = consumer.run(&["generate"]);
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+    let check = consumer.run(&["generate", "--check"]);
+    assert_eq!(check.code, Some(0), "every file is claimed: {check:?}");
+
+    let sections = [
+        consumer.read("docs/a/decisions/SECTIONS.md"),
+        consumer.read("svc/b/docs/decisions/SECTIONS.md"),
+    ];
+    assert!(sections[0].contains("## Decision 1") && !sections[0].contains("## Decision 2"));
+    assert!(sections[1].contains("## Decision 2") && !sections[1].contains("## Decision 1"));
+    for whole in ["docs/a/all.md", "docs/a/sections.md", "docs/a/view.md"] {
+        let text = consumer.read(whole);
+        assert!(
+            text.contains("(decisions/0001-one.md)")
+                && text.contains("(../../svc/b/docs/decisions/0002-two.md)"),
+            "`{whole}` covers the whole shelf: {text}"
+        );
+    }
+
+    let nav = consumer.read("docs/nav.yml");
+    assert!(
+        nav.ends_with(
+            "nav:
+  - \"Records\":
+      - \"Decision records\":
+          - \"Decision records (docs/a/decisions)\": \"docs/a/decisions/README.md\"
+          - \"Decision records (svc/b/docs/decisions)\": \"svc/b/docs/decisions/README.md\"
+          - \"Decision 1\": \"docs/a/decisions/0001-one.md\"
+          - \"Decision 2\": \"svc/b/docs/decisions/0002-two.md\"
+
+extra:
+  headwater_noindex:
+    - \"docs/a/decisions/\"
+    - \"svc/b/docs/decisions/\"
+"
+        ),
+        "{nav}"
+    );
+
+    let reported = withheld(&ran);
+    for (kind, output, why) in [
+        ("shelf_index", "{shelf}/OWN.md", "states one `identity`"),
+        ("shelf_sections", "{shelf}/OWNS.md", "states one `identity`"),
+        ("relation_view", "{shelf}/VIEW.md", "a view is one file"),
+    ] {
+        let line = format!("{kind} {output} the shelf `decisions` stands in 2 folders (`docs/a/decisions`, `svc/b/docs/decisions`), and");
+        assert!(
+            reported.contains(&line) && reported.contains(why),
+            "`{line}`: {reported}"
+        );
+        assert!(!consumer
+            .at
+            .join(output.replace("{shelf}", "docs/a/decisions"))
+            .exists());
+    }
+
+    let schema = consumer.run(&["export", "--format", "jsonschema"]);
+    let bindings: String = schema.out.split_whitespace().collect();
+    for path in ["docs/a/decisions/**", "svc/b/docs/decisions/**"] {
+        let one = format!("{{\"path\":\"{path}\",\"schema\":\"#/$defs/decision\"}}");
+        assert_eq!(bindings.matches(&one).count(), 1, "`{one}` in {bindings}");
+    }
+
+    let kinds = consumer.run(&["taxonomy", "kinds"]);
+    for path in ["docs/a/decisions/**", "svc/b/docs/decisions/**"] {
+        assert!(
+            kinds.out.contains(&format!("decisions ({path})")),
+            "one line for each path: {kinds:?}"
+        );
+    }
+}
+
+/// Two shelves whose folders are one folder under the second root alone would
+/// write one index over the other there, so the taxonomy is refused.
+#[test]
+fn two_shelves_that_share_a_folder_under_one_root_are_refused() {
+    let overlay = "add:
+  shelves.beside:
+    path: svc/b/docs/decisions/*.markdown
+    homogeneous: true
+    kind: specification
+add_to:
+  projections:
+    - {kind: shelf_index, for: [beside], output: \"{shelf}/README.md\"}
+";
+    let consumer = shared("clash", TWO, overlay);
+    let ran = consumer.resolve();
+    assert_eq!(ran.code, Some(1), "{ran:?}");
+    assert!(
+        ran.err.contains("svc/b/docs/decisions/README.md") && ran.err.contains("`beside`"),
+        "{ran:?}"
+    );
+}
+
+/// `headwater new` asks which corpus root a document joins, names every folder,
+/// and takes `--directory` for any of them and for no other place.
+#[test]
+fn new_asks_which_root_a_document_joins() {
+    let consumer = shared("new", TWO, "{}\n");
+    consumer.resolved();
+    let new = |directory: Option<&str>, title: &str| {
+        let mut arguments = vec!["new", "decision", "--title", title];
+        arguments.extend(directory.map(|_| "--directory"));
+        arguments.extend(directory);
+        consumer.run(&arguments)
+    };
+    let ran = new(None, "Nowhere");
+    assert_eq!(ran.code, Some(1), "{ran:?}");
+    assert!(
+        ran.err
+            .contains("at `docs/a/decisions`, `svc/b/docs/decisions`")
+            && ran.err.contains("--directory"),
+        "it names every folder: {ran:?}"
+    );
+    for (n, directory) in [(1, "svc/b/docs/decisions"), (2, "docs/a/decisions/")] {
+        let ran = new(Some(directory), "Somewhere");
+        assert_eq!(ran.code, Some(0), "{directory}: {ran:?}");
+        let folder = directory.trim_end_matches('/');
+        let path = format!("{folder}/000{n}-somewhere.md");
+        assert!(
+            consumer.read(&path).contains(&format!("ACME-DR-000{n}")),
+            "one sequence runs over both folders"
+        );
+    }
+    for off in ["docs/b/decisions", "docs/a", "docs/a/decisions-more"] {
+        let ran = new(Some(off), "Off");
+        assert_eq!(ran.code, Some(1), "{off}: {ran:?}");
+        assert!(
+            ran.err
+                .contains("in none of `docs/a/decisions`, `svc/b/docs/decisions`"),
+            "{off}: {ran:?}"
+        );
+    }
+}
+
+/// A shelf that names one file under each root, a shelf that binds a folder to a
+/// facet, and a shelf that globs a folder before a fixed name: `--directory`
+/// picks the root in each.
+#[test]
+fn new_places_each_shape_of_path_under_the_root_that_the_directory_names() {
+    let shelf = |name: &str, path: &str| {
+        format!("  shelves.{name}:\n    path: \"{{root}}/{path}\"\n    homogeneous: true\n    kind: specification\n")
+    };
+    let overlay = format!(
+        "add:\n{}{}{}",
+        shelf("charter", "charter.md"),
+        "  identifier_schemes.specification_id: {pattern: \"{namespace}-SPEC-{slug}\", namespace: ACME, allocation: minted-once}\n  kinds.specification.identifier: {scheme: specification_id}\n  facets.area: {type: string, volatility: stable, values: [billing, search], guidance: {billing: Money., search: Queries.}}\n".to_string()
+            + &shelf("areas", "areas/{area}/*.md"),
+        shelf("parts", "parts/**/PART.md")
+    );
+    let consumer = shared("new-shapes", TWO, &overlay);
+    consumer.resolved();
+    let new = |shelf: &str, rest: &[&str]| {
+        let mut arguments = vec!["new", "specification", "--title", shelf, "--shelf", shelf];
+        arguments.extend(rest);
+        consumer.run(&arguments)
+    };
+    let ran = new("charter", &[]);
+    assert!(
+        ran.code == Some(1) && ran.err.contains("at `docs/a`, `svc/b/docs`"),
+        "{ran:?}"
+    );
+    let ran = new("charter", &["--directory", "svc/b/docs/deeper"]);
+    assert!(
+        ran.code == Some(1)
+            && ran
+                .err
+                .contains("svc/b/docs/deeper is not `svc/b/docs`, the directory of that file"),
+        "{ran:?}"
+    );
+    let ran = new(
+        "charter",
+        &["--directory", "svc/b/docs", "--file-name", "x.md"],
+    );
+    assert!(
+        ran.code == Some(1) && ran.err.contains("the path of one file"),
+        "{ran:?}"
+    );
+    let ran = new("charter", &["--directory", "svc/b/docs/"]);
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+    assert!(consumer.at.join("svc/b/docs/charter.md").is_file());
+
+    let ran = new("areas", &["--facet", "area=search"]);
+    assert!(
+        ran.code == Some(1)
+            && ran
+                .err
+                .contains("at `docs/a/areas/search`, `svc/b/docs/areas/search`"),
+        "{ran:?}"
+    );
+    let ran = new(
+        "areas",
+        &[
+            "--facet",
+            "area=search",
+            "--directory",
+            "svc/b/docs/areas/search",
+        ],
+    );
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+    assert!(consumer
+        .at
+        .join("svc/b/docs/areas/search/areas.md")
+        .is_file());
+
+    let ran = new("parts", &[]);
+    assert!(
+        ran.code == Some(1)
+            && ran
+                .err
+                .contains("at `docs/a/parts/**/PART.md`, `svc/b/docs/parts/**/PART.md`"),
+        "{ran:?}"
+    );
+    let ran = new("parts", &["--directory", "svc/b/docs/parts/x"]);
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+    assert!(consumer.at.join("svc/b/docs/parts/x/PART.md").is_file());
+}
+
+/// A document that moves from the folder of one root to the folder of another
+/// keeps its identifier, and `check --fix` points its claim at the new path.
+#[test]
+fn a_document_that_moves_between_roots_keeps_its_claim() {
+    let consumer = shared("move", TWO, "{}\n");
+    consumer.resolved();
+    consumer.written(HERE, 1);
+    consumer.written(THERE, 2);
+    let to = "svc/b/docs/decisions/0001-one.md";
+    std::fs::rename(consumer.at.join(HERE), consumer.at.join(to)).expect("it moves");
+    let ran = consumer.strict();
+    assert!(
+        ran.out.contains("identifier.claim.stale")
+            && ran.out.contains(&format!("fix (mechanical): write {to}")),
+        "{ran:?}"
+    );
+    consumer.run(&["check", "--fix", "--no-cache"]);
+    assert_eq!(
+        consumer.read(".headwater/ids/decision_id/ACME-DR-0001"),
+        format!("{to}\n")
+    );
+    let ran = consumer.strict();
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+}
+
+/// A shelf that binds a folder to a facet binds it under each root, at the
+/// position it has there, and not at the position of the first root.
+#[test]
+fn a_bound_folder_is_read_under_each_root() {
+    let overlay = "add:
+  facets.area: {type: string, volatility: stable, values: [billing, search], guidance: {billing: Money., search: Queries.}}
+  shelves.areas:
+    path: \"{root}/areas/{area}/**\"
+    homogeneous: true
+    kind: decision
+add_to:
+  projections:
+    - {kind: shelf_index, for: [areas], output: \"{shelf}/README.md\", show: [bound_facets]}
+";
+    let consumer = shared("bound", TWO, overlay);
+    let ran = consumer.resolve();
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+    consumer.written("docs/a/areas/billing/x.md", 1);
+    consumer.written("svc/b/docs/areas/search/y.md", 2);
+    let ran = consumer.strict();
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    let ran = consumer.run(&["generate"]);
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+    for (folder, area) in [("docs/a", "billing"), ("svc/b/docs", "search")] {
+        let index = consumer.read(&format!("{folder}/areas/README.md"));
+        assert!(index.contains(&format!("\n## {area}\n")), "{index}");
+    }
+    consumer.written("svc/b/docs/areas/docs/z.md", 3);
+    let ran = consumer.strict();
+    assert_eq!(ran.code, Some(1), "{}{}", ran.out, ran.err);
+    assert!(ran.out.contains("svc/b/docs/areas/docs/z.md"), "{ran:?}");
+}
+
+/// Clause 5 of #2842, the first half: under one root the shelf path of the lock is
+/// a string, whether the declaration writes `root:` or a `roots:` of one, and the
+/// generated files are those of a package that writes the path in full.
+#[test]
+fn one_root_keeps_a_path_that_is_a_string() {
+    let one = shared("one-root", "  root: docs/a\n", "{}\n");
+    let list = shared("one-of-a-list", "  roots:\n    - docs/a\n", "{}\n");
+    let mut written = Vec::new();
+    for consumer in [&one, &list] {
+        consumer.resolved();
+        let lock = consumer.read(".headwater/taxonomy.lock");
+        assert!(
+            lock.contains("      path: \"docs/a/decisions/**\"\n"),
+            "{}",
+            near(&lock, "decisions/**")
+        );
+        consumer.written(HERE, 1);
+        let ran = consumer.run(&["generate"]);
+        assert_eq!(ran.code, Some(0), "{ran:?}");
+        assert!(
+            withheld(&ran).contains("shelf_index docs/a/specifications/README.md the shelf `specifications` holds no document, and an index"),
+            "{ran:?}"
+        );
+        written.push(consumer.read("docs/a/decisions/README.md"));
+    }
+    assert_eq!(written[0], written[1]);
+    assert!(written[0].contains("- [Decision 1](0001-one.md)"));
+}
+
+/// The layout of a shelf holds the name of a document under each root.
+#[test]
+fn a_layout_is_held_under_each_root() {
+    let overlay = "add:
+  controls.CT-PLACE-LAYOUT:
+    mechanism: check:shelf.layout.not_met
+    discharges: [OB-PLACE-1]
+    trigger: pull_request
+    posture: blocking
+    acts: detective
+";
+    let consumer = shared("layout", TWO, overlay);
+    consumer.resolved();
+    consumer.written(HERE, 1);
+    consumer.written("svc/b/docs/decisions/0009-two.md", 2);
+    let ran = consumer.strict();
+    assert_eq!(ran.code, Some(1), "{}{}", ran.out, ran.err);
+    let held: Vec<&str> = ran
+        .out
+        .lines()
+        .filter(|line| line.contains(".md") && line.contains("error"))
+        .collect();
+    assert!(
+        ran.out.contains("shelf.layout.not_met (")
+            && held
+                .iter()
+                .all(|line| line.contains("svc/b/docs/decisions/0009-two.md")),
+        "{held:?}"
+    );
 }

@@ -155,7 +155,7 @@ pub fn hold(
             .taxonomy()
             .shelves
             .iter()
-            .map(|shelf| shelf_index::directory_of(shelf.pattern.source())),
+            .flat_map(shelf_index::folders_of),
     );
     for page in &pages {
         if on_shelf(page, &shelves) && !accounted.contains(*page) {

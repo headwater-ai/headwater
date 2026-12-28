@@ -178,10 +178,16 @@ pub fn awaited(merged: &Mapping) -> bool {
     };
     members("identifier_schemes").any(|body| body.entry(KEY).is_none())
         || members("shelves").any(|body| {
-            crate::shelf_path::MEMBERS
-                .iter()
-                .filter_map(|member| body.get(member)?.value.as_scalar())
-                .flat_map(|written| crate::rules::placeholders(&written.text))
+            // Every path, because a shelf under several corpus roots holds a
+            // list of them (HW-DR-0207).
+            crate::shelf_path::paths(body)
+                .into_iter()
+                .chain(
+                    body.get("layout")
+                        .and_then(|node| node.value.as_scalar())
+                        .map(|written| written.text.as_str()),
+                )
+                .flat_map(crate::rules::placeholders)
                 .any(|name| crate::shelf_path::is_namespace(&name))
         })
 }

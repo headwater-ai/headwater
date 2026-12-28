@@ -1583,6 +1583,10 @@ struct ShelfOutput {
     span: Span,
 }
 
+/// Between two paths of one [`Unwritten::at`] that names several, which a
+/// shelf projection writes for the folders of a shelf that hold nothing.
+pub(crate) const BESIDE: &str = ", ";
+
 /// Whether the emitter withholds every file of this entry. These are the
 /// shapes that `shelf_index::emit` and `shelf_sections::emit` report as
 /// unwritten before they reach a shelf, and each of them names its own reason
@@ -1607,15 +1611,20 @@ fn writes_nothing(entry: &ShelfOutput, shelves: usize) -> bool {
 /// profiles, and not two shelves over one file. A shelf name the taxonomy does
 /// not declare is skipped, because referential integrity reports it.
 fn shelf_path_clashes(root: &Mapping, entries: &[ShelfOutput]) -> Vec<DeclarationError> {
-    let declared: Vec<(String, String)> = match root.get("shelves").map(|node| &node.value) {
+    let declared: Vec<(String, Vec<String>)> = match root.get("shelves").map(|node| &node.value) {
         Some(Value::Map(shelves)) => shelves
             .iter()
             .filter_map(|entry| {
                 let Value::Map(body) = &entry.value.value else {
                     return None;
                 };
-                let path = body.get("path")?.value.as_scalar()?.text.clone();
-                Some((entry.key.value.clone(), path))
+                // Every path: a shelf under several corpus roots has one for
+                // each, and each gets a file of its own (HW-DR-0207).
+                let folders = headwater_resolve::shelf_path::paths(body)
+                    .into_iter()
+                    .map(shelf_index::directory_of)
+                    .collect();
+                Some((entry.key.value.clone(), folders))
             })
             .collect(),
         _ => Vec::new(),
@@ -1658,40 +1667,48 @@ fn shelf_path_clashes(root: &Mapping, entries: &[ShelfOutput]) -> Vec<Declaratio
             continue;
         }
         for name in wanted {
-            let Some((_, pattern)) = declared.iter().find(|(declared, _)| declared == name) else {
+            let Some((_, folders)) = declared.iter().find(|(declared, _)| declared == name) else {
                 continue;
             };
-            let directory = shelf_index::directory_of(pattern);
-            let path = shelf_index::placed(&entry.output, &directory);
-            if let Some((_, first, other)) = planned
-                .iter()
-                .find(|(earlier, _, other)| *earlier == path && other != name)
-            {
-                let which = match *first == entry.index {
-                    true => format!("`projections.{first}` writes `{path}` for"),
-                    false => format!(
-                        "`projections.{first}` and `projections.{}` both write `{path}`, for",
-                        entry.index
-                    ),
-                };
-                // The prefix is named only where it is what made the path.
-                let why = match entry.output.contains(shelf_index::SHELF) {
-                    true => format!(
-                        " `{{shelf}}` is the literal prefix of a shelf's `path`, and for \
+            // One identity names one file, so the emitter writes none of these.
+            let expands = entry.output.contains(shelf_index::SHELF);
+            if entry.identity && expands && folders.len() > 1 {
+                continue;
+            }
+            // The first clash of two shelves is the whole report: two `{root}`
+            // shelves that share a folder share it under every corpus root.
+            for directory in folders {
+                let path = shelf_index::placed(&entry.output, directory);
+                if let Some((_, first, other)) = planned
+                    .iter()
+                    .find(|(earlier, _, other)| *earlier == path && other != name)
+                {
+                    let which = match *first == entry.index {
+                        true => format!("`projections.{first}` writes `{path}` for"),
+                        false => format!(
+                            "`projections.{first}` and `projections.{}` both write `{path}`, for",
+                            entry.index
+                        ),
+                    };
+                    // The prefix is named only where it is what made the path.
+                    let why = match entry.output.contains(shelf_index::SHELF) {
+                        true => format!(
+                            " `{{shelf}}` is the literal prefix of a shelf's `path`, and for \
                          `{name}` that is `{directory}`."
-                    ),
-                    false => String::new(),
-                };
-                errors.push(DeclarationError {
-                    message: format!(
+                        ),
+                        false => String::new(),
+                    };
+                    errors.push(DeclarationError {
+                        message: format!(
                         "{which} the shelves `{other}` and `{name}`.{why} The second file would \
                          write over the first. Give one of them its own `output`"
                     ),
-                    span: entry.span,
-                });
-                continue;
+                        span: entry.span,
+                    });
+                    break;
+                }
+                planned.push((path, entry.index, name.clone()));
             }
-            planned.push((path, entry.index, name.clone()));
         }
     }
     errors
@@ -2659,7 +2676,7 @@ fn orphaned(
             kind: projection.clone(),
             declined: unwritten
                 .iter()
-                .find(|unwritten| &unwritten.at == path)
+                .find(|unwritten| unwritten.at.split(BESIDE).any(|at| at == path))
                 .map(|unwritten| unwritten.reason.clone()),
         })
         .collect()

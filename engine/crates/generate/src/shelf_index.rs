@@ -20,10 +20,14 @@
 //! shelf's directory, which this module reads as the literal prefix of the
 //! shelf's `path` glob. `docs/decisions/**` gives `docs/decisions`.
 //!
-//! That reading is the engine's, and the specification does not state it. It
-//! sits beside the meta-schema's open question about which glob constructs a
-//! shelf path admits, and [the register of open obligations](../../../../docs/spec/open-obligations.md)
-//! carries both.
+//! A shelf whose path opens with `{root}` stands in one folder under each of
+//! several corpus roots, and `{shelf}` is then each of them: one file for each
+//! folder, and each file lists the documents under its own folder alone
+//! ([HW-DR-0207]). An output with no `{shelf}` is one file, and it lists the
+//! whole shelf. [The taxonomy model](../../../../docs/spec/taxonomy-model.md)
+//! states both readings.
+//!
+//! [HW-DR-0207]: ../../../../docs/decisions/0207-a-root-shelf-path-stands-for-each-corpus-root.md
 
 use crate::profile::Admission;
 use crate::{pointers, shelf_of, Declaration, Kind, Output, Plan, Show, Unwritten};
@@ -73,6 +77,152 @@ pub(crate) fn filtered_out(declaration: &Declaration, shelf: &str) -> String {
          declaration writes nothing",
         declaration.membership.name
     )
+}
+
+/// Why one shelf projection with one `identity` writes no file for a shelf that
+/// stands in several folders, or `None` where it writes one file: the same
+/// identifier would name each of them, as it would over several shelves.
+pub(crate) fn repeats_identity(declaration: &Declaration, shelf: &Shelf) -> Option<String> {
+    let folders = folders_of(shelf);
+    (declaration.identity.is_some() && declaration.output.contains(SHELF) && folders.len() > 1)
+        .then(|| {
+            format!(
+                "the shelf `{}` stands in {} folders ({}), and the declaration states one \
+                 `identity`, so every file it wrote would carry the same identifier",
+                shelf.name,
+                folders.len(),
+                quoted(&folders)
+            )
+        })
+}
+
+fn quoted(paths: &[String]) -> String {
+    let quoted: Vec<String> = paths.iter().map(|path| format!("`{path}`")).collect();
+    quoted.join(", ")
+}
+
+/// The documents of a whole shelf that the declaration lists, or why it lists
+/// none.
+pub(crate) fn listed<'a>(
+    surface: &Surface<'a>,
+    declaration: &Declaration,
+    name: &str,
+) -> Result<Vec<Document<'a>>, String> {
+    let on_shelf = standing(surface, name);
+    // An index of nothing is a file that asserts a shelf exists. This
+    // repository's package declares indexes for two shelves that hold no
+    // document, and writing them would create two directories for two
+    // shelves the tree does not have. Reported, and not written.
+    if on_shelf.is_empty() {
+        return Err(format!(
+            "the shelf `{name}` holds no document, and an index of nothing asserts that a shelf \
+             is there"
+        ));
+    }
+    let on_shelf = admitted(declaration, on_shelf);
+    match on_shelf.is_empty() {
+        true => Err(filtered_out(declaration, name)),
+        false => Ok(on_shelf),
+    }
+}
+
+fn standing<'a>(surface: &Surface<'a>, name: &str) -> Vec<Document<'a>> {
+    surface
+        .documents()
+        .into_iter()
+        .filter(|document| shelf_of(document.path, surface).is_some_and(|s| s.name == name))
+        .collect()
+}
+
+/// Every file this declaration writes for one shelf, with the documents each
+/// one lists. A file that would list nothing is reported in `plan` and left
+/// out.
+///
+/// `{shelf}` stands for each folder of the shelf, so a shelf that stands under
+/// several corpus roots gets one file in each, of that folder's documents
+/// (HW-DR-0207). The folders that hold nothing share one line, because a hub
+/// can declare twenty shelves for a corpus of five roots, and a line for each
+/// pair would bury the rest of the report. Its `at` names each path, and
+/// [`crate::orphaned`] reads them all, so an index left in an emptied folder
+/// still carries the reason.
+pub(crate) fn files<'a>(
+    surface: &Surface<'a>,
+    declaration: &Declaration,
+    shelf: &Shelf,
+    plan: &mut Plan,
+) -> Vec<(String, Vec<Document<'a>>)> {
+    let output = &declaration.output;
+    let kind = declaration.kind;
+    let members = shelf.path.members();
+    if members.len() == 1 || !output.contains(SHELF) {
+        let path = match folders_of(shelf).as_slice() {
+            [folder] => placed(output, folder),
+            _ => output.clone(),
+        };
+        return match listed(surface, declaration, &shelf.name) {
+            Ok(documents) => vec![(path, documents)],
+            Err(reason) => {
+                plan.unwritten.push(Unwritten {
+                    at: path,
+                    kind,
+                    reason,
+                });
+                Vec::new()
+            }
+        };
+    }
+
+    let mut out = Vec::new();
+    let mut empty = Vec::new();
+    let mut unadmitted = Vec::new();
+    let on_shelf = standing(surface, &shelf.name);
+    for member in members {
+        let folder = directory_of(member.source());
+        let held: Vec<_> = on_shelf
+            .iter()
+            .filter(|document| member.matches(document.path))
+            .cloned()
+            .collect();
+        if held.is_empty() {
+            empty.push(folder);
+            continue;
+        }
+        let held = admitted(declaration, held);
+        match held.is_empty() {
+            true => unadmitted.push(folder),
+            false => out.push((placed(output, &folder), held)),
+        }
+    }
+    let name = &shelf.name;
+    for (folders, reason) in [
+        (
+            &empty,
+            format!(
+                "the shelf `{name}` holds no document in {}, and an index of nothing asserts \
+                 that a shelf is there",
+                quoted(&empty)
+            ),
+        ),
+        (
+            &unadmitted,
+            format!(
+                "the shelf `{name}` holds documents in {} and the `{}` filter admits none of \
+                 them, so this declaration writes nothing there",
+                quoted(&unadmitted),
+                declaration.membership.name
+            ),
+        ),
+    ] {
+        if !folders.is_empty() {
+            let paths: Vec<String> = folders.iter().map(|at| placed(output, at)).collect();
+            plan.unwritten.push(Unwritten {
+                at: paths.join(crate::BESIDE),
+                kind,
+                reason,
+            });
+        }
+    }
+    out
 }
 
 pub(crate) fn emit(
@@ -144,130 +294,106 @@ pub(crate) fn emit(
             });
             continue;
         };
-        let directory = directory_of(shelf.pattern.source());
-        let path = placed(&declaration.output, &directory);
-
-        let on_shelf: Vec<_> = surface
-            .documents()
-            .into_iter()
-            .filter(|document| shelf_of(document.path, surface).is_some_and(|s| s.name == name))
-            .collect();
-
-        // An index of nothing is a file that asserts a shelf exists. This
-        // repository's package declares indexes for two shelves that hold no
-        // document, and writing them would create two directories for two
-        // shelves the tree does not have. Reported, and not written.
-        if on_shelf.is_empty() {
+        if let Some(reason) = repeats_identity(declaration, shelf) {
             plan.unwritten.push(Unwritten {
-                at: path,
+                at: declaration.output.clone(),
                 kind: Kind::ShelfIndex,
-                reason: format!(
-                    "the shelf `{name}` holds no document, and an index of nothing asserts that \
-                     a shelf is there"
-                ),
+                reason,
             });
             continue;
         }
 
-        let on_shelf = admitted(declaration, on_shelf);
-        if on_shelf.is_empty() {
-            plan.unwritten.push(Unwritten {
-                at: path,
-                kind: Kind::ShelfIndex,
-                reason: filtered_out(declaration, &name),
-            });
-            continue;
-        }
-
-        let mut ordered = pointers(surface, &on_shelf);
-        surface.by_precedence(&mut ordered);
-        // `show: [state]` marks every state that is not live, and an index
-        // that does not ask marks the terminal ones alone, as it always has.
-        let marks = match declaration.show.state {
-            true => crate::unlive_marks(surface, &on_shelf),
-            false => crate::terminal_marks(surface, &on_shelf),
-        };
-        let groups = match declaration.show.bound_facets {
-            true => grouping(shelf, &on_shelf),
-            false => None,
-        };
-        let front = match &declaration.identity {
-            None => None,
-            Some(identity) => {
-                // The summary names the shelf and counts nothing, for the
-                // reason the sentence under the heading gives (#1058).
-                let composed = crate::derived::Composed {
-                    summary: format!(
+        for (path, on_shelf) in files(surface, declaration, shelf, plan) {
+            let mut ordered = pointers(surface, &on_shelf);
+            surface.by_precedence(&mut ordered);
+            // `show: [state]` marks every state that is not live, and an index
+            // that does not ask marks the terminal ones alone, as it always has.
+            let marks = match declaration.show.state {
+                true => crate::unlive_marks(surface, &on_shelf),
+                false => crate::terminal_marks(surface, &on_shelf),
+            };
+            let groups = match declaration.show.bound_facets {
+                true => grouping(shelf, &on_shelf),
+                false => None,
+            };
+            let front = match &declaration.identity {
+                None => None,
+                Some(identity) => {
+                    // The summary names the shelf and counts nothing, for the
+                    // reason the sentence under the heading gives (#1058).
+                    let composed = crate::derived::Composed {
+                        summary: format!(
                         "One row for each document on the `{name}` shelf, with the cue that each \
                          of them states."
                     ),
-                    sources: on_shelf.iter().map(|document| document.path).collect(),
-                    // An index lists withdrawn documents beside current ones,
-                    // and a withdrawn row does not withdraw the index.
-                    state: None,
-                };
-                match crate::identity::front_matter(
-                    surface,
-                    identity,
-                    &path,
-                    Kind::ShelfIndex,
-                    &composed,
-                ) {
-                    Ok(block) => Some(block),
-                    Err(reason) => {
-                        plan.unwritten.push(Unwritten {
-                            at: path,
-                            kind: Kind::ShelfIndex,
-                            reason,
-                        });
-                        continue;
+                        sources: on_shelf.iter().map(|document| document.path).collect(),
+                        // An index lists withdrawn documents beside current ones,
+                        // and a withdrawn row does not withdraw the index.
+                        state: None,
+                    };
+                    match crate::identity::front_matter(
+                        surface,
+                        identity,
+                        &path,
+                        Kind::ShelfIndex,
+                        &composed,
+                    ) {
+                        Ok(block) => Some(block),
+                        Err(reason) => {
+                            plan.unwritten.push(Unwritten {
+                                at: path,
+                                kind: Kind::ShelfIndex,
+                                reason,
+                            });
+                            continue;
+                        }
                     }
                 }
+            };
+            let bytes = render(
+                &crate::shelf_label(shelf),
+                &path,
+                &ordered,
+                &marks,
+                front.as_deref(),
+                !declaration.committed,
+                &Layout {
+                    show: declaration.show,
+                    groups,
+                },
+            );
+            if let Some(declared) = &declaration.identity {
+                if let Err(reason) = crate::identity::unheld(surface, &declared.kind, &bytes) {
+                    plan.unwritten.push(Unwritten {
+                        at: path,
+                        kind: Kind::ShelfIndex,
+                        reason,
+                    });
+                    continue;
+                }
             }
-        };
-        let bytes = render(
-            &crate::shelf_label(shelf),
-            &path,
-            &ordered,
-            &marks,
-            front.as_deref(),
-            !declaration.committed,
-            &Layout {
-                show: declaration.show,
-                groups,
-            },
-        );
-        if let Some(declared) = &declaration.identity {
-            if let Err(reason) = crate::identity::unheld(surface, &declared.kind, &bytes) {
-                plan.unwritten.push(Unwritten {
-                    at: path,
+            // An index declared `committed: false` is two files at one path
+            // (HW-DR-0154). The tree holds a pointer page, whose bytes name no
+            // document and no count, so two branches that each add a document
+            // leave it as it was. `headwater export --into` writes the full list,
+            // and the site build serves that one in its place.
+            if !declaration.committed {
+                plan.outputs.push(Output {
+                    bytes: pointer_page(&crate::shelf_label(shelf), &path),
+                    path: path.clone(),
                     kind: Kind::ShelfIndex,
-                    reason,
+                    committed: true,
+                    declared: Some(declaration.output.clone()),
                 });
-                continue;
             }
-        }
-        // An index declared `committed: false` is two files at one path
-        // (HW-DR-0154). The tree holds a pointer page, whose bytes name no
-        // document and no count, so two branches that each add a document
-        // leave it as it was. `headwater export --into` writes the full list,
-        // and the site build serves that one in its place.
-        if !declaration.committed {
             plan.outputs.push(Output {
-                bytes: pointer_page(&crate::shelf_label(shelf), &path),
-                path: path.clone(),
+                bytes,
+                path,
                 kind: Kind::ShelfIndex,
-                committed: true,
+                committed: declaration.committed,
                 declared: Some(declaration.output.clone()),
             });
         }
-        plan.outputs.push(Output {
-            bytes,
-            path,
-            kind: Kind::ShelfIndex,
-            committed: declaration.committed,
-            declared: Some(declaration.output.clone()),
-        });
     }
 }
 
@@ -340,6 +466,14 @@ pub(crate) fn uncovered(surface: &Surface<'_>, declared: &[Declaration]) -> Vec<
         .collect()
 }
 
+/// Each directory a shelf stands in: [`directory_of`] each member of its path,
+/// so one for each corpus root where the path has one for each.
+pub(crate) fn folders_of(shelf: &Shelf) -> Vec<String> {
+    (shelf.path.members().iter())
+        .map(|member| directory_of(member.source()))
+        .collect()
+}
+
 /// The directory a shelf's glob claims: everything before the first glob
 /// construct, with no trailing separator.
 ///
@@ -397,19 +531,14 @@ pub(crate) struct Groups {
 /// `overridable` shelf decides the heading. Where the facet holds no scalar,
 /// or a blank one, the folder decides, so no document drops from the list.
 pub(crate) fn grouping(shelf: &Shelf, documents: &[Document<'_>]) -> Option<Groups> {
-    let facets: Vec<String> = shelf
-        .pattern
-        .bound()
-        .into_iter()
-        .map(|(_, name)| name.to_string())
-        .collect();
+    let facets: Vec<String> = shelf.path.binds().into_iter().map(str::to_string).collect();
     if facets.is_empty() {
         return None;
     }
     let values = documents
         .iter()
         .map(|document| {
-            let folder = shelf.pattern.bindings(document.path).unwrap_or_default();
+            let folder = shelf.path.bindings(document.path).unwrap_or_default();
             let held = facets
                 .iter()
                 .map(|facet| {

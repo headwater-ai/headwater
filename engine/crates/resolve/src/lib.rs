@@ -678,7 +678,8 @@ fn resolve_in(
     // carries the literal path. With no corpus namespace that placeholder
     // stays, and `Resolution::validate` refuses it with the one-line remedy.
     // Like the namespace fill, it is no operation. A refusal names the source
-    // that wrote the path, because that is the line to edit.
+    // that wrote the path, because that is the line to edit. Under several
+    // corpus roots `{root}` stays until the shape is validated below.
     let placeholders = shelf_path::Placeholders {
         namespace: corpus_namespace
             .as_ref()
@@ -760,6 +761,14 @@ fn resolve_in(
     if !errors.is_empty() {
         return Err(errors);
     }
+
+    // `{root}` stands for each of several corpus roots, so the resolved `path`
+    // is a list (HW-DR-0207). It is written after both validations, because
+    // the meta-schema admits a string alone: no author writes the list.
+    let taxonomy = match roots {
+        Some(several @ [_, _, ..]) if filled.roots => shelf_path::expand(&taxonomy, several),
+        _ => taxonomy,
+    };
 
     Ok(Resolution {
         taxonomy,

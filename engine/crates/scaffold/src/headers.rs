@@ -806,8 +806,8 @@ fn header(
         .map_err(|_| "its text does not parse as Markdown with a header".to_string())?;
     let facts = facts(source, &document.body);
 
-    let bound = shelf.pattern.bound();
-    let supplied = |facet: &str| bound.iter().any(|(_, name)| *name == facet);
+    let bound = shelf.path.binds();
+    let supplied = |facet: &str| bound.contains(&facet);
     let required: Vec<String> = shape
         .required_facets(kind)
         .into_iter()

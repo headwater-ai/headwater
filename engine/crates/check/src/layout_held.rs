@@ -97,8 +97,13 @@ pub struct LayoutHeld {
 /// layout where it does.
 fn held(shelf: &Shelf) -> Option<&str> {
     let layout = shelf.layout.as_deref()?;
-    let last = shelf.pattern.source().rsplit('/').next().unwrap_or("");
-    if !last.contains(['*', '?', '[', '{']) {
+    // The last segment stands below every corpus root, so the members of a
+    // path agree on it.
+    let fixes_the_name = shelf.path.members().iter().any(|member| {
+        let last = member.source().rsplit('/').next().unwrap_or("");
+        !last.contains(['*', '?', '[', '{'])
+    });
+    if fixes_the_name {
         return None;
     }
     // The slug and an extension, or the slug alone: nothing but a free part.

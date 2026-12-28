@@ -60,7 +60,7 @@
 //! ordinal, so the second anchor depends on the reading order, which a corpus
 //! edit moves. Reported, and no file written.
 
-use crate::{pointers, shelf_of, Declaration, Kind, Output, Plan, Region, Unwritten};
+use crate::{pointers, Declaration, Kind, Output, Plan, Region, Unwritten};
 use headwater_census::census::Census;
 use headwater_query::{Document, Pointer, Surface};
 
@@ -131,89 +131,97 @@ pub(crate) fn emit(
             });
             continue;
         };
-        let directory = crate::shelf_index::directory_of(shelf.pattern.source());
-        let path = crate::shelf_index::placed(&declaration.output, &directory);
+        if let Some(reason) = crate::shelf_index::repeats_identity(declaration, shelf) {
+            plan.unwritten.push(Unwritten {
+                at: declaration.output.clone(),
+                kind: Kind::ShelfSections,
+                reason,
+            });
+            continue;
+        }
 
-        let (sections, on_shelf) = match named(surface, declaration, &name) {
-            Ok(named) => named,
-            Err(reason) => {
-                plan.unwritten.push(Unwritten {
-                    at: path,
-                    kind: Kind::ShelfSections,
-                    reason,
-                });
-                continue;
-            }
-        };
+        for (path, on_shelf) in crate::shelf_index::files(surface, declaration, shelf, plan) {
+            let sections = match named(surface, &on_shelf) {
+                Ok(sections) => sections,
+                Err(reason) => {
+                    plan.unwritten.push(Unwritten {
+                        at: path,
+                        kind: Kind::ShelfSections,
+                        reason,
+                    });
+                    continue;
+                }
+            };
 
-        // The identity of the file, before its body, because a declaration that
-        // cannot say what the file is produces no file at all. A block written
-        // after the sections would put a document in the corpus that carries an
-        // identifier nothing resolves.
-        let front = match &declaration.identity {
-            None => None,
-            Some(identity) => {
-                // The one required facet nothing derives. It names the shelf
-                // and counts nothing: a count here is a fold that a text merge
-                // of two branches writes wrong with no conflict (#1058), and
-                // other pages copy this summary, so the count would reach them
-                // too.
-                let composed = crate::derived::Composed {
-                    summary: format!(
+            // The identity of the file, before its body, because a declaration that
+            // cannot say what the file is produces no file at all. A block written
+            // after the sections would put a document in the corpus that carries an
+            // identifier nothing resolves.
+            let front = match &declaration.identity {
+                None => None,
+                Some(identity) => {
+                    // The one required facet nothing derives. It names the shelf
+                    // and counts nothing: a count here is a fold that a text merge
+                    // of two branches writes wrong with no conflict (#1058), and
+                    // other pages copy this summary, so the count would reach them
+                    // too.
+                    let composed = crate::derived::Composed {
+                        summary: format!(
                         "One heading for each document on the `{name}` shelf, so that a citation \
                          naming one of them resolves in this file."
                     ),
-                    sources: on_shelf.iter().map(|document| document.path).collect(),
-                    // The same reading as the shelf index: one withdrawn
-                    // section does not withdraw the file that holds it.
-                    state: None,
-                };
-                match crate::identity::front_matter(
-                    surface,
-                    identity,
-                    &path,
-                    Kind::ShelfSections,
-                    &composed,
-                ) {
-                    Ok(block) => Some(block),
-                    Err(reason) => {
-                        plan.unwritten.push(Unwritten {
-                            at: path,
-                            kind: Kind::ShelfSections,
-                            reason,
-                        });
-                        continue;
+                        sources: on_shelf.iter().map(|document| document.path).collect(),
+                        // The same reading as the shelf index: one withdrawn
+                        // section does not withdraw the file that holds it.
+                        state: None,
+                    };
+                    match crate::identity::front_matter(
+                        surface,
+                        identity,
+                        &path,
+                        Kind::ShelfSections,
+                        &composed,
+                    ) {
+                        Ok(block) => Some(block),
+                        Err(reason) => {
+                            plan.unwritten.push(Unwritten {
+                                at: path,
+                                kind: Kind::ShelfSections,
+                                reason,
+                            });
+                            continue;
+                        }
                     }
                 }
-            }
-        };
+            };
 
-        let bytes = render(
-            &crate::shelf_label(shelf),
-            &path,
-            &sections,
-            front.as_deref(),
-        );
-        // The body half of the same question `front_matter` asked of the block.
-        // It runs here rather than there because a section contract is about
-        // headings, and the headings do not exist until this line.
-        if let Some(declared) = &declaration.identity {
-            if let Err(reason) = crate::identity::unheld(surface, &declared.kind, &bytes) {
-                plan.unwritten.push(Unwritten {
-                    at: path,
-                    kind: Kind::ShelfSections,
-                    reason,
-                });
-                continue;
+            let bytes = render(
+                &crate::shelf_label(shelf),
+                &path,
+                &sections,
+                front.as_deref(),
+            );
+            // The body half of the same question `front_matter` asked of the block.
+            // It runs here rather than there because a section contract is about
+            // headings, and the headings do not exist until this line.
+            if let Some(declared) = &declaration.identity {
+                if let Err(reason) = crate::identity::unheld(surface, &declared.kind, &bytes) {
+                    plan.unwritten.push(Unwritten {
+                        at: path,
+                        kind: Kind::ShelfSections,
+                        reason,
+                    });
+                    continue;
+                }
             }
+            plan.outputs.push(Output {
+                bytes,
+                path,
+                kind: Kind::ShelfSections,
+                committed: true,
+                declared: Some(declaration.output.clone()),
+            });
         }
-        plan.outputs.push(Output {
-            bytes,
-            path,
-            kind: Kind::ShelfSections,
-            committed: true,
-            declared: Some(declaration.output.clone()),
-        });
     }
 }
 
@@ -270,8 +278,9 @@ fn fill(
         );
         return;
     }
-    let sections = match named(surface, declaration, name) {
-        Ok((sections, _)) => sections,
+    let listed = crate::shelf_index::listed(surface, declaration, name);
+    let sections = match listed.and_then(|on_shelf| named(surface, &on_shelf)) {
+        Ok(sections) => sections,
         Err(reason) => {
             decline(plan, reason);
             return;
@@ -405,34 +414,11 @@ fn placement(target: &headwater_doc::Document, path: &str, region: &str) -> (u8,
     (above, outside)
 }
 
-/// The sections of the shelf `name`, in reading order, and the documents they
-/// stand for, or why the declaration writes nothing for the shelf: an empty
-/// shelf, a filter that admits nothing, a document the taxonomy cannot name,
-/// and two documents with one name.
-fn named<'a>(
-    surface: &Surface<'a>,
-    declaration: &Declaration,
-    name: &str,
-) -> Result<(Vec<Section>, Vec<Document<'a>>), String> {
-    let on_shelf: Vec<_> = surface
-        .documents()
-        .into_iter()
-        .filter(|document| shelf_of(document.path, surface).is_some_and(|s| s.name == name))
-        .collect();
-
-    if on_shelf.is_empty() {
-        return Err(format!(
-            "the shelf `{name}` holds no document, and an index of nothing asserts that a shelf \
-             is there"
-        ));
-    }
-
-    let on_shelf = crate::shelf_index::admitted(declaration, on_shelf);
-    if on_shelf.is_empty() {
-        return Err(crate::shelf_index::filtered_out(declaration, name));
-    }
-
-    let mut ordered = pointers(surface, &on_shelf);
+/// The sections of one file, in reading order, one for each document it lists,
+/// or why it is not written: a document the taxonomy cannot name, and two
+/// documents with one name.
+fn named(surface: &Surface<'_>, on_shelf: &[Document<'_>]) -> Result<Vec<Section>, String> {
+    let mut ordered = pointers(surface, on_shelf);
     surface.by_precedence(&mut ordered);
 
     // The heading of each document, in the order the sections will be
@@ -441,7 +427,7 @@ fn named<'a>(
     // This kind takes no `show`, so the mark has no condition: every state
     // that is not live is marked, as an index that states `show: [state]`
     // marks it (#2551, emitter set 2).
-    let marks = crate::unlive_marks(surface, &on_shelf);
+    let marks = crate::unlive_marks(surface, on_shelf);
     for pointer in ordered {
         let Some(document) = on_shelf
             .iter()
@@ -461,7 +447,7 @@ fn named<'a>(
     if let Some(reason) = collision(&sections) {
         return Err(reason);
     }
-    Ok((sections, on_shelf))
+    Ok(sections)
 }
 
 /// Why one document could not be named, stated so that a reader knows whether

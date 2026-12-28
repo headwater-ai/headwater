@@ -27,17 +27,25 @@
 //! path that does not open with `{root}` keeps its meaning. A publisher passes
 //! no roots, so `{root}` stays in the published package, and
 //! [`crate::rules::publishable`] reads a copy filled under one literal segment
-//! [`DEFERRED_ROOT`]. A lock's shelf path is one string, so a `{root}` shelf
-//! under several roots is refused, and the refusal names the remedy: an
-//! override of that shelf's path, in the consumer's overlay, with one
-//! repository-relative path. A layout names a file under its shelf, so it
-//! never writes `{root}`.
+//! [`DEFERRED_ROOT`]. A layout names a file under its shelf, so it never
+//! writes `{root}`.
+//!
+//! **Several roots.** `{root}` stands for each of them
+//! ([HW-DR-0207](../../../../docs/decisions/0207-a-root-shelf-path-stands-for-each-corpus-root.md), #2842).
+//! One declared shelf stays one shelf by name, and its `path` in the lock is
+//! a list with one member for each root, in declaration order. Under one root
+//! it is the string it always was. No author writes the list: the meta-schema
+//! keeps `path` a string, so [`fill`] leaves a `{root}` path in place under
+//! several roots, and [`expand`] writes the list after the resolved tree has
+//! been held to the meta-schema. [`paths`] is how every reader of the resolved
+//! tree in this crate and in `headwater-generate` takes a `path` of either
+//! shape.
 //!
 //! The fill writes the literal value into the resolved taxonomy, so the lock
 //! carries `docs/decisions/acme-*.md` and no reader of a shelf path or layout
 //! knows that a placeholder was ever there. It runs after the merge and the
-//! corpus namespace fill, and before the references resolve, so the
-//! determinism rule and the census tie read the filled path.
+//! corpus namespace fill, and before the rules, so the determinism rule and
+//! the census tie read the filled path.
 //!
 //! The names are reserved: a whole `{namespace}` or `{root}` segment binds no
 //! facet, and no facet takes one of these names.
@@ -130,10 +138,11 @@ pub struct Filled {
 /// A namespace placeholder that carries a format specifier, and a namespace
 /// that cannot sit inside one path segment where a shelf writes it. A `{root}`
 /// anywhere but the whole first segment of a path, a `{root}` with no segment
-/// after it, a `{root}` in a layout, and a `{root}` shelf under more than one
-/// corpus root. Each refusal is at `shelves.<name>.<member>`, raised against
-/// the resolved taxonomy, and [`crate::resolve`] names the source that wrote
-/// it. A placeholder whose value is `None` is left as written.
+/// after it, and a `{root}` in a layout. Each refusal is at
+/// `shelves.<name>.<member>`, raised against the resolved taxonomy, and
+/// [`crate::resolve`] names the source that wrote it. A placeholder whose value
+/// is `None` is left as written, and so is a `{root}` that stands for several
+/// roots, which [`expand`] writes.
 pub fn fill(
     merged: Mapping,
     with: &Placeholders<'_>,
@@ -166,6 +175,105 @@ pub fn fill(
     } else {
         Err(errors)
     }
+}
+
+/// `filled` with the `path` of each `{root}` shelf written as a list of one path
+/// for each of `roots`, in that order. [`fill`] has already refused a `{root}`
+/// that is not the whole first segment, so a path that opens with it is one to
+/// expand and every other path stays the string it is.
+pub(crate) fn expand(filled: &Mapping, roots: &[String]) -> Mapping {
+    let opening = format!("{{{ROOT}}}/");
+    each_shelf(filled, |body| {
+        let members = body
+            .entries()
+            .iter()
+            .map(|member| {
+                let rest = member
+                    .value
+                    .value
+                    .as_scalar()
+                    .filter(|_| member.key.value == "path")
+                    .and_then(|scalar| Some((scalar, scalar.text.strip_prefix(&opening)?)));
+                let Some((scalar, rest)) = rest else {
+                    return member.clone();
+                };
+                let list = roots
+                    .iter()
+                    .map(|root| {
+                        let text = under(root, rest.split('/'));
+                        Spanned::new(
+                            Value::Scalar(Scalar {
+                                text,
+                                ..scalar.clone()
+                            }),
+                            member.value.span,
+                        )
+                    })
+                    .collect();
+                Entry {
+                    key: member.key.clone(),
+                    value: Spanned::new(Value::Seq(list), member.value.span),
+                }
+            })
+            .collect();
+        Mapping::new(members)
+    })
+}
+
+/// Every path the `path` of one shelf holds: one for a string, and each member
+/// of the list that [`expand`] writes under several corpus roots.
+///
+/// It exists because a reader that takes a string alone reads a list as an
+/// absent member, and a rule that then goes on to the next shelf passes every
+/// shelf it was written to refuse.
+#[must_use]
+pub fn paths(shelf: &Mapping) -> Vec<&str> {
+    match shelf.get("path").map(|node| &node.value) {
+        Some(Value::Scalar(scalar)) => vec![scalar.text.as_str()],
+        Some(Value::Seq(items)) => items
+            .iter()
+            .filter_map(|item| item.value.as_scalar())
+            .map(|scalar| scalar.text.as_str())
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// `taxonomy` with the body of each shelf replaced by `write` of it.
+fn each_shelf(taxonomy: &Mapping, write: impl Fn(&Mapping) -> Mapping) -> Mapping {
+    let entries = taxonomy
+        .entries()
+        .iter()
+        .map(|entry| {
+            let (true, Some(shelves)) = (entry.key.value == "shelves", entry.value.value.as_map())
+            else {
+                return entry.clone();
+            };
+            let shelves = shelves
+                .entries()
+                .iter()
+                .map(|shelf| match shelf.value.value.as_map() {
+                    Some(body) => Entry {
+                        key: shelf.key.clone(),
+                        value: Spanned::new(Value::Map(write(body)), shelf.value.span),
+                    },
+                    None => shelf.clone(),
+                })
+                .collect();
+            Entry {
+                key: entry.key.clone(),
+                value: Spanned::new(Value::Map(Mapping::new(shelves)), entry.value.span),
+            }
+        })
+        .collect();
+    Mapping::new(entries)
+}
+
+/// The segments `rest` under `root`, as one path in the root's normal form.
+fn under<'a>(root: &'a str, rest: impl Iterator<Item = &'a str>) -> String {
+    let mut out: Vec<&str> = crate::roots::segments(root);
+    out.extend(rest);
+    out.join("/")
 }
 
 fn fill_shelf(
@@ -227,7 +335,14 @@ fn fill_member(
         .map_err(|message| Box::new(error("shelf placeholders", at, message)))?;
     let current = named.as_deref().unwrap_or(text);
     let rooted = if member == "path" {
-        path(current, with, at)?
+        match path(current, with, at)? {
+            Rooted::Kept => None,
+            Rooted::Filled(text) => Some(text),
+            Rooted::Each => {
+                filled.roots = true;
+                None
+            }
+        }
     } else {
         let placeholder = format!("{{{ROOT}}}");
         if current.contains(&placeholder) {
@@ -306,17 +421,24 @@ fn fits_a_segment(namespace: &str) -> bool {
             .any(|c| c.is_whitespace() || NOT_IN_A_SEGMENT.contains(&c))
 }
 
-/// One shelf path with its `{root}` filled: `Ok(None)` where it holds no
-/// `{root}` or no roots were passed. The refusal is boxed, because a
+/// What [`path`] made of one shelf path.
+#[derive(Debug, PartialEq, Eq)]
+enum Rooted {
+    /// It holds no `{root}`, or no roots were passed. It stays as written.
+    Kept,
+    /// The path under the one corpus root.
+    Filled(String),
+    /// `{root}` stands for several roots, and [`expand`] writes one path for
+    /// each. It stays as written until then.
+    Each,
+}
+
+/// One shelf path with its `{root}` read. The refusal is boxed, because a
 /// `ResolveError` is large and this returns one for each shelf path.
-fn path(
-    text: &str,
-    with: &Placeholders<'_>,
-    at: &str,
-) -> Result<Option<String>, Box<ResolveError>> {
+fn path(text: &str, with: &Placeholders<'_>, at: &str) -> Result<Rooted, Box<ResolveError>> {
     let placeholder = format!("{{{ROOT}}}");
     if !text.contains(&placeholder) {
-        return Ok(None);
+        return Ok(Rooted::Kept);
     }
     let segments: Vec<&str> = text.split('/').collect();
     let misplaced = segments.iter().enumerate().any(|(index, segment)| {
@@ -342,34 +464,11 @@ fn path(
             ),
         ));
     }
-    let Some(roots) = with.roots else {
-        return Ok(None);
-    };
-    let root = match roots {
-        [] => return Ok(None),
-        [one] => one,
-        several => {
-            return Err(refusal(
-                at,
-                format!(
-                    "`{text}` is read from the corpus root, and the corpus declares {} roots \
-                     ({}), so one shelf path would stand for {} paths. Override this shelf's \
-                     `path` in the overlay with one repository-relative path, which reads from \
-                     the repository root",
-                    several.len(),
-                    several
-                        .iter()
-                        .map(|root| format!("`{root}`"))
-                        .collect::<Vec<_>>()
-                        .join(", "),
-                    several.len()
-                ),
-            ));
-        }
-    };
-    let mut out: Vec<&str> = crate::roots::segments(root);
-    out.extend(rest.iter().copied());
-    Ok(Some(out.join("/")))
+    Ok(match with.roots {
+        None | Some([]) => Rooted::Kept,
+        Some([one]) => Rooted::Filled(under(one, rest.iter().copied())),
+        Some(_) => Rooted::Each,
+    })
 }
 
 fn refusal(at: &str, message: String) -> Box<ResolveError> {
@@ -400,65 +499,82 @@ mod tests {
         }
     }
 
-    fn one(text: &str, list: &[&str]) -> Result<Option<String>, Box<ResolveError>> {
+    fn one(text: &str, list: &[&str]) -> Result<Rooted, Box<ResolveError>> {
         let list = roots(list);
         path(text, &rooted(&list), "shelves.s.path")
     }
 
     #[test]
     fn the_root_segment_is_replaced_by_the_normalized_root() {
-        assert_eq!(
-            one("{root}/proposals/**", &["docs"]).unwrap().as_deref(),
-            Some("docs/proposals/**")
-        );
-        assert_eq!(
-            one("{root}/proposals/**", &["./docs/planner/"])
-                .unwrap()
-                .as_deref(),
-            Some("docs/planner/proposals/**")
-        );
-        assert_eq!(
-            one("{root}/proposals/**", &["."]).unwrap().as_deref(),
-            Some("proposals/**")
-        );
-        assert_eq!(
-            one("{root}/design/{domain}/**", &["doc/engineering"])
-                .unwrap()
-                .as_deref(),
-            Some("doc/engineering/design/{domain}/**")
-        );
+        for (text, root, filled) in [
+            ("{root}/proposals/**", "docs", "docs/proposals/**"),
+            (
+                "{root}/proposals/**",
+                "./docs/planner/",
+                "docs/planner/proposals/**",
+            ),
+            ("{root}/proposals/**", ".", "proposals/**"),
+            (
+                "{root}/design/{domain}/**",
+                "doc/engineering",
+                "doc/engineering/design/{domain}/**",
+            ),
+        ] {
+            assert_eq!(
+                one(text, &[root]).unwrap(),
+                Rooted::Filled(filled.to_string())
+            );
+        }
     }
 
     #[test]
     fn a_path_without_the_root_segment_is_untouched() {
-        assert_eq!(one("docs/proposals/**", &["docs/planner"]).unwrap(), None);
-        assert_eq!(one("docs/{domain}/**", &["docs"]).unwrap(), None);
+        for list in [&["docs/planner"][..], &["docs", "svc/b/docs"]] {
+            assert_eq!(one("docs/proposals/**", list).unwrap(), Rooted::Kept);
+            assert_eq!(one("docs/{domain}/**", list).unwrap(), Rooted::Kept);
+        }
     }
 
     #[test]
     fn a_misplaced_or_bare_root_is_refused_in_every_reading() {
         for text in ["docs/{root}/x/**", "x{root}/y/**", "{root}", "{root}/"] {
             assert!(one(text, &["docs"]).is_err(), "{text}");
+            assert!(one(text, &["docs", "svc/b/docs"]).is_err(), "{text}");
             assert!(path(text, &Placeholders::default(), "a").is_err(), "{text}");
         }
     }
 
+    /// Several roots give one path for each root, in declaration order and
+    /// each in its normal form, and no path that states its own base moves. No
+    /// roots leave the placeholder (HW-DR-0207).
     #[test]
-    fn several_roots_are_refused_and_no_roots_leave_the_placeholder() {
-        let error = one("{root}/proposals/**", &["docs", "svc/b/docs"]).unwrap_err();
-        assert!(
-            error.to_string().contains("Override this shelf's `path`"),
-            "{error}"
+    fn several_roots_give_one_path_each_and_no_roots_leave_the_placeholder() {
+        let text = "shelves:\n  shared:\n    path: \"{root}/design/{domain}/**\"\n    kind: a\n  plain:\n    path: docs/notes/**\n    kind: b\n";
+        let loaded = headwater_yaml::load(text).expect("it loads");
+        let taxonomy = loaded.value.as_map().expect("a mapping").clone();
+        let list = roots(&["./docs/", "svc/b/docs"]);
+        let (kept, filled) = fill(taxonomy, &rooted(&list)).expect("it fills");
+        assert!(filled.roots, "the lock records the roots");
+        let expanded = expand(&kept, &list);
+        let paths_of = |taxonomy: &Mapping, name: &str| -> Vec<String> {
+            let shelves = taxonomy.get("shelves").unwrap().value.as_map().unwrap();
+            let body = shelves.get(name).unwrap().value.as_map().unwrap();
+            paths(body).into_iter().map(str::to_string).collect()
+        };
+        assert_eq!(paths_of(&kept, "shared"), ["{root}/design/{domain}/**"]);
+        assert_eq!(
+            paths_of(&expanded, "shared"),
+            ["docs/design/{domain}/**", "svc/b/docs/design/{domain}/**"]
         );
+        assert_eq!(paths_of(&expanded, "plain"), ["docs/notes/**"]);
+
         assert_eq!(
             path("{root}/p/**", &Placeholders::default(), "a").unwrap(),
-            None
+            Rooted::Kept
         );
         assert_eq!(
-            path("{root}/p/**", &Placeholders::deferred(), "a")
-                .unwrap()
-                .as_deref(),
-            Some("ROOT/p/**")
+            path("{root}/p/**", &Placeholders::deferred(), "a").unwrap(),
+            Rooted::Filled("ROOT/p/**".to_string())
         );
     }
 

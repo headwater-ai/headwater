@@ -119,7 +119,10 @@ use headwater_query::{Pointer, Surface};
 /// that shelf if the plan wrote one, and the shelf's documents in order.
 struct Group {
     shelf: String,
-    index: Option<String>,
+    /// The index in each folder of the shelf, in the order of the corpus
+    /// roots: one for a shelf that stands in one folder, and one for each
+    /// corpus root for a `{root}` shelf under several (HW-DR-0207).
+    indexes: Vec<String>,
     /// Generated pages in the shelf's own directory that are neither its index
     /// nor a document of the graph, each with its label. The consumer surface
     /// page (#1051) and a Markdown relation view (#2018) are the two kinds
@@ -202,8 +205,12 @@ pub(crate) fn emit(
             // a shelf by it: `index_of` takes the pattern and the filter above
             // takes the key.
             shelf: crate::shelf_label(shelf),
-            index: index_of(shelf.pattern.source(), written, &documents),
-            pages: pages_of(shelf.pattern.source(), pages, &documents),
+            indexes: (shelf.path.members().iter())
+                .filter_map(|member| index_of(member.source(), written, &documents))
+                .collect(),
+            pages: (shelf.path.members().iter())
+                .flat_map(|member| pages_of(member.source(), pages, &documents))
+                .collect(),
             ordered,
         }))
     };
@@ -288,7 +295,8 @@ pub(crate) fn emit(
         .filter(|section| section.noindex)
         .flat_map(|section| section.shelves())
         .filter_map(|name| taxonomy.shelves.iter().find(|shelf| shelf.name == name))
-        .map(|shelf| prefix_of(shelf.pattern.source(), site_root))
+        .flat_map(|shelf| shelf.path.members())
+        .map(|member| prefix_of(member.source(), site_root))
         .collect();
 
     for entry in &entries {
@@ -323,7 +331,7 @@ impl Entry {
     fn paths(&self, out: &mut Vec<String>) {
         match self {
             Entry::Shelf(group) => {
-                out.extend(group.index.iter().cloned());
+                out.extend(group.indexes.iter().cloned());
                 out.extend(group.pages.iter().map(|(path, _)| path.clone()));
                 out.extend(group.ordered.iter().map(|pointer| pointer.path.clone()));
             }
@@ -480,7 +488,7 @@ fn render_entry(out: &mut String, entry: &Entry, pad: &str, site_root: &str) {
         }
         Entry::Shelf(Group {
             shelf,
-            index,
+            indexes,
             pages,
             ordered,
         }) => {
@@ -488,12 +496,15 @@ fn render_entry(out: &mut String, entry: &Entry, pad: &str, site_root: &str) {
             // The index first, so a reader who opens a group lands on the page
             // that summarizes it before the first document of it. Its label is
             // the shelf, because MkDocs serves this string as that page's title.
-            if let Some(path) = index {
-                out.push_str(&format!(
-                    "{inner}- {}: {}\n",
-                    quoted(shelf),
-                    quoted(&crate::shelf_index::relative(site_root, path))
-                ));
+            // Several indexes would be several entries of one label, so each then
+            // names its folder too.
+            for path in indexes {
+                let path = crate::shelf_index::relative(site_root, path);
+                let label = match indexes.len() {
+                    1 => shelf.clone(),
+                    _ => format!("{shelf} ({})", crate::shelf_index::parent_of(&path)),
+                };
+                out.push_str(&format!("{inner}- {}: {}\n", quoted(&label), quoted(&path)));
             }
             for (path, label) in pages {
                 out.push_str(&format!(

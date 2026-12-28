@@ -271,7 +271,7 @@ pub(crate) fn front_matter(
 /// order. Empty where no shelf claims the path or its pattern binds nothing.
 fn bound_by_folder(surface: &Surface<'_>, output: &str) -> Vec<String> {
     crate::shelf_of(output, surface)
-        .and_then(|shelf| shelf.pattern.bindings(output))
+        .and_then(|shelf| shelf.path.bindings(output))
         .unwrap_or_default()
         .into_iter()
         .map(|(facet, _)| facet)
