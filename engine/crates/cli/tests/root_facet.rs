@@ -375,3 +375,57 @@ fn a_document_under_no_root_of_the_lock_is_skipped_by_name() {
     let said = "skipped: the document is under no corpus root and on a shelf";
     assert!(words.join(" ").contains(said), "{ran:?}");
 }
+
+/// A shelf path that opens with folders of its own reaches a root through a
+/// wildcard segment. `new` and the schema then read the root as they do for a
+/// `{root}` shelf.
+#[test]
+fn a_shelf_with_a_wildcard_before_the_root_ends_is_given_the_facet() {
+    let overlay =
+        format!("{REQUIRED}override:\n  shelves.decisions.path: \"svc/*/docs/decisions/**\"\n");
+    let consumer = shared("facet-wildcard", NAMED, &overlay);
+    consumer.resolved();
+    let ran = consumer.run(&[
+        "new",
+        "decision",
+        "--title",
+        "Named",
+        "--directory",
+        "svc/b/docs/decisions",
+    ]);
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+    let text = consumer.read("svc/b/docs/decisions/0001-named.md");
+    assert!(!text.contains("service:"), "{text}");
+
+    let ran = consumer.run(&["export", "--format", "jsonschema"]);
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+    let (_, own) = ran
+        .out
+        .split_once("\"decision@decisions\": {")
+        .unwrap_or_else(|| panic!("the shelf has its own definition\n{}", ran.out));
+    let (own, _) = own.split_once("headwater:bindings").expect("the bindings");
+    assert!(!own.contains("\"service\"\n"), "it requires none\n{own}");
+}
+
+/// Two facets can take the root of one document, and each of them is given.
+#[test]
+fn each_root_facet_of_a_document_is_given() {
+    let overlay = "add:
+  facets.service: {type: string, volatility: stable, value_from: root}
+  facets.unit: {type: string, volatility: stable, value_from: root}
+  kinds.decision.facets: {require: [service, unit]}
+";
+    let consumer = shared("facet-two", NAMED, overlay);
+    consumer.resolved();
+    consumer.written(HERE, 1);
+    consumer.written(THERE, 2);
+    let strict = consumer.strict();
+    assert_eq!(strict.code, Some(0), "{}{}", strict.out, strict.err);
+    for (path, id) in [(HERE, "planner"), (THERE, "billing")] {
+        let ran = consumer.run(&["explain", path]);
+        for facet in ["service", "unit"] {
+            let step = format!("gives `{facet}: {id}`");
+            assert!(ran.out.contains(&step), "{step}: {ran:?}");
+        }
+    }
+}

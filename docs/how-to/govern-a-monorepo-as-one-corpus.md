@@ -105,7 +105,7 @@ This step is optional, and it needs the named roots of the step before. A facet 
 
 Run `headwater taxonomy resolve`. Then `headwater explain docs/decisions/<file>` prints the line "the corpus root `docs` gives `service: main`". The second line of the block is there because the engine refuses a facet that nothing reads. Any other reader does the same work:
 
-- A filter on a projection, such as `filter: {include: {service: [billing]}}`. It narrows an index of a shelf that stands under several roots to the documents of one root.
+- A filter on a projection, such as `filter: {include: {service: [billing]}}`. It narrows an index of a shelf that stands under several roots to the documents of one root. Give that projection a `profile` of its own, such as `profile: billing`. With no `profile`, its filter also applies to the default `headwater export`, which then leaves out the documents of the other roots ([HW-DR-0169](../decisions/0169-a-filter-on-a-relation-view-chooses-its-start-documents-and-a-kind-that-cannot-apply-a-filter-refuses-one.md)).
 - A condition, such as `require_when: {reviewer: {service: billing}}` under the `facets` of a kind. Then only the documents under that root owe the facet.
 
 Do not write the facet in a document. `headwater check` reports a different value as an error, and it reports the same value as a line to remove.
