@@ -1,6 +1,8 @@
 ---
 paths:
   - 'engine/crates/resolve/src/shelf_path.rs'
+  - 'engine/crates/census/src/shelves.rs'
+  - 'engine/crates/generate/src/shelf_index.rs'
 "headwater:generated": "agent_rules. `headwater generate` writes this file, and `headwater generate --check` holds it. Edit the corpus, not this file."
 ---
 

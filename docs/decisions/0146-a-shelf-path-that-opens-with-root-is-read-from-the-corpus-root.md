@@ -62,7 +62,7 @@ The engine matches a shelf path against the path of a file from the repository r
 - A projection output path (`projections.*.path`), the `outside_root` list of a language regime and `corpus.exclude` are still read from the repository root. Reopen this when a hub declares an output under the corpus root. On 2026-12-28 an adopter reported such an output, and [HW-DR-0207](0207-a-root-shelf-path-stands-for-each-corpus-root.md) rules how it reads `{root}`. No code carries that part yet.
 - The meta-schema does not change: `path` stays a string. No package changes, so the lock of this repository and the package versions do not move.
 
-**[HW-DR-0125](0125-a-monorepo-is-one-corpus-whose-declaration-lists-several-roots-under-one-lock.md) holds.** One corpus with several roots keeps one lock. This record adds a refusal for one form under several roots and changes nothing else in that record.
+**[HW-DR-0125](0125-a-monorepo-is-one-corpus-whose-declaration-lists-several-roots-under-one-lock.md) holds.** One corpus with several roots keeps one lock. A `{root}` shelf under several roots has one path for each of them in that lock.
 
 **HW-DR-0139 holds.** A `{domain}` binding after `{root}` keeps its segment at its place in the filled path. `{root}/design/{domain}/**` under `docs/planner` binds `domain` at segment 3. The census reads the lock, and the lock holds no `{root}`, so the census never sees one. `overridable: [root]` is refused as it is today, because the filled path binds no `root`.
 

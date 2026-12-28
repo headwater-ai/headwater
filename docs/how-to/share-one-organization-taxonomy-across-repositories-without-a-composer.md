@@ -117,7 +117,7 @@ override:
 
 This hub layer adds the facet `domain`, the kind `runbook` with its shelf and its identifier scheme, and it moves the decision shelf of upstream. Obey these rules when you write a hub layer:
 
-- Open each shelf path with `{root}`. Then each consumer reads the shelf from its own corpus root. A consumer that lists several roots reads it from each of them, and its `headwater new` names the folder with `--directory`. A shelf of upstream is written from the repository root, such as `docs/decisions/**`. To move it, override its `path`.
+- Open each shelf path with `{root}`. Then each consumer reads the shelf from its own corpus root. A consumer that lists several roots reads it from each of them, and its `headwater new` names the folder with `--directory`. Engine 0.20.2 and earlier refuse a `{root}` shelf there. A shelf of upstream is written from the repository root, such as `docs/decisions/**`. To move it, override its `path`.
 - Write `{namespace_lower}` in a shelf path or a layout to put the namespace of each consumer in its file names.
 - Do not write `namespace:`. A published package declares no namespace ([HW-DR-0025](../decisions/0025-q25-where-the-namespace-goes-in-an-identifier-and-who-declares-it.md)), and the publish refuses one.
 - Give a guidance line to each value of a facet with a closed value set. The resolver refuses a value that has no guidance.

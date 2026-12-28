@@ -20,6 +20,8 @@ relations:
     - HW-DR-0074
   governs:
     - engine/crates/resolve/src/shelf_path.rs
+    - engine/crates/census/src/shelves.rs
+    - engine/crates/generate/src/shelf_index.rs
 ---
 
 # 207 — A `{root}` shelf path stands for each corpus root
