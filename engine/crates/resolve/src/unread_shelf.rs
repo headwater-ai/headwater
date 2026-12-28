@@ -184,6 +184,7 @@ mod tests {
                 "override: {sources.w.path: wiki/*, sources.w: {path: a}}",
                 &[],
             ),
+            ("override: {sources: {w: {path: wiki/*}}}", &[]),
         ] {
             let root = headwater_yaml::load(overlay).expect("the overlay loads");
             let operations = crate::operation::read(0, "overlay", &root).expect("it reads");
