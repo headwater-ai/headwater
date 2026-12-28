@@ -2096,8 +2096,9 @@ fn without_digest(report: &str) -> Vec<&str> {
 /// makes two shelves plan one path (#2445). The second holds a `{root}` that
 /// no resolve filled (#2842), and the third holds it in more than one entry, so
 /// more than one refusal reaches the reader. The fourth is a cause of neither
-/// kind, so the verb cannot pick the causes it reports. The report on standard output is whole in every
-/// run, because the cause is a fact about the lock and not a finding.
+/// kind, so the verb cannot pick the causes it reports. The report on standard
+/// output is whole in every run, because the cause is a fact about the lock and
+/// not a finding.
 #[test]
 fn check_strict_fails_on_a_lock_whose_projections_generate_refuses() {
     const HEADLINE: &str = "`headwater generate` refuses the projections of \
