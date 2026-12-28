@@ -453,3 +453,155 @@ fn a_published_root_shelf_stays_unfilled_and_diff_reads_the_same_base() {
         "a `{{root}}` corpus is not a moved base: {ran:?}"
     );
 }
+
+/// The two corpus roots of a shared repository. Their depths differ, so a
+/// reader that takes a segment index from the first root is wrong under the
+/// second.
+const TWO: &str = "  roots:\n    - docs/a\n    - svc/b/docs\n";
+
+/// A consumer of a package whose every shelf opens with `{root}`, as its
+/// publisher wrote it (#2842, HW-DR-0207).
+///
+/// The package is the shipped one with `docs/` replaced by `{root}/` in its
+/// two shelf paths, so the shelves, the layout and the `{shelf}/README.md`
+/// index under test are the ones an adopter gets. It is published by
+/// `taxonomy publish` and read from the published artifact.
+fn shared(label: &str, corpus: &str, overlay: &str) -> Root {
+    let at = |name: &str| {
+        let at = std::env::temp_dir().join(format!(
+            "headwater-cli-shelf-roots-{}-{label}-{name}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&at);
+        std::fs::create_dir_all(&at).expect("the directory is made");
+        Root { at }
+    };
+    let publisher = at("publisher");
+    copy(
+        &repository().join(".headwater/packages/headwater-standard"),
+        &publisher.at.join("source"),
+    );
+    // Without the release record, for the reason `common/mod.rs` gives.
+    std::fs::remove_file(publisher.at.join("source/release.yml")).expect("the record is removed");
+    let mut text = publisher.read("source/taxonomy.yml");
+    for shelf in ["decisions", "specifications"] {
+        let written = format!("{{path: docs/{shelf}/**,");
+        assert_eq!(text.matches(&written).count(), 1, "`{written}`");
+        text = text.replacen(&written, &format!("{{path: \"{{root}}/{shelf}/**\","), 1);
+    }
+    publisher.write("source/taxonomy.yml", &text);
+
+    let consumer = at("consumer");
+    let artifact = consumer.at.join(".headwater/packages/headwater-standard");
+    let ran = publisher.run(&[
+        "taxonomy",
+        "publish",
+        "--from",
+        publisher.at.join("source").to_str().expect("utf-8"),
+        "--out",
+        artifact.to_str().expect("utf-8"),
+    ]);
+    assert_eq!(ran.code, Some(0), "the package publishes: {ran:?}");
+    let released = consumer.read(".headwater/packages/headwater-standard/taxonomy.yml");
+    assert!(
+        released.contains("{root}/decisions/**"),
+        "it keeps `{{root}}`"
+    );
+    let version = released_version(&consumer);
+    consumer.write(
+        ".headwater/taxonomy.yml",
+        &format!(
+            "taxonomy:\n  package: headwater/standard\n  version: {version}\n  overlay: .headwater/overlay.yml\ncorpus:\n  namespace: ACME\n{corpus}"
+        ),
+    );
+    consumer.write(".headwater/overlay.yml", overlay);
+    consumer
+}
+
+fn released_version(consumer: &Root) -> String {
+    consumer
+        .read(".headwater/packages/headwater-standard/package.yml")
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("version: "))
+        .expect("the package states its version")
+        .to_string()
+}
+
+/// A decision `ACME-DR-000<n>` under the folder of one root.
+fn decision(n: usize) -> String {
+    format!(
+        "---\nid: ACME-DR-000{n}\nstatus: current\nstatus_since: 2026-12-08\nlast_verified: 2026-12-08\nsummary: \"The decision numbered {n}.\"\ntitle: Decision {n}\n---\n\n# Decision {n}\n\n## Context\n\nOne.\n\n## Decision\n\nTwo.\n\n## Consequences\n\nThree.\n"
+    )
+}
+
+/// The decisive case of #2842. One published package, unedited, in a
+/// repository with two corpus roots of different depth and an overlay that
+/// changes nothing. The lock holds one shelf with one path for each root, a
+/// document under each root takes that shelf, each root's folder gets an index
+/// of its own document alone, and the generated files hold.
+#[test]
+fn one_shared_package_types_a_document_under_each_of_several_roots() {
+    let consumer = shared("decisive", TWO, "{}\n");
+    consumer.resolved();
+    let lock = consumer.read(".headwater/taxonomy.lock");
+    assert!(
+        lock.contains("path:\n                - \"docs/a/decisions/**\"\n                - \"svc/b/docs/decisions/**\"\n"),
+        "one shelf holds one path for each root, in declaration order\n{}",
+        near(&lock, "decisions/**")
+    );
+    assert!(!lock.contains("{root}/"), "no shelf keeps the placeholder");
+    assert!(
+        lock.contains("\ncorpus_roots:\n    - \"docs/a\"\n    - \"svc/b/docs\"\n"),
+        "the lock records each root it filled"
+    );
+    let here = "docs/a/decisions/0001-one.md";
+    let there = "svc/b/docs/decisions/0002-two.md";
+    let outside = "svc/c/decisions/0003-three.md";
+    consumer.write(here, &decision(1));
+    consumer.write(there, &decision(2));
+    consumer.write(outside, &decision(3));
+    for path in [here, there] {
+        assert_eq!(
+            consumer.shelf_of(path).as_deref(),
+            Some("decisions"),
+            "`{path}` takes the shared shelf"
+        );
+    }
+    let census = consumer.run(&["check", "--no-cache", "--format", "json"]);
+    assert!(
+        census.out.contains(there) && !census.out.contains(outside),
+        "a folder under no root is not in the census: {census:?}"
+    );
+
+    let ran = consumer.run(&["generate"]);
+    assert_eq!(ran.code, Some(0), "generate writes: {ran:?}");
+    let (a, b) = (
+        consumer.read("docs/a/decisions/README.md"),
+        consumer.read("svc/b/docs/decisions/README.md"),
+    );
+    assert!(
+        a.contains("0001-one.md") && !a.contains("0002-two.md"),
+        "{a}"
+    );
+    assert!(
+        b.contains("0002-two.md") && !b.contains("0001-one.md"),
+        "{b}"
+    );
+    let check = consumer.run(&["generate", "--check"]);
+    assert_eq!(check.code, Some(0), "{check:?}");
+    let strict = consumer.strict();
+    assert_eq!(strict.code, Some(0), "{}{}", strict.out, strict.err);
+}
+
+/// The lines of `text` around each `needle`, for a message.
+fn near(text: &str, needle: &str) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut out = String::new();
+    for (at, _) in lines.iter().enumerate().filter(|(_, l)| l.contains(needle)) {
+        for line in &lines[at.saturating_sub(4)..(at + 3).min(lines.len())] {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    out
+}
