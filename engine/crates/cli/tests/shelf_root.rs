@@ -555,6 +555,16 @@ const TWO: &str = "  roots:\n    - docs/a\n    - svc/b/docs\n";
 /// index under test are the ones an adopter gets. It is published by
 /// `taxonomy publish` and read from the published artifact.
 fn shared(label: &str, corpus: &str, overlay: &str) -> Root {
+    shared_with(label, corpus, overlay, "")
+}
+
+/// The package's own index declaration, which [`shared_with`] puts others after.
+const INDEX: &str =
+    "  - {kind: shelf_index, for: [decisions, specifications], output: \"{shelf}/README.md\"}\n";
+
+/// As [`shared`], with the entries `projections` in the package too, each one a
+/// line of the list its publisher wrote.
+fn shared_with(label: &str, corpus: &str, overlay: &str, projections: &str) -> Root {
     let at = |name: &str| {
         let at = std::env::temp_dir().join(format!(
             "headwater-cli-shelf-roots-{}-{label}-{name}",
@@ -576,6 +586,8 @@ fn shared(label: &str, corpus: &str, overlay: &str) -> Root {
         assert_eq!(text.matches(&written).count(), 1, "`{written}`");
         text = text.replacen(&written, &format!("{{path: \"{{root}}/{shelf}/**\","), 1);
     }
+    assert_eq!(text.matches(INDEX).count(), 1, "the package's own index");
+    text = text.replacen(INDEX, &format!("{INDEX}{projections}"), 1);
     publisher.write("source/taxonomy.yml", &text);
 
     let consumer = at("consumer");
@@ -680,6 +692,92 @@ fn one_shared_package_types_a_document_under_each_of_several_roots() {
     assert_eq!(check.code, Some(0), "{check:?}");
     let strict = consumer.strict();
     assert_eq!(strict.code, Some(0), "{}{}", strict.out, strict.err);
+}
+
+/// The two roots of [`TWO`], each with an identifier.
+const NAMED: &str = "  roots: {planner: docs/a, billing: svc/b/docs}\n";
+
+/// An index of the decisions in the root that `placeholder` names.
+fn index_at(placeholder: &str) -> String {
+    format!("  - {{kind: shelf_index, for: [decisions], output: \"{placeholder}/INDEX.md\"}}\n")
+}
+
+/// Every path of the repository that holds `{`, outside its packages.
+fn braced(root: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(root).expect("the directory reads") {
+        let at = entry.expect("the entry reads").path();
+        if at.to_string_lossy().contains('{') {
+            found.push(at.clone());
+        }
+        if at.is_dir() {
+            found.extend(braced(&at));
+        }
+    }
+    found
+}
+
+/// The decisive case of the named roots (#2842). The published package puts an
+/// index into the root `planner`, and a consumer that names its roots and
+/// overrides nothing gets the file there, with the documents of both roots.
+/// The identifiers then change places in the declaration with no resolve, and
+/// the lock is stale: the paths alone are the same two in both states.
+#[test]
+fn an_index_goes_into_the_root_that_the_package_names() {
+    let consumer = shared_with("named", NAMED, "{}\n", &index_at("{root:planner}"));
+    consumer.resolved();
+    let released = consumer.read(".headwater/packages/headwater-standard/taxonomy.yml");
+    assert!(
+        released.contains("{root:planner}/INDEX.md"),
+        "the published package keeps the placeholder"
+    );
+    let lock = consumer.read(".headwater/taxonomy.lock");
+    assert!(
+        lock.contains("docs/a/INDEX.md") && !lock.contains("{root:"),
+        "the lock holds the literal output\n{}",
+        near(&lock, "INDEX.md")
+    );
+    assert!(
+        lock.contains(
+            "\ncorpus_roots:\n    \"planner\": \"docs/a\"\n    \"billing\": \"svc/b/docs\"\n"
+        ),
+        "the lock records each identifier with its path\n{}",
+        near(&lock, "corpus_roots")
+    );
+    consumer.written(HERE, 1);
+    consumer.written(THERE, 2);
+    let ran = consumer.run(&["generate"]);
+    assert_eq!(ran.code, Some(0), "generate writes: {ran:?}");
+    let index = consumer.read("docs/a/INDEX.md");
+    assert!(
+        index.contains("0001-one.md") && index.contains("0002-two.md"),
+        "the index lists the whole shelf\n{index}"
+    );
+    assert_eq!(braced(&consumer.at), Vec::<PathBuf>::new());
+    let check = consumer.run(&["generate", "--check"]);
+    assert_eq!(check.code, Some(0), "{check:?}");
+    let strict = consumer.strict();
+    assert_eq!(strict.code, Some(0), "{}{}", strict.out, strict.err);
+
+    // The two paths change places, and so does the root of the index.
+    let declared = consumer.read(".headwater/taxonomy.yml");
+    let exchanged = "  roots: {billing: docs/a, planner: svc/b/docs}\n";
+    assert!(declared.contains(NAMED));
+    consumer.write(
+        ".headwater/taxonomy.yml",
+        &declared.replacen(NAMED, exchanged, 1),
+    );
+    let stale = consumer.strict();
+    assert_eq!(stale.code, Some(1), "{stale:?}");
+    assert_eq!(
+        stale.out.matches("taxonomy.lock.stale").count(),
+        1,
+        "{}",
+        stale.out
+    );
+    consumer.resolved();
+    let lock = consumer.read(".headwater/taxonomy.lock");
+    assert!(lock.contains("svc/b/docs/INDEX.md") && !lock.contains("docs/a/INDEX.md"));
 }
 
 /// The lines of `text` around each `needle`, for a message.
