@@ -17,6 +17,7 @@ use crate::source::Source;
 use crate::Resolution;
 use headwater_hash::digest;
 use headwater_yaml::{Entry, Mapping, Scalar, Span, Spanned, Style, Value};
+use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 
 /// The `contents` key that names the conformance rules, and the top-level key
@@ -57,6 +58,8 @@ pub struct Flattened {
 /// One non-taxonomy file a flattened package carries.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Asset {
+    /// The `contents` key of the source manifest that carries this file.
+    pub key: String,
     /// The path below the generated package root, with `/` separators.
     pub path: String,
     /// The exact source bytes.
@@ -92,6 +95,7 @@ pub fn materialize(
         no_record_file(&assets, &recipe.at)?;
         manifest = one_manifest(manifest, contents.rules, named, recipe)?;
     }
+    one_member_for_each_path(&assets, recipe)?;
     let flattened = Flattened {
         manifest,
         taxonomy,
@@ -226,6 +230,56 @@ fn no_record_file(assets: &[Asset], at: &Path) -> Result<(), Vec<ResolveError>> 
                 release::RECORD
             ),
         )),
+    }
+}
+
+/// Refuse two members that the publish would write to one path.
+///
+/// The files are staged by their paths, so the later one would replace the
+/// other with no message (#2755). A file at the path of a generated file is
+/// refused whatever its bytes are. Two assets at one path are refused only
+/// where their bytes differ, because two keys can name one file on purpose.
+/// Every clash is reported, because each one is a separate edit.
+fn one_member_for_each_path(assets: &[Asset], recipe: &Assembly) -> Result<(), Vec<ResolveError>> {
+    let mut written: BTreeMap<PathBuf, (String, Option<&[u8]>)> = BTreeMap::new();
+    let mut generated = |path: &str, what: &str| {
+        written.insert(PathBuf::from(path), (what.to_string(), None));
+    };
+    generated(package::MANIFEST, "the generated manifest");
+    if !recipe.one_file {
+        generated(
+            "taxonomy.yml",
+            "the flattened taxonomy, which `contents.taxonomy` names",
+        );
+        generated(release::RECORD, "the release record");
+    }
+    let mut clashes = Vec::new();
+    for asset in assets {
+        // `./taxonomy.yml` and `taxonomy.yml` are one path.
+        let path: PathBuf = Path::new(&asset.path)
+            .components()
+            .filter(|part| !matches!(part, Component::CurDir))
+            .collect();
+        let carried = format!("the file that `contents.{}` carries", asset.key);
+        match written.get(&path) {
+            None => {
+                written.insert(path, (carried, Some(&asset.bytes)));
+            }
+            Some((_, Some(bytes))) if *bytes == asset.bytes.as_slice() => {}
+            Some((first, _)) => clashes.extend(refusal(
+                &recipe.at,
+                &format!(
+                    "two members of this package would be written to `{}`: {first}, and {carried}. \
+                     One would replace the other. Give the member another path, or take its key \
+                     out of `contents`",
+                    crate::spelling::slash(&path)
+                ),
+            )),
+        }
+    }
+    match clashes.is_empty() {
+        true => Ok(()),
+        false => Err(clashes),
     }
 }
 
@@ -551,10 +605,11 @@ fn assets(members: &[Member], at: &Path) -> Result<Vec<Asset>, Vec<ResolveError>
             continue;
         };
         if from.is_dir() {
-            collect(from, from, &member.declared, &mut out, at)?;
+            collect(&member.key, from, from, &member.declared, &mut out, at)?;
             continue;
         }
         out.push(Asset {
+            key: member.key.clone(),
             path: member.declared.clone(),
             bytes: std::fs::read(from).map_err(|error| {
                 refusal(at, &format!("cannot read {}: {error}", from.display()))
@@ -632,6 +687,7 @@ fn contained(
 }
 
 fn collect(
+    key: &str,
     root: &Path,
     at: &Path,
     prefix: &str,
@@ -670,9 +726,10 @@ fn collect(
         }
         let path = format!("{prefix}/{name}");
         if settled.is_dir() {
-            collect(root, &settled, &path, out, recipe)?;
+            collect(key, root, &settled, &path, out, recipe)?;
         } else {
             out.push(Asset {
+                key: key.to_string(),
                 path,
                 bytes: std::fs::read(&settled).map_err(|error| {
                     refusal(
