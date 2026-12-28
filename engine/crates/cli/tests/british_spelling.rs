@@ -25,7 +25,7 @@ const PAGES: [&str; 2] = [
     "docs/spec/taxonomy-model.md",
     "docs/how-to/bring-an-existing-docs-tree-under-headwater.md",
 ];
-const BRITISH: &str = "To write British English";
+const BRITISH: &str = "To write British or Australian English";
 
 /// The British half of the built-in table, one entry for each of its 24 rows.
 pub(crate) const WORDS: [&str; 24] = [
@@ -257,7 +257,8 @@ fn each_way_to_name_a_required_section_is_left_alone() {
 
 /// The setting that both pages show, over each word of the built-in table. The
 /// first half shows that each word is an error with no overlay, so the second
-/// half cannot pass on a word that nothing reads.
+/// half cannot pass on a word that nothing reads. `en-AU` is the tag that both
+/// pages name for Australian English, in the place of `en-GB`.
 #[test]
 fn the_documented_overlay_accepts_each_british_word_of_the_table() {
     let written = sentences(&WORDS);
@@ -272,8 +273,12 @@ fn the_documented_overlay_accepts_each_british_word_of_the_table() {
     assert_found(&corpus, &refused, "en-US");
 
     for page in PAGES {
-        redeclare(&corpus, &common::printed(page, BRITISH));
-        assert_found(&corpus, &[], page);
+        let british = common::printed(page, BRITISH);
+        assert!(british.contains("tag: en-GB\n"), "{page}: {british}");
+        for tag in ["en-GB", "en-AU"] {
+            redeclare(&corpus, &british.replacen("en-GB", tag, 1));
+            assert_found(&corpus, &[], &format!("{page} at {tag}"));
+        }
     }
 }
 

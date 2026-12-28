@@ -398,18 +398,18 @@ add:
 
 **`spelling` covers the built-in table and the `spellings` of the regime.** A retired term is not in the set, because an overlay turns one off when it removes the entry. [HW-DR-0201](../decisions/0201-a-language-regime-exempts-one-check-of-the-controlled-language-by-name-and-the-four-names-are-a-closed-set.md) records the four names and the reasons.
 
-### The tag en-GB states British spelling
+### A tag such as en-GB or en-AU states British or Australian spelling
 
-To write British English, a corpus states one tag, in its overlay or in the layer of a hub package:
+To write British or Australian English, a corpus states one tag, in its overlay or in the layer of a hub package. The tag for Australian English is `en-AU`, and the tag for British English is `en-GB`:
 
 ```yaml
 override:
   regimes.language.default.tag: en-GB
 ```
 
-**Under this tag, no word of the built-in table is a finding.** The engine reads that table under `en-US` alone. The standard package declares `en-US`, so a corpus that states nothing keeps American spelling.
+**Each tag other than `en-US` turns off the built-in table of American spelling.** The engine then reports no spelling, except the pairs that the regime declares in `spellings`. The engine has no British list and no Australian list, so it does not check that a word is British or Australian. The standard package declares `en-US`, so a corpus that states nothing keeps American spelling.
 
-**The tag reports no American form by itself.** Of the 24 American forms in the table, 18 are correct in some British use. Two examples are the verb `license` and the `-ize` forms of Oxford spelling. A corpus that refuses an American form declares the pair in `spellings`, such as `{behavior: behaviour}`. The rule reads a declared word under any tag. [HW-DR-0206](../decisions/0206-british-spelling-is-the-tag-en-gb-it-reports-no-american-form-by-itself-and-a-required-heading-is-not-read-for-its-words.md) states the counts.
+**Such a tag reports no American form by itself.** Of the 24 American forms in the table, 18 are correct in some British use. Two examples are the verb `license` and the `-ize` forms of Oxford spelling. A corpus that refuses an American form declares the pair in `spellings`, such as `{behavior: behaviour}`. The rule reads a declared word under any tag. [HW-DR-0206](../decisions/0206-british-spelling-is-the-tag-en-gb-it-reports-no-american-form-by-itself-and-a-required-heading-is-not-read-for-its-words.md) states the counts.
 
 ### A heading that the contract requires is not read for its words
 

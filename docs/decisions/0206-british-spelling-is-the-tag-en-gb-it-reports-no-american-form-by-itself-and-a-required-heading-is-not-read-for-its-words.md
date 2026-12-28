@@ -2,7 +2,7 @@
 id: HW-DR-0206
 status: current
 status_since: 2026-12-28
-summary: "The tag `en-GB` on a language regime accepts all 24 British words of the built-in table and refuses no American form unless `spellings` declares it. The heading of a section that the kind requires gets no spelling, contraction or retired-term finding, so `check --fix` cannot break the contract."
+summary: "Each tag other than `en-US`, such as `en-GB` or `en-AU`, turns off the built-in American spelling list. The engine then reports only the pairs that `spellings` declares, and it does not check that a word is British or Australian. The heading of a section that the kind requires gets no spelling, contraction or retired-term finding, so `check --fix` cannot break the contract."
 last_verified: 2026-12-28
 title: "British spelling is the tag en-GB, it reports no American form by itself, and a required heading is not read for its words"
 provenance:
@@ -48,7 +48,9 @@ The owner said on 2026-12-28 to implement the issue, and made no ruling on its d
 
 **The British setting is the tag `en-GB`.** One line of an overlay or of a hub layer states it: `override: {regimes.language.default.tag: en-GB}`. There is no second table and no new member of the regime.
 
-**The tag reports no American form by itself.** A reversed table would report correct text as an error, and it would write a patch for it. Of the 24 American forms in the table, 18 are correct in some British use:
+**The setting for Australian English is the tag `en-AU`, and it does the same thing.** The engine compares the tag with `en-US` and with nothing else. Each other tag turns off the built-in American list, and the engine then reports no spelling except the pairs that the regime declares in `spellings`. It does not check that a word is British or Australian. The tag states which English the corpus writes, and no word list stands behind it.
+
+**Such a tag reports no American form by itself.** A reversed table would report correct text as an error, and it would write a patch for it. Of the 24 American forms in the table, 18 are correct in some British use:
 
 | the American forms | count | why a British text can hold them |
 |---|---|---|
@@ -74,9 +76,9 @@ This split is the adjudicator's reading. Nobody measured it against a dictionary
 
 ## Consequences
 
-**A team states British spelling one time.** A hub that states the tag in its layer gives it to each repository that takes the package. [The taxonomy model](../spec/taxonomy-model.md#the-tag-en-gb-states-british-spelling) and [the guide for an existing tree](../how-to/bring-an-existing-docs-tree-under-headwater.md#write-british-english) both show the line.
+**A team states British or Australian spelling one time.** A hub that states the tag in its layer gives it to each repository that takes the package. [The taxonomy model](../spec/taxonomy-model.md#a-tag-such-as-en-gb-or-en-au-states-british-or-australian-spelling) and [the guide for an existing tree](../how-to/bring-an-existing-docs-tree-under-headwater.md#write-british-or-australian-english) both show the line.
 
-**A corpus can hold two forms of one word and get no finding.** Under `en-GB`, a page can write `behavior` in one sentence and `behaviour` in the next. Reopen this ruling when an adopter that writes British English asks for American forms to be reported without a list of its own.
+**A corpus can hold two forms of one word and get no finding.** Under `en-GB` or `en-AU`, a page can write `behavior` in one sentence and `behaviour` in the next. Reopen this ruling when an adopter that writes British or Australian English asks for American forms to be reported without a list of its own.
 
 **A misspelled section name in a taxonomy stays in each document.** No word rule reports it on the document now. The author of the taxonomy corrects it in the contract.
 
