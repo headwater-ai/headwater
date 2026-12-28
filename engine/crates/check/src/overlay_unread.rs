@@ -78,6 +78,7 @@ mod tests {
             harness: None,
             pinned: false,
             unread,
+            unread_shelves: Vec::new(),
         }
     }
 

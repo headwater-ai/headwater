@@ -39,6 +39,8 @@ A bundle selection can be incomplete in two ways. It can read a name that no sel
 
 `resolve` and `validate` print one line on standard error when a file is at `.headwater/overlay.yml` and `taxonomy.overlay` does not name it. Nothing reads that file. The line moves no exit status, and [`headwater check`](headwater-check.md) reports the same file as `taxonomy.overlay.unread` (#2759).
 
+`resolve` and `validate` also print one line on standard error for each shelf whose `path` the overlay writes and that is outside every corpus root. No verb reads the files there. The line names the shelf, its path and the roots, and it moves no exit status. [`headwater check`](headwater-check.md) reports the same shelf as `taxonomy.shelf.unread` (#2818).
+
 `audit --json` writes the run as one JSON document on standard output, in place of the report a person reads (#1573). The document holds the subject of the run and the governed scope, and no other reading of the report. A consumer reads the absence of a reading as "not carried", and never as zero. The members are these:
 
 - `version` names the shape of the document, and its value is `1`. A consumer pins it rather than the version of this engine.

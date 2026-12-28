@@ -97,6 +97,17 @@ add:
 
 Run `headwater taxonomy resolve` again. A kind that `is_a: governed_document` also requires the facets that `governed_document` requires, so the next step names more facets than this block does.
 
+**No verb reads a folder that is outside the corpus root, also when a shelf names it.** If you declare a shelf at `wiki/*.md` and the root is `docs`, `headwater check` gives the warning `taxonomy.shelf.unread`. To have those pages read, add the folder to the corpus roots in `.headwater/taxonomy.yml`:
+
+```yaml
+corpus:
+  roots:
+    - docs
+    - wiki
+```
+
+The `roots:` list replaces the `root:` line, because the engine refuses the two together. [Govern a monorepo as one corpus](govern-a-monorepo-as-one-corpus.md) shows a repository with several roots.
+
 #### Add front matter to each existing page
 
 `headwater check` names each page that a shelf claims and that has no front matter. The line names the facets that the kind requires:

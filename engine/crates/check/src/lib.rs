@@ -221,6 +221,7 @@ pub mod scope_unreached;
 pub mod sections;
 pub mod self_target;
 pub mod shape;
+pub mod shelf_unread;
 pub mod source_form;
 pub mod spare;
 pub mod state_not_set_by_edge;
@@ -273,7 +274,7 @@ use headwater_graph::{Declarations, Graph};
 /// The order is the five origins of
 /// [the check layer](../../../../docs/spec/check-layer.md#the-five-origins-of-a-check),
 /// which is Shape, then Graph, then the runner's own accounting.
-pub const RULES: [&str; 82] = [
+pub const RULES: [&str; 83] = [
     facet_required::RULE,
     facet_value::RULE,
     facet_blank::RULE,
@@ -343,6 +344,7 @@ pub const RULES: [&str; 82] = [
     pin::RULE,
     lock_stale::RULE,
     overlay_unread::RULE,
+    shelf_unread::RULE,
     harvest::RULE,
     import_pin::RULE,
     verification::RULE,
@@ -994,6 +996,12 @@ fn registry() -> [(&'static str, Scope, u32, scope::ExportTargets); RULES.len()]
             overlay_unread::SCOPE,
             overlay_unread::VERSION,
             overlay_unread::EXPORTABLE_AS,
+        ),
+        (
+            shelf_unread::RULE,
+            shelf_unread::SCOPE,
+            shelf_unread::VERSION,
+            shelf_unread::EXPORTABLE_AS,
         ),
         (
             harvest::RULE,
@@ -1822,6 +1830,9 @@ pub fn run(
     // the same reason: it is about the declaration read against the tree
     // (#2759).
     findings.extend(overlay_unread::findings(declared.lock_stale));
+    // A shelf of the overlay outside every corpus root, as a warning, for the
+    // same reason: it is about the overlay read against the roots (#2818).
+    findings.extend(shelf_unread::findings(declared.lock_stale));
     // An agent rule file past its projection's budget, as a warning, for the
     // same reason: it is about a projection read against the corpus (#2090).
     findings.extend(agent_budget::findings(

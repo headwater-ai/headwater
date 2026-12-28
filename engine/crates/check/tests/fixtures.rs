@@ -2167,6 +2167,9 @@ fn the_scope_of_every_rule_comes_from_the_trait_that_binds_it() {
             // `taxonomy.overlay.unread`, the same grain: an overlay file on
             // the tree, read against the declaration that does not name it.
             Grain::Taxonomy,
+            // `taxonomy.shelf.unread`, the same grain: a shelf of the
+            // overlay, read against the corpus roots.
+            Grain::Taxonomy,
             // `harvest.pin.unread`, the same grain: a pinned corpus export
             // the consumer declares, read against the tree.
             Grain::Taxonomy,
