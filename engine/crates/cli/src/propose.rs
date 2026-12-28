@@ -24,6 +24,7 @@ use std::collections::BTreeSet;
 
 use headwater_census::census::{Outcome, Row, Untyped};
 use headwater_census::resolve::Untyped as Unresolved;
+use headwater_resolve::declared_overlay::Place;
 use headwater_resolve::render::quoted;
 
 /// Front-matter keys the engine reads as something other than a facet.
@@ -431,8 +432,8 @@ fn block(at: &str, name: &str, members: &[&Row], facets: &mut BTreeSet<String>) 
 }
 
 /// The report lines under `what this taxonomy does not explain`, after the
-/// heading the verb prints.
-pub fn report(proposal: &Proposal) -> Vec<String> {
+/// heading the verb prints. `overlay` is the place that takes the fragment.
+pub fn report(proposal: &Proposal, overlay: &Place) -> Vec<String> {
     let mut lines = Vec::new();
     if proposal.unexplained == 0 {
         lines.push(
@@ -480,12 +481,12 @@ pub fn report(proposal: &Proposal) -> Vec<String> {
         false => {
             lines.push(format!(
                 "  this fragment proposes a shelf and a kind for {} of them. Put it under the `add:` \
-                 key of .headwater/overlay.yml, then run `headwater taxonomy resolve` and run \
+                 key of {overlay}, then run `headwater taxonomy resolve` and run \
                  `headwater infer --write --owner <name>` again, which records what the fragment \
                  leaves to do as adoption debt",
                 proposal.covered
             ));
-            lines.extend(proposal.fragment.iter().cloned());
+            lines.extend(proposal.fragment.iter().map(|line| overlay.pasted(line)));
             lines.push(String::new());
         }
     }
@@ -526,11 +527,14 @@ mod tests {
     #[test]
     fn the_report_separates_what_the_payload_holds_from_what_it_cannot() {
         let report = |unexplained, unreadable| {
-            super::report(&Proposal {
-                unexplained,
-                unreadable,
-                ..Proposal::default()
-            })
+            super::report(
+                &Proposal {
+                    unexplained,
+                    unreadable,
+                    ..Proposal::default()
+                },
+                &Place::Block,
+            )
         };
         assert_eq!(
             report(2, 0)[0],

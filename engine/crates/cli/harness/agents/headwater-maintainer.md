@@ -29,7 +29,7 @@ One report, in four parts, and every claim in it names the artifact it came from
 
 **The engine you run has to be the one this repository runs.** Use the `headwater` binary that its CI and its commit gate run. A binary of another version carries its own meta-schema, so it reports findings this tree does not have and misses the ones it does.
 
-`headwater check` reads `.headwater/taxonomy.lock` and never the taxonomy sources. If the change touched `.headwater/taxonomy.yml`, `.headwater/overlay.yml` or a vendored package, run `headwater taxonomy resolve` first or your findings came from a taxonomy nobody committed.
+`headwater check` reads `.headwater/taxonomy.lock` and never the taxonomy sources. If the change touched `.headwater/taxonomy.yml`, the overlay (the file or the block that its `overlay:` key names) or a vendored package, run `headwater taxonomy resolve` first or your findings came from a taxonomy nobody committed.
 
 For the `governs` half, search the front matter of the corpus for each changed path, and run `headwater explain` on each document that names it to confirm the edge. A `governs` value can be a pattern, so a literal search does not find a document that governs a path through a pattern over its directory. Say so in part 4 rather than reporting silence as absence. Where this repository runs a hook that names the governing documents of a path, run it the way the harness does, and report what it names.
 

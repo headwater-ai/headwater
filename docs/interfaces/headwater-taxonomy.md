@@ -37,6 +37,8 @@ A bundle selection can be incomplete in two ways. It can read a name that no sel
 
 `validate` prints the count of the kinds that a relation admits and that declare no identifier scheme, and names each one as `kinds.<k>` ([HW-DR-0183](../decisions/0183-a-kind-with-no-identifier-scheme-is-reported-once-at-the-taxonomy.md)). An abstract kind is not in the list. The count prints at zero. `resolve` prints the same block on standard error, and only where the count is not zero. Neither verb refuses such a kind, and the exit status does not move. A document of the kind that writes no `id` can be neither end of an edge, and `headwater check` then reports the kind once. The stock package has one such kind, `specification` ([HW-OBL-0107](../obligations/0107-the-base-package-ships-a-kind-that-the-scaffolder-refuses-to-write.md)).
 
+`resolve` and `validate` print one line on standard error when a file is at `.headwater/overlay.yml` and `taxonomy.overlay` does not name it. Nothing reads that file. The line moves no exit status, and [`headwater check`](headwater-check.md) reports the same file as `taxonomy.overlay.unread` (#2759).
+
 `audit --json` writes the run as one JSON document on standard output, in place of the report a person reads (#1573). The document holds the subject of the run and the governed scope, and no other reading of the report. A consumer reads the absence of a reading as "not carried", and never as zero. The members are these:
 
 - `version` names the shape of the document, and its value is `1`. A consumer pins it rather than the version of this engine.

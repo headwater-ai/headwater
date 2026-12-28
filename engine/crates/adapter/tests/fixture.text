@@ -310,6 +310,8 @@ checks
       taxonomy scope, the resolved taxonomy, and no document
     taxonomy.lock.stale
       taxonomy scope, the resolved taxonomy, and no document
+    taxonomy.overlay.unread
+      taxonomy scope, the resolved taxonomy, and no document
     harvest.pin.unread
       taxonomy scope, the resolved taxonomy, and no document
     import.pin.unread
@@ -416,6 +418,7 @@ checks
     language.outside_root.refused reaches no obligation, so it names none
     taxonomy.pin.diverged reaches no obligation, so it names none
     taxonomy.lock.stale reaches no obligation, so it names none
+    taxonomy.overlay.unread reaches no obligation, so it names none
     harvest.pin.unread reaches no obligation, so it names none
     import.pin.unread reaches no obligation, so it names none
     relation.target.verification.suspect reaches no obligation, so it names none
@@ -929,8 +932,8 @@ read set
   version identifier.claim.missing 4
   version identifier.claim.stale 4
   version voice.forbidden_construction 8
-  version language.controlled.not_met 8
-  version language.retired_term.used 8
+  version language.controlled.not_met 9
+  version language.retired_term.used 9
   version surface.local_path.instructed 5
   version surface.command.undeclared 3
   version language.source_form.not_met 2
@@ -958,6 +961,7 @@ read set
   version language.outside_root.refused 2
   version taxonomy.pin.diverged 2
   version taxonomy.lock.stale 7
+  version taxonomy.overlay.unread 1
   version harvest.pin.unread 2
   version import.pin.unread 1
   version relation.target.verification.suspect 2

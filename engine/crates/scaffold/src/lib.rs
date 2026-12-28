@@ -282,6 +282,9 @@ pub struct Sources<'a> {
     /// refuses it with [`Refusal::ShelfOutsideRoots`] (#2253). An empty list
     /// declares no corpus, and refuses nothing.
     pub roots: &'a [String],
+    /// The overlay the consumer declares, which a refusal names as the place
+    /// to edit (#2759).
+    pub overlay: Option<&'a headwater_resolve::declared_overlay::Overlay>,
 }
 
 /// The claim stores of the local branches and the remote-tracking refs of the
@@ -859,6 +862,8 @@ pub enum Refusal {
         kind: String,
         relations: Vec<String>,
         proposal: Option<Box<SchemeProposal>>,
+        /// Where this repository writes its overlay (#2759).
+        overlay: headwater_resolve::declared_overlay::Place,
     },
     IdentifierTaken {
         id: String,
@@ -1210,6 +1215,7 @@ impl std::fmt::Display for Refusal {
                 kind,
                 relations,
                 proposal,
+                overlay,
             } => {
                 write!(
                     f,
@@ -1222,17 +1228,22 @@ impl std::fmt::Display for Refusal {
                     return write!(
                         f,
                         ". Every scheme this verb would propose overlaps one the lock already \
-                         resolves, so declare one by hand under `add:` in .headwater/overlay.yml"
+                         resolves, so declare one by hand under `add:` in {overlay}"
                     );
                 };
                 write!(
                     f,
-                    ". Add these two lines under `add:` in .headwater/overlay.yml, in place of \
+                    ". Add these two lines under `add:` in {overlay}, in place of \
                      `{{}}` if the block is empty, then run `headwater taxonomy resolve` and this \
                      verb again:\n\n"
                 )?;
                 let [scheme, identifier] = proposal.lines();
-                write!(f, "{scheme}\n{identifier}")?;
+                write!(
+                    f,
+                    "{}\n{}",
+                    overlay.pasted(&scheme),
+                    overlay.pasted(&identifier)
+                )?;
                 if proposal.placeholder {
                     write!(
                         f,
@@ -2572,6 +2583,7 @@ fn mint(sources: &Sources<'_>, kind: &str, slug: &str) -> Result<Option<Minting>
                 kind: kind.to_string(),
                 relations: naming,
                 proposal: propose_scheme(sources.shape, kind).map(Box::new),
+                overlay: headwater_resolve::declared_overlay::Place::of(sources.overlay),
             }),
         };
     };
@@ -3087,6 +3099,7 @@ mod proposal {
 
     use super::{propose_scheme, Refusal, SchemeProposal};
     use headwater_check::shape::{IdentifierScheme, Shape};
+    use headwater_resolve::declared_overlay::Place;
 
     fn shape(schemes: &[(&str, &str, &str)]) -> Shape {
         let mut shape = Shape::default();
@@ -3114,6 +3127,7 @@ mod proposal {
             kind: "design_note".to_string(),
             relations: vec!["governs".to_string()],
             proposal: Some(Box::new(proposal)),
+            overlay: Place::Block,
         }
         .to_string();
         assert!(
@@ -3144,6 +3158,7 @@ mod proposal {
             kind: "specification".to_string(),
             relations: vec!["governs".to_string()],
             proposal: Some(Box::new(proposal)),
+            overlay: Place::Block,
         }
         .to_string();
         assert!(!message.contains("stands in for yours"), "{message}");
@@ -3186,9 +3201,16 @@ mod proposal {
             kind: "note".to_string(),
             relations: vec!["governs".to_string()],
             proposal: None,
+            overlay: Place::Block,
         }
         .to_string();
-        assert!(message.contains("declare one by hand"), "{message}");
+        assert!(
+            message.ends_with(
+                "declare one by hand under `add:` in the `overlay` block of \
+                 `.headwater/taxonomy.yml`"
+            ),
+            "{message}"
+        );
         assert!(!message.contains("identifier_schemes."), "{message}");
     }
 }

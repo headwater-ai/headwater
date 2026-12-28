@@ -151,6 +151,11 @@ pub struct Stale {
     /// Whether `.headwater/taxonomy.yml` declares a digest pin, so that a
     /// moved vendored file names the pin finding beside this one.
     pub pinned: bool,
+    /// A `.headwater/overlay.yml` that the declaration does not name, which
+    /// [`crate::overlay_unread`] reports. It is no fact about the lock. It is
+    /// here because this reading is the one that has the declaration and the
+    /// tree in hand.
+    pub unread: Option<headwater_resolve::declared_overlay::Unread>,
 }
 
 /// What the lock records of the consumer declaration, which is no source of
@@ -315,6 +320,10 @@ impl Stale {
             namespace,
             harness,
             pinned: consumer.digest.is_some(),
+            unread: headwater_resolve::declared_overlay::Unread::read(
+                root,
+                consumer.overlay.as_ref(),
+            ),
         })
     }
 
@@ -331,6 +340,14 @@ impl Stale {
             out.push(Input::new(
                 source.path.clone(),
                 source.raw.as_deref().or(source.computed.as_deref()),
+            ));
+        }
+        // Only while it is reported, so a gate sees the file go, and the read
+        // set of every other run holds what it held.
+        if let Some(unread) = &self.unread {
+            out.push(Input::new(
+                headwater_resolve::declared_overlay::DEFAULT,
+                unread.digest.as_deref(),
             ));
         }
         // A gate compares digests of files. An overlay block has the path of the
@@ -524,6 +541,7 @@ mod tests {
             namespace: None,
             harness: None,
             pinned,
+            unread: None,
         }
     }
 

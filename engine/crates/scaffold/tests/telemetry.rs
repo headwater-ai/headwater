@@ -113,6 +113,7 @@ fn scaffold(root: &Path, kind: &str, title: &str) -> headwater_scaffold::Plan {
             resolvers: &headwater_graph::anchors::Resolvers::over(&corpus),
             root,
             roots: &["corpus".to_string()],
+            overlay: None,
         },
         &Request {
             kind,

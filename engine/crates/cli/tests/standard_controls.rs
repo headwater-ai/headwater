@@ -107,11 +107,18 @@ fn every_lifecycle_rule_reaches_one_obligation_of_the_standard_package() {
 /// 4.31.0 bound every rule of its day. A rule that ships in an engine patch
 /// reaches no obligation until the next release of the package, because a
 /// package that names it needs a new version and a higher engine floor.
-const EXCEPTIONS: &[(&str, &str)] = &[(
-    "lifecycle.successor.absent",
-    "it ships in an engine patch, and the next headwater/standard release binds it to an \
-     advisory control (#2404)",
-)];
+const EXCEPTIONS: &[(&str, &str)] = &[
+    (
+        "lifecycle.successor.absent",
+        "it ships in an engine patch, and the next headwater/standard release binds it to an \
+         advisory control (#2404)",
+    ),
+    (
+        "taxonomy.overlay.unread",
+        "it ships in an engine release with no change of the package, and no \
+         headwater/standard release binds it yet (#2759)",
+    ),
+];
 
 /// Every rule the engine carries reaches exactly one obligation of the
 /// maintained package, except the rules [`EXCEPTIONS`] names (#1492,

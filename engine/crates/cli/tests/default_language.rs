@@ -13,11 +13,11 @@ use crate::common;
 use crate::declared_namespace::{Corpus, DECLARATION, OVERLAY};
 use headwater_yaml::Value;
 
-const CONTROLLED: &str = "language.controlled.not_met";
-const RETIRED: &str = "language.retired_term.used";
+pub(crate) const CONTROLLED: &str = "language.controlled.not_met";
+pub(crate) const RETIRED: &str = "language.retired_term.used";
 
-const DECISION: &str = "docs/decisions/0001-the-run-reads-the-page.md";
-const SPECIFICATION: &str = "docs/specifications/the-run.md";
+pub(crate) const DECISION: &str = "docs/decisions/0001-the-run-reads-the-page.md";
+pub(crate) const SPECIFICATION: &str = "docs/specifications/the-run.md";
 
 /// The two pages that show a reader how to turn the default off. The cases run
 /// the bytes of each block, so a block that drifted from the package fails here
@@ -90,7 +90,7 @@ fn page(id: &str, sections: [&str; 3], paragraphs: &[&str]) -> String {
 }
 
 /// A document of a kind that has no identifier scheme.
-fn page_without_id(sections: [&str; 3], paragraphs: &[&str]) -> String {
+pub(crate) fn page_without_id(sections: [&str; 3], paragraphs: &[&str]) -> String {
     page("", sections, paragraphs).replacen("id: \n", "", 1)
 }
 
@@ -104,7 +104,7 @@ fn decision(paragraphs: &[&str]) -> String {
 
 /// A corpus on the shipped package with one decision, resolved under `overlay`.
 /// `None` is a repository that declares no overlay at all.
-fn adopter(label: &str, overlay: Option<&str>, paragraphs: &[&str]) -> Corpus {
+pub(crate) fn adopter(label: &str, overlay: Option<&str>, paragraphs: &[&str]) -> Corpus {
     let corpus = Corpus::new(&format!("default-language-{label}"), Some("ACME"), overlay);
     std::fs::remove_file(corpus.0.join("docs/a.md")).expect("the page of the pattern goes");
     corpus.write(DECISION, &decision(paragraphs));
@@ -118,7 +118,7 @@ fn adopter(label: &str, overlay: Option<&str>, paragraphs: &[&str]) -> Corpus {
 }
 
 /// Change the overlay of `corpus` and resolve again.
-fn redeclare(corpus: &Corpus, overlay: &str) {
+pub(crate) fn redeclare(corpus: &Corpus, overlay: &str) {
     corpus.write(OVERLAY, overlay);
     corpus.declare(Some("ACME"), true);
     corpus.passes(&["taxonomy", "resolve"]);
@@ -136,7 +136,7 @@ fn text(value: &Value, key: &str) -> String {
 
 /// The style findings on `path`, or on every document where `path` is empty, as
 /// `(severity, rule, message)`, by line.
-fn styled(corpus: &Corpus, path: &str) -> Vec<(String, String, String)> {
+pub(crate) fn styled(corpus: &Corpus, path: &str) -> Vec<(String, String, String)> {
     let ran = corpus.run(&["check", "--no-cache", "--format", "json"]);
     let report = headwater_yaml::load(&ran.out).expect("the report parses");
     let mut found: Vec<(usize, String, String, String)> = report
