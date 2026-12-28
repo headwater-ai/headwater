@@ -130,10 +130,15 @@ pub struct Resolution {
     /// Every `override` and `remove` that a selected bundle holds, in
     /// application order. See [`Rewrite`].
     pub rewrites: Vec<Rewrite>,
-    /// The corpus roots a `{root}` shelf path was filled with, and empty
-    /// unless at least one shelf path held `{root}` ([`shelf_path`]). The lock
+    /// The corpus roots a `{root}` shelf path was filled with, or a projection
+    /// output that opens with `{root}` or `{root:<id>}`, and empty unless at
+    /// least one of them held one ([`shelf_path`]). The lock
     /// records them, so that a change of the corpus root is a stale lock.
     pub filled_roots: Vec<String>,
+    /// The identifier of each of `filled_roots`, in that order, and empty where
+    /// the declaration gives its roots none. The lock records them too, because
+    /// two identifiers can change places while the paths stay (HW-DR-0207).
+    pub filled_root_ids: Vec<String>,
     /// The corpus namespace that the consumer declaration stated, and `None`
     /// where it stated none, an overlay that states one included. The lock
     /// records it, because the declaration is no source of the lock and an
@@ -454,14 +459,7 @@ impl Resolution {
     /// [`Resolution::taxonomy`]. The replay counts the merged `projections`,
     /// and that list also holds the entries for another agent tool.
     pub fn list_owners(&self, path: &[String]) -> Option<Vec<usize>> {
-        let merged = list_owners(&self.base, &self.operations, path)?;
-        let left_out = |index: &usize| path == ["projections"] && self.left_out.contains(index);
-        let kept = merged.into_iter().enumerate();
-        Some(
-            kept.filter(|(index, _)| !left_out(index))
-                .map(|(_, source)| source)
-                .collect(),
-        )
+        kept_owners(&self.base, &self.operations, &self.left_out, path)
     }
 
     /// Refuse a repository whose selected bundles hold an `override` or a
@@ -530,7 +528,7 @@ pub fn resolve(sources: &[Source]) -> Result<Resolution, Vec<ResolveError>> {
 
 /// Resolve a consumer's sources under its declaration: as [`resolve`], and
 /// every shelf path that opens with `{root}` is read from the corpus root,
-/// every open scheme takes the declared namespace, and every projection for an
+/// so is every projection output that names one, every open scheme takes the declared namespace, and every projection for an
 /// agent tool that the declaration does not select is left out ([`tool`]).
 ///
 /// It takes the whole declaration, so that a caller that holds one cannot drop
@@ -546,7 +544,7 @@ fn resolve_in(
     sources: &[Source],
     consumer: Option<&Consumer>,
 ) -> Result<Resolution, Vec<ResolveError>> {
-    let roots = consumer.map(|consumer| consumer.corpus_roots.as_slice());
+    let roots = consumer.map(Consumer::roots);
     let declared = consumer.and_then(|consumer| consumer.namespace.as_ref());
     let schema = MetaSchema::shipped().map_err(|error| {
         vec![ResolveError::new(
@@ -685,11 +683,18 @@ fn resolve_in(
             .as_ref()
             .and_then(|value| value.value.as_scalar())
             .map(|scalar| scalar.text.as_str()),
-        roots,
+        roots: roots.map_or(shelf_path::Reading::Kept, shelf_path::Reading::Declared),
     };
     let (merged, filled) = shelf_path::fill(merged, &placeholders).map_err(|mut errors| {
         for error in &mut errors {
             let path: Vec<String> = error.at.split('.').map(str::to_string).collect();
+            if let [list, index, _] = path.as_slice() {
+                if list == "projections" {
+                    let at = index.parse().unwrap_or(usize::MAX);
+                    error.source = projection_source(&start, &operations, &names, &left_out, at);
+                    continue;
+                }
+            }
             if let Some(name) =
                 value_owner(&start, &operations, &path).and_then(|index| names.get(index))
             {
@@ -698,10 +703,7 @@ fn resolve_in(
         }
         errors
     })?;
-    let filled_roots = match roots {
-        Some(roots) if filled.roots => roots.to_vec(),
-        _ => Vec::new(),
-    };
+    let filled_with = roots.filter(|_| filled.roots).unwrap_or_default();
 
     // A `remove` that left a reference reading nothing is reported against the
     // removal, because that is the edit a reader has to reconsider. This is the
@@ -765,8 +767,8 @@ fn resolve_in(
     // `{root}` stands for each of several corpus roots, so the resolved `path`
     // is a list (HW-DR-0207). It is written after both validations, because
     // the meta-schema admits a string alone: no author writes the list.
-    let taxonomy = match roots {
-        Some(several @ [_, _, ..]) if filled.roots => shelf_path::expand(&taxonomy, several),
+    let taxonomy = match filled_with.paths {
+        several @ [_, _, ..] => shelf_path::expand(&taxonomy, several),
         _ => taxonomy,
     };
 
@@ -777,11 +779,50 @@ fn resolve_in(
         base: start,
         founded,
         rewrites,
-        filled_roots,
+        filled_roots: filled_with.paths.to_vec(),
+        filled_root_ids: filled_with.ids.to_vec(),
         declared_namespace: declared.map(|scalar| scalar.value.text.clone()),
         harness: harness.map(str::to_string),
         left_out,
     })
+}
+
+/// [`list_owners`] of the list that is left when the items at `left_out` go,
+/// which only `projections` loses any of ([`tool`]).
+fn kept_owners(
+    start: &Mapping,
+    operations: &[Operation],
+    left_out: &[usize],
+    path: &[String],
+) -> Option<Vec<usize>> {
+    let merged = list_owners(start, operations, path)?;
+    let left_out = |index: &usize| path == ["projections"] && left_out.contains(index);
+    let kept = merged.into_iter().enumerate();
+    Some(
+        kept.filter(|(index, _)| !left_out(index))
+            .map(|(_, source)| source)
+            .collect(),
+    )
+}
+
+/// The name of the source that wrote `projections.<at>`, and of every source
+/// that wrote to the list where the replay cannot say which one did.
+fn projection_source(
+    start: &Mapping,
+    operations: &[Operation],
+    names: &[String],
+    left_out: &[usize],
+    at: usize,
+) -> String {
+    let path = ["projections".to_string()];
+    let owner =
+        kept_owners(start, operations, left_out, &path).and_then(|owners| owners.get(at).copied());
+    let writers = match owner {
+        Some(owner) => vec![owner],
+        None => list_writers(start, operations, &path),
+    };
+    let named: Vec<&str> = writers.iter().map(|at| names[*at].as_str()).collect();
+    named.join(", ")
 }
 
 /// Which source wrote each item of the list at `path`, by its position in the

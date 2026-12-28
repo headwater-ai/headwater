@@ -4,8 +4,13 @@
 //! A repository is one corpus with one lock, and its declaration names one or
 //! more directories that the census walks (#2105, the owner's ruling "one
 //! corpus, many roots"). `corpus.root: <dir>` is the one-member spelling and
-//! `corpus.roots: [<dir>, ...]` is the list. This reads either one and refuses
-//! a list that the census cannot walk as one corpus.
+//! `corpus.roots: [<dir>, ...]` is the list. `corpus.roots: {<id>: <dir>, ...}`
+//! gives each root an identifier too (HW-DR-0207, #2842). This reads each form
+//! and refuses roots that the census cannot walk as one corpus.
+//!
+//! [`Named`] is the roots with their identifiers, and [`placeholder`] is the one
+//! reading of `{root}` and `{root:<id>}` in a text, for a shelf path, for a
+//! projection output and for a `governs` target alike.
 //!
 //! The census states that every file under the root yields exactly one entry.
 //! Two roots where one is the other, or where one lies under the other, would
@@ -16,13 +21,180 @@
 //! the caller, [`crate::package::consumer`], which holds the repository root
 //! (HW-DR-0141).
 
-use headwater_yaml::Mapping;
+use headwater_yaml::core_schema::as_null;
+use headwater_yaml::{Mapping, Value};
 
 /// The key that names one root.
 pub const ROOT: &str = "corpus.root";
 
 /// The key that lists several roots.
 pub const ROOTS: &str = "corpus.roots";
+
+/// The roots one declaration names.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Read {
+    /// Each root in its [`normal`] form, in the order written.
+    pub paths: Vec<String>,
+    /// The identifier of each root in the order of `paths`, and empty where
+    /// the declaration gives none, which `corpus.root` and a list never do.
+    pub ids: Vec<String>,
+}
+
+/// The corpus roots, and the identifier of each one where the declaration gives
+/// identifiers. `ids` is empty or as long as `paths`, and in its order.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Named<'a> {
+    pub paths: &'a [String],
+    pub ids: &'a [String],
+}
+
+impl<'a> Named<'a> {
+    /// The root that `id` names, or the sentence that refuses it. The sentence
+    /// lists the identifiers, or says how to give one.
+    pub fn root(self, id: &str) -> Result<&'a str, String> {
+        if self.ids.is_empty() {
+            return Err(format!(
+                "no corpus root has an identifier, so `{id}` names none. {}",
+                self.naming()
+            ));
+        }
+        let mut pairs = self.ids.iter().zip(self.paths);
+        match pairs.find(|(known, _)| *known == id) {
+            Some((_, path)) => Ok(path),
+            None => Err(format!(
+                "no corpus root has the identifier `{id}`. The identifiers are {}",
+                self.listed()
+            )),
+        }
+    }
+
+    /// Each root in backticks as a reader sees it, joined by commas, with its
+    /// identifier in front where it has one: `` `planner: docs/a` ``.
+    #[must_use]
+    pub fn listed(self) -> String {
+        let shown = self.paths.iter().enumerate().map(|(at, path)| {
+            let path = shown(path);
+            match self.ids.get(at) {
+                Some(id) => format!("`{id}: {path}`"),
+                None => format!("`{path}`"),
+            }
+        });
+        shown.collect::<Vec<_>>().join(", ")
+    }
+
+    /// The sentence that says how to give these roots their identifiers.
+    #[must_use]
+    pub fn naming(self) -> String {
+        let pairs: Vec<String> = self
+            .paths
+            .iter()
+            .map(|path| format!("<id>: {}", shown(path)))
+            .collect();
+        format!(
+            "To give each root an identifier, write `{ROOTS}` in `{}` as a mapping: \
+             `roots: {{{}}}`",
+            crate::package::CONSUMER,
+            pairs.join(", ")
+        )
+    }
+}
+
+/// Whether `text` can be the identifier of a root: `[a-z][a-z0-9_-]*`.
+#[must_use]
+pub fn is_id(text: &str) -> bool {
+    text.starts_with(|c: char| c.is_ascii_lowercase())
+        && text
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
+}
+
+/// A text that opens with the placeholder of a corpus root.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Opening<'a> {
+    /// `{root}` or `{root:<id>}`, as written.
+    pub placeholder: &'a str,
+    /// The identifier, and `None` for `{root}`.
+    pub id: Option<&'a str>,
+    /// What stands under the root, with at least one segment that is not empty.
+    pub rest: &'a str,
+}
+
+/// Why a text that holds the placeholder of a corpus root cannot be read. Each
+/// one holds the placeholder as written.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fault<'a> {
+    /// `{root:` with no identifier that [`is_id`] admits, or with no `}`.
+    Malformed(&'a str),
+    /// The placeholder is not the whole first segment.
+    Misplaced(&'a str),
+    /// The placeholder has no segment after it.
+    Bare(&'a str),
+}
+
+impl<'a> Fault<'a> {
+    #[must_use]
+    pub fn placeholder(self) -> &'a str {
+        match self {
+            Fault::Malformed(text) | Fault::Misplaced(text) | Fault::Bare(text) => text,
+        }
+    }
+}
+
+/// How `text`, a path with `/` between its segments, writes the corpus root:
+/// `None` where it holds neither `{root}` nor `{root:`. The first fault from the
+/// left is the one reported.
+pub fn placeholder(text: &str) -> Result<Option<Opening<'_>>, Fault<'_>> {
+    const OPEN: &str = "{root";
+    let mut opening = None;
+    let mut from = 0;
+    while let Some(at) = text[from..].find(OPEN).map(|at| from + at) {
+        let after = at + OPEN.len();
+        from = after;
+        let id = match text[after..].chars().next() {
+            Some('}') => None,
+            Some(':') => {
+                let Some(close) = text[after..].find('}') else {
+                    return Err(Fault::Malformed(&text[at..]));
+                };
+                let id = &text[after + 1..after + close];
+                if !is_id(id) {
+                    return Err(Fault::Malformed(&text[at..=after + close]));
+                }
+                Some(id)
+            }
+            _ => continue,
+        };
+        let end = after + id.map_or(1, |id| id.len() + 2);
+        let written = &text[at..end];
+        let rest = match &text[end..] {
+            "" => "",
+            rest => match rest.strip_prefix('/') {
+                Some(rest) => rest,
+                None => return Err(Fault::Misplaced(written)),
+            },
+        };
+        if at > 0 {
+            return Err(Fault::Misplaced(written));
+        }
+        if rest.split('/').all(str::is_empty) {
+            return Err(Fault::Bare(written));
+        }
+        opening = Some(Opening {
+            placeholder: written,
+            id,
+            rest,
+        });
+    }
+    Ok(opening)
+}
+
+/// `rest` under `root`, as one path in the normal form of the root.
+#[must_use]
+pub fn under(root: &str, rest: &str) -> String {
+    let mut out = segments(root);
+    out.push(rest);
+    out.join("/")
+}
 
 /// The roots that the `corpus` block of a consumer declaration names, each in
 /// its [`normal`] form, in the order written, or the sentence that refuses
@@ -39,10 +211,8 @@ pub const ROOTS: &str = "corpus.roots";
 /// as written: the caller holds the repository on disk and this module opens
 /// no file. Every refusal quotes the root as the author wrote it, which is why
 /// the normal form is taken after the last of them.
-pub fn read(
-    corpus: &Mapping,
-    leads_out: impl Fn(&str) -> Option<String>,
-) -> Result<Vec<String>, String> {
+pub fn read(corpus: &Mapping, leads_out: impl Fn(&str) -> Option<String>) -> Result<Read, String> {
+    let mut ids = Vec::new();
     let roots = match (corpus.get("root"), corpus.get("roots")) {
         (Some(_), Some(_)) => {
             return Err(format!(
@@ -61,24 +231,47 @@ pub fn read(
             None => return Err(format!("`{ROOT}` names the directory the census walks")),
         },
         (None, Some(node)) => {
-            let Some(items) = node.value.as_seq() else {
-                return Err(format!(
-                    "`{ROOTS}` is a list of directories, and this value is not one"
-                ));
+            let items: Vec<&Value> = match &node.value {
+                Value::Seq(items) => items.iter().map(|item| &item.value).collect(),
+                Value::Map(named) => {
+                    ids = named.iter().map(|entry| entry.key.value.clone()).collect();
+                    named.iter().map(|entry| &entry.value.value).collect()
+                }
+                Value::Scalar(_) => {
+                    return Err(format!(
+                        "`{ROOTS}` is a list of directories, or a mapping from an identifier to \
+                         a directory, and this value is neither"
+                    ));
+                }
             };
+            if let Some(id) = ids.iter().find(|id| !is_id(id)) {
+                return Err(format!(
+                    "`{ROOTS}` gives a root the identifier `{id}`, and an identifier opens with \
+                     a lower-case letter and holds only lower-case letters, digits, `_` and `-`"
+                ));
+            }
             let mut roots = Vec::with_capacity(items.len());
             for item in items {
-                let Some(scalar) = item.value.as_scalar() else {
+                let Some(scalar) = item.as_scalar() else {
                     return Err(format!(
                         "`{ROOTS}` holds a member that is not one directory path; write each \
                          root as one path on its own line"
                     ));
                 };
+                // An identifier with nothing after it reads as an unfinished
+                // line, and `""` is the repository root. The list form keeps
+                // what it read before there were identifiers.
+                if let Some(id) = ids.get(roots.len()).filter(|_| as_null(scalar)) {
+                    return Err(format!(
+                        "`{ROOTS}` gives the root `{id}` no directory; write the path after the \
+                         identifier, and `.` for the repository root"
+                    ));
+                }
                 roots.push(scalar.text.clone());
             }
             if roots.is_empty() {
                 return Err(format!(
-                    "`{ROOTS}` is an empty list, so the census would walk no directory; list \
+                    "`{ROOTS}` is empty, so the census would walk no directory; list \
                      at least one root"
                 ));
             }
@@ -126,7 +319,10 @@ pub fn read(
             return Err(format!("`{key}` names `{root}`, {reason}"));
         }
     }
-    Ok(normal.iter().map(|segments| segments.join("/")).collect())
+    Ok(Read {
+        paths: normal.iter().map(|segments| segments.join("/")).collect(),
+        ids,
+    })
 }
 
 /// `root` as a reader sees it: the repository root is `.`, because an empty
@@ -170,9 +366,13 @@ pub(crate) fn segments(root: &str) -> Vec<&str> {
 mod tests {
     use super::*;
 
-    fn corpus(text: &str) -> Result<Vec<String>, String> {
+    fn declared(text: &str) -> Result<Read, String> {
         let loaded = headwater_yaml::load(text).expect("the block loads");
         read(loaded.value.as_map().expect("a mapping"), |_| None)
+    }
+
+    fn corpus(text: &str) -> Result<Vec<String>, String> {
+        declared(text).map(|read| read.paths)
     }
 
     /// Done-when 3 of #2528: `.`, `./` and `./.` name one root, the
@@ -215,6 +415,8 @@ mod tests {
     fn a_refusal_quotes_the_root_as_written() {
         let refused = corpus("roots:\n  - ./docs/\n  - docs\n").expect_err("a duplicate");
         assert!(refused.contains("as `./docs/` and `docs`"), "{refused}");
+        let refused = corpus("roots: {a: ./docs/, b: docs}\n").expect_err("a duplicate");
+        assert!(refused.contains("as `./docs/` and `docs`"), "{refused}");
         let refused = corpus("root: ./docs/*\n").expect_err("a wildcard");
         assert!(refused.contains("names `./docs/*`"), "{refused}");
         let loaded = headwater_yaml::load("root: ./docs/\n").expect("the block loads");
@@ -244,6 +446,125 @@ mod tests {
         assert_eq!(
             corpus("roots:\n  - docs\n  - svc/b/docs\n"),
             Ok(vec!["docs".to_string(), "svc/b/docs".to_string()])
+        );
+    }
+
+    /// A mapping gives each root an identifier, in the order written and beside
+    /// the paths of the same list. A mapping of one root is valid, and no list
+    /// and no `corpus.root` has an identifier (HW-DR-0207).
+    #[test]
+    fn a_mapping_gives_the_roots_of_the_list_and_an_identifier_each() {
+        let mapping = declared("roots: {planner: ./docs/a/, b-2_x: svc/b/docs}\n").unwrap();
+        let list = declared("roots: [docs/a, svc/b/docs]\n").unwrap();
+        assert_eq!(mapping.paths, list.paths);
+        assert_eq!(mapping.ids, ["planner", "b-2_x"]);
+        assert_eq!(list.ids, Vec::<String>::new());
+        let one = declared("roots: {planner: .}\n").unwrap();
+        assert_eq!((one.paths, one.ids.len()), (vec![String::new()], 1));
+        assert!(declared("root: docs\n").unwrap().ids.is_empty());
+    }
+
+    /// Every refusal of the list form holds for the mapping, and an identifier
+    /// that is not one is refused by name.
+    #[test]
+    fn a_mapping_is_refused_as_its_list_is() {
+        for (list, mapping) in [
+            ("[]", "{}"),
+            ("[docs, docs/]", "{a: docs, b: docs/}"),
+            ("[docs, docs/a]", "{a: docs, b: docs/a}"),
+            ("[docs/*]", "{a: docs/*}"),
+            ("[../docs]", "{a: ../docs}"),
+            ("[/docs]", "{a: /docs}"),
+            ("[[docs]]", "{a: [docs]}"),
+        ] {
+            let refused = corpus(&format!("roots: {list}\n")).expect_err(list);
+            assert_eq!(
+                corpus(&format!("roots: {mapping}\n")).expect_err(mapping),
+                refused
+            );
+        }
+        for nothing in ["", "~", "null"] {
+            let refused = declared(&format!("roots: {{main: docs, planner: {nothing}}}\n"));
+            assert!(
+                refused
+                    .as_ref()
+                    .is_err_and(|why| why.contains("gives the root `planner` no directory")),
+                "{nothing:?}: {refused:?}"
+            );
+        }
+        for id in ["Planner", "2b", "-a", "a.b", "a b", "\"\"", "\"a}\""] {
+            let refused = corpus(&format!("roots: {{ok: a, {id}: docs}}\n")).expect_err(id);
+            let named = format!("the identifier `{}`,", id.trim_matches('"'));
+            assert!(refused.contains(&named), "{refused}");
+        }
+        let refused = corpus("roots: docs\n").expect_err("one scalar");
+        assert!(refused.contains("a list of directories, or a mapping"));
+    }
+
+    /// The one reading of the placeholder. The first fault from the left is the
+    /// one reported, and a text that only resembles the placeholder holds none.
+    #[test]
+    fn the_placeholder_is_the_whole_first_segment_with_a_segment_after_it() {
+        for text in [
+            "",
+            "docs/a.md",
+            "{rooted}/a.md",
+            "{root",
+            "{ root}/a",
+            "{roots:a}/b",
+        ] {
+            assert_eq!(placeholder(text), Ok(None), "{text}");
+        }
+        for (text, id, rest) in [
+            ("{root}/a/b.md", None, "a/b.md"),
+            ("{root:a-1_b}/x", Some("a-1_b"), "x"),
+            ("{root}//x", None, "/x"),
+        ] {
+            let read = placeholder(text).unwrap().unwrap();
+            assert_eq!((read.id, read.rest), (id, rest), "{text}");
+            assert_eq!(format!("{}/{rest}", read.placeholder), text);
+        }
+        for (text, fault) in [
+            ("{root:}/x", Fault::Malformed("{root:}")),
+            ("{root:Planner}/x", Fault::Malformed("{root:Planner}")),
+            ("{root: planner}/x", Fault::Malformed("{root: planner}")),
+            ("{root:a/b}/x", Fault::Malformed("{root:a/b}")),
+            ("a/{root:a", Fault::Malformed("{root:a")),
+            ("a/{root}/x", Fault::Misplaced("{root}")),
+            ("a{root:a}/x", Fault::Misplaced("{root:a}")),
+            ("{root:a}x/y", Fault::Misplaced("{root:a}")),
+            ("{root}/x/{root:b}", Fault::Misplaced("{root:b}")),
+            ("{root}/x/{root:B}", Fault::Malformed("{root:B}")),
+            ("{root}", Fault::Bare("{root}")),
+            ("{root:a}//", Fault::Bare("{root:a}")),
+        ] {
+            assert_eq!(placeholder(text), Err(fault), "{text}");
+        }
+    }
+
+    /// An identifier names its own path, whatever the order, and each refusal
+    /// lists what there is.
+    #[test]
+    fn an_identifier_names_its_root_and_an_unknown_one_lists_the_identifiers() {
+        let read = declared("roots: {b: docs/x, a: docs/a}\n").unwrap();
+        let named = Named {
+            paths: &read.paths,
+            ids: &read.ids,
+        };
+        assert_eq!(
+            (named.root("b"), named.root("a")),
+            (Ok("docs/x"), Ok("docs/a"))
+        );
+        let refused = named.root("c").unwrap_err();
+        assert!(
+            refused.contains("the identifier `c`") && refused.contains("`b: docs/x`, `a: docs/a`"),
+            "{refused}"
+        );
+        let refused = Named { ids: &[], ..named }.root("b").unwrap_err();
+        assert!(
+            refused.contains("has an identifier")
+                && refused.contains("`roots: {<id>: docs/x, <id>: docs/a}`"),
+            "{refused}"
         );
     }
 

@@ -475,17 +475,30 @@ fn a_root_shelf_stands_under_each_of_several_roots_and_an_override_keeps_one() {
 /// `{root}` anywhere but the whole first segment is refused at the shelf path.
 #[test]
 fn a_misplaced_root_is_refused_at_the_shelf_path() {
-    for (label, path) in [("inner", "docs/{root}/x/**"), ("glued", "x{root}/y/**")] {
+    for (label, path, why) in [
+        ("inner", "docs/{root}/x/**", "whole first segment"),
+        ("glued", "x{root}/y/**", "whole first segment"),
+        (
+            "named",
+            "{root:planner}/x/**",
+            "the literal path of the shelf",
+        ),
+    ] {
         let overlay = format!(
             "\n  shelves.misplaced:\n    path: \"{path}\"\n    homogeneous: false\n    discriminator: doc_type\n    kinds: [review_record]\n"
         );
-        for (roots, corpus) in [("one", one_root("docs")), ("two", TWO.to_string())] {
+        for (roots, corpus) in [
+            ("one", one_root("docs")),
+            ("two", TWO.to_string()),
+            ("ids", NAMED.to_string()),
+        ] {
             let repository = Root::new(&format!("{label}-{roots}"), &corpus, &overlay);
             let ran = repository.resolve();
             assert_eq!(ran.code, Some(1), "{label} {roots}: {ran:?}");
             assert!(
-                ran.err.contains("shelves.misplaced.path")
-                    && ran.err.contains("whole first segment"),
+                ran.err
+                    .contains(".headwater/overlay.yml `shelves.misplaced.path`")
+                    && ran.err.contains(why),
                 "{label} {roots}: {ran:?}"
             );
         }
@@ -555,6 +568,16 @@ const TWO: &str = "  roots:\n    - docs/a\n    - svc/b/docs\n";
 /// index under test are the ones an adopter gets. It is published by
 /// `taxonomy publish` and read from the published artifact.
 fn shared(label: &str, corpus: &str, overlay: &str) -> Root {
+    shared_with(label, corpus, overlay, "")
+}
+
+/// The package's own index declaration, which [`shared_with`] puts others after.
+const INDEX: &str =
+    "  - {kind: shelf_index, for: [decisions, specifications], output: \"{shelf}/README.md\"}\n";
+
+/// As [`shared`], with the entries `projections` in the package too, each one a
+/// line of the list its publisher wrote.
+fn shared_with(label: &str, corpus: &str, overlay: &str, projections: &str) -> Root {
     let at = |name: &str| {
         let at = std::env::temp_dir().join(format!(
             "headwater-cli-shelf-roots-{}-{label}-{name}",
@@ -576,6 +599,8 @@ fn shared(label: &str, corpus: &str, overlay: &str) -> Root {
         assert_eq!(text.matches(&written).count(), 1, "`{written}`");
         text = text.replacen(&written, &format!("{{path: \"{{root}}/{shelf}/**\","), 1);
     }
+    assert_eq!(text.matches(INDEX).count(), 1, "the package's own index");
+    text = text.replacen(INDEX, &format!("{INDEX}{projections}"), 1);
     publisher.write("source/taxonomy.yml", &text);
 
     let consumer = at("consumer");
@@ -680,6 +705,321 @@ fn one_shared_package_types_a_document_under_each_of_several_roots() {
     assert_eq!(check.code, Some(0), "{check:?}");
     let strict = consumer.strict();
     assert_eq!(strict.code, Some(0), "{}{}", strict.out, strict.err);
+}
+
+/// The two roots of [`TWO`], each with an identifier.
+const NAMED: &str = "  roots: {planner: docs/a, billing: svc/b/docs}\n";
+
+/// An index of the decisions in the root that `placeholder` names.
+fn index_at(placeholder: &str) -> String {
+    format!("  - {{kind: shelf_index, for: [decisions], output: \"{placeholder}/INDEX.md\"}}\n")
+}
+
+/// Every path of the repository that holds `{`, outside its packages.
+fn braced(root: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(root).expect("the directory reads") {
+        let at = entry.expect("the entry reads").path();
+        if at.to_string_lossy().contains('{') {
+            found.push(at.clone());
+        }
+        if at.is_dir() {
+            found.extend(braced(&at));
+        }
+    }
+    found
+}
+
+/// The decisive case of the named roots (#2842). The published package puts an
+/// index into the root `planner`, and a consumer that names its roots and
+/// overrides nothing gets the file there, with the documents of both roots.
+/// The identifiers then change places in the declaration with no resolve, and
+/// the lock is stale: the paths alone are the same two in both states.
+#[test]
+fn an_index_goes_into_the_root_that_the_package_names() {
+    let consumer = shared_with("named", NAMED, "{}\n", &index_at("{root:planner}"));
+    consumer.resolved();
+    let released = consumer.read(".headwater/packages/headwater-standard/taxonomy.yml");
+    assert!(
+        released.contains("{root:planner}/INDEX.md"),
+        "the published package keeps the placeholder"
+    );
+    let lock = consumer.read(".headwater/taxonomy.lock");
+    assert!(
+        lock.contains("docs/a/INDEX.md") && !lock.contains("{root"),
+        "the lock holds the literal output\n{}",
+        near(&lock, "INDEX.md")
+    );
+    assert!(
+        lock.contains(
+            "\ncorpus_roots:\n    \"planner\": \"docs/a\"\n    \"billing\": \"svc/b/docs\"\n"
+        ),
+        "the lock records each identifier with its path\n{}",
+        near(&lock, "corpus_roots")
+    );
+    consumer.written(HERE, 1);
+    consumer.written(THERE, 2);
+    let ran = consumer.run(&["generate"]);
+    assert_eq!(ran.code, Some(0), "generate writes: {ran:?}");
+    let index = consumer.read("docs/a/INDEX.md");
+    assert!(
+        index.contains("0001-one.md") && index.contains("0002-two.md"),
+        "the index lists the whole shelf\n{index}"
+    );
+    assert_eq!(braced(&consumer.at), Vec::<PathBuf>::new());
+    let check = consumer.run(&["generate", "--check"]);
+    assert_eq!(check.code, Some(0), "{check:?}");
+    let strict = consumer.strict();
+    assert_eq!(strict.code, Some(0), "{}{}", strict.out, strict.err);
+
+    // The two paths change places, and so does the root of the index.
+    let declared = consumer.read(".headwater/taxonomy.yml");
+    let exchanged = "  roots: {billing: docs/a, planner: svc/b/docs}\n";
+    assert!(declared.contains(NAMED));
+    consumer.write(
+        ".headwater/taxonomy.yml",
+        &declared.replacen(NAMED, exchanged, 1),
+    );
+    let stale = consumer.strict();
+    assert_eq!(stale.code, Some(1), "{stale:?}");
+    assert_eq!(
+        stale.out.matches("taxonomy.lock.stale (").count(),
+        1,
+        "{}",
+        stale.out
+    );
+    consumer.resolved();
+    let lock = consumer.read(".headwater/taxonomy.lock");
+    assert!(lock.contains("svc/b/docs/INDEX.md") && !lock.contains("docs/a/INDEX.md"));
+}
+
+/// The overlay that keeps every shelf of [`shared`] out of the roots, so that a
+/// projection output is the one place a root is named.
+const LITERAL: &str = "override:
+  shelves.decisions.path: docs/a/decisions/**
+  shelves.specifications.path: docs/a/specifications/**
+";
+
+/// Named roots are in the lock where only an output took one, and every change
+/// of them with no resolve is one stale lock (#2842, HW-DR-0207). The spelling
+/// of a path is no change.
+#[test]
+fn roots_with_identifiers_are_stale_when_an_identifier_or_a_path_moves() {
+    let consumer = shared_with("moves", NAMED, LITERAL, &index_at("{root:planner}"));
+    consumer.resolved();
+    let lock = consumer.read(".headwater/taxonomy.lock");
+    assert!(lock.contains("\n    \"planner\": \"docs/a\"\n"), "{lock}");
+    let declared = consumer.read(".headwater/taxonomy.yml");
+    for (roots, times, names) in [
+        ("{planner: ./docs/a/, billing: svc/b/docs}", 0, ""),
+        ("{plan: docs/a, billing: svc/b/docs}", 1, "`plan: docs/a`"),
+        (
+            "{billing: docs/a, planner: svc/b/docs}",
+            1,
+            "`billing: docs/a`",
+        ),
+        (
+            "{billing: svc/b/docs, planner: docs/a}",
+            1,
+            "`planner: docs/a`",
+        ),
+        (
+            "{planner: docs/c, billing: svc/b/docs}",
+            1,
+            "`planner: docs/c`",
+        ),
+        ("{planner: docs/a}", 1, "`planner: docs/a`"),
+        ("[docs/a, svc/b/docs]", 1, "`docs/a`, `svc/b/docs`"),
+    ] {
+        let line = format!("  roots: {roots}\n");
+        consumer.write(
+            ".headwater/taxonomy.yml",
+            &declared.replacen(NAMED, &line, 1),
+        );
+        let ran = consumer.run(&["check", "--strict", "--format", "json"]);
+        let found: Vec<&str> = ran
+            .out
+            .lines()
+            .filter(|line| line.contains("no longer matches"))
+            .collect();
+        assert_eq!(found.len(), times, "{roots}: {found:?}");
+        for message in found {
+            assert!(
+                message.contains(names)
+                    && message.contains("outputs from `planner: docs/a`, `billing: svc/b/docs`"),
+                "{roots}: {message}"
+            );
+        }
+    }
+}
+
+/// The record of roots with no identifier is, byte for byte, the block that an
+/// engine from before the identifiers wrote. `taxonomy resolve --check` compares
+/// the whole lock, so one other word here would make each lock in use stale.
+#[test]
+fn the_record_of_roots_with_no_identifier_keeps_its_bytes() {
+    for (label, corpus, listed) in [
+        ("bytes-one", one_root("docs/a"), "    - \"docs/a\"\n"),
+        (
+            "bytes-two",
+            TWO.to_string(),
+            "    - \"docs/a\"\n    - \"svc/b/docs\"\n",
+        ),
+    ] {
+        let consumer = shared(label, &corpus, "{}\n");
+        consumer.resolved();
+        let block = format!(
+            "
+# The corpus roots that every shelf path opening with `{{root}}` was filled with.
+# `headwater check` reports this lock as stale when the corpus roots that
+# `.headwater/taxonomy.yml` declares are not these, because those shelves would
+# still read from the old root.
+
+corpus_roots:
+{listed}
+"
+        );
+        let lock = consumer.read(".headwater/taxonomy.lock");
+        assert!(lock.contains(&block), "{}", near(&lock, "corpus_roots"));
+    }
+}
+
+/// `{root}` in an output is the one corpus root, for a projection of the package
+/// and for one of the overlay, and the file lists the shelf.
+#[test]
+fn an_output_that_opens_with_root_goes_into_the_one_corpus_root() {
+    let overlay = "add_to:
+  projections:
+    - {kind: shelf_index, for: [specifications], output: \"{root}/SPECS.md\"}
+";
+    for (label, corpus) in [
+        ("filled-one", one_root("docs/a")),
+        ("filled-listed", "  roots: [docs/a]\n".to_string()),
+        ("filled-named", "  roots: {planner: docs/a}\n".to_string()),
+    ] {
+        let consumer = shared_with(label, &corpus, overlay, &index_at("{root}"));
+        consumer.resolved();
+        consumer.written(HERE, 1);
+        let ran = consumer.run(&["generate"]);
+        assert_eq!(ran.code, Some(0), "{label}: {ran:?}");
+        assert!(consumer.read("docs/a/INDEX.md").contains("0001-one.md"));
+        let lock = consumer.read(".headwater/taxonomy.lock");
+        assert!(lock.contains("docs/a/SPECS.md"), "{label}");
+        assert_eq!(braced(&consumer.at), Vec::<PathBuf>::new(), "{label}");
+        let check = consumer.run(&["generate", "--check"]);
+        assert_eq!(check.code, Some(0), "{label}: {check:?}");
+    }
+}
+
+/// Every output that no one root fills is refused at `resolve`, with the source
+/// that wrote the entry and its place in the merged list, and no lock is
+/// written. The entry of the overlay stands after two entries for agent tools
+/// that this repository does not select, which are out of the list by then.
+#[test]
+fn an_output_that_no_one_root_fills_is_refused_and_writes_no_lock() {
+    let listed = "`planner: docs/a`, `billing: svc/b/docs`";
+    let naming = "`roots: {<id>: docs/a, <id>: svc/b/docs}`";
+    let one = one_root("docs/a");
+    for (at, (corpus, output, says)) in [
+        (
+            NAMED,
+            "{root}/X.md",
+            vec![listed, "`{root:<id>}`", "`{shelf}`"],
+        ),
+        (
+            TWO,
+            "{root}/X.md",
+            vec![naming, "`{root:<id>}`", "`{shelf}`"],
+        ),
+        (NAMED, "{root:other}/X.md", vec!["`other`", listed]),
+        (
+            TWO,
+            "{root:planner}/X.md",
+            vec!["has an identifier", naming],
+        ),
+        (
+            &one,
+            "{root:planner}/X.md",
+            vec!["has an identifier", "`roots: {<id>: docs/a}`"],
+        ),
+        (NAMED, "x/{root:planner}/X.md", vec!["whole first segment"]),
+        (&one, "x/{root}/X.md", vec!["whole first segment"]),
+        (NAMED, "{root:planner}", vec!["nothing under it"]),
+        (NAMED, "{root:planner}/{shelf}/X.md", vec!["and `{shelf}`"]),
+        (&one, "{root}/{shelf}/X.md", vec!["and `{shelf}`"]),
+        (NAMED, "{root:}/X.md", vec!["names no corpus root"]),
+        (NAMED, "{root:Planner}/X.md", vec!["names no corpus root"]),
+        (NAMED, "{root: planner}/X.md", vec!["names no corpus root"]),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let entry = format!("{{kind: shelf_index, for: [decisions], output: \"{output}\"}}");
+        let overlay = format!("add_to:\n  projections:\n    - {entry}\n");
+        let consumer = shared(&format!("unfilled-{at}"), corpus, &overlay);
+        let ran = consumer.resolve();
+        assert_eq!(ran.code, Some(1), "{output}: {ran:?}");
+        // The package's index and one agent rules entry come before it.
+        let place = ".headwater/overlay.yml `projections.2.output`";
+        assert!(ran.err.contains(place), "{output}: {ran:?}");
+        for text in says {
+            assert!(ran.err.contains(text), "{output} says {text}: {ran:?}");
+        }
+        assert!(!consumer.at.join(".headwater/taxonomy.lock").exists());
+    }
+
+    let consumer = shared_with("unfilled-package", NAMED, "{}\n", &index_at("{root}"));
+    let ran = consumer.resolve();
+    assert_eq!(ran.code, Some(1), "{ran:?}");
+    let place = "headwater-standard/taxonomy.yml `projections.1.output`";
+    assert!(ran.err.contains(place), "{ran:?}");
+}
+
+/// A publisher keeps both forms and holds each identifier apart, so one index in
+/// each of two named roots is not one file written twice. It refuses what no
+/// consumer could fill.
+#[test]
+fn a_publisher_holds_two_named_outputs_apart_and_refuses_what_none_can_fill() {
+    let two = format!(
+        "{}{}",
+        index_at("{root:planner}"),
+        index_at("{root:billing}").replace("decisions", "specifications")
+    );
+    let consumer = shared_with("both", NAMED, "{}\n", &two);
+    consumer.resolved();
+    consumer.written(HERE, 1);
+    let ran = consumer.run(&["generate"]);
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+    assert!(consumer.at.join("docs/a/INDEX.md").exists());
+    let lock = consumer.read(".headwater/taxonomy.lock");
+    assert!(lock.contains("svc/b/docs/INDEX.md"), "{lock}");
+
+    let package = ".headwater/packages/headwater-standard";
+    std::fs::remove_file(consumer.at.join(package).join("release.yml")).expect("it is removed");
+    let at = format!("{package}/taxonomy.yml");
+    let released = consumer.read(&at);
+    for (label, output, says) in [
+        ("same", "{root:planner}/INDEX.md", "both write"),
+        ("inner", "x/{root:billing}/INDEX.md", "whole first segment"),
+        ("bad", "{root:Billing}/INDEX.md", "names no corpus root"),
+        ("shelf", "{root:billing}/{shelf}/INDEX.md", "and `{shelf}`"),
+    ] {
+        let edited = released.replacen("{root:billing}/INDEX.md", output, 1);
+        assert_ne!(edited, released, "the package holds the output");
+        consumer.write(&at, &edited);
+        let out = consumer.at.join(format!("out-{label}"));
+        let ran = consumer.run(&[
+            "taxonomy",
+            "publish",
+            "--from",
+            consumer.at.join(package).to_str().expect("utf-8"),
+            "--out",
+            out.to_str().expect("utf-8"),
+        ]);
+        assert_eq!(ran.code, Some(1), "{label}: {ran:?}");
+        assert!(ran.err.contains(says), "{label}: {ran:?}");
+        assert!(!out.join("taxonomy.yml").exists(), "{label}");
+    }
 }
 
 /// The lines of `text` around each `needle`, for a message.

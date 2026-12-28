@@ -116,6 +116,12 @@ pub enum Ran {
 /// under several corpus roots was refused before, so no lock in hand changes
 /// verdict, and an engine from before the list says that the shelf declares no
 /// `path` and stops.
+///
+/// No bump for the root of a projection output (#2842, HW-DR-0207). Each of its
+/// refusals is in [`shelf_path::fill`], which runs at a resolve and before these
+/// rules, and an output that resolved before and still resolves is read here as
+/// the same text, except `{root}` under one root, which is now a path under it.
+/// `headwater generate` refuses the lock that still holds such an output.
 pub const RULE_SET: u32 = 7;
 
 /// Every rule that [the taxonomy model](../../../../docs/spec/taxonomy-model.md#the-meta-schema)
@@ -552,7 +558,8 @@ pub fn referential(taxonomy: &Mapping) -> Vec<ResolveError> {
 /// shelves are filled under [`DEFERRED_NAMESPACE`] ([`shelf_path::fill`]),
 /// and the taxonomy the publisher writes keeps the placeholder (#2339). A
 /// shelf path that opens with `{root}` is read under one deferred root,
-/// `ROOT` ([`shelf_path::Placeholders::deferred`]), for the same reason. So
+/// `ROOT` ([`shelf_path::Placeholders::deferred`]), for the same reason, and a
+/// projection output that names a root is read under it or under `ROOT-<id>`. So
 /// two `{root}` shelves that tie are refused here, and a `{root}` shelf that
 /// ties with a repository-relative one is found by the consumer whose root
 /// makes the tie (HW-DR-0146).

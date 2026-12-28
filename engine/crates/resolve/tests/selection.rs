@@ -206,6 +206,7 @@ pub(crate) fn consumer(bundles: &[&str], overlay: Option<&str>) -> Consumer {
         overlay: overlay
             .map(|path| headwater_resolve::declared_overlay::Overlay::File(path.to_string())),
         corpus_roots: vec!["docs".to_string()],
+        corpus_root_ids: Vec::new(),
         namespace: None,
         harness: Ok(None),
         exclusions: Vec::new(),

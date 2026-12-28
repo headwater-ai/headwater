@@ -32,6 +32,8 @@ The owner ruled on the issue on 2026-12-01: "One corpus, many roots." A monorepo
 
 **A corpus is one taxonomy and one declaration, and the declaration names one root or more.** `corpus.root: docs` names one root. `corpus.roots` lists several, one path on each line. The census walks each root and merges the entries in path order, and every rule reads the one census.
 
+**Note, 2026-12-28.** `corpus.roots` can also be a mapping from an identifier to a path, by [HW-DR-0207](0207-a-root-shelf-path-stands-for-each-corpus-root.md). Each refusal below holds for the mapping. The identifier has a use only where a path names one root, as `{root:<id>}`.
+
 **The declaration is refused when the census cannot walk it as one corpus.** [`headwater check`](../interfaces/headwater-check.md#preconditions) lists each refusal. A declaration with both keys or with neither key is refused, and so is an empty list. A member that is not one path is refused, and so is a member with a wildcard. A member that is absolute or that climbs out of the repository is refused. Two members that name one directory are refused, and so are two members where one is under the other. An overlap walks a file twice, and the census states that each file under a root gives exactly one entry. A wildcard is refused until an adopter asks for a pattern such as `contexts/*/docs`.
 
 **A link between two roots is an ordinary link.** The link binder joins a destination against the repository base and not against a root. So a link to a file under another root binds as a corpus target. `link.fragment.unresolved` and `link.identifier.mismatch` read it as they read any link of the corpus.

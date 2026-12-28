@@ -118,8 +118,13 @@ impl EdgeCheck for Targets<'_> {
     /// `{root}` and matched nothing; a misplaced `{root}`, or one under several
     /// roots, is refused with the rule named (#2463, HW-DR-0074).
     ///
+    /// 8: a `code_path` pattern that opens with `{root:<id>}` is read from the
+    /// corpus root that has that identifier, and one that names no root is
+    /// refused with the identifiers listed, where it was read as a folder of
+    /// that name (#2842, HW-DR-0207).
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 7;
+    const VERSION: u32 = 8;
     /// See the module comment: a pair cannot carry an edge that bound to
     /// nothing, and those are the edges this rule exists for.
     const UNIT: EdgeUnit = EdgeUnit::Entry;

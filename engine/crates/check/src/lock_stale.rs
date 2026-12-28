@@ -20,17 +20,19 @@
 //! in the order a resolve applies it (bundles in name order, each after every
 //! bundle its `requires` names, `headwater_resolve::order`), with the ones the
 //! lock records. So a reordered `bundles:` list is not a stale lock (#1432). The resolved text is a function
-//! of the sources, of the resolver rules and, where a shelf path opens with
-//! `{root}`, of the corpus roots, and `lock.rules` already refuses a lock
+//! of the sources, of the resolver rules and, where a shelf path or an output
+//! names a corpus root, of the corpus roots, and `lock.rules` already refuses a lock
 //! written under other rules, so these comparisons reach the verdict that
 //! `--check` reaches on the generated half without resolving anything. An edit
 //! to `.headwater/taxonomy.yml` that changes no resolution, such as an
 //! exclusion or the digest pin, gives no finding, and that is correct. The
 //! corpus root changes no resolution unless the lock records that it filled
-//! one into a shelf path (`corpus_roots`, HW-DR-0146). Where it does, roots
-//! that are not the recorded ones are a stale lock, because every `{root}`
-//! shelf still reads from the old root and the documents under the new one
-//! are untyped. The corpus namespace that the declaration states is held the
+//! one into a shelf path or into a projection output (`corpus_roots`,
+//! HW-DR-0146, HW-DR-0207). Where it does, roots that are not the recorded ones
+//! are a stale lock, because every `{root}` shelf still reads from the old root
+//! and the documents under the new one are untyped. The identifiers of the
+//! roots are held with their paths, because a `{root:<id>}` output follows the
+//! identifier. The corpus namespace that the declaration states is held the
 //! same way (`corpus_namespace`, #2579): the lock records the declared value,
 //! and a value that was added, removed or changed since is a stale lock,
 //! because every scheme still mints under the old prefix.
@@ -70,6 +72,7 @@ use crate::finding::{Finding, Severity};
 use crate::instance::Input;
 use crate::scope::Scope;
 use headwater_resolve::package::{Consumer, CONSUMER, PACKAGES};
+use headwater_resolve::roots::Named;
 use std::path::Path;
 
 pub const RULE: &str = "taxonomy.lock.stale";
@@ -100,7 +103,11 @@ pub const SCOPE: Scope = Scope::taxonomy();
 ///
 /// 7: a selected agent tool that is not the one the lock records is a stale
 /// lock (#2791, HW-DR-0202).
-pub const VERSION: u32 = 7;
+///
+/// 8: corpus roots whose identifiers are not the ones the lock records are a
+/// stale lock, and a root that only a projection output took counts too
+/// (#2842, HW-DR-0207).
+pub const VERSION: u32 = 8;
 
 /// Empty: a front-matter schema has no instance to hold this against.
 pub const EXPORTABLE_AS: crate::scope::ExportTargets = &[];
@@ -137,7 +144,7 @@ pub struct Stale {
     /// was resolved from, and `None` where it is.
     pub selection: Option<String>,
     /// Why the corpus roots in `.headwater/taxonomy.yml` are not the roots
-    /// the lock filled into its `{root}` shelf paths, and `None` where they
+    /// the lock filled into its shelf paths and outputs, and `None` where they
     /// are or where the lock filled none.
     pub roots: Option<String>,
     /// Why the `corpus.namespace` in `.headwater/taxonomy.yml` is not the one
@@ -162,9 +169,9 @@ pub struct Stale {
 /// it: each value that a resolve took from there and no source digest holds.
 #[derive(Clone, Copy, Debug)]
 pub struct Recorded<'a> {
-    /// The lock's `corpus_roots`: the roots its `{root}` shelf paths were
-    /// filled with, and empty where it filled none.
-    pub roots: &'a [String],
+    /// The lock's `corpus_roots`: the roots its shelf paths and outputs were
+    /// filled with, each with its identifier, and empty where it filled none.
+    pub roots: Named<'a>,
     /// The lock's `corpus_namespace`: the namespace the declaration stated
     /// when the lock was written. A namespace that only the overlay states is
     /// `None` on both sides, and the overlay's own digest holds it.
@@ -274,14 +281,15 @@ impl Stale {
                 .map(|root| headwater_resolve::roots::normal(root))
                 .collect()
         };
-        let roots = (!filled_roots.is_empty()
-            && normal(filled_roots) != normal(&consumer.corpus_roots))
-        .then(|| {
+        let declared = consumer.roots();
+        let moved = normal(filled_roots.paths) != normal(declared.paths)
+            || filled_roots.ids != declared.ids;
+        let roots = (!filled_roots.paths.is_empty() && moved).then(|| {
             format!(
-                "it declares the corpus root(s) {}, and the lock filled `{{root}}` in its \
-                     shelf paths with {}, so those shelves still read from the old root",
-                listed_roots(&consumer.corpus_roots),
-                listed_roots(filled_roots)
+                "it declares the corpus root(s) {}, and the lock filled its shelf paths and \
+                 outputs from {}, so each path that names a root still reads from the old one",
+                declared.listed(),
+                filled_roots.listed()
             )
         });
         let declared = consumer
@@ -487,16 +495,6 @@ pub fn findings(stale: Option<&Stale>) -> Vec<Finding> {
     out
 }
 
-/// Roots as a reader sees them: each in backticks, comma-separated. The
-/// repository root is `.`, never an empty pair of backticks (#2528).
-fn listed_roots(roots: &[String]) -> String {
-    roots
-        .iter()
-        .map(|root| format!("`{}`", headwater_resolve::roots::shown(root)))
-        .collect::<Vec<_>>()
-        .join(", ")
-}
-
 fn finding(path: String, message: String) -> Finding {
     Finding {
         rule: RULE,
@@ -520,7 +518,11 @@ mod tests {
     #[test]
     fn the_repository_root_is_listed_as_a_dot() {
         let roots = [String::new(), "docs".to_string(), ".".to_string()];
-        assert_eq!(listed_roots(&roots), "`.`, `docs`, `.`");
+        let named = Named {
+            paths: &roots,
+            ids: &[],
+        };
+        assert_eq!(named.listed(), "`.`, `docs`, `.`");
     }
 
     fn source(path: &str, recorded: &str, computed: Option<&str>) -> Source {
@@ -701,7 +703,7 @@ mod tests {
                 &lock.version,
                 &recorded,
                 Recorded {
-                    roots: &lock.corpus_roots,
+                    roots: lock.roots(),
                     namespace: lock.corpus_namespace.as_deref(),
                     harness: lock.harness.as_deref(),
                 },
@@ -751,7 +753,7 @@ mod tests {
                 &consumer.version,
                 &[],
                 Recorded {
-                    roots: &[],
+                    roots: Named::default(),
                     namespace: None,
                     harness: then,
                 },

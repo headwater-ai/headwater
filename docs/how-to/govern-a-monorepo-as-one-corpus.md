@@ -73,6 +73,27 @@ Both kinds take the namespace that you set under `corpus:` in step 4 of [the tut
 
 Run `headwater taxonomy resolve`. Then `headwater new billing_decision --title "<the title>"` writes a document under `services/billing/docs/decisions/`.
 
+### Name a root and put a file in it
+
+This step is optional, and it needs an engine after 0.20.2. To put one generated file into one of the roots, give each root an identifier. Write `roots:` as a mapping in place of the list:
+
+```yaml
+corpus:
+  roots:
+    main: docs
+    billing: services/billing/docs
+```
+
+An identifier opens with a lower-case letter and holds only lower-case letters, digits, `_` and `-`. The mapping changes nothing else. A projection output can then open with `{root:<id>}`. These lines in the overlay write an index of the billing decisions at the top of the billing root. If your overlay already has an `add_to:` key, put the entry in the list under it:
+
+```yaml
+add_to:
+  projections:
+    - {kind: shelf_index, for: [billing_decisions], output: "{root:billing}/INDEX.md"}
+```
+
+Run `headwater taxonomy resolve`, and then `headwater generate`. The index lists the whole shelf. A `governs` target takes the same form, such as `{root:billing}/schemas/**`. When you rename an identifier or move a root, resolve again. `headwater check` reports the lock as stale until you do.
+
 ### Link from one root to the other
 
 A relative link from a document under one root to a document under the other root is an ordinary link. `headwater check` resolves it and reports a missing path or a missing heading, as it does for every link. Where each root is its own site, declare one entry under `corpus.sites` for each root. Each document then reads its links as its own site does ([HW-DR-0179](../decisions/0179-a-team-declares-how-its-site-reads-links-and-anchors-one-directory-at-a-time.md)). Both kinds above take their identifiers from `decision_id`, and one claim store under `.headwater/ids/` holds each identifier. So no two documents of the repository get the same identifier.

@@ -805,6 +805,24 @@ impl Projections {
                 });
                 continue;
             };
+            // A resolve fills every root, so this is a lock that an engine from
+            // before the fill wrote (#2842, HW-DR-0207). That engine made a
+            // folder with the name of the placeholder.
+            if !matches!(
+                headwater_resolve::roots::placeholder(&output.text),
+                Ok(None)
+            ) {
+                errors.push(DeclarationError {
+                    message: format!(
+                        "`projections.{index}.output` is `{}`, and nothing filled the corpus \
+                         root in it, so the lock is from an earlier engine. Run `headwater \
+                         taxonomy resolve`",
+                        output.text
+                    ),
+                    span: item.span,
+                });
+                continue;
+            }
             // The census reads the marker only in these formats. A file at any
             // other extension would be generated and never censused as such, so
             // a copy that a repointed declaration left behind would be an

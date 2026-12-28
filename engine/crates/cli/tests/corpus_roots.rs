@@ -421,6 +421,67 @@ fn generate_names_every_root_and_writes_one_navigation() {
     );
 }
 
+/// Roots with identifiers give what the list of the same paths gives: the
+/// report of `check`, every generated file, the descriptor among them, the
+/// place of a new document, and the answer of `route`. The identifiers are for
+/// the placeholder alone, and no export holds them (#2842, HW-DR-0207).
+#[test]
+fn a_mapping_of_roots_gives_what_its_list_gives() {
+    let read = |label: &str, roots: &str| {
+        let root = Root::new(label);
+        let at = root.at.join(".headwater/taxonomy.yml");
+        let text = std::fs::read_to_string(&at).expect("the declaration reads");
+        std::fs::write(&at, text.replacen(TWO_ROOTS, roots, 1)).expect("it writes");
+        root.resolve();
+        root.write(HERE, &record("here", ""));
+        root.write(THERE, &record("there", "[a dead link](nowhere.md)\n"));
+        let mut out = Vec::new();
+        for arguments in [
+            &["generate"][..],
+            &["check", "--no-cache"],
+            &["route", "edit", THERE],
+            &["route", "edit", CODE],
+            &[
+                "new",
+                "review_record",
+                "Placed",
+                "--directory",
+                "svc/b/docs",
+                "--dry-run",
+            ],
+        ] {
+            let ran = root.run(arguments);
+            out.push(format!(
+                "{arguments:?} {:?}\n{}{}",
+                ran.code, ran.out, ran.err
+            ));
+        }
+        for path in [
+            ".headwater/corpus.json",
+            ".headwater/nav.yml",
+            ".headwater/taxonomy.lock",
+        ] {
+            out.push(std::fs::read_to_string(root.at.join(path)).expect("the file reads"));
+        }
+        // A site that lacks each page and holds one that no document answers.
+        root.write("public/svc/b/docs/none/index.html", "<p>x</p>\n");
+        let public = root.at.join("public");
+        let site = root.run(&["site", public.to_str().expect("utf-8")]);
+        assert!(
+            site.out.contains("svc/b/docs"),
+            "the site is read: {site:?}"
+        );
+        out.push(format!("site {:?}\n{}{}", site.code, site.out, site.err));
+        out.iter()
+            .map(|text| text.replace(root.at.to_str().expect("utf-8"), "<root>"))
+            .collect::<Vec<_>>()
+    };
+    let list = read("as-list", TWO_ROOTS);
+    let mapping = read("as-mapping", "  roots: {main: docs, service: svc/b/docs}\n");
+    assert_eq!(list, mapping);
+    assert!(list[5].contains("svc/b/docs") && !mapping[5].contains("service"));
+}
+
 /// The decisive case. With two roots the site root is the repository root, so
 /// the navigation names each document by its repository path, and the site
 /// hold reads a page under each root. A generator that read the first root
@@ -969,4 +1030,44 @@ fn the_monorepo_guide_declares_two_roots_that_resolve_check_and_navigate() {
         "step 5, link.path.unresolved on {there}\n{}",
         broken.out
     );
+    std::fs::write(adopter.at.join(&there), text).expect("the second document is restored");
+
+    // 6. The guide names the roots, and its projection writes the index of the
+    // second shelf at the top of the root it names (#2842).
+    let named = block(&guide, "yaml", "gives each root an identifier", |block| {
+        block.starts_with("corpus:\n  roots:\n    main: ")
+    });
+    let index = block(&guide, "yaml", "puts an index into one root", |block| {
+        block.contains("{root:")
+    });
+    let entry = index
+        .strip_prefix("add_to:\n  projections:\n")
+        .unwrap_or_else(|| panic!("the block adds a projection\n{index}"));
+    let declared = adopter.read(".headwater/taxonomy.yml");
+    assert!(declared.contains(roots), "the list is there");
+    let named = named.strip_prefix("corpus:\n").expect("it is checked");
+    std::fs::write(
+        adopter.at.join(".headwater/taxonomy.yml"),
+        declared.replacen(roots, named, 1),
+    )
+    .expect("the declaration writes");
+    let overlay = adopter.read(".headwater/overlay.yml");
+    let list = "add_to:\n  projections:\n";
+    assert_eq!(overlay.matches(list).count(), 1, "{overlay}");
+    std::fs::write(
+        adopter.at.join(".headwater/overlay.yml"),
+        overlay.replacen(list, &format!("{list}{entry}"), 1),
+    )
+    .expect("the overlay writes");
+    for arguments in [
+        &["taxonomy", "resolve"][..],
+        &["generate"],
+        &["generate", "--check"],
+        &["check", "--strict", "--no-cache"],
+    ] {
+        let ran = adopter.run(arguments);
+        assert_eq!(ran.code, Some(0), "step 6, {arguments:?}: {ran:?}");
+    }
+    let index = adopter.read("services/billing/docs/INDEX.md");
+    assert!(index.contains("bill-in-arrears"), "step 6\n{index}");
 }

@@ -24,4 +24,5 @@ mod settled;
 mod shelf_index_filter;
 mod stored_count;
 mod taxonomy_model_emitters;
+mod unfilled_root;
 mod verb_index;

@@ -904,7 +904,7 @@ read set
   version shelf.bound_facet.disagrees 2
   version shelf.layout.not_met 1
   version relation.key.outside_block 1
-  version relation.target.unresolved 7
+  version relation.target.unresolved 8
   version relation.target.is_source 3
   version relation.target.suspect 15
   version relation.source.body_changed 2
@@ -952,7 +952,7 @@ read set
   version provenance.member.missing 1
   version warrant.acceptance.at_initial 1
   version lifecycle.deletion.not_permitted 2
-  version relation.scope.ungoverned 5
+  version relation.scope.ungoverned 6
   version coverage.document_unchecked 1
   version obligation.disposition.not_one 1
   version control.mechanism.unimplemented 1
@@ -960,7 +960,7 @@ read set
   version adoption.task.expired 1
   version language.outside_root.refused 2
   version taxonomy.pin.diverged 2
-  version taxonomy.lock.stale 7
+  version taxonomy.lock.stale 8
   version taxonomy.overlay.unread 1
   version harvest.pin.unread 2
   version import.pin.unread 1

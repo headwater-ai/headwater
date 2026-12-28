@@ -182,7 +182,7 @@
               "properties": {
                 "headwater": {
                   "scope": "edge",
-                  "version": 7,
+                  "version": 8,
                   "obligations": [
                     "OB-FIX-24"
                   ],
@@ -885,7 +885,7 @@
               "properties": {
                 "headwater": {
                   "scope": "corpus",
-                  "version": 5,
+                  "version": 6,
                   "obligations": [],
                   "exportable_as": []
                 }
@@ -1001,7 +1001,7 @@
               "properties": {
                 "headwater": {
                   "scope": "taxonomy",
-                  "version": 7,
+                  "version": 8,
                   "obligations": [],
                   "exportable_as": []
                 }

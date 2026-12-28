@@ -202,6 +202,7 @@ use headwater_census::census::{Census, Outcome as Classification};
 use headwater_census::resolve::Step;
 use headwater_doc::Body;
 use headwater_graph::{Direction, Edge, Graph, Target, Trouble};
+use headwater_resolve::roots::Named;
 use headwater_yaml::{Mapping, Span};
 use std::collections::{HashMap, HashSet};
 
@@ -1768,7 +1769,7 @@ pub struct CorpusView<'a> {
     committed: &'a [Committed<'a>],
     added: &'a [&'a str],
     scope: Option<&'a [headwater_graph::scope::Reach]>,
-    roots: Option<&'a [String]>,
+    roots: Option<Named<'a>>,
     claims: Option<&'a crate::claim::Claims>,
     links: Option<&'a [headwater_graph::links::Link]>,
     mentions: Option<&'a [headwater_graph::mentions::Mention]>,
@@ -2018,7 +2019,7 @@ impl<'a> CorpusView<'a> {
     /// check that declared `NEEDS_GRAPH`. A target the resolvers did not read
     /// fills its `{root}` from these
     /// ([`headwater_graph::anchors::fill_root`], #2497).
-    pub fn roots(&self) -> Option<&'a [String]> {
+    pub fn roots(&self) -> Option<Named<'a>> {
         self.roots
     }
 
@@ -2947,9 +2948,11 @@ pub fn over_corpus<C: CorpusCheck>(
         // joins the read set with them, on the terms of `edges` below, which
         // were filled from the same roots: a root names the folder the census
         // walks, so a root that moves a document moves its path in the read
-        // set above, and the prior digests are on their own lines.
+        // set above, and the prior digests are on their own lines. That does
+        // not hold for an identifier, so roots that have them join the key on
+        // the `roots` line below.
         roots: match C::NEEDS_GRAPH {
-            true => Some(&graph.roots),
+            true => Some(graph.named_roots()),
             false => None,
         },
         claims: match C::NEEDS_CLAIMS {
@@ -3161,7 +3164,19 @@ pub fn over_corpus<C: CorpusCheck>(
         .then(|| headwater_resolve::sites::digest(&graph.sites))
         .flatten()
         .map(|digest| format!("sites {digest}"));
+    // The identifier of each root, with its path. Two identifiers can change
+    // places while every path stays, and then no document moves and each
+    // `{root:<id>}` edge binds somewhere else (#2842, HW-DR-0207). An edge
+    // instance keys what its edge bound to. A corpus instance does not, so this
+    // line is what moves its key. With no identifier the line is absent, and
+    // every key is the key of an engine that had none.
+    let named_roots = (C::NEEDS_GRAPH && !graph.root_ids.is_empty()).then(|| {
+        let pairs = graph.root_ids.iter().zip(&graph.roots);
+        let listing: String = pairs.map(|(id, root)| format!("{id}\t{root}\n")).collect();
+        format!("roots {}", headwater_hash::digest(listing.as_bytes()))
+    });
     let lines: Vec<String> = [
+        named_roots,
         orphaned,
         unclaimed,
         unshelved,

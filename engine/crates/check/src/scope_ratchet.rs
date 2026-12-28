@@ -55,12 +55,13 @@
 //! is stated rather than excluded: the file stands in the scope with no edge,
 //! which is the finding.
 //!
-//! It also reads [`CorpusView::roots`], and no key line names them, on the
-//! terms of the current edges, which the resolvers filled from the same
-//! roots. A root names the folder the census walks, so a root that moves a
-//! document moves its path in the read set. A root moved to a folder that
-//! holds every document of the old one moves no path, and then neither half
-//! of the rule is keyed on it.
+//! It also reads [`CorpusView::roots`]. Roots with identifiers are in the key
+//! on a line of their own, because two identifiers can change places and move
+//! no document (#2842). No key line names roots without them, on the terms of
+//! the current edges, which the resolvers filled from the same roots. A root
+//! names the folder the census walks, so a root that moves a document moves its
+//! path in the read set. A root moved to a folder that holds every document of
+//! the old one moves no path, and then neither half of the rule is keyed on it.
 //!
 //! # A change to the scope itself is not read
 //!
@@ -260,8 +261,8 @@ impl<'a> Ungoverned<'a> {
                     // `{root}` first, from the roots the current edges were
                     // bound under, and then the normal form, as the resolver
                     // reads a current target (HW-DR-0074, #2497). A `{root}`
-                    // that is misplaced, or that stands for several roots,
-                    // matches nothing.
+                    // that is misplaced, or that stands for several roots, and
+                    // a `{root:<id>}` that names no root, match nothing.
                     let Ok(filled) = headwater_graph::anchors::fill_root(raw, roots) else {
                         continue;
                     };
@@ -336,8 +337,12 @@ impl CorpusCheck for Ungoverned<'_> {
     /// current one (#2497). A verdict cached by the fourth edition read a
     /// prior `{root}` target as a literal folder, so it matched nothing.
     ///
+    /// The sixth edition reads a prior `{root:<id>}` target from the root that
+    /// has that identifier (#2842, HW-DR-0207). A verdict cached by the fifth
+    /// edition read it as a literal folder.
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 5;
+    const VERSION: u32 = 6;
     /// The paths the change adds, and the prior version of each document it
     /// carries. A run with no change has neither, and the runner skips the
     /// instance with the reason [the check layer](../../../../docs/spec/check-layer.md) fixes.

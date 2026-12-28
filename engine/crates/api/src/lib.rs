@@ -500,6 +500,7 @@ impl Session {
             build_label_unmet: label.clone(),
         };
         let corpus = Corpus::declared(root, &consumer.corpus_roots, &consumer.exclusions)
+            .identified(consumer.corpus_root_ids.clone())
             .sited(consumer.sites.clone());
         let resolved = &bound.taxonomy;
         let taxonomy =
@@ -654,7 +655,7 @@ impl Session {
                 &lock.version,
                 &recorded,
                 headwater_check::lock_stale::Recorded {
-                    roots: &lock.corpus_roots,
+                    roots: lock.roots(),
                     namespace: lock.corpus_namespace.as_deref(),
                     harness: lock.harness.as_deref(),
                 },
