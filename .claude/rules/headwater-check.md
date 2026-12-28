@@ -16,6 +16,6 @@ paths:
 "headwater:generated": "agent_rules. `headwater generate` writes this file, and `headwater generate --check` holds it. Edit the corpus, not this file."
 ---
 
-[headwater check](../../docs/interfaces/headwater-check.md) (`docs/interfaces/headwater-check.md`) governs these files. What headwater check reads, what goes to each of its two streams, and the fifteen causes behind its one non-zero exit. No person has accepted that document.
+[headwater check](../../docs/interfaces/headwater-check.md) (`docs/interfaces/headwater-check.md`) governs these files. What headwater check reads, what goes to each of its two streams, and the sixteen causes behind its one non-zero exit. No person has accepted that document.
 
 Read that document before you edit these files.
