@@ -208,6 +208,7 @@ mod tests {
             ("wiki/*.md", &["."], true),
             ("wiki/*.md", &["./"], true),
             ("wiki/*.md", &["./wiki/"], true),
+            ("wiki/*.md", &["docs/../wiki"], true),
             // A folder whose name opens with the name of the root.
             ("docs-old/*.md", &["docs"], false),
             // The root itself is a folder, and no file is there.
