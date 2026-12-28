@@ -742,6 +742,7 @@ fn every_projection_reads_each_folder_of_a_shelf() {
     - {kind: shelf_sections, for: [decisions], output: \"{shelf}/OWNS.md\", identity: {id: ACME-Y, kind: specification}}
     - {kind: relation_view, for: [decisions], relations: [constrains], output: \"{shelf}/VIEW.md\"}
     - {kind: relation_view, for: [decisions], relations: [constrains], output: docs/a/view.md}
+    - {kind: relation_view, for: [decisions], relations: [constrains], output: svc/b/docs/decisions/graph.md}
 ";
     let consumer = shared("projections", TWO, overlay);
     consumer.resolved();
@@ -775,6 +776,7 @@ fn every_projection_reads_each_folder_of_a_shelf() {
       - \"Decision records\":
           - \"Decision records (docs/a/decisions)\": \"docs/a/decisions/README.md\"
           - \"Decision records (svc/b/docs/decisions)\": \"svc/b/docs/decisions/README.md\"
+          - \"The traceability matrix\": \"svc/b/docs/decisions/graph.md\"
           - \"Decision 1\": \"docs/a/decisions/0001-one.md\"
           - \"Decision 2\": \"svc/b/docs/decisions/0002-two.md\"
 
@@ -811,6 +813,21 @@ extra:
         assert_eq!(bindings.matches(&one).count(), 1, "`{one}` in {bindings}");
     }
 
+    // The built site is read under each folder: a page that answers to nothing
+    // is stale in the second as in the first.
+    for path in ["docs/a/decisions", "svc/b/docs/decisions"] {
+        consumer.write(&format!("built/{path}/gone/index.html"), "<p>gone</p>");
+    }
+    let built = consumer.at.join("built");
+    let site = consumer.run(&["site", built.to_str().expect("a UTF-8 path")]);
+    for path in ["docs/a/decisions", "svc/b/docs/decisions"] {
+        assert!(
+            site.out.lines().any(|line| line.contains("site.page.stale")
+                && line.contains(&format!("{path}/gone/index.html"))),
+            "`{path}`: {site:?}"
+        );
+    }
+
     let kinds = consumer.run(&["taxonomy", "kinds"]);
     for path in ["docs/a/decisions/**", "svc/b/docs/decisions/**"] {
         assert!(
@@ -839,6 +856,51 @@ add_to:
     assert!(
         ran.err.contains("svc/b/docs/decisions/README.md") && ran.err.contains("`beside`"),
         "{ran:?}"
+    );
+}
+
+/// A declaration with one identity plans one file for a shelf that stands in
+/// one folder, so it can meet another shelf there. For a shelf that stands in
+/// two it plans none, so it meets no other.
+#[test]
+fn one_identity_is_one_file_and_meets_another_shelf_only_where_it_is_written() {
+    let overlay = |folder: &str| {
+        format!(
+            "add:
+  shelves.beside:
+    path: {folder}/decisions/*.markdown
+    homogeneous: true
+    kind: specification
+add_to:
+  projections:
+    - {{kind: shelf_index, for: [decisions], output: \"{{shelf}}/OWN.md\", identity: {{id: ACME-X, kind: specification}}}}
+    - {{kind: shelf_index, for: [beside], output: \"{{shelf}}/OWN.md\"}}
+"
+        )
+    };
+    let several = shared("identity-several", TWO, &overlay("svc/b/docs"));
+    several.resolved();
+    let one = shared("identity-one", "  root: docs/a\n", &overlay("docs/a"));
+    let ran = one.resolve();
+    assert_eq!(ran.code, Some(1), "{ran:?}");
+    assert!(ran.err.contains("docs/a/decisions/OWN.md"), "{ran:?}");
+
+    let alone = "add_to:
+  projections:
+    - {kind: shelf_index, for: [decisions], output: \"{shelf}/OWN.md\", identity: {id: ACME-X, kind: specification}}
+";
+    let written = shared("identity-alone", "  root: docs/a\n", alone);
+    written.resolved();
+    written.written(HERE, 1);
+    let ran = written.run(&["generate"]);
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+    // The one file is judged as a document of its own, and this one declares a
+    // kind that its shelf does not hold.
+    let reported = withheld(&ran);
+    assert!(
+        reported.contains("shelf_index docs/a/decisions/OWN.md declares the kind")
+            && !reported.contains("states one `identity`"),
+        "{reported}"
     );
 }
 

@@ -554,31 +554,37 @@ mod tests {
     /// moved is led to.
     #[test]
     fn an_index_move_is_proven_for_each_root_of_a_shelf() {
-        let source = "kinds: {decision: {}}\nshelves:\n  decisions:\n    path: [svc/a/decisions/**, docs/decisions/**]\n    homogeneous: true\n    kind: decision\n";
-        let loaded = headwater_yaml::load(source).expect("it loads");
-        let taxonomy =
-            headwater_census::shelves::Taxonomy::read(loaded.value.as_map().expect("a mapping"))
-                .expect("it reads");
-        let held = moves(
-            vec![
-                claim("DR-1", "docs/a/decisions/0001-one.md"),
-                claim("DR-2", "docs/decisions/0002-two.md"),
-            ],
-            vec![
-                entry("svc/a/decisions/0001-one.md", "DR-1", "decision"),
-                entry("docs/decisions/0002-two.md", "DR-2", "decision"),
-                generated("svc/a/decisions/README.md"),
-                generated("docs/decisions/README.md"),
-            ],
-            &taxonomy.shelves,
-        );
-        assert_eq!(
-            held.led("docs/a/decisions/README.md"),
-            Some(&Move {
-                to: "svc/a/decisions/README.md".to_string(),
-                claims: vec![".headwater/ids/decision_id/DR-1".to_string()],
-            })
-        );
+        for path in [
+            "[svc/a/decisions/**, docs/decisions/**]",
+            "[docs/decisions/**, svc/a/decisions/**]",
+        ] {
+            let source = format!("kinds: {{decision: {{}}}}\nshelves:\n  decisions:\n    path: {path}\n    homogeneous: true\n    kind: decision\n");
+            let loaded = headwater_yaml::load(&source).expect("it loads");
+            let taxonomy = headwater_census::shelves::Taxonomy::read(
+                loaded.value.as_map().expect("a mapping"),
+            )
+            .expect("it reads");
+            let held = moves(
+                vec![
+                    claim("DR-1", "docs/a/decisions/0001-one.md"),
+                    claim("DR-2", "docs/decisions/0002-two.md"),
+                ],
+                vec![
+                    entry("svc/a/decisions/0001-one.md", "DR-1", "decision"),
+                    entry("docs/decisions/0002-two.md", "DR-2", "decision"),
+                    generated("svc/a/decisions/README.md"),
+                    generated("docs/decisions/README.md"),
+                ],
+                &taxonomy.shelves,
+            );
+            assert_eq!(
+                held.led("docs/a/decisions/README.md"),
+                Some(&Move {
+                    to: "svc/a/decisions/README.md".to_string(),
+                    claims: vec![".headwater/ids/decision_id/DR-1".to_string()],
+                })
+            );
+        }
     }
 
     /// The five conditions of an index move, each broken once, against the one
