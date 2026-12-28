@@ -2985,6 +2985,60 @@ fn a_work_tree_made_again_under_one_name_gets_a_new_base() {
     git(root, &["worktree", "remove", "--force", &at]);
 }
 
+/// A linked work tree that git moves is the same work tree, so its record
+/// stays (#2757). `git worktree move` writes the `gitdir` file of the work
+/// tree again and leaves `commondir` alone, and the age of a record is read
+/// against `commondir`.
+#[test]
+fn a_work_tree_that_git_moves_keeps_its_base() {
+    let scratch = a_committed_adopter("review-moved");
+    let root = &scratch.0;
+    let side = Scratch::new("review-moved-side");
+    let linked = &side.0;
+    let target = Scratch::new("review-moved-to");
+    let moved = target.0.join("to");
+    let at = linked.display().to_string();
+    let to = moved.display().to_string();
+    git(root, &["worktree", "add", "--quiet", "--detach", &at]);
+    let name = linked
+        .file_name()
+        .expect("a name")
+        .to_string_lossy()
+        .into_owned();
+    let admin = root.join(".git/worktrees").join(&name);
+    let record = root.join(format!(".git/headwater-session/moved/base.{name}"));
+    let read = |tree: &Path| {
+        let payload = tool_payload(tree, "PreToolUse", "Read", "moved", "lib/a.rs");
+        before_a_tool(root, "read", &payload);
+    };
+
+    read(linked);
+    let first = format!("{}\n", head_of(linked));
+    assert_eq!(std::fs::read_to_string(&record).ok(), Some(first.clone()));
+    std::fs::write(linked.join("lib/a.rs"), "fn a() { b() }\n").expect("writes");
+    commit(linked);
+
+    // The work tree is older than its record, and the record is older than
+    // the move, each by more than the second that some shells compare.
+    let now = std::time::SystemTime::now();
+    let earlier = |path: &Path, seconds: u64| {
+        std::fs::File::options()
+            .write(true)
+            .open(path)
+            .and_then(|file| file.set_modified(now - std::time::Duration::from_secs(seconds)))
+            .expect("the file gets an earlier time");
+    };
+    earlier(&admin.join("commondir"), 120);
+    earlier(&admin.join("gitdir"), 120);
+    earlier(&record, 60);
+    git(root, &["worktree", "move", &at, &to]);
+
+    read(&moved);
+    assert_ne!(first, format!("{}\n", head_of(&moved)));
+    assert_eq!(std::fs::read_to_string(&record).ok(), Some(first));
+    git(root, &["worktree", "remove", "--force", &to]);
+}
+
 /// Run the `read` or the `touch` entry with `payload`. Neither one blocks a
 /// tool call, and neither prints anything on standard error.
 fn before_a_tool(root: &Path, moment: &str, payload: &str) -> String {
