@@ -495,6 +495,18 @@ fn a_bare_root_under_named_roots_names_the_form_that_says_which() {
             && found[0].contains("`{root:<id>}`"),
         "{found:?}"
     );
+
+    // The list in the message is of the roots now, from a warm cache too.
+    let _ = cached_and_uncached(&root);
+    rewrite(
+        &root,
+        ".headwater/taxonomy.yml",
+        "    planner: docs",
+        "    plan: docs",
+    );
+    let (cached, uncached) = cached_and_uncached(&root);
+    assert_eq!(cached, uncached);
+    assert!(cached.contains("plan: docs/planner"), "{cached}");
 }
 
 /// Two identifiers change places, with literal shelves and literal outputs. No

@@ -59,7 +59,7 @@ The engine matches a shelf path against the path of a file from the repository r
 **Out of scope.** These stay as they are:
 
 - `{namespace}` and `{namespace_lower}` in a shelf path or a layout belong to [#2339](https://github.com/headwater-ai/headwater/issues/2339). That change adds its names to `shelf_path.rs`: a constant in `RESERVED`, a member of `Placeholders` and of `Filled`, and the `layout` member in `MEMBERS`.
-- A projection output path (`projections.*.path`), the `outside_root` list of a language regime and `corpus.exclude` are still read from the repository root. Reopen this when a hub declares an output under the corpus root. On 2026-12-28 an adopter reported such an output, and [HW-DR-0207](0207-a-root-shelf-path-stands-for-each-corpus-root.md) rules how it reads `{root}`. No code carries that part yet.
+- A projection output path (`projections.*.path`), the `outside_root` list of a language regime and `corpus.exclude` are still read from the repository root. Reopen this when a hub declares an output under the corpus root. On 2026-12-28 an adopter reported such an output, and [HW-DR-0207](0207-a-root-shelf-path-stands-for-each-corpus-root.md) rules how it reads `{root}`. The engine fills such an output since that date.
 - The meta-schema does not change: `path` stays a string. No package changes, so the lock of this repository and the package versions do not move.
 
 **[HW-DR-0125](0125-a-monorepo-is-one-corpus-whose-declaration-lists-several-roots-under-one-lock.md) holds.** One corpus with several roots keeps one lock. A `{root}` shelf under several roots has one path for each of them in that lock.

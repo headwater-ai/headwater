@@ -1027,4 +1027,44 @@ fn the_monorepo_guide_declares_two_roots_that_resolve_check_and_navigate() {
         "step 5, link.path.unresolved on {there}\n{}",
         broken.out
     );
+    std::fs::write(adopter.at.join(&there), text).expect("the second document is restored");
+
+    // 6. The guide names the roots, and its projection writes the index of the
+    // second shelf at the top of the root it names (#2842).
+    let named = block(&guide, "yaml", "gives each root an identifier", |block| {
+        block.starts_with("corpus:\n  roots:\n    main: ")
+    });
+    let index = block(&guide, "yaml", "puts an index into one root", |block| {
+        block.contains("{root:")
+    });
+    let entry = index
+        .strip_prefix("add_to:\n  projections:\n")
+        .unwrap_or_else(|| panic!("the block adds a projection\n{index}"));
+    let declared = adopter.read(".headwater/taxonomy.yml");
+    assert!(declared.contains(roots), "the list is there");
+    let named = named.strip_prefix("corpus:\n").expect("it is checked");
+    std::fs::write(
+        adopter.at.join(".headwater/taxonomy.yml"),
+        declared.replacen(roots, named, 1),
+    )
+    .expect("the declaration writes");
+    let overlay = adopter.read(".headwater/overlay.yml");
+    let list = "add_to:\n  projections:\n";
+    assert_eq!(overlay.matches(list).count(), 1, "{overlay}");
+    std::fs::write(
+        adopter.at.join(".headwater/overlay.yml"),
+        overlay.replacen(list, &format!("{list}{entry}"), 1),
+    )
+    .expect("the overlay writes");
+    for arguments in [
+        &["taxonomy", "resolve"][..],
+        &["generate"],
+        &["generate", "--check"],
+        &["check", "--strict", "--no-cache"],
+    ] {
+        let ran = adopter.run(arguments);
+        assert_eq!(ran.code, Some(0), "step 6, {arguments:?}: {ran:?}");
+    }
+    let index = adopter.read("services/billing/docs/INDEX.md");
+    assert!(index.contains("bill-in-arrears"), "step 6\n{index}");
 }
