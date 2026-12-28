@@ -509,11 +509,14 @@ fn a_root_prior_under_several_roots_matches_nothing() {
     assert!(paths(&run).is_empty(), "{:?}", findings(&run));
 }
 
-/// A run over two roots with the identifiers `ids`, whose prior governed
+/// The two roots of a named case, in the order that a declaration gives.
+const NAMED_ROOTS: [&str; 2] = [ROOTED, "scope-ratchet-root-before"];
+
+/// A run over `roots` with the identifiers `ids`, whose prior governed
 /// `{root:here}/code/**`.
-fn named_run(ids: [&str; 2], cache: &mut Cache) -> Run {
-    let corpus = Corpus::rooted(fixtures_dir(), &[ROOTED, "scope-ratchet-root-before"])
-        .identified(ids.map(str::to_string).to_vec());
+fn named_run(roots: [&str; 2], ids: [&str; 2], cache: &mut Cache) -> Run {
+    let corpus =
+        Corpus::rooted(fixtures_dir(), &roots).identified(ids.map(str::to_string).to_vec());
     let line = prior_line(ROOTED_GOVERNING, "scope-ratchet-root-named");
     let change = unbound(&line).bind(|path| path == ROOTED_GOVERNING);
     run_corpus(
@@ -538,19 +541,30 @@ fn a_named_root_prior_follows_its_identifier_through_a_warm_cache() {
     let both = ["scope-ratchet-root/code/kept.rs", ROOTED_LOST];
     let root = scratch("named-root-cache");
     let mut cold = Cache::at(&root, LOCK, "rules");
-    let first = named_run(["here", "there"], &mut cold);
+    let first = named_run(NAMED_ROOTS, ["here", "there"], &mut cold);
     assert_eq!(sorted_paths(&first), both, "{:?}", findings(&first));
     cold.write(&root).expect("the cache writes");
 
     let mut warm = Cache::at(&root, LOCK, "rules");
-    assert_eq!(sorted_paths(&named_run(["here", "there"], &mut warm)), both);
+    assert_eq!(
+        sorted_paths(&named_run(NAMED_ROOTS, ["here", "there"], &mut warm)),
+        both
+    );
     assert!(warm.report().hits > 0, "{:?}", warm.report());
 
     for ids in [["there", "here"], ["a", "b"]] {
         let mut warm = Cache::at(&root, LOCK, "rules");
-        let moved = named_run(ids, &mut warm);
+        let moved = named_run(NAMED_ROOTS, ids, &mut warm);
         assert!(paths(&moved).is_empty(), "{ids:?}: {:?}", findings(&moved));
     }
+
+    // The two paths change places, and the identifiers keep their order.
+    let exchanged = [NAMED_ROOTS[1], NAMED_ROOTS[0]];
+    let mut warm = Cache::at(&root, LOCK, "rules");
+    let moved = named_run(exchanged, ["here", "there"], &mut warm);
+    let uncached = named_run(exchanged, ["here", "there"], &mut Cache::disabled());
+    assert_eq!(findings(&moved), findings(&uncached));
+    assert!(paths(&moved).is_empty(), "{:?}", findings(&moved));
     let _ = std::fs::remove_dir_all(&root);
 }
 
