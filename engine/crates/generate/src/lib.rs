@@ -4541,6 +4541,18 @@ mod paint_tests {
         }
     }
 
+    /// The place of the overlay goes on the projections and moves nothing else
+    /// of them (#2759).
+    #[test]
+    fn the_place_of_the_overlay_is_the_one_field_that_with_overlay_moves() {
+        use headwater_resolve::declared_overlay::Place;
+        let placed = super::Projections::default()
+            .under("ctx/".to_string())
+            .with_overlay(Place::Block);
+        assert_eq!(placed.overlay, Place::Block);
+        assert_eq!(placed.prefix, "ctx/");
+    }
+
     /// No control character from a path reaches the report or the remedy,
     /// and no line opens with `::` (#2069). Every path of the report holds a
     /// line feed that opens a workflow command and an escape sequence.

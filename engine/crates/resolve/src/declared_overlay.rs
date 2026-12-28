@@ -143,8 +143,10 @@ impl Unread {
             return None;
         }
         if let Some(Overlay::File(path)) = overlay {
-            let declared = std::fs::canonicalize(root.join(path)).ok();
-            if declared.is_some() && declared == std::fs::canonicalize(&at).ok() {
+            // The default file is there, so a declared file that is gone gives
+            // `None` against a path.
+            let real = |path: &Path| std::fs::canonicalize(path).ok();
+            if real(&root.join(path)) == real(&at) {
                 return None;
             }
         }
