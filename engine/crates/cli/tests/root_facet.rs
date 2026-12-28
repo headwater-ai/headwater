@@ -428,4 +428,22 @@ fn each_root_facet_of_a_document_is_given() {
             assert!(ran.out.contains(&step), "{step}: {ran:?}");
         }
     }
+    // `new` states neither, and the schema requires neither.
+    let ran = consumer.run(&[
+        "new",
+        "decision",
+        "--title",
+        "Named",
+        "--directory",
+        "docs/a/decisions",
+    ]);
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+    let text = consumer.read("docs/a/decisions/0003-named.md");
+    let ran = consumer.run(&["export", "--format", "jsonschema"]);
+    let (_, own) = ran.out.split_once("\"decision@decisions\": {").expect("it");
+    let (own, _) = own.split_once("headwater:bindings").expect("the bindings");
+    for facet in ["service", "unit"] {
+        assert!(!text.contains(&format!("{facet}:")), "{text}");
+        assert!(!own.contains(&format!("\"{facet}\"\n")), "{own}");
+    }
 }
