@@ -451,25 +451,20 @@ impl DocumentCheck for Language {
 
         let american = is_american(&bound.tag);
         let runs = |check| bound.runs.contains(&check);
-        let contract = body
-            .map(|body| crate::sections::contract_text(body, &bound.sections))
-            .unwrap_or_default();
         let mut findings = Vec::new();
         let prose = body
             .into_iter()
-            .flat_map(|body| body.sentences().into_iter().map(move |s| (s, Some(body))))
+            .flat_map(|body| {
+                crate::sections::sentences_outside_contract(body, &bound.sections)
+                    .into_iter()
+                    .map(move |s| (s, Some(body)))
+            })
             .chain(
                 scent
                     .iter()
                     .flat_map(|scent| scent.sentences.iter().cloned().map(|s| (s, None))),
             );
         for (sentence, in_body) in prose {
-            // The heading of a required section, which the contract wrote and
-            // the author cannot change.
-            let at = sentence.span.start.offset;
-            if in_body.is_some() && contract.iter().any(|heading| heading.contains(&at)) {
-                continue;
-            }
             // Where the finding points and what it calls the text. A sentence
             // of a body anchors at itself; a sentence of front matter anchors
             // at the start of the value the author wrote, for the reason

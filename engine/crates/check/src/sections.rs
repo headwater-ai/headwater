@@ -210,24 +210,33 @@ pub fn required_headings<'a>(body: &Body, required: &'a [String]) -> Vec<(usize,
         .collect()
 }
 
-/// The source range of each heading that [`required_headings`] finds, as byte
-/// offsets into the file.
+/// The sentences of a body, without the heading of each section that
+/// `required` names.
 ///
 /// The text of such a heading is the taxonomy's and not the author's, so a
 /// rule about which words an author writes passes over it (HW-DR-0206).
-/// [`crate::language`] and [`crate::retired`] read this one list, and it holds
-/// every heading that satisfies `section.required.missing` and no other.
-/// `required` is what [`Shape::required_sections`] gives, so a section that
-/// the document does not owe at its present values is in it too: a status
-/// change must not make a heading wrong.
-pub(crate) fn contract_text(body: &Body, required: &[String]) -> Vec<std::ops::Range<usize>> {
-    required_headings(body, required)
+/// [`crate::language`] and [`crate::retired`] both read this list, and what it
+/// leaves out is what [`required_headings`] finds: every heading that
+/// satisfies `section.required.missing`, and no other. `required` is what
+/// [`Shape::required_sections`] gives, so a section that the document does not
+/// owe at its present values is in it too: a status change must not make a
+/// heading wrong.
+pub(crate) fn sentences_outside_contract(
+    body: &Body,
+    required: &[String],
+) -> Vec<headwater_doc::Sentence> {
+    let contract: Vec<_> = required_headings(body, required)
         .into_iter()
-        .map(|(index, _)| {
-            let span = body.blocks[index].span;
-            span.start.offset..span.end.offset
-        })
-        .collect()
+        .map(|(index, _)| body.blocks[index].span)
+        .collect();
+    let mut sentences = body.sentences();
+    sentences.retain(|sentence| {
+        let at = sentence.span.start.offset;
+        !contract
+            .iter()
+            .any(|heading| (heading.start.offset..heading.end.offset).contains(&at))
+    });
+    sentences
 }
 
 /// The names a heading answers to.

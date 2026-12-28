@@ -199,7 +199,7 @@ fn each_way_to_name_a_required_section_is_left_alone() {
     let when = "add: {kinds.specification.sections.require_when: {Behavioural Requirements: \
                 {status: deprecated}}}\n";
     let parent = "add: {kinds.governed_document.sections: {require: [Behavioural \
-                  Requirements]}}\n";
+                  Requirements, Prior to release]}}\n";
     for (label, overlay, heading, wanted) in [
         ("id", REQUIRE, "## Behavioural requirements {#br}", &[][..]),
         (
@@ -216,6 +216,7 @@ fn each_way_to_name_a_required_section_is_left_alone() {
         ),
         ("not-owed-now", when, "## Behavioural Requirements", &[]),
         ("inherited", parent, "### Behavioural Requirements", &[]),
+        ("inherited-term", parent, "### Prior to release", &[]),
         (
             "longer",
             REQUIRE,
