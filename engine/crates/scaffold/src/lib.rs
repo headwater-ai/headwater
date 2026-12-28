@@ -2008,7 +2008,7 @@ fn folders(
     if !missing.is_empty() {
         return Err(Refusal::FolderFacetNeeded {
             shelf: shelf.name.clone(),
-            pattern: pattern.to_string(),
+            pattern: pattern.clone(),
             facets: missing,
         });
     }
@@ -2019,7 +2019,7 @@ fn folders(
         };
         let refuse = |why: String| Refusal::FolderValueNotASegment {
             shelf: shelf.name.clone(),
-            pattern: pattern.to_string(),
+            pattern: pattern.clone(),
             facet: facet.to_string(),
             value: value.clone(),
             why,
