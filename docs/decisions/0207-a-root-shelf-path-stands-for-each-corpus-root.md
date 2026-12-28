@@ -83,7 +83,7 @@ Four rules follow for a shelf that stands in several folders:
 
 ## Consequences
 
-**The engine carries the first part of this record.** `{root}` in a shelf path, `{shelf}` in an output and the rule of `headwater new` are in force. Named roots, `{root:<id>}`, `{root}` in an output and the root facet have no code yet, and #2842 stays open for them. Until then, a mapping under `corpus.roots` is refused, and an output that writes `{root}` makes a folder with that name.
+**The engine carries the first part of this record.** `{root}` in a shelf path, `{shelf}` in an output and the rule of `headwater new` are in force. Named roots, `{root:<id>}`, `{root}` in an output and the root facet have no code yet, and #2842 stays open for them. The reason is the order of the work. An adopter met the refusal of the shelves first, and an output in a named root needs the names of the roots. Until then, a mapping under `corpus.roots` is refused, and an output that writes `{root}` makes a folder with that name.
 
 **No taxonomy that resolved before changes.** Every declaration that this first part gives a meaning was refused. A lock with one root, or with literal shelves, keeps its bytes. So the rule set of the engine and the format of the lock keep their numbers. An older engine that reads a list says that the shelf declares no `path`, and it stops.
 
