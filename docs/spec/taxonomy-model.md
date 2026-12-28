@@ -409,7 +409,7 @@ override:
 
 **Under this tag, no word of the built-in table is a finding.** The engine reads that table under `en-US` alone. The standard package declares `en-US`, so a corpus that states nothing keeps American spelling.
 
-**The tag reports no American form by itself.** Of the 24 American forms in the table, 18 are correct in some British use, such as the verb `license` and the `-ize` forms of Oxford spelling. A corpus that refuses an American form declares the pair in `spellings`, such as `{behavior: behaviour}`. The rule reads a declared word under any tag. [HW-DR-0206](../decisions/0206-british-spelling-is-the-tag-en-gb-it-reports-no-american-form-by-itself-and-a-required-heading-is-not-read-for-its-words.md) states the counts.
+**The tag reports no American form by itself.** Of the 24 American forms in the table, 18 are correct in some British use. Two examples are the verb `license` and the `-ize` forms of Oxford spelling. A corpus that refuses an American form declares the pair in `spellings`, such as `{behavior: behaviour}`. The rule reads a declared word under any tag. [HW-DR-0206](../decisions/0206-british-spelling-is-the-tag-en-gb-it-reports-no-american-form-by-itself-and-a-required-heading-is-not-read-for-its-words.md) states the counts.
 
 ### A heading that the contract requires is not read for its words
 

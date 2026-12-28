@@ -17,6 +17,7 @@ relations:
     - HW-DR-0201
   traces_to:
     - HW-DR-0203
+    - HW-DR-0182
     - HW-OBL-0074
   governs:
     - engine/crates/check/src/language.rs
