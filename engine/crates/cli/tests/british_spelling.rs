@@ -218,6 +218,12 @@ fn each_way_to_name_a_required_section_is_left_alone() {
         ("inherited", parent, "### Behavioural Requirements", &[]),
         ("inherited-term", parent, "### Prior to release", &[]),
         (
+            "text-on-the-next-line",
+            REQUIRE,
+            "## Behavioural Requirements\nThe licence is on this page.",
+            &[(CONTROLLED, "writes `licence`")],
+        ),
+        (
             "longer",
             REQUIRE,
             "## Behavioural Requirements of a page",
