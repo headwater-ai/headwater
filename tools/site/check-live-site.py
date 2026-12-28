@@ -29,8 +29,8 @@ WHAT IT ASKS
   the previous site (it did, on the first deploy that ran it). A host that never
   settles is not waited on past SECONDS: the questions are asked anyway and the
   findings say what the host answered. The same deadline covers a sitemap URL
-  that answers 404, because a page the deploy added reaches an edge after the
-  rule does: the URL is asked again every few seconds until it answers or the
+  or a link target that answers 404, because a page the deploy added reaches an
+  edge after the rule does: the URL is asked again every few seconds until it answers or the
   deadline passes, and a page that never appears is still a finding.
 
   A failing request is retried, `--retries` times a few seconds apart, because
@@ -204,8 +204,16 @@ def main(argv):
     # 2. Every internal link lands on a 200.
     todo = [t for t in targets if t not in on_site]
 
+    # The sitemap can come from an edge that still serves the version before. A
+    # page this deploy added is then absent from it, so the page is asked here
+    # as a link target and needs the same wait (2026-12-28: a new decision
+    # record answered 404 in the seconds after `wrangler deploy`, then 200).
     def check(target):
-        return target, land(target, retries)
+        answer = land(target, retries)
+        while answer[0] == 404 and time.monotonic() < deadline:
+            time.sleep(DELAY)
+            answer = land(target, retries)
+        return target, answer
 
     for target, (got, final) in pool.map(check, todo):
         if got != 200:

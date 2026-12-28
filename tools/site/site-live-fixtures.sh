@@ -314,6 +314,34 @@ else
     failed=$((failed + 1)); echo "  FAIL  the wait for a missing page is bounded by --settle ($elapsed s)"
 fi
 
+# 7e. The sitemap is the one of the version before, so it does not list the page
+#     that the deploy added, and the page is met only as a link target. The wait
+#     covers it too.
+tree "$t" '<a href="/spec/late/">late</a>'
+: >"$t/_redirects"
+serve "$t"
+fix_sitemap
+( sleep 5; page "$t" spec/late '<a href="/">home</a>' ) &
+late_pid=$!
+status=$(run --redirects "$t/_redirects" --settle 40)
+wait "$late_pid" 2>/dev/null
+report "a link target that appears during the settle wait passes" 0 "$status"
+
+tree "$t" '<a href="/spec/never/">never</a>'
+: >"$t/_redirects"
+serve "$t"
+fix_sitemap
+started=$(date +%s)
+status=$(run --redirects "$t/_redirects" --settle 6)
+elapsed=$(( $(date +%s) - started ))
+report "a link target that never appears is refused after a bounded wait" 1 "$status" \
+    "/spec/never/, which answered 404" "$scratch/err"
+if [ "$elapsed" -ge 4 ] && [ "$elapsed" -le 30 ]; then
+    passed=$((passed + 1)); echo "  ok    the wait for a missing link target is bounded by --settle ($elapsed s)"
+else
+    failed=$((failed + 1)); echo "  FAIL  the wait for a missing link target is bounded by --settle ($elapsed s)"
+fi
+
 # 8. A site that cannot be read is exit 2, not a pass over nothing.
 stop
 origin="http://127.0.0.1:9"
