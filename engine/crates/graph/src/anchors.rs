@@ -1930,12 +1930,19 @@ mod tests {
         let dir = pattern_fixture("no-prefix");
         let resolver = SourceTree::at(dir.to_path_buf(), Vec::new());
 
-        for pattern in ["*/hooks/write.sh", "**"] {
+        for (pattern, names_the_form) in [
+            ("*/hooks/write.sh", false),
+            ("**", true),
+            ("*", true),
+        ] {
             let Binding::Unresolved(why) = resolver.resolve(pattern) else {
                 panic!("`{pattern}` has no literal prefix and resolved");
             };
             assert!(why.contains(&format!("`{pattern}`")), "{why}");
             assert!(why.contains("opens with a wildcard"), "{why}");
+            // `**/*` matches every tracked file, which is what a bare wildcard
+            // asks for and what a longer pattern does not (#2556).
+            assert_eq!(why.contains("write `**/*`"), names_the_form, "{why}");
         }
         assert!(
             resolver.tracked.get().is_none(),
