@@ -1127,6 +1127,37 @@ fn new_asks_which_root_a_document_joins() {
     }
 }
 
+/// A layout that numbers a series of its own reads the documents under every
+/// root, so the second folder goes on where the first one stopped.
+#[test]
+fn a_series_in_a_layout_runs_over_every_root() {
+    let overlay = "add:
+  facets.volume:
+    type: integer
+    required: true
+    volatility: stable
+  kinds.decision.facets: {require: [volume]}
+override:
+  shelves.decisions.layout: \"{volume:03d}-{slug}.md\"
+";
+    let consumer = shared("series", TWO, overlay);
+    consumer.resolved();
+    for (n, directory) in [(1, "svc/b/docs/decisions"), (2, "docs/a/decisions")] {
+        let ran = consumer.run(&[
+            "new",
+            "decision",
+            "--title",
+            "Somewhere",
+            "--directory",
+            directory,
+        ]);
+        assert_eq!(ran.code, Some(0), "{directory}: {ran:?}");
+        let path = format!("{directory}/00{n}-somewhere.md");
+        assert!(consumer.at.join(&path).exists(), "`{path}`: {ran:?}");
+        assert!(consumer.read(&path).contains(&format!("volume: {n}\n")));
+    }
+}
+
 /// A shelf that names one file under each root, a shelf that binds a folder to a
 /// facet, and a shelf that globs a folder before a fixed name: `--directory`
 /// picks the root in each.
