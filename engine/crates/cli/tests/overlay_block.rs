@@ -582,3 +582,167 @@ fn a_verb_that_edits_the_declaration_keeps_the_bytes_of_the_block() {
         assert!(stale(&corpus).is_empty(), "{label}: {:?}", stale(&corpus));
     }
 }
+
+/// One page with front matter that no shelf claims.
+fn loose(title: &str) -> String {
+    format!("---\ntitle: {title}\nsummary: A page.\nstatus: current\n---\n\n# {title}\n\nText.\n")
+}
+
+/// A corpus that draws each message which tells its reader to edit the
+/// overlay: a bundle whose shelves no `shelf_index` names, and two pages in a
+/// folder that no shelf claims.
+fn advised(label: &str, overlay: &str) -> Corpus {
+    let corpus = corpus(label, &format!("  bundles: [diataxis-site]\n{overlay}"));
+    for title in ["One", "Two"] {
+        let path = format!("docs/loose/{}.md", title.to_lowercase());
+        corpus.write(&path, &loose(title));
+    }
+    corpus
+}
+
+/// The verbs whose text names the place of the overlay, each with the start
+/// of the sentence that does, its end, and its exit code.
+const ADVICE: [(&[&str], &str, &str, i32); 5] = [
+    (
+        &["generate"],
+        "output: \"{shelf}/README.md\"}` under `add_to: projections:` in ",
+        " ",
+        0,
+    ),
+    (
+        &["generate", "--check"],
+        "output: \"{shelf}/README.md\"}` under `add_to: projections:` in ",
+        " ",
+        0,
+    ),
+    (
+        &["infer"],
+        "Put it under the `add:` key of ",
+        ", then run `headwater taxonomy resolve` and run",
+        0,
+    ),
+    (
+        &["infer", "--headers", "docs/loose"],
+        "Declare a shelf for it under `add:` in ",
+        ", run `headwater taxonomy resolve`, and run this again",
+        1,
+    ),
+    (
+        &["new", "specification", "--title", "X"],
+        "Add these two lines under `add:` in ",
+        ", in place of `{}` if the block is empty, then run",
+        1,
+    ),
+];
+
+/// **The decisive case of #2759.** Each message that tells its reader to edit
+/// the overlay names the place this declaration states, in each form, and no
+/// output names a file that nothing reads.
+#[test]
+fn each_message_names_the_place_that_the_declaration_states() {
+    const IN_BLOCK: &str = "the `overlay` block of `.headwater/taxonomy.yml`";
+    const NO_BLOCK: &str =
+        "an `overlay:` block that you write below `taxonomy:` in `.headwater/taxonomy.yml`";
+    for (label, overlay, quoted, bare) in [
+        ("block", block("add: {}"), IN_BLOCK, IN_BLOCK),
+        (
+            "elsewhere",
+            "  overlay: conf/ours.yml\n".to_string(),
+            "`conf/ours.yml`",
+            "conf/ours.yml",
+        ),
+        ("none", String::new(), NO_BLOCK, NO_BLOCK),
+        (
+            "default",
+            path(),
+            "`.headwater/overlay.yml`",
+            ".headwater/overlay.yml",
+        ),
+    ] {
+        let corpus = advised(&format!("advice-{label}"), &overlay);
+        match label {
+            "elsewhere" => corpus.write("conf/ours.yml", "add: {}\n"),
+            "default" => corpus.write(OVERLAY, "add: {}\n"),
+            _ => {}
+        }
+        let mut said = vec![corpus.passes(&["taxonomy", "resolve"])];
+        for (arguments, before, after, code) in ADVICE {
+            let ran = corpus.run(arguments);
+            assert_eq!(ran.code, Some(code), "{label}: {}", ran.flat());
+            let place = if arguments[0] == "generate" {
+                quoted
+            } else {
+                bare
+            };
+            let expected = format!("{before}{place}{after}");
+            assert!(
+                ran.flat().contains(&expected),
+                "{label}, {arguments:?} says `{expected}`: {}",
+                ran.flat()
+            );
+            said.push(ran);
+        }
+        said.push(corpus.passes(&["check"]));
+        said.push(corpus.passes(&["taxonomy", "validate"]));
+        if label != "default" {
+            for ran in &said {
+                assert!(!ran.flat().contains(OVERLAY), "{label}: {}", ran.flat());
+            }
+        }
+    }
+}
+
+/// The lines of `text` from the first that opens with `from`, after its
+/// indentation, to the next blank line.
+fn printed(text: &str, from: &str) -> String {
+    let mut lines = text.lines();
+    let first = lines
+        .find(|line| line.trim_start().starts_with(from))
+        .unwrap_or_else(|| panic!("a line opens with `{from}`: {text}"));
+    let mut out = format!("{first}\n");
+    for line in lines.take_while(|line| !line.is_empty()) {
+        out.push_str(&format!("{line}\n"));
+    }
+    out
+}
+
+/// The fragment of `infer` and the two lines of `new` go below `add:` as they
+/// are printed, in a block, in a block that the reader has to write, and in a
+/// file.
+#[test]
+fn a_printed_fragment_pastes_under_add_without_an_edit() {
+    for (label, overlay) in [
+        ("block", block("add: {}")),
+        ("none", String::new()),
+        ("file", "  overlay: conf/ours.yml\n".to_string()),
+    ] {
+        let corpus = advised(&format!("paste-{label}"), &overlay);
+        if label == "file" {
+            corpus.write("conf/ours.yml", "add: {}\n");
+        }
+        corpus.passes(&["taxonomy", "resolve"]);
+        let fragment = printed(&corpus.passes(&["infer"]).out, "# docs/loose");
+        let refused = corpus.run(&["new", "specification", "--title", "X"]).err;
+        let lines = printed(&refused, "identifier_schemes.specification_id:");
+        assert_eq!(lines.lines().count(), 2, "{refused}");
+        match label {
+            "block" => edit(
+                &corpus,
+                "    add: {}\n",
+                &format!("    add:\n{fragment}{lines}"),
+            ),
+            "none" => edit(
+                &corpus,
+                "  location:",
+                &format!("  overlay:\n    add:\n{fragment}{lines}  location:"),
+            ),
+            _ => corpus.write("conf/ours.yml", &format!("add:\n{fragment}{lines}")),
+        }
+        corpus.passes(&["taxonomy", "resolve"]);
+        let lock = corpus.read(LOCK);
+        for declared in ["  loose:", "  specification_id:"] {
+            assert!(lock.contains(declared), "{label}: the lock has {declared}");
+        }
+        corpus.passes(&["new", "specification", "--title", "X"]);
+    }
+}
