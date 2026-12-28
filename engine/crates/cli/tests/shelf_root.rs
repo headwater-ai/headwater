@@ -353,21 +353,30 @@ fn a_narrower_literal_shelf_wins_under_one_root_alone() {
     discriminator: doc_type
     kinds: [review_record]
 ";
-    let repository = Root::new("narrower", TWO, overlay);
-    repository.resolved();
-    for (path, shelf) in [
-        ("docs/a/proposals/deep/x.md", "deep"),
-        ("docs/a/proposals/x.md", "root_proposals"),
-        ("svc/b/docs/proposals/deep/x.md", "root_proposals"),
-    ] {
-        repository.write(path, &record("narrower"));
-        assert_eq!(repository.shelf_of(path).as_deref(), Some(shelf), "{path}");
+    // The deeper root in each place: the rank is that of the path that matched,
+    // and the path under `svc/b/docs` is as narrow as the literal shelf.
+    let deeper_first = "  roots:\n    - svc/b/docs\n    - docs/a\n";
+    for (label, roots) in [("narrower", TWO), ("narrower-swapped", deeper_first)] {
+        let repository = Root::new(label, roots, overlay);
+        repository.resolved();
+        for (path, shelf) in [
+            ("docs/a/proposals/deep/x.md", "deep"),
+            ("docs/a/proposals/x.md", "root_proposals"),
+            ("svc/b/docs/proposals/deep/x.md", "root_proposals"),
+        ] {
+            repository.write(path, &record("narrower"));
+            assert_eq!(
+                repository.shelf_of(path).as_deref(),
+                Some(shelf),
+                "{label}: {path}"
+            );
+        }
+        let ran = repository.run(&["explain", "svc/b/docs/proposals/deep/x.md"]);
+        assert!(
+            ran.out.contains("svc/b/docs/proposals/**"),
+            "it quotes the path that matched: {ran:?}"
+        );
     }
-    let ran = repository.run(&["explain", "svc/b/docs/proposals/deep/x.md"]);
-    assert!(
-        ran.out.contains("svc/b/docs/proposals/**"),
-        "it quotes the path that matched: {ran:?}"
-    );
 }
 
 /// The census tie reads the filled path: where a `{root}` shelf and a
@@ -721,6 +730,25 @@ fn an_empty_folder_gets_no_index_and_shares_one_line() {
             && marked.contains("produced nothing on this run: the shelf `specifications`"),
         "the leftover carries the reason: {marked}"
     );
+
+    // A declaration names each path of the shared line, so none of them can be
+    // a file that another repository delivers.
+    let declared = consumer.read(".headwater/taxonomy.yml");
+    for path in ["docs/a/specifications/README.md", left] {
+        consumer.write(path, &index);
+        consumer.write(
+            ".headwater/taxonomy.yml",
+            &format!("{declared}delivered:\n  - path: {path}\n    by: headwater/standard\n"),
+        );
+        let ran = consumer.run(&["generate", "--check"]);
+        assert_eq!(ran.code, Some(1), "{path}: {ran:?}");
+        let said = format!("{}{}", ran.out, ran.err);
+        let said = said.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(
+            said.contains("a `shelf_index` declaration of this repository names the same path"),
+            "{path}: {said}"
+        );
+    }
 }
 
 /// Every projection over a shelf that stands in two folders. `{shelf}` writes
