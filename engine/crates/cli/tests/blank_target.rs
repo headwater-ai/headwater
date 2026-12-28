@@ -9,9 +9,14 @@
 //! named it as the replacement. The binary is the subject, because those are
 //! three verbs over one binding. Each case runs over a kind with an identifier
 //! scheme and over a kind with none, whose blank `id` no pattern refuses.
+//!
+//! [#2849](https://github.com/headwater-ai/headwater/issues/2849): no advice
+//! and no patch carries the blank value either. `check --fix` stopped on a
+//! claim file with no name, or on a back-link with no target, and the other
+//! corrections of the run were lost with it.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output};
 
 const NOW: &str = "2026-12-27";
 
@@ -48,6 +53,13 @@ fn copy(from: &Path, to: &Path) {
     }
 }
 
+fn one_line(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// A scratch corpus over this repository's taxonomy, with two documents on
 /// one shelf.
 struct Root {
@@ -59,6 +71,11 @@ impl Root {
     /// `first` and `second` are the front-matter lines of `0001-a.md` and
     /// `0002-b.md` that a case is about.
     fn new(label: &str, shelf: &'static str, first: &str, second: &str) -> Root {
+        Root::with_body(label, shelf, first, second, "A fixture.")
+    }
+
+    /// [`Root::new`], with the body of `0002-b.md`.
+    fn with_body(label: &str, shelf: &'static str, first: &str, second: &str, body: &str) -> Root {
         let at = std::env::temp_dir().join(format!(
             "headwater-cli-blank-target-{}-{label}-{}",
             std::process::id(),
@@ -86,10 +103,13 @@ impl Root {
             overlay.replacen("\nadd:\n", &format!("\nadd:\n{PAGES}\n"), 1),
         )
         .expect("the overlay writes");
-        for (name, title, extra) in [("0001-a.md", "A", first), ("0002-b.md", "B", second)] {
+        for (name, title, extra, body) in [
+            ("0001-a.md", "A", first, "A fixture."),
+            ("0002-b.md", "B", second, body),
+        ] {
             std::fs::write(
                 at.join(shelf).join(name),
-                format!("---\ntitle: {title}\nstatus_since: 2026-12-01\nlast_verified: 2026-12-01\nsummary: A fixture document.\n{extra}---\n\n# {title}\n\nA fixture.\n"),
+                format!("---\ntitle: {title}\nstatus_since: 2026-12-01\nlast_verified: 2026-12-01\nsummary: A fixture document.\n{extra}---\n\n# {title}\n\n{body}\n"),
             )
             .expect("the document writes");
         }
@@ -112,18 +132,68 @@ impl Root {
         )
     }
 
-    /// Standard output, on one line, so that no wrap splits a message.
-    fn run(&self, arguments: &[&str]) -> String {
-        let output = Command::new(env!("CARGO_BIN_EXE_headwater"))
+    fn output(&self, arguments: &[&str]) -> Output {
+        Command::new(env!("CARGO_BIN_EXE_headwater"))
             .args(arguments)
             .arg("--root")
             .arg(&self.at)
             .output()
-            .expect("the binary runs");
-        String::from_utf8_lossy(&output.stdout)
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ")
+            .expect("the binary runs")
+    }
+
+    /// Standard output, on one line, so that no wrap splits a message.
+    fn run(&self, arguments: &[&str]) -> String {
+        one_line(&self.output(arguments).stdout)
+    }
+
+    /// `check --fix`, which succeeds and stops on no patch, and which writes
+    /// the contraction of `0002-b.md`. Returns that document.
+    fn fix_writes_the_contraction(&self, label: &str) -> String {
+        let output = self.output(&["check", "--fix", "--now", NOW]);
+        let stderr = one_line(&output.stderr);
+        assert!(
+            output.status.success(),
+            "{} {label}: `check --fix` succeeds\n{stderr}",
+            self.shelf
+        );
+        for refusal in ["Is a directory", "does not read back", "parse error"] {
+            assert!(
+                !stderr.contains(refusal),
+                "{} {label}: no patch is refused\n{stderr}",
+                self.shelf
+            );
+        }
+        let second = self.read("0002-b.md");
+        assert!(
+            second.contains("We do not."),
+            "{} {label}: the contraction is written\n{second}\n{stderr}",
+            self.shelf
+        );
+        second
+    }
+
+    /// Each entry of the claim store below a scheme, as `scheme/name`.
+    fn claims(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        let store = self.at.join(".headwater/ids");
+        let Ok(schemes) = std::fs::read_dir(store) else {
+            return out;
+        };
+        for scheme in schemes {
+            let scheme = scheme.expect("the scheme reads");
+            for claim in std::fs::read_dir(scheme.path()).expect("the scheme is a directory") {
+                out.push(format!(
+                    "{}/{}",
+                    scheme.file_name().to_string_lossy(),
+                    claim
+                        .expect("the claim reads")
+                        .file_name()
+                        .to_string_lossy()
+                ));
+            }
+        }
+        out.sort();
+        out
     }
 
     fn check(&self) -> String {
@@ -232,4 +302,181 @@ fn a_real_a_former_and_a_null_target_read_as_before() {
         assert!(!check.contains(UNRESOLVED), "{shelf} null\n{check}");
         root.fix_writes_no_relation();
     }
+}
+
+/// A blank target has no identifier to mint and no text to correct. The
+/// author writes one or deletes the entry (#2849).
+#[test]
+fn a_blank_target_is_never_offered_as_an_identifier() {
+    const DECISIONS: &str = SHELVES[0];
+    const SECOND: &str = "id: HW-DR-0002\nstatus: current\n";
+    let governs = |target: &str| {
+        format!("id: HW-DR-0001\nstatus: current\nrelations:\n  governs: {target}\n")
+    };
+    let replaced = |target: &str| {
+        format!("id: HW-DR-0001\nstatus: superseded\nrelations:\n  superseded_by: {target}\n")
+    };
+    for (label, name, first) in [
+        ("empty", "superseded_by", replaced("\"\"")),
+        ("spaces", "superseded_by", replaced("\"  \"")),
+        ("item", "superseded_by", replaced("[\"\"]")),
+        ("mapping", "superseded_by", replaced("[{to: \"\"}]")),
+        ("anchor", "governs", governs("[\"\"]")),
+        ("anchor-list", "governs", governs("[{to: [\"\", \" \"]}]")),
+    ] {
+        let check = Root::new(&format!("advice-{label}"), DECISIONS, &first, SECOND).check();
+        assert!(
+            check.contains(&format!(
+                "the entry under `{name}` is blank, so write the identifier or the path that it means, or delete the entry"
+            )),
+            "{label}: the advice says what to do\n{check}"
+        );
+        for offer in ["or mint `", "correct `"] {
+            assert!(!check.contains(offer), "{label}: `{offer}`\n{check}");
+        }
+    }
+    let check = Root::new("advice-real", DECISIONS, &replaced("HW-DR-0099"), SECOND).check();
+    assert!(
+        check.contains("write the identifier of a document that exists under `superseded_by`, or mint `HW-DR-0099` on the document this entry means"),
+        "a target that is not blank keeps its text\n{check}"
+    );
+}
+
+/// A blank `id` spends nothing, so no claim is owed for it, and the claim and
+/// the correction of the document beside it are written (#2849).
+#[test]
+fn a_blank_id_owes_no_claim_and_stops_no_other_correction() {
+    for (label, id) in [("claim-empty", "\"\""), ("claim-spaces", "\"  \"")] {
+        let root = Root::with_body(
+            label,
+            SHELVES[0],
+            &format!("id: {id}\nstatus: current\n"),
+            "id: HW-DR-0002\nstatus: current\n",
+            "We don't.",
+        );
+        let check = root.check();
+        assert!(
+            check.contains("write the identifier of docs/decisions/0001-a.md in the form"),
+            "{label}: the blank `id` is still an error with a remedy\n{check}"
+        );
+        assert!(
+            !check.contains("is spent by docs/decisions/0001-a.md"),
+            "{label}: the blank `id` is not spent\n{check}"
+        );
+        root.fix_writes_the_contraction(label);
+        assert_eq!(root.claims(), ["decision_id/HW-DR-0002"], "{label}");
+    }
+    let root = Root::with_body(
+        "claim-real",
+        SHELVES[0],
+        "id: HW-DR-0001\nstatus: current\n",
+        "id: HW-DR-0002\nstatus: current\n",
+        "We don't.",
+    );
+    root.fix_writes_the_contraction("claim-real");
+    assert_eq!(
+        root.claims(),
+        ["decision_id/HW-DR-0001", "decision_id/HW-DR-0002"],
+        "an `id` that is not blank still gets its claim"
+    );
+}
+
+/// A half cannot name a document whose `id` is blank, so none is offered, and
+/// the author gives the document its `id` first (#2849).
+#[test]
+fn a_blank_id_is_written_into_no_other_half() {
+    for shelf in SHELVES {
+        for (label, id, name, owed, second_status) in [
+            ("half", "\"\"", "supersedes", "superseded_by", "superseded"),
+            (
+                "half-spaces",
+                "\"  \"",
+                "supersedes",
+                "superseded_by",
+                "superseded",
+            ),
+            (
+                "half-inverse",
+                "\"\"",
+                "superseded_by",
+                "supersedes",
+                "current",
+            ),
+        ] {
+            let first_status = if second_status == "current" {
+                "superseded"
+            } else {
+                "current"
+            };
+            let root = Root::with_body(
+                label,
+                shelf,
+                &format!("id: {id}\nstatus: {first_status}\nrelations:\n  {name}: [HW-DR-0002]\n"),
+                &format!("id: HW-DR-0002\nstatus: {second_status}\n"),
+                "We don't.",
+            );
+            let check = root.check();
+            assert!(
+                check.contains(&format!(
+                    "give {shelf}/0001-a.md its `id` first, because `{owed}` in {shelf}/0002-b.md has to name it"
+                )),
+                "{shelf} {label}: the advice names the blank document\n{check}"
+            );
+            let second = root.fix_writes_the_contraction(label);
+            assert!(
+                !second.contains("relations:") && !second.contains(owed),
+                "{shelf} {label}: no half is written\n{second}"
+            );
+        }
+        let root = Root::with_body(
+            "half-real",
+            shelf,
+            "id: HW-DR-0001\nstatus: current\nrelations:\n  supersedes: [HW-DR-0002]\n",
+            "id: HW-DR-0002\nstatus: superseded\n",
+            "We don't.",
+        );
+        let second = root.fix_writes_the_contraction("half-real");
+        assert!(
+            second.contains("superseded_by") && second.contains("HW-DR-0001"),
+            "{shelf}: an `id` that is not blank still gets its half\n{second}"
+        );
+    }
+}
+
+/// A back-link can reach a document with a blank `id` by a former one. The
+/// entry is not rewritten to the blank value (#2849).
+#[test]
+fn a_blank_id_replaces_no_back_link_with_another_scope() {
+    let corpus = |label: &str, id: &str, back: &str| {
+        Root::with_body(
+            label,
+            SHELVES[0],
+            &format!("id: {id}\nstatus: current\nrelations:\n  overrides:\n    - to: HW-DR-0002\n      scope: retries\n"),
+            &format!("id: HW-DR-0002\nstatus: current\nrelations:\n  overridden_by:\n    - to: {back}\n      scope: timeouts\n"),
+            "We don't.",
+        )
+    };
+    for (label, id) in [("scope-empty", "\"\""), ("scope-spaces", "\"  \"")] {
+        let root = corpus(
+            label,
+            &format!("{id}\nformer_ids: [HW-DR-0009]"),
+            "HW-DR-0009",
+        );
+        let check = root.check();
+        assert!(
+            check.contains("give docs/decisions/0001-a.md its `id` first, because `overridden_by` in docs/decisions/0002-b.md has to name it"),
+            "{label}: the advice names the blank document\n{check}"
+        );
+        let second = root.fix_writes_the_contraction(label);
+        assert!(
+            second.contains("- to: HW-DR-0009\n      scope: timeouts\n"),
+            "{label}: the back-link stays as it was\n{second}"
+        );
+    }
+    let second =
+        corpus("scope-real", "HW-DR-0001", "HW-DR-0001").fix_writes_the_contraction("scope-real");
+    assert!(
+        second.contains("retries") && !second.contains("timeouts"),
+        "an `id` that is not blank still gets the scope of its source\n{second}"
+    );
 }
