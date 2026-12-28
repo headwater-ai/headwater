@@ -48,6 +48,11 @@ pub struct Corpus {
     /// overlap (#2105). The walk reads each one, and every rule reads the one
     /// census it yields.
     pub roots: Vec<String>,
+    /// The identifier of each of `roots`, in that order, and empty where the
+    /// declaration gives none (HW-DR-0207). The walk reads none of it. It
+    /// travels here for the reason `sites` does: a `governs` target can name a
+    /// root by its identifier.
+    pub root_ids: Vec<String>,
     pub exclusions: Vec<Exclusion>,
     /// How a site builder reads the links and the anchors of each declared
     /// directory, from `corpus.sites` (HW-DR-0179). The walk reads none of it.
@@ -96,6 +101,7 @@ impl Corpus {
                 .iter()
                 .map(|root| headwater_resolve::roots::normal(root.as_ref()))
                 .collect(),
+            root_ids: Vec::new(),
             exclusions: Vec::new(),
             sites: Vec::new(),
         }
@@ -110,6 +116,13 @@ impl Corpus {
     /// (HW-DR-0179).
     pub fn sited(mut self, sites: Vec<headwater_resolve::sites::Site>) -> Self {
         self.sites = sites;
+        self
+    }
+
+    /// This corpus with the identifiers its declaration gives the roots, in the
+    /// order of the roots.
+    pub fn identified(mut self, ids: Vec<String>) -> Self {
+        self.root_ids = ids;
         self
     }
 

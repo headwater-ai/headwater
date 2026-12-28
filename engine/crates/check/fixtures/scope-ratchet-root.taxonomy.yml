@@ -11,6 +11,8 @@
 # leaves `lost.rs` with no governance edge. The version under
 # `scope-ratchet-root-dotted/` wrote `./{root}/code/**`: `{root}` is not the
 # first segment, so it is refused before normalization and reaches nothing.
+# The version under `scope-ratchet-root-named/` wrote `{root:here}/code/**`,
+# which a case reads with this corpus root under the identifier `here`.
 # The sources sit under `code/` and not `src/`, so the repository's own
 # governed scope `engine/crates/**/src/**` does not admit them.
 # `tests/scope_ratchet.rs` reads this file.

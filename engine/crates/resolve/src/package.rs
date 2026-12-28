@@ -191,6 +191,10 @@ pub struct Consumer {
     /// list of one, whichever key declared it, and no two of them overlap
     /// (#2105).
     pub corpus_roots: Vec<String>,
+    /// The identifier of each root in the order of `corpus_roots`, where the
+    /// declaration writes `corpus.roots` as a mapping, and empty where it does
+    /// not (#2842, HW-DR-0207). [`Consumer::roots`] is the two together.
+    pub corpus_root_ids: Vec<String>,
     /// The namespace this corpus gives to every identifier scheme that states
     /// none, from [`NAMESPACE`], where the declaration states it (#2579).
     ///
@@ -541,7 +545,10 @@ pub fn consumer(root: &Path) -> Result<Consumer, Vec<ResolveError>> {
     // repository would walk, and `new` would write, outside it (HW-DR-0141).
     // That refusal needs the repository on disk, so it is asked from here,
     // with the root as written.
-    let corpus_roots = crate::roots::read(corpus, |corpus_root| {
+    let crate::roots::Read {
+        paths: corpus_roots,
+        ids: corpus_root_ids,
+    } = crate::roots::read(corpus, |corpus_root| {
         crate::containment::leads_out(root, corpus_root).map(|found| found.reason())
     })
     .map_err(|why| refusal(name, &why))?;
@@ -647,6 +654,7 @@ pub fn consumer(root: &Path) -> Result<Consumer, Vec<ResolveError>> {
         location,
         overlay,
         corpus_roots,
+        corpus_root_ids,
         namespace,
         harness,
         exclusions,
@@ -656,6 +664,18 @@ pub fn consumer(root: &Path) -> Result<Consumer, Vec<ResolveError>> {
         descriptor_committed,
         delivered,
     })
+}
+
+impl Consumer {
+    /// The corpus roots with the identifier of each one, where the declaration
+    /// gives identifiers.
+    #[must_use]
+    pub fn roots(&self) -> crate::roots::Named<'_> {
+        crate::roots::Named {
+            paths: &self.corpus_roots,
+            ids: &self.corpus_root_ids,
+        }
+    }
 }
 
 /// The base package and every overlay the consumer selected, in application

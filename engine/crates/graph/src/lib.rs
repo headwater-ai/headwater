@@ -183,6 +183,9 @@ pub struct Graph {
     /// ([`anchors::fill_root`]), so it reads the target as the build read the
     /// current one (#2497).
     pub roots: Vec<String>,
+    /// The identifier of each of `roots`, in that order, and empty where the
+    /// declaration gives none. `{root:<id>}` in a target is read from these.
+    pub root_ids: Vec<String>,
     /// The sites `corpus.sites` declares, which [`links::bind`] read the
     /// paths under. The anchors of `link.fragment.unresolved`, the patch of
     /// `link.path.unresolved` and the cache key read these same values, so no
@@ -260,7 +263,16 @@ impl Graph {
             citations,
             base: corpus.base.clone(),
             roots: corpus.roots.clone(),
+            root_ids: corpus.root_ids.clone(),
             sites: corpus.sites.clone(),
+        }
+    }
+
+    /// The corpus roots with their identifiers, as the resolvers read them.
+    pub fn named_roots(&self) -> headwater_resolve::roots::Named<'_> {
+        headwater_resolve::roots::Named {
+            paths: &self.roots,
+            ids: &self.root_ids,
         }
     }
 

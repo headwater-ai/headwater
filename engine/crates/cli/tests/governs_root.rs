@@ -139,7 +139,7 @@ fn root(label: &str, corpus: &'static str, targets: &'static [&'static str]) -> 
     })
 }
 
-/// The first root a corpus block names, from either form.
+/// The first root a corpus block names, from each form.
 fn first_root(corpus: &str) -> String {
     corpus
         .lines()
@@ -147,6 +147,7 @@ fn first_root(corpus: &str) -> String {
             let line = line.trim();
             line.strip_prefix("root: ")
                 .or_else(|| line.strip_prefix("- "))
+                .or_else(|| line.strip_prefix("planner: "))
                 .map(|root| root.trim_matches('"').to_string())
         })
         .expect("the corpus block names a root")
@@ -172,6 +173,11 @@ fn text(map: &headwater_yaml::Mapping, key: &str) -> String {
 
 /// The message of every `relation.target.unresolved` finding of `check`.
 fn unresolved(root: &Root) -> Vec<String> {
+    found(root, "relation.target.unresolved")
+}
+
+/// The message of every finding of `rule` that `check` gives.
+fn found(root: &Root, rule: &str) -> Vec<String> {
     let ran = root.run(&["check", "--format", "json"]);
     assert!(
         matches!(ran.code, Some(0 | 1)),
@@ -187,7 +193,7 @@ fn unresolved(root: &Root) -> Vec<String> {
         .expect("the report has a list of findings")
         .iter()
         .filter_map(|finding| finding.value.as_map())
-        .filter(|finding| text(finding, "rule") == "relation.target.unresolved")
+        .filter(|finding| text(finding, "rule") == rule)
         .map(|finding| text(finding, "message"))
         .collect()
 }
@@ -426,6 +432,96 @@ fn a_warm_cache_follows_a_change_of_the_corpus_root() {
     let found = unresolved(&root);
     assert!(
         found.len() == 1 && found[0].contains("`svc/more`"),
+        "{found:?}"
+    );
+}
+
+/// Two roots with identifiers, the governed file under the first.
+const NAMED: &str = "  roots:\n    planner: docs/planner\n    svc: svc/docs\n";
+
+/// `{root:<id>}` in a `governs` target binds as the literal path does, so the
+/// two spellings are one edge written twice, and the file routes to the
+/// decision (#2842, HW-DR-0207). The lock records no root for it, because the
+/// target is read at every check, so a renamed identifier is an unresolved
+/// target and no stale lock.
+#[test]
+fn a_target_that_names_a_root_binds_to_the_path_of_that_root() {
+    let root = root(
+        "named",
+        NAMED,
+        &[
+            "{root:planner}/specifications/**",
+            "docs/planner/specifications/**",
+        ],
+    );
+    assert_eq!(unresolved(&root), Vec::<String>::new());
+    let twice = found(&root, "relation.declaration.unusable");
+    assert!(
+        twice.len() == 1 && twice[0].contains("docs/planner/specifications/**"),
+        "one edge written twice: {twice:?}"
+    );
+    let routed = root.run(&["route", "edit", "docs/planner/specifications/schema.json"]);
+    assert!(
+        routed.out.contains(&format!("decisions/{FILE}")),
+        "{routed:?}"
+    );
+    let lock = std::fs::read_to_string(root.at.join(".headwater/taxonomy.lock")).expect("it reads");
+    assert!(!lock.contains("\ncorpus_roots:"));
+
+    rewrite(
+        &root,
+        ".headwater/taxonomy.yml",
+        "    planner: docs",
+        "    plan: docs",
+    );
+    let found = unresolved(&root);
+    assert!(
+        found.len() == 1 && found[0].contains("`plan: docs/planner`, `svc: svc/docs`"),
+        "{found:?}"
+    );
+    let stale = self::found(&root, "taxonomy.lock.stale");
+    assert_eq!(stale, Vec::<String>::new());
+}
+
+/// `{root}` under several named roots stays refused, and the message names the
+/// form that says which one.
+#[test]
+fn a_bare_root_under_named_roots_names_the_form_that_says_which() {
+    let root = root("which", NAMED, &["{root}/specifications/**"]);
+    let found = unresolved(&root);
+    assert!(
+        found.len() == 1
+            && found[0].contains("`planner: docs/planner`, `svc: svc/docs`")
+            && found[0].contains("`{root:<id>}`"),
+        "{found:?}"
+    );
+}
+
+/// Two identifiers change places, with literal shelves and literal outputs. No
+/// document moves and the lock stays, and a cached run still binds the target
+/// under the other root, as an uncached run does.
+#[test]
+fn a_warm_cache_follows_two_identifiers_that_change_places() {
+    let root = root("swap", NAMED, &["{root:planner}/specifications/**"]);
+    let (cached, uncached) = cached_and_uncached(&root);
+    assert_eq!(cached, uncached);
+    assert_eq!(unresolved(&root), Vec::<String>::new());
+    let lock = std::fs::read(root.at.join(".headwater/taxonomy.lock")).expect("the lock reads");
+    rewrite(
+        &root,
+        ".headwater/taxonomy.yml",
+        "    planner: docs/planner\n    svc: svc/docs\n",
+        "    svc: docs/planner\n    planner: svc/docs\n",
+    );
+    let resolved = root.run(&["taxonomy", "resolve"]);
+    assert_eq!(resolved.code, Some(0), "{resolved:?}");
+    let after = std::fs::read(root.at.join(".headwater/taxonomy.lock")).expect("the lock reads");
+    assert_eq!(lock, after, "the lock is no part of this case");
+    let (cached, uncached) = cached_and_uncached(&root);
+    assert_eq!(cached, uncached);
+    let found = unresolved(&root);
+    assert!(
+        found.len() == 1 && found[0].contains("svc/docs/specifications/**"),
         "{found:?}"
     );
 }

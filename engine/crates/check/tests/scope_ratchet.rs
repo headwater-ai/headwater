@@ -101,6 +101,11 @@ fn run_over(name: &str, source: &str, ctx: &Context, cache: &mut Cache) -> Run {
 /// `source`. The source path the run names is `fixtures/<name>.taxonomy.yml`.
 fn run_rooted(roots: &[&str], name: &str, source: &str, ctx: &Context, cache: &mut Cache) -> Run {
     let corpus = Corpus::rooted(fixtures_dir(), roots);
+    run_corpus(&corpus, name, source, ctx, cache)
+}
+
+/// As [`run_rooted`], over a corpus the case made, which can name its roots.
+fn run_corpus(corpus: &Corpus, name: &str, source: &str, ctx: &Context, cache: &mut Cache) -> Run {
     let root = headwater_yaml::load(source)
         .expect("the fixture taxonomy loads")
         .value
@@ -112,13 +117,13 @@ fn run_rooted(roots: &[&str], name: &str, source: &str, ctx: &Context, cache: &m
     let declarations = Declarations::read(&root).expect("the declarations read");
     let register = Register::read(&root).expect("the register reads");
     let shape = Shape::read(&root).expect("the shape reads");
-    let taken = census::take(&corpus, &taxonomy);
+    let taken = census::take(corpus, &taxonomy);
     let config = Config::default();
     let graph = Graph::build(
         &taken,
         &declarations,
-        &Resolvers::over(&corpus),
-        &corpus,
+        &Resolvers::over(corpus),
+        corpus,
         &config,
     );
     headwater_check::run(
@@ -502,6 +507,51 @@ fn a_root_prior_under_several_roots_matches_nothing() {
         &mut Cache::disabled(),
     );
     assert!(paths(&run).is_empty(), "{:?}", findings(&run));
+}
+
+/// A run over two roots with the identifiers `ids`, whose prior governed
+/// `{root:here}/code/**`.
+fn named_run(ids: [&str; 2], cache: &mut Cache) -> Run {
+    let corpus = Corpus::rooted(fixtures_dir(), &[ROOTED, "scope-ratchet-root-before"])
+        .identified(ids.map(str::to_string).to_vec());
+    let line = prior_line(ROOTED_GOVERNING, "scope-ratchet-root-named");
+    let change = unbound(&line).bind(|path| path == ROOTED_GOVERNING);
+    run_corpus(
+        &corpus,
+        ROOTED,
+        &taxonomy_text(ROOTED),
+        &context(change),
+        cache,
+    )
+}
+
+/// A prior `{root:here}/code/**` is read from the root that has the identifier
+/// `here` now (#2842, HW-DR-0207). The current target is `{root}`, which two
+/// roots leave unresolved, so the change ungoverned both files. A prior that
+/// names a root no identifier has matches nothing.
+///
+/// The two identifiers then change places. Each path stays, and so does every
+/// document, the lock and the change, so the `roots` line of the key is the one
+/// thing that moves. The warm run gives what a run with no cache gives.
+#[test]
+fn a_named_root_prior_follows_its_identifier_through_a_warm_cache() {
+    let both = ["scope-ratchet-root/code/kept.rs", ROOTED_LOST];
+    let root = scratch("named-root-cache");
+    let mut cold = Cache::at(&root, LOCK, "rules");
+    let first = named_run(["here", "there"], &mut cold);
+    assert_eq!(sorted_paths(&first), both, "{:?}", findings(&first));
+    cold.write(&root).expect("the cache writes");
+
+    let mut warm = Cache::at(&root, LOCK, "rules");
+    assert_eq!(sorted_paths(&named_run(["here", "there"], &mut warm)), both);
+    assert!(warm.report().hits > 0, "{:?}", warm.report());
+
+    for ids in [["there", "here"], ["a", "b"]] {
+        let mut warm = Cache::at(&root, LOCK, "rules");
+        let moved = named_run(ids, &mut warm);
+        assert!(paths(&moved).is_empty(), "{ids:?}: {:?}", findings(&moved));
+    }
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// The control. The same tree, and a manifest whose prior for `narrowing.md`

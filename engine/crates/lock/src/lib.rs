@@ -101,7 +101,7 @@
 //! would fill that field in.
 
 use headwater_resolve::{FoundingRecord, Resolution, ResolveError, ResolveErrorKind, Source};
-use headwater_yaml::{Mapping, Span};
+use headwater_yaml::{Mapping, Span, Value};
 use std::path::{Path, PathBuf};
 
 /// Where a repository keeps its lock, beside the consumer declaration that says
@@ -212,14 +212,22 @@ pub struct Lock {
     /// follows it writes the record.
     pub founded: Vec<FoundingRecord>,
     /// The corpus roots a shelf path that opens with `{root}` was filled with
-    /// (HW-DR-0146), and empty where no shelf path held one.
+    /// (HW-DR-0146), or a projection output that names a root (HW-DR-0207), and
+    /// empty where none of them held one.
     ///
     /// It is written only where it is not empty, and kept outside the digest,
     /// for the three reasons [`Lock::founded`] is, so a lock of a corpus with
-    /// no `{root}` shelf is the file it always was and `FORMAT` stays 3.
+    /// no filled root is the file it always was and `FORMAT` stays 3.
     /// `taxonomy.lock.stale` reads it: a lock whose roots are not the roots
     /// the consumer declares now types documents under the old root.
     pub corpus_roots: Vec<String>,
+    /// The identifier of each of [`Lock::corpus_roots`], in that order, and
+    /// empty where the declaration gave its roots none (HW-DR-0207).
+    ///
+    /// The file holds one block for the two: a list of paths where there is no
+    /// identifier, which is the block it always was, and a mapping from each
+    /// identifier to its path where there is.
+    pub corpus_root_ids: Vec<String>,
     /// The corpus namespace that `corpus.namespace` of the consumer declaration
     /// stated, and `None` where it stated none (#2579).
     ///
@@ -454,6 +462,7 @@ pub fn write(
         rules: headwater_resolve::rules::RULE_SET,
         founded: resolution.founding_records(),
         corpus_roots: resolution.filled_roots.clone(),
+        corpus_root_ids: resolution.filled_root_ids.clone(),
         corpus_namespace: resolution.declared_namespace.clone(),
         harness: resolution.harness.clone(),
         taxonomy: resolution.taxonomy.clone(),
@@ -592,17 +601,20 @@ pub fn read(text: &str) -> Result<Lock, LockError> {
 
     // Absent and empty are one value, as for `founded`: a lock that filled no
     // `{root}` records no roots, and nothing about the corpus root moves it.
-    let corpus_roots = map
-        .get("corpus_roots")
-        .and_then(|node| node.value.as_seq())
-        .map(|items| {
-            items
-                .iter()
-                .filter_map(|item| item.value.as_scalar())
-                .map(|scalar| scalar.text.clone())
-                .collect()
-        })
-        .unwrap_or_default();
+    let (corpus_root_ids, corpus_roots) = match map.get("corpus_roots").map(|node| &node.value) {
+        Some(Value::Seq(items)) => {
+            let paths = items.iter().filter_map(|item| item.value.as_scalar());
+            (Vec::new(), paths.map(|path| path.text.clone()).collect())
+        }
+        Some(Value::Map(named)) => named
+            .iter()
+            .filter_map(|entry| {
+                let path = entry.value.value.as_scalar()?;
+                Some((entry.key.value.clone(), path.text.clone()))
+            })
+            .unzip(),
+        _ => (Vec::new(), Vec::new()),
+    };
 
     let corpus_namespace = text_of(map, "corpus_namespace").map(str::to_string);
     let harness = text_of(map, "harness").map(str::to_string);
@@ -631,6 +643,7 @@ pub fn read(text: &str) -> Result<Lock, LockError> {
         rules,
         founded,
         corpus_roots,
+        corpus_root_ids,
         corpus_namespace,
         harness,
         taxonomy,
@@ -897,24 +910,44 @@ founded:
     }
 
     if !lock.corpus_roots.is_empty() {
-        out.push_str(
-            "
+        // The words over a list never move, because `taxonomy resolve --check`
+        // compares the whole text and every lock in use holds them.
+        out.push_str(match lock.corpus_root_ids.is_empty() {
+            true => {
+                "
 # The corpus roots that every shelf path opening with `{root}` was filled with.
 # `headwater check` reports this lock as stale when the corpus roots that
 # `.headwater/taxonomy.yml` declares are not these, because those shelves would
 # still read from the old root.
 
 corpus_roots:
-",
-        );
-        for root in &lock.corpus_roots {
+"
+            }
+            false => {
+                "
+# The corpus roots, each under its identifier, that the shelf paths and the
+# projection outputs that name a root were filled with. `headwater check` reports
+# this lock as stale when `.headwater/taxonomy.yml` declares other roots or other
+# identifiers, because the paths in this lock would still be those of the old
+# ones.
+
+corpus_roots:
+"
+            }
+        });
+        for (at, root) in lock.corpus_roots.iter().enumerate() {
             // Double-quoted, so a root no plain scalar can carry reads back
             // as written. The repository root is `.`, because an empty
             // scalar reads as a root that is missing (#2528).
             let escaped = headwater_resolve::roots::shown(root)
                 .replace('\\', "\\\\")
                 .replace('"', "\\\"");
-            out.push_str(&format!("    - \"{escaped}\"\n"));
+            // An identifier is quoted too, so `null` and `on` read back as text.
+            let member = match lock.corpus_root_ids.get(at) {
+                Some(id) => format!("\"{id}\":"),
+                None => "-".to_string(),
+            };
+            out.push_str(&format!("    {member} \"{escaped}\"\n"));
         }
     }
 
@@ -1102,6 +1135,14 @@ fn parts(text: &str) -> (&str, &str, &str) {
 
 /// The taxonomy a lock carries, as the value a caller passes downstream.
 impl Lock {
+    /// The corpus roots this lock was filled with, with their identifiers.
+    pub fn roots(&self) -> headwater_resolve::roots::Named<'_> {
+        headwater_resolve::roots::Named {
+            paths: &self.corpus_roots,
+            ids: &self.corpus_root_ids,
+        }
+    }
+
     pub fn taxonomy(&self) -> &Mapping {
         &self.taxonomy
     }
@@ -1866,6 +1907,7 @@ core:
             rules: stale,
             founded: resolution.founding_records(),
             corpus_roots: Vec::new(),
+            corpus_root_ids: Vec::new(),
             corpus_namespace: None,
             harness: None,
             taxonomy: resolution.taxonomy.clone(),

@@ -45,6 +45,7 @@
 use crate::comments::Syntax;
 use headwater_census::walk::{Corpus, Entry, EntryKind, Exclusion};
 use headwater_meta::pattern::Pattern;
+use headwater_resolve::roots::{self, Fault, Named};
 use std::borrow::Cow;
 use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
@@ -626,12 +627,16 @@ pub struct SourceTree {
     /// `{root}` is read from ([`fill_root`]). Empty for a resolver that was
     /// built over no corpus declaration, where `{root}` is left as written.
     roots: Vec<String>,
+    /// The identifier of each of `roots`, in that order, which a target that
+    /// opens with `{root:<id>}` names, and empty where they have none.
+    root_ids: Vec<String>,
 }
 
 impl SourceTree {
     pub fn over(corpus: &Corpus) -> Self {
         let mut tree = Self::at(corpus.base.clone(), corpus.exclusions.clone());
         tree.roots = corpus.roots.clone();
+        tree.root_ids = corpus.root_ids.clone();
         tree
     }
 
@@ -641,6 +646,7 @@ impl SourceTree {
             base,
             exclusions,
             roots: Vec::new(),
+            root_ids: Vec::new(),
             walked: RefCell::new(HashMap::new()),
             tracked: OnceCell::new(),
             digested: FileDigests::default(),
@@ -770,7 +776,11 @@ impl Resolver for SourceTree {
     }
 
     fn resolve(&self, raw: &str) -> Binding {
-        let raw = match fill_root(raw, &self.roots) {
+        let roots = Named {
+            paths: &self.roots,
+            ids: &self.root_ids,
+        };
+        let raw = match fill_root(raw, roots) {
             Ok(filled) => filled,
             Err(why) => return Binding::Unresolved(why),
         };
@@ -1526,64 +1536,67 @@ impl CommentScan {
 /// [HW-DR-0146](../../../../docs/decisions/0146-a-shelf-path-that-opens-with-root-is-read-from-the-corpus-root.md)
 /// states for a shelf path).
 ///
-/// - A value that holds no `{root}` comes back as written, so every edge
+/// - A value that holds no `{root}` and no `{root:` comes back as written, so every edge
 ///   written before this form keeps its identity.
 /// - `{root}` as the whole first segment, with a segment after it, is replaced
 ///   by the one corpus root in its normal form. Root `.` is the empty string,
 ///   so `{root}/x/**` reads as `x/**` there.
-/// - `{root}` anywhere else, or with nothing after it, is refused with the
-///   rule named.
-/// - Several roots are refused with each root named, because one target would
-///   stand for several paths. No roots, which only a resolver built over no
+/// - `{root:<id>}` in that place is replaced by the root that has that
+///   identifier, and an identifier that no root has is refused with the
+///   identifiers listed
+///   ([HW-DR-0207](../../../../docs/decisions/0207-a-root-shelf-path-stands-for-each-corpus-root.md)).
+/// - Either one anywhere else, or with nothing after it, is refused with the
+///   rule named, and so is a `{root:` that holds no identifier.
+/// - `{root}` under several roots is refused with each root named, because one
+///   target would stand for several paths. No roots, which only a resolver built over no
 ///   corpus declaration has, leave the value as written.
-pub fn fill_root<'a>(raw: &'a str, roots: &[String]) -> Result<Cow<'a, str>, String> {
-    const PLACEHOLDER: &str = "{root}";
-    if !raw.contains(PLACEHOLDER) {
-        return Ok(Cow::Borrowed(raw));
-    }
+pub fn fill_root<'a>(raw: &'a str, roots: Named<'_>) -> Result<Cow<'a, str>, String> {
     let text = raw.trim().replace('\\', "/");
-    let segments: Vec<&str> = text.split('/').collect();
-    let misplaced = segments.iter().enumerate().any(|(index, segment)| {
-        segment.contains(PLACEHOLDER) && (index > 0 || *segment != PLACEHOLDER)
-    });
-    if misplaced {
-        return Err(format!(
-            "`{text}` writes `{PLACEHOLDER}` where it is not the whole first segment. \
-             `{PLACEHOLDER}` stands for the corpus root, so it opens a target and nothing \
-             comes before it, as in `{PLACEHOLDER}/specifications/**`"
-        ));
-    }
-    let rest = &segments[1..];
-    if rest.iter().all(|segment| segment.is_empty()) {
-        return Err(format!(
-            "`{text}` is the corpus root and nothing under it. Write the segments under the \
-             root after `{PLACEHOLDER}`, as in `{PLACEHOLDER}/specifications/**`"
-        ));
-    }
-    let root = match roots {
-        [] => return Ok(Cow::Borrowed(raw)),
-        [one] => headwater_resolve::roots::normal(one),
-        several => {
+    let opening = match roots::placeholder(&text) {
+        Ok(None) => return Ok(Cow::Borrowed(raw)),
+        Ok(Some(opening)) => opening,
+        Err(fault) => {
+            let written = fault.placeholder();
+            return Err(match fault {
+                Fault::Malformed(_) => format!(
+                    "`{text}` writes `{written}`, which names no corpus root. `{{root:<id>}}` \
+                     holds the identifier of one root, which opens with a lower-case letter and \
+                     holds only lower-case letters, digits, `_` and `-`"
+                ),
+                Fault::Misplaced(_) => format!(
+                    "`{text}` writes `{written}` where it is not the whole first segment. \
+                     `{written}` stands for the corpus root, so it opens a target and nothing \
+                     comes before it, as in `{written}/specifications/**`"
+                ),
+                Fault::Bare(_) => format!(
+                    "`{text}` is the corpus root and nothing under it. Write the segments under \
+                     the root after `{written}`, as in `{written}/specifications/**`"
+                ),
+            });
+        }
+    };
+    let root = match (opening.id, roots.paths) {
+        (_, []) => return Ok(Cow::Borrowed(raw)),
+        (Some(id), _) => roots
+            .root(id)
+            .map_err(|why| format!("in `{text}`, {why}"))?,
+        (None, [one]) => one,
+        (None, several) => {
+            let or = match roots.ids.is_empty() {
+                true => "",
+                false => ", or open it with `{root:<id>}` to name one root",
+            };
             return Err(format!(
                 "`{text}` is read from the corpus root, and the corpus declares {} roots ({}), \
                  so one target would stand for {} paths. Write the target as a \
-                 repository-relative pattern, which reads from the repository root",
+                 repository-relative pattern, which reads from the repository root{or}",
                 several.len(),
-                several
-                    .iter()
-                    .map(|root| format!("`{root}`"))
-                    .collect::<Vec<_>>()
-                    .join(", "),
+                roots.listed(),
                 several.len()
             ));
         }
     };
-    let mut out: Vec<&str> = Vec::new();
-    if !root.is_empty() {
-        out.push(&root);
-    }
-    out.extend(rest.iter().copied());
-    Ok(Cow::Owned(out.join("/")))
+    Ok(Cow::Owned(roots::under(root, opening.rest)))
 }
 
 /// Normalize a repository path.
@@ -1641,7 +1654,11 @@ mod tests {
     fn a_target_that_opens_with_root_is_read_from_the_one_corpus_root() {
         let one = |raw: &str, roots: &[&str]| {
             let roots: Vec<String> = roots.iter().map(|root| root.to_string()).collect();
-            fill_root(raw, &roots).map(Cow::into_owned)
+            let named = Named {
+                paths: &roots,
+                ids: &[],
+            };
+            fill_root(raw, named).map(Cow::into_owned)
         };
         assert_eq!(
             one("{root}/specifications/**", &["docs/planner"]).unwrap(),
@@ -1673,9 +1690,46 @@ mod tests {
             .contains("whole first segment"));
         let error = one("{root}/x/**", &["docs", "svc/docs"]).unwrap_err();
         assert!(
-            error.contains("`docs`, `svc/docs`") && error.contains("repository-relative"),
+            error.contains("`docs`, `svc/docs`")
+                && error.contains("repository-relative")
+                && !error.contains("{root:"),
             "{error}"
         );
+    }
+
+    /// `{root:<id>}` in a target is the path of the root that has that
+    /// identifier (HW-DR-0207). Every refusal of `{root}` holds for it, and a
+    /// target with no roots to read it from stays as written.
+    #[test]
+    fn a_target_that_names_a_root_is_read_from_that_root() {
+        let paths = ["docs/a".to_string(), "svc/docs".to_string()];
+        let ids = ["a".to_string(), "b".to_string()];
+        let named = Named {
+            paths: &paths,
+            ids: &ids,
+        };
+        let one = |raw: &str| fill_root(raw, named).map(Cow::into_owned);
+        assert_eq!(one("{root:a}/x/**").unwrap(), "docs/a/x/**");
+        assert_eq!(one(" {root:b}\\x.rs#name ").unwrap(), "svc/docs/x.rs#name");
+        for (raw, why) in [
+            (
+                "{root:c}/x/**",
+                "The identifiers are `a: docs/a`, `b: svc/docs`",
+            ),
+            ("{root:A}/x/**", "names no corpus root"),
+            ("{root:}/x/**", "names no corpus root"),
+            ("x/{root:a}/**", "whole first segment"),
+            ("{root:a}", "nothing under it"),
+            ("{root}/x/**", "or open it with `{root:<id>}`"),
+        ] {
+            let refused = one(raw).unwrap_err();
+            assert!(refused.contains(why), "{raw}: {refused}");
+        }
+        let unnamed = Named { ids: &[], ..named };
+        let refused = fill_root("{root:a}/x/**", unnamed).unwrap_err();
+        assert!(refused.contains("has an identifier"), "{refused}");
+        let none = fill_root("{root:a}/x/**", Named::default()).unwrap();
+        assert_eq!(none, "{root:a}/x/**");
     }
 
     /// The resolver fills `{root}` before it normalizes, so the filled path is

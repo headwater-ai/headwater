@@ -371,6 +371,7 @@ fn held(
         location: None,
         overlay: None,
         corpus_roots: Vec::new(),
+        corpus_root_ids: Vec::new(),
         // A published source declares no namespace (HW-DR-0025), so the one
         // that the publisher's own declaration states never reaches it.
         namespace: None,

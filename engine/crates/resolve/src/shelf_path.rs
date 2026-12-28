@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The placeholders a shelf `path` and `layout` may write that name no facet,
-//! filled once at `resolve` into the lock: the corpus namespace (#2339) and
-//! the corpus root ([HW-DR-0146](../../../../docs/decisions/0146-a-shelf-path-that-opens-with-root-is-read-from-the-corpus-root.md), #2340).
+//! The placeholders a shelf `path` and `layout` and a projection `output` may
+//! write that name no facet, filled once at `resolve` into the lock: the corpus
+//! namespace (#2339), which a shelf alone writes, and the corpus root ([HW-DR-0146](../../../../docs/decisions/0146-a-shelf-path-that-opens-with-root-is-read-from-the-corpus-root.md), #2340).
 //!
 //! **The namespace.** `{namespace}` writes the corpus namespace as the
 //! adopter's declaration or overlay states it, and `{namespace_lower}` writes its ASCII
@@ -27,7 +27,7 @@
 //! path that does not open with `{root}` keeps its meaning. A publisher passes
 //! no roots, so `{root}` stays in the published package, and
 //! [`crate::rules::publishable`] reads a copy filled under one literal segment
-//! [`DEFERRED_ROOT`]. A layout names a file under its shelf, so it never
+//! ([`Reading::Deferred`]). A layout names a file under its shelf, so it never
 //! writes `{root}`.
 //!
 //! **Several roots.** `{root}` stands for each of them
@@ -41,6 +41,12 @@
 //! tree in this crate and in `headwater-generate` takes a `path` of either
 //! shape.
 //!
+//! **An output.** A projection output opens with `{root}`, the one corpus root,
+//! or with `{root:<id>}`, the root that has that identifier (HW-DR-0207). An
+//! output is one path, so `{root}` is refused in it under several roots, and
+//! nothing about it waits for [`expand`]. A shelf path takes no `{root:<id>}`,
+//! because a publisher has no roots and cannot tell a tie from two roots.
+//!
 //! The fill writes the literal value into the resolved taxonomy, so the lock
 //! carries `docs/decisions/acme-*.md` and no reader of a shelf path or layout
 //! knows that a placeholder was ever there. It runs after the merge and the
@@ -53,8 +59,8 @@
 //! [HW-DR-0025]: ../../../../docs/decisions/0025-q25-where-the-namespace-goes-in-an-identifier-and-who-declares-it.md
 
 use crate::error::{ResolveError, ResolveErrorKind};
+use crate::roots::{self, under, Fault, Named};
 use headwater_yaml::{Entry, Mapping, Scalar, Span, Spanned, Value};
-use std::sync::LazyLock;
 
 /// The corpus namespace, as declared.
 pub const NAMESPACE: &str = "namespace";
@@ -79,11 +85,10 @@ pub(crate) const MEMBERS: [&str; 2] = ["path", "layout"];
 /// a declared namespace is.
 pub(crate) const DEFERRED_NAMESPACE: &str = "NAMESPACE";
 
-/// The root a publisher reads a `{root}` shelf under. Upper case and wholly
-/// literal, as [`DEFERRED_NAMESPACE`] is.
-pub const DEFERRED_ROOT: &str = "ROOT";
-
-static DEFERRED_ROOTS: LazyLock<Vec<String>> = LazyLock::new(|| vec![DEFERRED_ROOT.to_string()]);
+/// The root a publisher reads `{root}` under. Upper case and wholly literal, as
+/// [`DEFERRED_NAMESPACE`] is. `{root:<id>}` is this and the identifier, so that
+/// two identifiers are two folders.
+const DEFERRED_ROOT: &str = "ROOT";
 
 /// The characters a corpus namespace cannot hold when a shelf writes it,
 /// because each one ends a path segment or means something in a pattern.
@@ -107,9 +112,21 @@ pub struct Placeholders<'a> {
     /// The corpus namespace, or `None` where the adopter declares
     /// none: a publisher, or a consumer that the rules then refuse.
     pub namespace: Option<&'a str>,
-    /// The corpus roots, or `None` where no consumer declaration was read,
-    /// which is the publisher's reading: `{root}` then stays in place.
-    pub roots: Option<&'a [String]>,
+    /// What the root placeholder stands for.
+    pub roots: Reading<'a>,
+}
+
+/// What `{root}` and `{root:<id>}` stand for in one fill.
+#[derive(Clone, Copy, Debug, Default)]
+pub enum Reading<'a> {
+    /// No consumer declaration was read, so each placeholder stays in place.
+    #[default]
+    Kept,
+    /// The publisher's check of its own package, under literal folders that no
+    /// consumer has.
+    Deferred,
+    /// The corpus roots of a consumer.
+    Declared(Named<'a>),
 }
 
 impl Placeholders<'static> {
@@ -118,7 +135,7 @@ impl Placeholders<'static> {
     pub fn deferred() -> Self {
         Self {
             namespace: Some(DEFERRED_NAMESPACE),
-            roots: Some(DEFERRED_ROOTS.as_slice()),
+            roots: Reading::Deferred,
         }
     }
 }
@@ -126,21 +143,23 @@ impl Placeholders<'static> {
 /// What the fill wrote.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Filled {
-    /// Whether at least one shelf path held `{root}` and was filled.
+    /// Whether at least one shelf path or output took a corpus root.
     pub roots: bool,
 }
 
-/// `merged` with every reserved placeholder of every shelf `path` and `layout`
-/// replaced by its value, or the refusals of the fill.
+/// `merged` with every reserved placeholder of every shelf `path` and `layout`,
+/// and the root of every projection `output`, replaced by its value, or the
+/// refusals of the fill.
 ///
 /// # Errors
 ///
 /// A namespace placeholder that carries a format specifier, and a namespace
 /// that cannot sit inside one path segment where a shelf writes it. A `{root}`
 /// anywhere but the whole first segment of a path, a `{root}` with no segment
-/// after it, and a `{root}` in a layout. Each refusal is at
-/// `shelves.<name>.<member>`, raised against the resolved taxonomy, and
-/// [`crate::resolve`] names the source that wrote it. A placeholder whose value
+/// after it, and a `{root}` in a layout. A `{root:<id>}` in a shelf. An output
+/// that no one root fills ([`output`]). Each refusal is at
+/// `shelves.<name>.<member>` or at `projections.<i>.output`, raised against the
+/// resolved taxonomy, and [`crate::resolve`] names the source that wrote it. A placeholder whose value
 /// is `None` is left as written, and so is a `{root}` that stands for several
 /// roots, which [`expand`] writes.
 pub fn fill(
@@ -153,6 +172,21 @@ pub fn fill(
         .entries()
         .iter()
         .map(|entry| {
+            if let ("projections", Some(items)) =
+                (entry.key.value.as_str(), entry.value.value.as_seq())
+            {
+                let items = items
+                    .iter()
+                    .enumerate()
+                    .map(|(index, item)| {
+                        fill_projection(index, item, with, &mut filled, &mut errors)
+                    })
+                    .collect();
+                return Entry {
+                    key: entry.key.clone(),
+                    value: Spanned::new(Value::Seq(items), entry.value.span),
+                };
+            }
             if entry.key.value != "shelves" {
                 return entry.clone();
             }
@@ -200,7 +234,7 @@ pub(crate) fn expand(filled: &Mapping, roots: &[String]) -> Mapping {
                 let list = roots
                     .iter()
                     .map(|root| {
-                        let text = under(root, rest.split('/'));
+                        let text = under(root, rest);
                         Spanned::new(
                             Value::Scalar(Scalar {
                                 text,
@@ -269,11 +303,117 @@ fn each_shelf(taxonomy: &Mapping, write: impl Fn(&Mapping) -> Mapping) -> Mappin
     Mapping::new(entries)
 }
 
-/// The segments `rest` under `root`, as one path in the root's normal form.
-fn under<'a>(root: &'a str, rest: impl Iterator<Item = &'a str>) -> String {
-    let mut out: Vec<&str> = crate::roots::segments(root);
-    out.extend(rest);
-    out.join("/")
+/// The projection `item`, at `index` of the list, with its `output` filled.
+fn fill_projection(
+    index: usize,
+    item: &Spanned<Value>,
+    with: &Placeholders<'_>,
+    filled: &mut Filled,
+    errors: &mut Vec<ResolveError>,
+) -> Spanned<Value> {
+    let Some(body) = item.value.as_map() else {
+        return item.clone();
+    };
+    let members = body
+        .entries()
+        .iter()
+        .map(|member| {
+            let (true, Some(scalar)) =
+                (member.key.value == "output", member.value.value.as_scalar())
+            else {
+                return member.clone();
+            };
+            match output(&scalar.text, with.roots) {
+                Ok(None) => member.clone(),
+                Ok(Some(text)) => {
+                    filled.roots = true;
+                    let scalar = Scalar {
+                        text,
+                        ..scalar.clone()
+                    };
+                    Entry {
+                        key: member.key.clone(),
+                        value: Spanned::new(Value::Scalar(scalar), member.value.span),
+                    }
+                }
+                Err(message) => {
+                    let at = format!("projections.{index}.output");
+                    errors.push(error("projection targets", &at, message));
+                    member.clone()
+                }
+            }
+        })
+        .collect();
+    Spanned::new(Value::Map(Mapping::new(members)), item.span)
+}
+
+/// One projection output with its root filled, `None` where it writes none or
+/// where the reading keeps it, or the message that refuses it.
+fn output(text: &str, roots: Reading<'_>) -> Result<Option<String>, String> {
+    const SHELF: &str = "{shelf}";
+    let opening = roots::placeholder(text).map_err(|fault| {
+        let placeholder = fault.placeholder();
+        match fault {
+            Fault::Malformed(_) => format!(
+                "cannot be read: `{text}` writes `{placeholder}`, which names no corpus root. \
+                 `{{{ROOT}:<id>}}` holds the identifier of one root, which opens with a \
+                 lower-case letter and holds only lower-case letters, digits, `_` and `-`"
+            ),
+            Fault::Misplaced(_) => format!(
+                "cannot be read: `{text}` writes `{placeholder}` where it is not the whole \
+                 first segment. `{placeholder}` stands for a corpus root, so it opens an output \
+                 and nothing comes before it, as in `{placeholder}/INDEX.md`"
+            ),
+            Fault::Bare(_) => format!(
+                "cannot be read: `{text}` is a corpus root and nothing under it. Write the file \
+                 under the root after `{placeholder}`, as in `{placeholder}/INDEX.md`"
+            ),
+        }
+    })?;
+    let Some(opening) = opening else {
+        return Ok(None);
+    };
+    let placeholder = opening.placeholder;
+    if text.contains(SHELF) {
+        return Err(format!(
+            "cannot be read: `{text}` writes `{placeholder}` and `{SHELF}`. `{SHELF}` is the \
+             folder of the shelf from the repository root, so nothing comes before it. Write \
+             `{SHELF}` alone for a file in each folder of the shelf, or `{placeholder}` alone \
+             for one file under the root"
+        ));
+    }
+    let named = match roots {
+        Reading::Kept => return Ok(None),
+        Reading::Deferred => {
+            let folder = match opening.id {
+                Some(id) => format!("{DEFERRED_ROOT}-{id}"),
+                None => DEFERRED_ROOT.to_string(),
+            };
+            return Ok(Some(under(&folder, opening.rest)));
+        }
+        Reading::Declared(Named { paths: [], .. }) => return Ok(None),
+        Reading::Declared(named) => named,
+    };
+    let root = match (opening.id, named.paths) {
+        (None, [one]) => one,
+        (Some(id), _) => named
+            .root(id)
+            .map_err(|why| format!("cannot be read: in `{text}`, {why}"))?,
+        (None, several) => {
+            let how = match named.ids.is_empty() {
+                true => format!("{}. Then write", named.naming()),
+                false => "Write".to_string(),
+            };
+            return Err(format!(
+                "cannot be read: `{text}` is one file under the corpus root, and the corpus \
+                 declares {} roots ({}). {how} `{{{ROOT}:<id>}}` to name the root the file goes \
+                 into, or `{SHELF}` in its place for a file in each folder of the shelf",
+                several.len(),
+                named.listed()
+            ));
+        }
+    };
+    Ok(Some(under(root, opening.rest)))
 }
 
 fn fill_shelf(
@@ -344,14 +484,17 @@ fn fill_member(
             }
         }
     } else {
-        let placeholder = format!("{{{ROOT}}}");
-        if current.contains(&placeholder) {
+        let placeholder = match roots::placeholder(current) {
+            Ok(opening) => opening.map(|opening| opening.placeholder),
+            Err(fault) => Some(fault.placeholder()),
+        };
+        if let Some(placeholder) = placeholder {
             return Err(refusal(
                 at,
                 format!(
                     "cannot be read: the layout `{text}` writes `{placeholder}`, which stands \
                      for the corpus root. A layout names a file under its shelf, and only the \
-                     shelf's `path` opens with `{placeholder}`"
+                     shelf's `path` opens with `{{{ROOT}}}`"
                 ),
             ));
         }
@@ -436,38 +579,53 @@ enum Rooted {
 /// One shelf path with its `{root}` read. The refusal is boxed, because a
 /// `ResolveError` is large and this returns one for each shelf path.
 fn path(text: &str, with: &Placeholders<'_>, at: &str) -> Result<Rooted, Box<ResolveError>> {
+    let read = roots::placeholder(text);
+    let written = match &read {
+        Ok(None) => return Ok(Rooted::Kept),
+        Ok(Some(opening)) => opening.placeholder,
+        Err(fault) => fault.placeholder(),
+    };
     let placeholder = format!("{{{ROOT}}}");
-    if !text.contains(&placeholder) {
-        return Ok(Rooted::Kept);
-    }
-    let segments: Vec<&str> = text.split('/').collect();
-    let misplaced = segments.iter().enumerate().any(|(index, segment)| {
-        segment.contains(&placeholder) && (index > 0 || *segment != placeholder)
-    });
-    if misplaced {
+    if written != placeholder {
         return Err(refusal(
             at,
             format!(
-                "cannot be read: `{text}` writes `{placeholder}` where it is not the whole first \
-                 segment. `{placeholder}` stands for the corpus root, so it opens a shelf path \
-                 and nothing comes before it, as in `{placeholder}/proposals/**`"
+                "cannot be read: `{text}` writes `{written}`, which names one corpus root, and a \
+                 shelf path does not take it. The package that shares a shelf has no corpus \
+                 roots, so nothing could tell a tie between two such shelves (HW-DR-0207). Write \
+                 the literal path of the shelf in the overlay, or open the path with \
+                 `{placeholder}`, which stands for each corpus root"
             ),
         ));
     }
-    let rest = &segments[1..];
-    if rest.iter().all(|segment| segment.is_empty()) {
-        return Err(refusal(
-            at,
-            format!(
-                "cannot be read: `{text}` is the corpus root and nothing under it. Write the \
-                 segments under the root after `{placeholder}`, as in `{placeholder}/proposals/**`"
-            ),
-        ));
-    }
+    let rest = match read {
+        Ok(opening) => opening.map_or("", |opening| opening.rest),
+        Err(Fault::Bare(_)) => {
+            return Err(refusal(
+                at,
+                format!(
+                    "cannot be read: `{text}` is the corpus root and nothing under it. Write the \
+                     segments under the root after `{placeholder}`, as in \
+                     `{placeholder}/proposals/**`"
+                ),
+            ));
+        }
+        Err(_) => {
+            return Err(refusal(
+                at,
+                format!(
+                    "cannot be read: `{text}` writes `{placeholder}` where it is not the whole \
+                     first segment. `{placeholder}` stands for the corpus root, so it opens a \
+                     shelf path and nothing comes before it, as in `{placeholder}/proposals/**`"
+                ),
+            ));
+        }
+    };
     Ok(match with.roots {
-        None | Some([]) => Rooted::Kept,
-        Some([one]) => Rooted::Filled(under(one, rest.iter().copied())),
-        Some(_) => Rooted::Each,
+        Reading::Kept | Reading::Declared(Named { paths: [], .. }) => Rooted::Kept,
+        Reading::Deferred => Rooted::Filled(under(DEFERRED_ROOT, rest)),
+        Reading::Declared(Named { paths: [one], .. }) => Rooted::Filled(under(one, rest)),
+        Reading::Declared(_) => Rooted::Each,
     })
 }
 
@@ -494,7 +652,10 @@ mod tests {
 
     fn rooted(list: &[String]) -> Placeholders<'_> {
         Placeholders {
-            roots: Some(list),
+            roots: Reading::Declared(Named {
+                paths: list,
+                ids: &[],
+            }),
             ..Placeholders::default()
         }
     }
@@ -578,6 +739,113 @@ mod tests {
         );
     }
 
+    /// `{root:<id>}` in a shelf path is refused in every reading, well formed or
+    /// not, and the message names the two remedies (HW-DR-0207).
+    #[test]
+    fn a_named_root_is_refused_in_a_shelf_path() {
+        let list = roots(&["docs/a", "docs/b"]);
+        let ids = roots(&["a", "b"]);
+        let named = Placeholders {
+            roots: Reading::Declared(Named {
+                paths: &list,
+                ids: &ids,
+            }),
+            ..Placeholders::default()
+        };
+        for with in [named, Placeholders::default(), Placeholders::deferred()] {
+            for text in [
+                "{root:a}/x/**",
+                "{root:A}/x/**",
+                "x/{root:a}/**",
+                "{root:a}",
+            ] {
+                let refused = path(text, &with, "a").unwrap_err().to_string();
+                assert!(
+                    refused.contains("the literal path")
+                        && refused.contains("open the path with `{root}`"),
+                    "{text}: {refused}"
+                );
+            }
+        }
+    }
+
+    /// The root of an output, in every reading. A refusal that needs no roots
+    /// is the publisher's too, and `None` is an output that stays as written.
+    #[test]
+    fn an_output_takes_the_one_root_it_names() {
+        let list = roots(&["docs/a", ""]);
+        let ids = roots(&["a", "b"]);
+        let named = Reading::Declared(Named {
+            paths: &list,
+            ids: &ids,
+        });
+        let listed = Reading::Declared(Named {
+            paths: &list,
+            ids: &[],
+        });
+        let one = Reading::Declared(Named {
+            paths: &list[..1],
+            ids: &[],
+        });
+        let empty = Reading::Declared(Named::default());
+        for (text, reading, wants) in [
+            ("docs/X.md", named, Ok(None)),
+            ("{shelf}/README.md", named, Ok(None)),
+            ("{root:a}/x/X.md", named, Ok(Some("docs/a/x/X.md"))),
+            ("{root:b}/X.md", named, Ok(Some("X.md"))),
+            ("{root}/X.md", one, Ok(Some("docs/a/X.md"))),
+            ("{root}/X.md", Reading::Deferred, Ok(Some("ROOT/X.md"))),
+            ("{root:a}/X.md", Reading::Deferred, Ok(Some("ROOT-a/X.md"))),
+            ("{root:a}/X.md", Reading::Kept, Ok(None)),
+            ("{root:a}/X.md", empty, Ok(None)),
+            (
+                "{root}/X.md",
+                named,
+                Err("2 roots (`a: docs/a`, `b: .`). Write `{root:<id>}`"),
+            ),
+            (
+                "{root}/X.md",
+                listed,
+                Err("`roots: {<id>: docs/a, <id>: .}`. Then write"),
+            ),
+            ("{root:c}/X.md", named, Err("are `a: docs/a`, `b: .`")),
+            (
+                "{root:a}/X.md",
+                listed,
+                Err("no corpus root has an identifier"),
+            ),
+            (
+                "{root:a}/X.md",
+                one,
+                Err("no corpus root has an identifier"),
+            ),
+        ] {
+            let read = output(text, reading);
+            match wants {
+                Ok(wants) => assert_eq!(read.unwrap().as_deref(), wants, "{text}"),
+                Err(why) => {
+                    let refused = read.unwrap_err();
+                    assert!(refused.contains(why), "{text}: {refused}");
+                }
+            }
+        }
+        for reading in [named, listed, one, Reading::Kept, Reading::Deferred] {
+            for (text, why) in [
+                ("{root:}/X.md", "names no corpus root"),
+                ("{root:A}/X.md", "names no corpus root"),
+                ("x/{root}/X.md", "whole first segment"),
+                ("x/{root:a}/X.md", "whole first segment"),
+                ("{root:a}/", "nothing under it"),
+                ("{root}", "nothing under it"),
+                ("{root}/{shelf}/X.md", "and `{shelf}`"),
+                ("{root:a}/x-{shelf}/X.md", "and `{shelf}`"),
+            ] {
+                let refused = output(text, reading).unwrap_err();
+                assert!(refused.contains(why), "{text}: {refused}");
+            }
+        }
+    }
+
     /// The namespace and the root fill one path together, and a layout that
     /// writes `{root}` is refused in every reading.
     #[test]
@@ -585,7 +853,7 @@ mod tests {
         let list = roots(&["docs/planner"]);
         let with = Placeholders {
             namespace: Some("ACME"),
-            roots: Some(&list),
+            ..rooted(&list)
         };
         let mut filled = Filled::default();
         assert_eq!(
@@ -602,12 +870,17 @@ mod tests {
         );
         assert!(filled.roots);
         for with in [with, Placeholders::default(), Placeholders::deferred()] {
-            let error =
-                fill_member("layout", "{root}/{seq:04d}.md", &with, "a", &mut filled).unwrap_err();
-            assert!(
-                error.to_string().contains("A layout names a file"),
-                "{error}"
-            );
+            for layout in [
+                "{root}/{seq:04d}.md",
+                "{root:a}/{seq:04d}.md",
+                "x-{root:}.md",
+            ] {
+                let error = fill_member("layout", layout, &with, "a", &mut filled).unwrap_err();
+                assert!(
+                    error.to_string().contains("A layout names a file"),
+                    "{error}"
+                );
+            }
         }
     }
 }
