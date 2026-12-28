@@ -193,13 +193,16 @@ fn a_required_american_heading_keeps_its_words_under_a_british_tag() {
 
 /// Every form in which a heading satisfies a contract is the form that the
 /// word rules pass over, and so is a section that is not owed now or that a
-/// parent kind requires. A heading that names a longer section is not one.
+/// parent kind requires. A heading that names a longer section is not one, and
+/// neither is a heading that only another kind requires.
 #[test]
 fn each_way_to_name_a_required_section_is_left_alone() {
     let when = "add: {kinds.specification.sections.require_when: {Behavioural Requirements: \
                 {status: deprecated}}}\n";
     let parent = "add: {kinds.governed_document.sections: {require: [Behavioural \
                   Requirements, Prior to release]}}\n";
+    let other = "add_to:\n  kinds.decision.sections.require: [Behavioural Requirements]\n";
+    let other_term = "add_to:\n  kinds.decision.sections.require: [Prior to release]\n";
     for (label, overlay, heading, wanted) in [
         ("id", REQUIRE, "## Behavioural requirements {#br}", &[][..]),
         (
@@ -222,6 +225,18 @@ fn each_way_to_name_a_required_section_is_left_alone() {
             REQUIRE,
             "## Behavioural Requirements\nThe licence is on this page.",
             &[(CONTROLLED, "writes `licence`")],
+        ),
+        (
+            "another-kind",
+            other,
+            "## Behavioural Requirements",
+            &[(CONTROLLED, "writes `Behavioural`")],
+        ),
+        (
+            "another-kind-term",
+            other_term,
+            "## Prior to release",
+            &[(RETIRED, "`prior to`")],
         ),
         (
             "longer",
