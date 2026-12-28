@@ -1,6 +1,6 @@
 ---
 name: headwater-taxonomy
-description: Change what this repository's taxonomy declares — a kind, a facet, a shelf, a relation, an identifier scheme, a language regime, an obligation or a control. Use when `headwater new` refuses because a declaration is missing, when a document has nowhere to live or nothing to be, when a check must start or stop reading something, whenever a change to `.headwater/taxonomy.yml`, the overlay (`.headwater/overlay.yml`, or the file or block that `taxonomy.overlay` names) or a package source is asked for, and before any edit to the overlay or `.headwater/taxonomy.yml`, including a change to which files a language rule covers.
+description: Change what this repository's taxonomy declares — a kind, a facet, a shelf, a relation, an identifier scheme, a language regime, an obligation or a control. Use when `headwater new` refuses because a declaration is missing, when a document has nowhere to live or nothing to be, when a check must start or stop reading something, whenever a change to `.headwater/taxonomy.yml`, the overlay (`.headwater/overlay.yml`, or the file or block that the `overlay:` key of the declaration names) or a package source is asked for, and before any edit to the overlay or `.headwater/taxonomy.yml`, including a change to which files a language rule covers.
 ---
 
 # Headwater taxonomy
@@ -15,13 +15,13 @@ Nothing here restates a rule that `headwater taxonomy validate` holds. If a sent
 
 ## Where a declaration goes
 
-`.headwater/taxonomy.yml` is the consumer declaration. It names the package this repository takes and the bundles it selects, and those resolve into one lock with the overlay. Its `taxonomy.overlay` key says where the overlay is: the path of a file, such as `.headwater/overlay.yml`, or a block that holds the operations in the declaration itself. Read that key before you edit the overlay, because nothing reads an overlay file that the key does not name.
+`.headwater/taxonomy.yml` is the consumer declaration. It names the package this repository takes and the bundles it selects, and those resolve into one lock with the overlay. Its `overlay:` key, below `taxonomy:`, says where the overlay is: the path of a file, such as `.headwater/overlay.yml`, or a block that holds the operations in the declaration itself. Read that key before you edit the overlay, because nothing reads an overlay file that the key does not name.
 
 | source | what belongs there |
 |---|---|
 | the package | the invariant core, and what every adopter of the package gets. A copy vendored under `.headwater/packages/` is read-only. Change the package where it is published, and vendor it again |
 | a bundle the declaration selects | a tradition that another repository could take whole |
-| the overlay, which is the file or the block that `taxonomy.overlay` names | what is true of this repository and of no other |
+| the overlay, which is the file or the block that the `overlay:` key names | what is true of this repository and of no other |
 
 Put a declaration at the widest source where it is true, and no wider. A repository that takes a package it does not publish puts every change in the overlay.
 
@@ -84,4 +84,4 @@ It gates nothing and it exits 0 whatever it finds, because nothing declares what
     headwater generate
 
 A taxonomy change moves the lock digest, which moves every generated file that states it. Run `headwater generate` and read the diff.
-<!-- installed by headwater init --harness, digest sha256:70ef285b21131f8f7d65a3fb48d47c73b6efcc1fab8b5c1b0c60553c2057eb1a -->
+<!-- installed by headwater init --harness, digest sha256:e225f8cff565c3da2e2783960fdfe48f8baa0d00b022ea81c22a29422cac7bc9 -->
