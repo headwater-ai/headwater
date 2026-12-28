@@ -398,6 +398,25 @@ add:
 
 **`spelling` covers the built-in table and the `spellings` of the regime.** A retired term is not in the set, because an overlay turns one off when it removes the entry. [HW-DR-0201](../decisions/0201-a-language-regime-exempts-one-check-of-the-controlled-language-by-name-and-the-four-names-are-a-closed-set.md) records the four names and the reasons.
 
+### A tag such as en-GB or en-AU states British or Australian spelling
+
+To write British or Australian English, a corpus states one tag, in its overlay or in the layer of a hub package. The tag for Australian English is `en-AU`, and the tag for British English is `en-GB`:
+
+```yaml
+override:
+  regimes.language.default.tag: en-GB
+```
+
+**Each tag other than `en-US` turns off the built-in table of American spelling.** The engine then reports no spelling, except the pairs that the regime declares in `spellings`. The engine has no British list and no Australian list, so it does not check that a word is British or Australian. The standard package declares `en-US`, so a corpus that states nothing keeps American spelling.
+
+**Such a tag reports no American form by itself.** Of the 24 American forms in the table, 18 are correct in some British use. Two examples are the verb `license` and the `-ize` forms of Oxford spelling. A corpus that refuses an American form declares the pair in `spellings`, such as `{behavior: behaviour}`. The rule reads a declared word under any tag. [HW-DR-0206](../decisions/0206-british-spelling-is-the-tag-en-gb-it-reports-no-american-form-by-itself-and-a-required-heading-is-not-read-for-its-words.md) states the counts.
+
+### A heading that the contract requires is not read for its words
+
+The heading of a required section is the text of the taxonomy, and the author of a document cannot change it. So `language.controlled.not_met` and `language.retired_term.used` do not read such a heading under any tag, and `headwater check --fix` leaves its bytes as they are.
+
+A heading is a required heading where it satisfies `section.required.missing` for any section that the kind can require. That set includes the sections of a parent kind, and the sections of `require_when` whose condition does not hold now. The rules read the text under the heading and every other heading.
+
 ### A regime also reaches front-door prose outside the root
 
 The prose that a stranger reads first is usually outside the corpus root: a `README.md` at the repository root, or a contributing guide under `.github/`. Such a file has no front matter, and that is correct, so it does not belong in the root ([HW-DR-0029](../decisions/0029-q29-whether-a-corpus-root-may-contain-code-and-what-an-interface-contract-may-reach.md)). A language regime reaches it by a second route. The regime lists the paths it binds under `outside_root`, and the adopter writes that list in their own overlay.

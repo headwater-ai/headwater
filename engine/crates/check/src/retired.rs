@@ -73,6 +73,10 @@ pub struct Retired {
 struct Bound {
     kind: String,
     regime: String,
+    /// The sections that the kind can require. A heading that names one is the
+    /// text of the contract, so this rule does not read it. Empty for a path
+    /// outside the corpus root, which has no kind.
+    sections: Vec<String>,
     terms: Vec<Term>,
 }
 
@@ -154,13 +158,16 @@ impl Retired {
         let bound = shape
             .kinds
             .iter()
-            .filter_map(|kind| bind(&kind.name, shape.language_of(&kind.name)?))
+            .filter_map(|kind| {
+                let sections = shape.required_sections(&kind.name);
+                bind(&kind.name, shape.language_of(&kind.name)?, sections)
+            })
             .collect();
         let outside = shape
             .language
             .iter()
             .filter(|regime| !regime.outside_root.is_empty())
-            .filter_map(|regime| bind("", regime))
+            .filter_map(|regime| bind("", regime, Vec::new()))
             .collect();
         Retired {
             bound,
@@ -218,13 +225,14 @@ pub fn named(message: &str) -> Option<(&str, &str)> {
 
 /// One binding of the rule to a regime, and nothing for a regime that retires
 /// nothing.
-fn bind(kind: &str, regime: &LanguageRegime) -> Option<Bound> {
+fn bind(kind: &str, regime: &LanguageRegime, sections: Vec<String>) -> Option<Bound> {
     if regime.retired_terms.is_empty() {
         return None;
     }
     Some(Bound {
         kind: kind.to_string(),
         regime: regime.name.clone(),
+        sections,
         terms: regime
             .retired_terms
             .iter()
@@ -303,8 +311,13 @@ impl DocumentCheck for Retired {
     /// An entry can carry `not_after`, and an occurrence directly after one of those words is not reported.
     /// A lock can hold the member before the engine that reads it does, because a reader of a lock ignores a member it does not know. An older engine would then have written the finding for `the very` into the cache under edition seven, and a warm cache would serve it.
     ///
+    /// **Edition nine, on 2026-12-28 ([#2843](https://github.com/headwater-ai/headwater/issues/2843)).**
+    /// The heading of a section that the kind can require is the text of the contract, and this rule passes over it (HW-DR-0206).
+    /// Before, an author had no text that satisfied both this rule and `section.required.missing`, and `check --fix` broke the contract. The document, the lock and the declared rule are all unchanged, so a warm cache from the previous engine would serve the old finding.
+    /// No recorded corpus of `tests/editions.rs` holds such a heading, so this number alone holds the change (HW-OBL-0074).
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 8;
+    const VERSION: u32 = 9;
     const NEEDS_BODY: bool = true;
 
     fn instantiates(&self, kind: &str) -> bool {
@@ -324,7 +337,11 @@ impl DocumentCheck for Retired {
         let mut findings = Vec::new();
         let prose = body
             .into_iter()
-            .flat_map(|body| body.sentences().into_iter().map(move |s| (s, Some(body))))
+            .flat_map(|body| {
+                crate::sections::sentences_outside_contract(body, &bound.sections)
+                    .into_iter()
+                    .map(move |s| (s, Some(body)))
+            })
             .chain(
                 scent
                     .iter()

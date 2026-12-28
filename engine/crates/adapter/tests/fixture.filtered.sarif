@@ -593,7 +593,7 @@
               "properties": {
                 "headwater": {
                   "scope": "document",
-                  "version": 8,
+                  "version": 9,
                   "obligations": [
                     "OB-FIX-8"
                   ],
@@ -609,7 +609,7 @@
               "properties": {
                 "headwater": {
                   "scope": "document",
-                  "version": 8,
+                  "version": 9,
                   "obligations": [
                     "OB-FIX-22"
                   ],

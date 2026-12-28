@@ -50,6 +50,7 @@ mod blank_facet;
 mod blank_target;
 mod blocking_posture;
 mod bound_facet;
+mod british_spelling;
 mod bundle_rewrite;
 mod cache_key;
 mod cache_link_target;
