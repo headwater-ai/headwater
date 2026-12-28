@@ -357,14 +357,24 @@ mod tests {
         }
     }
 
+    /// A scratch tree that goes when the case ends, a failed one included.
+    struct Scratch(std::path::PathBuf);
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
     /// The reading over one tree of this case's own, in each form, with the
     /// default file absent, present, and a directory.
     #[test]
     fn a_default_file_that_the_declaration_does_not_name_is_unread() {
-        let root = std::env::temp_dir().join(format!(
+        let scratch = Scratch(std::env::temp_dir().join(format!(
             "headwater-resolve-unread-overlay-{}",
             std::process::id()
-        ));
+        )));
+        let root = scratch.0.clone();
         std::fs::create_dir_all(root.join(".headwater")).expect("the tree is made");
         std::fs::write(root.join("ours.yml"), "add: {}\n").expect("a file");
         let read = |overlay: Option<Overlay>| Unread::read(&root, overlay.as_ref());
@@ -415,6 +425,5 @@ mod tests {
         std::fs::remove_file(&at).expect("the file goes");
         std::fs::create_dir(&at).expect("a directory");
         assert_eq!(read(None), None, "a directory is no overlay file");
-        std::fs::remove_dir_all(&root).expect("the tree goes");
     }
 }
