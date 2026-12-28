@@ -717,8 +717,7 @@ fn mark_footnote_address(source: &str, block: &mut Block) {
 }
 
 /// The text of a block with each escape, character reference and line end as
-/// the source has it, and without its inline HTML, because the `/` of `<br/>`
-/// is no path.
+/// the source has it, and without the marks of a link or an emphasis.
 fn as_written(source: &str, block: &Block) -> String {
     let mut text = String::new();
     let mut end = block.span.start.offset;
@@ -729,9 +728,7 @@ fn as_written(source: &str, block: &Block) -> String {
             text.push('\\');
         }
         end = span.end;
-        if !run.is_inline_html() {
-            text.push_str(&source[span]);
-        }
+        text.push_str(&source[span]);
     }
     text
 }
@@ -760,8 +757,10 @@ fn holds_addresses_alone(text: &str) -> bool {
 
 /// Whether a destination is an address, a path, a file name or a fragment: it holds
 /// `/` or `@`, it opens with `#`, or a `:` or a `.` inside it joins two parts.
-/// The `.` that ends a sentence and the `:` that ends a word join nothing.
+/// The `.` that ends a sentence and the `:` that ends a word join nothing. A
+/// tag after the word, as in `Rejected.<br/>`, is no part of it.
 fn is_address(destination: &str) -> bool {
+    let destination = destination.split('<').next().unwrap_or_default();
     destination.starts_with('#')
         || destination.contains(['/', '@'])
         || destination
@@ -1394,6 +1393,8 @@ mod tests {
     fn a_tag_beside_a_word_makes_no_address() {
         let body = body_of("[^1]: Behaviour.<br/>\n");
         assert_eq!(body.blocks[0].runs[0].ownership, Ownership::Authored);
+        let body = body_of("[^1]: behaviour.md<br/>\n");
+        assert_eq!(body.blocks[0].runs[0].ownership, Ownership::Code);
     }
 
     /// A heading opens a section on the page and nowhere else.
@@ -1436,6 +1437,7 @@ mod tests {
             ("[^1]: behaviour.md \"One \\\" title\"\n", true),
             ("[^1]: behaviour.md \"One &quot; title\"\n", true),
             ("[^1]: <my behaviour.md>\n", true),
+            ("[^1]: <my behaviour.md> (One title)\n", true),
             ("[^1]: [behaviour.md](x.md)\n", true),
             ("[^1]: behaviour.md (one) is not (two)\n", false),
             ("[^1]: behaviour.md \"One\" is not \"two\"\n", false),
