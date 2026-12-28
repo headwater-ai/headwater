@@ -3533,6 +3533,43 @@ fn an_uncommitted_graph_export_is_published_once() {
     );
 }
 
+/// Paths share a line of the report only where the plan says that their reason
+/// speaks for all of them, and only within one kind (HW-DR-0207).
+#[test]
+fn paths_share_a_line_only_for_a_reason_that_speaks_for_several() {
+    let line = |at: &str, kind, reason: &str| headwater_generate::Unwritten {
+        at: at.to_string(),
+        kind,
+        reason: reason.to_string(),
+    };
+    let plan = Plan {
+        unwritten: vec![
+            line("a/README.md", Kind::ShelfIndex, "empty in both"),
+            line("b/README.md", Kind::ShelfIndex, "empty in both"),
+            line("c/README.md", Kind::ShelfSections, "empty in both"),
+            line("d/README.md", Kind::ShelfSections, "said of each"),
+            line("e/README.md", Kind::ShelfSections, "said of each"),
+        ],
+        one_line: ["empty in both".to_string()].into(),
+        ..Plan::default()
+    };
+    let site = empty_tree("one-line");
+    let said = publish(&site, &plan).render(ColorMode::Plain);
+    let (_, said) = said.split_once("and why\n").expect("the part");
+    assert_eq!(
+        said,
+        "  shelf_index a/README.md, b/README.md
+    empty in both
+  shelf_sections c/README.md
+    empty in both
+  shelf_sections d/README.md
+    said of each
+  shelf_sections e/README.md
+    said of each
+"
+    );
+}
+
 /// An export that `export_plan` could not write stays in the publish plan, so
 /// `export --into` reports it rather than dropping it (#2328).
 #[test]

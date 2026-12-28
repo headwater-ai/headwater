@@ -1593,10 +1593,6 @@ struct ShelfOutput {
     span: Span,
 }
 
-/// Between two paths of one [`Unwritten::at`] that names several, which a
-/// shelf projection writes for the folders of a shelf that hold nothing.
-pub(crate) const BESIDE: &str = ", ";
-
 /// Whether the emitter withholds every file of this entry. These are the
 /// shapes that `shelf_index::emit` and `shelf_sections::emit` report as
 /// unwritten before they reach a shelf, and each of them names its own reason
@@ -1947,20 +1943,13 @@ impl Region {
 /// else, and the reason is the part a reader acts on.
 #[derive(Clone, Debug)]
 pub struct Unwritten {
-    /// What the declaration or the engine named, for a reader to find it. One
-    /// line can name several paths, so a test of one path asks
-    /// [`Unwritten::names`] and never compares this member.
+    /// What the declaration or the engine named, for a reader to find it. A path
+    /// is one path and never several joined, because a folder name can hold
+    /// any separator, and a reader compares this member with a path. The
+    /// paths that share one line of the report are in [`Plan::one_line`].
     pub at: String,
     pub kind: Kind,
     pub reason: String,
-}
-
-impl Unwritten {
-    /// Whether this line names `path`, alone or beside the other folders of
-    /// its shelf.
-    pub(crate) fn names(&self, path: &str) -> bool {
-        self.at.split(BESIDE).any(|at| at == path)
-    }
 }
 
 /// A file inside the corpus root that carries the marker and that no
@@ -2397,6 +2386,9 @@ pub struct Plan {
     /// such as the orphan rule or a site navigation, reads a region.
     pub regions: Vec<Region>,
     pub unwritten: Vec<Unwritten>,
+    /// The reasons that speak for several folders of one shelf. The report
+    /// prints the paths that share such a reason on one line (HW-DR-0207).
+    pub one_line: std::collections::BTreeSet<String>,
     /// Committed transcripts a confirmation refused. Where the state of the
     /// transcript holds the refusal, a write run refuses before its first
     /// write and writes nothing (#1466). Where the state releases it, the file
@@ -2699,7 +2691,7 @@ fn orphaned(
             kind: projection.clone(),
             declined: unwritten
                 .iter()
-                .find(|unwritten| unwritten.names(path))
+                .find(|unwritten| &unwritten.at == path)
                 .map(|unwritten| unwritten.reason.clone()),
         })
         .collect()
@@ -3192,6 +3184,8 @@ pub struct Wrote {
 pub struct Report {
     pub wrote: Vec<Wrote>,
     pub unwritten: Vec<Unwritten>,
+    /// Carried from the plan. See [`Plan::one_line`].
+    pub one_line: std::collections::BTreeSet<String>,
     /// Carried from the plan, because a reader of a run reads a report and
     /// never a plan.
     pub refused: Vec<RefusedTranscript>,
@@ -3635,11 +3629,17 @@ impl Report {
                 mode,
             ));
             out.push('\n');
-            for unwritten in &self.unwritten {
+            for lines in self.unwritten.chunk_by(|one, next| {
+                one.kind == next.kind
+                    && one.reason == next.reason
+                    && self.one_line.contains(&one.reason)
+            }) {
+                let unwritten = &lines[0];
+                let paths: Vec<&str> = lines.iter().map(|line| line.at.as_str()).collect();
                 out.push_str(&format!(
                     "  {} {}\n",
                     unwritten.kind.name(),
-                    paint(Role::Path, &visible(&unwritten.at), mode)
+                    paint(Role::Path, &visible(&paths.join(", ")), mode)
                 ));
                 out.push_str(&dim(&format!("    {}", visible(&unwritten.reason)), mode));
                 out.push('\n');
@@ -3853,6 +3853,7 @@ fn run(root: &Path, plan: &Plan, mode: Mode) -> Report {
     let mut report = Report {
         checked: checking,
         unwritten: plan.unwritten.clone(),
+        one_line: plan.one_line.clone(),
         orphaned: plan.orphaned.clone(),
         delivered: plan.delivered.clone(),
         misdelivered: plan.misdelivered.clone(),
@@ -4494,6 +4495,7 @@ mod paint_tests {
                 kind: Kind::ProbeResult,
                 reason: "no run composed a selection to grade".to_string(),
             }],
+            one_line: Default::default(),
             refused: vec![RefusedTranscript {
                 transcript: "docs/probe-runs/one.md".to_string(),
                 output: "docs/probe-results/one.md".to_string(),

@@ -141,11 +141,10 @@ fn standing<'a>(surface: &Surface<'a>, name: &str) -> Vec<Document<'a>> {
 ///
 /// `{shelf}` stands for each folder of the shelf, so a shelf that stands under
 /// several corpus roots gets one file in each, of that folder's documents
-/// (HW-DR-0207). The folders that hold nothing share one line, because a hub
-/// can declare twenty shelves for a corpus of five roots, and a line for each
-/// pair would bury the rest of the report. Its `at` names each path, and
-/// [`crate::orphaned`] reads them all, so an index left in an emptied folder
-/// still carries the reason.
+/// (HW-DR-0207). The folders that hold nothing share one line of the report,
+/// because a hub can declare twenty shelves for a corpus of five roots, and a
+/// line for each pair would bury the rest. The plan holds one entry for each
+/// path all the same, and [`Plan::one_line`] names the reason they share.
 pub(crate) fn files<'a>(
     surface: &Surface<'a>,
     declaration: &Declaration,
@@ -215,12 +214,14 @@ pub(crate) fn files<'a>(
         ),
     ] {
         if !folders.is_empty() {
-            let paths: Vec<String> = folders.iter().map(|at| placed(output, at)).collect();
-            plan.unwritten.push(Unwritten {
-                at: paths.join(crate::BESIDE),
-                kind,
-                reason,
-            });
+            plan.one_line.insert(reason.clone());
+            for folder in folders {
+                plan.unwritten.push(Unwritten {
+                    at: placed(output, folder),
+                    kind,
+                    reason: reason.clone(),
+                });
+            }
         }
     }
     out
