@@ -414,11 +414,18 @@ fn each_root_facet_of_a_document_is_given() {
   facets.service: {type: string, volatility: stable, value_from: root}
   facets.unit: {type: string, volatility: stable, value_from: root}
   kinds.decision.facets: {require: [service, unit]}
+override:
+  kinds.decision.sections:
+    require: [Context, Decision, Consequences]
+    require_when: {Settlement: {unit: planner}, Ledger: {service: billing}}
 ";
     let consumer = shared("facet-two", NAMED, overlay);
     consumer.resolved();
+    let owes = |n, section: &str| format!("{}\n## {section}\n\nF.\n", decision(n));
     consumer.written(HERE, 1);
     consumer.written(THERE, 2);
+    consumer.write(HERE, &owes(1, "Settlement"));
+    consumer.write(THERE, &owes(2, "Ledger"));
     let strict = consumer.strict();
     assert_eq!(strict.code, Some(0), "{}{}", strict.out, strict.err);
     for (path, id) in [(HERE, "planner"), (THERE, "billing")] {
@@ -428,7 +435,7 @@ fn each_root_facet_of_a_document_is_given() {
             assert!(ran.out.contains(&step), "{step}: {ran:?}");
         }
     }
-    // `new` states neither, and the schema requires neither.
+    // `new` states neither and reads both, and the schema requires neither.
     let ran = consumer.run(&[
         "new",
         "decision",
@@ -439,6 +446,7 @@ fn each_root_facet_of_a_document_is_given() {
     ]);
     assert_eq!(ran.code, Some(0), "{ran:?}");
     let text = consumer.read("docs/a/decisions/0003-named.md");
+    assert!(text.contains("## Settlement") && !text.contains("## Ledger"));
     let ran = consumer.run(&["export", "--format", "jsonschema"]);
     let (_, own) = ran.out.split_once("\"decision@decisions\": {").expect("it");
     let (own, _) = own.split_once("headwater:bindings").expect("the bindings");
