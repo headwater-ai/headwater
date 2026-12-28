@@ -6,8 +6,9 @@
 //! checkout of the repository that maintains this engine reached no adopter.
 //! Each file is read here with `include_str!`, the way the meta-schema is, so
 //! one release of the binary and one version of the set are the same thing.
-//! One line of the declaration is the one other input: where it names a policy
-//! file, [`Member::rendered`] writes that path into one member (#2612).
+//! Two lines of the declaration are the other inputs of [`Member::rendered`]:
+//! where one names a policy file, that path goes into one member (#2612), and
+//! where one selects the Copilot CLI, the agent has no `effort` (#2553).
 //!
 //! **No file of the set names the corpus that maintains this engine.** A skill
 //! that cites one of its decisions, a path under its `docs/`, or a kind that

@@ -58,3 +58,12 @@ The `headwater-orient` skill tells a session what to do when a task asks for a c
 - The step finds the two places by the text of the shipped skill. A unit test in `engine/crates/cli/src/harness.rs` fails when an edit of that skill removes one of the places.
 - An engine before the release that added the key ignores the line and writes the compiled text. The `engine` range of the declaration is the guard.
 - The engine reads nine top-level keys of the declaration, and [Consuming](../spec/distribution-and-federation.md#consuming) lists the six that a corpus can add beside `taxonomy`, `corpus` and `engine`.
+
+**Amended 2026-12-28: the `harness` line changes the bytes of one file too.** Under `harness: copilot-cli`, the maintainer agent has no `effort` line ([#2553](https://github.com/headwater-ai/headwater/issues/2553), [HW-DR-0192](0192-a-repository-that-selects-the-copilot-cli-alone-gets-the-agent-and-the-hook-entries-at-the-paths-of-that-tool.md)). So read four sentences of this record with that limit:
+
+- The `harness` key "changes no byte of a file": it changes the agent under that one value.
+- "A repository with no line gets the compiled text": this is true of the `headwater-orient` skill.
+- "One line of the declaration, and of nothing else": the bytes of the set are a function of the binary and of two lines.
+- "Has one condition": the sentence has two conditions, and [the contract](../interfaces/headwater-init.md#the-harness-step) states both.
+
+The step still opens no policy file.
