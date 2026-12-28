@@ -483,6 +483,11 @@ hw_touched_file() {
 # name that git gave the work tree, because each one has a `HEAD` of its own:
 # a session that starts in one work tree and moves to another would otherwise
 # read each commit between the two as its own change.
+#
+# It removes a record that is older than the linked work tree. A work tree
+# that was removed and made again has the name of the first one, and the record
+# of the first one is no base of the second. Git writes `commondir` once, when
+# it makes a linked work tree, and the main work tree has no such file.
 hw_base_file() {
     _common=$(hw_common_dir) || return 1
     _dir=$(git -C "$hw_root" rev-parse --git-dir 2>/dev/null) || return 1
@@ -490,7 +495,11 @@ hw_base_file() {
     case $_dir in
         */worktrees/*) [ "${_dir##*/}" = ".git" ] || _tree=".${_dir##*/}" ;;
     esac
-    printf '%s' "$_common/headwater-session/$1/base$_tree"
+    _base="$_common/headwater-session/$1/base$_tree"
+    if [ "$_dir/commondir" -nt "$_base" ]; then
+        rm -f "$_base" 2>/dev/null
+    fi
+    printf '%s' "$_base"
 }
 
 # Record the commit that `HEAD` names as the base revision of the session
@@ -712,5 +721,10 @@ if [ -r "$hw_hooks/lib.local.sh" ]; then
     exec 6>&-
     trap '{ hw_s=$?; hw_not_loaded; } 2>/dev/null' EXIT
     . "$hw_hooks/lib.local.sh" 6>&1 >/dev/null 2>&1
+    # An option that the file left on is not an answer of the hook. Under `-e`
+    # a command that fails in a moment ends it with no output, `-C` refuses a
+    # file that a moment writes again, and `-a` exports each variable until no
+    # command starts. The file itself still loads under its own options.
+    set +aCe
     hw_ok=1
 fi
