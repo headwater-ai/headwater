@@ -149,6 +149,7 @@ impl LayoutHeld {
             shelves: Taxonomy {
                 shelves: taxonomy.shelves.clone(),
                 kinds: Vec::new(),
+                root_facets: Vec::new(),
             },
             kinds,
             schemes,

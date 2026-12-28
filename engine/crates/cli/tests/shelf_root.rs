@@ -46,12 +46,12 @@ const SHARED: &str = "
 
 /// A scratch repository holding this repository's taxonomy, with the corpus
 /// block `corpus` declared, `overlay` added to the overlay, and nothing else.
-struct Root {
-    at: PathBuf,
+pub(crate) struct Root {
+    pub(crate) at: PathBuf,
 }
 
 impl Root {
-    fn new(label: &str, corpus: &str, overlay: &str) -> Root {
+    pub(crate) fn new(label: &str, corpus: &str, overlay: &str) -> Root {
         let at = std::env::temp_dir().join(format!(
             "headwater-cli-shelf-root-{}-{label}",
             std::process::id()
@@ -114,15 +114,15 @@ impl Root {
         Root { at }
     }
 
-    fn write(&self, path: &str, text: &str) {
+    pub(crate) fn write(&self, path: &str, text: &str) {
         write(&self.at, path, text);
     }
 
-    fn read(&self, path: &str) -> String {
+    pub(crate) fn read(&self, path: &str) -> String {
         std::fs::read_to_string(self.at.join(path)).expect("the file reads")
     }
 
-    fn run(&self, arguments: &[&str]) -> Ran {
+    pub(crate) fn run(&self, arguments: &[&str]) -> Ran {
         let output = Command::new(env!("CARGO_BIN_EXE_headwater"))
             .args(arguments)
             .arg("--root")
@@ -137,27 +137,27 @@ impl Root {
     }
 
     /// A decision `ACME-DR-000<n>` at `path`, and its claim.
-    fn written(&self, path: &str, n: usize) {
+    pub(crate) fn written(&self, path: &str, n: usize) {
         self.write(path, &decision(n));
         let claim = format!(".headwater/ids/decision_id/ACME-DR-000{n}");
         self.write(&claim, &format!("{path}\n"));
     }
 
-    fn resolve(&self) -> Ran {
+    pub(crate) fn resolve(&self) -> Ran {
         self.run(&["taxonomy", "resolve"])
     }
 
-    fn resolved(&self) {
+    pub(crate) fn resolved(&self) {
         let ran = self.resolve();
         assert_eq!(ran.code, Some(0), "the fixture resolves: {ran:?}");
     }
 
-    fn strict(&self) -> Ran {
+    pub(crate) fn strict(&self) -> Ran {
         self.run(&["check", "--strict", "--no-cache"])
     }
 
     /// The shelf `explain` says the document at `path` matched, if any.
-    fn shelf_of(&self, path: &str) -> Option<String> {
+    pub(crate) fn shelf_of(&self, path: &str) -> Option<String> {
         let ran = self.run(&["explain", path]);
         ran.out.lines().find_map(|line| {
             line.trim()
@@ -196,10 +196,10 @@ fn copy(from: &Path, to: &Path) {
 
 /// The two streams held apart, on `discriminator_unresolved.rs`'s terms.
 #[derive(Debug)]
-struct Ran {
-    code: Option<i32>,
-    out: String,
-    err: String,
+pub(crate) struct Ran {
+    pub(crate) code: Option<i32>,
+    pub(crate) out: String,
+    pub(crate) err: String,
 }
 
 /// A complete review record with the identifier `HW-REV-<slug>`.
@@ -567,7 +567,7 @@ const TWO: &str = "  roots:\n    - docs/a\n    - svc/b/docs\n";
 /// two shelf paths, so the shelves, the layout and the `{shelf}/README.md`
 /// index under test are the ones an adopter gets. It is published by
 /// `taxonomy publish` and read from the published artifact.
-fn shared(label: &str, corpus: &str, overlay: &str) -> Root {
+pub(crate) fn shared(label: &str, corpus: &str, overlay: &str) -> Root {
     shared_with(label, corpus, overlay, "")
 }
 
@@ -577,13 +577,19 @@ const INDEX: &str =
 
 /// As [`shared`], with the entries `projections` in the package too, each one a
 /// line of the list its publisher wrote.
-fn shared_with(label: &str, corpus: &str, overlay: &str, projections: &str) -> Root {
+pub(crate) fn shared_with(label: &str, corpus: &str, overlay: &str, projections: &str) -> Root {
     shared_by(label, corpus, overlay, projections, "")
 }
 
 /// As [`shared_with`], with the declarations `facets` in the package too, each
 /// one a line of the block its publisher wrote.
-fn shared_by(label: &str, corpus: &str, overlay: &str, projections: &str, facets: &str) -> Root {
+pub(crate) fn shared_by(
+    label: &str,
+    corpus: &str,
+    overlay: &str,
+    projections: &str,
+    facets: &str,
+) -> Root {
     let at = |name: &str| {
         let at = std::env::temp_dir().join(format!(
             "headwater-cli-shelf-roots-{}-{label}-{name}",
@@ -652,7 +658,7 @@ fn released_version(consumer: &Root) -> String {
 }
 
 /// A decision `ACME-DR-000<n>` under the folder of one root.
-fn decision(n: usize) -> String {
+pub(crate) fn decision(n: usize) -> String {
     format!(
         "---\nid: ACME-DR-000{n}\nstatus: current\nstatus_since: 2026-12-08\nlast_verified: 2026-12-08\nsummary: \"The decision numbered {n}.\"\ntitle: Decision {n}\n---\n\n# Decision {n}\n\n## Context\n\nOne.\n\n## Decision\n\nTwo.\n\n## Consequences\n\nThree.\n"
     )
@@ -720,7 +726,7 @@ fn one_shared_package_types_a_document_under_each_of_several_roots() {
 }
 
 /// The two roots of [`TWO`], each with an identifier.
-const NAMED: &str = "  roots: {planner: docs/a, billing: svc/b/docs}\n";
+pub(crate) const NAMED: &str = "  roots: {planner: docs/a, billing: svc/b/docs}\n";
 
 /// An index of the decisions in the root that `placeholder` names.
 fn index_at(placeholder: &str) -> String {
@@ -728,7 +734,7 @@ fn index_at(placeholder: &str) -> String {
 }
 
 /// Every path of the repository that holds `{`, outside its packages.
-fn braced(root: &Path) -> Vec<PathBuf> {
+pub(crate) fn braced(root: &Path) -> Vec<PathBuf> {
     let mut found = Vec::new();
     for entry in std::fs::read_dir(root).expect("the directory reads") {
         let at = entry.expect("the entry reads").path();
@@ -806,10 +812,11 @@ fn an_index_goes_into_the_root_that_the_package_names() {
 }
 
 /// A facet that takes its value from the corpus root, as a package declares it.
-const SERVICE: &str = "  service: {type: string, volatility: stable, value_from: root}\n";
+pub(crate) const SERVICE: &str =
+    "  service: {type: string, volatility: stable, value_from: root}\n";
 
 /// An index in the root `billing` of the decisions under that root alone.
-const BILLING: &str = "  - {kind: shelf_index, for: [decisions], output: \"{root:billing}/INDEX.md\", filter: {include: {service: [billing]}}}\n";
+pub(crate) const BILLING: &str = "  - {kind: shelf_index, for: [decisions], output: \"{root:billing}/INDEX.md\", filter: {include: {service: [billing]}}}\n";
 
 /// A decision owes a reviewer where its corpus root is `billing`.
 const OWES_REVIEWER: &str = "add:
@@ -817,16 +824,43 @@ const OWES_REVIEWER: &str = "add:
   kinds.decision.facets: {require_when: {reviewer: {service: billing}}}
 ";
 
-/// The findings of a strict run, one line each, with and without the cache. A
-/// warm cache holds the verdicts of the run before.
-fn findings_of(consumer: &Root, rule: &str) -> Vec<String> {
-    let lines = |arguments: &[&str]| -> Vec<String> {
+/// One finding, as the JSON report states it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Finding {
+    pub(crate) path: String,
+    pub(crate) severity: String,
+    pub(crate) message: String,
+    pub(crate) remediation: String,
+}
+
+/// The findings of `rule`, which a run on a warm cache and a run with no cache
+/// both report. The first of them reads the verdicts of the run before it.
+pub(crate) fn findings_of(consumer: &Root, rule: &str) -> Vec<Finding> {
+    let read = |arguments: &[&str]| -> Vec<Finding> {
         let ran = consumer.run(arguments);
-        let found = ran.out.lines().filter(|line| line.contains(rule));
-        found.map(str::to_string).collect()
+        let report = headwater_yaml::load(&ran.out).unwrap_or_else(|_| panic!("{ran:?}"));
+        let found = report.value.as_map().and_then(|map| map.get("findings"));
+        let found = found.and_then(|node| node.value.as_seq());
+        let text = |finding: &headwater_yaml::Value, key: &str| {
+            let member = finding.as_map().and_then(|map| map.get(key));
+            let scalar = member.and_then(|node| node.value.as_scalar());
+            scalar.map(|scalar| scalar.text.clone()).unwrap_or_default()
+        };
+        found
+            .expect("the report lists its findings")
+            .iter()
+            .filter(|item| text(&item.value, "rule") == rule)
+            .map(|item| Finding {
+                path: text(&item.value, "path"),
+                severity: text(&item.value, "severity"),
+                message: text(&item.value, "message"),
+                remediation: text(&item.value, "remediation"),
+            })
+            .collect()
     };
-    let warm = lines(&["check"]);
-    assert_eq!(warm, lines(&["check", "--no-cache"]), "the cache agrees");
+    let warm = read(&["check", "--format", "json"]);
+    let cold = read(&["check", "--no-cache", "--format", "json"]);
+    assert_eq!(warm, cold, "the cache agrees");
     warm
 }
 
@@ -850,7 +884,7 @@ fn a_facet_takes_its_value_from_the_root_of_the_document() {
         let owed = findings_of(&consumer, "facet.required.missing");
         assert_eq!(owed.len(), 1, "{owed:?}");
         assert!(
-            owed[0].contains(one) && owed[0].contains("reviewer"),
+            owed[0].path == one && owed[0].message.contains("reviewer"),
             "{owed:?}"
         );
         let ran = consumer.run(&["generate"]);
@@ -882,6 +916,8 @@ fn a_facet_takes_its_value_from_the_root_of_the_document() {
         stale.out
     );
     consumer.resolved();
+    // The index moves with its root, and the file at the old path has no owner.
+    std::fs::remove_file(consumer.at.join("svc/b/docs/INDEX.md")).expect("the old index goes");
     holds("docs/a/INDEX.md", HERE, THERE);
 }
 
@@ -938,10 +974,37 @@ fn roots_with_identifiers_are_stale_when_an_identifier_or_a_path_moves() {
         for message in found {
             assert!(
                 message.contains(names)
-                    && message.contains("outputs from `planner: docs/a`, `billing: svc/b/docs`"),
+                    && message.contains(
+                        "the lock was filled from `planner: docs/a`, `billing: svc/b/docs`"
+                    ),
                 "{roots}: {message}"
             );
         }
+    }
+
+    // The same with a facet as the one reader of the roots, and the message
+    // names it.
+    let read = "  kinds.decision.facets: {require: [service]}\n";
+    let overlay = format!(
+        "{LITERAL}add:\n  facets.service: {}\n{read}",
+        &SERVICE.trim()[9..]
+    );
+    let consumer = shared("moves-facet", NAMED, &overlay);
+    consumer.resolved();
+    let declared = consumer.read(".headwater/taxonomy.yml");
+    for roots in [
+        "{plan: docs/a, billing: svc/b/docs}",
+        "{billing: docs/a, planner: svc/b/docs}",
+        "{planner: docs/a, billing: svc/b}",
+    ] {
+        let line = format!("  roots: {roots}\n");
+        consumer.write(
+            ".headwater/taxonomy.yml",
+            &declared.replacen(NAMED, &line, 1),
+        );
+        let found = findings_of(&consumer, "taxonomy.lock.stale");
+        assert_eq!(found.len(), 1, "{roots}: {found:?}");
+        assert!(found[0].message.contains("output and facet"), "{found:?}");
     }
 }
 
@@ -1127,8 +1190,8 @@ fn near(text: &str, needle: &str) -> String {
     out
 }
 
-const HERE: &str = "docs/a/decisions/0001-one.md";
-const THERE: &str = "svc/b/docs/decisions/0002-two.md";
+pub(crate) const HERE: &str = "docs/a/decisions/0001-one.md";
+pub(crate) const THERE: &str = "svc/b/docs/decisions/0002-two.md";
 
 /// The part of a `generate` report that says what was not written, with each run
 /// of whitespace folded.

@@ -162,6 +162,7 @@ mod relation_view;
 mod releases;
 mod repository_root;
 mod requirement_bundle;
+mod root_facet;
 mod route;
 mod saturation;
 mod schemeless_kind;

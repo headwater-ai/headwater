@@ -1,0 +1,102 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Facets that take their value from the corpus root (HW-DR-0207), each in a
+# place where that value could not be read or would be a second one.
+#
+# `service` is well formed, and nothing about it is refused. It has a value set,
+# so the refusal reads the member and not the shape of the facet. `state_entered`
+# is an engine role, whose value the engine writes. `seq` is not text. `doc_type`
+# is the discriminator of `mixed`, which kind resolution reads before the root
+# gives a value. `service` in a path, in a layout and in an identifier pattern
+# would each give it a second value.
+
+taxonomy: acme/fixture
+version: 1.0.0
+
+purposes:
+  rationale: {intent: explain why a choice was made and what it forecloses}
+  record: {intent: keep what was said where a later reader can find it}
+
+vocabularies:
+  lifecycle_state:
+    - {value: draft,      role: initial}
+    - {value: current,    role: live}
+    - {value: superseded, role: terminal-retained}
+
+facets:
+  status:
+    role: state
+    values: $vocabularies.lifecycle_state
+    required: true
+    volatility: mutable
+    guidance:
+      draft: it is being argued over, and nothing may rely on it
+      current: it states what holds now
+      superseded: a later decision replaced it
+  doc_type:
+    values: [decision, note]
+    volatility: stable
+    value_from: root
+    guidance:
+      decision: it records a choice and what the choice forecloses
+      note: it records what was said and decides nothing
+  service:
+    type: string
+    values: [planner, billing]
+    volatility: stable
+    value_from: root
+    guidance:
+      planner: the planning service
+      billing: the billing service
+  since:
+    role: state_entered
+    volatility: stable
+    value_from: root
+  number:
+    type: integer
+    volatility: stable
+    value_from: root
+
+regimes:
+  lifecycle:
+    standard:
+      initial: draft
+      transitions: {draft: [current], current: [superseded]}
+      retain_terminal: true
+
+kinds:
+  governed_document:
+    abstract: true
+    facets: {require: [status]}
+  decision:
+    is_a: governed_document
+    purpose: rationale
+    lifecycle: standard
+    identifier: {scheme: decision_id}
+  note:
+    is_a: governed_document
+    purpose: record
+    lifecycle: standard
+
+identifier_schemes:
+  decision_id: {pattern: "DR-{service}-{seq:04d}", namespace: FIX, allocation: minted-once}
+
+shelves:
+  mixed:
+    path: docs/mixed/**
+    homogeneous: false
+    discriminator: doc_type
+    kinds: [decision, note]
+  folders:
+    path: docs/folders/{service}/**
+    homogeneous: true
+    kind: decision
+  files:
+    path: docs/files/*.md
+    layout: "{service}-{slug}.md"
+    homogeneous: true
+    kind: decision
+
+core:
+  requires:
+    - facet_role: state

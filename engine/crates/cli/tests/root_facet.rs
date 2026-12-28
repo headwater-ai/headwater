@@ -1,0 +1,298 @@
+// SPDX-License-Identifier: Apache-2.0
+//! A facet that takes its value from the corpus root (#2842, HW-DR-0207),
+//! driven through the binary. The decisive case is
+//! `shelf_root::a_facet_takes_its_value_from_the_root_of_the_document`, and the
+//! cases here are the readers and the refusals beside it. There the package
+//! declares the facet, and here the overlay of the consumer does.
+
+use crate::shelf_root::{decision, findings_of, shared, Root, HERE, NAMED, THERE};
+
+/// Every decision requires the facet, and no document states it.
+const REQUIRED: &str = "add:
+  facets.service: {type: string, volatility: stable, value_from: root}
+  kinds.decision.facets: {require: [service]}
+";
+
+const DISAGREES: &str = "shelf.bound_facet.disagrees";
+const RESTATED: &str = "shelf.placement_is_primary";
+const MISSING: &str = "facet.required.missing";
+
+/// Two roots and one decision under each.
+fn required(label: &str) -> Root {
+    let consumer = shared(label, NAMED, REQUIRED);
+    consumer.resolved();
+    consumer.written(HERE, 1);
+    consumer.written(THERE, 2);
+    consumer
+}
+
+/// The decision numbered `n` with `line` as the first of its front matter.
+fn stating(n: usize, line: &str) -> String {
+    decision(n).replacen("---\n", &format!("---\n{line}\n"), 1)
+}
+
+/// Each reader of the corpus reads the value of a document that states none:
+/// the required rule, `explain`, `show`, the graph export, and the schema that
+/// an editor reads.
+#[test]
+fn every_reader_takes_the_value_that_no_document_states() {
+    let consumer = required("facet-readers");
+    let strict = consumer.strict();
+    assert_eq!(strict.code, Some(0), "{}{}", strict.out, strict.err);
+    for (path, step) in [
+        (HERE, "the corpus root `docs/a` gives `service: planner`"),
+        (
+            THERE,
+            "the corpus root `svc/b/docs` gives `service: billing`",
+        ),
+    ] {
+        let ran = consumer.run(&["explain", path]);
+        assert!(ran.out.contains(step), "{ran:?}");
+    }
+    let ran = consumer.run(&["export", "--format", "json"]);
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+    for value in ["planner", "billing"] {
+        let member = format!("\"service\": \"{value}\"");
+        assert_eq!(ran.out.matches(&member).count(), 1, "{}", ran.out);
+    }
+    let ran = consumer.run(&["export", "--format", "jsonschema"]);
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+    let schema = "\"schema\": \"#/$defs/decision@decisions\"";
+    assert_eq!(ran.out.matches(schema).count(), 2, "{}", ran.out);
+    let (_, own) = ran.out.split_once("\"decision@decisions\": {").expect("it");
+    let (own, _) = own.split_once("headwater:bindings").expect("the bindings");
+    assert!(!own.contains("\"service\"\n"), "it requires none\n{own}");
+}
+
+/// A stated value that is not the identifier of the root is one error, and one
+/// that is the identifier is one warning, whose fix removes the line. A document
+/// that states another root's identifier can also move there.
+#[test]
+fn a_stated_value_differs_or_restates() {
+    let consumer = required("facet-stated");
+    let restated = decision(1);
+    consumer.write(HERE, &stating(1, "service: \"planner\""));
+    consumer.write(THERE, &stating(2, "service: planner"));
+
+    let found = findings_of(&consumer, RESTATED);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(
+        (found[0].path.as_str(), found[0].severity.as_str()),
+        (HERE, "warn")
+    );
+    let says = "the corpus root `docs/a` gives `service: planner`, and this document restates it";
+    assert_eq!(found[0].message, says);
+
+    let found = findings_of(&consumer, DISAGREES);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(
+        (found[0].path.as_str(), found[0].severity.as_str()),
+        (THERE, "error")
+    );
+    assert_eq!(
+        found[0].message,
+        "the corpus root `svc/b/docs` gives `service: billing`, and this document declares `service: planner`"
+    );
+    assert!(
+        found[0]
+            .remediation
+            .contains("supplies `billing`, or move the document under `docs/a`"),
+        "{found:?}"
+    );
+    assert!(
+        findings_of(&consumer, MISSING).is_empty(),
+        "a stated value is a value"
+    );
+
+    let ran = consumer.run(&["check", "--fix"]);
+    assert_eq!(consumer.read(HERE), restated, "{ran:?}");
+    assert_eq!(consumer.read(THERE), stating(2, "service: planner"));
+    assert!(findings_of(&consumer, RESTATED).is_empty());
+
+    // No other root has the value, so there is no root to move to.
+    for (line, declares) in [
+        ("service: Billing", "declares `service: Billing`"),
+        ("service: [billing]", "declares `service` as a sequence"),
+        ("service: null", "declares a null `service`"),
+    ] {
+        consumer.write(THERE, &stating(2, line));
+        let found = findings_of(&consumer, DISAGREES);
+        assert_eq!(found.len(), 1, "{line}: {found:?}");
+        assert!(found[0].message.ends_with(declares), "{found:?}");
+        assert!(!found[0].remediation.contains("or move"), "{found:?}");
+        assert!(findings_of(&consumer, RESTATED).is_empty(), "{line}");
+    }
+}
+
+/// `null` and `true` are identifiers, and each is a value. A plain `null` in the
+/// front matter states nothing, so it is not that identifier.
+#[test]
+fn an_identifier_that_yaml_reads_as_no_text_is_still_a_value() {
+    let corpus = "  roots: {\"null\": docs/a, \"true\": svc/b/docs}\n";
+    let consumer = shared("facet-null", corpus, REQUIRED);
+    consumer.resolved();
+    consumer.written(HERE, 1);
+    consumer.written(THERE, 2);
+    let strict = consumer.strict();
+    assert_eq!(strict.code, Some(0), "{}{}", strict.out, strict.err);
+    let ran = consumer.run(&["export", "--format", "json"]);
+    for value in ["\"null\"", "\"true\""] {
+        assert!(
+            ran.out.contains(&format!("\"service\": {value}")),
+            "{}",
+            ran.out
+        );
+    }
+    consumer.write(HERE, &stating(1, "service: null"));
+    assert_eq!(findings_of(&consumer, DISAGREES).len(), 1);
+    assert!(findings_of(&consumer, RESTATED).is_empty());
+    consumer.write(HERE, &stating(1, "service: \"null\""));
+    assert!(findings_of(&consumer, DISAGREES).is_empty());
+    assert_eq!(findings_of(&consumer, RESTATED).len(), 1);
+}
+
+/// A declared value set holds the identifiers: a root whose identifier is
+/// outside it is reported on each document under that root.
+#[test]
+fn a_value_set_closes_the_identifiers() {
+    let closed = "values: [planner], guidance: {planner: it plans}, value_from";
+    let closed = REQUIRED.replacen("value_from", closed, 1);
+    let consumer = shared("facet-closed", NAMED, &closed);
+    consumer.resolved();
+    consumer.written(HERE, 1);
+    consumer.written(THERE, 2);
+    let found = findings_of(&consumer, "facet.value.not_permitted");
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].path, THERE);
+    assert!(found[0].message.contains("billing"), "{found:?}");
+}
+
+/// A root with no identifier has no value to give, so the package that declares
+/// the facet is refused at `resolve`, and no lock is written.
+#[test]
+fn a_root_with_no_identifier_is_refused_and_writes_no_lock() {
+    for (label, corpus, says) in [
+        ("one", "  root: docs/a\n", "`roots: {main: docs/a}`"),
+        (
+            "list",
+            "  roots: [docs/a, svc/b]\n",
+            "`roots: {<id>: docs/a, <id>: svc/b}`",
+        ),
+    ] {
+        let consumer = shared(&format!("facet-{label}"), corpus, REQUIRED);
+        let ran = consumer.resolve();
+        assert_eq!(ran.code, Some(1), "{ran:?}");
+        assert!(ran.err.contains("`facets.service.value_from`"), "{ran:?}");
+        assert!(ran.err.contains(says), "{ran:?}");
+        assert!(!consumer.at.join(".headwater/taxonomy.lock").exists());
+    }
+}
+
+/// A decision under `billing` owes a section and a reviewer.
+const BILLED: &str = "add:
+  facets.service: {type: string, volatility: stable, value_from: root}
+  facets.reviewer: {type: string, volatility: stable}
+  kinds.decision.facets: {require: [service], require_when: {reviewer: {service: billing}}}
+override:
+  kinds.decision.sections:
+    require: [Context, Decision, Consequences]
+    require_when: {Settlement: {service: billing}}
+";
+
+/// `new` writes no line and no prompt for the facet, scaffolds the section that
+/// a condition over it owes by the root of the directory, and refuses a value
+/// that the caller states.
+#[test]
+fn new_leaves_the_facet_out_and_reads_its_value() {
+    let consumer = shared("facet-new", NAMED, BILLED);
+    consumer.resolved();
+    let new = |directory: &str, more: &[&str]| {
+        let mut arguments = vec![
+            "new",
+            "decision",
+            "--title",
+            "Named",
+            "--directory",
+            directory,
+        ];
+        arguments.extend(more);
+        consumer.run(&arguments)
+    };
+    for more in [["--facet", "service=planner"], ["--facet", "service=other"]] {
+        let ran = new("docs/a/decisions", &more);
+        assert_eq!(ran.code, Some(1), "{ran:?}");
+        for says in ["the corpus root of the document", "`--directory`"] {
+            assert!(ran.err.contains(says), "{ran:?}");
+        }
+    }
+    for (n, root, owed) in [(1, "docs/a", false), (2, "svc/b/docs", true)] {
+        let ran = new(&format!("{root}/decisions"), &[]);
+        assert_eq!(ran.code, Some(0), "{ran:?}");
+        let text = consumer.read(&format!("{root}/decisions/000{n}-named.md"));
+        assert!(!text.contains("service"), "{text}");
+        assert_eq!(text.contains("## Settlement"), owed, "{text}");
+        assert!(!ran.out.contains("  service"), "it asks for none: {ran:?}");
+    }
+}
+
+/// `split` writes a document as `new` does: no line for the facet, and the
+/// section that a condition over it owes by the root of the directory.
+#[test]
+fn split_leaves_the_facet_out_and_reads_its_value() {
+    for (label, root, owed) in [("here", "docs/a", false), ("there", "svc/b/docs", true)] {
+        let consumer = shared(&format!("facet-split-{label}"), NAMED, BILLED);
+        consumer.resolved();
+        let table = "| ID | Title | Context |\n|---|---|---|\n| X-1 | One | Because. |\n";
+        consumer.write("register.md", table);
+        let directory = format!("{root}/decisions");
+        let ran = consumer.run(&[
+            "split",
+            "register.md",
+            "--kind",
+            "decision",
+            "--id",
+            "ID",
+            "--title",
+            "Title",
+            "--section",
+            "Context",
+            "--directory",
+            &directory,
+            "--write",
+        ]);
+        assert_eq!(ran.code, Some(0), "{ran:?}");
+        let text = consumer.read(&format!("{directory}/0001-one.md"));
+        assert!(!text.contains("service"), "{text}");
+        assert_eq!(text.contains("## Settlement"), owed, "{text}");
+    }
+}
+
+/// `infer --headers` proposes a header for an existing page. It states no value
+/// that the corpus root gives, and it names what a condition over that value
+/// makes a person owe.
+#[test]
+fn a_proposed_header_leaves_the_facet_out_and_reads_its_value() {
+    let consumer = shared("facet-headers", NAMED, BILLED);
+    consumer.resolved();
+    for (root, owed) in [("docs/a", false), ("svc/b/docs", true)] {
+        let at = format!("{root}/decisions/0003-three.md");
+        consumer.write(
+            &at,
+            "# Decision 3\n\nStatus: accepted\n\nDate: 2026-12-08\n",
+        );
+        let ran = consumer.run(&[
+            "infer",
+            "--headers",
+            &format!("{root}/decisions"),
+            "--write",
+        ]);
+        assert_eq!(ran.code, Some(0), "{ran:?}");
+        let text = consumer.read(&at);
+        assert!(text.starts_with("---\n"), "a header is written: {ran:?}");
+        assert!(
+            !text.contains("service") && !ran.out.contains("service"),
+            "{ran:?}"
+        );
+        assert_eq!(ran.out.contains("reviewer: "), owed, "{ran:?}");
+    }
+}

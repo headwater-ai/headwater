@@ -131,8 +131,9 @@ pub struct Resolution {
     /// application order. See [`Rewrite`].
     pub rewrites: Vec<Rewrite>,
     /// The corpus roots a `{root}` shelf path was filled with, or a projection
-    /// output that opens with `{root}` or `{root:<id>}`, and empty unless at
-    /// least one of them held one ([`shelf_path`]). The lock
+    /// output that opens with `{root}` or `{root:<id>}`, or a facet that takes
+    /// its value from the root, and empty unless there is at least one of them
+    /// ([`shelf_path`]). The lock
     /// records them, so that a change of the corpus root is a stale lock.
     pub filled_roots: Vec<String>,
     /// The identifier of each of `filled_roots`, in that order, and empty where
@@ -766,7 +767,10 @@ fn resolve_in(
 
     // `{root}` stands for each of several corpus roots, so the resolved `path`
     // is a list (HW-DR-0207). It is written after both validations, because
-    // the meta-schema admits a string alone: no author writes the list.
+    // the meta-schema admits a string alone: no author writes the list. The
+    // identifiers of the roots go into each facet that takes its value from
+    // one, for one root too, on the same terms.
+    let taxonomy = shelf_path::give(&taxonomy, filled_with);
     let taxonomy = match filled_with.paths {
         several @ [_, _, ..] => shelf_path::expand(&taxonomy, several),
         _ => taxonomy,

@@ -72,7 +72,7 @@ use crate::finding::{at, Finding, Severity};
 use crate::instance::Outcome;
 use crate::patch::Patch;
 use crate::scope::{DocumentCheck, DocumentView};
-use headwater_census::resolve::Step;
+use headwater_census::resolve::{states, Step};
 use headwater_census::shelves::{ShelfBody, Taxonomy};
 
 pub const RULE: &str = "shelf.placement_is_primary";
@@ -112,7 +112,8 @@ impl DocumentCheck for Placement {
     ///
     /// Version 3 adds the second half, a restated bound facet (HW-DR-0139).
     /// Version 4 gives that half a patch, [`Patch::Remove`] (#2383).
-    const VERSION: u32 = 4;
+    /// Version 5 reads a restated value of the corpus root too (HW-DR-0207).
+    const VERSION: u32 = 5;
 
     fn evaluate(&self, view: &DocumentView<'_>) -> Outcome {
         let (binds, mut findings) = restated_bindings(view, &self.discriminators);
@@ -170,17 +171,18 @@ impl DocumentCheck for Placement {
     }
 }
 
-/// Whether the shelf binds a facet, and a `warn` finding for each bound facet
-/// whose stated value equals the folder's (HW-DR-0139).
+/// Whether the place of the document gives a facet, and a `warn` finding for
+/// each such facet whose stated value equals the one its folder (HW-DR-0139) or
+/// its corpus root (HW-DR-0207) gives.
 ///
-/// The folder's value comes from the derivation, and the stated value from
+/// The given value comes from the derivation, and the stated value from
 /// [`DocumentView::facets`], the front matter as written. The derivation is
 /// the current document's, and a prior version under `--change` sits at the
-/// same path, so the folder's value is the same for both.
+/// same path, so the given value is the same for both.
 ///
 /// Each finding carries [`Patch::Remove`], because a removal of a value that
-/// equals the folder changes no resolved value: every reader fills it from
-/// the folder. Two cases get no patch, and the finding keeps its remedy:
+/// equals the given one changes no resolved value: every reader fills it from
+/// the place. Two cases get no patch, and the finding keeps its remedy:
 ///
 /// - A file that is not Markdown, whose front matter is a comment header
 ///   (HW-DR-0149). The writer refuses a file with no `---` block, and a
@@ -195,25 +197,45 @@ fn restated_bindings(view: &DocumentView<'_>, discriminators: &[String]) -> (boo
     let mut binds = false;
     let mut findings = Vec::new();
     for step in &derivation.steps {
-        let Step::FolderBindsFacet {
-            shelf,
-            facet,
-            value: folder,
-            ..
-        } = step
-        else {
-            continue;
+        // Every step is named, so that a new one that gives a facet is not
+        // passed over in silence.
+        let (facet, given, gives) = match step {
+            Step::FolderBindsFacet {
+                shelf,
+                facet,
+                value,
+                ..
+            } => (
+                facet,
+                value,
+                format!("`{shelf}` binds `{facet}` to the folder `{value}`"),
+            ),
+            Step::RootGivesFacet {
+                root, facet, value, ..
+            } => (
+                facet,
+                value,
+                format!("the corpus root `{root}` gives `{facet}: {value}`"),
+            ),
+            Step::ShelfMatched { .. }
+            | Step::PlacementCarriesTheKind { .. }
+            | Step::DiscriminatorRead { .. }
+            | Step::DiscriminatorDefaulted { .. }
+            | Step::Stopped(_) => continue,
         };
         binds = true;
         let Some(entry) = view.facets().entry(facet) else {
             continue;
         };
-        let stated = entry
-            .value
-            .value
-            .as_scalar()
-            .map(|scalar| scalar.text.as_str());
-        if stated != Some(folder.as_str()) {
+        let equal = match step {
+            Step::RootGivesFacet { .. } => states(&entry.value.value, given),
+            _ => entry
+                .value
+                .value
+                .as_scalar()
+                .is_some_and(|scalar| scalar.text == *given),
+        };
+        if !equal {
             continue;
         }
         let (line, column) = at(Some(entry.key.span));
@@ -226,15 +248,12 @@ fn restated_bindings(view: &DocumentView<'_>, discriminators: &[String]) -> (boo
             path: view.path().to_string(),
             line,
             column,
-            message: format!(
-                "`{shelf}` binds `{facet}` to the folder `{folder}`, \
-                 and this document restates it"
-            ),
+            message: format!("{gives}, and this document restates it"),
             remediation: format!("remove `{facet}` from the front matter of {}", view.path()),
             patch: removable.then(|| Patch::Remove {
                 path: view.path().to_string(),
                 key: facet.clone(),
-                expect: folder.clone(),
+                expect: given.clone(),
             }),
         });
     }

@@ -750,11 +750,11 @@ fn of_value(value: &Value) -> Json {
 ///
 /// - A required facet becomes `required`. The native check reports a document
 ///   of a kind that states no value for a facet the kind requires, and so does
-///   the keyword. The exception is a facet that a shelf supplies from its
-///   folder (HW-DR-0139): on that shelf the kind takes a [`definition`] of its
-///   own that does not require the facet, because the native check reads the
-///   folder's value. [`folder_reads`] records what such a definition cannot
-///   see.
+///   the keyword. The exception is a facet that the place of a document gives,
+///   from the folder (HW-DR-0139) or from the corpus root (HW-DR-0207): on such
+///   a shelf the kind takes a [`definition`] of its own that does not require
+///   the facet, because the native check reads the given value. [`place_reads`]
+///   records what such a definition cannot see.
 /// - A facet with a declared value set becomes `enum` under a guard that lets a
 ///   mapping or a list through, because the check declines one too. Same set,
 ///   same verdict.
@@ -798,7 +798,8 @@ fn schema(surface: &Surface<'_>, all: &[Node<'_>]) -> Body {
     }
 
     // A shelf whose path binds a facet supplies its value from the folder
-    // (HW-DR-0139), so the kind takes a definition of its own there, and the
+    // (HW-DR-0139), and a corpus root supplies its identifier (HW-DR-0207), so
+    // the kind takes a definition of its own there, and the
     // definition that every other shelf of the kind points at does not move.
     // `folder_losses` collects what such a definition cannot see, once for
     // each pair it names.
@@ -812,11 +813,12 @@ fn schema(surface: &Surface<'_>, all: &[Node<'_>]) -> Body {
     let mut conditionals = Vec::new();
     let mut bindings = Vec::new();
     for shelf in &taxonomy.shelves {
-        let bound: Vec<&str> = shelf.path.binds();
+        let bound: Vec<&str> = taxonomy.supplied_on(shelf);
+        let from_folder = shelf.path.binds();
         // One binding for each path: an editor applies one schema to one glob,
         // and a shelf under several corpus roots stands at one for each.
         let paths: Vec<String> = (shelf.path.members().iter())
-            .map(|member| glob(member.source(), &bound))
+            .map(|member| glob(member.source(), &from_folder))
             .collect();
         let mut bind = |schema: String| {
             for path in &paths {
@@ -846,7 +848,11 @@ fn schema(surface: &Surface<'_>, all: &[Node<'_>]) -> Body {
         };
         for kind in &kinds {
             for facet in &bound {
-                folder_reads(shape, kind, facet, &mut note);
+                let place = match from_folder.contains(facet) {
+                    true => Place::Folder,
+                    false => Place::Root,
+                };
+                place_reads(shape, kind, facet, place, &mut note);
             }
         }
         match &shelf.body {
@@ -1012,15 +1018,17 @@ fn schema(surface: &Surface<'_>, all: &[Node<'_>]) -> Body {
     }
 }
 
-/// The definition of one kind, on a shelf whose path binds the facets named.
+/// The definition of one kind, on a shelf whose documents take the facets named
+/// from their place.
 ///
-/// `bound` is empty for the kind's own definition, which every shelf that binds
-/// nothing points at. Where the folder supplies a facet (HW-DR-0139), the
-/// facet leaves `required`, because the native check reads the folder's value
+/// `bound` is empty for the kind's own definition, which every shelf that gives
+/// nothing points at. Where the folder supplies a facet (HW-DR-0139) or the
+/// corpus root does (HW-DR-0207), the
+/// facet leaves `required`, because the native check reads the given value
 /// and reports no document there for omitting it. A `require_when` branch that
 /// owes a bound facet is dropped for the same reason. A branch whose condition
 /// reads a bound facet stays as it is: it fires correctly where the value is
-/// stated, and [`folder_reads`] records the loss where it is not.
+/// stated, and [`place_reads`] records the loss where it is not.
 fn definition(shape: &headwater_check::Shape, kind: &str, bound: &[&str]) -> Json {
     let required: Vec<String> = shape
         .required_facets(kind)
@@ -1106,21 +1114,43 @@ fn definition(shape: &headwater_check::Shape, kind: &str, bound: &[&str]) -> Jso
     Json::Object(members)
 }
 
-/// What a schema cannot see about one facet that a shelf of one kind binds
-/// from its folder, as one loss for each case that occurs.
+/// Which part of the place of a document gives a facet its value.
+#[derive(Clone, Copy)]
+enum Place {
+    Folder,
+    Root,
+}
+
+/// What a schema cannot see about one facet that the place of a document gives
+/// on a shelf of one kind, as one loss for each case that occurs.
 ///
 /// - A `require_when` condition of the kind reads the facet. The native check
-///   reads the folder's value, and a schema reads front matter alone, so the
+///   reads the given value, and a schema reads front matter alone, so the
 ///   schema owes the facet only where the condition's value is stated.
-/// - The facet declares a value set. `check` reports a folder name outside it
-///   as `facet.value.not_permitted` at line 1 (HW-DR-0139), and the binding's
-///   `*` admits any folder name.
-fn folder_reads(
+/// - The facet declares a value set. `check` reports a folder name or the
+///   identifier of a corpus root outside it as `facet.value.not_permitted` at
+///   line 1 (HW-DR-0139, HW-DR-0207), and no glob states either set.
+fn place_reads(
     shape: &headwater_check::Shape,
     kind: &str,
     facet: &str,
+    place: Place,
     note: &mut impl FnMut(Loss),
 ) {
+    let (from, gives, outside, admits) = match place {
+        Place::Folder => (
+            "its folder",
+            "the folder",
+            "a folder name",
+            "the binding's glob admits any folder",
+        ),
+        Place::Root => (
+            "the corpus root",
+            "the root",
+            "a root identifier",
+            "the binding's glob names no identifier",
+        ),
+    };
     let reads = shape.required_facets(kind).iter().any(|owed| {
         shape
             .requirement_condition(kind, owed)
@@ -1132,9 +1162,9 @@ fn folder_reads(
             name: format!("facets.require_when.{kind}.{facet}"),
             reason: format!(
                 "`{kind}` owes a facet on a condition that reads `{facet}`, and a shelf of \
-                 the kind supplies `{facet}` from its folder. A schema reads front matter \
+                 the kind supplies `{facet}` from {from}. A schema reads front matter \
                  alone, so it owes the facet only where `{facet}` is stated, and the native \
-                 check owes it wherever the folder supplies the value"
+                 check owes it wherever {gives} supplies the value"
             ),
         });
     }
@@ -1147,9 +1177,9 @@ fn folder_reads(
             class: Class::Attribute,
             name: format!("facets.bound.{kind}.{facet}"),
             reason: format!(
-                "a shelf of `{kind}` supplies `{facet}` from its folder, and the native check \
-                 reports a folder name outside the facet's value set at line 1. A schema \
-                 reads front matter alone and the binding's glob admits any folder, so it \
+                "a shelf of `{kind}` supplies `{facet}` from {from}, and the native check \
+                 reports {outside} outside the facet's value set at line 1. A schema \
+                 reads front matter alone and {admits}, so it \
                  checks `{facet}` only where the front matter states it"
             ),
         });

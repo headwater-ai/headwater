@@ -990,7 +990,7 @@ fn compose(
     let required = sources.shape.required_sections(ask.kind);
     // The sections owed at the values this document states: the entry's own
     // fields first, because they are written over the plan's, then the plan's
-    // fields and the folders its path binds. A section owed only in another
+    // fields and the values its place gives. A section owed only in another
     // state gets no prompt, and one the entry supplies is written whatever the
     // condition says, because the text is the author's (HW-DR-0182).
     let owed = sources.shape.sections_owed_by(ask.kind, |facet| {
@@ -1008,9 +1008,9 @@ fn compose(
             })
             .or_else(|| {
                 proposed
-                    .folders
+                    .supplied
                     .iter()
-                    .find(|(bound, _)| bound == facet)
+                    .find(|(given, _)| given == facet)
                     .map(|(_, value)| value.as_str())
             })
     });
