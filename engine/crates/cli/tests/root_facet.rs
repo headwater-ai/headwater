@@ -447,6 +447,17 @@ override:
     assert_eq!(ran.code, Some(0), "{ran:?}");
     let text = consumer.read("docs/a/decisions/0003-named.md");
     assert!(text.contains("## Settlement") && !text.contains("## Ledger"));
+    let ran = consumer.run(&[
+        "new",
+        "decision",
+        "--title",
+        "Other",
+        "--directory",
+        "svc/b/docs/decisions",
+    ]);
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+    let other = consumer.read("svc/b/docs/decisions/0004-other.md");
+    assert!(other.contains("## Ledger") && !other.contains("## Settlement"));
     let ran = consumer.run(&["export", "--format", "jsonschema"]);
     let (_, own) = ran.out.split_once("\"decision@decisions\": {").expect("it");
     let (own, _) = own.split_once("headwater:bindings").expect("the bindings");
