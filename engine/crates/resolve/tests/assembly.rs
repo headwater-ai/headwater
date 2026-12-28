@@ -599,6 +599,11 @@ fn two_members_that_would_be_written_to_one_path_are_refused_and_both_are_named(
                     "the release record",
                     "`contents.everything`",
                 ],
+                &[
+                    "`doctrine/starter/guide.md`",
+                    "`contents.doctrine`",
+                    "`contents.everything`",
+                ],
             ],
         ),
         (
