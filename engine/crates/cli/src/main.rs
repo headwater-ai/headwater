@@ -6168,6 +6168,9 @@ fn checked(root: &Path, asked: Asked) -> Result<ExitCode, ExitCode> {
     // `--no-cache` and a cached run write the same bytes to standard output,
     // and a line here would be the one thing that made them differ.
     say(&run.cache.render())?;
+    // A lock that `generate` refuses, which an older engine wrote (#2548).
+    let unprojected = refusals::projections_of_lock(loaded.projections());
+    say(unprojected.as_deref().unwrap_or_default())?;
     headwater_check::phase::mark("tail");
     if let Some((path, error)) = unwritten {
         say(&unwritten_cache(&path, &error))?;
@@ -6181,11 +6184,13 @@ fn checked(root: &Path, asked: Asked) -> Result<ExitCode, ExitCode> {
         return Ok(ExitCode::FAILURE);
     }
 
-    // Two reasons under *Exit status*. A live finding is an error, or one a
+    // Four reasons under *Exit status*. A live finding is an error, or one a
     // `posture: blocking` control discharges, at any severity (#2015). And a
     // strict run by an engine the corpus did not ask for is not a gate the
-    // corpus passed. And a `--path` pattern that matched nothing (#2101).
-    if strict && (run.fails_strict() || engine_unmet || run.filter_unmatched()) {
+    // corpus passed. And a `--path` pattern that matched nothing (#2101). And
+    // a lock whose projections `generate` refuses (#2548).
+    let lock_unmet = engine_unmet || unprojected.is_some();
+    if strict && (run.fails_strict() || lock_unmet || run.filter_unmatched()) {
         return Ok(ExitCode::FAILURE);
     }
     Ok(ExitCode::SUCCESS)
