@@ -235,3 +235,111 @@ fn a_facet_named_root_is_refused_as_the_reserved_placeholder() {
         );
     }
 }
+
+/// A facet that takes its value from the corpus root, as a package writes it.
+const SERVICE: &str = "  facets.service:\n    type: string\n    volatility: stable\n    value_from: root\n    required: false\n";
+
+fn service(taxonomy: &headwater_yaml::Mapping) -> headwater_yaml::Mapping {
+    let facets = taxonomy.get("facets").and_then(|node| node.value.as_map());
+    let body = facets.and_then(|facets| facets.get("service"));
+    let body = body.and_then(|node| node.value.as_map());
+    body.expect("the facet is declared").clone()
+}
+
+/// A consumer's resolve writes the identifier and the path of each corpus root
+/// into the facet, for one root and for several, and the lock records the roots
+/// (#2842, HW-DR-0207). A publisher has no roots, so it keeps the member alone.
+#[test]
+fn a_root_facet_takes_the_identifiers_of_the_roots() {
+    for (ids, paths, normal) in [
+        (vec!["main"], vec!["./docs/"], vec!["docs"]),
+        (vec!["main"], vec!["."], vec!["."]),
+        (
+            vec!["planner", "null"],
+            vec!["docs/a", "svc/b/docs/"],
+            vec!["docs/a", "svc/b/docs"],
+        ),
+    ] {
+        let consumer = headwater_resolve::Consumer {
+            corpus_root_ids: roots(&ids),
+            ..under(&paths)
+        };
+        let resolution = resolve_corpus(&[base(), adopter(SERVICE)], &consumer)
+            .unwrap_or_else(|errors| panic!("it resolves: {:?}", texts(&errors)));
+        let body = service(&resolution.taxonomy);
+        let written = body.get("roots").and_then(|node| node.value.as_map());
+        let written: Vec<(String, String)> = written
+            .expect("the roots are written")
+            .entries()
+            .iter()
+            .map(|entry| {
+                let path = entry.value.value.as_scalar().expect("a path");
+                (entry.key.value.clone(), path.text.clone())
+            })
+            .collect();
+        let pairs = ids.iter().zip(&normal);
+        let expected: Vec<(String, String)> = pairs
+            .map(|(id, path)| ((*id).to_string(), (*path).to_string()))
+            .collect();
+        assert_eq!(written, expected);
+        assert_eq!(resolution.filled_roots, roots(&paths));
+        let refused = texts(&resolution.validate());
+        assert!(
+            refused.len() == 1 && refused[0].contains("relevance: nothing reads it"),
+            "{refused:?}"
+        );
+    }
+
+    let published = resolve(&[base(), adopter(SERVICE)])
+        .unwrap_or_else(|errors| panic!("it resolves: {:?}", texts(&errors)));
+    let body = service(&published.taxonomy);
+    assert!(body.get("value_from").is_some() && body.get("roots").is_none());
+    assert!(published.filled_roots.is_empty());
+    // The canon that every facet meets is the one refusal it adds.
+    let plain = resolve(&[base(), adopter("")]).expect("it resolves");
+    let before = texts(&rules::publishable(&plain.taxonomy));
+    let mut refused = texts(&rules::publishable(&published.taxonomy));
+    refused.retain(|text| !before.contains(text));
+    assert!(
+        refused.len() == 1 && refused[0].contains("relevance: nothing reads it"),
+        "{refused:?}"
+    );
+}
+
+/// No corpus root has an identifier under `corpus.root` or under a list, so the
+/// facet is refused at its own address, with the declaration to write.
+#[test]
+fn a_root_facet_needs_an_identifier_for_each_root() {
+    for (paths, says) in [
+        (vec!["docs"], "`roots: {main: docs}`"),
+        (
+            vec!["docs/a", "svc/b"],
+            "`roots: {<id>: docs/a, <id>: svc/b}`",
+        ),
+    ] {
+        let errors =
+            resolve_corpus(&[base(), adopter(SERVICE)], &under(&paths)).expect_err("it is refused");
+        assert_eq!(errors.len(), 1, "{:?}", texts(&errors));
+        assert_eq!(errors[0].at, "facets.service.value_from");
+        assert!(texts(&errors)[0].contains(says), "{:?}", texts(&errors));
+    }
+}
+
+/// No source writes the member that holds the roots.
+#[test]
+fn a_source_cannot_write_the_roots_of_a_facet() {
+    let written = SERVICE.replace(
+        "value_from: root\n",
+        "value_from: root\n    roots: {x: docs}\n",
+    );
+    let refused = match resolve(&[base(), adopter(&written)]) {
+        Ok(resolution) => texts(&resolution.validate()),
+        Err(errors) => texts(&errors),
+    };
+    assert!(
+        refused
+            .iter()
+            .any(|text| text.contains("`roots` is not declared here")),
+        "{refused:?}"
+    );
+}

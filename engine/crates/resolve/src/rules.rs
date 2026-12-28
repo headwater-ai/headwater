@@ -122,6 +122,10 @@ pub enum Ran {
 /// rules, and an output that resolved before and still resolves is read here as
 /// the same text, except `{root}` under one root, which is now a path under it.
 /// `headwater generate` refuses the lock that still holds such an output.
+///
+/// No bump for a facet that takes its value from the corpus root (#2842,
+/// HW-DR-0207), and none of the lock format: no lock in hand can hold
+/// `value_from`, so no stored verdict differs.
 pub const RULE_SET: u32 = 7;
 
 /// Every rule that [the taxonomy model](../../../../docs/spec/taxonomy-model.md#the-meta-schema)
@@ -1938,6 +1942,46 @@ fn determinism(view: &View, out: &mut Vec<ResolveError>) {
             ));
         }
     }
+    // A facet that takes its value from the corpus root (HW-DR-0207). The kind,
+    // a path and an identifier are each decided before any value is supplied, so
+    // no document could state the value and none could be read for it.
+    let from_root: BTreeSet<&str> = view
+        .members("facets")
+        .into_iter()
+        .filter(|(_, body)| shelf_path::takes_root(body))
+        .map(|(facet, _)| facet)
+        .collect();
+    for (shelf, body) in view.members("shelves") {
+        if let Some(facet) = text(body, "discriminator").filter(|name| from_root.contains(name)) {
+            out.push(refusal(
+                RULE,
+                &format!("shelves.{shelf}.discriminator"),
+                format!(
+                    "is `{facet}`, which takes its value from the corpus root. Kind resolution \
+                     reads the discriminator from the front matter before the root gives any \
+                     value, so the root could never decide the kind"
+                ),
+            ));
+        }
+    }
+    for (at, pattern) in mutable_positions(view) {
+        for facet in placeholders(&pattern) {
+            if from_root.contains(facet.as_str()) {
+                let remedy = match at.starts_with("shelves.") && at.ends_with(".path") {
+                    true => ". Open the path with `{root}` to stand under each corpus root",
+                    false => "",
+                };
+                out.push(refusal(
+                    RULE,
+                    &at,
+                    format!(
+                        "writes `{{{facet}}}`, and `{facet}` takes its value from the corpus \
+                         root, so `{pattern}` would give it a second one{remedy}"
+                    ),
+                ));
+            }
+        }
+    }
     for (shelf, body) in view.members("shelves") {
         let Some(path) = as_written(body) else {
             continue;
@@ -2553,6 +2597,31 @@ fn facet_canons(view: &View, out: &mut Vec<ResolveError>) {
                     format!(
                         "carried: reads `{facet}`, whose role `carried` says that no rule reads \
                          it. Remove `facets.{facet}.role`, or remove the read"
+                    ),
+                ));
+            }
+        }
+
+        // The engine writes the value of a facet in one of its roles, and the
+        // identifier of a root is text (HW-DR-0207).
+        if shelf_path::takes_root(body) {
+            if let Some(role) = text(body, "role").filter(|role| *role != CARRIED) {
+                out.push(refusal(
+                    RULE,
+                    &at(shelf_path::VALUE_FROM),
+                    format!(
+                        "takes the value from the corpus root, and the facet is in the engine \
+                         role `{role}`, whose value the engine writes. Remove one of the two"
+                    ),
+                ));
+            }
+            if let Some(declared) = text(body, "type").filter(|declared| *declared != "string") {
+                out.push(refusal(
+                    RULE,
+                    &at("type"),
+                    format!(
+                        "is `{declared}`, and `{facet}` takes the identifier of the corpus root, \
+                         which is a `string`"
                     ),
                 ));
             }

@@ -1,0 +1,64 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# A shelf whose documents take two facets from their corpus root (HW-DR-0207),
+# as the lock of a consumer with two roots holds them.
+#
+# `service` is open, and `proposal` requires it and owes `owner` where it is
+# `beta`. `team` declares a value set that holds `alpha` alone, so the root
+# `beta` gives a value outside it. A schema reads front matter and no root, so it
+# misses both findings under `beta`, and the loss set names each cause. It never
+# rejects a document that the engine accepts: no definition requires `service`.
+#
+# `service` has no value set, so nothing can be outside it, and the loss set
+# names no `facets.bound` for it.
+
+purposes:
+  rationale:
+    intent: explain why a choice was made and what it forecloses
+    answers: ["why is it this way", "what was rejected"]
+
+facets:
+  status:
+    role: state
+    required: true
+    values:
+      - {value: draft, role: initial}
+      - {value: current, role: live}
+  status_since:
+    role: state_entered
+    required: true
+  summary:
+    role: scent
+    required: true
+  service:
+    type: string
+    volatility: stable
+    value_from: root
+    roots: {alpha: differential-root/alpha, beta: differential-root/beta}
+  team:
+    type: string
+    volatility: stable
+    values: [alpha]
+    value_from: root
+    roots: {alpha: differential-root/alpha, beta: differential-root/beta}
+  owner:
+    values: [docs, engine]
+
+kinds:
+  proposal:
+    purpose: rationale
+    facets:
+      require: [status, status_since, summary, service]
+      require_when:
+        owner: {service: beta}
+
+shelves:
+  proposals:
+    path: [differential-root/alpha/**, differential-root/beta/**]
+    homogeneous: true
+    kind: proposal
+
+projections:
+  - kind: graph_export
+    format: jsonschema
+    output: exports/front-matter.schema.json

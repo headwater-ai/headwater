@@ -1,4 +1,4 @@
-headwater/taxonomy 0.30.0
+headwater/taxonomy 0.31.0
 
 declarations
   taxonomy (required) scalar:string
@@ -16,6 +16,7 @@ declarations
             value (required) scalar:string
             role enum[initial live terminal-retained]]
       type enum[string integer boolean date duration]
+      value_from enum[root]
       required scalar:boolean
       severity enum[error warn info]
       stale_after_days scalar:integer

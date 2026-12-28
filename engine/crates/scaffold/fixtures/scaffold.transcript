@@ -1032,6 +1032,11 @@ refused, FacetNotPermitted
 refused, FacetNotAsked
   `--facet chapter=…` names a facet that `design_spec` does not require, so nothing would have written it. `design_spec` requires: status, status_since, summary, doc_type, sequence
 
+=== new design_spec --title "A facet the corpus root gives" --facet service=planner
+
+refused, FacetFromRoot
+  `--facet service=planner` names a facet that the corpus root of the document gives: its value is the identifier of that root, and the document does not state it. Leave the flag out, and pick the root with `--directory`
+
 === new design_spec --title "A facet the state role decides" --facet status=draft
 
 refused, FacetDetermined

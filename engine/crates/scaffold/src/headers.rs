@@ -806,8 +806,9 @@ fn header(
         .map_err(|_| "its text does not parse as Markdown with a header".to_string())?;
     let facts = facts(source, &document.body);
 
-    let bound = shelf.path.binds();
-    let supplied = |facet: &str| bound.contains(&facet);
+    // What the folder and the corpus root give, which the header does not state.
+    let given = sources.shelves.supplied_at(shelf, path);
+    let supplied = |facet: &str| given.iter().any(|(name, _)| name == facet);
     let required: Vec<String> = shape
         .required_facets(kind)
         .into_iter()
@@ -930,12 +931,14 @@ fn header(
             .position(|key| *key == Some(value.key.as_str()))
     });
 
-    // What the kind still owes, at the values this header states.
+    // What the kind still owes, at the values this header states and those that
+    // the place of the file gives.
     let value_of = |facet: &str| {
-        values
-            .iter()
-            .find(|value| value.key == facet)
+        let stated = values.iter().find(|value| value.key == facet);
+        let placed = given.iter().find(|(name, _)| name == facet);
+        stated
             .map(|value| value.plain.as_str())
+            .or(placed.map(|(_, value)| value.as_str()))
     };
     for facet in &required {
         let applies = shape

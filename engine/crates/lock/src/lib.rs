@@ -925,11 +925,11 @@ corpus_roots:
             }
             false => {
                 "
-# The corpus roots, each under its identifier, that the shelf paths and the
-# projection outputs that name a root were filled with. `headwater check` reports
-# this lock as stale when `.headwater/taxonomy.yml` declares other roots or other
-# identifiers, because the paths in this lock would still be those of the old
-# ones.
+# The corpus roots, each under its identifier, that this lock was filled with:
+# the shelf paths and the projection outputs that name a root, and the facets
+# that take their value from one. `headwater check` reports this lock as stale
+# when `.headwater/taxonomy.yml` declares other roots or other identifiers,
+# because this lock would still hold the old ones.
 
 corpus_roots:
 "

@@ -532,6 +532,7 @@ fn cases() -> Vec<Case> {
         case("addressed", "A closed set the caller states").stating("audience", "internal"),
         case("addressed", "A closed set value outside it").stating("audience", "wibble"),
         case("design_spec", "A facet the kind does not require").stating("chapter", "3"),
+        case("design_spec", "A facet the corpus root gives").stating("service", "planner"),
         case("design_spec", "A facet the state role decides").stating("status", "draft"),
         case("design_spec", "A discriminator the caller disagrees with")
             .stating("doc_type", "note"),
@@ -1023,6 +1024,7 @@ branches![
     FacetUndeterminable,
     FacetRepeated,
     FacetNotAsked,
+    FacetFromRoot,
     FacetDetermined,
     FacetIsDiscriminator,
     FacetNotPermitted,

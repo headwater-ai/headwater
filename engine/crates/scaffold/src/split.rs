@@ -376,6 +376,18 @@ pub fn plan(sources: &Sources<'_>, ask: &Ask<'_>) -> Result<Split, Vec<Refused>>
                 },
             ));
         }
+        // The directory of the run is in one corpus root, which gives the value
+        // to every entry, as `new` refuses `--facet` for it (HW-DR-0207).
+        let mut from_root = sources.shelves.root_facets.iter();
+        if from_root.any(|root| &root.name == facet) {
+            refused.push(refuse(
+                None,
+                format!(
+                    "a column cannot map to `{facet}`, because the corpus root of the document \
+                     gives its value. Leave the column out, and pick the root with `--directory`"
+                ),
+            ));
+        }
     }
 
     // The identifiers the register keeps, and the first line that carries each,
@@ -990,7 +1002,7 @@ fn compose(
     let required = sources.shape.required_sections(ask.kind);
     // The sections owed at the values this document states: the entry's own
     // fields first, because they are written over the plan's, then the plan's
-    // fields and the folders its path binds. A section owed only in another
+    // fields and the values its place gives. A section owed only in another
     // state gets no prompt, and one the entry supplies is written whatever the
     // condition says, because the text is the author's (HW-DR-0182).
     let owed = sources.shape.sections_owed_by(ask.kind, |facet| {
@@ -1008,9 +1020,9 @@ fn compose(
             })
             .or_else(|| {
                 proposed
-                    .folders
+                    .supplied
                     .iter()
-                    .find(|(bound, _)| bound == facet)
+                    .find(|(given, _)| given == facet)
                     .map(|(_, value)| value.as_str())
             })
     });

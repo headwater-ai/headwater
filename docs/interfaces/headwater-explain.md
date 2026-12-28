@@ -35,7 +35,7 @@ A path can have the form that a shell or an editor writes ([#1227](https://githu
 
 **The state line says whether the document is in force** ([HW-DR-0198](../decisions/0198-every-answer-an-agent-reads-marks-a-document-that-is-not-in-force-and-names-what-replaced-it.md)). For a live document, the line is `state <state>`. For a document that is not live, the line also says what replaced the document, or that no replacement in force is named. The words are those of the bracket that [`headwater route`](headwater-route.md#description) prints. JSON holds the members `state`, `live` and `replaced_by` of a route pointer, from version `1.5` of the document. An untyped document has no state line and none of the three members, because nothing resolves its state.
 
-Where the shelf path binds a facet, the derivation ends with one step for each bound facet, and the step names the folder's value. A document that states no value for that facet reads the folder's value ([HW-DR-0139](../decisions/0139-a-bound-facet-takes-its-value-from-its-folder.md)).
+Where the shelf path binds a facet, the derivation ends with one step for each bound facet, and the step names the folder's value. A document that states no value for that facet reads the folder's value ([HW-DR-0139](../decisions/0139-a-bound-facet-takes-its-value-from-its-folder.md)). A facet that takes its value from the corpus root adds a step after those, such as "the corpus root `docs/a` gives `service: planner`" ([HW-DR-0207](../decisions/0207-a-root-shelf-path-stands-for-each-corpus-root.md)).
 
 An untyped document can still be explained. Its derivation states the step that stopped classification, and its kind-dependent fields are empty because no kind requires them.
 

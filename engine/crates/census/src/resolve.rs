@@ -28,8 +28,9 @@
 //! requires that they be counted rather than dropped. A `Result` would invite a
 //! caller to use `?`, and the file would leave the denominator at that line.
 
-use crate::shelves::{Shelf, ShelfBody, Taxonomy};
+use crate::shelves::{RootFacet, Shelf, ShelfBody, Taxonomy};
 use headwater_meta::pattern::Pattern;
+use headwater_yaml::core_schema::as_null;
 use headwater_yaml::{Mapping, Span};
 
 /// What resolution made of one path and its front matter.
@@ -147,8 +148,36 @@ pub enum Step {
         /// value that differs is the resolved value.
         overridable: bool,
     },
+    /// After the folders: the facet takes its value from the corpus root that
+    /// holds the document, and this is the identifier of that root (HW-DR-0207).
+    /// One step for each such facet, in declaration order.
+    RootGivesFacet {
+        /// The directory of the root.
+        root: String,
+        facet: String,
+        /// The identifier of the root.
+        value: String,
+        /// The value the front matter states, where it is not the identifier.
+        stated: Option<String>,
+    },
     /// Where the derivation stopped, if it did not reach a kind.
     Stopped(Untyped),
+}
+
+impl Step {
+    /// Whether this step gives a facet its value after the kind is decided. Such
+    /// a step decides no kind.
+    #[must_use]
+    pub fn gives_facet(&self) -> bool {
+        match self {
+            Step::FolderBindsFacet { .. } | Step::RootGivesFacet { .. } => true,
+            Step::ShelfMatched { .. }
+            | Step::PlacementCarriesTheKind { .. }
+            | Step::DiscriminatorRead { .. }
+            | Step::DiscriminatorDefaulted { .. }
+            | Step::Stopped(_) => false,
+        }
+    }
 }
 
 impl std::fmt::Display for Step {
@@ -204,6 +233,21 @@ impl std::fmt::Display for Step {
                     ),
                 }
             }
+            Step::RootGivesFacet {
+                root,
+                facet,
+                value,
+                stated,
+            } => {
+                write!(f, "the corpus root `{root}` gives `{facet}: {value}`")?;
+                match stated {
+                    None => Ok(()),
+                    Some(stated) => write!(
+                        f,
+                        ", and the document states `{facet}: {stated}`, which is refused"
+                    ),
+                }
+            }
             Step::Stopped(reason) => write!(f, "stopped: {reason}"),
         }
     }
@@ -228,15 +272,18 @@ impl Resolution {
         }
     }
 
-    /// The facets the folder supplies because the front matter states none,
-    /// as `(facet, value)` pairs in pattern order (HW-DR-0139). Empty where
-    /// the shelf binds nothing, or where the document states every bound
-    /// facet.
+    /// The facets that the folder or the corpus root supplies because the
+    /// front matter states none, as `(facet, value)` pairs in the order of the
+    /// steps (HW-DR-0139, HW-DR-0207). Empty where the place of the document
+    /// gives nothing, or where the document states every such facet.
     pub fn supplied(&self, facets: &Mapping) -> Vec<(&str, &str)> {
         self.steps
             .iter()
             .filter_map(|step| match step {
-                Step::FolderBindsFacet { facet, value, .. } if facets.get(facet).is_none() => {
+                Step::FolderBindsFacet { facet, value, .. }
+                | Step::RootGivesFacet { facet, value, .. }
+                    if facets.get(facet).is_none() =>
+                {
                     Some((facet.as_str(), value.as_str()))
                 }
                 _ => None,
@@ -244,16 +291,25 @@ impl Resolution {
             .collect()
     }
 
-    /// The front matter with every value the folder supplies filled in, or
-    /// `None` where the folder supplies nothing and the front matter is the
+    /// The front matter with every value of [`Resolution::supplied`] filled
+    /// in, or `None` where there is none and the front matter is the
     /// answer as it stands. Each supplied entry carries `at`, which is the
     /// span a finding about a value that is not in the file points at: the
     /// front-matter block.
+    ///
+    /// The identifier of a root is text, and `null` and `true` are identifiers,
+    /// so it is filled as a quoted scalar. A folder's value is filled as a plain
+    /// one, as it always was.
     pub fn fill(&self, facets: &Mapping, at: Span) -> Option<Mapping> {
         let supplied = self.supplied(facets);
         if supplied.is_empty() {
             return None;
         }
+        let from_root = |name: &str| {
+            let gives =
+                |step: &Step| matches!(step, Step::RootGivesFacet { facet, .. } if facet == name);
+            self.steps.iter().any(gives)
+        };
         let mut entries = facets.entries().to_vec();
         for (facet, value) in supplied {
             entries.push(headwater_yaml::Entry {
@@ -261,7 +317,10 @@ impl Resolution {
                 value: headwater_yaml::Spanned::new(
                     headwater_yaml::Value::Scalar(headwater_yaml::Scalar {
                         text: value.to_string(),
-                        style: headwater_yaml::Style::Plain,
+                        style: match from_root(facet) {
+                            true => headwater_yaml::Style::DoubleQuoted,
+                            false => headwater_yaml::Style::Plain,
+                        },
                     }),
                     at,
                 ),
@@ -289,6 +348,7 @@ pub fn resolve(path: &str, facets: &Mapping, taxonomy: &Taxonomy) -> Resolution 
     let (mut resolution, shelf) = resolve_kind(path, facets, taxonomy);
     if let (Some(shelf), Some(_)) = (shelf, resolution.kind()) {
         resolution.steps.extend(folder_binds(path, facets, shelf));
+        resolution.steps.extend(root_gives(path, facets, taxonomy));
     }
     resolution
 }
@@ -317,6 +377,39 @@ fn folder_binds(path: &str, facets: &Mapping, shelf: &Shelf) -> Vec<Step> {
             }
         })
         .collect()
+}
+
+/// One [`Step::RootGivesFacet`] for each facet that takes its value from the
+/// corpus root, where a root holds the document.
+fn root_gives(path: &str, facets: &Mapping, taxonomy: &Taxonomy) -> Vec<Step> {
+    let step = |facet: &RootFacet| {
+        let root = facet.root_of(path)?;
+        let stated = facets
+            .get(&facet.name)
+            .filter(|stated| !states(&stated.value, &root.id))
+            .map(|stated| match stated.value.as_scalar() {
+                Some(scalar) if as_null(scalar) => "null".to_string(),
+                Some(scalar) => scalar.text.clone(),
+                None => stated.value.kind_name().to_string(),
+            });
+        Some(Step::RootGivesFacet {
+            root: root.path.clone(),
+            facet: facet.name.clone(),
+            value: root.id.clone(),
+            stated,
+        })
+    };
+    taxonomy.root_facets.iter().filter_map(step).collect()
+}
+
+/// Whether a front-matter value states the identifier `id` of a corpus root. A
+/// plain `null` states no value, and `null` is an identifier, so the text alone
+/// does not answer.
+#[must_use]
+pub fn states(value: &headwater_yaml::Value, id: &str) -> bool {
+    value
+        .as_scalar()
+        .is_some_and(|scalar| scalar.text == id && !as_null(scalar))
 }
 
 /// Steps 1 to 3, and the shelf they ran on where step 1 found one.
@@ -620,6 +713,124 @@ shelves:
             Some(Step::FolderBindsFacet { stated: Some(s), overridable: true, .. }) if s == "shipping"
         ));
         assert!(open.fill(&other, Span::default()).is_none());
+    }
+
+    /// The taxonomy with a facet that takes its value from the corpus root, as
+    /// a lock holds it.
+    fn rooted(roots: &str) -> Taxonomy {
+        taxonomy(&format!(
+            "facets:\n  service: {{type: string, volatility: stable, value_from: root, roots: {roots}}}\n{TAXONOMY}"
+        ))
+    }
+
+    /// HW-DR-0207: the root that holds a document gives its identifier, as the
+    /// last step, and `fill` supplies it as text. Roots are compared by whole
+    /// segments, `.` holds every file, and a file under no root gets no value.
+    #[test]
+    fn the_corpus_root_supplies_its_identifier() {
+        for (roots, value) in [
+            ("{plan: docs, billing: svc/b}", Some("plan")),
+            ("{billing: svc/b, plan: docs/evaluations}", Some("plan")),
+            ("{all: .}", Some("all")),
+            ("{\"null\": docs}", Some("null")),
+            ("{\"true\": docs}", Some("true")),
+            ("{short: docs/eval}", None),
+            ("{long: docs/evaluations/n.md/x}", None),
+            ("{billing: svc/b}", None),
+            ("{}", None),
+        ] {
+            let stated = facets("id: HW-EVAL-naming\n");
+            let resolved = resolve("docs/evaluations/n.md", &stated, &rooted(roots));
+            assert_eq!(resolved.kind(), Some("evaluation"));
+            let gives: Vec<bool> = resolved.steps.iter().map(Step::gives_facet).collect();
+            assert_eq!(gives.last(), Some(&value.is_some()), "{roots}");
+            assert!(!gives[0], "the shelf gives no facet");
+            let filled = resolved.fill(&stated, Span::default());
+            let entry = filled.as_ref().and_then(|filled| filled.entry("service"));
+            let given = entry.and_then(|entry| entry.value.value.as_scalar());
+            assert_eq!(given.map(|scalar| scalar.text.as_str()), value, "{roots}");
+            assert!(given.is_none_or(|scalar| !as_null(scalar)), "{roots}");
+            let said = value.map(|value| format!("gives `service: {value}`\n"));
+            let explained = resolved.explain();
+            assert_eq!(said.is_some(), explained.contains("the corpus root"));
+            assert!(
+                explained.ends_with(said.as_deref().unwrap_or("")),
+                "{roots}"
+            );
+        }
+        // A package that no consumer resolved holds no roots.
+        let published = taxonomy(&format!(
+            "facets:\n  service: {{value_from: root}}\n{TAXONOMY}"
+        ));
+        assert_eq!(published.root_facets.len(), 1);
+        assert_eq!(published.root_facets[0].roots, []);
+    }
+
+    /// A stated value stays the front matter's. The step records one that is not
+    /// the identifier, and a plain `null` is not the identifier `null`.
+    #[test]
+    fn a_stated_root_value_is_not_filled_and_a_differing_one_is_recorded() {
+        for (id, stated, differs) in [
+            ("plan", "plan", None),
+            ("plan", "\"plan\"", None),
+            ("plan", "billing", Some("billing")),
+            ("plan", "Plan", Some("Plan")),
+            ("plan", "[plan]", Some("a sequence")),
+            ("plan", "", Some("null")),
+            ("null", "\"null\"", None),
+            ("null", "null", Some("null")),
+        ] {
+            let front = facets(&format!("service: {stated}\n"));
+            let taxonomy = rooted(&format!("{{\"{id}\": docs}}"));
+            let resolved = resolve("docs/evaluations/n.md", &front, &taxonomy);
+            assert!(resolved.fill(&front, Span::default()).is_none());
+            let Some(Step::RootGivesFacet {
+                root,
+                value,
+                stated: recorded,
+                ..
+            }) = resolved.steps.last()
+            else {
+                panic!("{:?}", resolved.steps);
+            };
+            assert_eq!((root.as_str(), value.as_str()), ("docs", id));
+            assert_eq!(recorded.as_deref(), differs, "`{stated}` under `{id}`");
+            let ending = match differs {
+                None => format!("gives `service: {id}`\n"),
+                Some(one) => {
+                    format!(", and the document states `service: {one}`, which is refused\n")
+                }
+            };
+            assert!(resolved.explain().ends_with(&ending), "{ending}");
+        }
+    }
+
+    /// What a shelf supplies before there is a file: the root facet, on each
+    /// shelf that can hold a file under a root.
+    #[test]
+    fn a_shelf_supplies_a_root_facet_where_it_can_reach_a_root() {
+        for (roots, given) in [
+            ("{plan: docs}", true),
+            ("{plan: docs/evaluations}", true),
+            ("{plan: docs/evaluations/deep}", true),
+            ("{plan: docs/evaluations/deep/er}", true),
+            ("{all: .}", true),
+            ("{b: svc/b, plan: docs}", true),
+            ("{b: svc/b}", false),
+            ("{plan: docs/eval}", false),
+            ("{}", false),
+        ] {
+            let taxonomy = rooted(roots);
+            let shelf = &taxonomy.shelves[1];
+            assert_eq!(shelf.name, "evaluations");
+            let expected: &[&str] = if given { &["service"] } else { &[] };
+            assert_eq!(taxonomy.supplied_on(shelf), expected, "{roots}");
+        }
+        let taxonomy = rooted("{plan: docs}");
+        assert_eq!(
+            taxonomy.supplied_at(&taxonomy.shelves[1], "docs/evaluations/n.md"),
+            [("service".to_string(), "plan".to_string())]
+        );
     }
 
     #[test]

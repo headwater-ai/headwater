@@ -290,8 +290,8 @@ impl Stale {
             || filled_roots.ids != declared.ids;
         let roots = (!filled_roots.paths.is_empty() && moved).then(|| {
             format!(
-                "it declares the corpus root(s) {}, and the lock filled its shelf paths and \
-                 outputs from {}, so each path that names a root still reads from the old one",
+                "it declares the corpus root(s) {}, and the lock was filled from {}, so each \
+                 shelf path, output and facet that takes a corpus root still takes the old one",
                 declared.listed(),
                 filled_roots.listed()
             )

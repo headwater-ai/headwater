@@ -32,7 +32,7 @@ The command decides the complete artifact before it writes any file. It derives 
 
 The command writes `provenance: {warrant: asserted}` into each document, because nobody has accepted the document yet. It also writes `drafted_by` when it can name who drafted the document. The value is `--drafted-by` when the caller gives it. Otherwise, when the root is inside a git work tree, the value is the name that `git config user.name` prints. Outside a work tree, or with no name set, the command writes no `drafted_by` and still exits 0. The report prints `drafted_by —` and the origin of the value, beside the origin of each field. An agent passes its own identifier, because the git default names the person whose checkout the agent runs in. The command writes no other member of the provenance block ([HW-DR-0118](../decisions/0118-headwater-new-records-drafted-by-from-an-override-or-the-git-identity-and-the-asserted-row-recommends-it.md)). A person who accepts the document sets `warrant: accepted` and adds their name in `accepted_by`.
 
-The command writes a heading, with a prompt under it, for each section that the document owes at the values it writes. A section that the kind owes under `sections.require_when` is owed only while its condition holds on those values. The values are the facets that the command writes and the folders that the path binds. The command leaves out a section that is not owed yet, and its report names the section and its condition:
+The command writes a heading, with a prompt under it, for each section that the document owes at the values it writes. A section that the kind owes under `sections.require_when` is owed only while its condition holds on those values. The values are the facets that the command writes, the folders that the path binds and the value that the corpus root gives. The command leaves out a section that is not owed yet, and its report names the section and its condition:
 
     section `Review` — owed while `status` is `accepted`, so this run did not write it
 
@@ -80,6 +80,8 @@ Every directory that the caller names must be relative and must contain no `.`, 
 
 A shelf whose path binds a facet to a folder, such as `docs/contexts/{context}/contracts/**`, takes the folder from `--facet <facet>=<value>` for each bound segment. Without a value for each bound facet, the command refuses, names `--facet <facet>=<value>`, and writes nothing, not even a claim. The value must be a permitted value of the facet and one literal folder name. The command refuses an empty value, `.` and `..`, and a value that holds `/`, `\`, `*`, `?`, `[`, `{` or `}`. The folder supplies the value of the facet, so the document does not state it, whether or not the kind requires the facet ([HW-DR-0139](../decisions/0139-a-bound-facet-takes-its-value-from-its-folder.md)).
 
+A facet that takes its value from the corpus root (`value_from: root`) also gets no line in the document. The root that holds the document gives the value, and a section that a condition over the facet owes is written for that root. The command refuses `--facet` for such a facet, and it names `--directory` as the way to pick the root ([HW-DR-0207](../decisions/0207-a-root-shelf-path-stands-for-each-corpus-root.md)).
+
 A shelf path can bind the facet in the `name` role, such as `docs/design/{title}/**`. Then `--title` and the `--facet` value for that folder must agree. They agree in each of these two cases:
 
 - The two hold the same words in the same order. A word is a run of letters and digits in any script. The command does not compare case, or the other characters between words, so `C guide` agrees with `C++ guide`.
@@ -97,7 +99,7 @@ The document must be under one of the corpus roots that `corpus.root` or `corpus
 | `--title <text>` | Supplies the document title and name facet. |
 | `--relates <relation=identifier>` | Adds a repeatable relation that a scaffold or an agent creates. The value is an identifier, or a path or pattern where the relation admits an anchor. |
 | `--summary <text>` | Supplies the value of the facet in the `scent` role. |
-| `--facet <facet=value>` | Supplies a hand-entered facet value, or the folder of a facet that the shelf path binds. Give it once for each facet. |
+| `--facet <facet=value>` | Supplies a hand-entered facet value, or the folder of a facet that the shelf path binds. A facet that the corpus root gives is refused. Give it once for each facet. |
 | `--shelf <name>` | Names the shelf that the document joins, by its name in the taxonomy. Required for a kind that sits on more than one shelf, and optional for a kind on one shelf. |
 | `--directory <path>` | Names the directory where the shelf leaves it open. That is a shelf with a glob before its last segment, a folder under a shelf whose last segment is a glob, or a shelf that stands under several corpus roots. |
 | `--file-name <name>` | Names the file, in place of the slug of the title, on a shelf whose last segment is a glob and that declares no `layout`. |

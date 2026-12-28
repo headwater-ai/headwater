@@ -113,6 +113,13 @@ const FOLDER_CONDITION: Fixture = Fixture {
     corpus: "differential-folder-condition",
 };
 
+/// The corpus whose documents take two facets from their corpus root
+/// (HW-DR-0207), held to agreement less the losses the schema names.
+const ROOT: Fixture = Fixture {
+    taxonomy: "differential-root.taxonomy.yml",
+    corpus: "differential-root",
+};
+
 fn load_map(path: &Path) -> Mapping {
     let source =
         std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
@@ -776,6 +783,49 @@ fn a_condition_that_reads_a_folder_facet_is_a_named_loss_and_never_an_invention(
     );
 }
 
+/// A facet that takes its value from the corpus root is required by no
+/// definition a shelf points at, so the schema rejects no document the engine
+/// accepts. What it misses is what the root alone states, and the loss set names
+/// each cause (#2842, HW-DR-0207).
+///
+/// `service` has no value set, so no root gives a value outside it, and the loss
+/// set must not name `facets.bound.proposal.service`.
+#[test]
+fn a_facet_that_the_corpus_root_gives_is_a_named_loss_and_never_an_invention() {
+    let built = built_from(&ROOT);
+    let (_, root) = schema(&built);
+    let divergence = differential(&built, &root);
+    assert!(divergence.invented.is_empty(), "{:#?}", divergence.invented);
+    let missed = |file: &str, rule: &str, facet: &str| {
+        let path = format!("differential-root/beta/{file}");
+        (path, rule.to_string(), facet.to_string())
+    };
+    assert_eq!(
+        divergence.missed,
+        vec![
+            missed("0002-no-owner.md", facet_required::RULE, "owner"),
+            missed("0002-no-owner.md", facet_value::RULE, "team"),
+            missed("0003-owner.md", facet_value::RULE, "team"),
+        ]
+    );
+    let losses = attribute_losses(&root);
+    let named: Vec<&String> = losses
+        .iter()
+        .filter(|name| {
+            name.starts_with("facets.bound.") || name.starts_with("facets.require_when.")
+        })
+        .collect();
+    assert_eq!(
+        named,
+        [
+            "facets.require_when.proposal.service",
+            "facets.bound.proposal.team"
+        ]
+    );
+    let bytes = schema(&built).0;
+    assert!(bytes.contains("from the corpus root") && !bytes.contains("folder"));
+}
+
 /// A binding path is a glob an editor reads, and the shelf's own definition is
 /// the one it points at (#2398). `{fill}` is not a glob: an editor reads it as
 /// the literal folder `fill`, and the binding would select nothing.
@@ -1135,6 +1185,12 @@ fn the_stock_validator_agrees_with_the_evaluator_in_this_file() {
 #[test]
 fn the_stock_validator_agrees_with_the_evaluator_over_a_folder_condition() {
     stock_agrees(&FOLDER_CONDITION);
+}
+
+/// The same pin where the corpus root gives the condition's facet.
+#[test]
+fn the_stock_validator_agrees_with_the_evaluator_over_a_root_condition() {
+    stock_agrees(&ROOT);
 }
 
 fn stock_agrees(fixture: &'static Fixture) {
