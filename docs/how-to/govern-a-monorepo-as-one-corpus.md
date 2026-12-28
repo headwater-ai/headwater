@@ -92,7 +92,23 @@ add_to:
     - {kind: shelf_index, for: [billing_decisions], output: "{root:billing}/INDEX.md"}
 ```
 
-Run `headwater taxonomy resolve`, and then `headwater generate`. The index lists the whole shelf. A `governs` target takes the same form, such as `{root:billing}/schemas/**`. When you rename an identifier or move a root, resolve again. `headwater check` reports the lock as stale until you do.
+Run `headwater taxonomy resolve`, and then `headwater generate`. The index lists the whole shelf. To list the documents of one root alone, [read the root as a facet](#read-the-root-as-a-facet). A `governs` target takes the same form, such as `{root:billing}/schemas/**`. When you rename an identifier or move a root, resolve again. `headwater check` reports the lock as stale until you do.
+
+### Read the root as a facet
+
+This step is optional, and it needs the named roots of the step before. A facet with `value_from: root` has the identifier of the root of each document as its value. No document states it. Put these lines under `add:` in the overlay:
+
+```yaml
+  facets.service: {type: string, volatility: stable, value_from: root}
+  kinds.decision.facets: {require: [service]}
+```
+
+Run `headwater taxonomy resolve`. Then `headwater explain docs/decisions/<file>` prints the line "the corpus root `docs` gives `service: main`". The second line of the block is there because the engine refuses a facet that nothing reads. Any other reader does the same work:
+
+- A filter on a projection, such as `filter: {include: {service: [billing]}}`. It narrows an index of a shelf that stands under several roots to the documents of one root.
+- A condition, such as `require_when: {reviewer: {service: billing}}` under the `facets` of a kind. Then only the documents under that root owe the facet.
+
+Do not write the facet in a document. `headwater check` reports a different value as an error, and it reports the same value as a line to remove.
 
 ### Link from one root to the other
 

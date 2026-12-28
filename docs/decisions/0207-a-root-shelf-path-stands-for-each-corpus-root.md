@@ -81,21 +81,40 @@ Four rules follow for a shelf that stands in several folders:
 
 ### The root as a facet
 
-**A taxonomy can declare that a facet takes its value from the identifier of the corpus root of the document.** The mechanism is that of a facet that a folder fills ([HW-DR-0139](0139-a-bound-facet-takes-its-value-from-its-folder.md)). So each rule, filter and export reads the value as it reads any other facet. A stated value that differs is an error. A resolve refuses the facet when a root has no identifier.
+**A facet can take its value from the corpus root of the document.** The declaration is `facets.service: {type: string, volatility: stable, value_from: root}`, and the value is the identifier of the root. The mechanism is that of a facet that a folder fills ([HW-DR-0139](0139-a-bound-facet-takes-its-value-from-its-folder.md)). So each rule, condition, filter and export reads the value as it reads any other facet, and `headwater explain` prints the step that gave it. `root` is the one value of `value_from`. Reopen this when an adopter needs a value that is not the identifier.
+
+**A document does not state the value.** A stated value that differs is an error from `shelf.bound_facet.disagrees`. A stated value that is equal is a warning from `shelf.placement_is_primary`, and `headwater check --fix` removes the line. No shelf can make the value `overridable`, because no shelf gives it. A document of every kind has the value, also where its kind does not name the facet. A file under no corpus root has none.
+
+**The lock holds the identifiers inside the facet.** `taxonomy resolve` writes `roots: {planner: docs/a, billing: svc/b/docs}` beside the member. No source can write that block, because the meta-schema does not have it. A published package holds the member alone.
+
+**A resolve refuses the facet when no corpus root has an identifier.** The message shows the mapping to write, such as `roots: {main: docs}` for one root. So a package with this member makes each consumer name its roots.
+
+**Four other declarations of such a facet are refused, by a resolve and by a publish:**
+
+- an engine role on the facet, because the engine writes the value of that role
+- a `type` that is not `string`
+- the facet as the `discriminator` of a shelf, because the kind comes before the value
+- the facet as a placeholder in the path or the layout of a shelf, or in the pattern of an identifier
+
+**The set of values is open unless the taxonomy closes it.** With `values`, `facet.value.not_permitted` reports each document under a root whose identifier is outside the set. A condition or a filter that names another value is then refused at resolve. Without `values`, any identifier is a value. So a filter with a misspelled identifier admits nothing, and no message says so.
 
 ## Consequences
 
-**The engine carries all of this record but the root facet and the scope of an anchor.** `{root}` in a shelf path, `{shelf}` in an output, named roots and the rule of `headwater new` are in force. So are `{root}` and `{root:<id>}` in an output and in a `governs` target. The scope of an anchor waits for #2529. The root facet has no code yet, and #2842 stays open for it. So nothing can filter the list of an index by the root of a document yet.
+**The engine carries all of this record but the scope of an anchor**, which waits for #2529.
 
 **No taxonomy that resolved before changes.** Every declaration that this first part gives a meaning was refused. A lock with one root, or with literal shelves, keeps its bytes. So the rule set of the engine and the format of the lock keep their numbers. An older engine that reads a list says that the shelf declares no `path`, and it stops.
 
 **One output form changed.** An engine before named roots wrote `{root}/INDEX.md` into a folder with the name `{root}`. A repository with one root and such an output now gets the file under its root. The old folder stays for its owner to delete. The lock of the earlier engine holds the output unfilled. `headwater generate` refuses that lock and names `headwater taxonomy resolve`.
 
-**The lock records the identifiers with the roots.** Its `corpus_roots:` block is a mapping where the roots have identifiers, and a list where they have none. A lock has the block when a shelf path or an output took a root. An identifier that moves to another path changes where an output goes. So a renamed identifier, two exchanged identifiers and a moved root each make the lock stale. A `governs` target is read at check time, so it puts no root in the lock.
+**The lock records the identifiers with the roots.** Its `corpus_roots:` block is a mapping where the roots have identifiers, and a list where they have none. A lock has the block when a shelf path, an output or a facet took a root. An identifier that moves to another path changes where an output goes and which documents have the value. So a renamed identifier, two exchanged identifiers and a moved root each make the lock stale. A `governs` target is read at check time, so it puts no root in the lock.
 
 **A publisher holds each identifier apart.** `taxonomy publish` keeps `{root}` and `{root:<id>}` in an output, and it checks a copy where each identifier is a folder of its own. So `{root:a}/INDEX.md` and `{root:b}/INDEX.md` for two shelves are two files. No publisher knows the identifiers of its consumers, so `taxonomy resolve` in the repository of the consumer refuses an unknown one.
 
-**No export holds an identifier.** The corpus descriptor and each other export name a root by its path.
+**An export holds an identifier as the value of a facet, and nowhere else.** The JSON export gives the value of a root facet on each document. The corpus descriptor names a root by its path. The JSON Schema export does not require the facet, because an editor reads front matter alone.
+
+**A package that uses `value_from` needs an engine of 0.21.0 or later.** An earlier engine refuses the source of such a package at `taxonomy resolve`. It does not refuse a lock that a later engine wrote, and it reads the facet as one that nothing gives a value. So a package states the floor in `requires_engine`.
+
+**Two rule versions move:** `shelf.bound_facet.disagrees` to 3 and `shelf.placement_is_primary` to 5.
 
 **A package whose shelves all open with `{root}` can be published.** `taxonomy publish` read `{shelf}` of each such shelf as an empty prefix, so two of them with `{shelf}/README.md` looked like one file. The publisher now reads the outputs under the deferred root, as it reads the paths.
 

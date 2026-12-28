@@ -80,6 +80,8 @@ Every directory that the caller names must be relative and must contain no `.`, 
 
 A shelf whose path binds a facet to a folder, such as `docs/contexts/{context}/contracts/**`, takes the folder from `--facet <facet>=<value>` for each bound segment. Without a value for each bound facet, the command refuses, names `--facet <facet>=<value>`, and writes nothing, not even a claim. The value must be a permitted value of the facet and one literal folder name. The command refuses an empty value, `.` and `..`, and a value that holds `/`, `\`, `*`, `?`, `[`, `{` or `}`. The folder supplies the value of the facet, so the document does not state it, whether or not the kind requires the facet ([HW-DR-0139](../decisions/0139-a-bound-facet-takes-its-value-from-its-folder.md)).
 
+A facet that takes its value from the corpus root (`value_from: root`) also gets no line in the document. The root that holds the document gives the value, and a section that a condition over the facet owes is written for that root. The command refuses `--facet` for such a facet, and it names `--directory` as the way to pick the root ([HW-DR-0207](../decisions/0207-a-root-shelf-path-stands-for-each-corpus-root.md)).
+
 A shelf path can bind the facet in the `name` role, such as `docs/design/{title}/**`. Then `--title` and the `--facet` value for that folder must agree. They agree in each of these two cases:
 
 - The two hold the same words in the same order. A word is a run of letters and digits in any script. The command does not compare case, or the other characters between words, so `C guide` agrees with `C++ guide`.

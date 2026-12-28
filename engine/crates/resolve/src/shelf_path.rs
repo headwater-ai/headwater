@@ -315,10 +315,11 @@ fn take_root(
 
 /// `taxonomy` with the corpus roots written into each facet that takes its
 /// value from one, as `roots: {<id>: <path>}` in the order of the declaration.
+/// A publisher has no roots, and its reading writes nothing.
 pub(crate) fn give(taxonomy: &Mapping, named: Named<'_>) -> Mapping {
     each_body(taxonomy, "facets", |body| {
         let mut members = body.entries().to_vec();
-        if takes_root(body) {
+        if takes_root(body) && !named.ids.is_empty() {
             let quoted = |text: &str| {
                 let style = headwater_yaml::Style::DoubleQuoted;
                 Value::Scalar(Scalar {
