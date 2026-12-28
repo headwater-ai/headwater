@@ -1278,7 +1278,7 @@
     {
       "rule": "relation.target.unresolved",
       "scope": "edge",
-      "version": 8,
+      "version": 9,
       "obligations": [
         "OB-FIX-24"
       ]
@@ -1656,6 +1656,12 @@
     },
     {
       "rule": "taxonomy.overlay.unread",
+      "scope": "taxonomy",
+      "version": 1,
+      "obligations": []
+    },
+    {
+      "rule": "taxonomy.shelf.unread",
       "scope": "taxonomy",
       "version": 1,
       "obligations": []
