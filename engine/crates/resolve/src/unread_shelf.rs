@@ -129,8 +129,8 @@ impl UnreadShelf {
     /// What is wrong.
     pub fn why(&self) -> String {
         format!(
-            "the shelf `{}` declares `{}`, which matches no file under a corpus root ({}), so \
-             nothing reads the files there",
+            "the shelf `{}` declares `{}`, which matches no file under a corpus root ({}), so no \
+             file there is part of the corpus",
             self.shelf, self.path, self.roots
         )
     }

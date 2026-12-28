@@ -78,7 +78,7 @@ fn unread(corpus: &Corpus) -> Vec<[String; 3]> {
 fn why(shelf: &str, path: &str, roots: &str) -> String {
     format!(
         "the shelf `{shelf}` declares `{path}`, which matches no file under a corpus root \
-         ({roots}), so nothing reads the files there"
+         ({roots}), so no file there is part of the corpus"
     )
 }
 

@@ -97,7 +97,7 @@ add:
 
 Run `headwater taxonomy resolve` again. A kind that `is_a: governed_document` also requires the facets that `governed_document` requires, so the next step names more facets than this block does.
 
-**No verb reads a folder that is outside the corpus root, also when a shelf names it.** If you declare a shelf at `wiki/*.md` and the root is `docs`, `headwater check` gives the warning `taxonomy.shelf.unread`. To have those pages read, add the folder to the corpus roots in `.headwater/taxonomy.yml`:
+**A folder that is outside the corpus root is not read as part of the corpus, also when a shelf names it.** If you declare a shelf at `wiki/*.md` and the root is `docs`, `headwater check` gives the warning `taxonomy.shelf.unread`. To have those pages read, add the folder to the corpus roots in `.headwater/taxonomy.yml`:
 
 ```yaml
 corpus:
