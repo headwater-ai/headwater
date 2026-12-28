@@ -2140,12 +2140,14 @@ fn check_strict_fails_on_a_lock_whose_projections_generate_refuses() {
 
         // (arguments, exit). The first run reads a cache that another lock
         // wrote and the second reads its own.
-        let runs: [(&[&str], i32); 6] = [
+        let runs: [(&[&str], i32); 8] = [
             (&["check", "--strict"], 1),
             (&["check", "--strict"], 1),
             (&["check", "--strict", "--no-cache"], 1),
             (&["check", "--strict", "--path", "README.md"], 1),
             (&["check", "--strict", "--fix"], 1),
+            (&["check", "--strict", "--format", "sarif"], 1),
+            (&["check", "--strict", "--format", "markdown"], 1),
             (&["check"], 0),
         ];
         for (arguments, code) in runs {
@@ -2168,7 +2170,8 @@ fn check_strict_fails_on_a_lock_whose_projections_generate_refuses() {
                 !ran.out.contains("taxonomy.lock.stale"),
                 "{output}: {arguments:?}: the sources did not move: {ran:?}"
             );
-            if !arguments.contains(&"--path") {
+            // The other two forms write a report that is not this one.
+            if !arguments.contains(&"--path") && !arguments.contains(&"--format") {
                 assert_eq!(
                     without_digest(&ran.out),
                     report,
