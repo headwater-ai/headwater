@@ -567,6 +567,161 @@ fn a_source_that_the_one_file_form_cannot_hold_is_refused_and_nothing_is_written
     }
 }
 
+/// Two members at one path, where one file would replace the other. Each row
+/// gives the lines added to `contents`, and what each clash in the message says.
+#[test]
+fn two_members_that_would_be_written_to_one_path_are_refused_and_both_are_named() {
+    const TAXONOMY_CLASH: [&str; 3] = [
+        "`taxonomy.yml`",
+        "the flattened taxonomy, which `contents.taxonomy` names",
+        "the file that `contents.glossary` carries",
+    ];
+    let rows: [(&str, &str, &[&[&str]]); 7] = [
+        ("taxonomy", "  glossary: taxonomy.yml\n", &[&TAXONOMY_CLASH]),
+        ("dot", "  glossary: ./taxonomy.yml\n", &[&TAXONOMY_CLASH]),
+        // Every clash is in the message, and not the first alone.
+        (
+            "whole-package",
+            "  everything: .\n",
+            &[
+                &[
+                    "`package.yml`",
+                    "the generated manifest",
+                    "`contents.everything`",
+                ],
+                &[
+                    "`taxonomy.yml`",
+                    "`contents.taxonomy`",
+                    "`contents.everything`",
+                ],
+                &[
+                    "`release.yml`",
+                    "the release record",
+                    "`contents.everything`",
+                ],
+            ],
+        ),
+        (
+            "record",
+            "  record: release.yml\n",
+            &[&[
+                "`release.yml`",
+                "the release record",
+                "the file that `contents.record` carries",
+            ]],
+        ),
+        (
+            "doctrine",
+            "  other: doctrine/starter/guide.md\n",
+            &[&[
+                "`doctrine/starter/guide.md`",
+                "`contents.doctrine`",
+                "`contents.other`",
+            ]],
+        ),
+        (
+            "doctrine-dot",
+            "  other: ./doctrine/./starter/guide.md\n",
+            &[&[
+                "`doctrine/starter/guide.md`",
+                "`contents.doctrine`",
+                "`contents.other`",
+            ]],
+        ),
+        // Two keys that agree do not hide a third that does not.
+        (
+            "third",
+            "  one: doctrine/starter/guide.md\n  two: doctrine/starter/guide.md\n",
+            &[
+                &["`contents.doctrine`", "`contents.one`"],
+                &["`contents.doctrine`", "`contents.two`"],
+            ],
+        ),
+    ];
+    for (label, contents, clashes) in rows {
+        let scratch = Scratch::new(&format!("one-path-{label}"));
+        one_path_publisher(&scratch, contents);
+        let out = scratch.0.join("out");
+        let why = publish_starter(&scratch, &out).expect_err(label);
+        assert_eq!(
+            why.matches("would be written to").count(),
+            clashes.len(),
+            "{label}: {why}"
+        );
+        for clash in clashes {
+            assert!(
+                why.lines()
+                    .any(|line| clash.iter().all(|says| line.contains(says))),
+                "{label}: no line says {clash:?}: {why}"
+            );
+        }
+        assert!(why.contains("assembly.yml"), "{label}: {why}");
+        assert!(!out.exists(), "{label}: a refused publish wrote at --out");
+        assert!(!scratch.0.join("out~staging").exists(), "{label}");
+    }
+}
+
+/// A publisher in the form with a file for each part, with `contents` added to
+/// its manifest, and the files that the rows name.
+fn one_path_publisher(scratch: &Scratch, contents: &str) {
+    let moved = "  doctrine: doctrine\n  templates: templates\n";
+    one_file_publisher(scratch, &format!("{moved}{contents}"), "");
+    scratch.write(
+        ".headwater/packages/acme-fixture/assemblies/starter/assembly.yml",
+        ASSEMBLY,
+    );
+    for (file, text) in [
+        ("doctrine/starter/guide.md", "# Another guide\n"),
+        ("guide/intro.md", "# Introduction\n"),
+        ("release.yml", "note: a file\n"),
+    ] {
+        scratch.write(&format!(".headwater/packages/acme-fixture/{file}"), text);
+    }
+}
+
+/// A repeated path alone is no clash: two keys can name one file, and a key
+/// that names the manifest means the generated one.
+#[test]
+fn keys_that_name_one_file_on_purpose_still_publish_it() {
+    let scratch = Scratch::new("one-path-shared");
+    one_path_publisher(
+        &scratch,
+        "  one: guide/intro.md\n  two: ./guide/intro.md\n  three: guide\n  x: package.yml\n",
+    );
+    let out = scratch.0.join("out");
+    publish_starter(&scratch, &out).unwrap_or_else(|why| panic!("{why}"));
+    assert_eq!(
+        files(&out),
+        [
+            "doctrine/starter/guide.md",
+            "doctrine/starter/starter/guide.md",
+            "guide/intro.md",
+            "package.yml",
+            "release.yml",
+            "taxonomy.yml",
+            "templates/starter/decision.md",
+        ]
+    );
+    let intro = std::fs::read_to_string(out.join("guide/intro.md")).expect("it reads");
+    assert_eq!(intro, "# Introduction\n");
+
+    // `one_file: true` generates no `taxonomy.yml`, so a key can name that path.
+    let scratch = Scratch::new("one-path-one-file");
+    one_file_publisher(&scratch, "  glossary: taxonomy.yml\n", "");
+    let out = scratch.0.join("out");
+    publish_starter(&scratch, &out).unwrap_or_else(|why| panic!("{why}"));
+    assert_eq!(files(&out), ["package.yml", "taxonomy.yml"]);
+    let carried = std::fs::read_to_string(out.join("taxonomy.yml")).expect("it reads");
+    assert_eq!(carried, TAXONOMY);
+
+    // The manifest is generated in this form too.
+    let scratch = Scratch::new("one-path-one-file-manifest");
+    one_file_publisher(&scratch, "  everything: .\n", "");
+    let why = publish_starter(&scratch, &scratch.0.join("out")).expect_err("a clash");
+    assert!(why.contains("the generated manifest"), "{why}");
+    assert!(!why.contains("the flattened taxonomy"), "{why}");
+}
+
 #[test]
 fn equivalence_refuses_a_flattened_taxonomy_with_a_changed_declaration() {
     let scratch = Scratch::new("equivalence");
