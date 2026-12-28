@@ -148,6 +148,78 @@
 
   <p class="note"><strong>An entry arrives when a tag is cut.</strong> A tag is the only condition that fills this page, and not a date and not a milestone. There is no cadence, and this page says so rather than promise one.</p>
 
+  <h2>v0.21.0</h2>
+
+  <p><a href="https://github.com/headwater-ai/headwater/releases/tag/v0.21.0">A minor release</a>, written on 2026-12-29, lets one shared taxonomy package serve a repository that keeps its documents in several folders. It also corrects nine errors in the checks, the hooks and the publish step. <code>headwater/standard</code> stays at 6.0.0.</p>
+
+  <p><strong>To upgrade</strong>, do these steps:</p>
+
+  <ol>
+    <li>Change the <code>engine</code> line of <code>.headwater/<wbr>taxonomy.yml</code> to <code>engine: "&gt;=0.21 &lt;0.22"</code>, or to another range that admits 0.21. <code>check --strict</code> fails outside that range.</li>
+    <li>If you installed the agent files, run <code>headwater init --harness</code>. Until you do, <code>headwater init --harness --check</code> reports the older copies. If you use the agent plugin, write it again with <code>headwater init --harness --plugin &lt;dir&gt;</code>.</li>
+    <li>If an <code>output</code> in your taxonomy opens with <code>{root}</code>, run <code>headwater taxonomy resolve</code> and <code>headwater generate</code>. Then delete the folder whose name is <code>{root}</code>, which earlier releases made. The file now goes under your corpus root. Until you resolve, <code>headwater generate</code> and <code>headwater check --strict</code> stop and say so.</li>
+  </ol>
+
+  <p>Other repositories have no more to do. We upgraded a test project and this repository from 0.20.2, and no lock and no generated file changed.</p>
+
+  <p><strong>Two new results can appear after an upgrade.</strong> <code>headwater check --strict</code> now fails when <code>headwater generate</code> refuses the projections in your lock, for example two shelves whose index pages have one path. It prints the reasons that <code>generate</code> prints. <code>headwater generate</code> already failed on such a lock. Run <code>headwater taxonomy resolve</code>, which writes the lock again or names the file to change. <code>headwater taxonomy publish --assembly</code> now stops when two members of a package would be written to one path, and it names both. Before, one file replaced the other and the command exited 0. Give one member another path under <code>contents</code>, or remove its key.</p>
+
+  <h3>Several corpus roots</h3>
+
+  <p><strong>A repository with several corpus roots takes a shared package with no change to its shelves.</strong> <code>{root}</code> in a shelf path stands for each corpus root. With <code>corpus.roots: [docs/a, svc/b/docs]</code>, the shelf <code>{root}/decisions/**</code> types the documents of <code>docs/a/decisions/</code> and of <code>svc/b/docs/decisions/</code>. Before, <code>headwater taxonomy resolve</code> refused such a shelf and told you to override its path. You can now remove that override. If you keep it, the shelf stays in the one folder that you wrote.</p>
+
+  <ul>
+    <li>An output with <code>{shelf}</code>, such as <code>{shelf}/README.md</code>, writes one file in each of those folders, and each file lists its own folder. An output that is one path lists the whole shelf. A folder with no document gets no file.</li>
+    <li><code>headwater new</code> and <code>headwater split</code> need <code>--directory</code> for such a shelf. Without it they refuse and list the folders.</li>
+    <li>A <code>relation_view</code> that writes <code>{shelf}</code>, and an index that states an <code>identity</code> and writes <code>{shelf}</code>, write nothing over such a shelf. Give each one a literal path.</li>
+    <li><code>headwater taxonomy publish</code> accepts a package with several <code>{root}</code> shelves and one <code>{shelf}/README.md</code> output. Before, it refused the package.</li>
+  </ul>
+
+  <p>Everybody who reads such a repository needs this version, because an older engine stops at a shelf with several folders.</p>
+
+  <p><strong>You can name the roots and put a generated file into one of them.</strong> Under <code>corpus:</code>, write <code>roots: {planner: docs/a, billing: svc/b/docs}</code> in place of the list. An output can then open with <code>{root:planner}</code>, such as <code>{root:planner}/INDEX.md</code>, and so can a <code>governs</code> target. A shared package can write these outputs too, and each repository that uses it must then give one of its roots that name. A name that no root has is refused, and the message lists the names you have. The list form and <code>root:</code> keep their meaning.</p>
+
+  <p><strong>A facet can take its value from the root of a document.</strong> With the names above, declare <code>facets.service: {type: string, volatility: stable, value_from: root}</code>. Every document under <code>docs/a</code> then has <code>service: planner</code>, and no document states it. You can use the facet wherever you use another one:</p>
+
+  <ul>
+    <li>A filter such as <code>filter: {include: {service: [billing]}}</code> limits an index to the documents of one root. Give that index a <code>profile</code> of its own, such as <code>profile: billing</code>. Without one, its filter also applies to the default <code>headwater export</code>, which then leaves out the documents of the other roots. With one, write <code>headwater export --profile default --format json</code>.</li>
+    <li>A condition such as <code>require_when: {reviewer: {service: billing}}</code> asks for a facet under one root alone.</li>
+    <li>The JSON export gives the value on each document, and <code>headwater explain</code> prints which root gave it.</li>
+  </ul>
+
+  <p><code>headwater check</code> reports a document that states a different value as an error. It reports a document that repeats the value as a warning, and <code>headwater check --fix</code> removes the line. <code>headwater new</code> never asks for the facet. <code>headwater new --facet</code> and <code>headwater split --field</code> refuse it.</p>
+
+  <p>A shared package can declare such a facet. Each repository that uses the package must then name its roots, also a repository with one root: <code>roots: {main: docs}</code>. Write <code>requires_engine: "&gt;=0.21.0"</code> in the <code>package.yml</code> of that package. An older engine does not refuse a lock that has the facet. It reads every document as one with no value for it.</p>
+
+  <h3>British and Australian spelling</h3>
+
+  <p><strong>If you write British or Australian English, state it once in your overlay</strong>, or in the overlay of the package that your organization publishes. Write this line under <code>override:</code>, with <code>en-AU</code> for Australian English, and run <code>headwater taxonomy resolve</code>:</p>
+
+  <p><code>regimes.<wbr>language.<wbr>default.<wbr>tag: en-GB</code></p>
+
+  <p>Each tag other than <code>en-US</code> turns off the built-in list of American spellings, and <code>headwater check</code> then reports no spelling except the pairs that you declare. It does not check that a word is British or Australian, and it does not report an American word. The setting is not new, and the documentation now shows it. To refuse an American word, declare it under <code>regimes.<wbr>language.<wbr>default.<wbr>spellings</code>, such as <code>{behavior: behaviour}</code>. The default of <code>headwater/standard</code> stays American.</p>
+
+  <p><code>headwater check</code> no longer reports the spelling, a contraction, a retired term or the length of a heading that your taxonomy requires, and <code>headwater check --fix</code> no longer rewrites such a heading. Before, the fix changed a required heading such as <code>Behavioural Requirements</code>, and the next check reported the section as missing. The text under the heading and every other heading are read as before.</p>
+
+  <h3>Settings that nothing read</h3>
+
+  <p>Two new warnings name a setting that has no effect. Neither one fails <code>headwater check --strict</code>.</p>
+
+  <ul>
+    <li><code>taxonomy.shelf.unread</code> reports a shelf in your overlay whose folder is outside every corpus root. The pages in that folder are not part of the corpus, and before nothing said so. To have them read, add the folder to <code>corpus.roots</code>.</li>
+    <li><code>taxonomy.overlay.unread</code> reports a <code>.headwater/overlay.yml</code> that your declaration does not name. Move what you want to keep into your overlay and delete the file. When your declaration has no <code>overlay</code> key, you can also write <code>overlay: .headwater/overlay.yml</code> below <code>taxonomy:</code>.</li>
+  </ul>
+
+  <p>Messages that tell you to edit your overlay now name the place that your repository uses, which can be a file or a block of <code>.headwater/<wbr>taxonomy.yml</code>. For a block, the lines that <code>headwater infer</code> and <code>headwater new</code> print are indented so that you can paste them under <code>add:</code>. The refusal of a bare <code>**</code> or <code>*</code> as a code path pattern now names the form to write, <code>**/*</code>.</p>
+
+  <h3>Hooks, agent files and blank values</h3>
+
+  <p><strong>A <code>set -e</code> in <code>lib.local.sh</code> no longer turns the hooks silent.</strong> With that line, the write hook did not refuse a raw new document, and the review at the end of the turn reported nothing. The hooks now take back <code>set -e</code>, <code>set -C</code> and <code>set -a</code> after the file loads. If your <code>hw_local_review</code> used <code>set -e</code> to stop on a failing command, return 2 from the function yourself. A work tree that you remove and make again under the same name also gets a new base for the review.</p>
+
+  <p><strong>The maintainer agent for the Copilot CLI has no <code>effort</code> line.</strong> A user reported that the Copilot CLI printed a warning about that line at each start. We did not run the Copilot CLI ourselves. If your <code>.headwater/<wbr>taxonomy.yml</code> states <code>harness: copilot-cli</code>, step 2 above removes the line. The copy for Claude Code and the one in the agent plugin keep it.</p>
+
+  <p><strong>A blank <code>id</code> or a blank relation target now gets advice that you can follow.</strong> <code>headwater check</code> tells you to write the missing value, or to delete the blank entry. It no longer offers a claim file with no name or a relation entry with no target. <code>headwater check --fix</code> leaves the blank for you and writes every other correction. Before, it stopped with an error such as "Is a directory".</p>
+
   <h2>v0.20.2</h2>
 
   <p><a href="https://github.com/headwater-ai/headwater/releases/tag/v0.20.2">A patch release</a>, written on 2026-12-27, corrects one error: a relation line with no value could link two documents. <code>headwater/standard</code> stays at 6.0.0.</p>
