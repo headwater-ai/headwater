@@ -860,9 +860,17 @@ impl Resolver for SourceTree {
             // fixed is a walk of everything under the repository root, `.git`
             // and every `target/` included. `**/` alone escapes it, because
             // git lists the tracked files without a walk.
+            //
+            // A bare `**` or `*` asks for every file, so the message names the
+            // form that gives it (#2556). A longer pattern asks for less, and
+            // `**/*` is not what its author means.
+            let every_file = match normalized.as_str() {
+                "**" | "*" => "`**/*` to match every file git tracks, or ",
+                _ => "",
+            };
             return Binding::Unresolved(format!(
                 "`{normalized}` opens with a wildcard, and no literal segment bounds the search; \
-                 write a literal directory before the first `*` or `**`"
+                 write {every_file}a literal directory before the first `*` or `**`"
             ));
         }
         // HW-DR-0074: "the resolver reads the tree once, not once per edge."
@@ -1930,12 +1938,15 @@ mod tests {
         let dir = pattern_fixture("no-prefix");
         let resolver = SourceTree::at(dir.to_path_buf(), Vec::new());
 
-        for pattern in ["*/hooks/write.sh", "**"] {
+        for (pattern, names_the_form) in [("*/hooks/write.sh", false), ("**", true), ("*", true)] {
             let Binding::Unresolved(why) = resolver.resolve(pattern) else {
                 panic!("`{pattern}` has no literal prefix and resolved");
             };
             assert!(why.contains(&format!("`{pattern}`")), "{why}");
             assert!(why.contains("opens with a wildcard"), "{why}");
+            // `**/*` matches every tracked file, which is what a bare wildcard
+            // asks for and what a longer pattern does not (#2556).
+            assert_eq!(why.contains("write `**/*`"), names_the_form, "{why}");
         }
         assert!(
             resolver.tracked.get().is_none(),

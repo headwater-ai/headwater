@@ -83,8 +83,8 @@ use headwater_check::{
     coverage, dependency, document_untyped, endpoint, freshness, front_matter_missing,
     generated_unclaimed, harvest, harvest_live, import_pin, initial_dependency, layout_held,
     lock_stale, outside_root, overlay_unread, pin, reciprocity, register, scope_unmatched,
-    scope_unreached, surface, suspect, target, verification, Cache, Context, Date, Declared,
-    Observation, Observations, Outcome, Register, Run, Severity, Shape, RULES,
+    scope_unreached, shelf_unread, surface, suspect, target, verification, Cache, Context, Date,
+    Declared, Observation, Observations, Outcome, Register, Run, Severity, Shape, RULES,
 };
 use headwater_graph::anchors::Resolvers;
 use headwater_graph::declarations::Declarations;
@@ -185,6 +185,12 @@ const UNCOVERED: &[(&str, &str)] = &[
         "the runner reaches it from the declaration and the tree outside any instance, so no \
          cache entry holds its verdict; its cases are the CLI cases in \
          cli/tests/overlay_block.rs",
+    ),
+    (
+        shelf_unread::RULE,
+        "the runner reaches it from the overlay and the corpus roots outside any instance, so no \
+         cache entry holds its verdict; its cases are the CLI cases in \
+         cli/tests/shelf_unread.rs",
     ),
     (
         agent_budget::RULE,

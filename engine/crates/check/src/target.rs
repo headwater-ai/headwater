@@ -126,8 +126,12 @@ impl EdgeCheck for Targets<'_> {
     /// 9: the remedy for a blank target says that the entry is blank, where it
     /// offered to mint or to correct the empty text (#2849).
     ///
+    /// 10: the refusal of a bare `**` or a bare `*` names `**/*`, the pattern
+    /// that matches every file git tracks. The verdict is the same, and a
+    /// verdict from the cache holds the earlier text (#2556).
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 9;
+    const VERSION: u32 = 10;
     /// See the module comment: a pair cannot carry an edge that bound to
     /// nothing, and those are the edges this rule exists for.
     const UNIT: EdgeUnit = EdgeUnit::Entry;

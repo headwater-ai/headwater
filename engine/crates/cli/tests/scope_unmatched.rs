@@ -237,6 +237,50 @@ fn check_strict_refuses_a_governed_scope_pattern_that_opens_on_a_wildcard() {
     );
 }
 
+/// A bare `**` and a bare `*` stay refused, and each message names `**/*`, the
+/// pattern that matches every file git tracks (#2556). The form it names is
+/// one that works: in a git work tree `**/*` gives no finding.
+#[test]
+fn a_bare_wildcard_is_refused_with_the_form_that_matches_every_file() {
+    for (label, pattern) in [("globstar", "**"), ("star", "*"), ("dotted", "./**")] {
+        let root = Root::new(&format!("bare-{label}"));
+        root.add_scope_pattern(&format!("\"{pattern}\""));
+        root.resolve();
+        let said = format!(
+            "`{}` opens with a wildcard, and no literal segment bounds the search; write `**/*` \
+             to match every file git tracks, or a literal directory before the first `*` or `**`",
+            pattern.trim_start_matches("./")
+        );
+        let ran = root.run(&["check", "--strict"]);
+        assert_eq!(ran.code, Some(1), "{ran:?}");
+        let report = flat(&ran.out);
+        assert_eq!(report.matches(FINDING).count(), 1, "{ran:?}");
+        assert!(report.contains(&said), "{ran:?}");
+        // The remedy of the finding agrees with its message.
+        assert!(
+            report.contains("before the first `*` or `**`, or with `**/` before the rest"),
+            "{ran:?}"
+        );
+        let validated = root.run(&["taxonomy", "validate"]);
+        assert_eq!(validated.code, Some(1), "{validated:?}");
+        assert!(validated.err.contains(&said), "{validated:?}");
+    }
+
+    let root = Root::new("bare-accepted");
+    let mut git = Command::new("git");
+    git.arg("-C").arg(&root.at).args(["init", "-q"]);
+    common::fence(&mut git, &root.at);
+    assert!(git.output().expect("git runs").status.success());
+    let mut git = Command::new("git");
+    git.arg("-C").arg(&root.at).args(["add", "README.md"]);
+    common::fence(&mut git, &root.at);
+    assert!(git.output().expect("git runs").status.success());
+    root.add_scope_pattern("\"**/*\"");
+    root.resolve();
+    let ran = root.run(&["check"]);
+    assert!(!ran.out.contains(FINDING), "{ran:?}");
+}
+
 /// A misspelled pattern with a literal root is reported too, so the rule is
 /// not about wildcards: it reports whatever the resolver refuses.
 #[test]

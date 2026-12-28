@@ -163,6 +163,10 @@ pub struct Stale {
     /// here because this reading is the one that has the declaration and the
     /// tree in hand.
     pub unread: Option<headwater_resolve::declared_overlay::Unread>,
+    /// Each shelf of the adopter's overlay that names no place under a corpus
+    /// root, which [`crate::shelf_unread`] reports. It is here for the reason
+    /// that `unread` is.
+    pub unread_shelves: Vec<headwater_resolve::unread_shelf::UnreadShelf>,
 }
 
 /// What the lock records of the consumer declaration, which is no source of
@@ -332,6 +336,7 @@ impl Stale {
                 root,
                 consumer.overlay.as_ref(),
             ),
+            unread_shelves: headwater_resolve::unread_shelf::read(root, consumer),
         })
     }
 
@@ -544,6 +549,7 @@ mod tests {
             harness: None,
             pinned,
             unread: None,
+            unread_shelves: Vec::new(),
         }
     }
 

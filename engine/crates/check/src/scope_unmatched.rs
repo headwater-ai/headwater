@@ -72,8 +72,8 @@ pub const EXPORTABLE_AS: crate::scope::ExportTargets = &[];
 
 /// The remedy every finding of this rule names.
 const REMEDY: &str = "correct the pattern so that it names a directory or a file of the tree, \
-                      with a literal directory before the first `*` or `**`, or take it off the \
-                      scope; `headwater taxonomy validate` names the same pattern";
+                      with a literal directory before the first `*` or `**`, or with `**/` before \
+                      the rest, or take it off the scope; `headwater taxonomy validate` names the same pattern";
 
 /// One error on `source` for each pattern that matches no entry, and nothing
 /// where the count is skipped or no reading was taken.

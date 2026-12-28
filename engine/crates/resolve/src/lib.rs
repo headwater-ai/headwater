@@ -98,6 +98,7 @@ pub mod source;
 pub mod spelling;
 pub mod template;
 pub mod tool;
+pub mod unread_shelf;
 
 pub use error::{render as render_errors, ResolveError, ResolveErrorKind};
 pub use operation::{OpKind, Operation};
