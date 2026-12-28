@@ -287,14 +287,15 @@ fn empty_sections<'a>(body: &Body, required: &'a [String]) -> Vec<(usize, &'a st
             let mut headings = vec![heading.span];
             let mut end = usize::MAX;
             for block in &body.blocks[index + 1..] {
-                match block.kind {
-                    BlockKind::Heading(next) if block.quote_depth == 0 => {
-                        if next <= level {
-                            end = block.span.start.offset;
-                            break;
-                        }
-                        headings.push(block.span);
+                if let Some(next) = block.opens_section() {
+                    if next <= level {
+                        end = block.span.start.offset;
+                        break;
                     }
+                    headings.push(block.span);
+                    continue;
+                }
+                match block.kind {
                     BlockKind::Html => html.push_str(&block.text()),
                     _ => return false,
                 }
@@ -327,4 +328,21 @@ fn comments_only(html: &str) -> bool {
         rest = open[close + 3..].trim_start();
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::empty_sections;
+
+    /// A heading in a footnote ends no section, so what stands before the next
+    /// heading of the page is content of the section above it (#2817).
+    #[test]
+    fn a_heading_in_a_footnote_ends_no_section() {
+        let empty = |source: &str| {
+            let body = headwater_doc::body::scan(source, source, 0);
+            empty_sections(&body, &["Context".to_string()]).len()
+        };
+        assert_eq!(empty("## Context\n\n[^1]: ## Aside\n\n## Next\n"), 0);
+        assert_eq!(empty("## Context\n\n## Aside\n\n## Next\n"), 1);
+    }
 }

@@ -216,11 +216,12 @@ fn a_comment_in_a_heading_is_in_no_section_infer_proposes() {
 
 /// A heading that holds a comment and nothing else has an empty title, and
 /// an empty title is no section: the proposal requires the headings with a
-/// name and writes no empty one, although every runbook has the heading.
+/// name and writes no empty one, although every runbook has the heading. A
+/// heading inside a footnote is none either (#2817).
 #[test]
 fn a_heading_that_is_only_a_comment_is_no_section_infer_proposes() {
-    const FIRST: &str = "---\ntitle: Drain a node\nowner: ops\n---\n\n# Drain a node\n\n## <!-- x -->\n\nA note.\n\n## Steps\n\nDrain it.\n";
-    const SECOND: &str = "---\ntitle: Rotate a key\nowner: ops\n---\n\n# Rotate a key\n\n## <!-- x -->\n\nA note.\n\n## Steps\n\nRotate it.\n";
+    const FIRST: &str = "---\ntitle: Drain a node\nowner: ops\n---\n\n# Drain a node\n\n## <!-- x -->\n\nA note[^1].\n\n[^1]: ## Aside\n\n## Steps\n\nDrain it.\n";
+    const SECOND: &str = "---\ntitle: Rotate a key\nowner: ops\n---\n\n# Rotate a key\n\n## <!-- x -->\n\nA note[^1].\n\n[^1]: ## Aside\n\n## Steps\n\nRotate it.\n";
     let root = Root::over(
         "comment-only-heading",
         &[

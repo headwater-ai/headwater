@@ -161,6 +161,15 @@ impl Block {
         }
     }
 
+    /// The level of a heading that opens a section of the page. `None` on a
+    /// heading in a block quote, which another author wrote, on one in a
+    /// footnote, which stands at the end of the page (#2817), and on every
+    /// other block.
+    pub fn opens_section(&self) -> Option<u8> {
+        self.level()
+            .filter(|_| self.quote_depth == 0 && !self.footnote)
+    }
+
     /// The explicit id at the end of a heading, and the heading text without
     /// it. `None` on a heading with no such id and on every other block.
     ///
@@ -1324,6 +1333,15 @@ mod tests {
         }
         assert_eq!(body.blocks[1].quote_depth, 1);
         assert!(body.blocks[1].footnote);
+    }
+
+    /// A heading opens a section on the page and nowhere else.
+    #[test]
+    fn a_heading_in_a_quote_or_a_footnote_opens_no_section() {
+        let body = body_of("## A\n\n> ## B\n\nText.\n\n[^1]: ## C\n\n### D\n");
+        let levels: Vec<_> = body.blocks.iter().map(Block::opens_section).collect();
+        assert_eq!(levels, [Some(2), None, None, None, Some(3)]);
+        assert_eq!(body.headings().count(), 4);
     }
 
     /// A footnote that is one address is code, so that no rule spells it and
