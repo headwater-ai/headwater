@@ -35,7 +35,7 @@ This guide is for two corpora in one git repository. There a harvest needs no pi
 
 ### Read the other corpus live
 
-An **export** is the set of documents that a corpus lets other corpora read. The corpus declares it as a `graph_export` projection in its overlay, and the `profile` of the projection is the name of the export.
+An **export** is the set of documents that a corpus lets other corpora read. The corpus declares it as a `graph_export` projection in its overlay, and the `profile` of the projection is the name of the export. In this guide, each overlay is the file `.headwater/overlay.yml` of its corpus. If an overlay is a block of `.headwater/taxonomy.yml`, write its lines in that block, four spaces further in ([the two forms of the overlay](../spec/distribution-and-federation.md#consuming)).
 
 The corpus that reads the other one names it in a harvest. The entry names the root of the other corpus, as a path from the top level of the git work tree. It also names one export that the other corpus declares. It carries no `at` and no `digest`, so you commit no export file and you update no pin. This guide calls such a harvest a **live entry**. In this example the corpus at `services/billing` reads the corpus at `services/ledger`:
 

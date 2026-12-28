@@ -431,7 +431,7 @@ Do these three things in order, on a branch:
 
 1. Run the script of step 3, or `npx remark --frail --no-stdout docs`. On the good file of step 2, it exits with status 0. When it reports a file of your own that `headwater check` passes, read the limits above on exclusions and accepted findings. For the script, read also the two cases in step 3.
 2. Change the `status` of one decision to `bogus`, and run it again. It exits with status 1 and names the file. Change the value back.
-3. Commit `schemas/`. Then change what a kind requires in `.headwater/overlay.yml`, for example with the two lines below in place of `add: {}`, and run `headwater taxonomy resolve`. Do step 1 again. `git diff --exit-code -- schemas` now exits with status 1 and shows the new required member.
+3. Commit `schemas/`. Then change what a kind requires in `.headwater/overlay.yml`, for example with the two lines below in place of `add: {}`, and run `headwater taxonomy resolve`. If your overlay is a block of `.headwater/taxonomy.yml`, write the lines there, four spaces further in ([the two forms of the overlay](../spec/distribution-and-federation.md#consuming)). Do step 1 again. `git diff --exit-code -- schemas` now exits with status 1 and shows the new required member.
 
 ```yaml
 add:

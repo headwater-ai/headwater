@@ -11,6 +11,7 @@ paths:
   - 'engine/crates/check/src/claim.rs'
   - 'engine/crates/check/src/citation.rs'
   - 'engine/crates/check/src/lock_stale.rs'
+  - 'engine/crates/check/src/overlay_unread.rs'
   - 'engine/crates/cli/tests/linear_scale.rs'
 "headwater:generated": "agent_rules. `headwater generate` writes this file, and `headwater generate --check` holds it. Edit the corpus, not this file."
 ---

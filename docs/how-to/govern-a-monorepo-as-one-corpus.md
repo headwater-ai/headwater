@@ -49,7 +49,7 @@ The engine refuses a declaration that it cannot walk as one corpus. It refuses `
 
 ### Give the second root its shelves
 
-A shelf of the standard package is a path under `docs`, such as `docs/decisions/**`. No shelf claims a path under `services/billing/docs` yet, so no document there has a kind. Declare a kind and a shelf for each type of document that the second root holds. These lines go under `add:` in `.headwater/overlay.yml`. They declare a decision record of the billing service, with the same sections and the same identifier scheme as the package's `decision` kind:
+A shelf of the standard package is a path under `docs`, such as `docs/decisions/**`. No shelf claims a path under `services/billing/docs` yet, so no document there has a kind. Declare a kind and a shelf for each type of document that the second root holds. These lines go under `add:` in `.headwater/overlay.yml`. If your overlay is a block of `.headwater/taxonomy.yml`, write them under the `add:` of that block, four spaces further in ([the two forms of the overlay](../spec/distribution-and-federation.md#consuming)). They declare a decision record of the billing service, with the same sections and the same identifier scheme as the package's `decision` kind:
 
 ```yaml
 add:

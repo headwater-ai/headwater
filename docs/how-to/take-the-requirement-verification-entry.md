@@ -45,7 +45,7 @@ Keep the `version`, `digest` and `overlay` lines that you have. The entry requir
 
 ### Declare the namespaces and the test prefix
 
-Add these lines to the `add` block of your overlay. Keep the lines for any scheme that you already declare.
+Add these lines to the `add` block of your overlay. If your overlay is a block of `.headwater/taxonomy.yml`, write them there, four spaces further in ([the two forms of the overlay](../spec/distribution-and-federation.md#consuming)). Keep the lines for any scheme that you already declare.
 
 ```yaml
 add:

@@ -174,7 +174,7 @@ add_to:
   facets.domain.values: [planner]
 ```
 
-The overlay holds the values of `domain` of the repository and, if necessary, one kind of its own with its shelf. Every other declaration belongs to the hub. A consumer that adds neither needs no overlay: omit the file and the `overlay:` line. An engine before 0.17 does not read `corpus.namespace`, so each consumer needs engine 0.17 or later.
+You can also write the overlay as a block of `.headwater/taxonomy.yml`, in place of the path under `overlay:` ([the two forms of the overlay](../spec/distribution-and-federation.md#consuming)). The overlay holds the values of `domain` of the repository and, if necessary, one kind of its own with its shelf. Every other declaration belongs to the hub. A consumer that adds neither needs no overlay: omit the file and the `overlay:` line. An engine before 0.17 does not read `corpus.namespace`, so each consumer needs engine 0.17 or later.
 
 **When you add a value of `domain`, also add its guidance line.** If you do not, `headwater taxonomy resolve` refuses the value.
 
