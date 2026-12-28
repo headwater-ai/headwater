@@ -111,7 +111,7 @@ fn fixed(corpus: &Corpus) -> String {
 /// Assert that the report names no required section that is missing.
 fn assert_sections_hold(corpus: &Corpus) {
     let report = corpus.run(&["check"]).flat();
-    assert!(!report.contains("section.required.missing"), "{report}");
+    assert!(!report.contains("requires the section"), "{report}");
 }
 
 /// **The decisive case.** The contract states the three headings, so the

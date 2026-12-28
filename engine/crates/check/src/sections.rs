@@ -210,6 +210,26 @@ pub fn required_headings<'a>(body: &Body, required: &'a [String]) -> Vec<(usize,
         .collect()
 }
 
+/// The source range of each heading that [`required_headings`] finds, as byte
+/// offsets into the file.
+///
+/// The text of such a heading is the taxonomy's and not the author's, so a
+/// rule about which words an author writes passes over it (HW-DR-0206).
+/// [`crate::language`] and [`crate::retired`] read this one list, and it holds
+/// every heading that satisfies `section.required.missing` and no other.
+/// `required` is what [`Shape::required_sections`] gives, so a section that
+/// the document does not owe at its present values is in it too: a status
+/// change must not make a heading wrong.
+pub(crate) fn contract_text(body: &Body, required: &[String]) -> Vec<std::ops::Range<usize>> {
+    required_headings(body, required)
+        .into_iter()
+        .map(|(index, _)| {
+            let span = body.blocks[index].span;
+            span.start.offset..span.end.offset
+        })
+        .collect()
+}
+
 /// The names a heading answers to.
 ///
 /// A heading names its section by its whole text, by the text without an

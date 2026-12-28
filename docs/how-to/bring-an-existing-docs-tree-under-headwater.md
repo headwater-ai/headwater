@@ -180,7 +180,7 @@ The census still counts each excluded file, and it prints each pattern once with
 
 From version 6.0.0, the standard package reads the style of your prose. An existing tree meets these checks on its first run. A contraction, a British spelling and 14 wordy phrases are errors. A long sentence and a semicolon are warnings. On a tree of 45 decision records that another team wrote, the checks gave 66 errors and 115 warnings.
 
-Run `headwater check --fix` first. It writes each correction that needs no judgment, one for each sentence in a run, so run it again until it writes nothing. Then use one of these two:
+If you write British English, do [Write British English](#write-british-english) before anything else. Then run `headwater check --fix`. It writes each correction that needs no judgment, one for each sentence in a run, so run it again until it writes nothing. Then use one of these two:
 
 - Keep the checks. [The next step](#record-the-rest-as-adoption-debt) records the errors that remain as debt, so a strict run fails on new text alone.
 - Turn the checks off. Put this line at the top level of `.headwater/overlay.yml`, and then run `headwater taxonomy resolve`:
@@ -190,6 +190,28 @@ remove: [kinds.governed_document.language]
 ```
 
 [The taxonomy model](../spec/taxonomy-model.md#language-is-declared-not-assumed) shows how to turn off one check or one kind.
+
+#### Write British English
+
+The standard package declares American spelling, so 24 British words such as `behaviour` and `organisation` are errors. To write British English, put these lines at the top level of `.headwater/overlay.yml`:
+
+```yaml
+override:
+  regimes.language.default.tag: en-GB
+```
+
+Then run `headwater taxonomy resolve`. Do this before you run `headwater check --fix`, because under the American tag the fix changes each of those words.
+
+If your organization publishes its own package, put the same lines in the overlay of that package. Each repository that takes the package then writes nothing.
+
+The tag accepts British words, and it does not refuse American ones. To refuse an American word, declare it with the form that you write:
+
+```yaml
+add:
+  regimes.language.default.spellings: {behavior: behaviour}
+```
+
+A heading that the kind of the document requires is never reported for its spelling. [The taxonomy model](../spec/taxonomy-model.md#the-tag-en-gb-states-british-spelling) states the rule in full.
 
 #### Record the rest as adoption debt
 
