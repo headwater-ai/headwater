@@ -1889,6 +1889,34 @@ fn resolve_names_the_base_for_a_base_projection_the_generator_refuses() {
     );
 }
 
+/// One `shelf_index` entry of the overlay's `projections`.
+fn index(shelves: &str, output: &str) -> String {
+    format!("    - {{kind: shelf_index, for: [{shelves}], output: \"{output}\"}}\n")
+}
+
+/// Declare the shelves `designs` and `notes`, whose paths share the literal
+/// prefix `docs/design`, and append `entries` to `projections` (#2445).
+fn nest_two_shelves(root: &Root, entries: &str) {
+    const SHELVES: &str =
+        "\n  facets.domain: {type: string, required: false, volatility: stable}\n  \
+        shelves.designs:\n    path: docs/design/{domain}/**\n    homogeneous: true\n    \
+        kind: decision\n    title: Designs\n  \
+        shelves.notes:\n    path: docs/design/{domain}/notes/**\n    homogeneous: true\n    \
+        kind: decision\n    title: Notes\n";
+    let overlay = root.at.join(".headwater/overlay.yml");
+    let text = std::fs::read_to_string(&overlay).expect("the overlay reads");
+    let add = text.find("\nadd:\n").expect("the overlay adds") + "\nadd:".len();
+    let text = format!("{}{SHELVES}{}", &text[..add], &text[add + 1..]);
+    let add_to = text.find("\nadd_to:\n").expect("the overlay appends");
+    let projections = add_to
+        + text[add_to..]
+            .find("\n  projections:\n")
+            .expect("the overlay appends projections")
+        + "\n  projections:\n".len();
+    let text = format!("{}{entries}{}", &text[..projections], &text[projections..]);
+    std::fs::write(&overlay, text).expect("the overlay writes");
+}
+
 /// Two shelves whose files expand onto one path are refused before a lock is
 /// written (#2445). `{shelf}` expands to the literal prefix of a shelf's
 /// `path`, and `docs/design/{domain}/**` and `docs/design/{domain}/notes/**`
@@ -1898,15 +1926,6 @@ fn resolve_names_the_base_for_a_base_projection_the_generator_refuses() {
 /// arrive on the second shelf.
 #[test]
 fn resolve_refuses_two_shelves_whose_indexes_plan_one_path() {
-    const SHELVES: &str =
-        "\n  facets.domain: {type: string, required: false, volatility: stable}\n  \
-        shelves.designs:\n    path: docs/design/{domain}/**\n    homogeneous: true\n    \
-        kind: decision\n    title: Designs\n  \
-        shelves.notes:\n    path: docs/design/{domain}/notes/**\n    homogeneous: true\n    \
-        kind: decision\n    title: Notes\n";
-    let index = |shelves: &str, output: &str| {
-        format!("    - {{kind: shelf_index, for: [{shelves}], output: \"{output}\"}}\n")
-    };
     // (label, entries, what the refusal names), and an empty last member for
     // the shape that resolves.
     let cases: Vec<(&str, String, Vec<&str>)> = vec![
@@ -1981,18 +2000,7 @@ fn resolve_refuses_two_shelves_whose_indexes_plan_one_path() {
         let lock = root.at.join(".headwater/taxonomy.lock");
         let written = std::fs::read(&lock).expect("the fixture resolved once");
 
-        let overlay = root.at.join(".headwater/overlay.yml");
-        let text = std::fs::read_to_string(&overlay).expect("the overlay reads");
-        let add = text.find("\nadd:\n").expect("the overlay adds") + "\nadd:".len();
-        let text = format!("{}{SHELVES}{}", &text[..add], &text[add + 1..]);
-        let add_to = text.find("\nadd_to:\n").expect("the overlay appends");
-        let projections = add_to
-            + text[add_to..]
-                .find("\n  projections:\n")
-                .expect("the overlay appends projections")
-            + "\n  projections:\n".len();
-        let text = format!("{}{entries}{}", &text[..projections], &text[projections..]);
-        std::fs::write(&overlay, text).expect("the overlay writes");
+        nest_two_shelves(&root, &entries);
 
         let resolved = root.run(&["taxonomy", "resolve"]);
         let checked = root.run(&["taxonomy", "resolve", "--check"]);
@@ -2057,6 +2065,122 @@ fn resolve_refuses_two_shelves_whose_indexes_plan_one_path() {
             validated.err.contains("write over the first"),
             "{label}: {validated:?}"
         );
+    }
+}
+
+/// A lock with one projection output changed by hand and its digest computed
+/// again. The sources do not move, so it stands for a lock that an engine
+/// before the refusal wrote.
+fn older_lock(clean: &str, output: &str) -> String {
+    let was = "output: docs/design/notes/README.md";
+    assert_eq!(clean.matches(was).count(), 1, "the lock holds `{was}` once");
+    redigest(&clean.replacen(was, &format!("output: \"{output}\""), 1))
+}
+
+/// A report without its digest lines. The digest of the lock is the one line
+/// of it that a hand edit of the lock moves.
+fn without_digest(report: &str) -> Vec<&str> {
+    let kept: Vec<&str> = report
+        .lines()
+        .filter(|line| !line.contains("sha256:"))
+        .collect();
+    assert!(kept.len() > 20, "a whole report: {report}");
+    kept
+}
+
+/// `check --strict` fails on a lock whose `projections` `headwater generate`
+/// refuses, and prints each refusal line that `generate` prints (#2548).
+///
+/// `taxonomy resolve` refuses to write such a lock, so an engine from before
+/// the refusal wrote it, and `check` said nothing about it. The first output
+/// makes two shelves plan one path (#2445). The second holds a `{root}` that
+/// no resolve filled (#2842). The report on standard output is whole in every
+/// run, because the cause is a fact about the lock and not a finding.
+#[test]
+fn check_strict_fails_on_a_lock_whose_projections_generate_refuses() {
+    const HEADLINE: &str = "`headwater generate` refuses the projections of \
+                            `.headwater/taxonomy.lock`";
+    let root = Root::new("strict-projections");
+    nest_two_shelves(
+        &root,
+        &(index("designs", "{shelf}/README.md") + &index("notes", "docs/design/notes/README.md")),
+    );
+    let resolved = root.run(&["taxonomy", "resolve"]);
+    assert_eq!(resolved.code, Some(0), "the control resolves: {resolved:?}");
+    let control = root.run(&["check", "--strict"]);
+    assert_eq!(control.code, Some(0), "the control passes: {control:?}");
+    assert!(!control.err.contains(HEADLINE), "{control:?}");
+    let report = without_digest(&control.out);
+
+    let lock = root.at.join(".headwater/taxonomy.lock");
+    let clean = std::fs::read_to_string(&lock).expect("the lock reads");
+    for (output, names) in [
+        ("{shelf}/README.md", "both write"),
+        ("{root}/INDEX.md", "nothing filled the corpus root"),
+    ] {
+        std::fs::write(&lock, older_lock(&clean, output)).expect("the lock writes");
+        let generated = root.run(&["generate"]);
+        assert_eq!(generated.code, Some(1), "{output}: {generated:?}");
+        let refusals: Vec<&str> = generated
+            .err
+            .lines()
+            .filter(|line| line.starts_with("  "))
+            .collect();
+        assert!(
+            refusals.iter().any(|line| line.contains(names)),
+            "{output}: `generate` names the cause: {generated:?}"
+        );
+
+        // (arguments, exit). The first run reads a cache that another lock
+        // wrote and the second reads its own.
+        let runs: [(&[&str], i32); 6] = [
+            (&["check", "--strict"], 1),
+            (&["check", "--strict"], 1),
+            (&["check", "--strict", "--no-cache"], 1),
+            (&["check", "--strict", "--path", "README.md"], 1),
+            (&["check", "--strict", "--fix"], 1),
+            (&["check"], 0),
+        ];
+        for (arguments, code) in runs {
+            let ran = root.run(arguments);
+            assert_eq!(ran.code, Some(code), "{output}: {arguments:?}: {ran:?}");
+            let said: Vec<&str> = ran
+                .err
+                .lines()
+                .skip_while(|line| !line.contains(HEADLINE))
+                .skip(1)
+                .take_while(|line| line.starts_with("  "))
+                .collect();
+            assert_eq!(said, refusals, "{output}: {arguments:?}: {ran:?}");
+            assert_eq!(
+                ran.err.matches(HEADLINE).count(),
+                1,
+                "{output}: {arguments:?}: said once: {ran:?}"
+            );
+            assert!(
+                !ran.out.contains("taxonomy.lock.stale"),
+                "{output}: {arguments:?}: the sources did not move: {ran:?}"
+            );
+            if !arguments.contains(&"--path") {
+                assert_eq!(
+                    without_digest(&ran.out),
+                    report,
+                    "{output}: {arguments:?}: the report is whole and does not move"
+                );
+            }
+        }
+
+        let json = root.run(&["check", "--strict", "--json"]);
+        assert_eq!(json.code, Some(1), "{output}: {json:?}");
+        headwater_yaml::load(&json.out)
+            .unwrap_or_else(|errors| panic!("{output}: the document parses: {errors:?}"));
+        assert!(json.err.contains(HEADLINE), "{output}: {json:?}");
+
+        let repaired = root.run(&["taxonomy", "resolve"]);
+        assert_eq!(repaired.code, Some(0), "{output}: {repaired:?}");
+        let after = root.run(&["check", "--strict"]);
+        assert_eq!(after.code, Some(0), "{output}: {after:?}");
+        assert!(!after.err.contains(HEADLINE), "{output}: {after:?}");
     }
 }
 
