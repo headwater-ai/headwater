@@ -347,22 +347,33 @@ fn a_narrower_literal_shelf_wins_under_one_root_alone() {
     homogeneous: false
     discriminator: doc_type
     kinds: [review_record]
-  shelves.deep:
-    path: docs/a/proposals/deep/**
+  shelves.old:
+    path: docs/a/proposals/old/**
     homogeneous: false
     discriminator: doc_type
     kinds: [review_record]
 ";
-    // The deeper root in each place: the rank is that of the path that matched,
-    // and the path under `svc/b/docs` is as narrow as the literal shelf.
-    let deeper_first = "  roots:\n    - svc/b/docs\n    - docs/a\n";
-    for (label, roots) in [("narrower", TWO), ("narrower-swapped", deeper_first)] {
-        let repository = Root::new(label, roots, overlay);
+    // The rank is that of the path that matched, whatever the first root is. The
+    // path under `svc/b/docs` is exactly as narrow as the literal shelf, and the
+    // path under `svc/b/deep/docs` is narrower than it.
+    for (label, first, second, other) in [
+        ("narrower", "docs/a", "svc/b/docs", "svc/b/docs"),
+        ("narrower-equal", "svc/b/docs", "docs/a", "svc/b/docs"),
+        (
+            "narrower-deeper",
+            "svc/b/deep/docs",
+            "docs/a",
+            "svc/b/deep/docs",
+        ),
+    ] {
+        let roots = format!("  roots:\n    - {first}\n    - {second}\n");
+        let below = format!("{other}/proposals/old/x.md");
+        let repository = Root::new(label, &roots, overlay);
         repository.resolved();
         for (path, shelf) in [
-            ("docs/a/proposals/deep/x.md", "deep"),
+            ("docs/a/proposals/old/x.md", "old"),
             ("docs/a/proposals/x.md", "root_proposals"),
-            ("svc/b/docs/proposals/deep/x.md", "root_proposals"),
+            (below.as_str(), "root_proposals"),
         ] {
             repository.write(path, &record("narrower"));
             assert_eq!(
@@ -371,9 +382,9 @@ fn a_narrower_literal_shelf_wins_under_one_root_alone() {
                 "{label}: {path}"
             );
         }
-        let ran = repository.run(&["explain", "svc/b/docs/proposals/deep/x.md"]);
+        let ran = repository.run(&["explain", &below]);
         assert!(
-            ran.out.contains("svc/b/docs/proposals/**"),
+            ran.out.contains(&format!("{other}/proposals/**")),
             "it quotes the path that matched: {ran:?}"
         );
     }
