@@ -1938,11 +1938,7 @@ mod tests {
         let dir = pattern_fixture("no-prefix");
         let resolver = SourceTree::at(dir.to_path_buf(), Vec::new());
 
-        for (pattern, names_the_form) in [
-            ("*/hooks/write.sh", false),
-            ("**", true),
-            ("*", true),
-        ] {
+        for (pattern, names_the_form) in [("*/hooks/write.sh", false), ("**", true), ("*", true)] {
             let Binding::Unresolved(why) = resolver.resolve(pattern) else {
                 panic!("`{pattern}` has no literal prefix and resolved");
             };

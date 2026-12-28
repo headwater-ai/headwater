@@ -18,9 +18,10 @@
 //! subject here, and `docs-old` is not under `docs`. A `corpus.exclude` entry
 //! that empties a shelf is not read.
 
+use crate::operation::Operation;
 use crate::package::{adopted, Adopted, Consumer, CONSUMER};
+use crate::roots;
 use crate::shelf_path::{NAMESPACE, NAMESPACE_LOWER, ROOT};
-use crate::{merge, roots};
 use headwater_meta::pattern::Pattern;
 use headwater_yaml::{Mapping, Spanned, Value};
 use std::collections::BTreeMap;
@@ -46,24 +47,8 @@ pub fn read(root: &Path, consumer: &Consumer) -> Vec<UnreadShelf> {
     let Ok(Adopted::Declared { at, operations }) = adopted(root, consumer) else {
         return Vec::new();
     };
-    // In application order, so the last write of a path is the one that holds.
-    let mut paths: BTreeMap<String, String> = BTreeMap::new();
-    for operation in &operations {
-        let Some(value) = &operation.value else {
-            continue;
-        };
-        match operation.address.segments() {
-            [block, shelf] if block == "shelves" => {
-                paths.extend(path_in(value).map(|path| (shelf.clone(), path)));
-            }
-            [block, shelf, member] if block == "shelves" && member == "path" => {
-                paths.extend(text(value).map(|path| (shelf.clone(), path)));
-            }
-            _ => {}
-        }
-    }
     let named = consumer.roots();
-    paths
+    paths(&operations)
         .into_iter()
         .filter(|(_, path)| !can_match(path, named.paths))
         .map(|(shelf, path)| UnreadShelf {
@@ -75,10 +60,43 @@ pub fn read(root: &Path, consumer: &Consumer) -> Vec<UnreadShelf> {
         .collect()
 }
 
+/// The `path` of each shelf that `operations` leave with one, by name.
+///
+/// The operations are in application order, so the last write of a path is the
+/// one that holds. An operation can state the path alone, the shelf or the
+/// whole `shelves` block. A `remove` carries no value, and it takes back what
+/// the same overlay wrote.
+fn paths(operations: &[Operation]) -> BTreeMap<String, String> {
+    let mut paths = BTreeMap::new();
+    for operation in operations {
+        let value = operation.value.as_ref();
+        let (shelf, path) = match operation.address.segments() {
+            [block] if block == "shelves" => {
+                let shelves = value.and_then(|value| value.value.as_map());
+                paths = shelves
+                    .into_iter()
+                    .flat_map(Mapping::entries)
+                    .filter_map(|entry| Some((entry.key.value.clone(), path_in(&entry.value)?)))
+                    .collect();
+                continue;
+            }
+            [block, shelf] if block == "shelves" => (shelf, value.and_then(path_in)),
+            [block, shelf, member] if block == "shelves" && member == "path" => {
+                (shelf, value.and_then(text))
+            }
+            _ => continue,
+        };
+        match path {
+            Some(path) => paths.insert(shelf.clone(), path),
+            None => paths.remove(shelf),
+        };
+    }
+    paths
+}
+
 /// The `path` of one shelf declaration, where it states one.
 fn path_in(shelf: &Spanned<Value>) -> Option<String> {
-    let map: &Mapping = shelf.value.as_map()?;
-    text(merge::lookup(map, &["path".to_string()])?)
+    text(shelf.value.as_map()?.get("path")?)
 }
 
 fn text(value: &Spanned<Value>) -> Option<String> {
@@ -127,14 +145,59 @@ impl UnreadShelf {
 
     /// The report on one line, for a verb that prints no finding.
     pub fn line(&self) -> String {
-        let said = format!("{}: {}. To correct it, {}", self.at, self.why(), self.remedy());
+        let said = format!(
+            "{}: {}. To correct it, {}",
+            self.at,
+            self.why(),
+            self.remedy()
+        );
         headwater_paint::visible(&said).into_owned()
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::can_match;
+    use super::{can_match, paths};
+
+    /// Each form of an operation that states the path of a shelf, and the
+    /// forms that take it back.
+    #[test]
+    fn the_last_operation_on_a_path_is_the_one_that_holds() {
+        for (overlay, expected) in [
+            ("add: {shelves.w: {path: wiki/*}}", &[("w", "wiki/*")][..]),
+            ("override: {shelves.w.path: wiki/*}", &[("w", "wiki/*")]),
+            (
+                "override: {shelves: {w: {path: wiki/*}, x: {path: docs/x}, y: {kind: k}}}",
+                &[("w", "wiki/*"), ("x", "docs/x")],
+            ),
+            (
+                "add: {shelves.w: {path: wiki/*}}\noverride: {shelves.w.path: docs/w/*}",
+                &[("w", "docs/w/*")],
+            ),
+            (
+                "add: {shelves.w: {path: wiki/*}, shelves.x: {path: docs/x}}\nremove: [shelves.w]",
+                &[("x", "docs/x")],
+            ),
+            // Another member of a shelf, and a `path` that is no shelf's.
+            ("override: {shelves.w.title: wiki/*}", &[]),
+            (
+                "override: {sources.w.path: wiki/*, sources.w: {path: a}}",
+                &[],
+            ),
+        ] {
+            let root = headwater_yaml::load(overlay).expect("the overlay loads");
+            let operations = crate::operation::read(0, "overlay", &root).expect("it reads");
+            let expected: Vec<(String, String)> = expected
+                .iter()
+                .map(|(shelf, path)| (shelf.to_string(), path.to_string()))
+                .collect();
+            assert_eq!(
+                paths(&operations).into_iter().collect::<Vec<_>>(),
+                expected,
+                "{overlay}"
+            );
+        }
+    }
 
     /// Each edge of "can match", over the text of a path and the roots.
     #[test]
@@ -163,7 +226,11 @@ mod tests {
             ("wiki/{namespace_lower}-*.md", &["docs"], false),
         ] {
             let roots: Vec<String> = roots.iter().map(|root| root.to_string()).collect();
-            assert_eq!(can_match(path, &roots), expected, "`{path}` under {roots:?}");
+            assert_eq!(
+                can_match(path, &roots),
+                expected,
+                "`{path}` under {roots:?}"
+            );
         }
     }
 }

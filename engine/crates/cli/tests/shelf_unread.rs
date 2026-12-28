@@ -26,7 +26,11 @@ fn shelf(name: &str, path: &str) -> String {
 /// A corpus over `headwater/standard` with `overlay` as its file, resolved
 /// with `roots` as the line or lines that declare its corpus roots.
 fn corpus(label: &str, roots: &str, overlay: &str) -> Corpus {
-    let corpus = Corpus::new(&format!("shelf-unread-{label}"), Some("ACME"), Some(overlay));
+    let corpus = Corpus::new(
+        &format!("shelf-unread-{label}"),
+        Some("ACME"),
+        Some(overlay),
+    );
     // A root that is no directory is an error, and no shelf here claims these.
     for page in ["wiki/deep/a.md", "plans/a/b/deep/a.md"] {
         corpus.write(page, "# A page\n\nOne page of prose.\n");
@@ -96,7 +100,10 @@ fn a_shelf_outside_the_corpus_root_is_one_warning_that_names_it() {
         ]]
     );
     let text = corpus.passes(&["check"]).flat();
-    assert!(text.contains(&why("wikis", "wiki/*.md", "`docs`")), "{text}");
+    assert!(
+        text.contains(&why("wikis", "wiki/*.md", "`docs`")),
+        "{text}"
+    );
     assert!(!text.contains("wiki/w.md"), "nothing read the page: {text}");
 }
 
@@ -168,7 +175,11 @@ fn each_root_is_named_and_a_root_placeholder_is_silent() {
     let found: Vec<String> = unread(&named).into_iter().map(|[_, why, _]| why).collect();
     assert_eq!(
         found,
-        [why("wikis", "wiki/*.md", "`main: docs`, `planner: plans/a/b`")]
+        [why(
+            "wikis",
+            "wiki/*.md",
+            "`main: docs`, `planner: plans/a/b`"
+        )]
     );
 
     let filled = corpus(
@@ -188,7 +199,11 @@ fn a_shelf_of_an_overlay_block_is_reported_on_the_declaration() {
         .lines()
         .map(|line| format!("    {line}\n"))
         .collect();
-    swap(&corpus, "corpus:\n", &format!("  overlay:\n{block}corpus:\n"));
+    swap(
+        &corpus,
+        "corpus:\n",
+        &format!("  overlay:\n{block}corpus:\n"),
+    );
     let said = corpus.passes(&["taxonomy", "resolve"]).err;
     let line = format!(
         "headwater: {DECLARATION}: {}. To correct it, {REMEDY}\n",
