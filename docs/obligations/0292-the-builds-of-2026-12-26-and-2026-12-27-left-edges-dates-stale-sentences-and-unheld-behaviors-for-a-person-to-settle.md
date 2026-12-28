@@ -2,8 +2,8 @@
 id: HW-OBL-0292
 status: current
 status_since: 2026-12-27
-summary: "Twenty-one intake items of run 20261223-0201 about this corpus, its site and its engine. None names an outside reader. Each names the file and the symbol to read."
-last_verified: 2026-12-27
+summary: "Twenty-eight intake items of run 20261223-0201 about this corpus, its site and its engine. None names an outside reader. Each names the file and the symbol to read."
+last_verified: 2026-12-28
 title: "The builds of 2026-12-26 and 2026-12-27 left edges, dates, stale sentences and unheld behaviors for a person to settle"
 waiting_on: build
 provenance:
@@ -15,9 +15,9 @@ provenance:
 
 ## Context
 
-The product owner ruled the intake lines of run `20261223-0201` on 2026-12-26 and 2026-12-27. The items below come from the reports of the maintainer, the builders and the verifiers, and none names a reader outside this repository. [HW-OBL-0289](0289-the-builds-of-2026-12-18-to-2026-12-26-left-edges-dates-stale-sentences-unwritten-decisions-and-unheld-behaviors-for-a-person-to-settle.md) is the same kind of list for the days before.
+The product owner ruled the intake lines of run `20261223-0201` from 2026-12-26 to 2026-12-28. The items below come from the reports of the maintainer, the builders and the verifiers, and none names a reader outside this repository. [HW-OBL-0289](0289-the-builds-of-2026-12-18-to-2026-12-26-left-edges-dates-stale-sentences-unwritten-decisions-and-unheld-behaviors-for-a-person-to-settle.md) is the same kind of list for the days before.
 
-Each item was checked on `main` by the file and the symbol that it names. Items 1 to 6 were checked at `71d3f46aa`, and items 1 to 19 at `159a336ac`. Items 20 and 21 were added later on 2026-12-27, and they were checked at `0d742d55d`. That reading ran no fixture suite, no mutant and no timing again. The intake cites the numbers of this list, so a settled item keeps its number.
+Each item was checked on `main` by the file and the symbol that it names. Items 1 to 6 were checked at `71d3f46aa`, and items 1 to 19 at `159a336ac`. Items 20 and 21 were added later on 2026-12-27, and they were checked at `0d742d55d`. Items 22 to 28 were added on 2026-12-28, and they were checked at `c9a2f61e9`, except where an item says otherwise. That reading ran no fixture suite, no mutant and no timing again. The intake cites the numbers of this list, so a settled item keeps its number.
 
 ## Obligation
 
@@ -42,6 +42,13 @@ Each item was checked on `main` by the file and the symbol that it names. Items 
 19. **The write moment of `headwater hook` is close to its bound (#2790).** The builder measured 25,501 bytes, and the test in `engine/crates/cli/src/hook.rs` allows fewer than 26,000. `lib.sh` goes into all five moments. `hw_review_advisory` serves `review` alone, so it can move to `review.sh`.
 20. **HW-DR-0096 rests on an evaluation and declares no edge to it (#2785).** Its Context links `docs/evaluations/harper-spike-results.md`. Its `traces_to` list names three decisions and not HW-EVAL-harper-spike-results.
 21. **Two edges of HW-DR-0204 wait on a reading (#2404).** It declares `constrains: HW-DR-0142`, and its body applies that record and narrows nothing in it. `traces_to` can be the correct relation. The record also rules that the check and the bracket call one function, `StateFacet::retires` in `engine/crates/check/src/lifecycle_state.rs`. It declares no `governs` edge to that file.
+22. **HW-OBL-0074 counts twelve rules that reach a finding through a direct call, and the list is behind (#2759).** `headwater_check::run` in `engine/crates/check/src/lib.rs` also calls `overlay_unread::findings`. The record does not name `taxonomy.overlay.unread`.
+23. **Edges of two contracts are suspect and wait on a reading (#2759, #2842).** `docs/interfaces/headwater-json.md` and `docs/interfaces/headwater-show.md` are suspect on `engine/crates/cli/src/lib.rs` and `main.rs`. The second is also suspect on `engine/crates/census/src/walk.rs`, which has the new field `Corpus.root_ids`, and on two files of `engine/crates/query/src/`.
+24. **`docs/spec/taxonomy-model.md` names HW-DR-0206 and declares no `traces_to` to it (#2843).** `relation.mention.undeclared` reports it as information.
+25. **The summary and the Obligation section of HW-OBL-0045 are behind its discharge (#2842).** Both say that no document states what `{shelf}` holds. The note of 2026-12-28 in the same record says where the statement is. A person accepts the rewrite.
+26. **Documents name HW-DR-0207 and declare no relation to it (#2842).** Among them are the contracts of `check`, `export` and `generate`. HW-DR-0207 also takes two `warrant.evidence.unsupported` warnings, for its `traces_to` to HW-DR-0125 and to HW-DR-0139, which nobody has accepted.
+27. **HW-DR-0207 governs three files, and named roots are in three more (#2842).** They are `engine/crates/resolve/src/roots.rs`, `engine/crates/graph/src/anchors.rs` and `engine/crates/lock/src/lib.rs`. A person declares or refuses each edge.
+28. **A case of `engine/crates/cli/tests/printed.rs` failed one time and then passed (#2842).** The builder saw the row `check-untyped-existing` fail with "./.headwater is not there". The next full run passed. The case exists in the tree, and this record did not reproduce the failure.
 
 ## Discharge
 
