@@ -481,6 +481,7 @@ mod tests {
             runs: vec![run],
             soft_breaks: Vec::new(),
             info: None,
+            footnote: false,
         };
         let body = Body {
             blocks: vec![block],

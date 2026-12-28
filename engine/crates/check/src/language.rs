@@ -423,8 +423,13 @@ impl DocumentCheck for Language {
     /// Before, an author had no text that satisfied both this rule and `section.required.missing`, and `check --fix` broke the contract. The document, the lock and the declared rule are all unchanged, so a warm cache from the previous engine would serve the old finding.
     /// No recorded corpus of `tests/editions.rs` holds such a heading, so this number alone holds the change (HW-OBL-0074).
     ///
+    /// **Edition ten, on 2026-12-28 ([#2817](https://github.com/headwater-ai/headwater/issues/2817)).**
+    /// The body scan reads a footnote as text, so this rule reads the words of a note that it did not see before.
+    /// The document, the lock and the rule are all unchanged, so a warm cache from the previous engine would serve the old verdict.
+    /// No recorded corpus of `tests/editions.rs` holds a footnote, so this number alone holds the change (HW-OBL-0074).
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 9;
+    const VERSION: u32 = 10;
     const NEEDS_BODY: bool = true;
 
     fn instantiates(&self, kind: &str) -> bool {

@@ -165,8 +165,13 @@ impl CorpusCheck for Fragments {
     /// every earlier anchor that began with its slug and a hyphen, which is not
     /// what a renderer does.
     ///
+    /// **Edition nine, on 2026-12-28 ([#2817](https://github.com/headwater-ai/headwater/issues/2817)).**
+    /// The body scan reads a footnote as text, so a marker is not a link and a link inside a footnote is one.
+    /// The document, the lock and the rule are all unchanged, so a warm cache from the previous engine would serve the old verdict.
+    /// No recorded corpus of `tests/editions.rs` holds a footnote, so this number alone holds the change (HW-OBL-0074).
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 8;
+    const VERSION: u32 = 9;
     const NEEDS_LINKS: bool = true;
     const NEEDS_ANCHORS: bool = true;
 

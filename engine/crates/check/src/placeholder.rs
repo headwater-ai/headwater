@@ -160,8 +160,13 @@ impl DocumentCheck for Placeholder {
     /// edition 4 of `section.required.missing` does, so it names an empty
     /// `## Context <!-- note -->` that edition 3 did not read (#2535).
     ///
+    /// **Edition five, on 2026-12-28 ([#2817](https://github.com/headwater-ai/headwater/issues/2817)).**
+    /// The body scan reads a footnote as blocks of the page, so what stands in a section and which headings a page has can both change.
+    /// The document, the lock and the rule are all unchanged, so a warm cache from the previous engine would serve the old verdict.
+    /// No recorded corpus of `tests/editions.rs` holds a footnote, so this number alone holds the change (HW-OBL-0074).
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 4;
+    const VERSION: u32 = 5;
     /// The section prompt is in the body.
     const NEEDS_BODY: bool = true;
 

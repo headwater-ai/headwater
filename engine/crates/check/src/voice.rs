@@ -645,8 +645,13 @@ impl DocumentCheck for Voice {
     /// Before, the engine did not know the name and reported nothing for it. A lock that forbids the category moves the key of each instance by itself. The number moves for the engine that reads such a lock with a warm cache from a build between the lock and this edition.
     /// `fixtures/check/spec/07-prose-defects.md` ends on a sentence that only this category reports, so `tests/editions.rs` holds the edition.
     ///
+    /// **Edition nine, on 2026-12-28 ([#2817](https://github.com/headwater-ai/headwater/issues/2817)).**
+    /// The body scan reads a footnote as text, so this rule reads the words of a note that it did not see before.
+    /// The document, the lock and the rule are all unchanged, so a warm cache from the previous engine would serve the old verdict.
+    /// No recorded corpus of `tests/editions.rs` holds a footnote, so this number alone holds the change (HW-OBL-0074).
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 8;
+    const VERSION: u32 = 9;
     /// The body, because the regime is about prose. This declaration is the
     /// access: without it [`DocumentView::body`] returns nothing.
     const NEEDS_BODY: bool = true;

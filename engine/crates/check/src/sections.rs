@@ -120,8 +120,13 @@ impl DocumentCheck for Sections {
     /// such as a comment, and compares a run of white space as one space. So
     /// it passes `## Context <!-- note -->`, which edition 3 reported (#2535).
     ///
+    /// **Edition five, on 2026-12-28 ([#2817](https://github.com/headwater-ai/headwater/issues/2817)).**
+    /// The body scan reads a footnote as blocks of the page, so what stands in a section and which headings a page has can both change.
+    /// The document, the lock and the rule are all unchanged, so a warm cache from the previous engine would serve the old verdict.
+    /// No recorded corpus of `tests/editions.rs` holds a footnote, so this number alone holds the change (HW-OBL-0074).
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 4;
+    const VERSION: u32 = 5;
     /// The headings are in the body, so the body is declared.
     const NEEDS_BODY: bool = true;
 

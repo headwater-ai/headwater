@@ -144,8 +144,13 @@ impl DocumentCheck for LocalPath {
     /// page moves from failed to passed, so a warm cache would otherwise
     /// serve edition four's failure.
     ///
+    /// **Edition six, on 2026-12-28 ([#2817](https://github.com/headwater-ai/headwater/issues/2817)).**
+    /// The body scan reads the indented second paragraph of a footnote as prose, where it was a code block, and a footnote that is one address as code.
+    /// The document, the lock and the rule are all unchanged, so a warm cache from the previous engine would serve the old verdict.
+    /// No recorded corpus of `tests/editions.rs` holds a footnote, so this number alone holds the change (HW-OBL-0074).
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 5;
+    const VERSION: u32 = 6;
     const NEEDS_BODY: bool = true;
 
     fn instantiates(&self, _kind: &str) -> bool {

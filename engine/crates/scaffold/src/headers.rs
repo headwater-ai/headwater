@@ -410,7 +410,9 @@ fn facts(source: &str, body: &Body) -> Facts {
     let mut open: Option<(u8, bool)> = None;
     let markup = Markup::of(source, body);
     for block in &body.blocks {
-        let authored = block.quote_depth == 0;
+        // A footnote is text near the status, as a block quote is, and neither
+        // states a value of the page.
+        let authored = block.quote_depth == 0 && !block.footnote;
         let mut head = matches!(section, Section::Head);
         if let (true, BlockKind::Heading(level)) = (authored, block.kind) {
             let text = collapsed(&block.title());
