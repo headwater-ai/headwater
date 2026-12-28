@@ -2183,6 +2183,24 @@ fn check_strict_fails_on_a_lock_whose_projections_generate_refuses() {
             .unwrap_or_else(|errors| panic!("{output}: the document parses: {errors:?}"));
         assert!(json.err.contains(HEADLINE), "{output}: {json:?}");
 
+        // The refusal is written after the report, so a standard error that
+        // cannot be written leaves the report whole.
+        #[cfg(target_os = "linux")]
+        {
+            let full = std::fs::File::options().write(true).open("/dev/full");
+            let mut command = Command::new(env!("CARGO_BIN_EXE_headwater"));
+            common::fence(&mut command, &root.at);
+            let ran = command
+                .args(["check", "--root"])
+                .arg(&root.at)
+                .stderr(full.expect("/dev/full opens"))
+                .output()
+                .expect("the binary runs");
+            assert_eq!(ran.status.code(), Some(1), "{output}: {ran:?}");
+            let out = String::from_utf8_lossy(&ran.stdout);
+            assert_eq!(without_digest(&out), report, "{output}");
+        }
+
         let repaired = root.run(&["taxonomy", "resolve"]);
         assert_eq!(repaired.code, Some(0), "{output}: {repaired:?}");
         let after = root.run(&["check", "--strict"]);
