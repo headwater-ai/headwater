@@ -1756,6 +1756,41 @@ fn an_invalid_assembly_refuses_before_it_creates_output() {
     );
 }
 
+/// A `contents` key can name the file that the publish generates. The bytes of
+/// one replaced the other, and the exit status was 0 (#2755).
+#[test]
+fn an_assembly_with_two_members_on_one_path_is_refused_and_leaves_the_output_as_it_was() {
+    let root = Root::scratch("assembly-one-path");
+    let source = assembly_source(&root, Arm::Sound);
+    let manifest = source.join("package.yml");
+    let text = std::fs::read_to_string(&manifest).expect("the manifest reads");
+    let clash = text.replace("glossary: glossary.yml", "glossary: taxonomy.yml");
+    assert_ne!(text, clash);
+    write(&manifest, &clash);
+
+    let absent = root.path().join("absent");
+    let empty = root.path().join("empty");
+    std::fs::create_dir(&empty).expect("the empty output is made");
+    for out in [&absent, &empty] {
+        let (code, _stdout, stderr) = publish_assembly_from(root.path(), &source, out);
+        assert_eq!(code, Some(1), "{stderr}");
+        for says in [
+            "`contents.taxonomy`",
+            "`contents.glossary`",
+            "`taxonomy.yml`",
+            "nothing was published",
+        ] {
+            assert!(stderr.contains(says), "no {says} in {stderr}");
+        }
+    }
+    assert!(!absent.exists(), "the refused run made {absent:?}");
+    let left = std::fs::read_dir(&empty).expect("the empty output is still there");
+    assert_eq!(left.count(), 0, "the refused run wrote in {empty:?}");
+    for staging in ["absent~staging", "empty~staging"] {
+        assert!(!root.path().join(staging).exists(), "{staging} is left");
+    }
+}
+
 /// An assembly whose flattened taxonomy declares a projection the generator
 /// refuses does not publish, and the same recipe with an output the generator
 /// reads does (#1743).
