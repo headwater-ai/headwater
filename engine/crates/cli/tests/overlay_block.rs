@@ -746,3 +746,220 @@ fn a_printed_fragment_pastes_under_add_without_an_edit() {
         corpus.passes(&["new", "specification", "--title", "X"]);
     }
 }
+
+/// The findings of `check` on an overlay file that nothing reads, as
+/// `(severity, path, message, remediation)`. The run is strict and exits 0,
+/// because the finding is a warning.
+fn unread(corpus: &Corpus) -> Vec<[String; 4]> {
+    let ran = corpus.passes(&["check", "--strict", "--format", "json"]);
+    let report = headwater_yaml::load(&ran.out).expect("the report is JSON");
+    let findings = report
+        .value
+        .as_map()
+        .and_then(|map| map.get("findings"))
+        .and_then(|node| node.value.as_seq())
+        .expect("the report lists findings");
+    let mut found = Vec::new();
+    for finding in findings.iter().filter_map(|node| node.value.as_map()) {
+        let field = |key: &str| {
+            finding
+                .get(key)
+                .and_then(|node| node.value.as_scalar())
+                .map(|scalar| scalar.text.clone())
+                .unwrap_or_else(|| panic!("the finding states `{key}`"))
+        };
+        if field("rule") == "taxonomy.overlay.unread" {
+            found.push(["severity", "path", "message", "remediation"].map(field));
+        }
+    }
+    found
+}
+
+/// Each reader reports the file once, or none does: `check` in both formats,
+/// and one line of standard error from `resolve`, `resolve --check` and
+/// `validate`. Standard output is the same with the file and without it.
+fn reported(corpus: &Corpus, label: &str, state: Option<(&str, &str)>) {
+    let expected: Vec<[String; 4]> = state
+        .iter()
+        .map(|(why, remedy)| ["warn", OVERLAY, why, remedy].map(str::to_string))
+        .collect();
+    assert_eq!(unread(corpus), expected, "{label}");
+    let text = corpus.passes(&["check"]).flat();
+    let line = state.map(|(why, remedy)| {
+        assert!(text.contains(why), "{label}: {text}");
+        format!("headwater: {OVERLAY}: {why}. To correct it, {remedy}\n")
+    });
+    assert_eq!(
+        text.contains("so nothing reads this file"),
+        state.is_some(),
+        "{label}: {text}"
+    );
+    for arguments in [
+        &["taxonomy", "resolve"][..],
+        &["taxonomy", "resolve", "--check"],
+        &["taxonomy", "validate"],
+    ] {
+        let ran = corpus.passes(arguments);
+        assert!(!ran.out.contains("nothing reads"), "{label}: {}", ran.out);
+        let said: String = ran
+            .err
+            .lines()
+            .filter(|line| line.contains("nothing reads"))
+            .map(|line| format!("{line}\n"))
+            .collect();
+        assert_eq!(
+            said,
+            line.clone().unwrap_or_default(),
+            "{label}, {arguments:?}"
+        );
+    }
+}
+
+/// An overlay file at the default path that the declaration does not name is
+/// one warning, in each of the three states, and the file gone is none.
+#[test]
+fn an_overlay_file_that_the_declaration_does_not_name_is_reported() {
+    for (label, overlay, why, remedy) in [
+        (
+            "block",
+            block("add: {}"),
+            "`taxonomy.overlay` in `.headwater/taxonomy.yml` holds the overlay as a block, so \
+             nothing reads this file",
+            "move what you want to keep into the block, then delete this file",
+        ),
+        (
+            "elsewhere",
+            "  overlay: conf/ours.yml\n".to_string(),
+            "`taxonomy.overlay` in `.headwater/taxonomy.yml` names `conf/ours.yml`, so nothing \
+             reads this file",
+            "move what you want to keep into `conf/ours.yml`, then delete this file",
+        ),
+        (
+            "none",
+            String::new(),
+            "`.headwater/taxonomy.yml` has no `taxonomy.overlay` key, so nothing reads this file",
+            "write `overlay: .headwater/overlay.yml` below `taxonomy:` in \
+             `.headwater/taxonomy.yml` to use this file, or delete it",
+        ),
+    ] {
+        let corpus = corpus(&format!("unread-{label}"), &overlay);
+        corpus.write("conf/ours.yml", "add: {}\n");
+        corpus.passes(&["taxonomy", "resolve"]);
+        reported(&corpus, label, None);
+        // The bytes are no overlay, and nothing reads them.
+        corpus.write(OVERLAY, "- not an overlay\n");
+        reported(&corpus, label, Some((why, remedy)));
+        std::fs::remove_file(corpus.0.join(OVERLAY)).expect("the file goes");
+        reported(&corpus, label, None);
+        // A directory at that path is no overlay file.
+        std::fs::create_dir(corpus.0.join(OVERLAY)).expect("a directory");
+        reported(&corpus, label, None);
+    }
+}
+
+/// The remedy where the declaration has no key is one that works.
+#[test]
+fn the_remedy_of_an_unnamed_overlay_file_makes_the_engine_read_it() {
+    let corpus = corpus("unread-remedy", "");
+    corpus.write(OVERLAY, OPERATIONS);
+    corpus.passes(&["taxonomy", "resolve"]);
+    assert_eq!(unread(&corpus).len(), 1);
+    assert!(!corpus.read(LOCK).contains(PRESENT[0]));
+    edit(&corpus, "taxonomy:\n", &format!("taxonomy:\n{}", path()));
+    corpus.passes(&["taxonomy", "resolve"]);
+    reported(&corpus, "remedy", None);
+    assert!(corpus.read(LOCK).contains(PRESENT[0]));
+}
+
+/// A declaration that names the default file in any way is silent.
+#[test]
+fn a_default_overlay_file_that_the_declaration_names_is_silent() {
+    for (label, named) in [
+        ("plain", OVERLAY),
+        ("dotted", "./.headwater/overlay.yml"),
+        ("climbing", ".headwater/packages/../overlay.yml"),
+    ] {
+        let corpus = corpus(&format!("named-{label}"), &format!("  overlay: {named}\n"));
+        corpus.write(OVERLAY, "add: {}\n");
+        corpus.passes(&["taxonomy", "resolve"]);
+        reported(&corpus, label, None);
+    }
+}
+
+/// A symbolic link between the two paths, in either direction, is one file.
+#[cfg(unix)]
+#[test]
+fn a_link_between_the_declared_overlay_and_the_default_one_is_silent() {
+    use std::os::unix::fs::symlink;
+    for (label, file, link, to) in [
+        ("to-default", OVERLAY, "ours.yml", ".headwater/overlay.yml"),
+        ("from-default", "ours.yml", OVERLAY, "../ours.yml"),
+    ] {
+        let corpus = corpus(&format!("link-{label}"), "  overlay: ours.yml\n");
+        corpus.write(file, "add: {}\n");
+        symlink(to, corpus.0.join(link)).expect("the link is made");
+        corpus.passes(&["taxonomy", "resolve"]);
+        reported(&corpus, label, None);
+    }
+}
+
+/// The file is in the read set while it is reported, under the digest of its
+/// bytes, and only then. So `gate` sees it go.
+#[test]
+fn the_read_set_holds_an_unread_overlay_file_while_it_is_there() {
+    let corpus = corpus("unread-read-set", &block("add: {}"));
+    corpus.passes(&["taxonomy", "resolve"]);
+    let set = |corpus: &Corpus| {
+        let to = corpus.0.join("set.json");
+        let to = to.to_str().expect("utf-8");
+        corpus.passes(&["check", "--strict", "--read-set", to]);
+        corpus.read("set.json")
+    };
+    let without = set(&corpus);
+    assert!(!without.contains(OVERLAY), "{without}");
+    corpus.write(OVERLAY, "add: {}\n");
+    let with = set(&corpus);
+    let digest = headwater_hash::digest(b"add: {}\n");
+    let at = with.find(OVERLAY).expect("the read set names the file");
+    assert!(with[at..].contains(&digest), "{digest}: {with}");
+}
+
+/// A declared path is text of the adopter, so no output carries its control
+/// character, and JSON gives the path back exactly. The character is a tab,
+/// because a lock that names an escape character does not load.
+#[cfg(unix)]
+#[test]
+fn a_control_character_in_the_declared_path_is_printed_as_text() {
+    const HOSTILE: &str = "conf/a\tb.yml";
+    const VISIBLE: &str = "conf/a\\tb.yml";
+    let corpus = advised("hostile", "  overlay: \"conf/a\\tb.yml\"\n");
+    corpus.write(HOSTILE, "add: {}\n");
+    corpus.write(OVERLAY, "add: {}\n");
+    let mut said = vec![corpus.passes(&["taxonomy", "resolve"]).err];
+    for (arguments, ..) in ADVICE {
+        let ran = corpus.run(arguments);
+        said.push(format!("{}{}", ran.out, ran.err));
+    }
+    said.push(corpus.passes(&["check"]).out);
+    said.push(corpus.passes(&["taxonomy", "validate"]).err);
+    for text in &said {
+        let one = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(one.contains(VISIBLE), "{text}");
+        assert!(!text.contains(HOSTILE), "{text}");
+    }
+    let found = unread(&corpus);
+    assert!(found[0][2].contains(HOSTILE), "{found:?}");
+
+    let escape = corpus_named_with_an_escape();
+    let line = escape.passes(&["taxonomy", "resolve"]).err;
+    assert!(line.contains("conf/\\x1b[31m.yml"), "{line}");
+    assert!(!line.contains('\u{1b}'), "{line}");
+}
+
+#[cfg(unix)]
+fn corpus_named_with_an_escape() -> Corpus {
+    let corpus = corpus("escape", "  overlay: \"conf/\\e[31m.yml\"\n");
+    corpus.write("conf/\u{1b}[31m.yml", "add: {}\n");
+    corpus.write(OVERLAY, "add: {}\n");
+    corpus
+}

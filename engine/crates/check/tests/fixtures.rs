@@ -2164,6 +2164,9 @@ fn the_scope_of_every_rule_comes_from_the_trait_that_binds_it() {
             // `taxonomy.lock.stale`, the same grain: the lock, read against
             // the sources it was resolved from.
             Grain::Taxonomy,
+            // `taxonomy.overlay.unread`, the same grain: an overlay file on
+            // the tree, read against the declaration that does not name it.
+            Grain::Taxonomy,
             // `harvest.pin.unread`, the same grain: a pinned corpus export
             // the consumer declares, read against the tree.
             Grain::Taxonomy,

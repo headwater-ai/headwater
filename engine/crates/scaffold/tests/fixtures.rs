@@ -216,6 +216,7 @@ impl Loaded {
             resolvers: &self.resolvers,
             root: &self.root,
             roots: &self.roots,
+            overlay: None,
         }
     }
 }

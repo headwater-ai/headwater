@@ -73,6 +73,7 @@ use headwater_query::explain::{classification_text, identifier_text, Answer};
 use headwater_query::mcp::{serve as mcp_serve, Session as McpSession, Walk, Written};
 use headwater_query::Budget;
 use headwater_resolve::assembly::recipe_directory;
+use headwater_resolve::declared_overlay::{Place, Unread};
 use headwater_resolve::package::publish_recipe;
 use headwater_resolve::release::BUILD_LABEL;
 use headwater_resolve::{render_errors, selection};
@@ -1102,6 +1103,7 @@ fn validate(root: &Path) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    report_unread(root, &repository.consumer);
 
     println!(
         "{}",
@@ -1398,6 +1400,7 @@ fn resolve(root: &Path, check_only: bool) -> ExitCode {
         headwater_api::engine_unmet(&repository.consumer),
         headwater_api::build_label_unmet(&repository.consumer, BUILD_LABEL),
     );
+    report_unread(root, &repository.consumer);
     let sources = match headwater_resolve::package::sources(root, &repository.consumer) {
         Ok(sources) => sources,
         Err(errors) => {
@@ -3482,6 +3485,13 @@ fn diff(root: &Path, fetched: &Path, to: Option<&str>, now: Option<Date>, json: 
 /// should not leave cache entries behind as a side effect of being run.
 fn run_of(root: &Path, loaded: &Session, ctx: &Context) -> headwater_check::Run {
     loaded.check(root, &loaded.declared(), ctx, &mut Cache::disabled())
+}
+
+/// Write the line of an overlay file that nothing reads, where there is one.
+fn report_unread(root: &Path, consumer: &headwater_resolve::package::Consumer) {
+    if let Some(unread) = Unread::read(root, consumer.overlay.as_ref()) {
+        eprintln!("headwater: {}", err(&unread.line()));
+    }
 }
 
 /// Write the line of [`headwater_cli::engine_line`], where there is one to say.
@@ -6441,10 +6451,11 @@ fn infer(
     // raises no finding to declare. `propose` holds the rules.
     let names = headwater_cli::propose::Declared::of(&loaded.shape, &loaded.taxonomy);
     let proposal = headwater_cli::propose::propose(&loaded.census.rows, &names);
+    let place = Place::of(loaded.consumer.overlay.as_ref());
     let heading = "what this taxonomy does not explain";
     let role = headwater_cli::paint::Role::Heading;
     println!("\n{}", headwater_cli::paint::paint(role, heading, mode));
-    for line in headwater_cli::propose::report(&proposal) {
+    for line in headwater_cli::propose::report(&proposal, &place) {
         println!("{line}");
     }
 

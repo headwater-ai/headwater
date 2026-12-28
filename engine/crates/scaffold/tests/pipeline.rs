@@ -228,6 +228,7 @@ fn scaffold_into(root: &Path) -> Vec<String> {
             resolvers: &headwater_graph::anchors::Resolvers::over(&corpus),
             root,
             roots: &["corpus".to_string()],
+            overlay: None,
         };
         let request = Request {
             kind,

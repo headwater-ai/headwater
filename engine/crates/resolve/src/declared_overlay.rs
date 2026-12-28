@@ -17,6 +17,14 @@
 //! its digest is over [`canonical`], the text of the block alone. Every reader
 //! that holds a recorded digest to the tree reads the bytes through
 //! [`source_bytes`], because the path alone names more than the block.
+//!
+//! # A message names the place that the declaration states
+//!
+//! A message that tells its reader to edit the overlay takes the place from
+//! [`Place`], and writes no path by hand (#2759). A path written by hand is
+//! wrong where the overlay is a block or is at another path, and a reader who
+//! follows it makes a file that nothing reads. [`Unread`] is the report of
+//! such a file.
 
 use crate::error::ResolveError;
 use crate::package::CONSUMER;
@@ -49,6 +57,145 @@ impl Overlay {
                 hub: false,
             }),
         }
+    }
+}
+
+/// The path that `headwater init` gives the overlay file.
+pub const DEFAULT: &str = ".headwater/overlay.yml";
+
+/// Where a reader edits the overlay, as a message names it.
+///
+/// The [`Display`](std::fmt::Display) form completes "under `add:` in …".
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Place {
+    /// The file at this path, as the declaration writes it.
+    File(String),
+    /// The block that the declaration holds.
+    Block,
+    /// No place yet, because the declaration has no `overlay` key. A message
+    /// names the block to write, because a file alone is read by nothing.
+    #[default]
+    Unwritten,
+}
+
+impl Place {
+    pub fn of(overlay: Option<&Overlay>) -> Place {
+        match overlay {
+            Some(Overlay::File(path)) => Place::File(path.clone()),
+            Some(Overlay::Block(_)) => Place::Block,
+            None => Place::Unwritten,
+        }
+    }
+
+    /// The place with a path in backticks, for a text that writes each path so.
+    pub fn quoted(&self) -> String {
+        match self {
+            Place::File(_) => format!("`{self}`"),
+            Place::Block | Place::Unwritten => self.to_string(),
+        }
+    }
+
+    /// `line`, which is indented for a file whose `add:` is at column 0, as a
+    /// reader pastes it at this place. The `add:` of a block is four columns
+    /// in: `taxonomy:`, then `overlay:`, then `add:`.
+    pub fn pasted(&self, line: &str) -> String {
+        match self {
+            Place::Block | Place::Unwritten if !line.is_empty() => format!("    {line}"),
+            _ => line.to_string(),
+        }
+    }
+}
+
+impl std::fmt::Display for Place {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            // The path is text of the adopter, so it is printed as visible
+            // text (#1970).
+            Place::File(path) => f.write_str(&headwater_paint::visible(path)),
+            Place::Block => write!(f, "the `overlay` block of `{CONSUMER}`"),
+            Place::Unwritten => write!(
+                f,
+                "an `overlay:` block that you write below `taxonomy:` in `{CONSUMER}`"
+            ),
+        }
+    }
+}
+
+/// A file at [`DEFAULT`] that the declaration does not name, so nothing reads
+/// it (#2759).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unread {
+    /// What the declaration states in place of that file.
+    pub place: Place,
+    /// The digest of the bytes of the file, where it reads.
+    pub digest: Option<String>,
+}
+
+impl Unread {
+    /// The reading for one tree, and `None` where no file is at [`DEFAULT`] or
+    /// where the declaration names it.
+    ///
+    /// It compares files and not text, so `./.headwater/overlay.yml` and a
+    /// symbolic link between the two paths name one file.
+    pub fn read(root: &Path, overlay: Option<&Overlay>) -> Option<Unread> {
+        let at = root.join(DEFAULT);
+        if !std::fs::metadata(&at).ok()?.is_file() {
+            return None;
+        }
+        if let Some(Overlay::File(path)) = overlay {
+            let declared = std::fs::canonicalize(root.join(path)).ok();
+            if declared.is_some() && declared == std::fs::canonicalize(&at).ok() {
+                return None;
+            }
+        }
+        Some(Unread {
+            place: Place::of(overlay),
+            digest: std::fs::read(&at)
+                .ok()
+                .map(|bytes| headwater_hash::digest(&bytes)),
+        })
+    }
+
+    /// Why nothing reads the file.
+    pub fn why(&self) -> String {
+        match &self.place {
+            Place::File(path) => format!(
+                "`taxonomy.overlay` in `{CONSUMER}` names `{path}`, so nothing reads this file"
+            ),
+            Place::Block => format!(
+                "`taxonomy.overlay` in `{CONSUMER}` holds the overlay as a block, so nothing \
+                 reads this file"
+            ),
+            Place::Unwritten => {
+                format!("`{CONSUMER}` has no `taxonomy.overlay` key, so nothing reads this file")
+            }
+        }
+    }
+
+    /// What a reader does about it.
+    pub fn remedy(&self) -> String {
+        match &self.place {
+            Place::File(path) => {
+                format!("move what you want to keep into `{path}`, then delete this file")
+            }
+            Place::Block => {
+                "move what you want to keep into the block, then delete this file".to_string()
+            }
+            Place::Unwritten => format!(
+                "write `overlay: {DEFAULT}` below `taxonomy:` in `{CONSUMER}` to use this file, \
+                 or delete it"
+            ),
+        }
+    }
+
+    /// The report on one line, for a verb that prints no finding.
+    pub fn line(&self) -> String {
+        let said = format!(
+            "{DEFAULT}: {}. To correct it, {}",
+            self.why(),
+            self.remedy()
+        );
+        headwater_paint::visible(&said).into_owned()
     }
 }
 
