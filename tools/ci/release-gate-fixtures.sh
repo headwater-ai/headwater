@@ -47,8 +47,10 @@ if ! command -v jq >/dev/null 2>&1; then
     exit 1
 fi
 
+. "$root/tools/repo/scratch.sh"
 scratch=$(mktemp -d) || exit 1
-trap 'rm -rf "$scratch"' EXIT HUP INT TERM
+scratch_root "$scratch" || exit 1
+trap 'scratch_rm "$scratch"' EXIT HUP INT TERM
 
 fakebin="$scratch/fakebin"
 mkdir -p "$fakebin"
@@ -430,7 +432,7 @@ wiring() { python3 -c "$wiring_py" "$1" 2>&1; }
 # `broken <case> <file> <sed program> <pattern>`: a copy of the four workflows
 # with one edit is refused, and the line names what is wrong.
 broken() {
-    rm -rf "$scratch/wf"; mkdir -p "$scratch/wf"
+    scratch_rm "$scratch/wf"; mkdir -p "$scratch/wf"
     for wf in release.yml publish-crates.yml release-taxonomy.yml engine-windows.yml; do
         cp "$root/.github/workflows/$wf" "$scratch/wf/"
     done
@@ -545,7 +547,7 @@ broken "release-taxonomy.yml: a workflow that lets every job write is refused" r
 
 # A workflow that is not there is not a workflow that is held.
 for wf in publish-crates.yml release-taxonomy.yml; do
-    rm -rf "$scratch/wf"; mkdir -p "$scratch/wf"
+    scratch_rm "$scratch/wf"; mkdir -p "$scratch/wf"
     for other in release.yml publish-crates.yml release-taxonomy.yml engine-windows.yml; do
         [ "$other" = "$wf" ] || cp "$root/.github/workflows/$other" "$scratch/wf/"
     done

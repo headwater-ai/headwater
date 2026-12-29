@@ -97,8 +97,10 @@ for f in "$page" "$workflow" "$root/.github/CONTRIBUTING.md" "$root/engine/Cargo
     fi
 done
 
+. "$root/tools/repo/scratch.sh"
 scratch=$(mktemp -d) || exit 1
-trap 'rm -rf "$scratch"' EXIT HUP INT TERM
+scratch_root "$scratch" || exit 1
+trap 'scratch_rm "$scratch"' EXIT HUP INT TERM
 
 passed=0
 failed=0

@@ -162,8 +162,10 @@ for needed in "$readme" "$vendored/adr" "$vendored/LICENSE" "$sysl_vendored/root
     fi
 done
 
+. "$root/tools/repo/scratch.sh"
 scratch=$(mktemp -d) || exit 1
-trap 'rm -rf "$scratch"' EXIT HUP INT TERM
+scratch_root "$scratch" || exit 1
+trap 'scratch_rm "$scratch"' EXIT HUP INT TERM
 
 passed=0
 failed=0
@@ -702,7 +704,7 @@ else
     pass "the pin date of the first population's metadata is readable ($verified1)"
 fi
 
-rm -rf "$corpus/docs"
+scratch_rm "$corpus/docs"
 : > "$scratch/seqctr"
 printf '%s\n' "$rows" | while IFS="$(printf '\t')" read -r k sh src dest digest pop; do
     [ -n "$src" ] || continue
