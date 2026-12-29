@@ -70,12 +70,8 @@
 # command substitution inside such an argument is one. A here-document is
 # read as code, because the suites plant scripts that way and run them.
 #
-# `.claude/agents/fixtures.sh` gets its check from #2874, #2876 or #2877.
-# Until one of them merges, its one `trap` line is let through by its text,
-# once, and any other finding in that file is a failure.
-#
 # The other files of the population are not judged by rules 5 and 6. On
-# 2026-12-30 they were 83, and rule 5 or 6 would name a line in 61 of them.
+# 2026-12-30 they were 84, and rule 5 or 6 would name a line in 62 of them.
 # Each run counts both again and prints them. A few of those check the path in
 # a form that rule 5 does not read.
 #
@@ -524,24 +520,7 @@ while read -r path; do
         unchecked "$root/$path" "$path" >>"$scratch/deletes"
     fi
 done <"$scratch/default"
-# beyond_waiting FILE: the findings of FILE without the one that waits for
-# #2874, #2876 or #2877, which is known by its text and is let through once.
-waits=".claude/agents/fixtures.sh: a recursive delete that does not check its path: trap 'rm -rf \"\$scratch\"' EXIT HUP INT TERM"
-beyond_waiting() {
-    let_through=no
-    while IFS= read -r line; do
-        if [ "$let_through" = no ] && [ "$(printf '%s\n' "$line" | sed 's/^\([^:]*\):[0-9]*:/\1:/')" = "$waits" ]; then
-            let_through=yes
-        else
-            printf '%s\n' "$line"
-        fi
-    done <"$1"
-}
-same "no suite of the list deletes without the check of scratch.sh, but for the one line that waits" "" \
-    "$(beyond_waiting "$scratch/deletes")"
-printf '%s\n' "x$waits" "$waits" "$waits" "$waits and more" | sed 's/fixtures\.sh:/fixtures.sh:75:/' >"$scratch/planted-deletes"
-same "  and that line is let through once, and no line like it" "$(sed 2d "$scratch/planted-deletes")" \
-    "$(beyond_waiting "$scratch/planted-deletes")"
+same "no suite of the list deletes without a check of the path" "" "$(cat "$scratch/deletes")"
 
 grep -vxF -f "$scratch/default" "$scratch/population" >"$scratch/outside"
 while read -r path; do
