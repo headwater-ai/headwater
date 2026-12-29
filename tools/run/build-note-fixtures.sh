@@ -358,12 +358,13 @@ swap survivors.tsv 'x.rs: replace' 'x.rs:14:5: replace'
 run note 70 "$case"
 line 'an answer that keeps the position is shown too' "$case/build.md" '| `crates/a/src/x.rs:14:5: replace == with != in g` | survived | equal: the \| case cannot reach it |'
 plant
-printf 'a `tick` | pipe\t1\tthe tick case\n' >> "$case/mutations.tsv"
+printf 'a `tick` | pipe\t1\tthe tick case\n`tick` first\t1\tthe pad case\n' >> "$case/mutations.tsv"
 printf 'crates/a/src/x.rs: replace == with != in g\tthe first half\tand the second\n' > "$case/survivors.tsv"
 rm "$case/m/mutants.out/log/b.log"
 writes 'note writes with the log of a caught mutant gone' note
 line 'and its row says so' "$case/build.md" '| `crates/a/src/x.rs:11:5: delete ! in f` | caught | its log is gone |'
 line 'a mutant with a backtick has a longer code span' "$case/build.md" '| ``a `tick` \| pipe`` | exit 1 | `the tick case` |'
+line 'and one that opens with a backtick is padded' "$case/build.md" '| `` `tick` first `` | exit 1 | `the pad case` |'
 line 'a reason that holds a tab is whole' "$case/build.md" '| `crates/a/src/x.rs:14:5: replace == with != in g` | survived | the first half and the second |'
 
 echo '# the logs that say less'
