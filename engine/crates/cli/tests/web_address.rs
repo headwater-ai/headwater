@@ -1,0 +1,328 @@
+// SPDX-License-Identifier: Apache-2.0
+//! The words inside a web or mail address are not prose (#2861).
+//!
+//! # The defect this file exists for
+//!
+//! The spelling, contraction and retired-term checks read the words of
+//! `https://example.org/behaviour`, and `headwater check --fix` wrote
+//! `https://example.org/behavior`, which is a different page. An address in
+//! `<…>` got the finding and a patch that the applier refused.
+//!
+//! Each case drives the binary on the shipped package. The table of where an
+//! address starts and ends is in `sentences.rs` of `headwater-doc`.
+
+use crate::declared_namespace::Corpus;
+use crate::default_language::{
+    adopter, page_without_id, styled, CONTROLLED, DECISION, RETIRED, SPECIFICATION,
+};
+
+/// Two retired terms with a replacement, one of two words. The shipped regime carries `en-US`.
+const RETIRE: &str = "add_to:\n  regimes.language.default.retired_terms:\n    \
+                      - {term: whitelist, replacement: allowlist, reason: a test retires it}\n    \
+                      - {term: white list, replacement: allowlist, reason: a test retires it}\n";
+
+/// A corpus whose specification holds `paragraphs`, one line for each.
+fn corpus(label: &str, paragraphs: &[&str]) -> Corpus {
+    let corpus = adopter(&format!("web-address-{label}"), Some(RETIRE), &[]);
+    corpus.write(
+        SPECIFICATION,
+        &page_without_id(["Scope", "Behavior", ""], paragraphs),
+    );
+    corpus.passes(&["generate"]);
+    corpus
+}
+
+/// Assert that `source` gets one finding of `rule` that names `word`, or none
+/// where `rule` is empty, and that `check --fix` leaves `after`.
+fn assert_rows(label: &str, rows: &[(&str, &str, &str, &str)]) {
+    let sources: Vec<&str> = rows.iter().map(|row| row.0).collect();
+    let corpus = corpus(label, &sources);
+    let found: Vec<String> = styled(&corpus, SPECIFICATION)
+        .into_iter()
+        .map(|(_, rule, message)| format!("{rule}: {message}"))
+        .collect();
+    let wanted: Vec<_> = rows.iter().filter(|row| !row.1.is_empty()).collect();
+    assert_eq!(found.len(), wanted.len(), "{label}: {found:#?}");
+    for ((source, rule, word, _), line) in wanted.iter().zip(&found) {
+        assert!(
+            line.starts_with(rule) && line.contains(&format!("`{word}`")),
+            "{label}: `{source}` wants `{rule}` on `{word}`: {line}"
+        );
+    }
+    let before = corpus.read(SPECIFICATION);
+    let ran = corpus.run(&["check", "--fix"]);
+    assert_eq!(ran.code, Some(0), "{label}: {}", ran.flat());
+    let mut expected = before;
+    for (source, _, _, after) in rows {
+        expected = expected.replacen(&format!("\n{source}\n"), &format!("\n{after}\n"), 1);
+    }
+    assert_eq!(corpus.read(SPECIFICATION), expected, "{label}");
+}
+
+/// Assert that no line gets a finding and that `check --fix` moves no byte.
+fn assert_silent(label: &str, sources: &[&str]) {
+    let rows: Vec<_> = sources.iter().map(|line| (*line, "", "", *line)).collect();
+    assert_rows(label, &rows);
+}
+
+/// **The decisive case.** Each check has its word in a bare address and in one
+/// between angle brackets, and the page has one ordinary misspelled word. That
+/// word is the one finding of a strict run and the one word that `--fix`
+/// changes, and nothing is refused. The page is a decision, because a
+/// specification of the shipped package has no identifier scheme and fails a
+/// strict run by itself.
+#[test]
+fn an_address_keeps_its_bytes_and_the_word_beside_it_is_corrected() {
+    let corpus = adopter(
+        "web-address-decisive",
+        Some(RETIRE),
+        &[
+            "See https://example.org/behaviour for more.",
+            "See <https://example.org/behaviour> for more.",
+            "See https://example.org/don't for more.",
+            "See <https://example.org/don't> for more.",
+            "See https://example.org/whitelist for more.",
+            "See <https://example.org/whitelist> for more.",
+            "The behaviour is stable.",
+        ],
+    );
+    let found = styled(&corpus, DECISION);
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert_eq!(found[0].1, CONTROLLED);
+    assert!(found[0].2.contains("writes `behaviour`"), "{found:#?}");
+    let strict = corpus.run(&["check", "--strict"]);
+    assert_eq!(strict.code, Some(1), "{}", strict.flat());
+
+    let before = corpus.read(DECISION);
+    let ran = corpus.run(&["check", "--fix"]);
+    assert_eq!(ran.code, Some(0), "{}", ran.flat());
+    assert_eq!(
+        corpus.read(DECISION),
+        before.replace("The behaviour is stable.", "The behavior is stable.")
+    );
+    let strict = corpus.run(&["check", "--strict"]);
+    assert_eq!(strict.code, Some(0), "{}", strict.flat());
+}
+
+/// The word can be in any part of an address, and the parser cuts an address
+/// into several runs at a `_`, a `&`, an entity and a mark of emphasis.
+#[test]
+fn no_part_of_an_address_is_read() {
+    assert_silent(
+        "parts",
+        &[
+            "See https://behaviour.example.org/a for more.",
+            "See https://example.org/organise/behaviour/a for more.",
+            "See https://example.org/?q=behaviour for more.",
+            "See https://example.org/a#behaviour for more.",
+            "See https://example.org/my_behaviour_page for more.",
+            "See https://example.org/_behaviour_ for more.",
+            "See https://example.org/?a=1&behaviour=2 for more.",
+            "See https://example.org/?a=1&amp;behaviour=2 for more.",
+            "See https://example.org/a\\_behaviour for more.",
+            "See **https://example.org/behaviour** for more.",
+            "See https://example.org/a_(behaviour) for more.",
+            "See HTTPS://example.org/behaviour for more.",
+            "See git+https://example.org/behaviour for more.",
+            "See www.example.org/behaviour for more.",
+            "Write to behaviour@example.org for more.",
+            "Write to <behaviour@example.org> for more.",
+            "See https://example.org/my_whitelist_page for more.",
+            "See https://example.org/my_page_we_don't for more.",
+        ],
+    );
+}
+
+/// The words before, after and against an address are still checked, and the
+/// patch goes to the prose where the address holds the same word.
+#[test]
+fn the_prose_around_an_address_is_still_checked() {
+    let c = CONTROLLED;
+    let r = RETIRED;
+    let b = "behaviour";
+    assert_rows(
+        "prose",
+        &[
+            (
+                "See (https://example.org/a), behaviour.",
+                c,
+                b,
+                "See (https://example.org/a), behavior.",
+            ),
+            (
+                "See https://example.org/behaviour for the behaviour here.",
+                c,
+                b,
+                "See https://example.org/behaviour for the behavior here.",
+            ),
+            (
+                "The behaviour is at https://example.org/behaviour now.",
+                c,
+                b,
+                "The behavior is at https://example.org/behaviour now.",
+            ),
+            (
+                "See https://example.org/whitelist for the whitelist here.",
+                r,
+                "whitelist",
+                "See https://example.org/whitelist for the allowlist here.",
+            ),
+            (
+                "See https://example.org/don't if you don't know.",
+                c,
+                "don't",
+                "See https://example.org/don't if you do not know.",
+            ),
+            (
+                "See (https://example.org/behaviour)behaviour here.",
+                c,
+                b,
+                "See (https://example.org/behaviour)behavior here.",
+            ),
+            (
+                "See <https://example.org/behaviour>behaviour here.",
+                c,
+                b,
+                "See <https://example.org/behaviour>behavior here.",
+            ),
+            (
+                "See https://example.org/behaviour. Behaviour is next.",
+                c,
+                "Behaviour",
+                "See https://example.org/behaviour. Behavior is next.",
+            ),
+            (
+                "See **https://example.org/behaviour**, behaviour.",
+                c,
+                b,
+                "See **https://example.org/behaviour**, behavior.",
+            ),
+            (
+                "See https://example.org/a\u{2014}behaviour here.",
+                c,
+                b,
+                "See https://example.org/a\u{2014}behavior here.",
+            ),
+            (
+                "See https://example.org/behaviour (we don't) here.",
+                c,
+                "don't",
+                "See https://example.org/behaviour (we do not) here.",
+            ),
+            (
+                "Behaviour of WWW.example.org/behaviour is next.",
+                c,
+                "Behaviour",
+                "Behavior of WWW.example.org/behaviour is next.",
+            ),
+            // The forms that are no address: a path, a fragment and a scheme
+            // with no `://`.
+            (
+                "See docs/behaviour.md here.",
+                c,
+                b,
+                "See docs/behavior.md here.",
+            ),
+            (
+                "See doi:10.1000/behaviour here.",
+                c,
+                b,
+                "See doi:10.1000/behavior here.",
+            ),
+        ],
+    );
+}
+
+/// A term of two words can end inside an address and start before it. That
+/// occurrence is no finding, and the patch goes to the next one.
+#[test]
+fn a_term_that_runs_into_an_address_is_passed_over() {
+    assert_rows(
+        "overlap",
+        &[(
+            "Send a white list@e.org or a white list now.",
+            RETIRED,
+            "white list",
+            "Send a white list@e.org or a allowlist now.",
+        )],
+    );
+}
+
+/// The four forms that Markdown itself separates from prose read as before.
+#[test]
+fn a_link_target_and_a_code_span_stay_silent_and_link_text_is_prose() {
+    assert_rows(
+        "markdown",
+        &[
+            (
+                "See [a page](https://example.org/behaviour) here.",
+                "",
+                "",
+                "See [a page](https://example.org/behaviour) here.",
+            ),
+            (
+                "See `https://example.org/behaviour` here.",
+                "",
+                "",
+                "See `https://example.org/behaviour` here.",
+            ),
+            ("See [the page][b] here.", "", "", "See [the page][b] here."),
+            (
+                "[b]: https://example.org/behaviour",
+                "",
+                "",
+                "[b]: https://example.org/behaviour",
+            ),
+            (
+                "See [behaviour](https://example.org/behaviour) here.",
+                CONTROLLED,
+                "behaviour",
+                "See [behavior](https://example.org/behaviour) here.",
+            ),
+            (
+                "See [whitelist](https://example.org/whitelist) here.",
+                RETIRED,
+                "whitelist",
+                "See [allowlist](https://example.org/whitelist) here.",
+            ),
+        ],
+    );
+}
+
+/// The `summary` facet is read through the same splitter. No patch of this
+/// engine edits front matter, so `--fix` moves nothing there.
+#[test]
+fn an_address_in_a_summary_is_not_read_and_the_word_beside_it_is() {
+    let corpus = corpus("summary", &[]);
+    let page = corpus.read(SPECIFICATION);
+    let with = |summary: &str| {
+        corpus.write(
+            SPECIFICATION,
+            &page.replace("The run reads each page one time.\nlast", summary),
+        );
+        styled(&corpus, SPECIFICATION)
+    };
+    for address in [
+        "https://example.org/behaviour",
+        "<https://example.org/behaviour>",
+        "https://example.org/don't",
+        "<https://example.org/don't>",
+        "https://example.org/whitelist",
+        "<https://example.org/whitelist>",
+    ] {
+        let found = with(&format!("See {address} for more.\nlast"));
+        assert!(found.is_empty(), "{address}: {found:#?}");
+    }
+    for (word, rule) in [
+        ("behaviour", CONTROLLED),
+        ("don't", CONTROLLED),
+        ("whitelist", RETIRED),
+    ] {
+        let found = with(&format!(
+            "See https://example.org/{word} for the {word}.\nlast"
+        ));
+        assert_eq!(found.len(), 1, "{word}: {found:#?}");
+        assert_eq!(found[0].1, rule);
+        assert!(found[0].2.contains(&format!("`{word}`")), "{found:#?}");
+    }
+}

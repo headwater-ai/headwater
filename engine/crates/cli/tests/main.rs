@@ -200,6 +200,7 @@ mod vendor_fetch;
 mod verbs;
 mod warnings_ratchet;
 mod warrant_value;
+mod web_address;
 mod white_space_suspect;
 mod width;
 mod wiring;
