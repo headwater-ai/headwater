@@ -464,6 +464,17 @@ loop_misses() {
             agent_names_in "$file" | grep -qx "$stage" && why="$why; $name.md dispatches $stage itself"
         done
     done
+    # A loop that nobody waits for reports to nobody: the one of the run lessons,
+    # and the one that goes on after a veto.
+    file=$claude/commands/next-run.md
+    grep -F 'iterate.sh start <run> none' "$file" | grep -qF '`wait`' || why="$why; next-run.md does not wait for the loop of the run lessons"
+    grep -F '`run-dir.sh veto' "$file" | grep -q 'Then `start` and `wait`' || why="$why; next-run.md does not start and wait after a veto"
+    # The skill of the parent says how to wait and how to start again.
+    file=$claude/skills/hw-run-parent/SKILL.md
+    for verb in start wait; do
+        grep -qF "tools/run/iterate.sh $verb <run> <issue>" "$file" || grep -qF "\`iterate.sh $verb <run> <issue>" "$file" || why="$why; hw-run-parent does not give iterate.sh $verb for an issue"
+    done
+    grep -qF 'tools/run/iterate.sh' "$claude/skills/hw-run-policy/SKILL.md" || why="$why; hw-run-policy does not name the loop script"
     # The builder ends its turn on a commit. The one pull request that it opens
     # by hand is the fix of a red `main`, so the line on `fix-first:` is read
     # for neither `git push` nor `gh pr create`.
@@ -481,6 +492,7 @@ loop_misses() {
     # The verifier gets a head whose CI is green, and it checks that it has it.
     file=$claude/agents/hw-verify.md
     grep -q '`head:` line .*green' "$file" || why="$why; hw-verify.md does not say that the head it is given is green"
+    grep -q '`HEAD:`.*another commit, return `BLOCKED`' "$file" || why="$why; hw-verify.md does not return BLOCKED on another commit"
     for step in 'wait-for.sh' 'ci-done.sh' 'pr-settled.sh'; do
         grep -qF "$step" "$file" && why="$why; hw-verify.md waits on CI: $step"
     done
@@ -604,6 +616,18 @@ for name in next-run next; do
             "$name.md does not run iterate.sh $verb for an issue"
     done
 done
+loop_cut 'a next-run.md that does not wait for the run lessons' commands/next-run.md 's/ and its `wait`//' \
+    'next-run.md does not wait for the loop of the run lessons'
+loop_cut 'a next-run.md that sends a veto to no loop' commands/next-run.md 's/ Then `start` and `wait` as in step 3\.//' \
+    'next-run.md does not start and wait after a veto'
+for verb in start wait; do
+    loop_cut "a hw-run-parent with no \`iterate.sh $verb\` of an issue" skills/hw-run-parent/SKILL.md "s/iterate\.sh $verb <run> <issue>/iterate.sh/g" \
+        "hw-run-parent does not give iterate.sh $verb for an issue"
+done
+loop_cut 'a hw-run-policy that does not name the script' skills/hw-run-policy/SKILL.md 's/tools\/run\/iterate\.sh/the loop/g' \
+    'hw-run-policy does not name the loop script'
+loop_cut 'a verifier that goes on with another commit' agents/hw-verify.md 's/ When the `HEAD:` that `verify-setup.sh` prints is another commit, return `BLOCKED`[^.]*`FIRED`\.//' \
+    'hw-verify.md does not return BLOCKED on another commit'
 loop_cut 'a builder whose turn has no end' agents/hw-build.md 's/End your turn when/Go on until/' \
     'hw-build.md does not end the turn on a commit'
 loop_cut 'a builder that is not told of the probe suites' agents/hw-build.md 's/The gate and CI run none of the four long probe suites[^.]*\.//' \

@@ -1400,6 +1400,11 @@ N=none HW_STUB="$scratch/case-none" S="$HEADWATER_SCRATCH/run-lessons-r1" home="
 mkdir -p "$HW_STUB"
 : > "$HW_STUB/log"
 rd dispatch r1 none iterate
+on builder.1 <<'EOF'
+while [ ! -f "$HW_STUB/go" ]; do sleep 0.05; done
+commit
+built
+EOF
 on verify.1 <<'EOF'
 follow='- the lesson is long | none'
 verdict FAIL one
@@ -1412,8 +1417,15 @@ on followups.2 <<'EOF'
 kill -KILL "$(sed 's/^pid //' "$HEADWATER_RUN_ROOT/r1/iterate/none/$(cat "$HEADWATER_RUN_ROOT/r1/iterate/none/current")/owner")"
 exit 1
 EOF
-loop
-same 'a loop that is killed after its PASS and before the follow-ups has not ended' '137 2 2 1' "$status $(runs) $(grep -c '^- none' "$scratch/runs/r1/intake.md")"
+it start mode=auto
+until_there "$HW_STUB/pid.builder"
+: > "$drained"
+HW_ITERATE_WAIT=3 it wait
+same '`wait` in a run that drains returns at once and leaves this loop too' '2 DRAIN: 1' "$status $(cut -d' ' -f1 "$out") $(n builder)"
+rm -f "$drained"
+: > "$HW_STUB/go"
+it wait
+same 'a loop that is killed after its PASS and before the follow-ups has not ended' 'STOP the loop is gone and left no report. 2 2 1' "$(sed -n '3s/ Its log.*//p' "$out") $(runs) $(grep -c '^- none' "$scratch/runs/r1/intake.md")"
 loop
 same 'it passes with no checkpoint' '0 2 2 no' "$status $(runs) $([ -e "$scratch/runs/r1/handover/none" ] && echo yes || echo no)"
 same '  and the loop files the follow-ups of each verdict itself' "run-dir followups $scratch/runs/r1 none $S/verify-report.md" "$(grep '^run-dir followups' "$HW_STUB/log" | sort -u)"
