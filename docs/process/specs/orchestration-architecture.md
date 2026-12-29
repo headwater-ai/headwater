@@ -64,6 +64,10 @@ relations:
       verified_revision: sha256:415d24a46eb6130200a389cfdcd22b551bb5fcd0ec50265a8fb66d947cb5ca5c
     - to: tools/run/build-note.sh
       verified_revision: sha256:98fee9652815633b89a76988912c358bb0d7fe1b6b3337581d0c83ffbff00839
+    - to: tools/run/iterate-fixtures.sh
+      verified_revision: sha256:1826a1a9b0f3a1b3f9cdbdf48efc6a251a5f95283204102411354b5e5b5da14a
+    - to: tools/run/iterate.sh
+      verified_revision: sha256:2cecebbbe2247e7c25e0809a1a1b512f89174a12be0374befa64b533437636c2
     - to: .claude/skills/hw-verification-bar/SKILL.md
       verified_revision: sha256:e7d7a74bc3e5e887475fbee2b4d502418ff740ab3540f6c914b94f068abbc4f7
 ---
@@ -184,6 +188,8 @@ flowchart LR
 **It dispatches the maintainer when the builder could not.** A builder whose harness gave it no `Agent` tool reports `UPKEEP: not run`. `hw-iterate` then dispatches [`headwater-maintainer`](https://github.com/headwater-ai/headwater/blob/main/.claude/agents/headwater-maintainer.md) in a worktree of its own, before the verify. It sends the **Stale** and **Owed** parts of that report to the builder verbatim. The builder owns the body of the pull request, so the report is there before the parent rules, and `build.md` links to it.
 
 **It never merges, never enqueues, never writes to the board and never reads the branch.** It reads verdicts and notes. The verifier reads the code, and that is why the verifier is a separate agent.
+
+**A script does the same loop with no model, and nothing starts it yet.** [`tools/run/iterate.sh`](https://github.com/headwater-ai/headwater/blob/main/tools/run/iterate.sh) starts the builder and each verifier as a process of its own. It reads the verdict block and does the one act that each verdict has. Its header states the limits and the state that it keeps. It also states the two questions that it asks a model. `hw-iterate` owns the loop until a later slice of #2871 makes the switch.
 
 ### The construction stage
 
