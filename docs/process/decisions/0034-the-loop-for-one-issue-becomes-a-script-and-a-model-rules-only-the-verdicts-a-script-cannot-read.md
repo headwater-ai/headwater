@@ -23,7 +23,7 @@ relations:
     - to: .claude/commands/next.md
       verified_revision: sha256:c9cf183c8fb6f3423b2440aebdbf9aae441320f8217d8e6086563e919ec49077
     - to: tools/run/iterate-fixtures.sh
-      verified_revision: sha256:c3a9fc09173d8f674835e97e9c6d6e98a5c080e82f65ea1745acc2802cb9d289
+      verified_revision: sha256:631dedc7c249145fec6d4683f668277ff8b388c88c444db3d51ae84e8262d3a5
     - to: tools/run/iterate.sh
       verified_revision: sha256:bc6aeef161dc78261607876253655c906e0044e958f373853965004978e4c6f0
   supersedes:

@@ -55,7 +55,7 @@ relations:
     - to: .claude/skills/hw-run-parent/SKILL.md
       verified_revision: sha256:ad27f77d23018fa728238cf13616fe84a1f1c438917f8bab5e21a02165ed2de5
     - to: .claude/agents/fixtures.sh
-      verified_revision: sha256:ee2431678b118eb22cd13ce93210ed19145d3d27a511fe47b72f08b5094f9af9
+      verified_revision: sha256:eb27c9b5d26c63539860a2d891fadaa78d86c0b4c26a0c04aaf3ca66d9fc42c9
     - to: tools/run/build-note-fixtures.sh
       verified_revision: sha256:e67e3724c50b3cc5bf911c94da8ee777a213a91e04ffa65a171b98365a784b6b
     - to: tools/run/build-note.py
@@ -63,7 +63,7 @@ relations:
     - to: tools/run/build-note.sh
       verified_revision: sha256:ccd6e76f86f4399745c9614396990dd4553eec43ce49385ec10fe3f6840df96e
     - to: tools/run/iterate-fixtures.sh
-      verified_revision: sha256:c3a9fc09173d8f674835e97e9c6d6e98a5c080e82f65ea1745acc2802cb9d289
+      verified_revision: sha256:631dedc7c249145fec6d4683f668277ff8b388c88c444db3d51ae84e8262d3a5
     - to: tools/run/iterate.sh
       verified_revision: sha256:bc6aeef161dc78261607876253655c906e0044e958f373853965004978e4c6f0
     - to: .claude/skills/hw-verification-bar/SKILL.md
