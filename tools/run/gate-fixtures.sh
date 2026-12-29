@@ -7,7 +7,7 @@
 # Run it from anywhere:
 #     sh tools/run/gate-fixtures.sh
 #
-# It needs `git`, `awk`, `sed`, `pgrep` and `pkill`. It builds nothing, it starts no
+# It needs `git`, `awk`, `sed`, `pgrep`, `pkill`, `ps` and `setsid`. It builds nothing, it starts no
 # container, and it writes only under one directory that it makes with `mktemp`
 # and removes. Most cases name a stub for each step, with `HW_GATE_PRE_PR`,
 # `HW_GATE_CLIPPY` and `HW_GATE_MUTANTS`. A stub alone cannot see a change in
@@ -35,9 +35,27 @@ scratch=$(mktemp -d "$base/gate-fixtures.XXXXXX") || exit 1
 # directory and not a link, directly under the directory that `mktemp` was
 # given, and with the prefix of this suite.
 cleanup() {
+    end_session
     [ -n "$scratch" ] && [ -d "$scratch" ] && [ ! -L "$scratch" ] || return 0
     [ "$(dirname "$scratch")" = "$base" ] || return 0
     case ${scratch##*/} in gate-fixtures.?*) rm -rf -- "$scratch" ;; esac
+}
+# The session of the gate that a case started with `start`, until the case has
+# read what the gate left. `alive` names each process of it that runs, one
+# `<pid> <name>` to a line. A process that ended and that nobody has waited for
+# is no longer running. `end_session` ends each of them by its pid, so a case
+# that fails leaves nothing on the host.
+session=''
+alive() { ps -s "$session" -o pid=,stat=,comm= | awk '$2 !~ /^Z/ { print $1, $3 }'; }
+end_session() {
+    [ -n "$session" ] || return 0
+    tries=0
+    while [ -n "$(alive)" ] && [ "$tries" -lt 50 ]; do
+        for left in $(alive | cut -d' ' -f1); do kill -KILL "$left" 2>/dev/null; done
+        sleep 0.1
+        tries=$((tries + 1))
+    done
+    session=''
 }
 trap cleanup EXIT
 trap 'exit 129' HUP
@@ -585,7 +603,8 @@ printf 'import sys\nsys.exit(3)\n' > "$scratch/review.py"
 # The wrapper of `mutants.sh`: it writes what the tool writes under `--output`.
 # With a file named in `HANG`, it plants a mutant, leaves its pid there and
 # sleeps, as a long run does. It then takes a second to end after a signal, so
-# a gate that does not wait for it leaves the mutant.
+# a gate that does not wait for it leaves the mutant. `$HANG.term` says that the
+# signal came.
 cat > "$scratch/wrapper" <<'EOF'
 out= manifest=
 while [ $# -gt 0 ]; do
@@ -596,7 +615,7 @@ mkdir -p "$out/mutants.out"
 if [ -n "${HANG:-}" ]; then
     echo mutant >> "$(dirname "$manifest")/crates/check/src/scope.rs"
     echo $$ > "$HANG.part" && mv "$HANG.part" "$HANG"
-    trap 'sleep 1; exit 143' TERM
+    trap 'echo term > "$HANG.term"; sleep 1; exit 143' TERM
     sleep 300 &
     wait
     exit 143
@@ -640,46 +659,103 @@ git -C "$wt" commit -q -a -m 'a suite that fails'
 same '  and a suite that fails is read from its log' '1 GATE: fail at pre-pr' "$? $(line 1 "$result")"
 has '  which is named' "FAILED: pre-pr$tab$job/pre-pr/issue-7-$n/t-ok.sh.log" "$result"
 
-# --- a signal ----------------------------------------------------------------------
+# --- a signal, and what a gate leaves on the host -------------------------------------
 # until_there FILE: wait for a file, for 20 s at most.
 until_there() { i=0; while [ ! -s "$1" ] && [ "$i" -lt 200 ]; do sleep 0.1; i=$((i + 1)); done; }
-# until_gone PID: 0 when the process has ended, after 10 s at most.
-until_gone() { i=0; while kill -0 "$1" 2>/dev/null && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done; ! kill -0 "$1" 2>/dev/null; }
+# until_gone PID: 0 when the process has ended, after 30 s at most.
+until_gone() { i=0; while kill -0 "$1" 2>/dev/null && [ "$i" -lt 300 ]; do sleep 0.1; i=$((i + 1)); done; ! kill -0 "$1" 2>/dev/null; }
+# start [VAR=VALUE...]: the gate over the tree in the background, in a session of
+# its own, so that `alive` finds each process it starts, a lost one too. `exec`
+# keeps the pid, and `setsid` gives the session that number.
+start() {
+    (cd "$wt" && exec env "$@" setsid sh "$tool" 7 "$job") > "$out" 2> "$err" &
+    pid=$!
+    session=$pid
+}
+# ended NAME EXIT: the gate ends, and with EXIT. One that does not end is no wait
+# for the suite.
+ended() {
+    if until_gone "$pid"; then wait "$pid"; same "$1" "$2" "$?"; else fail "$1" "the gate still runs after 30 s: $(alive | tr '\n' ' ')"; fi
+}
+# leaves_nothing NAME [TENTHS]: no process of the session runs, now or within
+# TENTHS. The rest of them is ended here.
+leaves_nothing() {
+    i=0
+    while [ -n "$(alive)" ] && [ "$i" -lt "${2:-0}" ]; do sleep 0.1; i=$((i + 1)); done
+    left_alive=$(alive | tr '\n' ' ')
+    if [ -z "$left_alive" ]; then pass "$1"; else fail "$1" "these run: $left_alive"; fi
+    end_session
+}
 
-printf '# a TERM during mutants leaves no child, no mutant and no result\n'
+for times in once twice; do
+    printf '# a TERM %s during mutants leaves no process, no mutant and no result\n' "$times"
+    fresh
+    real_scripts
+    echo 'GATE: pass' > "$result"
+    export HANG="$scratch/hang.mutants.$times"
+    start HW_GATE_MUTANTS=
+    until_there "$HANG"
+    has 'the run is in a mutant' mutant "$wt/engine/crates/check/src/scope.rs"
+    same '  and the session names the gate and the tool' 2 \
+        "$(alive | cut -d' ' -f1 | grep -c -x -e "$pid" -e "$(cat "$HANG" 2>/dev/null)")"
+    kill -TERM "$pid"
+    if [ "$times" = twice ]; then
+        until_there "$HANG.term"
+        kill -TERM "$pid"
+    fi
+    ended '  and the gate ends with 130' 130
+    leaves_nothing '  and no process of it runs then'
+    same '  and the engine is as it was' '' "$(git -C "$wt" status --porcelain)"
+    absent '  and the old pass is gone' "$result"
+    unset HANG
+done
+
+# The second tool starts after more turns of the loop than a small bound allows.
+for late in 1.5 5; do
+    printf '# a TERM %s s before mutants starts its tool reaches the tool, and nothing beside it\n' "$late"
+    fresh
+    export HANG="$scratch/hang.early.$late"
+    none_set
+    MUT_DO='echo $$ > "$HANG"; sleep '$late' || echo before >> "$HANG.hit"; timeout 300 sleep 300; echo "tool $?" > "$HANG.end"; sleep 1.5 || echo after >> "$HANG.hit"; echo done >> "$HANG.end"'
+    start
+    until_there "$HANG"
+    kill -TERM "$pid"
+    ended 'the gate ends with 130' 130
+    same '  and the tool was stopped, and the step ran on to its end' 'tool 143 done' "$(tr '\n' ' ' < "$HANG.end" | sed 's/ $//')"
+    absent '  and no other child of the step was stopped' "$HANG.hit"
+    leaves_nothing '  and no process of it runs then'
+    unset HANG
+    none_set
+done
+
+for at in pre-pr clippy; do
+    printf '# a TERM during %s ends that step\n' "$at"
+    fresh
+    echo 'GATE: pass' > "$result"
+    export HANG="$scratch/hang.$at"
+    none_set
+    hang='sleep 300 & echo $! > "$HANG"; wait; echo on > "$HANG.on"'
+    case $at in pre-pr) PRE_DO=$hang ;; clippy) CLIPPY_DO=$hang ;; esac
+    start
+    until_there "$HANG"
+    has 'the session names the child of the step' "$(cat "$HANG" 2>/dev/null) sleep" "$(alive > "$scratch/alive"; echo "$scratch/alive")"
+    kill -TERM "$pid"
+    ended '  and the gate ends with 130' 130
+    absent '  and the step did not run on without its child' "$HANG.on"
+    # The signal is sent to the child and not waited for, so it has 10 s.
+    leaves_nothing '  and no process of it runs' 100
+    absent '  and the old pass is gone' "$result"
+    unset HANG
+    none_set
+done
+
+printf '# a gate that passes, with the real scripts, leaves no process\n'
 fresh
 real_scripts
-echo 'GATE: pass' > "$result"
-export HANG="$scratch/hang.mutants"
-(cd "$wt" && HW_GATE_MUTANTS='' exec sh "$tool" 7 "$job") > "$out" 2> "$err" &
-pid=$!
-until_there "$HANG"
-child=$(cat "$HANG" 2>/dev/null)
-has 'the run is in a mutant' mutant "$wt/engine/crates/check/src/scope.rs"
-kill -TERM "$pid"
-wait "$pid"
-same '  and the gate ends with 130' 130 "$?"
-same '  and the engine is as it was' '' "$(git -C "$wt" status --porcelain)"
-if [ -n "$child" ] && until_gone "$child"; then pass '  and the tool has ended'; else fail '  and the tool has ended' "pid \`$child\` runs"; fi
-absent '  and the old pass is gone' "$result"
-unset HANG
-
-printf '# a TERM during another step ends that step\n'
-fresh
-echo 'GATE: pass' > "$result"
-export HANG="$scratch/hang.pre-pr"
-none_set
-PRE_DO='sleep 300 & echo $! > "$HANG"; wait'
-(cd "$wt" && exec sh "$tool" 7 "$job") > "$out" 2> "$err" &
-pid=$!
-until_there "$HANG"
-child=$(cat "$HANG" 2>/dev/null)
-kill -TERM "$pid"
-wait "$pid"
-same 'the gate ends with 130' 130 "$?"
-if [ -n "$child" ] && until_gone "$child"; then pass '  and the child of the step has ended'; else fail '  and the child of the step has ended' "pid \`$child\` runs"; fi
-absent '  and the old pass is gone' "$result"
-none_set
+printf '%s\t%s\n' "$k1" 'equal on every input' > "$job/survivors.tsv"
+start HW_GATE_PRE_PR= HW_GATE_MUTANTS=
+ended 'the gate passes' 0
+leaves_nothing '  and no process of it runs then'
 
 printf '\n%s passed, %s failed\n' "$passed" "$failed"
 [ "$failed" -eq 0 ]
