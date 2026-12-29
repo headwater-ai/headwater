@@ -539,8 +539,14 @@ fi
 # tree never runs beside one that reads it.
 if want_fixtures; then
     state="$logs/jobs"
-    rm -rf "$state"
+    # The status files of the run before go, by their name and with no recursive
+    # delete. A link would take the delete out of the logs of this branch.
+    if [ -L "$state" ]; then
+        echo "pre-pr: $state is a link, so the status files of the run before are not deleted through it." >&2
+        exit 2
+    fi
     mkdir -p "$state" || exit 1
+    rm -f -- "$state"/job-*
     batch='' alone=''
     for f in $fixtures $by_name; do
         [ -f "$tree/$f" ] && want_suite "$f" || continue
