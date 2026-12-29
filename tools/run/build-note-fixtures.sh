@@ -560,6 +560,20 @@ The **Owed** part is next.
 - **Owed** in a list.
 ### Owed
 **Owed to a person:** o' '### Stale,The **Owed** part is next.,**Not owed**, but worth it.,- **Owed** in a list.,### Owed,**Owed to a person:** o,'
+spelling 'a report that is quoted whole' 'The report follows.
+> ## 2. Stale
+>
+> s
+> ## 3. Owed
+> o' '### Stale,s,### Owed,o,'
+spelling 'a part named again, and text after the last one' '### Stale
+s
+### Owed
+o
+### Builder
+a
+### Stale
+t' '### Stale,s,t,### Owed,o,#### Builder,a,'
 spelling 'CRLF line ends' "$(printf '### Stale\r\ns\r\n### Owed\r\no\r')" '### Stale,s,### Owed,o,'
 
 echo '# the maintainer report is not there, or not whole'

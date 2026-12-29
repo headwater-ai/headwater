@@ -52,12 +52,13 @@
 # TAB `<reason>`, one line for one survivor.
 #
 # `<scratch>/upkeep.md`, which `headwater-maintainer` writes: its report, with
-# the parts `### Touched`, `### Stale`, `### Owed` and `### Unmeasured`. The
-# bold and numbered spellings of older reports are read too. A builder with no
-# Agent tool writes the one line `UPKEEP: not run, no Agent tool` there. Stale
-# and Owed go in the pull request body in full, and `build.md` links to it: a
-# body cannot link to a file on one host, and every reader of `build.md` has
-# the directory.
+# the parts `### Touched`, `### Stale`, `### Owed` and `### Unmeasured`. A part
+# runs to the next of these four names. Touched and Unmeasured are not copied,
+# so an answer of the builder goes at the end of Owed. The bold, numbered and
+# quoted spellings of older reports are read too. A builder with no Agent tool
+# writes the one line `UPKEEP: not run, no Agent tool` there. Stale and Owed go
+# in the pull request body in full, and `build.md` links to it: a body cannot
+# link to a file on one host, and every reader of `build.md` has the directory.
 #
 # Everything in an earlier `build.md` from its first `## Follow-up` heading is
 # carried over byte for byte, because `hw-iterate` and a resumed session read

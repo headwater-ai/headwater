@@ -175,6 +175,16 @@ def read_upkeep(scratch):
     if not os.path.isfile(path):
         return None
     text = read_text(path)
+    parts = split_report(text)
+    if not parts:
+        # A builder that passed the report on has quoted all of it before.
+        parts = split_report(re.sub(r"^ ?> ?", "", text, flags=re.M))
+    if not parts and any(line.strip() == NO_AGENT for line in text.split("\n")):
+        return NO_AGENT
+    return parts
+
+
+def split_report(text):
     parts, part = {}, None
 
     def take(line):
@@ -207,10 +217,7 @@ def read_upkeep(scratch):
                 take(piece)
         else:
             take(line)
-    parts = {k: "\n".join(v).strip("\n") for k, v in parts.items() if k in ("Stale", "Owed")}
-    if not parts and any(line.strip() == NO_AGENT for line in text.split("\n")):
-        return NO_AGENT
-    return parts
+    return {k: "\n".join(v).strip("\n") for k, v in parts.items() if k in ("Stale", "Owed")}
 
 
 def check_upkeep(upkeep):
