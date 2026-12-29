@@ -1222,6 +1222,23 @@ loop
 same '  and two of them leave room for one FAIL' \
     "1 STOP: #$N has 3 rounds that count toward the limit of 3. 2 of them come from the checkpoint of another loop, which does not say how they ended 0 1" "$status $(last) $(runs)"
 older
+rd stage "$scratch/runs/r1" "$N" built pr=7 rounds=1
+on verify <<'EOF'
+verdict FAIL one
+EOF
+loop
+same '  and one of them beside two FAILs is named too' \
+    "1 STOP: #$N has 3 rounds that count toward the limit of 3. 1 of them come from the checkpoint of another loop, which does not say how they ended 1 2" "$status $(last) $(runs)"
+fresh
+on verify.1 <<'EOF'
+verdict FAIL one
+EOF
+loop
+rm -f "$(state)/report"
+it wait
+same 'a loop that is gone with no report has the rounds that count, and its PASS is none' '1 1 ROUNDS: 1' \
+    "$(grep -c '^FAIL' "$(state)/rounds") $(grep -c '^PASS' "$(state)/rounds") $(sed -n 2p "$out")"
+older
 rd stage "$scratch/runs/r1" "$N" built pr=7 rounds=2
 printf '{"at":"x","issue":%s,"veto":"/of/the/slice/before"}\n' "$N" >> "$scratch/runs/r1/vetoes.jsonl"
 printf 'VERDICT: FAIL\n\nVERDICT: FAIL\n\nVERDICT: PASS\n' > "$S/verify-report.md"
