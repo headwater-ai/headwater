@@ -44,7 +44,7 @@ relations:
     - to: .claude/agents/hw-iterate.md
       verified_revision: sha256:8b3fc5b6ac78d5765000d64fc2952583d56adb08d170b607ece8d41ea11b2b79
     - to: .claude/agents/hw-build.md
-      verified_revision: sha256:8122c8dc263cb5e18d05b58659599b8068d9838167414824bddd7312a76e75b1
+      verified_revision: sha256:1b414b0f52b6f4599e3f0fbd68410e398bc474d36bd3d1c07d2e27c641126917
     - to: .claude/agents/hw-explore.md
       verified_revision: sha256:ad30bd17a58cbfc8034d8d2654f76eb784f4c1e365b2075cae43f6d8e28d0be9
     - to: .claude/agents/hw-verify.md
@@ -122,7 +122,7 @@ flowchart LR
 
 **Every stage is an agent definition, and each one loads fresh on every dispatch.** The parent dispatches by name and pastes nothing a definition already states. Each definition declares its own model in its own front matter, so a per-stage model choice is one line rather than a paragraph of prose. Each stage returns a fixed report block, so a parent that has compacted acts by matching a block rather than by recalling a rule.
 
-**Three skills carry the rules that have more than one reader.** [`hw-run-policy`](https://github.com/headwater-ai/headwater/blob/main/.claude/skills/hw-run-policy/SKILL.md) holds what two or more stages obey, and every stage invokes it before it begins. [`hw-run-parent`](https://github.com/headwater-ai/headwater/blob/main/.claude/skills/hw-run-parent/SKILL.md) holds what the parent alone obeys. The parent loads it beside `hw-run-policy`, and no stage invokes it. [`hw-verification-bar`](https://github.com/headwater-ai/headwater/blob/main/.claude/skills/hw-verification-bar/SKILL.md) holds the adversarial checks and the review questions behind them. `hw-iterate` chooses attacks from the bar. The builder runs them first, and the verifier runs them again.
+**Three skills carry the rules of a run that no single definition holds.** [`hw-run-policy`](https://github.com/headwater-ai/headwater/blob/main/.claude/skills/hw-run-policy/SKILL.md) holds what two or more stages obey, and every stage invokes it before it begins. [`hw-run-parent`](https://github.com/headwater-ai/headwater/blob/main/.claude/skills/hw-run-parent/SKILL.md) holds what the parent alone obeys. The parent loads it beside `hw-run-policy`, and no stage invokes it. [`hw-verification-bar`](https://github.com/headwater-ai/headwater/blob/main/.claude/skills/hw-verification-bar/SKILL.md) holds the adversarial checks and the review questions behind them. `hw-iterate` chooses attacks from the bar. The builder runs them first, and the verifier runs them again.
 
 **The rules of the parent are a skill and not a part of the command.** `/next-run` and `/next` each make a parent, and both parents obey these rules. A rule in one command does not reach the parent of the other. The entrypoint also has a byte ceiling, and these rules are larger than it.
 
