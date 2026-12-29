@@ -37,7 +37,7 @@ Read the issue and its comments, because corrections live there:
     sh tools/run/gh-issue.sh body <N>
     sh tools/run/gh-issue.sh comments <N>
 
-Then read the run's `decisions.md`, at the path the dispatch names, for `OWNER` lines that name this issue, in the form `hw-run-policy` states. Such a line is the owner's ruling on the issue, even before the product owner has posted it to the comments.
+Then read the run's `decisions.md`, at the path the dispatch names, for `OWNER` lines that name this issue, in the form that `run-dir.sh decide --owner` writes, `OWNER (<date>) #<N>: <the owner's words>`. Such a line is the owner's ruling on the issue, even before the product owner has posted it to the comments.
 
 Confirm the premise against `docs/spec/`, [The decision register](../../docs/spec/decisions.md) and [the register of open obligations](../../docs/spec/open-obligations.md). `headwater explain` and `headwater route` answer from the graph the engine built; open a specification part only after they have named the right one, and never read a whole part. Read each relation the note names, such as `supersedes` or `constrains`, from the front matter of the document that declares it, never from prose about it: the note for #1339 said HW-DR-0097 supersedes HW-DR-0047, and its front matter declares `constrains`.
 

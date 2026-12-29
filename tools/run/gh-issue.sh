@@ -33,7 +33,7 @@
 # the same reason `run-dir.sh log` takes JSON and not a string of flags.
 #
 # `close` re-reads the issue's state after asking `gh` to change it. An agent
-# can state a write-back and not land it — hw-run-policy names this as a
+# can state a write-back and not land it — hw-run-parent names this as a
 # measured failure mode of its own, and a close that did not take is silent
 # without the re-read.
 #

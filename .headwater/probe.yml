@@ -906,6 +906,7 @@ tooling:
   - CLAUDE.md
   - .claude/skills/headwater-engine
   - .claude/skills/hw-corpus
+  - .claude/skills/hw-run-parent
   - .claude/skills/hw-run-policy
   - .claude/skills/hw-verification-bar
   - .claude/skills/repo-cleanup
