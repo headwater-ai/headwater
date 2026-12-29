@@ -26,7 +26,24 @@ if ! command -v jq >/dev/null 2>&1; then
 fi
 
 scratch=$(mktemp -d) || exit 1
-trap 'rm -rf "$scratch"' EXIT HUP INT TERM
+# The one recursive delete of this suite. It takes the directory that the
+# `mktemp -d` above made, or a path below it, and refuses every other: an
+# empty value, a link, and a path that climbs out with `..`. `scratch` is
+# read-only, so no case can point it elsewhere (HW-OBL-0293 item 10).
+[ -n "$scratch" ] && [ -d "$scratch" ] || exit 1
+readonly scratch
+drop() {
+    for made in "$@"; do
+        case $made in
+            */../*|*/..) echo "not deleted, because the path climbs: $made" >&2; return 1 ;;
+            "$scratch"|"$scratch"/?*) ;;
+            *) echo "not deleted, because this suite did not make it: $made" >&2; return 1 ;;
+        esac
+        [ -d "$made" ] && [ ! -L "$made" ] || { echo "not deleted, because it is not a directory: $made" >&2; return 1; }
+        rm -rf -- "$made"
+    done
+}
+trap 'drop "$scratch"' EXIT HUP INT TERM
 export HEADWATER_RUN_ROOT="$scratch/runs"
 # No host usage snapshot reaches a fixture unless a case plants one.
 export HEADWATER_USAGE_DIR="$scratch/no-usage"
@@ -338,7 +355,7 @@ third_seed=$(sh "$tool" start 20261002-2 2>/dev/null)
 same '  and a third run carries the same answers on, so the chain does not drop one' \
     "$(sed 1d "$second/decisions.md")" "$(sed 1d "$third_seed/decisions.md")"
 same '  and its log starts empty' 0 "$(wc -c < "$second/log.jsonl" | tr -d ' ')"
-rm -rf "$third_seed"
+drop "$third_seed"
 # The root holds more than runs. On 2026-12-23 `session-821`, which sorts
 # after every dated id, was read as the run before, and the new run began with
 # no OWNER line at all. Only an id that opens with a date is a run.
@@ -349,7 +366,7 @@ beside=$(sh "$tool" start 20261002-3 2>/dev/null)
 same '  and a directory whose name opens with no date is not the run before' \
     "$(sed 1d "$second/decisions.md")" "$(sed 1d "$beside/decisions.md")"
 same '  and neither file names it' 0 "$(cat "$beside/decisions.md" "$beside/lessons.md" | grep -c -e session-821 -e next-1958)"
-rm -rf "$beside" "$scratch/runs/session-821" "$scratch/runs/next-1958"
+drop "$beside" "$scratch/runs/session-821" "$scratch/runs/next-1958"
 bare_root="$scratch/bare-runs"
 mkdir -p "$bare_root/20261001-1"
 : > "$bare_root/20261001-1/decisions.md"
@@ -648,6 +665,19 @@ same 'accept on a checkout whose path holds DRAIN, out of drain, still claims an
 same 'on a level checkout, next, stage and claim print no STALE line' 0 \
     "$( { sh "$tool" next "$mid"; sh "$tool" stage "$mid" 31 built; sh "$tool" claim "$mid" 36 issue-36 lvl-file; } 2>&1 | grep -c '^STALE')"
 
+printf '\n# this suite deletes only the scratch that it made\n'
+# Each path below is absent, so a guard that failed would still delete nothing.
+same 'an empty path is refused' '1 not deleted, because this suite did not make it: ' "$(out=$(drop '' 2>&1); echo "$? $out")"
+same 'a path outside the scratch is refused' '1 not deleted, because this suite did not make it: /absent-headwater/x' \
+    "$(out=$(drop /absent-headwater/x 2>&1); echo "$? $out")"
+same 'a name that only begins as the scratch does is refused' "1 not deleted, because this suite did not make it: $scratch-absent" \
+    "$(out=$(drop "$scratch-absent" 2>&1); echo "$? $out")"
+same 'a path that climbs out of the scratch is refused' "1 not deleted, because the path climbs: $scratch/../absent-headwater" \
+    "$(out=$(drop "$scratch/../absent-headwater" 2>&1); echo "$? $out")"
+mkdir "$scratch/linked"; ln -s "$scratch/linked" "$scratch/link"
+same 'a link in the scratch is refused' "1 not deleted, because it is not a directory: $scratch/link" \
+    "$(out=$(drop "$scratch/link" 2>&1); echo "$? $out")"
+
 printf '\n# a bare run id, and the prose a parent writes through it\n'
 prose=$(sh "$tool" start prose 2>/dev/null)
 : > "$prose/decisions.md"
@@ -685,6 +715,196 @@ none_run=$(sh "$tool" start applies-none 2>/dev/null)
 rm -f "$none_run/intake.md"
 same 'applies reads a run with no intake.md as a zero count' 'APPLY: 0' \
     "$(sh "$tool" applies applies-none 2>&1)"
+
+printf '\n# a defect below the bar goes from the verdict to intake.md (HW-PD-0038)\n'
+# The verifier writes each one on the FOLLOWUPS line of its block, and the
+# checkpoint of the verdict files it, so no agent has to remember it. `block`
+# writes a verdict whose FOLLOWUPS line is its second argument and on.
+low=$(sh "$tool" start low 2>/dev/null)
+block() {
+    at=$1; shift
+    { printf 'A narrative above the block.\n\n    VERDICT: PASS\n    HEAD: abc1234\n    RAN: one suite, exit 0\n    FIRED: none\n    HELD: the rest\n    CASES: none\n'
+      printf '%s\n' "$@"
+      printf '    UNCHECKED: the count\n\nNarrative: `/s/verify.md`\n'; } > "$at"
+}
+filed() { cat "$low/intake.md" 2>/dev/null; }
+block "$scratch/v70" '    FOLLOWUPS: - `docs/a.md` names a verb twice | none'
+out=$(sh "$tool" stage "$low" 70 verified-pass "verify=$scratch/v70" 2>&1); status=$?
+same 'a PASS with one follow-up files one intake line, which names the issue, the stage and the finding' \
+    '0|FOLLOWUPS: 1 filed|- #70 | verify | `docs/a.md` names a verb twice | none' "$status|$out|$(filed)"
+out=$(sh "$tool" stage "$low" 70 verified-pass "verify=$scratch/v70" 2>&1)
+same '  and the same checkpoint again files nothing' 'FOLLOWUPS: 0 filed, 1 filed before|1' "$out|$(filed | wc -l | tr -d ' ')"
+sh "$tool" withdraw "$low" 'names a verb twice' '- #70 | verify | `docs/a.md` names a verb twice | none | APPLY'
+out=$(sh "$tool" stage "$low" 70 verified-pass "verify=$scratch/v70" 2>&1)
+same '  and neither does it once the product owner has ruled on the line' 'FOLLOWUPS: 0 filed, 1 filed before|1' "$out|$(filed | wc -l | tr -d ' ')"
+out=$(sh "$tool" stage "$low" 71 verified-fail "verify=$scratch/v70" 2>&1)
+same '  and the same finding of another issue is a line of its own, from a FAIL too' \
+    'FOLLOWUPS: 1 filed|- #71 | verify | `docs/a.md` names a verb twice | none' "$out|$(filed | sed -n 2p)"
+out=$(sh "$tool" stage "$low" 72 verified-blocked "verify=$scratch/v70" 2>&1)
+same '  and from a BLOCKED' 'FOLLOWUPS: 1 filed|3' "$out|$(filed | wc -l | tr -d ' ')"
+
+# What files nothing: `none`, a stage with no verdict of its own, and a veto.
+: > "$low/intake.md"
+for none in none None. '`none`' '**none**' 'none | none'; do
+    block "$scratch/none" "FOLLOWUPS: $none"
+    same "  FOLLOWUPS: $none files nothing and says so" 'FOLLOWUPS: 0 filed|' \
+        "$(sh "$tool" stage "$low" 73 verified-pass "verify=$scratch/none" 2>&1)|$(filed)"
+done
+block "$scratch/none" 'FOLLOWUPS:' '- none'
+same '  and neither does a list whose one item is none' 'FOLLOWUPS: 0 filed|' \
+    "$(sh "$tool" stage "$low" 73 verified-pass "verify=$scratch/none" 2>&1)|$(filed)"
+block "$scratch/none" 'FOLLOWUPS: None of the pages names the key | an adopter'
+same '  and a finding that begins with the word none is filed' '- #73 | verify | None of the pages names the key | an adopter' \
+    "$(sh "$tool" stage "$low" 73 verified-pass "verify=$scratch/none" >/dev/null 2>&1; filed)"
+: > "$low/intake.md"
+sh "$tool" stage "$low" 74 verified-pass "verify=$scratch/v70" >/dev/null 2>&1
+: > "$low/intake.md"
+same 'a verify= that the checkpoint before carries files nothing' '|' "$(sh "$tool" stage "$low" 74 verified-fail rounds=2 2>&1)|$(filed)"
+same '  and neither does a stage that is not a verdict' '|' "$(sh "$tool" stage "$low" 74 ruled-merge "verify=$scratch/v70" 2>&1)|$(filed)"
+printf 'mutant M4 survives\n' > "$scratch/veto-74"
+same 'a veto files nothing and warns of nothing' '0||' "$(out=$(sh "$tool" veto "$low" 74 "$scratch/veto-74" 2>&1); echo "$?|$out")|$(filed)"
+same '  and neither does one that quotes a whole block' '0||' "$(out=$(sh "$tool" veto "$low" 74 "$scratch/v70" 2>&1); echo "$?|$out")|$(filed)"
+
+# Nothing is lost in silence. A line that is absent is not a line that reads
+# `none`. The checkpoint is written all the same, because a restart reads it.
+printf 'VERDICT: PASS\nFIRED: none\nUNCHECKED: a\n' > "$scratch/old-form"
+printf 'a narrative with no block\n' > "$scratch/no-block"
+for row in "$scratch/old-form@no such line in $scratch/old-form" \
+    "$scratch/no-block@no verdict in $scratch/no-block" \
+    "$scratch/absent@$scratch/absent was not read, because it is not a file"; do
+    of=${row%%@*} says=${row#*@}
+    out=$(sh "$tool" stage "$low" 75 verified-pass "verify=$of" 2>&1); status=$?
+    same "stage says $(basename "$of") holds no line to file, and writes the checkpoint" "0|FOLLOWUPS: $says|verify $of" \
+        "$status|$out|$(grep '^verify ' "$low/handover/75")"
+    out=$(sh "$tool" followups "$low" 75 "$of" 2>&1); status=$?
+    same '  and the verb called by itself exits 1' "1|FOLLOWUPS: $says|" "$status|$out|$(filed)"
+done
+{ cat "$scratch/v70"; printf '\nA second round.\n\n**VERDICT: PASS**\n**FIRED:** none\n**UNCHECKED:** a\n'; } > "$scratch/two-blocks"
+same '  and a line of an earlier block does not answer for the last one' "FOLLOWUPS: no such line in $scratch/two-blocks|" \
+    "$(sh "$tool" followups "$low" 75 "$scratch/two-blocks" 2>&1)|$(filed)"
+
+# The forms that verifiers print. `reads` files one block into an empty
+# intake.md and prints what reached it.
+reads() { : > "$low/intake.md"; block "$scratch/form" "$@"; sh "$tool" followups "$low" 76 "$scratch/form" >/dev/null 2>&1; filed; }
+# A verifier often says why there is none. The word ends the field when it is
+# followed by the end, a mark of punctuation or a bracket.
+for none in 'none. The three cases of round 1 are in the tests.' 'None, because no attack fired.' \
+    'none; two mutants are equal by my reading.' 'none: each finding above is a FAIL.' 'none : no attack fired.' \
+    'none - the branch changes one record.' 'none -- the same.' 'none – an en dash.' 'none—an em dash.' \
+    'none (the branch has no tests).' 'none [see RAN].' '**None.** The rest held.' '`none`. The rest held.' \
+    'none. The reason names a reader | an adopter'; do
+    same "FOLLOWUPS: $none files nothing" '' "$(reads "FOLLOWUPS: $none")"
+done
+same '  and neither does a reason that wraps to the next line' '' "$(reads 'FOLLOWUPS: none. The reason' '    is on two lines.')"
+same '  nor the word and its reason on the line below the field' '' "$(reads 'FOLLOWUPS:' 'none. The rest held.')"
+same '  nor the same with a reader' '' "$(reads 'FOLLOWUPS:' 'none. The rest held. | an adopter')"
+same '  nor a bullet of the word and a reader' '' "$(reads 'FOLLOWUPS:' '- **None.** | none')"
+same '  nor a bullet that says why there is none' '' "$(reads 'FOLLOWUPS:' '- none. The rest held.')"
+same '  and a bullet below such a field is still filed' '- #76 | verify | `a.sh` is slow | none' \
+    "$(reads 'FOLLOWUPS: none. One of the round before:' '- `a.sh` is slow | none')"
+for item in 'nonetheless `a.sh` is slow' 'none-existent files get no message' 'none.txt is not read' 'None new, but `a.sh` is slow' \
+    'None of the pages names the key' '`none` is no value of the flag'; do
+    same "FOLLOWUPS: $item is a finding" "- #76 | verify | $item | an adopter" "$(reads "FOLLOWUPS: $item | an adopter")"
+    same '  and so is a bullet with it' "- #76 | verify | $item | an adopter" "$(reads 'FOLLOWUPS:' "- $item | an adopter")"
+done
+same 'a bullet that names a reader is a finding, also where it opens with the word' \
+    '- #76 | verify | None: the page prints it for an empty list | an adopter' \
+    "$(reads 'FOLLOWUPS:' '- None: the page prints it for an empty list | an adopter')"
+same '  and so is one on the line of the field' '- #76 | verify | None: the page prints it | an adopter' \
+    "$(reads 'FOLLOWUPS: - None: the page prints it | an adopter')"
+same 'a field in bold, with bullets below it, is one line for each bullet' \
+    '- #76 | verify | `a.sh` prints a blank line | none
+- #76 | verify | **`b.md`:** a word is doubled | an adopter' \
+    "$(reads '**FOLLOWUPS:**' '- `a.sh` prints a blank line | none' '- **`b.md`:** a word is doubled | an adopter')"
+same '  and so is an indented field with numbered items and a blank line between them' \
+    '- #76 | verify | one | none
+- #76 | verify | two | none' "$(reads '    FOLLOWUPS:' '    1. one | none' '' '    2. two | none')"
+same '  and an item on the line of the field stands beside the bullets below it' \
+    '- #76 | verify | one | none
+- #76 | verify | two | none' "$(reads 'FOLLOWUPS: - one | none' '           - two | none')"
+same 'a wrapped line belongs to its item' '- #76 | verify | the page `docs/a.md` names no key | a reader of the page' \
+    "$(reads 'FOLLOWUPS:' '- the page `docs/a.md`' '  names no key | a reader' '  of the page')"
+same '  and so does a bullet below a bullet, before the reader' \
+    '- #76 | verify | `a.md` is long Repair: cut it in two | none
+- #76 | verify | two | none' "$(reads 'FOLLOWUPS:' '- `a.md` is long | none' '  - Repair: cut it' '    in two' '- two | none')"
+same '  and a paragraph that follows a blank line with no bullet is an item, not lost' \
+    '- #76 | verify | one | none
+- #76 | verify | another | none' "$(reads 'FOLLOWUPS:' '- one | none' '' 'another | none')"
+same 'an item with no reader is filed, and says so' \
+    '- #76 | verify | `a.md` is long | reader not stated
+- #76 | verify | `x | y` is one span | reader not stated' "$(reads 'FOLLOWUPS:' '- `a.md` is long' '- `x | y` is one span')"
+same 'a remark beside the name of the field goes with each item, because it can hold the path' \
+    '- #76 | verify | one (all in `lib.rs`: two) | none
+- #76 | verify | two (all in `lib.rs`: two) | none' "$(reads '**FOLLOWUPS** (all in `lib.rs`: two):' '- one | none' '- two | none')"
+same '  and a remark beside the next field still ends the list' '- #76 | verify | one | none' \
+    "$(reads 'FOLLOWUPS:' '- one | none' 'HELD (by hand):' '- a mutant')"
+block "$scratch/round-1" 'FOLLOWUPS (in `a.sh`):' '- one | none'
+block "$scratch/round-2" 'FOLLOWUPS:' '- two | none'
+cat "$scratch/round-1" "$scratch/round-2" > "$scratch/rounds"
+: > "$low/intake.md"; sh "$tool" followups "$low" 76 "$scratch/rounds" >/dev/null 2>&1
+same '  and a remark of the block before is not one of the last block' '- #76 | verify | two | none' "$(filed)"
+same 'an item that ends on a bare bar has no reader' '- #76 | verify | one | reader not stated' "$(reads 'FOLLOWUPS:' '- one |')"
+same 'a paragraph below the field with no bullet at all is an item each' \
+    '- #76 | verify | one | none
+- #76 | verify | two | none' "$(reads 'FOLLOWUPS:' '' 'one | none' '' 'two | none')"
+same 'an item that the block holds twice is filed once, and one that only begins as another does is filed' \
+    '- #76 | verify | one | none of the readers
+- #76 | verify | one | none' "$(reads 'FOLLOWUPS:' '- one | none of the readers' '- one | none' '- one | none')"
+sh "$tool" followups "$low" 76 "$scratch/form" >/dev/null 2>&1
+block "$scratch/form" 'FOLLOWUPS: one | no'
+sh "$tool" followups "$low" 76 "$scratch/form" >/dev/null 2>&1
+same '  and that holds against the lines of intake.md too' '3|- #76 | verify | one | no' "$(filed | wc -l | tr -d ' ')|$(filed | tail -n 1)"
+block "$scratch/lf" 'FOLLOWUPS:' '- one | none' '' '- two | APPLY'
+sed "s/\$/$(printf '\r')/" "$scratch/lf" > "$scratch/crlf"
+: > "$low/intake.md"; sh "$tool" followups "$low" 76 "$scratch/crlf" >/dev/null 2>&1
+same 'a report with CRLF line ends files the same lines' '- #76 | verify | one | none
+- #76 | verify | two | APPLY | reader not stated' "$(filed)"
+printf '## VERDICT: PASS\n\n### FOLLOWUPS:\n- a | r\n\n### UNCHECKED: a\n' > "$scratch/headed"
+: > "$low/intake.md"; out=$(sh "$tool" followups "$low" 76 "$scratch/headed" 2>&1); status=$?
+same 'a block whose fields are headings files its item' '0|FOLLOWUPS: 1 filed|- #76 | verify | a | r' "$status|$out|$(filed)"
+# A file size limit of 0 stands in for a full disk: the file opens, and the
+# write fails. The signal is ignored, so the write returns an error.
+printf '%s\n' '- #1 | build | earlier | none' > "$low/intake.md"
+out=$(trap '' XFSZ; ulimit -f 0; sh "$tool" followups "$low" 76 "$scratch/headed" 2>/dev/null); status=$?
+same 'a write that fails after the file opens is named, and is not counted as filed' \
+    '1|FOLLOWUPS: not filed, because the write failed|- #1 | build | earlier | none' "$status|$out|$(filed)"
+# The block is in a fence at times, and the narrative can come after it.
+printf '```\nVERDICT: PASS\nUNCHECKED: a\nFOLLOWUPS:\n- one | none\n```\n\nNarrative: `/s/v.md`\n' > "$scratch/last"
+: > "$low/intake.md"; sh "$tool" followups "$low" 76 "$scratch/last" >/dev/null 2>&1
+same 'a block that ends on FOLLOWUPS files its items and not the line that names the narrative' '- #76 | verify | one | none' "$(filed)"
+printf 'VERDICT: PASS\nFOLLOWUPS:\n- one | none\n\n## What I ran\n\nMuch prose.\n' > "$scratch/last"
+: > "$low/intake.md"; sh "$tool" followups "$low" 76 "$scratch/last" >/dev/null 2>&1
+same '  and neither a section of it' '- #76 | verify | one | none' "$(filed)"
+
+# `applies` reads a line whose last field is APPLY, and only the product owner
+# writes that field.
+reads 'FOLLOWUPS:' '- one line of `hw-verify.md` | none | APPLY' '- two | APPLY' '- three | RECORD HW-OBL-0001 item 2' >/dev/null
+same 'an item cannot rule itself: applies reads none of them' \
+    'APPLY: 0|- #76 | verify | two | APPLY | reader not stated|- #76 | verify | three | RECORD HW-OBL-0001 item 2 | reader not stated' \
+    "$(sh "$tool" applies "$low")|$(filed | sed -n 2p)|$(filed | sed -n 3p)"
+sh "$tool" withdraw "$low" '| two |' '- #76 | verify | two | none | APPLY'
+same '  and the product owner still rules on a filed line' '- #76 | verify | two | none | APPLY
+APPLY: 1' "$(sh "$tool" applies "$low")"
+
+printf -- '- #1 | build | a line with no end' > "$low/intake.md"
+sh "$tool" followups "$low" 77 "$scratch/v70" >/dev/null 2>&1
+same 'a filed line never joins a last line that has no newline' '- #1 | build | a line with no end|- #77 | verify | `docs/a.md` names a verb twice | none' \
+    "$(paste -sd'|' "$low/intake.md")"
+: > "$low/intake.md"
+same 'the run-lessons loop writes no checkpoint, and files with an issue of none' \
+    'FOLLOWUPS: 1 filed|- none | verify | `docs/a.md` names a verb twice | none' "$(sh "$tool" followups "$low" none "$scratch/v70" 2>&1)|$(filed)"
+sh "$tool" followups "$low" seven "$scratch/v70" >/dev/null 2>&1
+same 'an issue that is neither a number nor none is refused' '2|1' "$?|$(filed | wc -l | tr -d ' ')"
+shut=$(sh "$tool" start shut 2>/dev/null)
+rm -f "$shut/intake.md"; mkdir "$shut/intake.md"; touch "$shut/drain"
+out=$(sh "$tool" stage "$shut" 79 verified-pass "verify=$scratch/v70" 2>&1); status=$?
+same 'an intake.md that cannot be written is named, and the checkpoint and the DRAIN line still come' \
+    "0|FOLLOWUPS: none filed, because $shut/intake.md cannot be written DRAIN|stage verified-pass" \
+    "$status|$(printf '%s\n' "$out" | paste -sd' ')|$(sed -n 1p "$shut/handover/79")"
+touch "$low/drain"
+out=$(HW_RUN_CHECKOUT="$repos/behind" sh "$tool" stage "$low" 78 verified-pass "verify=$scratch/v70" 2>&1)
+same 'stage prints STALE first, then the count, and DRAIN last' 'STALE FOLLOWUPS DRAIN' "$(printf '%s\n' "$out" | sed 's/:.*//' | paste -sd' ')"
+rm -f "$low/drain"
 
 # `decisions` prints the lines of decisions.md that a queue refill and a
 # resumed session read before they fill a slot: each SCOPE, OWNER and RULED
@@ -1084,7 +1304,7 @@ printf '\n# a ruling binds the run that wrote it, and an OWNER line binds every 
 # RULED line of another run that reaches the file by hand binds nothing. An
 # OWNER line is different: the owner's answer is posted on the issue and holds
 # until the owner changes it.
-rm -rf "$HEADWATER_RUN_ROOT"
+drop "$HEADWATER_RUN_ROOT"
 mkdir -p "$HEADWATER_RUN_ROOT"
 runa=$(sh "$tool" start 20260927-1 2>/dev/null)
 q "$runa" 40; q "$runa" 41 mark=ruling; q "$runa" 42
