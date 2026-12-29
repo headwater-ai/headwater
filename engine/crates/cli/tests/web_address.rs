@@ -16,9 +16,10 @@ use crate::default_language::{
     adopter, page_without_id, styled, CONTROLLED, DECISION, RETIRED, SPECIFICATION,
 };
 
-/// One retired term with a replacement. The shipped regime carries `en-US`.
+/// Two retired terms with a replacement, one of two words. The shipped regime carries `en-US`.
 const RETIRE: &str = "add_to:\n  regimes.language.default.retired_terms:\n    \
-                      - {term: whitelist, replacement: allowlist, reason: a test retires it}\n";
+                      - {term: whitelist, replacement: allowlist, reason: a test retires it}\n    \
+                      - {term: white list, replacement: allowlist, reason: a test retires it}\n";
 
 /// A corpus whose specification holds `paragraphs`, one line for each.
 fn corpus(label: &str, paragraphs: &[&str]) -> Corpus {
@@ -229,6 +230,21 @@ fn the_prose_around_an_address_is_still_checked() {
                 "See doi:10.1000/behavior here.",
             ),
         ],
+    );
+}
+
+/// A term of two words can end inside an address and start before it. That
+/// occurrence is no finding, and the patch goes to the next one.
+#[test]
+fn a_term_that_runs_into_an_address_is_passed_over() {
+    assert_rows(
+        "overlap",
+        &[(
+            "Send a white list@e.org or a white list now.",
+            RETIRED,
+            "white list",
+            "Send a white list@e.org or a allowlist now.",
+        )],
     );
 }
 
