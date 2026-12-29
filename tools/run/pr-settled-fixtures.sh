@@ -15,8 +15,20 @@ set -u
 root=$(cd "$(dirname "$0")/../.." && pwd)
 tool="$root/tools/run/pr-settled.sh"
 
-scratch=$(mktemp -d) || exit 1
-trap 'rm -rf "$scratch"' EXIT HUP INT TERM
+# The trap deletes what this suite made and nothing else: a directory that is
+# no link, directly under the directory given to `mktemp`, with this suite's
+# prefix. Any other value of the variable is left where it is.
+scratch_root=${TMPDIR:-/tmp}
+scratch=$(mktemp -d "$scratch_root/pr-settled-fixtures.XXXXXX") || exit 1
+remove_scratch() {
+    [ -n "${scratch:-}" ] && [ -d "$scratch" ] && [ ! -L "$scratch" ] || return 0
+    [ "${scratch%/*}" = "$scratch_root" ] || return 0
+    case ${scratch##*/} in pr-settled-fixtures.??????) rm -rf -- "$scratch" ;; esac
+}
+trap 'remove_scratch' EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 passed=0
 failed=0
