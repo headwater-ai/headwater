@@ -688,6 +688,9 @@ plant continued 'rm \' '    -rf \' '    "$work"' 'true'
 same "a delete that goes on over three lines is one finding, on its first line" \
     't:1' "$(printf '%s' "$judged" | cut -d: -f1-2 | tr '\n' '|' | sed 's/|$//')"
 
+plant after-a-trailing-note ': # a note' 'rm \' '    -rf "$work"'
+same "a comment on an earlier line does not stop a later line from going on" \
+    't:2' "$(printf '%s' "$judged" | cut -d: -f1-2 | tr '\n' '|' | sed 's/|$//')"
 plant after-a-note ': # a note \' 'rm -rf "$work"'
 same "a comment that ends in a backslash does not take the next line with it" \
     "t:2: $no_check: rm -rf \"\$work\"|" "$judged"
