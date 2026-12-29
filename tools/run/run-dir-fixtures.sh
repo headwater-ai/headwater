@@ -833,6 +833,15 @@ sed "s/\$/$(printf '\r')/" "$scratch/lf" > "$scratch/crlf"
 : > "$low/intake.md"; sh "$tool" followups "$low" 76 "$scratch/crlf" >/dev/null 2>&1
 same 'a report with CRLF line ends files the same lines' '- #76 | verify | one | none
 - #76 | verify | two | APPLY | reader not stated' "$(filed)"
+printf '## VERDICT: PASS\n\n### FOLLOWUPS:\n- a | r\n\n### UNCHECKED: a\n' > "$scratch/headed"
+: > "$low/intake.md"; out=$(sh "$tool" followups "$low" 76 "$scratch/headed" 2>&1); status=$?
+same 'a block whose fields are headings files its item' '0|FOLLOWUPS: 1 filed|- #76 | verify | a | r' "$status|$out|$(filed)"
+# A file size limit of 0 stands in for a full disk: the file opens, and the
+# write fails. The signal is ignored, so the write returns an error.
+printf '%s\n' '- #1 | build | earlier | none' > "$low/intake.md"
+out=$(trap '' XFSZ; ulimit -f 0; sh "$tool" followups "$low" 76 "$scratch/headed" 2>/dev/null); status=$?
+same 'a write that fails after the file opens is named, and is not counted as filed' \
+    '1|FOLLOWUPS: not filed, because the write failed|- #1 | build | earlier | none' "$status|$out|$(filed)"
 # The block is in a fence at times, and the narrative can come after it.
 printf '```\nVERDICT: PASS\nUNCHECKED: a\nFOLLOWUPS:\n- one | none\n```\n\nNarrative: `/s/v.md`\n' > "$scratch/last"
 : > "$low/intake.md"; sh "$tool" followups "$low" 76 "$scratch/last" >/dev/null 2>&1
