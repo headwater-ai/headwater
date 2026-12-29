@@ -7,6 +7,9 @@ paths:
   - 'tools/run/cases-only.sh'
   - 'tools/run/mutants.sh'
   - 'tools/run/pr-settled.sh'
+  - 'tools/run/pr-settled-fixtures.sh'
+  - 'tools/run/ci-wait.sh'
+  - 'tools/run/ci-wait-fixtures.sh'
 "headwater:generated": "agent_rules. `headwater generate` writes this file, and `headwater generate --check` holds it. Edit the corpus, not this file."
 ---
 
