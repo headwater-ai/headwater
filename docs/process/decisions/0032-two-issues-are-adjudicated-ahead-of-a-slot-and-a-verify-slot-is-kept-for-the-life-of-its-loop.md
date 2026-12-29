@@ -15,11 +15,11 @@ provenance:
 relations:
   governs:
     - to: tools/run/run-dir.sh
-      verified_revision: sha256:629619b664c1fc1e8c383fcc1e91b528d69a59130f909ed54f7dfeef47dcfb0b
+      verified_revision: sha256:ba02d23c2d74380147989264519296fc5110c2d633aae134e894841f533e3b08
     - to: tools/run/verify-setup.sh
-      verified_revision: sha256:8d5b35ec17a9e6ae44207f91676bf8af90f2dfd3becb99d7aaaaf8653ca52dba
+      verified_revision: sha256:0216a505f731eedec2015bba560266c099ba32ba403d9e5449ef352cddd24d77
     - to: .claude/agents/hw-verify.md
-      verified_revision: sha256:883fb875228af0e9c818436ce7b544d5218c824aa797f399a0ccbb5d9adb6f59
+      verified_revision: sha256:7208aac1dfa3f57b8bc92f5c2ac958cb5f5f908983739e5c199756493e598fc2
   traces_to:
     - HW-PD-0002
     - HW-PD-0004

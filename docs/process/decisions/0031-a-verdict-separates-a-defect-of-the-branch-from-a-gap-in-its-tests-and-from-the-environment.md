@@ -26,19 +26,19 @@ relations:
     - to: tools/run/mutants-fixtures.sh
       verified_revision: sha256:751c9a5d53e3a705806cdd394423dce0e5217887104743058f5c33130a58d6cb
     - to: .claude/agents/hw-verify.md
-      verified_revision: sha256:883fb875228af0e9c818436ce7b544d5218c824aa797f399a0ccbb5d9adb6f59
+      verified_revision: sha256:7208aac1dfa3f57b8bc92f5c2ac958cb5f5f908983739e5c199756493e598fc2
     - to: tools/run/cases-only.sh
-      verified_revision: sha256:7d6a2c0fc055d29922b392d1e0b1b85858427b62b99086b7e118bdb489c297f5
+      verified_revision: sha256:f6d55042ca96f818f0375e3fa52fe4420fba27446a1004d5a9f13841159643e7
     - to: tools/run/gate.sh
       verified_revision: sha256:02a8c2e169c2867fde9b5dc9c6d19193738e4e05ea19af78f8b8be12eb12371e
     - to: tools/run/mutants.sh
       verified_revision: sha256:f85a6e9affd96ec23da0a44ed3d9dc56027f6c54223460e407dec76206027f8f
     - to: tools/run/pr-settled.sh
-      verified_revision: sha256:9b3f6cd3cadf280f8f5a758f6515a7b3fe893bb8a796f43c7ae390d94737464b
+      verified_revision: sha256:88657770c73b809d913edc69c8f55b8c8d7e96b69e1f79281af8ff0b49ceffac
     - to: tools/run/pr-settled-fixtures.sh
       verified_revision: sha256:07b06ee3b3dd59c488df1f26d152befece30bda30788884798377765b944fc1f
     - to: tools/run/ci-wait.sh
-      verified_revision: sha256:53df313568283beaac1eb0ed7800d1e337d4732fbffe6cbbe199ca8bfd943a09
+      verified_revision: sha256:bb2c9be1bf544feebf9369633cf3431edc4e8b0f8a518e046b1261cdb219a75c
     - to: tools/run/ci-wait-fixtures.sh
       verified_revision: sha256:0ef96ab75fa4efa4bf7dab5e40cc2b4ee2a754e8df953ffbcef9d41d6faa7e8a
 ---

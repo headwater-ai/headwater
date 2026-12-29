@@ -1,6 +1,6 @@
 #!/bin/sh
-# What a build owes before it opens its pull request, in one call and in the
-# order `.claude/agents/hw-build.md` states: merge `origin/main`, check the format, review
+# What a build owes before its pull request opens, in one call and in this
+# order: merge `origin/main`, check the format, review
 # the hand-built site pages, rebuild the engine, regenerate, the commit gate, and the
 # fixture suites CI runs over the tree. The workspace test suite is left to CI,
 # and `--full` re-blesses and runs it here too, between the regenerate and the gate.
@@ -15,7 +15,7 @@
 # one run were a Format, Lint or unblessed-fixture failure. The order never
 # varies, so it is a script, and a step it does not run is named in the
 # block. Clippy is not here: `tools/engine/clippy.sh` runs CI's pinned
-# toolchain once per build, and the definition says when.
+# toolchain, and `gate.sh` calls it beside this script.
 #
 # The `suite` step is not in the default run (owner, 2026-12-22). CI runs
 # the suite in `Engine tests`, on a hosted runner, so a run here repeats it,
@@ -24,7 +24,7 @@
 # leaves the suite to CI, so a skip never reads as a pass. The suite step also re-blesses the
 # recorded engine fixtures, so after a default run a stale one shows only in
 # CI. `.claude/agents/hw-build.md` says how a builder blesses the crates it
-# changed, and when it runs `--full`.
+# changed.
 #
 # Four suites under `tools/probe/` are in no default run and in no `--full`
 # run, and CI runs none of them (owner, 2026-12-22): `oracle-fixtures.sh`,
@@ -113,8 +113,7 @@
 # the 24 suites one at a time took 943 s. So the batch saves about 630 s of
 # a full run here, and the suite step was most of what was left. A build
 # on a busy host can still outlast one Bash call, which ends at 600,000 ms:
-# start either run in the background and wait on its last line, as
-# `.claude/agents/hw-build.md` says.
+# start either run in the background and wait on its last line.
 #
 # Exit 0 when every selected step passed. Exit 2 on a refused argument, on
 # `--full` beside a selection, on a name that is

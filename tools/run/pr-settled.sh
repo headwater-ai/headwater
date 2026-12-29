@@ -1,12 +1,12 @@
 #!/bin/sh
-# The condition a verifier waits on after its attacks: GitHub has computed
-# `mergeable` for the pull request, and CI on the commit it detached at has
-# finished.
+# The condition that a head waits on before a verifier starts: GitHub has
+# computed `mergeable` for the pull request, and CI on the commit has finished.
+# `ci-wait.sh` polls it for the loop script.
 #
 #     sh tools/run/pr-settled.sh <PR> <sha>
 #     sh tools/run/wait-for.sh 'sh tools/run/pr-settled.sh <PR> <sha>'
 #
-# `.claude/agents/hw-verify.md` gave the verifier two waits, one on
+# Before this script, `.claude/agents/hw-verify.md` gave the verifier two waits, one on
 # `mergeable` by branch through `gh pr list` and one on `ci-done.sh`, each
 # capped at four minutes and each re-issued on its own. Two waits are two
 # Bash timeouts and two `RE-ISSUE` loops in a stage whose whole job after the

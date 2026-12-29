@@ -43,7 +43,7 @@ relations:
     - to: .claude/agents/hw-adjudicate.md
       verified_revision: sha256:94b23bc95cf9d08f806ab0806a4726fb237db30786e4acc63554af376f289bf4
     - to: .claude/agents/hw-build.md
-      verified_revision: sha256:bdfbbea322dae830a46e08781919db34c443f5856bb74f6cbc4afff3fef3b865
+      verified_revision: sha256:756decdb6e2cfe2638fb9eaecbe02eaa9e577c7deb46ffa9d732512c0ec12c53
     - to: .claude/agents/hw-explore.md
       verified_revision: sha256:ad30bd17a58cbfc8034d8d2654f76eb784f4c1e365b2075cae43f6d8e28d0be9
     - to: .claude/agents/hw-verify.md
@@ -51,7 +51,7 @@ relations:
     - to: .claude/agents/hw-integrate.md
       verified_revision: sha256:4eacf61d18730a1fb409a4e1da13871dc0cdbd3be0f4626750507f9e8e4fa89d
     - to: .claude/skills/hw-run-policy/SKILL.md
-      verified_revision: sha256:b8e2ce21fc7822a944767542df7bd6eeaa4c9ef28627d1ec930f46e0ba1908fe
+      verified_revision: sha256:ddc6fc3a2a5c146b6fddf11eed4f0f74df2732ce7867ea9d84aa7ca2803b0627
     - to: .claude/skills/hw-run-parent/SKILL.md
       verified_revision: sha256:ad27f77d23018fa728238cf13616fe84a1f1c438917f8bab5e21a02165ed2de5
     - to: .claude/agents/fixtures.sh
@@ -179,7 +179,7 @@ flowchart LR
 
 [`tools/run/iterate.sh`](https://github.com/headwater-ai/headwater/blob/main/tools/run/iterate.sh) owns the build, verify and rework loop for one adjudicated issue, and reports to the parent once ([HW-PD-0034](../decisions/0034-the-loop-for-one-issue-becomes-a-script-and-a-model-rules-only-the-verdicts-a-script-cannot-read.md)). It is a script, because each verdict has one act.
 
-**It owns the intermediate verdicts and never the final one.** It starts the construction stage and a fresh verification stage, each as a process in a worktree. It passes on the attacks that the adjudicator named. It sends each `FAIL` to the session of the same builder, with the block of the verdict word for word. It stops at the third `FAIL` of one issue. The parent rules its `PASS` or its `STOP`. A veto of a `PASS` is a checkpoint that reads as a failed verify. The parent then starts the script again, and the script takes the veto to the builder.
+**It owns the intermediate verdicts and never the final one.** It starts the construction stage and a fresh verification stage, each as a process in a worktree. It passes on the attacks that the adjudicator named. It sends each `FAIL` to the session of the same builder, with the block of the verdict word for word. It stops at the third `FAIL` of one slice of an issue. The parent rules its `PASS` or its `STOP`. A veto of a `PASS` is a checkpoint that reads as a failed verify. The parent then starts the script again, and the script takes the veto to the builder.
 
 **It does the acts between a builder and a verifier.** It runs the gate, writes `build.md`, pushes the branch and opens the pull request. It then waits for CI, and it starts a verifier on a green head only. A gate or a CI run that fails goes to the builder and costs no verify.
 
@@ -189,7 +189,7 @@ flowchart LR
 
 **It outlives the session that started it.** The script runs in a unit of its own, so a restart of the parent stops no loop. It keeps its state in the run directory and goes on from there after its own death.
 
-**It never merges, never adds to the integrator queue and never widens a permission.** A person sets the permission mode of its processes, and the script refuses a bypass of every check. A refusal that the harness reports is a `STOP`, and the owner rules on it. The header of the script states the limits of rounds, of repairs and of cost.
+**It never merges, never adds to the integrator queue and never widens a permission.** A person sets the permission mode of its processes, and the script refuses a bypass of every check. A refusal that the harness reports is a `STOP`, and the owner rules on it. The one exception is a refusal by a hook of this repository, which tells an agent to correct its call. The header of the script states the limits of rounds, of repairs and of cost.
 
 ### The construction stage
 

@@ -48,13 +48,13 @@ The owner ruled on 2026-12-22 that the redivision of the stages is staged. The i
 
 **A script, `tools/run/iterate.sh`, owns build, verify and rework for one issue.** It starts the builder and each verifier as its own `claude -p` process, the way `tools/run/supervise.sh` starts a parent. It runs the gate, pushes the branch and opens the pull request. It waits for CI, reads each verdict block, and writes each checkpoint through `run-dir.sh stage`. Then it does the one act that the verdict has. Its header states each act and each limit.
 
-**One builder and a fresh verifier for each round.** A finding goes back to the session of the same builder with `claude -p --resume`, because a second builder throws away a settled design. The builder never starts its own verifier. That verifier would not be independent of the agent whose work it checks. The loop stops at the third `FAIL`, and a veto of the parent counts toward the three.
+**One builder and a fresh verifier for each round.** A finding goes back to the session of the same builder with `claude -p --resume`, because a second builder throws away a settled design. The builder never starts its own verifier. That verifier would not be independent of the agent whose work it checks. The loop stops at the third `FAIL` of one slice of an issue, and a veto of the parent counts toward the three.
 
 **Two readings stay with a model.** The first is the choice to add an attack after the first build, when the change grew. The second is the choice between a builder and a verifier when the build note already answers a finding. The script asks each one as one question with one file, and it acts on a one-word answer.
 
 **The parent keeps the merge ruling and the veto of a `PASS`.** It rules from the report of the loop, from `build.md` and from `verify-report.md`. It never runs `git show` or `git diff` against a build branch. The script never merges, never adds to the integrator queue, and never moves a card of the board.
 
-**A person sets the permission mode of a loop.** The script has no default, and it refuses a bypass of every check. No definition and no document of this repository gives the mode a value. A refusal that the harness reports stops the loop, and the owner rules on it.
+**A person sets the permission mode of a loop.** The script has no default, and it refuses a bypass of every check. No definition and no document of this repository gives the mode a value. A refusal that the harness reports stops the loop, and the owner rules on it. A refusal by a hook of this repository does not, because it tells the agent to correct its call.
 
 **This record supersedes HW-PD-0022.** The definition of `hw-iterate` is removed.
 

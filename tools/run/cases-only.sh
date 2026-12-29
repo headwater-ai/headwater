@@ -1,16 +1,16 @@
 #!/bin/sh
-# Whether the commits a builder pushed after a verify changed test cases and
+# Whether the commits a builder made after a verify changed test cases and
 # fixtures alone.
 #
 #     sh tools/run/cases-only.sh <verified-sha> <new-sha>
 #
 # A verifier that finds a surviving mutant and no behavior defect returns
 # `PASS` with the missing case named on its `CASES:` line
-# (`.claude/agents/hw-verify.md`). The builder adds the case and pushes. This
-# script is what lets `iterate.sh` report that `PASS` on the new head with no
-# second verify: it reads the names of the files that differ between the
-# commit the verifier attacked and the new head, and it passes only when each
-# one is a test or a fixture. A new case cannot change what the engine does,
+# (`.claude/agents/hw-verify.md`). The builder commits the case, and
+# `iterate.sh` pushes it. This script is what lets that script report the
+# `PASS` on the new head with no second verify: it reads the names of the
+# files that differ between the commit the verifier attacked and the new head,
+# and it passes only when each one is a test or a fixture. A new case cannot change what the engine does,
 # and CI on the new head is still required before a merge
 # (`tools/run/integrate.sh ready`), so the case is run before it lands.
 #

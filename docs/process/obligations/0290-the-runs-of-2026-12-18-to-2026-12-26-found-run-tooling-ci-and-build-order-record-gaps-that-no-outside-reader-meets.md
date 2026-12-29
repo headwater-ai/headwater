@@ -52,7 +52,7 @@ Each item was checked on `main` when its line was ruled, by the file and the sym
 29. **`pre-pr.sh` can fail its merge step with no conflict (#1275).** The commit gate runs the engine from before the merge when `main` brings a new emitter set. It happened once, and nobody reproduced it.
 30. **`mutants.sh` runs each test target of `headwater-cli` for each mutant (#2612, #2661).** One mutant takes about 70 s. A filter on the target is the other remedy for item 10.
 31. **`tools/ci/probe-gate.sh` matches paths with no `LC_ALL=C` (#2630).** A path that is not valid UTF-8 can pass unseen. `merge-gate.sh` had the same defect and has its repair.
-32. **The evaluation of the build order as a system of agents is `asserted`.** HW-PD-0021 and HW-PD-0022 trace to it and read `warrant.evidence.unsupported` until the owner reads it (#1483).
+32. **The evaluation of the build order as a system of agents is `asserted`.** HW-PD-0021 and HW-PD-0022 trace to it and read `warrant.evidence.unsupported` until the owner reads it (#1483). HW-PD-0022 is superseded since 2026-12-30, and it traces to nothing. HW-PD-0034 traces to the evaluation in its place.
 33. **No case holds `status=0` after a suite in `ci.yml` (#2630).** The mutant is in the verify report of PR #2647.
 34. **HW-OBL-0225 names `hw_engine` in `.claude/hooks/lib.sh`**, which is not on the tree (#1483).
 35. **HW-OBL-0224 and HW-OBL-0227 keep `last_verified: 2026-10-13`** beside later items, and the orchestration architecture reads suspect on `.claude/agents/fixtures.sh` (#1483).

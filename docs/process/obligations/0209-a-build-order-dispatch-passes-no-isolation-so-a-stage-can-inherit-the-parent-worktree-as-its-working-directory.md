@@ -2,7 +2,7 @@
 id: HW-OBL-0209
 status: discharged
 status_since: 2026-09-27
-summary: "hw-iterate now dispatches hw-build and hw-verify with isolation: worktree, and both agent files branch in the tree the harness gives them. Case 10 of .claude/agents/fixtures.sh fails on a loop agent whose dispatch marker states no worktree isolation."
+summary: "tools/run/iterate.sh starts hw-build and hw-verify, each in a worktree that it made. Case 10 of .claude/agents/fixtures.sh fails on a command that dispatches either one itself."
 last_verified: 2026-09-27
 title: "A build-order dispatch passes no isolation, so a stage can inherit the parent worktree as its working directory"
 waiting_on: build
@@ -32,4 +32,4 @@ The parent dispatches neither `hw-build` nor `hw-verify`. `.claude/agents/hw-ite
 
 Case 10 of `.claude/agents/fixtures.sh` holds the second condition. Since #1483 the case reads a dispatch marker beside each dispatch, and not the words of the dispatch. A copy of `hw-iterate.md` whose marker for `hw-build` or `hw-verify` is missing, or states another isolation, is reported. A copy of `next-run.md` that dispatches `hw-verify` itself is reported.
 
-**Added 2026-12-30: the two dispatches named above no longer exist.** `tools/run/iterate.sh` replaced `hw-iterate`, and it starts each process in a worktree that `tools/repo/new-worktree.sh` made (#2871). Case 10 no longer reads a dispatch marker. It reports each file under `.claude/` that names `hw-iterate`, and each command that dispatches `hw-build` or `hw-verify` itself. `tools/run/iterate-fixtures.sh` reads the worktree of each process.
+**Added 2026-12-30: a script makes both starts.** `tools/run/iterate.sh` replaced `hw-iterate`, and it starts each process in a worktree that `tools/repo/new-worktree.sh` made (#2871). Case 10 reads no dispatch marker. It reports each file under `.claude/` that names `hw-iterate`, and each command that dispatches `hw-build` or `hw-verify` itself. `tools/run/iterate-fixtures.sh` reads the worktree of each process.
