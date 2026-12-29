@@ -33,6 +33,8 @@ relations:
       verified_revision: sha256:f85a6e9affd96ec23da0a44ed3d9dc56027f6c54223460e407dec76206027f8f
     - to: tools/run/pr-settled.sh
       verified_revision: sha256:c35fb062b9ea99098bd6d1c779010ca6e4c41f68fb99beb9866a8267986c846a
+    - to: tools/run/ci-wait.sh
+    - to: tools/run/ci-wait-fixtures.sh
 ---
 
 # A verdict separates a defect of the branch from a gap in its tests and from the environment
@@ -57,7 +59,7 @@ Two earlier remedies did not remove the first of those causes. `hw-verify` made 
 
 **A push that changes cases alone needs no second verify.** `hw-iterate` sends the `CASES` line to the builder once. `tools/run/cases-only.sh` then reads the names of the files that differ between the verified commit and the new head. It passes only when each file is a test or a fixture. On a pass, `hw-iterate` reports `PASS` on the new head. `tools/run/integrate.sh ready` still requires CI on that head before the merge. Every other reading sends the branch to a full verify.
 
-**`BLOCKED` is read and never judged.** When CI on the branch is red, `tools/run/pr-settled.sh` reads CI on the tip of `main`. It prints a `red-on-main:` line that names each check both fail. The verdict is `BLOCKED` only when that line names every red check. A pull request that does not merge cleanly, and a pool volume under the disk floor, are `BLOCKED` too. A `BLOCKED` verdict is not a round and does not count toward the three at which `hw-iterate` stops. A branch with a defect and a blocker is a `FAIL`.
+**`BLOCKED` is read and never judged.** When CI on the branch is red, `tools/run/pr-settled.sh` reads CI on `main`. It takes the newest of the last five commits whose CI has finished with no cancelled run. From 2026-12-25 to 2026-12-29, 34 red branch heads finished. The tip of `main` was unfinished for 22 of them, and the commit that the script now takes was at most four back for all 34. The script prints a `red-on-main:` line that names each check both fail. The verdict is `BLOCKED` only when that line names every red check. A pull request that does not merge cleanly, and a pool volume under the disk floor, are `BLOCKED` too. A `BLOCKED` verdict is not a round and does not count toward the three at which `hw-iterate` stops. A branch with a defect and a blocker is a `FAIL`. `tools/run/ci-wait.sh` waits for CI on a head with no model, and it sorts a red head by the same line.
 
 **The builder reads the mutants before it reports.** `tools/run/mutants.sh` runs `cargo mutants` over the lines of engine source that the branch changed. It prints each survivor and it never fails a build. The builder holds each survivor with a case, or it says in `build.md` why no case can.
 

@@ -7,7 +7,7 @@
 #     sh tools/run/pr-settled-fixtures.sh
 #
 # It needs no network and no token: `gh` on `PATH` is a fake that answers
-# the one endpoint the tool reads, and `HW_CI_DONE` names a stub CI reader.
+# the two endpoints the tool reads, and `HW_CI_DONE` names a stub CI reader.
 # The stub's answer is `HW_CI`, never `CI`: GitHub Actions exports `CI=true`.
 
 set -u
@@ -43,9 +43,9 @@ cat > "$scratch/bin/gh" <<'EOF'
 #!/bin/sh
 printf '%s\n' "$*" >> "$LOG"
 case "$*" in
-    *"repos/headwater-ai/headwater/commits/main --jq"*)
+    *"repos/headwater-ai/headwater/commits?sha=main&per_page=5 --jq"*)
         [ "${MAIN_EMPTY:-}" = 1 ] && exit 1
-        printf '%s\n' fedcba9876543210fedcba9876543210fedcba98 ;;
+        for n in 1 2 3 4 5; do printf 'fedcba9%s76543210fedcba9876543210fedcba98\n' "$n"; done ;;
     *"repos/headwater-ai/headwater/pulls/77 --jq"*)
         [ "${GH_EMPTY:-}" = 1 ] && exit 0
         printf '%s %s %s\n' "$MERGEABLE" "$STATE" "$HEAD" ;;
@@ -57,8 +57,18 @@ cat > "$scratch/ci-done.sh" <<'EOF'
 #!/bin/sh
 printf 'ci-done %s\n' "$1" >> "$LOG"
 answer=${HW_CI:-green}
-case $1 in fedcba98*) answer=${HW_CI_MAIN:-green} ;; esac
+# `HW_CI_MAIN` holds one answer for each commit of main, the newest first, and
+# its last answer stands for every older commit.
+case $1 in fedcba9*)
+    n=${1#fedcba9}; n=${n%"${n#?}"}
+    # shellcheck disable=SC2086
+    set -- "$1" ${HW_CI_MAIN:-green}
+    while [ "$n" -gt 1 ] && [ $# -gt 2 ]; do sha=$1; shift 2; set -- "$sha" "$@"; n=$((n - 1)); done
+    answer=$2 ;;
+esac
 case $answer in
+    red-cancelled) echo "run 1 cancelled CI"; echo "ci-done: $(printf '%.8s' "$1") red: fixtures" ;;
+    red-superseded) echo "run 1 cancelled CI (superseded, fix/809)"; echo "ci-done: $(printf '%.8s' "$1") red: fixtures" ;;
     main-unfinished) echo "ci-done: $(printf '%.8s' "$1") not finished" >&2; exit 1 ;;
     red-two) echo "ci-done: $(printf '%.8s' "$1") red: fixtures, Engine tests" ;;
     red-other) echo "ci-done: $(printf '%.8s' "$1") red: Lint" ;;
@@ -106,20 +116,31 @@ same '  and the lines carry both' 'mergeable: false (dirty)|ci-done: 01234567 re
 printf '\n# a red check that main fails too is named, and a reading that proves nothing prints no line\n'
 rom() { printf '%s\n' "$1" | grep '^red-on-main:'; }
 out=$(HW_CI=red HW_CI_MAIN=red run 77 "$sha" 2>&1)
-same 'red here and red on main: the line names the check and the commit of main' 'red-on-main: fixtures (main fedcba98)' "$(rom "$out")"
+same 'red here and red on main: the line names the check and the commit of main' 'red-on-main: fixtures (main fedcba91)' "$(rom "$out")"
 same '  and it comes before the last line' "pr-settled: #77 at $sha settled" "$(printf '%s\n' "$out" | tail -n 1)"
 out=$(HW_CI=red-two HW_CI_MAIN=red run 77 "$sha" 2>&1)
-same 'two red here and one of them red on main: the line names that one alone' 'red-on-main: fixtures (main fedcba98)' "$(rom "$out")"
+same 'two red here and one of them red on main: the line names that one alone' 'red-on-main: fixtures (main fedcba91)' "$(rom "$out")"
 out=$(HW_CI=red HW_CI_MAIN=red-other run 77 "$sha" 2>&1)
 same 'red here and main red on another check: no line' '' "$(rom "$out")"
 out=$(HW_CI=red HW_CI_MAIN=green run 77 "$sha" 2>&1)
 same 'red here and main green: no line' '' "$(rom "$out")"
 out=$(HW_CI=red HW_CI_MAIN=main-unfinished run 77 "$sha" 2>&1); status=$?
-same 'red here and main unfinished: no line, and the condition still settles' "0|" "$status|$(rom "$out")"
+same 'red here and all five commits of main unfinished: no line, and the condition still settles' "0|" "$status|$(rom "$out")"
+same '  and each of the five was asked once' 5 "$(grep -c '^ci-done fedcba9' "$LOG")"
+out=$(HW_CI=red HW_CI_MAIN='main-unfinished main-unfinished red' run 77 "$sha" 2>&1)
+same 'the tip of main unfinished: the line reads the newest commit that has finished' 'red-on-main: fixtures (main fedcba93)' "$(rom "$out")"
+same '  and it asks about no commit behind that one' 3 "$(grep -c '^ci-done fedcba9' "$LOG")"
+out=$(HW_CI=red HW_CI_MAIN='main-unfinished green red' run 77 "$sha" 2>&1)
+same 'the newest finished commit of main is green and an older one red: no line' '' "$(rom "$out")"
+out=$(HW_CI=red HW_CI_MAIN='red-cancelled red-other' run 77 "$sha" 2>&1)
+same 'a cancelled commit of main tested nothing: the one behind it is read' '' "$(rom "$out")"
+same '  and it was asked' 2 "$(grep -c '^ci-done fedcba9' "$LOG")"
+out=$(HW_CI=red HW_CI_MAIN='red-superseded green' run 77 "$sha" 2>&1)
+same 'a cancelled run that another run superseded does not pass its commit over' 'red-on-main: fixtures (main fedcba91)' "$(rom "$out")"
 out=$(HW_CI=red HW_CI_MAIN=red MAIN_EMPTY=1 run 77 "$sha" 2>&1); status=$?
-same 'red here and the tip of main unread: no line, and exit 0' "0|" "$status|$(rom "$out")"
+same 'red here and the commits of main unread: no line, and exit 0' "0|" "$status|$(rom "$out")"
 out=$(HW_CI=green HW_CI_MAIN=red run 77 "$sha" 2>&1)
-same 'green here: main is not asked' "0|0" "$(rom "$out" | grep -c .)|$(grep -c 'commits/main' "$LOG")"
+same 'green here: main is not asked' "0|0" "$(rom "$out" | grep -c .)|$(grep -c 'sha=main' "$LOG")"
 
 printf '\n# a head that moved past the commit is said\n'
 moved=fedcba9876543210fedcba9876543210fedcba98
