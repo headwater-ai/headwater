@@ -41,7 +41,7 @@ relations:
     - to: .claude/agents/hw-queue.md
       verified_revision: sha256:4bbcfcbd37d31a9310d3bcf108af3ecb95f86795af5fed75affbd0785eafd1d2
     - to: .claude/agents/hw-adjudicate.md
-      verified_revision: sha256:92d0f9574c57a80ad6e5ae2ad886962d3aa30a446898702d81d3315568c83c33
+      verified_revision: sha256:65e3160aa18f1f8e30afcd4f188c10ad119ea27ac13c9fa7ce9122a8d325d356
     - to: .claude/agents/hw-iterate.md
       verified_revision: sha256:431e4e27043acf03824a01c55f786b1ed47f87a5645a6dd5dbf41a831ae269a1
     - to: .claude/agents/hw-build.md
@@ -51,7 +51,7 @@ relations:
     - to: .claude/agents/hw-verify.md
       verified_revision: sha256:9d4d5401c52525b86231179126ad4341c969a4be8e1e0906b09026f139bc8df8
     - to: .claude/agents/hw-integrate.md
-      verified_revision: sha256:f91c3ce92ee0a9201199afc64346e00fab50979fdc9487ecd2d94ad68d3c06f9
+      verified_revision: sha256:4eacf61d18730a1fb409a4e1da13871dc0cdbd3be0f4626750507f9e8e4fa89d
     - to: .claude/skills/hw-run-policy/SKILL.md
       verified_revision: sha256:6c60307ea6fd8ce91157e19dad62d2c8c65481af643fd773672e2d742ebd1e5a
     - to: .claude/skills/hw-run-parent/SKILL.md
