@@ -44,7 +44,7 @@ Each call was this command, with `--resume <uuid>` in place of `--session-id <uu
 
 The environment dropped `CLAUDECODE`, `CLAUDE_PID`, `CLAUDE_EFFORT`, `CLAUDE_JOB_DIR` and every `CLAUDE_CODE_*` name that the calling session had set. No dropped name turned out to be necessary. It then set `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0`, as `tools/run/supervise.sh` does.
 
-**Each call passed the mode by hand.** A call with no `--permission-mode` takes the default of the user settings, and that default can be a bypass of every check. The init line of each of the four streams reported `auto`, the same session and the model `claude-opus-5-6`. A run in bypass also shows no refusal, so that line is what gives the result below its meaning. The init line has the type `system` and the subtype `init`. It was the third line of each stream, after two lines about a hook, so a script must find it by its subtype and not by its position.
+**Each call passed the mode by hand.** A call with no `--permission-mode` takes the default of the user settings, and that default can be a bypass of every check. The init line of each of the four streams reported `auto`, the same session and the model `claude-opus-5-6`. A run in bypass also shows no refusal, so that line is what gives the result below its meaning. The init line has the type `system` and the subtype `init`. It was the third line of each stream, after two lines about a hook. A script must therefore find it by its subtype and not by its position.
 
 ## What each call cost
 
