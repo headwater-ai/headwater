@@ -72,8 +72,23 @@ fail() {
     failed=$((failed + 1))
 }
 
-scratch=$(mktemp -d) || exit 1
-trap 'rm -rf "$scratch"' EXIT HUP INT TERM
+# The one recursive delete of this suite. It takes the directory that the
+# `mktemp -d` here made, and it checks the path first (HW-OBL-0293 item 10):
+# not empty, a directory and not a link, directly under the directory that
+# `mktemp` was given, and with the prefix of this suite.
+scratch_parent=${TMPDIR:-/tmp}
+scratch_parent=${scratch_parent%/}
+scratch=$(mktemp -d "$scratch_parent/hw-agents-fixtures.XXXXXX") || exit 1
+drop_scratch() {
+    [ -n "$scratch" ] && [ -d "$scratch" ] && [ ! -L "$scratch" ] || { echo "not deleted, because it is not a directory: $scratch" >&2; return 1; }
+    case ${scratch#"$scratch_parent"/} in
+        */*) echo "not deleted, because it is not directly under $scratch_parent: $scratch" >&2; return 1 ;;
+        hw-agents-fixtures.??????) ;;
+        *) echo "not deleted, because this suite did not make it: $scratch" >&2; return 1 ;;
+    esac
+    rm -rf -- "$scratch"
+}
+trap drop_scratch EXIT HUP INT TERM
 
 # Every backticked span of a file, one per line, with the backticks removed.
 spans() {
