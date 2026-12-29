@@ -891,7 +891,7 @@ merged_def='def merged: (.merge // "") | type == "string" and test("^[0-9a-f]{7,
 # The issues the log records, space-separated. A log line means the run is
 # done with the issue, whatever its verdict, so nothing hands it out again,
 # with two exceptions. A merge that closes nothing is a `Refs` slice, and a
-# `Refs` merge does not release the issue (`hw-run-policy`), so its next slice
+# `Refs` merge does not release the issue (`hw-run-parent`), so its next slice
 # still resumes from the handover. In run 20261028-2310 the slice-1 merges of
 # #1874 and #1875 hid both slice-2 handovers, and the loop stopped `empty`.
 # An ejection releases nothing either: a line whose `merge` is not a commit
@@ -910,7 +910,7 @@ logged_issues() {
 
 # The last ruling of each issue in decisions.md that this run wrote, one
 # `<issue> <kind>` per line. A RULED line names the run that wrote it and
-# binds that run alone: a deferral is "for this run alone" (hw-run-policy),
+# binds that run alone: a deferral is "for this run alone" (hw-run-parent),
 # and a gate or a refusal is ruled again by the run that meets the issue
 # again. `seed` carries none forward, and a RULED line of another run that
 # reaches the file some other way still binds nothing.
@@ -948,7 +948,7 @@ answered_issues() {
 # issue holds no claim, has no handover, is in no log line, and is not ruled
 # out. It is ruled out when its last `RULED` line says gated, deferred or
 # refused, or when its entry carries `ruling` and neither an `OWNER`
-# line nor a `RULED ... open` line answers it (hw-run-policy: an unanswered
+# line nor a `RULED ... open` line answers it (hw-run-parent: an unanswered
 # ruling waits, and a deferral skips the issue for the run). An entry with a
 # blocker has an open `blocked by` link on GitHub, and it waits until the
 # parent writes `RULED ... open`. An OWNER line does not release it, because

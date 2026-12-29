@@ -1079,7 +1079,7 @@ rm -f "$inflight/drain"
 printf '\n# a ruling binds the run that wrote it, and an OWNER line binds every run\n'
 # Verify-1 of PR #1281: `start` then copied decisions.md whole from the
 # previous run, so a deferral written in run A skipped the issue again in run
-# B, although hw-run-policy defers "for this run alone". `start` now carries
+# B, although hw-run-parent defers "for this run alone". `start` now carries
 # no RULED line, and `ruled_issues` still reads the run in each one, so a
 # RULED line of another run that reaches the file by hand binds nothing. An
 # OWNER line is different: the owner's answer is posted on the issue and holds

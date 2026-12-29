@@ -33,7 +33,7 @@
 # says the checkout is behind, prints the line on a move, and turns every
 # other status into one `STALE:` line that names the state and the command
 # the owner runs. The parent of a run calls it after a merge, under the limits
-# that the `hw-run-policy` skill states. `tools/run/supervise-fixtures.sh` and
+# that the `hw-run-parent` skill states. `tools/run/supervise-fixtures.sh` and
 # `tools/run/run-dir-fixtures.sh` hold it.
 
 set -u
