@@ -42,8 +42,10 @@ set -u
 root=$(cd "$(dirname "$0")/../.." && pwd)
 tool="$root/tools/run/pre-pr.sh"
 
+. "$root/tools/repo/scratch.sh"
 scratch=$(mktemp -d) || exit 1
-trap 'rm -rf "$scratch"' EXIT HUP INT TERM
+scratch_root "$scratch" || exit 1
+trap 'scratch_rm "$scratch"' EXIT HUP INT TERM
 
 passed=0
 failed=0
@@ -147,7 +149,7 @@ same '  and the fixture logs are named by their path' 2 "$(ls "$scratch/jobtmp/i
 git -C "$wt" checkout -q -- docs/derived.md
 
 printf '\n# the default run leaves the workspace suite to CI, and says so\n'
-rm -rf "$scratch/jobtmp/issue-7"
+scratch_rm "$scratch/jobtmp/issue-7"
 out=$(run 7 2>&1); status=$?
 same 'exit 0, and the first line says that the suite was not run' '0 PRE-PR: ok, workspace suite not run' "$status $(printf '%s\n' "$out" | head -n 1)"
 same '  and the SUITE line leaves it to CI and names --full' 'SUITE: not run, left to CI (`--full` runs it here)' "$(printf '%s\n' "$out" | grep '^SUITE:')"
@@ -214,7 +216,7 @@ same 'a failed fixture suite is exit 1, and every suite still ran' "1 2" "$statu
 same '  and the FIXTURES line names the one that failed' 'FIXTURES: failed: t/bad.sh' "$(printf '%s\n' "$out" | grep '^FIXTURES:')"
 git -C "$wt" checkout -q -- docs/derived.md
 
-rm -rf "$scratch/jobtmp/issue-7"
+scratch_rm "$scratch/jobtmp/issue-7"
 printf '\n# the site review stops the run on a finding, and no browser is a skip, never a pass\n'
 # PRs #2360, #2368 and #2369 met this finding in CI: a page of site/ that
 # scrolls sideways at phone width, which no step of pre-pr.sh read.
@@ -251,7 +253,7 @@ mkdir -p "$wt/site"
 printf '<!doctype html><title>t</title><p>a page\n' > "$wt/site/index.html"
 real "$(command -v true)"
 same 'the real review that flags a page of site/ is a failure, and its log counts it' '1 1' "$status $(grep -c '^1 page flagged, out of 1 served pages' "$site_log" 2>/dev/null)"
-rm -rf "$wt/site"
+scratch_rm "$wt/site"
 
 printf '\n# a partial run reruns what it names, and never prints PRE-PR: ok\n'
 # A builder repairing one failure reruns that step or suite alone (#2248).
@@ -282,7 +284,7 @@ git -C "$wt" checkout -q -- docs/derived.md
 
 printf '\n# --failed reruns what the previous run recorded as failed\n'
 # The failed `--only suite` above is still on record, and a default run keeps it.
-rm -rf "$scratch/jobtmp/issue-7"
+scratch_rm "$scratch/jobtmp/issue-7"
 out=$(FAIL_AT=fixture run 7 2>&1)
 git -C "$wt" checkout -q -- docs/derived.md
 rm -f "$scratch/jobtmp/issue-7/pre-pr/issue-7/"t-*.log
@@ -366,7 +368,7 @@ printf 'printf '"'"'start n8n\\n'"'"' >> "$LOG"; sleep 1; printf '"'"'end n8n\\n
 out=$(HW_PRE_PR_FIXTURES='t/m1.sh tools/taxonomy/n8n-fixtures.sh t/m2.sh' run 7 2>&1); status=$?
 same 'the suite that writes the tree runs alone, after the batch' '0 start|start|end|end|start n8n|end n8n' \
     "$status $(grep -E '^(start|end) ' "$LOG" | sed 's/ m[12]$//' | paste -sd'|')"
-rm -rf "$wt/tools"
+scratch_rm "$wt/tools"
 git -C "$wt" checkout -q -- docs/derived.md
 # The Actions runner ignores SIGPIPE, so a script that writes to a reader that
 # stopped early gets a write error there and died quietly here: PR #2739
@@ -377,7 +379,7 @@ mkdir -p "$wt/tools/taxonomy"
 cp "$wt/t/pipe.sh" "$wt/tools/taxonomy/n8n-fixtures.sh"
 out=$(HW_PRE_PR_FIXTURES='t/pipe.sh t/pipe2.sh tools/taxonomy/n8n-fixtures.sh' run 7 2>&1); status=$?
 same 'every suite, in the batch and alone, runs with SIGPIPE ignored, as the CI runner runs it' '0 3' "$status $(grep -c '^pipe ignored$' "$LOG")"
-rm -rf "$wt/t/pipe.sh" "$wt/t/pipe2.sh" "$wt/tools"
+scratch_rm "$wt/t/pipe.sh" "$wt/t/pipe2.sh" "$wt/tools"
 git -C "$wt" checkout -q -- docs/derived.md
 # A pre-pr.sh killed in the batch takes its suites with it.
 : > "$LOG.long"
@@ -524,8 +526,9 @@ printf '\n# a crate with no README row fails pre-pr\n'
 # list, not a stubbed one, over a tree that holds the real engine files and
 # that suite, plus one crate directory with no row. The loop skips each
 # default suite whose file is absent, so only the README suite runs. The
-# suite calls `cargo metadata --locked` once, so this case needs `cargo`.
-git -C "$root" ls-files -z -- engine tools/engine/engine-readme-fixtures.sh > "$scratch/engine-files"
+# suite calls `cargo metadata --locked` once, so this case needs `cargo`. It
+# sources `tools/repo/scratch.sh`, so that file goes with it.
+git -C "$root" ls-files -z -- engine tools/engine/engine-readme-fixtures.sh tools/repo/scratch.sh > "$scratch/engine-files"
 (cd "$root" && tar --null -T "$scratch/engine-files" -cf -) | (cd "$wt" && tar -xf -)
 mkdir -p "$wt/engine/crates/nonesuch"
 printf 'a crate directory with no row in engine/README.md\n' > "$wt/engine/crates/nonesuch/README"
@@ -541,11 +544,11 @@ git -C "$wt" checkout -q -- docs/derived.md
 # above is the missing row. The suite as a whole still fails in this scratch
 # tree, on its floor group, which counts statements of the Rust floor across
 # tracked pages that are not copied here; so this reads the row judge alone.
-rm -rf "$wt/engine/crates/nonesuch"
+scratch_rm "$wt/engine/crates/nonesuch"
 out=$(cd "$wt" && env -u HW_PRE_PR_FIXTURES sh "$tool" 7 2>&1); status=$?
 same 'the same tree with every crate in the table passes the row judge' 1 "$(grep -c '^ *ok  *every crate in the tree has a row$' "$readme_log" 2>/dev/null)"
 same '  and its log names no nonesuch' 0 "$(grep -c 'nonesuch' "$readme_log" 2>/dev/null)"
-rm -rf "$wt/engine" "$wt/tools"
+scratch_rm "$wt/engine" "$wt/tools"
 git -C "$wt" checkout -q -- docs/derived.md
 
 printf '\n# the n8n fixture suite is blessed, and what it writes is listed\n'
@@ -565,7 +568,7 @@ out=$(cd "$wt" && HW_PRE_PR_FIXTURES='tools/taxonomy/n8n-fixtures.sh t/seen.sh' 
 same 'exit 0' 0 "$status"
 same '  and the n8n suite ran blessed, after the batch, and the other suite did not' 'other unset|n8n 1' "$(grep -E '^(n8n|other) ' "$LOG" | paste -sd'|')"
 same '  and the page the bless wrote is listed' 'MOVED: docs/n8n.md' "$(printf '%s\n' "$out" | grep '^MOVED: docs/n8n.md$')"
-rm -rf "$wt/tools" "$wt/t/seen.sh" "$wt/docs/n8n.md"
+scratch_rm "$wt/tools" "$wt/t/seen.sh" "$wt/docs/n8n.md"
 git -C "$wt" checkout -q -- docs/derived.md
 
 printf '\n# every fixture suite CI runs is in the default list or excluded with a reason\n'
@@ -690,7 +693,7 @@ done
 probes() { grep '^probe ' "$LOG" | sed 's/^probe //' | LC_ALL=C sort | paste -sd'|'; }
 undo() { git -C "$wt" checkout -q -- docs/derived.md; }
 one=tools/probe/oracle-fixtures.sh
-rm -rf "$scratch/jobtmp/issue-7"
+scratch_rm "$scratch/jobtmp/issue-7"
 out=$(run 7 2>&1); status=$?; undo
 same 'a default run starts none of them' '0|' "$status|$(probes)"
 out=$(run 7 --full 2>&1); status=$?; undo
@@ -708,7 +711,7 @@ out=$(run 7 --full 2>&1); undo
 same '  and no run that skipped it clears the record' "$one" "$(cat "$scratch/jobtmp/issue-7/pre-pr/issue-7/failed" 2>/dev/null)"
 out=$(run 7 --failed 2>&1); status=$?
 same '  and --failed reruns it' "0|${one##*/}" "$status|$(probes)"
-rm -rf "$wt/tools"
+scratch_rm "$wt/tools"
 
 printf '\n%s passed, %s failed\n' "$passed" "$failed"
 [ "$failed" -eq 0 ]

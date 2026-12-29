@@ -34,8 +34,10 @@ agents="$root/.claude/agents"
 # Every directory a case makes is under this one, and it goes on every exit, a
 # failure or an interrupt included. Under dash an EXIT trap does not run on a
 # signal, so INT and TERM exit, and the exit runs it.
+. "$root/tools/repo/scratch.sh"
 cases=$(mktemp -d "${TMPDIR:-/tmp}/headwater-skills-XXXXXX") || exit 1
-trap 'rm -rf "$cases"' EXIT
+scratch_root "$cases" || exit 1
+trap 'scratch_rm "$cases"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
@@ -290,7 +292,7 @@ case_squash() {
     git -C "$d" branch -d topic >/dev/null 2>&1 || refused=yes
     identical=no
     [ -z "$(git -C "$d" diff main topic)" ] && identical=yes
-    rm -rf "$d"
+    scratch_rm "$d"
     echo "refused=$refused identical=$identical"
 }
 
@@ -308,7 +310,7 @@ case_rewrite() {
     git -C "$d" branch -d topic >/dev/null 2>&1 || refused=yes
     identical=no
     [ -z "$(git -C "$d" diff main topic)" ] && identical=yes
-    rm -rf "$d"
+    scratch_rm "$d"
     echo "refused=$refused identical=$identical"
 }
 
@@ -326,7 +328,7 @@ case_other_head() {
     git -C "$d" branch -d topic >/dev/null 2>&1 || refused=yes
     ancestor=no
     git -C "$d" merge-base --is-ancestor topic main && ancestor=yes
-    rm -rf "$d"
+    scratch_rm "$d"
     echo "refused=$refused ancestor=$ancestor"
 }
 
@@ -387,7 +389,7 @@ printf '\n# a rule name is a whole code span, never one word of a span\n'
 plant=$(mktemp -d "$cases/plant-XXXXXX")
 printf 'Run `git config user.name` and `no_such.rule`.\n' >"$plant/SKILL.md"
 planted=$(rule_names_in "$plant/SKILL.md")
-rm -rf "$plant"
+scratch_rm "$plant"
 if ! printf '%s\n' "$planted" | grep -qx 'no_such.rule'; then
     fail 'a rule name is a whole code span' "the scan did not name no_such.rule; it named: $planted"
 elif printf '%s\n' "$planted" | grep -qx 'user.name'; then
@@ -601,7 +603,7 @@ $names"
         cp -r "$root/docs" "$clean/docs"
         cp -r "$root/.headwater" "$clean/.headwater"
         rm -f "$clean/.headwater/capture-cost.jsonl"
-        rm -rf "$clean/.headwater/cache"
+        scratch_rm "$clean/.headwater/cache"
 
         "$engine" new obligation_record --title 'A record the store watched' \
             --facet waiting_on=build \
@@ -614,7 +616,7 @@ $names"
             > "$clean/docs/obligations/9998-a-record-no-verb-wrote.md"
         by_hand=$("$engine" capture --root "$clean" |
             sed -n 's/^  \([0-9]*\) of \([0-9]*\) classified documents carry a reading$/\1 \2/p')
-        rm -rf "$clean"
+        scratch_rm "$clean"
 
         set -- $scaffolded
         was_reached=${1:-0} was_total=${2:-0}
@@ -673,7 +675,7 @@ is not what reaches the corpus"
     mkdir -p "$scratch/arm"
     cp -r "$root/docs" "$scratch/arm/docs"
     cp -r "$root/.headwater" "$scratch/arm/.headwater"
-    rm -rf "$scratch/arm/docs/probes" "$scratch/arm/docs/probe-runs" \
+    scratch_rm "$scratch/arm/docs/probes" "$scratch/arm/docs/probe-runs" \
         "$scratch/arm/docs/probe-results" "$scratch/arm/.headwater/export.json"
     routed=$("$engine" route --root "$scratch/arm" "$status_task" 2>/dev/null)
     got=$?
@@ -1048,7 +1050,7 @@ $out" ;;
         fail "$name" 'two runs over one tree wrote different bytes'
     fi
 
-    rm -rf "$scratch"
+    scratch_rm "$scratch"
 else
     skip 'every claimed case' 'no built engine'
 fi

@@ -68,8 +68,10 @@ if [ -z "$engine" ]; then
     exit 1
 fi
 
+. "$root/tools/repo/scratch.sh"
 scratch=$(mktemp -d) || exit 1
-trap 'rm -rf "$scratch"' EXIT HUP INT TERM
+scratch_root "$scratch" || exit 1
+trap 'scratch_rm "$scratch"' EXIT HUP INT TERM
 
 corpus="$scratch/corpus"
 mkdir -p "$corpus/.headwater"

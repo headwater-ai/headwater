@@ -218,8 +218,10 @@ if [ ! -f "$readme" ]; then
     exit 1
 fi
 
+. "$root/tools/repo/scratch.sh"
 scratch=$(mktemp -d) || exit 1
-trap 'rm -rf "$scratch"' EXIT HUP INT TERM
+scratch_root "$scratch" || exit 1
+trap 'scratch_rm "$scratch"' EXIT HUP INT TERM
 
 passed=0
 failed=0
@@ -1842,7 +1844,7 @@ vendor_judge() {
 # from that tree, so its package is what a reader who fetches the zip gets, and
 # reading it from git opens no socket.
 vendor_tag_corpus() {
-    rm -rf "$1"
+    scratch_rm "$1"
     mkdir -p "$1" || return 1
     git -C "$root" archive "$2" .headwater/taxonomy.yml .headwater/packages/headwater-standard 2>/dev/null |
         tar -xf - -C "$1" 2>/dev/null
@@ -1879,7 +1881,7 @@ vendor_cmd_judge() {
         echo "no engine is built, so \`$1\` was not run"
         return
     fi
-    rm -rf "$scratch/vendor-page"
+    scratch_rm "$scratch/vendor-page"
     case $vc_op in
         https://*)
             vc_version=$(printf '%s\n' "$vc_op" | sed -n 's|^https://github\.com/headwater-ai/headwater/releases/download/taxonomy/headwater-standard/v\([0-9][0-9.]*\)/headwater-standard-\1\.zip$|\1|p')
@@ -5216,7 +5218,7 @@ chmod +x "$ih/stub/uname" "$ih/stub/curl"
 # this checkout it would find this repository's own.
 mkdir -p "$ih/nowhere"
 install_run() {
-    rm -rf "$ih/home" "$ih/tmp" "$ih/log" "$ih/log.args"
+    scratch_rm "$ih/home" "$ih/tmp" "$ih/log" "$ih/log.args"
     mkdir -p "$ih/home" "$ih/tmp"
     : >"$ih/log"
     ir_out=$(cd "${IR_CWD:-$ih/nowhere}" && HOME="$ih/home" TMPDIR="$ih/tmp" PATH="$ih/stub:$PATH" \
@@ -5479,7 +5481,7 @@ cp "$ih/stub/uname" "$ih/stub/curl" "$ih/mac/"
 printf '#!/bin/sh\nshift 2\nexec %s "$@"\n' "$(command -v sha256sum)" >"$ih/mac/shasum"
 chmod +x "$ih/mac/shasum"
 mac_run() {
-    rm -rf "$ih/home" "$ih/tmp"
+    scratch_rm "$ih/home" "$ih/tmp"
     mkdir -p "$ih/home" "$ih/tmp"
     mr_out=$(cd "$IR_CWD" && HOME="$ih/home" TMPDIR="$ih/tmp" PATH="$ih/mac" STUB_OS=Linux STUB_ARCH=x86_64 \
         STUB_LOG="$ih/log" STUB_REL="$ih/rel" HEADWATER_VERSION='' sh "$install_script" 2>&1)

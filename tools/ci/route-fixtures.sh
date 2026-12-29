@@ -47,8 +47,10 @@ contains() {
     esac
 }
 
+. "$root/tools/repo/scratch.sh"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/route-fixtures.XXXXXX") || exit 1
-trap 'rm -rf "$scratch"' EXIT
+scratch_root "$scratch" || exit 1
+trap 'scratch_rm "$scratch"' EXIT
 # Under dash an EXIT trap does not run on a signal, so INT and TERM exit, and
 # the exit runs it.
 trap 'exit 130' INT

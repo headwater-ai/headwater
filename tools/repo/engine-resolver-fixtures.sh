@@ -85,8 +85,10 @@ set -u
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
 
+. "$root/tools/repo/scratch.sh"
 scratch=$(mktemp -d) || exit 1
-trap 'rm -rf "$scratch"' EXIT HUP INT TERM
+scratch_root "$scratch" || exit 1
+trap 'scratch_rm "$scratch"' EXIT HUP INT TERM
 
 passed=0
 failed=0
@@ -331,7 +333,7 @@ bin="$root/engine/target/release/headwater"
 EOF
 same "a single-profile script inside a nested worktree is not in the population" \
     "" "$(population "$scratch/tree" | grep -F '.claude/worktrees/')"
-rm -rf "$scratch/tree/.claude/worktrees"
+scratch_rm "$scratch/tree/.claude/worktrees"
 
 echo
 echo "the files #990 moved onto the shared resolver"

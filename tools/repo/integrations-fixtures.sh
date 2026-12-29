@@ -443,8 +443,10 @@ same '  and one with a member this reader does not know at each level' 'v0.5.0' 
 # the index at its one address and the planted archives at theirs, and exits 22
 # for every other address. A scratch corpus states the range in the line an
 # adopter writes.
+. "$root/tools/repo/scratch.sh"
 rv=$(mktemp -d) || exit 1
-trap 'rm -rf "$rv"' EXIT
+scratch_root "$rv" || exit 1
+trap 'scratch_rm "$rv"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 mkdir -p "$rv/stub" "$rv/corpus/.headwater" "$rv/bare" "$rv/rel/v0.4.1" "$rv/bin"
@@ -479,7 +481,7 @@ resolve_version() {
     : >"$rv/out"
     : >"$rv/curl.log"
     : >"$rv/curl.args"
-    rm -rf "$rv/tmp"
+    scratch_rm "$rv/tmp"
     mkdir "$rv/tmp"
     rv_err=$(PATH="$rv/stub:$PATH" REQUESTED="$1" ROOT="$2" GITHUB_OUTPUT="$rv/out" TMPDIR="$rv/tmp" \
         GH_TOKEN=planted-token GITHUB_TOKEN=planted-token \
@@ -586,7 +588,7 @@ rv_sha=$(cut -d' ' -f1 <"$rv/rel/v0.4.1/$rv_archive.sha256")
 # install_engine TAG SHA256 — runs install.sh in a fresh stage and prints
 # `<status>|<binary: yes or no>|<on the path: yes or no>|<curl calls>|<output>`.
 install_engine() {
-    rm -rf "$rv/stage"
+    scratch_rm "$rv/stage"
     : >"$rv/path"
     : >"$rv/curl.log"
     ie_out=$(PATH="$rv/stub:$PATH" TAG="$1" SHA256="$2" STAGE="$rv/stage" GITHUB_PATH="$rv/path" \
@@ -626,7 +628,7 @@ r=$(install_engine v0.4.1 "$rv_sha")
 same '  and a digest given on another platform is refused before any download' '1|no|no|' \
     "$(printf '%s' "$r" | cut -d'|' -f1-4)"
 unset STUB_OS STUB_ARCH STUB_DIR
-rm -rf "$rv"
+scratch_rm "$rv"
 
 # Both actions hand the digest from the first script to the second through
 # `env:`, and neither hands a token to the step that reads the index.
@@ -661,7 +663,8 @@ same '  and the table it read is not empty' yes "$([ "$table_rows" -ge 20 ] && e
 printf '\n# assert-no-inline-expression-in-run.py, against the real file and a reintroduced injection\n'
 
 scratch=$(mktemp -d) || exit 1
-trap 'rm -rf "$scratch"' EXIT HUP INT TERM
+scratch_root "$scratch" || exit 1
+trap 'scratch_rm "$scratch"' EXIT HUP INT TERM
 
 python3 "$guard" "$action" >"$scratch/guard-real.out" 2>&1
 same 'the real, fixed action.yml has no forbidden inline expression' 0 "$?"
