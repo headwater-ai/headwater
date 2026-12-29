@@ -65,9 +65,9 @@ relations:
     - to: tools/run/build-note.sh
       verified_revision: sha256:98fee9652815633b89a76988912c358bb0d7fe1b6b3337581d0c83ffbff00839
     - to: tools/run/iterate-fixtures.sh
-      verified_revision: sha256:1826a1a9b0f3a1b3f9cdbdf48efc6a251a5f95283204102411354b5e5b5da14a
+      verified_revision: sha256:277e96334a79fc4a2dc4ed80aa94c952bd28195c63b9483517f6c9ada240893c
     - to: tools/run/iterate.sh
-      verified_revision: sha256:2cecebbbe2247e7c25e0809a1a1b512f89174a12be0374befa64b533437636c2
+      verified_revision: sha256:7e71fd0479c6c10b02ec78da90b5c7e26143d4d198d18909bc7ed44fdefbb17b
     - to: .claude/skills/hw-verification-bar/SKILL.md
       verified_revision: sha256:e7d7a74bc3e5e887475fbee2b4d502418ff740ab3540f6c914b94f068abbc4f7
 ---
@@ -189,7 +189,7 @@ flowchart LR
 
 **It never merges, never enqueues, never writes to the board and never reads the branch.** It reads verdicts and notes. The verifier reads the code, and that is why the verifier is a separate agent.
 
-**A script does the same loop with no model, and nothing starts it yet.** [`tools/run/iterate.sh`](https://github.com/headwater-ai/headwater/blob/main/tools/run/iterate.sh) starts the builder and each verifier as a process of its own. It reads the verdict block and does the one act that each verdict has. Its header states the limits and the state that it keeps. It also states the two questions that it asks a model. `hw-iterate` owns the loop until a later slice of #2871 makes the switch.
+**A script can run this loop with no model, and nothing starts it yet.** [`tools/run/iterate.sh`](https://github.com/headwater-ai/headwater/blob/main/tools/run/iterate.sh) starts the builder and each verifier as a process of its own. It reads the verdict block and does the one act that each verdict has. Its header states the limits and the state that it keeps. It also states the two questions that it asks a model. It never hands over, and it never dispatches the maintainer. `hw-iterate` owns the loop until a later slice of #2871 makes the switch.
 
 ### The construction stage
 

@@ -737,11 +737,12 @@ loop
 same 'BLOCKED on a conflict runs the gate and wakes no builder' '0 1 2 2' "$status $(runs) $(n gate)"
 fresh
 on verify <<'EOF'
-verdict BLOCKED 'red-on-main: Lint'
+verdict BLOCKED '
+- `red-on-main: Lint`'
 EOF
 loop
 same 'BLOCKED on a check that main fails is a report and not a round' '3 VERDICT: BLOCKED 1 1 verified-blocked' "$status $(sed -n 1p "$(state)/report") $(runs) $(stage_is)"
-has '  and the report names the check' 'BLOCKED red-on-main: Lint' "$out"
+same '  and the report names the check, with no mark of a list or of code' 'BLOCKED red-on-main: Lint' "$(grep '^BLOCKED' "$out")"
 on verify <<'EOF'
 verdict PASS none
 EOF

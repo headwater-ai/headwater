@@ -1,8 +1,11 @@
 #!/bin/sh
 # The loop for one issue of a build-order run: build, gate, publish, wait for
 # CI, verify and rework, until a verifier passes the branch or the loop stops.
-# It does what `.claude/agents/hw-iterate.md` tells a model to do (#2871). The
-# routing never needed one: a verdict has three words, and each has one act.
+# It does the routing that `.claude/agents/hw-iterate.md` tells a model to do
+# (#2871), and that never needed one: a verdict has three words, and each has
+# one act. Two acts of `hw-iterate` are not here. The script does not hand over
+# when the run drains, and it does not dispatch the maintainer, because a
+# builder that is a process of its own has the Agent tool.
 #
 #     sh tools/run/iterate.sh start <run> <issue|none> mode=<mode> [issue-usd=<n>] [call-usd=<n>] [verify-usd=<n>] [again=yes]
 #     sh tools/run/iterate.sh loop <run> <issue|none> mode=<mode> [the same]
