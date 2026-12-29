@@ -310,15 +310,15 @@ printf '# what pre-pr moved is committed and named, and three things are not\n'
 fresh
 before=$(head_of)
 mkdir -p "$LOG.pre-pr"
-printf 'projections\n  shelf_index docs/new page.md\n    wrote\n' > "$LOG.pre-pr/generate.log"
-PRE_DO='echo new > docs/derived.md; echo 2 > engine/recorded.json; echo x > "docs/new page.md"; rm docs/old.md' \
+printf 'projections\n  shelf_index docs/new shelf/README.md\n    wrote\n' > "$LOG.pre-pr/generate.log"
+PRE_DO='echo new > docs/derived.md; echo 2 > engine/recorded.json; mkdir "docs/new shelf"; echo x > "docs/new shelf/README.md"; rm docs/old.md' \
     CLIPPY_DO='git status --porcelain > "$LOG.at-clippy"' gate 7 "$job"
 same 'moved files: the gate passes' '0 GATE: pass' "$status $(line 1 "$result")"
 same '  and the tree is clean' '' "$(git -C "$wt" status --porcelain)"
 same '  and one commit holds them all' '1 4' "$(git -C "$wt" rev-list --count "$before..HEAD") $(git -C "$wt" diff --name-only "$before" HEAD | wc -l | tr -d ' ')"
 same '  and HEAD is that commit' "HEAD: $(head_of)" "$(line 2 "$result")"
 same '  and it was made before clippy ran' '' "$(cat "$LOG.at-clippy")"
-same '  and each file is a MOVED line' 'docs/derived.md docs/new page.md docs/old.md engine/recorded.json' "$(sed -n 's/^MOVED: //p' "$result" | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')"
+same '  and each file is a MOVED line' 'docs/derived.md docs/new shelf/README.md docs/old.md engine/recorded.json' "$(sed -n 's/^MOVED: //p' "$result" | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')"
 fresh
 before=$(head_of)
 PRE_DO='echo new > docs/derived.md; echo note > stray.txt' gate 7 "$job"
@@ -377,8 +377,9 @@ mkdir "$wt/in-tree"; result="$wt/in-tree/gate-result.txt"
 gate 7 "$wt/in-tree"; refused 'a scratch directory inside the tree'
 fresh; echo 'GATE: pass' > "$result"; git -C "$wt" checkout -q --detach
 gate 7 "$job"; refused 'a detached HEAD, over an old pass'
-fresh; echo 'GATE: pass' > "$result"; wt=$main
-gate 7 "$job"; refused 'the main checkout'
+fresh; echo 'GATE: pass' > "$result"; wt=$main; git -C "$main" checkout -q -b elsewhere
+gate 7 "$job"; refused 'the main checkout, on a branch of its own'
+git -C "$main" checkout -q main
 fresh; wt="$scratch/plain"; mkdir "$wt"
 GIT_CEILING_DIRECTORIES=$scratch; export GIT_CEILING_DIRECTORIES
 gate 7 "$job"; refused 'a directory that is no git tree'
@@ -456,14 +457,17 @@ awk 'BEGIN {
     for (i = 0; i < 150; i++) print "  docs/kept.md:" i ":1 ✗ error\n    suppressed " i
     print "9 served from cache, 0 evaluated"
 }' > "$LOG.pre-pr/check.log"
-PRE_EXIT=1 PRE_FIRST='PRE-PR: failed at check' PRE_BLOCK="CHECK: fail, check --strict ($LOG.pre-pr/check.log)" gate 7 "$job"
+PRE_EXIT=1 PRE_FIRST='PRE-PR: failed at check' PRE_BLOCK="SITE: skipped, no browser on this host, so no page was read ($LOG.pre-pr/site.log)
+CHECK: fail, check --strict ($LOG.pre-pr/check.log)" gate 7 "$job"
 has 'the planted error is there' '    docs/bad.md:7:1 ✗ error' "$result"
 has '  and all of its lines' '      fix: write another' "$result"
 has '  and what blocks a strict run' '    docs/new.md: nothing governs it' "$result"
 hasnt '  and no advice' 'advice' "$result"
+has '  and the block says that no page was read' '  SITE: skipped' "$result"
+hasnt '  and the log of that skip is no failure' "FAILED: pre-pr$tab$LOG.pre-pr/site.log" "$result"
 hasnt '  and not the count of the errors' '4 ✗ error' "$result"
 hasnt '  and no suppressed error' 'kept.md' "$result"
-sed '/^  docs\/bad/,/^    fix/d; /^blocks/,/^  docs\/new/d' "$LOG.pre-pr/check.log" > "$LOG.pre-pr/check-change.log"
+cp "$LOG.pre-pr/check.log" "$LOG.pre-pr/check-change.log"
 printf 'headwater: this corpus asks for engine >=9\n' >> "$LOG.pre-pr/check-change.log"
 PRE_EXIT=1 PRE_FIRST='PRE-PR: failed at check' PRE_BLOCK="CHECK: fail, check --strict --change ($LOG.pre-pr/check-change.log)" gate 7 "$job"
 has 'an engine out of range is a line of its own' '  headwater: this corpus asks for engine >=9' "$result"
@@ -518,7 +522,8 @@ EOF
 printf 'import sys\nsys.exit(3)\n' > "$scratch/review.py"
 # The wrapper of `mutants.sh`: it writes what the tool writes under `--output`.
 # With a file named in `HANG`, it plants a mutant, leaves its pid there and
-# sleeps, as a long run does.
+# sleeps, as a long run does. It then takes a second to end after a signal, so
+# a gate that does not wait for it leaves the mutant.
 cat > "$scratch/wrapper" <<'EOF'
 out= manifest=
 while [ $# -gt 0 ]; do
@@ -529,7 +534,10 @@ mkdir -p "$out/mutants.out"
 if [ -n "${HANG:-}" ]; then
     echo mutant >> "$(dirname "$manifest")/crates/check/src/scope.rs"
     echo $$ > "$HANG.part" && mv "$HANG.part" "$HANG"
-    exec sleep 300
+    trap 'sleep 1; exit 143' TERM
+    sleep 300 &
+    wait
+    exit 143
 fi
 printf 'crates/check/src/scope.rs:3:9: replace == with != in holds\n' > "$out/mutants.out/missed.txt"
 printf 'a\nb\n' > "$out/mutants.out/caught.txt"
@@ -589,8 +597,8 @@ has 'the run is in a mutant' mutant "$wt/engine/crates/check/src/scope.rs"
 kill -TERM "$pid"
 wait "$pid"
 same '  and the gate ends with 130' 130 "$?"
-if [ -n "$child" ] && until_gone "$child"; then pass '  and the tool has ended'; else fail '  and the tool has ended' "pid \`$child\` runs"; fi
 same '  and the engine is as it was' '' "$(git -C "$wt" status --porcelain)"
+if [ -n "$child" ] && until_gone "$child"; then pass '  and the tool has ended'; else fail '  and the tool has ended' "pid \`$child\` runs"; fi
 absent '  and the old pass is gone' "$result"
 unset HANG
 
