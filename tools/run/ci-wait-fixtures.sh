@@ -183,7 +183,7 @@ engine_log() {
         'assertion `left == right` failed: filtered.json moved' "  left: \"$(awk 'BEGIN { while (i++ < 400) printf "x" }')\"" 'the third line after the panic' 'error: test failed, to rerun pass `-p headwater-adapter --test main`'
     awk -v at="$at" 'BEGIN { while (i++ < 500) print at "test passing::case_" i " ... ok" }'
     log 'error: 1 target failed:' '    `-p headwater-adapter --test main`' '##[error]Process completed with exit code 101.' \
-        '##[group]Run sudo umount "$RUNNER_TEMP/mount-point"' '##[endgroup]' 'error: a line of the cleanup' 'Post job cleanup.'
+        '##[group]Run sudo umount "$RUNNER_TEMP/mount-point"' '##[endgroup]' '##[error]a line of the cleanup' 'Post job cleanup.'
 }
 
 printf '# two red checks, one of them red on the newest finished commit of main too\n'
@@ -313,8 +313,10 @@ printf '\n# a wait that never ends\n'
 new_case queued
 rows "runs.$head" '10|in_progress|-|CI|1' '11|queued|-|Engine tests (Windows)|2'
 rows "checks.$head" '100|completed|success|Engine tests|1|' '103|queued|-|Corpus and tools|1|'
-POLL=1 LIMIT=1 run
+began=$(date +%s)
+POLL=20 LIMIT=1 run
 same 'a queued job at the limit: exit 5, and each entry has its status' '5|CI: unfinished Corpus and tools (queued), workflow Engine tests (Windows) (queued)' "$status|$line"
+same '  and the last sleep ends at the limit and not at the poll' yes "$([ $(($(date +%s) - began)) -lt 15 ] && echo yes)"
 new_case never-computed
 rows pulls "null unknown $head"
 POLL=1 LIMIT=1 run
@@ -337,6 +339,13 @@ rows "runs.$head" '10|completed|success|CI|1'
 rows "checks.$head" '109|completed|success|Engine tests|1|'
 run
 same 'a run that somebody starts again while the red is read is not yet' '0|CI: green' "$status|$line"
+new_case rerun-done
+rows "runs.$head.1" '10|completed|failure|CI|1'
+rows "checks.$head.1" '100|completed|failure|Engine tests|1|'
+rows "runs.$head" '10|completed|success|CI|1'
+rows "checks.$head" '109|completed|success|Engine tests|1|'
+run
+same 'and a red that has turned green by the second read is read again' '0|CI: green' "$status|$line"
 
 printf '\n# a cancelled check gives the builder nothing to repair\n'
 new_case cancelled
