@@ -47,7 +47,7 @@ drop_marker() {
         [ -f "${common:-}/HEAD" ] && [ ! -L "$marker_dir" ] && [ ! -L "${marker_dir%/*}" ] ||
             { printf 'not deleted, because it is a link or in no git directory: %s\n' "$marker_dir" >&2; return 1; }
         case ${marker_dir#"$common"/} in
-            */*/* | *..*) printf 'not deleted, because the path climbs or goes deeper: %s\n' "$marker_dir" >&2; return 1 ;;
+            */*/*) printf 'not deleted, because the path climbs or goes deeper: %s\n' "$marker_dir" >&2; return 1 ;;
             "headwater-session/fixture-session-"?*"-$$" | "headwater-run/fixture-review-$$" | "headwater-run-fixture-$$") ;;
             *) printf 'not deleted, because no case here made it: %s\n' "$marker_dir" >&2; return 1 ;;
         esac
@@ -1720,6 +1720,62 @@ if [ -x "$engine" ]; then
     hold_cases
 else
     skip 'intent.sh shadow-log cases' 'no built engine'
+fi
+
+printf '\n# drop_marker, over a planted git directory: it deletes what a case here made and nothing else\n'
+# marker_case NAME WANT DIR...: `drop_marker DIR...` with the planted directory
+# as `$common`. WANT is `gone` or `kept`, for the last DIR.
+marker_case() {
+    marker_name=$1 marker_want=$2
+    shift 2
+    ( common="$cases/planted-git"; drop_marker "$@" ) >/dev/null 2>&1
+    marker_status=$?
+    for marker_last in "$@"; do :; done
+    marker_got=gone
+    [ -e "$marker_last" ] && marker_got=kept
+    [ "$marker_status" -eq 0 ] || marker_got="$marker_got and refused"
+    if [ "$marker_got" = "$marker_want" ]; then
+        printf 'ok   %s\n' "$marker_name"
+        passed=$((passed + 1))
+    else
+        printf 'FAIL %s\n  expected %s, got %s\n' "$marker_name" "$marker_want" "$marker_got"
+        failed=$((failed + 1))
+    fi
+}
+planted_git="$cases/planted-git"
+mkdir -p "$planted_git/headwater-session/fixture-session-a-$$/deeper" "$planted_git/headwater-session/fixture-session-b-$$" \
+    "$planted_git/headwater-session/a-live-session" "$planted_git/headwater-session/fixture-session-a-1$$" \
+    "$planted_git/headwater-run/fixture-review-$$" "$planted_git/headwater-run/20260101-0000" "$planted_git/headwater-run-fixture-$$" \
+    "$cases/elsewhere/fixture-session-c-$$" "$cases/headwater-session/fixture-session-d-$$"
+: > "$planted_git/HEAD"
+ln -s "$cases/elsewhere/fixture-session-c-$$" "$planted_git/headwater-session/fixture-session-c-$$"
+marker_case 'a directory below a session marker is refused' 'kept and refused' "$planted_git/headwater-session/fixture-session-a-$$/deeper"
+marker_case 'the marker of a live session is refused' 'kept and refused' "$planted_git/headwater-session/a-live-session"
+marker_case 'the marker of a fixture of another process is refused' 'kept and refused' "$planted_git/headwater-session/fixture-session-a-1$$"
+marker_case 'a run directory is refused' 'kept and refused' "$planted_git/headwater-run/20260101-0000"
+marker_case 'the directory of every run is refused' 'kept and refused' "$planted_git/headwater-run"
+marker_case 'a marker that is a link is refused' 'kept and refused' "$planted_git/headwater-session/fixture-session-c-$$"
+marker_case 'a path that climbs is refused' 'kept and refused' "$planted_git/../headwater-session/fixture-session-d-$$"
+marker_case 'a marker outside the git directory is refused' 'kept and refused' "$cases/headwater-session/fixture-session-d-$$"
+rm -f "$planted_git/HEAD"
+marker_case 'a marker below a directory that is no git directory is refused' 'kept and refused' "$planted_git/headwater-session/fixture-session-a-$$"
+: > "$planted_git/HEAD"
+mv "$planted_git/headwater-run" "$cases/runs"
+ln -s "$cases/runs" "$planted_git/headwater-run"
+marker_case 'a marker whose parent is a link is refused' 'kept and refused' "$planted_git/headwater-run/fixture-review-$$"
+rm -f "$planted_git/headwater-run"
+mv "$cases/runs" "$planted_git/headwater-run"
+marker_case 'the marker of a case goes with what it holds' gone "$planted_git/headwater-session/fixture-session-a-$$"
+marker_case '  and so do a planted run and a planted working directory, in one call' gone \
+    "$planted_git/headwater-run/fixture-review-$$" "$planted_git/headwater-run-fixture-$$"
+marker_case '  and a marker that is gone already is no refusal' gone "$planted_git/headwater-session/fixture-session-a-$$"
+if [ -d "$planted_git/headwater-session/fixture-session-b-$$" ] && [ -d "$planted_git/headwater-run/20260101-0000" ] &&
+    [ ! -e "$planted_git/headwater-run/fixture-review-$$" ] && [ -d "$cases/elsewhere/fixture-session-c-$$" ]; then
+    printf 'ok   %s\n' '  and every other directory is there'
+    passed=$((passed + 1))
+else
+    printf 'FAIL %s\n' '  a directory that no call named is gone, or one that a call named is there'
+    failed=$((failed + 1))
 fi
 
 printf '\n# touch.sh, on PreToolUse: the marker review.sh reads back\n'
