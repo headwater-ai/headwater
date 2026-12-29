@@ -45,9 +45,9 @@
 //!
 //! # What it reads
 //!
-//! [`headwater_doc::Sentence::authored`] and nothing else, which is the text
-//! the parser says this author wrote as prose. A term inside a code span or a
-//! block quote is somebody else's word, and
+//! [`headwater_doc::Sentence::prose`] and nothing else, which is the text the
+//! parser says this author wrote as prose, without its web and mail addresses.
+//! A term inside a code span or a block quote is somebody else's word, and
 //! [authoring and lifecycle](../../../../docs/spec/authoring-and-lifecycle.md#what-a-lexical-rule-gets-wrong-and-where-posture-comes-from)
 //! puts both outside a lexical rule by construction.
 

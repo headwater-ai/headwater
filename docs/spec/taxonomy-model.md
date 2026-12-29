@@ -342,7 +342,7 @@ A judgment that a term is retired from a corpus is a promise about the text, on 
 
 **The base package ships a list, and it is on by default.** `headwater/standard` declares 39 entries on its `default` regime: 11 filler words and 28 wordy phrases. From version 6.0.0, `governed_document` binds that regime, so the list reads each kind under it. 14 of the entries name a replacement and are errors, and the other 25 are warnings ([HW-DR-0196](../decisions/0196-the-standard-package-ships-two-lists-of-retired-terms-on-a-regime-that-no-kind-binds-and-only-a-total-substitution-is-an-error.md)).
 
-**An entry can name the words after which the term is not reported.** `not_after` is a list of words. An occurrence with one of them directly before it is no finding, and every other occurrence in the sentence still is. `very` carries `not_after: [the]`, because "the very page" means that page and no other. A sentence that holds an exempt occurrence gets no patch.
+**An entry can name the words after which the term is not reported.** `not_after` is a list of words. An occurrence with one of them directly before it is no finding, and every other occurrence in the prose of the sentence still is. `very` carries `not_after: [the]`, because "the very page" means that page and no other. A sentence that holds an exempt occurrence gets no patch.
 
 **The reason is required, because a retirement with no recorded reason is an authority rank with extra steps.** [Q18](decisions.md#q18--recording-adjudicated-disagreements) refused that shape for adjudication, and it does not improve here.
 
