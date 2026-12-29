@@ -1799,7 +1799,8 @@ fi
 #              one bullet with no row is the last of hw-run-policy, because the
 #              doctrine states it too. Three rows name a sentence of a definition
 #              outside its environment section, because the ruling behind it is
-#              the parent's and the act is the stage's.
+#              the parent's and the act is the stage's. The last
+#              row holds a pointer from the command to the page of the parent.
 #
 # None of the three reads meaning, so a paraphrase in a second home passes.
 printf '\n# each rule of the run policy has one home, and each home has its loaders\n'
@@ -1879,7 +1880,8 @@ agents/hw-verify.md|Read `mergeable` before reading a missing check run as a dea
 agents/hw-integrate.md|Every wait before a merge is `sh tools/run/integrate.sh ready <PR> <sha>`, and every wait after one is
 agents/hw-integrate.md|A skipped or pending required check is not a success.
 agents/hw-integrate.md|**You never push a tag.**
-agents/hw-adjudicate.md|OWNER (<date>) #<N>:'
+agents/hw-adjudicate.md|OWNER (<date>) #<N>:
+commands/next-run.md|and `BLOCKED` as `hw-run-parent` says'
 # Prints each rule that its home lost or that a second file states, in
 # the Markdown under the given .claude directory, or nothing.
 home_misplaced() {
