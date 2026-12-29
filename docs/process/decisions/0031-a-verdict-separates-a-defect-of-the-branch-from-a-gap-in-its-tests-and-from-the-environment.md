@@ -21,6 +21,8 @@ relations:
   governs:
     - to: tools/run/cases-only-fixtures.sh
       verified_revision: sha256:4cf96a14ef992f8d7a5ae5a1373e296b256e242da35871dc0deeeccc77e3f7ad
+    - to: tools/run/gate-fixtures.sh
+      verified_revision: sha256:e0bab59411f01d164785fae096dd7081cc36818a7b32be24fa0c6d0e6544962e
     - to: tools/run/mutants-fixtures.sh
       verified_revision: sha256:751c9a5d53e3a705806cdd394423dce0e5217887104743058f5c33130a58d6cb
     - to: .claude/agents/hw-verify.md
