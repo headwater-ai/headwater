@@ -809,6 +809,27 @@ same 'a remark beside the name of the field goes with each item, because it can 
 - #76 | verify | two (all in `lib.rs`: two) | none' "$(reads '**FOLLOWUPS** (all in `lib.rs`: two):' '- one | none' '- two | none')"
 same '  and a remark beside the next field still ends the list' '- #76 | verify | one | none' \
     "$(reads 'FOLLOWUPS:' '- one | none' 'HELD (by hand):' '- a mutant')"
+block "$scratch/round-1" 'FOLLOWUPS (in `a.sh`):' '- one | none'
+block "$scratch/round-2" 'FOLLOWUPS:' '- two | none'
+cat "$scratch/round-1" "$scratch/round-2" > "$scratch/rounds"
+: > "$low/intake.md"; sh "$tool" followups "$low" 76 "$scratch/rounds" >/dev/null 2>&1
+same '  and a remark of the block before is not one of the last block' '- #76 | verify | two | none' "$(filed)"
+same 'an item that ends on a bare bar has no reader' '- #76 | verify | one | reader not stated' "$(reads 'FOLLOWUPS:' '- one |')"
+same 'a paragraph below the field with no bullet at all is an item each' \
+    '- #76 | verify | one | none
+- #76 | verify | two | none' "$(reads 'FOLLOWUPS:' '' 'one | none' '' 'two | none')"
+same 'an item that the block holds twice is filed once, and one that only begins as another does is filed' \
+    '- #76 | verify | one | none of the readers
+- #76 | verify | one | none' "$(reads 'FOLLOWUPS:' '- one | none of the readers' '- one | none' '- one | none')"
+sh "$tool" followups "$low" 76 "$scratch/form" >/dev/null 2>&1
+block "$scratch/form" 'FOLLOWUPS: one | no'
+sh "$tool" followups "$low" 76 "$scratch/form" >/dev/null 2>&1
+same '  and that holds against the lines of intake.md too' '3|- #76 | verify | one | no' "$(filed | wc -l | tr -d ' ')|$(filed | tail -n 1)"
+block "$scratch/lf" 'FOLLOWUPS:' '- one | none' '' '- two | APPLY'
+sed "s/\$/$(printf '\r')/" "$scratch/lf" > "$scratch/crlf"
+: > "$low/intake.md"; sh "$tool" followups "$low" 76 "$scratch/crlf" >/dev/null 2>&1
+same 'a report with CRLF line ends files the same lines' '- #76 | verify | one | none
+- #76 | verify | two | APPLY | reader not stated' "$(filed)"
 # The block is in a fence at times, and the narrative can come after it.
 printf '```\nVERDICT: PASS\nUNCHECKED: a\nFOLLOWUPS:\n- one | none\n```\n\nNarrative: `/s/v.md`\n' > "$scratch/last"
 : > "$low/intake.md"; sh "$tool" followups "$low" 76 "$scratch/last" >/dev/null 2>&1
