@@ -234,10 +234,13 @@ impl Built {
 }
 
 fn plan_over(taxonomy_file: &str) -> Plan {
+    plan_from(&load_map(&fixtures_dir().join(taxonomy_file)))
+}
+
+fn plan_from(root: &Mapping) -> Plan {
     let corpus = Corpus::new(fixtures_dir(), "generate");
-    let root = load_map(&fixtures_dir().join(taxonomy_file));
-    let built = Built::over(&corpus, &root);
-    let projections = Projections::read(&root).expect("the projections read");
+    let built = Built::over(&corpus, root);
+    let projections = Projections::read(root).expect("the projections read");
     plan(
         &built.surface(),
         &built.census,
@@ -537,6 +540,46 @@ fn a_required_facet_the_shelf_path_binds_is_omitted_and_read_from_the_folder() {
         Some("archive"),
         "the census does not read `tier: archive` from the folder of `{OUTPUT}`"
     );
+}
+
+/// A required facet that takes its value from the corpus root is written by
+/// omission too, and the census fills the identifier of the root (HW-DR-0207).
+///
+/// The taxonomy is `unrolled.taxonomy.yml`, which is refused because nothing
+/// writes `tier`, with `value_from: root` on that facet as a lock holds it. Where
+/// the one root does not hold the output, nothing gives the value, and the
+/// refusal stands.
+#[test]
+fn a_required_facet_the_corpus_root_gives_is_omitted_and_read_from_the_root() {
+    let source = std::fs::read_to_string(fixtures_dir().join("unrolled.taxonomy.yml"))
+        .expect("the fixture reads");
+    let rooted = |path: &str| {
+        let facet = "  tier:\n    required: false\n";
+        assert_eq!(source.matches(facet).count(), 1);
+        let member = format!("{facet}    value_from: root\n    roots: {{main: {path}}}\n");
+        let text = source.replacen(facet, &member, 1);
+        let loaded = headwater_yaml::load(&text).expect("the taxonomy parses");
+        loaded.value.as_map().expect("a mapping").clone()
+    };
+    let elsewhere = plan_from(&rooted("generate/guides"));
+    assert!(elsewhere.unwritten.iter().any(|one| one.at == OUTPUT));
+
+    let root = rooted("generate");
+    let plan = plan_from(&root);
+    let output = plan.outputs.iter().find(|output| output.path == OUTPUT);
+    let output = output.expect("the output is written");
+    let block = output.bytes.strip_prefix("---\n");
+    let block = block.and_then(|rest| rest.split_once("\n---\n"));
+    let (block, _) = block.expect("the output opens with front matter");
+    assert!(!block.contains("tier"), "{block}");
+    let facets = headwater_yaml::load(block).expect("the block parses");
+    let facets = facets.value.as_map().expect("a mapping").clone();
+    let taxonomy = Taxonomy::read(&root).expect("the taxonomy reads");
+    let filled = headwater_census::resolve::resolve(OUTPUT, &facets, &taxonomy)
+        .fill(&facets, facets.entries()[0].key.span)
+        .expect("the root supplies a value");
+    let tier = filled.get("tier").and_then(|node| node.value.as_scalar());
+    assert_eq!(tier.map(|scalar| scalar.text.as_str()), Some("main"));
 }
 
 /// The path binding is read before the shelf layout, so a layout that also

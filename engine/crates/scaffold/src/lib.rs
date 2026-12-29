@@ -554,9 +554,10 @@ pub struct Plan {
     /// The sections the kind owes only in another state, which this run left
     /// out ([`Shape::sections_owed_by`](headwater_check::Shape::sections_owed_by)).
     pub deferred: Vec<Deferred>,
-    /// The value of each facet the shelf path binds to a folder, as the
-    /// folder this document joins supplies it (HW-DR-0139).
-    pub folders: Vec<(String, String)>,
+    /// The value of each facet that the place of this document gives and the
+    /// document does not state: from a folder the shelf path binds
+    /// (HW-DR-0139), and from the corpus root (HW-DR-0207).
+    pub supplied: Vec<(String, String)>,
     pub edges: Vec<Proposed>,
     pub expected: Vec<Expected>,
     pub title: String,
@@ -804,6 +805,12 @@ pub enum Refusal {
         facet: String,
         kind: String,
         required: Vec<String>,
+    },
+    /// The caller stated a value for a facet that takes the identifier of the
+    /// corpus root of the document (HW-DR-0207), so the directory decides it.
+    FacetFromRoot {
+        facet: String,
+        value: String,
     },
     /// The caller stated a value for a facet that a declaration decides.
     FacetDetermined {
@@ -1175,6 +1182,12 @@ impl std::fmt::Display for Refusal {
                  would have written it. `{kind}` requires: {}",
                 required.join(", ")
             ),
+            Refusal::FacetFromRoot { facet, value } => write!(
+                f,
+                "`--facet {facet}={value}` names a facet that the corpus root of the document \
+                 gives: its value is the identifier of that root, and the document does not state \
+                 it. Leave the flag out, and pick the root with `--directory`"
+            ),
             Refusal::FacetDetermined { facet, kind, why } => write!(
                 f,
                 "`--facet {facet}=…` names a facet of `{kind}` that a declaration decides, and \
@@ -1415,6 +1428,16 @@ pub fn propose(sources: &Sources<'_>, request: &Request<'_>) -> Result<Plan, Ref
     }
 
     given_once(request.given)?;
+    let from_root = |facet: &str| {
+        let mut declared = sources.shelves.root_facets.iter();
+        declared.any(|root| root.name == facet)
+    };
+    if let Some((facet, value)) = request.given.iter().find(|(facet, _)| from_root(facet)) {
+        return Err(Refusal::FacetFromRoot {
+            facet: facet.clone(),
+            value: value.clone(),
+        });
+    }
 
     let shelf = one_shelf(sources.shelves, kind, request.place.shelf)?;
     let folders = folders(sources, kind, shelf, request.given)?;
@@ -1530,19 +1553,21 @@ pub fn propose(sources: &Sources<'_>, request: &Request<'_>) -> Result<Plan, Ref
 
     // A section the kind owes only while a facet holds a value is written
     // only when the values this run writes meet the condition: the fields, and
-    // the folders the path binds, which the document does not restate. A
+    // those that the folders and the corpus root of the path give, which the
+    // document does not restate. A
     // heading written early would carry the section prompt, and
     // `scaffold.placeholder.unwritten` would warn about a section nothing owes
     // yet (HW-DR-0182).
+    let supplied = sources.shelves.supplied_at(shelf, &path);
     let value_of = |facet: &str| {
         fields
             .iter()
             .find(|field| field.key == facet)
             .map(|field| field.value.as_str())
             .or_else(|| {
-                folders
+                supplied
                     .iter()
-                    .find(|(bound, _)| bound == facet)
+                    .find(|(given, _)| given == facet)
                     .map(|(_, value)| value.as_str())
             })
     };
@@ -1583,7 +1608,7 @@ pub fn propose(sources: &Sources<'_>, request: &Request<'_>) -> Result<Plan, Ref
         fields,
         sections,
         deferred,
-        folders,
+        supplied,
         edges,
         expected,
         title: title.to_string(),
@@ -2267,7 +2292,10 @@ fn front_matter(
     // the folder name. The document states neither that value nor a prompt
     // for it, whether or not the kind requires the facet: a stated value is
     // a restatement, and a prompt is a value that disagrees with the folder.
-    let bound: Vec<String> = shelf.path.binds().into_iter().map(str::to_string).collect();
+    // The corpus root gives a facet on the same terms (HW-DR-0207).
+    let bound: Vec<String> = (sources.shelves.supplied_on(shelf).into_iter())
+        .map(str::to_string)
+        .collect();
     // Every value the caller stated is consumed below, or this run refuses.
     // A value that named a facet nobody reads would be a field silently
     // dropped, and a caller who thought they had set one.

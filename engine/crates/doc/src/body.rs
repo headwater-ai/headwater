@@ -592,7 +592,7 @@ pub fn scan(source: &str, body: &str, offset: usize) -> Body {
                 | TagEnd::Heading(_)
                 | TagEnd::Item
                 | TagEnd::TableCell
-                | TagEnd::CodeBlock => close(source, &mut open, &mut out, footnotes > 0),
+                | TagEnd::CodeBlock => close(&mut open, &mut out, footnotes > 0),
                 TagEnd::Link | TagEnd::Image => {
                     if let Some(link) = links.pop() {
                         out.links.push(link);
@@ -655,7 +655,7 @@ pub fn scan(source: &str, body: &str, offset: usize) -> Body {
     // parser, which balances its own events. Draining is cheap insurance
     // against a future extension that does not.
     while !open.is_empty() {
-        close(source, &mut open, &mut out, false);
+        close(&mut open, &mut out, false);
     }
 
     out.blocks
@@ -686,87 +686,14 @@ fn block(kind: BlockKind, span: Span, quote_depth: usize) -> Block {
 ///
 /// `footnote` is whether a definition holds the block. Blocks and definitions
 /// nest, so the answer at the end of a block is the answer at its start.
-fn close(source: &str, open: &mut Vec<Block>, out: &mut Body, footnote: bool) {
+fn close(open: &mut Vec<Block>, out: &mut Body, footnote: bool) {
     if let Some(mut block) = open.pop() {
         if !block.runs.is_empty() {
             block.footnote = footnote;
-            mark_footnote_address(source, &mut block);
             mark_inline_quotations(&mut block);
             out.blocks.push(block);
         }
     }
-}
-
-/// Mark a footnote that holds addresses and nothing else as code.
-///
-/// `[^1]: https://example.org/behaviour` is a common footnote, and its text is
-/// an address and no prose. So is `behaviour.md` or `www.example.org/behaviour`.
-/// A language rule that reads it reports the spelling of the address, and
-/// `check --fix` then writes a different address (#2817). An address among
-/// other words stays prose, in a footnote as in a paragraph. A heading keeps
-/// its runs, because its anchor is made from them.
-fn mark_footnote_address(source: &str, block: &mut Block) {
-    if !block.footnote || matches!(block.kind, BlockKind::Heading(_)) {
-        return;
-    }
-    if holds_addresses_alone(&as_written(source, block)) {
-        for run in &mut block.runs {
-            run.ownership = Ownership::Code;
-        }
-    }
-}
-
-/// The text of a block with each escape, character reference and line end as
-/// the source has it, and without the marks of a link or an emphasis.
-fn as_written(source: &str, block: &Block) -> String {
-    let mut text = String::new();
-    let mut end = block.span.start.offset;
-    for run in &block.runs {
-        let span = run.span.start.offset..run.span.end.offset;
-        // The parser leaves the backslash of an escape between two runs.
-        if source[end..span.start].ends_with('\\') {
-            text.push('\\');
-        }
-        end = span.end;
-        text.push_str(&source[span]);
-    }
-    text
-}
-
-/// Whether `text` is one or more addresses, each with the title that a link
-/// can have after its address, and holds nothing else.
-///
-/// The parser answers it. CommonMark alone reads such a note as link reference
-/// definitions, `[^1]: x.md "A title"`, and no rule read their text before the
-/// scan read footnotes. A second reading of a title here would take prose for
-/// one, as in `x.md (old) is not here (it moved)`.
-fn holds_addresses_alone(text: &str) -> bool {
-    const LABEL: &str = "[x]: ";
-    let mut rest = text.trim();
-    while !rest.is_empty() {
-        let line = format!("{LABEL}{rest}");
-        let parser = Parser::new_ext(&line, Options::empty());
-        let end = match parser.reference_definitions().get("x") {
-            Some(definition) if is_address(&definition.dest) => definition.span.end,
-            _ => return false,
-        };
-        rest = rest[end - LABEL.len()..].trim_start();
-    }
-    true
-}
-
-/// Whether a destination is an address, a path, a file name or a fragment: it holds
-/// `/` or `@`, it opens with `#`, or a `:` or a `.` inside it joins two parts.
-/// The `.` that ends a sentence and the `:` that ends a word join nothing. A
-/// tag after the word, as in `Rejected.<br/>`, is no part of it.
-fn is_address(destination: &str) -> bool {
-    let destination = destination.split('<').next().unwrap_or_default();
-    destination.starts_with('#')
-        || destination.contains(['/', '@'])
-        || destination
-            .split([':', '.'])
-            .skip(1)
-            .any(|part| part.starts_with(char::is_alphanumeric))
 }
 
 /// Mark the inline quotations inside one closed block.
@@ -1388,15 +1315,6 @@ mod tests {
         assert!(body.blocks[1].footnote);
     }
 
-    /// The `/` of a tag makes no path of the word beside it.
-    #[test]
-    fn a_tag_beside_a_word_makes_no_address() {
-        let body = body_of("[^1]: Behaviour.<br/>\n");
-        assert_eq!(body.blocks[0].runs[0].ownership, Ownership::Authored);
-        let body = body_of("[^1]: behaviour.md<br/>\n");
-        assert_eq!(body.blocks[0].runs[0].ownership, Ownership::Code);
-    }
-
     /// A heading opens a section on the page and nowhere else.
     #[test]
     fn a_heading_in_a_quote_or_a_footnote_opens_no_section() {
@@ -1404,63 +1322,5 @@ mod tests {
         let levels: Vec<_> = body.blocks.iter().map(Block::opens_section).collect();
         assert_eq!(levels, [Some(2), None, None, None, Some(3)]);
         assert_eq!(body.headings().count(), 4);
-    }
-
-    /// A footnote that holds addresses alone is code, so that no rule spells it and
-    /// no fix writes it. An address among words, one outside a footnote and
-    /// one that is a heading are what they were.
-    #[test]
-    fn a_footnote_that_is_one_address_is_code() {
-        for (source, code) in [
-            ("[^1]: https://example.org/behaviour\n", true),
-            ("[^1]: <https://example.org/behaviour>\n", true),
-            ("[^1]: https://example.org/a_b_c&amp;d\n", true),
-            ("[^1]: www.example.org/behaviour\n", true),
-            ("[^1]: mailto:behaviour@example.org\n", true),
-            ("[^1]: <mailto:behaviour@example.org>\n", true),
-            ("[^1]: behaviour@localhost\n", true),
-            ("[^1]: urn:example:behaviour\n", true),
-            ("[^1]: doi:10.1000/behaviour\n", true),
-            ("[^1]: behaviour.md\n", true),
-            ("[^1]: <behaviour.md>\n", true),
-            ("[^1]: src/behaviour\n", true),
-            ("[^1]: #behaviour\n", true),
-            ("[^1]: behaviour.md \"One title\"\n", true),
-            ("[^1]: behaviour.md 'One title'\n", true),
-            ("[^1]: behaviour.md (One title)\n", true),
-            ("[^1]: behaviour.md\n    colour.md\n", true),
-            ("[^1]: behaviour.md\t\"One title\"\n", true),
-            (
-                "[^1]: behaviour.md\n    \"One title\"\n    colour.md 'Two'\n",
-                true,
-            ),
-            ("[^1]: behaviour.md \"One \\\" title\"\n", true),
-            ("[^1]: behaviour.md \"One &quot; title\"\n", true),
-            ("[^1]: <my behaviour.md>\n", true),
-            ("[^1]: <my behaviour.md> (One title)\n", true),
-            ("[^1]: [behaviour.md](x.md)\n", true),
-            ("[^1]: behaviour.md (one) is not (two)\n", false),
-            ("[^1]: behaviour.md \"One\" is not \"two\"\n", false),
-            ("[^1]: behaviour.md 'One' is not 'two'\n", false),
-            ("[^1]: behaviour.md \"One\"\n    Two.\n", false),
-            ("[^1]: behaviour.md and colour.md\n", false),
-            ("[^1]: <the 2 behaviours>\n", false),
-            ("[^1]: Behaviour.\n", false),
-            ("[^1]: Behaviour:\n", false),
-            ("[^1]: Behaviour...\n", false),
-            ("[^1]: Behaviour \"One title\"\n", false),
-            ("[^1]: behaviour.md \"One\" more\n", false),
-            ("[^1]: behaviour.md is (one)\n", false),
-            ("[^1]: See https://example.org/behaviour\n", false),
-            ("[^1]: [Behaviour](https://example.org/)\n", false),
-            ("[^1]: # https://example.org/behaviour\n", false),
-            ("https://example.org/behaviour\n", false),
-        ] {
-            let body = body_of(source);
-            assert_eq!(body.blocks.len(), 1, "{source}");
-            for run in &body.blocks[0].runs {
-                assert_eq!(run.ownership == Ownership::Code, code, "{source}{run:?}");
-            }
-        }
     }
 }

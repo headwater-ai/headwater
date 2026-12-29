@@ -210,12 +210,18 @@ meta_schema: headwater/taxonomy
 # (#2791). It is a minor, because a source that wrote none declares none, and
 # its projection writes under every selection as before. HW-DR-0202 records why.
 #
+# 0.31.0 adds `facet.value_from`, whose one value is `root`: the identifier of
+# the corpus root that holds the document is the value of the facet (#2842). It
+# is a minor, because a source that wrote none declares none, and its facet
+# takes its value from the front matter or from a folder as before. HW-DR-0207
+# records why.
+#
 # No consumer compares this value against anything. `fixtures/schema.record`
 # carries it, so a bump shows up in a diff, and nothing refuses a source for
 # the version it was written against. So the position of a digit here is a
 # statement to a reader and never a gate: the removal above is refused at the
 # member and never at the version.
-version: 0.30.0
+version: 0.31.0
 
 # --- the root of a taxonomy source ------------------------------------------
 #
@@ -370,6 +376,12 @@ definitions:
       values: {seq: {one_of: [{scalar: string}, {block: vocabulary_value}]}, reference: allowed}
       # guess: the types the base package and the first bundle write.
       type: {enum: [string, integer, boolean, date, duration]}
+      # Where a document that states no value takes it from. `root` is the
+      # identifier of its corpus root (HW-DR-0207). A folder that gives a value
+      # is a `{facet}` in the path of a shelf, and it needs no member here.
+      # `taxonomy resolve` writes the identifiers beside this member in the
+      # lock, under `roots`, which no source can declare.
+      value_from: {enum: [root]}
       required: {scalar: boolean}
       # guess: the three values a check reports (the check layer (docs/spec/check-layer.md)). The obligation
       # severities of the assurance model (docs/spec/assurance-model.md) are a different surface.

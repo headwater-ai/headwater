@@ -45,9 +45,9 @@
 //!
 //! # What it reads
 //!
-//! [`headwater_doc::Sentence::authored`] and nothing else, which is the text
-//! the parser says this author wrote as prose. A term inside a code span or a
-//! block quote is somebody else's word, and
+//! [`headwater_doc::Sentence::prose`] and nothing else, which is the text the
+//! parser says this author wrote as prose, without its web and mail addresses.
+//! A term inside a code span or a block quote is somebody else's word, and
 //! [authoring and lifecycle](../../../../docs/spec/authoring-and-lifecycle.md#what-a-lexical-rule-gets-wrong-and-where-posture-comes-from)
 //! puts both outside a lexical rule by construction.
 
@@ -316,13 +316,18 @@ impl DocumentCheck for Retired {
     /// Before, an author had no text that satisfied both this rule and `section.required.missing`, and `check --fix` broke the contract. The document, the lock and the declared rule are all unchanged, so a warm cache from the previous engine would serve the old finding.
     /// No recorded corpus of `tests/editions.rs` holds such a heading, so this number alone holds the change (HW-OBL-0074).
     ///
-    /// **Edition ten, on 2026-12-28 ([#2817](https://github.com/headwater-ai/headwater/issues/2817)).**
+    /// **Edition ten, on 2026-12-29 ([#2861](https://github.com/headwater-ai/headwater/issues/2861)).**
+    /// This rule passes over a web or mail address and no longer reads its letters as words (`Sentence::prose`).
+    /// The document, the lock and the declared rule are all unchanged, so a warm cache from the previous engine would serve the finding on the address.
+    /// No recorded corpus of `tests/editions.rs` holds an address, so this number alone holds the change (HW-OBL-0074).
+    ///
+    /// **Edition eleven, on 2026-12-29 ([#2817](https://github.com/headwater-ai/headwater/issues/2817)).**
     /// The body scan reads a footnote as text, so this rule reads the words of a note that it did not see before.
     /// The document, the lock and the rule are all unchanged, so a warm cache from the previous engine would serve the old verdict.
     /// No recorded corpus of `tests/editions.rs` holds a footnote, so this number alone holds the change (HW-OBL-0074).
     ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 10;
+    const VERSION: u32 = 11;
     const NEEDS_BODY: bool = true;
 
     fn instantiates(&self, kind: &str) -> bool {
@@ -370,7 +375,7 @@ impl DocumentCheck for Retired {
                 // Unreachable: a sentence outside the body comes from the scent.
                 (None, None) => (0, 0, "this sentence".to_string()),
             };
-            let text = sentence.authored.to_lowercase();
+            let text = sentence.prose.to_lowercase();
             for term in &bound.terms {
                 let occurrences = term.occurrences(&text);
                 let Some(at) = occurrences.reported else {
@@ -379,14 +384,14 @@ impl DocumentCheck for Retired {
                 // The term as the author wrote it, which is what a patch has to
                 // replace and what decides the case the replacement takes. The
                 // match above was over the lowered text, so an offset into it
-                // is an offset into the authored text exactly when lowering
+                // is an offset into the prose exactly when lowering
                 // moved no byte. It does move one for a handful of characters
                 // outside this corpus, and a patch is the irreversible half, so
                 // the guard is a length rather than an assumption.
-                let written = match text.len() == sentence.authored.len() {
+                let written = match text.len() == sentence.prose.len() {
                     false => None,
                     true => sentence
-                        .authored
+                        .prose
                         .get(at..at + term.term.len())
                         .map(str::to_string),
                 };

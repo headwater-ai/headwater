@@ -136,10 +136,6 @@ fn findings(out: &str, path: &str) -> Vec<String> {
 }
 
 /// Footnotes that a strict run passes and that `--fix` leaves alone.
-///
-/// The address rows hold the trap of the change. A footnote that is only an
-/// address, a path or a file name is text now, so without a rule of its own the spelling check
-/// reports `behaviour` in it and `--fix` rewrites the address.
 #[test]
 fn a_footnote_is_text() {
     let rows = [
@@ -154,11 +150,7 @@ fn a_footnote_is_text() {
         "One[^1] choice.\n\n[^1]: www.example.org/behaviour",
         "One[^1] choice.\n\n[^1]: mailto:behaviour@example.org",
         "One[^1] choice.\n\n[^1]: <mailto:behaviour@example.org>",
-        "One[^1] choice.\n\n[^1]: urn:example:behaviour",
-        "One[^1] choice.\n\n[^1]: doi:10.1000/behaviour",
-        "One[^1] choice.\n\n[^1]: behaviour.md",
         "No marker uses it.\n\n[^1]: www.example.org/behaviour",
-        "No marker uses it.\n\n[^1]: src/behaviour.rs",
         "No marker uses it.\n\n[^1]: behaviour@example.org",
         "No marker uses it.\n\n[^1]: Rejected.",
     ];
@@ -225,4 +217,229 @@ fn a_link_inside_a_footnote_is_a_link_and_its_prose_is_prose() {
             "{body}\n{found:#?}"
         );
     }
+}
+
+/// The text of the `## Decision` section of a record.
+fn decision(record: &str) -> &str {
+    let (_, rest) = record
+        .split_once("## Decision\n\n")
+        .expect("it has the heading");
+    let (text, _) = rest
+        .split_once("\n\n## Consequences")
+        .expect("it has the next heading");
+    text
+}
+
+/// A footnote is checked as a paragraph with the same text is checked: the
+/// same findings, and the same text after `--fix`.
+///
+/// Each row is the text, the address in it that no run may change, and the
+/// words that a finding must name. The two last columns keep the comparison
+/// from passing where neither page is read. A row with no address is a path, a
+/// `doi:` or a `urn:`, which the checks read as prose in both places (#2861).
+#[test]
+fn a_footnote_is_checked_as_a_paragraph_with_the_same_text() {
+    const WEB: &str = "https://example.org/behaviour";
+    const PAGE: &str = "https://example.org/page";
+    let rows: [(&str, &str, &[&str]); 44] = [
+        // One address, in each form.
+        ("https://example.org/behaviour", WEB, &[]),
+        ("<https://example.org/behaviour>", WEB, &[]),
+        (
+            "www.example.org/behaviour",
+            "www.example.org/behaviour",
+            &[],
+        ),
+        ("mailto:behaviour@example.org", "behaviour@example.org", &[]),
+        (
+            "<mailto:behaviour@example.org>",
+            "behaviour@example.org",
+            &[],
+        ),
+        ("behaviour@example.org", "behaviour@example.org", &[]),
+        ("urn:example:behaviour", "", &["behaviour"]),
+        ("doi:10.1000/behaviour", "", &["behaviour"]),
+        ("behaviour.md", "", &["behaviour"]),
+        ("behaviour.md \"Title\"", "", &["behaviour"]),
+        ("src/behaviour.rs", "", &["behaviour"]),
+        ("#behaviour", "", &["behaviour"]),
+        ("<urn:example:behaviour>", "urn:example:behaviour", &[]),
+        // A title after the address.
+        ("https://example.org/behaviour \"Title\"", WEB, &[]),
+        ("https://example.org/behaviour\t\"Title\"", WEB, &[]),
+        ("<https://example.org/behaviour> \"Title\"", WEB, &[]),
+        ("<https://example.org/behaviour>\t\"Title\"", WEB, &[]),
+        (
+            "https://example.org/behaviour (we don't organise it)",
+            WEB,
+            &["don't", "organise"],
+        ),
+        (
+            "https://example.org/behaviour\t(we don't organise it)",
+            WEB,
+            &["don't", "organise"],
+        ),
+        (
+            "<https://example.org/behaviour> (we don't organise it)",
+            WEB,
+            &["don't", "organise"],
+        ),
+        (
+            "<https://example.org/behaviour>\t(we don't organise it)",
+            WEB,
+            &["don't", "organise"],
+        ),
+        (
+            "https://example.org/behaviour \"we don't organise it\"",
+            WEB,
+            &[],
+        ),
+        (
+            "https://example.org/behaviour\t\"we don't organise it\"",
+            WEB,
+            &[],
+        ),
+        (
+            "https://example.org/behaviour 'One behaviour'",
+            WEB,
+            &["behaviour"],
+        ),
+        // Prose beside an address or a path.
+        (
+            "ADR-9.md (old) was not organised well (we don't keep it)",
+            "",
+            &["organised", "don't"],
+        ),
+        (
+            "example.org/paper \"Behaviour\" and why we don't \"organise\"",
+            "",
+            &["don't"],
+        ),
+        (
+            "https://example.org/page **(we don't organise it)**",
+            PAGE,
+            &["don't", "organise"],
+        ),
+        (
+            "https://example.org/page *(we don't organise it)*",
+            PAGE,
+            &["don't", "organise"],
+        ),
+        (
+            "https://example.org/page _(we don't organise it)_",
+            PAGE,
+            &["don't", "organise"],
+        ),
+        (
+            "https://example.org/page ~~(we don't organise it)~~",
+            PAGE,
+            &["don't", "organise"],
+        ),
+        (
+            "docs/a.md **(we don't organise it)**",
+            "docs/a.md",
+            &["don't", "organise"],
+        ),
+        (
+            "https://example.org/page ([we don't organise it](https://example.org/b))",
+            PAGE,
+            &["don't", "organise"],
+        ),
+        (
+            "https://example.org/page [(we don't organise it)](https://example.org/b)",
+            PAGE,
+            &["don't", "organise"],
+        ),
+        (
+            "https://example.org/page ([archived behaviour](https://example.org/b))",
+            PAGE,
+            &["behaviour"],
+        ),
+        (
+            "See https://example.org/behaviour and its behaviour.",
+            WEB,
+            &["behaviour"],
+        ),
+        (
+            "https://example.org/behaviour\n    https://example.org/organise",
+            WEB,
+            &[],
+        ),
+        (
+            "https://example.org/behaviour\n    The behaviour.",
+            WEB,
+            &["behaviour"],
+        ),
+        // Prose, code and a link with no address.
+        ("Behaviour.", "", &["ehaviour"]),
+        ("Behaviour<br/>", "", &["ehaviour"]),
+        ("behaviour", "", &["behaviour"]),
+        ("`behaviour.md`", "behaviour.md", &[]),
+        (
+            "[behaviour](https://example.org/behaviour)",
+            WEB,
+            &["behaviour"],
+        ),
+        ("[it](behaviour.md)", "behaviour.md", &["behaviour.md"]),
+        ("It holds;\n    it doesn't move.", "", &["doesn't"]),
+    ];
+    let bodies: Vec<String> = rows
+        .iter()
+        .flat_map(|(text, ..)| {
+            [
+                format!("One choice.\n\n{text}"),
+                format!("One choice.\n\n[^1]: {text}"),
+                format!("One choice[^1].\n\n[^1]: {text}"),
+            ]
+        })
+        .collect();
+    let bodies: Vec<&str> = bodies.iter().map(String::as_str).collect();
+    let root = Root::over("footnote-paragraph", &bodies);
+    let (_, checked) = root.run(&["check", "--strict"]);
+    let (_, _) = root.run(&["check", "--fix"]);
+    let (_, fixed) = root.run(&["check", "--strict"]);
+    let mut wrong = Vec::new();
+    for (row, (text, address, named)) in rows.iter().enumerate() {
+        // The findings with no location, and the text that `--fix` left.
+        let read = |at: usize| {
+            let bare = |out: &str| -> Vec<String> {
+                findings(out, &path(at))
+                    .iter()
+                    .map(|found| {
+                        found
+                            .split_once(' ')
+                            .map_or("", |(_, rest)| rest.trim_start())
+                    })
+                    .map(|rest| {
+                        rest.split_whitespace()
+                            .skip(1)
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                    })
+                    .collect()
+            };
+            let record = root.read(&path(at));
+            let after = decision(&record)
+                .replacen("choice[^1]", "choice", 1)
+                .replacen("[^1]: ", "", 1);
+            (bare(&checked), after, bare(&fixed))
+        };
+        let paragraph = read(3 * row);
+        for note in [read(3 * row + 1), read(3 * row + 2)] {
+            if note != paragraph {
+                wrong.push(format!(
+                    "{text}\n  note      {note:?}\n  paragraph {paragraph:?}"
+                ));
+            }
+        }
+        let (found, after, _) = &paragraph;
+        let names = |word: &&str| found.iter().any(|line| line.contains(*word));
+        if found.is_empty() != named.is_empty()
+            || !named.iter().all(names)
+            || !after.contains(address)
+        {
+            wrong.push(format!("{text}\n  is not the row {paragraph:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

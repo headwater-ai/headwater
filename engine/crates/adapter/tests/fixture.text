@@ -903,8 +903,8 @@ read set
   version freshness.window.exceeded 1
   version facet.date.future 1
   version identifier.pattern.not_met 1
-  version shelf.placement_is_primary 4
-  version shelf.bound_facet.disagrees 2
+  version shelf.placement_is_primary 5
+  version shelf.bound_facet.disagrees 3
   version shelf.layout.not_met 1
   version relation.key.outside_block 1
   version relation.target.unresolved 10
@@ -935,8 +935,8 @@ read set
   version identifier.claim.missing 5
   version identifier.claim.stale 4
   version voice.forbidden_construction 9
-  version language.controlled.not_met 10
-  version language.retired_term.used 10
+  version language.controlled.not_met 11
+  version language.retired_term.used 11
   version surface.local_path.instructed 6
   version surface.command.undeclared 4
   version language.source_form.not_met 3

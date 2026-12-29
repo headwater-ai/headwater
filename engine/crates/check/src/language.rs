@@ -423,13 +423,18 @@ impl DocumentCheck for Language {
     /// Before, an author had no text that satisfied both this rule and `section.required.missing`, and `check --fix` broke the contract. The document, the lock and the declared rule are all unchanged, so a warm cache from the previous engine would serve the old finding.
     /// No recorded corpus of `tests/editions.rs` holds such a heading, so this number alone holds the change (HW-OBL-0074).
     ///
-    /// **Edition ten, on 2026-12-28 ([#2817](https://github.com/headwater-ai/headwater/issues/2817)).**
+    /// **Edition ten, on 2026-12-29 ([#2861](https://github.com/headwater-ai/headwater/issues/2861)).**
+    /// The check of contractions and the check of spelling each pass over a web or mail address and no longer read its letters as words (`Sentence::prose`).
+    /// The document, the lock and the declared rule are all unchanged, so a warm cache from the previous engine would serve the finding on the address.
+    /// No recorded corpus of `tests/editions.rs` holds an address, so this number alone holds the change (HW-OBL-0074).
+    ///
+    /// **Edition eleven, on 2026-12-29 ([#2817](https://github.com/headwater-ai/headwater/issues/2817)).**
     /// The body scan reads a footnote as text, so this rule reads the words of a note that it did not see before.
     /// The document, the lock and the rule are all unchanged, so a warm cache from the previous engine would serve the old verdict.
     /// No recorded corpus of `tests/editions.rs` holds a footnote, so this number alone holds the change (HW-OBL-0074).
     ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 10;
+    const VERSION: u32 = 11;
     const NEEDS_BODY: bool = true;
 
     fn instantiates(&self, kind: &str) -> bool {
@@ -556,7 +561,7 @@ impl DocumentCheck for Language {
                 ));
             }
             if let Some(word) = runs(Check::Contraction)
-                .then(|| contraction(&sentence.authored))
+                .then(|| contraction(&sentence.prose))
                 .flatten()
             {
                 // The expansion where the table holds one, and the prose where
@@ -579,7 +584,7 @@ impl DocumentCheck for Language {
             }
             if runs(Check::Spelling) {
                 if let Some((british, american)) =
-                    spelling(&sentence.authored, &bound.spellings, american)
+                    spelling(&sentence.prose, &bound.spellings, american)
                 {
                     // The table holds `behavior` and an author may have written
                     // `Behaviour` at the head of a sentence.

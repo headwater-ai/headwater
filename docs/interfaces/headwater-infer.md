@@ -80,7 +80,7 @@ The run finds each facet by its role in the taxonomy, not by its name. The names
 | `status_since`, role `state_entered` | A `Date:` line above the first section or in the `Status` section, whose whole value is one date in the form `YYYY-MM-DD`. | The date has another form, or is not a date of the calendar. Two dates disagree. The run proposes no `status`. The proposed state is terminal, because the date is then usually the date of the first decision. |
 | `summary`, role `scent` | The first sentence under a heading `Summary` or `Abstract`. | No such heading has a paragraph directly under it. The run never takes the first sentence of the page. |
 
-The run leaves out a title or a summary that holds a control character. It proposes the state, the date of the state and the summary only where the kind requires them. It leaves out a facet that the folder of the shelf supplies.
+The run leaves out a title or a summary that holds a control character. It proposes the state, the date of the state and the summary only where the kind requires them. It leaves out a facet that the folder of the shelf or the corpus root supplies.
 
 A page has one status region, wherever its status lines are. The region is everything above the first section, and the whole of each `Status` section with its heading. A `Status` section ends at the next heading of the same or a higher level. All the text of the region counts, in any form: a sub-heading, a list, a table, a quotation, code or HTML. The title of the page and a comment do not count.
 

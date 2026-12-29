@@ -26,12 +26,22 @@
 //! A stated value that equals the folder is a restatement, and it is
 //! [`crate::placement`]'s, which reports what placement already states.
 //!
+//! # The corpus root is a second place
+//!
+//! A facet can take its value from the corpus root of the document
+//! ([HW-DR-0207](../../../../docs/decisions/0207-a-root-shelf-path-stands-for-each-corpus-root.md)).
+//! A stated value that is not the identifier of that root is the same
+//! disagreement, so this rule reports it. No shelf names such a facet
+//! `overridable`, because no shelf binds it.
+//!
 //! # What instantiates
 //!
 //! Only the kinds that a bound shelf can carry, so a taxonomy that binds no
 //! facet gets no instance at all, and this repository is one. A document of
 //! such a kind on a shelf that binds nothing is skipped with a reason, as
-//! [`crate::placement`] skips its heterogeneous half.
+//! [`crate::placement`] skips its heterogeneous half. A facet that takes its
+//! value from the corpus root reaches every shelf, so every kind that a shelf
+//! carries instantiates.
 //!
 //! # Which shelf
 //!
@@ -54,14 +64,18 @@
 use crate::finding::{at, Finding, Severity};
 use crate::instance::Outcome;
 use crate::scope::{DocumentCheck, DocumentView};
-use headwater_census::resolve::{shelf_for, ShelfMatch};
-use headwater_census::shelves::{ShelfBody, Taxonomy};
+use headwater_census::resolve::{shelf_for, states, ShelfMatch};
+use headwater_census::shelves::{CorpusRoot, ShelfBody, Taxonomy};
 use std::collections::BTreeSet;
 
 pub const RULE: &str = "shelf.bound_facet.disagrees";
 
 const UNBOUND: &str =
     "the document is on a shelf that binds no facet, so its folder states no value";
+
+const UNROOTED: &str =
+    "the document is under no corpus root and on a shelf that binds no facet, so its place \
+     states no value";
 
 const OFF_SHELF: &str = "no one shelf claims the document's path, so no folder states a value";
 
@@ -70,7 +84,9 @@ pub struct BoundFacet {
     /// Every shelf of the taxonomy, bound or not, because the shelf that wins
     /// a path can be one that binds nothing.
     shelves: Taxonomy,
-    /// Every kind a bound shelf can carry. The instances.
+    /// Every kind that a shelf which binds a facet can carry, and every kind on
+    /// a shelf where a facet takes its value from the corpus root. The
+    /// instances.
     kinds: BTreeSet<String>,
 }
 
@@ -79,7 +95,7 @@ impl BoundFacet {
     pub fn over(taxonomy: &Taxonomy) -> Self {
         let mut kinds = BTreeSet::new();
         for shelf in &taxonomy.shelves {
-            if shelf.path.binds().is_empty() {
+            if shelf.path.binds().is_empty() && taxonomy.root_facets.is_empty() {
                 continue;
             }
             match &shelf.body {
@@ -95,6 +111,7 @@ impl BoundFacet {
             shelves: Taxonomy {
                 shelves: taxonomy.shelves.clone(),
                 kinds: Vec::new(),
+                root_facets: taxonomy.root_facets.clone(),
             },
             kinds,
         }
@@ -108,7 +125,9 @@ impl DocumentCheck for BoundFacet {
     /// Raise the rule version when a rule's behavior changes.
     /// Version 2 is HW-DR-0139: an absent value is no finding, and a value
     /// that differs on an `overridable` binding is the resolved value.
-    const VERSION: u32 = 2;
+    /// Version 3 reads the corpus root as a second place that gives a value
+    /// (HW-DR-0207).
+    const VERSION: u32 = 3;
 
     fn instantiates(&self, kind: &str) -> bool {
         self.kinds.contains(kind)
@@ -119,11 +138,59 @@ impl DocumentCheck for BoundFacet {
             return Outcome::Skipped(OFF_SHELF.to_string());
         };
         let bindings = shelf.path.bindings(view.path()).unwrap_or_default();
-        if bindings.is_empty() {
-            return Outcome::Skipped(UNBOUND.to_string());
+        let roots = &self.shelves.root_facets;
+        let given: Vec<_> = roots
+            .iter()
+            .filter_map(|facet| Some((facet.name.as_str(), facet.root_of(view.path())?)))
+            .collect();
+        if bindings.is_empty() && given.is_empty() {
+            let why = if roots.is_empty() { UNBOUND } else { UNROOTED };
+            return Outcome::Skipped(why.to_string());
         }
         let name = &shelf.name;
         let mut findings = Vec::new();
+        for (facet, root) in given {
+            let Some(entry) = view.facets().entry(facet) else {
+                continue;
+            };
+            if states(&entry.value.value, &root.id) {
+                continue;
+            }
+            // Another identifier names a root to move the document to, and any
+            // other value names none.
+            let other = entry.value.value.as_scalar().and_then(|scalar| {
+                let named = |other: &&CorpusRoot| states(&entry.value.value, &other.id);
+                let roots = roots.iter().find(|declared| declared.name == facet)?;
+                let other = roots.roots.iter().find(named)?;
+                Some(format!(
+                    ", or move the document under `{}`, the corpus root `{}`",
+                    other.path, scalar.text
+                ))
+            });
+            let (line, column) = at(Some(entry.key.span));
+            findings.push(Finding {
+                rule: self::RULE,
+                severity: Severity::Error,
+                obligation: None,
+                path: view.path().to_string(),
+                line,
+                column,
+                message: format!(
+                    "the corpus root `{}` gives `{facet}: {}`, and this document declares {}",
+                    root.path,
+                    root.id,
+                    declared(facet, &entry.value.value)
+                ),
+                remediation: format!(
+                    "remove `{facet}` from the front matter of {}, so the corpus root supplies \
+                     `{}`{}",
+                    view.path(),
+                    root.id,
+                    other.unwrap_or_default()
+                ),
+                patch: None,
+            });
+        }
         for (facet, folder) in &bindings {
             // An overridable binding takes the stated value, so no stated
             // value disagrees with it.
@@ -142,22 +209,14 @@ impl DocumentCheck for BoundFacet {
             // A folder name is a scalar. A null, a sequence or a
             // mapping names no folder to move the document under, so
             // the one remedy is the value the folder gives.
-            let (stated, elsewhere) = match value {
-                Some(scalar) if headwater_yaml::core_schema::as_null(scalar) => {
-                    (format!("a null `{facet}`"), String::new())
-                }
-                Some(scalar) => (
-                    format!("`{facet}: {}`", scalar.text),
-                    format!(
-                        ", or move the document under the folder for `{}`",
-                        scalar.text
-                    ),
+            let elsewhere = match value {
+                Some(scalar) if !headwater_yaml::core_schema::as_null(scalar) => format!(
+                    ", or move the document under the folder for `{}`",
+                    scalar.text
                 ),
-                None => (
-                    format!("`{facet}` as {}", entry.value.value.kind_name()),
-                    String::new(),
-                ),
+                _ => String::new(),
             };
+            let stated = declared(facet, &entry.value.value);
             let (line, column) = at(Some(entry.key.span));
             findings.push(Finding {
                 rule: self::RULE,
@@ -179,5 +238,16 @@ impl DocumentCheck for BoundFacet {
             });
         }
         Outcome::failed(findings)
+    }
+}
+
+/// How a finding names the value that a document declares for `facet`.
+fn declared(facet: &str, value: &headwater_yaml::Value) -> String {
+    match value.as_scalar() {
+        Some(scalar) if headwater_yaml::core_schema::as_null(scalar) => {
+            format!("a null `{facet}`")
+        }
+        Some(scalar) => format!("`{facet}: {}`", scalar.text),
+        None => format!("`{facet}` as {}", value.kind_name()),
     }
 }

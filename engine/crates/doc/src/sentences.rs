@@ -40,8 +40,19 @@
 //! rules that a quotation is outside every voice rule by construction, and this
 //! is that construction: a block another author wrote produces no sentence, so
 //! no rule downstream declares an exemption for one.
+//!
+//! # A web or mail address is text and is not prose
+//!
+//! A reader sees `https://example.org/behaviour`, so it stays in
+//! [`Sentence::text`] and [`Sentence::authored`]. Its letters are no words of
+//! this author, and a correction of one breaks the address. So
+//! [`Sentence::prose`] leaves it out for the rules that read words, and
+//! [`Sentence::addresses`] says where it is, so that no patch goes into it
+//! (#2861). [`addresses`] holds what counts as one and where it ends. It reads
+//! the joined text of a block, because the parser cuts an address into several
+//! runs at a `_`, a `&`, an escape and an entity.
 
-use crate::body::{Block, BlockKind, Body, Link, Ownership, Run};
+use crate::body::{Block, BlockKind, Body, Link, LinkForm, Ownership, Run};
 use headwater_yaml::{Position, Span};
 
 /// The abbreviations whose period ends no sentence.
@@ -92,6 +103,12 @@ pub struct Sentence {
     /// write as prose removed: code spans, and quoted text. This is what a
     /// voice rule reads, and the removal is the parser's rather than a rule's.
     pub authored: String,
+    /// [`Sentence::authored`] with one space in place of each web or mail
+    /// address. This is what a rule about single words reads, and the word it
+    /// reports is one that a patch may change.
+    pub prose: String,
+    /// Where each address of the sentence is in the source, in order.
+    pub addresses: Vec<Span>,
     /// The word count ASD-STE100 rule 6.3 limits.
     ///
     /// A token counts when it holds a letter or a digit, so a lone dash counts
@@ -149,6 +166,11 @@ pub fn of(body: &Body) -> Vec<Sentence> {
 struct Links {
     starts: Vec<usize>,
     reach: Vec<usize>,
+    /// The start and the end offset of every link, sorted. An address crosses
+    /// none of them.
+    edges: Vec<usize>,
+    /// The links written `<…>`, as offsets, sorted. No two of them overlap.
+    autolinks: Vec<(usize, usize)>,
 }
 
 impl Links {
@@ -164,10 +186,33 @@ impl Links {
             furthest = furthest.max(end);
             reach.push(furthest);
         }
+        let mut edges: Vec<usize> = spans.iter().flat_map(|&(a, b)| [a, b]).collect();
+        edges.sort_unstable();
+        let mut autolinks: Vec<(usize, usize)> = links
+            .iter()
+            .filter(|link| matches!(link.form, LinkForm::Autolink | LinkForm::Email))
+            .map(|link| (link.span.start.offset, link.span.end.offset))
+            .collect();
+        autolinks.sort_unstable();
         Links {
             starts: spans.into_iter().map(|(start, _)| start).collect(),
             reach,
+            edges,
+            autolinks,
         }
+    }
+
+    /// Whether a link starts or ends in the source from `from` to `to`, both
+    /// included.
+    fn edge_between(&self, from: usize, to: usize) -> bool {
+        let at = self.edges.partition_point(|&edge| edge < from);
+        self.edges.get(at).is_some_and(|&edge| edge <= to)
+    }
+
+    /// Whether the source offset `at` is inside a link written `<…>`.
+    fn autolink_holds(&self, at: usize) -> bool {
+        let opened = self.autolinks.partition_point(|&(start, _)| start <= at);
+        opened > 0 && self.autolinks[opened - 1].1 > at
     }
 
     fn hold(&self, at: usize) -> bool {
@@ -245,6 +290,7 @@ fn of_block(block: &Block, links: &Links) -> Vec<Sentence> {
     }
     let layout = Layout::of(block);
     let chars = &layout.chars;
+    let addresses = addresses(&layout, links);
 
     let mut sentences = Vec::new();
     let mut start = 0usize;
@@ -254,14 +300,14 @@ fn of_block(block: &Block, links: &Links) -> Vec<Sentence> {
             // The break is after the terminator and any closing punctuation,
             // and the whitespace between the two sentences belongs to neither.
             let end = index + 1;
-            push(&mut sentences, &layout, start, end);
+            push(&mut sentences, &layout, &addresses, start, end);
             start = skip_space(chars, end);
             index = start;
             continue;
         }
         index += 1;
     }
-    push(&mut sentences, &layout, start, chars.len());
+    push(&mut sentences, &layout, &addresses, start, chars.len());
     sentences
 }
 
@@ -412,14 +458,26 @@ fn ownership_at(layout: &Layout, index: usize) -> Ownership {
     }
 }
 
-fn push(sentences: &mut Vec<Sentence>, layout: &Layout, start: usize, end: usize) {
+fn push(
+    sentences: &mut Vec<Sentence>,
+    layout: &Layout,
+    addresses: &[Address],
+    start: usize,
+    end: usize,
+) {
     let length = layout.chars.len();
     let text = layout.slice(start.min(length), end.min(length));
     if text.trim().is_empty() {
         return;
     }
+    let addresses = clipped(addresses, start, end);
     sentences.push(Sentence {
         authored: authored_between(layout, start, end),
+        prose: prose_between(layout, &addresses, start, end),
+        addresses: addresses
+            .iter()
+            .map(|&(from, to)| Span::new(position(layout, from), end_position(layout, to)))
+            .collect(),
         words: words_between(layout, start, end),
         span: Span::new(position(layout, start), position(layout, end)),
         text: text.trim().to_string(),
@@ -468,12 +526,181 @@ fn overlapping<'a>(layout: &'a Layout, start: usize, end: usize) -> Vec<(&'a Run
 /// The part of one sentence that this document's own author wrote as prose.
 fn authored_between(layout: &Layout, start: usize, end: usize) -> String {
     let mut out = String::new();
+    push_authored(&mut out, layout, start, end);
+    out.trim().to_string()
+}
+
+fn push_authored(out: &mut String, layout: &Layout, start: usize, end: usize) {
     for (run, text) in overlapping(layout, start, end) {
         if run.ownership == Ownership::Authored {
             out.push_str(text);
         }
     }
+}
+
+/// The part of one sentence that is prose: [`authored_between`], with one space
+/// in place of each address.
+fn prose_between(layout: &Layout, addresses: &[Address], start: usize, end: usize) -> String {
+    let mut out = String::new();
+    let mut at = start;
+    for &(from, to) in addresses {
+        push_authored(&mut out, layout, at, from);
+        out.push(' ');
+        at = to;
+    }
+    push_authored(&mut out, layout, at, end);
     out.trim().to_string()
+}
+
+/// The character range of one address in the text of a block.
+type Address = (usize, usize);
+
+/// The part of each address that lies in one sentence.
+///
+/// An address can cross the end of a sentence, as in `https://a.org/x(y.) Next`:
+/// the bracket after the period opens the text of the next one.
+fn clipped(addresses: &[Address], start: usize, end: usize) -> Vec<Address> {
+    let first = addresses.partition_point(|&(_, to)| to <= start);
+    addresses[first..]
+        .iter()
+        .take_while(|&&(from, _)| from < end)
+        .map(|&(from, to)| (from.max(start), to.min(end)))
+        .collect()
+}
+
+/// The web and mail addresses in the text that the author of this block wrote,
+/// in order, and none that overlaps another.
+///
+/// A link written `<…>` is one address, whatever its scheme, and the parser
+/// gives its end. Any other address is found in a stretch of authored text that
+/// no code, HTML, quotation or edge of a link cuts, and [`bare`] reads it.
+///
+/// A path with no `://`, such as `docs/behaviour.md`, is no address: a lost
+/// space gives prose the same shape. `doi:` and `urn:` outside `<…>` are none
+/// either.
+fn addresses(layout: &Layout, links: &Links) -> Vec<Address> {
+    let runs = &layout.block.runs;
+    let mut out = Vec::new();
+    let mut at = 0usize;
+    while at < runs.len() {
+        let from = layout.starts[at];
+        let first = &runs[at];
+        at += 1;
+        if first.ownership != Ownership::Authored {
+            continue;
+        }
+        let autolink = links.autolink_holds(first.span.start.offset);
+        while at < runs.len()
+            && runs[at].ownership == Ownership::Authored
+            && !links.edge_between(runs[at - 1].span.end.offset, runs[at].span.start.offset)
+        {
+            at += 1;
+        }
+        let to = layout.starts[at];
+        if autolink {
+            out.push((from, to));
+        } else {
+            bare(&layout.chars, from, to, &mut out);
+        }
+    }
+    out
+}
+
+/// The addresses written without angle brackets between two character offsets.
+///
+/// Each character is read a fixed number of times: the walk back from a `://`
+/// or an `@` stops at the character that ended the last address, and the search
+/// goes on from the end of the address it finds.
+fn bare(chars: &[char], from: usize, to: usize, out: &mut Vec<Address>) {
+    let chars = &chars[..to];
+    let mut at = from;
+    while at < to {
+        match opening(chars, from, at) {
+            Some(start) => {
+                let end = ending(chars, start);
+                out.push((start, end));
+                at = end;
+            }
+            None => at += 1,
+        }
+    }
+}
+
+/// Where the address starts that the character at `at` shows, and nothing where
+/// it shows none.
+///
+/// Three things show one: the `:` of a scheme with `://`, the first letter of
+/// `www.` before a letter or a digit, and the `@` of a mail address whose domain
+/// holds a period between two letters or digits.
+fn opening(chars: &[char], from: usize, at: usize) -> Option<usize> {
+    let back = |holds: fn(char) -> bool| {
+        let length = chars[from..at]
+            .iter()
+            .rev()
+            .take_while(|c| holds(**c))
+            .count();
+        (length > 0).then_some(at - length)
+    };
+    match chars[at] {
+        ':' if chars[at..].starts_with(&[':', '/', '/']) => {
+            back(|c| c.is_ascii_alphanumeric() || c == '+')
+        }
+        'w' | 'W' => {
+            let host = chars.get(at..at + 5)?;
+            let named = host[..3].iter().all(|c| c.eq_ignore_ascii_case(&'w'))
+                && host[3] == '.'
+                && host[4].is_alphanumeric();
+            let bounded = at == from || !chars[at - 1].is_alphanumeric();
+            (named && bounded).then_some(at)
+        }
+        '@' => {
+            let domain: Vec<char> = chars[at + 1..]
+                .iter()
+                .copied()
+                .take_while(|c| c.is_alphanumeric() || matches!(c, '.' | '-'))
+                .collect();
+            domain
+                .windows(3)
+                .any(|w| w[0].is_alphanumeric() && w[1] == '.' && w[2].is_alphanumeric())
+                .then(|| back(|c| c.is_alphanumeric() || matches!(c, '.' | '_' | '+' | '-')))
+                .flatten()
+        }
+        _ => None,
+    }
+}
+
+/// Where the address that starts at `start` ends.
+///
+/// It runs to white space, an angle bracket, a double quotation mark, an em
+/// dash or a closing bracket that it did not open. The punctuation and the
+/// marks at its end belong to the sentence around it.
+fn ending(chars: &[char], start: usize) -> usize {
+    let mut open = [0usize; 3];
+    let mut end = start;
+    while let Some(&c) = chars.get(end) {
+        if c.is_whitespace() || matches!(c, '<' | '>' | '"' | '\u{201C}' | '\u{201D}' | '\u{2014}')
+        {
+            break;
+        }
+        if let Some(kind) = "([{".find(c) {
+            open[kind] += 1;
+        } else if let Some(kind) = ")]}".find(c) {
+            if open[kind] == 0 {
+                break;
+            }
+            open[kind] -= 1;
+        }
+        end += 1;
+    }
+    while end > start
+        && matches!(
+            chars[end - 1],
+            '.' | ',' | ':' | ';' | '!' | '?' | '\'' | '\u{2019}' | '\u{2026}' | '*' | '_' | '~'
+        )
+    {
+        end -= 1;
+    }
+    end
 }
 
 /// The position of a character offset inside the text of one block.
@@ -490,6 +717,17 @@ fn position(layout: &Layout, index: usize) -> Position {
             .runs
             .last()
             .map_or(block.span.start, |run| run.span.end),
+    }
+}
+
+/// The position after the last character of a range that ends at `end`.
+///
+/// [`position`] of the same offset can be the start of the next run, which is
+/// past a mark or a bracket that the range does not hold.
+fn end_position(layout: &Layout, end: usize) -> Position {
+    match end.checked_sub(1).and_then(|last| layout.run_at(last)) {
+        Some(run) => advanced(layout, run, end),
+        None => position(layout, end),
     }
 }
 
@@ -799,5 +1037,279 @@ mod tests {
     fn a_prose_abbreviation_after_a_code_span_still_ends_no_sentence() {
         assert_eq!(texts("Use `x` e.g. Foo holds.\n").len(), 1);
         assert_eq!(texts("Set `x` to no. Five holds it.\n").len(), 1);
+    }
+
+    /// Where an address starts and where it ends (#2861): the source, the prose
+    /// of its one block, and the source of each address.
+    #[test]
+    fn an_address_is_no_prose_and_the_words_around_it_are() {
+        const CASES: &[(&str, &str, &[&str])] = &[
+            // The two forms, and the schemes.
+            (
+                "See https://e.org/behaviour now.",
+                "See   now.",
+                &["https://e.org/behaviour"],
+            ),
+            (
+                "See <https://e.org/behaviour> now.",
+                "See   now.",
+                &["https://e.org/behaviour"],
+            ),
+            (
+                "See <urn:example:behaviour> now.",
+                "See   now.",
+                &["urn:example:behaviour"],
+            ),
+            (
+                "See <behaviour@e.org> now.",
+                "See   now.",
+                &["behaviour@e.org"],
+            ),
+            (
+                "See <https://e.org/\"a\"behaviour> now.",
+                "See    now.",
+                &["https://e.org/", "behaviour"],
+            ),
+            ("a git+https://e.org/x b", "a   b", &["git+https://e.org/x"]),
+            ("a FTP://e.org/x b", "a   b", &["FTP://e.org/x"]),
+            ("a_https://e.org/x b", "a_  b", &["https://e.org/x"]),
+            ("a x2://e.org b", "a   b", &["x2://e.org"]),
+            ("a :// b", "a :// b", &[]),
+            ("a https:/e.org b", "a https:/e.org b", &[]),
+            // `www.` needs a boundary before it and a name after it.
+            ("a www.e.org/behaviour b", "a   b", &["www.e.org/behaviour"]),
+            ("a (WWW.e.org) b", "a ( ) b", &["WWW.e.org"]),
+            ("a 1www.e.org b", "a 1www.e.org b", &[]),
+            ("a www. b", "a www. b", &[]),
+            ("a www.-x b", "a www.-x b", &[]),
+            ("a www-e.org b", "a www-e.org b", &[]),
+            ("www.e.org", "", &["www.e.org"]),
+            // A mail address needs a name and a domain with an inner period.
+            ("a behaviour@e.org b", "a   b", &["behaviour@e.org"]),
+            (
+                "a <behaviour@localhost> b",
+                "a   b",
+                &["behaviour@localhost"],
+            ),
+            ("a mailto:x@e.org b", "a mailto:  b", &["x@e.org"]),
+            ("a my.x_y+z-1@e-f.org b", "a   b", &["my.x_y+z-1@e-f.org"]),
+            ("a @e.org b", "a @e.org b", &[]),
+            ("a x@behaviour b", "a x@behaviour b", &[]),
+            ("a x@behaviour. b", "a x@behaviour. b", &[]),
+            ("a x@.org b", "a x@.org b", &[]),
+            ("a @x/behaviour.md b", "a @x/behaviour.md b", &[]),
+            // The end: white space, a bracket it did not open, a mark.
+            (
+                "(https://e.org/a), behaviour",
+                "( ), behaviour",
+                &["https://e.org/a"],
+            ),
+            (
+                "(https://e.org/a)behaviour",
+                "( )behaviour",
+                &["https://e.org/a"],
+            ),
+            (
+                "[https://e.org/a]behaviour",
+                "[ ]behaviour",
+                &["https://e.org/a"],
+            ),
+            (
+                "{https://e.org/a}behaviour",
+                "{ }behaviour",
+                &["https://e.org/a"],
+            ),
+            (
+                "https://e.org/a_(behaviour) b",
+                "b",
+                &["https://e.org/a_(behaviour)"],
+            ),
+            (
+                "https://e.org/(a[b]{c}))behaviour",
+                ")behaviour",
+                &["https://e.org/(a[b]{c})"],
+            ),
+            (
+                "https://e.org/(a]behaviour",
+                "]behaviour",
+                &["https://e.org/(a"],
+            ),
+            (
+                "https://e.org/a\u{2014}behaviour",
+                "\u{2014}behaviour",
+                &["https://e.org/a"],
+            ),
+            (
+                "https://e.org/a>behaviour",
+                ">behaviour",
+                &["https://e.org/a"],
+            ),
+            (
+                "https://e.org/a\\<behaviour",
+                "<behaviour",
+                &["https://e.org/a"],
+            ),
+            (
+                "https://e.org/a\"behaviour",
+                "\"behaviour",
+                &["https://e.org/a"],
+            ),
+            (
+                "https://e.org/a\u{201C}behaviour",
+                "\u{201C}behaviour",
+                &["https://e.org/a"],
+            ),
+            (
+                "https://e.org/a\u{201D}behaviour",
+                "\u{201D}behaviour",
+                &["https://e.org/a"],
+            ),
+            (
+                "https://e.org/a\nbehaviour",
+                "behaviour",
+                &["https://e.org/a"],
+            ),
+            ("https://e.org/a \"behaviour\" b", "b", &["https://e.org/a"]),
+            (
+                "https://e.org/a (we don't) b",
+                "(we don't) b",
+                &["https://e.org/a"],
+            ),
+            ("https://e.org/a 'we' b", "'we' b", &["https://e.org/a"]),
+            // The marks at its end go back to the sentence, however many.
+            (
+                "https://e.org/a.,:;!?'\u{2019}\u{2026}~ b",
+                ".,:;!?'\u{2019}\u{2026}~ b",
+                &["https://e.org/a"],
+            ),
+            ("https://e.org/a\\*\\_ b", "*_ b", &["https://e.org/a"]),
+            ("https://e.org/a/ b", "b", &["https://e.org/a/"]),
+            // The parser cuts these into runs, and the marks are no text.
+            (
+                "**https://e.org/a**, behaviour",
+                ", behaviour",
+                &["https://e.org/a"],
+            ),
+            (
+                "https://e.org/a*behaviour*c d",
+                "d",
+                &["https://e.org/a*behaviour*c"],
+            ),
+            (
+                "https://e.org/my_behaviour_page b",
+                "b",
+                &["https://e.org/my_behaviour_page"],
+            ),
+            (
+                "https://e.org/?a=1&amp;behaviour=2 b",
+                "b",
+                &["https://e.org/?a=1&amp;behaviour=2"],
+            ),
+            // Code, HTML and the edge of a link end one.
+            (
+                "https://e.org/a`x`behaviour",
+                "behaviour",
+                &["https://e.org/a"],
+            ),
+            (
+                "https://e.org/a<br>behaviour",
+                "behaviour",
+                &["https://e.org/a"],
+            ),
+            (
+                "<https://e.org/a>behaviour",
+                "behaviour",
+                &["https://e.org/a"],
+            ),
+            (
+                "https://e.org/a[behaviour](x.md)",
+                "behaviour",
+                &["https://e.org/a"],
+            ),
+            (
+                "[https://e.org/a](x.md)behaviour",
+                "behaviour",
+                &["https://e.org/a"],
+            ),
+            ("[behaviour](https://e.org/behaviour) b", "behaviour b", &[]),
+            // More than one, and an address after the end of another.
+            (
+                "a https://e.org/x b x@e.org c",
+                "a   b   c",
+                &["https://e.org/x", "x@e.org"],
+            ),
+            (
+                "https://e.org/a)www.e.org b",
+                ")  b",
+                &["https://e.org/a", "www.e.org"],
+            ),
+            // A comma is legal in an address, so the word after it is missed.
+            (
+                "https://e.org/a,behaviour b",
+                "b",
+                &["https://e.org/a,behaviour"],
+            ),
+            // The forms that are no address.
+            ("a docs/behaviour.md b", "a docs/behaviour.md b", &[]),
+            ("a doi:10.1/behaviour b", "a doi:10.1/behaviour b", &[]),
+            (
+                "a urn:x:behaviour #behaviour b",
+                "a urn:x:behaviour #behaviour b",
+                &[],
+            ),
+        ];
+        for (source, prose, addresses) in CASES {
+            let read = sentences(source);
+            assert_eq!(read.len(), 1, "`{source}`: {read:#?}");
+            assert_eq!(read[0].prose, *prose, "`{source}`");
+            let found: Vec<&str> = read[0]
+                .addresses
+                .iter()
+                .map(|span| &source[span.start.offset..span.end.offset])
+                .collect();
+            assert_eq!(found, *addresses, "`{source}`");
+        }
+    }
+
+    /// Each sentence of a block gets its own addresses and no other's, and an
+    /// address that crosses the end of a sentence gives each one its part.
+    #[test]
+    fn each_sentence_gets_its_own_addresses() {
+        let read = |source: &str| -> Vec<(String, Vec<String>)> {
+            sentences(source)
+                .into_iter()
+                .map(|sentence| {
+                    let addresses = sentence.addresses.iter();
+                    (
+                        sentence.prose.clone(),
+                        addresses
+                            .map(|span| source[span.start.offset..span.end.offset].to_string())
+                            .collect(),
+                    )
+                })
+                .collect()
+        };
+        let row = |prose: &str, address: &str| (prose.to_string(), vec![address.to_string()]);
+        assert_eq!(
+            read("See https://e.org/a. Behaviour is at www.e.org/b. Then stop."),
+            [
+                row("See  .", "https://e.org/a"),
+                row("Behaviour is at  .", "www.e.org/b"),
+                ("Then stop.".to_string(), Vec::new()),
+            ]
+        );
+        let crossed = read("See https://e.org/(behaviour.) Behaviour is next.");
+        assert_eq!(crossed[0], row("See", "https://e.org/(behaviour."));
+        assert_eq!(crossed[1], row("Behaviour is next.", ")"));
+    }
+
+    /// An address stays in the text and in the length of a sentence, so only
+    /// the rules that read `prose` changed.
+    #[test]
+    fn an_address_stays_in_the_text_and_in_the_word_count() {
+        let read = sentences("See https://e.org/a now.");
+        assert_eq!(read[0].text, "See https://e.org/a now.");
+        assert_eq!(read[0].authored, read[0].text);
+        assert_eq!(read[0].words, 3);
     }
 }

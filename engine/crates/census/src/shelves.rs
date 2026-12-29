@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The two declarations kind resolution reads, and nothing else.
+//! The declarations that a path and the front matter are read against, and
+//! nothing else.
 //!
 //! Kind resolution needs shelves, and it needs to know which kinds are abstract,
 //! because [the taxonomy model](../../../../docs/spec/taxonomy-model.md#abstract-kinds)
-//! says that no document resolves to one. This module reads exactly those two
-//! declarations out of a resolved taxonomy and refuses what it cannot use.
+//! says that no document resolves to one. After the kind, a facet can take its
+//! value from the corpus root ([`RootFacet`]), so the facets that say so are read
+//! too. This module reads exactly those declarations out of a resolved taxonomy
+//! and refuses what it cannot use.
 //!
 //! # What this is not
 //!
@@ -19,8 +22,8 @@
 //!
 //! It is also not the overlay resolver, which is
 //! [#50](https://github.com/headwater-ai/headwater/issues/50). The input here is
-//! an already-resolved taxonomy: one mapping of shelves, one mapping of kinds.
-//! Where those two mappings come from is the caller's business.
+//! an already-resolved taxonomy, and where it comes from is the caller's
+//! business.
 
 use headwater_meta::pattern::Pattern;
 use headwater_yaml::{core_schema, Mapping, Span, Value};
@@ -109,6 +112,66 @@ impl std::fmt::Display for ShelfPath {
 pub struct Taxonomy {
     pub shelves: Vec<Shelf>,
     pub kinds: Vec<Kind>,
+    /// Each facet that takes its value from the corpus root of the document
+    /// (HW-DR-0207), in declaration order.
+    pub root_facets: Vec<RootFacet>,
+}
+
+/// A facet declared with `value_from: root`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RootFacet {
+    pub name: String,
+    /// The corpus roots that `taxonomy resolve` wrote beside the declaration.
+    /// Empty where no consumer resolved it, as in a published package, and the
+    /// facet then takes no value.
+    pub roots: Vec<CorpusRoot>,
+}
+
+/// One corpus root, as the lock holds it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CorpusRoot {
+    pub id: String,
+    /// The directory, and `.` for the repository root.
+    pub path: String,
+}
+
+impl CorpusRoot {
+    fn segments(&self) -> impl Iterator<Item = &str> {
+        self.path
+            .split('/')
+            .filter(|segment| !matches!(*segment, "" | "."))
+    }
+
+    /// Whether a file is under this root, compared by whole segments, so that
+    /// `docs/a` does not hold `docs/ab/x.md`.
+    #[must_use]
+    pub fn holds(&self, path: &str) -> bool {
+        let mut segments = path.split('/');
+        self.segments().all(|own| segments.next() == Some(own))
+    }
+
+    /// Whether a shelf path can match a file under this root. A segment that is
+    /// a pattern can match any folder.
+    fn can_hold(&self, pattern: &Pattern) -> bool {
+        let mut segments = pattern.source().split('/');
+        for own in self.segments() {
+            match segments.next() {
+                Some("**") => return true,
+                Some(other) if other == own || other.contains(['*', '?', '{']) => {}
+                _ => return false,
+            }
+        }
+        true
+    }
+}
+
+impl RootFacet {
+    /// The root that holds a file. Corpus roots never overlap, so there is one
+    /// at most.
+    #[must_use]
+    pub fn root_of(&self, path: &str) -> Option<&CorpusRoot> {
+        self.roots.iter().find(|root| root.holds(path))
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -194,9 +257,9 @@ impl std::fmt::Display for DeclarationError {
 impl std::error::Error for DeclarationError {}
 
 impl Taxonomy {
-    /// Read `shelves` and `kinds` from the root of a resolved taxonomy.
+    /// Read `shelves`, `kinds` and the root facets of a resolved taxonomy.
     ///
-    /// Both are optional at this layer. A taxonomy with no shelves classifies
+    /// Each is optional at this layer. A taxonomy with no shelves classifies
     /// nothing, which is a census in which every file is unshelved, and that is
     /// a true report rather than an error.
     pub fn read(root: &Mapping) -> Result<Self, Vec<DeclarationError>> {
@@ -237,6 +300,15 @@ impl Taxonomy {
             }
         }
 
+        if let Some(Value::Map(facets)) = root.get("facets").map(|node| &node.value) {
+            for entry in facets {
+                match root_facet(&entry.key.value, &entry.value.value, entry.key.span) {
+                    Ok(found) => taxonomy.root_facets.extend(found),
+                    Err(error) => errors.push(error),
+                }
+            }
+        }
+
         // A default kind is the kind a document takes, and no document is an
         // abstract kind. The shelves are read before the kinds, so the check
         // runs here, where both are known.
@@ -269,6 +341,72 @@ impl Taxonomy {
     pub fn kind(&self, name: &str) -> Option<&Kind> {
         self.kinds.iter().find(|kind| kind.name == name)
     }
+
+    /// The facets that a document on `shelf` takes without a line in the file:
+    /// each one the path of the shelf binds to a folder (HW-DR-0139), and each
+    /// one the corpus root gives (HW-DR-0207). A shelf under no corpus root
+    /// takes none of the second.
+    ///
+    /// This is the answer for a reader that has a shelf and no file yet.
+    /// [`Taxonomy::supplied_at`] answers for one file.
+    #[must_use]
+    pub fn supplied_on<'a>(&'a self, shelf: &'a Shelf) -> Vec<&'a str> {
+        let from_root = self.root_facets.iter().filter(|facet| {
+            let members = shelf.path.members();
+            let holds = |root: &CorpusRoot| members.iter().any(|member| root.can_hold(member));
+            facet.roots.iter().any(holds)
+        });
+        let mut out = shelf.path.binds();
+        out.extend(from_root.map(|facet| facet.name.as_str()));
+        out
+    }
+
+    /// Each value that the place of one file on `shelf` gives, as `(facet,
+    /// value)`: the folders in pattern order, and then the corpus root.
+    #[must_use]
+    pub fn supplied_at(&self, shelf: &Shelf, path: &str) -> Vec<(String, String)> {
+        let mut out = shelf.path.bindings(path).unwrap_or_default();
+        out.extend(self.root_facets.iter().filter_map(|facet| {
+            let root = facet.root_of(path)?;
+            Some((facet.name.clone(), root.id.clone()))
+        }));
+        out
+    }
+}
+
+/// The facet `name` where it declares `value_from: root`.
+fn root_facet(
+    name: &str,
+    value: &Value,
+    span: Span,
+) -> Result<Option<RootFacet>, DeclarationError> {
+    let Some(map) = value.as_map() else {
+        return Ok(None);
+    };
+    if scalar(map, "value_from").as_deref() != Some("root") {
+        return Ok(None);
+    }
+    let unread = || DeclarationError {
+        message: format!(
+            "facet `{name}` holds `roots`, and it is not a mapping from the identifier of a \
+             corpus root to its path. `headwater taxonomy resolve` writes it"
+        ),
+        span,
+    };
+    let mut roots = Vec::new();
+    if let Some(written) = map.get("roots") {
+        for entry in written.value.as_map().ok_or_else(unread)? {
+            let path = entry.value.value.as_scalar().ok_or_else(unread)?;
+            roots.push(CorpusRoot {
+                id: entry.key.value.clone(),
+                path: path.text.clone(),
+            });
+        }
+    }
+    Ok(Some(RootFacet {
+        name: name.to_string(),
+        roots,
+    }))
 }
 
 impl Shelf {

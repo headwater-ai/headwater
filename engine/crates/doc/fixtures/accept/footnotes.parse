@@ -24,7 +24,7 @@ body
     authored "a link" 12:31(175)-12:37(181)
     authored "." 12:49(193)-12:50(194)
   paragraph 14:7(202)-15:1(232)
-    code "https://example.org/behaviour" 14:7(202)-14:36(231)
+    authored "https://example.org/behaviour" 14:7(202)-14:36(231)
   paragraph 16:1(233)-17:1(286)
     authored "A paragraph after the notes, and a " 16:1(233)-16:36(268)
     authored "reference" 16:37(269)-16:46(278)

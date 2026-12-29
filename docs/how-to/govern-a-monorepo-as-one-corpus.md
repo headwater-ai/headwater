@@ -75,7 +75,7 @@ Run `headwater taxonomy resolve`. Then `headwater new billing_decision --title "
 
 ### Name a root and put a file in it
 
-This step is optional, and it needs an engine after 0.20.2. To put one generated file into one of the roots, give each root an identifier. Write `roots:` as a mapping in place of the list:
+This step is optional, and it needs engine 0.21.0 or later. To put one generated file into one of the roots, give each root an identifier. Write `roots:` as a mapping in place of the list:
 
 ```yaml
 corpus:
@@ -92,7 +92,23 @@ add_to:
     - {kind: shelf_index, for: [billing_decisions], output: "{root:billing}/INDEX.md"}
 ```
 
-Run `headwater taxonomy resolve`, and then `headwater generate`. The index lists the whole shelf. A `governs` target takes the same form, such as `{root:billing}/schemas/**`. When you rename an identifier or move a root, resolve again. `headwater check` reports the lock as stale until you do.
+Run `headwater taxonomy resolve`, and then `headwater generate`. The index lists the whole shelf. To list the documents of one root alone, [read the root as a facet](#read-the-root-as-a-facet). A `governs` target takes the same form, such as `{root:billing}/schemas/**`. When you rename an identifier or move a root, resolve again. `headwater check` reports the lock as stale until you do.
+
+### Read the root as a facet
+
+This step is optional, and it needs the named roots of the step before. A facet with `value_from: root` has the identifier of the root of each document as its value. No document states it. Put these lines under `add:` in the overlay:
+
+```yaml
+  facets.service: {type: string, volatility: stable, value_from: root}
+  kinds.decision.facets: {require: [service]}
+```
+
+Run `headwater taxonomy resolve`. Then `headwater explain docs/decisions/<file>` prints the line "the corpus root `docs` gives `service: main`". The second line of the block is there because the engine refuses a facet that nothing reads. Any other reader does the same work:
+
+- A filter on a projection, such as `filter: {include: {service: [billing]}}`. It narrows an index of a shelf that stands under several roots to the documents of one root. Give that projection a `profile` of its own, such as `profile: billing`. With no `profile`, its filter also applies to the default `headwater export`, which then leaves out the documents of the other roots. With one, `headwater export --profile default --format json` gives them all ([HW-DR-0169](../decisions/0169-a-filter-on-a-relation-view-chooses-its-start-documents-and-a-kind-that-cannot-apply-a-filter-refuses-one.md)).
+- A condition, such as `require_when: {reviewer: {service: billing}}` under the `facets` of a kind. Then only the documents under that root owe the facet.
+
+Do not write the facet in a document. `headwater check` reports a different value as an error, and it reports the same value as a line to remove.
 
 ### Link from one root to the other
 

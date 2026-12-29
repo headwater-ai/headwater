@@ -15,6 +15,14 @@
 
 facets:
 
+  # The facet that takes its value from the corpus root (HW-DR-0207). No kind
+  # requires it, and `--facet` refuses it on every kind.
+  service:
+    type: string
+    required: false
+    volatility: stable
+    value_from: root
+
   # The facet a shelf path binds, one folder per value.
   area:
     type: string

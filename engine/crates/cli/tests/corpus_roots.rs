@@ -1070,4 +1070,32 @@ fn the_monorepo_guide_declares_two_roots_that_resolve_check_and_navigate() {
     }
     let index = adopter.read("services/billing/docs/INDEX.md");
     assert!(index.contains("bill-in-arrears"), "step 6\n{index}");
+
+    // 7. The facet of the guide takes the identifier of each root (HW-DR-0207).
+    let facet = block(&guide, "yaml", "declares the root facet", |block| {
+        block.contains("value_from: root")
+    });
+    let overlay = adopter.read(".headwater/overlay.yml");
+    assert_eq!(overlay.matches("\nadd:\n").count(), 1, "{overlay}");
+    std::fs::write(
+        adopter.at.join(".headwater/overlay.yml"),
+        overlay.replacen("\nadd:\n", &format!("\nadd:\n{facet}"), 1),
+    )
+    .expect("the overlay writes");
+    for arguments in [
+        &["taxonomy", "resolve"][..],
+        &["generate"],
+        &["check", "--strict", "--no-cache"],
+    ] {
+        let ran = adopter.run(arguments);
+        assert_eq!(ran.code, Some(0), "step 7, {arguments:?}: {ran:?}");
+    }
+    for (path, step) in [
+        (&here, "the corpus root `docs` gives `service: main`"),
+        (&there, "gives `service: billing`"),
+    ] {
+        let ran = adopter.run(&["explain", path]);
+        assert!(ran.out.contains(step), "step 7: {ran:?}");
+    }
+    assert!(guide.contains("the corpus root `docs` gives `service: main`"));
 }

@@ -189,10 +189,10 @@ fn addressed(step: &Step, overlay: &Adopted) -> Vec<Site> {
 
 /// Which of the two shapes a typed row is, from the derivation that typed it.
 ///
-/// The last step of the derivation before any folder binding is the one that
+/// The last step of the derivation before any step that gives a facet is the one that
 /// produced the kind, and the three steps that produce one are the first two
-/// arms below. A [`Derivation::FolderBindsFacet`] step comes after the kind
-/// and decides no kind (HW-DR-0139), so it is passed over. A derivation that reached
+/// arms below. A [`Derivation::gives_facet`] step comes after the kind and
+/// decides no kind (HW-DR-0139, HW-DR-0207), so it is passed over. A derivation that reached
 /// a kind and ended on neither is a state `headwater_census::resolve` does not
 /// produce, and it reads here as a placement site named after no shelf rather
 /// than as a document this run would silently rewrite.
@@ -201,7 +201,7 @@ fn kinded(path: &str, derivation: &headwater_census::resolve::Resolution) -> Sit
         .steps
         .iter()
         .rev()
-        .find(|step| !matches!(step, Derivation::FolderBindsFacet { .. }));
+        .find(|step| !step.gives_facet());
     match produced {
         Some(Derivation::DiscriminatorRead { facet, .. }) => Site::Front {
             path: path.to_string(),
@@ -221,12 +221,15 @@ fn kinded(path: &str, derivation: &headwater_census::resolve::Resolution) -> Sit
             path: path.to_string(),
             shelf: shelf.clone(),
         },
-        Some(Derivation::Stopped(_) | Derivation::FolderBindsFacet { .. }) | None => {
-            Site::Placement {
-                path: path.to_string(),
-                shelf: "no derivation step named one".to_string(),
-            }
-        }
+        Some(
+            Derivation::Stopped(_)
+            | Derivation::FolderBindsFacet { .. }
+            | Derivation::RootGivesFacet { .. },
+        )
+        | None => Site::Placement {
+            path: path.to_string(),
+            shelf: "no derivation step named one".to_string(),
+        },
     }
 }
 
@@ -927,7 +930,7 @@ mod sites {
         );
     }
 
-    /// A folder-binds step comes after the step that produced the kind and
+    /// A step that gives a facet comes after the step that produced the kind and
     /// decides no kind (HW-DR-0139), so a kind read from the front matter is
     /// still rewritten at its front-matter key.
     #[test]
@@ -951,6 +954,14 @@ mod sites {
                     value: "billing".to_string(),
                     stated: None,
                     overridable: false,
+                },
+                // The corpus root gives a facet after the folders, and it
+                // decides no kind either (HW-DR-0207).
+                Derivation::RootGivesFacet {
+                    root: "docs".to_string(),
+                    facet: "service".to_string(),
+                    value: "planner".to_string(),
+                    stated: None,
                 },
             ],
             span: None,

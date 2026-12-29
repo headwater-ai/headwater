@@ -47,6 +47,12 @@
 //! nothing about it waits for [`expand`]. A shelf path takes no `{root:<id>}`,
 //! because a publisher has no roots and cannot tell a tie from two roots.
 //!
+//! **A facet.** A facet with `value_from: root` takes the identifier of the
+//! corpus root of the document (HW-DR-0207). [`fill`] refuses it where the roots
+//! have no identifier, and [`give`] writes the identifiers and their paths into
+//! the facet, on the terms of [`expand`]: after the resolved tree has been held
+//! to the meta-schema, which gives no source the member.
+//!
 //! The fill writes the literal value into the resolved taxonomy, so the lock
 //! carries `docs/decisions/acme-*.md` and no reader of a shelf path or layout
 //! knows that a placeholder was ever there. It runs after the merge and the
@@ -71,6 +77,10 @@ pub const ROOT: &str = "root";
 /// Every placeholder name a shelf `path` or `layout` may write that binds no
 /// facet.
 pub const RESERVED: &[&str] = &[NAMESPACE, NAMESPACE_LOWER, ROOT];
+
+/// The member of a facet that says where its value comes from, and `root` is
+/// its one value.
+pub const VALUE_FROM: &str = "value_from";
 
 /// The shelf members the fill reads.
 pub(crate) const MEMBERS: [&str; 2] = ["path", "layout"];
@@ -143,7 +153,7 @@ impl Placeholders<'static> {
 /// What the fill wrote.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Filled {
-    /// Whether at least one shelf path or output took a corpus root.
+    /// Whether at least one shelf path, output or facet took a corpus root.
     pub roots: bool,
 }
 
@@ -157,8 +167,9 @@ pub struct Filled {
 /// that cannot sit inside one path segment where a shelf writes it. A `{root}`
 /// anywhere but the whole first segment of a path, a `{root}` with no segment
 /// after it, and a `{root}` in a layout. A `{root:<id>}` in a shelf. An output
-/// that no one root fills ([`output`]). Each refusal is at
-/// `shelves.<name>.<member>` or at `projections.<i>.output`, raised against the
+/// that no one root fills ([`output`]). A facet that takes its value from a root
+/// that has no identifier. Each refusal is at `shelves.<name>.<member>`, at
+/// `projections.<i>.output` or at `facets.<name>.value_from`, raised against the
 /// resolved taxonomy, and [`crate::resolve`] names the source that wrote it. A placeholder whose value
 /// is `None` is left as written, and so is a `{root}` that stands for several
 /// roots, which [`expand`] writes.
@@ -186,6 +197,9 @@ pub fn fill(
                     key: entry.key.clone(),
                     value: Spanned::new(Value::Seq(items), entry.value.span),
                 };
+            }
+            if entry.key.value == "facets" {
+                take_root(&entry.value.value, with.roots, &mut filled, &mut errors);
             }
             if entry.key.value != "shelves" {
                 return entry.clone();
@@ -217,7 +231,7 @@ pub fn fill(
 /// expand and every other path stays the string it is.
 pub(crate) fn expand(filled: &Mapping, roots: &[String]) -> Mapping {
     let opening = format!("{{{ROOT}}}/");
-    each_shelf(filled, |body| {
+    each_body(filled, "shelves", |body| {
         let members = body
             .entries()
             .iter()
@@ -254,6 +268,84 @@ pub(crate) fn expand(filled: &Mapping, roots: &[String]) -> Mapping {
     })
 }
 
+/// Whether the body of a facet declares that its value is the identifier of the
+/// corpus root of the document.
+#[must_use]
+pub fn takes_root(facet: &Mapping) -> bool {
+    facet
+        .get(VALUE_FROM)
+        .and_then(|node| node.value.as_scalar())
+        .is_some_and(|scalar| scalar.text == ROOT)
+}
+
+/// Record that a facet of `facets` takes the corpus roots, and refuse each one
+/// that does where they have no identifier.
+fn take_root(
+    facets: &Value,
+    roots: Reading<'_>,
+    filled: &mut Filled,
+    errors: &mut Vec<ResolveError>,
+) {
+    let (Some(facets), Reading::Declared(named)) = (facets.as_map(), roots) else {
+        return;
+    };
+    for facet in facets {
+        if !facet.value.value.as_map().is_some_and(takes_root) {
+            continue;
+        }
+        filled.roots = true;
+        if named.ids.is_empty() {
+            let name = &facet.key.value;
+            let example = match named.paths {
+                [one] => format!(", such as `roots: {{main: {}}}`", roots::shown(one)),
+                _ => String::new(),
+            };
+            errors.push(error(
+                "facet canons",
+                &format!("facets.{name}.{VALUE_FROM}"),
+                format!(
+                    "cannot be read: the value of `{name}` is the identifier of the corpus root \
+                     of a document, and no corpus root has one. {}{example}",
+                    named.naming()
+                ),
+            ));
+        }
+    }
+}
+
+/// `taxonomy` with the corpus roots written into each facet that takes its
+/// value from one, as `roots: {<id>: <path>}` in the order of the declaration.
+/// A publisher has no roots, and its reading writes nothing.
+pub(crate) fn give(taxonomy: &Mapping, named: Named<'_>) -> Mapping {
+    each_body(taxonomy, "facets", |body| {
+        let mut members = body.entries().to_vec();
+        if takes_root(body) && !named.ids.is_empty() {
+            let quoted = |text: &str| {
+                let style = headwater_yaml::Style::DoubleQuoted;
+                Value::Scalar(Scalar {
+                    text: text.to_string(),
+                    style,
+                })
+            };
+            let pairs = named.ids.iter().zip(named.paths);
+            let roots = pairs
+                .map(|(id, path)| Entry {
+                    key: Spanned::new(id.clone(), Span::default()),
+                    value: Spanned::new(
+                        quoted(roots::shown(&roots::normal(path))),
+                        Span::default(),
+                    ),
+                })
+                .collect();
+            members.push(Entry {
+                key: Spanned::new("roots".to_string(), Span::default()),
+                value: Spanned::new(Value::Map(Mapping::new(roots)), Span::default()),
+            });
+        }
+        Mapping::new(members)
+    })
+}
+
 /// Every path the `path` of one shelf holds: one for a string, and each member
 /// of the list that [`expand`] writes under several corpus roots.
 ///
@@ -273,30 +365,30 @@ pub fn paths(shelf: &Mapping) -> Vec<&str> {
     }
 }
 
-/// `taxonomy` with the body of each shelf replaced by `write` of it.
-fn each_shelf(taxonomy: &Mapping, write: impl Fn(&Mapping) -> Mapping) -> Mapping {
+/// `taxonomy` with the body of each member of `block` replaced by `write` of it.
+fn each_body(taxonomy: &Mapping, block: &str, write: impl Fn(&Mapping) -> Mapping) -> Mapping {
     let entries = taxonomy
         .entries()
         .iter()
         .map(|entry| {
-            let (true, Some(shelves)) = (entry.key.value == "shelves", entry.value.value.as_map())
+            let (true, Some(members)) = (entry.key.value == block, entry.value.value.as_map())
             else {
                 return entry.clone();
             };
-            let shelves = shelves
+            let members = members
                 .entries()
                 .iter()
-                .map(|shelf| match shelf.value.value.as_map() {
+                .map(|member| match member.value.value.as_map() {
                     Some(body) => Entry {
-                        key: shelf.key.clone(),
-                        value: Spanned::new(Value::Map(write(body)), shelf.value.span),
+                        key: member.key.clone(),
+                        value: Spanned::new(Value::Map(write(body)), member.value.span),
                     },
-                    None => shelf.clone(),
+                    None => member.clone(),
                 })
                 .collect();
             Entry {
                 key: entry.key.clone(),
-                value: Spanned::new(Value::Map(Mapping::new(shelves)), entry.value.span),
+                value: Spanned::new(Value::Map(Mapping::new(members)), entry.value.span),
             }
         })
         .collect();

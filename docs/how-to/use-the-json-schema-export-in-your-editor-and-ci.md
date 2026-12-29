@@ -55,7 +55,7 @@ The export is one file. Its `$defs` member holds a schema for each kind. Its `he
 Each `path` is a glob from the root of your repository. Each `schema` is a pointer into the same file, in one of three forms:
 
 - `#/$defs/<kind>` is a shelf that holds one kind.
-- `#/$defs/<kind>@<shelf>` is a shelf that takes a facet from its folder names. `#/$defs/@<shelf>` is such a shelf with more than one kind.
+- `#/$defs/<kind>@<shelf>` is a shelf that takes a facet from its folder names or from the corpus root. `#/$defs/@<shelf>` is such a shelf with more than one kind.
 - `#` is a shelf that holds more than one kind. It points at the root of the export. The `allOf` member there selects a schema by the discriminator that the front matter states, for example `kind`.
 
 No tool of this guide reads `headwater:bindings`, so a script turns it into files. Make `split_schema.py` at the root of your repository:
@@ -377,8 +377,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install headwater
         run: |
-          curl -fsSL -o headwater.tar.gz https://github.com/headwater-ai/headwater/releases/download/v0.20.2/headwater-v0.20.2-x86_64-unknown-linux-musl.tar.gz
-          echo "5f9134254f9d4f966521b5bc2b3f96077b9ef3a33f4e10fd66ade1d85f702b6b  headwater.tar.gz" | sha256sum -c -
+          curl -fsSL -o headwater.tar.gz https://github.com/headwater-ai/headwater/releases/download/v0.21.0/headwater-v0.21.0-x86_64-unknown-linux-musl.tar.gz
+          echo "ca8b64eac9b346e74979a8e3b65c8f7c48d39bab2ac4c9a015c150521ee3267b  headwater.tar.gz" | sha256sum -c -
           mkdir -p "$HOME/.local/bin"
           tar -xzf headwater.tar.gz -C "$HOME/.local/bin" headwater
       - name: The schemas are what the taxonomy exports
@@ -395,7 +395,7 @@ jobs:
           .venv/bin/python check_front_matter.py
 ```
 
-The digest in the first step is the one that release 0.20.2 gives for its archive. When you change the version, change the digest in the same edit.
+The digest in the first step is the one that release 0.21.0 gives for its archive. When you change the version, change the digest in the same edit.
 
 The comparison fails in three cases. A schema is not what your lock exports, nobody committed a schema, or a schema is for a kind that you removed.
 

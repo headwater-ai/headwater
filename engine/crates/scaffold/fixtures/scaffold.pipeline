@@ -2,12 +2,13 @@ touched corpus/spec/04-a-scaffolded-fourth-part.md
 touched corpus/decisions/a-scaffolded-successor.md
 touched corpus/decisions/a-second-successor.md
 
-14 seen, 9 classified, 9 checked, 217 check instances
+14 seen, 9 classified, 9 checked, 226 check instances
      12 skipped: this document declares no warrant, and an absent warrant is not a value outside the closed set
       6 skipped: this document writes no provenance block, and an absent block has no shape to read
       6 skipped: this document writes no provenance block, and its kind requires no member of one
       6 skipped: this document declares no warrant, so there is no acceptance to read beside the state
       4 skipped: the shelf is heterogeneous, so the discriminator is the gap metadata fills, and kind resolution already read it
+      9 skipped: the document is under no corpus root and on a shelf that binds no facet, so its place states no value
      20 skipped: change-scoped-only: the prior version is available only in change-scoped evaluation, and this run carries no change
 adoption
   0 pairs open, 0 closed, holding 0 findings, in 0 tasks
@@ -18,6 +19,7 @@ adoption
       9 instances of facet.value.not_of_type
       8 instances of identifier.pattern.not_met
       9 instances of shelf.placement_is_primary
+      9 instances of shelf.bound_facet.disagrees
       9 instances of relation.key.outside_block
       5 instances of relation.target.unresolved
       5 instances of relation.target.is_source
@@ -511,6 +513,24 @@ instances
     skipped: the shelf is heterogeneous, so the discriminator is the gap metadata fills, and kind resolution already read it
   shelf.placement_is_primary corpus/standards/a-standard.md
     passed
+  shelf.bound_facet.disagrees corpus/decisions/a-scaffolded-successor.md
+    skipped: the document is under no corpus root and on a shelf that binds no facet, so its place states no value
+  shelf.bound_facet.disagrees corpus/decisions/a-second-successor.md
+    skipped: the document is under no corpus root and on a shelf that binds no facet, so its place states no value
+  shelf.bound_facet.disagrees corpus/decisions/an-earlier-decision.md
+    skipped: the document is under no corpus root and on a shelf that binds no facet, so its place states no value
+  shelf.bound_facet.disagrees corpus/exhausted/the-last-one.md
+    skipped: the document is under no corpus root and on a shelf that binds no facet, so its place states no value
+  shelf.bound_facet.disagrees corpus/spec/01-the-first-part.md
+    skipped: the document is under no corpus root and on a shelf that binds no facet, so its place states no value
+  shelf.bound_facet.disagrees corpus/spec/02-the-second-part.md
+    skipped: the document is under no corpus root and on a shelf that binds no facet, so its place states no value
+  shelf.bound_facet.disagrees corpus/spec/03-the-third-part.md
+    skipped: the document is under no corpus root and on a shelf that binds no facet, so its place states no value
+  shelf.bound_facet.disagrees corpus/spec/04-a-scaffolded-fourth-part.md
+    skipped: the document is under no corpus root and on a shelf that binds no facet, so its place states no value
+  shelf.bound_facet.disagrees corpus/standards/a-standard.md
+    skipped: the document is under no corpus root and on a shelf that binds no facet, so its place states no value
   relation.key.outside_block corpus/decisions/a-scaffolded-successor.md
     passed
   relation.key.outside_block corpus/decisions/a-second-successor.md

@@ -496,7 +496,7 @@ fn a_stale_lock_names_the_repository_root_as_a_dot() {
     let said = format!("{}{}", ran.out, ran.err);
     let flat = said.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(
-        flat.contains("it declares the corpus root(s) `.`, and the lock filled its shelf paths and outputs from `docs`"),
+        flat.contains("it declares the corpus root(s) `.`, and the lock was filled from `docs`"),
         "{said}"
     );
 }

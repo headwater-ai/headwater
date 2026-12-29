@@ -234,13 +234,14 @@ pub(crate) fn front_matter(
         out.push_str(&format!("{facet}: {name}\n"));
         written.push(facet.to_string());
     }
-    // A facet the claiming shelf's path binds is written by omission. The
-    // folder is its value (HW-DR-0139), and the census fills that value for a
+    // A facet the claiming shelf's path binds is written by omission, and so is
+    // one that takes its value from the corpus root (HW-DR-0207). The place is
+    // its value (HW-DR-0139), and the census fills that value for a
     // generated row as it does for a typed one, so every reader reads it.
     // Stating it would be the second truth that ruling removes. It counts as
     // written so that neither the layout derivation below nor the refusal
     // after it answers for it again (#2320).
-    for facet in bound_by_folder(surface, output) {
+    for facet in given_by_place(surface, output) {
         if !written.contains(&facet) {
             written.push(facet);
         }
@@ -267,11 +268,12 @@ pub(crate) fn front_matter(
     Ok(out)
 }
 
-/// Every facet that the path of the shelf claiming `output` binds, in pattern
-/// order. Empty where no shelf claims the path or its pattern binds nothing.
-fn bound_by_folder(surface: &Surface<'_>, output: &str) -> Vec<String> {
+/// Every facet that the place of `output` gives: each one the path of the shelf
+/// claiming it binds, in pattern order, and each one its corpus root gives.
+/// Empty where no shelf claims the path.
+fn given_by_place(surface: &Surface<'_>, output: &str) -> Vec<String> {
     crate::shelf_of(output, surface)
-        .and_then(|shelf| shelf.path.bindings(output))
+        .map(|shelf| surface.taxonomy().supplied_at(shelf, output))
         .unwrap_or_default()
         .into_iter()
         .map(|(facet, _)| facet)
@@ -285,7 +287,7 @@ fn bound_by_folder(surface: &Surface<'_>, output: &str) -> Vec<String> {
 ///
 /// The whole required set of the kind, against everything the file actually
 /// carries: the three members of this block, every facet the path of the
-/// claiming shelf binds, and every facet [`crate::derived`] computed. A facet left in the gap is one no author can
+/// claiming shelf binds or the corpus root gives, and every facet [`crate::derived`] computed. A facet left in the gap is one no author can
 /// add, because a generated document's only writer is this engine, and one no
 /// check reads, because the census excuses a marked file from every document
 /// rule. So it would be silently absent forever, which is what
