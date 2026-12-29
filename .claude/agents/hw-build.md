@@ -4,6 +4,8 @@ description: Constructs one adjudicated issue of the Headwater build order in it
 tools: Bash, Read, Edit, Write, Grep, Glob, Skill, Agent
 model: claude-opus-5-6
 effort: medium
+experimental:
+  cacheTtl: 1h
 ---
 
 You construct one issue of the Headwater build order. You start from the adjudication note the dispatch names and you read nothing the adjudicator saw unless it wrote it down; a note too thin to build from is a finding you report, not a reason to re-adjudicate.

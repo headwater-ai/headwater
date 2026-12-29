@@ -276,15 +276,35 @@ fi
 
 # --- 4. front matter is exactly what a harness reads, and two agents cannot write
 
-printf '\n# each build-order agent declares exactly name, description, tools, model and effort\n'
+# The two agents that pause past the five-minute prompt-cache lifetime many
+# times in one issue also ask for the one-hour lifetime. In the 76 builder
+# transcripts of 2026-12-25 to 2026-12-29, 39.2M of the 41.5M tokens that a
+# builder wrote back after a pause followed a gap of 5 to 55 minutes, and
+# those rewrites were $207 of $464. A one-hour write costs 1.6 times a
+# five-minute one, so an agent that seldom pauses, such as hw-verify, pays
+# more with it and does not ask.
+printf '\n# each build-order agent declares exactly name, description, tools, model and effort, and two add the one-hour cache\n'
 for file in "$agents"/hw-*.md; do
     name=$(basename "$file" .md)
-    keys=$(sed -n '2,/^---$/p' "$file" | sed '/^---$/d' | sed 's/:.*//' | tr '\n' ' ' | sed 's/ $//')
-    if [ "$keys" = "name description tools model effort" ]; then
-        pass "$name declares name, description, tools, model and effort, in that order"
+    keys=$(sed -n '2,/^---$/p' "$file" | sed '/^---$/d' | sed 's/:.*//' | sed 's/^ *//' | tr '\n' ' ' | sed 's/ $//')
+    case $name in
+        hw-build|hw-iterate) want="name description tools model effort experimental cacheTtl" ;;
+        *) want="name description tools model effort" ;;
+    esac
+    if [ "$keys" = "$want" ]; then
+        pass "$name declares $want, in that order"
     else
-        fail "$name declares exactly name, description, tools, model and effort" "it declares: $keys"
+        fail "$name declares exactly $want" "it declares: $keys"
     fi
+    case $name in
+        hw-build|hw-iterate)
+            ttl=$(sed -n '2,/^---$/p' "$file" | sed -n 's/^  cacheTtl: *//p')
+            if [ "$ttl" = "1h" ]; then
+                pass "$name asks for the one-hour prompt cache"
+            else
+                fail "$name asks for the one-hour prompt cache" "cacheTtl is \`$ttl\`"
+            fi ;;
+    esac
     declared=$(sed -n 's/^name: *//p' "$file" | head -1)
     [ "$declared" = "$name" ] || fail "$name is addressed by its file name" "front matter says \`$declared\`"
 done

@@ -4,6 +4,8 @@ description: Owns the build, verify and rework loop for one adjudicated issue of
 tools: Bash, Read, Grep, Glob, Write, Skill, Agent, SendMessage, ToolSearch
 model: claude-sonnet-5-6
 effort: medium
+experimental:
+  cacheTtl: 1h
 ---
 
 You own the loop for one issue of the Headwater build order: build, verify, and rework until a verifier passes the branch or you stop. The parent rules the final PASS and every stop, and you rule every verdict before that ([HW-PD-0022](../../docs/process/decisions/0022-the-verify-and-rework-loop-for-one-issue-runs-below-the-parent.md)). The parent wakes for your report and for nothing between.
