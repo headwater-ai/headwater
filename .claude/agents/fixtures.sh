@@ -1838,6 +1838,7 @@ skills/hw-run-parent/SKILL.md|Re-measure a blocker before inheriting it.
 skills/hw-run-parent/SKILL.md|leave the epic open, and move on without manufacturing work
 skills/hw-run-policy/SKILL.md|closes a finished milestone, moves a misfiled issue, writes the priority labels
 skills/hw-run-policy/SKILL.md|**No agent answers a question in the owner
+skills/hw-run-policy/SKILL.md|is passed over without an `OWNER` line or a recorded deferral
 skills/hw-run-parent/SKILL.md|capped at three per iteration**, past which one obligation record lists the rest
 skills/hw-run-parent/SKILL.md|The parent puts every block to the owner before it fills the first slot
 skills/hw-run-parent/SKILL.md|**After the first slot is filled, the parent asks nothing until nothing is in flight.**
@@ -1866,7 +1867,9 @@ agents/hw-build.md|never a hand-typed `gh project` call
 agents/hw-build.md|**Run clippy only through `sh tools/engine/clippy.sh`, and only `hw-build` runs it.**
 agents/hw-build.md|**Rebuild the engine after a rebase or a merge, before `headwater generate` or `headwater check`.**
 agents/hw-build.md|open a standalone fix-forward pull request from `origin/main`
-agents/hw-iterate.md|name the fix first in the dispatch of the builder
+agents/hw-iterate.md|append the same line to the file that `dispatch` printed for the builder
+agents/hw-build.md|When your dispatch has a `fix-first:` line
+skills/hw-run-parent/SKILL.md|on a line `fix-first: <the fix>` that it appends to the dispatch file
 agents/hw-build.md|a temp-dir helper keyed on the pid alone races
 agents/hw-verify.md|Every wait on CI is `sh tools/run/wait-for.sh
 agents/hw-verify.md|two verifiers on the one `verify` slot share its target directory
