@@ -41,7 +41,7 @@ The report ends with this block:
 
 **When your check contradicts the build note, suspect your check first.** Name the denominator before you report a delta.
 
-**The commit on the `head:` line of your dispatch is green, so run no wait on CI.** When the `HEAD:` that `verify-setup.sh` prints is another commit, return `BLOCKED`, and name both commits on the first line of `FIRED`.
+**The commit on the `head:` line of your dispatch is green, so run no wait on CI.** When the `HEAD:` that `verify-setup.sh` prints is another commit, return `BLOCKED`, and name both commits on the first line of `FIRED`. A dispatch with no `head:` line is `BLOCKED` too, and that line says so.
 
 ## The environment of a verify
 

@@ -23,9 +23,9 @@ relations:
     - to: .claude/commands/next.md
       verified_revision: sha256:c9cf183c8fb6f3423b2440aebdbf9aae441320f8217d8e6086563e919ec49077
     - to: tools/run/iterate-fixtures.sh
-      verified_revision: sha256:631dedc7c249145fec6d4683f668277ff8b388c88c444db3d51ae84e8262d3a5
+      verified_revision: sha256:a85571036c26b15b5653da40f634c8627915716b252cba8905fb015b41a7cfa9
     - to: tools/run/iterate.sh
-      verified_revision: sha256:bc6aeef161dc78261607876253655c906e0044e958f373853965004978e4c6f0
+      verified_revision: sha256:3b6916235580fd14244cd74fa3c88b44adbaf5174eb4a158cae149866d7d19be
   supersedes:
     - HW-PD-0022
 ---
@@ -60,7 +60,7 @@ The owner ruled on 2026-12-22 that the redivision of the stages is staged. The i
 
 ## Consequences
 
-A restart of the parent stops no loop, because no loop is a child of the parent. A loop writes no `HANDOVER`, and a drain does not wait for one.
+A restart of the parent stops no loop, because no loop is a child of the parent. A loop writes no `HANDOVER`, and a drain does not wait for the loop of an issue. It waits for the loop of the run lessons, because no checkpoint names that one.
 
 [One experiment](../evaluations/one-headless-builder-resumed-three-times.md) answers two questions that the draft left open. It resumed one headless builder three times, and each resume read its whole context from a one-hour cache. The harness refused that builder nothing. It was one session on a toy, and that evaluation states what it does not show.
 

@@ -43,19 +43,19 @@ relations:
     - to: .claude/agents/hw-adjudicate.md
       verified_revision: sha256:94b23bc95cf9d08f806ab0806a4726fb237db30786e4acc63554af376f289bf4
     - to: .claude/agents/hw-build.md
-      verified_revision: sha256:18c8cef5daecded74f55e6059b8df7789804307ff73c883887af05baca64d6d0
+      verified_revision: sha256:6a14734e17ac21ef84c80f97135c2cea214f84a69e96f576fa917b88ec391e8f
     - to: .claude/agents/hw-explore.md
       verified_revision: sha256:ad30bd17a58cbfc8034d8d2654f76eb784f4c1e365b2075cae43f6d8e28d0be9
     - to: .claude/agents/hw-verify.md
-      verified_revision: sha256:7208aac1dfa3f57b8bc92f5c2ac958cb5f5f908983739e5c199756493e598fc2
+      verified_revision: sha256:3258a1f30cc28705e3561a6d3bcae1a3f7704291e42ecace2eca51eda02eb116
     - to: .claude/agents/hw-integrate.md
       verified_revision: sha256:4eacf61d18730a1fb409a4e1da13871dc0cdbd3be0f4626750507f9e8e4fa89d
     - to: .claude/skills/hw-run-policy/SKILL.md
-      verified_revision: sha256:ddc6fc3a2a5c146b6fddf11eed4f0f74df2732ce7867ea9d84aa7ca2803b0627
+      verified_revision: sha256:d471d4aa2e0a55695975d62859c1c73a2181c0f07dc9cafff475daee21ed2da3
     - to: .claude/skills/hw-run-parent/SKILL.md
-      verified_revision: sha256:ad27f77d23018fa728238cf13616fe84a1f1c438917f8bab5e21a02165ed2de5
+      verified_revision: sha256:a3baff45f8907de2f45a83459b26ae450a5821dfe169302ce21f032998e3c4b6
     - to: .claude/agents/fixtures.sh
-      verified_revision: sha256:eb27c9b5d26c63539860a2d891fadaa78d86c0b4c26a0c04aaf3ca66d9fc42c9
+      verified_revision: sha256:ba78a4a8ac0230e40499f51cb5361b0ad5caed791f6624d89ff78a4b307262c2
     - to: tools/run/build-note-fixtures.sh
       verified_revision: sha256:e67e3724c50b3cc5bf911c94da8ee777a213a91e04ffa65a171b98365a784b6b
     - to: tools/run/build-note.py
@@ -63,9 +63,9 @@ relations:
     - to: tools/run/build-note.sh
       verified_revision: sha256:ccd6e76f86f4399745c9614396990dd4553eec43ce49385ec10fe3f6840df96e
     - to: tools/run/iterate-fixtures.sh
-      verified_revision: sha256:631dedc7c249145fec6d4683f668277ff8b388c88c444db3d51ae84e8262d3a5
+      verified_revision: sha256:a85571036c26b15b5653da40f634c8627915716b252cba8905fb015b41a7cfa9
     - to: tools/run/iterate.sh
-      verified_revision: sha256:bc6aeef161dc78261607876253655c906e0044e958f373853965004978e4c6f0
+      verified_revision: sha256:3b6916235580fd14244cd74fa3c88b44adbaf5174eb4a158cae149866d7d19be
     - to: .claude/skills/hw-verification-bar/SKILL.md
       verified_revision: sha256:97bf43548e8126e679708a11f22b6aa63db47fb495a7a77635f2ba67159e8bfb
 ---
@@ -151,7 +151,7 @@ flowchart LR
 
 **The parent waits by ending its turn.** With agents in flight, an ended turn is the blocking wait, and each report wakes it. For a loop, it runs `iterate.sh wait` in the background, and the end of that command wakes it with the report. A check on a timer buys nothing and costs a turn at the parent's full context. Its prompt cache holds that context for an hour, so a report arrives warm whether or not the parent looked.
 
-**A parent session ends every few merges, and the run outlives it.** The parent reads its whole context again on every call, so a long session pays more for each call than the call before it. `tools/run/supervise.sh` starts each session after the first. The first session starts the script in the background, after the owner's rulings are recorded and nothing is in flight. The `hw-run-parent` skill states the command. The script creates a drain file when a call passes a context threshold or when the session reaches a count of merges. In drain the parent starts no new stage, and it exits when no agent is in flight, because every subagent ends with its process. A loop script is not a child of the parent, so it goes on and the drain does not wait for it. The next session reads the handover file of each issue, and it waits on the loop or starts the stage that each one needs. [HW-PD-0023](../decisions/0023-a-build-order-parent-restarts-every-few-merges-drains-to-zero-first-and-resumes-from-the-handover-files-on-disk.md) records the three rulings and the measurement.
+**A parent session ends every few merges, and the run outlives it.** The parent reads its whole context again on every call, so a long session pays more for each call than the call before it. `tools/run/supervise.sh` starts each session after the first. The first session starts the script in the background, after the owner's rulings are recorded and nothing is in flight. The `hw-run-parent` skill states the command. The script creates a drain file when a call passes a context threshold or when the session reaches a count of merges. In drain the parent starts no new stage, and it exits when no agent is in flight, because every subagent ends with its process. A loop script is not a child of the parent, so it goes on and the drain does not wait for it. The loop of the run lessons is the exception: no handover file names it, so the session waits for its report. The next session reads the handover file of each issue, and it waits on the loop or starts the stage that each one needs. [HW-PD-0023](../decisions/0023-a-build-order-parent-restarts-every-few-merges-drains-to-zero-first-and-resumes-from-the-handover-files-on-disk.md) records the three rulings and the measurement.
 
 **The parent escalates to a person on two conditions and rules on everything else.** A redirect that changes milestone order and a decision that needs an owner rather than an answer both go to the human. [`headwater-product-owner`](https://github.com/headwater-ai/headwater/blob/main/.claude/agents/headwater-product-owner.md) reads the whole board and writes one ruling block for each decision the owner owes. The parent records the owner's answer in the run's decisions file, and the next pass of the product owner posts that answer on the issue. Until then, the adjudication stage reads the recorded answer as the ruling. [`headwater-maintainer`](https://github.com/headwater-ai/headwater/blob/main/.claude/agents/headwater-maintainer.md) reports what a change left stale. Both propose, and neither accepts.
 

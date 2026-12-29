@@ -91,7 +91,9 @@
 # `HEADWATER_SCRATCH` overrides its root: `supervise.sh` sets it for each
 # session it starts, and a fixture for a case. An issue of `none`
 # with `iterate` or `build` is the run-lessons dispatch, whose note is the run
-# id and whose branch is `run-lessons-<run-id>`.
+# id and whose branch is `run-lessons-<run-id>`. The one with `iterate` has a line
+# `dispatched:`, so that no two of a run are equal: `iterate.sh` starts a new
+# slice for each, and ends the branch with the name of the slice.
 #
 # Every <dir>, for every subcommand but `start`, may be a bare run id, such as `20260927-0443`, which names that
 # run under the git common dir. A worktree-isolated parent's shell refuses a
@@ -1707,6 +1709,7 @@ dispatch() {
         fi
         dispatch_line attacks "$attacks"
         [ -n "$deadline" ] && dispatch_line deadline "$deadline minutes"
+        [ "$issue-$stage" != none-iterate ] || dispatch_line dispatched "$(date -u +%Y-%m-%dT%H:%M:%SZ), pid $$"
         dispatch_line report 'the fixed block your definition names and nothing before it'
     } > "$out.$$" && mv "$out.$$" "$out" || { rm -f "$out.$$"; exit 1; }
     printf 'DISPATCH: %s\n' "$out"

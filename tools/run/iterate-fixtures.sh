@@ -1405,6 +1405,7 @@ same '  and so is one with no checkpoint' '2 0 0' "$status $(runs)"
 
 printf '\n# the build of the run lessons, which has no issue\n'
 N=none HW_STUB="$scratch/case-none" S="$HEADWATER_SCRATCH/run-lessons-r1" home="$scratch/runs/r1/iterate/none"
+lessons=$S
 mkdir -p "$HW_STUB"
 : > "$HW_STUB/log"
 # said NAME: the value of one line of the report that was printed last.
@@ -1475,12 +1476,17 @@ same 'a loop that stops keeps its slice under the same dispatch' '1 STOP: the bu
 loop
 same '  and prints the stop again' '1 STOP: 4' "$status $(last | cut -d' ' -f1) $(n builder)"
 rd dispatch r1 none iterate
+echo 'fix-first:    #9 is red on main' >> "$lessons/dispatch-iterate.md"
+# Its builder is gone, so a new one gets a dispatch.
+rm "$(state)/builder-started"
 loop again=yes
 same '  and `again=yes` goes on with it, also after a new dispatch' "0 VERDICT: PASS #9 5 $second" "$status $(sed -n 1p "$(state)/report") $(said PR) $(n builder) $(cat "$home/current")"
+hasnt '  and the new dispatch gives the old slice nothing' fix-first: "$(said NOTES | sed 's|/build.md, .*||')/dispatch-build.md"
 on builder.6 <<'EOF'
 built
 EOF
 loop
+has '  but its own slice takes its line on a fix that goes first' 'fix-first:    #9 is red on main' "$(sed -n 's/^NOTES: //; s|/build.md, .*||p' "$(state)/report")/dispatch-build.md"
 rm "$(state)/report"
 rd dispatch r1 none iterate
 loop

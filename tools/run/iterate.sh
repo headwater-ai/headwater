@@ -16,8 +16,13 @@
 # itself, in the foreground, and `iterate.sh <run> <issue>` is the same thing.
 # `wait` blocks until the loop has ended and prints its report. After 3,300
 # seconds it prints `RE-ISSUE`, and the caller runs the same call again. In a run
-# that drains it prints `DRAIN` for a loop that still runs, so that it does not
-# hold the session of the parent open.
+# that drains it prints `DRAIN` for the loop of an issue that still runs, so that
+# it does not hold the session of the parent open: the next session finds the
+# checkpoint. The loop of `none` has no checkpoint, so no later session would hear
+# of it, and `wait` stays until its report.
+#
+# `none` is the build of the run lessons, and a run can have several, each with a
+# dispatch file of its own from `run-dir.sh dispatch <run> none iterate`.
 #
 # Run it from a checkout of `main`. Each script that it calls is the one beside
 # it, and so is the list of attacks. A branch cannot change any of them.
@@ -25,6 +30,7 @@
 # # THE EXITS
 #
 #     start   0 the loop runs (`LOOP:`), ran already (`LIVE:`) or had passed; 1 a `STOP:`; 2 a refusal
+#               A first line can open `BEFORE:`, for `none` alone.
 #     loop    0 PASS; 1 STOP; 2 a refusal; 3 BLOCKED; 143 a signal
 #     wait    0 a report; 2 `RE-ISSUE`, `DRAIN` or a refusal
 #
@@ -107,8 +113,17 @@
 # then says how many rounds come from that checkpoint. A veto of a PASS is the
 # round of that PASS and not one more. EIGHT REPAIRS. A repair is a builder that is resumed or replaced for
 # any cause, or a gate that a conflict asked for. No argument lifts either one.
-# A new slice does, and only that: an `adjudicated` checkpoint whose note has
-# other bytes than the note of the slice before.
+# A new slice does, and only that:
+#
+#     an issue   an `adjudicated` checkpoint whose note has other bytes than the
+#                note of the slice before
+#     `none`     a dispatch file that is not the one of the slice before, once
+#                that slice has a `PASS` or a `STOP` in its report. The same file
+#                again prints the same report. `again=yes` goes on with a slice
+#                that stopped, whatever the file says.
+#
+# A new slice of `none` prints `BEFORE:` with the verdict and the report of the
+# one before it, in case nobody read that.
 #
 # THREE BUDGETS, in dollars:
 #
@@ -133,7 +148,10 @@
 # # THE STATE, in `<run>/iterate/<issue>/`
 #
 # `current` names the directory of the slice, which is the first 12 digits of
-# the sha256 of the note. That one has:
+# the sha256 of the note, or for `none` of the dispatch file. A slice of `none`
+# also ends its branch with that name, and it has a scratch directory of its own,
+# `<scratch root>/lessons-<slice>/run-lessons-<run>/`, so that no note of an
+# earlier slice is read as its own. The directory of a slice has:
 #
 #     next            the step that is due, written before the step
 #     seen            the checkpoint as this loop last wrote or read it
@@ -141,11 +159,12 @@
 #     builder         the session and the tree of the builder
 #     verify-tree     the one tree of every verifier
 #     rounds, repairs, costs, refused, attacks, stopped
+#     dispatch        for `none`, the dispatch file that the slice runs
 #     open            the call that runs; child, its pid and start time
 #     stream-<n>-*    the output of each process, and prompt-<n> what it was given
 #     lock, owner, loop.log, report
 #
-# The loop does not read `drain`, and only `wait` does. It needs no parent, so it
+# The loop does not read `drain`, and only the `wait` for an issue does. It needs no parent, so it
 # goes on when one ends.
 #
 # A loop that starts again goes on from `next`. A checkpoint that differs from
@@ -293,7 +312,7 @@ last_lines() { tail -n 3 "$1" 2> /dev/null | flat; }
 # checkpoint KEY, dispatched KEY: a field of the checkpoint, and of the
 # dispatch that `run-dir.sh accept` wrote.
 checkpoint() { sed -n "s/^$1 //p" "$handover" 2> /dev/null | tail -n 1; }
-dispatched() { sed -n "s/^$1: *//p" "$scratch/dispatch-iterate.md" 2> /dev/null | head -n 1; }
+dispatched() { sed -n "s/^$1: *//p" "$dispatch" 2> /dev/null | head -n 1; }
 # started PID: the start time of a process that runs, and nothing for one that
 # is gone or that nobody has waited for yet. The name of a process can hold a
 # space or a bracket, so the fields are counted from the last bracket.
@@ -328,7 +347,7 @@ if [ "$verb" = wait ]; then
             fi
             exit 0
         fi
-        if [ -e "$dir/drain" ]; then
+        if [ "$issue" != none ] && [ -e "$dir/drain" ]; then
             echo "DRAIN: the loop of $who goes on without this session"
             exit 2
         fi
@@ -348,15 +367,23 @@ fi
 HEADWATER_SCRATCH=$(cd "$HEADWATER_SCRATCH" 2> /dev/null && pwd) || refuse 'the scratch root is not a directory.'
 export HEADWATER_SCRATCH
 if [ "$issue" = none ]; then scratch=$HEADWATER_SCRATCH/run-lessons-$runid; else scratch=$HEADWATER_SCRATCH/issue-$issue; fi
-verify_report=$scratch/verify-report.md
+dispatch=$scratch/dispatch-iterate.md
 
+# reported: the slice of `none` in `state` has ended, and its report says how.
+reported() {
+    case $(sed -n 1p "$state/report" 2> /dev/null) in
+        'VERDICT: PASS') [ "$(one "$state/next" | cut -d' ' -f1)" = passed ] ;;
+        'VERDICT: STOP') [ -s "$state/stopped" ] && [ -z "$again" ] ;;
+        *) false ;;
+    esac
+}
 # open_slice: sets `state`, and makes it for a new slice.
 open_slice() {
     slice=$(one "$home/current")
     state=''
     [ -z "$slice" ] || [ ! -d "$home/$slice" ] || state=$home/$slice
     if [ "$issue" = none ]; then
-        [ -z "$state" ] || return 0
+        [ -z "$state" ] || reported || return 0
     else
         [ -s "$handover" ] || refuse "$who has no checkpoint in run $runid. \`run-dir.sh accept\` writes the first."
         [ -z "$state" ] || [ "$(checkpoint stage)" = adjudicated ] || return 0
@@ -364,23 +391,31 @@ open_slice() {
     # `none` has no note but the run id, and no checkpoint.
     if [ "$issue" = none ]; then
         note=$(dispatched note) branch=$(dispatched branch)
-        [ -n "$note" ] && [ -n "$branch" ] || refuse "there is no dispatch at $scratch/dispatch-iterate.md. \`run-dir.sh dispatch $runid none iterate\` writes it."
-        want=$(printf '%s\n' "$note" | sha_of | cut -c1-12)
+        [ -n "$note" ] && [ -n "$branch" ] || {
+            [ -z "$state" ] || return 0
+            refuse "there is no dispatch at $dispatch. \`run-dir.sh dispatch $runid none iterate\` writes it."
+        }
+        want=$(sha_of < "$dispatch" | cut -c1-12)
+        [ "$want" != "$slice" ] || [ -z "$state" ] || return 0
+        branch=$branch-$want
     else
         note=$(checkpoint note) branch=$(checkpoint branch)
         [ -f "$note" ] || refuse "the note of the checkpoint, \`$note\`, is not a file."
         want=$(sha_of < "$note" | cut -c1-12)
         [ "$want" != "$slice" ] || [ -z "$state" ] || return 0
-        [ -n "$(dispatched branch)" ] || refuse "there is no dispatch at $scratch/dispatch-iterate.md. \`run-dir.sh accept\` writes it."
+        [ -n "$(dispatched branch)" ] || refuse "there is no dispatch at $dispatch. \`run-dir.sh accept\` writes it."
         [ -n "$branch" ] || branch=$(dispatched branch)
         [ "$branch" = "$(dispatched branch)" ] || refuse "the checkpoint names the branch \`$branch\` and the dispatch \`$(dispatched branch)\`. Run \`run-dir.sh accept\` again."
     fi
     # The slice before it still runs, so it is the one to speak of.
     if [ -n "$state" ] && { held "$state" || survivor "$state"; }; then return 0; fi
+    [ "$issue" != none ] || [ -z "$state" ] ||
+        echo "BEFORE: $(sed -n 1p "$state/report"), PR $(sed -n 's/^PR: //p' "$state/report" | head -n 1), $state/report"
     slice=$want state=$home/$want
     mkdir -p "$state" || refuse "cannot make $state."
     put "$state/note" "$note"
     put "$state/branch" "$branch"
+    [ "$issue" != none ] || cp "$dispatch" "$state/dispatch" || refuse "cannot copy $dispatch."
     waits=$(dispatched waits-on)
     put "$state/waits-on" "${waits:-none}"
     dispatched attacks | tr ';' '\n' | sed 's/^ *//; s/ *$//' | grep . > "$state/attacks"
@@ -530,6 +565,8 @@ preflight() {
     within_limit
     if [ -s "$state/stopped" ]; then
         IFS=$tab read -r kind at_usd why < "$state/stopped"
+        # A loop that was killed between the two files of a stop.
+        [ -s "$state/report" ] || write_report STOP "$why"
         case $kind:$again in
             limit:*) again='' ;;
             budget:yes) less "$at_usd" "$issue_usd" || { again='' why="$why. It needs a higher \`issue-usd\` than $at_usd"; } ;;
@@ -546,6 +583,12 @@ preflight() {
 }
 
 open_slice
+if [ "$issue" = none ]; then
+    scratch=$HEADWATER_SCRATCH/lessons-${state##*/}/run-lessons-$runid
+    # The file at the first path can be the one of the next slice by now.
+    dispatch=$state/dispatch
+fi
+verify_report=$scratch/verify-report.md
 exec 9>> "$state/lock"
 if ! flock -w 2 9; then
     echo "LIVE: $(one "$state/owner")"
@@ -586,6 +629,9 @@ if [ "$verb" = start ]; then
 fi
 
 # --- the loop: children and signals -------------------------------------------------------------------
+# `run-dir.sh dispatch` puts its files under the scratch root, so a slice of
+# `none` gets a root of its own.
+if [ "$issue" = none ]; then export HEADWATER_SCRATCH="${scratch%/*}"; fi
 running=yes
 child='' napper=''
 rm -f "$state/report"
@@ -892,7 +938,7 @@ step_fresh() {
     said=$(t sh "$run_dir" dispatch "$dir" "$issue" build "$@" 2>&1) || stop other "run-dir.sh wrote no build dispatch: $said"
     file=${said##*DISPATCH: }
     # The two lines that `dispatch` has no field for.
-    sed -n '/^fix-first:/p' "$scratch/dispatch-iterate.md" >> "$file" 2> /dev/null
+    sed -n '/^fix-first:/p' "$dispatch" >> "$file" 2> /dev/null
     [ -z "$finding" ] || printf '%-14s%s\n' finding: "$finding" >> "$file"
     put "$state/message" "$file"
     call builder hw-build --session-id "$session" "$tree" "$state/message" "$call_usd"
