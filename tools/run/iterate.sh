@@ -95,7 +95,12 @@
 # THREE FAILED ROUNDS. A `FAIL` is a round, and so is a veto of the parent,
 # which is a `verified-fail` checkpoint whose `verify=` is not the report of a
 # verifier. After the third, every `start` prints `STOP: #<issue> has 3 failed
-# rounds`. EIGHT REPAIRS. A repair is a builder that is resumed or replaced for
+# rounds`. Each round in `rounds=` of the checkpoint of another loop counts too,
+# unless its stage is `verified-pass`. Such a checkpoint does not say how a round
+# ended, and `hw-iterate` counts a PASS there. So after a takeover the limit can
+# come before the third failure, and the `STOP` then says how many rounds come
+# from that checkpoint. A veto of a PASS is the round of that PASS and not one
+# more. EIGHT REPAIRS. A repair is a builder that is resumed or replaced for
 # any cause, or a gate that a conflict asked for. No argument lifts either one.
 # A new slice does, and only that: an `adjudicated` checkpoint whose note has
 # other bytes than the note of the slice before.
@@ -138,13 +143,12 @@
 # The loop does not read `drain`. It needs no parent, so it goes on when one ends.
 #
 # A loop that starts again goes on from `next`. A checkpoint that differs from
-# `seen` was written by somebody else, and it wins. `hw-iterate` counts a PASS
-# in `rounds=`, so this loop reads as many verdicts from the end of
-# `verify-report.md` and takes the ones that are a `FAIL` or that
-# `vetoes.jsonl` has a veto for. A checkpoint that `run-dir.sh` refused is a stop, and the next
-# `start` writes it before anything else. The loop holds `lock` for
-# its whole life, and no child inherits it. When a process of a killed loop
-# still runs, `start` names its pid and starts nothing beside it.
+# `seen` was written by somebody else, and it wins. A round that only its
+# `rounds=` knows is an `OTHER` line in `rounds`, and in the report. A checkpoint
+# that `run-dir.sh` refused is a stop, and the next `start` writes it before
+# anything else. The loop holds `lock` for its whole life, and no child inherits
+# it. When a process of a killed loop still runs, `start` names its pid and
+# starts nothing beside it.
 #
 # # THE TREES
 #
@@ -298,7 +302,9 @@ survivor() {
 }
 # count TEXT FILE: how many of its lines hold TEXT, and 0 for no file.
 count() { cat "$2" 2> /dev/null | grep -cF -e "$1" || :; }
-fails() { cat "$state/rounds" 2> /dev/null | grep -c '^FAIL' || :; }
+# The rounds that count toward the limit: each FAIL and veto, and each round that
+# only the checkpoint of another loop knows.
+counted() { cat "$state/rounds" 2> /dev/null | grep -cE '^(FAIL|OTHER)' || :; }
 spent() { awk -F "$tab" '{ s += $5 } END { printf "%.4f", s }' "$state/costs" 2> /dev/null; }
 usd() { awk -v n="$1" 'BEGIN { printf "%.2f", n }'; }
 # less A B: is A a smaller number than B?
@@ -312,7 +318,7 @@ if [ "$verb" = wait ]; then
         [ -s "$home/current" ] && [ -d "$state" ] || refuse "no loop of $who has started in run $runid."
         if ! held "$state"; then
             if [ -s "$state/report" ]; then cat "$state/report"; else
-                printf 'VERDICT: STOP\nROUNDS: %s\nSTOP the loop is gone and left no report. Its log is %s\n' "$(fails)" "$state/loop.log"
+                printf 'VERDICT: STOP\nROUNDS: %s\nSTOP the loop is gone and left no report. Its log is %s\n' "$(counted)" "$state/loop.log"
             fi
             exit 0
         fi
@@ -433,26 +439,22 @@ stage() {
     printf '%s\n' "$@" > "$state/due"
     attacks=$(sed 's/,/ /g; s/[[:space:]][[:space:]]*/-/g' "$state/attacks" 2> /dev/null | paste -sd, -)
     [ -z "$attacks" ] || set -- "$@" "attacks=$attacks"
-    said=$(t sh "$run_dir" stage "$dir" "$issue" "$@" "branch=$branch" "pr=$(one "$state/pr")" "rounds=$(fails)" \
+    said=$(t sh "$run_dir" stage "$dir" "$issue" "$@" "branch=$branch" "pr=$(one "$state/pr")" "rounds=$(counted)" \
         "note=$note" "build=$scratch/build.md" 2>&1) ||
         stop other "run-dir.sh refused the checkpoint \`$1\`: $(printf '%s\n' "$said" | flat)"
     cp "$handover" "$state/seen"
     rm -f "$state/due"
     [ -z "$said" ] || [ -z "${running:-}" ] || say "$said"
 }
+within_limit() {
+    [ "$(counted)" -ge "$max_fails" ] || return 0
+    others=$(grep -c '^OTHER' "$state/rounds" || :)
+    [ "$others" -gt 0 ] || stop limit "$who has $max_fails failed rounds"
+    stop limit "$who has $(counted) rounds that count toward the limit of $max_fails. $others of them come from the checkpoint of another loop, which does not say how they ended"
+}
 over_budget() { stop budget "budget, \$$(usd "$(spent)") of \$$(usd "$issue_usd") spent${1:+, $1}"; }
 
 # --- before a loop: what the checkpoint and the state say ------------------------------------
-# failed_before ROUNDS VETO: how many of the last ROUNDS verdicts on disk were a
-# FAIL, or a PASS with a veto. VETO is the one that `sync_checkpoint` counts.
-failed_before() {
-    vetoed=0
-    [ ! -f "$dir/vetoes.jsonl" ] ||
-        vetoed=$(jq -c --argjson i "$issue" --arg f "$2" 'select(.issue == $i and .veto != $f)' "$dir/vetoes.jsonl" 2> /dev/null | wc -l)
-    cat "$verify_report" 2> /dev/null |
-        awk -v re="$line_name" 'match($0, re) && /VERDICT/ && !/[|]/ { rest = substr($0, RLENGTH + 1); gsub(/[ \t*_`]/, "", rest); if (rest ~ /^(PASS|FAIL)/) print substr(rest, 1, 4) }' |
-        tail -n "$1" | awk -v v="$vetoed" '{ c[$1]++ } END { print c["FAIL"] + (v < c["PASS"] + 0 ? v : c["PASS"] + 0) }'
-}
 # sync_checkpoint: a checkpoint that somebody else wrote sets the next step.
 sync_checkpoint() {
     fresh=''
@@ -464,16 +466,6 @@ sync_checkpoint() {
     cmp -s "$handover" "$state/seen" && return
     pr=$(checkpoint pr) stage_now=$(checkpoint stage) finding=$(checkpoint verify)
     [ -z "$pr" ] || put "$state/pr" "${pr#\#}"
-    # The rounds that another loop counted before this one. `hw-iterate` counts
-    # a PASS too, so the limit takes no more of them than failed.
-    before=$(checkpoint rounds)
-    case $before in '' | *[!0-9]*) before=0 ;; esac
-    veto=''
-    [ "$stage_now" != verified-fail ] || veto=$finding
-    before=$(failed_before "$before" "$veto")
-    while [ "$(fails)" -lt "$before" ]; do
-        printf 'FAIL\tbefore\ta round that the checkpoint counts and this loop did not see\n' >> "$state/rounds"
-    done
     case $stage_now in
         adjudicated) goto fresh ;;
         built) goto ci - ;;
@@ -495,6 +487,17 @@ sync_checkpoint() {
         ruled-merge) refuse "$who is ruled for a merge, so its loop is over." ;;
         *) refuse "the checkpoint has the stage \`$stage_now\`, which this loop does not know." ;;
     esac
+    # The rounds that another loop counted. A veto is one of them, because
+    # `hw-iterate` counted the PASS that it refuses. So this comes after it. A
+    # `verified-pass` ends the loop, and the limit has nothing to end.
+    before=$(checkpoint rounds)
+    case $before in '' | *[!0-9]*) before=0 ;; esac
+    [ "$stage_now" != verified-pass ] || before=0
+    have=$(counted)
+    while [ "$have" -lt "$before" ]; do
+        printf 'OTHER\tbefore\ta round of another loop, whose checkpoint does not say how it ended\n' >> "$state/rounds"
+        have=$((have + 1))
+    done
     rm -f "$state/cases" "$state/unheld"
     cp "$handover" "$state/seen"
 }
@@ -514,7 +517,7 @@ preflight() {
         fi
     fi
     sync_checkpoint
-    [ "$(fails)" -lt "$max_fails" ] || stop limit "$who has $max_fails failed rounds"
+    within_limit
     if [ -s "$state/stopped" ]; then
         IFS=$tab read -r kind at_usd why < "$state/stopped"
         case $kind:$again in
@@ -1150,7 +1153,7 @@ after_verify() {
             goto tell "$state/verify-block"
             stage verified-fail "verify=$verify_report"
             [ "$issue" != none ] || t sh "$run_dir" followups "$dir" none "$verify_report" 2>&1
-            [ "$(fails)" -lt "$max_fails" ] || stop limit "$who has $max_fails failed rounds" ;;
+            within_limit ;;
         BLOCKED)
             case $fired in
                 'mergeable: false'*) conflict "$sha" ;;

@@ -1198,19 +1198,21 @@ loop
 same 'a `built` checkpoint of a loop with no state here goes to CI and a verifier' '0 0 1 1' "$status $(runs) $(n ci-wait)"
 older
 echo 'the parent refuses this' > "$S/veto.md"
+rd stage "$scratch/runs/r1" "$N" verified-pass rounds=2
 rd veto r1 "$N" "$S/veto.md"
 loop
-same '  and there a veto goes to a new builder, and it counts beside the round before' '0 1 1 2' "$status $(runs) $(grep -c '^FAIL' "$(state)/rounds")"
+same '  and there a veto goes to a new builder, and it is the round of the PASS that it refuses' '0 1 1 1 1' \
+    "$status $(runs) $(grep -c '^FAIL' "$(state)/rounds") $(grep -c '^OTHER' "$(state)/rounds")"
 
 # What another loop counted. Its checkpoint does not say which rounds failed.
 older
 rd stage "$scratch/runs/r1" "$N" verified-fail "verify=$S/verify-report.md" rounds=3
 loop
 same 'three rounds in the checkpoint of another loop are the limit, though the report has one FAIL' \
-    "1 STOP: #$N has had 3 rounds and the limit is 3. The checkpoint of another loop counts 3 of them and does not say which failed 0 0" "$status $(last) $(runs)"
+    "1 STOP: #$N has 3 rounds that count toward the limit of 3. 3 of them come from the checkpoint of another loop, which does not say how they ended 0 0" "$status $(last) $(runs)"
 same '  and the report calls none of them a FAIL' '3 0' "$(grep -c '^[1-3]\. OTHER ' "$(state)/report") $(grep -c '^[0-9]*\. FAIL ' "$(state)/report")"
 it start mode=auto again=yes
-same '  and `again=yes` does not lift it' "1 STOP: #$N has had 3 rounds 0 0" "$status $(last | cut -d' ' -f1-6) $(runs)"
+same '  and `again=yes` does not lift it' "1 STOP: #$N has 3 rounds that count 0 0" "$status $(last | cut -d' ' -f1-7) $(runs)"
 older
 rd stage "$scratch/runs/r1" "$N" built pr=7 rounds=2
 on verify <<'EOF'
@@ -1218,13 +1220,24 @@ verdict FAIL one
 EOF
 loop
 same '  and two of them leave room for one FAIL' \
-    "1 STOP: #$N has had 3 rounds and the limit is 3. The checkpoint of another loop counts 2 of them and does not say which failed 0 1" "$status $(last) $(runs)"
+    "1 STOP: #$N has 3 rounds that count toward the limit of 3. 2 of them come from the checkpoint of another loop, which does not say how they ended 0 1" "$status $(last) $(runs)"
 older
 rd stage "$scratch/runs/r1" "$N" built pr=7 rounds=2
 printf '{"at":"x","issue":%s,"veto":"/of/the/slice/before"}\n' "$N" >> "$scratch/runs/r1/vetoes.jsonl"
 printf 'VERDICT: FAIL\n\nVERDICT: FAIL\n\nVERDICT: PASS\n' > "$S/verify-report.md"
 loop
 same '  and a veto or a verdict of the slice before adds none' '0 0 1 2' "$status $(runs) $(grep -c '^OTHER' "$(state)/rounds")"
+
+fresh
+loop
+rd stage "$scratch/runs/r1" "$N" verified-pass "verify=$S/verify-report.md" rounds=3
+it start mode=auto
+same '  and a PASS of another loop after three rounds is a PASS' '0 VERDICT: PASS 1 1' "$status $(sed -n 1p "$out") $(runs)"
+echo 'the parent refuses this' > "$S/veto.md"
+rd veto r1 "$N" "$S/veto.md"
+it start mode=auto
+same '  and a veto of it is the limit, and it is one of the three' "1 STOP: #$N has 3 rounds that count toward the limit of 3. 2 1 1" \
+    "$status $(last | cut -d' ' -f1-13) $(runs)"
 
 printf '\n# the state and the trees\n'
 fresh
