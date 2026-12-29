@@ -1165,8 +1165,9 @@ jobs:
           exit "$status"
       - name: The tools a build-order stage calls behave as their agent definitions say
         # Seventeen scripts. A stage of a run calls each one in place of a command
-        # it once retyped, except the loop script for one issue, which no stage
-        # calls yet, and the wait for CI, which only that loop script runs:
+        # it once retyped, except the loop script for one issue, which the
+        # build-order commands start, and the wait for CI, which only that loop
+        # script runs:
         # the CI-finished condition, the board move, the single-issue
         # reads and writes, the capped wait, the free space on the volume of
         # the cargo pool, the fetched-added-built worktree, the cargo slot

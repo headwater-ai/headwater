@@ -43,7 +43,7 @@ relations:
     - to: .claude/agents/hw-adjudicate.md
       verified_revision: sha256:94b23bc95cf9d08f806ab0806a4726fb237db30786e4acc63554af376f289bf4
     - to: .claude/agents/hw-build.md
-      verified_revision: sha256:756decdb6e2cfe2638fb9eaecbe02eaa9e577c7deb46ffa9d732512c0ec12c53
+      verified_revision: sha256:18c8cef5daecded74f55e6059b8df7789804307ff73c883887af05baca64d6d0
     - to: .claude/agents/hw-explore.md
       verified_revision: sha256:ad30bd17a58cbfc8034d8d2654f76eb784f4c1e365b2075cae43f6d8e28d0be9
     - to: .claude/agents/hw-verify.md
@@ -55,7 +55,7 @@ relations:
     - to: .claude/skills/hw-run-parent/SKILL.md
       verified_revision: sha256:ad27f77d23018fa728238cf13616fe84a1f1c438917f8bab5e21a02165ed2de5
     - to: .claude/agents/fixtures.sh
-      verified_revision: sha256:33c9bb2ea21cff22aca76d9341f1639ec21582e26b7dec573cd3953b4c5fb282
+      verified_revision: sha256:ee2431678b118eb22cd13ce93210ed19145d3d27a511fe47b72f08b5094f9af9
     - to: tools/run/build-note-fixtures.sh
       verified_revision: sha256:e67e3724c50b3cc5bf911c94da8ee777a213a91e04ffa65a171b98365a784b6b
     - to: tools/run/build-note.py
