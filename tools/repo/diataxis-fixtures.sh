@@ -99,8 +99,10 @@ for needed in "$bundle" "$fixtures/README.md" "$fixtures/corpus" "$fixtures/sour
     fi
 done
 
+. "$root/tools/repo/scratch.sh"
 scratch=$(mktemp -d) || exit 1
-trap 'rm -rf "$scratch"' EXIT HUP INT TERM
+scratch_root "$scratch" || exit 1
+trap 'scratch_rm "$scratch"' EXIT HUP INT TERM
 
 passed=0
 failed=0
@@ -320,7 +322,7 @@ echo
 echo "case group 4 — the worked shape corpus is clean, and the plant is here"
 shape="$scratch/shape"
 make_root "$shape" "diataxis-site"
-rm -rf "$shape/docs"
+scratch_rm "$shape/docs"
 cp -r "$fixtures/corpus/docs" "$shape/docs"
 (cd "$shape" && "$engine" taxonomy resolve) > "$scratch/shape-resolve.out" 2>&1
 (cd "$shape" && "$engine" check --strict --no-cache) > "$scratch/shape.out" 2> "$scratch/shape.err"
@@ -332,7 +334,7 @@ done
 
 planted="$scratch/planted"
 make_root "$planted" "diataxis-site"
-rm -rf "$planted/docs"
+scratch_rm "$planted/docs"
 cp -r "$fixtures/corpus/docs" "$planted/docs"
 (cd "$planted" && "$engine" taxonomy resolve) > "$scratch/planted-resolve.out" 2>&1
 victim=$(find "$planted/docs" -name '*.md' | head -n 1)
@@ -389,7 +391,7 @@ echo
 echo "case group 6 — the external corpus of criterion 4"
 external="$scratch/external"
 make_root "$external" "diataxis-site"
-rm -rf "$external/docs"
+scratch_rm "$external/docs"
 mkdir -p "$external/docs"
 printf '%s\n' "$rows" | while IFS="$(printf '\t')" read -r k src dest digest; do
     [ -n "$k" ] || continue

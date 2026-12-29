@@ -63,8 +63,8 @@
 #    tests the variable for a link with `-L`, and it holds the variable
 #    against a `case` whose `*)` arm returns or exits.
 # 6. A file that calls `scratch_rm` sources `tools/repo/scratch.sh`, and it
-#    registers each `mktemp -d` of its own with `scratch_root`. Without
-#    either, the delete is refused when the suite runs and the scratch stays.
+#    registers each `mktemp -d` of its own with `scratch_root`, apart from one
+#    below a directory that a variable names. Without either, the delete is refused when the suite runs and the scratch stays.
 #
 # Text is not a delete: a comment, and an argument of `printf` or `echo`. A
 # command substitution inside such an argument is one. A here-document is
@@ -75,16 +75,17 @@
 # and any other finding in that file is a failure.
 #
 # The other files of the population are not judged by rules 5 and 6. On
-# 2026-12-30 they were 82, and rule 5 or 6 would name a line in 61 of them. Each run counts both again and prints them.
+# 2026-12-30 they were 82, and rule 5 or 6 would name a line in 61 of them.
+# Each run counts both again and prints them.
 #
 # WHAT IT DOES NOT SEE. Rules 5 and 6 read text, so they do not see an option
 # that a variable holds (`rm $flags`), an `xargs rm`, or a `git worktree
 # remove`, which deletes only a tree that git lists. Of a check in the file
 # itself they see its shape and not whether its `case` is right. Rules 1 to 4
-# have limits of their own. The suite reads the `trap` lines in the order of the file,
-# not in the order the script runs them, so a trap set inside a function
-# counts at the line of the function. It reads one line at a time, so a
-# `trap` whose body spans lines is read as its first line.
+# have limits of their own: the suite reads the `trap` lines in the order of
+# the file, not in the order the script runs them, so a trap set inside a
+# function counts at the line of the function. It reads one line at a time, so
+# a `trap` whose body spans lines is read as its first line.
 #
 # It also holds `tools/repo/scratch.sh` itself, over directories that it makes
 # in its own scratch. The root of the file system and the home directory go to
@@ -506,7 +507,15 @@ default_list >"$scratch/default"
 more_than "the default list is read" 20 "$(wc -l <"$scratch/default" | tr -d ' ')"
 : >"$scratch/deletes"
 while read -r path; do
-    unchecked "$root/$path" "$path" >>"$scratch/deletes"
+    if [ "$path" = tools/repo/scratch-cleanup-fixtures.sh ]; then
+        # This file quotes deletes in its scanner and its planted scripts, so
+        # those lines are blank in the copy that is read, and the lines before
+        # and after them are not.
+        sed '/^uncovered() {/,/^printf .*# scratch\.sh, over directories/s/.*//' "$root/$path" >"$scratch/self-deletes.sh"
+        unchecked "$scratch/self-deletes.sh" "$path" >>"$scratch/deletes"
+    else
+        unchecked "$root/$path" "$path" >>"$scratch/deletes"
+    fi
 done <"$scratch/default"
 # The one line that waits for #2874, #2876 or #2877, by its text.
 waits=".claude/agents/fixtures.sh:LINE: a recursive delete that does not check its path: trap 'rm -rf \"\$scratch\"' EXIT HUP INT TERM"

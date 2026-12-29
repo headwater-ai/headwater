@@ -115,8 +115,10 @@ for needed in "$bundle" "$fixtures/README.md" "$corpus"; do
     fi
 done
 
+. "$root/tools/repo/scratch.sh"
 scratch=$(mktemp -d) || exit 1
-trap 'rm -rf "$scratch"' EXIT HUP INT TERM
+scratch_root "$scratch" || exit 1
+trap 'scratch_rm "$scratch"' EXIT HUP INT TERM
 
 passed=0
 failed=0
@@ -262,7 +264,7 @@ make_root() {
             cat "$tail_ops"
         } > "$at/.headwater/overlay.yml"
     fi
-    rm -rf "$at/docs"
+    scratch_rm "$at/docs"
     cp -r "$corpus" "$at/docs"
 }
 

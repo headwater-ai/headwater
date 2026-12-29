@@ -27,13 +27,33 @@ export HEADWATER_HOOK_ROOT="$root" CLAUDE_PROJECT_DIR="$root"
 # `$cases` in it, and `hold_cases` puts this trap back when the case clears its
 # own. Under dash an EXIT trap does not run on a signal, so INT and TERM exit,
 # and the exit runs the EXIT trap that stands at the time.
+. "$root/tools/repo/scratch.sh"
 cases=$(mktemp -d "${TMPDIR:-/tmp}/headwater-hooks-fixtures.XXXXXX") || exit 1
+scratch_root "$cases" || exit 1
 hold_cases() {
-    trap 'rm -rf "$cases"' EXIT
+    trap 'scratch_rm "$cases"' EXIT
     trap 'exit 130' INT
     trap 'exit 143' TERM
 }
 hold_cases
+
+# drop_marker DIR...: deletes a directory that a case below made in the git
+# directory of this checkout, where a hook looks for it. `scratch_rm` refuses
+# those, because they are under no `mktemp -d`, so the check is here: the
+# parent is `$common`, which is a git directory, or one of two directories in
+# it, neither is a link, and the name is one that this process alone uses.
+drop_marker() {
+    for marker_dir in "$@"; do
+        [ -f "${common:-}/HEAD" ] && [ ! -L "$marker_dir" ] && [ ! -L "${marker_dir%/*}" ] ||
+            { printf 'not deleted, because it is a link or in no git directory: %s\n' "$marker_dir" >&2; return 1; }
+        case ${marker_dir#"$common"/} in
+            */*/* | *..*) printf 'not deleted, because the path climbs or goes deeper: %s\n' "$marker_dir" >&2; return 1 ;;
+            "headwater-session/fixture-session-"?*"-$$" | "headwater-run/fixture-review-$$" | "headwater-run-fixture-$$") ;;
+            *) printf 'not deleted, because no case here made it: %s\n' "$marker_dir" >&2; return 1 ;;
+        esac
+        rm -rf -- "$marker_dir"
+    done
+}
 
 # The command text of the declaration at ordinal $1 in `.claude/settings.json`,
 # in file order, unescaped to the text `sh -c` receives once the harness has
@@ -397,7 +417,7 @@ case $fresh_line in
         ;;
 esac
 
-rm -rf "$engine_root"
+scratch_rm "$engine_root"
 
 # Since #990 `hw_engine` delegates to `tools/repo/resolve-engine.sh`, which
 # `lib.sh` finds beside itself. A copy of `lib.sh` with no resolver beside it
@@ -421,7 +441,7 @@ else
         '(none) and the hook runs on' "$got"
     failed=$((failed + 1))
 fi
-rm -rf "$lone"
+scratch_rm "$lone"
 
 printf '\n# write.sh, on PreToolUse: backfill\n'
 expect 'a new document under the corpus root is refused, and the refusal names the verb' \
@@ -500,7 +520,7 @@ if [ -x "$engine" ]; then
         printf 'FAIL one matcher decides an exclusion (setup)\n  the scratch corpus did not resolve:\n%s\n' "$resolved"
         failed=$((failed + 1))
     fi
-    rm -rf "$classify_root"
+    scratch_rm "$classify_root"
 else
     skip 'write.sh PreToolUse classify cases' 'no built engine'
 fi
@@ -830,7 +850,7 @@ if [ -x "$engine" ]; then
         printf 'FAIL the reverse advisory (setup)\n  the scratch corpus did not resolve:\n%s\n' "$resolved"
         failed=$((failed + 1))
     fi
-    rm -rf "$reverse_root"
+    scratch_rm "$reverse_root"
 else
     skip 'write.sh PreToolUse reverse advisory cases' 'no built engine'
 fi
@@ -1112,7 +1132,7 @@ if [ -x "$engine" ]; then
     PATH=$real_path
     HEADWATER_HOOK_ROOT="$root"
     export HEADWATER_HOOK_ROOT PATH
-    rm -rf "$open_root"
+    scratch_rm "$open_root"
 else
     skip 'write.sh and intent.sh fail-open cases' 'no built engine'
 fi
@@ -1157,7 +1177,7 @@ if [ -x "$engine" ]; then
     mkdir -p "$real_shadow_dir"
     sentinel="$real_shadow_dir/fixtures-sentinel-$$.keep"
     : > "$sentinel"
-    trap 'chmod u+w "$shadow_dir" 2>/dev/null; rm -rf "$shadow_dir" "$no_model_dir"; rm -f "$sentinel"; rm -rf "$cases"' EXIT
+    trap 'chmod u+w "$shadow_dir" 2>/dev/null; scratch_rm "$shadow_dir" "$no_model_dir"; rm -f "$sentinel"; scratch_rm "$cases"' EXIT
 
     # The cheaper regression: the same payload the very first case in this
     # file already answers with `docs/spec/`, run twice with a session id and
@@ -1205,7 +1225,7 @@ if [ -x "$engine" ]; then
     # one already there, and a directory with no write permission refuses
     # exactly that create. What is under test is whether the refusal stays as
     # silent, on both streams, as the routing decision already was.
-    rm -rf "$shadow_dir"
+    scratch_rm "$shadow_dir"
     mkdir -p "$shadow_dir"
     silent_payload_of() {
         printf '{"hook_event_name":"UserPromptSubmit","session_id":"%s","user_input":"xyzzy plugh frobnicate quuxbar"}' "$1"
@@ -1296,7 +1316,7 @@ if [ -x "$engine" ]; then
     mkdir -p "$gitdir_cwd"
     gitdir_payload="{\"hook_event_name\":\"UserPromptSubmit\",\"session_id\":\"$gitdir_session\",\"prompt_id\":\"fixture-gitdir-$$\",\"cwd\":\"$gitdir_cwd\",\"user_input\":\"what does a check know about the front matter of a document\"}"
     gitdir_out=$(printf '%s' "$gitdir_payload" | env -u HEADWATER_HOOK_ROOT CLAUDE_PROJECT_DIR="$root" sh "$hooks/intent.sh" 2>&1)
-    rm -rf "$gitdir_cwd"
+    drop_marker "$gitdir_cwd"
     case $gitdir_out in
         *docs/spec/*)
             printf 'ok   %s\n' 'a prompt whose cwd is inside the git common dir routes over the project root'
@@ -1347,7 +1367,7 @@ if [ -x "$engine" ]; then
     broken_payload="{\"hook_event_name\":\"UserPromptSubmit\",\"session_id\":\"$broken_session\",\"cwd\":\"$bare_tree\",\"user_input\":\"what does a check know about the front matter of a document\"}"
     broken_out=$(printf '%s' "$broken_payload" | env -u HEADWATER_HOOK_ROOT CLAUDE_PROJECT_DIR="$root" sh "$hooks/intent.sh" 2>&1)
     broken_status=$?
-    rm -rf "$bare_tree"
+    scratch_rm "$bare_tree"
     if [ "$broken_status" -eq 0 ] && [ -z "$broken_out" ]; then
         printf 'ok   %s\n' 'a route that fails lets the prompt proceed in silence'
         passed=$((passed + 1))
@@ -1372,7 +1392,7 @@ if [ -x "$engine" ]; then
     nolock_file="$shadow_dir/$nolock_session.jsonl"
     nolock_payload="{\"hook_event_name\":\"UserPromptSubmit\",\"session_id\":\"$nolock_session\",\"cwd\":\"$nolock_tree\",\"user_input\":\"what does a check know about the front matter of a document\"}"
     nolock_out=$(printf '%s' "$nolock_payload" | env -u HEADWATER_HOOK_ROOT CLAUDE_PROJECT_DIR="$root" sh "$hooks/intent.sh" 2>&1)
-    rm -rf "$nolock_tree"
+    scratch_rm "$nolock_tree"
     case $nolock_out in
         *docs/spec/*)
             printf 'ok   %s\n' 'a prompt from a work tree with no taxonomy lock routes over the project root'
@@ -1420,7 +1440,7 @@ if [ -x "$engine" ]; then
         printf 'FAIL %s\n' 'a failed route under a project root with no lock left no route_failed line'
         failed=$((failed + 1))
     fi
-    rm -rf "$lockless_root" "$lockless_err"
+    scratch_rm "$lockless_root" "$lockless_err"
 
     # A route document with no `pointers` member. No real engine writes one,
     # so a stub stands in for `route` alone and hands every other verb to the
@@ -1435,7 +1455,7 @@ if [ -x "$engine" ]; then
     stub_file="$shadow_dir/$stub_session.jsonl"
     stub_payload="{\"hook_event_name\":\"UserPromptSubmit\",\"session_id\":\"$stub_session\",\"user_input\":\"what does a check know about the front matter of a document\"}"
     stub_out=$(printf '%s' "$stub_payload" | env -u HEADWATER_HOOK_ROOT CLAUDE_PROJECT_DIR="$stub_root" sh "$hooks/intent.sh" 2>&1)
-    rm -rf "$stub_root"
+    scratch_rm "$stub_root"
     if [ -z "$stub_out" ] && [ -s "$stub_file" ] && [ "$(tail -n 1 "$stub_file" | "$engine" json field skip 2>/dev/null)" = "no_pointers_count" ] && tail -n 1 "$stub_file" | grep -q '"route":null'; then
         printf 'ok   %s\n' 'a route document with no pointers count proceeds in silence and leaves a no_pointers_count line'
         passed=$((passed + 1))
@@ -1558,7 +1578,7 @@ if [ -x "$engine" ]; then
         printf 'FAIL %s\n  %s whole lines of %s writers, %s torn or merged lines, %s empty lines; each line that is not noise or a whole record:\n%s  hook output:\n%s\n' 'hooks and a second writer appending to one session file at once left a torn or merged line' "$race_whole" "$race_writers" "$race_other" "$race_empty" "$race_bad" "$race_out"
         failed=$((failed + 1))
     fi
-    rm -rf "$race_root"
+    scratch_rm "$race_root"
 
     # #927: a writer that dies inside its write leaves a line with no
     # newline. Session de9c8ddd in the real log holds one: its line 72 stops
@@ -1693,7 +1713,7 @@ if [ -x "$engine" ]; then
         failed=$((failed + 1))
     fi
 
-    rm -rf "$shadow_dir" "$no_model_dir"
+    scratch_rm "$shadow_dir" "$no_model_dir"
     rm -f "$sentinel"
     rmdir "$real_shadow_dir" 2>/dev/null
     unset HEADWATER_SHADOW_LOG_DIR HEADWATER_MODEL_DIR
@@ -1711,7 +1731,7 @@ if [ -x "$engine" ]; then
     esac
     fixture_session="fixture-session-touch-$$"
     marker="$common/headwater-session/$fixture_session/touched"
-    trap 'rm -rf "$common/headwater-session/$fixture_session"; rm -rf "$cases"' EXIT
+    trap 'drop_marker "$common/headwater-session/$fixture_session"; scratch_rm "$cases"' EXIT
 
     expect 'a Write call is silent' \
         touch.sh 0 '' \
@@ -1732,7 +1752,7 @@ if [ -x "$engine" ]; then
         touch.sh 0 '' \
         '{"hook_event_name":"PreToolUse","tool_name":"Write"}'
 
-    rm -rf "$common/headwater-session/$fixture_session"
+    drop_marker "$common/headwater-session/$fixture_session"
     hold_cases
 else
     skip 'touch.sh cases' 'no built engine'
@@ -1752,14 +1772,14 @@ if [ -x "$engine" ]; then
     multi_session="fixture-session-multi-$$"
     fixture_jobs=$(mktemp -d "$cases/jobs.XXXXXX")
     cleanup_collect() {
-        rm -rf "$common/headwater-session/$ended_session" \
+        drop_marker "$common/headwater-session/$ended_session" \
             "$common/headwater-session/$live_session" \
             "$common/headwater-session/$blocked_session" \
             "$common/headwater-session/$unknown_session" \
-            "$common/headwater-session/$multi_session" \
-            "$fixture_jobs"
+            "$common/headwater-session/$multi_session"
+        scratch_rm "$fixture_jobs"
     }
-    trap 'cleanup_collect; rm -rf "$cases"' EXIT
+    trap 'cleanup_collect; scratch_rm "$cases"' EXIT
 
     for s in "$ended_session" "$live_session" "$blocked_session" "$unknown_session" "$multi_session"; do
         mkdir -p "$common/headwater-session/$s" && : > "$common/headwater-session/$s/touched"
@@ -1833,7 +1853,7 @@ if [ -x "$engine" ]; then
     # commit gate refuses it. The hook has to refuse the turn for the same
     # reason and name the same file.
     planted="$root/docs/obligations/9999-a-fixture-that-this-runner-removes.md"
-    trap 'rm -f "$planted"; rm -rf "$cases"' EXIT
+    trap 'rm -f "$planted"; scratch_rm "$cases"' EXIT
     {
         echo '---'
         echo 'id: HW-OBL-9999'
@@ -1883,7 +1903,7 @@ if [ -x "$engine" ]; then
     esac
     fixture_session="fixture-session-review-$$"
     session_dir="$common/headwater-session/$fixture_session"
-    trap 'rm -f "$planted"; rm -rf "$session_dir"; rm -rf "$cases"' EXIT
+    trap 'rm -f "$planted"; drop_marker "$session_dir"; scratch_rm "$cases"' EXIT
 
     expect 'a session with no touched marker is let through the same failing tree' \
         review.sh 0 '' \
@@ -1900,7 +1920,7 @@ if [ -x "$engine" ]; then
     # and every one of them ends its turn without the gate. Until #1275 the hook
     # read the first line alone, and a resumed parent was gated on every Stop.
     parent_run="$common/headwater-run/fixture-review-$$"
-    trap 'rm -f "$planted"; rm -rf "$session_dir" "$parent_run"; rm -rf "$cases"' EXIT
+    trap 'rm -f "$planted"; drop_marker "$session_dir" "$parent_run"; scratch_rm "$cases"' EXIT
     mkdir -p "$parent_run"
     printf '%s\n' "fixture-session-first-$$" > "$parent_run/parent.session"
     expect 'a session the run does not name as a parent is still gated' \
@@ -1910,10 +1930,10 @@ if [ -x "$engine" ]; then
     expect 'a resumed parent, named on the second line of parent.session, ends its turn without the gate' \
         review.sh 0 '' \
         "{\"hook_event_name\":\"Stop\",\"stop_hook_active\":false,\"session_id\":\"$fixture_session\"}"
-    rm -rf "$parent_run"
+    drop_marker "$parent_run"
 
-    rm -rf "$session_dir"
-    trap 'rm -f "$planted"; rm -rf "$cases"' EXIT
+    drop_marker "$session_dir"
+    trap 'rm -f "$planted"; scratch_rm "$cases"' EXIT
 
     # Confirmed live: Copilot's `Stop` does not honor exit 2 the way Claude
     # Code and Codex do. An exit-2 hook there is logged and the turn ends
@@ -1964,7 +1984,7 @@ if [ -x "$engine" ]; then
         printf 'ok   %s\n' 'the review position called no interpreter for either stop'
         passed=$((passed + 1))
     fi
-    rm -rf "$guard_bin"
+    scratch_rm "$guard_bin"
 
     # No engine, and therefore no read of the guard. The position ends the turn
     # rather than running a gate it could not stop twice, over the same tree the
@@ -1979,7 +1999,7 @@ if [ -x "$engine" ]; then
     moved="$root/engine/target/release/headwater.moved-by-fixtures"
     dev_engine="$root/engine/target/dev-release/headwater"
     dev_moved="$root/engine/target/dev-release/headwater.moved-by-fixtures"
-    trap 'rm -f "$planted"; [ -e "$moved" ] && mv "$moved" "$engine"; [ -e "$dev_moved" ] && mv "$dev_moved" "$dev_engine"; rm -rf "$cases"' EXIT
+    trap 'rm -f "$planted"; [ -e "$moved" ] && mv "$moved" "$engine"; [ -e "$dev_moved" ] && mv "$dev_moved" "$dev_engine"; scratch_rm "$cases"' EXIT
     mv "$engine" "$moved"
     [ -e "$dev_engine" ] && mv "$dev_engine" "$dev_moved"
     expect 'a stop with no engine of either profile to read the guard ends the turn, with one line for the person' \
@@ -2285,7 +2305,7 @@ hw_settings_case() {
     # on standard error naming the path, and stay silent on standard
     # output, each time `Bash` runs.
     moved="$real.moved-by-fixtures-971"
-    trap 'mv -f "$moved" "$real" 2>/dev/null; rm -rf "$cases"' EXIT
+    trap 'mv -f "$moved" "$real" 2>/dev/null; scratch_rm "$cases"' EXIT
     mv "$real" "$moved"
     expect_streams "$script (declaration $ordinal): script absent exits 1 (fails open, visibly) with one stderr line naming the path" \
         1 "hook script not found: $real" \
@@ -2301,7 +2321,7 @@ hw_settings_case() {
     # exactly.
     stub="$real.stub-by-fixtures-971"
     cp "$real" "$stub"
-    trap 'mv -f "$stub" "$real" 2>/dev/null; rm -rf "$cases"' EXIT
+    trap 'mv -f "$stub" "$real" 2>/dev/null; scratch_rm "$cases"' EXIT
     printf '#!/bin/sh\nexit 2\n' >"$real"
     out=$(sh -c "$command" 2>&1 </dev/null)
     got=$?
@@ -2344,7 +2364,7 @@ hw_entry_case() {
             failed=$((failed + 1))
         fi
     done
-    rm -rf "$entry_root"
+    scratch_rm "$entry_root"
 }
 
 printf '\n# write.sh and derived.sh: the derived-artifact advisory (#1053)\n'
@@ -2527,7 +2547,7 @@ if [ -x "$engine" ]; then
     esac
     lg merge --abort
     mg worktree remove --force "$linked_root"
-    rm -rf "$linked_root"
+    scratch_rm "$linked_root"
 
     # A merge that stops on a file that is not the lock. An edit to the lock
     # is still an edit to a derived artifact, but this merge did not leave the
@@ -2553,7 +2573,7 @@ if [ -x "$engine" ]; then
     export HEADWATER_HOOK_ROOT
     # The stamps sit under the scratch repository's own git dir, so this
     # removes them too.
-    rm -rf "$merge_root"
+    scratch_rm "$merge_root"
 else
     skip 'the derived-artifact advisory cases' 'no built engine'
 fi

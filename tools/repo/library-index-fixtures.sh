@@ -112,8 +112,10 @@ for required in "$manifest" "$index" "$vendored"; do
     fi
 done
 
+. "$root/tools/repo/scratch.sh"
 scratch=$(mktemp -d) || exit 1
-trap 'rm -rf "$scratch"' EXIT HUP INT TERM
+scratch_root "$scratch" || exit 1
+trap 'scratch_rm "$scratch"' EXIT HUP INT TERM
 
 passed=0
 failed=0
@@ -1252,7 +1254,7 @@ population_judge() {
 # tree, judged whole. The three shelves exist in every arm, so an arm that
 # reports nothing reports nothing because of its own document.
 pop_arm() {
-    rm -rf "$scratch/pop"
+    scratch_rm "$scratch/pop"
     mkdir -p "$scratch/pop/docs/evaluations" "$scratch/pop/docs/reviews" \
         "$scratch/pop/docs/taxonomies"
     printf '%s\n' "$2" >"$scratch/pop/$1"

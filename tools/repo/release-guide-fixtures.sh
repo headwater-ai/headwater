@@ -94,8 +94,10 @@ set -u
 root=$(cd "$(dirname "$0")/../.." && pwd)
 guide_rel=docs/process/how-to/cut-a-release.md
 
+. "$root/tools/repo/scratch.sh"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/release-guide-fixtures.XXXXXXXX") || exit 1
-trap 'rm -rf "$scratch"' EXIT HUP INT TERM
+scratch_root "$scratch" || exit 1
+trap 'scratch_rm "$scratch"' EXIT HUP INT TERM
 
 passed=0
 failed=0
@@ -1692,7 +1694,7 @@ same "fetch-apt.sh that names the Cloudflare build is red" \
 # half of each plant goes on one line and the name ends it or starts the next,
 # so the break falls inside the phrase where it can.
 apt_route_plant() {
-    rm -rf "$scratch/$1"
+    scratch_rm "$scratch/$1"
     mkdir -p "$scratch/$1"
     printf '%s\n' "$apt_route_files" | while IFS= read -r f; do
         mkdir -p "$scratch/$1/$(dirname "$f")"
@@ -1958,7 +1960,7 @@ step9_misses() {
 
 # step9_copy DIR — a scratch copy of the guide and the seven install files.
 step9_copy() {
-    rm -rf "$1"
+    scratch_rm "$1"
     for f in "$guide_rel" $step9_pages; do
         mkdir -p "$1/$(dirname "$f")"
         cp "$root/$f" "$1/$f"
