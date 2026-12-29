@@ -262,6 +262,37 @@ fn a_heading_that_is_only_a_comment_is_no_section_infer_proposes() {
     );
 }
 
+/// A heading inside a footnote is in no section contract that `infer` proposes
+/// (#2817). In `each`, every note has it in a footnote. In `first`, the later
+/// notes have it as a heading of the page, and the first note, whose headings
+/// the proposal starts from, does not. So a contract that names it would refuse
+/// the first note.
+#[test]
+fn a_heading_in_a_footnote_is_in_no_section_infer_proposes() {
+    const NOTE: &str =
+        "---\ntitle: A note\nowner: ops\n---\n\n## Real\n\nText[^1].\n\n[^1]: ## Aside\n";
+    const PAGE: &str =
+        "---\ntitle: A note\nowner: ops\n---\n\n## Real\n\nText.\n\n## Aside\n\nMore.\n";
+    let mut wrong = Vec::new();
+    for (name, later) in [("each", NOTE), ("first", PAGE)] {
+        let root = Root::over(
+            &format!("footnote-heading-{name}"),
+            &[
+                ("docs/notes/a.md", NOTE),
+                ("docs/notes/b.md", later),
+                ("docs/notes/c.md", later),
+            ],
+        );
+        root.overlay("");
+        root.resolve();
+        let proposed = fragment(&root.infer());
+        if !proposed.contains("require: [\"Real\"]") || proposed.contains("Aside") {
+            wrong.push(format!("{name}:\n{proposed}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 #[test]
 fn the_fragment_infer_proposes_types_the_documents_it_read() {
     let root = Root::over(
