@@ -1693,7 +1693,7 @@ fi
 # fast-forward went unstated (#1997). One row each, in the shape of the upkeep
 # rows above.
 lesson_rows='agents/hw-iterate.md@F@`verified-fail` dispatches a verify, not a builder, when the `## Follow-up` of `build.md` answers the finding
-agents/hw-iterate.md@F@first write its returned block to `<scratch>/verify-report.md` if that file is absent or shorter than the block
+agents/hw-iterate.md@F@first append its returned block to `<scratch>/verify-report.md`, unless the last block of that file already has the same `VERDICT:`, `HEAD:` and `FOLLOWUPS:` lines
 agents/hw-integrate.md@F@On a `merge-refs` ruling, a title that still says `Closes #N` or `Fixes #N` is a `LEFT` line
 agents/hw-integrate.md@F@`sh tools/run/run-dir.sh start` runs it for the first session
 skills/hw-run-policy/SKILL.md@F@which `run-dir.sh start` runs for the first session'
@@ -1763,6 +1763,70 @@ if [ -z "$lost" ]; then
     pass "each of the $(printf '%s\n' "$lesson_rows" | wc -l | tr -d ' ') applied lessons is stated"
 else
     fail 'each applied lesson of run 20261223-0201 is stated' "lost: $lost"
+fi
+
+# --- a defect below the bar ----------------------------------------------------
+
+# HW-PD-0038: the verdict block carries each defect below the bar on a line of
+# its own, and `run-dir.sh followups` reads that line by its name. The fields of
+# the block, in order, are what the verifier copies.
+printf '\n# the verdict block has a line for a defect below the bar, and the bar is stated\n'
+block_fields() {
+    sed -n 's/^    \([A-Z][A-Z]*\): .*/\1/p' "$1" | paste -sd' ' -
+}
+block='VERDICT HEAD RAN FIRED HELD CASES FOLLOWUPS UNCHECKED'
+fields=$(block_fields "$agents/hw-verify.md")
+if [ "$fields" = "$block" ]; then
+    pass 'the block of hw-verify.md has FOLLOWUPS between CASES and UNCHECKED'
+else
+    fail 'the block of hw-verify.md has FOLLOWUPS between CASES and UNCHECKED' "its fields: $fields"
+fi
+grep -v '^    FOLLOWUPS: ' "$agents/hw-verify.md" > "$scratch/no-followups.md"
+fields=$(block_fields "$scratch/no-followups.md")
+if [ "$fields" = 'VERDICT HEAD RAN FIRED HELD CASES UNCHECKED' ]; then
+    pass 'and a block without the line is reported'
+else
+    fail 'a block without the line is reported' "its fields: $fields"
+fi
+# The verb reads the item in the form that the block asks for, so a change of
+# either one alone is red here.
+form=$(sed -n 's/^    FOLLOWUPS: .*: \(- <what[^;]*\); or none>$/\1/p' "$agents/hw-verify.md")
+mkdir "$scratch/bar-run"
+printf 'VERDICT: PASS\nFOLLOWUPS:\n%s\nUNCHECKED: a\n' "$form" > "$scratch/bar-report"
+sh "$root/tools/run/run-dir.sh" followups "$scratch/bar-run" 7 "$scratch/bar-report" >/dev/null 2>&1
+want='- #7 | verify | <what is wrong, with the path> | <the reader outside this repository, or none>'
+got=$(cat "$scratch/bar-run/intake.md" 2>/dev/null)
+if [ "$got" = "$want" ]; then
+    pass 'and run-dir.sh files an item in the form that the block states'
+else
+    fail 'run-dir.sh files an item in the form that the block states' "filed: $got"
+fi
+
+lesson_rows='skills/hw-verification-bar/SKILL.md@F@**In doubt whether a ground holds, it is a `FAIL`.**
+skills/hw-verification-bar/SKILL.md@F@"Narrow", "contrived" and "low severity" are not reasons to pass.
+skills/hw-verification-bar/SKILL.md@F@1. `clause #N.k`: it breaks a Done-when clause of the issue
+skills/hw-verification-bar/SKILL.md@F@2. `main`: it breaks a behavior that `main` has
+skills/hw-verification-bar/SKILL.md@F@3. `check`: a check is red on the branch and green on `main`
+skills/hw-verification-bar/SKILL.md@F@4. `sentence`: a sentence that the branch adds or changes is false
+skills/hw-verification-bar/SKILL.md@F@5. `harm`: a command loses, changes or exposes something of the user
+skills/hw-verification-bar/SKILL.md@F@A defect on none of the five is a follow-up: one line under `FOLLOWUPS`
+agents/hw-verify.md@F@one of the five grounds that `hw-verification-bar` lists under *A defect below the bar*
+agents/hw-verify.md@F@You never pass a defect because it is small, and you never leave a defect below the bar in prose alone.
+agents/hw-iterate.md@F@run `sh tools/run/run-dir.sh followups <run> none <verify-report.md>`'
+lost=$(lesson_lost "$root/.claude")
+if [ -z "$lost" ]; then
+    pass "each of the $(printf '%s\n' "$lesson_rows" | wc -l | tr -d ' ') sentences that carry the bar is stated"
+else
+    fail 'each sentence that carries the bar is stated' "lost: $lost"
+fi
+mkdir -p "$scratch/bar/agents" "$scratch/bar/skills/hw-verification-bar"
+cp "$agents/hw-verify.md" "$agents/hw-iterate.md" "$scratch/bar/agents/"
+sed 's/\*\*In doubt whether a ground holds, it is a `FAIL`\.\*\*/In doubt, the verifier decides./' "$bar" > "$scratch/bar/skills/hw-verification-bar/SKILL.md"
+lost=$(lesson_lost "$scratch/bar")
+if [ "$lost" = 'skills/hw-verification-bar/SKILL.md: **In doubt whether a ground holds, it is a `FAIL`.**' ]; then
+    pass 'and a bar that lets a doubt pass is reported'
+else
+    fail 'a bar that lets a doubt pass is reported' "reported: \`$lost\`"
 fi
 
 printf '\n%s passed, %s failed\n' "$passed" "$failed"

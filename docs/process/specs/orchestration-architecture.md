@@ -30,6 +30,7 @@ relations:
     - HW-PD-0031
     - HW-PD-0032
     - HW-PD-0033
+    - HW-PD-0038
   governs:
     - to: .claude/commands/next-run.md
       verified_revision: sha256:03aff6602bb4957916f65f2618e01ca1405c4438d2104f391d021f4a47734121
@@ -89,7 +90,7 @@ flowchart LR
     queue -->|"queue.jsonl, ordered"| parent
     adjudicate -->|"BUILD or REFUSE<br/>FOOTPRINT, DERIVED, FIXTURE"| parent
     build -->|"BRANCH, PR<br/>FIXTURE, PUSHED, EXPLORE"| iterate
-    verify -->|"PASS, FAIL or BLOCKED<br/>FIRED, CASES, UNCHECKED"| iterate
+    verify -->|"PASS, FAIL or BLOCKED<br/>FIRED, CASES, FOLLOWUPS, UNCHECKED"| iterate
     maintainer -->|"Stale, Owed"| iterate
     explore -->|"paths, line ranges, symbols"| build
     iterate -->|"PASS, STOP or BLOCKED<br/>ROUNDS, UNCHECKED, EXPLORE"| parent
@@ -192,7 +193,7 @@ flowchart LR
 
 **It owns the attacks and the evidence, and never the ruling.** It detaches its own worktree at the branch and runs the attacks that the adjudicator named from [`hw-verification-bar`](https://github.com/headwater-ai/headwater/blob/main/.claude/skills/hw-verification-bar/SKILL.md). It leaves the workspace suite, clippy and the format check to CI, which it waits on last: CI runs them on the commit it detached at, so a second run here loads the host and adds no evidence. The builder's default `tools/run/pre-pr.sh` leaves the workspace suite to CI too. Its block reports what fired, what held, and every claim in the build note it could not test.
 
-**A verdict is one of three, and each one says who acts next.** `FAIL` is a defect of the branch, and the builder repairs it. `PASS` with a `CASES` line is a branch that behaves and tests that do not hold all of it. `BLOCKED` is a branch with nothing in it to repair. Its cause is a check that `main` fails too, a pull request that does not merge cleanly, or a disk under its floor. A surviving mutant with no behavior defect is never a `FAIL` ([HW-PD-0031](../decisions/0031-a-verdict-separates-a-defect-of-the-branch-from-a-gap-in-its-tests-and-from-the-environment.md)).
+**A verdict is one of three, and each one says who acts next.** `FAIL` is a defect of the branch on one of five grounds, and the builder repairs it. A defect on none of them goes on the `FOLLOWUPS` line and changes no verdict ([HW-PD-0038](../decisions/0038-a-defect-below-the-bar-is-a-follow-up-that-a-script-files-and-a-defect-on-one-of-five-grounds-is-a-fail.md)). `PASS` with a `CASES` line is a branch that behaves and tests that do not hold all of it. `BLOCKED` is a branch with nothing in it to repair. Its cause is a check that `main` fails too, a pull request that does not merge cleanly, or a disk under its floor. A surviving mutant with no behavior defect is never a `FAIL` ([HW-PD-0031](../decisions/0031-a-verdict-separates-a-defect-of-the-branch-from-a-gap-in-its-tests-and-from-the-environment.md)).
 
 **A verdict of `PASS` says what the verifier ran, and never that the branch is sound.** The line of unchecked claims is what makes a verdict readable, and a verdict that omits it is a verdict nobody can calibrate. `hw-iterate` and the parent both know this when they rule.
 
@@ -249,6 +250,8 @@ Fifteen records under [`docs/process/decisions/`](../decisions/README.md) settle
 **[HW-PD-0030](../decisions/0030-merges-are-direct-squash-merges-of-a-head-whose-required-checks-passed-with-no-merge-queue.md) removes the merge queue.** The integrator squash-merges a ruled head once each required check has a success on that commit. Nothing tests two pull requests together before a merge, so a red `main` is fixed forward. The record supersedes HW-PD-0020, which sent every merge through the queue.
 
 **[HW-PD-0031](../decisions/0031-a-verdict-separates-a-defect-of-the-branch-from-a-gap-in-its-tests-and-from-the-environment.md) gives the verifier three verdicts and counts the veto.** A gap in the tests costs one message to the builder and no second verify. A check that `main` fails too costs the branch no round. The parent records each veto of a `PASS` with `run-dir.sh veto`, and `run-dir.sh end` prints the vetoes against the merge rulings.
+
+**[HW-PD-0038](../decisions/0038-a-defect-below-the-bar-is-a-follow-up-that-a-script-files-and-a-defect-on-one-of-five-grounds-is-a-fail.md) sets the bar for a `FAIL`, and gives the rest a way to the board.** A finding on one of five grounds is a `FAIL` at any severity. The verifier writes every other defect on one line of its verdict. The call that writes the checkpoint of the verdict files that line in the run's `intake.md`, and the product owner rules on it.
 
 **[HW-PD-0032](../decisions/0032-two-issues-are-adjudicated-ahead-of-a-slot-and-a-verify-slot-is-kept-for-the-life-of-its-loop.md) fills a slot without a wait and keeps a verifier's build.** The parent holds two adjudicated issues ahead of its slots and takes the one that collides with nothing. The verify slot of an issue stays in the pool for the life of its loop.
 

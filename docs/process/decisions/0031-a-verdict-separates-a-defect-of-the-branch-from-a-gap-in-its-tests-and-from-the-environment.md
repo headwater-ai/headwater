@@ -51,7 +51,7 @@ Two earlier remedies did not remove the first of those causes. `hw-verify` made 
 
 ## Decision
 
-**A verdict is one of three, and each one says who acts next.** `FAIL` is a defect of the branch. The defect is a wrong behavior, a clause marked met that the branch does not meet, or a check that only the branch fails. The builder repairs it, and it is a round. `PASS` with a `CASES` line is a branch that behaves and tests that do not hold all of it. `BLOCKED` is a branch with nothing in it to repair.
+**A verdict is one of three, and each one says who acts next.** `FAIL` is a defect of the branch. The defect is a wrong behavior, a clause marked met that the branch does not meet, or a check that only the branch fails. [HW-PD-0038](0038-a-defect-below-the-bar-is-a-follow-up-that-a-script-files-and-a-defect-on-one-of-five-grounds-is-a-fail.md) says which defects are a `FAIL`, and where every other defect goes. The builder repairs it, and it is a round. `PASS` with a `CASES` line is a branch that behaves and tests that do not hold all of it. `BLOCKED` is a branch with nothing in it to repair.
 
 **A surviving mutant with no behavior defect is a `PASS`, in every round.** The verifier first tries the mutant as an input. Where the mutated code gives a wrong answer that a user can reach, the finding is a defect and the verdict is `FAIL`. In every other case the verifier names the missing case on its `CASES` line. A mutant that a veto of the parent names stays a `FAIL` until a case holds it.
 
