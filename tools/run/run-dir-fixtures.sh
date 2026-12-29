@@ -804,6 +804,11 @@ same '  and a paragraph that follows a blank line with no bullet is an item, not
 same 'an item with no reader is filed, and says so' \
     '- #76 | verify | `a.md` is long | reader not stated
 - #76 | verify | `x | y` is one span | reader not stated' "$(reads 'FOLLOWUPS:' '- `a.md` is long' '- `x | y` is one span')"
+same 'a remark beside the name of the field goes with each item, because it can hold the path' \
+    '- #76 | verify | one (all in `lib.rs`: two) | none
+- #76 | verify | two (all in `lib.rs`: two) | none' "$(reads '**FOLLOWUPS** (all in `lib.rs`: two):' '- one | none' '- two | none')"
+same '  and a remark beside the next field still ends the list' '- #76 | verify | one | none' \
+    "$(reads 'FOLLOWUPS:' '- one | none' 'HELD (by hand):' '- a mutant')"
 # The block is in a fence at times, and the narrative can come after it.
 printf '```\nVERDICT: PASS\nUNCHECKED: a\nFOLLOWUPS:\n- one | none\n```\n\nNarrative: `/s/v.md`\n' > "$scratch/last"
 : > "$low/intake.md"; sh "$tool" followups "$low" 76 "$scratch/last" >/dev/null 2>&1
@@ -831,6 +836,12 @@ same 'the run-lessons loop writes no checkpoint, and files with an issue of none
     'FOLLOWUPS: 1 filed|- none | verify | `docs/a.md` names a verb twice | none' "$(sh "$tool" followups "$low" none "$scratch/v70" 2>&1)|$(filed)"
 sh "$tool" followups "$low" seven "$scratch/v70" >/dev/null 2>&1
 same 'an issue that is neither a number nor none is refused' '2|1' "$?|$(filed | wc -l | tr -d ' ')"
+shut=$(sh "$tool" start shut 2>/dev/null)
+rm -f "$shut/intake.md"; mkdir "$shut/intake.md"; touch "$shut/drain"
+out=$(sh "$tool" stage "$shut" 79 verified-pass "verify=$scratch/v70" 2>&1); status=$?
+same 'an intake.md that cannot be written is named, and the checkpoint and the DRAIN line still come' \
+    "0|FOLLOWUPS: none filed, because $shut/intake.md cannot be written DRAIN|stage verified-pass" \
+    "$status|$(printf '%s\n' "$out" | paste -sd' ')|$(sed -n 1p "$shut/handover/79")"
 touch "$low/drain"
 out=$(HW_RUN_CHECKOUT="$repos/behind" sh "$tool" stage "$low" 78 verified-pass "verify=$scratch/v70" 2>&1)
 same 'stage prints STALE first, then the count, and DRAIN last' 'STALE FOLLOWUPS DRAIN' "$(printf '%s\n' "$out" | sed 's/:.*//' | paste -sd' ')"
