@@ -9,6 +9,9 @@ waiting_on: build
 provenance:
   warrant: asserted
   drafted_by: claude-opus-5-6
+relations:
+  governs:
+    - tools/repo/scratch.sh
 ---
 
 # The run of 2026-12-26 and 2026-12-27 found run tooling, CI and release guide gaps that no outside reader meets
