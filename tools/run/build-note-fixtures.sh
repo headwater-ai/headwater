@@ -357,6 +357,14 @@ plant
 swap survivors.tsv 'x.rs: replace' 'x.rs:14:5: replace'
 run note 70 "$case"
 line 'an answer that keeps the position is shown too' "$case/build.md" '| `crates/a/src/x.rs:14:5: replace == with != in g` | survived | equal: the \| case cannot reach it |'
+plant
+printf 'a `tick` | pipe\t1\tthe tick case\n' >> "$case/mutations.tsv"
+printf 'crates/a/src/x.rs: replace == with != in g\tthe first half\tand the second\n' > "$case/survivors.tsv"
+rm "$case/m/mutants.out/log/b.log"
+writes 'note writes with the log of a caught mutant gone' note
+line 'and its row says so' "$case/build.md" '| `crates/a/src/x.rs:11:5: delete ! in f` | caught | its log is gone |'
+line 'a mutant with a backtick has a longer code span' "$case/build.md" '| ``a `tick` \| pipe`` | exit 1 | `the tick case` |'
+line 'a reason that holds a tab is whole' "$case/build.md" '| `crates/a/src/x.rs:14:5: replace == with != in g` | survived | the first half and the second |'
 
 echo '# the logs that say less'
 plant
@@ -404,6 +412,10 @@ writes 'body writes' body
 holds 'and its gate line names the sha and the count' "$case/pr-body.md" "Gate on $gated (1 later commits): \`PRE-PR: ok, workspace suite not run\`, \`MUTANTS: 2 survived of 6 tried\`"
 g commit -q --allow-empty -m 'one more'
 refuses 'body refuses a build.md that is older than the tree' body 'build.md is not what `note` writes now'
+run note 70 "$case"
+line 'it counts two commits' "$case/build.md" "The gate ran on $gated. 2 commits follow it:"
+line 'and names the first' "$case/build.md" "- $(g rev-parse --short HEAD~1) the moved | files"
+line 'and the second' "$case/build.md" "- $(g rev-parse --short HEAD) one more"
 g reset -q --soft "$gated"
 plant
 refuses 'body refuses with no build.md' body 'run `note` first'
@@ -414,6 +426,7 @@ plant; sed -i 1d "$case/gate-result.txt"; refuses 'a gate file with no GATE line
 plant; sed -i '2s/.*/HEAD: abc/' "$case/gate-result.txt"; refuses 'a short sha' note 'line 2 of gate-result.txt'
 plant; sed -i '/^RUN: clippy/d' "$case/gate-result.txt"; refuses 'a step with no line' note 'no `RUN:` line for clippy'
 plant; printf 'RUN: extra\t0\n' >> "$case/gate-result.txt"; refuses 'a line that lost a field' note 'a malformed line'
+plant; sed -i "s/^RUN: clippy${tab}2/RUN: clippy${tab}x/" "$case/gate-result.txt"; refuses 'an exit that is no number' note 'a malformed line: RUN: clippy'
 plant; rm "$case/pre-pr.log"; refuses 'a log that is gone' note 'the log of pre-pr cannot be read'
 plant; echo '{' > "$case/m/mutants.out/outcomes.json"; refuses 'mutants that cannot be read' note 'the mutants cannot be read'
 plant; sed -i '/^LOGS/d' "$case/mutants.log"; refuses 'mutants with no LOGS line' note 'has no `LOGS:` line'
@@ -509,6 +522,8 @@ plant; swap hand.md '- #70.5 case five' '- #70.5 case five
 - #70.6 case six'; run note 70 "$case"; refuses 'evidence for a clause that is not there' body '#70.6 is in hand.md, and #70 has 5 clauses'
 plant; swap hand.md 'case five' ''; run note 70 "$case"; refuses 'a clause with no text' body '#70.5 has no evidence'
 plant; swap hand.md 'case five' 'open:'; run note 70 "$case"; refuses 'open with no reason' body '#70.5 opens `open` and is not `open: <reason>`'
+plant; swap hand.md 'case five' 'OPEN: it needs ten issues'; run note 70 "$case"; writes 'open in capitals is open' body
+same 'and the title says Refs' "$(cat "$case/pr-title.txt")" 'Refs #70: a script writes the copies'
 plant; swap hand.md 'case five' 'open, it needs ten issues'; run note 70 "$case"; refuses 'open with no colon is not evidence' body '#70.5 opens `open`'
 plant; swap hand.md '- #70.5' '- [x] #70.5'; run note 70 "$case"; refuses 'a line in another shape' body 'is not `- #<issue>.<k> <evidence>`'
 plant; swap hand.md '- #70.5 case five' '- #70.5 case five
@@ -597,6 +612,10 @@ The **Owed** part is next.
 - **Owed** in a list.
 ### Owed
 **Owed to a person:** o' '### Stale,The **Owed** part is next.,**Not owed**, but worth it.,- **Owed** in a list.,### Owed,**Owed to a person:** o,'
+spelling 'a part that only a bold lead opens' '### Stale
+s
+
+**Owed to a person:** read the page.' '### Stale,s,### Owed,**Owed to a person:** read the page.,'
 spelling 'a report that is quoted whole' 'The report follows.
 > ## 2. Stale
 >
