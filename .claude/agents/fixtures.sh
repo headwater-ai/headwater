@@ -455,8 +455,10 @@ loop_misses() {
     done
     for name in next-run next; do
         file=$claude/commands/$name.md
+        # The run-lessons step of `next-run.md` starts the script with `none`,
+        # and that is no start of an issue.
         for verb in start wait; do
-            grep -qF "tools/run/iterate.sh $verb" "$file" || why="$why; $name.md does not run iterate.sh $verb"
+            grep -qF "tools/run/iterate.sh $verb <run> <issue>" "$file" || why="$why; $name.md does not run iterate.sh $verb for an issue"
         done
         for stage in hw-build hw-verify; do
             agent_names_in "$file" | grep -qx "$stage" && why="$why; $name.md dispatches $stage itself"
@@ -467,6 +469,8 @@ loop_misses() {
     # for neither `git push` nor `gh pr create`.
     file=$claude/agents/hw-build.md
     grep -q 'End your turn when .*committed' "$file" || why="$why; hw-build.md does not end the turn on a commit"
+    # The gate and CI run none of the probe suites, so only a builder can.
+    grep -q 'probe suites.*pre-pr\.sh <N> --only' "$file" || why="$why; hw-build.md does not say who runs the probe suites"
     for step in 'gate.sh' 'mutants.sh' 'wait-for.sh' 'run_in_background' 'patch-body' 'build-note.sh note' 'build-note.sh body'; do
         grep -qF -- "$step" "$file" && why="$why; hw-build.md runs a step of the loop: $step"
     done
@@ -596,12 +600,14 @@ loop_cut() { # <what is reported> <file> <sed script> <the report>
 }
 for name in next-run next; do
     for verb in start wait; do
-        loop_cut "a $name.md with no \`iterate.sh $verb\`" "commands/$name.md" "s/iterate\.sh $verb/iterate.sh/g" \
-            "$name.md does not run iterate.sh $verb"
+        loop_cut "a $name.md with no \`iterate.sh $verb\` of an issue" "commands/$name.md" "s/iterate\.sh $verb <run> <issue>/iterate.sh/g" \
+            "$name.md does not run iterate.sh $verb for an issue"
     done
 done
 loop_cut 'a builder whose turn has no end' agents/hw-build.md 's/End your turn when/Go on until/' \
     'hw-build.md does not end the turn on a commit'
+loop_cut 'a builder that is not told of the probe suites' agents/hw-build.md 's/The gate and CI run none of the four long probe suites[^.]*\.//' \
+    'hw-build.md does not say who runs the probe suites'
 loop_cut 'a verifier that is not told that its head is green' agents/hw-verify.md '/`head:` line .*green/s/green/new/g' \
     'hw-verify.md does not say that the head it is given is green'
 # The exemption is for one line, so the same command on another line is still
