@@ -22,7 +22,7 @@ relations:
     - to: tools/run/cases-only-fixtures.sh
       verified_revision: sha256:4cf96a14ef992f8d7a5ae5a1373e296b256e242da35871dc0deeeccc77e3f7ad
     - to: tools/run/gate-fixtures.sh
-      verified_revision: sha256:e0bab59411f01d164785fae096dd7081cc36818a7b32be24fa0c6d0e6544962e
+      verified_revision: sha256:b73f3abb527d75d4de75d8ed409eb8f2fb39186eacdfb980cb73bbbb459dc10b
     - to: tools/run/mutants-fixtures.sh
       verified_revision: sha256:751c9a5d53e3a705806cdd394423dce0e5217887104743058f5c33130a58d6cb
     - to: .claude/agents/hw-verify.md
@@ -31,6 +31,8 @@ relations:
       verified_revision: sha256:8b3fc5b6ac78d5765000d64fc2952583d56adb08d170b607ece8d41ea11b2b79
     - to: tools/run/cases-only.sh
       verified_revision: sha256:7d6a2c0fc055d29922b392d1e0b1b85858427b62b99086b7e118bdb489c297f5
+    - to: tools/run/gate.sh
+      verified_revision: sha256:0b3a93cf1463a518eb05300c38983cd61a2dd218a52c4120f54c334f6bab4b7b
     - to: tools/run/mutants.sh
       verified_revision: sha256:f85a6e9affd96ec23da0a44ed3d9dc56027f6c54223460e407dec76206027f8f
     - to: tools/run/pr-settled.sh
@@ -61,7 +63,7 @@ Two earlier remedies did not remove the first of those causes. `hw-verify` made 
 
 **`BLOCKED` is read and never judged.** When CI on the branch is red, `tools/run/pr-settled.sh` reads CI on the tip of `main`. It prints a `red-on-main:` line that names each check both fail. The verdict is `BLOCKED` only when that line names every red check. A pull request that does not merge cleanly, and a pool volume under the disk floor, are `BLOCKED` too. A `BLOCKED` verdict is not a round and does not count toward the three at which `hw-iterate` stops. A branch with a defect and a blocker is a `FAIL`.
 
-**The builder reads the mutants before it reports.** `tools/run/mutants.sh` runs `cargo mutants` over the lines of engine source that the branch changed. It prints each survivor and it never fails a build. The builder holds each survivor with a case, or it says in `build.md` why no case can.
+**The builder reads the mutants before it reports.** `tools/run/mutants.sh` runs `cargo mutants` over the lines of engine source that the branch changed. It prints each survivor and it never fails a build. The builder holds each survivor with a case, or it says in `build.md` why no case can. Since 2026-12-29, `tools/run/gate.sh` can hold that rule ([#2872](https://github.com/headwater-ai/headwater/issues/2872)). It runs the mutants beside `pre-pr.sh` and clippy. Its step `mutants` fails while a survivor has no written reason. No agent definition names that script yet.
 
 **Every veto is recorded.** The parent runs `run-dir.sh veto` before it sends a veto. That verb writes the checkpoint and one line of `vetoes.jsonl`, and `run-dir.sh end` prints the vetoes against the merge rulings. This record proposes a threshold, and the owner has not ruled on it. The question of who rules a `PASS` opens again when vetoes are under 5% of the rulings. The count is taken over 40 merge rulings or more.
 
