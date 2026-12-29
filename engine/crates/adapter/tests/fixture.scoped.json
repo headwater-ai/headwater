@@ -1280,7 +1280,7 @@
     {
       "rule": "voice.forbidden_construction",
       "scope": "document",
-      "version": 8,
+      "version": 9,
       "obligations": [
         "OB-FIX-7"
       ]
@@ -1288,7 +1288,7 @@
     {
       "rule": "language.controlled.not_met",
       "scope": "document",
-      "version": 10,
+      "version": 11,
       "obligations": [
         "OB-FIX-8"
       ]
@@ -1296,7 +1296,7 @@
     {
       "rule": "language.retired_term.used",
       "scope": "document",
-      "version": 10,
+      "version": 11,
       "obligations": [
         "OB-FIX-22"
       ]
@@ -1304,19 +1304,19 @@
     {
       "rule": "surface.local_path.instructed",
       "scope": "document",
-      "version": 5,
+      "version": 6,
       "obligations": []
     },
     {
       "rule": "surface.command.undeclared",
       "scope": "document",
-      "version": 3,
+      "version": 4,
       "obligations": []
     },
     {
       "rule": "language.source_form.not_met",
       "scope": "document",
-      "version": 2,
+      "version": 3,
       "obligations": [
         "OB-FIX-21"
       ]
@@ -1324,7 +1324,7 @@
     {
       "rule": "section.required.missing",
       "scope": "document",
-      "version": 4,
+      "version": 5,
       "obligations": [
         "OB-FIX-9"
       ]
@@ -1332,13 +1332,13 @@
     {
       "rule": "scaffold.placeholder.unwritten",
       "scope": "document",
-      "version": 4,
+      "version": 5,
       "obligations": []
     },
     {
       "rule": "link.fragment.unresolved",
       "scope": "corpus",
-      "version": 8,
+      "version": 9,
       "obligations": [
         "OB-FIX-10"
       ],
@@ -1347,13 +1347,13 @@
     {
       "rule": "link.path.unresolved",
       "scope": "corpus",
-      "version": 5,
+      "version": 6,
       "obligations": []
     },
     {
       "rule": "link.identifier.mismatch",
       "scope": "corpus",
-      "version": 3,
+      "version": 4,
       "obligations": [
         "OB-FIX-28"
       ],
@@ -1362,7 +1362,7 @@
     {
       "rule": "relation.mention.undeclared",
       "scope": "corpus",
-      "version": 3,
+      "version": 4,
       "obligations": []
     },
     {

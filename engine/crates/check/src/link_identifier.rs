@@ -82,8 +82,13 @@ impl CorpusCheck for Identifiers {
     /// with front matter, so an edition-2 verdict in a warm cache would serve
     /// that finding forever.
     ///
+    /// **Edition four, on 2026-12-28 ([#2817](https://github.com/headwater-ai/headwater/issues/2817)).**
+    /// The body scan reads a footnote as text, so a marker is not a link and a link inside a footnote is one.
+    /// The document, the lock and the rule are all unchanged, so a warm cache from the previous engine would serve the old verdict.
+    /// No recorded corpus of `tests/editions.rs` holds a footnote, so this number alone holds the change (HW-OBL-0074).
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 3;
+    const VERSION: u32 = 4;
     const NEEDS_LINKS: bool = true;
 
     fn evaluate(&self, view: &CorpusView<'_>) -> Outcome {

@@ -934,18 +934,18 @@ read set
   version generated.marker.unclaimed 1
   version identifier.claim.missing 5
   version identifier.claim.stale 4
-  version voice.forbidden_construction 8
-  version language.controlled.not_met 10
-  version language.retired_term.used 10
-  version surface.local_path.instructed 5
-  version surface.command.undeclared 3
-  version language.source_form.not_met 2
-  version section.required.missing 4
-  version scaffold.placeholder.unwritten 4
-  version link.fragment.unresolved 8
-  version link.path.unresolved 5
-  version link.identifier.mismatch 3
-  version relation.mention.undeclared 3
+  version voice.forbidden_construction 9
+  version language.controlled.not_met 11
+  version language.retired_term.used 11
+  version surface.local_path.instructed 6
+  version surface.command.undeclared 4
+  version language.source_form.not_met 3
+  version section.required.missing 5
+  version scaffold.placeholder.unwritten 5
+  version link.fragment.unresolved 9
+  version link.path.unresolved 6
+  version link.identifier.mismatch 4
+  version relation.mention.undeclared 4
   version warrant.promoted 1
   version lifecycle.transition.not_permitted 2
   version lifecycle.state.not_admitted 1

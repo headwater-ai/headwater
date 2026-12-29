@@ -14,9 +14,9 @@ use crate::shelf_index;
 use headwater_doc::relink::{self, Links, Reach};
 
 /// The section of `document` headed `name`, as the source's own bytes: from
-/// the first heading outside a block quote whose text is `name`, to the next
-/// heading outside a block quote at the same level or above, or to the end of
-/// the body, with the white space at its end removed (HW-DR-0174). The text
+/// the first heading outside a block quote and a footnote whose text is
+/// `name`, to the next such heading at the same level or above, or to the end
+/// of the body, with the white space at its end removed (HW-DR-0174). The text
 /// of a heading is what a reader sees, without an explicit `{#id}`. The
 /// parse finds a heading, so a `#` line inside a fence is none.
 ///
@@ -26,7 +26,7 @@ pub(crate) fn section(document: &headwater_doc::Document, name: &str) -> Option<
     let headings: Vec<_> = document
         .body
         .headings()
-        .filter(|heading| heading.quote_depth == 0)
+        .filter(|heading| heading.opens_section().is_some())
         .collect();
     let at = headings.iter().position(|heading| {
         let text = match heading.explicit_id() {
@@ -67,12 +67,12 @@ pub(crate) fn body(document: &headwater_doc::Document) -> Option<Section> {
 fn piece(document: &headwater_doc::Document, start: usize, end: usize) -> Option<Section> {
     let (body, opens) = document.body_source()?;
     let text = body.get(start..end)?.trim_end();
-    // Each heading outside a block quote, by the start of its line and its
+    // Each heading outside a block quote and a footnote, by the start of its line and its
     // level, for a caller that moves the headings of the copy.
     let headings = document
         .body
         .headings()
-        .filter(|heading| heading.quote_depth == 0)
+        .filter(|heading| heading.opens_section().is_some())
         .filter_map(|heading| {
             let at = heading.span.start.offset.checked_sub(opens)?;
             let level = heading.level()?;
@@ -256,7 +256,7 @@ pub(crate) fn resolved(written: &str, source: &str, from: &str) -> Option<String
 
 #[cfg(test)]
 mod tests {
-    use super::{body, relinked};
+    use super::{body, relinked, section};
 
     /// The whole body of `source`, its headings moved by `shift`, its links
     /// rewritten for a file at `docs/spec/x.md` over a source at
@@ -284,6 +284,20 @@ mod tests {
         assert_eq!(
             copied(source, 2).as_deref(),
             Ok("### Title [c](../a/c.md)\n\n```\n# not a heading\n```\n\n#### Part\n\n[self](../a/b.md#part)")
+        );
+    }
+
+    /// A heading in a footnote is no section and ends none, and it keeps its
+    /// level when the headings of the copy move (#2817).
+    #[test]
+    fn a_heading_in_a_footnote_is_no_section_of_the_copy() {
+        let source = "---\nid: X\n---\n\n[^1]: ## Part\n\n## Part\n\nOne[^2].\n\n[^2]: ## Aside\n\nTwo.\n\n## Next\n";
+        let document = headwater_doc::parse(source).expect("it parses");
+        let found = section(&document, "Part").expect("the section is found");
+        let moved = found.shifted(1).expect("the headings move");
+        assert_eq!(
+            relinked(&moved, "docs/a/b.md", "docs/spec").0,
+            "### Part\n\nOne[^2].\n\n[^2]: ## Aside\n\nTwo."
         );
     }
 

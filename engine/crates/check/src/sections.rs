@@ -120,8 +120,13 @@ impl DocumentCheck for Sections {
     /// such as a comment, and compares a run of white space as one space. So
     /// it passes `## Context <!-- note -->`, which edition 3 reported (#2535).
     ///
+    /// **Edition five, on 2026-12-28 ([#2817](https://github.com/headwater-ai/headwater/issues/2817)).**
+    /// The body scan reads a footnote as blocks of the page, so what stands in a section and which headings a page has can both change.
+    /// The document, the lock and the rule are all unchanged, so a warm cache from the previous engine would serve the old verdict.
+    /// No recorded corpus of `tests/editions.rs` holds a footnote, so this number alone holds the change (HW-OBL-0074).
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 4;
+    const VERSION: u32 = 5;
     /// The headings are in the body, so the body is declared.
     const NEEDS_BODY: bool = true;
 
@@ -175,7 +180,7 @@ impl DocumentCheck for Sections {
 pub fn absent_from_body(body: &Body, required: &[String]) -> Vec<String> {
     let headings: Vec<String> = body
         .headings()
-        .filter(|heading| heading.quote_depth == 0)
+        .filter(|heading| heading.opens_section().is_some())
         .flat_map(names_of)
         .collect();
     required
@@ -196,10 +201,7 @@ pub fn required_headings<'a>(body: &Body, required: &'a [String]) -> Vec<(usize,
     body.blocks
         .iter()
         .enumerate()
-        .filter(|(_, block)| {
-            matches!(block.kind, headwater_doc::body::BlockKind::Heading(_))
-                && block.quote_depth == 0
-        })
+        .filter(|(_, block)| block.opens_section().is_some())
         .filter_map(|(index, heading)| {
             let names = names_of(heading);
             required
@@ -304,6 +306,16 @@ mod tests {
         assert!(absent("## Setup {#install}\n", "Setup {#install}").is_empty());
         assert_eq!(absent("## Setups {#setup}\n", "Setup"), ["Setup"]);
         assert_eq!(absent("## Use `{#x}`\n", "Use"), ["Use"]);
+    }
+
+    /// A heading inside a footnote is not a section of the page, as one inside
+    /// a block quote is not (#2817).
+    #[test]
+    fn a_heading_in_a_footnote_names_no_section() {
+        let source = "A[^1].\n\n[^1]: ## Setup\n\n    Text.\n";
+        assert_eq!(absent(source, "Setup"), ["Setup"]);
+        let body = headwater_doc::body::scan(source, source, 0);
+        assert!(super::required_headings(&body, &["Setup".to_string()]).is_empty());
     }
 
     /// Inline HTML in a heading is not part of its title, so a comment on a

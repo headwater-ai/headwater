@@ -276,7 +276,7 @@ fn block(at: &str, name: &str, members: &[&Row], facets: &mut BTreeSet<String>) 
         for heading in first
             .body
             .headings()
-            .filter(|heading| heading.quote_depth == 0)
+            .filter(|heading| heading.opens_section().is_some())
         {
             // The title: the text without an explicit id, which names the
             // section on a renderer that reads the id and on one that does not

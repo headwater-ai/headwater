@@ -127,6 +127,10 @@ pub struct Block {
     /// commands of a page reads only a block its author tagged as a shell,
     /// because an untagged block is as often output as input (#1051).
     pub info: Option<String>,
+    /// Whether a footnote definition holds it. Its text stands at the end of
+    /// the page for a reader, and not where the source has it, so a reader of
+    /// one place in a page passes over it (#2817).
+    pub footnote: bool,
 }
 
 impl Block {
@@ -155,6 +159,15 @@ impl Block {
             BlockKind::Heading(level) => Some(level),
             _ => None,
         }
+    }
+
+    /// The level of a heading that opens a section of the page. `None` on a
+    /// heading in a block quote, which another author wrote, on one in a
+    /// footnote, which stands at the end of the page (#2817), and on every
+    /// other block.
+    pub fn opens_section(&self) -> Option<u8> {
+        self.level()
+            .filter(|_| self.quote_depth == 0 && !self.footnote)
     }
 
     /// The explicit id at the end of a heading, and the heading text without
@@ -375,11 +388,17 @@ impl Body {
 /// authors use it and a bare `~~` would otherwise survive into the text a voice
 /// rule reads.
 ///
+/// Footnotes are here because CommonMark alone reads `[^1]: Rejected.` as a
+/// link reference definition. The marker was then a link to a file with the
+/// name `Rejected.`, and the text of the note was in no block (#2817). This is
+/// the form that GitHub reads. `ENABLE_OLD_FOOTNOTES` reads the indented second
+/// paragraph of a note as code, and a marker with no definition as a footnote.
+///
 /// Nothing else is enabled. An extension changes what a source *means*, so
 /// turning one on for a corpus that does not use it can only reinterpret text
 /// that already parsed.
 fn options() -> Options {
-    Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH
+    Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_FOOTNOTES
 }
 
 /// The body with each tab that ends a fence-only line turned into a space.
@@ -458,6 +477,9 @@ pub fn scan(source: &str, body: &str, offset: usize) -> Body {
     // inside a block quote collects into the paragraph.
     let mut open: Vec<Block> = Vec::new();
     let mut quote_depth = 0usize;
+    // How many footnote definitions hold the block. A definition can hold another
+    // through a list, so this is a count and not a switch.
+    let mut footnotes = 0usize;
     // How many strikethroughs hold the text, in a cell because `push_text`
     // reads it between the events that move it.
     let struck = std::cell::Cell::new(0usize);
@@ -511,6 +533,7 @@ pub fn scan(source: &str, body: &str, offset: usize) -> Body {
         match event {
             Event::Start(tag) => match tag {
                 Tag::BlockQuote(_) => quote_depth += 1,
+                Tag::FootnoteDefinition(_) => footnotes += 1,
                 Tag::Paragraph => {
                     open.push(block(BlockKind::Paragraph, span_of(range), quote_depth));
                 }
@@ -563,12 +586,13 @@ pub fn scan(source: &str, body: &str, offset: usize) -> Body {
             },
             Event::End(tag) => match tag {
                 TagEnd::BlockQuote(_) => quote_depth = quote_depth.saturating_sub(1),
+                TagEnd::FootnoteDefinition => footnotes = footnotes.saturating_sub(1),
                 TagEnd::Strikethrough => struck.set(struck.get().saturating_sub(1)),
                 TagEnd::Paragraph
                 | TagEnd::Heading(_)
                 | TagEnd::Item
                 | TagEnd::TableCell
-                | TagEnd::CodeBlock => close(&mut open, &mut out),
+                | TagEnd::CodeBlock => close(&mut open, &mut out, footnotes > 0),
                 TagEnd::Link | TagEnd::Image => {
                     if let Some(link) = links.pop() {
                         out.links.push(link);
@@ -593,10 +617,18 @@ pub fn scan(source: &str, body: &str, offset: usize) -> Body {
                         ownership: Ownership::Code,
                         struck: false,
                     });
+                    html.footnote = footnotes > 0;
                     out.blocks.push(html);
                 } else {
                     push_text(&mut open, &mut links, &text, range, Ownership::Code);
                 }
+            }
+            // The marker stays in the text as its author wrote it, so the
+            // anchor of a heading and a `Status[^1]:` line keep theirs.
+            Event::FootnoteReference(_) => {
+                let ownership = ownership(&open, quote_depth);
+                let marker = &mended[range.clone()];
+                push_text(&mut open, &mut links, marker, range, ownership);
             }
             // A break inside a paragraph is whitespace to every rule that reads
             // the paragraph as prose, so it arrives as a space rather than as a
@@ -623,7 +655,7 @@ pub fn scan(source: &str, body: &str, offset: usize) -> Body {
     // parser, which balances its own events. Draining is cheap insurance
     // against a future extension that does not.
     while !open.is_empty() {
-        close(&mut open, &mut out);
+        close(&mut open, &mut out, false);
     }
 
     out.blocks
@@ -641,6 +673,7 @@ fn block(kind: BlockKind, span: Span, quote_depth: usize) -> Block {
         runs: Vec::new(),
         soft_breaks: Vec::new(),
         info: None,
+        footnote: false,
     }
 }
 
@@ -650,9 +683,13 @@ fn block(kind: BlockKind, span: Span, quote_depth: usize) -> Block {
 /// own. Emitting that empty item would give every prose rule a block with no
 /// prose in it, and every count over the corpus a denominator that depends on
 /// which list style an author used.
-fn close(open: &mut Vec<Block>, out: &mut Body) {
+///
+/// `footnote` is whether a definition holds the block. Blocks and definitions
+/// nest, so the answer at the end of a block is the answer at its start.
+fn close(open: &mut Vec<Block>, out: &mut Body, footnote: bool) {
     if let Some(mut block) = open.pop() {
         if !block.runs.is_empty() {
+            block.footnote = footnote;
             mark_inline_quotations(&mut block);
             out.blocks.push(block);
         }
@@ -1226,5 +1263,64 @@ mod tests {
             assert_eq!(span.start.offset, at);
         }
         assert_eq!(body.links[3].definition, None);
+    }
+
+    /// What the scan makes of a footnote (#2817). The marker is the text its
+    /// author wrote and no link. Each block of a definition is a block of its
+    /// own kind with its own span, and it says that a footnote holds it.
+    #[test]
+    fn a_footnote_is_blocks_that_say_so() {
+        let source = "## One[^1]\n\nA[^2] b [^u].\n[^1]: Rejected.\n[^2]: See [x](x.md).\n\n    \
+                      More.\n\n    - Item.\n\n      [^3]: Inner.\n\n    End.\n\n    <div></div>\n\nAfter.\n\n<p></p>\n";
+        let body = body_of(source);
+        let read: Vec<(&str, String, &str, bool)> = body
+            .blocks
+            .iter()
+            .map(|block| {
+                let span = &source[block.span.start.offset..block.span.end.offset];
+                (block.kind.name(), block.text(), span.trim(), block.footnote)
+            })
+            .collect();
+        let row = |kind, text: &str, span, footnote| (kind, text.to_string(), span, footnote);
+        assert_eq!(
+            read,
+            [
+                row("heading", "One[^1]", "## One[^1]", false),
+                row("paragraph", "A[^2] b [^u].", "A[^2] b [^u].", false),
+                row("paragraph", "Rejected.", "Rejected.", true),
+                row("paragraph", "See x.", "See [x](x.md).", true),
+                row("paragraph", "More.", "More.", true),
+                row("paragraph", "Item.", "Item.", true),
+                row("paragraph", "Inner.", "Inner.", true),
+                row("paragraph", "End.", "End.", true),
+                row("html", "<div></div>\n", "<div></div>", true),
+                row("paragraph", "After.", "After.", false),
+                row("html", "<p></p>\n", "<p></p>", false),
+            ]
+        );
+        let links: Vec<&str> = body.links.iter().map(|l| l.destination.as_str()).collect();
+        assert_eq!(links, ["x.md"]);
+        let marker = &body.blocks[0].runs[1];
+        assert_eq!(marker.ownership, Ownership::Authored);
+        assert_eq!(
+            &source[marker.span.start.offset..marker.span.end.offset],
+            "[^1]"
+        );
+        // A marker in a block quote belongs to the author of the quotation.
+        let body = body_of("> q[^1]\n>\n> [^1]: Quoted.\n");
+        for run in body.blocks.iter().flat_map(|block| &block.runs) {
+            assert_eq!(run.ownership, Ownership::Quoted, "{run:?}");
+        }
+        assert_eq!(body.blocks[1].quote_depth, 1);
+        assert!(body.blocks[1].footnote);
+    }
+
+    /// A heading opens a section on the page and nowhere else.
+    #[test]
+    fn a_heading_in_a_quote_or_a_footnote_opens_no_section() {
+        let body = body_of("## A\n\n> ## B\n\nText.\n\n[^1]: ## C\n\n### D\n");
+        let levels: Vec<_> = body.blocks.iter().map(Block::opens_section).collect();
+        assert_eq!(levels, [Some(2), None, None, None, Some(3)]);
+        assert_eq!(body.headings().count(), 4);
     }
 }

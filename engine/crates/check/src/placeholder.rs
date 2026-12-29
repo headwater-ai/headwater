@@ -160,8 +160,13 @@ impl DocumentCheck for Placeholder {
     /// edition 4 of `section.required.missing` does, so it names an empty
     /// `## Context <!-- note -->` that edition 3 did not read (#2535).
     ///
+    /// **Edition five, on 2026-12-28 ([#2817](https://github.com/headwater-ai/headwater/issues/2817)).**
+    /// The body scan reads a footnote as blocks of the page, so what stands in a section and which headings a page has can both change.
+    /// The document, the lock and the rule are all unchanged, so a warm cache from the previous engine would serve the old verdict.
+    /// No recorded corpus of `tests/editions.rs` holds a footnote, so this number alone holds the change (HW-OBL-0074).
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 4;
+    const VERSION: u32 = 5;
     /// The section prompt is in the body.
     const NEEDS_BODY: bool = true;
 
@@ -282,14 +287,15 @@ fn empty_sections<'a>(body: &Body, required: &'a [String]) -> Vec<(usize, &'a st
             let mut headings = vec![heading.span];
             let mut end = usize::MAX;
             for block in &body.blocks[index + 1..] {
-                match block.kind {
-                    BlockKind::Heading(next) if block.quote_depth == 0 => {
-                        if next <= level {
-                            end = block.span.start.offset;
-                            break;
-                        }
-                        headings.push(block.span);
+                if let Some(next) = block.opens_section() {
+                    if next <= level {
+                        end = block.span.start.offset;
+                        break;
                     }
+                    headings.push(block.span);
+                    continue;
+                }
+                match block.kind {
                     BlockKind::Html => html.push_str(&block.text()),
                     _ => return false,
                 }
@@ -322,4 +328,21 @@ fn comments_only(html: &str) -> bool {
         rest = open[close + 3..].trim_start();
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::empty_sections;
+
+    /// A heading in a footnote ends no section, so what stands before the next
+    /// heading of the page is content of the section above it (#2817).
+    #[test]
+    fn a_heading_in_a_footnote_ends_no_section() {
+        let empty = |source: &str| {
+            let body = headwater_doc::body::scan(source, source, 0);
+            empty_sections(&body, &["Context".to_string()]).len()
+        };
+        assert_eq!(empty("## Context\n\n[^1]: ## Aside\n\n## Next\n"), 0);
+        assert_eq!(empty("## Context\n\n## Aside\n\n## Next\n"), 1);
+    }
 }

@@ -86,6 +86,7 @@ mod facet_type;
 mod first_run;
 mod fix_moved;
 mod fixed_name_shelf;
+mod footnotes;
 mod foreign_id;
 mod former_identifier;
 mod freshness;
