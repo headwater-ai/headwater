@@ -1794,11 +1794,42 @@ fi
 #              a link are taken out first, because a copy between a skill and a
 #              definition changes the depth of its links. The doctrine block of
 #              next-run.md is not read: it is a copy on purpose (HW-PD-0006).
-#   placement  one row for each bullet that moved: its home and a phrase of it.
+#   placement  one row or more for each bullet of the five homes: its home and a
+#              phrase of it, so that a move in either direction is reported. The
+#              one bullet with no row is the last of hw-run-policy, because the
+#              doctrine states it too.
 #
 # None of the three reads meaning, so a paraphrase in a second home passes.
 printf '\n# each rule of the run policy has one home, and each home has its loaders\n'
-home_rules='skills/hw-run-parent/SKILL.md|the human hears of it only when a redirect changes milestone order or a decision needs an owner
+home_rules='skills/hw-run-policy/SKILL.md|**No agent of a run files an issue, the parent included, and only the product owner files one.**
+skills/hw-run-policy/SKILL.md|**Never run a generating verb against a checkout another session is merging into.**
+skills/hw-run-policy/SKILL.md|Read and write a single issue through `sh tools/run/gh-issue.sh`
+skills/hw-run-policy/SKILL.md|no stage moves the shared checkout
+skills/hw-run-policy/SKILL.md|Worktree isolation refuses heredocs, compound shell
+skills/hw-run-policy/SKILL.md|`Write` is refused in the shared checkout and `EnterWorktree` is refused from a subagent
+skills/hw-run-policy/SKILL.md|**SSH to github.com can hang while HTTPS answers**
+skills/hw-run-policy/SKILL.md|**A test of what the engine does outside a repository runs in a `mktemp -d` under `/tmp`.**
+skills/hw-run-policy/SKILL.md|**Scratch work goes in a fresh `mktemp -d` directory, and it stays there**
+skills/hw-run-policy/SKILL.md|`core.hooksPath` reads as an absolute path after any `EnterWorktree`
+skills/hw-run-policy/SKILL.md|**Every cargo command of a run goes through `sh tools/hw-cargo`**
+skills/hw-run-policy/SKILL.md|A stage waits with it: the line is not a hang
+skills/hw-run-policy/SKILL.md|**Never pipe a gate.**
+skills/hw-run-policy/SKILL.md|**Never merge stderr into stdout on an invariant test.**
+skills/hw-run-policy/SKILL.md|**A test of the engine re-resolves the lock.**
+skills/hw-run-policy/SKILL.md|is an `sccache` hit rather than a defect
+skills/hw-run-policy/SKILL.md|**`cargo clean -p <crate>` is profile-scoped.**
+skills/hw-run-policy/SKILL.md|Never navigate from rust-analyzer
+skills/hw-run-policy/SKILL.md|**A slot held by a process with no build behind it is yours to free.**
+skills/hw-run-policy/SKILL.md|**Wait by blocking in the foreground, never by polling and never by ending your turn.**
+skills/hw-run-policy/SKILL.md|**A report is the fixed block and nothing before it.**
+skills/hw-run-policy/SKILL.md|**Backgrounding a job is half a decision
+skills/hw-run-policy/SKILL.md|**Redirect a build or a check to files and read the tail**
+skills/hw-run-policy/SKILL.md|**Ask an API for the field, never the record.**
+skills/hw-run-policy/SKILL.md|**Find the files before the lines, and read a range, never a source file.**
+skills/hw-run-policy/SKILL.md|**Never read a whole specification part.**
+skills/hw-run-policy/SKILL.md|**Do not run the same command twice**
+skills/hw-run-policy/SKILL.md|**Prefer `Edit` to `Write` on a file that exists**
+skills/hw-run-parent/SKILL.md|the human hears of it only when a redirect changes milestone order or a decision needs an owner
 skills/hw-run-parent/SKILL.md|**Refusal has three kinds, and the parent rules on the kind.**
 skills/hw-run-parent/SKILL.md|so the parent adjudicates the next slice as a slot frees
 skills/hw-run-parent/SKILL.md|Re-measure a blocker before inheriting it.
@@ -1839,7 +1870,7 @@ agents/hw-verify.md|so `df -h /` does not measure it
 agents/hw-verify.md|Read `mergeable` before reading a missing check run as a dead runner.
 agents/hw-integrate.md|Every wait before a merge is `sh tools/run/integrate.sh ready <PR> <sha>`, and every wait after one is
 agents/hw-integrate.md|A skipped or pending required check is not a success.'
-# Prints each moved rule that its home lost or that a second file states, in
+# Prints each rule that its home lost or that a second file states, in
 # the Markdown under the given .claude directory, or nothing.
 home_misplaced() {
     dot=$1
@@ -1915,9 +1946,9 @@ else
 fi
 why=$(home_misplaced "$root/.claude")
 if [ -z "$why" ]; then
-    pass "the $home_row_count rows of moved rules are each in their home and in no other file"
+    pass "the $home_row_count phrases of the five homes are each in their home and in no other file"
 else
-    fail 'each moved rule is in its home and in no other file' "$why"
+    fail 'each rule is in its home and in no other file' "$why"
 fi
 # The arms, each on a fresh copy of the Markdown under .claude/.
 home_tree() {
@@ -1951,6 +1982,12 @@ home_tree
 sed -n '/^## The environment of a merge$/,/^## What you never do$/p' "$agents/hw-integrate.md" | grep -F 'HW-PD-0036' | sed 's/](\.\.\/\.\.\/docs/](..\/..\/..\/docs/g' >> "$homes/skills/hw-verification-bar/SKILL.md"
 home_arm home_copies 'skills/hw-verification-bar/SKILL.md copies agents/hw-integrate.md' 'and a sentence copied from a definition into a skill, its links re-pointed, is reported'
 home_tree
+printf -- '\n- **NEVER PIPE A GATE.** Redirect it.\n' >> "$homes/skills/hw-run-parent/SKILL.md"
+home_arm home_misplaced 'skills/hw-run-parent/SKILL.md states it too: **Never pipe a gate.**' 'and a rule of the stages copied into hw-run-parent in capitals is reported'
+home_tree
+printf '\nLoad the `hw-run-parent` skill at the start.\n' >> "$homes/agents/headwater-maintainer.md"
+home_arm home_loaders 'agents/headwater-maintainer.md loads hw-run-parent' 'and an agent outside the build order that loads hw-run-parent is reported'
+home_tree
 printf '\nInvoke the `hw-run-parent` skill before you begin.\n' >> "$homes/agents/hw-queue.md"
 home_arm home_loaders 'agents/hw-queue.md loads hw-run-parent' 'and a stage that invokes hw-run-parent is reported'
 home_tree
@@ -1967,7 +2004,7 @@ sed 's/Invoke `hw-run-policy` for the environment\.//' "$agents/hw-verify.md" > 
 home_arm home_loaders 'agents/hw-verify.md does not invoke hw-run-policy' 'and a stage that no longer invokes hw-run-policy is reported'
 home_tree
 grep -vF 'check the board after every resume' "$skills/hw-run-parent/SKILL.md" > "$homes/skills/hw-run-parent/SKILL.md"
-home_arm home_misplaced 'skills/hw-run-parent/SKILL.md no longer states: check the board after every resume' 'and a moved rule that its home lost is reported'
+home_arm home_misplaced 'skills/hw-run-parent/SKILL.md no longer states: check the board after every resume' 'and a rule that its home lost is reported'
 home_tree
 sed '/^## The environment of a verify$/,/^## What you never do$/{/^- /d;}' "$agents/hw-verify.md" > "$homes/agents/hw-verify.md"
 home_arm home_copies 'agents/hw-verify.md holds no sentence of the run policy' 'and a definition whose section is empty is reported'
