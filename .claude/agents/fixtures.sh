@@ -901,7 +901,9 @@ fi
 # corpus fold on the FOOTPRINT paragraph of hw-adjudicate, which the parent
 # claims.
 printf '\n# the operative words of each throughput rule of 2026-10-01 are in one definition\n'
-throughput_rules='agents/hw-build.md|In `## Evidence`, write one line `- #N.<k> <evidence>` for each clause of `sh tools/run/gh-issue.sh clauses <N>` that the branch meets, folds included.
+throughput_rules='agents/hw-build.md|You write `hand.md` in the issue'"'"'s scratch directory, and `sh tools/run/build-note.sh note <N> <scratch>` writes `build.md` from it
+agents/hw-build.md|Before you write the note, run `sh tools/run/gate.sh <N> <scratch>` in the background
+agents/hw-build.md|In `## Evidence`, write one line `- #N.<k> <evidence>` for each clause of `sh tools/run/gh-issue.sh clauses <N>` that the branch meets, folds included.
 agents/hw-build.md|When the branch does not meet a clause, write `- #N.<k> open: <reason>`.
 agents/hw-build.md|**Run the verifier'"'"'s attacks before you report.**
 agents/hw-build.md|Run each one on your own branch: apply each mutant you can, revert it, and list in `mutations.tsv` each one that survived.

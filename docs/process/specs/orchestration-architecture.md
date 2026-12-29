@@ -54,7 +54,7 @@ relations:
     - to: .claude/skills/hw-run-policy/SKILL.md
       verified_revision: sha256:7484767becff4187c7b3483ce85cc982a9c9bdd0fc1a48ba267dd881f2ab9a33
     - to: .claude/agents/fixtures.sh
-      verified_revision: sha256:0114444c10c2708d25af11f286c0be508ef2f745f5b79d466db240b7d14b49fc
+      verified_revision: sha256:3cc85c6766abd870af6a9fa8a60458c0a035da34766ca249b49c8aaf49feb5b2
     - to: tools/run/build-note-fixtures.sh
       verified_revision: sha256:49c63cb5d6881c542e736fce2bb8554196db2fc5d275ad1a8bd0091520aaf7df
     - to: tools/run/build-note.py
@@ -174,7 +174,7 @@ flowchart LR
 
 **It sends a gap in the tests back once, and it does not verify again.** A `PASS` can carry a `CASES` line, which names the cases that the tests lack. `hw-iterate` sends that line to the builder. `tools/run/cases-only.sh` then reads the names of the files that the builder pushed. When each one is a test or a fixture, `hw-iterate` reports `PASS` on the new head. A `BLOCKED` verdict is not a round and never goes to the builder as a finding ([HW-PD-0031](../decisions/0031-a-verdict-separates-a-defect-of-the-branch-from-a-gap-in-its-tests-and-from-the-environment.md)).
 
-**It dispatches the maintainer when the builder could not.** A builder whose harness gave it no `Agent` tool reports `UPKEEP: not run`. `hw-iterate` then dispatches [`headwater-maintainer`](https://github.com/headwater-ai/headwater/blob/main/.claude/agents/headwater-maintainer.md) in a worktree of its own, before the verify. It sends the **Stale** and **Owed** parts of that report to the builder verbatim. The builder owns `build.md` and the body of the pull request, so the report reaches both before the parent rules.
+**It dispatches the maintainer when the builder could not.** A builder whose harness gave it no `Agent` tool reports `UPKEEP: not run`. `hw-iterate` then dispatches [`headwater-maintainer`](https://github.com/headwater-ai/headwater/blob/main/.claude/agents/headwater-maintainer.md) in a worktree of its own, before the verify. It sends the **Stale** and **Owed** parts of that report to the builder verbatim. The builder owns the body of the pull request, so the report is there before the parent rules, and `build.md` links to it.
 
 **It never merges, never enqueues, never writes to the board and never reads the branch.** It reads verdicts and notes. The verifier reads the code, and that is why the verifier is a separate agent.
 
