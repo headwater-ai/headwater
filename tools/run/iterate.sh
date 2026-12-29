@@ -454,6 +454,7 @@ sync_checkpoint() {
                 put "$state/attacks" "The list of the veto in $finding, and nothing else"
                 [ -n "$fresh" ] || goto resume "$finding"
             fi ;;
+        ruled-merge) refuse "$who is ruled for a merge, so its loop is over." ;;
         *) refuse "the checkpoint has the stage \`$stage_now\`, which this loop does not know." ;;
     esac
     rm -f "$state/cases" "$state/unheld"
@@ -484,7 +485,6 @@ preflight() {
     fi
 }
 
-[ "$(checkpoint stage)" != ruled-merge ] || refuse "$who is ruled for a merge, so its loop is over."
 open_slice
 exec 9>> "$state/lock"
 if ! flock -w 2 9; then
@@ -912,7 +912,11 @@ step_gate() {
     fi
 }
 push() { # TREE SHA
-    [ "$(t git -C "$1" rev-parse HEAD)" = "$2" ] || { goto gate; return 1; }
+    # Nothing runs in the tree between the gate and this line.
+    if [ "$(t git -C "$1" rev-parse HEAD)" != "$2" ]; then
+        goto gate
+        stop other "$1 is not at $2, which the gate passed, so nothing was pushed"
+    fi
     work push "$1" timeout -k 10 300 git push -u origin "HEAD:refs/heads/$branch"
     [ "$status" -eq 0 ] || stop other "the push of $2 was refused: $(last_lines "$err")"
     put "$state/head" "$2"
@@ -935,7 +939,7 @@ step_publish() { # SHA
             *) stop other "build-note.sh $part ended with $status: $(last_lines "$err")" ;;
         esac
     done
-    push "$tree" "$1" || return 0
+    push "$tree" "$1"
     title=$(cat "$scratch/pr-title.txt")
     find_pr
     if [ -z "$pr" ]; then
@@ -1055,7 +1059,7 @@ step_verify() { # SHA
     after_verify
 }
 # first_line TEXT: the first line with text, with no bullet and no bold.
-first_line() { printf '%s\n' "$1" | awk 'NF { print; exit }' | sed -E 's/^[ \t>]*([-*+] |[0-9]+[.)] )?[*_`]*//' | cut -c1-300; }
+first_line() { printf '%s\n' "$1" | awk 'NF { print; exit }' | sed -E 's/^[ \t>]*([-*+] |[0-9]+[.)] )?[*_`]*//; s/[*_`]*$//' | cut -c1-300; }
 after_verify() {
     read -r _ sha < "$state/next"
     readings
@@ -1110,7 +1114,7 @@ step_cases() {
     work gate "$tree" sh "$root/tools/run/gate.sh" "$issue" "$scratch" --cases
     read_gate "$scratch/gate-cases.txt"
     if [ "$gated" = fail ]; then goto resume "$scratch/gate-cases.txt"; return; fi
-    push "$tree" "$head" || return 0
+    push "$tree" "$head"
     for try in 1 2; do
         work cases-only "$root" sh "$root/tools/run/cases-only.sh" "$verified" "$head"
         [ "$status" = 2 ] || break

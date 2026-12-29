@@ -67,7 +67,7 @@ mkdir -p "$scratch/bin" "$scratch/runs/r1" "$scratch/s"
 export HW_FIX_LIB="$scratch/lib" HW_FIX_GIT="$(command -v git)" HW_FIX_ORIGIN="$scratch/origin.git"
 export HEADWATER_RUN_ROOT="$scratch/runs" HEADWATER_SCRATCH="$scratch/s"
 export HW_RUN_CHECKOUT="$scratch/main" HW_CARGO_POOL="$scratch/pool"
-export HW_ITERATE_POLL=0 HW_ITERATE_TICK=0.05 HW_CI_POLL=0
+export HW_ITERATE_POLL=0 HW_ITERATE_TICK=0.05 HW_ITERATE_RUNS_LIMIT=20 HW_CI_POLL=0
 PATH="$scratch/bin:$PATH"
 
 # What each stub reads. `$HW_STUB` is the directory of one case. `<name>.<k>`
@@ -434,10 +434,14 @@ kill -TERM "$pid"
 same 'TERM ends the loop' gone "$(until_gone "$pid")"
 same '  and the process that it ran, and what that one started' 'gone gone' "$(until_gone "$(cat "$HW_STUB/pid.builder")") $(until_gone "$(cat "$HW_STUB/pid.left")")"
 same '  and it writes no report' no "$([ -e "$(state)/report" ] && echo yes || echo no)"
+on builder.2 <<'EOF'
+commit
+code=1
+EOF
 loop
-same '  and the next loop resumes that builder, and its death is not counted' '0 2 1 resume 0' \
-    "$status $(runs) $(grep '^builder' "$HW_STUB/log" | tail -n 1 | cut -d' ' -f2) $(cat "$(state)/deaths" 2>/dev/null | wc -l | tr -d ' ')"
-has '  and the call that it cut off costs its whole limit' 'COST: $27.10 of $60.00' "$(state)/report"
+same '  and the next loop resumes that builder, and its end is not a death, so one death after it is not the second' \
+    '0 3 1 new resume resume' "$status $(runs) $(sed -n 's/^builder \([a-z]*\) .*/\1/p' "$HW_STUB/log" | paste -sd' ')"
+has '  and the call that it cut off costs its whole limit' 'COST: $28.10 of $60.00' "$(state)/report"
 fresh
 on builder.1 <<'EOF'
 while [ ! -f "$HW_STUB/go" ]; do sleep 0.05; done
@@ -487,12 +491,13 @@ same '  and it loses the ones that the caller has' 2 "$(grep -c . "$HW_STUB/env.
 fresh
 echo bypassPermissions > "$HW_STUB/as.builder"
 on builder <<'EOF'
-sleep 300
+sleep 3
+: > "$HW_STUB/worked"
 EOF
 loop
 same 'an init line with another mode ends that process and stops the loop' \
-    "1 STOP: the builder process was given the mode \`auto\` and its init line says \`bypassPermissions\` gone" \
-    "$status $(last) $(until_gone "$(cat "$HW_STUB/pid.builder")")"
+    "1 STOP: the builder process was given the mode \`auto\` and its init line says \`bypassPermissions\` gone no" \
+    "$status $(last) $(until_gone "$(cat "$HW_STUB/pid.builder")") $([ -e "$HW_STUB/worked" ] && echo yes || echo no)"
 fresh
 echo nothing > "$HW_STUB/as.verify"
 loop
@@ -586,10 +591,21 @@ built
 EOF
 loop issue-usd=10
 same 'with less than a dollar left the loop stops and names the sum' '1 STOP: budget, $9.50 of $10.00 spent 1 0' "$status $(last) $(runs)"
-loop issue-usd=10 again=yes
-same '  and `again=yes` alone does not lift it' '1 1 0' "$status $(runs)"
+it start mode=auto issue-usd=10 again=yes
+same '  and `again=yes` alone does not lift it' '1 STOP: budget, $9.50 of $10.00 spent. It needs a higher `issue-usd` than 10 1 0' "$status $(last) $(runs)"
 loop issue-usd=20 again=yes
 same '  and with a higher limit it goes on from where it was' '0 1 1' "$status $(runs)"
+fresh
+on builder <<'EOF'
+cost=9.5
+commit
+built
+EOF
+on gate.1 <<'EOF'
+fails test
+EOF
+loop issue-usd=10
+same '  and so it is where the next call is the builder' '1 STOP: budget, $9.50 of $10.00 spent 1 0' "$status $(last) $(runs)"
 fresh
 on builder <<'EOF'
 commit
@@ -755,7 +771,6 @@ fresh
 pass_with_case
 loop
 same 'the builder adds the case, and cases-only.sh spares the second verify' '0 2 1' "$status $(runs)"
-same '  and the defects below the bar are filed once, though a later block hides them' 1 "$(grep -c "^- #$N | verify | the header of $N is long | none" "$scratch/runs/r1/intake.md")"
 same '  and the message has the line' 'CASES: hold the cap at eight' "$(cat "$HW_STUB/in.builder.2")"
 same '  and the gate of the cases ran, and CI was not waited for' '1 1' "$(grep -c '^gate .* --cases ' "$HW_STUB/log") $(n ci-wait)"
 has '  and the head is the new one' "HEAD: $(tip)" "$out"
@@ -776,6 +791,7 @@ code=1
 EOF
 loop
 same 'a push that is more than a case gets the full gate, CI and a new verifier' '0 2 2 3 2' "$status $(runs) $(n gate) $(n ci-wait)"
+same '  and the defects below the bar of the first verify are filed once, though the block of the second hides them' 1 "$(grep -c "^- #$N | verify | the header of $N is long | none" "$scratch/runs/r1/intake.md")"
 fresh
 pass_with_case
 on cases-only <<'EOF'
@@ -804,8 +820,8 @@ fails test
 EOF
 loop
 same 'a gate that fails for ever stops after eight repairs' "1 STOP: #$N has had 8 repairs, 9 0 0" "$status $(last | cut -d' ' -f1-6) $(runs) $(n push)"
-loop again=yes
-same '  and `again=yes` does not lift it' '1 9 0' "$status $(runs)"
+it start mode=auto again=yes
+same '  and `again=yes` does not lift it' "1 STOP: #$N has had 8 repairs, 9 0" "$status $(last | cut -d' ' -f1-6) $(runs)"
 fresh
 on gate <<'EOF'
 code=2
@@ -828,6 +844,7 @@ same 'a gate that cannot fetch is run once more and wakes nobody' '0 1 1 2' "$st
 fresh
 on gate <<'EOF'
 fails fetch "SAID: pre-pr	PRE-PR: failed at fetch"
+[ "$k" -lt 5 ] || code=2
 EOF
 loop
 same '  and a second time is a stop' '1 STOP: the gate could not fetch origin, twice 1 2' "$status $(last) $(n builder) $(n gate)"
@@ -839,6 +856,13 @@ EOF
 loop
 same 'the commit that is pushed is the one that the gate made' "regenerate HEAD: $(tip)" "$(git --git-dir="$HW_FIX_ORIGIN" log -1 --format=%s "build/$N") $(grep '^HEAD:' "$out")"
 same '  and the push names its branch and forces nothing' "push push -u origin HEAD:refs/heads/build/$N" "$(grep '^push' "$HW_STUB/log")"
+fresh
+on gate <<'EOF'
+passes
+commit late.txt late
+EOF
+loop
+same 'a tree that is not at the commit of the gate is a stop, and nothing is pushed' '1 is not at 1 0 0' "$status $(last | grep -o 'is not at') $(runs) $(n push)"
 fresh
 on note-body.1 <<'EOF'
 echo 'hand.md has no line for #1.2' >&2
@@ -886,6 +910,17 @@ says 'CI: conflict' 4
 EOF
 loop
 same '  and a conflict on a head that the gate did not move is a stop' '1 STOP: GitHub reports a conflict on 1 0 2' "$status $(last | cut -d' ' -f1-6) $(runs) $(n gate)"
+fresh
+on ci <<'EOF'
+says 'CI: conflict' 4
+EOF
+on gate <<'EOF'
+commit merge.txt merge
+passes
+[ "$k" -lt 12 ] || code=2
+EOF
+loop
+same '  and a conflict for ever is a stop after eight, because each one is a repair' "1 STOP: #$N has had 8 repairs, 1 0 9" "$status $(last | cut -d' ' -f1-6) $(runs) $(n gate)"
 fresh
 on ci <<'EOF'
 says 'CI: unfinished Lint (queued)' 5
@@ -972,6 +1007,16 @@ echo 2001-01-01T00:00:00Z > "$HW_STUB/date"
 echo 'answer=VERIFY' | on question.1
 loop
 same 'a head that is older than the finding is not asked about' '0 1 1' "$status $(runs)"
+
+older
+rd stage "$scratch/runs/r1" "$N" built pr=7 rounds=0
+loop
+same 'a `built` checkpoint of a loop with no state here goes to CI and a verifier' '0 0 1 1' "$status $(runs) $(n ci-wait)"
+older
+echo 'the parent refuses this' > "$S/veto.md"
+rd veto r1 "$N" "$S/veto.md"
+loop
+same '  and there a veto goes to a new builder, and it counts beside the round before' '0 1 1 2' "$status $(runs) $(grep -c '^FAIL' "$(state)/rounds")"
 
 printf '\n# the state and the trees\n'
 fresh
@@ -1070,14 +1115,17 @@ on verify.1 <<'EOF'
 follow='- the lesson is long | none'
 verdict FAIL one
 EOF
+on verify.2 <<'EOF'
+follow='- the title is long | none'
+verdict PASS none
+EOF
 loop
 same 'it passes with no checkpoint' '0 2 2 no' "$status $(runs) $([ -e "$scratch/runs/r1/handover/none" ] && echo yes || echo no)"
 same '  and the loop files the follow-ups of each verdict itself' "run-dir followups $scratch/runs/r1 none $S/verify-report.md" "$(grep '^run-dir followups' "$HW_STUB/log" | sort -u)"
-same '  and they are in the intake' '- none | verify | the lesson is long | none' "$(grep '^- none' "$scratch/runs/r1/intake.md")"
+same '  and they are in the intake' '- none | verify | the lesson is long | none|- none | verify | the title is long | none' "$(grep '^- none' "$scratch/runs/r1/intake.md" | paste -sd'|')"
 same '  and the verifier has the slot of the lessons' slot=verify-lessons "$(sed -n 's/^verify .* //p' "$HW_STUB/log" | sort -u)"
 
 printf '\n# the real scripts, over a fake GitHub\n'
-unset HW_ITERATE_RUNS_LIMIT
 fresh
 main="$joint"
 export HW_RUN_CHECKOUT="$joint"
