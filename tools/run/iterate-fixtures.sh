@@ -501,10 +501,35 @@ unset HW_ITERATE_WAIT
 : > "$HW_STUB/go"
 it wait
 same '  and the same call again gets the report' '0 VERDICT: PASS' "$status $(sed -n 1p "$out")"
+drained="$scratch/runs/r1/drain"
+: > "$drained"
+it wait
+same '  and a loop that has ended prints its report in drain too' '0 VERDICT: PASS' "$status $(sed -n 1p "$out")"
+rm -f "$drained"
 rm -f "$(state)/report"
 it wait
 same '  and a loop that is gone with no report reads as a STOP with its log' "0 VERDICT: STOP|STOP the loop is gone and left no report. Its log is $(state)/loop.log" \
     "$status $(sed -n '1p;3p' "$out" | paste -sd'|')"
+
+# A wait that blocked on in drain would hold the session of the parent open, and
+# the loop needs no parent.
+fresh
+on builder <<'EOF'
+while [ ! -f "$HW_STUB/go" ]; do sleep 0.05; done
+commit
+built
+EOF
+it start mode=auto
+until_there "$HW_STUB/pid.builder"
+: > "$drained"
+HW_ITERATE_WAIT=3 it wait
+same '`wait` in a run that drains returns at once and leaves the loop' "2 DRAIN: the loop of #$N goes on without this session 1" "$status $(cat "$out") $(n builder)"
+: > "$HW_STUB/go"
+until_there "$(state)/report"
+same '  and that loop goes on to its PASS with nobody waiting' 'VERDICT: PASS verified-pass 1 1' "$(sed -n 1p "$(state)/report") $(stage_is) $(runs)"
+rm -f "$drained"
+it wait
+same '  and the next session gets the report' '0 VERDICT: PASS' "$status $(sed -n 1p "$out")"
 
 fresh
 it start mode=auto issue-usd=77 call-usd=11 verify-usd=6
@@ -828,7 +853,14 @@ loop
 same 'a FAIL with a case is a FAIL: the builder, the gate, CI and a new verifier' '0 2 2 2 2' "$status $(runs) $(n gate) $(n ci-wait)"
 same '  and the builder gets the block word for word' 'VERDICT: FAIL|FIRED: the lock leaks|CASES: a case for the lock' \
     "$(grep -E '^(VERDICT|FIRED|CASES):' "$HW_STUB/in.builder.2" | paste -sd'|')"
-has '  and the next verify has the finding as one more attack' "The finding of round 1, in $S/finding-$(cat "$home/current")-1.md" "$S/dispatch-verify.md"
+same '  and the next verify keeps each attack of the round before, and has the finding as one more' \
+    "Choose the edits yourself; The review questions; The finding of round 1, in $S/finding-$(cat "$home/current")-1.md" \
+    "$(sed -n 's/^attacks: *//p' "$S/dispatch-verify.md")"
+same '  and the builder had the attacks of the verifier from the start' 'Choose the edits yourself; The review questions' "$(sed -n 's/^attacks: *//p' "$S/dispatch-build.md")"
+same '  and the dispatch of the verifier names the commit that CI passed' "$(tip)" "$(sed -n 's/^head: *//p' "$S/dispatch-verify.md")"
+same '  and before each verify the pool is trimmed, and then the disk is read' \
+    'hw-cargo --trim|disk-free --floor 40|verify|hw-cargo --trim|disk-free --floor 40|verify' \
+    "$(sed -n -e '/^hw-cargo --trim$/p' -e '/^disk-free --floor 40$/p' -e 's/^verify .*/verify/p' "$HW_STUB/log" | paste -sd'|')"
 same '  and the report has both rounds' 'ROUNDS: 2|1. FAIL the lock leaks' "$(sed -n '4,5p' "$(state)/report" | paste -sd'|')"
 same '  and both blocks are in the report of the verifier, in order' 'VERDICT: FAIL|VERDICT: PASS' "$(grep '^VERDICT:' "$S/verify-report.md" | paste -sd'|')"
 same '  and the checkpoint went through each stage' 'built verified-fail built verified-pass' "$(sed -n 's/^run-dir stage [^ ]* [0-9]* \([a-z-]*\) .*/\1/p' "$HW_STUB/log" | paste -sd' ')"

@@ -22,9 +22,9 @@
 #     7   the doctrine in the command is the doctrine file, byte for byte
 #     8   the two commands name the same agents
 #     9   every cargo build or test an agent runs goes through tools/hw-cargo
-#     10  the parent dispatches the loop agent, and it dispatches build and verify,
-#         by its markers, the run policy says who rules each verdict, and the
-#         two decisions behind the loop trace to the evaluation
+#     10  the commands start the loop script, no definition runs a step of it or
+#         names a permission mode, the run policy says who rules each verdict,
+#         and the two decisions behind the loop trace to the evaluation
 #     11  the rule against filing an issue covers the parent, by its marker
 #     12  the Record ruling checks the intake line against the tree
 #     13  each throughput rule of 2026-10-01 has one owner
@@ -464,171 +464,203 @@ else
     fail 'a bare cargo build in a fresh file is found' 'nothing was found'
 fi
 
-# --- 10. the parent dispatches the loop agent, and the loop agent dispatches build and verify
+# --- 10. the parent starts the loop script, and no definition runs a step of it
 
-# The verify-and-rework loop for one issue is below the parent (#1276,
-# HW-PD-0022). The parent names `hw-iterate` and never `hw-build` or
-# `hw-verify`; `hw-iterate` dispatches both, gives each its own worktree, and
-# can resume its builder by id, which needs `SendMessage` in its tools.
-#
-# What `hw-iterate` dispatches is read from markers and not from its prose
-# (#1483). Three rounds of arms that matched prose left 9 of 15 mutants green
-# on #1276, because a sentence can name an agent and an isolation without
-# dispatching either. The marker is one HTML comment for each dispatch,
-#     <!-- hw-dispatch agent=<agent> isolation=<mode> -->
-# and the case holds when `hw-build` and `hw-verify` each have a marker, every
-# marker for either one says `isolation=worktree`, and no marker names an agent
-# outside the loop. The parent side stays a reading of code spans, because
-# `next-run.md` has no bytes free under its ceiling for a marker.
-printf '\n# the parent dispatches hw-iterate, and hw-iterate dispatches hw-build and hw-verify\n'
-# Every dispatch marker of a file, one per line, as `<agent> <isolation>`. A
-# field the marker does not carry prints as `-`.
-dispatch_markers() {
-    grep -oE '<!-- hw-dispatch [^>]*-->' "$1" 2>/dev/null | while IFS= read -r marker; do
-        agent=$(printf '%s\n' "$marker" | sed -n 's/.* agent=\([^ ]*\) .*/\1/p')
-        isolation=$(printf '%s\n' "$marker" | sed -n 's/.* isolation=\([^ ]*\) .*/\1/p')
-        printf '%s %s\n' "${agent:--}" "${isolation:--}"
-    done
+# The verify-and-rework loop for one issue is a script below the parent (#2871,
+# HW-PD-0034). `tools/run/iterate.sh` starts the builder and each verifier, runs
+# the gate, pushes, opens the pull request and waits for CI. So a command that
+# dispatches a stage itself starts a second loop, and a definition that keeps a
+# step of the script runs that step twice. `iterate-fixtures.sh` holds what the
+# script does. This case holds what the Markdown that starts it says.
+printf '\n# the commands start the loop script, and no definition runs a step of it\n'
+# The Markdown files under a `.claude` directory, without the trees of other
+# branches that the harness keeps there.
+claude_markdown() { find "$1" -path "$1/worktrees" -prune -o -name '*.md' -print | sort; }
+# Where a person's choice of a permission mode has a value written for it. A
+# placeholder in angle brackets is not a value.
+mode_values() {
+    grep -nE "(^|[^a-z_])mode=[\"']?[A-Za-z]|HW_ITERATE_MODE=[\"']?[A-Za-z]|--permission-mode[ =][\"']?[A-Za-z]|acceptEdits|dontAsk|bypassPermissions|dangerously-skip" "$1" | cut -d: -f1 | paste -sd,
 }
-# Prints why the pair fails, or nothing when it holds.
-loop_below_parent() {
-    command_file=$1 iterate_file=$2
+# Prints why the Markdown of a `.claude` directory fails, or nothing.
+loop_misses() {
+    claude=$1
     why=''
-    names=$(agent_names_in "$command_file")
-    printf '%s\n' "$names" | grep -qx hw-iterate || why="$why; $(basename "$command_file") does not dispatch hw-iterate"
-    for stage in hw-build hw-verify; do
-        printf '%s\n' "$names" | grep -qx "$stage" && why="$why; $(basename "$command_file") dispatches $stage itself"
+    for file in $(claude_markdown "$claude"); do
+        grep -q 'hw-iterate' "$file" && why="$why; ${file#"$claude"/} names hw-iterate"
+        lines=$(mode_values "$file")
+        [ -z "$lines" ] || why="$why; ${file#"$claude"/} gives the permission mode a value at line $lines"
     done
-    if [ ! -f "$iterate_file" ]; then
-        why="$why; no $(basename "$iterate_file")"
-    else
-        name=$(basename "$iterate_file")
-        markers=$(dispatch_markers "$iterate_file")
+    for name in next-run next; do
+        file=$claude/commands/$name.md
+        for verb in start wait; do
+            grep -qF "tools/run/iterate.sh $verb" "$file" || why="$why; $name.md does not run iterate.sh $verb"
+        done
         for stage in hw-build hw-verify; do
-            modes=$(printf '%s\n' "$markers" | sed -n "s/^$stage //p")
-            if [ -z "$modes" ]; then
-                why="$why; $name carries no <!-- hw-dispatch agent=$stage isolation=worktree --> marker"
-                continue
-            fi
-            for mode in $modes; do
-                [ "$mode" = worktree ] || why="$why; $name dispatches $stage with isolation=$mode, not isolation=worktree"
-            done
+            agent_names_in "$file" | grep -qx "$stage" && why="$why; $name.md dispatches $stage itself"
         done
-        for other in $(printf '%s\n' "$markers" | sed 's/ .*//' | sort -u); do
-            case "$other" in
-                hw-build|hw-verify) ;;
-                *) why="$why; $name carries a dispatch marker for $other, which the loop does not dispatch" ;;
-            esac
-        done
-        tools=$(sed -n 's/^tools: *//p' "$iterate_file" | head -1 | tr -d ' ')
-        case ",$tools," in
-            *,SendMessage,*) ;;
-            *) why="$why; $name cannot resume its builder: no SendMessage in tools" ;;
-        esac
-    fi
+    done
+    # The builder ends its turn on a commit. The one pull request that it opens
+    # by hand is the fix of a red `main`, so the line on `fix-first:` is read
+    # for neither `git push` nor `gh pr create`.
+    file=$claude/agents/hw-build.md
+    grep -q 'End your turn when .*committed' "$file" || why="$why; hw-build.md does not end the turn on a commit"
+    for step in 'gate.sh' 'mutants.sh' 'wait-for.sh' 'run_in_background' 'patch-body' 'build-note.sh note' 'build-note.sh body'; do
+        grep -qF -- "$step" "$file" && why="$why; hw-build.md runs a step of the loop: $step"
+    done
+    grep -oE 'pre-pr\.sh[^`]*`' "$file" | grep -qvE -- '--(failed|only)' && why="$why; hw-build.md runs a step of the loop: a whole pre-pr.sh"
+    for step in 'git push' 'gh pr create'; do
+        grep -vF '`fix-first:`' "$file" | grep -qF "$step" && why="$why; hw-build.md runs a step of the loop: $step"
+    done
+    # The verifier gets a head whose CI is green, and it checks that it has it.
+    file=$claude/agents/hw-verify.md
+    grep -q '`head:` line .*green' "$file" || why="$why; hw-verify.md does not say that the head it is given is green"
+    for step in 'wait-for.sh' 'ci-done.sh' 'pr-settled.sh'; do
+        grep -qF "$step" "$file" && why="$why; hw-verify.md waits on CI: $step"
+    done
     printf '%s' "${why#; }"
 }
-why=$(loop_below_parent "$commands/next-run.md" "$agents/hw-iterate.md")
+why=$(loop_misses "$root/.claude")
 if [ -z "$why" ]; then
-    pass 'next-run.md dispatches hw-iterate alone, and hw-iterate dispatches hw-build and hw-verify in worktrees'
+    pass 'the commands start and wait on iterate.sh, and no definition keeps a step of the loop or a permission mode'
 else
-    fail 'the verify-and-rework loop is below the parent' "$why"
+    fail 'the commands start and wait on iterate.sh, and no definition keeps a step of the loop or a permission mode' "$why"
 fi
-# The refusal arms, each on a scratch copy.
-cp "$commands/next-run.md" "$scratch/next-run.md"
-printf 'On a build report, dispatch `hw-verify`.\n' >> "$scratch/next-run.md"
-why=$(loop_below_parent "$scratch/next-run.md" "$agents/hw-iterate.md")
-case "$why" in
-    *'dispatches hw-verify itself'*) pass 'and a parent that dispatches hw-verify is reported' ;;
-    *) fail 'a parent that dispatches hw-verify is reported' "reported: \`$why\`" ;;
-esac
-if [ -f "$agents/hw-iterate.md" ]; then
-    # The decisive arm (#1483): the prose still says `isolation: "worktree"` and
-    # still names `hw-verify` in a code span, and the marker of the verify
-    # dispatch is gone. A reading of the prose passes this copy.
-    sed 's/ *<!-- hw-dispatch agent=hw-verify [^>]*-->//' "$agents/hw-iterate.md" > "$scratch/hw-iterate.md"
-    if grep -qF 'isolation: "worktree"' "$scratch/hw-iterate.md" && agent_names_in "$scratch/hw-iterate.md" | grep -qx hw-verify; then
-        why=$(loop_below_parent "$commands/next-run.md" "$scratch/hw-iterate.md")
-    else
-        why='the copy lost the prose the arm keeps'
-    fi
-    case "$why" in
-        *'no <!-- hw-dispatch agent=hw-verify'*) pass 'and a loop agent whose prose names hw-verify and whose marker is gone is reported' ;;
-        *) fail 'a loop agent whose prose names hw-verify and whose marker is gone is reported' "reported: \`$why\`" ;;
-    esac
-    sed 's/ *<!-- hw-dispatch agent=hw-build [^>]*-->//' "$agents/hw-iterate.md" > "$scratch/hw-iterate.md"
-    why=$(loop_below_parent "$commands/next-run.md" "$scratch/hw-iterate.md")
-    case "$why" in
-        *'no <!-- hw-dispatch agent=hw-build'*) pass 'and a loop agent with no marker for hw-build is reported' ;;
-        *) fail 'a loop agent with no marker for hw-build is reported' "reported: \`$why\`" ;;
-    esac
-    # The marker names another agent. Two things are then wrong, and each has
-    # its own words: `hw-verify` has no marker, and `hw-explore` has one.
-    sed 's/<!-- hw-dispatch agent=hw-verify /<!-- hw-dispatch agent=hw-explore /' "$agents/hw-iterate.md" > "$scratch/hw-iterate.md"
-    why=$(loop_below_parent "$commands/next-run.md" "$scratch/hw-iterate.md")
-    case "$why" in
-        *'a dispatch marker for hw-explore, which the loop does not dispatch'*) pass 'and a marker that names an agent outside the loop is reported' ;;
-        *) fail 'a marker that names an agent outside the loop is reported' "reported: \`$why\`" ;;
-    esac
-    case "$why" in
-        *'no <!-- hw-dispatch agent=hw-verify'*) pass 'and the agent that marker should name is reported as having none' ;;
-        *) fail 'the agent that marker should name is reported as having none' "reported: \`$why\`" ;;
-    esac
-    # An agent name that only contains the right one is another agent.
-    sed 's/<!-- hw-dispatch agent=hw-build /<!-- hw-dispatch agent=hw-builder /' "$agents/hw-iterate.md" > "$scratch/hw-iterate.md"
-    why=$(loop_below_parent "$commands/next-run.md" "$scratch/hw-iterate.md")
-    case "$why" in
-        *'no <!-- hw-dispatch agent=hw-build '*'a dispatch marker for hw-builder,'*) pass 'and a marker that names a word containing hw-build is reported' ;;
-        *) fail 'a marker that names a word containing hw-build is reported' "reported: \`$why\`" ;;
-    esac
-    # The isolation field, for each stage on its own, with the prose left as it is.
-    for stage in hw-build hw-verify; do
-        sed "s/<!-- hw-dispatch agent=$stage isolation=worktree -->/<!-- hw-dispatch agent=$stage isolation=none -->/" "$agents/hw-iterate.md" > "$scratch/hw-iterate.md"
-        why=$(loop_below_parent "$commands/next-run.md" "$scratch/hw-iterate.md")
-        case "$why" in
-            "hw-iterate.md dispatches $stage with isolation=none, not isolation=worktree") pass "and a marker for $stage whose isolation is not worktree is reported, and nothing else is" ;;
-            *) fail "a marker for $stage whose isolation is not worktree is reported, and nothing else is" "reported: \`$why\`" ;;
-        esac
-    done
-    sed 's/<!-- hw-dispatch agent=hw-verify isolation=worktree -->/<!-- hw-dispatch agent=hw-verify -->/' "$agents/hw-iterate.md" > "$scratch/hw-iterate.md"
-    why=$(loop_below_parent "$commands/next-run.md" "$scratch/hw-iterate.md")
-    case "$why" in
-        *'dispatches hw-verify with isolation=-,'*) pass 'and a marker with no isolation field is reported' ;;
-        *) fail 'a marker with no isolation field is reported' "reported: \`$why\`" ;;
-    esac
-    # A marker with no `agent=` field names nobody, and it is reported as `-`.
-    cp "$agents/hw-iterate.md" "$scratch/hw-iterate.md"
-    printf 'A dispatch of nobody. <!-- hw-dispatch isolation=worktree -->\n' >> "$scratch/hw-iterate.md"
-    why=$(loop_below_parent "$commands/next-run.md" "$scratch/hw-iterate.md")
-    case "$why" in
-        'hw-iterate.md carries a dispatch marker for -, which the loop does not dispatch') pass 'and a marker with no agent field is reported, and nothing else is' ;;
-        *) fail 'a marker with no agent field is reported, and nothing else is' "reported: \`$why\`" ;;
-    esac
-    # A second marker for one agent does not hide behind the first.
-    cp "$agents/hw-iterate.md" "$scratch/hw-iterate.md"
-    printf 'A second dispatch. <!-- hw-dispatch agent=hw-build isolation=none -->\n' >> "$scratch/hw-iterate.md"
-    why=$(loop_below_parent "$commands/next-run.md" "$scratch/hw-iterate.md")
-    case "$why" in
-        *'dispatches hw-build with isolation=none'*) pass 'and a second marker for hw-build with another isolation is reported' ;;
-        *) fail 'a second marker for hw-build with another isolation is reported' "reported: \`$why\`" ;;
-    esac
-    # The prose is free: with every `isolation: "worktree"` reworded and the
-    # two stage names out of their code spans, the markers still hold the case.
-    sed 's/isolation: "worktree"/a tree of its own/g; s/`hw-build`/the builder/g; s/`hw-verify`/the verifier/g' "$agents/hw-iterate.md" > "$scratch/hw-iterate.md"
-    why=$(loop_below_parent "$commands/next-run.md" "$scratch/hw-iterate.md")
-    if [ -z "$why" ] && ! grep -qF 'isolation: "worktree"' "$scratch/hw-iterate.md"; then
-        pass 'and a reworded loop agent that keeps its two markers holds'
-    else
-        fail 'a reworded loop agent that keeps its two markers holds' "reported: \`$why\`"
-    fi
-    sed '/^tools:/s/, *SendMessage//; /^tools:/s/SendMessage, *//' "$agents/hw-iterate.md" > "$scratch/hw-iterate.md"
-    why=$(loop_below_parent "$commands/next-run.md" "$scratch/hw-iterate.md")
-    case "$why" in
-        *'no SendMessage'*) pass 'and a loop agent that cannot resume its builder is reported' ;;
-        *) fail 'a loop agent that cannot resume its builder is reported' "reported: \`$why\`" ;;
-    esac
+if [ ! -e "$agents/hw-iterate.md" ]; then
+    pass 'and the definition that the script replaced is gone'
 else
-    fail 'the refusal arms on hw-iterate.md run' 'no .claude/agents/hw-iterate.md to copy'
+    fail 'the definition that the script replaced is gone' '.claude/agents/hw-iterate.md exists'
+fi
+# The process records of this repository name a mode only where an evaluation
+# recorded the one that a measured session had.
+valued=''
+for file in "$root"/docs/process/decisions/*.md "$root"/docs/process/specs/*.md "$root"/docs/process/how-to/*.md; do
+    [ -f "$file" ] || continue
+    [ -z "$(mode_values "$file")" ] || valued="$valued ${file#"$root"/}"
+done
+if [ -z "$valued" ]; then
+    pass 'and no decision, specification or guide of the process gives the mode a value'
+else
+    fail 'no decision, specification or guide of the process gives the mode a value' "valued in:$valued"
+fi
+# The refusal arms, each on a fresh copy of the Markdown. The report is compared
+# whole, so an arm also shows that its one sentence is the only thing reported.
+loop_copies=0
+loop_copy() {
+    loop_copies=$((loop_copies + 1))
+    copy=$scratch/loop.$loop_copies
+    mkdir "$copy"
+    for part in agents commands skills run rules; do
+        [ ! -d "$root/.claude/$part" ] || cp -R "$root/.claude/$part" "$copy/$part"
+    done
+}
+loop_arm() { # <what is reported> <file> <sentence that goes back> <the report>
+    loop_copy
+    printf '\n%s\n' "$3" >> "$copy/$2"
+    why=$(loop_misses "$copy")
+    if [ "$why" = "$4" ]; then
+        pass "and $1 is reported"
+    else
+        fail "$1 is reported" "reported: \`$why\`"
+    fi
+}
+loop_copy
+why=$(loop_misses "$copy")
+if [ -z "$why" ]; then
+    pass 'and an untouched copy holds'
+else
+    fail 'an untouched copy holds' "reported: \`$why\`"
+fi
+loop_arm 'a dispatch of hw-iterate in next-run.md' commands/next-run.md \
+    'Then dispatch `hw-iterate` with the file it printed.' 'commands/next-run.md names hw-iterate'
+loop_arm 'a dispatch of hw-iterate in next.md' commands/next.md \
+    'Then dispatch `hw-iterate` with the file it printed.' 'commands/next.md names hw-iterate'
+loop_arm 'a skill that still names hw-iterate' skills/hw-verification-bar/SKILL.md \
+    'hw-iterate can add one attack.' 'skills/hw-verification-bar/SKILL.md names hw-iterate'
+loop_arm 'a parent that dispatches hw-build' commands/next-run.md \
+    'On a `BUILD` report, dispatch `hw-build`.' 'next-run.md dispatches hw-build itself'
+loop_arm 'a parent that dispatches hw-verify' commands/next-run.md \
+    'On a build report, dispatch `hw-verify`.' 'next-run.md dispatches hw-verify itself'
+loop_arm 'a person'"'"'s session that dispatches hw-verify' commands/next.md \
+    'On a build report, dispatch `hw-verify`.' 'next.md dispatches hw-verify itself'
+loop_arm 'a builder that runs the gate in the background' agents/hw-build.md \
+    'Before you write the note, run `sh tools/run/gate.sh <N> <scratch>` in the background until `gate-result.txt` exists.' \
+    'hw-build.md runs a step of the loop: gate.sh'
+loop_arm 'a builder that runs the mutants' agents/hw-build.md \
+    'Run `sh tools/run/mutants.sh <N>` in your tree.' 'hw-build.md runs a step of the loop: mutants.sh'
+loop_arm 'a builder that runs a whole pre-pr.sh' agents/hw-build.md \
+    'Run `sh tools/run/pre-pr.sh <N>` until its first line opens `PRE-PR: ok`.' 'hw-build.md runs a step of the loop: a whole pre-pr.sh'
+loop_arm 'a builder that waits for the gate' agents/hw-build.md \
+    'Wait with `sh tools/run/wait-for.sh` in the foreground.' 'hw-build.md runs a step of the loop: wait-for.sh'
+loop_arm 'a builder that pushes the branch of its issue' agents/hw-build.md \
+    '**Commit and push in small steps.** `git push -u origin <branch>`, never a bare push.' 'hw-build.md runs a step of the loop: git push'
+loop_arm 'a builder that writes the body' agents/hw-build.md \
+    'Then `sh tools/run/build-note.sh body <N> <scratch>` writes `pr-body.md`.' 'hw-build.md runs a step of the loop: build-note.sh body'
+loop_arm 'a builder that opens the pull request' agents/hw-build.md \
+    'Open the pull request with `gh pr create`.' 'hw-build.md runs a step of the loop: gh pr create'
+loop_arm 'a verifier that waits on the pull request' agents/hw-verify.md \
+    "Run \`sh tools/run/wait-for.sh 'sh tools/run/pr-settled.sh <PR> <sha>'\` last." \
+    'hw-verify.md waits on CI: wait-for.sh; hw-verify.md waits on CI: pr-settled.sh'
+loop_arm 'a verifier that reads CI once more' agents/hw-verify.md \
+    'Read `sh tools/run/ci-done.sh <sha>` before you report.' 'hw-verify.md waits on CI: ci-done.sh'
+for value in 'mode=auto' 'HW_ITERATE_MODE=acceptEdits' '--permission-mode plan'; do
+    loop_copy
+    printf '\nStart it with `%s`.\n' "$value" >> "$copy/skills/hw-run-parent/SKILL.md"
+    at=$(grep -c '' "$copy/skills/hw-run-parent/SKILL.md")
+    why=$(loop_misses "$copy")
+    if [ "$why" = "skills/hw-run-parent/SKILL.md gives the permission mode a value at line $at" ]; then
+        pass "and a skill that writes \`$value\` is reported"
+    else
+        fail "a skill that writes \`$value\` is reported" "reported: \`$why\`"
+    fi
+done
+loop_arm 'a command that writes a mode' commands/next.md 'Set HW_ITERATE_MODE=acceptEdits first.' \
+    "commands/next.md gives the permission mode a value at line $(($(grep -c '' "$commands/next.md") + 2))"
+# What goes missing, in place of what comes back.
+loop_cut() { # <what is reported> <file> <sed script> <the report>
+    loop_copy
+    sed "$3" "$copy/$2" > "$copy/cut.txt"
+    if cmp -s "$copy/cut.txt" "$copy/$2"; then
+        fail "$1 is reported" "the arm changed nothing in $2"
+        return
+    fi
+    cp "$copy/cut.txt" "$copy/$2"
+    why=$(loop_misses "$copy")
+    if [ "$why" = "$4" ]; then
+        pass "and $1 is reported"
+    else
+        fail "$1 is reported" "reported: \`$why\`"
+    fi
+}
+for name in next-run next; do
+    for verb in start wait; do
+        loop_cut "a $name.md with no \`iterate.sh $verb\`" "commands/$name.md" "s/iterate\.sh $verb/iterate.sh/g" \
+            "$name.md does not run iterate.sh $verb"
+    done
+done
+loop_cut 'a builder whose turn has no end' agents/hw-build.md 's/End your turn when/Go on until/' \
+    'hw-build.md does not end the turn on a commit'
+loop_cut 'a verifier that is not told that its head is green' agents/hw-verify.md '/`head:` line .*green/s/green/new/g' \
+    'hw-verify.md does not say that the head it is given is green'
+# The exemption is for one line, so the same command on another line is still
+# read, and the arms above show it. Without the line there is nothing to exempt.
+loop_copy
+grep -F '`fix-first:`' "$copy/agents/hw-build.md" | grep -qF 'gh pr create'
+if [ $? -eq 0 ]; then
+    pass 'and the pull request for a red main is the one that a builder opens by hand'
+else
+    fail 'the pull request for a red main is the one that a builder opens by hand' 'the `fix-first:` line of hw-build.md has no `gh pr create`'
+fi
+# The prose is free: with every sentence around the calls reworded, the calls
+# still hold the case.
+loop_copy
+for name in next-run next; do
+    sed 's/You are the parent/The parent is you/; s/Width is one/One at a time/; s/The merge is/A merge is/' "$root/.claude/commands/$name.md" > "$copy/commands/$name.md"
+done
+why=$(loop_misses "$copy")
+if [ -z "$why" ] && ! cmp -s "$copy/commands/next.md" "$commands/next.md"; then
+    pass 'and commands that are reworded and keep the calls hold'
+else
+    fail 'commands that are reworded and keep the calls hold' "reported: \`$why\`"
 fi
 
 # The description of the run policy says who rules an intermediate verdict
@@ -639,7 +671,7 @@ fi
 # of the skill do not reach an agent that has not loaded it.
 verdict_owner_lost() {
     described=$(sed -n 's/^description: //p' "$1" | head -n 1)
-    for phrase in 'hw-iterate rules each FAIL' 'the parent rules the final PASS'; do
+    for phrase in 'the loop script sends each FAIL of a verify back to the builder' 'the parent rules the final PASS'; do
         case "$described" in
             *"$phrase"*) ;;
             *) printf '%s; ' "$phrase" ;;
@@ -652,16 +684,16 @@ if [ -z "$lost" ]; then
 else
     fail 'the description of hw-run-policy says who rules an intermediate verdict' "lost: $lost"
 fi
-sed '/^description: /s/hw-iterate rules each FAIL of a verify and sends it back to the builder, and //' "$skills/hw-run-policy/SKILL.md" > "$scratch/policy.md"
+sed '/^description: /s/the loop script sends each FAIL of a verify back to the builder, and //' "$skills/hw-run-policy/SKILL.md" > "$scratch/policy.md"
 lost=$(verdict_owner_lost "$scratch/policy.md")
 case "$lost" in
-    'hw-iterate rules each FAIL; ') pass 'and a description that names the parent alone is reported' ;;
+    'the loop script sends each FAIL of a verify back to the builder; ') pass 'and a description that names the parent alone is reported' ;;
     *) fail 'a description that names the parent alone is reported' "reported: \`$lost\`" ;;
 esac
-printf -- '---\nname: hw-run-policy\ndescription: The standing rulings of a run.\n---\n\nhw-iterate rules each FAIL, and the parent rules the final PASS.\n' > "$scratch/policy.md"
+printf -- '---\nname: hw-run-policy\ndescription: The standing rulings of a run.\n---\n\nOn a verdict, the loop script sends each FAIL of a verify back to the builder, and the parent rules the final PASS.\n' > "$scratch/policy.md"
 lost=$(verdict_owner_lost "$scratch/policy.md")
 case "$lost" in
-    'hw-iterate rules each FAIL; the parent rules the final PASS; ') pass 'and a skill that says it in its body alone is reported' ;;
+    'the loop script sends each FAIL of a verify back to the builder; the parent rules the final PASS; ') pass 'and a skill that says it in its body alone is reported' ;;
     *) fail 'a skill that says it in its body alone is reported' "reported: \`$lost\`" ;;
 esac
 
@@ -676,7 +708,7 @@ traces_to_of() {
          on && /^    - / { print $2; next }
          { on = 0 }' "$1"
 }
-for decision in 0021-a-subagent-waits-in-the-foreground-because-a-background-wait-wakes-its-parent 0022-the-verify-and-rework-loop-for-one-issue-runs-below-the-parent; do
+for decision in 0021-a-subagent-waits-in-the-foreground-because-a-background-wait-wakes-its-parent 0034-the-loop-for-one-issue-becomes-a-script-and-a-model-rules-only-the-verdicts-a-script-cannot-read; do
     if traces_to_of "$root/docs/process/decisions/$decision.md" | grep -qx "$evaluation"; then
         pass "HW-PD-${decision%%-*} traces to the build-order evaluation"
     else

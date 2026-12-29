@@ -1496,6 +1496,21 @@ f="$scratch/dispatch/issue-80/dispatch-verify.md"
 same 'verify: pull request, note, build note, slot and attacks lines' \
     'pull request: #800|note:         /s/adj.md|build note:   /s/build.md|slot:         HW_CARGO_SLOT=verify-80|attacks:      mutant 3' \
     "$(grep -E '^(pull request|note|build note|slot|attacks):' "$f" | paste -sd'|')"
+same '  and no head line where the call names no commit' 0 "$(grep -c '^head:' "$f")"
+# The loop script waits for CI before it dispatches a verify, so the verifier
+# reads here which commit was green (#2871).
+green=0123456789abcdef0123456789abcdef01234567
+sh "$tool" dispatch "$dp" 80 verify branch=issue-80 pr=800 "head=$green" >/dev/null 2>&1; status=$?
+same 'verify: head= is a line below the pull request' "0|pull request: #800|head:         $green" \
+    "$status|$(grep -A1 '^pull request:' "$f" | paste -sd'|')"
+for bad in 0123456 "${green}0" "${green%7}g" "$(printf %s "$green" | tr a-f A-F)" main; do
+    sh "$tool" dispatch "$dp" 80 verify branch=issue-80 pr=800 "head=$bad" >/dev/null 2>"$scratch/err"; status=$?
+    same "  and \`head=$bad\` is refused with exit 2, by name" '2 1' "$status $(grep -c '`head=`' "$scratch/err")"
+done
+for other in adjudicate iterate build integrate; do
+    sh "$tool" dispatch "$dp" 80 "$other" branch=issue-80 note=/s/adj.md "head=$green" >/dev/null 2>"$scratch/err"; status=$?
+    same "  and so is head= for the stage \`$other\`" '2 1' "$status $(grep -c '`head=`' "$scratch/err")"
+done
 sh "$tool" dispatch "$dp" none build >/dev/null 2>&1; status=$?
 f="$scratch/dispatch/run-lessons-dp/dispatch-build.md"
 same 'issue none with build: the run-lessons branch, note and scratch' \
