@@ -280,7 +280,8 @@ intake() {
 # and a wrapped line belong to the item above. The next field ends the list,
 # and so does a heading or the line that names the narrative. Text of any other
 # shape is an item, because one line too many costs the product owner a
-# ruling and a lost one costs the finding. `none` alone is no item. An item
+# ruling and a lost one costs the finding. `none` is no item, alone or with
+# a reason after a mark, as in `none. No attack fired.` An item
 # that ends in the word of a ruling gets one more field, because `applies`
 # and the product owner read a ruling in the last field. Exit 3 when the block
 # has no FOLLOWUPS line, and 4 when the file has no block.
@@ -297,20 +298,30 @@ followup_items() {
             ticks = gsub(/`/, "`", rest)
             return ticks % 2 ? 0 : from
         }
-        function none(t) { gsub(/[*_`.]/, "", t); return tolower(trim(t)) == "none" }
+        # Does t say that there is no follow-up? `none` ends there, or a mark
+        # or a bracket follows it. A hyphen, a period or a colon that joins it
+        # to the next word makes a longer word, such as `none.txt`.
+        function none(t) {
+            sub(/^[*_`]+/, "", t)
+            if (tolower(substr(t, 1, 4)) != "none") return 0
+            t = substr(t, 5)
+            sub(/^[*_`]+/, "", t); sub(/^ /, "", t)
+            return t == "" || index(",;()[]{}|", substr(t, 1, 1)) || t ~ /^(–|—)/ || t ~ /^[-.:]([^A-Za-z0-9]|$)/
+        }
         function put(    t, at) {
             t = trim(item); at = bar(t)
             if (more != "") t = at ? trim(substr(t, 1, at) more) substr(t, at) : trim(t " " more)
             item = ""; more = ""; open = 0
             sub(/( [|])+$/, "", t)
             at = bar(t)
-            if (t == "" || none(at ? substr(t, 1, at) : t)) return
+            # A bullet that names a reader is a finding, unless it is `none` alone.
+            if (t == "" || (none(t) && (!bullet || !at || tolower(trim(substr(t, 1, at))) ~ /^[*_`]*none[*_`.]*$/))) return
             if (!at || substr(t, at + 3) ~ /^(APPLY|FOLD|RECORD|ADMIT|BACKLOG|FILED|WITHDRAWN)([^A-Za-z]|$)/)
                 t = t " | reader not stated"
             if (remark != "") { at = bar(t); t = substr(t, 1, at) remark substr(t, at) }
             items[++n] = t
         }
-        function begin(t) { put(); item = t; open = 1 }
+        function begin(t, listed) { put(); item = t; open = 1; bullet = listed }
         match($0, /^[ \t>]*(#+[ \t]+)?[*_`]*(VERDICT|HEAD|RAN|FIRED|HELD|CASES|FOLLOWUPS|UNCHECKED)[*_`]*[ \t]*(\([^)]*\))?[*_`]*[ \t]*:/) {
             put()
             on = 0; gap = 0; base = -1; remark = ""
@@ -322,8 +333,8 @@ followup_items() {
             found = 1; on = 1
             sub(/^[*_`]+/, "", text)
             text = trim(text)
-            sub(/^([-*+]|[0-9]+[.)]) /, "", text)
-            if (text != "") begin(text)
+            listed = sub(/^([-*+]|[0-9]+[.)]) /, "", text)
+            if (text != "") begin(text, listed)
             next
         }
         !on { next }
@@ -336,13 +347,13 @@ followup_items() {
                 if (base < 0 || indent <= base) {
                     sub(/^([-*+]|[0-9]+[.)]) /, "", text)
                     base = indent
-                    begin(text)
+                    begin(text, 1)
                 } else {
                     sub(/^([-*+]|[0-9]+[.)]) /, "", text)
                     more = more " " text
                 }
             } else if (!open || (gap && indent <= base) || (gap && base < 0)) {
-                begin(text)
+                begin(text, 0)
             } else if (more != "") {
                 more = more " " text
             } else {

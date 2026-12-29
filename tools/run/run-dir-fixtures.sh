@@ -797,6 +797,8 @@ for none in 'none. The three cases of round 1 are in the tests.' 'None, because 
 done
 same '  and neither does a reason that wraps to the next line' '' "$(reads 'FOLLOWUPS: none. The reason' '    is on two lines.')"
 same '  nor the word and its reason on the line below the field' '' "$(reads 'FOLLOWUPS:' 'none. The rest held.')"
+same '  nor the same with a reader' '' "$(reads 'FOLLOWUPS:' 'none. The rest held. | an adopter')"
+same '  nor a bullet of the word and a reader' '' "$(reads 'FOLLOWUPS:' '- **None.** | none')"
 same '  nor a bullet that says why there is none' '' "$(reads 'FOLLOWUPS:' '- none. The rest held.')"
 same '  and a bullet below such a field is still filed' '- #76 | verify | `a.sh` is slow | none' \
     "$(reads 'FOLLOWUPS: none. One of the round before:' '- `a.sh` is slow | none')"
@@ -808,6 +810,8 @@ done
 same 'a bullet that names a reader is a finding, also where it opens with the word' \
     '- #76 | verify | None: the page prints it for an empty list | an adopter' \
     "$(reads 'FOLLOWUPS:' '- None: the page prints it for an empty list | an adopter')"
+same '  and so is one on the line of the field' '- #76 | verify | None: the page prints it | an adopter' \
+    "$(reads 'FOLLOWUPS: - None: the page prints it | an adopter')"
 same 'a field in bold, with bullets below it, is one line for each bullet' \
     '- #76 | verify | `a.sh` prints a blank line | none
 - #76 | verify | **`b.md`:** a word is doubled | an adopter' \
