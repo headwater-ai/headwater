@@ -609,18 +609,16 @@ fn addresses(layout: &Layout, links: &Links) -> Vec<Address> {
 /// The addresses written without angle brackets between two character offsets.
 ///
 /// Each character is read a fixed number of times: the walk back from a `://`
-/// or an `@` stops where the last address ended and at the `@` or the `/`
-/// before it, and the walk on for the end starts the next search.
+/// or an `@` stops at the character that ended the last address, and the search
+/// goes on from the end of the address it finds.
 fn bare(chars: &[char], from: usize, to: usize, out: &mut Vec<Address>) {
     let chars = &chars[..to];
-    let mut free = from;
     let mut at = from;
     while at < to {
-        match opening(chars, free, at) {
+        match opening(chars, from, at) {
             Some(start) => {
                 let end = ending(chars, start);
                 out.push((start, end));
-                free = end;
                 at = end;
             }
             None => at += 1,
@@ -634,9 +632,9 @@ fn bare(chars: &[char], from: usize, to: usize, out: &mut Vec<Address>) {
 /// Three things show one: the `:` of a scheme with `://`, the first letter of
 /// `www.` before a letter or a digit, and the `@` of a mail address whose domain
 /// holds a period between two letters or digits.
-fn opening(chars: &[char], free: usize, at: usize) -> Option<usize> {
+fn opening(chars: &[char], from: usize, at: usize) -> Option<usize> {
     let back = |holds: fn(char) -> bool| {
-        let length = chars[free..at]
+        let length = chars[from..at]
             .iter()
             .rev()
             .take_while(|c| holds(**c))
@@ -652,7 +650,7 @@ fn opening(chars: &[char], free: usize, at: usize) -> Option<usize> {
             let named = host[..3].iter().all(|c| c.eq_ignore_ascii_case(&'w'))
                 && host[3] == '.'
                 && host[4].is_alphanumeric();
-            let bounded = at == free || !chars[at - 1].is_alphanumeric();
+            let bounded = at == from || !chars[at - 1].is_alphanumeric();
             (named && bounded).then_some(at)
         }
         '@' => {
@@ -1088,6 +1086,11 @@ mod tests {
             ("www.e.org", "", &["www.e.org"]),
             // A mail address needs a name and a domain with an inner period.
             ("a behaviour@e.org b", "a   b", &["behaviour@e.org"]),
+            (
+                "a <behaviour@localhost> b",
+                "a   b",
+                &["behaviour@localhost"],
+            ),
             ("a mailto:x@e.org b", "a mailto:  b", &["x@e.org"]),
             ("a my.x_y+z-1@e-f.org b", "a   b", &["my.x_y+z-1@e-f.org"]),
             ("a @e.org b", "a @e.org b", &[]),
