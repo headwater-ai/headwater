@@ -281,8 +281,8 @@ intake() {
 # and so does a heading or the line that names the narrative. Text of any other
 # shape is an item, because one line too many costs the product owner a
 # ruling and a lost one costs the finding. `none` is no item, alone or with
-# a reason after a mark, as in `none. No attack fired.` An item
-# that ends in the word of a ruling gets one more field, because `applies`
+# a reason after a mark, as in `none. No attack fired.` A bullet with such a
+# reason and a reader is an item, whoever the reader is. An item that ends in the word of a ruling gets one more field, because `applies`
 # and the product owner read a ruling in the last field. Exit 3 when the block
 # has no FOLLOWUPS line, and 4 when the file has no block.
 followup_items() {

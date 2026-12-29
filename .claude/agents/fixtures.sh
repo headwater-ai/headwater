@@ -1813,6 +1813,7 @@ skills/hw-verification-bar/SKILL.md@F@A defect on none of the five is a follow-u
 agents/hw-verify.md@F@one of the five grounds that `hw-verification-bar` lists under *A defect below the bar*
 agents/hw-verify.md@F@Report each defect as *A defect below the bar* in `hw-verification-bar` rules it.
 agents/hw-verify.md@F@A branch that has a blocker and a finding on one of the grounds is a `FAIL`.
+agents/hw-verify.md@F@Return `PASS` unless another finding makes a `FAIL`.
 agents/hw-verify.md@F@You never pass a defect because it is small, and you never leave a defect below the bar in prose alone.
 agents/hw-iterate.md@F@run `sh tools/run/run-dir.sh followups <run> none <verify-report.md>`'
 lost=$(lesson_lost "$root/.claude")
