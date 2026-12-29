@@ -786,6 +786,28 @@ same '  and a line of an earlier block does not answer for the last one' "FOLLOW
 # The forms that verifiers print. `reads` files one block into an empty
 # intake.md and prints what reached it.
 reads() { : > "$low/intake.md"; block "$scratch/form" "$@"; sh "$tool" followups "$low" 76 "$scratch/form" >/dev/null 2>&1; filed; }
+# A verifier often says why there is none. The word ends the field when it is
+# followed by the end, a mark of punctuation or a bracket.
+for none in 'none. The three cases of round 1 are in the tests.' 'None, because no attack fired.' \
+    'none; two mutants are equal by my reading.' 'none: each finding above is a FAIL.' 'none : no attack fired.' \
+    'none - the branch changes one record.' 'none -- the same.' 'none – an en dash.' 'none—an em dash.' \
+    'none (the branch has no tests).' 'none [see RAN].' '**None.** The rest held.' '`none`. The rest held.' \
+    'none. The reason names a reader | an adopter'; do
+    same "FOLLOWUPS: $none files nothing" '' "$(reads "FOLLOWUPS: $none")"
+done
+same '  and neither does a reason that wraps to the next line' '' "$(reads 'FOLLOWUPS: none. The reason' '    is on two lines.')"
+same '  nor the word and its reason on the line below the field' '' "$(reads 'FOLLOWUPS:' 'none. The rest held.')"
+same '  nor a bullet that says why there is none' '' "$(reads 'FOLLOWUPS:' '- none. The rest held.')"
+same '  and a bullet below such a field is still filed' '- #76 | verify | `a.sh` is slow | none' \
+    "$(reads 'FOLLOWUPS: none. One of the round before:' '- `a.sh` is slow | none')"
+for item in 'nonetheless `a.sh` is slow' 'none-existent files get no message' 'none.txt is not read' 'None new, but `a.sh` is slow' \
+    'None of the pages names the key' '`none` is no value of the flag'; do
+    same "FOLLOWUPS: $item is a finding" "- #76 | verify | $item | an adopter" "$(reads "FOLLOWUPS: $item | an adopter")"
+    same '  and so is a bullet with it' "- #76 | verify | $item | an adopter" "$(reads 'FOLLOWUPS:' "- $item | an adopter")"
+done
+same 'a bullet that names a reader is a finding, also where it opens with the word' \
+    '- #76 | verify | None: the page prints it for an empty list | an adopter' \
+    "$(reads 'FOLLOWUPS:' '- None: the page prints it for an empty list | an adopter')"
 same 'a field in bold, with bullets below it, is one line for each bullet' \
     '- #76 | verify | `a.sh` prints a blank line | none
 - #76 | verify | **`b.md`:** a word is doubled | an adopter' \
