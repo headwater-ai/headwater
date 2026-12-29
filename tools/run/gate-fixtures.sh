@@ -35,6 +35,7 @@ scratch=$(mktemp -d "$base/gate-fixtures.XXXXXX") || exit 1
 # directory and not a link, directly under the directory that `mktemp` was
 # given, and with the prefix of this suite.
 cleanup() {
+    end_session
     [ -n "$scratch" ] && [ -d "$scratch" ] && [ ! -L "$scratch" ] || return 0
     [ "$(dirname "$scratch")" = "$base" ] || return 0
     case ${scratch##*/} in gate-fixtures.?*) rm -rf -- "$scratch" ;; esac
@@ -56,7 +57,7 @@ end_session() {
     done
     session=''
 }
-trap 'end_session; cleanup' EXIT
+trap cleanup EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
