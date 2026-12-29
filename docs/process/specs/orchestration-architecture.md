@@ -3,7 +3,7 @@ id: HW-SPEC-orchestration-architecture
 status: current
 status_since: 2026-09-22
 summary: "The six stages of a build-order run, what each one owns and never does, where the veto sits, and how claims order the merges."
-last_verified: 2026-12-22
+last_verified: 2026-12-30
 title: "Orchestration architecture"
 provenance:
   warrant: asserted
@@ -44,7 +44,7 @@ relations:
     - to: .claude/agents/hw-iterate.md
       verified_revision: sha256:8b3fc5b6ac78d5765000d64fc2952583d56adb08d170b607ece8d41ea11b2b79
     - to: .claude/agents/hw-build.md
-      verified_revision: sha256:6f37e594b2e9049816bbea0eac0d9343a28e673d2a7cb0b4f9a8784bccbc04b9
+      verified_revision: sha256:c7630c7025e9ad3826a7b14effc4f0f17d6fd6513445773e49694fea85f442f9
     - to: .claude/agents/hw-explore.md
       verified_revision: sha256:ad30bd17a58cbfc8034d8d2654f76eb784f4c1e365b2075cae43f6d8e28d0be9
     - to: .claude/agents/hw-verify.md
@@ -54,7 +54,13 @@ relations:
     - to: .claude/skills/hw-run-policy/SKILL.md
       verified_revision: sha256:7484767becff4187c7b3483ce85cc982a9c9bdd0fc1a48ba267dd881f2ab9a33
     - to: .claude/agents/fixtures.sh
-      verified_revision: sha256:350a954274e6746417098011c8e2a7ba7b7d22d1b726132a420586ce3bcd71f4
+      verified_revision: sha256:0114444c10c2708d25af11f286c0be508ef2f745f5b79d466db240b7d14b49fc
+    - to: tools/run/build-note-fixtures.sh
+      verified_revision: sha256:49c63cb5d6881c542e736fce2bb8554196db2fc5d275ad1a8bd0091520aaf7df
+    - to: tools/run/build-note.py
+      verified_revision: sha256:559aa9d4230b94818fb0deec0a04ca79efbc49c2121502789a09e78d5dd06893
+    - to: tools/run/build-note.sh
+      verified_revision: sha256:98fee9652815633b89a76988912c358bb0d7fe1b6b3337581d0c83ffbff00839
     - to: .claude/skills/hw-verification-bar/SKILL.md
       verified_revision: sha256:baeedeb055201f6427bd993c8943d13047d9100b96b2d1492489959bdbbf6009
 ---
@@ -179,6 +185,8 @@ flowchart LR
 **It owns the branch, the commits and the pull request.** It claims the issue on the board before its first commit, because a board claim is atomic and needs no coordinator. It extends the contract, the decision clause or the case table the note names before it writes any implementation. It runs the format gate and re-blesses each recorded fixture that the change moved before it pushes. It reports when the pull request is open, and it does not wait for continuous integration. The verifier waits for that run, and a red run comes back to the builder as a `FAIL` that names the failed checks.
 
 **It reads the mutants that its tests leave alive before it reports.** `tools/run/mutants.sh` mutates the lines of engine source that the branch changed and prints each survivor. The builder holds each one with a case, or says in `build.md` why no case can.
+
+**It writes what a script cannot know, and a script copies the rest.** The builder writes `hand.md`: what it built, why each number moved, the evidence for each clause, the claims it could not check, and the changelog text. [`tools/run/build-note.sh`](https://github.com/headwater-ai/headwater/blob/main/tools/run/build-note.sh) then writes `build.md` and the body of the pull request. It copies the result of the gate, the mutants and the two parts of the maintainer. It writes `Closes` only when each clause has evidence. It refuses a body that closes another issue, and the header of the script states the other refusals.
 
 **It asks `hw-explore` where something is, and does not search for it.** [`.claude/agents/hw-explore.md`](https://github.com/headwater-ai/headwater/blob/main/.claude/agents/hw-explore.md) answers one question about the code and returns paths, line ranges and symbols. It reads and never edits. It runs on a cheaper model than the builder, so the lines of a search stay out of the builder's context.
 
