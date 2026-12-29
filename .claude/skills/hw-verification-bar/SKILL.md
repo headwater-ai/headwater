@@ -1,6 +1,6 @@
 ---
 name: hw-verification-bar
-description: The adversarial checks a branch of the Headwater build order must survive before it merges, and the review questions behind them, each with the ruling it rests on. Invoke before verifying any branch as hw-verify, and when hw-adjudicate names the attacks for a change or hw-iterate adds one. It says what finds defects that a green suite cannot, and it decides nothing itself.
+description: The adversarial checks a branch of the Headwater build order must survive before it merges, and the review questions behind them, each with the ruling it rests on. Invoke before verifying any branch as hw-verify, and when hw-adjudicate names the attacks for a change or hw-iterate adds one. It says what finds defects that a green suite cannot, and which defects are a `FAIL`.
 ---
 
 # The verification bar
@@ -47,9 +47,9 @@ Test each finding against five grounds, in this order, at any severity and in an
 4. `sentence`: a sentence that the branch adds or changes is false, in a document, a page, help text, a message, a record, or the body of the pull request and its changelog.
 5. `harm`: a command loses, changes or exposes something of the user that it was not asked to touch, or it exits 0 on what its contract says it refuses.
 
-One ground is enough for a `FAIL`, and the finding opens with the word of the first that holds. **In doubt whether a ground holds, it is a `FAIL`.** "Narrow", "contrived" and "low severity" are not reasons to pass. An item in the bar of an adjudication note counts through the clause it serves, and a finding that the parent's veto names is a `FAIL` with no other ground.
+One ground is enough for a `FAIL`, and the finding opens with the word of the first that holds. **In doubt whether a ground holds, it is a `FAIL`.** "Narrow", "contrived" and "low severity" are not reasons to pass. An item in the bar of an adjudication note counts through the clause it serves. Two findings are a `FAIL` with no ground: one that the parent's veto names, which opens `veto`, and a surviving mutant that gives a wrong answer a user can reach, which opens `mutant`.
 
-A defect on none of the five is a follow-up: one line under `FOLLOWUPS`, with the path and the reader outside this repository or `none`, and no effect on the verdict. File no issue and write no intake line yourself. `run-dir.sh` puts the line in `intake.md` with the checkpoint of your verdict, and `headwater-product-owner` rules on it there. A surviving mutant goes on `CASES` and never here.
+A defect on none of the five is a follow-up: one line under `FOLLOWUPS`, with the path and the reader outside this repository or `none`, and no effect on the verdict. File no issue for it, and write no intake line for it yourself. `run-dir.sh` puts the line in `intake.md` when `hw-iterate` records your verdict, and `headwater-product-owner` rules on it there. Every other surviving mutant goes on `CASES` and never here.
 
 ## Report cache-hit counts
 

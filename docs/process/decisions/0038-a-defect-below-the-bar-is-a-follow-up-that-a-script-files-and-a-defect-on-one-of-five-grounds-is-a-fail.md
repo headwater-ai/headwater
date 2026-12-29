@@ -19,9 +19,9 @@ relations:
     - HW-PD-0004
   governs:
     - to: .claude/agents/hw-verify.md
-      verified_revision: sha256:8fa9f5dc3b45aa24b5edff747453955e4e1dba0d71da6b34d600ddcf6ba16b54
+      verified_revision: sha256:19257cd5d44df453797cf2d40758924c3684aed1ba96a0340dabf4ef515507ab
     - to: .claude/skills/hw-verification-bar/SKILL.md
-      verified_revision: sha256:cd0a31b85cbbf6c604f311e01cca1b383b4f67221d3532bc49d9ec03dde3c274
+      verified_revision: sha256:e7d7a74bc3e5e887475fbee2b4d502418ff740ab3540f6c914b94f068abbc4f7
 ---
 
 # A defect below the bar is a follow-up that a script files, and a defect on one of five grounds is a FAIL
@@ -52,15 +52,15 @@ The findings that a verifier did set aside had a different problem. It wrote eac
 
 **The issue named three of the five.** The ground of a red check comes from HW-PD-0031. Without it, 9 of the 54 verdicts pass with a red check. The ground of harm is there because a new command has no behavior on `main` to break. None of the 54 needed it.
 
-**When a verifier is in doubt, the verdict is `FAIL`.** A narrow input, a contrived one and a low severity are not reasons to pass. An item in the bar of an adjudication note counts through the clause that it serves. An item that serves none is not a ground. A finding that a veto of the parent names stays a `FAIL`.
+**When a verifier is in doubt, the verdict is `FAIL`.** A narrow input, a contrived one and a low severity are not reasons to pass. An item in the bar of an adjudication note counts through the clause that it serves. An item that serves none is not a ground. Two findings of HW-PD-0031 stay a `FAIL` with no ground. One is a finding that a veto of the parent names. The other is a surviving mutant that gives a wrong answer that a user can reach.
 
-**Every other defect is a follow-up, and it changes no verdict.** The verifier writes its text, one line for each, under `FOLLOWUPS` in the verdict block. The line says what is wrong, with the path, and it names the reader outside this repository or `none`. A surviving mutant is not a follow-up, and it stays on the `CASES` line.
+**Every other defect is a follow-up, and it changes no verdict.** The verifier writes its text, one line for each, under `FOLLOWUPS` in the verdict block. The line says what is wrong, with the path, and it names the reader outside this repository or `none`. Every other surviving mutant stays on the `CASES` line, and it is not a follow-up.
 
-**A script files it, and the product owner rules on it.** `tools/run/run-dir.sh stage` writes the checkpoint of each verdict, and the same call appends each follow-up to `intake.md` of the run, once. `headwater-product-owner` rules on that line as on any other line of intake, and it is the one agent that files an issue. A report with no `FOLLOWUPS` line is named on the output of that call, because an absent line is not a line that says `none`.
+**A script files it, and the product owner rules on it.** The call of `tools/run/run-dir.sh stage` that writes the checkpoint of a verdict appends each follow-up to `intake.md` of the run, once. The loop of a run-lessons pull request writes no checkpoint, so it calls `run-dir.sh followups` for the same result. `headwater-product-owner` rules on that line as on any other line of intake, and it is the one agent that files an issue. A report with no `FOLLOWUPS` line is named on the output of that call, because an absent line is not a line that says `none`.
 
 ## Consequences
 
-A small finding outside the promise of an issue costs one line and no round. It reaches the board with the text of the agent that found it.
+A small finding outside the promise of an issue costs one line and no round. It reaches the board with the text of the agent that found it. An iteration of `/next` has no run directory unless a person makes one. There no script files the line, and it stays in the verdict.
 
 **The bar does not shorten the long tail.** On the 54 verdicts, it removes 1 first round and no later one. 18 of the 54 are a false sentence and nothing worse, and a repair of text costs a full verify. A cheaper check of a push that changes text alone is a different ruling, and the owner has not given it.
 
@@ -68,4 +68,4 @@ A small finding outside the promise of an issue costs one line and no round. It 
 
 **One reader classed the 54.** Six of the classes are a judgment between two grounds, and the comment names them. None of the six is a follow-up under either ground.
 
-**What reopens this record.** Over the next 20 merged issues or more, read the count of follow-ups filed and the count of rounds for each issue. Each finding of a `FAIL` opens with the word of its ground, so a script can count the grounds. Where the bar files few follow-ups and the rounds do not fall, the bar is not the remedy for the cost. The question then goes back to the owner.
+**What reopens this record.** Over the next 20 merged issues or more, read the count of follow-ups filed and the count of rounds for each issue. Each finding of a `FAIL` opens with the word of its ground, or with `veto` or `mutant`, so a script can count them. Where the bar files few follow-ups and the rounds do not fall, the bar is not the remedy for the cost. The question then goes back to the owner.
