@@ -3,7 +3,7 @@ id: HW-SPEC-orchestration-architecture
 status: current
 status_since: 2026-09-22
 summary: "The six stages of a build-order run, what each one owns and never does, where the veto sits, and how claims order the merges."
-last_verified: 2026-12-30
+last_verified: 2026-12-22
 title: "Orchestration architecture"
 provenance:
   warrant: asserted
@@ -186,7 +186,7 @@ flowchart LR
 
 **It reads the mutants that its tests leave alive before it reports.** `tools/run/mutants.sh` mutates the lines of engine source that the branch changed and prints each survivor. The builder holds each one with a case, or says in `build.md` why no case can.
 
-**It writes what a script cannot know, and a script copies the rest.** The builder writes `hand.md`: what it built, why each number moved, the evidence for each clause, the claims it could not check, and the changelog text. [`tools/run/build-note.sh`](https://github.com/headwater-ai/headwater/blob/main/tools/run/build-note.sh) then writes `build.md` and the body of the pull request. It copies the result of the gate, the mutants and the two parts of the maintainer. It writes `Closes` only when each clause has evidence. It refuses a body that closes another issue, and the header of the script states the other refusals.
+**It writes what a script cannot know, and a script copies the rest.** The builder writes `hand.md`. That file holds what it built, why each number moved and the evidence for each clause. It also holds the claims that the builder could not check, and the changelog text. [`tools/run/build-note.sh`](https://github.com/headwater-ai/headwater/blob/main/tools/run/build-note.sh) then writes `build.md` and the body of the pull request. It copies the result of the gate, the mutants and the two parts of the maintainer. It writes `Closes` only when each clause has evidence. It refuses a body that closes another issue, and the header of the script states the other refusals.
 
 **It asks `hw-explore` where something is, and does not search for it.** [`.claude/agents/hw-explore.md`](https://github.com/headwater-ai/headwater/blob/main/.claude/agents/hw-explore.md) answers one question about the code and returns paths, line ranges and symbols. It reads and never edits. It runs on a cheaper model than the builder, so the lines of a search stay out of the builder's context.
 
