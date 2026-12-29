@@ -150,6 +150,7 @@
 #   not run here: tools/run/mutants-fixtures.sh  fakes cargo and tests a run tool; reads no corpus content a build edits
 #   not run here: tools/run/gate-fixtures.sh  tests the script that runs this one, on stub steps and a scratch repository; reads no corpus content a build edits
 #   not run here: tools/run/ci-done-fixtures.sh  fakes gh and tests a run tool; reads no corpus content a build edits
+#   not run here: tools/run/ci-wait-fixtures.sh  fakes gh and tests a run tool; reads no corpus content a build edits
 #   not run here: tools/run/disk-free-fixtures.sh  fakes df and tests a run tool; reads no corpus content a build edits
 #   not run here: tools/run/gh-issue-fixtures.sh  fakes gh and tests a run tool; reads no corpus content a build edits
 #   not run here: tools/run/integrate-fixtures.sh  fakes gh and tests a run tool; reads no corpus content a build edits
