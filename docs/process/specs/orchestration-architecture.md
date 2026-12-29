@@ -33,41 +33,41 @@ relations:
     - HW-PD-0038
   governs:
     - to: .claude/commands/next-run.md
-      verified_revision: sha256:b0a0f0b745d22de5b53e72f0eb4a405fd6a3996cc4ede93d6c9505ef1ffee328
+      verified_revision: sha256:710b59ae77486c1f3e1ab9cbe58a8b181a9c11327bf3605a746abdadcfe5c5b8
     - to: .claude/commands/next.md
-      verified_revision: sha256:c88d21b800052dde81455e53b231d6170b26d8c72eed6a1da9949a143c6796ab
+      verified_revision: sha256:c9cf183c8fb6f3423b2440aebdbf9aae441320f8217d8e6086563e919ec49077
     - to: .claude/commands/next-experiment.md
       verified_revision: sha256:806a16bad866d71e297679f4955ba23381fc40d3b656df09cbdcf93f99bfa7df
     - to: .claude/agents/hw-queue.md
       verified_revision: sha256:4bbcfcbd37d31a9310d3bcf108af3ecb95f86795af5fed75affbd0785eafd1d2
     - to: .claude/agents/hw-adjudicate.md
-      verified_revision: sha256:65e3160aa18f1f8e30afcd4f188c10ad119ea27ac13c9fa7ce9122a8d325d356
+      verified_revision: sha256:94b23bc95cf9d08f806ab0806a4726fb237db30786e4acc63554af376f289bf4
     - to: .claude/agents/hw-build.md
-      verified_revision: sha256:8f186036a91f99c6812059843a6da69c3c1e45e8efae7a540e8bae05bf869c94
+      verified_revision: sha256:bdfbbea322dae830a46e08781919db34c443f5856bb74f6cbc4afff3fef3b865
     - to: .claude/agents/hw-explore.md
       verified_revision: sha256:ad30bd17a58cbfc8034d8d2654f76eb784f4c1e365b2075cae43f6d8e28d0be9
     - to: .claude/agents/hw-verify.md
-      verified_revision: sha256:9d4d5401c52525b86231179126ad4341c969a4be8e1e0906b09026f139bc8df8
+      verified_revision: sha256:7208aac1dfa3f57b8bc92f5c2ac958cb5f5f908983739e5c199756493e598fc2
     - to: .claude/agents/hw-integrate.md
       verified_revision: sha256:4eacf61d18730a1fb409a4e1da13871dc0cdbd3be0f4626750507f9e8e4fa89d
     - to: .claude/skills/hw-run-policy/SKILL.md
-      verified_revision: sha256:6c60307ea6fd8ce91157e19dad62d2c8c65481af643fd773672e2d742ebd1e5a
+      verified_revision: sha256:b8e2ce21fc7822a944767542df7bd6eeaa4c9ef28627d1ec930f46e0ba1908fe
     - to: .claude/skills/hw-run-parent/SKILL.md
-      verified_revision: sha256:8fa45b0d9c50f396b3f9bd9cd308a30b4ba07731fe21de4377a28b2b92c34155
+      verified_revision: sha256:ad27f77d23018fa728238cf13616fe84a1f1c438917f8bab5e21a02165ed2de5
     - to: .claude/agents/fixtures.sh
-      verified_revision: sha256:9fa3d3737a42b6aae472aa9be807338b866c3fd48b9895b78e212b7efb42c21a
+      verified_revision: sha256:33c9bb2ea21cff22aca76d9341f1639ec21582e26b7dec573cd3953b4c5fb282
     - to: tools/run/build-note-fixtures.sh
       verified_revision: sha256:e67e3724c50b3cc5bf911c94da8ee777a213a91e04ffa65a171b98365a784b6b
     - to: tools/run/build-note.py
       verified_revision: sha256:415d24a46eb6130200a389cfdcd22b551bb5fcd0ec50265a8fb66d947cb5ca5c
     - to: tools/run/build-note.sh
-      verified_revision: sha256:98fee9652815633b89a76988912c358bb0d7fe1b6b3337581d0c83ffbff00839
+      verified_revision: sha256:ccd6e76f86f4399745c9614396990dd4553eec43ce49385ec10fe3f6840df96e
     - to: tools/run/iterate-fixtures.sh
-      verified_revision: sha256:f6817bf1511cd9d56b6be39cb7d7f57327465d12db774e4e4e85efc519550cb4
+      verified_revision: sha256:c3a9fc09173d8f674835e97e9c6d6e98a5c080e82f65ea1745acc2802cb9d289
     - to: tools/run/iterate.sh
-      verified_revision: sha256:d9e58f8cc641d8e8f279c7fea5c27f27180e6f3e6af934c4f8c6c64d4ec345f7
+      verified_revision: sha256:bc6aeef161dc78261607876253655c906e0044e958f373853965004978e4c6f0
     - to: .claude/skills/hw-verification-bar/SKILL.md
-      verified_revision: sha256:e7d7a74bc3e5e887475fbee2b4d502418ff740ab3540f6c914b94f068abbc4f7
+      verified_revision: sha256:97bf43548e8126e679708a11f22b6aa63db47fb495a7a77635f2ba67159e8bfb
 ---
 
 # Orchestration architecture

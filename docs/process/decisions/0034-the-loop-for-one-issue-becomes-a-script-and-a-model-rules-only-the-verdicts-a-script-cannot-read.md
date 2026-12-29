@@ -18,10 +18,14 @@ relations:
     - HW-PD-0031
     - HW-PD-0033
   governs:
-    - .claude/commands/next-run.md
-    - .claude/commands/next.md
-    - tools/run/iterate-fixtures.sh
-    - tools/run/iterate.sh
+    - to: .claude/commands/next-run.md
+      verified_revision: sha256:710b59ae77486c1f3e1ab9cbe58a8b181a9c11327bf3605a746abdadcfe5c5b8
+    - to: .claude/commands/next.md
+      verified_revision: sha256:c9cf183c8fb6f3423b2440aebdbf9aae441320f8217d8e6086563e919ec49077
+    - to: tools/run/iterate-fixtures.sh
+      verified_revision: sha256:c3a9fc09173d8f674835e97e9c6d6e98a5c080e82f65ea1745acc2802cb9d289
+    - to: tools/run/iterate.sh
+      verified_revision: sha256:bc6aeef161dc78261607876253655c906e0044e958f373853965004978e4c6f0
   supersedes:
     - HW-PD-0022
 ---
