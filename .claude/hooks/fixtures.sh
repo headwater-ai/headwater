@@ -1743,13 +1743,13 @@ marker_case() {
     fi
 }
 planted_git="$cases/planted-git"
-mkdir -p "$planted_git/headwater-session/fixture-session-a-$$/deeper" "$planted_git/headwater-session/fixture-session-b-$$" \
+mkdir -p "$planted_git/headwater-session/fixture-session-a-$$/deeper-$$" "$planted_git/headwater-session/fixture-session-b-$$" \
     "$planted_git/headwater-session/a-live-session" "$planted_git/headwater-session/fixture-session-a-1$$" \
     "$planted_git/headwater-run/fixture-review-$$" "$planted_git/headwater-run/20260101-0000" "$planted_git/headwater-run-fixture-$$" \
     "$cases/elsewhere/fixture-session-c-$$" "$cases/headwater-session/fixture-session-d-$$"
 : > "$planted_git/HEAD"
 ln -s "$cases/elsewhere/fixture-session-c-$$" "$planted_git/headwater-session/fixture-session-c-$$"
-marker_case 'a directory below a session marker is refused' 'kept and refused' "$planted_git/headwater-session/fixture-session-a-$$/deeper"
+marker_case 'a directory below a session marker is refused' 'kept and refused' "$planted_git/headwater-session/fixture-session-a-$$/deeper-$$"
 marker_case 'the marker of a live session is refused' 'kept and refused' "$planted_git/headwater-session/a-live-session"
 marker_case 'the marker of a fixture of another process is refused' 'kept and refused' "$planted_git/headwater-session/fixture-session-a-1$$"
 marker_case 'a run directory is refused' 'kept and refused' "$planted_git/headwater-run/20260101-0000"

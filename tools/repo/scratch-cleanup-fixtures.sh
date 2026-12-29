@@ -70,9 +70,9 @@
 # command substitution inside such an argument is one. A here-document is
 # read as code, because the suites plant scripts that way and run them.
 #
-# `.claude/agents/fixtures.sh` has its check from #2874, #2876 or #2877. Until
-# one of them merges, its one `trap` line of today is let through by its text,
-# and any other finding in that file is a failure.
+# `.claude/agents/fixtures.sh` gets its check from #2874, #2876 or #2877.
+# Until one of them merges, its one `trap` line is let through by its text,
+# once, and any other finding in that file is a failure.
 #
 # The other files of the population are not judged by rules 5 and 6. On
 # 2026-12-30 they were 82, and rule 5 or 6 would name a line in 61 of them.
@@ -517,18 +517,24 @@ while read -r path; do
         unchecked "$root/$path" "$path" >>"$scratch/deletes"
     fi
 done <"$scratch/default"
-# The one line that waits for #2874, #2876 or #2877, by its text.
-waits=".claude/agents/fixtures.sh:LINE: a recursive delete that does not check its path: trap 'rm -rf \"\$scratch\"' EXIT HUP INT TERM"
-sed 's/^\([^:]*\):[0-9]*:/\1:LINE:/' "$scratch/deletes" | grep -cxF -e "$waits" >"$scratch/waiting"
-if [ "$(cat "$scratch/waiting")" -le 1 ]; then
-    pass "at most one line of .claude/agents/fixtures.sh waits for its own check ($(cat "$scratch/waiting"))"
-else
-    fail "at most one line of .claude/agents/fixtures.sh waits for its own check" "$(cat "$scratch/waiting") lines"
-fi
-same "no other suite of the list deletes without the check of scratch.sh" "" \
-    "$(while IFS= read -r line; do
-        [ "$(printf '%s\n' "$line" | sed 's/^\([^:]*\):[0-9]*:/\1:LINE:/')" = "$waits" ] || printf '%s\n' "$line"
-    done <"$scratch/deletes")"
+# beyond_waiting FILE: the findings of FILE without the one that waits for
+# #2874, #2876 or #2877, which is known by its text and is let through once.
+waits=".claude/agents/fixtures.sh: a recursive delete that does not check its path: trap 'rm -rf \"\$scratch\"' EXIT HUP INT TERM"
+beyond_waiting() {
+    let_through=no
+    while IFS= read -r line; do
+        if [ "$let_through" = no ] && [ "$(printf '%s\n' "$line" | sed 's/^\([^:]*\):[0-9]*:/\1:/')" = "$waits" ]; then
+            let_through=yes
+        else
+            printf '%s\n' "$line"
+        fi
+    done <"$1"
+}
+same "no suite of the list deletes without the check of scratch.sh, but for the one line that waits" "" \
+    "$(beyond_waiting "$scratch/deletes")"
+printf '%s\n' "x$waits" "$waits" "$waits" "$waits and more" | sed 's/fixtures\.sh:/fixtures.sh:75:/' >"$scratch/planted-deletes"
+same "  and that line is let through once, and no line like it" "$(sed 2d "$scratch/planted-deletes")" \
+    "$(beyond_waiting "$scratch/planted-deletes")"
 
 grep -vxF -f "$scratch/default" "$scratch/population" >"$scratch/outside"
 while read -r path; do
@@ -667,6 +673,7 @@ printf '%s\n' "$(rm -rf "$work")"
 printf '%s\n' "$(case $1 in a) rm -rf "$work" ;; esac)"
 echo "`rm -rf "$work"`"
 echo done >&2; rm -rf "$work"
+rm -f "$work/a"; rm -rf "$work"
 DELETES
 
 # One line each, and none is a delete that this rule reads.
@@ -717,6 +724,10 @@ in_function own-other-delete "$link" 'case $made in' '*) echo no >&2; return 1 ;
 same "  and with a delete of another variable" "t:7: $no_check: rm -rf -- \"\$other\"|" "$judged"
 in_function own-two "$link" 'case $made in' '*) echo no >&2; return 1 ;;' 'rm -rf -- "$made" "$other"'
 same "  and with a second variable beside it" "t:7: $no_check: rm -rf -- \"\$made\" \"\$other\"|" "$judged"
+in_function own-two-turned "$link" 'case $made in' '*) echo no >&2; return 1 ;;' 'rm -rf -- "$other" "$made"'
+same "  and with that second variable in front of it" "t:7: $no_check: rm -rf -- \"\$other\" \"\$made\"|" "$judged"
+in_function own-star "$link" 'case $made in' '*) echo no >&2; return 1 ;;' 'rm -rf -- "$made"*'
+same "  and with a star after it" "t:7: $no_check: rm -rf -- \"\$made\"*|" "$judged"
 in_function own-below "$link" 'case $made in' '*) echo no >&2; return 1 ;;' 'rm -rf -- "$made/$other"'
 same "  and with a path below it, which the check did not read" \
     "t:7: $no_check: rm -rf -- \"\$made/\$other\"|" "$judged"
@@ -845,6 +856,18 @@ try "$made"'mkdir "$made/x *" "$made/x y" "$made/-rf"; scratch_rm "$made/x *" "$
 same "a name with a space, a star or a dash is one name" "0|" "$said"
 try "$made"'scratch_rm "$TMPDIR/made-2" "$made/a"; st=$?; [ ! -e "$made/a" ] || exit 8; exit "$st"'
 same "a refusal does not hold back the next path, and the status keeps it" "1|$outside|" "$said"
+try "$made"'rm() { return 1; }; scratch_rm "$made/a"'
+same "a delete that fails is in the status" "1|" "$said"
+try "$made"'scratch_rm "$made/a
+b" || exit 7; mkdir "$made/a
+b"; scratch_rm "$made/a
+b"'
+same "a name with a line break is refused where something has it" "1 and more" "${said%%|*} $(grep -q 'the path holds a line break' "$ground/err" && echo and more)"
+try "$made"'mkdir "$made/one" "$made/two"; scratch_root "$made/one"; two=$(mktemp -d); scratch_root "$two"; scratch_rm "$made" && scratch_rm "$two" && [ ! -e "$made" ] && [ ! -e "$two" ]'
+same "each of two registered directories can be deleted" "0|" "$said"
+try "$made"'deep=$made$GROUND/outside; mkdir -p "$deep"; scratch_root "$deep"; scratch_rm "$GROUND/outside"'
+same "a path that a registered one only ends with is refused" "1|$outside|" "$said"
+same "  and it is there" "$all" "$(kept)"
 try "$made"'trap "scratch_rm \"\$made\"" EXIT; exit 3'
 same "in an EXIT trap it deletes the directory and the status of the suite stays" "3||gone" \
     "$said|$([ -e "$ground/tmp/made" ] && echo there || echo gone)"
