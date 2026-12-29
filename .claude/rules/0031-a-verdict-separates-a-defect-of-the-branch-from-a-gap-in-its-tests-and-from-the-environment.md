@@ -1,10 +1,12 @@
 ---
 paths:
   - 'tools/run/cases-only-fixtures.sh'
+  - 'tools/run/gate-fixtures.sh'
   - 'tools/run/mutants-fixtures.sh'
   - '.claude/agents/hw-verify.md'
   - '.claude/agents/hw-iterate.md'
   - 'tools/run/cases-only.sh'
+  - 'tools/run/gate.sh'
   - 'tools/run/mutants.sh'
   - 'tools/run/pr-settled.sh'
   - 'tools/run/pr-settled-fixtures.sh'

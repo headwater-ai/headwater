@@ -36,8 +36,8 @@
 # did, and left `HEAD` detached for everything after it).
 #
 # `--clean` removes `target-verify-<N>`, its `.root` and its
-# `slot.verify-<N>.lock` under the pool, which the run policy has
-# `hw-iterate` free once, before it reports, because each one is 10-13 GB
+# `slot.verify-<N>.lock` under the pool, which the definition of
+# `hw-iterate` has it free once, before it reports, because each one is 10-13 GB
 # ([HW-PD-0032]). No verifier runs it, so that a later verifier of the issue
 # builds on the third-party crates the first one compiled. It takes the
 # slot's lock with `flock -n` first, and when another process holds it, it
