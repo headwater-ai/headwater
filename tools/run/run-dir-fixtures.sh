@@ -665,7 +665,7 @@ same 'accept on a checkout whose path holds DRAIN, out of drain, still claims an
 same 'on a level checkout, next, stage and claim print no STALE line' 0 \
     "$( { sh "$tool" next "$mid"; sh "$tool" stage "$mid" 31 built; sh "$tool" claim "$mid" 36 issue-36 lvl-file; } 2>&1 | grep -c '^STALE')"
 
-printf '\n# this suite deletes only what its own mktemp made\n'
+printf '\n# this suite deletes only the scratch that it made\n'
 # Each path below is absent, so a guard that failed would still delete nothing.
 same 'an empty path is refused' '1 not deleted, because this suite did not make it: ' "$(out=$(drop '' 2>&1); echo "$? $out")"
 same 'a path outside the scratch is refused' '1 not deleted, because this suite did not make it: /absent-headwater/x' \
@@ -674,6 +674,9 @@ same 'a name that only begins as the scratch does is refused' "1 not deleted, be
     "$(out=$(drop "$scratch-absent" 2>&1); echo "$? $out")"
 same 'a path that climbs out of the scratch is refused' "1 not deleted, because the path climbs: $scratch/../absent-headwater" \
     "$(out=$(drop "$scratch/../absent-headwater" 2>&1); echo "$? $out")"
+mkdir "$scratch/linked"; ln -s "$scratch/linked" "$scratch/link"
+same 'a link in the scratch is refused' "1 not deleted, because it is not a directory: $scratch/link" \
+    "$(out=$(drop "$scratch/link" 2>&1); echo "$? $out")"
 
 printf '\n# a bare run id, and the prose a parent writes through it\n'
 prose=$(sh "$tool" start prose 2>/dev/null)
