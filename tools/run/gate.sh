@@ -212,16 +212,40 @@ reading() {
             / error$/ && NF > 1 && $1 !~ /^[0-9]+$/ { print; show = 1; base = indent; next }
             { show = 0 }
         ' "$2" ;;
-        # A projection is named on a line of its own, and the line under it says
-        # what is wrong with it. One that is current has no such line, or
-        # `unchanged`, and one that the site build writes says so.
-        generate) awk '
-            /^[^ ]/ { list = /^projections/; held = "" }
-            /^headwater: / { print; next }
-            !list { next }
-            /^  [^ ]/ { held = $0; next }
-            /^    unchanged$/ || /^    built at publish time / { next }
-            /^    / { if (held != "") print held; held = ""; print }
+        # What `generate`, `generate --check` and a git hook print. A hook indents
+        # the report of `generate --check` under words of its own, and it prints
+        # suppressed findings too, so the lines that failed can be the last of
+        # 500. Three things are left out, at any indent, and every other line is
+        # kept. In a list of projections, that is each one that is current: it has
+        # `unchanged` under it, or nothing, or that the site build writes it. The
+        # list of what `generate` does not write goes whole. So does a finding
+        # that says `not reported (`, because it is suppressed.
+        report) awk '
+            function flush() { if (block != "" && !drop) print block; block = "" }
+            { at = match($0, /[^ ]/); indent = at - 1 }
+            block != "" && at > 0 && indent > base {
+                block = block "\n" $0
+                if (/^ *not reported \(/) drop = 1
+                next
+            }
+            { flush() }
+            list && at > 0 && indent <= top { list = 0 }
+            /^Auto-merging / { next }
+            /^ *projections(,|$)/ { list = 1; top = indent; title = $0; held = ""; next }
+            /^ *what this verb does not write/ { list = 2; top = indent; next }
+            list == 2 || (list == 1 && !NF) { next }
+            list == 1 && indent == top + 2 { held = $0; next }
+            list == 1 && (/^ *unchanged$/ || /^ *built at publish time /) { next }
+            list == 1 {
+                if (title != "") print title
+                if (held != "") print held
+                title = held = ""
+                print
+                next
+            }
+            / error$/ && NF > 1 && $1 !~ /^[0-9]+$/ { block = $0; base = indent; drop = 0; next }
+            { print }
+            END { flush() }
         ' "$2" ;;
         # cargo, clippy and cargo-mutants: from each error to the next blank
         # line, each test that failed, and what it printed, blank lines and all.
@@ -381,7 +405,7 @@ if [ "$status" -ne 0 ]; then
     while IFS= read -r log; do
         case ${log##*/} in
             check.log | check-change.log) kind=check ;;
-            generate.log | generate-check.log) kind=generate ;;
+            generate.log | generate-check.log | merge.log) kind=report ;;
             build.log | suite.log) kind=cargo ;;
             *.sh.log) kind=suite ;;
             *) kind=whole ;;
@@ -427,7 +451,7 @@ else
             changed > "$logs/lines"
             [ ! -s "$logs/lines" ] || show pre-pr "$logs/commit.log" "$logs/lines"
         else
-            { echo 'The commit of what the regenerate moved was refused, and the files are staged:'; cat "$logs/commit.log"; } > "$logs/lines"
+            { echo 'The commit of what the regenerate moved was refused, and the files are staged:'; reading report "$logs/commit.log"; } > "$logs/lines"
             show pre-pr "$logs/commit.log" "$logs/lines"
         fi
     fi

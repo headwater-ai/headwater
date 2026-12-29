@@ -22,7 +22,7 @@ relations:
     - to: tools/run/cases-only-fixtures.sh
       verified_revision: sha256:4cf96a14ef992f8d7a5ae5a1373e296b256e242da35871dc0deeeccc77e3f7ad
     - to: tools/run/gate-fixtures.sh
-      verified_revision: sha256:e1d74a7a0b5e9e478b689c2e1169d9c642e7ddca6300d8a2f4fbeade74f204eb
+      verified_revision: sha256:42809308f4c91fd5e2f86dd03ed2f42be5ed1059dc4bf857fae853295450a5d4
     - to: tools/run/mutants-fixtures.sh
       verified_revision: sha256:751c9a5d53e3a705806cdd394423dce0e5217887104743058f5c33130a58d6cb
     - to: .claude/agents/hw-verify.md
@@ -32,7 +32,7 @@ relations:
     - to: tools/run/cases-only.sh
       verified_revision: sha256:7d6a2c0fc055d29922b392d1e0b1b85858427b62b99086b7e118bdb489c297f5
     - to: tools/run/gate.sh
-      verified_revision: sha256:0b3a93cf1463a518eb05300c38983cd61a2dd218a52c4120f54c334f6bab4b7b
+      verified_revision: sha256:02a8c2e169c2867fde9b5dc9c6d19193738e4e05ea19af78f8b8be12eb12371e
     - to: tools/run/mutants.sh
       verified_revision: sha256:f85a6e9affd96ec23da0a44ed3d9dc56027f6c54223460e407dec76206027f8f
     - to: tools/run/pr-settled.sh

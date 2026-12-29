@@ -285,6 +285,10 @@ for bad in 'MUTANTS: perhaps' 'nothing' 'MUTANTS: 2 survived of 9 tried'; do
 done
 fresh
 MUT_OUT='MUTANTS: none survived of 3 tried
+RESTORED: the run left a mutant in the tree, and engine/ is back at HEAD' gate 7 "$job"
+same 'a tree that mutants.sh put back passes' '0 GATE: pass' "$status $(line 1 "$result")"
+fresh
+MUT_OUT='MUTANTS: none survived of 3 tried
 RESTORED: failed, engine/ still holds a mutant: run `git checkout -- engine`' gate 7 "$job"
 same 'a tree that still holds a mutant is exit 2' 2 "$status"
 absent '  and no result file' "$result"
@@ -319,6 +323,14 @@ same '  and one commit holds them all' '1 4' "$(git -C "$wt" rev-list --count "$
 same '  and HEAD is that commit' "HEAD: $(head_of)" "$(line 2 "$result")"
 same '  and it was made before clippy ran' '' "$(cat "$LOG.at-clippy")"
 same '  and each file is a MOVED line' 'docs/derived.md docs/new shelf/README.md docs/old.md engine/recorded.json' "$(sed -n 's/^MOVED: //p' "$result" | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')"
+# git reads a path as a pattern, and one that opens with a colon as magic.
+fresh
+printf '1\n' > "$wt/:odd.md"; printf '1\n' > "$wt/docs/a*.md"; printf '1\n' > "$wt/docs/ab.md"
+git -C "$wt" add -A; git -C "$wt" commit -q -m names
+before=$(head_of)
+PRE_DO='echo 2 > ./:odd.md; echo 2 > "docs/a*.md"' gate 7 "$job"
+same 'names that git could read as patterns: the gate passes' '0 GATE: pass' "$status $(line 1 "$result")"
+same '  and the two files that moved are committed, and no other' ':odd.md docs/a*.md' "$(git -C "$wt" diff --name-only "$before" HEAD | tr '\n' ' ' | sed 's/ $//')"
 fresh
 before=$(head_of)
 PRE_DO='echo new > docs/derived.md; echo note > stray.txt' gate 7 "$job"
@@ -341,9 +353,27 @@ printf '#!/bin/sh\necho "the hook refuses this" >&2\nexit 1\n' > "$scratch/hooks
 chmod +x "$scratch/hooks/pre-commit"
 git -C "$main" config core.hooksPath "$scratch/hooks"
 PRE_DO='echo new > docs/derived.md' gate 7 "$job"
-git -C "$main" config --unset core.hooksPath
 same 'a commit hook that refuses fails pre-pr' "1 GATE: fail at pre-pr $before" "$status $(line 1 "$result") $(head_of)"
 has '  and its output is there' '  the hook refuses this' "$result"
+fresh
+# As `.githooks/pre-commit` prints it, with the finding that failed as the last
+# lines of the log.
+cat > "$scratch/hooks/pre-commit" << 'EOF'
+#!/bin/sh
+i=0
+while [ "$i" -lt 70 ]; do
+    i=$((i + 1))
+    printf '  docs/kept.md:%s:1 ✗ error\n    suppressed\n    not reported (suppression): until 2030\n' "$i"
+done
+printf 'the hook refuses this\n  docs/bad.md:1:1 ✗ error\n    a planted one\n'
+exit 1
+EOF
+PRE_DO='echo new > docs/derived.md' gate 7 "$job"
+git -C "$main" config --unset core.hooksPath
+has 'a hook that prints 70 suppressed findings first still shows its reason' '  the hook refuses this' "$result"
+has '  and the finding that failed' '    docs/bad.md:1:1 ✗ error' "$result"
+has '  and its last line' '      a planted one' "$result"
+hasnt '  and no suppressed finding' 'kept.md' "$result"
 
 printf '# uncommitted work at the start is a failure that runs nothing\n'
 fresh
@@ -419,6 +449,29 @@ mkdir -p "$LOG.pre-pr"
 printf 'Auto-merging a\nerror: the hook refused the merge commit\n' > "$LOG.pre-pr/merge.log"
 PRE_EXIT=1 PRE_FIRST='PRE-PR: failed at merge' PRE_BLOCK="MERGED: conflict on see $LOG.pre-pr/merge.log" gate 7 "$job"
 has 'a merge that failed with no path shows its log' '  error: the hook refused the merge commit' "$result"
+
+fresh
+# As `.githooks/merged-fold-check` prints it: the report of the engine, four
+# columns in, with the one stale projection past the bound of the block.
+{
+    printf 'Auto-merging docs/a.md\nheadwater: this merge produces a tree that a derived artifact does not describe\n\n  headwater generate --check\n'
+    printf '    projections, held to regeneration\n'
+    i=0; while [ "$i" -lt 200 ]; do i=$((i + 1)); printf '      agent_rules .claude/rules/%s.md\n        unchanged\n' "$i"; done
+    printf '      shelf_index docs/how-to/README.md\n        committed, and it is not what this corpus and this lock produce\n'
+    printf '      site_nav .headwater/nav.yml\n        built at publish time by `headwater export`\n    \n'
+    printf '    what this verb does not write, and why\n'
+    i=0; while [ "$i" -lt 70 ]; do i=$((i + 1)); printf '      coverage_report the register\n        a function of the clock\n'; done
+    printf '    headwater: a projection is not what this corpus and this lock produce\n  Or abandon it: git merge --abort\n'
+} > "$LOG.pre-pr/merge.log"
+PRE_EXIT=1 PRE_FIRST='PRE-PR: failed at merge' PRE_BLOCK="MERGED: conflict on see $LOG.pre-pr/merge.log" gate 7 "$job"
+has 'a merge that the hook refused names the stale projection, 400 lines down' '        shelf_index docs/how-to/README.md' "$result"
+has '  and what is wrong with it' '          committed, and it is not what this corpus' "$result"
+has '  and the verdict of the engine' '      headwater: a projection is not what' "$result"
+has '  and the last words of the hook' '    Or abandon it: git merge --abort' "$result"
+hasnt '  and no projection that is current' '.claude/rules/' "$result"
+hasnt '  and no file that git merged' 'Auto-merging' "$result"
+hasnt '  and nothing about what is not written' 'the clock' "$result"
+hasnt '  and nothing was cut' 'more lines are in' "$result"
 
 printf '# the steps are those of the tree it stands in, not those beside the script\n'
 fresh
