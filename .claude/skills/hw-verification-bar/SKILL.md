@@ -1,6 +1,6 @@
 ---
 name: hw-verification-bar
-description: The adversarial checks a branch of the Headwater build order must survive before it merges, and the review questions behind them, each with the ruling it rests on. Invoke before verifying any branch as hw-verify, and when hw-adjudicate names the attacks for a change or hw-iterate adds one. It says what finds defects that a green suite cannot, and it decides nothing itself.
+description: The adversarial checks a branch of the Headwater build order must survive before it merges, and the review questions behind them, each with the ruling it rests on. Invoke before verifying any branch as hw-verify, and when hw-adjudicate names the attacks for a change or hw-iterate adds one. It says what finds defects that a green suite cannot, and which defects are a `FAIL`.
 ---
 
 # The verification bar
@@ -36,6 +36,20 @@ A correctness root's own suite cannot fail on a defect that lives one component 
 ## Regress with a different regression
 
 Revert the fix and watch a named test go red, with a regression the build agent did not use. This is how you learn that a fix is unheld: revert it and the whole suite stays green. Note when a regression will not compile, which is the strongest result available, because the wrong state is unrepresentable rather than tested for. A regression that leaves the suite green while the branch still behaves is a gap in the tests and not a defect: the verifier names the case on its `CASES` line and does not fail the branch for it ([HW-PD-0031](../../../docs/process/decisions/0031-a-verdict-separates-a-defect-of-the-branch-from-a-gap-in-its-tests-and-from-the-environment.md)).
+
+## A defect below the bar
+
+Test each finding against five grounds, in this order, at any severity and in any round ([HW-PD-0038](../../../docs/process/decisions/0038-a-defect-below-the-bar-is-a-follow-up-that-a-script-files-and-a-defect-on-one-of-five-grounds-is-a-fail.md)):
+
+1. `clause #N.k`: it breaks a Done-when clause of the issue, or the pull request marks a clause met that the branch does not meet.
+2. `main`: it breaks a behavior that `main` has, or it makes a message or a sentence of `main` false.
+3. `check`: a check is red on the branch and green on `main`.
+4. `sentence`: a sentence that the branch adds or changes is false, in a document, a page, help text, a message, a record, or the body of the pull request and its changelog.
+5. `harm`: a command loses, changes or exposes something of the user that it was not asked to touch, or it exits 0 on what its contract says it refuses.
+
+One ground is enough for a `FAIL`, and the finding opens with the word of the first that holds. **In doubt whether a ground holds, it is a `FAIL`.** "Narrow", "contrived" and "low severity" are not reasons to pass. An item in the bar of an adjudication note counts through the clause it serves. Two findings are a `FAIL` with no ground: one that the parent's veto names, which opens `veto`, and a surviving mutant that gives a wrong answer a user can reach, which opens `mutant`.
+
+A defect on none of the five is a follow-up: one line under `FOLLOWUPS`, with the path and the reader outside this repository or `none`, and no effect on the verdict. File no issue for it, and write no intake line for it yourself. `run-dir.sh` puts the line in `intake.md` when `hw-iterate` records your verdict, and `headwater-product-owner` rules on it there. Every other surviving mutant goes on `CASES` and never here.
 
 ## Report cache-hit counts
 

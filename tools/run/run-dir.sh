@@ -44,6 +44,8 @@
 #     sh tools/run/run-dir.sh rule <dir> <issue> gated|deferred|refused|open <reason>
 #                                               record a ruling in decisions.md, in the form next reads
 #     sh tools/run/run-dir.sh intake <dir> <file>    append a file of intake lines to intake.md
+#     sh tools/run/run-dir.sh followups <dir> <issue|none> <verify report>
+#                                               append each FOLLOWUPS item of the report's last verdict to intake.md, once
 #     sh tools/run/run-dir.sh decide <dir> <text>    append one dated line to decisions.md
 #     sh tools/run/run-dir.sh decide <dir> --owner <issue>... -- <quote>
 #                                               append the owner's answer, in the form next reads
@@ -130,6 +132,13 @@
 # `DRAIN`, which reaches the parent on calls it already makes. In drain,
 # `claim` writes nothing and `next` hands out nothing, so no new stage
 # starts, and `stage` still writes the checkpoint of the stage that ended.
+# A `stage` call that names `verify=` and one of the three `verified-` stages
+# also runs `followups` on that file, and prints its line (HW-PD-0038). So a
+# defect below the bar goes from the verdict to intake.md with the checkpoint
+# of the verdict, and no agent has to remember it. The call reports and never
+# refuses: a file with no FOLLOWUPS line is named, and the checkpoint is
+# written. A `verify=` that the checkpoint before carries files nothing, and
+# neither does `veto`, whose file is the parent's words.
 # The harness reads the agent definitions a run dispatches from the main
 # checkout's working tree (#1811), so `start` brings a behind checkout up to
 # date first. When `tools/run/stale-main.sh` says the main checkout is behind
@@ -260,6 +269,157 @@ intake() {
     [ -f "$2" ] || { echo "run-dir: $2 is not a file of intake lines." >&2; exit 1; }
     cat "$2" >> "$dir/intake.md"
     printf 'INTAKE: %s lines appended\n' "$(wc -l < "$2" | tr -d ' ')"
+}
+
+# The items of the FOLLOWUPS line of the last verdict block of a file, one per
+# line, as `<what> | <reader>`. A verifier writes the block by hand, so the
+# field can be in bold, indented or quoted, an item can stand on the line of
+# the field, and a list can be bulleted or numbered. A remark in parentheses
+# after the name of the field, such as `(all in lib.rs)`, goes with each item,
+# because it can hold the one path. A bullet below a bullet
+# and a wrapped line belong to the item above. The next field ends the list,
+# and so does a heading or the line that names the narrative. Text of any other
+# shape is an item, because one line too many costs the product owner a
+# ruling and a lost one costs the finding. `none` is no item, alone or with
+# a reason after a mark, as in `none. No attack fired.` A bullet with such a
+# reason and a reader is an item, whoever the reader is. An item that ends in the word of a ruling gets one more field, because `applies`
+# and the product owner read a ruling in the last field. Exit 3 when the block
+# has no FOLLOWUPS line, and 4 when the file has no block.
+followup_items() {
+    awk '
+        function trim(t) { gsub(/[ \t\r]+/, " ", t); sub(/^ /, "", t); sub(/ $/, "", t); return t }
+        # Where the last field of t begins, or 0. A bar inside a code span
+        # separates nothing.
+        function bar(t,    at, from, rest, ticks) {
+            from = 0
+            while ((at = index(substr(t, from + 1), " | ")) > 0) from += at
+            if (!from) return 0
+            rest = substr(t, from + 3)
+            ticks = gsub(/`/, "`", rest)
+            return ticks % 2 ? 0 : from
+        }
+        # Does t say that there is no follow-up? `none` ends there, or a mark
+        # or a bracket follows it. A hyphen, a period or a colon that joins it
+        # to the next word makes a longer word, such as `none.txt`.
+        function none(t) {
+            sub(/^[*_`]+/, "", t)
+            if (tolower(substr(t, 1, 4)) != "none") return 0
+            t = substr(t, 5)
+            sub(/^[*_`]+/, "", t); sub(/^ /, "", t)
+            return t == "" || index(",;()[]{}|", substr(t, 1, 1)) || t ~ /^(–|—)/ || t ~ /^[-.:]([^A-Za-z0-9]|$)/
+        }
+        function put(    t, at) {
+            t = trim(item); at = bar(t)
+            if (more != "") t = at ? trim(substr(t, 1, at) more) substr(t, at) : trim(t " " more)
+            item = ""; more = ""; open = 0
+            sub(/( [|])+$/, "", t)
+            at = bar(t)
+            # A bullet that names a reader is a finding, unless it is `none` alone.
+            if (t == "" || (none(t) && (!bullet || !at || tolower(trim(substr(t, 1, at))) ~ /^[*_`]*none[*_`.]*$/))) return
+            if (!at || substr(t, at + 3) ~ /^(APPLY|FOLD|RECORD|ADMIT|BACKLOG|FILED|WITHDRAWN)([^A-Za-z]|$)/)
+                t = t " | reader not stated"
+            if (remark != "") { at = bar(t); t = substr(t, 1, at) remark substr(t, at) }
+            items[++n] = t
+        }
+        function begin(t, listed) { put(); item = t; open = 1; bullet = listed }
+        match($0, /^[ \t>]*(#+[ \t]+)?[*_`]*(VERDICT|HEAD|RAN|FIRED|HELD|CASES|FOLLOWUPS|UNCHECKED)[*_`]*[ \t]*(\([^)]*\))?[*_`]*[ \t]*:/) {
+            put()
+            on = 0; gap = 0; base = -1; remark = ""
+            field = substr($0, 1, RLENGTH); text = substr($0, RLENGTH + 1)
+            if (match(field, /\([^)]*\)/)) remark = substr(field, RSTART, RLENGTH)
+            sub(/\(.*/, "", field)
+            if (field ~ /VERDICT/) { block = 1; found = 0; n = 0 }
+            if (field !~ /FOLLOWUPS/) next
+            found = 1; on = 1
+            sub(/^[*_`]+/, "", text)
+            text = trim(text)
+            listed = sub(/^([-*+]|[0-9]+[.)]) /, "", text)
+            if (text != "") begin(text, listed)
+            next
+        }
+        !on { next }
+        /^[ \t>]*#+[ \t]/ || /^[ \t>]*[*_]*Narrative[^A-Za-z]/ { put(); on = 0; next }
+        /^[ \t>\r]*(```.*)?$/ { gap = 1; next }
+        {
+            match($0, /^[ \t>]*/); indent = RLENGTH
+            text = trim(substr($0, indent + 1))
+            if (text ~ /^([-*+]|[0-9]+[.)]) /) {
+                if (base < 0 || indent <= base) {
+                    sub(/^([-*+]|[0-9]+[.)]) /, "", text)
+                    base = indent
+                    begin(text, 1)
+                } else {
+                    sub(/^([-*+]|[0-9]+[.)]) /, "", text)
+                    more = more " " text
+                }
+            } else if (!open || (gap && indent <= base) || (gap && base < 0)) {
+                begin(text, 0)
+            } else if (more != "") {
+                more = more " " text
+            } else {
+                item = item " " text
+            }
+            gap = 0
+        }
+        END {
+            put()
+            if (!block) exit 4
+            if (!found) exit 3
+            for (i = 1; i <= n; i++) print items[i]
+        }
+    ' < "$1"
+}
+
+# A defect that is not a FAIL used to stay in the prose of a verdict, which
+# nobody reads twice (#2874). The line is compared whole with intake.md, and
+# with a line that the product owner has since ended with a ruling, because a
+# restarted loop writes the same checkpoint again.
+followups() {
+    dir=$1 issue=$2 report=$3
+    need_dir "$dir"
+    case $issue in
+        none) who=none ;;
+        ''|*[!0-9]*) refuse "\`$issue\` is not an issue number, and the run-lessons loop passes \`none\`." ;;
+        *) who="#$issue" ;;
+    esac
+    if [ ! -f "$report" ] || [ ! -r "$report" ]; then
+        printf 'FOLLOWUPS: %s was not read, because it is not a file\n' "$report"
+        return 1
+    fi
+    items=$(followup_items "$report")
+    case $? in
+        0) ;;
+        3) printf 'FOLLOWUPS: no such line in %s\n' "$report"; return 1 ;;
+        4) printf 'FOLLOWUPS: no verdict in %s\n' "$report"; return 1 ;;
+        *) printf 'FOLLOWUPS: %s was not read, because awk failed on it\n' "$report"; return 1 ;;
+    esac
+    lines=$(printf '%s\n' "$items" | sed -n "s/^./- $who | verify | &/p")
+    # `printf` and not `:`, because a redirect that fails on a special builtin
+    # ends the shell, and `stage` has a DRAIN line still to print.
+    if ! { printf '' >> "$dir/intake.md"; } 2>/dev/null; then
+        printf 'FOLLOWUPS: none filed, because %s cannot be written\n' "$dir/intake.md"
+        return 1
+    fi
+    new=$(printf '%s\n' "$lines" | awk '
+        !last { known[++k] = $0; next }
+        $0 == "" || ($0 in seen) { next }
+        {
+            seen[$0] = 1
+            for (i = 1; i <= k; i++) if (known[i] == $0 || index(known[i], $0 " | ") == 1) next
+            print
+        }
+    ' "$dir/intake.md" last=1 -)
+    all=$(printf '%s' "$lines" | grep -c .)
+    count=$(printf '%s' "$new" | grep -c .)
+    if [ "$count" -gt 0 ]; then
+        [ -z "$(tail -c 1 "$dir/intake.md")" ] || echo >> "$dir/intake.md"
+        printf '%s\n' "$new" >> "$dir/intake.md" || { echo 'FOLLOWUPS: not filed, because the write failed'; return 1; }
+    fi
+    if [ "$all" -gt "$count" ]; then
+        printf 'FOLLOWUPS: %s filed, %s filed before\n' "$count" "$((all - count))"
+    else
+        printf 'FOLLOWUPS: %s filed\n' "$count"
+    fi
 }
 
 # Lessons are prose under a heading, several lines at a time, so the parent
@@ -800,6 +960,7 @@ veto() {
     case $issue in ''|*[!0-9]*) refuse "\`$issue\` is not an issue number." ;; esac
     [ -s "$file" ] || refuse "\`$file\` is not a file that holds a finding, and a veto names exact mutants or an exact defect."
     case $file in *[[:space:]]*) refuse "the path \`$file\` holds whitespace, and a handover field is one word." ;; esac
+    vetoing=1
     stage "$dir" "$issue" verified-fail "verify=$file" || exit $?
     jq -cn --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson issue "$issue" --arg veto "$file" \
         '{at: $at, issue: $issue, veto: $veto}' >> "$dir/vetoes.jsonl"
@@ -878,6 +1039,15 @@ stage() {
     mkdir -p "$dir/handover"
     tmp="$dir/handover/.$issue.$$"
     printf '%s\n' "$body" > "$tmp" && mv "$tmp" "$dir/handover/$issue" || { rm -f "$tmp"; exit 1; }
+    case $reached in
+        verified-*)
+            verdict=''
+            for pair in "$@"; do
+                case $pair in verify=*) verdict=${pair#*=} ;; esac
+            done
+            [ -z "$verdict" ] || [ -n "${vetoing:-}" ] || followups "$dir" "$issue" "$verdict" || :
+            ;;
+    esac
     [ -e "$dir/drain" ] && echo DRAIN
     return 0
 }
@@ -1821,6 +1991,7 @@ case ${1:-} in
     usage) [ $# -eq 2 ] || usage; plan_usage "$run" ;;
     import) [ $# -eq 3 ] || usage; import "$2" "$(resolve "$3")" ;;
     intake) [ $# -eq 3 ] || usage; intake "$run" "$3" ;;
+    followups) [ $# -eq 4 ] || usage; followups "$run" "$3" "$4" ;;
     decide) [ $# -ge 3 ] || usage; shift 2; decide "$run" "$@" ;;
     queue) [ $# -ge 3 ] || usage; shift 2; queue "$run" "$@" ;;
     convert) [ $# -eq 2 ] || usage; convert "$run" ;;
