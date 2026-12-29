@@ -216,7 +216,7 @@
 # on descriptor 8 and held until the removal returns, so a busy slot, the
 # caller's own included, is skipped and the prune never waits. It never
 # refuses a build: the floor that gates a verify is `tools/run/verify-setup.sh`'s
-# and hw-iterate's, which run `--trim` before they read it. That floor reads
+# and `tools/run/iterate.sh`'s, which run `--trim` before they read it. That floor reads
 # the first pool's volume alone, and nothing reads the volume of
 # HW_CARGO_POOL_RESERVED against a floor (#1616).
 

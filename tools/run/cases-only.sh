@@ -7,7 +7,7 @@
 # A verifier that finds a surviving mutant and no behavior defect returns
 # `PASS` with the missing case named on its `CASES:` line
 # (`.claude/agents/hw-verify.md`). The builder adds the case and pushes. This
-# script is what lets `hw-iterate` report that `PASS` on the new head with no
+# script is what lets `iterate.sh` report that `PASS` on the new head with no
 # second verify: it reads the names of the files that differ between the
 # commit the verifier attacked and the new head, and it passes only when each
 # one is a test or a fixture. A new case cannot change what the engine does,
@@ -39,10 +39,9 @@
 # nothing here can tell a new test in that file from a change to the code
 # beside it. A builder that holds a mutant there gets a full verify.
 #
-# The read is the compare endpoint of the API, never `git diff`: the agent
-# that runs this holds no checkout of the branch, and a stage does not read a
-# build branch with git (`.claude/agents/hw-iterate.md`). Exit 2 on a refused
-# argument and on an answer that could not be read.
+# The read is the compare endpoint of the API, never `git diff`, so the caller
+# needs no checkout of the branch. Exit 2 on a refused argument and on an answer
+# that could not be read.
 
 set -u
 

@@ -1,9 +1,7 @@
 #!/bin/sh
 # Waits until CI on one head of a pull request has an answer, and writes that
-# answer to a file. It is for a loop script that starts a verifier only on a
-# green head, so that no model waits for CI (#2873). That script is `iterate.sh`
-# of #2871, and until it lands nothing calls this and a verifier waits for CI as
-# `.claude/agents/hw-verify.md` says.
+# answer to a file. `iterate.sh` calls it and starts a verifier only on a green
+# head, so that no model waits for CI (#2873).
 #
 #     sh tools/run/ci-wait.sh <PR> <full sha> <scratch>
 #

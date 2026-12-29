@@ -61,7 +61,7 @@
 # link to a file on one host, and every reader of `build.md` has the directory.
 #
 # Everything in an earlier `build.md` from its first `## Follow-up` heading is
-# carried over byte for byte, because `hw-iterate` and a resumed session read
+# carried over byte for byte, because `iterate.sh` and a resumed session read
 # there whether a finding is answered. The rest of the file is written again on
 # each run, so an edit above that heading is lost: edit `hand.md`.
 #

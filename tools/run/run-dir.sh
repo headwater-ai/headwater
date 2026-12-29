@@ -68,7 +68,7 @@
 #     sh tools/run/run-dir.sh dispatch <dir> <issue|none> <stage> [key=value]...
 #                                               compose the stage's dispatch in the issue's scratch directory, print its path
 #     sh tools/run/run-dir.sh accept <dir> <issue> branch=… note=… footprint=<a,b|none> [title=…] [attacks=…] [deadline=…]
-#                                               a BUILD report: the checkpoint, the claim and the hw-iterate dispatch, in one call
+#                                               a BUILD report: the checkpoint, the claim and the dispatch that iterate.sh reads, in one call
 #     sh tools/run/run-dir.sh hold <dir> <issue> branch=… note=… footprint=<a,b|none> [attacks=…]
 #                                               a BUILD report that no slot is free for: the checkpoint, no claim, and the commit of main it was written at
 #     sh tools/run/run-dir.sh pick <dir>             the held issue to accept into a free slot, as a PICK line, DRAIN or EMPTY
@@ -83,7 +83,7 @@
 #     adjudicate  issue, run, scratch, [deadline]
 #     iterate     + branch, note= (the adjudication) or handover= (a checkpoint), waits-on, [attacks]
 #     build       + branch, note or handover, waits-on, [attacks]
-#     verify      + branch, pr, slot, [note], [build] (the build note), [attacks]
+#     verify      + branch, pr, [head] (the commit that CI passed), slot, [note], [build] (the build note), [attacks]
 #     integrate   issue none; one `pull request:` line per ruling `integrations` prints
 #
 # `title=` is read from queue.jsonl when the call gives none. The scratch
@@ -945,11 +945,10 @@ end() {
 }
 
 # The parent's veto of a PASS, recorded where a count can read it. The veto
-# itself still travels by message to the `hw-iterate` that reported, or by the
-# checkpoint after a restart (HW-PD-0004). Before this verb nothing counted
-# one: the parent rules every PASS from the block that `hw-iterate` already
-# read, and no run could say how often that ruling changed an outcome. The
-# checkpoint is the one `stage <dir> <issue> verified-fail verify=<file>`
+# travels by the checkpoint alone, and the next `iterate.sh start` reads it
+# there. Before this verb nothing counted one: the parent rules every PASS from
+# the block that the loop already routed, and no run could say how often that
+# ruling changed an outcome. The checkpoint is the one `stage <dir> <issue> verified-fail verify=<file>`
 # wrote by hand, so `resume` prints `iterate` for it, and the line appended to
 # vetoes.jsonl is what `vetoes` counts against the merge rulings of
 # integrate.jsonl. HW-PD-0031 holds the rate that reopens the question.
@@ -1532,11 +1531,11 @@ pr_merged() {
 # What a resumed parent does with each open handover, one line per issue:
 # `<issue> <stage> <action>`. An open handover is one the log does not record.
 #
-#     adjudicated, no claim   claim <artifacts>   claim the footprint, then dispatch hw-iterate
-#     adjudicated, claimed    iterate             dispatch hw-iterate with the note
-#     built, verified-fail    iterate             a fresh hw-iterate given the handover path
+#     adjudicated, no claim   claim <artifacts>   claim the footprint, then run iterate.sh start
+#     adjudicated, claimed    iterate             run iterate.sh start, and then wait
+#     built, verified-fail    iterate             the same: the loop goes on from its own state
 #     verified-blocked        iterate             the same: a check that `main` failed held the branch, and
-#                                                 the fresh hw-iterate has its builder merge `origin/main`
+#                                                 the loop runs the gate, which merges `origin/main`
 #     verified-pass           rule                the parent rules, from the notes it names
 #     ruled-merge, not queued integrate           append to the integrator queue with `integrate`
 #     ruled-merge, queued     queued              nothing: integrate.jsonl already holds its PR or issue
@@ -1599,7 +1598,7 @@ resume() {
 # fields the command names. A stage that lacks a field it needs is refused
 # before anything is written, and so is a field no stage reads.
 dispatch_stages='adjudicate iterate build verify integrate'
-dispatch_fields='title branch note handover pr build waits-on attacks deadline'
+dispatch_fields='title branch note handover pr head build waits-on attacks deadline'
 
 scratch_root() {
     if [ -n "${HEADWATER_SCRATCH:-}" ]; then
@@ -1628,7 +1627,7 @@ dispatch() {
     esac
     [ "$issue" = none ] || need_issue "$issue" 'an issue'
     runid=${dir##*/}
-    title='' branch='' note='' handover='' pr='' build='' waits='' attacks='' deadline=''
+    title='' branch='' note='' handover='' pr='' head='' build='' waits='' attacks='' deadline=''
     seen=''
     for pair in "$@"; do
         pair_value "$pair"
@@ -1640,6 +1639,11 @@ dispatch() {
             note) note=$value ;;
             handover) handover=$value ;;
             pr) need_issue "$value" 'a pull request'; pr=$value ;;
+            head)
+                [ "$stage" = verify ] || refuse "\`head=\` is for a verify dispatch alone. It is the commit that CI passed."
+                case $value in *[!0-9a-f]*) value='' ;; esac
+                [ "${#value}" -eq 40 ] || refuse "\`head=\` is a whole commit, 40 lower-case hex digits."
+                head=$value ;;
             build) build=$value ;;
             waits-on) waits=$value ;;
             attacks) attacks=$value ;;
@@ -1688,6 +1692,7 @@ dispatch() {
         dispatch_line scratch "$scratch/"
         dispatch_line branch "$branch"
         [ -n "$pr" ] && dispatch_line 'pull request' "#$pr"
+        dispatch_line head "$head"
         if [ -n "$integrations_lines" ]; then
             printf '%s\n' "$integrations_lines" | while IFS= read -r line; do
                 dispatch_line 'pull request' "$line"
@@ -1708,10 +1713,10 @@ dispatch() {
 }
 
 # What the parent does with a `VERDICT: BUILD` report, in one call: the
-# `adjudicated` checkpoint, the claim on the footprint, and the hw-iterate
-# dispatch carrying whatever `WAITS-ON` the claim printed. Three calls that
-# every BUILD report cost the parent, and the footprint typed once instead
-# of twice, in two shapes. In drain the checkpoint is written and nothing
+# `adjudicated` checkpoint, the claim on the footprint, and the `iterate`
+# dispatch with whatever `WAITS-ON` the claim printed, which `iterate.sh` reads.
+# Three calls that every BUILD report cost the parent, and the footprint typed
+# once instead of twice, in two shapes. In drain the checkpoint is written and nothing
 # else: `claim` writes nothing then, and the next session claims from the
 # checkpoint, as `resume` says.
 accept() {

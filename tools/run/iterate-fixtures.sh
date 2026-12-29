@@ -595,7 +595,19 @@ same '  and so is an argument that this script does not have' '2 0 0' "$status $
 HW_ITERATE_MODE=auto it loop
 same 'the mode can come from the environment' '0 1 1' "$status $(runs)"
 same '  and each process has it as an argument, with no prompt and no merge' '2 2 2 3' \
-    "$(grep -c -- '--permission-mode auto' "$HW_STUB/args") $(grep -c -- '--disallowedTools Bash(gh pr merge\*)' "$HW_STUB/args") $(grep -c -- '--output-format stream-json --verbose' "$HW_STUB/args") $(grep -c -- '--permission-prompts none --strict-mcp-config' "$HW_STUB/args")"
+    "$(grep -c -- '--permission-mode auto' "$HW_STUB/args") $(grep -c -- '--disallowedTools Bash(gh pr merge\*) Bash(gh api ' "$HW_STUB/args") $(grep -c -- '--output-format stream-json --verbose' "$HW_STUB/args") $(grep -c -- '--permission-prompts none --strict-mcp-config' "$HW_STUB/args")"
+# denied COMMAND: does a deny rule of the first process match it? A `*` of a rule
+# is any text, as in a pattern of the shell.
+sed -n 1p "$HW_STUB/args" | grep -oE 'Bash\([^)]*\)' | sed 's/^Bash(//; s/)$//' > "$HW_STUB/denies"
+denied() { while IFS= read -r rule; do case $1 in $rule) echo yes; return ;; esac; done < "$HW_STUB/denies"; echo no; }
+for merge in 'gh pr merge 7 --squash' 'gh api -X PUT repos/o/r/pulls/7/merge' 'gh api /repos/o/r/pulls/7/merge --method PUT' \
+    'gh api graphql -f query=mutation{mergePullRequest(input:{})}' 'gh api graphql -f query=mutation{enablePullRequestAutoMerge(input:{})}' \
+    'gh api graphql -f query=mutation{enqueuePullRequest(input:{})}'; do
+    same "  and no process may run \`$merge\`" yes "$(denied "$merge")"
+done
+for read in 'gh pr view 7' 'gh api repos/o/r/pulls/7 --jq .mergeable' 'gh api repos/o/r/pulls/7/files' 'gh api graphql -f query={mergeStateStatus}' 'git merge origin/main'; do
+    same "  and a rule against a merge leaves \`$read\`" no "$(denied "$read")"
+done
 same '  and the first message is the path that run-dir.sh dispatch printed' "$S/dispatch-build.md" "$(cat "$HW_STUB/in.builder.1")"
 same '  and each message of a verifier too' "$S/dispatch-verify.md" "$(cat "$HW_STUB/in.verify.1")"
 same '  and a process has none of the variables of the harness, and has the scratch root' \

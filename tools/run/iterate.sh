@@ -1,18 +1,13 @@
 #!/bin/sh
 # The loop for one issue of a build-order run: build, gate, publish, wait for
 # CI, verify and rework, until a verifier passes the branch or the loop stops.
-# It does the routing that `.claude/agents/hw-iterate.md` tells a model to do
-# (#2871), and that never needed one: a verdict has three words, and each has
-# one act. Two acts of `hw-iterate` are not here. The script does not hand over
-# when the run drains, and it does not dispatch the maintainer, because a
-# builder that is a process of its own has the Agent tool.
+# It needs no model (#2871, HW-PD-0034): a verdict has three words, and each has
+# one act. `.claude/commands/next-run.md` starts it after an adjudication, and
+# `.claude/skills/hw-run-parent/SKILL.md` says what a parent does with a report.
 #
 #     sh tools/run/iterate.sh start <run> <issue|none> mode=<mode> [issue-usd=<n>] [call-usd=<n>] [verify-usd=<n>] [again=yes]
 #     sh tools/run/iterate.sh loop <run> <issue|none> mode=<mode> [the same]
 #     sh tools/run/iterate.sh wait <run> <issue|none>
-#
-# NOTHING CALLS THIS YET. `hw-iterate` runs the loop until a later slice of
-# #2871 makes the switch.
 #
 # `start` puts the loop in a unit of its own, prints `LOOP: <unit or pid>` and
 # returns. The unit is `hw-iterate-<run>-<issue>`, from `systemd-run --user`,
@@ -20,7 +15,9 @@
 # the process that called `start` does not end the loop. `loop` is the loop
 # itself, in the foreground, and `iterate.sh <run> <issue>` is the same thing.
 # `wait` blocks until the loop has ended and prints its report. After 3,300
-# seconds it prints `RE-ISSUE`, and the caller runs the same call again.
+# seconds it prints `RE-ISSUE`, and the caller runs the same call again. In a run
+# that drains it prints `DRAIN` for a loop that still runs, so that it does not
+# hold the session of the parent open.
 #
 # Run it from a checkout of `main`. Each script that it calls is the one beside
 # it, and so is the list of attacks. A branch cannot change any of them.
@@ -29,7 +26,7 @@
 #
 #     start   0 the loop runs (`LOOP:`), ran already (`LIVE:`) or had passed; 1 a `STOP:`; 2 a refusal
 #     loop    0 PASS; 1 STOP; 2 a refusal; 3 BLOCKED; 143 a signal
-#     wait    0 a report; 2 `RE-ISSUE` or a refusal
+#     wait    0 a report; 2 `RE-ISSUE`, `DRAIN` or a refusal
 #
 # # THE MODE
 #
@@ -42,6 +39,14 @@
 #
 # The first `init` line of a stream says what mode the process got. When it is
 # not the one that was asked for, the process is ended and the loop stops.
+#
+# Each builder and each verifier is denied the merge calls that an agent
+# usually writes: `gh pr merge`, and through `gh api` the merge endpoint of a
+# pull request and three GraphQL mutations. A deny rule matches the text of a
+# command, where `*` is any text. So it is a guard against a mistake and not a
+# wall: it does not stop a script that makes the call, `gh` by its path or with
+# an option before its verb, a query that is in a file, or another client. It
+# also denies a read of the merge endpoint.
 #
 # # THE PROCESSES
 #
@@ -97,10 +102,10 @@
 # verifier. After the third, every `start` prints `STOP: #<issue> has 3 failed
 # rounds`. Each round in `rounds=` of the checkpoint of another loop counts too,
 # unless its stage is `verified-pass`. Such a checkpoint does not say how a round
-# ended, and `hw-iterate` counts a PASS there. So after a takeover the limit can
-# come before the third failure, and the `STOP` then says how many rounds come
-# from that checkpoint. A veto of a PASS is the round of that PASS and not one
-# more. EIGHT REPAIRS. A repair is a builder that is resumed or replaced for
+# ended, and the agent that ran the loop before #2871 counted a PASS there. So
+# after a takeover the limit can come before the third failure, and the `STOP`
+# then says how many rounds come from that checkpoint. A veto of a PASS is the
+# round of that PASS and not one more. EIGHT REPAIRS. A repair is a builder that is resumed or replaced for
 # any cause, or a gate that a conflict asked for. No argument lifts either one.
 # A new slice does, and only that: an `adjudicated` checkpoint whose note has
 # other bytes than the note of the slice before.
@@ -140,7 +145,8 @@
 #     stream-<n>-*    the output of each process, and prompt-<n> what it was given
 #     lock, owner, loop.log, report
 #
-# The loop does not read `drain`. It needs no parent, so it goes on when one ends.
+# The loop does not read `drain`, and only `wait` does. It needs no parent, so it
+# goes on when one ends.
 #
 # A loop that starts again goes on from `next`. A checkpoint that differs from
 # `seen` was written by somebody else, and it wins. A round that only its
@@ -322,6 +328,10 @@ if [ "$verb" = wait ]; then
             fi
             exit 0
         fi
+        if [ -e "$dir/drain" ]; then
+            echo "DRAIN: the loop of $who goes on without this session"
+            exit 2
+        fi
         if [ $(($(date +%s) - since)) -ge "$wait_cap" ]; then
             echo "RE-ISSUE: the loop of $who still runs after $wait_cap s. Run the same call again."
             exit 2
@@ -487,8 +497,8 @@ sync_checkpoint() {
         ruled-merge) refuse "$who is ruled for a merge, so its loop is over." ;;
         *) refuse "the checkpoint has the stage \`$stage_now\`, which this loop does not know." ;;
     esac
-    # The rounds that another loop counted. A veto is one of them, because
-    # `hw-iterate` counted the PASS that it refuses. So this comes after it. A
+    # The rounds that another loop counted. A veto is one of them, because the
+    # agent before #2871 counted the PASS that it refuses. So this comes after it. A
     # `verified-pass` ends the loop, and the limit has nothing to end.
     before=$(checkpoint rounds)
     case $before in '' | *[!0-9]*) before=0 ;; esac
@@ -653,7 +663,8 @@ call() {
         sh -c 'eval "$1"; shift; [ -z "$1" ] || export "$1"; shift; exec "$@"' claude "$as_child" "$slot" \
         claude -p --agent "$2" "$3" "$session" \
         --permission-mode "$mode" --permission-prompts none --strict-mcp-config \
-        --disallowedTools 'Bash(gh pr merge*)' --max-budget-usd "$limit" \
+        --disallowedTools 'Bash(gh pr merge*)' 'Bash(gh api *pulls/*/merge*)' 'Bash(gh api *mergePullRequest*)' \
+        'Bash(gh api *enablePullRequestAutoMerge*)' 'Bash(gh api *enqueuePullRequest*)' --max-budget-usd "$limit" \
         --output-format stream-json --verbose
     # The mode is read while the process runs, so that one with a wrong mode
     # does no work.
@@ -1102,7 +1113,7 @@ step_verify() { # SHA
     work disk "$root" sh "$root/tools/run/disk-free.sh" --floor 40
     [ "$status" -eq 0 ] || stop other "disk: $(cat "$out" "$err" | flat)"
     verify_tree
-    set -- "branch=$branch" "pr=$(one "$state/pr")" "note=$note" "build=$scratch/build.md"
+    set -- "branch=$branch" "pr=$(one "$state/pr")" "head=$1" "note=$note" "build=$scratch/build.md"
     [ ! -s "$state/attacks" ] || set -- "$@" "attacks=$(paste -sd';' "$state/attacks" | sed 's/;/; /g')"
     said=$(t sh "$run_dir" dispatch "$dir" "$issue" verify "$@" 2>&1) || stop other "run-dir.sh wrote no verify dispatch: $said"
     put "$state/message" "${said##*DISPATCH: }"
