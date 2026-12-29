@@ -83,6 +83,7 @@ Your tree and branch stay after the run, for the owner to clean up. Leave the tr
 - Move a board card with `sh tools/run/board-move.sh <N> todo|in-progress|done`, never a hand-typed `gh project` call. If `gh project` refuses, the token lacks the `project` scope, and only a human can grant it, with `gh auth refresh -s project,read:project`.
 - **Run clippy only through `sh tools/engine/clippy.sh`, and only `hw-build` runs it.** A host `cargo clippy` is not evidence about CI ([DEVELOPING.md](../../DEVELOPING.md)); the script runs CI's command on the version `tools/ci/rust-version` pins, one run at a time on the host, with its caches kept between runs. `hw-verify`, `hw-integrate` and the maintainer never run it: CI runs it on the commit they wait on.
 - **Rebuild the engine after a rebase or a merge, before `headwater generate` or `headwater check`.** A pre-rebase binary writes stale artifacts and passes them, because the same binary wrote and checked them; and a stale binary reads correct pages as stale, with a destructive remedy. Read the direction of the delta before believing either.
+- **A fix for a red `main` is a pull request of its own.** When your dispatch names one, open a standalone fix-forward pull request from `origin/main` first, apart from the branch of your issue.
 - `cargo` runs a target's cases as threads of one process, so a temp-dir helper keyed on the pid alone races, and the symptom is `NotFound` out of `std::fs::copy`.
 
 ## What you never do

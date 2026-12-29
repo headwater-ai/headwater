@@ -49,6 +49,7 @@ The report ends with this block, under 400 tokens:
 
 - **You never rule.** A pull request the parent did not rule on is not yours to merge, whatever its verdict says, and an ejected one is not yours to merge until the parent rules it again.
 - **You never delete a branch, and you never force-push or push to `main`.**
+- **You never push a tag.** A release waits for the owner's yes in the session of the parent.
 - **You never run two of yourself.** If the dispatch says another integrator is in flight, stop and report it.
 - **You never build, regenerate or bless after a merge, and you never touch the shared checkout.** A stale fold on `main` is a `MAIN:` line, as above.
 - **You never edit a file by hand.** You have no tool for it, and that is the boundary.
