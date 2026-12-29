@@ -1,7 +1,9 @@
 #!/bin/sh
 # Waits until CI on one head of a pull request has an answer, and writes that
-# answer to a file. A loop script calls it before it starts a verifier, so a
-# verifier starts only on a green head and no model waits for CI (#2873).
+# answer to a file. It is for a loop script that starts a verifier only on a
+# green head, so that no model waits for CI (#2873). That script is `iterate.sh`
+# of #2871, and until it lands nothing calls this and a verifier waits for CI as
+# `.claude/agents/hw-verify.md` says.
 #
 #     sh tools/run/ci-wait.sh <PR> <full sha> <scratch>
 #
@@ -12,11 +14,11 @@
 # and nothing here has one: this starts no model, posts nothing and pushes
 # nothing.
 #
-# WHAT IT COSTS. The verifier waited for CI beside its attacks. With this
-# script the wait comes before them, so a round is longer on the clock and
-# cheaper in tokens. Over the runs of 2026-12-25 to 2026-12-29, CI took 15.5
-# minutes at the median (208 push runs) and `Engine tests (Windows)` took 30.5
-# (112 runs). The owner accepted that trade.
+# WHAT IT COSTS. A verifier that waits for CI runs its attacks beside the wait.
+# In a loop with this script the wait comes before them, so a round is longer
+# on the clock and cheaper in tokens. Over the runs of 2026-12-25 to
+# 2026-12-29, CI took 15.5 minutes at the median (208 push runs) and `Engine
+# tests (Windows)` took 30.5 (112 runs). The owner accepted that trade.
 #
 # WHAT IT WAITS ON is every run and not only the required checks. Most red
 # checks that came back from a verifier were `Engine tests (Windows)`, which no

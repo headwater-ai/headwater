@@ -11,7 +11,7 @@ provenance:
   drafted_by: claude-fable-5-2
   activity: measure+draft
   evidence_basis: reconstructed
-  reconstructed_from: "The handover files and log.jsonl of run 20261122-0114, the verify reports under the scratch directory of session 07646a60 read on 2026-12-22, the pull request and CI records of headwater-ai/headwater read the same day, and the owner's rulings of 2026-12-22 in the session that reviewed HW-SPEC-orchestration-architecture"
+  reconstructed_from: "The handover files and log.jsonl of run 20261122-0114, the verify reports under the scratch directory of session 07646a60 read on 2026-12-22, the pull request and CI records of headwater-ai/headwater read the same day, the owner's rulings of 2026-12-22 in the session that reviewed HW-SPEC-orchestration-architecture, and the 1,000 newest workflow runs of headwater-ai/headwater of 2026-12-25 to 2026-12-29, read on 2026-12-29"
 relations:
   traces_to:
     - HW-PD-0002
@@ -33,8 +33,10 @@ relations:
       verified_revision: sha256:f85a6e9affd96ec23da0a44ed3d9dc56027f6c54223460e407dec76206027f8f
     - to: tools/run/pr-settled.sh
       verified_revision: sha256:9b3f6cd3cadf280f8f5a758f6515a7b3fe893bb8a796f43c7ae390d94737464b
+    - to: tools/run/pr-settled-fixtures.sh
+      verified_revision: sha256:07b06ee3b3dd59c488df1f26d152befece30bda30788884798377765b944fc1f
     - to: tools/run/ci-wait.sh
-      verified_revision: sha256:6a2d1d4dda06c212241a709f708534f09bdc2c1d7ed81b3d1115a6437a0ed892
+      verified_revision: sha256:53df313568283beaac1eb0ed7800d1e337d4732fbffe6cbbe199ca8bfd943a09
     - to: tools/run/ci-wait-fixtures.sh
       verified_revision: sha256:0ef96ab75fa4efa4bf7dab5e40cc2b4ee2a754e8df953ffbcef9d41d6faa7e8a
 ---
@@ -61,7 +63,7 @@ Two earlier remedies did not remove the first of those causes. `hw-verify` made 
 
 **A push that changes cases alone needs no second verify.** `hw-iterate` sends the `CASES` line to the builder once. `tools/run/cases-only.sh` then reads the names of the files that differ between the verified commit and the new head. It passes only when each file is a test or a fixture. On a pass, `hw-iterate` reports `PASS` on the new head. `tools/run/integrate.sh ready` still requires CI on that head before the merge. Every other reading sends the branch to a full verify.
 
-**`BLOCKED` is read and never judged.** When CI on the branch is red, `tools/run/pr-settled.sh` reads CI on `main`. It takes the newest of the last five commits whose CI has finished with no cancelled run. From 2026-12-25 to 2026-12-29, 34 red branch heads finished. The tip of `main` was unfinished for 22 of them, and the commit that the script now takes was at most four back for all 34. The script prints a `red-on-main:` line that names each check both fail. The verdict is `BLOCKED` only when that line names every red check. A pull request that does not merge cleanly, and a pool volume under the disk floor, are `BLOCKED` too. A `BLOCKED` verdict is not a round and does not count toward the three at which `hw-iterate` stops. A branch with a defect and a blocker is a `FAIL`. `tools/run/ci-wait.sh` waits for CI on a head with no model, and it sorts a red head by the same line.
+**`BLOCKED` is read and never judged.** When CI on the branch is red, `tools/run/pr-settled.sh` reads CI on `main`. It takes the newest of the last five commits whose CI has finished. A cancelled run tested nothing, so the script passes over a commit that has one, unless another run of that workflow answered it. From 2026-12-25 to 2026-12-29, 34 red branch heads finished. The tip of `main` was unfinished for 22 of them. The commit that the script now takes was at most four back for all 34. The script prints a `red-on-main:` line that names each check both fail. The verdict is `BLOCKED` only when that line names every red check. A pull request that does not merge cleanly, and a pool volume under the disk floor, are `BLOCKED` too. A `BLOCKED` verdict is not a round and does not count toward the three at which `hw-iterate` stops. A branch with a defect and a blocker is a `FAIL`. `tools/run/ci-wait.sh` waits for CI on a head with no model, and it sorts a red head by the same line. It is for a loop script and never for an agent.
 
 **The builder reads the mutants before it reports.** `tools/run/mutants.sh` runs `cargo mutants` over the lines of engine source that the branch changed. It prints each survivor and it never fails a build. The builder holds each survivor with a case, or it says in `build.md` why no case can.
 

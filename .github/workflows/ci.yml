@@ -1164,18 +1164,17 @@ jobs:
           fi
           exit "$status"
       - name: The tools a build-order stage calls behave as their agent definitions say
-        # Fourteen scripts that every stage of a run calls in place of a command
-        # it once retyped: the CI-finished condition, the board move, the
-        # single-issue reads and writes, the capped wait, the free space on
-        # the volume of the cargo pool, the fetched-added-
-        # built worktree, the cargo slot wrapper, the verifier's setup, the
-        # settled-pull-request condition, the wait for CI that a loop script
-        # runs, the test of a push that holds cases alone, the mutants of a
-        # branch, the builder's pre-pull-request
-        # sequence and the integrator's steps around its merge call. Each of
-        # the first six suites was written with its script and none was run
-        # by anything until run 20260923-0733 read two of them wrong in
-        # production. Every suite fakes `gh`, `cargo` or `df` on PATH, or a
+        # Fourteen scripts. A stage of a run calls each one in place of a command
+        # it once retyped, except the wait for CI, which only a loop script runs:
+        # the CI-finished condition, the board move, the single-issue
+        # reads and writes, the capped wait, the free space on the volume of
+        # the cargo pool, the fetched-added-built worktree, the cargo slot
+        # wrapper, the verifier's setup, the settled-pull-request condition, the
+        # wait for CI, the test of a push that holds cases alone, the mutants of
+        # a branch, the builder's pre-pull-request sequence and the integrator's
+        # steps around its merge call. Each of the first six suites was written
+        # with its script and none was run by anything until run
+        # 20260923-0733 read two of them wrong in production. Every suite fakes `gh`, `cargo` or `df` on PATH, or a
         # reader script by an environment variable, so this step needs no
         # network and no token, and writes only under temporary directories.
         # One case needs the toolchain this job already has: the pre-pull-
@@ -1189,7 +1188,6 @@ jobs:
         # left with the merge queue (HW-PD-0030).
         run: |
           sh tools/run/ci-done-fixtures.sh
-          sh tools/run/ci-wait-fixtures.sh
           sh tools/run/board-move-fixtures.sh
           sh tools/run/gh-issue-fixtures.sh
           sh tools/run/wait-for-fixtures.sh
@@ -1198,6 +1196,7 @@ jobs:
           sh tools/hw-cargo-fixtures.sh
           sh tools/run/verify-setup-fixtures.sh
           sh tools/run/pr-settled-fixtures.sh
+          sh tools/run/ci-wait-fixtures.sh
           sh tools/run/cases-only-fixtures.sh
           sh tools/run/mutants-fixtures.sh
           sh tools/run/pre-pr-fixtures.sh
