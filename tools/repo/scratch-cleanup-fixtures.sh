@@ -46,14 +46,49 @@
 #    signal an exit that runs the `EXIT` trap.
 # 4. A later `EXIT` trap, or `trap - EXIT`, replaces the one before it. A
 #    name the earlier trap removes and the later one does not is left
-#    behind, unless a line between the two removes it (`rm`, `rmdir`,
-#    `git worktree remove`, or a call to a function that runs `rm` on it).
+#    behind, unless a line between the two removes it (`rm`, `scratch_rm`,
+#    `rmdir`, `git worktree remove`, or a call to a function that runs `rm` on it).
 #    `.githooks/fixtures.sh` left its `$hold` directory this way until #2164.
 #
-# WHAT IT DOES NOT SEE. It reads the `trap` lines in the order of the file,
+# THE DELETE, for each file of the default fixture list of
+# `tools/run/pre-pr.sh`, and for no other file of the population. A suite may
+# delete its own scratch where it checks the path first (HW-OBL-0293 item 10),
+# so a builder can run the default list on the owner's host:
+#
+# 5. Each recursive delete is a call of `scratch_rm`, of
+#    `tools/repo/scratch.sh`. Those are `rm` with `-r`, `-R` or
+#    `--recursive`, `find` with `-delete` or with an `-exec` of `rm`, `git rm
+#    -r` with no `--cached`, and `rmtree`. The one other form that passes is
+#    an `rm` in a function of the file that has checked the same variable: it
+#    tests the variable for a link with `-L`, and it holds the variable
+#    against a `case` whose `*)` arm returns or exits.
+# 6. A file that calls `scratch_rm` sources `tools/repo/scratch.sh`, and it
+#    registers each `mktemp -d` of its own with `scratch_root`. Without
+#    either, the delete is refused when the suite runs and the scratch stays.
+#
+# Text is not a delete: a comment, and an argument of `printf` or `echo`. A
+# command substitution inside such an argument is one. A here-document is
+# read as code, because the suites plant scripts that way and run them.
+#
+# `.claude/agents/fixtures.sh` has its check from #2874, #2876 or #2877. Until
+# one of them merges, its one `trap` line of today is let through by its text,
+# and any other finding in that file is a failure.
+#
+# The other files of the population are not judged by rules 5 and 6. On
+# 2026-12-30 they were 82, and rule 5 or 6 would name a line in 61 of them. Each run counts both again and prints them.
+#
+# WHAT IT DOES NOT SEE. Rules 5 and 6 read text, so they do not see an option
+# that a variable holds (`rm $flags`), an `xargs rm`, or a `git worktree
+# remove`, which deletes only a tree that git lists. Of a check in the file
+# itself they see its shape and not whether its `case` is right. Rules 1 to 4
+# have limits of their own. The suite reads the `trap` lines in the order of the file,
 # not in the order the script runs them, so a trap set inside a function
 # counts at the line of the function. It reads one line at a time, so a
 # `trap` whose body spans lines is read as its first line.
+#
+# It also holds `tools/repo/scratch.sh` itself, over directories that it makes
+# in its own scratch. The root of the file system and the home directory go to
+# `scratch_ok` alone, which answers and deletes nothing.
 #
 # # WHAT IT NEEDS, AND WHAT IT WRITES
 #
@@ -64,8 +99,10 @@ set -u
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
 
+. "$root/tools/repo/scratch.sh"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/scratch-cleanup-fixtures.XXXXXX") || exit 1
-trap 'rm -rf "$scratch"' EXIT
+scratch_root "$scratch" || exit 1
+trap 'scratch_rm "$scratch"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
@@ -213,17 +250,17 @@ uncovered() {
             return 0
         }
         # removes(a, b, v): does a line between a and b remove v, with `rm`,
-        # `rmdir` or `git worktree remove`, or by calling a function that
+        # `scratch_rm`, `rmdir` or `git worktree remove`, or by calling a function that
         # does?
         function removes(a, b, v,   j, s, f) {
             for (j = a + 1; j < b; j++) {
                 s = line[j]
                 if (is_comment(s)) continue
-                if ((s ~ /(^|[^A-Za-z0-9_-])(rm|rmdir)[ \t]/ || s ~ /worktree[ \t]+remove/) && names(s, v)) return 1
+                if ((s ~ /(^|[^A-Za-z0-9_-])(rm|scratch_rm|rmdir)[ \t]/ || s ~ /worktree[ \t]+remove/) && names(s, v)) return 1
                 f = s
                 sub(/^[ \t]*/, "", f)
                 sub(/[^A-Za-z0-9_].*$/, "", f)
-                if (f != "" && (f in body) && body[f] ~ /(^|[^A-Za-z0-9_-])rm[ \t]/ && names(body[f], v)) return 1
+                if (f != "" && (f in body) && body[f] ~ /(^|[^A-Za-z0-9_-])(scratch_)?rm[ \t]/ && names(body[f], v)) return 1
             }
             return 0
         }
@@ -260,12 +297,185 @@ uncovered() {
     ' "$1"
 }
 
+# default_list: one path per line, the fixture list of `pre-pr.sh`.
+default_list() {
+    sed -n 's/^fixtures=\${HW_PRE_PR_FIXTURES:-"\(.*\)"}$/\1/p' "$root/tools/run/pre-pr.sh" | tr ' ' '\n'
+}
+
+# unchecked FILE [LABEL]: one `LABEL:LINE: reason: the line` for each delete
+# of FILE that breaks rule 5 or 6 above.
+unchecked() {
+    awk -v label="${2:-$1}" '
+        # code_of(s): the line s with its comment and each argument of
+        # `printf` and `echo` taken out. A stack holds where the reader is: a
+        # command, or a string in double quotes, and a `$(` inside either
+        # opens a command of its own. The state starts new on each line, and
+        # only an argument of `printf` or `echo` is hidden, so a line that is
+        # read wrongly is a finding too many and never one too few.
+        function word_ends() {
+            if (w[d] != "" && cmd[d] == "" && w[d] !~ /^[A-Za-z_][A-Za-z0-9_]*=/ &&
+                w[d] !~ /^(then|do|else|elif|if|while|until|time|!|\{|\})$/) {
+                cmd[d] = w[d]
+                if (w[d] == "printf" || w[d] == "echo") hidden[d] = 1
+                if (w[d] == "case") cases[d]++
+                if (w[d] == "esac" && cases[d] > 0) cases[d]--
+            }
+            w[d] = ""
+        }
+        function command_ends() { word_ends(); cmd[d] = ""; hidden[d] = 0 }
+        function opens(k) {
+            d++
+            kind[d] = k; w[d] = ""; cmd[d] = ""; cases[d] = 0; parens[d] = 0
+            hidden[d] = (k == "string" ? hidden[d - 1] : 0)
+        }
+        function code_of(s,   i, n, c, two, out, j, prev) {
+            d = 0
+            opens("command")
+            n = length(s)
+            for (i = 1; i <= n; i++) {
+                c = substr(s, i, 1)
+                two = substr(s, i, 2)
+                if (c == "\\") {
+                    if (!hidden[d]) out = out two
+                    w[d] = w[d] "x"
+                    i++
+                } else if (two == "$(") {
+                    w[d] = w[d] "x"
+                    out = out " $( "
+                    opens("command")
+                    i++
+                } else if (c == "`") {
+                    if (kind[d] == "tick") { d--; out = out " " }
+                    else { w[d] = w[d] "x"; out = out " ` "; opens("tick") }
+                } else if (kind[d] == "string") {
+                    if (!hidden[d]) out = out c
+                    if (c == "\"") d--
+                } else if (c == "\"") {
+                    if (!hidden[d]) out = out c
+                    w[d] = w[d] "x"
+                    opens("string")
+                } else if (c == "\047") {
+                    j = index(substr(s, i + 1), "\047")
+                    if (j == 0) j = n - i + 1
+                    if (!hidden[d]) out = out substr(s, i, j + 1)
+                    w[d] = w[d] "x"
+                    i += j
+                } else if (c == "#" && w[d] == "") {
+                    break
+                } else if (c == ")" && parens[d] == 0 && cases[d] == 0 && d > 1 && kind[d] == "command") {
+                    d--
+                    out = out " ) "
+                } else if (c ~ /[;|()]/ || (c == "&" && prev !~ /[<>]/)) {
+                    command_ends()
+                    if (c == "(") parens[d]++
+                    if (c == ")" && parens[d] > 0) parens[d]--
+                    out = out c
+                } else if (c ~ /[ \t]/) {
+                    word_ends()
+                    out = out c
+                } else {
+                    w[d] = w[d] c
+                    if (!hidden[d]) out = out c
+                }
+                prev = c
+            }
+            return out
+        }
+        function names(s, v) {
+            return s ~ ("\\$" v "([^A-Za-z0-9_]|$)") || s ~ ("\\$\\{" v "[}:#%/-]")
+        }
+        # checked(before, args): does the text before the delete, in the same
+        # function, check the one variable that the delete takes?
+        function checked(before, args,   n, t, i, v, count) {
+            n = split(args, t, /[ \t]+/)
+            for (i = 1; i <= n; i++) {
+                if (t[i] == "" || t[i] ~ /^-/) continue
+                count++
+                v = t[i]
+            }
+            if (count != 1 || v !~ /^"?\$\{?[A-Za-z_][A-Za-z0-9_]*\}?"?$/) return 0
+            gsub(/["${}]/, "", v)
+            return before ~ ("-L \"?\\$\\{?" v "[}\"]") &&
+                before ~ ("case[ \t]+\"?\\$\\{?" v "[^A-Za-z0-9_]") &&
+                before ~ /(^|[\n \t])\*\)[^\n]*(return|exit) [1-9]/
+        }
+        function finding(reason,   s) {
+            s = whole
+            sub(/^[ \t]+/, "", s)
+            printf "%s:%d: %s: %s\n", label, first, reason, s
+        }
+        function read_line(code,   s, at, args, pre, sofar, bad) {
+            if (fn == "" && match(code, /^[ \t]*[A-Za-z_][A-Za-z0-9_]*[ \t]*\(\)/)) {
+                fn = 1
+                body = ""
+            }
+            s = code
+            sofar = ""
+            while (match(s, /(^|[^A-Za-z0-9_.-])rm["\047]?([ \t]|$)/)) {
+                pre = substr(s, 1, RSTART)
+                at = RSTART + RLENGTH
+                args = substr(s, at)
+                sub(/[;|&].*$/, "", args)
+                sofar = sofar pre
+                if (args ~ /(^|[ \t])["\047\\]?(-[A-Za-z]*[rR]|--r)/ &&
+                    !(sofar ~ /(^|[^A-Za-z0-9_-])git[ \t]([^;|&]*[ \t])?$/ && args ~ /--cached/) &&
+                    !(fn != "" && checked(body "\n" sofar, args))) bad = 1
+                sofar = sofar "rm "
+                s = substr(s, at)
+            }
+            if (code ~ /(^|[^A-Za-z0-9_-])find[ \t].*[ \t]-(delete|exec(dir)?[ \t]+[^ \t]*rm[ \t])/) bad = 1
+            if (code ~ /rmtree[ \t]*\(/) bad = 1
+            if (bad) finding("a recursive delete that does not check its path")
+            if (fn != "") {
+                body = body "\n" code
+                if (code ~ /^[ \t]*}[ \t]*$/ || code ~ /^[ \t]*[A-Za-z_][A-Za-z0-9_]*[ \t]*\(\)[ \t]*\{.*}[ \t]*$/) fn = ""
+            }
+            if (code ~ /(^|[^A-Za-z0-9_-])scratch_rm[ \t]/ && !uses) {
+                uses = first
+                if (!sourced) finding("scratch_rm is called and tools/repo/scratch.sh is not sourced before it")
+            }
+            if (code ~ /^[ \t]*\.[ \t]+"\$\{?root\}?\/tools\/repo\/scratch\.sh"/) sourced = 1
+            # `x=$(mktemp -d ...)`, except one below a directory that another
+            # variable names: that one is registered, or its parent is.
+            if (match(code, /(^|[ \t;])[A-Za-z_][A-Za-z0-9_]*="? *\$\([ \t]*mktemp[ \t]+-d/) &&
+                (substr(code, RSTART + RLENGTH) !~ /^[ \t]+"?\$/ ||
+                 substr(code, RSTART + RLENGTH) ~ /^[ \t]+"?\$\{?TMPDIR/)) {
+                s = substr(code, RSTART, RLENGTH)
+                sub(/^[ \t;]/, "", s)
+                sub(/=.*/, "", s)
+                made[++nmade] = s
+                madeat[nmade] = first
+                madeline[nmade] = whole
+            }
+            registered = registered "\n" (code ~ /(^|[^A-Za-z0-9_-])scratch_root[ \t]/ ? code : "")
+        }
+        # A line that ends in a backslash goes on in the next one.
+        {
+            if (joining) whole = whole " " $0
+            else { whole = $0; first = NR }
+            joining = 0
+            if (whole ~ /^[ \t]*#/) next
+            if (whole ~ /(^|[^\\])\\$/) { sub(/\\$/, "", whole); joining = 1; next }
+            read_line(code_of(whole))
+        }
+        END {
+            if (joining) read_line(code_of(whole))
+            for (i = 1; uses && i <= nmade; i++)
+                if (!names(registered, made[i])) {
+                    first = madeat[i]
+                    whole = madeline[i]
+                    finding("scratch_rm deletes it and scratch_root does not register it")
+                }
+        }
+    ' "$1"
+}
+
 printf '\n# the tree: every script pre-pr.sh or a workflow runs\n'
 
 population >"$scratch/population"
 more_than "the population reads the scripts CI and pre-pr.sh run" 40 "$(wc -l <"$scratch/population" | tr -d ' ')"
 missing=
-for path in $(sed -n 's/^fixtures=\${HW_PRE_PR_FIXTURES:-"\(.*\)"}$/\1/p' "$root/tools/run/pre-pr.sh"); do
+for path in $(default_list); do
     grep -qxF "$path" "$scratch/population" || missing="$missing $path"
 done
 same "every suite in the fixture list of pre-pr.sh is read" "" "$missing"
@@ -289,6 +499,34 @@ while read -r path; do
     fi
 done <"$scratch/population"
 same "every mktemp in those scripts goes on exit, failure and interrupt" "" "$(cat "$scratch/findings")"
+
+printf '\n# the default list of pre-pr.sh: each recursive delete checks its path\n'
+
+default_list >"$scratch/default"
+more_than "the default list is read" 20 "$(wc -l <"$scratch/default" | tr -d ' ')"
+: >"$scratch/deletes"
+while read -r path; do
+    unchecked "$root/$path" "$path" >>"$scratch/deletes"
+done <"$scratch/default"
+# The one line that waits for #2874, #2876 or #2877, by its text.
+waits=".claude/agents/fixtures.sh:LINE: a recursive delete that does not check its path: trap 'rm -rf \"\$scratch\"' EXIT HUP INT TERM"
+sed 's/^\([^:]*\):[0-9]*:/\1:LINE:/' "$scratch/deletes" | grep -cxF -e "$waits" >"$scratch/waiting"
+if [ "$(cat "$scratch/waiting")" -le 1 ]; then
+    pass "at most one line of .claude/agents/fixtures.sh waits for its own check ($(cat "$scratch/waiting"))"
+else
+    fail "at most one line of .claude/agents/fixtures.sh waits for its own check" "$(cat "$scratch/waiting") lines"
+fi
+same "no other suite of the list deletes without the check of scratch.sh" "" \
+    "$(while IFS= read -r line; do
+        [ "$(printf '%s\n' "$line" | sed 's/^\([^:]*\):[0-9]*:/\1:LINE:/')" = "$waits" ] || printf '%s\n' "$line"
+    done <"$scratch/deletes")"
+
+grep -vxF -f "$scratch/default" "$scratch/population" >"$scratch/outside"
+while read -r path; do
+    [ -z "$(unchecked "$root/$path" "$path")" ] || echo "$path"
+done <"$scratch/outside" >"$scratch/outside-unchecked"
+printf '  note  %s other files of the population are not judged by this rule, and it would name %s of them\n' \
+    "$(wc -l <"$scratch/outside" | tr -d ' ')" "$(wc -l <"$scratch/outside-unchecked" | tr -d ' ')"
 
 printf '\n# the rules, on planted scripts\n'
 
@@ -367,6 +605,275 @@ same "a reset of the EXIT trap before the directory is removed reddens" \
 
 printf '#!/bin/sh\n# mktemp is not called here\necho "no scratch"\n' >"$scratch/arms/none.sh"
 same "a script that calls no mktemp has nothing to keep" "" "$(uncovered "$scratch/arms/none.sh" t)"
+
+printf '\n# the delete, on planted scripts\n'
+
+# plant NAME LINE...: a script of those lines, and `judged` has what the rule
+# says of it.
+plant() {
+    arm=$scratch/arms/$1.sh
+    shift
+    printf '%s\n' "$@" >"$arm"
+    judged=$(unchecked "$arm" t | tr '\n' '|')
+}
+no_check='a recursive delete that does not check its path'
+source_line='. "$root/tools/repo/scratch.sh"'
+
+plant converted "$source_line" 'work=$(mktemp -d) || exit 1' 'scratch_root "$work" || exit 1' \
+    "trap 'scratch_rm \"\$work\"' EXIT" 'scratch_rm "$work/a" "$work/b"'
+same "a suite that registers its scratch and deletes with scratch_rm keeps the rule" "" "$judged"
+
+plant bare-trap 'work=$(mktemp -d)' "trap 'rm -rf \"\$work\"' EXIT"
+same "a trap that deletes with rm is named by file and line" \
+    "t:2: $no_check: trap 'rm -rf \"\$work\"' EXIT|" "$judged"
+
+# One line each, and each is a delete.
+while IFS= read -r line; do
+    plant one-delete ': first' "$line"
+    same "a delete: $line" "t:2: $no_check: $line|" "$judged"
+done <<'DELETES'
+rm -rf "$work"
+rm -fr "$work"
+rm -r "$work"
+rm -R -- "$work"
+rm -f -r "$work"
+rm "$work" -rf
+rm --recursive "$work"
+/bin/rm -rf "$work"
+\rm -rf "$work"
+rm -rf /tmp/a-literal-path
+[ -d "$work" ] && rm -rf "$work"
+if true; then rm -rf "$work"; fi
+case $1 in a) rm -rf "$work" ;; esac
+drop() { rm -rf "$1"; }
+trap 'mv "$a" "$b"; rm -rf "$work"' EXIT
+sh -c 'rm -rf "$1"' sh "$work"
+find "$work" -mindepth 1 -delete
+find "$work" -type d -exec rm -rf {} +
+find "$work" -type f -exec rm {} +
+git -C "$work" rm -r docs
+python3 -c 'import shutil, sys; shutil.rmtree(sys.argv[1])' "$work"
+printf 'a line\n' >"$work/a"; rm -rf "$work"
+printf '%s\n' "$(rm -rf "$work")"
+printf '%s\n' "$(case $1 in a) rm -rf "$work" ;; esac)"
+echo "`rm -rf "$work"`"
+echo done >&2; rm -rf "$work"
+DELETES
+
+# One line each, and none is a delete that this rule reads.
+while IFS= read -r line; do
+    plant no-delete ': first' "$line"
+    same "not a delete: $line" "" "$judged"
+done <<'TEXT'
+# rm -rf "$work"
+true # rm -rf "$work"
+printf 'rm -rf "$work"\n' >"$work/planted.sh"
+printf '%s\n' 'trap '"'"'rm -rf "$work"'"'"' EXIT' >"$work/planted.sh"
+echo "run rm -rf on it by hand" >&2
+echo rm -rf "$work"
+rm -f "$work/one-file"
+rmdir "$work"
+docker run --rm -r image
+git rm --quiet -r --cached .
+confirm -r "$work"
+grep -r pattern "$work"
+rm -f "$work/a"; grep -r pattern "$work"
+TEXT
+
+plant continued 'rm \' '    -rf \' '    "$work"' 'true'
+same "a delete that goes on over three lines is one finding, on its first line" \
+    't:1' "$(printf '%s' "$judged" | cut -d: -f1-2 | tr '\n' '|' | sed 's/|$//')"
+
+plant continued-text "printf '%s\\n' \\" "    'rm -rf \"\$work\"' >x" 'true'
+same "text that goes on over two lines is no delete" "" "$judged"
+
+# The other form that passes: a function that has checked the same variable.
+# Each arm after the first takes one part of the check away.
+in_function() {
+    plant "$1" 'drop() {' "    $2" "    $3" "        \"\$scratch\") ;;" "        $4" '    esac' "    $5" '}'
+}
+link='[ ! -L "$made" ] || return 1'
+in_function own-check "$link" 'case $made in' '*) echo no >&2; return 1 ;;' 'rm -rf -- "$made"'
+same "a function that checks the variable for a link and against a case keeps the rule" "" "$judged"
+own="t:7: $no_check: rm -rf -- \"\$made\"|"
+in_function own-no-link ':' 'case $made in' '*) echo no >&2; return 1 ;;' 'rm -rf -- "$made"'
+same "  and without the link test it is named" "$own" "$judged"
+in_function own-comment ': # [ ! -L "$made" ]' 'case $made in' '*) echo no >&2; return 1 ;;' 'rm -rf -- "$made"'
+same "  and with the link test in a comment" "$own" "$judged"
+in_function own-other-case "$link" 'case $other in' '*) echo no >&2; return 1 ;;' 'rm -rf -- "$made"'
+same "  and with the case on another variable" "$own" "$judged"
+in_function own-no-refusal "$link" 'case $made in' '*) echo no >&2 ;;' 'rm -rf -- "$made"'
+same "  and with a case that refuses nothing" "$own" "$judged"
+in_function own-other-delete "$link" 'case $made in' '*) echo no >&2; return 1 ;;' 'rm -rf -- "$other"'
+same "  and with a delete of another variable" "t:7: $no_check: rm -rf -- \"\$other\"|" "$judged"
+in_function own-two "$link" 'case $made in' '*) echo no >&2; return 1 ;;' 'rm -rf -- "$made" "$other"'
+same "  and with a second variable beside it" "t:7: $no_check: rm -rf -- \"\$made\" \"\$other\"|" "$judged"
+in_function own-below "$link" 'case $made in' '*) echo no >&2; return 1 ;;' 'rm -rf -- "$made/$other"'
+same "  and with a path below it, which the check did not read" \
+    "t:7: $no_check: rm -rf -- \"\$made/\$other\"|" "$judged"
+plant own-late 'drop() {' '    rm -rf -- "$made"' "    $link" '    case $made in *) return 1 ;; esac' '}'
+same "  and with the check after the delete" "t:2: $no_check: rm -rf -- \"\$made\"|" "$judged"
+plant own-outside 'check() {' "    $link" '    case $made in' '        *) return 1 ;;' '    esac' '}' 'rm -rf -- "$made"'
+same "  and with the check in another function" "t:7: $no_check: rm -rf -- \"\$made\"|" "$judged"
+
+plant not-sourced 'work=$(mktemp -d)' 'scratch_root "$work"' "trap 'scratch_rm \"\$work\"' EXIT"
+same "a call of scratch_rm in a file that does not source scratch.sh is named" \
+    "t:3: scratch_rm is called and tools/repo/scratch.sh is not sourced before it: trap 'scratch_rm \"\$work\"' EXIT|" "$judged"
+plant not-registered "$source_line" 'work=$(mktemp -d)' 'other=$(mktemp -d "${TMPDIR:-/tmp}/x.XXXXXX")' \
+    'scratch_root "$other"' "trap 'scratch_rm \"\$work\" \"\$other\"' EXIT"
+same "a scratch directory that no scratch_root registers is named" \
+    't:2: scratch_rm deletes it and scratch_root does not register it: work=$(mktemp -d)|' "$judged"
+plant nested "$source_line" 'work=$(mktemp -d)' 'scratch_root "$work"' 'case=$(mktemp -d "$work/case.XXXXXX")' \
+    "trap 'scratch_rm \"\$work\"' EXIT"
+same "a directory made below a registered one needs no register of its own" "" "$judged"
+
+# The same edit on a copy of a real suite of the list: its trap goes back to
+# the form of before.
+sed 's/^trap .scratch_rm "$scratch". /trap '"'"'rm -rf "$scratch"'"'"' /' \
+    "$root/tools/repo/collation-fixtures.sh" >"$scratch/arms/collation.sh"
+same "a real suite with its trap put back to rm reddens" 1 \
+    "$(unchecked "$scratch/arms/collation.sh" t | grep -c "$no_check: trap 'rm -rf")"
+
+printf '#!/bin/sh\nwork=$(mktemp -d)\ntrap '"'"'scratch_rm "$work"'"'"' EXIT\ntrap '"'"'exit 130'"'"' INT\ntrap '"'"'exit 143'"'"' TERM\nscratch_rm "$work"\nother=$(mktemp -d)\ntrap '"'"'scratch_rm "$other"'"'"' EXIT\n' \
+    >"$scratch/arms/replaced-after-scratch-rm.sh"
+same "a scratch_rm between two EXIT traps removes the directory as rm does" "" \
+    "$(uncovered "$scratch/arms/replaced-after-scratch-rm.sh" t)"
+printf '#!/bin/sh\nwork=$(mktemp -d)\nclear() {\n    scratch_rm "$work"\n}\ntrap clear EXIT\ntrap '"'"'exit 130'"'"' INT\ntrap '"'"'exit 143'"'"' TERM\nclear\nother=$(mktemp -d)\ntrap '"'"'scratch_rm "$other"'"'"' EXIT\n' \
+    >"$scratch/arms/replaced-after-function.sh"
+same "  and so does a function that calls it" "" "$(uncovered "$scratch/arms/replaced-after-function.sh" t)"
+
+printf '\n# scratch.sh, over directories of this suite alone\n'
+
+# Every directory that a case below names is under `$ground`, so a helper that
+# is broken deletes scratch of this suite and nothing else. `/` and the home
+# directory go to `scratch_ok` alone.
+ground=$scratch/ground
+mkdir "$ground"
+
+# try SCRIPT [ARG...]: the ground is laid, and then SCRIPT runs in a new shell
+# that has sourced the helper, with `$ground/tmp` as its temporary directory.
+# `said` has `<status>|<the reason of each refusal>`.
+try() {
+    laid
+    try_here "$@"
+}
+# try_here: the same over the ground as the lines before it left it.
+try_here() {
+    script=$1
+    shift
+    said=$(TMPDIR="$ground/tmp" GROUND="$ground" sh -uc '. "$0"; '"$script" "$root/tools/repo/scratch.sh" "$@" 2>"$ground/err")
+    said="$?|$(sed -n 's/^scratch\.sh: refused, because \(.*\): \[.*\]$/\1/p' "$ground/err" | tr '\n' '|')"
+    [ "$(grep -vc '^scratch\.sh: refused, because ' "$ground/err")" = 0 ] || said="$said and more: $(cat "$ground/err")"
+}
+# laid: the ground as each case finds it: `tmp/made` is empty, and the sibling
+# and the directory outside each hold a file.
+laid() {
+    : >"$ground/st"
+    scratch_rm "$ground/tmp" "$ground/outside"
+    mkdir -p "$ground/tmp/made" "$ground/tmp/made-2" "$ground/outside/in"
+    echo kept >"$ground/tmp/made-2/file"
+    echo kept >"$ground/outside/file"
+    echo kept >"$ground/outside/in/file"
+}
+# kept: what is left of the files that no case may delete.
+kept() { cat "$ground/tmp/made-2/file" "$ground/outside/file" "$ground/outside/in/file" 2>/dev/null | tr '\n' ' '; }
+all='kept kept kept '
+made='made=$TMPDIR/made; scratch_root "$made" || exit 9; mkdir -p "$made/a/b"; echo x >"$made/a/b/c"; '
+outside='it is under no directory that this process registered'
+
+try "$made"'scratch_rm "$made"'
+same "a registered directory is deleted with what it holds" "0||gone" \
+    "$said|$([ -e "$ground/tmp/made" ] && echo there || echo gone)"
+same "  and its sibling, whose name begins with the same text, is there" "$all" "$(kept)"
+
+try "$made"'scratch_rm "$TMPDIR/made-2"'
+same "a sibling that nobody registered is refused" "1|$outside|" "$said"
+same "  and it still holds its file" "$all" "$(kept)"
+try "$made"'scratch_rm "$GROUND/outside" "$TMPDIR" "$GROUND"'
+same "a directory elsewhere, and each directory above the registered one, are refused" \
+    "1|$outside|$outside|$outside|" "$said"
+same "  and nothing of them is gone" "$all" "$(kept)"
+
+try "$made"'scratch_rm "$made/a/b"; echo $? >"$GROUND/st"; [ -d "$made/a" ] && [ ! -e "$made/a/b" ]'
+same "a path below a registered directory is deleted, and its parent stays" "0||0" "$said|$(cat "$ground/st")"
+
+try "$made"'scratch_rm ""'
+same "the empty path is refused" "1|the path is empty|" "$said"
+try "$made"'scratch_rm'
+same "no path at all is refused" "1|no path was given|" "$said"
+try "$made"'cd "$made" && scratch_rm a ./a'
+same "a relative path is refused, also where it names a path of the scratch" \
+    "1|the path is relative|the path is relative|" "$said"
+same "  and it is still there" yes "$([ -f "$ground/tmp/made/a/b/c" ] && echo yes || echo no)"
+
+try "$made"'scratch_rm "$made/../made-2" "$made/a/.." "$made/a/../../made-2" "$made/./a" "$made/nothing/.."'
+dots='the path has a `.` or a `..` part'
+same "a path with a .. or a . part is refused, also where nothing is there" "1|$dots|$dots|$dots|$dots|$dots|" "$said"
+same "  and the sibling is there" "$all" "$(kept)"
+try "$made"'mkdir "$made/a..b" "$made/..c" && scratch_rm "$made/a..b" "$made/..c" && [ ! -e "$made/a..b" ] && [ ! -e "$made/..c" ]'
+same "two dots inside a name are a name" "0|" "$said"
+
+try "$made"'ln -s "$GROUND/outside" "$made/link"; scratch_rm "$made/link" "$made/link/"'
+same "a link to a directory outside is refused, with and without a last slash" \
+    "1|the path is a link|the path is a link|" "$said"
+same "  and what it names is there" "$all" "$(kept)"
+try "$made"'ln -s "$GROUND/outside" "$made/link"; scratch_rm "$made/link/in" "$made/link/file"'
+same "a path that a link in its middle leads out is refused" "1|$outside|$outside|" "$said"
+same "  and what it names is there" "$all" "$(kept)"
+try "$made"'ln -s "$GROUND/outside" "$made/link"; scratch_rm "$made"'
+same "a registered directory that holds a link goes, and the link with it" "0||gone" \
+    "$said|$([ -e "$ground/tmp/made" ] && echo there || echo gone)"
+same "  and not what the link names" "$all" "$(kept)"
+try "$made"'scratch_rm "$made"; ln -s "$GROUND/outside" "$made"; scratch_rm "$made"'
+same "a registered path that has become a link is refused" "1|the path is a link|" "$said"
+same "  and what it names is there" "$all" "$(kept)"
+
+try "$made"'scratch_rm "$made" && scratch_rm "$made" && scratch_rm "$made/a" "$made/"'
+same "a second call, and a path that does not exist, are a quiet success" "0|" "$said"
+try "$made"'scratch_rm "$made///"; [ ! -e "$made" ]'
+same "slashes at the end of a path are not part of it" "0|" "$said"
+try "$made"'mkdir "$made/x *" "$made/x y" "$made/-rf"; scratch_rm "$made/x *" "$made/-rf"; [ -d "$made/x y" ] && [ ! -e "$made/x *" ] && [ ! -e "$made/-rf" ]'
+same "a name with a space, a star or a dash is one name" "0|" "$said"
+try "$made"'scratch_rm "$TMPDIR/made-2" "$made/a"; st=$?; [ ! -e "$made/a" ] || exit 8; exit "$st"'
+same "a refusal does not hold back the next path, and the status keeps it" "1|$outside|" "$said"
+try "$made"'trap "scratch_rm \"\$made\"" EXIT; exit 3'
+same "in an EXIT trap it deletes the directory and the status of the suite stays" "3||gone" \
+    "$said|$([ -e "$ground/tmp/made" ] && echo there || echo gone)"
+
+for place in / // "$HOME" "$HOME/"; do
+    try "$made"'scratch_ok "$1"' "$place"
+    case $said in
+        1\|?*) pass "scratch_ok says no to $(case $place in "$HOME"*) echo "the home directory${place#"$HOME"}" ;; *) echo "$place" ;; esac)" ;;
+        *) fail "scratch_ok says no to $place" "read: $said" ;;
+    esac
+done
+try "$made"'scratch_ok "$made" && scratch_ok "$made/a" && [ -f "$made/a/b/c" ]'
+same "scratch_ok says yes to a registered path and deletes nothing" "0|" "$said"
+
+direct="it is not directly under $ground/tmp"
+full='`mktemp -d` did not just make it, and it is not empty'
+mkdir "$ground/empty"
+try 'scratch_root "$GROUND/empty"'
+same "scratch_root refuses an empty directory outside the temporary directory" "1|$direct|" "$said"
+try 'mkdir "$TMPDIR/made/deep" && scratch_root "$TMPDIR/made/deep"'
+same "  and one two levels below it" "1|$direct|" "$said"
+try 'scratch_root "$TMPDIR/made-2"'
+same "  and one that holds a file" "1|$full|" "$said"
+try 'scratch_root "$TMPDIR/made-2/file"; scratch_root "$TMPDIR/nothing"; scratch_root "" || scratch_root'
+same "  and a file, a path that is not there, and no path" \
+    "1|it is not a directory|it is not a directory|the path is empty|the path is empty|" "$said"
+try 'ln -s "$GROUND/empty" "$TMPDIR/link"; scratch_root "$TMPDIR/link"; scratch_rm "$GROUND/empty"'
+same "  and a link, and what it names stays refused" "1|the path is a link|$outside|" "$said"
+try 'scratch_root "$TMPDIR/made" && deep=$(mktemp -d "$TMPDIR/made/x.XXXXXX") && scratch_root "$deep" && scratch_rm "$deep"'
+same "it takes a directory below one that is registered" "0|" "$said"
+try 'TMPDIR=$TMPDIR/ && scratch_root "$TMPDIR/made" && scratch_rm "$TMPDIR/made" && [ ! -e "$TMPDIR/made" ]'
+same "it takes a temporary directory that ends in a slash" "0|" "$said"
+ln -s "$ground/tmp" "$ground/tmp-link"
+try 'TMPDIR=$GROUND/tmp-link && one=$(mktemp -d) && scratch_root "$one" && scratch_rm "$one" && [ ! -e "$one" ]'
+same "it takes a temporary directory that is reached through a link" "0|" "$said"
+
+try "$made"'export _scratch_roots; sh -uc ". \"\$0\"; scratch_rm \"\$1\"" "$0" "$made"'
+same "a child process that sources the helper has nothing registered" "1|$outside|" "$said"
 
 echo
 echo "$passed passed, $failed failed"
