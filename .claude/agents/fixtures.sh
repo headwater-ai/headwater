@@ -910,8 +910,9 @@ throughput_rules='agents/hw-build.md|You write `hand.md` in the issue'"'"'s scra
 agents/hw-build.md|Before you write the note, run `sh tools/run/gate.sh <N> <scratch>` in the background
 agents/hw-build.md|In `## Evidence`, write one line `- #N.<k> <evidence>` for each clause of `sh tools/run/gh-issue.sh clauses <N>` that the branch meets, folds included.
 agents/hw-build.md|When the branch does not meet a clause, write `- #N.<k> open: <reason>`.
+agents/hw-build.md|Hold each survivor it prints with a case, or list it in `<scratch>/survivors.tsv` with the reason no case can hold it.
 agents/hw-build.md|**Run the verifier'"'"'s attacks before you report.**
-agents/hw-build.md|Run each one on your own branch: apply each mutant you can, revert it, and list in `mutations.tsv` each one that survived.
+agents/hw-build.md|Run each one on your own branch: apply each mutant you can, revert it, and list in `<scratch>/mutations.tsv` each one that survived.
 agents/hw-build.md|Hold a survivor with a test before you report, where you can.
 agents/hw-verify.md|Take the script from `main`, not from the branch: after `git fetch origin`, run `git show origin/main:tools/run/gh-issue.sh > <scratch>/gh-issue-main.sh`
 agents/hw-verify.md|A `PASS` requires exit 0. When the title says

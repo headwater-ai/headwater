@@ -25,7 +25,7 @@ LOOSE = re.compile(r"^ {0,3}\*\*(Stale|Owed) (?:to|by|from|in|for)\b")
 SAME_LINE = re.compile(rf"[ \t]+(?=\*\*(?:{PARTS})(?:[.:][^*]*)?\*\*)")
 
 KEYWORD = re.compile(
-    r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)[\s:*_`\[<]+"
+    r"(?<![^\W_])(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)[\s:*_`\[<]+"
     r"(?:https?://github\.com/([\w.-]+/[\w.-]+)/(?:issues|pull)/|([\w.-]+/[\w.-]+)#|#|GH-)(\d+)",
     re.I,
 )

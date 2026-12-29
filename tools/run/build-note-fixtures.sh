@@ -333,9 +333,30 @@ if cmp -s "$n" "$scratch/want"; then ok 'from its first heading to the end, byte
 run note 70 "$case"
 if cmp -s "$n" "$scratch/want"; then ok 'and again on the next run'; else bad 'and again on the next run'; fi
 writes 'and body takes that build.md' body
+plant
+swap hand.md 'Nothing ran on a second host.' '### Follow-up
+
+Nothing ran on a second host.'
+run note 70 "$case"
+cp "$case/build.md" "$scratch/first"
+run note 70 "$case"
+if cmp -s "$case/build.md" "$scratch/first"; then ok 'a ### Follow-up of a hand section is carried by nothing'; else bad 'a ### Follow-up of a hand section is carried by nothing' "$(diff "$scratch/first" "$case/build.md")"; fi
 printf 'by hand\n\n```\nnever closed\n\n## Follow-up\n\nkept\n' > "$n"
 run note 70 "$case"
 line 'a fence left open in an old note hides no follow-up' "$n" 'kept'
+
+echo '# a table keeps its cells, and an answer its reason'
+plant
+swap gate-result.txt 'clippy.sh: no docker here' 'one | two'
+swap gate-result.txt 'sh tools/engine/clippy.sh' 'sh a | b'
+run note 70 "$case"
+line 'a pipe in a SAID line and in a command stays in its cell' "$case/build.md" '| `sh a \| b` | 2 | one \| two |'
+cells=$(awk '/^\|/ { gsub(/\\\|/, ""); if (gsub(/\|/, "|") != 4) print }' "$case/build.md")
+same 'and every table row still has three cells' "$cells" ''
+plant
+swap survivors.tsv 'x.rs: replace' 'x.rs:14:5: replace'
+run note 70 "$case"
+line 'an answer that keeps the position is shown too' "$case/build.md" '| `crates/a/src/x.rs:14:5: replace == with != in g` | survived | equal: the \| case cannot reach it |'
 
 echo '# the logs that say less'
 plant
@@ -397,6 +418,7 @@ plant; rm "$case/pre-pr.log"; refuses 'a log that is gone' note 'the log of pre-
 plant; echo '{' > "$case/m/mutants.out/outcomes.json"; refuses 'mutants that cannot be read' note 'the mutants cannot be read'
 plant; sed -i '/^LOGS/d' "$case/mutants.log"; refuses 'mutants with no LOGS line' note 'has no `LOGS:` line'
 plant; printf 'a mutant\tred\ta test\n' >> "$case/mutations.tsv"; refuses 'a mutation with no exit number' note 'mutations.tsv has a line'
+plant; printf 'a mutant\t1\ta test\tmore\n' >> "$case/mutations.tsv"; refuses 'a mutation with a fourth field' note 'mutations.tsv has a line'
 plant; rm "$case/hand.md"; refuses 'no hand.md' note 'no hand.md'
 plant; run note 70 "$case"; rm "$case/hand.md"; refuses 'and the note before it is as it was' note 'no hand.md'
 for section in 'What was built' 'Decisive fixture' 'Numbers that moved' 'Evidence' 'Not checked' 'Changelog'; do
@@ -412,6 +434,15 @@ plant; swap hand.md '# a script' 'a script'; refuses 'no title' note 'does not o
 plant; swap hand.md '# a script' '# Closes #70: a script'; refuses 'a title that says Closes' note 'leave that word out'
 plant; swap hand.md 'Red at abc' '```
 Red at abc'; refuses 'a fence left open' note 'opens a fence that never closes'
+plant; swap hand.md 'Red at abc' '~~~
+Red at abc'; refuses 'and one of tildes' note 'opens a fence that never closes'
+plant; swap hand.md 'Red at abc' '````
+```
+## x
+```
+````
+
+Red at abc'; writes 'a shorter fence does not close a longer one, so no section opens in it' note
 plant; swap hand.md 'Red at abc' '<!-- Red at abc'; refuses 'a comment left open' note 'opens an HTML comment'
 plant; swap hand.md 'Red at abc' 'Red with `<!--` at abc'; writes 'and one in a code span is text' note
 plant; swap hand.md 'copies
@@ -503,10 +534,16 @@ same 'and the title takes the word of its own issue' "$(cat "$case/pr-title.txt"
 echo '# each closing keyword before an issue that the body does not close'
 for text in 'close #9' 'Closes #9' 'CLOSED #9' 'fix #9' 'fixes: #9' 'fixed #9' 'resolve #9' 'resolves #9' 'resolved #9' \
     'closes headwater-ai/headwater#9' 'closes other/repo#70' 'fixes https://github.com/headwater-ai/headwater/issues/9' \
-    'closes [#9](https://example.org)' 'closes GH-9'; do
+    'fixes https://github.com/headwater-ai/headwater/pull/9' 'closes [#9](https://example.org)' 'closes GH-9' \
+    '**Closes** #9' '__Closes__ #9' '_Closes #9_'; do
     plant; swap hand.md 'case three' "case three, $text"; run note 70 "$case"
     refuses "\`$text\`" body 'on the merge, and this pull request does not'
 done
+plant; swap hand.md 'The script, and its suite.' 'This one closes
+#9 on the next line.'; run note 70 "$case"
+refuses 'one with a line break before the number' body '`closes #9`'
+plant; swap hand.md 'case three' 'case three, Closes Headwater-AI/Headwater#70'; run note 70 "$case"
+writes 'the name of this repository in another case is this repository' body
 plant; swap hand.md '# a script writes' '# a script that fixes #9 writes'; run note 70 "$case"
 refuses 'one in the title' body '`fixes #9`'
 plant; echo 'Closes #9' > "$case/trailer.md"; run note 70 "$case"
