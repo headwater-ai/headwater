@@ -372,7 +372,8 @@ dispatch=$scratch/dispatch-iterate.md
 # reported: the slice of `none` in `state` has ended, and its report says how.
 reported() {
     case $(sed -n 1p "$state/report" 2> /dev/null) in
-        'VERDICT: PASS') [ "$(one "$state/next" | cut -d' ' -f1)" = passed ] ;;
+        'VERDICT: PASS') ;;
+        # The loop that `again=yes` starts reads this too, before it removes the report.
         'VERDICT: STOP') [ -s "$state/stopped" ] && [ -z "$again" ] ;;
         *) false ;;
     esac

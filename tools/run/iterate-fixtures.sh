@@ -1357,6 +1357,7 @@ verdict PASS none
 EOF
 loop
 same '  and an `adjudicated` checkpoint with the new note starts a slice with a count of its own' '0 ROUNDS: 1 4' "$status $(grep '^ROUNDS' "$out") $(n verify)"
+hasnt '  and prints no line on the slice before, which is for `none` alone' BEFORE: "$out"
 same '  and the slice before keeps its state' 2 "$(ls -d "$home"/*/ | wc -l | tr -d ' ')"
 fresh
 on builder <<'EOF'
@@ -1479,7 +1480,8 @@ rd dispatch r1 none iterate
 echo 'fix-first:    #9 is red on main' >> "$lessons/dispatch-iterate.md"
 # Its builder is gone, so a new one gets a dispatch.
 rm "$(state)/builder-started"
-loop again=yes
+it start mode=auto again=yes
+it wait
 same '  and `again=yes` goes on with it, also after a new dispatch' "0 VERDICT: PASS #9 5 $second" "$status $(sed -n 1p "$(state)/report") $(said PR) $(n builder) $(cat "$home/current")"
 hasnt '  and the new dispatch gives the old slice nothing' fix-first: "$(said NOTES | sed 's|/build.md, .*||')/dispatch-build.md"
 on builder.6 <<'EOF'
@@ -1493,6 +1495,9 @@ loop
 same 'a stop that no report has is reported first' '1 STOP: 6 VERDICT: STOP' "$status $(last | cut -d' ' -f1) $(n builder) $(sed -n 1p "$(state)/report")"
 loop
 same '  and the next call starts the slice of the new dispatch' '0 #10 7 4' "$status $(said PR) $(n builder) $(branches)"
+rm "$lessons/dispatch-iterate.md"
+loop
+same '  whose report needs no dispatch file' '0 #10 7' "$status $(said PR) $(n builder)"
 
 printf '\n# the real scripts, over a fake GitHub\n'
 fresh
