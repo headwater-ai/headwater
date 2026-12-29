@@ -65,9 +65,9 @@ relations:
     - to: tools/run/build-note.sh
       verified_revision: sha256:98fee9652815633b89a76988912c358bb0d7fe1b6b3337581d0c83ffbff00839
     - to: tools/run/iterate-fixtures.sh
-      verified_revision: sha256:277e96334a79fc4a2dc4ed80aa94c952bd28195c63b9483517f6c9ada240893c
+      verified_revision: sha256:a0439a74d272fa26aefe3afcb6400b8e4366f56599a818088d54383d0b8b99fb
     - to: tools/run/iterate.sh
-      verified_revision: sha256:7e71fd0479c6c10b02ec78da90b5c7e26143d4d198d18909bc7ed44fdefbb17b
+      verified_revision: sha256:5f40f15bfa09afad105dc8af5332c54063ccdfde4e235970e7716be5e2c78e03
     - to: .claude/skills/hw-verification-bar/SKILL.md
       verified_revision: sha256:e7d7a74bc3e5e887475fbee2b4d502418ff740ab3540f6c914b94f068abbc4f7
 ---

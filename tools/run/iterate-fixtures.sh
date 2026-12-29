@@ -255,6 +255,7 @@ cat > "$main/tools/run/run-dir.sh" <<'EOF'
 . "$HW_FIX_LIB"
 log "run-dir $*"
 [ "$1" != stage ] || play "stage-$4"
+[ "$1" != followups ] || play followups
 exec sh "$(dirname "$0")/run-dir-real.sh" "$@"
 EOF
 cat > "$main/tools/run/gate.sh" <<'EOF'
@@ -368,7 +369,7 @@ same 'a PASS with no checkpoint is a stop with the cause' '1 STOP: run-dir.sh re
 it start mode=auto
 same '  and `start` prints the stop again' '1 STOP: run-dir.sh refused' "$status $(last | cut -d' ' -f1-3)"
 loop again=yes
-same '  and `again=yes` writes the checkpoint, prints the PASS and starts no process' '0 VERDICT: PASS verified-pass 1 1' "$status $(sed -n 1p "$out") $(stage_is) $(runs)"
+same '  and `again=yes` writes the checkpoint, prints the PASS and starts no process' '0 VERDICT: PASS verified-pass 1 1' "$status $(grep '^VERDICT' "$out") $(stage_is) $(runs)"
 hasnt '  and nothing of the stop is in the report' STOP "$out"
 fresh
 on stage-verified-pass.1 <<'EOF'
@@ -400,8 +401,16 @@ EOF
 loop
 rd stage "$scratch/runs/r1" "$N" verified-blocked
 loop again=yes
-same '  and a checkpoint that somebody else wrote since is not overwritten by the one that is owed' '0 built verified-pass' \
-    "$status $(sed -n 's/^run-dir stage [^ ]* [0-9]* \([a-z-]*\) .*/\1/p' "$HW_STUB/log" | sed 1d | paste -sd' ')"
+same '  and a checkpoint that somebody else wrote since is not overwritten by the one that is owed' '0 2 built verified-pass' \
+    "$status $(n gate) $(sed -n 's/^run-dir stage [^ ]* [0-9]* \([a-z-]*\) .*/\1/p' "$HW_STUB/log" | sed 1d | paste -sd' ')"
+fresh
+on disk-free.1 <<'EOF'
+exit 1
+EOF
+loop
+rd stage "$scratch/runs/r1" "$N" verified-pass
+loop again=yes
+same '  and where that one is a PASS, the report of the stop is not the report' '0 VERDICT: PASS 1 0' "$status $(sed -n 1p "$out") $(runs)"
 
 printf '\n# a veto before the limit goes to the builder once, and its list replaces the attacks\n'
 fresh
@@ -844,6 +853,13 @@ EOF
 loop
 same '  and neither is one that it added below the block of another round' 'defect 1|defect 2|defect 3' "$(sed -n 's/^FIRED: //p' "$S/verify-report.md" | paste -sd'|')"
 fresh
+on verify <<'EOF'
+verdict FAIL "defect $k"
+printf '%s\n' "$last" > "$S/verify-report.md"
+EOF
+loop
+same '  and neither is one where it wrote the whole file again' 'defect 3' "$(sed -n 's/^FIRED: //p' "$S/verify-report.md" | paste -sd'|')"
+fresh
 on verify.1 <<'EOF'
 verdict BLOCKED 'mergeable: false'
 EOF
@@ -1158,17 +1174,24 @@ loop
 same '  and there a veto goes to a new builder, and it counts beside the round before' '0 1 1 2' "$status $(runs) $(grep -c '^FAIL' "$(state)/rounds")"
 
 older
-printf '\nVERDICT: PASS | FAIL | BLOCKED\n\n**VERDICT:** PASS\n' >> "$S/verify-report.md"
+printf 'VERDICT: FAIL\n\nVERDICT: FAIL\n\nVERDICT: PASS\n\n**VERDICT:** **FAIL**\n\nVERDICT: PASS | FAIL | BLOCKED\n\nVERDICT: BLOCKED\n\n**VERDICT:** PASS\n' > "$S/verify-report.md"
 rd stage "$scratch/runs/r1" "$N" built pr=7 rounds=3
 loop
-same 'a round of another loop that passed is no failed round' '0 0 1 1' "$status $(runs) $(grep -c '^FAIL' "$(state)/rounds")"
+same 'a round of another loop that passed is no failed round, and neither is one of the slice before' '0 0 1 1' "$status $(runs) $(grep -c '^FAIL' "$(state)/rounds")"
 older
 echo 'the parent refuses this' > "$S/veto.md"
 rd veto r1 "$N" "$S/veto.md"
-printf '\n**VERDICT:** **FAIL**\n' >> "$S/verify-report.md"
+printf '\nVERDICT: PASS\n\n**VERDICT:** **FAIL**\n' >> "$S/verify-report.md"
 rd stage "$scratch/runs/r1" "$N" built pr=7 rounds=3
 loop
 same '  and two that failed and a veto are the limit' "1 STOP: #$N has 3 failed rounds 0 0" "$status $(last) $(runs)"
+older
+printf '\nVERDICT: PASS\n' >> "$S/verify-report.md"
+echo 'the parent refuses this' > "$S/veto.md"
+rd stage "$scratch/runs/r1" "$N" verified-pass rounds=2
+rd veto r1 "$N" "$S/veto.md"
+loop
+same '  and the veto that the checkpoint names is one round and not two' '0 1 1 2' "$status $(runs) $(grep -c '^FAIL' "$(state)/rounds")"
 
 printf '\n# the state and the trees\n'
 fresh
@@ -1278,6 +1301,12 @@ on verify.2 <<'EOF'
 follow='- the title is long | none'
 verdict PASS none
 EOF
+on followups.2 <<'EOF'
+kill -KILL "$(sed 's/^pid //' "$HEADWATER_RUN_ROOT/r1/iterate/none/$(cat "$HEADWATER_RUN_ROOT/r1/iterate/none/current")/owner")"
+exit 1
+EOF
+loop
+same 'a loop that is killed after its PASS and before the follow-ups has not ended' '137 2 2 1' "$status $(runs) $(grep -c '^- none' "$scratch/runs/r1/intake.md")"
 loop
 same 'it passes with no checkpoint' '0 2 2 no' "$status $(runs) $([ -e "$scratch/runs/r1/handover/none" ] && echo yes || echo no)"
 same '  and the loop files the follow-ups of each verdict itself' "run-dir followups $scratch/runs/r1 none $S/verify-report.md" "$(grep '^run-dir followups' "$HW_STUB/log" | sort -u)"

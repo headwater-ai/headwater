@@ -47,6 +47,8 @@
 #
 # The builder is one session for the whole slice, `claude -p --agent hw-build`,
 # and each finding goes to it with `--resume`. Each verifier is a new session.
+# The block of each verifier goes to the end of `verify-report.md`, and a `FAIL`
+# also to `finding-<slice>-<round>.md` beside it, which the next attacks name.
 # The first message of a process is the path that `run-dir.sh dispatch` prints.
 # A later one is the path of the file with the finding, or the block of a
 # verdict word for word.
@@ -125,6 +127,7 @@
 #
 #     next            the step that is due, written before the step
 #     seen            the checkpoint as this loop last wrote or read it
+#     due             a checkpoint that is not written yet
 #     builder         the session and the tree of the builder
 #     verify-tree     the one tree of every verifier
 #     rounds, repairs, costs, refused, attacks, stopped
@@ -135,7 +138,11 @@
 # The loop does not read `drain`. It needs no parent, so it goes on when one ends.
 #
 # A loop that starts again goes on from `next`. A checkpoint that differs from
-# `seen` was written by somebody else, and it wins. The loop holds `lock` for
+# `seen` was written by somebody else, and it wins. `hw-iterate` counts a PASS
+# in `rounds=`, so this loop reads as many verdicts from the end of
+# `verify-report.md` and takes the ones that are a `FAIL` or that
+# `vetoes.jsonl` has a veto for. A checkpoint that `run-dir.sh` refused is a stop, and the next
+# `start` writes it before anything else. The loop holds `lock` for
 # its whole life, and no child inherits it. When a process of a killed loop
 # still runs, `start` names its pid and starts nothing beside it.
 #
@@ -419,9 +426,33 @@ stop() { # KIND REASON, where the kind is `limit`, `budget` or `other`
     printf 'STOP: %s\n' "$2"
     exit 1
 }
+# stage NAME [KEY=VALUE...]: the checkpoint. DRAIN and STALE go to the log. One
+# that is refused stays in `due`, and `preflight` writes it.
+stage() {
+    [ "$issue" != none ] || return 0
+    printf '%s\n' "$@" > "$state/due"
+    attacks=$(sed 's/,/ /g; s/[[:space:]][[:space:]]*/-/g' "$state/attacks" 2> /dev/null | paste -sd, -)
+    [ -z "$attacks" ] || set -- "$@" "attacks=$attacks"
+    said=$(t sh "$run_dir" stage "$dir" "$issue" "$@" "branch=$branch" "pr=$(one "$state/pr")" "rounds=$(fails)" \
+        "note=$note" "build=$scratch/build.md" 2>&1) ||
+        stop other "run-dir.sh refused the checkpoint \`$1\`: $(printf '%s\n' "$said" | flat)"
+    cp "$handover" "$state/seen"
+    rm -f "$state/due"
+    [ -z "$said" ] || [ -z "${running:-}" ] || say "$said"
+}
 over_budget() { stop budget "budget, \$$(usd "$(spent)") of \$$(usd "$issue_usd") spent${1:+, $1}"; }
 
 # --- before a loop: what the checkpoint and the state say ------------------------------------
+# failed_before ROUNDS VETO: how many of the last ROUNDS verdicts on disk were a
+# FAIL, or a PASS with a veto. VETO is the one that `sync_checkpoint` counts.
+failed_before() {
+    vetoed=0
+    [ ! -f "$dir/vetoes.jsonl" ] ||
+        vetoed=$(jq -c --argjson i "$issue" --arg f "$2" 'select(.issue == $i and .veto != $f)' "$dir/vetoes.jsonl" 2> /dev/null | wc -l)
+    cat "$verify_report" 2> /dev/null |
+        awk -v re="$line_name" 'match($0, re) && /VERDICT/ && !/[|]/ { rest = substr($0, RLENGTH + 1); gsub(/[ \t*_`]/, "", rest); if (rest ~ /^(PASS|FAIL)/) print substr(rest, 1, 4) }' |
+        tail -n "$1" | awk -v v="$vetoed" '{ c[$1]++ } END { print c["FAIL"] + (v < c["PASS"] + 0 ? v : c["PASS"] + 0) }'
+}
 # sync_checkpoint: a checkpoint that somebody else wrote sets the next step.
 sync_checkpoint() {
     fresh=''
@@ -433,9 +464,13 @@ sync_checkpoint() {
     cmp -s "$handover" "$state/seen" && return
     pr=$(checkpoint pr) stage_now=$(checkpoint stage) finding=$(checkpoint verify)
     [ -z "$pr" ] || put "$state/pr" "${pr#\#}"
-    # The rounds that another loop counted before this one.
+    # The rounds that another loop counted before this one. `hw-iterate` counts
+    # a PASS too, so the limit takes no more of them than failed.
     before=$(checkpoint rounds)
     case $before in '' | *[!0-9]*) before=0 ;; esac
+    veto=''
+    [ "$stage_now" != verified-fail ] || veto=$finding
+    before=$(failed_before "$before" "$veto")
     while [ "$(fails)" -lt "$before" ]; do
         printf 'FAIL\tbefore\ta round that the checkpoint counts and this loop did not see\n' >> "$state/rounds"
     done
@@ -445,7 +480,7 @@ sync_checkpoint() {
         verified-blocked) goto gate ;;
         verified-pass)
             [ -s "$state/head" ] || refuse "another loop passed $who. Its verdict is in \`$finding\`."
-            goto pass "$(one "$state/head")" ;;
+            goto passed "$(one "$state/head")" ;;
         verified-fail)
             [ -s "$finding" ] || refuse "the finding of the checkpoint, \`$finding\`, is not a file with text."
             goto finding "$finding"
@@ -469,6 +504,15 @@ preflight() {
         echo "STOP: pid $left_pid ($left_what) of a loop that was killed still runs. Nothing starts beside it. End that pid, or wait for it."
         exit 1
     fi
+    if [ -s "$state/due" ]; then
+        if cmp -s "$handover" "$state/seen"; then
+            set --
+            while IFS= read -r field; do set -- "$@" "$field"; done < "$state/due"
+            stage "$@"
+        else
+            rm -f "$state/due"
+        fi
+    fi
     sync_checkpoint
     [ "$(fails)" -lt "$max_fails" ] || stop limit "$who has $max_fails failed rounds"
     if [ -s "$state/stopped" ]; then
@@ -481,8 +525,8 @@ preflight() {
         rm -f "$state/stopped" "$state/deaths" "$state/verify-deaths" "$state/conflict" "$state/no-fetch"
     fi
     read -r step arg < "$state/next"
-    if [ "$step" = pass ]; then
-        [ -s "$state/report" ] || write_report PASS
+    if [ "$step" = passed ]; then
+        [ "$(sed -n 1p "$state/report" 2> /dev/null)" = 'VERDICT: PASS' ] || write_report PASS
         cat "$state/report"
         exit 0
     fi
@@ -494,6 +538,7 @@ if ! flock -w 2 9; then
     echo "LIVE: $(one "$state/owner")"
     exit 0
 fi
+branch=$(one "$state/branch") note=$(one "$state/note") slice=${state##*/}
 preflight
 
 # --- start ---------------------------------------------------------------------------------------
@@ -533,7 +578,6 @@ child='' napper=''
 rm -f "$state/report"
 put "$state/owner" "${HW_ITERATE_UNIT:-pid $$}"
 unset HW_ITERATE_UNIT
-branch=$(one "$state/branch") note=$(one "$state/note") slice=${state##*/}
 trees=$main/.claude/worktrees
 
 # Every child runs in a session of its own and is waited for, because a shell
@@ -703,11 +747,19 @@ readings() {
 }
 # keep_verdict FILE: the block goes to the end of the report file, which a
 # parent rules from and `run-dir.sh followups` reads. A verifier that wrote it
-# there itself has done this already.
+# there itself has done this already. Only what the file gained since the call
+# began can say so: two rounds on one commit can have the same three lines.
 same_lines() { for name in VERDICT HEAD FOLLOWUPS; do field "$name" "$1" | tr -d '*_`' | tr -s ' \t\n' ' '; echo; done; }
+report_was() { # SIZE: the size, and what the first SIZE bytes are
+    printf '%s %s\n' "$1" "$(head -c "$1" "$verify_report" 2> /dev/null | sha_of)"
+}
 keep_verdict() {
-    if [ -f "$verify_report" ]; then
-        awk -v re="$line_name" '$0 ~ re && /VERDICT/ { text = "" ; on = 1 } on { text = text $0 "\n" } END { printf "%s", text }' "$verify_report" > "$state/last.part"
+    if [ -s "$verify_report" ]; then
+        old=$(one "$state/report-was") size=${old%% *}
+        # A verifier can also write the whole file again.
+        [ -n "$old" ] && [ "$(report_was "$size")" = "$old" ] || size=0
+        tail -c "+$((size + 1))" "$verify_report" |
+            awk -v re="$line_name" '$0 ~ re && /VERDICT/ { text = "" ; on = 1 } on { text = text $0 "\n" } END { printf "%s", text }' > "$state/last.part"
         [ "$(same_lines "$state/last.part")" != "$(same_lines "$1")" ] || return 0
         echo >> "$verify_report"
     fi
@@ -740,15 +792,6 @@ repair() {
     [ "$(lines "$state/repairs")" -lt "$max_repairs" ] || stop limit "$who has had $max_repairs repairs, and the next one was for $1"
     printf '%s\n' "$1" >> "$state/repairs"
     say "REPAIR: $(lines "$state/repairs") of $max_repairs, $1"
-}
-# stage NAME [KEY=VALUE...]: the checkpoint. DRAIN and STALE go to the log.
-stage() {
-    [ "$issue" != none ] || return 0
-    attacks=$(sed 's/,/ /g; s/[[:space:]][[:space:]]*/-/g' "$state/attacks" 2> /dev/null | paste -sd, -)
-    [ -z "$attacks" ] || set -- "$@" "attacks=$attacks"
-    t sh "$run_dir" stage "$dir" "$issue" "$@" "branch=$branch" "pr=$(one "$state/pr")" "rounds=$(fails)" \
-        "note=$note" "build=$scratch/build.md" 2>&1 || stop other "run-dir.sh refused the checkpoint \`$1\`"
-    cp "$handover" "$state/seen"
 }
 # api PATH FILTER: three tries, because one failed call is the network.
 api() {
@@ -796,9 +839,11 @@ blocked() { # LINE FILE
 pass() { # SHA
     put "$state/head" "$1"
     goto pass "$1"
-    stage verified-pass "verify=$verify_report"
+    [ "$issue" = none ] || { [ "$(checkpoint stage)" = verified-pass ] && cmp -s "$handover" "$state/seen"; } ||
+        stage verified-pass "verify=$verify_report"
     [ "$issue" != none ] || t sh "$run_dir" followups "$dir" none "$verify_report" 2>&1
     write_report PASS
+    goto passed "$1"
     clean_slot
     cat "$state/report"
     exit 0
@@ -1058,6 +1103,7 @@ step_verify() { # SHA
     [ ! -s "$state/attacks" ] || set -- "$@" "attacks=$(paste -sd';' "$state/attacks" | sed 's/;/; /g')"
     said=$(t sh "$run_dir" dispatch "$dir" "$issue" verify "$@" 2>&1) || stop other "run-dir.sh wrote no verify dispatch: $said"
     put "$state/message" "${said##*DISPATCH: }"
+    put "$state/report-was" "$(report_was "$(wc -c < "$verify_report" 2> /dev/null | tr -d ' ' | grep . || echo 0)")"
     call verify hw-verify --session-id "$(cat /proc/sys/kernel/random/uuid)" "$tree" "$state/message" "$verify_usd"
     after_verify
 }
@@ -1098,7 +1144,9 @@ after_verify() {
             goto tell "$state/cases.md" ;;
         FAIL)
             printf 'FAIL\t%s\t%s\n' "$session" "$fired" >> "$state/rounds"
-            echo "The finding of round $(lines "$state/rounds"), which is the last block of $verify_report" >> "$state/attacks"
+            round=$(lines "$state/rounds")
+            cp "$state/verify-block" "$scratch/finding-$slice-$round.md"
+            echo "The finding of round $round, in $scratch/finding-$slice-$round.md" >> "$state/attacks"
             goto tell "$state/verify-block"
             stage verified-fail "verify=$verify_report"
             [ "$issue" != none ] || t sh "$run_dir" followups "$dir" none "$verify_report" 2>&1
@@ -1176,6 +1224,7 @@ while :; do
         ci) step_ci "$arg" ;;
         verify) step_verify "$arg" ;;
         cases) step_cases ;;
+        pass) pass "$arg" ;;
         finding) step_finding "$arg" ;;
         *) stop other "the state names a step that this script does not know, \`$step\`" ;;
     esac
