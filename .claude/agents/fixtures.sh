@@ -72,7 +72,24 @@ fail() {
 }
 
 scratch=$(mktemp -d) || exit 1
-trap 'rm -rf "$scratch"' EXIT HUP INT TERM
+# The one recursive delete of this suite. It takes the directory that the
+# `mktemp -d` above made, or a path below it, and refuses every other: an
+# empty value, a link, and a path that climbs out with `..`. `scratch` is
+# read-only, so no case can point it elsewhere (HW-OBL-0293 item 10).
+[ -n "$scratch" ] && [ -d "$scratch" ] || exit 1
+readonly scratch
+drop() {
+    for made in "$@"; do
+        case $made in
+            */../*|*/..) echo "not deleted, because the path climbs: $made" >&2; return 1 ;;
+            "$scratch"|"$scratch"/?*) ;;
+            *) echo "not deleted, because this suite did not make it: $made" >&2; return 1 ;;
+        esac
+        [ -d "$made" ] && [ ! -L "$made" ] || { echo "not deleted, because it is not a directory: $made" >&2; return 1; }
+        rm -rf -- "$made"
+    done
+}
+trap 'drop "$scratch"' EXIT HUP INT TERM
 
 # Every backticked span of a file, one per line, with the backticks removed.
 spans() {

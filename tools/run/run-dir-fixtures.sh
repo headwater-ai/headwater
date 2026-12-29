@@ -26,7 +26,24 @@ if ! command -v jq >/dev/null 2>&1; then
 fi
 
 scratch=$(mktemp -d) || exit 1
-trap 'rm -rf "$scratch"' EXIT HUP INT TERM
+# The one recursive delete of this suite. It takes the directory that the
+# `mktemp -d` above made, or a path below it, and refuses every other: an
+# empty value, a link, and a path that climbs out with `..`. `scratch` is
+# read-only, so no case can point it elsewhere (HW-OBL-0293 item 10).
+[ -n "$scratch" ] && [ -d "$scratch" ] || exit 1
+readonly scratch
+drop() {
+    for made in "$@"; do
+        case $made in
+            */../*|*/..) echo "not deleted, because the path climbs: $made" >&2; return 1 ;;
+            "$scratch"|"$scratch"/?*) ;;
+            *) echo "not deleted, because this suite did not make it: $made" >&2; return 1 ;;
+        esac
+        [ -d "$made" ] && [ ! -L "$made" ] || { echo "not deleted, because it is not a directory: $made" >&2; return 1; }
+        rm -rf -- "$made"
+    done
+}
+trap 'drop "$scratch"' EXIT HUP INT TERM
 export HEADWATER_RUN_ROOT="$scratch/runs"
 # No host usage snapshot reaches a fixture unless a case plants one.
 export HEADWATER_USAGE_DIR="$scratch/no-usage"
@@ -338,7 +355,7 @@ third_seed=$(sh "$tool" start 20261002-2 2>/dev/null)
 same '  and a third run carries the same answers on, so the chain does not drop one' \
     "$(sed 1d "$second/decisions.md")" "$(sed 1d "$third_seed/decisions.md")"
 same '  and its log starts empty' 0 "$(wc -c < "$second/log.jsonl" | tr -d ' ')"
-rm -rf "$third_seed"
+drop "$third_seed"
 # The root holds more than runs. On 2026-12-23 `session-821`, which sorts
 # after every dated id, was read as the run before, and the new run began with
 # no OWNER line at all. Only an id that opens with a date is a run.
@@ -349,7 +366,7 @@ beside=$(sh "$tool" start 20261002-3 2>/dev/null)
 same '  and a directory whose name opens with no date is not the run before' \
     "$(sed 1d "$second/decisions.md")" "$(sed 1d "$beside/decisions.md")"
 same '  and neither file names it' 0 "$(cat "$beside/decisions.md" "$beside/lessons.md" | grep -c -e session-821 -e next-1958)"
-rm -rf "$beside" "$scratch/runs/session-821" "$scratch/runs/next-1958"
+drop "$beside" "$scratch/runs/session-821" "$scratch/runs/next-1958"
 bare_root="$scratch/bare-runs"
 mkdir -p "$bare_root/20261001-1"
 : > "$bare_root/20261001-1/decisions.md"
@@ -647,6 +664,16 @@ same 'accept on a checkout whose path holds DRAIN, out of drain, still claims an
     "$status|$(printf '%s\n' "$out" | grep '^CLAIMED')|$(printf '%s\n' "$out" | grep -c '^DISPATCH: ')|$(printf '%s\n' "$out" | grep -cx DRAIN)"
 same 'on a level checkout, next, stage and claim print no STALE line' 0 \
     "$( { sh "$tool" next "$mid"; sh "$tool" stage "$mid" 31 built; sh "$tool" claim "$mid" 36 issue-36 lvl-file; } 2>&1 | grep -c '^STALE')"
+
+printf '\n# this suite deletes only what its own mktemp made\n'
+# Each path below is absent, so a guard that failed would still delete nothing.
+same 'an empty path is refused' '1 not deleted, because this suite did not make it: ' "$(out=$(drop '' 2>&1); echo "$? $out")"
+same 'a path outside the scratch is refused' '1 not deleted, because this suite did not make it: /absent-headwater/x' \
+    "$(out=$(drop /absent-headwater/x 2>&1); echo "$? $out")"
+same 'a name that only begins as the scratch does is refused' "1 not deleted, because this suite did not make it: $scratch-absent" \
+    "$(out=$(drop "$scratch-absent" 2>&1); echo "$? $out")"
+same 'a path that climbs out of the scratch is refused' "1 not deleted, because the path climbs: $scratch/../absent-headwater" \
+    "$(out=$(drop "$scratch/../absent-headwater" 2>&1); echo "$? $out")"
 
 printf '\n# a bare run id, and the prose a parent writes through it\n'
 prose=$(sh "$tool" start prose 2>/dev/null)
@@ -1084,7 +1111,7 @@ printf '\n# a ruling binds the run that wrote it, and an OWNER line binds every 
 # RULED line of another run that reaches the file by hand binds nothing. An
 # OWNER line is different: the owner's answer is posted on the issue and holds
 # until the owner changes it.
-rm -rf "$HEADWATER_RUN_ROOT"
+drop "$HEADWATER_RUN_ROOT"
 mkdir -p "$HEADWATER_RUN_ROOT"
 runa=$(sh "$tool" start 20260927-1 2>/dev/null)
 q "$runa" 40; q "$runa" 41 mark=ruling; q "$runa" 42
