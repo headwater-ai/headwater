@@ -439,6 +439,18 @@ mod tests {
         }
     }
 
+    /// An address can start on the character after a word that ends in a letter
+    /// no scheme holds. The word is prose, so it gets its patch.
+    #[test]
+    fn a_word_that_touches_the_start_of_an_address_is_prose() {
+        let source = "The caf\u{e9}+https://e.org/x page.\n";
+        let Some(Patch::Text { start, end, .. }) = sentence_patch(source, "caf\u{e9}", "bar")
+        else {
+            panic!("no patch");
+        };
+        assert_eq!(&source[start..end], "caf\u{e9}");
+    }
+
     /// A quoted block is another author's words, and no rule reads one. The
     /// guard is here as well, because a patch is the irreversible half.
     #[test]
