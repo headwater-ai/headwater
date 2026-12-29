@@ -113,7 +113,7 @@ RAN: the suite
 FIRED: $2
 HELD: none
 CASES: ${3:-none}
-FOLLOWUPS: none
+FOLLOWUPS: ${follow:-none}
 UNCHECKED: the live board"
 }
 EOF
@@ -747,6 +747,7 @@ same 'a disk under the floor starts no verifier' '1 STOP: disk: /mnt/build: 12G 
 
 printf '\n# a PASS that asks for a case\n'
 pass_with_case() { on verify.1 <<'EOF'
+follow="- the header of $N is long | none"
 verdict PASS none 'hold the cap at eight'
 EOF
 }
@@ -754,6 +755,7 @@ fresh
 pass_with_case
 loop
 same 'the builder adds the case, and cases-only.sh spares the second verify' '0 2 1' "$status $(runs)"
+same '  and the defects below the bar are filed once, though a later block hides them' 1 "$(grep -c "^- #$N | verify | the header of $N is long | none" "$scratch/runs/r1/intake.md")"
 same '  and the message has the line' 'CASES: hold the cap at eight' "$(cat "$HW_STUB/in.builder.2")"
 same '  and the gate of the cases ran, and CI was not waited for' '1 1' "$(grep -c '^gate .* --cases ' "$HW_STUB/log") $(n ci-wait)"
 has '  and the head is the new one' "HEAD: $(tip)" "$out"
@@ -1065,11 +1067,13 @@ mkdir -p "$HW_STUB"
 : > "$HW_STUB/log"
 rd dispatch r1 none iterate
 on verify.1 <<'EOF'
+follow='- the lesson is long | none'
 verdict FAIL one
 EOF
 loop
 same 'it passes with no checkpoint' '0 2 2 no' "$status $(runs) $([ -e "$scratch/runs/r1/handover/none" ] && echo yes || echo no)"
 same '  and the loop files the follow-ups of each verdict itself' "run-dir followups $scratch/runs/r1 none $S/verify-report.md" "$(grep '^run-dir followups' "$HW_STUB/log" | sort -u)"
+same '  and they are in the intake' '- none | verify | the lesson is long | none' "$(grep '^- none' "$scratch/runs/r1/intake.md")"
 same '  and the verifier has the slot of the lessons' slot=verify-lessons "$(sed -n 's/^verify .* //p' "$HW_STUB/log" | sort -u)"
 
 printf '\n# the real scripts, over a fake GitHub\n'
