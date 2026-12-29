@@ -1164,12 +1164,14 @@ jobs:
           fi
           exit "$status"
       - name: The tools a build-order stage calls behave as their agent definitions say
-        # Eleven scripts that every stage of a run calls in place of a command
+        # Fourteen scripts that every stage of a run calls in place of a command
         # it once retyped: the CI-finished condition, the board move, the
         # single-issue reads and writes, the capped wait, the free space on
         # the volume of the cargo pool, the fetched-added-
         # built worktree, the cargo slot wrapper, the verifier's setup, the
-        # settled-pull-request condition, the builder's pre-pull-request
+        # settled-pull-request condition, the wait for CI that a loop script
+        # runs, the test of a push that holds cases alone, the mutants of a
+        # branch, the builder's pre-pull-request
         # sequence and the integrator's steps around its merge call. Each of
         # the first six suites was written with its script and none was run
         # by anything until run 20260923-0733 read two of them wrong in
@@ -1187,6 +1189,7 @@ jobs:
         # left with the merge queue (HW-PD-0030).
         run: |
           sh tools/run/ci-done-fixtures.sh
+          sh tools/run/ci-wait-fixtures.sh
           sh tools/run/board-move-fixtures.sh
           sh tools/run/gh-issue-fixtures.sh
           sh tools/run/wait-for-fixtures.sh
