@@ -210,6 +210,7 @@ same '  and no line of the step before, of the cleanup or of a timestamp' '0|0|0
 same '  and a long line is cut at 300 characters' '  303' "$(result | awk '{ if (length($0) > m) m = length($0) } END { print "  " m - 2 }')"
 same '  and the whole log is on disk' "$(wc -l < "$case_dir/log.100")" "$(wc -l < "$case_dir/out/ci-log-100.txt" 2>/dev/null)"
 same '  and the log of the check that main fails is not fetched' 0 "$(calls 'jobs/101')"
+same '  and each read of the check runs asks for a page of 100' 'yes|0' "$([ "$(calls '/check-runs')" -ge 2 ] && echo yes)|$(grep '/check-runs' "$case_dir/calls" | grep -cv 'check-runs?per_page=100 ')"
 same '  and nothing was written to GitHub' 0 "$(grep -cvE '^api [^ ]+( --jq .*)?$' "$case_dir/calls")"
 same '  and the pull request, the condition, the red checks and the log are each read under a bound' 'pulls/77|pr-settled.sh|actions/runs|check-runs|jobs/100' "$(for part in pulls/77 pr-settled.sh actions/runs check-runs jobs/100; do grep -m1 -o -- "$part" "$case_dir/bounded"; done | paste -sd'|')"
 
@@ -362,9 +363,11 @@ new_case cancelled-beside
 rows "runs.$head" '10|completed|failure|CI|1'
 rows "checks.$head" '100|completed|failure|Engine tests|1|' '104|completed|cancelled|Site|1|'
 engine_log > "$case_dir/log.100"
+log '##[group]Run a' '##[endgroup]' '##[error]The operation was canceled.' > "$case_dir/log.104"
 run
 same 'a failure beside a cancelled check: line 1 names the failure' '1|CI: red at Engine tests' "$status|$line"
 same '  and the cancelled one has a CHECK line and no excerpt' "CHECK: Site${tab}cancelled${tab}-${tab}https://ci/job/104|1" "$(result | grep '^CHECK: Site')|$(count '^FAILED:')"
+same '  and its log is not fetched, though it has one' 0 "$(calls 'jobs/104')"
 new_case superseded
 rows "runs.$head" '10|completed|cancelled|CI|1' '12|completed|failure|CI|5'
 rows "checks.$head" '100|completed|cancelled|Site|1|' '105|completed|failure|Engine tests|5|'
