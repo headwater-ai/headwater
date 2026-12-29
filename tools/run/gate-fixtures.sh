@@ -710,20 +710,23 @@ for times in once twice; do
     unset HANG
 done
 
-printf '# a TERM before mutants starts its tool reaches the tool, and nothing beside it\n'
-fresh
-export HANG="$scratch/hang.early"
-none_set
-MUT_DO='echo $$ > "$HANG"; sleep 1.5 || echo before >> "$HANG.hit"; timeout 300 sleep 300; echo "tool $?" > "$HANG.end"; sleep 1.5 || echo after >> "$HANG.hit"; echo done >> "$HANG.end"'
-start
-until_there "$HANG"
-kill -TERM "$pid"
-ended 'the gate ends with 130' 130
-same '  and the tool was stopped, and the step ran on to its end' 'tool 143 done' "$(tr '\n' ' ' < "$HANG.end" | sed 's/ $//')"
-absent '  and no other child of the step was stopped' "$HANG.hit"
-leaves_nothing '  and no process of it runs then'
-unset HANG
-none_set
+# The second tool starts after more turns of the loop than a small bound allows.
+for late in 1.5 5; do
+    printf '# a TERM %s s before mutants starts its tool reaches the tool, and nothing beside it\n' "$late"
+    fresh
+    export HANG="$scratch/hang.early.$late"
+    none_set
+    MUT_DO='echo $$ > "$HANG"; sleep '$late' || echo before >> "$HANG.hit"; timeout 300 sleep 300; echo "tool $?" > "$HANG.end"; sleep 1.5 || echo after >> "$HANG.hit"; echo done >> "$HANG.end"'
+    start
+    until_there "$HANG"
+    kill -TERM "$pid"
+    ended 'the gate ends with 130' 130
+    same '  and the tool was stopped, and the step ran on to its end' 'tool 143 done' "$(tr '\n' ' ' < "$HANG.end" | sed 's/ $//')"
+    absent '  and no other child of the step was stopped' "$HANG.hit"
+    leaves_nothing '  and no process of it runs then'
+    unset HANG
+    none_set
+done
 
 for at in pre-pr clippy; do
     printf '# a TERM during %s ends that step\n' "$at"
