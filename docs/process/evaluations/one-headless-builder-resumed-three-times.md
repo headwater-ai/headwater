@@ -26,7 +26,7 @@ This evaluation reports one experiment on 2026-12-29 that measured the three. On
 
 The task was a shell script that adds two integers, and a fixture suite for it. The adjudication note asked for each act of a real build once. Those acts are the skills, a fetch, a branch, a claim on the board and one `hw-explore` dispatch. After them come a commit, a push, a pull request and the report block.
 
-The builder worked in a scratch clone with no way out, on Claude Code 2.1.358. Git had only the `file` protocol, and the push address of the clone did not exist. `gh` was a stub that wrote its arguments to a log and exited 1. The real `gh` had an empty configuration directory and no token. Three commands proved these walls before the first paid call:
+The builder worked in a scratch clone with no way out, on Claude Code 2.1.358. Git had only the `file` protocol, and the push address of the clone did not exist. `gh` was a stub that wrote its arguments to a log and exited 1. The real `gh` had an empty configuration directory and no token. Four commands proved these walls before the first paid call:
 
 | command | exit | message |
 |---|---|---|
@@ -44,7 +44,7 @@ Each call was this command, with `--resume <uuid>` in place of `--session-id <uu
 
 The environment dropped `CLAUDECODE`, `CLAUDE_PID`, `CLAUDE_EFFORT`, `CLAUDE_JOB_DIR` and every `CLAUDE_CODE_*` name that the calling session had set. No dropped name turned out to be necessary. It then set `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0`, as `tools/run/supervise.sh` does.
 
-**Each call passed the mode by hand.** A call with no `--permission-mode` takes the default of the user settings, and that default can be a bypass of every check. The first line of each of the four streams reported `auto`, the same session and the model `claude-opus-5-6`. A run in bypass also shows no refusal, so that line is what gives the result below its meaning.
+**Each call passed the mode by hand.** A call with no `--permission-mode` takes the default of the user settings, and that default can be a bypass of every check. The init line of each of the four streams reported `auto`, the same session and the model `claude-opus-5-6`. A run in bypass also shows no refusal, so that line is what gives the result below its meaning. The init line has the type `system` and the subtype `init`. It was the third line of each stream, after two lines about a hook, so a script must find it by its subtype and not by its position.
 
 ## What each call cost
 
