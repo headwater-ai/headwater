@@ -10,15 +10,15 @@
 # definition's instructions, and a skill name nobody matches never loads. This
 # suite is what reports the drift.
 #
-# Eighteen cases, and this list is the one place that names them all:
+# Nineteen cases, and this list is the one place that names them all:
 #
 #     1   every agent a command or an agent dispatches is a definition
 #     2   every skill an agent invokes is a skill on this tree
 #     3   every ruling cited under .claude/ exists and is not superseded
 #     4   front matter is what a harness reads, and two agents cannot write
 #     5   the verification bar's headings are stated once
-#     6   the byte ceilings of CLAUDE.md, next-run.md, next-experiment.md and
-#         the doctrine
+#     6   the byte ceilings of CLAUDE.md, next-run.md, next-experiment.md, the
+#         doctrine and the run policy
 #     7   the doctrine in the command is the doctrine file, byte for byte
 #     8   the two commands name the same agents
 #     9   every cargo build or test an agent runs goes through tools/hw-cargo
@@ -33,6 +33,7 @@
 #     16  a one-line lesson is ruled Apply and applied at the end of the run
 #     17  a paid experiment never enters the build-order loop
 #     18  the applied lessons of run 20261122-0114 keep their operative words
+#     19  each rule of the run policy has one home, and each home its loaders
 #
 # The ceilings are the reason two of them exist. The parent's
 # context is the unit of cost ([HW-PD-0003]), so the command and the doctrine
@@ -52,11 +53,12 @@ agents="$root/.claude/agents"
 commands="$root/.claude/commands"
 skills="$root/.claude/skills"
 
-# The four ceilings, in bytes. Declared here and nowhere else.
+# The five ceilings, in bytes. Declared here and nowhere else.
 claude_md_ceiling=9216
 next_run_ceiling=8192
 next_experiment_ceiling=6144
 doctrine_ceiling=2600
+run_policy_ceiling=14336
 
 passed=0
 failed=0
@@ -71,25 +73,23 @@ fail() {
     failed=$((failed + 1))
 }
 
-scratch=$(mktemp -d) || exit 1
 # The one recursive delete of this suite. It takes the directory that the
-# `mktemp -d` above made, or a path below it, and refuses every other: an
-# empty value, a link, and a path that climbs out with `..`. `scratch` is
-# read-only, so no case can point it elsewhere (HW-OBL-0293 item 10).
-[ -n "$scratch" ] && [ -d "$scratch" ] || exit 1
-readonly scratch
-drop() {
-    for made in "$@"; do
-        case $made in
-            */../*|*/..) echo "not deleted, because the path climbs: $made" >&2; return 1 ;;
-            "$scratch"|"$scratch"/?*) ;;
-            *) echo "not deleted, because this suite did not make it: $made" >&2; return 1 ;;
-        esac
-        [ -d "$made" ] && [ ! -L "$made" ] || { echo "not deleted, because it is not a directory: $made" >&2; return 1; }
-        rm -rf -- "$made"
-    done
+# `mktemp -d` here made, and it checks the path first (HW-OBL-0293 item 10):
+# not empty, a directory and not a link, directly under the directory that
+# `mktemp` was given, and with the prefix of this suite.
+scratch_parent=${TMPDIR:-/tmp}
+scratch_parent=${scratch_parent%/}
+scratch=$(mktemp -d "$scratch_parent/hw-agents-fixtures.XXXXXX") || exit 1
+drop_scratch() {
+    [ -n "$scratch" ] && [ -d "$scratch" ] && [ ! -L "$scratch" ] || { echo "not deleted, because it is not a directory: $scratch" >&2; return 1; }
+    case ${scratch#"$scratch_parent"/} in
+        */*) echo "not deleted, because it is not directly under $scratch_parent: $scratch" >&2; return 1 ;;
+        hw-agents-fixtures.??????) ;;
+        *) echo "not deleted, because this suite did not make it: $scratch" >&2; return 1 ;;
+    esac
+    rm -rf -- "$scratch"
 }
-trap 'drop "$scratch"' EXIT HUP INT TERM
+trap drop_scratch EXIT HUP INT TERM
 
 # Every backticked span of a file, one per line, with the backticks removed.
 spans() {
@@ -370,7 +370,7 @@ fi
 
 # --- 6. the ceilings ---------------------------------------------------------
 
-printf '\n# the four files the parent and every agent pay for hold their ceilings\n'
+printf '\n# the five files the parent and every agent pay for hold their ceilings\n'
 ceiling() {
     file=$1 limit=$2
     if [ ! -f "$root/$file" ]; then
@@ -388,6 +388,11 @@ ceiling CLAUDE.md "$claude_md_ceiling"
 ceiling .claude/commands/next-run.md "$next_run_ceiling"
 ceiling .claude/commands/next-experiment.md "$next_experiment_ceiling"
 ceiling .claude/run/doctrine.md "$doctrine_ceiling"
+# Every stage loads this page, so it holds what two or more of them obey and it
+# does not grow back to the 36,666 bytes it was (#2876). A rule of one stage
+# goes in the home that case 19 names. The ceiling is the size of the split
+# page and about 5%.
+ceiling .claude/skills/hw-run-policy/SKILL.md "$run_policy_ceiling"
 # A ceiling declared above and read by no `ceiling` call holds nothing.
 unread=''
 for name in $(sed -n 's/^\([a-z_]*_ceiling\)=[0-9][0-9]*$/\1/p' "$0"); do
@@ -915,13 +920,12 @@ agents/hw-verify.md|Before your first build makes a fresh `target-verify-<N>`, r
 agents/hw-verify.md|When the pool'"'"'s volume has less than 40G free, stop and report `BLOCKED` with `disk: <the reading>` as the first line of `FIRED`
 agents/hw-iterate.md|**Verify.** Before each verify, run `sh tools/hw-cargo --trim`, then `sh tools/run/disk-free.sh --floor 40`
 agents/hw-iterate.md|The floor that `hw-verify` states is on the pool'"'"'s volume.
-skills/hw-run-policy/SKILL.md|`hw-iterate` runs `sh tools/hw-cargo --trim` and the disk reader with `--floor 40` before it dispatches a verify
 agents/hw-iterate.md|name them on the builder'"'"'s `attacks:` line as well, so that the builder runs them first.
 agents/hw-adjudicate.md|`FOOTPRINT` is what the parent claims: the paths the change edits by hand, and the recorded fixtures it moves
 agents/hw-adjudicate.md|So an overlap on a derived fold alone is not a `WAITS-ON`, and an overlap on a hand-edited path still is.
 agents/hw-adjudicate.md|The cause decides the line: a fixture that the corpus moves is `DERIVED`, and one that the change'"'"'s own engine code moves is on `FOOTPRINT`.
 agents/headwater-product-owner.md|**A fold never adds a clause to an issue that an open pull request says `Closes`.** Write the clause as a follow-up instead
-skills/hw-run-policy/SKILL.md|A claim takes the `FOOTPRINT` line of an adjudication and never its `DERIVED` line'
+skills/hw-run-parent/SKILL.md|A claim takes the `FOOTPRINT` line of an adjudication and never its `DERIVED` line'
 throughput_count=$(printf '%s\n' "$throughput_rules" | wc -l | tr -d ' ')
 # Prints why the tree under the given .claude directory fails, or nothing.
 throughput_owners() {
@@ -1204,7 +1208,7 @@ esac
 # #1275 no sentence told anybody to start it: the policy said it "runs each
 # session after the first" and named no starter, so every run stayed one
 # unsupervised session, the failure the script exists to prevent. The parent
-# loads hw-run-policy at the start of every session, so the handover is a
+# loads hw-run-parent at the start of every session, so the handover is a
 # sub-bullet of the restart rule there, found by `first session` in its bold
 # lead. It must name the script, the first session as the one that starts it,
 # `HW_SUPERVISE_TREE`, because the script refuses a main checkout, and the drain
@@ -1214,7 +1218,7 @@ esac
 # that fills no slot, and a wake on the `STOPPED:` line. This case holds the
 # text alone. Only a supervised run shows that the
 # loop runs.
-printf '\n# the first session of a run hands the run to supervise.sh in hw-run-policy\n'
+printf '\n# the first session of a run hands the run to supervise.sh in hw-run-parent\n'
 # Prints the handover sub-bullet of the restart rule in the file given: the
 # indented bullet whose bold lead names the first session, under the top-level
 # bullet whose bold lead says a parent restarts.
@@ -1255,7 +1259,7 @@ handover_misses() {
     case $bullet in *'fills slots'*) printf ' the handover has the first session fill slots' ;; esac
     case $bullet in *'STOPPED:'*) ;; *) printf ' the handover does not wake on the STOPPED: line' ;; esac
 }
-why=$(handover_misses "$skills/hw-run-policy/SKILL.md")
+why=$(handover_misses "$skills/hw-run-parent/SKILL.md")
 if [ -z "$why" ]; then
     pass 'the first session hands the run to tools/run/supervise.sh'
 else
@@ -1333,7 +1337,7 @@ case $(handover_misses "$scratch/restart-other.md") in
     *) fail 'a handover under another rule is reported' 'the handover passed it' ;;
 esac
 
-# The run policy says what the parent does with a STALE: line (#1811). The
+# hw-run-parent says what the parent does with a STALE: line (#1811). The
 # run-dir.sh verbs print it when the main checkout is behind origin/main, and
 # a line no definition answers is a line the parent reads past: in run
 # 20261018-0144 the checkout was 110 commits behind and nothing said so.
@@ -1355,11 +1359,11 @@ stale_misses() {
     case $bullet in *'printed command to the owner'*) ;; *) printf ' the sentence does not put the printed command to the owner' ;; esac
     case $bullet in *'in flight'*) ;; *) printf ' the sentence does not go on with what is in flight' ;; esac
 }
-why=$(stale_misses "$skills/hw-run-policy/SKILL.md")
+why=$(stale_misses "$skills/hw-run-parent/SKILL.md")
 if [ -z "$why" ]; then
-    pass 'the run policy says what the parent does with a STALE: line'
+    pass 'hw-run-parent says what the parent does with a STALE: line'
 else
-    fail 'the run policy says what the parent does with a STALE: line' "$why"
+    fail 'hw-run-parent says what the parent does with a STALE: line' "$why"
 fi
 stale_good='  - **On a `STALE:` line** from `next`, fill no slot, put the printed command to the owner, and go on with what is in flight. The parent moves it and asks nobody: run `sh tools/run/fast-forward-main.sh <your tree>`. When a path is under `.claude/`, `.githooks/` or `tools/run/`, the move waits for the end of the session.'
 stale_arm() {
@@ -1401,7 +1405,7 @@ esac
 # policy, a command or a run script reached the obligation register and never
 # the file it would fix: five records held about nine such lines (#1483). Two
 # halves hold the mechanism. The product owner's `## Intake` tries an `Apply.`
-# ruling before `Fold.`, names the four paths it covers, and checks the line on
+# ruling before `Fold.`, names the five paths it covers, and checks the line on
 # the current tree as Record does. The loop in next-run.md has a step after the
 # end-of-run product-owner pass that dispatches one `hw-iterate` for the APPLY
 # lines and sends what it could not apply to a process obligation record.
@@ -1423,7 +1427,7 @@ apply_misses() {
         printf 'the Apply ruling is not tried before Fold' ; return
     fi
     item=$(sed -n "${at}p" "$1")
-    for path in .claude/agents/ .claude/skills/hw-run-policy/ .claude/commands/ tools/run/; do
+    for path in .claude/agents/ .claude/skills/hw-run-policy/ .claude/skills/hw-run-parent/ .claude/commands/ tools/run/; do
         case $item in
             *"\`$path\`"*) ;;
             *) printf 'the Apply ruling does not name the path %s' "$path" ; return ;;
@@ -1465,7 +1469,7 @@ else
     fail 'next-run.md dispatches one hw-iterate for the APPLY lines after the last product-owner pass' "$why"
 fi
 # The arms, each a scratch file.
-apply_ok='1. **Apply.** The whole remedy is a line in `.claude/agents/`, `.claude/skills/hw-run-policy/`, `.claude/commands/` or `tools/run/`. Confirm the finding on the current tree first.'
+apply_ok='1. **Apply.** The whole remedy is a line in `.claude/agents/`, `.claude/skills/hw-run-policy/`, `.claude/skills/hw-run-parent/`, `.claude/commands/` or `tools/run/`. Confirm the finding on the current tree first.'
 apply_arm() {
     printf '## Intake\n\n%s\n\n## Report\n' "$1" > "$scratch/apply.md"
     apply_misses "$scratch/apply.md"
@@ -1494,7 +1498,12 @@ case "$why" in
     *'hw-run-policy'*) pass 'and an Apply ruling that leaves out the run policy is reported' ;;
     *) fail 'an Apply ruling that leaves out the run policy is reported' "reported: \`$why\`" ;;
 esac
-why=$(apply_arm '1. **Apply.** The whole remedy is a line in `.claude/agents/`, `.claude/skills/hw-run-policy/`, `.claude/commands/` or `tools/run/`. Write `APPLY` beside it.')
+why=$(apply_arm "$(printf '%s' "$apply_ok" | sed 's/`\.claude\/skills\/hw-run-parent\/`, //')")
+case "$why" in
+    *'hw-run-parent'*) pass 'and an Apply ruling that leaves out hw-run-parent is reported' ;;
+    *) fail 'an Apply ruling that leaves out hw-run-parent is reported' "reported: \`$why\`" ;;
+esac
+why=$(apply_arm '1. **Apply.** The whole remedy is a line in `.claude/agents/`, `.claude/skills/hw-run-policy/`, `.claude/skills/hw-run-parent/`, `.claude/commands/` or `tools/run/`. Write `APPLY` beside it.')
 case "$why" in
     *'against the tree'*) pass 'and an Apply ruling that does not check the tree is reported' ;;
     *) fail 'an Apply ruling that does not check the tree is reported' "reported: \`$why\`" ;;
@@ -1699,7 +1708,7 @@ lesson_rows='agents/hw-iterate.md@F@`verified-fail` dispatches a verify, not a b
 agents/hw-iterate.md@F@first write its returned block to `<scratch>/verify-report.md` if that file is absent or shorter than the block
 agents/hw-integrate.md@F@On a `merge-refs` ruling, a title that still says `Closes #N` or `Fixes #N` is a `LEFT` line
 agents/hw-integrate.md@F@`sh tools/run/run-dir.sh start` runs it for the first session
-skills/hw-run-policy/SKILL.md@F@which `run-dir.sh start` runs for the first session'
+skills/hw-run-parent/SKILL.md@F@which `run-dir.sh start` runs for the first session'
 lesson_lost() {
     printf '%s\n' "$lesson_rows" | while IFS='@' read -r path mode phrase; do
         grep -q"$mode"F -- "$phrase" "$1/$path" || printf '%s: %s\n' "$path" "$phrase"
@@ -1713,9 +1722,10 @@ else
     fail 'each applied lesson of run 20261122-0114 is stated' "lost: $lost"
 fi
 # Its refusal arm: a loop agent that rebuilds every vetoed handover is reported.
-mkdir -p "$scratch/lessons/agents" "$scratch/lessons/skills/hw-run-policy"
+mkdir -p "$scratch/lessons/agents" "$scratch/lessons/skills/hw-run-policy" "$scratch/lessons/skills/hw-run-parent"
 cp "$agents/hw-integrate.md" "$scratch/lessons/agents/"
 cp "$skills/hw-run-policy/SKILL.md" "$scratch/lessons/skills/hw-run-policy/"
+cp "$skills/hw-run-parent/SKILL.md" "$scratch/lessons/skills/hw-run-parent/"
 sed 's/`verified-fail` dispatches a verify, not a builder,/`verified-fail` dispatches a fresh builder,/' "$agents/hw-iterate.md" > "$scratch/lessons/agents/hw-iterate.md"
 lost=$(lesson_lost "$scratch/lessons")
 case $lost in
@@ -1744,10 +1754,10 @@ agents/hw-build.md@F@take a local branch of another name, start it from `origin/
 agents/hw-build.md@F@Commit your tests before you mutate
 agents/hw-build.md@F@A script of mutants that a time limit stops skips its last restore
 agents/hw-build.md@F@Give that call a `timeout` of 3600000
-skills/hw-run-policy/SKILL.md@F@Send it on to the id of that `hw-iterate` by `SendMessage`, verbatim
+skills/hw-run-parent/SKILL.md@F@Send it on to the id of that `hw-iterate` by `SendMessage`, verbatim
 skills/hw-run-policy/SKILL.md@F@run `git fetch origin` as `timeout 120 git fetch origin`
 skills/hw-run-policy/SKILL.md@F@A test of what the engine does outside a repository runs in a
-skills/hw-run-policy/SKILL.md@F@footprint=<a,b> attacks=<headings>`, which keeps the attacks
+skills/hw-run-parent/SKILL.md@F@footprint=<a,b> attacks=<headings>`, which keeps the attacks
 agents/hw-integrate.md@F@The parent also runs it after a merge
 agents/hw-build.md@F@Before that push, run `pre-pr.sh` with `--only` and without the step `merge`
 agents/hw-build.md@F@Your scratch directory is the path on the `scratch:` line of your dispatch
@@ -1767,6 +1777,256 @@ if [ -z "$lost" ]; then
 else
     fail 'each applied lesson of run 20261223-0201 is stated' "lost: $lost"
 fi
+
+# --- 19. each rule of the run policy has one home, and each home its loaders --
+
+# Every stage paid for the whole run policy at 36,666 bytes, and half of it was
+# the parent's alone (#2876). The page is now five homes. `hw-run-policy` holds
+# what two or more stages obey, and every stage invokes it. `hw-run-parent`
+# holds what the parent alone obeys, and no stage invokes it. A section
+# `## The environment of a <act>` in three definitions holds what that stage
+# alone obeys. A rule put back into the shared page is paid for by every stage
+# again, and a rule left in two homes is a rule that one of them will state
+# wrongly ([HW-PD-0001]). Three readings hold the split:
+#
+#   loaders    the two commands name both skills, every `hw-*` definition
+#              invokes `hw-run-policy`, and none invokes `hw-run-parent`.
+#   copies     each sentence of 40 characters or more of a home is in no other
+#              Markdown file under .claude/agents, .claude/commands or
+#              .claude/skills, and once in its own. Case, `*` and the `../` of
+#              a link are taken out first, because a copy between a skill and a
+#              definition changes the depth of its links. The doctrine block of
+#              next-run.md is not read: it is a copy on purpose (HW-PD-0006).
+#   placement  one row or more for each bullet of the five homes: its home and a
+#              phrase of it, so that a move in either direction is reported. The
+#              one bullet with no row is the last of hw-run-policy, because the
+#              doctrine states it too. Three rows name a sentence of a definition
+#              outside its environment section, because the ruling behind it is
+#              the parent's and the act is the stage's. The last
+#              row holds a pointer from the command to the page of the parent.
+#
+# None of the three reads meaning, so a paraphrase in a second home passes.
+printf '\n# each rule of the run policy has one home, and each home has its loaders\n'
+home_rules='skills/hw-run-policy/SKILL.md|**No agent of a run files an issue, the parent included, and only the product owner files one.**
+skills/hw-run-policy/SKILL.md|**Never run a generating verb against a checkout another session is merging into.**
+skills/hw-run-policy/SKILL.md|Read and write a single issue through `sh tools/run/gh-issue.sh`
+skills/hw-run-policy/SKILL.md|no stage moves the shared checkout
+skills/hw-run-policy/SKILL.md|Worktree isolation refuses heredocs, compound shell
+skills/hw-run-policy/SKILL.md|`Write` is refused in the shared checkout and `EnterWorktree` is refused from a subagent
+skills/hw-run-policy/SKILL.md|**SSH to github.com can hang while HTTPS answers**
+skills/hw-run-policy/SKILL.md|**A test of what the engine does outside a repository runs in a
+skills/hw-run-policy/SKILL.md|directory, and it stays there** (owner, 2026-12-26
+skills/hw-run-policy/SKILL.md|`core.hooksPath` reads as an absolute path after any `EnterWorktree`
+skills/hw-run-policy/SKILL.md|**Every cargo command of a run goes through `sh tools/hw-cargo`**
+skills/hw-run-policy/SKILL.md|A stage waits with it: the line is not a hang
+skills/hw-run-policy/SKILL.md|**Never pipe a gate.**
+skills/hw-run-policy/SKILL.md|**Never merge stderr into stdout on an invariant test.**
+skills/hw-run-policy/SKILL.md|**A test of the engine re-resolves the lock.**
+skills/hw-run-policy/SKILL.md|is an `sccache` hit rather than a defect
+skills/hw-run-policy/SKILL.md|**`cargo clean -p <crate>` is profile-scoped.**
+skills/hw-run-policy/SKILL.md|Never navigate from rust-analyzer
+skills/hw-run-policy/SKILL.md|**A slot held by a process with no build behind it is yours to free.**
+skills/hw-run-policy/SKILL.md|**Wait by blocking in the foreground, never by polling and never by ending your turn.**
+skills/hw-run-policy/SKILL.md|**A report is the fixed block and nothing before it.**
+skills/hw-run-policy/SKILL.md|**Backgrounding a job is half a decision
+skills/hw-run-policy/SKILL.md|**Redirect a build or a check to files and read the tail**
+skills/hw-run-policy/SKILL.md|**Ask an API for the field, never the record.**
+skills/hw-run-policy/SKILL.md|**Find the files before the lines, and read a range, never a source file.**
+skills/hw-run-policy/SKILL.md|**Never read a whole specification part.**
+skills/hw-run-policy/SKILL.md|**Do not run the same command twice**
+skills/hw-run-policy/SKILL.md|**Prefer `Edit` to `Write` on a file that exists**
+skills/hw-run-parent/SKILL.md|the human hears of it only when a redirect changes milestone order or a decision needs an owner
+skills/hw-run-parent/SKILL.md|**Refusal has three kinds, and the parent rules on the kind.**
+skills/hw-run-parent/SKILL.md|so the parent adjudicates the next slice as a slot frees
+skills/hw-run-parent/SKILL.md|Re-measure a blocker before inheriting it.
+skills/hw-run-parent/SKILL.md|leave the epic open, and move on without manufacturing work
+skills/hw-run-policy/SKILL.md|closes a finished milestone, moves a misfiled issue, writes the priority labels
+skills/hw-run-policy/SKILL.md|**No agent answers a question in the owner
+skills/hw-run-policy/SKILL.md|is passed over without an `OWNER` line or a recorded deferral
+skills/hw-run-parent/SKILL.md|capped at three per iteration**, past which one obligation record lists the rest
+skills/hw-run-parent/SKILL.md|The parent puts every block to the owner before it fills the first slot
+skills/hw-run-parent/SKILL.md|**After the first slot is filled, the parent asks nothing until nothing is in flight.**
+skills/hw-run-parent/SKILL.md|Rule it `open` with `run-dir.sh rule` once its blocker merges
+skills/hw-run-parent/SKILL.md|the parent asks the owner whether to cut the release
+skills/hw-run-parent/SKILL.md|The parent writes `parent` in the `<stage>` field
+skills/hw-run-parent/SKILL.md|the parent dispatches the next `hw-iterate` with the fix first
+skills/hw-run-parent/SKILL.md|**An agent that dies is resumed by its id, never replaced.**
+skills/hw-run-parent/SKILL.md|**A parent restarts every few merges, and drains to zero first**
+skills/hw-run-parent/SKILL.md|**The first session starts the loop, and nothing else does.**
+skills/hw-run-parent/SKILL.md|The parent writes `ruled-merge` when it rules a merge.
+skills/hw-run-parent/SKILL.md|run `run-dir.sh veto <run> <issue> <veto file>` before you send it
+skills/hw-run-parent/SKILL.md|is a check that `main` fails, and it is not a round.**
+skills/hw-run-parent/SKILL.md|**Two issues are adjudicated ahead of a slot, and no more**
+skills/hw-run-parent/SKILL.md|Start no new stage: dispatch no adjudicate, no `hw-iterate` and no integrator.
+skills/hw-run-parent/SKILL.md|fill no slot until the main checkout is level with `origin/main`
+skills/hw-run-parent/SKILL.md|runs `run-dir.sh session <run>` first, so the review hook knows it
+skills/hw-run-parent/SKILL.md|can reach the parent in its place.** Send it on to the id
+skills/hw-run-parent/SKILL.md|check the board after every resume
+skills/hw-run-parent/SKILL.md|**The loop for one issue runs below the parent, and the parent never reads a build branch.**
+skills/hw-run-parent/SKILL.md|**Coordination is a claim on the board or a create-only file
+skills/hw-run-parent/SKILL.md|with `tools/run/fast-forward-main.sh`, which `run-dir.sh start` runs for the first session
+skills/hw-run-parent/SKILL.md|reaches the run directory only through `sh tools/run/run-dir.sh` subcommands
+skills/hw-run-parent/SKILL.md|**No bound is set on the length of a build agent, and a builder past 200 turns goes on.**
+agents/hw-build.md|never a hand-typed `gh project` call
+agents/hw-build.md|**Run clippy only through `sh tools/engine/clippy.sh`, and only `hw-build` runs it.**
+agents/hw-build.md|**Rebuild the engine after a rebase or a merge, before `headwater generate` or `headwater check`.**
+agents/hw-build.md|open a standalone fix-forward pull request from `origin/main`
+agents/hw-iterate.md|append the same line to the file that `dispatch` printed for the builder
+agents/hw-build.md|When your dispatch has a `fix-first:` line
+skills/hw-run-parent/SKILL.md|on a line `fix-first: <the fix>` that it appends to the dispatch file
+agents/hw-build.md|a temp-dir helper keyed on the pid alone races
+agents/hw-verify.md|Every wait on CI is `sh tools/run/wait-for.sh
+agents/hw-verify.md|two verifiers on the one `verify` slot share its target directory
+agents/hw-verify.md|seven of them took the root volume to 96%
+agents/hw-verify.md|so `df -h /` does not measure it
+agents/hw-verify.md|Read `mergeable` before reading a missing check run as a dead runner.
+agents/hw-integrate.md|Every wait before a merge is `sh tools/run/integrate.sh ready <PR> <sha>`, and every wait after one is
+agents/hw-integrate.md|A skipped or pending required check is not a success.
+agents/hw-integrate.md|**You never push a tag.**
+agents/hw-adjudicate.md|OWNER (<date>) #<N>:
+commands/next-run.md|and `BLOCKED` as `hw-run-parent` says'
+# Prints each rule that its home lost or that a second file states, in
+# the Markdown under the given .claude directory, or nothing.
+home_misplaced() {
+    dot=$1
+    list=$(find "$dot/agents" "$dot/commands" "$dot/skills" -name '*.md' -type f | sort)
+    printf '%s\n' "$home_rules" | while IFS='|' read -r owner phrase; do
+        grep -qF -- "$phrase" "$dot/$owner" 2>/dev/null || printf '%s no longer states: %s; ' "$owner" "$phrase"
+        for f in $list; do
+            [ "$f" = "$dot/$owner" ] && continue
+            grep -qiF -- "$phrase" "$f" && printf '%s states it too: %s; ' "${f#"$dot"/}" "$phrase"
+        done
+    done
+}
+# Prints each sentence of a home that has a second copy, or nothing. A home
+# that is absent or empty is printed too, because it has no sentence to read.
+home_copies() {
+    (cd "$1" && find agents commands skills -name '*.md' -type f | sort | tr '\n' '\0' | xargs -0 awk '
+        function plain(s) { s = tolower(s); gsub(/[*]/, "", s); gsub(/([.][.]\/)+/, "", s); return s }
+        # How many times s is in t.
+        function times(t, s,   n, i) { n = 0; while ((i = index(t, s)) > 0) { n++; t = substr(t, i + length(s)) } return n }
+        FNR == 1 { section = 0; doctrine = 0; files[++count] = FILENAME }
+        FILENAME == "commands/next-run.md" && /^<!-- doctrine -->$/ { doctrine = 1 }
+        /^<!-- \/doctrine -->$/ { doctrine = 0; next }
+        doctrine { next }
+        { text[FILENAME] = text[FILENAME] plain($0) "\n" }
+        /^## / { section = ($0 ~ /^## The environment of a (build|verify|merge)$/) }
+        FILENAME ~ /^skills\/hw-run-(policy|parent)\/SKILL[.]md$/ || (FILENAME ~ /^agents\/hw-(build|verify|integrate)[.]md$/ && section) {
+            rest = plain($0); sub(/^ *- /, "", rest)
+            while (rest != "") {
+                if (match(rest, /[.?!][)]? /)) { one = substr(rest, 1, RSTART); rest = substr(rest, RSTART + RLENGTH) }
+                else { one = rest; rest = "" }
+                if (length(one) >= 40) { held[FILENAME]++; if (!((FILENAME, one) in seen)) { seen[FILENAME, one] = 1; home[++n] = FILENAME; said[n] = one } }
+            }
+        }
+        END {
+            split("skills/hw-run-policy/SKILL.md skills/hw-run-parent/SKILL.md agents/hw-build.md agents/hw-verify.md agents/hw-integrate.md", want, " ")
+            for (i = 1; i <= 5; i++) if (!held[want[i]]) printf "%s holds no sentence of the run policy; ", want[i]
+            for (i = 1; i <= n; i++) for (j = 1; j <= count; j++) {
+                hits = times(text[files[j]], said[i])
+                if (files[j] == home[i] && hits > 1) printf "%s states it %d times: %s; ", home[i], hits, said[i]
+                if (files[j] != home[i] && hits > 0) printf "%s copies %s: %s; ", files[j], home[i], said[i]
+            }
+        }')
+}
+# Prints each loader that is missing or refused, or nothing.
+home_loaders() {
+    dot=$1
+    grep -F 'at the start of every session' "$dot/commands/next-run.md" | grep -F 'Load the ' | grep -F '`hw-run-policy`' | grep -qF '`hw-run-parent`' ||
+        printf 'commands/next-run.md does not load both skills at the start of every session; '
+    grep -F 'skills carry the rest' "$dot/commands/next.md" | grep -F '`hw-run-policy`' | grep -qF '`hw-run-parent`' ||
+        printf 'commands/next.md does not name both skills; '
+    for f in "$dot"/agents/*.md; do
+        case ${f##*/} in
+            hw-*) grep -i 'invoke' "$f" | grep -qF '`hw-run-policy`' || printf 'agents/%s does not invoke hw-run-policy; ' "${f##*/}" ;;
+        esac
+        # Read one sentence at a time: a paragraph is one line, and a citation
+        # of the parent skill beside another skill it loads is not a load.
+        awk '{ n = split(tolower($0), s, /[.] /); for (i = 1; i <= n; i++) if (s[i] ~ /hw-run-parent/ && s[i] ~ /(^|[^a-z])(invoke|load)/) hit = 1 } END { exit !hit }' "$f" &&
+            printf 'agents/%s loads hw-run-parent; ' "${f##*/}"
+    done
+}
+home_row_count=$(printf '%s\n' "$home_rules" | wc -l | tr -d ' ')
+why=$(home_loaders "$root/.claude")
+if [ -z "$why" ]; then
+    pass 'the parent loads both skills, and each stage loads hw-run-policy alone'
+else
+    fail 'the parent loads both skills, and each stage loads hw-run-policy alone' "$why"
+fi
+why=$(home_copies "$root/.claude")
+if [ -z "$why" ]; then
+    pass 'no sentence of the five homes has a second copy'
+else
+    fail 'no sentence of the five homes has a second copy' "$why"
+fi
+why=$(home_misplaced "$root/.claude")
+if [ -z "$why" ]; then
+    pass "the $home_row_count phrases of the run policy are each in their home and in no other file"
+else
+    fail 'each rule is in its home and in no other file' "$why"
+fi
+# The arms, each on a fresh copy of the Markdown under .claude/.
+home_tree() {
+    homes=$(mktemp -d "$scratch/homes.XXXXXX") || exit 1
+    (cd "$root/.claude" && find agents commands skills -name '*.md' -type f) | while read -r f; do
+        mkdir -p "$homes/$(dirname "$f")"
+        cp "$root/.claude/$f" "$homes/$f"
+    done
+}
+# Runs the reading named first on the current copy, and holds its answer
+# against the words a report must carry. No words: the reading must be silent.
+home_arm() {
+    why=$("$1" "$homes")
+    if [ -z "$2" ]; then
+        if [ -z "$why" ]; then pass "$3"; else fail "$3" "reported: \`$why\`"; fi
+        return
+    fi
+    case $why in *"$2"*) pass "$3" ;; *) fail "$3" "reported: \`$why\`" ;; esac
+}
+home_tree
+grep -F '**A closed version milestone is a prompt, never a tag.**' "$root/.claude/skills/hw-run-parent/SKILL.md" >> "$homes/skills/hw-run-policy/SKILL.md"
+home_arm home_misplaced 'skills/hw-run-policy/SKILL.md states it too: the parent asks the owner whether to cut the release' 'and a rule of the parent put back into hw-run-policy is reported'
+home_arm home_copies 'skills/hw-run-policy/SKILL.md copies skills/hw-run-parent/SKILL.md' 'and each of its sentences is reported as a copy'
+home_tree
+printf '\nNote: never merge stderr into stdout on an invariant test. Read both.\n' >> "$homes/agents/hw-verify.md"
+home_arm home_copies 'agents/hw-verify.md copies skills/hw-run-policy/SKILL.md: never merge stderr' 'and a sentence of hw-run-policy copied into hw-verify.md is reported'
+home_tree
+printf -- '\n- A direct `cargo` is throttled by nothing; the script'"'"'s header says what its slots and pooled target directories share.\n' >> "$homes/skills/hw-run-policy/SKILL.md"
+home_arm home_copies 'skills/hw-run-policy/SKILL.md states it 2 times: a direct' 'and a sentence that one home states twice is reported'
+home_tree
+sed -n '/^## The environment of a merge$/,/^## What you never do$/p' "$agents/hw-integrate.md" | grep -F 'HW-PD-0036' | sed 's/](\.\.\/\.\.\/docs/](..\/..\/..\/docs/g' >> "$homes/skills/hw-verification-bar/SKILL.md"
+home_arm home_copies '](docs/process/decisions/0036-a-release-is-cut' 'and a sentence copied from a definition into a skill, its links re-pointed, is reported'
+home_tree
+printf -- '\n- **NEVER PIPE A GATE.** Redirect it.\n' >> "$homes/skills/hw-run-parent/SKILL.md"
+home_arm home_misplaced 'skills/hw-run-parent/SKILL.md states it too: **Never pipe a gate.**' 'and a rule of the stages copied into hw-run-parent in capitals is reported'
+home_tree
+printf '\nLoad the `hw-run-parent` skill at the start.\n' >> "$homes/agents/headwater-maintainer.md"
+home_arm home_loaders 'agents/headwater-maintainer.md loads hw-run-parent' 'and an agent outside the build order that loads hw-run-parent is reported'
+home_tree
+printf '\nInvoke the `hw-run-parent` skill before you begin.\n' >> "$homes/agents/hw-queue.md"
+home_arm home_loaders 'agents/hw-queue.md loads hw-run-parent' 'and a stage that invokes hw-run-parent is reported'
+home_tree
+printf '\nThe parent rules it, as `hw-run-parent` says. Invoke `headwater-orient` first.\n' >> "$homes/agents/hw-queue.md"
+home_arm home_loaders '' 'and a stage that cites hw-run-parent and loads another skill passes'
+home_tree
+sed 's/ and `hw-run-parent` skills/ skill/' "$commands/next-run.md" > "$homes/commands/next-run.md"
+home_arm home_loaders 'commands/next-run.md does not load both skills' 'and a parent that loads one skill is reported'
+home_tree
+sed 's/`hw-run-parent`/the parent skill/g' "$commands/next.md" > "$homes/commands/next.md"
+home_arm home_loaders 'commands/next.md does not name both skills' 'and a /next that names one skill is reported'
+home_tree
+sed 's/Invoke `hw-run-policy` for the environment\.//' "$agents/hw-verify.md" > "$homes/agents/hw-verify.md"
+home_arm home_loaders 'agents/hw-verify.md does not invoke hw-run-policy' 'and a stage that no longer invokes hw-run-policy is reported'
+home_tree
+grep -vF 'check the board after every resume' "$skills/hw-run-parent/SKILL.md" > "$homes/skills/hw-run-parent/SKILL.md"
+home_arm home_misplaced 'skills/hw-run-parent/SKILL.md no longer states: check the board after every resume' 'and a rule that its home lost is reported'
+home_tree
+sed '/^## The environment of a verify$/,/^## What you never do$/{/^- /d;}' "$agents/hw-verify.md" > "$homes/agents/hw-verify.md"
+home_arm home_copies 'agents/hw-verify.md holds no sentence of the run policy' 'and a definition whose section is empty is reported'
+home_tree
+printf -- '\n- **A new trap.** This sentence is stated here and in no other file of the harness.\n' >> "$homes/skills/hw-run-policy/SKILL.md"
+home_arm home_copies '' 'and a new sentence in one home is no copy'
+home_arm home_misplaced '' 'and it moves no rule'
 
 printf '\n%s passed, %s failed\n' "$passed" "$failed"
 [ "$failed" -eq 0 ]

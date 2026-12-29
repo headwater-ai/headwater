@@ -11,6 +11,7 @@ paths:
   - '.claude/agents/hw-verify.md'
   - '.claude/agents/hw-integrate.md'
   - '.claude/skills/hw-run-policy/SKILL.md'
+  - '.claude/skills/hw-run-parent/SKILL.md'
   - '.claude/agents/fixtures.sh'
   - 'tools/run/build-note-fixtures.sh'
   - 'tools/run/build-note.py'

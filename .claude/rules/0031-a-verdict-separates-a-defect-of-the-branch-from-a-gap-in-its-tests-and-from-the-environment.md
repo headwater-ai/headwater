@@ -1,12 +1,17 @@
 ---
 paths:
   - 'tools/run/cases-only-fixtures.sh'
+  - 'tools/run/gate-fixtures.sh'
   - 'tools/run/mutants-fixtures.sh'
   - '.claude/agents/hw-verify.md'
   - '.claude/agents/hw-iterate.md'
   - 'tools/run/cases-only.sh'
+  - 'tools/run/gate.sh'
   - 'tools/run/mutants.sh'
   - 'tools/run/pr-settled.sh'
+  - 'tools/run/pr-settled-fixtures.sh'
+  - 'tools/run/ci-wait.sh'
+  - 'tools/run/ci-wait-fixtures.sh'
 "headwater:generated": "agent_rules. `headwater generate` writes this file, and `headwater generate --check` holds it. Edit the corpus, not this file."
 ---
 

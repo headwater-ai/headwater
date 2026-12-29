@@ -11,7 +11,7 @@ provenance:
   drafted_by: claude-fable-5-2
   activity: measure+draft
   evidence_basis: reconstructed
-  reconstructed_from: "The handover files and log.jsonl of run 20261122-0114, the verify reports under the scratch directory of session 07646a60 read on 2026-12-22, the pull request and CI records of headwater-ai/headwater read the same day, and the owner's rulings of 2026-12-22 in the session that reviewed HW-SPEC-orchestration-architecture"
+  reconstructed_from: "The handover files and log.jsonl of run 20261122-0114, the verify reports under the scratch directory of session 07646a60 read on 2026-12-22, the pull request and CI records of headwater-ai/headwater read the same day, the owner's rulings of 2026-12-22 in the session that reviewed HW-SPEC-orchestration-architecture, and the 1,000 newest workflow runs of headwater-ai/headwater of 2026-12-25 to 2026-12-29, read on 2026-12-29"
 relations:
   traces_to:
     - HW-PD-0002
@@ -21,6 +21,8 @@ relations:
   governs:
     - to: tools/run/cases-only-fixtures.sh
       verified_revision: sha256:4cf96a14ef992f8d7a5ae5a1373e296b256e242da35871dc0deeeccc77e3f7ad
+    - to: tools/run/gate-fixtures.sh
+      verified_revision: sha256:42809308f4c91fd5e2f86dd03ed2f42be5ed1059dc4bf857fae853295450a5d4
     - to: tools/run/mutants-fixtures.sh
       verified_revision: sha256:751c9a5d53e3a705806cdd394423dce0e5217887104743058f5c33130a58d6cb
     - to: .claude/agents/hw-verify.md
@@ -29,10 +31,18 @@ relations:
       verified_revision: sha256:8b3fc5b6ac78d5765000d64fc2952583d56adb08d170b607ece8d41ea11b2b79
     - to: tools/run/cases-only.sh
       verified_revision: sha256:7d6a2c0fc055d29922b392d1e0b1b85858427b62b99086b7e118bdb489c297f5
+    - to: tools/run/gate.sh
+      verified_revision: sha256:02a8c2e169c2867fde9b5dc9c6d19193738e4e05ea19af78f8b8be12eb12371e
     - to: tools/run/mutants.sh
       verified_revision: sha256:f85a6e9affd96ec23da0a44ed3d9dc56027f6c54223460e407dec76206027f8f
     - to: tools/run/pr-settled.sh
-      verified_revision: sha256:c35fb062b9ea99098bd6d1c779010ca6e4c41f68fb99beb9866a8267986c846a
+      verified_revision: sha256:9b3f6cd3cadf280f8f5a758f6515a7b3fe893bb8a796f43c7ae390d94737464b
+    - to: tools/run/pr-settled-fixtures.sh
+      verified_revision: sha256:07b06ee3b3dd59c488df1f26d152befece30bda30788884798377765b944fc1f
+    - to: tools/run/ci-wait.sh
+      verified_revision: sha256:53df313568283beaac1eb0ed7800d1e337d4732fbffe6cbbe199ca8bfd943a09
+    - to: tools/run/ci-wait-fixtures.sh
+      verified_revision: sha256:0ef96ab75fa4efa4bf7dab5e40cc2b4ee2a754e8df953ffbcef9d41d6faa7e8a
 ---
 
 # A verdict separates a defect of the branch from a gap in its tests and from the environment
@@ -57,9 +67,9 @@ Two earlier remedies did not remove the first of those causes. `hw-verify` made 
 
 **A push that changes cases alone needs no second verify.** `hw-iterate` sends the `CASES` line to the builder once. `tools/run/cases-only.sh` then reads the names of the files that differ between the verified commit and the new head. It passes only when each file is a test or a fixture. On a pass, `hw-iterate` reports `PASS` on the new head. `tools/run/integrate.sh ready` still requires CI on that head before the merge. Every other reading sends the branch to a full verify.
 
-**`BLOCKED` is read and never judged.** When CI on the branch is red, `tools/run/pr-settled.sh` reads CI on the tip of `main`. It prints a `red-on-main:` line that names each check both fail. The verdict is `BLOCKED` only when that line names every red check. A pull request that does not merge cleanly, and a pool volume under the disk floor, are `BLOCKED` too. A `BLOCKED` verdict is not a round and does not count toward the three at which `hw-iterate` stops. A branch with a defect and a blocker is a `FAIL`.
+**`BLOCKED` is read and never judged.** When CI on the branch is red, `tools/run/pr-settled.sh` reads CI on `main`. It takes the newest of the last five commits whose CI has finished. A cancelled run tested nothing, so the script passes over a commit that has one, unless another run of that workflow answered it. From 2026-12-25 to 2026-12-29, 34 red branch heads finished. The tip of `main` was unfinished for 22 of them. The commit that the script now takes was at most four back for all 34. The script prints a `red-on-main:` line that names each check both fail. The verdict is `BLOCKED` only when that line names every red check. A pull request that does not merge cleanly, and a pool volume under the disk floor, are `BLOCKED` too. A `BLOCKED` verdict is not a round and does not count toward the three at which `hw-iterate` stops. A branch with a defect and a blocker is a `FAIL`. `tools/run/ci-wait.sh` waits for CI on a head with no model, and it sorts a red head by the same line. It is for a loop script and never for an agent.
 
-**The builder reads the mutants before it reports.** `tools/run/mutants.sh` runs `cargo mutants` over the lines of engine source that the branch changed. It prints each survivor and it never fails a build. The builder holds each survivor with a case, or it says in `build.md` why no case can.
+**The builder reads the mutants before it reports.** `tools/run/mutants.sh` runs `cargo mutants` over the lines of engine source that the branch changed. It prints each survivor and it never fails a build. The builder holds each survivor with a case, or it says in `build.md` why no case can. Since 2026-12-29, `tools/run/gate.sh` can hold that rule ([#2872](https://github.com/headwater-ai/headwater/issues/2872)). It runs the mutants beside `pre-pr.sh` and clippy. Its step `mutants` fails while a survivor has no written reason. `hw-build` runs it before it writes its note, and `tools/run/build-note.sh` copies each reason into `build.md`.
 
 **Every veto is recorded.** The parent runs `run-dir.sh veto` before it sends a veto. That verb writes the checkpoint and one line of `vetoes.jsonl`, and `run-dir.sh end` prints the vetoes against the merge rulings. This record proposes a threshold, and the owner has not ruled on it. The question of who rules a `PASS` opens again when vetoes are under 5% of the rulings. The count is taken over 40 merge rulings or more.
 

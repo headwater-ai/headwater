@@ -3,7 +3,7 @@ id: HW-SPEC-orchestration-architecture
 status: current
 status_since: 2026-09-22
 summary: "The six stages of a build-order run, what each one owns and never does, where the veto sits, and how claims order the merges."
-last_verified: 2026-12-22
+last_verified: 2026-12-29
 title: "Orchestration architecture"
 provenance:
   warrant: asserted
@@ -32,9 +32,9 @@ relations:
     - HW-PD-0033
   governs:
     - to: .claude/commands/next-run.md
-      verified_revision: sha256:03aff6602bb4957916f65f2618e01ca1405c4438d2104f391d021f4a47734121
+      verified_revision: sha256:b0a0f0b745d22de5b53e72f0eb4a405fd6a3996cc4ede93d6c9505ef1ffee328
     - to: .claude/commands/next.md
-      verified_revision: sha256:65438398940081eb75033a65eeb674007624aea69b885aaded52eeb0e0d93f4c
+      verified_revision: sha256:c88d21b800052dde81455e53b231d6170b26d8c72eed6a1da9949a143c6796ab
     - to: .claude/commands/next-experiment.md
       verified_revision: sha256:806a16bad866d71e297679f4955ba23381fc40d3b656df09cbdcf93f99bfa7df
     - to: .claude/agents/hw-queue.md
@@ -44,19 +44,21 @@ relations:
     - to: .claude/agents/hw-iterate.md
       verified_revision: sha256:8b3fc5b6ac78d5765000d64fc2952583d56adb08d170b607ece8d41ea11b2b79
     - to: .claude/agents/hw-build.md
-      verified_revision: sha256:c7630c7025e9ad3826a7b14effc4f0f17d6fd6513445773e49694fea85f442f9
+      verified_revision: sha256:428b280c510d2c1dcd4371666f083150f3991746b96da76e38b75e78365d63bc
     - to: .claude/agents/hw-explore.md
       verified_revision: sha256:ad30bd17a58cbfc8034d8d2654f76eb784f4c1e365b2075cae43f6d8e28d0be9
     - to: .claude/agents/hw-verify.md
-      verified_revision: sha256:883fb875228af0e9c818436ce7b544d5218c824aa797f399a0ccbb5d9adb6f59
+      verified_revision: sha256:a970f3a246802e00aaabcf63071b2473f610d9d3e571c89e335132a08c6fe85f
     - to: .claude/agents/hw-integrate.md
       verified_revision: sha256:4eacf61d18730a1fb409a4e1da13871dc0cdbd3be0f4626750507f9e8e4fa89d
     - to: .claude/skills/hw-run-policy/SKILL.md
-      verified_revision: sha256:7484767becff4187c7b3483ce85cc982a9c9bdd0fc1a48ba267dd881f2ab9a33
+      verified_revision: sha256:6c60307ea6fd8ce91157e19dad62d2c8c65481af643fd773672e2d742ebd1e5a
+    - to: .claude/skills/hw-run-parent/SKILL.md
+      verified_revision: sha256:8fa45b0d9c50f396b3f9bd9cd308a30b4ba07731fe21de4377a28b2b92c34155
     - to: .claude/agents/fixtures.sh
-      verified_revision: sha256:3cc85c6766abd870af6a9fa8a60458c0a035da34766ca249b49c8aaf49feb5b2
+      verified_revision: sha256:8b4400deb08512bbc9f2a457ead40f23f552759178bbe4b166f99a992bbfe755
     - to: tools/run/build-note-fixtures.sh
-      verified_revision: sha256:49c63cb5d6881c542e736fce2bb8554196db2fc5d275ad1a8bd0091520aaf7df
+      verified_revision: sha256:1ae4bbf1f1a87d9e00976c2b37d93cce12d169f2a7cca07c6805f763766e5340
     - to: tools/run/build-note.py
       verified_revision: sha256:559aa9d4230b94818fb0deec0a04ca79efbc49c2121502789a09e78d5dd06893
     - to: tools/run/build-note.sh
@@ -126,13 +128,17 @@ flowchart LR
 
 **Every stage is an agent definition, and each one loads fresh on every dispatch.** The parent dispatches by name and pastes nothing a definition already states. Each definition declares its own model in its own front matter, so a per-stage model choice is one line rather than a paragraph of prose. Each stage returns a fixed report block, so a parent that has compacted acts by matching a block rather than by recalling a rule.
 
-**Two skills carry what more than one stage obeys.** [`hw-run-policy`](https://github.com/headwater-ai/headwater/blob/main/.claude/skills/hw-run-policy/SKILL.md) holds the standing rulings and the environment of a run, and every stage invokes it before it begins. [`hw-verification-bar`](https://github.com/headwater-ai/headwater/blob/main/.claude/skills/hw-verification-bar/SKILL.md) holds the adversarial checks and the review questions behind them. `hw-iterate` chooses attacks from the bar. The builder runs them first, and the verifier runs them again.
+**Three skills carry the rules of a run that no single definition holds.** [`hw-run-policy`](https://github.com/headwater-ai/headwater/blob/main/.claude/skills/hw-run-policy/SKILL.md) holds what two or more stages obey, and every stage invokes it before it begins. [`hw-run-parent`](https://github.com/headwater-ai/headwater/blob/main/.claude/skills/hw-run-parent/SKILL.md) holds what the parent alone obeys. The parent loads it beside `hw-run-policy`, and no stage invokes it. [`hw-verification-bar`](https://github.com/headwater-ai/headwater/blob/main/.claude/skills/hw-verification-bar/SKILL.md) holds the adversarial checks and the review questions behind them. `hw-iterate` chooses attacks from the bar. The builder runs them first, and the verifier runs them again.
+
+**The rules of the parent are a skill and not a part of the command.** `/next-run` and `/next` each make a parent, and both parents obey these rules. A rule in one command does not reach the parent of the other. The entrypoint also has a byte ceiling, and these rules are larger than it.
+
+**A rule of one stage is in the definition of that stage.** Three definitions each hold a section for the traps of their own act. The sections are *The environment of a build*, *The environment of a verify* and *The environment of a merge*. So a stage does not load the rules of the other stages. `.claude/agents/fixtures.sh` refuses a rule that two of these homes state, and a byte ceiling keeps `hw-run-policy` from growing back.
 
 ## Roles and responsibilities
 
 ### The parent
 
-[`.claude/commands/next-run.md`](https://github.com/headwater-ai/headwater/blob/main/.claude/commands/next-run.md) is the entrypoint and the parent's whole doctrine. [`.claude/commands/next.md`](https://github.com/headwater-ai/headwater/blob/main/.claude/commands/next.md) runs one iteration over the same definitions and the same two skills, at width one. There the merge belongs to the person in the session.
+[`.claude/commands/next-run.md`](https://github.com/headwater-ai/headwater/blob/main/.claude/commands/next-run.md) is the entrypoint and the parent's whole doctrine. [`.claude/commands/next.md`](https://github.com/headwater-ai/headwater/blob/main/.claude/commands/next.md) runs one iteration over the same definitions and the same three skills, at width one. There the merge belongs to the person in the session.
 
 **The parent owns three things: the doctrine, the loop and the veto.** The doctrine is at most ten numbered lines and at most six hundred tokens. A run copies it into the run directory, so that a compacted parent acts from it alone. The loop dispatches the queue, fills the slots, and advances on each report. The veto is the merge decision on a final `PASS`, and it is the one judgment that never leaves the parent.
 
@@ -142,7 +148,7 @@ flowchart LR
 
 **The parent waits by ending its turn.** With agents in flight, an ended turn is the blocking wait, and each report wakes it. A check on a timer buys nothing and costs a turn at the parent's full context. Its prompt cache holds that context for an hour, so a report arrives warm whether or not the parent looked.
 
-**A parent session ends every few merges, and the run outlives it.** The parent reads its whole context again on every call, so a long session pays more for each call than the call before it. `tools/run/supervise.sh` starts each session after the first. The first session starts the script in the background, after the owner's rulings are recorded and nothing is in flight. The `hw-run-policy` skill states the command. The script creates a drain file when a call passes a context threshold or when the session reaches a count of merges. In drain the parent starts no new stage, and it exits when nothing is in flight, because every subagent ends with its process. The next session reads the handover file of each issue and dispatches the stage that each one needs. A veto of a `PASS` whose `hw-iterate` ended with the old session goes back through the handover file as a failed verify. [HW-PD-0023](../decisions/0023-a-build-order-parent-restarts-every-few-merges-drains-to-zero-first-and-resumes-from-the-handover-files-on-disk.md) records the three rulings and the measurement.
+**A parent session ends every few merges, and the run outlives it.** The parent reads its whole context again on every call, so a long session pays more for each call than the call before it. `tools/run/supervise.sh` starts each session after the first. The first session starts the script in the background, after the owner's rulings are recorded and nothing is in flight. The `hw-run-parent` skill states the command. The script creates a drain file when a call passes a context threshold or when the session reaches a count of merges. In drain the parent starts no new stage, and it exits when nothing is in flight, because every subagent ends with its process. The next session reads the handover file of each issue and dispatches the stage that each one needs. A veto of a `PASS` whose `hw-iterate` ended with the old session goes back through the handover file as a failed verify. [HW-PD-0023](../decisions/0023-a-build-order-parent-restarts-every-few-merges-drains-to-zero-first-and-resumes-from-the-handover-files-on-disk.md) records the three rulings and the measurement.
 
 **The parent escalates to a person on two conditions and rules on everything else.** A redirect that changes milestone order and a decision that needs an owner rather than an answer both go to the human. [`headwater-product-owner`](https://github.com/headwater-ai/headwater/blob/main/.claude/agents/headwater-product-owner.md) reads the whole board and writes one ruling block for each decision the owner owes. The parent records the owner's answer in the run's decisions file, and the next pass of the product owner posts that answer on the issue. Until then, the adjudication stage reads the recorded answer as the ruling. [`headwater-maintainer`](https://github.com/headwater-ai/headwater/blob/main/.claude/agents/headwater-maintainer.md) reports what a change left stale. Both propose, and neither accepts.
 
@@ -278,7 +284,8 @@ The front matter of this part declares a `governs` edge onto each `.claude/` fil
 | [`.claude/agents/hw-explore.md`](https://github.com/headwater-ai/headwater/blob/main/.claude/agents/hw-explore.md) | The search that the construction stage hands down: one question, answered as paths, line ranges and symbols |
 | [`.claude/agents/hw-verify.md`](https://github.com/headwater-ai/headwater/blob/main/.claude/agents/hw-verify.md) | The verification stage: its own worktree, the chosen attacks, the three verdicts and the verdict block |
 | [`.claude/agents/hw-integrate.md`](https://github.com/headwater-ai/headwater/blob/main/.claude/agents/hw-integrate.md) | The integration stage: the check of each ruled head, the direct squash merge, the write-back, the claim release and the ledger line |
-| [`.claude/skills/hw-run-policy/SKILL.md`](https://github.com/headwater-ai/headwater/blob/main/.claude/skills/hw-run-policy/SKILL.md) | The standing rulings, the environment of a run, and the same list read for cost |
+| [`.claude/skills/hw-run-policy/SKILL.md`](https://github.com/headwater-ai/headwater/blob/main/.claude/skills/hw-run-policy/SKILL.md) | What two or more stages obey: the standing rulings they share, the environment of a run, and the same list read for cost |
+| [`.claude/skills/hw-run-parent/SKILL.md`](https://github.com/headwater-ai/headwater/blob/main/.claude/skills/hw-run-parent/SKILL.md) | What the parent alone obeys: the standing rulings of a run, the ledger verbs, and the move of the shared checkout |
 | [`.claude/skills/hw-verification-bar/SKILL.md`](https://github.com/headwater-ai/headwater/blob/main/.claude/skills/hw-verification-bar/SKILL.md) | The adversarial checks a branch survives before it merges, and the review questions behind them |
 | [`.claude/agents/headwater-product-owner.md`](https://github.com/headwater-ai/headwater/blob/main/.claude/agents/headwater-product-owner.md) | Board judgment: milestone order, what is finished and unclosed, the rulings the owner owes, ruling write-back and epic closure |
 | [`.claude/agents/headwater-maintainer.md`](https://github.com/headwater-ai/headwater/blob/main/.claude/agents/headwater-maintainer.md) | What one change touched, what it left stale, and what the corpus is owed |
