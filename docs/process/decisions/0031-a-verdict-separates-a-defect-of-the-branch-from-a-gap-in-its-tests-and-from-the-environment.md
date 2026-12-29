@@ -32,9 +32,11 @@ relations:
     - to: tools/run/mutants.sh
       verified_revision: sha256:f85a6e9affd96ec23da0a44ed3d9dc56027f6c54223460e407dec76206027f8f
     - to: tools/run/pr-settled.sh
-      verified_revision: sha256:c35fb062b9ea99098bd6d1c779010ca6e4c41f68fb99beb9866a8267986c846a
+      verified_revision: sha256:9b3f6cd3cadf280f8f5a758f6515a7b3fe893bb8a796f43c7ae390d94737464b
     - to: tools/run/ci-wait.sh
+      verified_revision: sha256:6a2d1d4dda06c212241a709f708534f09bdc2c1d7ed81b3d1115a6437a0ed892
     - to: tools/run/ci-wait-fixtures.sh
+      verified_revision: sha256:0ef96ab75fa4efa4bf7dab5e40cc2b4ee2a754e8df953ffbcef9d41d6faa7e8a
 ---
 
 # A verdict separates a defect of the branch from a gap in its tests and from the environment
