@@ -1164,14 +1164,16 @@ jobs:
           fi
           exit "$status"
       - name: The tools a build-order stage calls behave as their agent definitions say
-        # Fourteen scripts. A stage of a run calls each one in place of a command
-        # it once retyped, except the wait for CI, which only a loop script runs:
+        # Fifteen scripts. A stage of a run calls each one in place of a command
+        # it once retyped, except the wait for CI, which only a loop script runs,
+        # and the gate, which no stage calls yet (#2872):
         # the CI-finished condition, the board move, the single-issue
         # reads and writes, the capped wait, the free space on the volume of
         # the cargo pool, the fetched-added-built worktree, the cargo slot
         # wrapper, the verifier's setup, the settled-pull-request condition, the
         # wait for CI, the test of a push that holds cases alone, the mutants of
-        # a branch, the builder's pre-pull-request sequence and the integrator's
+        # a branch, the gate that joins them to clippy and the pre-pull-request
+        # sequence, the builder's pre-pull-request sequence and the integrator's
         # steps around its merge call. Each of the first six suites was written
         # with its script and none was run by anything until run
         # 20260923-0733 read two of them wrong in production. Every suite fakes `gh`, `cargo` or `df` on PATH, or a
@@ -1199,6 +1201,7 @@ jobs:
           sh tools/run/ci-wait-fixtures.sh
           sh tools/run/cases-only-fixtures.sh
           sh tools/run/mutants-fixtures.sh
+          sh tools/run/gate-fixtures.sh
           sh tools/run/pre-pr-fixtures.sh
           sh tools/run/integrate-fixtures.sh
       - name: A citation that went stale reads differently from one that was invented
