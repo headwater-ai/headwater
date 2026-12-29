@@ -202,7 +202,8 @@ fi
 # mutant that keeps the trigger and drops a part still reddens. `x` matches the
 # whole line, which holds the line in the report block; `F` matches inside one.
 upkeep_rows='agents/hw-build.md@x@    UPKEEP: ran | not run, no Agent tool
-agents/hw-build.md@F@write `UPKEEP: not run, no Agent tool` in your block, and write the same line under the heading `## Upkeep (headwater-maintainer)` in `build.md` and in the pull request body.
+agents/hw-build.md@F@write `UPKEEP: not run, no Agent tool` in your block, and write the same line as the whole of `<scratch>/upkeep.md`.
+agents/hw-build.md@F@Name `<scratch>/upkeep.md` too, and tell it to write its report there by shell redirect, under `### Touched`, `### Stale`, `### Owed` and `### Unmeasured`, and to answer with the path alone.
 agents/hw-build.md@F@search inline, and the count of dispatches is 0 for that reason
 agents/hw-build.md@F@fix a Stale sentence your change made false, push, and return
 agents/hw-iterate.md@F@Before the verify, dispatch `headwater-maintainer` yourself with `isolation: "worktree"`
@@ -900,10 +901,10 @@ fi
 # corpus fold on the FOOTPRINT paragraph of hw-adjudicate, which the parent
 # claims.
 printf '\n# the operative words of each throughput rule of 2026-10-01 are in one definition\n'
-throughput_rules='agents/hw-build.md|When you open the pull request, and each time you update it, write one line `- [x] #N.<k> <evidence>` in its body for each clause of `sh tools/run/gh-issue.sh clauses <N>` that the branch meets, folds included.
-agents/hw-build.md|When the branch does not meet a clause, make the pull request `Refs #N` in its title and in its body.
+throughput_rules='agents/hw-build.md|In `## Evidence`, write one line `- #N.<k> <evidence>` for each clause of `sh tools/run/gh-issue.sh clauses <N>` that the branch meets, folds included.
+agents/hw-build.md|When the branch does not meet a clause, write `- #N.<k> open: <reason>`.
 agents/hw-build.md|**Run the verifier'"'"'s attacks before you report.**
-agents/hw-build.md|Run each one on your own branch: apply each mutant you can, revert it, and list in `build.md` each one that survived.
+agents/hw-build.md|Run each one on your own branch: apply each mutant you can, revert it, and list in `mutations.tsv` each one that survived.
 agents/hw-build.md|Hold a survivor with a test before you report, where you can.
 agents/hw-verify.md|Take the script from `main`, not from the branch: after `git fetch origin`, run `git show origin/main:tools/run/gh-issue.sh > <scratch>/gh-issue-main.sh`
 agents/hw-verify.md|A `PASS` requires exit 0. When the title says

@@ -86,7 +86,8 @@
 #   reads the keyword and not the sentence, and `Neither closes #1384` closed it
 #   once (HW-OBL-0225, HW-OBL-0227);
 # - a `## Changelog` text that `tools/repo/release.py` would not read back whole;
-# - no `upkeep.md`, or one with no Stale or no Owed part.
+# - no `upkeep.md`, or one with no Stale or no Owed part. PR #1991 merged with
+#   neither part and with no line that said so (#1998).
 #
 # It needs `git`, `python3` and, for `body`, `gh-issue.sh` beside it. The
 # program is `build-note.py`: the closing keywords, the parts of the report and
