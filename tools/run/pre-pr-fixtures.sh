@@ -526,8 +526,9 @@ printf '\n# a crate with no README row fails pre-pr\n'
 # list, not a stubbed one, over a tree that holds the real engine files and
 # that suite, plus one crate directory with no row. The loop skips each
 # default suite whose file is absent, so only the README suite runs. The
-# suite calls `cargo metadata --locked` once, so this case needs `cargo`.
-git -C "$root" ls-files -z -- engine tools/engine/engine-readme-fixtures.sh > "$scratch/engine-files"
+# suite calls `cargo metadata --locked` once, so this case needs `cargo`. It
+# sources `tools/repo/scratch.sh`, so that file goes with it.
+git -C "$root" ls-files -z -- engine tools/engine/engine-readme-fixtures.sh tools/repo/scratch.sh > "$scratch/engine-files"
 (cd "$root" && tar --null -T "$scratch/engine-files" -cf -) | (cd "$wt" && tar -xf -)
 mkdir -p "$wt/engine/crates/nonesuch"
 printf 'a crate directory with no row in engine/README.md\n' > "$wt/engine/crates/nonesuch/README"

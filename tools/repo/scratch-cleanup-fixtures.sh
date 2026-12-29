@@ -75,15 +75,16 @@
 # once, and any other finding in that file is a failure.
 #
 # The other files of the population are not judged by rules 5 and 6. On
-# 2026-12-30 they were 83, and rule 5 or 6 would name a line in 62 of them.
+# 2026-12-30 they were 83, and rule 5 or 6 would name a line in 61 of them.
 # Each run counts both again and prints them. A few of those check the path in
 # a form that rule 5 does not read.
 #
 # WHAT IT DOES NOT SEE. Rules 5 and 6 read text, so they do not see an option
-# that a variable holds (`rm $flags`), an `xargs rm`, or a `git worktree
-# remove`, which deletes only a tree that git lists. Of a check in the file
-# itself they see its shape and not whether its `case` is right. Rules 1 to 4
-# have limits of their own: the suite reads the `trap` lines in the order of
+# that a variable holds (`rm $flags`), a delete after a `#` or an `echo` on a
+# line inside a string that spans lines, or a `git worktree remove`, which
+# deletes only a tree that git lists. Of a check in the file itself they see
+# its shape and not whether its `case` is right. Rules 1 to 4 have limits of
+# their own: the suite reads the `trap` lines in the order of
 # the file, not in the order the script runs them, so a trap set inside a
 # function counts at the line of the function. It reads one line at a time, so
 # a `trap` whose body spans lines is read as its first line.
@@ -311,9 +312,10 @@ unchecked() {
         # code_of(s): the line s with its comment and each argument of
         # `printf` and `echo` taken out. A stack holds where the reader is: a
         # command, or a string in double quotes, and a `$(` inside either
-        # opens a command of its own. The state starts new on each line, and
-        # only an argument of `printf` or `echo` is hidden, so a line that is
-        # read wrongly is a finding too many and never one too few.
+        # opens a command of its own. The state starts new on each line, so a
+        # line inside a string that spans lines can be read wrongly: a `#` or
+        # an `echo` there hides what follows it on that line. `noted` says that
+        # s has a comment.
         function word_ends() {
             if (w[d] != "" && cmd[d] == "" && w[d] !~ /^[A-Za-z_][A-Za-z0-9_]*=/ &&
                 w[d] !~ /^(then|do|else|elif|if|while|until|time|!|\{|\})$/) {
@@ -332,6 +334,7 @@ unchecked() {
         }
         function code_of(s,   i, n, c, two, out, j, prev) {
             d = 0
+            noted = 0
             opens("command")
             n = length(s)
             for (i = 1; i <= n; i++) {
@@ -363,6 +366,7 @@ unchecked() {
                     w[d] = w[d] "x"
                     i += j
                 } else if (c == "#" && w[d] == "") {
+                    noted = 1
                     break
                 } else if (c == ")" && parens[d] == 0 && cases[d] == 0 && d > 1 && kind[d] == "command") {
                     d--
@@ -451,14 +455,16 @@ unchecked() {
             }
             registered = registered "\n" (code ~ /(^|[^A-Za-z0-9_-])scratch_root[ \t]/ ? code : "")
         }
-        # A line that ends in a backslash goes on in the next one.
+        # A line that ends in a backslash goes on in the next one, but not
+        # where the backslash is in a comment.
         {
             if (joining) whole = whole " " $0
             else { whole = $0; first = NR }
             joining = 0
             if (whole ~ /^[ \t]*#/) next
-            if (whole ~ /(^|[^\\])\\$/) { sub(/\\$/, "", whole); joining = 1; next }
-            read_line(code_of(whole))
+            text = code_of(whole)
+            if (whole ~ /(^|[^\\])\\$/ && !noted) { sub(/\\$/, "", whole); joining = 1; next }
+            read_line(text)
         }
         END {
             if (joining) read_line(code_of(whole))
@@ -675,6 +681,8 @@ printf '%s\n' "$(case $1 in a) rm -rf "$work" ;; esac)"
 echo "`rm -rf "$work"`"
 echo done >&2; rm -rf "$work"
 rm -f "$work/a"; rm -rf "$work"
+echo ${#x} $#; rm -rf "$work"
+ls "$work" | xargs rm -rf
 DELETES
 
 # One line each, and none is a delete that this rule reads.
@@ -701,6 +709,10 @@ plant continued 'rm \' '    -rf \' '    "$work"' 'true'
 same "a delete that goes on over three lines is one finding, on its first line" \
     't:1' "$(printf '%s' "$judged" | cut -d: -f1-2 | tr '\n' '|' | sed 's/|$//')"
 
+plant after-a-note ': # a note \' 'rm -rf "$work"'
+same "a comment that ends in a backslash does not take the next line with it" \
+    "t:2: $no_check: rm -rf \"\$work\"|" "$judged"
+
 plant continued-text "printf '%s\\n' \\" "    'rm -rf \"\$work\"' >x" 'true'
 same "text that goes on over two lines is no delete" "" "$judged"
 
@@ -721,6 +733,8 @@ in_function own-other-case "$link" 'case $other in' '*) echo no >&2; return 1 ;;
 same "  and with the case on another variable" "$own" "$judged"
 in_function own-no-refusal "$link" 'case $made in' '*) echo no >&2 ;;' 'rm -rf -- "$made"'
 same "  and with a case that refuses nothing" "$own" "$judged"
+in_function own-accepts "$link" 'case $made in' '*) return 0 ;;' 'rm -rf -- "$made"'
+same "  and with a case that accepts what is left" "$own" "$judged"
 in_function own-other-delete "$link" 'case $made in' '*) echo no >&2; return 1 ;;' 'rm -rf -- "$other"'
 same "  and with a delete of another variable" "t:7: $no_check: rm -rf -- \"\$other\"|" "$judged"
 in_function own-two "$link" 'case $made in' '*) echo no >&2; return 1 ;;' 'rm -rf -- "$made" "$other"'
@@ -744,6 +758,10 @@ plant not-registered "$source_line" 'work=$(mktemp -d)' 'other=$(mktemp -d "${TM
     'scratch_root "$other"' "trap 'scratch_rm \"\$work\" \"\$other\"' EXIT"
 same "a scratch directory that no scratch_root registers is named" \
     't:2: scratch_rm deletes it and scratch_root does not register it: work=$(mktemp -d)|' "$judged"
+plant not-registered-below-tmp "$source_line" 'work=$(mktemp -d "${TMPDIR:-/tmp}/x.XXXXXX")' \
+    "trap 'scratch_rm \"\$work\"' EXIT"
+same "  and so is one with a template in the temporary directory" \
+    't:2: scratch_rm deletes it and scratch_root does not register it: work=$(mktemp -d "${TMPDIR:-/tmp}/x.XXXXXX")|' "$judged"
 plant nested "$source_line" 'work=$(mktemp -d)' 'scratch_root "$work"' 'case=$(mktemp -d "$work/case.XXXXXX")' \
     "trap 'scratch_rm \"\$work\"' EXIT"
 same "a directory made below a registered one needs no register of its own" "" "$judged"
@@ -838,6 +856,9 @@ try "$made"'ln -s "$GROUND/outside" "$made/link"; scratch_rm "$made/link" "$made
 same "a link to a directory outside is refused, with and without a last slash" \
     "1|the path is a link|the path is a link|" "$said"
 same "  and what it names is there" "$all" "$(kept)"
+try "$made"'ln -s "$made/a" "$made/link"; scratch_rm "$made/link//"'
+same "a link with two slashes after it is refused, also where it names a path of the scratch" \
+    "1|the path is a link|yes" "$said$([ -f "$ground/tmp/made/a/b/c" ] && echo yes || echo no)"
 try "$made"'ln -s "$GROUND/outside" "$made/link"; scratch_rm "$made/link/in" "$made/link/file"'
 same "a path that a link in its middle leads out is refused" "1|$outside|$outside|" "$said"
 same "  and what it names is there" "$all" "$(kept)"
