@@ -5,7 +5,6 @@ paths:
   - '.claude/commands/next-experiment.md'
   - '.claude/agents/hw-queue.md'
   - '.claude/agents/hw-adjudicate.md'
-  - '.claude/agents/hw-iterate.md'
   - '.claude/agents/hw-build.md'
   - '.claude/agents/hw-explore.md'
   - '.claude/agents/hw-verify.md'

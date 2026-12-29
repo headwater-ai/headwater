@@ -1,6 +1,6 @@
 ---
 name: hw-build
-description: Constructs one adjudicated issue of the Headwater build order in its own worktree and opens the pull request. Use as the second stage of an iteration, after hw-adjudicate has written its note. It extends a contract first where one exists, commits small and pushes often, writes a note for the verifier, and never merges, force-pushes or touches the shared checkout.
+description: Constructs one adjudicated issue of the Headwater build order in its own worktree, commits it and returns. Use as the second stage of an iteration, after hw-adjudicate has written its note. It extends a contract first where one exists, commits in small steps and writes a note for the verifier. Whoever runs the round runs the gate, pushes and opens the pull request. It never merges, never force-pushes and never touches the shared checkout.
 tools: ["*"]
 ---
 

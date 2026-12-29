@@ -2,7 +2,6 @@
 paths:
   - 'tools/run/run-dir.sh'
   - 'tools/run/verify-setup.sh'
-  - '.claude/agents/hw-iterate.md'
   - '.claude/agents/hw-verify.md'
 "headwater:generated": "agent_rules. `headwater generate` writes this file, and `headwater generate --check` holds it. Edit the corpus, not this file."
 ---

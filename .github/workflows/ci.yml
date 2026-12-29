@@ -1498,9 +1498,10 @@ jobs:
         # directory, so it may run after the step above with nothing between.
         run: sh .claude/skills/fixtures.sh
       - name: The build-order agents resolve, cite what exists, and hold their ceilings
-        # `.claude/commands/next-run.md` dispatches five agent definitions by
-        # `subagent_type`, each names the skills it invokes, and all of them
-        # cite rulings by identifier. A name that stops resolving fails
+        # `.claude/commands/next-run.md` dispatches four agent definitions by
+        # `subagent_type`, and `tools/run/iterate.sh` starts two more by name.
+        # Each names the skills it invokes, and all of them cite rulings by
+        # identifier. A name that stops resolving fails
         # silently: an unknown `subagent_type` falls back to a general agent
         # with none of the definition's instructions. The suite also holds the
         # byte ceilings on `CLAUDE.md`, the command and the doctrine, because

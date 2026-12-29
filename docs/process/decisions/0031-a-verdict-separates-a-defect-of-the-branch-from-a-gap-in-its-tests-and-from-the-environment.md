@@ -27,8 +27,6 @@ relations:
       verified_revision: sha256:751c9a5d53e3a705806cdd394423dce0e5217887104743058f5c33130a58d6cb
     - to: .claude/agents/hw-verify.md
       verified_revision: sha256:883fb875228af0e9c818436ce7b544d5218c824aa797f399a0ccbb5d9adb6f59
-    - to: .claude/agents/hw-iterate.md
-      verified_revision: sha256:8b3fc5b6ac78d5765000d64fc2952583d56adb08d170b607ece8d41ea11b2b79
     - to: tools/run/cases-only.sh
       verified_revision: sha256:7d6a2c0fc055d29922b392d1e0b1b85858427b62b99086b7e118bdb489c297f5
     - to: tools/run/gate.sh
@@ -68,6 +66,8 @@ Two earlier remedies did not remove the first of those causes. `hw-verify` made 
 **A push that changes cases alone needs no second verify.** `hw-iterate` sends the `CASES` line to the builder once. `tools/run/cases-only.sh` then reads the names of the files that differ between the verified commit and the new head. It passes only when each file is a test or a fixture. On a pass, `hw-iterate` reports `PASS` on the new head. `tools/run/integrate.sh ready` still requires CI on that head before the merge. Every other reading sends the branch to a full verify.
 
 **`BLOCKED` is read and never judged.** When CI on the branch is red, `tools/run/pr-settled.sh` reads CI on `main`. It takes the newest of the last five commits whose CI has finished. A cancelled run tested nothing, so the script passes over a commit that has one, unless another run of that workflow answered it. From 2026-12-25 to 2026-12-29, 34 red branch heads finished. The tip of `main` was unfinished for 22 of them. The commit that the script now takes was at most four back for all 34. The script prints a `red-on-main:` line that names each check both fail. The verdict is `BLOCKED` only when that line names every red check. A pull request that does not merge cleanly, and a pool volume under the disk floor, are `BLOCKED` too. A `BLOCKED` verdict is not a round and does not count toward the three at which `hw-iterate` stops. A branch with a defect and a blocker is a `FAIL`. `tools/run/ci-wait.sh` waits for CI on a head with no model, and it sorts a red head by the same line. It is for a loop script and never for an agent.
+
+**Added 2026-12-30: a script does the acts of `hw-iterate`.** `tools/run/iterate.sh` replaced that agent ([HW-PD-0034](0034-the-loop-for-one-issue-becomes-a-script-and-a-model-rules-only-the-verdicts-a-script-cannot-read.md)). Read each act of `hw-iterate` in this record as an act of the script. The mutants run in the gate that the script starts, so the builder reads each survivor in the result of that gate.
 
 **The builder reads the mutants before it reports.** `tools/run/mutants.sh` runs `cargo mutants` over the lines of engine source that the branch changed. It prints each survivor and it never fails a build. The builder holds each survivor with a case, or it says in `build.md` why no case can. Since 2026-12-29, `tools/run/gate.sh` can hold that rule ([#2872](https://github.com/headwater-ai/headwater/issues/2872)). It runs the mutants beside `pre-pr.sh` and clippy. Its step `mutants` fails while a survivor has no written reason. `hw-build` runs it before it writes its note, and `tools/run/build-note.sh` copies each reason into `build.md`.
 

@@ -53,3 +53,5 @@ A drain of [HW-PD-0023](0023-a-build-order-parent-restarts-every-few-merges-drai
 In both forms, each re-issue costs one subagent turn. The saving is the parent turn that each re-issue caused. For run `20260927-0443`, that was about 310 parent turns at about 200k tokens each.
 
 The next run measures this decision, from the parent transcript, as session `b5554ef1` was measured. If interim notifications from a waiting stage are still a large share of the parent's tokens, this decision is reopened. The parent can wake on an interim notification from `hw-iterate` while its child is live. In that case the claim of HW-PD-0022 is false, and `hw-iterate` waits some other way.
+
+**Added 2026-12-30: one stage still runs `wait-for.sh` for CI, and it is `hw-integrate`.** `tools/run/iterate.sh` replaced `hw-iterate` ([HW-PD-0034](0034-the-loop-for-one-issue-becomes-a-script-and-a-model-rules-only-the-verdicts-a-script-cannot-read.md)). It waits for CI with `tools/run/ci-wait.sh` before it starts a verifier, and it waits on its own children. So neither the builder nor the verifier waits for CI. The foreground rule stands for every wait that a subagent starts.

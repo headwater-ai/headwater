@@ -18,8 +18,6 @@ relations:
       verified_revision: sha256:629619b664c1fc1e8c383fcc1e91b528d69a59130f909ed54f7dfeef47dcfb0b
     - to: tools/run/verify-setup.sh
       verified_revision: sha256:8d5b35ec17a9e6ae44207f91676bf8af90f2dfd3becb99d7aaaaf8653ca52dba
-    - to: .claude/agents/hw-iterate.md
-      verified_revision: sha256:8b3fc5b6ac78d5765000d64fc2952583d56adb08d170b607ece8d41ea11b2b79
     - to: .claude/agents/hw-verify.md
       verified_revision: sha256:883fb875228af0e9c818436ce7b544d5218c824aa797f399a0ccbb5d9adb6f59
   traces_to:
@@ -49,6 +47,8 @@ The parent also took issues in queue order alone. An issue whose footprint anoth
 **A note that `main` moved under is not built from.** `run-dir.sh accept` reads the commits that `origin/main` took under the footprint after the hold. When there is one, it prints `STALE-NOTE` and dispatches nothing. The parent then dispatches `hw-adjudicate` for the issue again, with the old note.
 
 **The verify slot of an issue is removed once, by `hw-iterate`, before it reports.** No verifier removes it.
+
+Since 2026-12-30, `tools/run/iterate.sh` is the actor that removes the slot, and no `hw-iterate` exists ([HW-PD-0034](0034-the-loop-for-one-issue-becomes-a-script-and-a-model-rules-only-the-verdicts-a-script-cannot-read.md)). A loop that is killed before it ends leaves its slot, as the third limit below says of the agent.
 
 ## Consequences
 

@@ -1,7 +1,7 @@
 ---
 id: HW-PD-0022
-status: current
-status_since: 2026-09-27
+status: superseded
+status_since: 2026-12-30
 summary: "One agent per issue, hw-iterate, dispatches the builder and each verifier and sends every FAIL back to the same builder. It reports to the parent once per issue, and again only after the parent sends it a message. The parent rules the final PASS and never reads the branch with git show or git diff."
 last_verified: 2026-09-27
 title: "The verify and rework loop for one issue runs below the parent"
@@ -13,12 +13,8 @@ provenance:
   accepted_by: j.baxter
   evidence_basis: evidenced
 relations:
-  traces_to:
-    - HW-EVAL-the-build-order-as-a-multi-agent-system
-  governs:
-    - .claude/agents/hw-iterate.md
-    - .claude/commands/next-run.md
-    - .claude/commands/next.md
+  superseded_by:
+    - HW-PD-0034
 ---
 
 # The verify and rework loop for one issue runs below the parent

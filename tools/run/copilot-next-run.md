@@ -30,6 +30,14 @@ One `copilot -p` process per dispatch, driven by `tools/run/copilot-dispatch.sh`
 
 `<stage>` is one of `product-owner`, `maintainer`, `queue`, `adjudicate`, `build`, `verify`, `integrate`; the driver maps each to its persona file under `.claude/agents/`. `<tag>` names the dispatch inside the run, as `issue-<N>-<stage>` or `queue`. `tools/run/run-dir.sh` is reused unmodified, the same ledger Claude Code and the Codex spike both use.
 
+**`tools/run/iterate.sh` does not run here, because it starts `claude`.** Whoever runs the round does its acts by hand, in this order, after each return of `build`:
+
+1. In the builder's tree, run `sh tools/run/gate.sh <N> <scratch>`. When it fails, send `<scratch>/gate-result.txt` to the builder with `veto`.
+2. Run `sh tools/run/build-note.sh note <N> <scratch>` and then the same with `body`.
+3. Push the branch, and open the pull request from `<scratch>/pr-title.txt` and `<scratch>/pr-body.md`, or write the new body to the open one.
+4. Wait for CI on the head. A person runs `sh tools/run/ci-wait.sh <PR> <sha> <scratch>`, and a session waits as the header of that script says.
+5. On a green head, render the verify with `run-dir.sh dispatch`, with that commit as `head=`, and dispatch it.
+
 ### The composed prompt
 
 Far shorter than Codex's, because there is far less to translate. Three gaps, not a whole mechanism vocabulary: `EnterWorktree` does not exist, so a worktree is `git worktree add` by hand, exactly as the personas already document as their fallback. The scratch directory is the path on the `scratch:` line of the dispatch. And a second opinion from another model is named as a real, available capability (the native `task` tool) rather than an absent one, though this driver does not exercise it — a stage that wants one can call it directly, and reports whether it did.
@@ -38,7 +46,7 @@ Far shorter than Codex's, because there is far less to translate. Three gaps, no
 
     sh tools/run/copilot-dispatch.sh veto <run> <tag> <finding-file> [stage]
 
-Resumes the exact session that built the branch, with `--agent` and `--resume` both set, so it keeps its settled design and its identity together, confirmed by the round trip above. When it returns, dispatch `verify` again with a new tag.
+Resumes the exact session that built the branch, with `--agent` and `--resume` both set, so it keeps its settled design and its identity together, confirmed by the round trip above. When it returns, do the five acts above again, and dispatch `verify` with a new tag.
 
 ## What you gain over the Codex spike
 

@@ -918,7 +918,6 @@ tooling:
   - .claude/agents/hw-build.md
   - .claude/agents/hw-explore.md
   - .claude/agents/hw-integrate.md
-  - .claude/agents/hw-iterate.md
   - .claude/agents/hw-queue.md
   - .claude/agents/hw-verify.md
   - .claude/agents/fixtures.sh
