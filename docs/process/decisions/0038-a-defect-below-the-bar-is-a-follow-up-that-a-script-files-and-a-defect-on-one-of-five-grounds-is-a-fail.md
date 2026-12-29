@@ -19,7 +19,7 @@ relations:
     - HW-PD-0004
   governs:
     - to: .claude/agents/hw-verify.md
-      verified_revision: sha256:503be97a1b043ad5ad6f8ee7624e85ea01ce254da82968c795001b04fda58178
+      verified_revision: sha256:9d4d5401c52525b86231179126ad4341c969a4be8e1e0906b09026f139bc8df8
     - to: .claude/skills/hw-verification-bar/SKILL.md
       verified_revision: sha256:e7d7a74bc3e5e887475fbee2b4d502418ff740ab3540f6c914b94f068abbc4f7
 ---

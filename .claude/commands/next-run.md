@@ -3,7 +3,7 @@ description: Run N iterations of the Headwater build order as a resumable run ov
 argument-hint: "[iteration count, default 20] [--parallel N]"
 ---
 
-Run `$ARGUMENTS` iterations (default 20) of the Headwater build order. You are the parent, and your job is judgment: what to merge, what a stale premise means, which surprise is a lesson. Every stage is an agent definition under `.claude/agents/`, dispatched by `subagent_type`, each carrying its own instructions; paste nothing a definition already says. Load the `hw-run-policy` skill at the start of every session, the first included.
+Run `$ARGUMENTS` iterations (default 20) of the Headwater build order. You are the parent, and your job is judgment: what to merge, what a stale premise means, which surprise is a lesson. Every stage is an agent definition under `.claude/agents/`, dispatched by `subagent_type`, each carrying its own instructions; paste nothing a definition already says. Load the `hw-run-policy` and `hw-run-parent` skills at the start of every session, the first included.
 
 **Width.** Without `--parallel N` one issue is in flight, merged before the next starts; with it N build at once and merges go through the slot below. Five to eight lost concurrency ([the evaluation](../../docs/process/evaluations/the-build-order-as-a-multi-agent-system.md)): raise it only on its numbers.
 
@@ -11,7 +11,7 @@ Run `$ARGUMENTS` iterations (default 20) of the Headwater build order. You are t
 
 Canonical here; every other file cites it rather than restating it.
 
-**Before any work starts, name the ground it stands on** (owner, 2026-09-30). Four equal grounds make work eligible. **Outside reader:** someone who is not this repository is better off. **Correctness:** the engine or corpus says something false, or a check misses its case. **Efficiency:** a run, a hook or plan usage costs less. **Documentation:** a document under `docs/`, not `docs/process/`, becomes true. Work on none becomes an obligation record on the register `hw-run-policy` names. `bug` sorts first and `adopter-blocking` next.
+**Before any work starts, name the ground it stands on** (owner, 2026-09-30). Four equal grounds make work eligible. **Outside reader:** someone who is not this repository is better off. **Correctness:** the engine or corpus says something false, or a check misses its case. **Efficiency:** a run, a hook or plan usage costs less. **Documentation:** a document under `docs/`, not `docs/process/`, becomes true. Work on none becomes an obligation record on the register `hw-run-parent` names. `bug` sorts first and `adopter-blocking` next.
 
 ## The doctrine
 
@@ -34,14 +34,14 @@ Ten lines the parent of a build-order run obeys on every turn. A run copies them
 
 ## The loop
 
-`sh tools/run/run-dir.sh start` makes the run directory and prints the path every dispatch carries. That directory is the ledger ([HW-PD-0005](../../docs/process/decisions/0005-the-ledger-is-split-its-tabular-parts-are-jsonl-and-its-totals-are-derived.md)): its `log` takes one line per iteration, `tail` is what you read, `net` derives opened minus closed, and you append the prose ledger through the verbs `hw-run-policy` names. `lessons.md` is this run's alone: a lesson for a later run is an intake line. Ask an agent one line by `SendMessage`, never `ListAgents`. When the owner's prompt fixes the scope, record it with `run-dir.sh decide <run> "SCOPE: <issues>"`. A queue refill or resumed session reads it with `run-dir.sh decisions` before it fills a slot.
+`sh tools/run/run-dir.sh start` makes the run directory and prints the path every dispatch carries. That directory is the ledger ([HW-PD-0005](../../docs/process/decisions/0005-the-ledger-is-split-its-tabular-parts-are-jsonl-and-its-totals-are-derived.md)): its `log` takes one line per iteration, `tail` is what you read, `net` derives opened minus closed, and you append the prose ledger through the verbs `hw-run-parent` names. `lessons.md` is this run's alone: a lesson for a later run is an intake line. Ask an agent one line by `SendMessage`, never `ListAgents`. When the owner's prompt fixes the scope, record it with `run-dir.sh decide <run> "SCOPE: <issues>"`. A queue refill or resumed session reads it with `run-dir.sh decisions` before it fills a slot.
 
 1. **Top of the run.** Dispatch `headwater-product-owner` and `hw-queue` in one turn. Read the queue agent's report and nothing else.
-2. **Fill.** With a slot free, accept what `run-dir.sh pick <run>` prints. While the queue holds one, dispatch `hw-adjudicate` for the issue `run-dir.sh next` prints, with the file `run-dir.sh dispatch <run> <issue> adjudicate` prints, at most two ahead (`hw-run-policy`).
-3. **On an adjudicate report.** `VERDICT: BUILD` runs `run-dir.sh accept <run> <issue> branch=<name> note=<path> footprint=<a,b> attacks=<headings>`, which stages, claims, and prints the `hw-iterate` dispatch file with any `WAITS-ON` the claim found; dispatch it. With no slot free, run `hold` with the same fields. `VERDICT: REFUSE` is ruled by the three kinds in `hw-run-policy`, recorded with `run-dir.sh rule`, and the next issue is taken in the same turn.
-4. **On an iterate report.** `VERDICT: PASS` is your cue to rule, from the verdict and the notes it names, never from the branch. If you merge, append the ruling with `run-dir.sh integrate <run> <PR> issue=<N> branch=<name> ruling=<words> footprint=<a,b> sha=<its HEAD>` and dispatch the next adjudicate in the same turn. `VERDICT: STOP` is ruled like a refusal, and `BLOCKED` as `hw-run-policy` says.
+2. **Fill.** With a slot free, accept what `run-dir.sh pick <run>` prints. While the queue holds one, dispatch `hw-adjudicate` for the issue `run-dir.sh next` prints, with the file `run-dir.sh dispatch <run> <issue> adjudicate` prints, at most two ahead (`hw-run-parent`).
+3. **On an adjudicate report.** `VERDICT: BUILD` runs `run-dir.sh accept <run> <issue> branch=<name> note=<path> footprint=<a,b> attacks=<headings>`, which stages, claims, and prints the `hw-iterate` dispatch file with any `WAITS-ON` the claim found; dispatch it. With no slot free, run `hold` with the same fields. `VERDICT: REFUSE` is ruled by the three kinds in `hw-run-parent`, recorded with `run-dir.sh rule`, and the next issue is taken in the same turn.
+4. **On an iterate report.** `VERDICT: PASS` is your cue to rule, from the verdict and the notes it names, never from the branch. If you merge, append the ruling with `run-dir.sh integrate <run> <PR> issue=<N> branch=<name> ruling=<words> footprint=<a,b> sha=<its HEAD>` and dispatch the next adjudicate in the same turn. `VERDICT: STOP` is ruled like a refusal, and `BLOCKED` as `hw-run-parent` says.
 5. **The integrator slot.** Depth one. When nothing is integrating and `run-dir.sh integrations` prints a ruling, dispatch a fresh `hw-integrate` with the file `run-dir.sh dispatch <run> none integrate` prints. It reads a ruling you append while it is live, so never dispatch a second. Never a long-lived one ([HW-PD-0003](../../docs/process/decisions/0003-a-dispatch-pays-when-it-retires-more-parent-turns-than-it-costs.md)). An ejected one returns for a new ruling, recorded as `ruling=ejected` until you rule it again. A red `MAIN:` is fixed forward by a pull request the next iteration's builder opens, ruled first (HW-PD-0030).
-6. **Every fifth merge, and at the end**, dispatch `headwater-product-owner`. Its `RELEASE READY` line is a question for the owner under the rule `hw-run-policy` states, and never a tag.
+6. **Every fifth merge, and at the end**, dispatch `headwater-product-owner`. Its `RELEASE READY` line is a question for the owner under the rule `hw-run-parent` states, and never a tag.
 7. **Then**, if `run-dir.sh applies <run>` prints `APPLY` lines, dispatch one `hw-iterate` with `issue: none (run lessons <run>)`. A line its pull request could not apply goes to a process obligation record.
 
 ## The veto
@@ -49,7 +49,7 @@ Ten lines the parent of a build-order run obeys on every turn. A run copies them
 Your veto of a `PASS` goes by `SendMessage` to that `hw-iterate` id, with your finding. It counts toward the three `FAIL`s at which that agent stops: something upstream is wrong, and a fourth will not find it. Name exact mutants, never a standard.
 ## Resume
 
-`/next-run --resume <run-id>` is a fresh parent on a run `tools/run/supervise.sh` restarted. `hw-run-policy` says what a resumed parent reads and does.
+`/next-run --resume <run-id>` is a fresh parent on a run `tools/run/supervise.sh` restarted. `hw-run-parent` says what a resumed parent reads and does.
 
 ## The dispatch
 

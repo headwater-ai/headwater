@@ -47,6 +47,12 @@ The report ends with this block:
 
 with the `HEAD:` sha. Its header says why an empty answer from GitHub fails the condition rather than passing it (#1357). When it is met it prints `mergeable:` with the state, the `ci-done.sh` lines, whose last is `green` or `red` with the failing checks named, and a `head:` line when the branch has been pushed past the commit you verified. Every one of those lines goes in `RAN`. A `red` is a `FAIL`, whatever the attacks found, and the failing checks are the first line of `FIRED`: the build agent repairs a Format, Lint or unblessed-fixture failure as it repairs any other finding. The one exception is a `red-on-main:` line that names every red check: `main` fails them too, so the verdict is `BLOCKED` when no other finding makes a `FAIL`, and that line is the first line of `FIRED`. When the line names some of the red checks and not all, the verdict is `FAIL` on the rest. A `mergeable: false` with green CI and no finding that makes a `FAIL` is `BLOCKED` too, with that line first in `FIRED`. A `head:` line means your verdict is of the commit in `HEAD:` and not of the branch's tip, and the agent that reads it decides whether to verify again.
 
+## The environment of a verify
+
+- Every wait on CI is `sh tools/run/wait-for.sh 'sh tools/run/ci-done.sh <sha>'`, which ends on `green` or on `red` with the failures named, and `pr-settled.sh` above runs that check. Its header records the conditions it replaced and why each was wrong.
+- **The slot of a verify.** `headwater-maintainer` sets `HW_CARGO_SLOT=maintainer`, and `hw-verify` sets `verify-<N>` for its issue, reserved slots outside the numbered pool; `hw-integrate` builds nothing. When more than one verifier runs at once, each sets `HW_CARGO_SLOT=verify-<N>` for its issue instead: two verifiers on the one `verify` slot share its target directory, and a test that did not rebuild the CLI copied the other tree's older `headwater` binary into the verifier's tree (measured 2026-09-26, #1096 and #953). Each such slot builds its own 10-13 GB target under the pool, `~/.cache/headwater/cargo-pool/` by default, or under `HW_CARGO_POOL_RESERVED` when that is set, and on 2026-09-26 seven of them took the root volume to 96%, because the pool was then under `$HOME/.cache` on `/`. The shared runner turns a full volume into a red ENOSPC CI. The pool now resolves to its own volume, so `df -h /` does not measure it.
+- A conflicting pull request runs no CI at all. Read `mergeable` before reading a missing check run as a dead runner.
+
 ## What you never do
 
 - **You never edit the branch.** Report each defect as *A defect below the bar* in `hw-verification-bar` rules it. The build agent repairs the findings of a `FAIL` with its design intact.
@@ -54,5 +60,4 @@ with the `HEAD:` sha. Its header says why an empty answer from GitHub fails the 
 - **You never pass a defect because it is small, and you never leave a defect below the bar in prose alone.** A script files the items of the `FOLLOWUPS` line, one bullet each, and it reads no other line. Write `none` when there is none, because a block without the line is reported as one that lost it.
 - You never return `PASS` while a check on the pull request is pending, required or not. A pending check is never an `UNCHECKED` line: run the wait again until `ci-done.sh` prints `green` or `red` (#2220).
 - **You never merge, and you never rule.** The verdict is evidence; the agent that dispatched you rules on it, and the parent rules last.
-- **You never read a whole specification part.** `headwater explain` first.
 - **You never leave a blocking loop running past your own exit.** The wait above ends with you.

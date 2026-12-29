@@ -1574,6 +1574,7 @@ fn the_committed_scenarios_are_the_seven_of_hw_dr_0112_and_none_holds_the_toolin
             "CLAUDE.md",
             "AGENTS.md",
             ".claude/skills/hw-run-policy",
+            ".claude/skills/hw-run-parent",
             ".claude/skills/headwater-engine",
             ".claude/commands",
             ".githooks",
