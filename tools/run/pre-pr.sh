@@ -148,6 +148,7 @@
 #   not run here: tools/run/board-move-fixtures.sh  fakes gh and tests a run tool; reads no corpus content a build edits
 #   not run here: tools/run/build-note-fixtures.sh  fakes gh and tests a run tool on planted scratch directories; reads no corpus content a build edits
 #   not run here: tools/run/cases-only-fixtures.sh  fakes gh and tests a run tool; reads no corpus content a build edits
+#   not run here: tools/run/iterate-fixtures.sh  fakes claude and gh, and tests the loop script on scratch repositories; reads no corpus content a build edits
 #   not run here: tools/run/mutants-fixtures.sh  fakes cargo and tests a run tool; reads no corpus content a build edits
 #   not run here: tools/run/gate-fixtures.sh  tests the script that runs this one, on stub steps and a scratch repository; reads no corpus content a build edits
 #   not run here: tools/run/ci-done-fixtures.sh  fakes gh and tests a run tool; reads no corpus content a build edits
@@ -539,8 +540,14 @@ fi
 # tree never runs beside one that reads it.
 if want_fixtures; then
     state="$logs/jobs"
-    rm -rf "$state"
+    # The status files of the run before go, by their name and with no recursive
+    # delete. A link would take the delete out of the logs of this branch.
+    if [ -L "$state" ]; then
+        echo "pre-pr: $state is a link, so the status files of the run before are not deleted through it." >&2
+        exit 2
+    fi
     mkdir -p "$state" || exit 1
+    rm -f -- "$state"/job-*
     batch='' alone=''
     for f in $fixtures $by_name; do
         [ -f "$tree/$f" ] && want_suite "$f" || continue
