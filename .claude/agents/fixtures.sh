@@ -1797,7 +1797,8 @@ fi
 #   placement  one row or more for each bullet of the five homes: its home and a
 #              phrase of it, so that a move in either direction is reported. The
 #              one bullet with no row is the last of hw-run-policy, because the
-#              doctrine states it too.
+#              doctrine states it too. The last row is the form of an `OWNER`
+#              line, which left the policy for the one stage that reads it.
 #
 # None of the three reads meaning, so a paraphrase in a second home passes.
 printf '\n# each rule of the run policy has one home, and each home has its loaders\n'
@@ -1869,7 +1870,8 @@ agents/hw-verify.md|seven of them took the root volume to 96%
 agents/hw-verify.md|so `df -h /` does not measure it
 agents/hw-verify.md|Read `mergeable` before reading a missing check run as a dead runner.
 agents/hw-integrate.md|Every wait before a merge is `sh tools/run/integrate.sh ready <PR> <sha>`, and every wait after one is
-agents/hw-integrate.md|A skipped or pending required check is not a success.'
+agents/hw-integrate.md|A skipped or pending required check is not a success.
+agents/hw-adjudicate.md|OWNER (<date>) #<N>:'
 # Prints each rule that its home lost or that a second file states, in
 # the Markdown under the given .claude directory, or nothing.
 home_misplaced() {
@@ -1946,7 +1948,7 @@ else
 fi
 why=$(home_misplaced "$root/.claude")
 if [ -z "$why" ]; then
-    pass "the $home_row_count phrases of the five homes are each in their home and in no other file"
+    pass "the $home_row_count phrases of the run policy are each in their home and in no other file"
 else
     fail 'each rule is in its home and in no other file' "$why"
 fi
@@ -1980,7 +1982,7 @@ printf -- '\n- A direct `cargo` is throttled by nothing; the script'"'"'s header
 home_arm home_copies 'skills/hw-run-policy/SKILL.md states it 2 times: a direct' 'and a sentence that one home states twice is reported'
 home_tree
 sed -n '/^## The environment of a merge$/,/^## What you never do$/p' "$agents/hw-integrate.md" | grep -F 'HW-PD-0036' | sed 's/](\.\.\/\.\.\/docs/](..\/..\/..\/docs/g' >> "$homes/skills/hw-verification-bar/SKILL.md"
-home_arm home_copies 'skills/hw-verification-bar/SKILL.md copies agents/hw-integrate.md' 'and a sentence copied from a definition into a skill, its links re-pointed, is reported'
+home_arm home_copies '](docs/process/decisions/0036-a-release-is-cut' 'and a sentence copied from a definition into a skill, its links re-pointed, is reported'
 home_tree
 printf -- '\n- **NEVER PIPE A GATE.** Redirect it.\n' >> "$homes/skills/hw-run-parent/SKILL.md"
 home_arm home_misplaced 'skills/hw-run-parent/SKILL.md states it too: **Never pipe a gate.**' 'and a rule of the stages copied into hw-run-parent in capitals is reported'
