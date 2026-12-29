@@ -713,6 +713,129 @@ rm -f "$none_run/intake.md"
 same 'applies reads a run with no intake.md as a zero count' 'APPLY: 0' \
     "$(sh "$tool" applies applies-none 2>&1)"
 
+printf '\n# a defect below the bar goes from the verdict to intake.md (HW-PD-0038)\n'
+# The verifier writes each one on the FOLLOWUPS line of its block, and the
+# checkpoint of the verdict files it, so no agent has to remember it. `block`
+# writes a verdict whose FOLLOWUPS line is its second argument and on.
+low=$(sh "$tool" start low 2>/dev/null)
+block() {
+    at=$1; shift
+    { printf 'A narrative above the block.\n\n    VERDICT: PASS\n    HEAD: abc1234\n    RAN: one suite, exit 0\n    FIRED: none\n    HELD: the rest\n    CASES: none\n'
+      printf '%s\n' "$@"
+      printf '    UNCHECKED: the count\n\nNarrative: `/s/verify.md`\n'; } > "$at"
+}
+filed() { cat "$low/intake.md" 2>/dev/null; }
+block "$scratch/v70" '    FOLLOWUPS: - `docs/a.md` names a verb twice | none'
+out=$(sh "$tool" stage "$low" 70 verified-pass "verify=$scratch/v70" 2>&1); status=$?
+same 'a PASS with one follow-up files one intake line, which names the issue, the stage and the finding' \
+    '0|FOLLOWUPS: 1 filed|- #70 | verify | `docs/a.md` names a verb twice | none' "$status|$out|$(filed)"
+out=$(sh "$tool" stage "$low" 70 verified-pass "verify=$scratch/v70" 2>&1)
+same '  and the same checkpoint again files nothing' 'FOLLOWUPS: 0 filed, 1 filed before|1' "$out|$(filed | wc -l | tr -d ' ')"
+sh "$tool" withdraw "$low" 'names a verb twice' '- #70 | verify | `docs/a.md` names a verb twice | none | APPLY'
+out=$(sh "$tool" stage "$low" 70 verified-pass "verify=$scratch/v70" 2>&1)
+same '  and neither does it once the product owner has ruled on the line' 'FOLLOWUPS: 0 filed, 1 filed before|1' "$out|$(filed | wc -l | tr -d ' ')"
+out=$(sh "$tool" stage "$low" 71 verified-fail "verify=$scratch/v70" 2>&1)
+same '  and the same finding of another issue is a line of its own, from a FAIL too' \
+    'FOLLOWUPS: 1 filed|- #71 | verify | `docs/a.md` names a verb twice | none' "$out|$(filed | sed -n 2p)"
+out=$(sh "$tool" stage "$low" 72 verified-blocked "verify=$scratch/v70" 2>&1)
+same '  and from a BLOCKED' 'FOLLOWUPS: 1 filed|3' "$out|$(filed | wc -l | tr -d ' ')"
+
+# What files nothing: `none`, a stage with no verdict of its own, and a veto.
+: > "$low/intake.md"
+for none in none None. '`none`' '**none**' 'none | none'; do
+    block "$scratch/none" "FOLLOWUPS: $none"
+    same "  FOLLOWUPS: $none files nothing and says so" 'FOLLOWUPS: 0 filed|' \
+        "$(sh "$tool" stage "$low" 73 verified-pass "verify=$scratch/none" 2>&1)|$(filed)"
+done
+block "$scratch/none" 'FOLLOWUPS:' '- none'
+same '  and neither does a list whose one item is none' 'FOLLOWUPS: 0 filed|' \
+    "$(sh "$tool" stage "$low" 73 verified-pass "verify=$scratch/none" 2>&1)|$(filed)"
+block "$scratch/none" 'FOLLOWUPS: None of the pages names the key | an adopter'
+same '  and a finding that begins with the word none is filed' '- #73 | verify | None of the pages names the key | an adopter' \
+    "$(sh "$tool" stage "$low" 73 verified-pass "verify=$scratch/none" >/dev/null 2>&1; filed)"
+: > "$low/intake.md"
+sh "$tool" stage "$low" 74 verified-pass "verify=$scratch/v70" >/dev/null 2>&1
+: > "$low/intake.md"
+same 'a verify= that the checkpoint before carries files nothing' '|' "$(sh "$tool" stage "$low" 74 verified-fail rounds=2 2>&1)|$(filed)"
+same '  and neither does a stage that is not a verdict' '|' "$(sh "$tool" stage "$low" 74 ruled-merge "verify=$scratch/v70" 2>&1)|$(filed)"
+printf 'mutant M4 survives\n' > "$scratch/veto-74"
+same 'a veto files nothing and warns of nothing' '0||' "$(out=$(sh "$tool" veto "$low" 74 "$scratch/veto-74" 2>&1); echo "$?|$out")|$(filed)"
+same '  and neither does one that quotes a whole block' '0||' "$(out=$(sh "$tool" veto "$low" 74 "$scratch/v70" 2>&1); echo "$?|$out")|$(filed)"
+
+# Nothing is lost in silence. A line that is absent is not a line that reads
+# `none`. The checkpoint is written all the same, because a restart reads it.
+printf 'VERDICT: PASS\nFIRED: none\nUNCHECKED: a\n' > "$scratch/old-form"
+printf 'a narrative with no block\n' > "$scratch/no-block"
+for row in "$scratch/old-form@no such line in $scratch/old-form" \
+    "$scratch/no-block@no verdict in $scratch/no-block" \
+    "$scratch/absent@$scratch/absent was not read, because it is not a file"; do
+    of=${row%%@*} says=${row#*@}
+    out=$(sh "$tool" stage "$low" 75 verified-pass "verify=$of" 2>&1); status=$?
+    same "stage says $(basename "$of") holds no line to file, and writes the checkpoint" "0|FOLLOWUPS: $says|verify $of" \
+        "$status|$out|$(grep '^verify ' "$low/handover/75")"
+    out=$(sh "$tool" followups "$low" 75 "$of" 2>&1); status=$?
+    same '  and the verb called by itself exits 1' "1|FOLLOWUPS: $says|" "$status|$out|$(filed)"
+done
+{ cat "$scratch/v70"; printf '\nA second round.\n\n**VERDICT: PASS**\n**FIRED:** none\n**UNCHECKED:** a\n'; } > "$scratch/two-blocks"
+same '  and a line of an earlier block does not answer for the last one' "FOLLOWUPS: no such line in $scratch/two-blocks|" \
+    "$(sh "$tool" followups "$low" 75 "$scratch/two-blocks" 2>&1)|$(filed)"
+
+# The forms that verifiers print. `reads` files one block into an empty
+# intake.md and prints what reached it.
+reads() { : > "$low/intake.md"; block "$scratch/form" "$@"; sh "$tool" followups "$low" 76 "$scratch/form" >/dev/null 2>&1; filed; }
+same 'a field in bold, with bullets below it, is one line for each bullet' \
+    '- #76 | verify | `a.sh` prints a blank line | none
+- #76 | verify | **`b.md`:** a word is doubled | an adopter' \
+    "$(reads '**FOLLOWUPS:**' '- `a.sh` prints a blank line | none' '- **`b.md`:** a word is doubled | an adopter')"
+same '  and so is an indented field with numbered items and a blank line between them' \
+    '- #76 | verify | one | none
+- #76 | verify | two | none' "$(reads '    FOLLOWUPS:' '    1. one | none' '' '    2. two | none')"
+same '  and an item on the line of the field stands beside the bullets below it' \
+    '- #76 | verify | one | none
+- #76 | verify | two | none' "$(reads 'FOLLOWUPS: - one | none' '           - two | none')"
+same 'a wrapped line belongs to its item' '- #76 | verify | the page `docs/a.md` names no key | a reader of the page' \
+    "$(reads 'FOLLOWUPS:' '- the page `docs/a.md`' '  names no key | a reader' '  of the page')"
+same '  and so does a bullet below a bullet, before the reader' \
+    '- #76 | verify | `a.md` is long Repair: cut it in two | none
+- #76 | verify | two | none' "$(reads 'FOLLOWUPS:' '- `a.md` is long | none' '  - Repair: cut it' '    in two' '- two | none')"
+same '  and a paragraph that follows a blank line with no bullet is an item, not lost' \
+    '- #76 | verify | one | none
+- #76 | verify | another | none' "$(reads 'FOLLOWUPS:' '- one | none' '' 'another | none')"
+same 'an item with no reader is filed, and says so' \
+    '- #76 | verify | `a.md` is long | reader not stated
+- #76 | verify | `x | y` is one span | reader not stated' "$(reads 'FOLLOWUPS:' '- `a.md` is long' '- `x | y` is one span')"
+# The block is in a fence at times, and the narrative can come after it.
+printf '```\nVERDICT: PASS\nUNCHECKED: a\nFOLLOWUPS:\n- one | none\n```\n\nNarrative: `/s/v.md`\n' > "$scratch/last"
+: > "$low/intake.md"; sh "$tool" followups "$low" 76 "$scratch/last" >/dev/null 2>&1
+same 'a block that ends on FOLLOWUPS files its items and not the line that names the narrative' '- #76 | verify | one | none' "$(filed)"
+printf 'VERDICT: PASS\nFOLLOWUPS:\n- one | none\n\n## What I ran\n\nMuch prose.\n' > "$scratch/last"
+: > "$low/intake.md"; sh "$tool" followups "$low" 76 "$scratch/last" >/dev/null 2>&1
+same '  and neither a section of it' '- #76 | verify | one | none' "$(filed)"
+
+# `applies` reads a line whose last field is APPLY, and only the product owner
+# writes that field.
+reads 'FOLLOWUPS:' '- one line of `hw-verify.md` | none | APPLY' '- two | APPLY' '- three | RECORD HW-OBL-0001 item 2' >/dev/null
+same 'an item cannot rule itself: applies reads none of them' \
+    'APPLY: 0|- #76 | verify | two | APPLY | reader not stated|- #76 | verify | three | RECORD HW-OBL-0001 item 2 | reader not stated' \
+    "$(sh "$tool" applies "$low")|$(filed | sed -n 2p)|$(filed | sed -n 3p)"
+sh "$tool" withdraw "$low" '| two |' '- #76 | verify | two | none | APPLY'
+same '  and the product owner still rules on a filed line' '- #76 | verify | two | none | APPLY
+APPLY: 1' "$(sh "$tool" applies "$low")"
+
+printf -- '- #1 | build | a line with no end' > "$low/intake.md"
+sh "$tool" followups "$low" 77 "$scratch/v70" >/dev/null 2>&1
+same 'a filed line never joins a last line that has no newline' '- #1 | build | a line with no end|- #77 | verify | `docs/a.md` names a verb twice | none' \
+    "$(paste -sd'|' "$low/intake.md")"
+: > "$low/intake.md"
+same 'the run-lessons loop writes no checkpoint, and files with an issue of none' \
+    'FOLLOWUPS: 1 filed|- none | verify | `docs/a.md` names a verb twice | none' "$(sh "$tool" followups "$low" none "$scratch/v70" 2>&1)|$(filed)"
+sh "$tool" followups "$low" seven "$scratch/v70" >/dev/null 2>&1
+same 'an issue that is neither a number nor none is refused' '2|1' "$?|$(filed | wc -l | tr -d ' ')"
+touch "$low/drain"
+out=$(HW_RUN_CHECKOUT="$repos/behind" sh "$tool" stage "$low" 78 verified-pass "verify=$scratch/v70" 2>&1)
+same 'stage prints STALE first, then the count, and DRAIN last' 'STALE FOLLOWUPS DRAIN' "$(printf '%s\n' "$out" | sed 's/:.*//' | paste -sd' ')"
+rm -f "$low/drain"
+
 # `decisions` prints the lines of decisions.md that a queue refill and a
 # resumed session read before they fill a slot: each SCOPE, OWNER and RULED
 # line, then one count line. A worktree-isolated reader's shell refuses a path
