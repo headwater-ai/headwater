@@ -607,6 +607,38 @@ same 'it reads no issue' "$(cat "$LOG")" ''
 swap hand.md 'Each line' 'Closes #70. Each line'; run note none "$case"
 refuses 'and it closes none' body '`Closes #70`' none
 
+echo '# the real gate script writes a file that both verbs read'
+plant
+rm "$case/gate-result.txt"
+linked=$scratch/linked
+g worktree add -q -b build/gated "$linked" "$gated"
+printf '#!/bin/sh\ncat "%s"\n' "$case/pre-pr.log" > "$case/pre-pr.sh"
+printf '#!/bin/sh\nexit 0\n' > "$case/clippy.sh"
+printf 'MUTANTS: 2 survived of 6 tried\n  crates/a/src/x.rs:14:5: replace == with != in g\n  crates/a/src/x.rs:20:5: replace == with != in g\nLOGS: %s\n' "$case/m" > "$case/mutants.log"
+printf '#!/bin/sh\ncat "%s"\n' "$case/mutants.log" > "$case/mutants.sh"
+gate_run() {
+    (cd "$linked" && HW_GATE_PRE_PR="$case/pre-pr.sh" HW_GATE_CLIPPY="$case/clippy.sh" HW_GATE_MUTANTS="$case/mutants.sh" \
+        sh "$root/tools/run/gate.sh" 70 "$case") > "$scratch/gate.out" 2>&1
+}
+gate_run
+same 'the gate fails on the survivor with no answer' "$?" 1
+home=$tree
+tree=$linked
+writes 'note writes over that file' note
+line 'and copies its first line' "$case/build.md" 'GATE: fail at mutants'
+line 'one survivor has the reason' "$case/build.md" '| `crates/a/src/x.rs:14:5: replace == with != in g` | survived | equal: the \| case cannot reach it |'
+line 'and one has none, as the gate counted' "$case/build.md" '| `crates/a/src/x.rs:20:5: replace == with != in g` | survived | no reason in survivors.tsv |'
+refuses 'body refuses it' body 'the gate did not pass: GATE: fail at mutants'
+printf 'crates/a/src/x.rs: replace == with != in g\tthe second reason\n' >> "$case/survivors.tsv"
+gate_run
+same 'and passes when each one has an answer' "$?" 0
+writes 'note writes over the pass' note
+line 'the PRE-PR line is the one the step printed' "$case/build.md" 'PRE-PR: ok, workspace suite not run'
+line 'the second survivor has its reason' "$case/build.md" '| `crates/a/src/x.rs:20:5: replace == with != in g` | survived | the second reason |'
+line 'the gate ran on the head' "$case/build.md" "The gate ran on $gated."
+writes 'and body writes' body
+tree=$home
+
 echo '# a bad argument is exit 2, and nothing here writes to the board'
 plant
 for args in '' 'note' "note 70" "other 70 $case" "note x $case" "note 0 $case" "note 70 $case/none"; do
