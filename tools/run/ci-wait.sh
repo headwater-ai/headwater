@@ -193,9 +193,14 @@ fetch_log() {
 names() { printf '%s\n' "$1" | awk -F"$tab" 'NF && !($3 in seen) { seen[$3] = 1; out = out (out == "" ? "" : ", ") $3 } END { print out }'; }
 
 # red: CI on the head has finished red, and `settled` holds what
-# `pr-settled.sh` printed. It returns only when GitHub did not answer.
+# `pr-settled.sh` printed. It returns only when there is no answer yet.
 red() {
     read_ci || { why='the red checks could not be read'; return; }
+    # Somebody started a run again after `pr-settled.sh` read it.
+    if printf '%s\n%s\n' "$runs" "$checks" | awk -F"$tab" 'NF && $2 != "completed" { open = 1 } END { exit !open }'; then
+        why='a run started again while the red checks were read'
+        return
+    fi
     on_main=$(printf '%s\n' "$settled" | sed -n 's/^red-on-main: \(.*\) (main [0-9a-f]*)$/\1/p')
     main_sha=$(printf '%s\n' "$settled" | sed -n 's/^red-on-main: .* (main \([0-9a-f]*\))$/\1/p')
     superseded=$(printf '%s\n' "$settled" | sed -n 's/^run \([0-9]*\) cancelled .* (superseded, .*)$/\1/p' | paste -sd' ' -)
@@ -204,7 +209,10 @@ red() {
     # runs count for nothing.
     entries=$(RUNS="$runs" CHECKS="$checks" ON_MAIN="$on_main" SUPERSEDED="$superseded" awk -v t="$tab" '
         function bad(c) { return c != "success" && c != "skipped" && c != "neutral" }
-        function row(c, name, id, url) { print (index(", " ENVIRON["ON_MAIN"] ", ", ", " name ", ") ? "main" : "branch") t c t name t id t url }
+        function row(c, name, id, url, as) {
+            as = name; gsub(/,/, ", ", as) # as ci-done.sh writes a name that has a comma
+            print (index(", " ENVIRON["ON_MAIN"] ", ", ", " as ", ") ? "main" : "branch") t c t name t id t url
+        }
         BEGIN {
             nr = split(ENVIRON["RUNS"], run, "\n")
             for (i = 1; i <= nr; i++) if (split(run[i], f, t) >= 6 && index(" " ENVIRON["SUPERSEDED"] " ", " " f[1] " ")) { gone[f[1]] = 1; if (f[5] != "-") dead[f[5]] = 1 }

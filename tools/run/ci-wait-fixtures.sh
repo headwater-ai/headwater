@@ -17,10 +17,11 @@
 # for each read of the pull request, and its last line answers every later
 # read. `runs.<sha>` holds `id|status|conclusion|name|suite` for each workflow
 # run and `checks.<sha>` holds `id|status|conclusion|name|suite|app` for each
-# check run. `runs.<sha>.<n>` stands in for the first <n> reads. `main` lists
-# the commits of main, the newest first, and `log.<id>` is the log of one job:
-# a job with no such file answers 404. The logs are cut from failed jobs of
-# this repository's CI of 2026-12-28.
+# check run. `runs.<sha>.<n>` and `checks.<sha>.<n>` stand in for the first <n>
+# reads. `main` lists the commits of main, the newest first, and `log.<id>` is
+# the log of one job: a job with no such file answers 404, and one with a
+# `late.<id>` file answers 404 once. The logs are cut from failed jobs of this
+# repository's CI of 2026-12-28.
 
 set -u
 
@@ -93,20 +94,25 @@ case $endpoint in
         nth "runs.$sha"
         file="$CASE/runs.$sha"
         for early in "$CASE/runs.$sha".*; do
-            [ -f "$early" ] && [ "$n" -le "${early##*.}" ] && file=$early
+            [ -f "$early" ] && [ "$n" -le "${early##*.}" ] && file=$early && break
         done
         [ -f "$file" ] || file=/dev/null
         body=$(runs_json < "$file") ;;
     repos/headwater-ai/headwater/commits/*/check-runs*)
         sha=${endpoint#*commits/}; sha=${sha%%/*}
+        nth "checks.$sha"
         file="$CASE/checks.$sha"
+        for early in "$CASE/checks.$sha".*; do
+            [ -f "$early" ] && [ "$n" -le "${early##*.}" ] && file=$early && break
+        done
         [ -f "$file" ] || file=/dev/null
         body=$(checks_json < "$file") ;;
     repos/headwater-ai/headwater/rules/branches/main)
         body='[{"type": "required_status_checks", "parameters": {"required_status_checks": [{"context": "Engine tests"}]}}]' ;;
     repos/headwater-ai/headwater/actions/jobs/*/logs)
         id=${endpoint#*jobs/}; id=${id%%/*}
-        if [ -f "$CASE/log.$id" ]; then cat "$CASE/log.$id"; exit 0; fi
+        nth "log.$id"
+        if [ -f "$CASE/log.$id" ] && { [ "$n" -gt 1 ] || [ ! -f "$CASE/late.$id" ]; }; then cat "$CASE/log.$id"; exit 0; fi
         echo '{"message": "Not Found", "status": "404"}'
         echo 'gh: Not Found (HTTP 404)' >&2
         exit 1 ;;
@@ -116,7 +122,15 @@ case $endpoint in
 esac
 printf '%s\n' "$body" | jq -r "$filter"
 GH
-chmod +x "$scratch/bin/gh"
+# It records what it bounds, so a case can hold that no call runs without it.
+cat > "$scratch/bin/timeout" <<'BOUND'
+#!/bin/sh
+printf '%s\n' "$*" >> "$CASE/bounded"
+[ "$1 $2" = '-k 10' ] || exit 125
+shift 3
+exec "$@"
+BOUND
+chmod +x "$scratch/bin/gh" "$scratch/bin/timeout"
 
 head=0123456789abcdef0123456789abcdef01234567
 other=89abcdef0123456789abcdef0123456789abcdef
@@ -166,7 +180,7 @@ engine_log() {
         '   Compiling headwater-cli v0.20.2' '   Compiling headwater-sweep v0.20.2' '   Compiling the sixth line, which no part names'
     wlog 'test fixtures::a_whole_run_renders ... ok' "test fixtures::a_filtered_run_renders_the_recorded_json ... ${esc}[31mFAILED${esc}[0m"
     log "thread 'fixtures::a_filtered_run_renders_the_recorded_json' (6558) panicked at crates/adapter/tests/fixtures.rs:501:5:" \
-        'assertion `left == right` failed: filtered.json moved' "  left: \"$(awk 'BEGIN { while (i++ < 400) printf "x" }')\"" 'the third line after the panic'
+        'assertion `left == right` failed: filtered.json moved' "  left: \"$(awk 'BEGIN { while (i++ < 400) printf "x" }')\"" 'the third line after the panic' 'error: test failed, to rerun pass `-p headwater-adapter --test main`'
     awk -v at="$at" 'BEGIN { while (i++ < 500) print at "test passing::case_" i " ... ok" }'
     log 'error: 1 target failed:' '    `-p headwater-adapter --test main`' '##[error]Process completed with exit code 101.' \
         '##[group]Run sudo umount "$RUNNER_TEMP/mount-point"' '##[endgroup]' 'error: a line of the cleanup' 'Post job cleanup.'
@@ -175,7 +189,7 @@ engine_log() {
 printf '# two red checks, one of them red on the newest finished commit of main too\n'
 new_case mixed
 rows "runs.$head" '10|completed|failure|CI|1' '11|completed|failure|Engine tests (Windows)|2'
-rows "checks.$head" '100|completed|failure|Engine tests|1|' '101|completed|failure|Engine tests (Windows)|2|' '102|completed|success|Site|1|'
+rows "checks.$head" '100|completed|failure|Engine tests|1|' '101|completed|failure|Engine tests (Windows)|2|' '102|completed|success|Site|1|' '107|completed|skipped|Deploy the site|1|' '108|completed|neutral|A neutral check|1|'
 rows "runs.$m2" '20|completed|success|CI|3' '21|completed|failure|Engine tests (Windows)|4'
 rows "checks.$m2" '200|completed|success|Engine tests|3|' '201|completed|failure|Engine tests (Windows)|4|'
 engine_log > "$case_dir/log.100"
@@ -189,6 +203,7 @@ same '  and there is one CHECK line, with its conclusion, log and URL' "CHECK: E
 same '  and its excerpt opens on the log' "FAILED: Engine tests${tab}$case_dir/out/ci-log-100.txt" "$(result | grep '^FAILED:')"
 same '  and holds the failing test from the middle, with no color and no carriage return' 1 "$(count '^  test fixtures::a_filtered_run_renders_the_recorded_json \.\.\. FAILED$')"
 same '  and the panic with the two lines after it, and not the third' '1|1|1|0' "$(count 'panicked at crates')|$(count 'filtered.json moved')|$(count '^    left: "xxx')|$(count 'the third line after')"
+same '  and the error line in the middle' 1 "$(count '^  error: test failed, to rerun')"
 same '  and the first five lines of the step, and not the sixth' '1|1|0' "$(count '^     Compiling headwater-fetch v')|$(count 'headwater-sweep v')|$(count 'the sixth line')"
 same '  and the last 25 lines of the step, to its error line' '22|1' "$(count 'passing::case_')|$(count '^  ##\[error\]Process completed with exit code 101\.$')"
 same '  and no line of the step before, of the cleanup or of a timestamp' '0|0|0' "$(count 'the step before')|$(count 'the cleanup')|$(count '2026-12-28T')"
@@ -196,6 +211,7 @@ same '  and a long line is cut at 300 characters' '  303' "$(result | awk '{ if 
 same '  and the whole log is on disk' "$(wc -l < "$case_dir/log.100")" "$(wc -l < "$case_dir/out/ci-log-100.txt" 2>/dev/null)"
 same '  and the log of the check that main fails is not fetched' 0 "$(calls 'jobs/101')"
 same '  and nothing was written to GitHub' 0 "$(grep -cvE '^api [^ ]+( --jq .*)?$' "$case_dir/calls")"
+same '  and the pull request, the condition, the red checks and the log are each read under a bound' 'pulls/77|pr-settled.sh|actions/runs|check-runs|jobs/100' "$(for part in pulls/77 pr-settled.sh actions/runs check-runs jobs/100; do grep -m1 -o -- "$part" "$case_dir/bounded"; done | paste -sd'|')"
 
 printf '\n# green, and a green that arrives after some polls\n'
 new_case green
@@ -208,7 +224,7 @@ new_case later
 rows "runs.$head" '10|completed|success|CI|1'
 rows "runs.$head.2" '10|in_progress|-|CI|1'
 rows "checks.$head" '100|completed|success|Engine tests|1|'
-rows pulls nothing "null unknown $head" "true clean $head"
+rows pulls nothing nothing "null unknown $head" "true clean $head"
 run
 same 'an empty answer, an uncomputed mergeable and an unfinished run are not yet: exit 0 at the end' '0|CI: green' "$status|$line"
 
@@ -221,6 +237,13 @@ rows "checks.$m2" '201|completed|failure|Engine tests (Windows)|4|'
 run
 same 'exit 3' '3|CI: red-on-main Engine tests (Windows)' "$status|$line"
 same '  and no CHECK line, and no log fetched' '0|0' "$(count '^CHECK:')|$(calls '/logs')"
+new_case comma
+rows "runs.$head" '10|completed|failure|CI|1'
+rows "checks.$head" '100|completed|failure|Build (linux, arm)|1|' '101|completed|failure|Build (linux, amd)|1|'
+rows "runs.$m2" '20|completed|failure|CI|3'
+rows "checks.$m2" '200|completed|failure|Build (linux, arm)|3|'
+run
+same 'a check with a comma in its name is matched whole' '1|CI: red at Build (linux, amd)|RED-ON-MAIN: Build (linux, arm) (main bbbbbbb2)' "$status|$line|$(result | grep '^RED-ON-MAIN:')"
 
 printf '\n# the same workflow is red on main by another check\n'
 new_case same-workflow
@@ -252,6 +275,18 @@ rows "checks.$head" '100|completed|success|Engine tests|1|'
 rows pulls "false dirty $other" "false dirty $other" "true clean $head"
 run
 same 'mergeable false for the head before, then true for this one: no conflict' '0|CI: green' "$status|$line"
+new_case false-apart
+rows "runs.$head" '10|completed|success|CI|1'
+rows "checks.$head" '100|completed|success|Engine tests|1|'
+rows pulls "false dirty $head" "true clean $other" "false dirty $head" "true clean $head"
+run
+same 'another head between two polls that read false is no conflict' '0|CI: green' "$status|$line"
+new_case false-inside
+rows "runs.$head" '10|completed|success|CI|1'
+rows "checks.$head" '100|completed|success|Engine tests|1|'
+rows pulls "true clean $head" "false dirty $head"
+run
+same 'mergeable that turns false between the two reads of one poll is not green' '4|CI: conflict' "$status|$line"
 
 printf '\n# a head that moved\n'
 new_case moved
@@ -261,6 +296,12 @@ rows pulls "true clean $other"
 run
 same 'another head for three polls: exit 5, and a green on the old head is never read' "5|CI: moved $other|0" "$status|$line|$(calls 'actions/runs')"
 same '  and it took three reads' 3 "$(calls 'pulls/77')"
+new_case moved-back
+rows "runs.$head" '10|completed|success|CI|1'
+rows "checks.$head" '100|completed|success|Engine tests|1|'
+rows pulls "true clean $other" "true clean $other" "null unknown $head" "true clean $other" "true clean $head"
+run
+same 'another head in no three polls in a row has not moved' '0|CI: green' "$status|$line"
 new_case moved-inside
 rows "runs.$head" '10|completed|success|CI|1'
 rows "checks.$head" '100|completed|success|Engine tests|1|'
@@ -287,6 +328,15 @@ rows "runs.$head.1"
 rows "checks.$head" '100|in_progress|-|Engine tests|1|'
 POLL=1 START=2 LIMIT=4 run
 same 'a run that started inside the start limit is held to the whole limit alone' '5|CI: unfinished Engine tests (in_progress)' "$status|$line"
+new_case rerun
+rows "runs.$head.1" '10|completed|failure|CI|1'
+rows "checks.$head.1" '100|completed|failure|Engine tests|1|'
+rows "runs.$head.2" '10|in_progress|-|CI|1'
+rows "checks.$head.2" '109|in_progress|-|Engine tests|1|'
+rows "runs.$head" '10|completed|success|CI|1'
+rows "checks.$head" '109|completed|success|Engine tests|1|'
+run
+same 'a run that somebody starts again while the red is read is not yet' '0|CI: green' "$status|$line"
 
 printf '\n# a cancelled check gives the builder nothing to repair\n'
 new_case cancelled
@@ -294,6 +344,11 @@ rows "runs.$head" '10|completed|cancelled|CI|1'
 rows "checks.$head" '100|completed|cancelled|Engine tests|1|'
 run
 same 'cancelled on a head that did not move: exit 5 and never 1' '5|CI: unfinished Engine tests (cancelled)' "$status|$line"
+new_case three-cancelled
+rows "runs.$head" '10|completed|cancelled|CI|1'
+rows "checks.$head" '100|completed|cancelled|Engine tests|1|' '104|completed|cancelled|Site|1|' '103|completed|cancelled|Route|1|'
+run
+same 'and each cancelled check is named so' 'CI: unfinished Engine tests (cancelled), Site (cancelled), Route (cancelled)' "$line"
 new_case cancelled-beside
 rows "runs.$head" '10|completed|failure|CI|1'
 rows "checks.$head" '100|completed|failure|Engine tests|1|' '104|completed|cancelled|Site|1|'
@@ -307,6 +362,11 @@ rows "checks.$head" '100|completed|cancelled|Site|1|' '105|completed|failure|Eng
 engine_log > "$case_dir/log.105"
 run
 same 'the checks of a superseded run are not named' '1|CI: red at Engine tests|1' "$status|$line|$(count '^CHECK:')"
+new_case twice
+rows "runs.$head" '10|completed|failure|CI|1' '14|completed|failure|Nightly|8'
+rows "checks.$head" '100|completed|failure|Engine tests|1|' '110|completed|failure|Engine tests|8|'
+run
+same 'one name red in two workflows is on line 1 once, with a CHECK line for each' '1|CI: red at Engine tests|2' "$status|$line|$(count '^CHECK: Engine tests')"
 
 printf '\n# a red with no log to read\n'
 new_case no-log
@@ -318,6 +378,14 @@ same '  and each CHECK line has no log' "Engine tests${tab}failure${tab}-${tab}h
 same '  and the body says that the log could not be read' 1 "$(count '^  The log could not be read')"
 same '  and no log of the outside check is asked for' 0 "$(calls 'jobs/106')"
 same '  and the 404 body is in no log file' 0 "$(find "$case_dir/out" -name 'ci-log-*.txt' | grep -c .)"
+new_case late-log
+rows "runs.$head" '10|completed|failure|CI|1'
+rows "checks.$head" '100|completed|failure|Engine tests|1|'
+{ log '##[group]Run a' '##[endgroup]' "$(awk 'BEGIN { while (i++ < 299) printf "x" }')$(printf '\303\251') and more" '##[error]x'; } > "$case_dir/log.100"
+: > "$case_dir/late.100"
+run
+same 'a log that is not there at the first read is asked for again' "1|FAILED: Engine tests${tab}$case_dir/out/ci-log-100.txt" "$status|$(result | grep '^FAILED:')"
+same '  and a cut does not split a character' 1 "$(result | LC_ALL=C grep -c '^  x*\.\.\.$')"
 
 printf '\n# an excerpt has a cap\n'
 new_case capped
