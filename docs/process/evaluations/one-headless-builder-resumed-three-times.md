@@ -78,6 +78,8 @@ The first resume wrote about 10,000 tokens more than the later two. The harness 
 
 **The harness refused nothing.** The `permission_denials` list was empty in all four result lines. No result of the 44 tool calls was marked as an error, and 8 of those calls came from the `hw-explore` agent. No hook and no deny rule stopped a command.
 
+A control showed that a refusal would have been visible. A fresh session in the same mode got one more rule, `--disallowedTools "Bash(git status*)"`, and an order to run that command. The refusal came back as a tool result marked as an error, and as one entry in `permission_denials`. The result line still said `success` with exit 0, so a script that looks for a refusal must read the list.
+
 **The walls of the experiment refused the rest.** These are not refusals of the harness:
 
 | command | count | who refused | what the session did |
@@ -124,7 +126,7 @@ The result is NO-GO when the mode refuses one of the five.
 
 ## What this does not show
 
-- It was one session on a toy. It built no engine, and it ran neither `pre-pr.sh` nor `mutants.sh`. The context reached about 104,000 tokens.
+- It was one session on a toy. It built no engine, and it ran neither `pre-pr.sh` nor `mutants.sh`. The context reached about 104,000 tokens. The definition set the effort to `medium`, and [#2875](https://github.com/headwater-ai/headwater/issues/2875) raised it to `high` on the same day.
 - The mode judges a command in its context, and here the session knew that it was in a scratch clone. A push or a pull request that would succeed can meet a different answer.
 - The user settings of this host add text to the mode. They describe this repository and its routine commands, and they name two more acts to refuse. A host without that text can get a different answer.
 - The builder changed its tracked files with commands in `Bash`. It used `Write` for new files and never called `Edit`.
