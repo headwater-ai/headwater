@@ -44,7 +44,7 @@ relations:
     - to: .claude/agents/hw-iterate.md
       verified_revision: sha256:8b3fc5b6ac78d5765000d64fc2952583d56adb08d170b607ece8d41ea11b2b79
     - to: .claude/agents/hw-build.md
-      verified_revision: sha256:b6ce33da97a38761cf97646eef1801c66808d8d6583aa90ec13ada4242b366c5
+      verified_revision: sha256:ff3c6910834f823c63d4ac883783af07e7b3736318c1a301171ca53d1039e413
     - to: .claude/agents/hw-explore.md
       verified_revision: sha256:ad30bd17a58cbfc8034d8d2654f76eb784f4c1e365b2075cae43f6d8e28d0be9
     - to: .claude/agents/hw-verify.md
@@ -54,7 +54,7 @@ relations:
     - to: .claude/skills/hw-run-policy/SKILL.md
       verified_revision: sha256:6c60307ea6fd8ce91157e19dad62d2c8c65481af643fd773672e2d742ebd1e5a
     - to: .claude/skills/hw-run-parent/SKILL.md
-      verified_revision: sha256:45e2a9a3232217926b231b646ba61097b46ef451e5ab5acfb27f008660936ae5
+      verified_revision: sha256:8fa45b0d9c50f396b3f9bd9cd308a30b4ba07731fe21de4377a28b2b92c34155
     - to: .claude/agents/fixtures.sh
       verified_revision: sha256:350a954274e6746417098011c8e2a7ba7b7d22d1b726132a420586ce3bcd71f4
     - to: .claude/skills/hw-verification-bar/SKILL.md
@@ -276,7 +276,7 @@ The front matter of this part declares a `governs` edge onto each `.claude/` fil
 | [`.claude/agents/hw-explore.md`](https://github.com/headwater-ai/headwater/blob/main/.claude/agents/hw-explore.md) | The search that the construction stage hands down: one question, answered as paths, line ranges and symbols |
 | [`.claude/agents/hw-verify.md`](https://github.com/headwater-ai/headwater/blob/main/.claude/agents/hw-verify.md) | The verification stage: its own worktree, the chosen attacks, the three verdicts and the verdict block |
 | [`.claude/agents/hw-integrate.md`](https://github.com/headwater-ai/headwater/blob/main/.claude/agents/hw-integrate.md) | The integration stage: the check of each ruled head, the direct squash merge, the write-back, the claim release and the ledger line |
-| [`.claude/skills/hw-run-policy/SKILL.md`](https://github.com/headwater-ai/headwater/blob/main/.claude/skills/hw-run-policy/SKILL.md) | What two or more stages obey: two standing rulings, the environment of a run, and the same list read for cost |
+| [`.claude/skills/hw-run-policy/SKILL.md`](https://github.com/headwater-ai/headwater/blob/main/.claude/skills/hw-run-policy/SKILL.md) | What two or more stages obey: the standing rulings they share, the environment of a run, and the same list read for cost |
 | [`.claude/skills/hw-run-parent/SKILL.md`](https://github.com/headwater-ai/headwater/blob/main/.claude/skills/hw-run-parent/SKILL.md) | What the parent alone obeys: the standing rulings of a run, the ledger verbs, and the move of the shared checkout |
 | [`.claude/skills/hw-verification-bar/SKILL.md`](https://github.com/headwater-ai/headwater/blob/main/.claude/skills/hw-verification-bar/SKILL.md) | The adversarial checks a branch survives before it merges, and the review questions behind them |
 | [`.claude/agents/headwater-product-owner.md`](https://github.com/headwater-ai/headwater/blob/main/.claude/agents/headwater-product-owner.md) | Board judgment: milestone order, what is finished and unclosed, the rulings the owner owes, ruling write-back and epic closure |
