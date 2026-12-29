@@ -145,7 +145,7 @@ if [ "$kind" = question ]; then
     play question
     last=$answer
     finish
-    exit 0
+    exit "${code:-0}"
 fi
 as=$mode last=''
 [ ! -f "$HW_STUB/as.$kind" ] || as=$(cat "$HW_STUB/as.$kind")
@@ -191,7 +191,8 @@ for a in "$@"; do
     case $a in
         push) printf 'push %s\n' "$*" >> "$HW_STUB/log"; [ ! -f "$HW_STUB/no-push" ] || { echo 'remote: refused' >&2; exit 1; }; break ;;
         -C | -c) ;;
-        fetch | status | switch | rev-parse | commit | add | diff | show | worktree) break ;;
+        diff) [ ! -f "$HW_STUB/no-diff" ] || exit 128; break ;;
+        fetch | status | switch | rev-parse | commit | add | show | worktree) break ;;
     esac
 done
 exec "$HW_FIX_GIT" "$@"
@@ -229,7 +230,7 @@ cp "$root"/tools/repo/*.sh "$main/tools/repo/"
 cp "$root/.claude/skills/hw-verification-bar/SKILL.md" "$main/.claude/skills/hw-verification-bar/"
 printf '{"permissions":{"allow":["Bash(ls:*)"]},"hooks":{}}\n' > "$main/.claude/settings.json"
 printf 'fn main() {}\n' > "$main/engine/main.rs"
-printf '.claude/worktrees/\n' > "$main/.gitignore"
+printf '.claude/worktrees/\n.claude/settings.local.json\n' > "$main/.gitignore"
 
 cat > "$main/tools/repo/new-worktree.sh" <<'EOF'
 . "$HW_FIX_LIB"
@@ -253,6 +254,7 @@ mv "$main/tools/run/run-dir.sh" "$main/tools/run/run-dir-real.sh"
 cat > "$main/tools/run/run-dir.sh" <<'EOF'
 . "$HW_FIX_LIB"
 log "run-dir $*"
+[ "$1" != stage ] || play "stage-$4"
 exec sh "$(dirname "$0")/run-dir-real.sh" "$@"
 EOF
 cat > "$main/tools/run/gate.sh" <<'EOF'
@@ -355,6 +357,52 @@ same '  and a veto of that pass is the third failed round, so nothing starts' \
     "1 STOP: #$N has 3 failed rounds 3 3" "$status $(last) $(runs)"
 has '  and the report counts it' 'ROUNDS: 4' "$(state)/report"
 
+printf '\n# a checkpoint that run-dir.sh refuses is still owed\n'
+fresh
+on stage-verified-pass.1 <<'EOF'
+echo 'the disk is full' >&2
+exit 1
+EOF
+loop
+same 'a PASS with no checkpoint is a stop with the cause' '1 STOP: run-dir.sh refused the checkpoint `verified-pass`: the disk is full built' "$status $(last) $(stage_is)"
+it start mode=auto
+same '  and `start` prints the stop again' '1 STOP: run-dir.sh refused' "$status $(last | cut -d' ' -f1-3)"
+loop again=yes
+same '  and `again=yes` writes the checkpoint, prints the PASS and starts no process' '0 VERDICT: PASS verified-pass 1 1' "$status $(sed -n 1p "$out") $(stage_is) $(runs)"
+hasnt '  and nothing of the stop is in the report' STOP "$out"
+fresh
+on stage-verified-pass.1 <<'EOF'
+exit 1
+EOF
+loop
+it start mode=auto again=yes
+it wait
+same '  and so does a `start` with it' '0 VERDICT: PASS verified-pass 1 1' "$status $(sed -n 1p "$out") $(stage_is) $(runs)"
+loop
+same '  and one more loop writes no second checkpoint' '0 2' "$status $(grep -c '^run-dir stage .* verified-pass ' "$HW_STUB/log")"
+fresh
+on verify <<'EOF'
+follow="- typo $k of $N | none"
+verdict FAIL "round $k"
+EOF
+on stage-verified-fail.3 <<'EOF'
+exit 1
+EOF
+loop
+same 'a third FAIL with no checkpoint is a stop' '1 STOP: run-dir.sh refused built' "$status $(last | cut -d' ' -f1-3) $(stage_is)"
+it start mode=auto
+same '  and the next `start` writes it, files its follow-up and prints the limit' "1 STOP: #$N has 3 failed rounds verified-fail 1" \
+    "$status $(last) $(stage_is) $(grep -c "typo 3 of $N" "$scratch/runs/r1/intake.md")"
+fresh
+on stage-built.1 <<'EOF'
+exit 1
+EOF
+loop
+rd stage "$scratch/runs/r1" "$N" verified-blocked
+loop again=yes
+same '  and a checkpoint that somebody else wrote since is not overwritten by the one that is owed' '0 built verified-pass' \
+    "$status $(sed -n 's/^run-dir stage [^ ]* [0-9]* \([a-z-]*\) .*/\1/p' "$HW_STUB/log" | sed 1d | paste -sd' ')"
+
 printf '\n# a veto before the limit goes to the builder once, and its list replaces the attacks\n'
 fresh
 loop
@@ -419,6 +467,11 @@ rm -f "$(state)/report"
 it wait
 same '  and a loop that is gone with no report reads as a STOP with its log' "0 VERDICT: STOP|STOP the loop is gone and left no report. Its log is $(state)/loop.log" \
     "$status $(sed -n '1p;3p' "$out" | paste -sd'|')"
+
+fresh
+it start mode=auto issue-usd=77 call-usd=11 verify-usd=6
+it wait
+same '`start` hands each budget to the loop' '1 11 6' "$(grep -c '^COST: .* of \$77.00' "$out") $(sed -n 's/^\(builder\|verify\) .* usd=\([0-9.]*\) .*/\2/p' "$HW_STUB/log" | paste -sd' ')"
 
 printf '\n# a signal, and a loop that was killed\n'
 fresh
@@ -502,6 +555,15 @@ fresh
 echo nothing > "$HW_STUB/as.verify"
 loop
 same 'a process with no init line stops the loop' '1 STOP: the verify process wrote no init line,' "$status $(last | cut -d' ' -f1-8)"
+
+fresh
+on builder <<'EOF'
+printf '{"type":"system","subtype":"init","permissionMode":"bypassPermissions"}\n'
+commit
+built
+EOF
+loop
+same 'a second init line with another mode stops the loop' '1 STOP: the builder process was given the mode 1 0' "$status $(last | cut -d' ' -f1-8) $(runs)"
 
 printf '\n# a refusal\n'
 fresh
@@ -643,6 +705,18 @@ loop
 same 'a builder that returns no block twice in a row is a stop that names the session' \
     "1 STOP: the builder died twice in a row, session $(sed -n 's/^builder [a-z]* \([^ ]*\) .*/\1/p' "$HW_STUB/log" | head -n 1) 2 0" "$status $(last) $(runs)"
 fresh
+for k in 1 2 3; do printf 'commit\ncode=1\n' | on "builder.$k"; done
+loop
+loop again=yes
+same '  and after `again=yes` one more death is not the second' '0 4 1' "$status $(runs)"
+fresh
+for k in 1 3; do printf 'commit\ncode=1\n' | on "builder.$k"; done
+on verify.1 <<'EOF'
+verdict FAIL one
+EOF
+loop
+same '  and two deaths with a block between them are not in a row' '0 4 2' "$status $(runs)"
+fresh
 on builder <<'EOF'
 built
 EOF
@@ -716,12 +790,38 @@ loop
 same 'a FAIL with a case is a FAIL: the builder, the gate, CI and a new verifier' '0 2 2 2 2' "$status $(runs) $(n gate) $(n ci-wait)"
 same '  and the builder gets the block word for word' 'VERDICT: FAIL|FIRED: the lock leaks|CASES: a case for the lock' \
     "$(grep -E '^(VERDICT|FIRED|CASES):' "$HW_STUB/in.builder.2" | paste -sd'|')"
-has '  and the next verify has the finding as one more attack' 'The finding of round 1' "$S/dispatch-verify.md"
+has '  and the next verify has the finding as one more attack' "The finding of round 1, in $S/finding-$(cat "$home/current")-1.md" "$S/dispatch-verify.md"
 same '  and the report has both rounds' 'ROUNDS: 2|1. FAIL the lock leaks' "$(sed -n '4,5p' "$(state)/report" | paste -sd'|')"
 same '  and both blocks are in the report of the verifier, in order' 'VERDICT: FAIL|VERDICT: PASS' "$(grep '^VERDICT:' "$S/verify-report.md" | paste -sd'|')"
 same '  and the checkpoint went through each stage' 'built verified-fail built verified-pass' "$(sed -n 's/^run-dir stage [^ ]* [0-9]* \([a-z-]*\) .*/\1/p' "$HW_STUB/log" | paste -sd' ')"
 same '  and it counts the failed round' 1 "$(sed -n 's/^rounds //p' "$scratch/runs/r1/handover/$N")"
 same '  and the slot of the verifier is cleaned once, at the end' "verify-setup --clean $N" "$(grep '^verify-setup' "$HW_STUB/log")"
+fresh
+on builder.1 <<'EOF'
+commit
+built
+EOF
+on builder <<'EOF'
+built
+EOF
+on verify <<'EOF'
+verdict FAIL "defect $k"
+EOF
+loop
+same 'three verdicts on one commit are three blocks in the report of the verifier' 'defect 1|defect 2|defect 3' "$(sed -n 's/^FIRED: //p' "$S/verify-report.md" | paste -sd'|')"
+found() { sed -n 's/^FIRED: //p' "$(sed -n 's/^attacks: *//p' "$S/dispatch-verify.md" | tr ';' '\n' | sed -n "s/^ *The finding of round $1, in //p")"; }
+same '  and each attack on a finding names the file of that finding' 'defect 1|defect 2' "$(found 1)|$(found 2)"
+fresh
+on verify.1 <<'EOF'
+follow="- a slip of $N | none"
+verdict FAIL one
+EOF
+on gate.2 <<'EOF'
+code=2
+EOF
+loop
+same 'the checkpoint of a FAIL names the report, and its follow-ups are in the intake' "verified-fail $S/verify-report.md 1" \
+    "$(stage_is) $(sed -n 's/^verify //p' "$scratch/runs/r1/handover/$N") $(grep -c "a slip of $N" "$scratch/runs/r1/intake.md")"
 fresh
 on verify <<'EOF'
 verdict PASS none
@@ -729,6 +829,20 @@ cp "$HW_STUB/mine" "$S/verify-report.md" 2>/dev/null || { printf '%s\n' "$last" 
 EOF
 loop
 same 'a block that the verifier wrote to its report itself is not there twice' 1 "$(grep -c '^VERDICT:' "$S/verify-report.md")"
+fresh
+on builder.1 <<'EOF'
+commit
+built
+EOF
+on builder <<'EOF'
+built
+EOF
+on verify <<'EOF'
+verdict FAIL "defect $k"
+printf '\n# My round\n\n%s\n' "$last" >> "$S/verify-report.md"
+EOF
+loop
+same '  and neither is one that it added below the block of another round' 'defect 1|defect 2|defect 3' "$(sed -n 's/^FIRED: //p' "$S/verify-report.md" | paste -sd'|')"
 fresh
 on verify.1 <<'EOF'
 verdict BLOCKED 'mergeable: false'
@@ -912,6 +1026,19 @@ EOF
 loop
 same '  and a conflict on a head that the gate did not move is a stop' '1 STOP: GitHub reports a conflict on 1 0 2' "$status $(last | cut -d' ' -f1-6) $(runs) $(n gate)"
 fresh
+on ci.1 <<'EOF'
+says 'CI: conflict' 4
+EOF
+on verify.1 <<'EOF'
+verdict BLOCKED 'mergeable: false'
+EOF
+on gate.3 <<'EOF'
+commit merge.txt merge
+passes
+EOF
+loop
+same '  and one after a green CI on that head is a new one' '0 1 2 3' "$status $(runs) $(n gate)"
+fresh
 on ci <<'EOF'
 says 'CI: conflict' 4
 EOF
@@ -959,6 +1086,13 @@ printf '.github/workflows/ci.yml\n.github/workflows/engine-windows.yml\n'
 EOF
 loop
 same 'a change of the engine waits for the Windows run too' '0 1 1 2' "$status $(runs) $(cat "$HW_STUB/n.pr-runs")"
+fresh
+: > "$HW_STUB/no-diff"
+on pr-runs.2 <<'EOF'
+printf '.github/workflows/ci.yml\n.github/workflows/engine-windows.yml\n'
+EOF
+loop
+same '  and so does a change that cannot be read' '0 1 1 2' "$status $(runs) $(cat "$HW_STUB/n.pr-runs")"
 same 'the paths that ask for that run are the paths of its filter' \
     "$(awk '/^  pull_request:/ { on = 1; next } on && /^  [^ ]/ { exit } on && /^ +- / { gsub(/^ +- .|.$/, ""); print }' "$root/.github/workflows/engine-windows.yml" | sed 's/\./\\./g; s/\*\*/.*/' | paste -sd'|' | sed 's/.*/^(&)$/')" \
     "$(sed -n "s/^windows_paths='\(.*\)'\$/\1/p" "$root/tools/run/iterate.sh")"
@@ -981,6 +1115,10 @@ for word in NONE 'You need suspect-your-own-check-first here.' the-review-questi
     same "the answer \`$word\` adds no attack" "0 Choose the edits yourself; The review questions" "$status $(sed -n 's/^attacks: *//p' "$S/dispatch-verify.md")"
 done
 has '  and the report says that an answer did not count' 'ASKED: the question for one more attack got no answer that counts' "$out"
+fresh
+printf 'answer=attack-a-number-that-did-not-move code=1\n' | on question
+loop
+same 'an answer of a question that failed adds no attack' '0 Choose the edits yourself; The review questions' "$status $(sed -n 's/^attacks: *//p' "$S/dispatch-verify.md")"
 # A checkpoint of a loop that had no state here, with all three signs of an answer.
 older() {
     fresh
@@ -1019,6 +1157,19 @@ rd veto r1 "$N" "$S/veto.md"
 loop
 same '  and there a veto goes to a new builder, and it counts beside the round before' '0 1 1 2' "$status $(runs) $(grep -c '^FAIL' "$(state)/rounds")"
 
+older
+printf '\nVERDICT: PASS | FAIL | BLOCKED\n\n**VERDICT:** PASS\n' >> "$S/verify-report.md"
+rd stage "$scratch/runs/r1" "$N" built pr=7 rounds=3
+loop
+same 'a round of another loop that passed is no failed round' '0 0 1 1' "$status $(runs) $(grep -c '^FAIL' "$(state)/rounds")"
+older
+echo 'the parent refuses this' > "$S/veto.md"
+rd veto r1 "$N" "$S/veto.md"
+printf '\n**VERDICT:** **FAIL**\n' >> "$S/verify-report.md"
+rd stage "$scratch/runs/r1" "$N" built pr=7 rounds=3
+loop
+same '  and two that failed and a veto are the limit' "1 STOP: #$N has 3 failed rounds 0 0" "$status $(last) $(runs)"
+
 printf '\n# the state and the trees\n'
 fresh
 on verify.1 <<'EOF'
@@ -1039,6 +1190,13 @@ EOF
 loop
 trees="$main/.claude/worktrees/iterate-$N-$(cat "$home/current")"
 same 'a tree that a verifier left dirty stays as it is, and the next one gets a new tree' "0 $trees-verify-2 x" "$status $(cat "$(state)/verify-tree") $(cat "$trees-verify/left.txt")"
+fresh
+on verify.1 <<'EOF'
+echo '{}' > .claude/settings.local.json
+verdict FAIL one
+EOF
+loop
+same 'a tree of the verifier with local settings, which git ignores, is not used again' '1 settings.local.json is there 2 1' "$status $(last | grep -o 'settings.local.json is there') $(runs)"
 fresh
 on verify <<'EOF'
 verdict FAIL one
