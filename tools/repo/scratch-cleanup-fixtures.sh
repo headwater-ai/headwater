@@ -75,8 +75,9 @@
 # once, and any other finding in that file is a failure.
 #
 # The other files of the population are not judged by rules 5 and 6. On
-# 2026-12-30 they were 82, and rule 5 or 6 would name a line in 61 of them.
-# Each run counts both again and prints them.
+# 2026-12-30 they were 83, and rule 5 or 6 would name a line in 62 of them.
+# Each run counts both again and prints them. A few of those check the path in
+# a form that rule 5 does not read.
 #
 # WHAT IT DOES NOT SEE. Rules 5 and 6 read text, so they do not see an option
 # that a variable holds (`rm $flags`), an `xargs rm`, or a `git worktree
