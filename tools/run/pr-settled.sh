@@ -26,8 +26,8 @@
 # read on the commit the attacks ran on, and the newer push is unverified:
 # the verifier reports that line under `RAN`.
 #
-# When CI on <sha> is red, it also reads CI on the tip of `main`, once and
-# with no wait, and prints before the last line:
+# When CI on <sha> is red, it also reads CI on `main`, once and with no wait,
+# and prints before the last line:
 #
 #     red-on-main: <checks> (main <sha>)
 #
@@ -38,9 +38,22 @@
 # rework round that had nothing to repair. The line is a reading and never a
 # verdict. `.claude/agents/hw-verify.md` says a verdict is `BLOCKED` only when
 # the line names every red check, so one red check that `main` passes keeps
-# the verdict a `FAIL`. No line is printed when `main` is green, when its CI
-# has not finished, or when its tip cannot be read: an absent line proves
-# nothing, and it is never read as "the branch caused it".
+# the verdict a `FAIL`.
+#
+# The commit of `main` is the newest of its last five whose CI has finished
+# with no cancelled run. The tip alone was blind: of the 34 red branch heads
+# that finished from 2026-12-25 to 2026-12-29, 22 finished while CI on the tip
+# was still running. The commit this takes was at most four back for all 34.
+# A commit with a cancelled run is passed over, because it tested nothing and
+# reads as red. `main` keeps one CI run waiting, and a newer merge cancels it:
+# 11 of the 76 commits of `main` in that window had a cancelled run, and
+# ci-done.sh read the three that were tried as `red: workflow CI`. A run that
+# ci-done.sh marks as superseded does not count, because another run of that
+# workflow answers it.
+#
+# No line is printed when that commit is green, when none of the five has
+# finished, or when they cannot be read: an absent line proves nothing, and it
+# is never read as "the branch caused it".
 #
 # `gh pr view` fails on this repository (projectCards), so the read is
 # `gh api` on `pulls/<PR>`, where `mergeable` is null until GitHub has
@@ -93,17 +106,20 @@ printf 'mergeable: %s (%s)\n' "$mergeable" "$state"
 printf '%s\n' "$ci"
 red=$(printf '%s\n' "$ci" | tail -n 1 | sed -n 's/^ci-done: [0-9a-f]* red: //p')
 if [ -n "$red" ]; then
-    main_sha=$(gh api "repos/$repo/commits/main" --jq .sha 2>/dev/null) || main_sha=
-    if [ -n "$main_sha" ]; then
-        main_red=$(sh "$ci_done" "$main_sha" 2>/dev/null | tail -n 1 | sed -n 's/^ci-done: [0-9a-f]* red: //p')
-        if [ -n "$main_red" ]; then
-            both=$(RED="$red" MAIN_RED="$main_red" awk 'BEGIN {
-                n = split(ENVIRON["MAIN_RED"], m, ", "); for (i = 1; i <= n; i++) on_main[m[i]] = 1
-                n = split(ENVIRON["RED"], r, ", ")
-                for (i = 1; i <= n; i++) if (r[i] in on_main) out = out (out == "" ? "" : ", ") r[i]
-                print out }')
-            [ -n "$both" ] && printf 'red-on-main: %s (main %.8s)\n' "$both" "$main_sha"
-        fi
+    main_red=
+    for main_sha in $(gh api "repos/$repo/commits?sha=main&per_page=5" --jq '.[].sha' 2>/dev/null); do
+        main_ci=$(sh "$ci_done" "$main_sha" 2>/dev/null) || continue
+        printf '%s\n' "$main_ci" | grep '^run [0-9]* cancelled ' | grep -qv ' (superseded, .*)$' && continue
+        main_red=$(printf '%s\n' "$main_ci" | tail -n 1 | sed -n 's/^ci-done: [0-9a-f]* red: //p')
+        break
+    done
+    if [ -n "$main_red" ]; then
+        both=$(RED="$red" MAIN_RED="$main_red" awk 'BEGIN {
+            n = split(ENVIRON["MAIN_RED"], m, ", "); for (i = 1; i <= n; i++) on_main[m[i]] = 1
+            n = split(ENVIRON["RED"], r, ", ")
+            for (i = 1; i <= n; i++) if (r[i] in on_main) out = out (out == "" ? "" : ", ") r[i]
+            print out }')
+        [ -n "$both" ] && printf 'red-on-main: %s (main %.8s)\n' "$both" "$main_sha"
     fi
 fi
 case $head in
