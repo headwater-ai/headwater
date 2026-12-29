@@ -1797,8 +1797,9 @@ fi
 #   placement  one row or more for each bullet of the five homes: its home and a
 #              phrase of it, so that a move in either direction is reported. The
 #              one bullet with no row is the last of hw-run-policy, because the
-#              doctrine states it too. The last row is the form of an `OWNER`
-#              line, which left the policy for the one stage that reads it.
+#              doctrine states it too. Three rows name a sentence of a definition
+#              outside its environment section, because the ruling behind it is
+#              the parent's and the act is the stage's.
 #
 # None of the three reads meaning, so a paraphrase in a second home passes.
 printf '\n# each rule of the run policy has one home, and each home has its loaders\n'
@@ -1809,8 +1810,8 @@ skills/hw-run-policy/SKILL.md|no stage moves the shared checkout
 skills/hw-run-policy/SKILL.md|Worktree isolation refuses heredocs, compound shell
 skills/hw-run-policy/SKILL.md|`Write` is refused in the shared checkout and `EnterWorktree` is refused from a subagent
 skills/hw-run-policy/SKILL.md|**SSH to github.com can hang while HTTPS answers**
-skills/hw-run-policy/SKILL.md|**A test of what the engine does outside a repository runs in a `mktemp -d` under `/tmp`.**
-skills/hw-run-policy/SKILL.md|**Scratch work goes in a fresh `mktemp -d` directory, and it stays there**
+skills/hw-run-policy/SKILL.md|**A test of what the engine does outside a repository runs in a
+skills/hw-run-policy/SKILL.md|directory, and it stays there** (owner, 2026-12-26
 skills/hw-run-policy/SKILL.md|`core.hooksPath` reads as an absolute path after any `EnterWorktree`
 skills/hw-run-policy/SKILL.md|**Every cargo command of a run goes through `sh tools/hw-cargo`**
 skills/hw-run-policy/SKILL.md|A stage waits with it: the line is not a hang
@@ -1835,7 +1836,8 @@ skills/hw-run-parent/SKILL.md|**Refusal has three kinds, and the parent rules on
 skills/hw-run-parent/SKILL.md|so the parent adjudicates the next slice as a slot frees
 skills/hw-run-parent/SKILL.md|Re-measure a blocker before inheriting it.
 skills/hw-run-parent/SKILL.md|leave the epic open, and move on without manufacturing work
-skills/hw-run-parent/SKILL.md|closes a finished milestone, moves a misfiled issue, writes the priority labels
+skills/hw-run-policy/SKILL.md|closes a finished milestone, moves a misfiled issue, writes the priority labels
+skills/hw-run-policy/SKILL.md|**No agent answers a question in the owner
 skills/hw-run-parent/SKILL.md|capped at three per iteration**, past which one obligation record lists the rest
 skills/hw-run-parent/SKILL.md|The parent puts every block to the owner before it fills the first slot
 skills/hw-run-parent/SKILL.md|**After the first slot is filled, the parent asks nothing until nothing is in flight.**
@@ -1863,6 +1865,8 @@ skills/hw-run-parent/SKILL.md|**No bound is set on the length of a build agent, 
 agents/hw-build.md|never a hand-typed `gh project` call
 agents/hw-build.md|**Run clippy only through `sh tools/engine/clippy.sh`, and only `hw-build` runs it.**
 agents/hw-build.md|**Rebuild the engine after a rebase or a merge, before `headwater generate` or `headwater check`.**
+agents/hw-build.md|open a standalone fix-forward pull request from `origin/main`
+agents/hw-iterate.md|name the fix first in the dispatch of the builder
 agents/hw-build.md|a temp-dir helper keyed on the pid alone races
 agents/hw-verify.md|Every wait on CI is `sh tools/run/wait-for.sh
 agents/hw-verify.md|two verifiers on the one `verify` slot share its target directory
@@ -1871,6 +1875,7 @@ agents/hw-verify.md|so `df -h /` does not measure it
 agents/hw-verify.md|Read `mergeable` before reading a missing check run as a dead runner.
 agents/hw-integrate.md|Every wait before a merge is `sh tools/run/integrate.sh ready <PR> <sha>`, and every wait after one is
 agents/hw-integrate.md|A skipped or pending required check is not a success.
+agents/hw-integrate.md|**You never push a tag.**
 agents/hw-adjudicate.md|OWNER (<date>) #<N>:'
 # Prints each rule that its home lost or that a second file states, in
 # the Markdown under the given .claude directory, or nothing.
