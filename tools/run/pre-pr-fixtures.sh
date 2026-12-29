@@ -255,6 +255,26 @@ real "$(command -v true)"
 same 'the real review that flags a page of site/ is a failure, and its log counts it' '1 1' "$status $(grep -c '^1 page flagged, out of 1 served pages' "$site_log" 2>/dev/null)"
 scratch_rm "$wt/site"
 
+printf '\n# the status files of the run before go, and nothing else does\n'
+# The step deleted this directory with a recursive delete and read no path.
+mkdir -p "$scratch/kept/deep" "$logs"
+printf '0\n' > "$scratch/kept/job-other.status"
+printf 'deep\n' > "$scratch/kept/deep/file"
+scratch_rm "$logs/jobs"
+ln -s "$scratch/kept" "$logs/jobs"
+out=$(run 7 --only t/ok.sh 2>&1); status=$?
+same 'a link in place of the directory is exit 2, and what it names is not deleted' \
+    '2 pre-pr: '"$logs"'/jobs is a link, so the status files of the run before are not deleted through it.|0 deep' \
+    "$status $out|$(cat "$scratch/kept/job-other.status" "$scratch/kept/deep/file" 2>/dev/null | paste -sd' ')"
+rm -f "$logs/jobs"
+mkdir "$logs/jobs"
+printf '0\n' > "$logs/jobs/job-gone.status"
+printf 'mine\n' > "$logs/jobs/note"
+out=$(run 7 --only t/ok.sh 2>&1); status=$?
+same '  and in the directory a status of an earlier run goes, and a file of another name stays' \
+    '0 job-t-ok.sh.pid job-t-ok.sh.status note' "$status $(ls "$logs/jobs" | paste -sd' ')"
+rm -f "$logs/jobs/note"
+
 printf '\n# a partial run reruns what it names, and never prints PRE-PR: ok\n'
 # A builder repairing one failure reruns that step or suite alone (#2248).
 # The PRE-PR: ok a pull request cites must come from a run with no selection, so a

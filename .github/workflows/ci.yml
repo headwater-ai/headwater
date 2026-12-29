@@ -1164,8 +1164,9 @@ jobs:
           fi
           exit "$status"
       - name: The tools a build-order stage calls behave as their agent definitions say
-        # Sixteen scripts. A stage of a run calls each one in place of a command
-        # it once retyped, except the wait for CI, which only a loop script runs:
+        # Seventeen scripts. A stage of a run calls each one in place of a command
+        # it once retyped, except the loop script for one issue, which no stage
+        # calls yet, and the wait for CI, which only that loop script runs:
         # the CI-finished condition, the board move, the single-issue
         # reads and writes, the capped wait, the free space on the volume of
         # the cargo pool, the fetched-added-built worktree, the cargo slot
@@ -1200,6 +1201,7 @@ jobs:
           sh tools/run/pr-settled-fixtures.sh
           sh tools/run/ci-wait-fixtures.sh
           sh tools/run/cases-only-fixtures.sh
+          sh tools/run/iterate-fixtures.sh
           sh tools/run/mutants-fixtures.sh
           sh tools/run/build-note-fixtures.sh
           sh tools/run/gate-fixtures.sh

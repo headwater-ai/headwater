@@ -20,6 +20,8 @@ provenance:
 
 During the run, `/home/james/projects` reached 95%, with 3.0G free and 221 worktrees. A worktree that the harness made for a build or a verify stays after its pull request merges. No stage of a run removes it. `tools/run/disk-free.sh` measures the worktrees volume, but `--floor` fails only on the volume of the cargo pool, and `hw-iterate` reads only that floor. The parent removed 125 merged worktrees by hand and freed 28G.
 
+On 2026-12-30, `tools/run/iterate.sh` added a second maker of worktrees (#2871). It makes two for each slice, with names that open `iterate-<issue>-`: one for the builder, and one that every verifier of the slice shares. A tree that a verifier left dirty stays, and the next verifier gets a new one. The script retires none of them. It reads the floor of the cargo pool before each verify, and it does not read the volume of the worktrees. Nothing calls that script yet.
+
 ## Discharge
 
 This record discharges when a stage of a run retires merged agent worktrees, or when `disk-free.sh --floor` also fails on a full worktrees volume. A change that records why neither is done also discharges it.

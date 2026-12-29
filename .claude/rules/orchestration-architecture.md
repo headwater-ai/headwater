@@ -16,6 +16,8 @@ paths:
   - 'tools/run/build-note-fixtures.sh'
   - 'tools/run/build-note.py'
   - 'tools/run/build-note.sh'
+  - 'tools/run/iterate-fixtures.sh'
+  - 'tools/run/iterate.sh'
   - '.claude/skills/hw-verification-bar/SKILL.md'
 "headwater:generated": "agent_rules. `headwater generate` writes this file, and `headwater generate --check` holds it. Edit the corpus, not this file."
 ---
