@@ -1171,7 +1171,8 @@ jobs:
         # built worktree, the cargo slot wrapper, the verifier's setup, the
         # settled-pull-request condition, the push that adds cases alone, the
         # mutants of the changed lines, the gate that joins them to clippy and
-        # the pre-pull-request sequence, that sequence itself, and the
+        # the pre-pull-request sequence (no stage calls that one yet, #2872),
+        # that sequence itself, and the
         # integrator's steps around its merge call. Each of
         # the first six suites was written with its script and none was run
         # by anything until run 20260923-0733 read two of them wrong in
