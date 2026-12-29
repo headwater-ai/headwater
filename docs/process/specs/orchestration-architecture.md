@@ -44,7 +44,7 @@ relations:
     - to: .claude/agents/hw-iterate.md
       verified_revision: sha256:8b3fc5b6ac78d5765000d64fc2952583d56adb08d170b607ece8d41ea11b2b79
     - to: .claude/agents/hw-build.md
-      verified_revision: sha256:ff3c6910834f823c63d4ac883783af07e7b3736318c1a301171ca53d1039e413
+      verified_revision: sha256:8f186036a91f99c6812059843a6da69c3c1e45e8efae7a540e8bae05bf869c94
     - to: .claude/agents/hw-explore.md
       verified_revision: sha256:ad30bd17a58cbfc8034d8d2654f76eb784f4c1e365b2075cae43f6d8e28d0be9
     - to: .claude/agents/hw-verify.md
@@ -56,7 +56,13 @@ relations:
     - to: .claude/skills/hw-run-parent/SKILL.md
       verified_revision: sha256:8fa45b0d9c50f396b3f9bd9cd308a30b4ba07731fe21de4377a28b2b92c34155
     - to: .claude/agents/fixtures.sh
-      verified_revision: sha256:350a954274e6746417098011c8e2a7ba7b7d22d1b726132a420586ce3bcd71f4
+      verified_revision: sha256:30889f73a3de37bf0a62d2b125046206d3565d8bb8f4a9a6fc76c77b48d3d003
+    - to: tools/run/build-note-fixtures.sh
+      verified_revision: sha256:e67e3724c50b3cc5bf911c94da8ee777a213a91e04ffa65a171b98365a784b6b
+    - to: tools/run/build-note.py
+      verified_revision: sha256:415d24a46eb6130200a389cfdcd22b551bb5fcd0ec50265a8fb66d947cb5ca5c
+    - to: tools/run/build-note.sh
+      verified_revision: sha256:98fee9652815633b89a76988912c358bb0d7fe1b6b3337581d0c83ffbff00839
     - to: .claude/skills/hw-verification-bar/SKILL.md
       verified_revision: sha256:baeedeb055201f6427bd993c8943d13047d9100b96b2d1492489959bdbbf6009
 ---
@@ -174,7 +180,7 @@ flowchart LR
 
 **It sends a gap in the tests back once, and it does not verify again.** A `PASS` can carry a `CASES` line, which names the cases that the tests lack. `hw-iterate` sends that line to the builder. `tools/run/cases-only.sh` then reads the names of the files that the builder pushed. When each one is a test or a fixture, `hw-iterate` reports `PASS` on the new head. A `BLOCKED` verdict is not a round and never goes to the builder as a finding ([HW-PD-0031](../decisions/0031-a-verdict-separates-a-defect-of-the-branch-from-a-gap-in-its-tests-and-from-the-environment.md)).
 
-**It dispatches the maintainer when the builder could not.** A builder whose harness gave it no `Agent` tool reports `UPKEEP: not run`. `hw-iterate` then dispatches [`headwater-maintainer`](https://github.com/headwater-ai/headwater/blob/main/.claude/agents/headwater-maintainer.md) in a worktree of its own, before the verify. It sends the **Stale** and **Owed** parts of that report to the builder verbatim. The builder owns `build.md` and the body of the pull request, so the report reaches both before the parent rules.
+**It dispatches the maintainer when the builder could not.** A builder whose harness gave it no `Agent` tool reports `UPKEEP: not run`. `hw-iterate` then dispatches [`headwater-maintainer`](https://github.com/headwater-ai/headwater/blob/main/.claude/agents/headwater-maintainer.md) in a worktree of its own, before the verify. It sends the **Stale** and **Owed** parts of that report to the builder verbatim. The builder owns the body of the pull request, so the report is there before the parent rules, and `build.md` links to it.
 
 **It never merges, never enqueues, never writes to the board and never reads the branch.** It reads verdicts and notes. The verifier reads the code, and that is why the verifier is a separate agent.
 
@@ -185,6 +191,8 @@ flowchart LR
 **It owns the branch, the commits and the pull request.** It claims the issue on the board before its first commit, because a board claim is atomic and needs no coordinator. It extends the contract, the decision clause or the case table the note names before it writes any implementation. It runs the format gate and re-blesses each recorded fixture that the change moved before it pushes. It reports when the pull request is open, and it does not wait for continuous integration. The verifier waits for that run, and a red run comes back to the builder as a `FAIL` that names the failed checks.
 
 **It reads the mutants that its tests leave alive before it reports.** `tools/run/mutants.sh` mutates the lines of engine source that the branch changed and prints each survivor. The builder holds each one with a case, or says in `build.md` why no case can.
+
+**It writes what a script cannot know, and a script copies the rest.** The builder writes `hand.md`. That file holds what it built, why each number moved and the evidence for each clause. It also holds the claims that the builder could not check, and the changelog text. [`tools/run/build-note.sh`](https://github.com/headwater-ai/headwater/blob/main/tools/run/build-note.sh) then writes `build.md` and the body of the pull request. It copies the result of the gate, the mutants and the two parts of the maintainer. It writes `Closes` only when each clause has evidence. It refuses a body that closes another issue, and the header of the script states the other refusals.
 
 **It asks `hw-explore` where something is, and does not search for it.** [`.claude/agents/hw-explore.md`](https://github.com/headwater-ai/headwater/blob/main/.claude/agents/hw-explore.md) answers one question about the code and returns paths, line ranges and symbols. It reads and never edits. It runs on a cheaper model than the builder, so the lines of a search stay out of the builder's context.
 

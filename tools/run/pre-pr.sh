@@ -146,6 +146,7 @@
 #   not run here: tools/repo/new-worktree-fixtures.sh  tests the worktree script on scratch repositories; reads no corpus content a build edits
 #   not run here: tools/repo/retire-worktree-fixtures.sh  tests the retirement sweep on scratch repositories; reads no corpus content a build edits
 #   not run here: tools/run/board-move-fixtures.sh  fakes gh and tests a run tool; reads no corpus content a build edits
+#   not run here: tools/run/build-note-fixtures.sh  fakes gh and tests a run tool on planted scratch directories; reads no corpus content a build edits
 #   not run here: tools/run/cases-only-fixtures.sh  fakes gh and tests a run tool; reads no corpus content a build edits
 #   not run here: tools/run/mutants-fixtures.sh  fakes cargo and tests a run tool; reads no corpus content a build edits
 #   not run here: tools/run/gate-fixtures.sh  tests the script that runs this one, on stub steps and a scratch repository; reads no corpus content a build edits

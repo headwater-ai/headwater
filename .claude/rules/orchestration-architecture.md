@@ -13,6 +13,9 @@ paths:
   - '.claude/skills/hw-run-policy/SKILL.md'
   - '.claude/skills/hw-run-parent/SKILL.md'
   - '.claude/agents/fixtures.sh'
+  - 'tools/run/build-note-fixtures.sh'
+  - 'tools/run/build-note.py'
+  - 'tools/run/build-note.sh'
   - '.claude/skills/hw-verification-bar/SKILL.md'
 "headwater:generated": "agent_rules. `headwater generate` writes this file, and `headwater generate --check` holds it. Edit the corpus, not this file."
 ---
