@@ -13,7 +13,7 @@
 
 use crate::declared_namespace::Corpus;
 use crate::default_language::{
-    adopter, page_without_id, styled, CONTROLLED, RETIRED, SPECIFICATION,
+    adopter, page_without_id, styled, CONTROLLED, DECISION, RETIRED, SPECIFICATION,
 };
 
 /// One retired term with a replacement. The shipped regime carries `en-US`.
@@ -67,11 +67,14 @@ fn assert_silent(label: &str, sources: &[&str]) {
 /// **The decisive case.** Each check has its word in a bare address and in one
 /// between angle brackets, and the page has one ordinary misspelled word. That
 /// word is the one finding of a strict run and the one word that `--fix`
-/// changes, and nothing is refused.
+/// changes, and nothing is refused. The page is a decision, because a
+/// specification of the shipped package has no identifier scheme and fails a
+/// strict run by itself.
 #[test]
 fn an_address_keeps_its_bytes_and_the_word_beside_it_is_corrected() {
-    let corpus = corpus(
-        "decisive",
+    let corpus = adopter(
+        "web-address-decisive",
+        Some(RETIRE),
         &[
             "See https://example.org/behaviour for more.",
             "See <https://example.org/behaviour> for more.",
@@ -82,18 +85,18 @@ fn an_address_keeps_its_bytes_and_the_word_beside_it_is_corrected() {
             "The behaviour is stable.",
         ],
     );
-    let found = styled(&corpus, SPECIFICATION);
+    let found = styled(&corpus, DECISION);
     assert_eq!(found.len(), 1, "{found:#?}");
     assert_eq!(found[0].1, CONTROLLED);
     assert!(found[0].2.contains("writes `behaviour`"), "{found:#?}");
     let strict = corpus.run(&["check", "--strict"]);
     assert_eq!(strict.code, Some(1), "{}", strict.flat());
 
-    let before = corpus.read(SPECIFICATION);
+    let before = corpus.read(DECISION);
     let ran = corpus.run(&["check", "--fix"]);
     assert_eq!(ran.code, Some(0), "{}", ran.flat());
     assert_eq!(
-        corpus.read(SPECIFICATION),
+        corpus.read(DECISION),
         before.replace("The behaviour is stable.", "The behavior is stable.")
     );
     let strict = corpus.run(&["check", "--strict"]);
@@ -247,12 +250,7 @@ fn a_link_target_and_a_code_span_stay_silent_and_link_text_is_prose() {
                 "",
                 "See `https://example.org/behaviour` here.",
             ),
-            (
-                "See [the page][b] here.",
-                "",
-                "",
-                "See [the page][b] here.",
-            ),
+            ("See [the page][b] here.", "", "", "See [the page][b] here."),
             (
                 "[b]: https://example.org/behaviour",
                 "",

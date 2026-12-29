@@ -233,10 +233,12 @@ impl Patch {
 /// # What it refuses, and why each refusal is a `None` rather than a guess
 ///
 /// The word is looked for in the **authored** runs that lie inside the
-/// sentence, in the order the parser produced them. That is the same text the
-/// rule read, because [`headwater_doc::Sentence::authored`] is the
-/// concatenation of exactly those runs. So the first match here is the first
-/// match there.
+/// sentence, in the order the parser produced them, and an occurrence that
+/// overlaps one of [`headwater_doc::Sentence::addresses`] is passed over. That
+/// is the same text the rule read, because [`headwater_doc::Sentence::prose`]
+/// is the concatenation of exactly those runs without those addresses. So the
+/// first match here is the first match there, and no address loses a byte
+/// (#2861).
 ///
 /// A run that does not occupy as many bytes as it reads is skipped. A source
 /// that writes an entity or a backslash escape holds more bytes than its text
@@ -287,7 +289,16 @@ pub fn substitution(
             if to - from != run.text.len() {
                 continue;
             }
-            let Some(at) = word_at(&run.text, word, (low - from)..(high - from)) else {
+            let in_address = |at: usize| {
+                let (start, end) = (from + at, from + at + word.len());
+                let addresses = &sentence.addresses;
+                let next = addresses.partition_point(|address| address.end.offset <= start);
+                addresses
+                    .get(next)
+                    .is_some_and(|address| address.start.offset < end)
+            };
+            let window = (low - from)..(high - from);
+            let Some(at) = word_at(&run.text, word, window, in_address) else {
                 continue;
             };
             return Some(Patch::Text {
@@ -322,14 +333,20 @@ pub fn matching_case(written: &str, replacement: &str) -> String {
     }
 }
 
-/// The first occurrence of `word` inside `window`, at a word boundary.
+/// The first occurrence of `word` inside `window`, at a word boundary, that
+/// `skipped` does not refuse.
 ///
 /// A boundary rather than a substring, because `licence` sits inside
 /// `licences` and a rule that reported the plural would then patch the
 /// singular's letters out of the middle of it. The boundary is read from the
 /// whole run rather than from the window, so a window that opens mid-word
 /// still refuses.
-fn word_at(text: &str, word: &str, window: std::ops::Range<usize>) -> Option<usize> {
+fn word_at(
+    text: &str,
+    word: &str,
+    window: std::ops::Range<usize>,
+    skipped: impl Fn(usize) -> bool,
+) -> Option<usize> {
     if !text.is_char_boundary(window.start) || !text.is_char_boundary(window.end) {
         return None;
     }
@@ -342,7 +359,7 @@ fn word_at(text: &str, word: &str, window: std::ops::Range<usize>) -> Option<usi
             None => true,
             Some(c) => !c.is_alphanumeric() && c != '\'' && c != '\u{2019}',
         };
-        if bounded(before) && bounded(after) {
+        if bounded(before) && bounded(after) && !skipped(at) {
             return Some(at);
         }
         from = at + word.len();
@@ -390,6 +407,36 @@ mod tests {
             sentence_patch("The `behaviour` flag.\n", "behaviour", "behavior"),
             None
         );
+    }
+
+    /// An address holds the word and the prose holds it too, on either side
+    /// (#2861). The patch goes to the prose, and an address alone gets none.
+    #[test]
+    fn a_word_inside_an_address_is_passed_over_for_the_one_in_prose() {
+        for (source, wanted) in [
+            ("See https://e.org/behaviour for the behaviour.\n", Some(36)),
+            ("See https://e.org/a-behaviour,behaviour.\n", None),
+            (
+                "See <https://e.org/behaviour> for the behaviour.\n",
+                Some(38),
+            ),
+            ("See <https://e.org/behaviour>behaviour.\n", Some(29)),
+            ("See (https://e.org/behaviour)behaviour.\n", Some(29)),
+            (
+                "See www.e.org/behaviour, x@behaviour.org, behaviour.\n",
+                Some(42),
+            ),
+            ("The behaviour of https://e.org/behaviour.\n", Some(4)),
+            ("See https://e.org/my_behaviour_page.\n", None),
+            ("See https://e.org/behaviour.\n", None),
+            ("See <https://e.org/behaviour>.\n", None),
+        ] {
+            let at = match sentence_patch(source, "behaviour", "behavior") {
+                Some(Patch::Text { start, .. }) => Some(start),
+                _ => None,
+            };
+            assert_eq!(at, wanted, "`{source}`");
+        }
     }
 
     /// A quoted block is another author's words, and no rule reads one. The

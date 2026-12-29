@@ -1288,7 +1288,7 @@
     {
       "rule": "language.controlled.not_met",
       "scope": "document",
-      "version": 9,
+      "version": 10,
       "obligations": [
         "OB-FIX-8"
       ]
@@ -1296,7 +1296,7 @@
     {
       "rule": "language.retired_term.used",
       "scope": "document",
-      "version": 9,
+      "version": 10,
       "obligations": [
         "OB-FIX-22"
       ]
