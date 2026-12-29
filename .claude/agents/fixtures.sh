@@ -174,7 +174,7 @@ upkeep_rows='agents/hw-build.md@x@    UPKEEP: ran | not run, no Agent tool
 agents/hw-build.md@F@write `UPKEEP: not run, no Agent tool` in your block, and write the same line as the whole of `<scratch>/upkeep.md`.
 agents/hw-build.md@F@Name `<scratch>/upkeep.md` too, and tell it to write its report there by shell redirect, under `### Touched`, `### Stale`, `### Owed` and `### Unmeasured`, and to answer with the path alone.
 agents/hw-build.md@F@search inline, and the count of dispatches is 0 for that reason
-agents/hw-build.md@F@fix a Stale sentence your change made false, commit, and return
+agents/hw-build.md@F@No later message brings that report, so the line stands.
 agents/hw-build.md@F@**Dispatch `headwater-maintainer` over your branch, before your first turn ends.** Run it after your last commit'
 upkeep_lost() {
     printf '%s\n' "$upkeep_rows" | while IFS='@' read -r path mode phrase; do
@@ -187,14 +187,14 @@ if [ -z "$lost" ]; then
 else
     fail 'each part of the no-Agent upkeep rule is stated' "lost: $lost"
 fi
-# Its refusal arm: a builder that pushes in place of its return is reported.
+# Its refusal arm: a builder that waits for a report nobody sends is reported.
 mkdir -p "$scratch/upkeep/agents"
-sed 's/made false, commit, and return/made false, push, and return/' "$agents/hw-build.md" > "$scratch/upkeep/agents/hw-build.md"
+sed 's/No later message brings that report, so the line stands\./Wait for the message that brings that report./' "$agents/hw-build.md" > "$scratch/upkeep/agents/hw-build.md"
 lost=$(upkeep_lost "$scratch/upkeep")
-if [ "$lost" = 'agents/hw-build.md: fix a Stale sentence your change made false, commit, and return' ]; then
-    pass 'and a builder that pushes the repair of a Stale sentence is reported'
+if [ "$lost" = 'agents/hw-build.md: No later message brings that report, so the line stands.' ]; then
+    pass 'and a builder that waits for the report of the maintainer is reported'
 else
-    fail 'a builder that pushes the repair of a Stale sentence is reported' "reported: \`$lost\`"
+    fail 'a builder that waits for the report of the maintainer is reported' "reported: \`$lost\`"
 fi
 
 # --- 2. every skill an agent invokes is a skill on this tree ------------------
@@ -474,12 +474,20 @@ loop_misses() {
     for verb in start wait; do
         grep -qF "tools/run/iterate.sh $verb <run> <issue>" "$file" || grep -qF "\`iterate.sh $verb <run> <issue>" "$file" || why="$why; hw-run-parent does not give iterate.sh $verb for an issue"
     done
+    # A drain ends the wait for an issue. The loop of the run lessons has no
+    # checkpoint that the next session could read, so its wait goes on.
+    grep -qF 'On `DRAIN:`, do not.' "$file" || why="$why; hw-run-parent does not say what DRAIN: asks for"
+    grep -qF 'The wait for `none` ignores a drain' "$file" || why="$why; hw-run-parent does not say that the wait for the run lessons ignores a drain"
+    grep -q 'Never start a wait with `run_in_background: true`.*exception.*`iterate\.sh wait`' "$claude/skills/hw-run-policy/SKILL.md" ||
+        why="$why; hw-run-policy does not except the wait for a loop"
     grep -qF 'tools/run/iterate.sh' "$claude/skills/hw-run-policy/SKILL.md" || why="$why; hw-run-policy does not name the loop script"
     # The builder ends its turn on a commit. The one pull request that it opens
     # by hand is the fix of a red `main`, so the line on `fix-first:` is read
     # for neither `git push` nor `gh pr create`.
     file=$claude/agents/hw-build.md
     grep -q 'End your turn when .*committed' "$file" || why="$why; hw-build.md does not end the turn on a commit"
+    grep -qF '**A later message is a finding or the path of one.**' "$file" || why="$why; hw-build.md does not say what a later message is"
+    grep -qF 'Merge nothing into your branch for it' "$file" || why="$why; hw-build.md does not forbid a merge for a CASES line"
     # The gate and CI run none of the probe suites, so only a builder can.
     grep -q 'probe suites.*pre-pr\.sh <N> --only' "$file" || why="$why; hw-build.md does not say who runs the probe suites"
     for step in 'gate.sh' 'mutants.sh' 'wait-for.sh' 'run_in_background' 'patch-body' 'build-note.sh note' 'build-note.sh body'; do
@@ -493,6 +501,7 @@ loop_misses() {
     file=$claude/agents/hw-verify.md
     grep -q '`head:` line .*green' "$file" || why="$why; hw-verify.md does not say that the head it is given is green"
     grep -q '`HEAD:`.*another commit, return `BLOCKED`' "$file" || why="$why; hw-verify.md does not return BLOCKED on another commit"
+    grep -qF 'no `head:` line is `BLOCKED`' "$file" || why="$why; hw-verify.md does not return BLOCKED on a dispatch with no head"
     for step in 'wait-for.sh' 'ci-done.sh' 'pr-settled.sh'; do
         grep -qF "$step" "$file" && why="$why; hw-verify.md waits on CI: $step"
     done
@@ -636,6 +645,18 @@ loop_cut 'a builder that has no command for a probe suite' agents/hw-build.md 's
     'hw-build.md does not say who runs the probe suites'
 loop_cut 'a verifier that is not told that its head is green' agents/hw-verify.md '/`head:` line .*green/s/green/new/g' \
     'hw-verify.md does not say that the head it is given is green'
+loop_cut 'a verifier that goes on with no head' agents/hw-verify.md 's/ A dispatch with no `head:` line is `BLOCKED`[^.]*\.//' \
+    'hw-verify.md does not return BLOCKED on a dispatch with no head'
+loop_cut 'a hw-run-parent that does not end a wait on DRAIN:' skills/hw-run-parent/SKILL.md 's/ On `DRAIN:`, do not\.//' \
+    'hw-run-parent does not say what DRAIN: asks for'
+loop_cut 'a hw-run-parent that leaves the run lessons in a drain' skills/hw-run-parent/SKILL.md 's/ The wait for `none` ignores a drain[^.]*\.//' \
+    'hw-run-parent does not say that the wait for the run lessons ignores a drain'
+loop_cut 'a hw-run-policy that forbids the wait for a loop' skills/hw-run-policy/SKILL.md 's/, with one exception: the `iterate\.sh wait` of the parent[^.]*\././' \
+    'hw-run-policy does not except the wait for a loop'
+loop_cut 'a builder that is not told what a later message is' agents/hw-build.md '/^\*\*A later message is a finding or the path of one\.\*\*/d' \
+    'hw-build.md does not say what a later message is'
+loop_cut 'a builder that can merge for a CASES line' agents/hw-build.md 's/ Merge nothing into your branch for it, because that script would then read the files of the merge\.//' \
+    'hw-build.md does not forbid a merge for a CASES line'
 # The exemption is for one line, so the same command on another line is still
 # read, and the arms above show it. Without the line there is nothing to exempt.
 loop_copy

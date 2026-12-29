@@ -81,7 +81,12 @@ play() {
     if [ -f "$HW_STUB/$1.$k" ]; then . "$HW_STUB/$1.$k"; elif [ -f "$HW_STUB/$1" ]; then . "$HW_STUB/$1"; else return 1; fi
 }
 N=${HW_STUB##*-}
-if [ "$N" = none ]; then branch=run-lessons-r1 S=$HEADWATER_SCRATCH/run-lessons-r1; else branch=build/$N S=$HEADWATER_SCRATCH/issue-$N; fi
+if [ "$N" = none ]; then
+    branch=run-lessons-r1-$(cat "$HEADWATER_RUN_ROOT/r1/iterate/none/current" 2>/dev/null)
+    S=$HEADWATER_SCRATCH/run-lessons-r1
+else
+    branch=build/$N S=$HEADWATER_SCRATCH/issue-$N
+fi
 tip() { "$HW_FIX_GIT" --git-dir="$HW_FIX_ORIGIN" rev-parse "refs/heads/$branch"; }
 # --- a process
 text() { last=$1; jq -cn --arg t "$1" --argjson p "${2:-null}" '{type:"assistant",parent_tool_use_id:$p,message:{content:[{type:"text",text:$t}]}}'; }
@@ -164,15 +169,18 @@ cat > "$scratch/bin/gh" <<'EOF'
 #!/bin/sh
 . "$HW_FIX_LIB"
 log "gh $*"
+# The first branch that opens a pull request gets the number 7, and the next 8.
+heads=$HW_STUB/heads
+number() { at=$(grep -nxF -e "$branch" "$heads" 2>/dev/null | cut -d: -f1); echo $((${at:-1} + 6)); }
 case "$*" in
     'pr create '*)
-        while [ $# -gt 0 ]; do case $1 in --title) echo "$2" > "$HW_STUB/title" ;; --body-file) cp "$2" "$HW_STUB/body" ;; esac; shift; done
-        echo https://github.com/headwater-ai/headwater/pull/7 ;;
+        while [ $# -gt 0 ]; do case $1 in --head) echo "$2" >> "$heads" ;; --title) echo "$2" > "$HW_STUB/title" ;; --body-file) cp "$2" "$HW_STUB/body" ;; esac; shift; done
+        echo https://github.com/headwater-ai/headwater/pull/$(number) ;;
     'api -X PATCH '*title=*) for a in "$@"; do case $a in title=*) echo "${a#title=}" > "$HW_STUB/title" ;; esac; done ;;
     'api -X PATCH '*body=@*) for a in "$@"; do case $a in body=@*) cp "${a#body=@}" "$HW_STUB/body" ;; esac; done ;;
-    *'/pulls?state=open'*) [ ! -f "$HW_STUB/title" ] || echo "7 $(cat "$HW_STUB/title")" ;;
-    *'/pulls/7 '*mergeable*) echo "true clean $(tip)" ;;
-    *'/pulls/7 '*) tip ;;
+    *'/pulls?state=open'*) [ ! -f "$HW_STUB/title" ] || { [ -s "$heads" ] && ! grep -qxF -e "$branch" "$heads"; } || echo "$(number) $(cat "$HW_STUB/title")" ;;
+    *'/pulls/'[0-9]*' '*mergeable*) echo "true clean $(tip)" ;;
+    *'/pulls/'[0-9]*' '*) tip ;;
     *'/compare/'*) range=${2##*/compare/}; echo "ahead 0 1"; "$HW_FIX_GIT" --git-dir="$HW_FIX_ORIGIN" diff --name-only "$range" ;;
     *'event=pull_request'*) play pr-runs || printf '.github/workflows/ci.yml@refs/pull/7/merge\n' ;;
     *'/actions/runs?'*) printf '1\tcompleted\tsuccess\tci\t1\thttps://x\n' ;;
@@ -1399,6 +1407,9 @@ printf '\n# the build of the run lessons, which has no issue\n'
 N=none HW_STUB="$scratch/case-none" S="$HEADWATER_SCRATCH/run-lessons-r1" home="$scratch/runs/r1/iterate/none"
 mkdir -p "$HW_STUB"
 : > "$HW_STUB/log"
+# said NAME: the value of one line of the report that was printed last.
+said() { sed -n "s/^$1: //p" "$out"; }
+branches() { git --git-dir="$HW_FIX_ORIGIN" for-each-ref --format='%(refname:short)' 'refs/heads/run-lessons-*' | wc -l | tr -d ' '; }
 rd dispatch r1 none iterate
 on builder.1 <<'EOF'
 while [ ! -f "$HW_STUB/go" ]; do sleep 0.05; done
@@ -1419,18 +1430,63 @@ exit 1
 EOF
 it start mode=auto
 until_there "$HW_STUB/pid.builder"
+first=$(cat "$home/current")
 : > "$drained"
 HW_ITERATE_WAIT=3 it wait
-same '`wait` in a run that drains returns at once and leaves this loop too' '2 DRAIN: 1' "$status $(cut -d' ' -f1 "$out") $(n builder)"
-rm -f "$drained"
+same '`wait` in a run that drains does not leave this loop, which no `resume` can name' '2 RE-ISSUE: 1' "$status $(cut -d' ' -f1 "$out") $(n builder)"
+rd dispatch r1 none iterate
+it start mode=auto
+same '  and a new dispatch does not replace a loop that runs' "0 LIVE: 1 $first" "$status $(cut -d' ' -f1 "$out") $(n builder) $(cat "$home/current")"
 : > "$HW_STUB/go"
 it wait
 same 'a loop that is killed after its PASS and before the follow-ups has not ended' 'STOP the loop is gone and left no report. 2 2 1' "$(sed -n '3s/ Its log.*//p' "$out") $(runs) $(grep -c '^- none' "$scratch/runs/r1/intake.md")"
-loop
-same 'it passes with no checkpoint' '0 2 2 no' "$status $(runs) $([ -e "$scratch/runs/r1/handover/none" ] && echo yes || echo no)"
+it start mode=auto
+it wait
+same '  so a new dispatch does not replace it, and in a drain its `wait` prints the report' "0 VERDICT: PASS #7 2 2 $first" "$status $(sed -n 1p "$out") $(said PR) $(runs) $(cat "$home/current")"
+rm -f "$drained"
+S=$(said NOTES | sed 's|/build.md, .*||') head_1=$(said HEAD)
+same '  and it passes with no checkpoint' no "$([ -e "$scratch/runs/r1/handover/none" ] && echo yes || echo no)"
 same '  and the loop files the follow-ups of each verdict itself' "run-dir followups $scratch/runs/r1 none $S/verify-report.md" "$(grep '^run-dir followups' "$HW_STUB/log" | sort -u)"
 same '  and they are in the intake' '- none | verify | the lesson is long | none|- none | verify | the title is long | none' "$(grep '^- none' "$scratch/runs/r1/intake.md" | paste -sd'|')"
 same '  and the verifier has the slot of the lessons' slot=verify-lessons "$(sed -n 's/^verify .* //p' "$HW_STUB/log" | sort -u)"
+# The dispatch that was written while that loop ran is the second one of the run.
+on builder.3 <<'EOF'
+[ ! -e "$S/build.md" ] && [ ! -e "$S/verify-report.md" ] || echo old > "$HW_STUB/old-notes"
+commit
+built
+EOF
+it start mode=auto
+same 'the second dispatch of a run starts a loop of its own, and names the report before it' "BEFORE: VERDICT: PASS LOOP:" "$(sed -n '1s/^\(BEFORE: VERDICT: PASS\).*/\1/p; 2s/ .*//p' "$out" | paste -sd' ' -)"
+it wait
+same '  which has one more builder and one more verifier, and its own pull request' '0 VERDICT: PASS #8 3 3' "$status $(sed -n 1p "$out") $(said PR) $(runs)"
+same '  and a branch of its own, by the name that its builder was given' "2 $(said HEAD)" "$(branches) $(git --git-dir="$HW_FIX_ORIGIN" rev-parse "refs/heads/$(sed -n 's/^branch: *//p' "$(said NOTES | sed 's|/build.md, .*||')/dispatch-build.md")")"
+same '  and the head of the first is where it was' "$head_1" "$(git --git-dir="$HW_FIX_ORIGIN" rev-parse "refs/heads/run-lessons-r1-$first")"
+same '  and its builder and its report see no note of the first' "no 2 1" "$([ -e "$HW_STUB/old-notes" ] && echo yes || echo no) $(grep -c '^VERDICT' "$S/verify-report.md") $(grep -c '^VERDICT' "$(said NOTES | sed 's|.*, ||')")"
+cp "$out" "$HW_STUB/second"
+it start mode=auto
+same 'the same dispatch again starts nothing and prints the same report' '0 3 3 same' "$status $(runs) $(cmp -s "$out" "$HW_STUB/second" && echo same)"
+on builder.4 <<'EOF'
+built
+EOF
+rd dispatch r1 none iterate
+loop
+second=$(cat "$home/current")
+same 'a loop that stops keeps its slice under the same dispatch' '1 STOP: the builder returned with no commit 4' "$status $(last | cut -d' ' -f1-7) $(n builder)"
+loop
+same '  and prints the stop again' '1 STOP: 4' "$status $(last | cut -d' ' -f1) $(n builder)"
+rd dispatch r1 none iterate
+loop again=yes
+same '  and `again=yes` goes on with it, also after a new dispatch' "0 VERDICT: PASS #9 5 $second" "$status $(sed -n 1p "$(state)/report") $(said PR) $(n builder) $(cat "$home/current")"
+on builder.6 <<'EOF'
+built
+EOF
+loop
+rm "$(state)/report"
+rd dispatch r1 none iterate
+loop
+same 'a stop that no report has is reported first' '1 STOP: 6 VERDICT: STOP' "$status $(last | cut -d' ' -f1) $(n builder) $(sed -n 1p "$(state)/report")"
+loop
+same '  and the next call starts the slice of the new dispatch' '0 #10 7 4' "$status $(said PR) $(n builder) $(branches)"
 
 printf '\n# the real scripts, over a fake GitHub\n'
 fresh

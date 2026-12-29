@@ -1517,6 +1517,14 @@ same 'issue none with build: the run-lessons branch, note and scratch' \
     "0|issue:        none (run lessons dp)|scratch:      $scratch/dispatch/run-lessons-dp/|branch:       run-lessons-dp" \
     "$status|$(grep -E '^(issue|branch|scratch):' "$f" | paste -sd'|')"
 same '  and the note names the applies verb' 1 "$(grep -c '^note:.*run-dir.sh applies dp' "$f")"
+f="$scratch/dispatch/run-lessons-dp/dispatch-iterate.md"
+sh "$tool" dispatch "$dp" none iterate >/dev/null 2>&1; status=$?
+cp "$f" "$scratch/lessons-1"
+sh "$tool" dispatch "$dp" none iterate >/dev/null 2>&1
+same 'issue none with iterate: two dispatches of one run differ, in the line `dispatched:` alone' '0 1 dispatched:' \
+    "$status $(diff "$scratch/lessons-1" "$f" | grep -c '^>') $(diff "$scratch/lessons-1" "$f" | sed -n 's/^> \([a-z]*:\).*/\1/p')"
+sh "$tool" dispatch "$dp" 80 iterate branch=issue-80 note=/s/adj.md >/dev/null 2>&1
+same '  and the dispatch of an issue has no such line' 0 "$(grep -c '^dispatched:' "$scratch/dispatch/issue-80/dispatch-iterate.md")"
 sh "$tool" dispatch "$dp" none verify branch=run-lessons-dp pr=801 >/dev/null 2>&1
 same 'issue none with verify: the lessons slot' 'slot:         HW_CARGO_SLOT=verify-lessons' "$(grep '^slot:' "$scratch/dispatch/run-lessons-dp/dispatch-verify.md")"
 sh "$tool" dispatch "$dp" none integrate >/dev/null 2>"$scratch/err"; status=$?
