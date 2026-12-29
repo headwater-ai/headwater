@@ -730,13 +730,14 @@ for at in pre-pr clippy; do
     echo 'GATE: pass' > "$result"
     export HANG="$scratch/hang.$at"
     none_set
-    hang='sleep 300 & echo $! > "$HANG"; wait'
+    hang='sleep 300 & echo $! > "$HANG"; wait; echo on > "$HANG.on"'
     case $at in pre-pr) PRE_DO=$hang ;; clippy) CLIPPY_DO=$hang ;; esac
     start
     until_there "$HANG"
     has 'the session names the child of the step' "$(cat "$HANG" 2>/dev/null) sleep" "$(alive > "$scratch/alive"; echo "$scratch/alive")"
     kill -TERM "$pid"
     ended '  and the gate ends with 130' 130
+    absent '  and the step did not run on without its child' "$HANG.on"
     # The signal is sent to the child and not waited for, so it has 10 s.
     leaves_nothing '  and no process of it runs' 100
     absent '  and the old pass is gone' "$result"
