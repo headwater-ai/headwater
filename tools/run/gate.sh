@@ -108,7 +108,8 @@
 #   - On INT, TERM or HUP it ends the step that runs and the direct children of
 #     it. A `cargo` below those can run on after a stopped `pre-pr.sh`
 #     (HW-OBL-0290 item 5). A stopped `mutants.sh` is waited for, because it
-#     then puts `engine/` back.
+#     then puts `engine/` back. The gate starts no process of its own that can
+#     outlive it.
 #
 # The logs of each run are in a new directory, `<scratch>/gate-XXXXXX`, and
 # nothing is removed. The steps get `HEADWATER_SCRATCH`, because a caller
@@ -319,10 +320,13 @@ stopped() {
             # `mutants.sh` runs on and puts `engine/` back, and no signal may
             # reach the `git checkout` that does it. The signal is sent again,
             # because `mutants.sh` can be on its way to the start of the tool.
-            while :; do pkill -TERM -P "$pid" -x timeout; sleep 1; done 2>/dev/null &
-            again=$!
-            wait "$pid"
-            kill "$again" 2>/dev/null
+            #
+            # The loop is this shell and no job of it. A job inherits the
+            # ignored signals of the line above, so the `kill` that was to end
+            # one did nothing, and 187 of them ran on one host. `sleep` is a
+            # foreground child, and to wait for it the shell also collects the
+            # step when that has ended, so `kill -0` then fails.
+            while kill -0 "$pid"; do pkill -TERM -P "$pid" -x timeout; sleep 1; done 2>/dev/null
             [ -z "$(git status --porcelain -- engine)" ] ||
                 echo 'gate: engine/ is changed after the stopped mutants run. Read `git diff -- engine` before you commit.' >&2
             ;;
