@@ -608,6 +608,8 @@ loop_cut 'a builder whose turn has no end' agents/hw-build.md 's/End your turn w
     'hw-build.md does not end the turn on a commit'
 loop_cut 'a builder that is not told of the probe suites' agents/hw-build.md 's/The gate and CI run none of the four long probe suites[^.]*\.//' \
     'hw-build.md does not say who runs the probe suites'
+loop_cut 'a builder that has no command for a probe suite' agents/hw-build.md 's/ with `sh tools\/run\/pre-pr\.sh <N> --only <path>`//' \
+    'hw-build.md does not say who runs the probe suites'
 loop_cut 'a verifier that is not told that its head is green' agents/hw-verify.md '/`head:` line .*green/s/green/new/g' \
     'hw-verify.md does not say that the head it is given is green'
 # The exemption is for one line, so the same command on another line is still
