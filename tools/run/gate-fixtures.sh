@@ -466,12 +466,19 @@ fresh
 PRE_EXIT=1 PRE_FIRST='PRE-PR: failed at merge' PRE_BLOCK="MERGED: conflict on see $LOG.pre-pr/merge.log" gate 7 "$job"
 has 'a merge that the hook refused names the stale projection, 400 lines down' '        shelf_index docs/how-to/README.md' "$result"
 has '  and what is wrong with it' '          committed, and it is not what this corpus' "$result"
+has '  and the title of its list' '      projections, held to regeneration' "$result"
 has '  and the verdict of the engine' '      headwater: a projection is not what' "$result"
 has '  and the last words of the hook' '    Or abandon it: git merge --abort' "$result"
 hasnt '  and no projection that is current' '.claude/rules/' "$result"
 hasnt '  and no file that git merged' 'Auto-merging' "$result"
 hasnt '  and nothing about what is not written' 'the clock' "$result"
 hasnt '  and nothing was cut' 'more lines are in' "$result"
+fresh
+# The words of a suppression can stand in the message of a finding that counts.
+printf 'the hook refuses this\n  docs/bad.md:1:1 ✗ error\n    a reading that is\n    not reported by any document\n' > "$LOG.pre-pr/merge.log"
+PRE_EXIT=1 PRE_FIRST='PRE-PR: failed at merge' PRE_BLOCK="MERGED: conflict on see $LOG.pre-pr/merge.log" gate 7 "$job"
+has 'a finding whose message says "not reported" is shown' '    docs/bad.md:1:1 ✗ error' "$result"
+has '  and that line of it' '      not reported by any document' "$result"
 
 printf '# the steps are those of the tree it stands in, not those beside the script\n'
 fresh
@@ -527,9 +534,11 @@ has 'an engine out of range is a line of its own' '  headwater: this corpus asks
 
 printf '# the failing lines of a stale projection and of the fixture suites\n'
 fresh
-printf 'projections, held to regeneration\n  relation_view docs/a.md\n    committed, and it is not what this corpus and this lock produce\n  agent_rules docs/b.md\n  shelf_index docs/c.md\n    built at publish time by `headwater export`\nwhat this verb does not write, and why\n  coverage_report the register\n    a function of the clock\nheadwater: a projection is not what this corpus and this lock produce\n' > "$LOG.pre-pr/generate-check.log"
+printf 'projections, held to regeneration\n  relation_view docs/a.md\n    committed, and it is not what this corpus and this lock produce\n\n  relation_view docs/d.md\n    not committed, and this run would write it\n  agent_rules docs/b.md\n  shelf_index docs/c.md\n    built at publish time by `headwater export`\nwhat this verb does not write, and why\n  coverage_report the register\n    a function of the clock\nheadwater: a projection is not what this corpus and this lock produce\n' > "$LOG.pre-pr/generate-check.log"
 PRE_EXIT=1 PRE_FIRST='PRE-PR: failed at check' PRE_BLOCK="CHECK: fail, generate --check ($LOG.pre-pr/generate-check.log)" gate 7 "$job"
 has 'the stale projection is named' '    relation_view docs/a.md' "$result"
+has '  and one after a blank line of the list' '    relation_view docs/d.md' "$result"
+same '  and no blank line between the two' 0 "$(sed -n '/relation_view docs\/a.md/,/relation_view docs\/d.md/p' "$result" | grep -c '^ *$')"
 has '  and the verdict of the engine' '  headwater: a projection is not what' "$result"
 hasnt '  and no projection that is current' 'docs/b.md' "$result"
 hasnt '  and no projection that the site build writes' 'docs/c.md' "$result"
