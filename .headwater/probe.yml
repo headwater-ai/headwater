@@ -925,6 +925,7 @@ tooling:
   - .claude/hooks/derived.sh
   - .claude/hooks/fixtures-live.sh
   - .claude/hooks/fixtures.sh
+  - .claude/hooks/stale-engine.sh
   - .claude/hooks/wait.sh
   - .claude/run
   - .claude/tutorial

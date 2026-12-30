@@ -165,7 +165,7 @@ A hook is a position where a harness hands control to this engine and takes it b
 
 **A hook calls a verb and never a skill.** Each moment has a deterministic half and a judgment half, and a hook reaches the first one. The judgment half is an [authoring skill](#agent-surfaces), and [how a skill reaches an agent](#how-a-skill-reaches-an-agent-and-what-nothing-does) is a separate question with its own answer below.
 
-The hooks of this repository are the entries in `.claude/settings.json`. Five moments call `headwater hook`, and the two positions that only this repository has are scripts in `.claude/hooks/`. Both sit outside the corpus root. No census counts them and no check reads them. `.claude/hooks/fixtures.sh` is what holds them, and it provokes every refusal on purpose. A hook that has refused nothing is a hook that nobody has seen work.
+The hooks of this repository are the entries in `.claude/settings.json`. Five moments call `headwater hook`, and the three positions that only this repository has are scripts in `.claude/hooks/`. Both sit outside the corpus root. No census counts them and no check reads them. `.claude/hooks/fixtures.sh` is what holds them, and it provokes every refusal on purpose. A hook that has refused nothing is a hook that nobody has seen work.
 
 ## Agent surfaces
 
