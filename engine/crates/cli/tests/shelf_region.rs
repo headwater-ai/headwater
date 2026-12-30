@@ -765,6 +765,21 @@ fn a_region_that_cannot_be_written_whole_is_not_written() {
     assert_eq!(read(&root, SPEC), before, "{}", text(&ran));
     assert!(text(&ran).contains("outside the region"), "{}", text(&ran));
 
+    // A heading in a footnote is an address too, so it takes the name as well.
+    let root = self::root(
+        "taken-by-a-footnote",
+        &format!(
+            "Two parts[^1].\n\n[^1]: ## The widget starts on demand\n\n{}",
+            empty()
+        ),
+        true,
+        "",
+    );
+    let before = read(&root, SPEC);
+    let ran = root.run(&["generate"]);
+    assert_eq!(read(&root, SPEC), before, "{}", text(&ran));
+    assert!(text(&ran).contains("outside the region"), "{}", text(&ran));
+
     // A body that holds a region marker would nest one region in another.
     let root = self::root(
         "nested",
@@ -776,4 +791,27 @@ fn a_region_that_cannot_be_written_whole_is_not_written() {
     let ran = root.run(&["generate"]);
     assert_eq!(read(&root, SPEC), before, "{}", text(&ran));
     assert!(text(&ran).contains("region marker"), "{}", text(&ran));
+}
+
+/// A heading in a footnote sets no level of a region and keeps its own: a
+/// level-6 one above the marker or in a body would else stop the write (#2892).
+#[test]
+fn a_heading_in_a_footnote_moves_no_level_of_a_region() {
+    let root = root(
+        "footnote",
+        &format!("Two parts[^1].\n\n[^1]: ###### Above\n\n{}", empty()),
+        true,
+        "[^2]\n\n[^2]: ###### Aside",
+    );
+    let ran = root.run(&["generate"]);
+    let file = read(&root, SPEC);
+    let region = region_of(&file);
+    for line in [
+        "\n### The widget starts on demand\n",
+        "\n#### The widget starts on demand\n",
+        "\n[^2]: ###### Aside\n",
+        "\n###### Rationale\n",
+    ] {
+        assert!(region.contains(line), "{line}: {}\n{file}", text(&ran));
+    }
 }

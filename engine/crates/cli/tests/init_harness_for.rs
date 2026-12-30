@@ -414,10 +414,7 @@ fn a_copilot_cli_selection_over_a_full_install_leaves_nothing_under_the_folder_o
         .map(|command| {
             command
                 .replace("/.claude/hooks\\\"; ", "/.github/hooks\\\"; ")
-                .replace(
-                    "hw_m=$(\\\"$hw_e\\\" hook ",
-                    "hw_m=$(HEADWATER_HOOK_FOR=copilot-cli \\\"$hw_e\\\" hook ",
-                )
+                .replace("{ hw_m=$(", "{ hw_m=$(HEADWATER_HOOK_FOR=copilot-cli ")
         })
         .collect();
     assert_eq!(commands(&hooks), moved);

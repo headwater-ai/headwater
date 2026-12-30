@@ -225,6 +225,89 @@ fn an_upgrade_from_0_18_0_replaces_each_of_the_seven_entries_and_adds_none() {
     assert!(!root.join(SETTINGS).exists(), "nothing is left of the file");
 }
 
+/// The releases from 0.19.0 to 0.21.1 wrote all 7 entries, and the `write`
+/// after an edit named the event before it (#2890). Only that entry moved, so
+/// the step replaces 1 in its place and adds none. A step that took it for an
+/// entry of the adopter would add a second one, and the hook would run twice.
+/// The hook file of the Copilot CLI is the same case, in its own form.
+#[test]
+fn an_upgrade_from_0_21_1_replaces_the_write_after_an_edit_alone_and_adds_none() {
+    let settings = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/hooks-0.21.1/settings.json"),
+    )
+    .expect("the settings of 0.21.1 read");
+    // What 0.21.1 wrote for the Copilot CLI alone: one member before `hooks`,
+    // the folder of the hook file, and that folder named on each call.
+    let hooks = settings
+        .replacen("{\n", "{\n  \"version\": 1,\n", 1)
+        .replace(
+            "{CLAUDE_PROJECT_DIR:-.}/.claude/hooks",
+            "{CLAUDE_PROJECT_DIR:-.}/.github/hooks",
+        )
+        .replace(
+            "hw_m=$(\\\"$hw_e",
+            "hw_m=$(HEADWATER_HOOK_FOR=copilot-cli \\\"$hw_e",
+        );
+    assert_eq!(hooks.matches("HEADWATER_HOOK_FOR").count(), 6);
+    for (tool, at, frozen) in [
+        ("claude-code", SETTINGS, &settings),
+        ("copilot-cli", ".github/hooks/headwater.json", &hooks),
+    ] {
+        let run = |root: &Path| headwater(root, &["init", "--harness", "--for", tool]);
+        let fresh = an_adopter(&format!("retired-0-21-fresh-{tool}"));
+        succeeded(&run(&fresh.0), "the fresh install");
+        let old = an_adopter(&format!("retired-0-21-{tool}"));
+        let root = &old.0;
+        succeeded(&run(root), "the rest of the install");
+        let now = std::fs::read_to_string(root.join(at)).expect("reads");
+        let moved: Vec<_> = commands_of(&now)
+            .into_iter()
+            .zip(commands_of(frozen))
+            .filter(|(now, was)| now != was)
+            .map(|(now, _)| now.0)
+            .collect();
+        assert_eq!(moved, [AFTER], "one entry moved");
+
+        put(root, at, frozen);
+        let named = check(root);
+        assert_eq!(named.status.code(), Some(1), "{tool}");
+        let error = text(&named.stderr);
+        assert!(
+            error.contains("holds a hook entry of an earlier release"),
+            "{error}"
+        );
+        let output = run(root);
+        succeeded(&output, "the upgrade");
+        let out = text(&output.stdout);
+        assert!(out.contains("replaced 1 entry"), "{out}");
+        assert!(!out.contains("added"), "{out}");
+        assert_eq!(snapshot(root), snapshot(&fresh.0));
+        succeeded(&check(root), "the check after the upgrade");
+        succeeded(&run(root), "the second run");
+        assert_eq!(snapshot(root), snapshot(&fresh.0));
+
+        // The same command with one word of the adopter in it is theirs.
+        let theirs = frozen.replace("this edit was not checked", "this edit was not read");
+        assert_eq!(theirs.matches("was not read").count(), 2);
+        put(root, at, &theirs);
+        let output = run(root);
+        succeeded(&output, "the step over edited entries");
+        let out = text(&output.stdout);
+        assert!(!out.contains("replaced"), "{out}");
+        assert!(out.contains("added 2 entries"), "{out}");
+        let kept = std::fs::read_to_string(root.join(at)).expect("reads");
+        assert_eq!(kept.matches("was not read").count(), 2, "{kept}");
+
+        put(root, at, frozen);
+        let declaration = root.join(".headwater/taxonomy.yml");
+        let declared = std::fs::read_to_string(&declaration).expect("reads");
+        assert_eq!(declared.matches(tool).count(), 1, "{declared}");
+        std::fs::write(&declaration, declared.replace(tool, "codex")).expect("writes");
+        succeeded(&step(root), "the selection");
+        assert!(!root.join(at).exists(), "nothing is left of the file");
+    }
+}
+
 /// The digest identifies a script, so a copy of another release goes too, and
 /// a checkout with `\r\n` line ends does not hide one. A half-removed set, as
 /// an interrupted run leaves it, is finished.

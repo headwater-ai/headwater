@@ -3,7 +3,7 @@ id: HW-IFACE-headwater-hook
 status: current
 status_since: 2026-12-23
 summary: "What the engine answers when an agent harness calls it before a prompt, a read or an edit and at the end of a turn. It gives the input, the output for each harness and the exit status."
-last_verified: 2026-12-25
+last_verified: 2026-12-30
 title: "headwater hook"
 provenance:
   warrant: asserted
@@ -122,7 +122,7 @@ The model reads each output of this table, with one exception: the person reads 
 
 `<line>` starts with `Headwater: `. It says that the hook could not read the payload and that the edit was not checked. It also says that the hook could not refuse a new document. It holds no text of the payload. The exit status is 0, standard error is empty, and the object never holds a `permissionDecision` member, so this answer denies no edit.
 
-`write` cannot read `hook_event_name` in such a payload. So it prints the same object before and after an edit, as it does [with no engine](#the-output-with-no-engine), and each harness drops one of the two. With no engine, the line of that section comes first.
+`write` cannot read `hook_event_name` in such a payload, so the payload does not change the object. The entry after an edit tells the verb its event with `HEADWATER_HOOK_EVENT=PostToolUse` on the call. The first object of the table then holds `PostToolUse` in the place of `PreToolUse` ([#2890](https://github.com/headwater-ai/headwater/issues/2890)). [With no engine](#the-output-with-no-engine), the line of that section comes first.
 
 **The `read`, `touch` and `intent` moments print nothing for such a payload.** They run on each read, each edit or each prompt, and only `write` refuses. `touch` then records no path, so the review reads the change from git alone. The `review` moment does what it did before.
 
@@ -130,16 +130,17 @@ The model reads each output of this table, with one exception: the person reads 
 
 **A `lib.local.sh` that does not load stops nothing, and each hook says so.** The file does not load when the shell ends with a status other than 0 before the load is complete ([#2605](https://github.com/headwater-ai/headwater/issues/2605)). Examples are a command that fails under `set -e`, a syntax error, and a file that `.` cannot find. An unset variable under `set -u` and an `exit 1` are two more. Before this rule, the entry passed that status on. A 1 denied each edit under the Copilot CLI, and a 2 blocked in each harness.
 
-The entry then prints one line on standard output and exits 0. It does not call the engine, because the verb reads the same file, and `hw_engine` can be in it. When `headwater hook <moment>` runs with no entry, it gives the same output and the same exit status for the same file.
+The entry then prints one line on standard output and exits 0. It does not call the engine, because the verb reads the same file, and `hw_engine` can be in it. When `headwater hook <moment>` runs with no entry, it gives the same output and the same exit status for the same file. This section states one exception, for `write`, below.
 
 | Entry | Claude Code and Codex | Copilot CLI |
 |---|---|---|
 | `intent` | `<line>` as plain text | `{"additionalContext":"<line>"}` |
-| `read`, `write`, `touch` | `{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"<line>"}}` | `{"additionalContext":"<line>"}` |
+| `read`, `touch`, and `write` before the edit | `{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"<line>"}}` | `{"additionalContext":"<line>"}` |
+| `write` after the edit | `{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"<line>"}}` | `{"additionalContext":"<line>"}` |
 | `review` | `{"systemMessage":"<line>"}` | `{"type":"progress","message":"<line>"}` |
 | `SessionStart` | `{"systemMessage":"<line>","hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"<line>"}}` | `{"additionalContext":"<line>"}` |
 
-`<line>` names `lib.local.sh`, the hook that did not run, and what to do. It holds no path and no text of the file. No object holds a `permissionDecision` or a `decision` member. The entry has not read the payload, so `write` prints the same object before and after an edit.
+`<line>` names `lib.local.sh`, the hook that did not run, and what to do. It holds no path and no text of the file. No object holds a `permissionDecision` or a `decision` member. The entry has not read the payload. So each `write` entry holds the name of its own event, and the one after an edit gives that name to the verb. A `write` moment that runs with no entry prints the object before the edit.
 
 **What the file prints while it loads reaches nobody.** The entry and the verb drop its standard output and its standard error, whether it loads or not. The diagnostic of the shell is on that stream too. To read it, run `sh` on the file. File descriptor 6 is in use while the file loads, so a file that keeps a descriptor open uses another number.
 
@@ -153,12 +154,12 @@ Five cases are not in this rule:
 
 ### The entry
 
-Each entry is one line of `sh` that a harness runs. The six entries that call a moment differ in three things only. They are the moment, the line for no engine, and the output for an extension that does not load. A seventh entry, on `SessionStart`, calls no moment, and [the output with no engine](#the-output-with-no-engine) states it. An entry that calls a moment does these steps in order:
+Each entry is one line of `sh` that a harness runs. The six entries that call a moment differ in four things only. They are the moment, the line for no engine, the output for an extension that does not load, and the event on the call. Only the `write` entry after an edit names an event there. A seventh entry, on `SessionStart`, calls no moment, and [the output with no engine](#the-output-with-no-engine) states it. An entry that calls a moment does these steps in order:
 
 1. It sets `hw_hooks` to the `.claude/hooks` directory of the project. An entry in `.github/hooks/headwater.json` sets it to the `.github/hooks` directory of the project. An entry of the plugin sets it to the `hooks` directory of the plugin. It sets `hw_root` to `HEADWATER_HOOK_ROOT`, or to the project when that variable has no value. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=the directory of the file that an adopter writes to extend the hooks -->
 2. It reads `lib.local.sh` in that directory, when the file is there. It then takes back `set -e`, which that file can set. The verb reads the file again, and then takes back `set -e`, `set -C` and `set -a`. So none of the three changes an answer of a moment. When the file does not load, the entry stops there, and [its section](#the-output-when-the-extension-does-not-load) states what it prints.
 3. It finds the engine. When `lib.local.sh` defines `hw_engine`, that function alone decides. Otherwise the entry uses the `headwater` on the `PATH`.
-4. It runs `headwater hook <moment>`, and passes on the exit status 0 or 2 with the output. An entry in `.github/hooks/headwater.json` sets `HEADWATER_HOOK_FOR=copilot-cli` on that call. So the verb reads the directory that the entry read. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=the hook file that headwater init --harness writes into the repository of an adopter -->
+4. It runs `headwater hook <moment>`, and passes on the exit status 0 or 2 with the output. An entry in `.github/hooks/headwater.json` sets `HEADWATER_HOOK_FOR=copilot-cli` on that call. So the verb reads the directory that the entry read. The `write` entry on `PostToolUse` sets `HEADWATER_HOOK_EVENT=PostToolUse` on that call, in each file that holds it. So the verb names that event in a line that it prints before it can read the payload. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=the hook file that headwater init --harness writes into the repository of an adopter -->
 5. When there is no engine, or the engine gives another status, it prints the output of the next section and exits 0.
 
 **An engine that is older than this verb stops nothing.** Release 0.16.1 and each earlier release answer `hook` with exit status 1. Under the Copilot CLI, a hook that fails before an edit denies the edit. So the entry never passes that status on. The moments that ask about a path call `headwater route --path` ([#2649](https://github.com/headwater-ai/headwater/issues/2649)). Release 0.18.0 and each earlier release refuse that option. The `hw_engine` of [the extension](#the-extension-of-a-repository) can find such an engine. Then the read and write moments say nothing about the path, and the review prints no advisory. Each moment still blocks what it blocked before.
@@ -173,14 +174,15 @@ The `write` and `review` entries say in one line that the engine did not run. Th
 
 | Entry | Harness | What the entry prints on standard output |
 |---|---|---|
-| `write` | Claude Code and Codex | `{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"<line>"}}` |
-| `write` | Copilot CLI | `{"additionalContext":"<line>"}` |
+| `write`, before the edit | Claude Code and Codex | `{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"<line>"}}` |
+| `write`, after the edit | Claude Code and Codex | `{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"<line>"}}` |
+| `write`, before and after the edit | Copilot CLI | `{"additionalContext":"<line>"}` |
 | `review` | Claude Code and Codex | `{"systemMessage":"<line>"}` |
 | `review` | Copilot CLI | `{"type":"progress","message":"<line>"}` |
 | `SessionStart` | Claude Code and Codex | `{"systemMessage":"<line>","hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"<line>"}}` |
 | `SessionStart` | Copilot CLI | `{"additionalContext":"<line>"}` |
 
-The model reads the line of `write`. The person reads the line of `review`, because each output that the model reads at a stop continues the turn. The person and the model each read the line of `SessionStart`. The entry cannot read the payload with no engine. So `write` prints the same object before and after an edit, and each harness drops one of the two.
+The model reads the line of `write`. The person reads the line of `review`, because each output that the model reads at a stop continues the turn. The person and the model each read the line of `SessionStart`. The entry cannot read the payload with no engine, so each `write` entry holds the name of its own event. Claude Code drops an object that names another event than the one that ran. So with one object for both, the line of the entry after an edit was lost there ([#2890](https://github.com/headwater-ai/headwater/issues/2890)). The Copilot CLI reads the object after the edit and ignores the one before.
 
 `<line>` names the engine that is missing, or the path of an engine that has no `hook` verb. It then says what did not happen, and what to do.
 
@@ -256,6 +258,7 @@ The entry can print a value that is on the line of the key, has at most 200 char
 | `CLAUDE_PROJECT_DIR` | The project, where the verb looks for `.claude/hooks/lib.local.sh` or `.github/hooks/lib.local.sh` when `HEADWATER_PLUGIN` has no value. With no value, that is the current directory. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=the directory of the file that an adopter writes to extend the hooks --> |
 | `HEADWATER_HOOK_ROOT` | The repository to answer for, in place of the work tree that `cwd` names. |
 | `HEADWATER_HOOK_FOR` | With the value `copilot-cli`, the verb looks for `lib.local.sh` in `.github/hooks/` of the project. With each other value and with none, it looks in `.claude/hooks/`. An entry in `.github/hooks/headwater.json` sets it on its call of the verb. The verb does not read it when `HEADWATER_PLUGIN` has a value. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=the directory of the file that an adopter writes to extend the hooks --> |
+| `HEADWATER_HOOK_EVENT` | With the value `PostToolUse`, the `write` moment names that event in each line that it prints before it can read the payload. With each other value and with none, it names `PreToolUse`. The verb never prints the value. The `write` entry on `PostToolUse` sets it on its call of the verb. No other moment reads it. |
 | `HEADWATER_PLUGIN` | With a value, the verb runs for [the agent plugin](#the-entries-of-the-plugin). It looks for `lib.local.sh` in the `hooks` directory of `CLAUDE_PLUGIN_ROOT`, and never in the project. Without `CLAUDE_PLUGIN_ROOT`, it gives no answer. |
 | `CLAUDE_PLUGIN_ROOT` | The folder of the plugin. The verb reads it only when `HEADWATER_PLUGIN` has a value. |
 | `COPILOT_CLI` | With a value, selects the output form of the Copilot CLI. An entry of the plugin then also reads `.github/hooks/headwater.json` of the project. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=the hook file that headwater init --harness writes into the repository of an adopter --> |

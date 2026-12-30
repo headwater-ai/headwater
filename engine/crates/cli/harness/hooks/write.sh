@@ -52,12 +52,11 @@
 # With no binary, the hook cannot read its own input, so it cannot refuse a
 # new document. It then prints one line that says so, before it reads the
 # input, and lets the edit go on, because a missing engine never denies an
-# edit. It cannot tell `PreToolUse` from `PostToolUse` either, so it prints
-# the same object on both. Claude Code
-# shows a `hookSpecificOutput` object named `PreToolUse` to the model on the
-# call before the edit, and drops it on the call after (measured for #2456).
-# The Copilot CLI reads a top-level `additionalContext` after the edit and
-# ignores it before. So the model reads the line once for each edit.
+# edit. It cannot read the event in the payload either, so the entry names it:
+# the one after the edit sets `HEADWATER_HOOK_EVENT=PostToolUse`, and
+# `hw_write_event` in `lib.sh` reads that. Claude Code refuses an object that
+# names another event than the one that ran (#2890). The Copilot CLI reads a
+# top-level `additionalContext` after the edit and ignores it before.
 #
 # With a binary and a payload that it cannot read, the hook prints one line
 # in the same two forms, and lets the edit go on (#2684, ruled by the owner
@@ -82,7 +81,7 @@ if ! hw_engine >/dev/null; then
     if [ -n "${COPILOT_CLI:-}" ]; then
         printf '{"additionalContext":"%s"}\n' "$line"
     else
-        printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"%s"}}\n' "$line"
+        printf '{"hookSpecificOutput":{"hookEventName":"%s","additionalContext":"%s"}}\n' "$(hw_write_event)" "$line"
     fi
     exit 0
 fi
@@ -93,7 +92,7 @@ if ! hw_count "$input" >/dev/null; then
     if [ -n "${COPILOT_CLI:-}" ]; then
         printf '{"additionalContext":"%s"}\n' "$line"
     else
-        printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"%s"}}\n' "$line"
+        printf '{"hookSpecificOutput":{"hookEventName":"%s","additionalContext":"%s"}}\n' "$(hw_write_event)" "$line"
     fi
     exit 0
 fi

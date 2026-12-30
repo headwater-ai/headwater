@@ -132,7 +132,10 @@ dispatch() {
     agent=$(persona_for "$stage")
 
     mkdir -p "$run/prompts" "$run/reports" "$run/sessions"
-    scratch="$run/tmp/$tag"
+    # The dispatch names the directory where the other stages of its issue write.
+    # A dispatch with no `scratch:` line gets one under the run.
+    scratch=$(sed -n 's/^scratch:[[:space:]]*//p' "$dfile" 2>/dev/null | head -n 1)
+    [ -n "$scratch" ] || scratch="$run/tmp/$tag"
     mkdir -p "$scratch"
 
     prompt="$run/prompts/$tag.md"

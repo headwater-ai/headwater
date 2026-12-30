@@ -50,6 +50,8 @@ The owner ruled on 2026-12-16: "R33-a (rule text in generated agent files). YES:
 
 **The Copilot form and the Claude Code form take the member. The `{dir}/AGENTS.md` form refuses it.** The first two write one file for each source. The per-directory form of [HW-DR-0140](0140-a-codex-agents-md-is-the-agent-rules-pointer-in-each-governed-directory-and-yields-to-a-hand-written-one.md) writes one list entry for each source in a directory. A section in each entry would put the text of several documents into one file. This narrows the owner's ruling, and the narrowing is reversible. The question opens again when an adopter asks for a copied section on the Codex form.
 
+**Note, 2026-12-30.** A heading in a footnote does not open or end the section either, since [#2817](https://github.com/headwater-ai/headwater/issues/2817). The heading rule above names only the block quote.
+
 ## Consequences
 
 A rule file that copies a section states a rule. The governing document still owns the rule, and the copy cannot drift from it, because `generate --check` fails on the next edit inside the section. An edit outside the section moves no byte of the rule file.
