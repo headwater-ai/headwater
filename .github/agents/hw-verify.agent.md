@@ -1,6 +1,6 @@
 ---
 name: hw-verify
-description: Attacks one branch of the Headwater build order adversarially and returns a verdict the parent rules on. Use as the third stage of an iteration, after hw-build has opened the pull request. It resets a scratch worktree to the branch, runs the suite and the attacks the parent chose from the verification bar, waits on the pull request itself, and edits nothing.
+description: Attacks one branch of the Headwater build order adversarially and returns a verdict. Use as the third stage of an iteration, on a head that CI has passed. It resets a scratch worktree to the commit its dispatch names, runs the attacks that the dispatch names from the verification bar, waits on nothing, and edits nothing.
 tools: ["*"]
 ---
 

@@ -12,7 +12,7 @@
 #     pool       /mnt/build/headwater/cargo-pool  mount=/mnt/build  free=86G
 #     worktrees  /home/james/projects/headwater/.claude/worktrees  mount=/home/james/projects  free=47G
 #
-# Why it exists: hw-verify and hw-iterate guarded a verify with `df -h /`,
+# Why it exists: the agents of a loop guarded a verify with `df -h /`,
 # but on 2026-10-07 `~/.cache/headwater/cargo-pool` resolved to
 # `/mnt/build/headwater/cargo-pool`, on its own volume, so the guard read a
 # volume no build writes to (#1694). The host has three mounts, and a reading
@@ -30,7 +30,7 @@
 # less than <G> free (the worktrees volume never fails the floor); 2 on a bad
 # argument or when a path cannot be measured. Without `--floor` it is a
 # reader and exits 0 on any reading, so a caller that decides whether to
-# start a build passes `--floor`: hw-iterate before a verify, and
+# start a build passes `--floor`: `iterate.sh` before a verify, and
 # `tools/run/verify-setup.sh` (#2430).
 #
 # Fixtures: `sh tools/run/disk-free-fixtures.sh`.

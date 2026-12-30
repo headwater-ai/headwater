@@ -1,9 +1,9 @@
 ---
 id: HW-OBL-0251
-status: current
-status_since: 2026-11-24
+status: discharged
+status_since: 2026-12-30
 summary: "After a parent restart, the completion of a child that a resumed hw-iterate dispatched reached the parent. The hw-iterate waited for a report that never came."
-last_verified: 2026-11-24
+last_verified: 2026-12-30
 title: "A child that a resumed hw-iterate dispatches notifies the parent and not the hw-iterate"
 waiting_on: build
 provenance:
@@ -27,3 +27,5 @@ The section of `.claude/agents/hw-iterate.md` that says to wait by ending the tu
 ## Discharge
 
 This record discharges when a resumed hw-iterate receives the completion of each child it dispatches. It also discharges when the agent definitions name another path to the result, or when a change records why the parent relays it.
+
+**This record is discharged.** The second condition holds since #2871: the definitions name another path to the result. `tools/run/iterate.sh` starts the builder and each verifier as its own processes, and it reads the end of each one itself. No notification of the harness is on that path, before a restart or after it. The definition of `hw-iterate` is removed ([HW-PD-0034](../decisions/0034-the-loop-for-one-issue-becomes-a-script-and-a-model-rules-only-the-verdicts-a-script-cannot-read.md)). A case in `tools/run/iterate-fixtures.sh` ends the process that started a loop, and the loop goes on.

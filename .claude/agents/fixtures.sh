@@ -2,7 +2,7 @@
 # What holds the build-order agents, the command that dispatches them, and the
 # doctrine both carry.
 #
-# `.claude/commands/next-run.md` names five agent definitions by
+# `.claude/commands/next-run.md` names four agent definitions by
 # `subagent_type`, each definition names the skills it invokes, and every one of
 # those files cites rulings by identifier. None of that is read by any rule of
 # the engine, and a name that stops resolving fails silently: a harness handed
@@ -22,9 +22,9 @@
 #     7   the doctrine in the command is the doctrine file, byte for byte
 #     8   the two commands name the same agents
 #     9   every cargo build or test an agent runs goes through tools/hw-cargo
-#     10  the parent dispatches the loop agent, and it dispatches build and verify,
-#         by its markers, the run policy says who rules each verdict, and the
-#         two decisions behind the loop trace to the evaluation
+#     10  the commands start the loop script, no definition runs a step of it or
+#         names a permission mode, the run policy says who rules each verdict,
+#         and the two decisions behind the loop trace to the evaluation
 #     11  the rule against filing an issue covers the parent, by its marker
 #     12  the Record ruling checks the intake line against the tree
 #     13  each throughput rule of 2026-10-01 has one owner
@@ -151,9 +151,9 @@ else
     pass 'and a build stage without the maintainer dispatch is reported'
 fi
 # A builder that the harness gave no Agent tool cannot dispatch the maintainer,
-# so it says so in its block, and the loop agent runs the pass in its place
-# before the verify; `/next` says to start from a top-level session, which keeps
-# the Agent tool in the builder's hands (#1998). Each line is held here.
+# so it says so in its block (#1998). A builder of the loop script is a process
+# of its own and has the tool, so the line is for a person or a harness that
+# runs the definition in another way.
 if grep -qF 'UPKEEP: not run, no Agent tool' "$agents/hw-build.md"; then
     pass 'hw-build.md states the no-Agent upkeep line'
 else
@@ -165,52 +165,17 @@ if grep -qF 'UPKEEP: not run, no Agent tool' "$scratch/hw-build-upkeep.md"; then
 else
     pass 'and a build stage without the no-Agent upkeep line is reported'
 fi
-iterate_runs_upkeep() {
-    dispatches_agent "$1" headwater-maintainer && grep -qF 'UPKEEP: not run' "$1"
-}
-if iterate_runs_upkeep "$agents/hw-iterate.md"; then
-    pass 'hw-iterate.md dispatches headwater-maintainer when upkeep did not run'
-else
-    fail 'hw-iterate.md dispatches headwater-maintainer when upkeep did not run' 'no `headwater-maintainer` span or no `UPKEEP: not run` trigger in .claude/agents/hw-iterate.md'
-fi
-sed 's/`headwater-maintainer`/the maintainer/g' "$agents/hw-iterate.md" > "$scratch/hw-iterate-upkeep.md"
-if iterate_runs_upkeep "$scratch/hw-iterate-upkeep.md"; then
-    fail 'a loop agent without the maintainer dispatch is reported' 'the scratch copy still names it'
-else
-    pass 'and a loop agent without the maintainer dispatch is reported'
-fi
-sed 's/UPKEEP: not run/UPKEEP: absent/g' "$agents/hw-iterate.md" > "$scratch/hw-iterate-trigger.md"
-if iterate_runs_upkeep "$scratch/hw-iterate-trigger.md"; then
-    fail 'a loop agent without the upkeep trigger is reported' 'the scratch copy still names it'
-else
-    pass 'and a loop agent without the upkeep trigger is reported'
-fi
-if grep -qF 'top-level session' "$commands/next.md"; then
-    pass 'next.md says to run from a top-level session'
-else
-    fail 'next.md says to run from a top-level session' 'no `top-level session` in .claude/commands/next.md'
-fi
-sed 's/top-level session/session/g' "$commands/next.md" > "$scratch/next.md"
-if grep -qF 'top-level session' "$scratch/next.md"; then
-    fail 'a /next without the top-level rule is reported' 'the scratch copy still states it'
-else
-    pass 'and a /next without the top-level rule is reported'
-fi
 # The operative words of each part of the rule, one row each: where the line
-# goes, the count it explains, the order of the pass before the verify, and the
-# direction of the /next rule. A row that its file loses is reported, so a
-# mutant that keeps the trigger and drops a part still reddens. `x` matches the
-# whole line, which holds the line in the report block; `F` matches inside one.
+# goes, the count it explains, when the pass runs, and what the builder does
+# with the parts. A row that its file loses is reported, so a mutant that drops
+# a part still reddens. `x` matches the whole line, which holds the line in the
+# report block; `F` matches inside one.
 upkeep_rows='agents/hw-build.md@x@    UPKEEP: ran | not run, no Agent tool
 agents/hw-build.md@F@write `UPKEEP: not run, no Agent tool` in your block, and write the same line as the whole of `<scratch>/upkeep.md`.
 agents/hw-build.md@F@Name `<scratch>/upkeep.md` too, and tell it to write its report there by shell redirect, under `### Touched`, `### Stale`, `### Owed` and `### Unmeasured`, and to answer with the path alone.
 agents/hw-build.md@F@search inline, and the count of dispatches is 0 for that reason
-agents/hw-build.md@F@fix a Stale sentence your change made false, push, and return
-agents/hw-iterate.md@F@Before the verify, dispatch `headwater-maintainer` yourself with `isolation: "worktree"`
-agents/hw-iterate.md@F@and to diff `origin/main...HEAD`
-agents/hw-iterate.md@F@parts verbatim to the builder'"'"'s id by `SendMessage`
-agents/hw-iterate.md@F@dispatch the verify only when the builder returns.
-commands/next.md@F@from a top-level session, never from a subagent.'
+agents/hw-build.md@F@No later message brings that report, so the line stands.
+agents/hw-build.md@F@**Dispatch `headwater-maintainer` over your branch, before your first turn ends.** Run it after your last commit'
 upkeep_lost() {
     printf '%s\n' "$upkeep_rows" | while IFS='@' read -r path mode phrase; do
         grep -q"$mode"F -- "$phrase" "$1/$path" || printf '%s: %s\n' "$path" "$phrase"
@@ -222,16 +187,14 @@ if [ -z "$lost" ]; then
 else
     fail 'each part of the no-Agent upkeep rule is stated' "lost: $lost"
 fi
-# Its refusal arm: a copy whose loop agent verifies at once is reported.
-mkdir -p "$scratch/upkeep/agents" "$scratch/upkeep/commands"
-cp "$agents/hw-build.md" "$scratch/upkeep/agents/"
-cp "$commands/next.md" "$scratch/upkeep/commands/"
-sed 's/dispatch the verify only when the builder returns\./dispatch the verify at once./' "$agents/hw-iterate.md" > "$scratch/upkeep/agents/hw-iterate.md"
+# Its refusal arm: a builder that waits for a report nobody sends is reported.
+mkdir -p "$scratch/upkeep/agents"
+sed 's/No later message brings that report, so the line stands\./Wait for the message that brings that report./' "$agents/hw-build.md" > "$scratch/upkeep/agents/hw-build.md"
 lost=$(upkeep_lost "$scratch/upkeep")
-if [ "$lost" = 'agents/hw-iterate.md: dispatch the verify only when the builder returns.' ]; then
-    pass 'and a loop agent that verifies before the builder returns is reported'
+if [ "$lost" = 'agents/hw-build.md: No later message brings that report, so the line stands.' ]; then
+    pass 'and a builder that waits for the report of the maintainer is reported'
 else
-    fail 'a loop agent that verifies before the builder returns is reported' "reported: \`$lost\`"
+    fail 'a builder that waits for the report of the maintainer is reported' "reported: \`$lost\`"
 fi
 
 # --- 2. every skill an agent invokes is a skill on this tree ------------------
@@ -294,19 +257,19 @@ fi
 
 # --- 4. front matter is exactly what a harness reads, and two agents cannot write
 
-# The two agents that pause past the five-minute prompt-cache lifetime many
-# times in one issue also ask for the one-hour lifetime. In the 76 builder
+# The agent that pauses past the five-minute prompt-cache lifetime many times
+# in one issue also asks for the one-hour lifetime. In the 76 builder
 # transcripts of 2026-12-25 to 2026-12-29, 39.2M of the 41.5M tokens that a
 # builder wrote back after a pause followed a gap of 5 to 55 minutes, and
 # those rewrites were $207 of $464. A one-hour write costs 1.6 times a
 # five-minute one, so an agent that seldom pauses, such as hw-verify, pays
 # more with it and does not ask.
-printf '\n# each build-order agent declares exactly name, description, tools, model and effort, and two add the one-hour cache\n'
+printf '\n# each build-order agent declares exactly name, description, tools, model and effort, and one adds the one-hour cache\n'
 for file in "$agents"/hw-*.md; do
     name=$(basename "$file" .md)
     keys=$(sed -n '2,/^---$/p' "$file" | sed '/^---$/d' | sed 's/:.*//' | sed 's/^ *//' | tr '\n' ' ' | sed 's/ $//')
     case $name in
-        hw-build|hw-iterate) want="name description tools model effort experimental cacheTtl" ;;
+        hw-build) want="name description tools model effort experimental cacheTtl" ;;
         *) want="name description tools model effort" ;;
     esac
     if [ "$keys" = "$want" ]; then
@@ -315,7 +278,7 @@ for file in "$agents"/hw-*.md; do
         fail "$name declares exactly $want" "it declares: $keys"
     fi
     case $name in
-        hw-build|hw-iterate)
+        hw-build)
             ttl=$(sed -n '2,/^---$/p' "$file" | sed -n 's/^  cacheTtl: *//p')
             if [ "$ttl" = "1h" ]; then
                 pass "$name asks for the one-hour prompt cache"
@@ -464,171 +427,256 @@ else
     fail 'a bare cargo build in a fresh file is found' 'nothing was found'
 fi
 
-# --- 10. the parent dispatches the loop agent, and the loop agent dispatches build and verify
+# --- 10. the parent starts the loop script, and no definition runs a step of it
 
-# The verify-and-rework loop for one issue is below the parent (#1276,
-# HW-PD-0022). The parent names `hw-iterate` and never `hw-build` or
-# `hw-verify`; `hw-iterate` dispatches both, gives each its own worktree, and
-# can resume its builder by id, which needs `SendMessage` in its tools.
-#
-# What `hw-iterate` dispatches is read from markers and not from its prose
-# (#1483). Three rounds of arms that matched prose left 9 of 15 mutants green
-# on #1276, because a sentence can name an agent and an isolation without
-# dispatching either. The marker is one HTML comment for each dispatch,
-#     <!-- hw-dispatch agent=<agent> isolation=<mode> -->
-# and the case holds when `hw-build` and `hw-verify` each have a marker, every
-# marker for either one says `isolation=worktree`, and no marker names an agent
-# outside the loop. The parent side stays a reading of code spans, because
-# `next-run.md` has no bytes free under its ceiling for a marker.
-printf '\n# the parent dispatches hw-iterate, and hw-iterate dispatches hw-build and hw-verify\n'
-# Every dispatch marker of a file, one per line, as `<agent> <isolation>`. A
-# field the marker does not carry prints as `-`.
-dispatch_markers() {
-    grep -oE '<!-- hw-dispatch [^>]*-->' "$1" 2>/dev/null | while IFS= read -r marker; do
-        agent=$(printf '%s\n' "$marker" | sed -n 's/.* agent=\([^ ]*\) .*/\1/p')
-        isolation=$(printf '%s\n' "$marker" | sed -n 's/.* isolation=\([^ ]*\) .*/\1/p')
-        printf '%s %s\n' "${agent:--}" "${isolation:--}"
-    done
+# The verify-and-rework loop for one issue is a script below the parent (#2871,
+# HW-PD-0034). `tools/run/iterate.sh` starts the builder and each verifier, runs
+# the gate, pushes, opens the pull request and waits for CI. So a command that
+# dispatches a stage itself starts a second loop, and a definition that keeps a
+# step of the script runs that step twice. `iterate-fixtures.sh` holds what the
+# script does. This case holds what the Markdown that starts it says.
+printf '\n# the commands start the loop script, and no definition runs a step of it\n'
+# The Markdown files under a `.claude` directory, without the trees of other
+# branches that the harness keeps there.
+claude_markdown() { find "$1" -path "$1/worktrees" -prune -o -name '*.md' -print | sort; }
+# Where a person's choice of a permission mode has a value written for it. A
+# placeholder in angle brackets is not a value.
+mode_values() {
+    grep -nE "(^|[^a-z_])mode=[\"']?[A-Za-z]|HW_ITERATE_MODE=[\"']?[A-Za-z]|--permission-mode[ =][\"']?[A-Za-z]|acceptEdits|dontAsk|bypassPermissions|dangerously-skip" "$1" | cut -d: -f1 | paste -sd,
 }
-# Prints why the pair fails, or nothing when it holds.
-loop_below_parent() {
-    command_file=$1 iterate_file=$2
+# Prints why the Markdown of a `.claude` directory fails, or nothing.
+loop_misses() {
+    claude=$1
     why=''
-    names=$(agent_names_in "$command_file")
-    printf '%s\n' "$names" | grep -qx hw-iterate || why="$why; $(basename "$command_file") does not dispatch hw-iterate"
-    for stage in hw-build hw-verify; do
-        printf '%s\n' "$names" | grep -qx "$stage" && why="$why; $(basename "$command_file") dispatches $stage itself"
+    for file in $(claude_markdown "$claude"); do
+        grep -q 'hw-iterate' "$file" && why="$why; ${file#"$claude"/} names hw-iterate"
+        lines=$(mode_values "$file")
+        [ -z "$lines" ] || why="$why; ${file#"$claude"/} gives the permission mode a value at line $lines"
     done
-    if [ ! -f "$iterate_file" ]; then
-        why="$why; no $(basename "$iterate_file")"
-    else
-        name=$(basename "$iterate_file")
-        markers=$(dispatch_markers "$iterate_file")
+    for name in next-run next; do
+        file=$claude/commands/$name.md
+        # The run-lessons step of `next-run.md` starts the script with `none`,
+        # and that is no start of an issue.
+        for verb in start wait; do
+            grep -qF "tools/run/iterate.sh $verb <run> <issue>" "$file" || why="$why; $name.md does not run iterate.sh $verb for an issue"
+        done
         for stage in hw-build hw-verify; do
-            modes=$(printf '%s\n' "$markers" | sed -n "s/^$stage //p")
-            if [ -z "$modes" ]; then
-                why="$why; $name carries no <!-- hw-dispatch agent=$stage isolation=worktree --> marker"
-                continue
-            fi
-            for mode in $modes; do
-                [ "$mode" = worktree ] || why="$why; $name dispatches $stage with isolation=$mode, not isolation=worktree"
-            done
+            agent_names_in "$file" | grep -qx "$stage" && why="$why; $name.md dispatches $stage itself"
         done
-        for other in $(printf '%s\n' "$markers" | sed 's/ .*//' | sort -u); do
-            case "$other" in
-                hw-build|hw-verify) ;;
-                *) why="$why; $name carries a dispatch marker for $other, which the loop does not dispatch" ;;
-            esac
-        done
-        tools=$(sed -n 's/^tools: *//p' "$iterate_file" | head -1 | tr -d ' ')
-        case ",$tools," in
-            *,SendMessage,*) ;;
-            *) why="$why; $name cannot resume its builder: no SendMessage in tools" ;;
-        esac
-    fi
+    done
+    # A loop that nobody waits for reports to nobody: the one of the run lessons,
+    # and the one that goes on after a veto.
+    file=$claude/commands/next-run.md
+    grep -F 'iterate.sh start <run> none' "$file" | grep -qF '`wait`' || why="$why; next-run.md does not wait for the loop of the run lessons"
+    grep -F '`run-dir.sh veto' "$file" | grep -q 'Then `start` and `wait`' || why="$why; next-run.md does not start and wait after a veto"
+    # The skill of the parent says how to wait and how to start again.
+    file=$claude/skills/hw-run-parent/SKILL.md
+    for verb in start wait; do
+        grep -qF "tools/run/iterate.sh $verb <run> <issue>" "$file" || grep -qF "\`iterate.sh $verb <run> <issue>" "$file" || why="$why; hw-run-parent does not give iterate.sh $verb for an issue"
+    done
+    # A drain ends the wait for an issue. The loop of the run lessons has no
+    # checkpoint that the next session could read, so its wait goes on.
+    grep -qF 'On `DRAIN:`, do not.' "$file" || why="$why; hw-run-parent does not say what DRAIN: asks for"
+    grep -qF 'The wait for `none` ignores a drain' "$file" || why="$why; hw-run-parent does not say that the wait for the run lessons ignores a drain"
+    grep -q 'Never start a wait with `run_in_background: true`.*exception.*`iterate\.sh wait`' "$claude/skills/hw-run-policy/SKILL.md" ||
+        why="$why; hw-run-policy does not except the wait for a loop"
+    grep -qF 'tools/run/iterate.sh' "$claude/skills/hw-run-policy/SKILL.md" || why="$why; hw-run-policy does not name the loop script"
+    # The builder ends its turn on a commit. The one pull request that it opens
+    # by hand is the fix of a red `main`, so the line on `fix-first:` is read
+    # for neither `git push` nor `gh pr create`.
+    file=$claude/agents/hw-build.md
+    grep -q 'End your turn when .*committed' "$file" || why="$why; hw-build.md does not end the turn on a commit"
+    grep -qF '**A later message is a finding or the path of one.**' "$file" || why="$why; hw-build.md does not say what a later message is"
+    grep -qF 'Merge nothing into your branch for it' "$file" || why="$why; hw-build.md does not forbid a merge for a CASES line"
+    # The gate and CI run none of the probe suites, so only a builder can.
+    grep -q 'probe suites.*pre-pr\.sh <N> --only' "$file" || why="$why; hw-build.md does not say who runs the probe suites"
+    for step in 'gate.sh' 'mutants.sh' 'wait-for.sh' 'run_in_background' 'patch-body' 'build-note.sh note' 'build-note.sh body'; do
+        grep -qF -- "$step" "$file" && why="$why; hw-build.md runs a step of the loop: $step"
+    done
+    grep -oE 'pre-pr\.sh[^`]*`' "$file" | grep -qvE -- '--(failed|only)' && why="$why; hw-build.md runs a step of the loop: a whole pre-pr.sh"
+    for step in 'git push' 'gh pr create'; do
+        grep -vF '`fix-first:`' "$file" | grep -qF "$step" && why="$why; hw-build.md runs a step of the loop: $step"
+    done
+    # The verifier gets a head whose CI is green, and it checks that it has it.
+    file=$claude/agents/hw-verify.md
+    grep -q '`head:` line .*green' "$file" || why="$why; hw-verify.md does not say that the head it is given is green"
+    grep -q '`HEAD:`.*another commit, return `BLOCKED`' "$file" || why="$why; hw-verify.md does not return BLOCKED on another commit"
+    grep -qF 'no `head:` line is `BLOCKED`' "$file" || why="$why; hw-verify.md does not return BLOCKED on a dispatch with no head"
+    for step in 'wait-for.sh' 'ci-done.sh' 'pr-settled.sh'; do
+        grep -qF "$step" "$file" && why="$why; hw-verify.md waits on CI: $step"
+    done
     printf '%s' "${why#; }"
 }
-why=$(loop_below_parent "$commands/next-run.md" "$agents/hw-iterate.md")
+why=$(loop_misses "$root/.claude")
 if [ -z "$why" ]; then
-    pass 'next-run.md dispatches hw-iterate alone, and hw-iterate dispatches hw-build and hw-verify in worktrees'
+    pass 'the commands start and wait on iterate.sh, and no definition keeps a step of the loop or a permission mode'
 else
-    fail 'the verify-and-rework loop is below the parent' "$why"
+    fail 'the commands start and wait on iterate.sh, and no definition keeps a step of the loop or a permission mode' "$why"
 fi
-# The refusal arms, each on a scratch copy.
-cp "$commands/next-run.md" "$scratch/next-run.md"
-printf 'On a build report, dispatch `hw-verify`.\n' >> "$scratch/next-run.md"
-why=$(loop_below_parent "$scratch/next-run.md" "$agents/hw-iterate.md")
-case "$why" in
-    *'dispatches hw-verify itself'*) pass 'and a parent that dispatches hw-verify is reported' ;;
-    *) fail 'a parent that dispatches hw-verify is reported' "reported: \`$why\`" ;;
-esac
-if [ -f "$agents/hw-iterate.md" ]; then
-    # The decisive arm (#1483): the prose still says `isolation: "worktree"` and
-    # still names `hw-verify` in a code span, and the marker of the verify
-    # dispatch is gone. A reading of the prose passes this copy.
-    sed 's/ *<!-- hw-dispatch agent=hw-verify [^>]*-->//' "$agents/hw-iterate.md" > "$scratch/hw-iterate.md"
-    if grep -qF 'isolation: "worktree"' "$scratch/hw-iterate.md" && agent_names_in "$scratch/hw-iterate.md" | grep -qx hw-verify; then
-        why=$(loop_below_parent "$commands/next-run.md" "$scratch/hw-iterate.md")
-    else
-        why='the copy lost the prose the arm keeps'
-    fi
-    case "$why" in
-        *'no <!-- hw-dispatch agent=hw-verify'*) pass 'and a loop agent whose prose names hw-verify and whose marker is gone is reported' ;;
-        *) fail 'a loop agent whose prose names hw-verify and whose marker is gone is reported' "reported: \`$why\`" ;;
-    esac
-    sed 's/ *<!-- hw-dispatch agent=hw-build [^>]*-->//' "$agents/hw-iterate.md" > "$scratch/hw-iterate.md"
-    why=$(loop_below_parent "$commands/next-run.md" "$scratch/hw-iterate.md")
-    case "$why" in
-        *'no <!-- hw-dispatch agent=hw-build'*) pass 'and a loop agent with no marker for hw-build is reported' ;;
-        *) fail 'a loop agent with no marker for hw-build is reported' "reported: \`$why\`" ;;
-    esac
-    # The marker names another agent. Two things are then wrong, and each has
-    # its own words: `hw-verify` has no marker, and `hw-explore` has one.
-    sed 's/<!-- hw-dispatch agent=hw-verify /<!-- hw-dispatch agent=hw-explore /' "$agents/hw-iterate.md" > "$scratch/hw-iterate.md"
-    why=$(loop_below_parent "$commands/next-run.md" "$scratch/hw-iterate.md")
-    case "$why" in
-        *'a dispatch marker for hw-explore, which the loop does not dispatch'*) pass 'and a marker that names an agent outside the loop is reported' ;;
-        *) fail 'a marker that names an agent outside the loop is reported' "reported: \`$why\`" ;;
-    esac
-    case "$why" in
-        *'no <!-- hw-dispatch agent=hw-verify'*) pass 'and the agent that marker should name is reported as having none' ;;
-        *) fail 'the agent that marker should name is reported as having none' "reported: \`$why\`" ;;
-    esac
-    # An agent name that only contains the right one is another agent.
-    sed 's/<!-- hw-dispatch agent=hw-build /<!-- hw-dispatch agent=hw-builder /' "$agents/hw-iterate.md" > "$scratch/hw-iterate.md"
-    why=$(loop_below_parent "$commands/next-run.md" "$scratch/hw-iterate.md")
-    case "$why" in
-        *'no <!-- hw-dispatch agent=hw-build '*'a dispatch marker for hw-builder,'*) pass 'and a marker that names a word containing hw-build is reported' ;;
-        *) fail 'a marker that names a word containing hw-build is reported' "reported: \`$why\`" ;;
-    esac
-    # The isolation field, for each stage on its own, with the prose left as it is.
-    for stage in hw-build hw-verify; do
-        sed "s/<!-- hw-dispatch agent=$stage isolation=worktree -->/<!-- hw-dispatch agent=$stage isolation=none -->/" "$agents/hw-iterate.md" > "$scratch/hw-iterate.md"
-        why=$(loop_below_parent "$commands/next-run.md" "$scratch/hw-iterate.md")
-        case "$why" in
-            "hw-iterate.md dispatches $stage with isolation=none, not isolation=worktree") pass "and a marker for $stage whose isolation is not worktree is reported, and nothing else is" ;;
-            *) fail "a marker for $stage whose isolation is not worktree is reported, and nothing else is" "reported: \`$why\`" ;;
-        esac
-    done
-    sed 's/<!-- hw-dispatch agent=hw-verify isolation=worktree -->/<!-- hw-dispatch agent=hw-verify -->/' "$agents/hw-iterate.md" > "$scratch/hw-iterate.md"
-    why=$(loop_below_parent "$commands/next-run.md" "$scratch/hw-iterate.md")
-    case "$why" in
-        *'dispatches hw-verify with isolation=-,'*) pass 'and a marker with no isolation field is reported' ;;
-        *) fail 'a marker with no isolation field is reported' "reported: \`$why\`" ;;
-    esac
-    # A marker with no `agent=` field names nobody, and it is reported as `-`.
-    cp "$agents/hw-iterate.md" "$scratch/hw-iterate.md"
-    printf 'A dispatch of nobody. <!-- hw-dispatch isolation=worktree -->\n' >> "$scratch/hw-iterate.md"
-    why=$(loop_below_parent "$commands/next-run.md" "$scratch/hw-iterate.md")
-    case "$why" in
-        'hw-iterate.md carries a dispatch marker for -, which the loop does not dispatch') pass 'and a marker with no agent field is reported, and nothing else is' ;;
-        *) fail 'a marker with no agent field is reported, and nothing else is' "reported: \`$why\`" ;;
-    esac
-    # A second marker for one agent does not hide behind the first.
-    cp "$agents/hw-iterate.md" "$scratch/hw-iterate.md"
-    printf 'A second dispatch. <!-- hw-dispatch agent=hw-build isolation=none -->\n' >> "$scratch/hw-iterate.md"
-    why=$(loop_below_parent "$commands/next-run.md" "$scratch/hw-iterate.md")
-    case "$why" in
-        *'dispatches hw-build with isolation=none'*) pass 'and a second marker for hw-build with another isolation is reported' ;;
-        *) fail 'a second marker for hw-build with another isolation is reported' "reported: \`$why\`" ;;
-    esac
-    # The prose is free: with every `isolation: "worktree"` reworded and the
-    # two stage names out of their code spans, the markers still hold the case.
-    sed 's/isolation: "worktree"/a tree of its own/g; s/`hw-build`/the builder/g; s/`hw-verify`/the verifier/g' "$agents/hw-iterate.md" > "$scratch/hw-iterate.md"
-    why=$(loop_below_parent "$commands/next-run.md" "$scratch/hw-iterate.md")
-    if [ -z "$why" ] && ! grep -qF 'isolation: "worktree"' "$scratch/hw-iterate.md"; then
-        pass 'and a reworded loop agent that keeps its two markers holds'
-    else
-        fail 'a reworded loop agent that keeps its two markers holds' "reported: \`$why\`"
-    fi
-    sed '/^tools:/s/, *SendMessage//; /^tools:/s/SendMessage, *//' "$agents/hw-iterate.md" > "$scratch/hw-iterate.md"
-    why=$(loop_below_parent "$commands/next-run.md" "$scratch/hw-iterate.md")
-    case "$why" in
-        *'no SendMessage'*) pass 'and a loop agent that cannot resume its builder is reported' ;;
-        *) fail 'a loop agent that cannot resume its builder is reported' "reported: \`$why\`" ;;
-    esac
+if [ ! -e "$agents/hw-iterate.md" ]; then
+    pass 'and the definition that the script replaced is gone'
 else
-    fail 'the refusal arms on hw-iterate.md run' 'no .claude/agents/hw-iterate.md to copy'
+    fail 'the definition that the script replaced is gone' '.claude/agents/hw-iterate.md exists'
+fi
+# The process records of this repository name a mode only where an evaluation
+# recorded the one that a measured session had.
+valued=''
+for file in "$root"/docs/process/decisions/*.md "$root"/docs/process/specs/*.md "$root"/docs/process/how-to/*.md; do
+    [ -f "$file" ] || continue
+    [ -z "$(mode_values "$file")" ] || valued="$valued ${file#"$root"/}"
+done
+if [ -z "$valued" ]; then
+    pass 'and no decision, specification or guide of the process gives the mode a value'
+else
+    fail 'no decision, specification or guide of the process gives the mode a value' "valued in:$valued"
+fi
+# The refusal arms, each on a fresh copy of the Markdown. The report is compared
+# whole, so an arm also shows that its one sentence is the only thing reported.
+loop_copies=0
+loop_copy() {
+    loop_copies=$((loop_copies + 1))
+    copy=$scratch/loop.$loop_copies
+    mkdir "$copy"
+    for part in agents commands skills run rules; do
+        [ ! -d "$root/.claude/$part" ] || cp -R "$root/.claude/$part" "$copy/$part"
+    done
+}
+loop_arm() { # <what is reported> <file> <sentence that goes back> <the report>
+    loop_copy
+    printf '\n%s\n' "$3" >> "$copy/$2"
+    why=$(loop_misses "$copy")
+    if [ "$why" = "$4" ]; then
+        pass "and $1 is reported"
+    else
+        fail "$1 is reported" "reported: \`$why\`"
+    fi
+}
+loop_copy
+why=$(loop_misses "$copy")
+if [ -z "$why" ]; then
+    pass 'and an untouched copy holds'
+else
+    fail 'an untouched copy holds' "reported: \`$why\`"
+fi
+loop_arm 'a dispatch of hw-iterate in next-run.md' commands/next-run.md \
+    'Then dispatch `hw-iterate` with the file it printed.' 'commands/next-run.md names hw-iterate'
+loop_arm 'a dispatch of hw-iterate in next.md' commands/next.md \
+    'Then dispatch `hw-iterate` with the file it printed.' 'commands/next.md names hw-iterate'
+loop_arm 'a skill that still names hw-iterate' skills/hw-verification-bar/SKILL.md \
+    'hw-iterate can add one attack.' 'skills/hw-verification-bar/SKILL.md names hw-iterate'
+loop_arm 'a parent that dispatches hw-build' commands/next-run.md \
+    'On a `BUILD` report, dispatch `hw-build`.' 'next-run.md dispatches hw-build itself'
+loop_arm 'a parent that dispatches hw-verify' commands/next-run.md \
+    'On a build report, dispatch `hw-verify`.' 'next-run.md dispatches hw-verify itself'
+loop_arm 'a person'"'"'s session that dispatches hw-verify' commands/next.md \
+    'On a build report, dispatch `hw-verify`.' 'next.md dispatches hw-verify itself'
+loop_arm 'a builder that runs the gate in the background' agents/hw-build.md \
+    'Before you write the note, run `sh tools/run/gate.sh <N> <scratch>` in the background until `gate-result.txt` exists.' \
+    'hw-build.md runs a step of the loop: gate.sh'
+loop_arm 'a builder that runs the mutants' agents/hw-build.md \
+    'Run `sh tools/run/mutants.sh <N>` in your tree.' 'hw-build.md runs a step of the loop: mutants.sh'
+loop_arm 'a builder that runs a whole pre-pr.sh' agents/hw-build.md \
+    'Run `sh tools/run/pre-pr.sh <N>` until its first line opens `PRE-PR: ok`.' 'hw-build.md runs a step of the loop: a whole pre-pr.sh'
+loop_arm 'a builder that waits for the gate' agents/hw-build.md \
+    'Wait with `sh tools/run/wait-for.sh` in the foreground.' 'hw-build.md runs a step of the loop: wait-for.sh'
+loop_arm 'a builder that pushes the branch of its issue' agents/hw-build.md \
+    '**Commit and push in small steps.** `git push -u origin <branch>`, never a bare push.' 'hw-build.md runs a step of the loop: git push'
+loop_arm 'a builder that writes the body' agents/hw-build.md \
+    'Then `sh tools/run/build-note.sh body <N> <scratch>` writes `pr-body.md`.' 'hw-build.md runs a step of the loop: build-note.sh body'
+loop_arm 'a builder that opens the pull request' agents/hw-build.md \
+    'Open the pull request with `gh pr create`.' 'hw-build.md runs a step of the loop: gh pr create'
+loop_arm 'a verifier that waits on the pull request' agents/hw-verify.md \
+    "Run \`sh tools/run/wait-for.sh 'sh tools/run/pr-settled.sh <PR> <sha>'\` last." \
+    'hw-verify.md waits on CI: wait-for.sh; hw-verify.md waits on CI: pr-settled.sh'
+loop_arm 'a verifier that reads CI once more' agents/hw-verify.md \
+    'Read `sh tools/run/ci-done.sh <sha>` before you report.' 'hw-verify.md waits on CI: ci-done.sh'
+for value in 'mode=auto' 'HW_ITERATE_MODE=acceptEdits' '--permission-mode plan'; do
+    loop_copy
+    printf '\nStart it with `%s`.\n' "$value" >> "$copy/skills/hw-run-parent/SKILL.md"
+    at=$(grep -c '' "$copy/skills/hw-run-parent/SKILL.md")
+    why=$(loop_misses "$copy")
+    if [ "$why" = "skills/hw-run-parent/SKILL.md gives the permission mode a value at line $at" ]; then
+        pass "and a skill that writes \`$value\` is reported"
+    else
+        fail "a skill that writes \`$value\` is reported" "reported: \`$why\`"
+    fi
+done
+loop_arm 'a command that writes a mode' commands/next.md 'Set HW_ITERATE_MODE=acceptEdits first.' \
+    "commands/next.md gives the permission mode a value at line $(($(grep -c '' "$commands/next.md") + 2))"
+# What goes missing, in place of what comes back.
+loop_cut() { # <what is reported> <file> <sed script> <the report>
+    loop_copy
+    sed "$3" "$copy/$2" > "$copy/cut.txt"
+    if cmp -s "$copy/cut.txt" "$copy/$2"; then
+        fail "$1 is reported" "the arm changed nothing in $2"
+        return
+    fi
+    cp "$copy/cut.txt" "$copy/$2"
+    why=$(loop_misses "$copy")
+    if [ "$why" = "$4" ]; then
+        pass "and $1 is reported"
+    else
+        fail "$1 is reported" "reported: \`$why\`"
+    fi
+}
+for name in next-run next; do
+    for verb in start wait; do
+        loop_cut "a $name.md with no \`iterate.sh $verb\` of an issue" "commands/$name.md" "s/iterate\.sh $verb <run> <issue>/iterate.sh/g" \
+            "$name.md does not run iterate.sh $verb for an issue"
+    done
+done
+loop_cut 'a next-run.md that does not wait for the run lessons' commands/next-run.md 's/ and its `wait`//' \
+    'next-run.md does not wait for the loop of the run lessons'
+loop_cut 'a next-run.md that sends a veto to no loop' commands/next-run.md 's/ Then `start` and `wait` as in step 3\.//' \
+    'next-run.md does not start and wait after a veto'
+for verb in start wait; do
+    loop_cut "a hw-run-parent with no \`iterate.sh $verb\` of an issue" skills/hw-run-parent/SKILL.md "s/iterate\.sh $verb <run> <issue>/iterate.sh/g" \
+        "hw-run-parent does not give iterate.sh $verb for an issue"
+done
+loop_cut 'a hw-run-policy that does not name the script' skills/hw-run-policy/SKILL.md 's/tools\/run\/iterate\.sh/the loop/g' \
+    'hw-run-policy does not name the loop script'
+loop_cut 'a verifier that goes on with another commit' agents/hw-verify.md 's/ When the `HEAD:` that `verify-setup.sh` prints is another commit, return `BLOCKED`[^.]*`FIRED`\.//' \
+    'hw-verify.md does not return BLOCKED on another commit'
+loop_cut 'a builder whose turn has no end' agents/hw-build.md 's/End your turn when/Go on until/' \
+    'hw-build.md does not end the turn on a commit'
+loop_cut 'a builder that is not told of the probe suites' agents/hw-build.md 's/The gate and CI run none of the four long probe suites[^.]*\.//' \
+    'hw-build.md does not say who runs the probe suites'
+loop_cut 'a builder that has no command for a probe suite' agents/hw-build.md 's/ with `sh tools\/run\/pre-pr\.sh <N> --only <path>`//' \
+    'hw-build.md does not say who runs the probe suites'
+loop_cut 'a verifier that is not told that its head is green' agents/hw-verify.md '/`head:` line .*green/s/green/new/g' \
+    'hw-verify.md does not say that the head it is given is green'
+loop_cut 'a verifier that goes on with no head' agents/hw-verify.md 's/ A dispatch with no `head:` line is `BLOCKED`[^.]*\.//' \
+    'hw-verify.md does not return BLOCKED on a dispatch with no head'
+loop_cut 'a hw-run-parent that does not end a wait on DRAIN:' skills/hw-run-parent/SKILL.md 's/ On `DRAIN:`, do not\.//' \
+    'hw-run-parent does not say what DRAIN: asks for'
+loop_cut 'a hw-run-parent that leaves the run lessons in a drain' skills/hw-run-parent/SKILL.md 's/ The wait for `none` ignores a drain[^.]*\.//' \
+    'hw-run-parent does not say that the wait for the run lessons ignores a drain'
+loop_cut 'a hw-run-policy that forbids the wait for a loop' skills/hw-run-policy/SKILL.md 's/, with one exception: the `iterate\.sh wait` of the parent[^.]*\././' \
+    'hw-run-policy does not except the wait for a loop'
+loop_cut 'a builder that is not told what a later message is' agents/hw-build.md '/^\*\*A later message is a finding or the path of one\.\*\*/d' \
+    'hw-build.md does not say what a later message is'
+loop_cut 'a builder that can merge for a CASES line' agents/hw-build.md 's/ Merge nothing into your branch for it, because that script would then read the files of the merge\.//' \
+    'hw-build.md does not forbid a merge for a CASES line'
+# The exemption is for one line, so the same command on another line is still
+# read, and the arms above show it. Without the line there is nothing to exempt.
+loop_copy
+grep -F '`fix-first:`' "$copy/agents/hw-build.md" | grep -qF 'gh pr create'
+if [ $? -eq 0 ]; then
+    pass 'and the pull request for a red main is the one that a builder opens by hand'
+else
+    fail 'the pull request for a red main is the one that a builder opens by hand' 'the `fix-first:` line of hw-build.md has no `gh pr create`'
+fi
+# The prose is free: with every sentence around the calls reworded, the calls
+# still hold the case.
+loop_copy
+for name in next-run next; do
+    sed 's/You are the parent/The parent is you/; s/Width is one/One at a time/; s/The merge is/A merge is/' "$root/.claude/commands/$name.md" > "$copy/commands/$name.md"
+done
+why=$(loop_misses "$copy")
+if [ -z "$why" ] && ! cmp -s "$copy/commands/next.md" "$commands/next.md"; then
+    pass 'and commands that are reworded and keep the calls hold'
+else
+    fail 'commands that are reworded and keep the calls hold' "reported: \`$why\`"
 fi
 
 # The description of the run policy says who rules an intermediate verdict
@@ -639,7 +687,7 @@ fi
 # of the skill do not reach an agent that has not loaded it.
 verdict_owner_lost() {
     described=$(sed -n 's/^description: //p' "$1" | head -n 1)
-    for phrase in 'hw-iterate rules each FAIL' 'the parent rules the final PASS'; do
+    for phrase in 'the loop script sends each FAIL of a verify back to the builder' 'the parent rules the final PASS'; do
         case "$described" in
             *"$phrase"*) ;;
             *) printf '%s; ' "$phrase" ;;
@@ -652,16 +700,16 @@ if [ -z "$lost" ]; then
 else
     fail 'the description of hw-run-policy says who rules an intermediate verdict' "lost: $lost"
 fi
-sed '/^description: /s/hw-iterate rules each FAIL of a verify and sends it back to the builder, and //' "$skills/hw-run-policy/SKILL.md" > "$scratch/policy.md"
+sed '/^description: /s/the loop script sends each FAIL of a verify back to the builder, and //' "$skills/hw-run-policy/SKILL.md" > "$scratch/policy.md"
 lost=$(verdict_owner_lost "$scratch/policy.md")
 case "$lost" in
-    'hw-iterate rules each FAIL; ') pass 'and a description that names the parent alone is reported' ;;
+    'the loop script sends each FAIL of a verify back to the builder; ') pass 'and a description that names the parent alone is reported' ;;
     *) fail 'a description that names the parent alone is reported' "reported: \`$lost\`" ;;
 esac
-printf -- '---\nname: hw-run-policy\ndescription: The standing rulings of a run.\n---\n\nhw-iterate rules each FAIL, and the parent rules the final PASS.\n' > "$scratch/policy.md"
+printf -- '---\nname: hw-run-policy\ndescription: The standing rulings of a run.\n---\n\nOn a verdict, the loop script sends each FAIL of a verify back to the builder, and the parent rules the final PASS.\n' > "$scratch/policy.md"
 lost=$(verdict_owner_lost "$scratch/policy.md")
 case "$lost" in
-    'hw-iterate rules each FAIL; the parent rules the final PASS; ') pass 'and a skill that says it in its body alone is reported' ;;
+    'the loop script sends each FAIL of a verify back to the builder; the parent rules the final PASS; ') pass 'and a skill that says it in its body alone is reported' ;;
     *) fail 'a skill that says it in its body alone is reported' "reported: \`$lost\`" ;;
 esac
 
@@ -676,7 +724,7 @@ traces_to_of() {
          on && /^    - / { print $2; next }
          { on = 0 }' "$1"
 }
-for decision in 0021-a-subagent-waits-in-the-foreground-because-a-background-wait-wakes-its-parent 0022-the-verify-and-rework-loop-for-one-issue-runs-below-the-parent; do
+for decision in 0021-a-subagent-waits-in-the-foreground-because-a-background-wait-wakes-its-parent 0034-the-loop-for-one-issue-becomes-a-script-and-a-model-rules-only-the-verdicts-a-script-cannot-read; do
     if traces_to_of "$root/docs/process/decisions/$decision.md" | grep -qx "$evaluation"; then
         pass "HW-PD-${decision%%-*} traces to the build-order evaluation"
     else
@@ -906,11 +954,10 @@ fi
 # corpus fold on the FOOTPRINT paragraph of hw-adjudicate, which the parent
 # claims.
 printf '\n# the operative words of each throughput rule of 2026-10-01 are in one definition\n'
-throughput_rules='agents/hw-build.md|You write `hand.md` in the issue'"'"'s scratch directory, and `sh tools/run/build-note.sh note <N> <scratch>` writes `build.md` from it
-agents/hw-build.md|Before you write the note, run `sh tools/run/gate.sh <N> <scratch>` in the background
+throughput_rules='agents/hw-build.md|You write `hand.md` in the issue'"'"'s scratch directory, and `tools/run/build-note.sh` writes `build.md` from it
 agents/hw-build.md|In `## Evidence`, write one line `- #N.<k> <evidence>` for each clause of `sh tools/run/gh-issue.sh clauses <N>` that the branch meets, folds included.
 agents/hw-build.md|When the branch does not meet a clause, write `- #N.<k> open: <reason>`.
-agents/hw-build.md|Hold each survivor it prints with a case, or list it in `<scratch>/survivors.tsv` with the reason no case can hold it.
+agents/hw-build.md|When its result names a survivor, hold it with a case, or list it in `<scratch>/survivors.tsv` with the reason no case can hold it.
 agents/hw-build.md|**Run the verifier'"'"'s attacks before you report.**
 agents/hw-build.md|Run each one on your own branch: apply each mutant you can, revert it, and list in `<scratch>/mutations.tsv` each one that survived.
 agents/hw-build.md|Hold a survivor with a test before you report, where you can.
@@ -919,9 +966,6 @@ agents/hw-verify.md|A `PASS` requires exit 0. When the title says
 agents/hw-verify.md|When the title says `Closes #N` and the body says `Refs #N`, or the reverse, that is a `FAIL` of the body and not of the code.
 agents/hw-verify.md|Before your first build makes a fresh `target-verify-<N>`, run `sh tools/run/verify-setup.sh <N> <branch>`
 agents/hw-verify.md|When the pool'"'"'s volume has less than 40G free, stop and report `BLOCKED` with `disk: <the reading>` as the first line of `FIRED`
-agents/hw-iterate.md|**Verify.** Before each verify, run `sh tools/hw-cargo --trim`, then `sh tools/run/disk-free.sh --floor 40`
-agents/hw-iterate.md|The floor that `hw-verify` states is on the pool'"'"'s volume.
-agents/hw-iterate.md|name them on the builder'"'"'s `attacks:` line as well, so that the builder runs them first.
 agents/hw-adjudicate.md|`FOOTPRINT` is what the parent claims: the paths the change edits by hand, and the recorded fixtures it moves
 agents/hw-adjudicate.md|So an overlap on a derived fold alone is not a `WAITS-ON`, and an overlap on a hand-edited path still is.
 agents/hw-adjudicate.md|The cause decides the line: a fixture that the corpus moves is `DERIVED`, and one that the change'"'"'s own engine code moves is on `FOOTPRINT`.
@@ -987,27 +1031,21 @@ case "$why" in
     *) fail 'a corpus fold put back on FOOTPRINT is reported' "reported: \`$why\`" ;;
 esac
 
-# --- 13b. pre-pr.sh runs in the background, and its duration is stated once ---
+# --- 13b. no agent gives pre-pr.sh a Bash timeout, and its duration is stated once ---
 
 # `tools/run/pre-pr.sh` took a median 2,502 s over 29 complete runs, and a Bash
 # call ends at 600,000 ms. So `hw-build.md` gave it a ceiling it could not meet
-# (#2162, HW-OBL-0256). The rule is now one shape: start the script in the
-# background, and wait in the foreground with `tools/run/wait-for.sh` on a line
-# that every exit prints. The case reports a sentence under .claude/agents,
-# .claude/commands or .claude/skills that names `pre-pr.sh` and gives a Bash
-# `timeout` of a number, unless the same sentence names `wait-for.sh`, which is
-# the wait and not the script. It reports the two operative phrases of the
-# shape, and the later run that points to it, when `hw-build.md` loses one or
-# another file states one too. The figure
-# is stated once, in the header of `pre-pr.sh`, so the case reports a header
-# with no dated measurement, and a `pre-pr.sh` line in `hw-build.md` that states
-# a duration of its own. The wait ends on three markers, so the case reports a
-# script whose `finish` prints no `LOGS:` line, and an `exit 2` that neither
-# prints a `pre-pr:` refusal nor follows the usage line on the line before it.
-printf '\n# pre-pr.sh starts in the background, and its duration is stated once, in its header\n'
-prepr_start='Start `sh tools/run/pre-pr.sh <N> > <scratch>/pre-pr.out 2>&1` with `run_in_background: true`'
-prepr_wait='`sh tools/run/wait-for.sh '"'"'grep -q -e "^LOGS:" -e "^pre-pr:" -e "^sh tools/run/pre-pr.sh" <scratch>/pre-pr.out'"'"'` in the foreground'
-prepr_again='**Before each later push, run `pre-pr.sh` again, in the background with the same wait**'
+# (#2162, HW-OBL-0256). The loop script now runs it through `gate.sh`, where no
+# such ceiling is, and case 10 refuses a definition that starts it. The case
+# reports a sentence under .claude/agents, .claude/commands or .claude/skills
+# that names `pre-pr.sh` and gives a Bash `timeout` of a number. The figure is
+# stated once, in the header of `pre-pr.sh`, so the case reports a header with
+# no dated measurement, and a `pre-pr.sh` line in `hw-build.md` that states a
+# duration of its own. A person waits for a run on three markers, so the case
+# reports a script whose `finish` prints no `LOGS:` line, and an `exit 2` that
+# neither prints a `pre-pr:` refusal nor follows the usage line on the line
+# before it.
+printf '\n# no agent gives pre-pr.sh a Bash timeout, and its duration is stated once, in its header\n'
 # Prints why the tree under the given .claude directory, with the given
 # pre-pr.sh, fails, or nothing.
 prepr_shape() {
@@ -1016,15 +1054,8 @@ prepr_shape() {
     why=''
     list=$(find "$dot/agents" "$dot/commands" "$dot/skills" -name '*.md' -type f | sort)
     for f in $list; do
-        hits=$(awk '{ n = split($0, s, /\. /); for (i = 1; i <= n; i++) if (s[i] ~ /pre-pr\.sh/ && s[i] ~ /`timeout` of `?[0-9]/ && s[i] !~ /wait-for\.sh/) print FNR }' "$f" | tr '\n' ' ')
+        hits=$(awk '{ n = split($0, s, /\. /); for (i = 1; i <= n; i++) if (s[i] ~ /pre-pr\.sh/ && s[i] ~ /`timeout` of `?[0-9]/) print FNR }' "$f" | tr '\n' ' ')
         [ -n "$hits" ] && why="$why; ${f#"$dot"/} gives pre-pr.sh a Bash timeout on line ${hits% }"
-    done
-    for phrase in "$prepr_start" "$prepr_wait" "$prepr_again"; do
-        grep -qF -- "$phrase" "$dot/agents/hw-build.md" 2>/dev/null || why="$why; agents/hw-build.md no longer states: $phrase"
-        for f in $list; do
-            [ "$f" = "$dot/agents/hw-build.md" ] && continue
-            grep -qiF -- "$phrase" "$f" && why="$why; ${f#"$dot"/} states it too: $phrase"
-        done
     done
     figures=$(grep -F 'pre-pr.sh' "$dot/agents/hw-build.md" | grep -oE '(^|[^0-9#])[0-9][0-9,]* ?(s|sec|seconds|min|minutes|hours?)\b' | sed 's/^[^0-9]*//' | tr '\n' ' ')
     [ -n "$figures" ] && why="$why; agents/hw-build.md states a duration for pre-pr.sh: ${figures% }"
@@ -1038,9 +1069,9 @@ prepr_shape() {
 }
 why=$(prepr_shape "$root/.claude" "$root/tools/run/pre-pr.sh")
 if [ -z "$why" ]; then
-    pass 'no sentence gives pre-pr.sh a Bash timeout, hw-build.md alone states the background shape, and the header of pre-pr.sh alone states its duration'
+    pass 'no sentence gives pre-pr.sh a Bash timeout, and the header of pre-pr.sh alone states its duration'
 else
-    fail 'pre-pr.sh starts in the background and its duration is stated once' "$why"
+    fail 'pre-pr.sh has no Bash timeout and its duration is stated once' "$why"
 fi
 # The refusal arms, on a scratch copy of the Markdown under .claude/ and of pre-pr.sh.
 mkdir -p "$scratch/prepr"
@@ -1055,20 +1086,7 @@ case "$why" in
     *'agents/hw-build.md gives pre-pr.sh a Bash timeout'*) pass 'and the ten-minute timeout put back on pre-pr.sh is reported' ;;
     *) fail 'the ten-minute timeout put back on pre-pr.sh is reported' "reported: \`$why\`" ;;
 esac
-grep -vF -- "$prepr_start" "$root/.claude/agents/hw-build.md" > "$scratch/prepr/agents/hw-build.md"
-why=$(prepr_shape "$scratch/prepr" "$scratch/prepr-pre-pr.sh")
-case "$why" in
-    *'agents/hw-build.md no longer states: Start'*) pass 'and the background start dropped from hw-build.md is reported' ;;
-    *) fail 'the background start dropped from hw-build.md is reported' "reported: \`$why\`" ;;
-esac
 cp "$root/.claude/agents/hw-build.md" "$scratch/prepr/agents/hw-build.md"
-printf 'Note: %s.\n' "$prepr_start" >> "$scratch/prepr/skills/hw-run-policy/SKILL.md"
-why=$(prepr_shape "$scratch/prepr" "$scratch/prepr-pre-pr.sh")
-case "$why" in
-    *'skills/hw-run-policy/SKILL.md states it too'*) pass 'and the background start copied into a second file is reported' ;;
-    *) fail 'the background start copied into a second file is reported' "reported: \`$why\`" ;;
-esac
-cp "$root/.claude/skills/hw-run-policy/SKILL.md" "$scratch/prepr/skills/hw-run-policy/SKILL.md"
 printf '\nRun `pre-pr.sh` again, which takes about 41 minutes.\n' >> "$scratch/prepr/agents/hw-build.md"
 why=$(prepr_shape "$scratch/prepr" "$scratch/prepr-pre-pr.sh")
 case "$why" in
@@ -1408,8 +1426,8 @@ esac
 # halves hold the mechanism. The product owner's `## Intake` tries an `Apply.`
 # ruling before `Fold.`, names the five paths it covers, and checks the line on
 # the current tree as Record does. The loop in next-run.md has a step after the
-# end-of-run product-owner pass that dispatches one `hw-iterate` for the APPLY
-# lines and sends what it could not apply to a process obligation record.
+# end-of-run product-owner pass that starts the loop script with `none` for the
+# APPLY lines and sends what it could not apply to a process obligation record.
 printf '\n# a one-line lesson is ruled Apply and applied by one end-of-run pull request\n'
 # Prints the line number under `## Intake` of the first item whose bold lead is
 # the second argument, or nothing.
@@ -1441,14 +1459,14 @@ apply_misses() {
 }
 # Prints why the loop has no end-of-run lessons step, or nothing when it has.
 # The step is a numbered item under `## The loop` after the one that dispatches
-# `headwater-product-owner` at the end, and it names `hw-iterate`, the APPLY
-# lines and an obligation record for what it could not apply.
+# `headwater-product-owner` at the end, and it starts
+# `tools/run/iterate.sh` with `none`, and it names the APPLY lines and an obligation record for what it could not apply.
 lessons_step_misses() {
     step=$(awk '/^## / { inside = ($0 == "## The loop") ; next }
         inside && /^[0-9]+\. / && index($0, "`headwater-product-owner`") && index($0, "at the end") { po = 1 ; next }
-        inside && po && /^[0-9]+\. / && index($0, "`hw-iterate`") && index($0, "APPLY") { print ; exit }' "$1")
+        inside && po && /^[0-9]+\. / && index($0, "tools/run/iterate.sh start <run> none") && index($0, "APPLY") { print ; exit }' "$1")
     if [ -z "$step" ]; then
-        printf 'no step of ## The loop after the end-of-run product-owner pass dispatches hw-iterate for the APPLY lines' ; return
+        printf 'no step of ## The loop after the end-of-run product-owner pass starts the loop script for the APPLY lines' ; return
     fi
     if ! printf '%s\n' "$step" | grep -qiE 'could not apply|cannot apply'; then
         printf 'the lessons step does not say where a line it could not apply goes' ; return
@@ -1465,9 +1483,9 @@ else
 fi
 why=$(lessons_step_misses "$commands/next-run.md")
 if [ -z "$why" ]; then
-    pass 'and next-run.md dispatches one hw-iterate for the APPLY lines after the last product-owner pass'
+    pass 'and next-run.md starts one loop for the APPLY lines after the last product-owner pass'
 else
-    fail 'next-run.md dispatches one hw-iterate for the APPLY lines after the last product-owner pass' "$why"
+    fail 'next-run.md starts one loop for the APPLY lines after the last product-owner pass' "$why"
 fi
 # The arms, each a scratch file.
 apply_ok='1. **Apply.** The whole remedy is a line in `.claude/agents/`, `.claude/skills/hw-run-policy/`, `.claude/skills/hw-run-parent/`, `.claude/commands/` or `tools/run/`. Confirm the finding on the current tree first.'
@@ -1510,7 +1528,7 @@ case "$why" in
     *) fail 'an Apply ruling that does not check the tree is reported' "reported: \`$why\`" ;;
 esac
 step_po='6. **Every fifth merge, and at the end**, dispatch `headwater-product-owner`.'
-step_ok='7. **After that pass**, dispatch one `hw-iterate` for the `APPLY` lines. A line it could not apply goes to a process obligation record.'
+step_ok='7. **After that pass**, run `tools/run/iterate.sh start <run> none` for the `APPLY` lines. A line it could not apply goes to a process obligation record.'
 step_arm() {
     printf '## The loop\n\n%s\n\n## The veto\n' "$1" > "$scratch/loop.md"
     lessons_step_misses "$scratch/loop.md"
@@ -1534,7 +1552,7 @@ case "$why" in
     *) fail 'a lessons step before the last product-owner pass is reported' "reported: \`$why\`" ;;
 esac
 why=$(step_arm "$step_po
-7. **After that pass**, dispatch one \`hw-iterate\` for the \`APPLY\` lines.")
+7. **After that pass**, run \`tools/run/iterate.sh start <run> none\` for the \`APPLY\` lines.")
 case "$why" in
     *'could not apply'*) pass 'and a lessons step that loses what it could not apply is reported' ;;
     *) fail 'a lessons step that loses what it could not apply is reported' "reported: \`$why\`" ;;
@@ -1597,8 +1615,8 @@ command_paid_misses() {
     if [ ! -f "$1" ]; then
         printf 'the command does not exist' ; return
     fi
-    if grep -qE 'hw-(adjudicate|iterate|build|verify|integrate)' "$1"; then
-        printf 'the command names a build-order stage: %s' "$(grep -oE 'hw-(adjudicate|iterate|build|verify|integrate)' "$1" | sort -u | tr '\n' ' ')" ; return
+    if grep -qE '(hw-(adjudicate|iterate|build|verify|integrate)|iterate\.sh)' "$1"; then
+        printf 'the command names a build-order stage: %s' "$(grep -oE '(hw-(adjudicate|iterate|build|verify|integrate)|iterate\.sh)' "$1" | sort -u | tr '\n' ' ')" ; return
     fi
     verbs=$(try_verbs "$2")
     if [ -z "$verbs" ]; then
@@ -1697,17 +1715,16 @@ fi
 
 # --- 18. the applied lessons of run 20261122-0114 keep their operative words --
 
-# Four lessons of run 20261122-0114 were remedies of one sentence each in an
-# agent definition or in the run policy. Nothing else reads those sentences,
+# Lessons of run 20261122-0114 were remedies of one sentence each in an agent
+# definition or in the run policy. `tools/run/iterate-fixtures.sh` holds the two
+# that the loop script obeys: an answered veto goes to a verify (#1986), and a
+# returned block is kept on disk once (#1969). Nothing else reads those sentences,
 # so a later edit that drops one fails silently and the run repeats the
-# defect: a builder rebuilt a branch whose veto it had already answered (#1986),
-# a verify report was a stub on disk (#1969), a title still said Closes on a
+# defect: a title still said Closes on a
 # Refs slice and closed the issue (PR #2065), and the first session's
 # fast-forward went unstated (#1997). One row each, in the shape of the upkeep
 # rows above.
-lesson_rows='agents/hw-iterate.md@F@`verified-fail` dispatches a verify, not a builder, when the `## Follow-up` of `build.md` answers the finding
-agents/hw-iterate.md@F@first append its returned block to `<scratch>/verify-report.md`, unless the last block of that file already has the same `VERDICT:`, `HEAD:` and `FOLLOWUPS:` lines
-agents/hw-integrate.md@F@On a `merge-refs` ruling, a title that still says `Closes #N` or `Fixes #N` is a `LEFT` line
+lesson_rows='agents/hw-integrate.md@F@On a `merge-refs` ruling, a title that still says `Closes #N` or `Fixes #N` is a `LEFT` line
 agents/hw-integrate.md@F@`sh tools/run/run-dir.sh start` runs it for the first session
 skills/hw-run-parent/SKILL.md@F@which `run-dir.sh start` runs for the first session'
 lesson_lost() {
@@ -1722,16 +1739,15 @@ if [ -z "$lost" ]; then
 else
     fail 'each applied lesson of run 20261122-0114 is stated' "lost: $lost"
 fi
-# Its refusal arm: a loop agent that rebuilds every vetoed handover is reported.
+# Its refusal arm: an integrator that merges a stale title is reported.
 mkdir -p "$scratch/lessons/agents" "$scratch/lessons/skills/hw-run-policy" "$scratch/lessons/skills/hw-run-parent"
-cp "$agents/hw-integrate.md" "$scratch/lessons/agents/"
 cp "$skills/hw-run-policy/SKILL.md" "$scratch/lessons/skills/hw-run-policy/"
 cp "$skills/hw-run-parent/SKILL.md" "$scratch/lessons/skills/hw-run-parent/"
-sed 's/`verified-fail` dispatches a verify, not a builder,/`verified-fail` dispatches a fresh builder,/' "$agents/hw-iterate.md" > "$scratch/lessons/agents/hw-iterate.md"
+sed 's/or `Fixes #N` is a `LEFT` line/or `Fixes #N` is merged as it is/' "$agents/hw-integrate.md" > "$scratch/lessons/agents/hw-integrate.md"
 lost=$(lesson_lost "$scratch/lessons")
 case $lost in
-    'agents/hw-iterate.md: `verified-fail` dispatches a verify, not a builder,'*) pass 'and a loop agent that rebuilds an answered veto is reported' ;;
-    *) fail 'a loop agent that rebuilds an answered veto is reported' "reported: \`$lost\`" ;;
+    'agents/hw-integrate.md: On a `merge-refs` ruling, a title that still says'*) pass 'and an integrator that merges a stale title is reported' ;;
+    *) fail 'an integrator that merges a stale title is reported' "reported: \`$lost\`" ;;
 esac
 
 # The lines of run 20261223-0201 that are a sentence of prose, one row each.
@@ -1743,8 +1759,6 @@ agents/hw-adjudicate.md@F@only after you read `tools_suites` in `tools/ci/merge-
 agents/hw-adjudicate.md@F@its row in `the_scope_of_every_rule_comes_from_the_trait_that_binds_it`
 agents/hw-adjudicate.md@F@A new decision record that declares `governs` edges also writes
 agents/headwater-product-owner.md@F@run `sh tools/repo/obligation-register-fixtures.sh` before you open the pull request
-agents/hw-iterate.md@F@A verify after a `FAIL` keeps every attack of the round before and adds the finding
-agents/hw-iterate.md@F@The parent then sends it to you by `SendMessage`, and you treat it as that child'"'"'s return
 agents/hw-verify.md@F@never a unit table under `src/`, because `tools/run/cases-only.sh` refuses that path
 agents/hw-verify.md@F@Four suites are CI steps that run after the merge alone
 agents/hw-verify.md@F@Before a scenario calls `run-dir.sh start`, set `HW_RUN_CHECKOUT` to a scratch clone, never to a worktree of this repository
@@ -1754,13 +1768,11 @@ agents/hw-verify.md@F@because `start` moves the main checkout of the repository 
 agents/hw-build.md@F@take a local branch of another name, start it from `origin/<branch>` where that branch has commits
 agents/hw-build.md@F@Commit your tests before you mutate
 agents/hw-build.md@F@A script of mutants that a time limit stops skips its last restore
-agents/hw-build.md@F@Give that call a `timeout` of 3600000
-skills/hw-run-parent/SKILL.md@F@Send it on to the id of that `hw-iterate` by `SendMessage`, verbatim
+skills/hw-run-parent/SKILL.md@F@with `run_in_background: true` and a `timeout` of 3600000
 skills/hw-run-policy/SKILL.md@F@run `git fetch origin` as `timeout 120 git fetch origin`
 skills/hw-run-policy/SKILL.md@F@A test of what the engine does outside a repository runs in a
 skills/hw-run-parent/SKILL.md@F@footprint=<a,b> attacks=<headings>`, which keeps the attacks
 agents/hw-integrate.md@F@The parent also runs it after a merge
-agents/hw-build.md@F@Before that push, run `pre-pr.sh` with `--only` and without the step `merge`
 agents/hw-build.md@F@Your scratch directory is the path on the `scratch:` line of your dispatch
 skills/hw-run-policy/SKILL.md@F@ directory, and it stays there** (owner, 2026-12-26
 skills/hw-run-policy/SKILL.md@F@Never empty a directory to use it again: leave each one, and name it in your report.
@@ -1850,18 +1862,21 @@ skills/hw-run-parent/SKILL.md|**After the first slot is filled, the parent asks 
 skills/hw-run-parent/SKILL.md|Rule it `open` with `run-dir.sh rule` once its blocker merges
 skills/hw-run-parent/SKILL.md|the parent asks the owner whether to cut the release
 skills/hw-run-parent/SKILL.md|The parent writes `parent` in the `<stage>` field
-skills/hw-run-parent/SKILL.md|the parent dispatches the next `hw-iterate` with the fix first
+skills/hw-run-parent/SKILL.md|the parent starts the next loop with the fix first
 skills/hw-run-parent/SKILL.md|**An agent that dies is resumed by its id, never replaced.**
 skills/hw-run-parent/SKILL.md|**A parent restarts every few merges, and drains to zero first**
-skills/hw-run-parent/SKILL.md|**The first session starts the loop, and nothing else does.**
+skills/hw-run-parent/SKILL.md|**The first session starts the loop of sessions, and nothing else does.**
 skills/hw-run-parent/SKILL.md|The parent writes `ruled-merge` when it rules a merge.
-skills/hw-run-parent/SKILL.md|run `run-dir.sh veto <run> <issue> <veto file>` before you send it
+skills/hw-run-parent/SKILL.md|run `run-dir.sh veto <run> <issue> <veto file>` before you start the loop again
 skills/hw-run-parent/SKILL.md|is a check that `main` fails, and it is not a round.**
 skills/hw-run-parent/SKILL.md|**Two issues are adjudicated ahead of a slot, and no more**
-skills/hw-run-parent/SKILL.md|Start no new stage: dispatch no adjudicate, no `hw-iterate` and no integrator.
+skills/hw-run-parent/SKILL.md|Start no new stage: dispatch no adjudicate and no integrator, and start no loop.
+skills/hw-run-parent/SKILL.md|Record a `BUILD` report that arrives in drain with `hold` and not with `accept`
 skills/hw-run-parent/SKILL.md|fill no slot until the main checkout is level with `origin/main`
 skills/hw-run-parent/SKILL.md|runs `run-dir.sh session <run>` first, so the review hook knows it
-skills/hw-run-parent/SKILL.md|can reach the parent in its place.** Send it on to the id
+skills/hw-run-parent/SKILL.md|**Wait for a loop in the background, and end your turn.**
+skills/hw-run-parent/SKILL.md|The parent never writes a `mode=` of its own.
+skills/hw-run-parent/SKILL.md|No agent changes a mode, a rule or a settings file.
 skills/hw-run-parent/SKILL.md|check the board after every resume
 skills/hw-run-parent/SKILL.md|**The loop for one issue runs below the parent, and the parent never reads a build branch.**
 skills/hw-run-parent/SKILL.md|**Coordination is a claim on the board or a create-only file
@@ -1869,18 +1884,15 @@ skills/hw-run-parent/SKILL.md|with `tools/run/fast-forward-main.sh`, which `run-
 skills/hw-run-parent/SKILL.md|reaches the run directory only through `sh tools/run/run-dir.sh` subcommands
 skills/hw-run-parent/SKILL.md|**No bound is set on the length of a build agent, and a builder past 200 turns goes on.**
 agents/hw-build.md|never a hand-typed `gh project` call
-agents/hw-build.md|**Run clippy only through `sh tools/engine/clippy.sh`, and only `hw-build` runs it.**
+agents/hw-build.md|**Run clippy only through `sh tools/engine/clippy.sh`, and only the gate of a build runs it.**
 agents/hw-build.md|**Rebuild the engine after a rebase or a merge, before `headwater generate` or `headwater check`.**
 agents/hw-build.md|open a standalone fix-forward pull request from `origin/main`
-agents/hw-iterate.md|append the same line to the file that `dispatch` printed for the builder
 agents/hw-build.md|When your dispatch has a `fix-first:` line
 skills/hw-run-parent/SKILL.md|on a line `fix-first: <the fix>` that it appends to the dispatch file
 agents/hw-build.md|a temp-dir helper keyed on the pid alone races
-agents/hw-verify.md|Every wait on CI is `sh tools/run/wait-for.sh
 agents/hw-verify.md|two verifiers on the one `verify` slot share its target directory
 agents/hw-verify.md|seven of them took the root volume to 96%
 agents/hw-verify.md|so `df -h /` does not measure it
-agents/hw-verify.md|Read `mergeable` before reading a missing check run as a dead runner.
 agents/hw-integrate.md|Every wait before a merge is `sh tools/run/integrate.sh ready <PR> <sha>`, and every wait after one is
 agents/hw-integrate.md|A skipped or pending required check is not a success.
 agents/hw-integrate.md|**You never push a tag.**
@@ -2078,8 +2090,7 @@ agents/hw-verify.md@F@one of the five grounds that `hw-verification-bar` lists u
 agents/hw-verify.md@F@Report each defect as *A defect below the bar* in `hw-verification-bar` rules it.
 agents/hw-verify.md@F@A branch that has a blocker and a finding on one of the grounds is a `FAIL`.
 agents/hw-verify.md@F@Return `PASS` unless another finding makes a `FAIL`.
-agents/hw-verify.md@F@You never pass a defect because it is small, and you never leave a defect below the bar in prose alone.
-agents/hw-iterate.md@F@run `sh tools/run/run-dir.sh followups <run> none <verify-report.md>`'
+agents/hw-verify.md@F@You never pass a defect because it is small, and you never leave a defect below the bar in prose alone.'
 lost=$(lesson_lost "$root/.claude")
 if [ -z "$lost" ]; then
     pass "each of the $(printf '%s\n' "$lesson_rows" | wc -l | tr -d ' ') sentences that carry the bar is stated"
@@ -2087,7 +2098,7 @@ else
     fail 'each sentence that carries the bar is stated' "lost: $lost"
 fi
 mkdir -p "$scratch/bar/agents" "$scratch/bar/skills/hw-verification-bar"
-cp "$agents/hw-verify.md" "$agents/hw-iterate.md" "$scratch/bar/agents/"
+cp "$agents/hw-verify.md" "$scratch/bar/agents/"
 sed 's/\*\*In doubt whether a ground holds, it is a `FAIL`\.\*\*/In doubt, the verifier decides./' "$bar" > "$scratch/bar/skills/hw-verification-bar/SKILL.md"
 lost=$(lesson_lost "$scratch/bar")
 if [ "$lost" = 'skills/hw-verification-bar/SKILL.md: **In doubt whether a ground holds, it is a `FAIL`.**' ]; then

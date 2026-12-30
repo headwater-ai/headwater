@@ -1264,7 +1264,7 @@ printf '\n# drain while an adjudicate is in flight: the claim waits for the next
 # Verify-1 of PR #1279: the parent claims on an adjudicate report, which can
 # arrive after drain has started. `claim` then writes nothing. The parent
 # writes `stage adjudicated` with the note and the footprint, so the next
-# session claims it and dispatches hw-iterate, and the issue is not
+# session claims it and starts the loop, and the issue is not
 # adjudicated twice. `resume` says which, for every open handover.
 inflight=$(sh "$tool" start inflight 2>/dev/null)
 for n in 30 31 32 33 34; do q "$inflight" "$n"; done
@@ -1283,12 +1283,12 @@ sh "$tool" resume "$inflight" > "$scratch/resume" 2>&1; status=$?
 same 'resume exits 0 and prints one line per open handover' '0 5' "$status $(wc -l < "$scratch/resume" | tr -d ' ')"
 same '  an unclaimed adjudicated issue is claimed with its footprint, then iterated' \
     '30 adjudicated claim f30 g30' "$(grep '^30 ' "$scratch/resume")"
-same '  a built or failed issue goes to a fresh hw-iterate' '31 built iterate|34 verified-fail iterate' \
+same '  a built or failed issue goes back to the loop' '31 built iterate|34 verified-fail iterate' \
     "$(grep -E '^3[14] ' "$scratch/resume" | paste -sd'|')"
 same '  a pass is the parent'"'"'s to rule, and a merge ruling goes to the integrator' '32 verified-pass rule|33 ruled-merge integrate' \
     "$(grep -E '^3[23] ' "$scratch/resume" | paste -sd'|')"
 sh "$tool" claim "$inflight" 30 issue-30 f30 g30 >/dev/null 2>&1
-same '  and once claimed, the adjudicated issue goes to hw-iterate' '30 adjudicated iterate' \
+same '  and once claimed, the adjudicated issue goes to the loop' '30 adjudicated iterate' \
     "$(sh "$tool" resume "$inflight" 2>&1 | grep '^30 ')"
 printf '{"iter":1,"issue":33,"pr":33,"merge":"abc1234","verdict":"MERGE","proved":"p","opened":[],"closed":[33]}\n' >> "$inflight/log.jsonl"
 same '  and a handover the log already records is not resumed' 0 "$(sh "$tool" resume "$inflight" 2>&1 | grep -c '^33 ')"
@@ -1344,7 +1344,7 @@ same '  and in drain that form writes the checkpoint and stops' '0 DRAIN stage a
 same '  and claims nothing in drain' 0 "$(ls "$own/claims/artifacts" 2>/dev/null | grep -c .)"
 rm -f "$own/drain"
 same '  and the next session claims the footprint it names' '60 adjudicated claim f60 g60' "$(sh "$tool" resume "$own" 2>&1)"
-same '  and the note it names reaches hw-iterate' 'note /s/adjudication.md' "$(grep '^note ' "$own/handover/60" 2>/dev/null)"
+same '  and the note it names reaches the loop' 'note /s/adjudication.md' "$(grep '^note ' "$own/handover/60" 2>/dev/null)"
 sh "$tool" stage "$own" 61 adjudicated >/dev/null 2>"$scratch/err"; status=$?
 same 'a bare stage adjudicated, with no note and no footprint, is refused with exit 2' '2 0' \
     "$status $(ls "$own/handover" 2>/dev/null | grep -c '^61$')"
@@ -1365,7 +1365,7 @@ same 'resume, built: iterate' '50 built iterate' "$(sh "$tool" resume "$veto" 2>
 sh "$tool" stage "$veto" 50 verified-pass verify=/s/verify.md rounds=1 >/dev/null 2>&1
 same 'resume, verified-pass: the parent rules' '50 verified-pass rule' "$(sh "$tool" resume "$veto" 2>&1)"
 sh "$tool" stage "$veto" 50 verified-fail verify=/s/veto-1.md >/dev/null 2>&1
-same 'a veto writes verified-fail with the veto as the finding, and resume sends it to hw-iterate' \
+same 'a veto writes verified-fail with the veto as the finding, and resume sends it to the loop' \
     '50 verified-fail iterate|verify /s/veto-1.md|pr 500|note /s/adj.md' \
     "$(sh "$tool" resume "$veto" 2>&1)|$(grep -E '^(verify|note|pr) ' "$veto/handover/50" | sort -r | paste -sd'|')"
 # The veto verb writes the same checkpoint and one line that a count reads
@@ -1387,7 +1387,7 @@ same '  and so is an empty one' 2 "$?"
 sh "$tool" veto "$veto" fifty "$scratch/veto-2.md" >/dev/null 2>&1
 same '  and so is an issue that is not a number' "2|1" "$?|$(grep -c . "$veto/vetoes.jsonl")"
 # A branch that a check red on main holds is not a FAIL: its checkpoint has a
-# stage of its own, and a resumed parent hands it to a fresh hw-iterate.
+# stage of its own, and a resumed parent starts the loop again for it.
 sh "$tool" stage "$veto" 50 verified-blocked verify=/s/verify-3.md >/dev/null 2>&1
 same 'resume, verified-blocked: iterate' '50 verified-blocked iterate' "$(sh "$tool" resume "$veto" 2>&1)"
 sh "$tool" stage "$veto" 50 ruled-merge >/dev/null 2>&1
@@ -1496,12 +1496,35 @@ f="$scratch/dispatch/issue-80/dispatch-verify.md"
 same 'verify: pull request, note, build note, slot and attacks lines' \
     'pull request: #800|note:         /s/adj.md|build note:   /s/build.md|slot:         HW_CARGO_SLOT=verify-80|attacks:      mutant 3' \
     "$(grep -E '^(pull request|note|build note|slot|attacks):' "$f" | paste -sd'|')"
+same '  and no head line where the call names no commit' 0 "$(grep -c '^head:' "$f")"
+# The loop script waits for CI before it dispatches a verify, so the verifier
+# reads here which commit was green (#2871).
+green=0123456789abcdef0123456789abcdef01234567
+sh "$tool" dispatch "$dp" 80 verify branch=issue-80 pr=800 "head=$green" >/dev/null 2>&1; status=$?
+same 'verify: head= is a line below the pull request' "0|pull request: #800|head:         $green" \
+    "$status|$(grep -A1 '^pull request:' "$f" | paste -sd'|')"
+for bad in 0123456 "${green}0" "${green%7}g" "$(printf %s "$green" | tr a-f A-F)" main; do
+    sh "$tool" dispatch "$dp" 80 verify branch=issue-80 pr=800 "head=$bad" >/dev/null 2>"$scratch/err"; status=$?
+    same "  and \`head=$bad\` is refused with exit 2, by name" '2 1' "$status $(grep -c '`head=`' "$scratch/err")"
+done
+for other in adjudicate iterate build integrate; do
+    sh "$tool" dispatch "$dp" 80 "$other" branch=issue-80 note=/s/adj.md "head=$green" >/dev/null 2>"$scratch/err"; status=$?
+    same "  and so is head= for the stage \`$other\`" '2 1' "$status $(grep -c '`head=`' "$scratch/err")"
+done
 sh "$tool" dispatch "$dp" none build >/dev/null 2>&1; status=$?
 f="$scratch/dispatch/run-lessons-dp/dispatch-build.md"
 same 'issue none with build: the run-lessons branch, note and scratch' \
     "0|issue:        none (run lessons dp)|scratch:      $scratch/dispatch/run-lessons-dp/|branch:       run-lessons-dp" \
     "$status|$(grep -E '^(issue|branch|scratch):' "$f" | paste -sd'|')"
 same '  and the note names the applies verb' 1 "$(grep -c '^note:.*run-dir.sh applies dp' "$f")"
+f="$scratch/dispatch/run-lessons-dp/dispatch-iterate.md"
+sh "$tool" dispatch "$dp" none iterate >/dev/null 2>&1; status=$?
+cp "$f" "$scratch/lessons-1"
+sh "$tool" dispatch "$dp" none iterate >/dev/null 2>&1
+same 'issue none with iterate: two dispatches of one run differ, in the line `dispatched:` alone' '0 1 dispatched:' \
+    "$status $(diff "$scratch/lessons-1" "$f" | grep -c '^>') $(diff "$scratch/lessons-1" "$f" | sed -n 's/^> \([a-z]*:\).*/\1/p')"
+sh "$tool" dispatch "$dp" 80 iterate branch=issue-80 note=/s/adj.md >/dev/null 2>&1
+same '  and the dispatch of an issue has no such line' 0 "$(grep -c '^dispatched:' "$scratch/dispatch/issue-80/dispatch-iterate.md")"
 sh "$tool" dispatch "$dp" none verify branch=run-lessons-dp pr=801 >/dev/null 2>&1
 same 'issue none with verify: the lessons slot' 'slot:         HW_CARGO_SLOT=verify-lessons' "$(grep '^slot:' "$scratch/dispatch/run-lessons-dp/dispatch-verify.md")"
 sh "$tool" dispatch "$dp" none integrate >/dev/null 2>"$scratch/err"; status=$?

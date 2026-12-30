@@ -81,7 +81,12 @@ play() {
     if [ -f "$HW_STUB/$1.$k" ]; then . "$HW_STUB/$1.$k"; elif [ -f "$HW_STUB/$1" ]; then . "$HW_STUB/$1"; else return 1; fi
 }
 N=${HW_STUB##*-}
-if [ "$N" = none ]; then branch=run-lessons-r1 S=$HEADWATER_SCRATCH/run-lessons-r1; else branch=build/$N S=$HEADWATER_SCRATCH/issue-$N; fi
+if [ "$N" = none ]; then
+    branch=run-lessons-r1-$(cat "$HEADWATER_RUN_ROOT/r1/iterate/none/current" 2>/dev/null)
+    S=$HEADWATER_SCRATCH/run-lessons-r1
+else
+    branch=build/$N S=$HEADWATER_SCRATCH/issue-$N
+fi
 tip() { "$HW_FIX_GIT" --git-dir="$HW_FIX_ORIGIN" rev-parse "refs/heads/$branch"; }
 # --- a process
 text() { last=$1; jq -cn --arg t "$1" --argjson p "${2:-null}" '{type:"assistant",parent_tool_use_id:$p,message:{content:[{type:"text",text:$t}]}}'; }
@@ -164,15 +169,18 @@ cat > "$scratch/bin/gh" <<'EOF'
 #!/bin/sh
 . "$HW_FIX_LIB"
 log "gh $*"
+# The first branch that opens a pull request gets the number 7, and the next 8.
+heads=$HW_STUB/heads
+number() { at=$(grep -nxF -e "$branch" "$heads" 2>/dev/null | cut -d: -f1); echo $((${at:-1} + 6)); }
 case "$*" in
     'pr create '*)
-        while [ $# -gt 0 ]; do case $1 in --title) echo "$2" > "$HW_STUB/title" ;; --body-file) cp "$2" "$HW_STUB/body" ;; esac; shift; done
-        echo https://github.com/headwater-ai/headwater/pull/7 ;;
+        while [ $# -gt 0 ]; do case $1 in --head) echo "$2" >> "$heads" ;; --title) echo "$2" > "$HW_STUB/title" ;; --body-file) cp "$2" "$HW_STUB/body" ;; esac; shift; done
+        echo https://github.com/headwater-ai/headwater/pull/$(number) ;;
     'api -X PATCH '*title=*) for a in "$@"; do case $a in title=*) echo "${a#title=}" > "$HW_STUB/title" ;; esac; done ;;
     'api -X PATCH '*body=@*) for a in "$@"; do case $a in body=@*) cp "${a#body=@}" "$HW_STUB/body" ;; esac; done ;;
-    *'/pulls?state=open'*) [ ! -f "$HW_STUB/title" ] || echo "7 $(cat "$HW_STUB/title")" ;;
-    *'/pulls/7 '*mergeable*) echo "true clean $(tip)" ;;
-    *'/pulls/7 '*) tip ;;
+    *'/pulls?state=open'*) [ ! -f "$HW_STUB/title" ] || { [ -s "$heads" ] && ! grep -qxF -e "$branch" "$heads"; } || echo "$(number) $(cat "$HW_STUB/title")" ;;
+    *'/pulls/'[0-9]*' '*mergeable*) echo "true clean $(tip)" ;;
+    *'/pulls/'[0-9]*' '*) tip ;;
     *'/compare/'*) range=${2##*/compare/}; echo "ahead 0 1"; "$HW_FIX_GIT" --git-dir="$HW_FIX_ORIGIN" diff --name-only "$range" ;;
     *'event=pull_request'*) play pr-runs || printf '.github/workflows/ci.yml@refs/pull/7/merge\n' ;;
     *'/actions/runs?'*) printf '1\tcompleted\tsuccess\tci\t1\thttps://x\n' ;;
@@ -501,10 +509,35 @@ unset HW_ITERATE_WAIT
 : > "$HW_STUB/go"
 it wait
 same '  and the same call again gets the report' '0 VERDICT: PASS' "$status $(sed -n 1p "$out")"
+drained="$scratch/runs/r1/drain"
+: > "$drained"
+it wait
+same '  and a loop that has ended prints its report in drain too' '0 VERDICT: PASS' "$status $(sed -n 1p "$out")"
+rm -f "$drained"
 rm -f "$(state)/report"
 it wait
 same '  and a loop that is gone with no report reads as a STOP with its log' "0 VERDICT: STOP|STOP the loop is gone and left no report. Its log is $(state)/loop.log" \
     "$status $(sed -n '1p;3p' "$out" | paste -sd'|')"
+
+# A wait that blocked on in drain would hold the session of the parent open, and
+# the loop needs no parent.
+fresh
+on builder <<'EOF'
+while [ ! -f "$HW_STUB/go" ]; do sleep 0.05; done
+commit
+built
+EOF
+it start mode=auto
+until_there "$HW_STUB/pid.builder"
+: > "$drained"
+HW_ITERATE_WAIT=3 it wait
+same '`wait` in a run that drains returns at once and leaves the loop' "2 DRAIN: the loop of #$N goes on without this session 1" "$status $(cat "$out") $(n builder)"
+: > "$HW_STUB/go"
+until_there "$(state)/report"
+same '  and that loop goes on to its PASS with nobody waiting' 'VERDICT: PASS verified-pass 1 1' "$(sed -n 1p "$(state)/report") $(stage_is) $(runs)"
+rm -f "$drained"
+it wait
+same '  and the next session gets the report' '0 VERDICT: PASS' "$status $(sed -n 1p "$out")"
 
 fresh
 it start mode=auto issue-usd=77 call-usd=11 verify-usd=6
@@ -570,7 +603,19 @@ same '  and so is an argument that this script does not have' '2 0 0' "$status $
 HW_ITERATE_MODE=auto it loop
 same 'the mode can come from the environment' '0 1 1' "$status $(runs)"
 same '  and each process has it as an argument, with no prompt and no merge' '2 2 2 3' \
-    "$(grep -c -- '--permission-mode auto' "$HW_STUB/args") $(grep -c -- '--disallowedTools Bash(gh pr merge\*)' "$HW_STUB/args") $(grep -c -- '--output-format stream-json --verbose' "$HW_STUB/args") $(grep -c -- '--permission-prompts none --strict-mcp-config' "$HW_STUB/args")"
+    "$(grep -c -- '--permission-mode auto' "$HW_STUB/args") $(grep -c -- '--disallowedTools Bash(gh pr merge\*) Bash(gh api ' "$HW_STUB/args") $(grep -c -- '--output-format stream-json --verbose' "$HW_STUB/args") $(grep -c -- '--permission-prompts none --strict-mcp-config' "$HW_STUB/args")"
+# denied COMMAND: does a deny rule of the first process match it? A `*` of a rule
+# is any text, as in a pattern of the shell.
+sed -n 1p "$HW_STUB/args" | grep -oE 'Bash\([^)]*\)' | sed 's/^Bash(//; s/)$//' > "$HW_STUB/denies"
+denied() { while IFS= read -r rule; do case $1 in $rule) echo yes; return ;; esac; done < "$HW_STUB/denies"; echo no; }
+for merge in 'gh pr merge 7 --squash' 'gh api -X PUT repos/o/r/pulls/7/merge' 'gh api /repos/o/r/pulls/7/merge --method PUT' \
+    'gh api graphql -f query=mutation{mergePullRequest(input:{})}' 'gh api graphql -f query=mutation{enablePullRequestAutoMerge(input:{})}' \
+    'gh api graphql -f query=mutation{enqueuePullRequest(input:{})}'; do
+    same "  and no process may run \`$merge\`" yes "$(denied "$merge")"
+done
+for read in 'gh pr view 7' 'gh api repos/o/r/pulls/7 --jq .mergeable' 'gh api repos/o/r/pulls/7/files' 'gh api graphql -f query={mergeStateStatus}' 'git merge origin/main'; do
+    same "  and a rule against a merge leaves \`$read\`" no "$(denied "$read")"
+done
 same '  and the first message is the path that run-dir.sh dispatch printed' "$S/dispatch-build.md" "$(cat "$HW_STUB/in.builder.1")"
 same '  and each message of a verifier too' "$S/dispatch-verify.md" "$(cat "$HW_STUB/in.verify.1")"
 same '  and a process has none of the variables of the harness, and has the scratch root' \
@@ -828,7 +873,14 @@ loop
 same 'a FAIL with a case is a FAIL: the builder, the gate, CI and a new verifier' '0 2 2 2 2' "$status $(runs) $(n gate) $(n ci-wait)"
 same '  and the builder gets the block word for word' 'VERDICT: FAIL|FIRED: the lock leaks|CASES: a case for the lock' \
     "$(grep -E '^(VERDICT|FIRED|CASES):' "$HW_STUB/in.builder.2" | paste -sd'|')"
-has '  and the next verify has the finding as one more attack' "The finding of round 1, in $S/finding-$(cat "$home/current")-1.md" "$S/dispatch-verify.md"
+same '  and the next verify keeps each attack of the round before, and has the finding as one more' \
+    "Choose the edits yourself; The review questions; The finding of round 1, in $S/finding-$(cat "$home/current")-1.md" \
+    "$(sed -n 's/^attacks: *//p' "$S/dispatch-verify.md")"
+same '  and the builder had the attacks of the verifier from the start' 'Choose the edits yourself; The review questions' "$(sed -n 's/^attacks: *//p' "$S/dispatch-build.md")"
+same '  and the dispatch of the verifier names the commit that CI passed' "$(tip)" "$(sed -n 's/^head: *//p' "$S/dispatch-verify.md")"
+same '  and before each verify the pool is trimmed, and then the disk is read' \
+    'hw-cargo --trim|disk-free --floor 40|verify|hw-cargo --trim|disk-free --floor 40|verify' \
+    "$(sed -n -e '/^hw-cargo --trim$/p' -e '/^disk-free --floor 40$/p' -e 's/^verify .*/verify/p' "$HW_STUB/log" | paste -sd'|')"
 same '  and the report has both rounds' 'ROUNDS: 2|1. FAIL the lock leaks' "$(sed -n '4,5p' "$(state)/report" | paste -sd'|')"
 same '  and both blocks are in the report of the verifier, in order' 'VERDICT: FAIL|VERDICT: PASS' "$(grep '^VERDICT:' "$S/verify-report.md" | paste -sd'|')"
 same '  and the checkpoint went through each stage' 'built verified-fail built verified-pass' "$(sed -n 's/^run-dir stage [^ ]* [0-9]* \([a-z-]*\) .*/\1/p' "$HW_STUB/log" | paste -sd' ')"
@@ -1305,7 +1357,28 @@ verdict PASS none
 EOF
 loop
 same '  and an `adjudicated` checkpoint with the new note starts a slice with a count of its own' '0 ROUNDS: 1 4' "$status $(grep '^ROUNDS' "$out") $(n verify)"
+hasnt '  and prints no line on the slice before, which is for `none` alone' BEFORE: "$out"
 same '  and the slice before keeps its state' 2 "$(ls -d "$home"/*/ | wc -l | tr -d ' ')"
+# A loop that runs has a time between two children, and then its lock is all that
+# says so. The test holds the lock here, and there is no file `child`.
+fresh
+loop
+held=$(state)
+echo 'a line that somebody added' >> "$S/adjudication.md"
+adjudicate
+exec 7>> "$held/lock"
+flock 7
+it start mode=auto
+same 'a new note does not replace a loop that holds its lock between two children' "0 LIVE: same none 1" \
+    "$status $(cut -d' ' -f1 "$out") $([ "$(state)" = "$held" ] && echo same) $([ -e "$held/child" ] && echo child || echo none) $(n builder)"
+exec 7>&-
+on builder <<'EOF'
+git switch -q --detach "$(tip)"
+commit
+built
+EOF
+loop
+same '  and opens its slice when that lock is free' '0 new 2' "$status $([ "$(state)" = "$held" ] || echo new) $(n builder)"
 fresh
 on builder <<'EOF'
 printf '{"permissions":{"allow":["Bash(ls:*)","Bash"]},"hooks":{}}\n' > .claude/settings.json
@@ -1353,9 +1426,18 @@ same '  and so is one with no checkpoint' '2 0 0' "$status $(runs)"
 
 printf '\n# the build of the run lessons, which has no issue\n'
 N=none HW_STUB="$scratch/case-none" S="$HEADWATER_SCRATCH/run-lessons-r1" home="$scratch/runs/r1/iterate/none"
+lessons=$S
 mkdir -p "$HW_STUB"
 : > "$HW_STUB/log"
+# said NAME: the value of one line of the report that was printed last.
+said() { sed -n "s/^$1: //p" "$out"; }
+branches() { git --git-dir="$HW_FIX_ORIGIN" for-each-ref --format='%(refname:short)' 'refs/heads/run-lessons-*' | wc -l | tr -d ' '; }
 rd dispatch r1 none iterate
+on builder.1 <<'EOF'
+while [ ! -f "$HW_STUB/go" ]; do sleep 0.05; done
+commit
+built
+EOF
 on verify.1 <<'EOF'
 follow='- the lesson is long | none'
 verdict FAIL one
@@ -1368,13 +1450,74 @@ on followups.2 <<'EOF'
 kill -KILL "$(sed 's/^pid //' "$HEADWATER_RUN_ROOT/r1/iterate/none/$(cat "$HEADWATER_RUN_ROOT/r1/iterate/none/current")/owner")"
 exit 1
 EOF
-loop
-same 'a loop that is killed after its PASS and before the follow-ups has not ended' '137 2 2 1' "$status $(runs) $(grep -c '^- none' "$scratch/runs/r1/intake.md")"
-loop
-same 'it passes with no checkpoint' '0 2 2 no' "$status $(runs) $([ -e "$scratch/runs/r1/handover/none" ] && echo yes || echo no)"
+it start mode=auto
+until_there "$HW_STUB/pid.builder"
+first=$(cat "$home/current")
+: > "$drained"
+HW_ITERATE_WAIT=3 it wait
+same '`wait` in a run that drains does not leave this loop, which no `resume` can name' '2 RE-ISSUE: 1' "$status $(cut -d' ' -f1 "$out") $(n builder)"
+rd dispatch r1 none iterate
+it start mode=auto
+same '  and a new dispatch does not replace a loop that runs' "0 LIVE: 1 $first" "$status $(cut -d' ' -f1 "$out") $(n builder) $(cat "$home/current")"
+: > "$HW_STUB/go"
+it wait
+same 'a loop that is killed after its PASS and before the follow-ups has not ended' 'STOP the loop is gone and left no report. 2 2 1' "$(sed -n '3s/ Its log.*//p' "$out") $(runs) $(grep -c '^- none' "$scratch/runs/r1/intake.md")"
+it start mode=auto
+it wait
+same '  so a new dispatch does not replace it, and in a drain its `wait` prints the report' "0 VERDICT: PASS #7 2 2 $first" "$status $(sed -n 1p "$out") $(said PR) $(runs) $(cat "$home/current")"
+rm -f "$drained"
+S=$(said NOTES | sed 's|/build.md, .*||') head_1=$(said HEAD)
+same '  and it passes with no checkpoint' no "$([ -e "$scratch/runs/r1/handover/none" ] && echo yes || echo no)"
 same '  and the loop files the follow-ups of each verdict itself' "run-dir followups $scratch/runs/r1 none $S/verify-report.md" "$(grep '^run-dir followups' "$HW_STUB/log" | sort -u)"
 same '  and they are in the intake' '- none | verify | the lesson is long | none|- none | verify | the title is long | none' "$(grep '^- none' "$scratch/runs/r1/intake.md" | paste -sd'|')"
 same '  and the verifier has the slot of the lessons' slot=verify-lessons "$(sed -n 's/^verify .* //p' "$HW_STUB/log" | sort -u)"
+# The dispatch that was written while that loop ran is the second one of the run.
+on builder.3 <<'EOF'
+[ ! -e "$S/build.md" ] && [ ! -e "$S/verify-report.md" ] || echo old > "$HW_STUB/old-notes"
+commit
+built
+EOF
+it start mode=auto
+same 'the second dispatch of a run starts a loop of its own, and names the report before it' "BEFORE: VERDICT: PASS LOOP:" "$(sed -n '1s/^\(BEFORE: VERDICT: PASS\).*/\1/p; 2s/ .*//p' "$out" | paste -sd' ' -)"
+it wait
+same '  which has one more builder and one more verifier, and its own pull request' '0 VERDICT: PASS #8 3 3' "$status $(sed -n 1p "$out") $(said PR) $(runs)"
+same '  and a branch of its own, by the name that its builder was given' "2 $(said HEAD)" "$(branches) $(git --git-dir="$HW_FIX_ORIGIN" rev-parse "refs/heads/$(sed -n 's/^branch: *//p' "$(said NOTES | sed 's|/build.md, .*||')/dispatch-build.md")")"
+same '  and the head of the first is where it was' "$head_1" "$(git --git-dir="$HW_FIX_ORIGIN" rev-parse "refs/heads/run-lessons-r1-$first")"
+same '  and its builder and its report see no note of the first' "no 2 1" "$([ -e "$HW_STUB/old-notes" ] && echo yes || echo no) $(grep -c '^VERDICT' "$S/verify-report.md") $(grep -c '^VERDICT' "$(said NOTES | sed 's|.*, ||')")"
+cp "$out" "$HW_STUB/second"
+it start mode=auto
+same 'the same dispatch again starts nothing and prints the same report' '0 3 3 same' "$status $(runs) $(cmp -s "$out" "$HW_STUB/second" && echo same)"
+on builder.4 <<'EOF'
+built
+EOF
+rd dispatch r1 none iterate
+loop
+second=$(cat "$home/current")
+same 'a loop that stops keeps its slice under the same dispatch' '1 STOP: the builder returned with no commit 4' "$status $(last | cut -d' ' -f1-7) $(n builder)"
+loop
+same '  and prints the stop again' '1 STOP: 4' "$status $(last | cut -d' ' -f1) $(n builder)"
+rd dispatch r1 none iterate
+echo 'fix-first:    #9 is red on main' >> "$lessons/dispatch-iterate.md"
+# Its builder is gone, so a new one gets a dispatch.
+rm "$(state)/builder-started"
+it start mode=auto again=yes
+it wait
+same '  and `again=yes` goes on with it, also after a new dispatch' "0 VERDICT: PASS #9 5 $second" "$status $(sed -n 1p "$(state)/report") $(said PR) $(n builder) $(cat "$home/current")"
+hasnt '  and the new dispatch gives the old slice nothing' fix-first: "$(said NOTES | sed 's|/build.md, .*||')/dispatch-build.md"
+on builder.6 <<'EOF'
+built
+EOF
+loop
+has '  but its own slice takes its line on a fix that goes first' 'fix-first:    #9 is red on main' "$(sed -n 's/^NOTES: //; s|/build.md, .*||p' "$(state)/report")/dispatch-build.md"
+rm "$(state)/report"
+rd dispatch r1 none iterate
+loop
+same 'a stop that no report has is reported first' '1 STOP: 6 VERDICT: STOP' "$status $(last | cut -d' ' -f1) $(n builder) $(sed -n 1p "$(state)/report")"
+loop
+same '  and the next call starts the slice of the new dispatch' '0 #10 7 4' "$status $(said PR) $(n builder) $(branches)"
+rm "$lessons/dispatch-iterate.md"
+loop
+same '  whose report needs no dispatch file' '0 #10 7' "$status $(said PR) $(n builder)"
 
 printf '\n# the real scripts, over a fake GitHub\n'
 fresh

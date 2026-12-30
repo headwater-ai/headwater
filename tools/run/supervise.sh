@@ -158,10 +158,10 @@ k=${HW_SUPERVISE_K:-4}
 five_hour=${HW_SUPERVISE_FIVE_HOUR:-90}
 claude=${HW_SUPERVISE_CLAUDE:-claude}
 tree=${HW_SUPERVISE_TREE:-$root}
-# `claude -p` stops a background subagent ten minutes after the session's
-# last turn unless this is 0, and a parent ends its turn while hw-iterate
-# runs: session 1 of run 20261028-2310 lost "Build #1869" that way and
-# stopped `session` at 0 merges.
+# `claude -p` stops background work ten minutes after the session's last turn
+# unless this is 0, and a parent ends its turn while `iterate.sh wait` runs in
+# the background: session 1 of run 20261028-2310 lost "Build #1869" that way,
+# when the loop was an agent, and stopped `session` at 0 merges.
 export CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0
 
 if [ -n "${HEADWATER_RUN_ROOT:-}" ]; then

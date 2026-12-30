@@ -19,9 +19,9 @@ relations:
     - HW-PD-0004
   governs:
     - to: .claude/agents/hw-verify.md
-      verified_revision: sha256:9d4d5401c52525b86231179126ad4341c969a4be8e1e0906b09026f139bc8df8
+      verified_revision: sha256:7208aac1dfa3f57b8bc92f5c2ac958cb5f5f908983739e5c199756493e598fc2
     - to: .claude/skills/hw-verification-bar/SKILL.md
-      verified_revision: sha256:e7d7a74bc3e5e887475fbee2b4d502418ff740ab3540f6c914b94f068abbc4f7
+      verified_revision: sha256:97bf43548e8126e679708a11f22b6aa63db47fb495a7a77635f2ba67159e8bfb
 ---
 
 # A defect below the bar is a follow-up that a script files, and a defect on one of five grounds is a FAIL
@@ -60,7 +60,7 @@ The findings that a verifier did set aside had a different problem. It wrote eac
 
 ## Consequences
 
-A small finding outside the promise of an issue costs one line and no round. It reaches the board with the text of the agent that found it. An iteration of `/next` has no run directory unless a person makes one. There no script files the line, and it stays in the verdict.
+A small finding outside the promise of an issue costs one line and no round. It reaches the board with the text of the agent that found it. An iteration of `/next` has no run directory unless a person makes one. There no script files the line, and it stays in the verdict. Since 2026-12-30, `/next` makes that directory first, because `tools/run/iterate.sh` reads a checkpoint there. So a script files the line there too.
 
 **The bar does not shorten the long tail.** On the 54 verdicts, it removes 1 first round and no later one. 18 of the 54 are a false sentence and nothing worse, and a repair of text costs a full verify. A cheaper check of a push that changes text alone is a different ruling, and the owner has not given it.
 

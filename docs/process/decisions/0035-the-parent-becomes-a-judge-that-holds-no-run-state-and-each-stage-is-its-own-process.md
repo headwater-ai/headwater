@@ -27,6 +27,8 @@ relations:
 
 **This record is a draft, and nothing obeys it.** It states the third step of the staged redivision that the owner ruled on 2026-12-22. It waits for the step before it, HW-PD-0034.
 
+**Added 2026-12-30: the owner accepted the direction and not this record.** The ruling of 2026-12-29 on [#2593](https://github.com/headwater-ai/headwater/issues/2593) accepts a parent that a script calls only for rulings. It does not accept the record as drafted. HW-PD-0034 is in force. The measurement of the scripted loop, which this record waits for, does not exist yet. No issue builds the stateless parent.
+
 **The parent is one long session.** It reads its whole context again on every call. [HW-PD-0023](0023-a-build-order-parent-restarts-every-few-merges-drains-to-zero-first-and-resumes-from-the-handover-files-on-disk.md) restarts it when a call passes 130k tokens or the session reaches four merges. Each restart drains the run to zero first, because every child dies with the parent.
 
 **Most turns of the parent are not rulings.** The parent fills slots, runs `run-dir.sh accept`, and dispatches the stage that a report names. `tools/run/run-dir.sh` already prints the next act for each of those. The rulings are few: a merge or a veto on a `PASS`, the kind of a refusal, a stop, and a stale note.
