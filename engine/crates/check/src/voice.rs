@@ -789,9 +789,10 @@ pub(crate) fn contains_word(text: &str, pattern: &str) -> bool {
 
 /// Where `text` first holds `pattern` at word boundaries, as a byte offset.
 ///
-/// One definition of the boundary rather than two. A retired term with a
-/// replacement needs the position as well as the fact, and a second search that
-/// drew the boundary differently would patch a word this rule did not report.
+/// A retired term with a replacement needs the position as well as the fact.
+/// `crate::patch::substitution` looks for the term a second time, in the source,
+/// and a search that drew the boundary differently would patch a word this rule
+/// did not report. So `crate::patch::WordBound::Term` reads [`is_word`] too (#2899).
 pub(crate) fn word_at(text: &str, pattern: &str) -> Option<usize> {
     if pattern.is_empty() {
         return None;

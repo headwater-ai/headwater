@@ -381,8 +381,13 @@ impl DocumentCheck for Retired {
     /// The document, the lock and the declared rule are all unchanged, so a warm cache from the previous engine would serve the finding on the path and miss the term.
     /// No recorded corpus of `tests/editions.rs` holds a term in a path or such a term, so this number alone holds the change (HW-OBL-0074).
     ///
+    /// **Edition thirteen, on 2026-12-31 ([#2899](https://github.com/headwater-ai/headwater/issues/2899)).**
+    /// The patch of a term goes to the word that the finding names, and no longer to the same letters inside a longer word that this rule passes over (`patch::WordBound`).
+    /// No finding changes, but a cache record holds the patch. The document, the lock and the declared rule are all unchanged, so a warm cache from the previous engine would serve the old patch and `check --fix` would write it.
+    /// No recorded corpus of `tests/editions.rs` holds such a longer word, so this number alone holds the change (HW-OBL-0074).
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 12;
+    const VERSION: u32 = 13;
     const NEEDS_BODY: bool = true;
 
     fn instantiates(&self, kind: &str) -> bool {
@@ -469,6 +474,9 @@ impl DocumentCheck for Retired {
                             &sentence,
                             written,
                             &crate::patch::matching_case(written, replacement),
+                            crate::patch::WordBound::Term {
+                                over_addresses: term.names_address,
+                            },
                         )
                     }
                     _ => None,

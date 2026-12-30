@@ -75,6 +75,7 @@
 
 use crate::finding::{Finding, Severity};
 use crate::instance::Outcome;
+use crate::patch::WordBound;
 use crate::scope::{DocumentCheck, DocumentView, OutsideCheck};
 use crate::shape::{LanguageRegime, Shape};
 use headwater_doc::body::BlockKind;
@@ -438,8 +439,13 @@ impl DocumentCheck for Language {
     /// The document, the lock and the declared rule are all unchanged, so a warm cache from the previous engine would serve the finding on the path.
     /// No recorded corpus of `tests/editions.rs` holds a word of either check in a path, so this number alone holds the change (HW-OBL-0074).
     ///
+    /// **Edition thirteen, on 2026-12-31 ([#2899](https://github.com/headwater-ai/headwater/issues/2899)).**
+    /// The patch of a contraction and of a spelling goes to the word that the finding names, and no longer to the same letters inside a longer word that this rule passes over (`patch::WordBound`).
+    /// No finding changes, but a cache record holds the patch. The document, the lock and the declared rule are all unchanged, so a warm cache from the previous engine would serve the old patch and `check --fix` would write it.
+    /// No recorded corpus of `tests/editions.rs` holds such a longer word, so this number alone holds the change (HW-OBL-0074).
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 12;
+    const VERSION: u32 = 13;
     const NEEDS_BODY: bool = true;
 
     fn instantiates(&self, kind: &str) -> bool {
@@ -525,9 +531,16 @@ impl DocumentCheck for Language {
             // A sentence of front matter reaches none of them. The patch shape
             // replaces a byte range of a body under a read-back over two parses
             // of a body, and HW-OBL-0103 records that nothing edits a mapping.
-            let substitute = |word: &str, replacement: &str| {
+            let substitute = |word: &str, replacement: &str, bound: WordBound| {
                 in_body.and_then(|body| {
-                    crate::patch::substitution(view.path(), body, &sentence, word, replacement)
+                    crate::patch::substitution(
+                        view.path(),
+                        body,
+                        &sentence,
+                        word,
+                        replacement,
+                        bound,
+                    )
                 })
             };
             // The clause a front-matter remediation carries, so that a reader
@@ -584,7 +597,8 @@ impl DocumentCheck for Language {
                         None => format!("write `{word}` out in full"),
                     }),
                 );
-                finding.patch = expanded.and_then(|expanded| substitute(&word, &expanded));
+                finding.patch =
+                    expanded.and_then(|expanded| substitute(&word, &expanded, WordBound::Token));
                 findings.push(finding);
             }
             if runs(Check::Spelling) {
@@ -602,7 +616,7 @@ impl DocumentCheck for Language {
                         ),
                         by_hand(format!("write `{american}`")),
                     );
-                    finding.patch = substitute(&british, &american);
+                    finding.patch = substitute(&british, &american, WordBound::Word);
                     findings.push(finding);
                 }
             }

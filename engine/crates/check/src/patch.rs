@@ -81,7 +81,7 @@
 //! one. `expect` is that statement. It is the first of the three guards
 //! `headwater_scaffold::fix` runs.
 
-use headwater_doc::body::{Body, Ownership};
+use headwater_doc::body::{Body, Ownership, Run};
 use headwater_doc::Sentence;
 
 /// One mechanical correction, as a check states it.
@@ -224,11 +224,50 @@ impl Patch {
     }
 }
 
+/// What bounds a word for the rule that reported it.
+///
+/// Three rules share [`substitution`] and each one finds its word by itself, so
+/// each one names its own bound here. One bound for all of them sent the patch
+/// into a longer word that the rule had passed over (#2899).
+///
+/// A bound can be stricter than its finder and never looser. Each one refuses a
+/// word beside an apostrophe, because `can` replaced by `may` would leave `may't`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WordBound {
+    /// A retired term, which [`crate::voice::is_word`] bounds, so a hyphen is
+    /// part of a word. `over_addresses` says that the rule read the text with
+    /// each address in it and not with a space in place of one.
+    Term { over_addresses: bool },
+    /// A contraction. The rule reads a token between white space and drops each
+    /// mark of it, so no letter, digit or apostrophe of the token is outside the
+    /// word.
+    Token,
+    /// A spelling, which each character that is no letter and no digit ends.
+    Word,
+}
+
+impl WordBound {
+    /// Whether `c`, the next character outward from a word, makes the word part
+    /// of a longer one. `None` leaves that to the character after it.
+    fn joins(self, c: char) -> Option<bool> {
+        let apostrophe = matches!(c, '\'' | '\u{2019}');
+        match self {
+            WordBound::Term { .. } => Some(crate::voice::is_word(c) || apostrophe),
+            WordBound::Word => Some(c.is_alphanumeric() || apostrophe),
+            WordBound::Token if c.is_whitespace() => Some(false),
+            WordBound::Token => (c.is_alphanumeric() || apostrophe).then_some(true),
+        }
+    }
+}
+
 /// The patch for a substitution inside one sentence of authored prose.
 ///
-/// This is the one place a prose rule turns a word into an offset, so the rules
-/// that share the shape — a contraction, a British spelling and a retired term
-/// — cannot disagree about which occurrence they meant.
+/// This is the one place a prose rule turns a word into an offset. The rules
+/// that share the shape are a contraction, a British spelling and a retired
+/// term. Each one finds its word with its own reading of where a word ends, and
+/// this function looks for the word again. So the caller passes that reading as
+/// `bound`, and the two agree about which occurrence is meant only while the
+/// bound agrees with the finder.
 ///
 /// # What it refuses, and why each refusal is a `None` rather than a guess
 ///
@@ -262,6 +301,7 @@ pub fn substitution(
     sentence: &Sentence,
     word: &str,
     replacement: &str,
+    bound: WordBound,
 ) -> Option<Patch> {
     if word.is_empty() || word == replacement {
         return None;
@@ -270,7 +310,7 @@ pub fn substitution(
         if block.quote_depth > 0 {
             continue;
         }
-        for run in &block.runs {
+        for (index, run) in block.runs.iter().enumerate() {
             if run.ownership != Ownership::Authored {
                 continue;
             }
@@ -299,7 +339,10 @@ pub fn substitution(
                     .any(|address| address.start.offset < start || end < address.end.offset)
             };
             let window = (low - from)..(high - from);
-            let Some(at) = word_at(&run.text, word, window, cuts_address) else {
+            let refused = |at: usize| {
+                cuts_address(at) || is_part_of_a_word(&block.runs, index, at, word, sentence, bound)
+            };
+            let Some(at) = first_not_refused(&run.text, word, window, refused) else {
                 continue;
             };
             return Some(Patch::Text {
@@ -334,19 +377,12 @@ pub fn matching_case(written: &str, replacement: &str) -> String {
     }
 }
 
-/// The first occurrence of `word` inside `window`, at a word boundary, that
-/// `skipped` does not refuse.
-///
-/// A boundary rather than a substring, because `licence` sits inside
-/// `licences` and a rule that reported the plural would then patch the
-/// singular's letters out of the middle of it. The boundary is read from the
-/// whole run rather than from the window, so a window that opens mid-word
-/// still refuses.
-fn word_at(
+/// The first occurrence of `word` inside `window` that `refused` lets stand.
+fn first_not_refused(
     text: &str,
     word: &str,
     window: std::ops::Range<usize>,
-    skipped: impl Fn(usize) -> bool,
+    refused: impl Fn(usize) -> bool,
 ) -> Option<usize> {
     if !text.is_char_boundary(window.start) || !text.is_char_boundary(window.end) {
         return None;
@@ -354,18 +390,83 @@ fn word_at(
     let mut from = window.start;
     while let Some(offset) = text.get(from..window.end)?.find(word) {
         let at = from + offset;
-        let before = text[..at].chars().next_back();
-        let after = text[at + word.len()..].chars().next();
-        let bounded = |c: Option<char>| match c {
-            None => true,
-            Some(c) => !c.is_alphanumeric() && c != '\'' && c != '\u{2019}',
-        };
-        if bounded(before) && bounded(after) && !skipped(at) {
+        if !refused(at) {
             return Some(at);
         }
         from = at + word.len();
     }
     None
+}
+
+/// Whether the `word` at byte `at` of `runs[index]` is part of a longer one.
+///
+/// `licence` is inside `licences`, and a patch there would change letters out of
+/// the middle of a word that no rule reported. The characters on each side are
+/// read as the rule read them. Markup cuts a word into several runs, so the
+/// runs beside this one count, and one that is not authored adds nothing. The
+/// reading ends where the sentence does, and at an address where the rule read a
+/// space in place of one.
+///
+/// The walk goes outward from the word and stops at the first character that
+/// decides. To join the text of the block for each finding would take time in
+/// proportion to its square (#1968).
+fn is_part_of_a_word(
+    runs: &[Run],
+    index: usize,
+    at: usize,
+    word: &str,
+    sentence: &Sentence,
+    bound: WordBound,
+) -> bool {
+    let run = &runs[index];
+    let start = run.span.start.offset + at;
+    let end = start + word.len();
+    let mut low = sentence.span.start.offset;
+    let mut high = sentence.span.end.offset;
+    if bound
+        != (WordBound::Term {
+            over_addresses: true,
+        })
+    {
+        let addresses = &sentence.addresses;
+        let before = addresses.partition_point(|address| address.end.offset <= start);
+        if let Some(address) = addresses[..before].last() {
+            low = low.max(address.end.offset);
+        }
+        let after = addresses.partition_point(|address| address.start.offset < end);
+        if let Some(address) = addresses.get(after) {
+            high = high.min(address.start.offset);
+        }
+    }
+    let mut before = runs[..=index]
+        .iter()
+        .rev()
+        .take_while(|run| run.span.end.offset > low)
+        .flat_map(|run| within(run, low, start).chars().rev());
+    let mut after = runs[index..]
+        .iter()
+        .take_while(|run| run.span.start.offset < high)
+        .flat_map(|run| within(run, end, high).chars());
+    before.find_map(|c| bound.joins(c)) == Some(true)
+        || after.find_map(|c| bound.joins(c)) == Some(true)
+}
+
+/// The authored text of `run` between two source offsets.
+///
+/// An entity, an escape and a hard break each read as fewer bytes than they
+/// span, and each one is a run of its own, so such a run is inside or outside as
+/// a whole.
+fn within(run: &Run, low: usize, high: usize) -> &str {
+    let (from, to) = (run.span.start.offset, run.span.end.offset);
+    if run.ownership != Ownership::Authored || to <= low || high <= from {
+        return "";
+    }
+    if to - from != run.text.len() {
+        return &run.text;
+    }
+    run.text
+        .get(low.max(from) - from..high.min(to) - from)
+        .unwrap_or("")
 }
 
 #[cfg(test)]
@@ -374,11 +475,20 @@ mod tests {
     use headwater_doc::body::scan;
 
     fn sentence_patch(source: &str, word: &str, replacement: &str) -> Option<Patch> {
+        bounded_patch(source, word, replacement, WordBound::Word)
+    }
+
+    fn bounded_patch(
+        source: &str,
+        word: &str,
+        replacement: &str,
+        bound: WordBound,
+    ) -> Option<Patch> {
         let body = scan(source, source, 0);
         let sentences = body.sentences();
         sentences
             .iter()
-            .find_map(|sentence| substitution("d.md", &body, sentence, word, replacement))
+            .find_map(|sentence| substitution("d.md", &body, sentence, word, replacement, bound))
     }
 
     #[test]
@@ -512,12 +622,24 @@ mod tests {
         let sentences = body.sentences();
         assert_eq!(sentences.len(), 2);
         assert_eq!(
-            substitution("d.md", &body, &sentences[0], "behaviour", "behavior"),
+            substitution(
+                "d.md",
+                &body,
+                &sentences[0],
+                "behaviour",
+                "behavior",
+                WordBound::Word
+            ),
             None
         );
-        let Some(Patch::Text { start, .. }) =
-            substitution("d.md", &body, &sentences[1], "behaviour", "behavior")
-        else {
+        let Some(Patch::Text { start, .. }) = substitution(
+            "d.md",
+            &body,
+            &sentences[1],
+            "behaviour",
+            "behavior",
+            WordBound::Word,
+        ) else {
             panic!("no patch for the sentence that writes it");
         };
         assert_eq!(start, source.find("behaviour").unwrap());
@@ -529,6 +651,156 @@ mod tests {
             sentence_patch("Two licences here.\n", "licence", "license"),
             None
         );
+    }
+
+    /// Each rule passes over some longer word that holds the letters of its own,
+    /// and the patch passes over it too (#2899). `wanted` counts the occurrence
+    /// that the patch goes to, from zero.
+    #[test]
+    fn the_bound_of_the_rule_says_which_occurrence_the_patch_goes_to() {
+        let term = WordBound::Term {
+            over_addresses: false,
+        };
+        let path = WordBound::Term {
+            over_addresses: true,
+        };
+        let (token, spelling) = (WordBound::Token, WordBound::Word);
+        let (first, second) = (Some(0), Some(1));
+        for (source, word, bound, wanted) in [
+            // One run.
+            (
+                "A widget-maker sells a widget here.",
+                "widget",
+                term,
+                second,
+            ),
+            ("A sub-widget holds a widget here.", "widget", term, second),
+            ("A widget-maker is here.", "widget", term, None),
+            ("A widget_maker sells a widget here.", "widget", term, first),
+            ("A widget\u{2013}maker sells it.", "widget", term, first),
+            ("The behaviour-led one.", "behaviour", spelling, first),
+            ("The well-behaviour one.", "behaviour", spelling, first),
+            ("Do the don't-care bits, and don't.", "don't", token, second),
+            ("Do the don't_care bits, and don't.", "don't", token, second),
+            ("Do the don't/care bits, and don't.", "don't", token, second),
+            (
+                "Do the don't\u{2014}care, and don't.",
+                "don't",
+                token,
+                second,
+            ),
+            ("Do well-don't bits, and don't.", "don't", token, second),
+            ("Do the (don't), and don't.", "don't", token, first),
+            ("Do the don't... bits.", "don't", token, first),
+            // An apostrophe beside the word, which the finder of a term and of
+            // a spelling takes as the end of it.
+            ("The widget's maker sells a widget.", "widget", term, second),
+            ("The widget\u{2019}s maker is here.", "widget", term, None),
+            ("The behaviour's cause.", "behaviour", spelling, None),
+            ("He says 'don't' and we don't.", "don't", token, second),
+            // Markup between the word and the rest of the longer one.
+            ("A **widget**-maker sells a widget.", "widget", term, second),
+            ("A sub-**widget** sells a widget.", "widget", term, second),
+            ("A **widget**s sells a widget.", "widget", term, second),
+            (
+                "A **widget**'s maker sells a widget.",
+                "widget",
+                term,
+                second,
+            ),
+            ("A widget&#45;maker sells a widget.", "widget", term, second),
+            ("A &#45;widget sells a widget.", "widget", term, second),
+            ("A **widget** sells it.", "widget", term, first),
+            ("Do the **don't**-care, and don't.", "don't", token, second),
+            ("Do care-**don't** bits, and don't.", "don't", token, second),
+            ("Do the **don't**&nbsp;care bits.", "don't", token, first),
+            (
+                "Do the don't\\_care bits, and don't.",
+                "don't",
+                token,
+                second,
+            ),
+            (
+                "**behaviour**ally sound behaviour.",
+                "behaviour",
+                spelling,
+                second,
+            ),
+            ("**behaviour**-led.", "behaviour", spelling, first),
+            // A line break is white space.
+            ("A widget\n-maker sells a widget.", "widget", term, first),
+            ("Do the don't\ncare bits.", "don't", token, first),
+            ("Do the don't  \ncare bits.", "don't", token, first),
+            // A run that is not authored adds nothing, so the text on its two
+            // sides reads as one word.
+            ("A widget`x`-maker sells a widget.", "widget", term, second),
+            ("A widget`x` sells a widget.", "widget", term, first),
+            (
+                "A <b>widget</b>-maker sells a widget.",
+                "widget",
+                term,
+                second,
+            ),
+            ("Do the don't`x`care, and don't.", "don't", token, second),
+            (
+                "A widget\"x\"-maker sells a widget.",
+                "widget",
+                term,
+                second,
+            ),
+            // The sentence ends before the quotation mark that closes it.
+            ("He said 'we don't.' Then he left.", "don't", token, first),
+            // An address reads as a space, or as its own text where the rule
+            // read it.
+            (
+                "A <https://e.org/x>widget sells a widget.",
+                "widget",
+                term,
+                first,
+            ),
+            (
+                "A widget<https://e.org/x> sells a widget.",
+                "widget",
+                term,
+                first,
+            ),
+            (
+                "A <https://e.org/x>don't, and don't.",
+                "don't",
+                token,
+                first,
+            ),
+            (
+                "A don't<https://e.org/x>, and don't.",
+                "don't",
+                token,
+                first,
+            ),
+            ("A <https://e.org/x>a/b or a/b.", "a/b", path, second),
+            ("A a/b<https://e.org/x> or a/b.", "a/b", path, second),
+            // The address that counts is the nearest one on each side.
+            (
+                "At <https://e.org/x> a sub-widget<https://e.org/y> or widget.",
+                "widget",
+                term,
+                second,
+            ),
+            (
+                "At <https://e.org/x>widget-maker <https://e.org/y> or widget.",
+                "widget",
+                term,
+                second,
+            ),
+        ] {
+            let source = format!("{source}\n");
+            let at = match bounded_patch(&source, word, "new", bound) {
+                Some(Patch::Text { start, .. }) => {
+                    Some(source.match_indices(word).position(|(at, _)| at == start))
+                }
+                _ => None,
+            };
+            assert_eq!(at, wanted.map(Some), "`{source}`");
+        }
     }
 
     /// A source that escapes an entity spends more bytes than its text reads,
@@ -575,7 +847,14 @@ mod tests {
         };
         let sentence = &body.sentences()[0];
         assert_eq!(
-            substitution("d.md", &body, sentence, "behaviour", "behavior"),
+            substitution(
+                "d.md",
+                &body,
+                sentence,
+                "behaviour",
+                "behavior",
+                WordBound::Word
+            ),
             None
         );
     }
