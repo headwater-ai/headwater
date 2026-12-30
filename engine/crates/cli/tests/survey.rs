@@ -953,6 +953,11 @@ fn each_wording_and_each_doubt_has_one_answer() {
             false,
         ),
         (
+            "a line with no indent in a status section in a footnote",
+            "# P\n\nA key[^1].\n\n[^1]: ## Status\n\n    A note\nReplaces [L](login.md).\n",
+            true,
+        ),
+        (
             "a line of a footnote with no indent",
             "# P\n\nA key[^1].\n\n[^1]: A note\nReplaces [L](login.md).\n",
             true,
