@@ -1176,10 +1176,11 @@ case $(boundary "$root/engine/crates/cli/harness" "$scratch/skilldot") in
     *) fail 'a skill in neither list is reported' 'the boundary passed it' ;;
 esac
 # The shipped text of the hook verb (#1648) is compiled out of
-# `engine/crates/cli/harness/hooks/`. `derived.sh` and `wait.sh` serve this
-# repository alone, and an adopter must receive neither one.
+# `engine/crates/cli/harness/hooks/`. `derived.sh`, `wait.sh` and
+# `stale-engine.sh` serve this repository alone, and an adopter must receive
+# none of them.
 internal_hooks() {
-    for name in derived.sh wait.sh lib.local.sh; do
+    for name in derived.sh wait.sh stale-engine.sh lib.local.sh; do
         [ -e "$1/hooks/$name" ] && printf ' %s is internal and in the shipped hook text' "$name"
     done
 }

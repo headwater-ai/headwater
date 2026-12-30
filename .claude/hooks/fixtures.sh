@@ -69,7 +69,7 @@ hw_settings_command() {
 # What a case below runs. This repository has no script for a moment of
 # `headwater hook`, so `write.sh` in a case names a file that holds the command
 # of that entry, as `.claude/settings.json` has it, and the case runs what a
-# session runs. The two hooks of this repository run from their own files.
+# session runs. The three hooks of this repository run from their own files.
 hooks="$cases/entries"
 mkdir -p "$hooks"
 while read -r ordinal moment; do
@@ -85,7 +85,7 @@ done <<'MOMENTS'
 5 read
 8 review
 MOMENTS
-for own in wait derived; do
+for own in wait derived stale-engine; do
     printf 'exec sh "%s/%s.sh"\n' "$local_hooks" "$own" > "$hooks/$own.sh"
 done
 
@@ -2642,6 +2642,78 @@ hw_entry_case 5 read
 hw_entry_case 6 write
 hw_settings_case 7 derived.sh
 hw_entry_case 8 review
+
+
+printf '\n# stale-engine.sh, on Stop\n'
+# The stand-in prints an old version and hands every other call to the real
+# engine, because what the hook asks of a stale engine is that it reads JSON.
+if [ -x "$engine" ]; then
+    if grep -q 'hooks/stale-engine.sh' "$root/.claude/settings.json"; then
+        printf 'ok   %s\n' 'the settings register the stale-engine hook'
+        passed=$((passed + 1))
+    else
+        printf 'FAIL %s\n' 'the settings register the stale-engine hook'
+        failed=$((failed + 1))
+    fi
+
+    stale_root=$(mktemp -d "$cases/stale-XXXXXX")
+    git -C "$stale_root" init -q
+    mkdir -p "$stale_root/engine/target/dev-release"
+    stale_bin="$stale_root/engine/target/dev-release/headwater"
+    printf '#!/bin/sh\ncase ${1:-} in --version) echo headwater 0.1.0 ;; *) exec "%s" "$@" ;; esac\n' \
+        "$engine" > "$stale_bin"
+    chmod u+x "$stale_bin"
+    printf '[workspace.package]\nversion = "0.2.0"\n' > "$stale_root/engine/Cargo.toml"
+    HEADWATER_HOOK_ROOT=$stale_root
+    unset HEADWATER_SKIP_STALE_ENGINE
+    first_stop="{\"hook_event_name\":\"Stop\",\"stop_hook_active\":false,\"session_id\":\"fixture-stale-$$\"}"
+
+    expect 'a stale engine stops the turn and names both versions' \
+        stale-engine.sh 2 'is older than the sources, which are 0.2.0' "$first_stop"
+    expect 'the build command names the manifest of the stale engine by its full path' \
+        stale-engine.sh 2 "--manifest-path '$stale_root/engine/Cargo.toml'" "$first_stop"
+    expect 'a stop this hook already blocked is let through, so no turn loops' \
+        stale-engine.sh 0 '' '{"hook_event_name":"Stop","stop_hook_active":true}'
+    expect 'a payload with no re-entry member ends the turn' \
+        stale-engine.sh 0 '' '{"hook_event_name":"Stop"}'
+    expect 'a payload that will not parse ends the turn' \
+        stale-engine.sh 0 '' 'not json at all'
+
+    HEADWATER_SKIP_STALE_ENGINE=1
+    export HEADWATER_SKIP_STALE_ENGINE
+    expect 'HEADWATER_SKIP_STALE_ENGINE turns the stop off' \
+        stale-engine.sh 0 '' "$first_stop"
+    HEADWATER_SKIP_STALE_ENGINE=
+    expect 'an empty HEADWATER_SKIP_STALE_ENGINE does not' \
+        stale-engine.sh 2 'is older than the sources' "$first_stop"
+    unset HEADWATER_SKIP_STALE_ENGINE
+
+    COPILOT_CLI=1
+    export COPILOT_CLI
+    expect 'on Copilot the stop is an exit-0 decision' \
+        stale-engine.sh 0 '"decision":"block"' "$first_stop"
+    unset COPILOT_CLI
+
+    mkdir -p "$stale_root/.git/headwater-run/fixture"
+    printf 'fixture-other\n' > "$stale_root/.git/headwater-run/fixture/parent.session"
+    expect 'a session that no run names as a parent is still stopped' \
+        stale-engine.sh 2 'is older than the sources' "$first_stop"
+    printf 'fixture-stale-%s\n' "$$" >> "$stale_root/.git/headwater-run/fixture/parent.session"
+    expect 'a parent session of a run is let through' \
+        stale-engine.sh 0 '' "$first_stop"
+    rm -f "$stale_root/.git/headwater-run/fixture/parent.session"
+
+    printf '[workspace.package]\nversion = "0.1.0"\n' > "$stale_root/engine/Cargo.toml"
+    expect 'an engine at the workspace version ends the turn in silence' \
+        stale-engine.sh 0 '' "$first_stop"
+    printf '[workspace.package]\nversion = "0.2.0"\n' > "$stale_root/engine/Cargo.toml"
+    rm -f "$stale_bin"
+    expect 'no engine at all ends the turn, because nothing can read the guard' \
+        stale-engine.sh 0 '' "$first_stop"
+    HEADWATER_HOOK_ROOT=$root
+else
+    skip 'the stale-engine.sh cases' 'no built engine'
+fi
 
 printf '\n%s passed, %s failed, %s skipped\n' "$passed" "$failed" "$skipped"
 # A caller that knows an engine should be there says so, and this answers
