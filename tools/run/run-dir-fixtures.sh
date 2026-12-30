@@ -711,10 +711,32 @@ same 'applies prints each line ruled APPLY in its last field, then the count' \
     "- #1 | build | a finding | none | APPLY
 - #5 | verify | a second one | none | APPLY
 APPLY: 2" "$(sh "$tool" applies prose 2>&1)"
+# `applied` marks the lines that one pull request took, and no line that the
+# product owner ruled after its build read them.
+sh "$tool" applies prose > "$scratch/taken"
+printf -- '- #6 | build | ruled later | none | APPLY\n- #7 | build | text `| APPLY` & \\1 | none | APPLY\n' > "$scratch/lines"
+sh "$tool" intake prose "$scratch/lines" >/dev/null
+sed -n '2p' "$scratch/lines" >> "$scratch/taken"
+sh "$tool" withdraw prose '#5 |' '- #5 | verify | a second one | none | WITHDRAWN' 2>/dev/null
+before=$(grep -c '' "$prose/intake.md")
+out=$(sh "$tool" applied prose 77 "$scratch/taken" 2>&1); status=$?
+same 'applied marks the lines of the file that are still ruled APPLY, with the pull request' \
+    '0|APPLIED: 2|- #1 | build | a finding | none | APPLIED #77|- #7 | build | text `| APPLY` & \1 | none | APPLIED #77' \
+    "$status|$out|$(grep '| APPLIED #77$' "$prose/intake.md" | paste -sd'|')"
+same '  and applies prints the line that the file does not hold' '- #6 | build | ruled later | none | APPLY
+APPLY: 1' "$(sh "$tool" applies prose 2>&1)"
+same '  and no other line moves' "$before|- #5 | verify | a second one | none | WITHDRAWN" \
+    "$(grep -c '' "$prose/intake.md")|$(grep '^- #5 ' "$prose/intake.md")"
+same '  and a second call marks nothing' 'APPLIED: 0' "$(sh "$tool" applied prose 78 "$scratch/taken" 2>&1)"
+sh "$tool" applied prose main "$scratch/taken" >/dev/null 2>"$scratch/err"; status=$?
+same 'applied refuses a pull request that is no number' '2 1' "$status $(grep -c '`main`' "$scratch/err")"
+sh "$tool" applied prose 77 "$scratch/no-such-file" >/dev/null 2>"$scratch/err"; status=$?
+same '  and a file that is not there' '1 1' "$status $(grep -c 'no-such-file' "$scratch/err")"
 none_run=$(sh "$tool" start applies-none 2>/dev/null)
 rm -f "$none_run/intake.md"
 same 'applies reads a run with no intake.md as a zero count' 'APPLY: 0' \
     "$(sh "$tool" applies applies-none 2>&1)"
+same '  and applied marks nothing there' 'APPLIED: 0' "$(sh "$tool" applied applies-none 77 "$scratch/taken" 2>&1)"
 
 printf '\n# a defect below the bar goes from the verdict to intake.md (HW-PD-0038)\n'
 # The verifier writes each one on the FOLLOWUPS line of its block, and the

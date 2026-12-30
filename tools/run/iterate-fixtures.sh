@@ -1431,6 +1431,8 @@ mkdir -p "$HW_STUB"
 : > "$HW_STUB/log"
 # said NAME: the value of one line of the report that was printed last.
 said() { sed -n "s/^$1: //p" "$out"; }
+ruled() { grep '^- #8[0-9] ' "$scratch/runs/r1/intake.md" | paste -sd'|'; }
+printf -- '- #81 | build | a lesson | none | APPLY\n' >> "$scratch/runs/r1/intake.md"
 branches() { git --git-dir="$HW_FIX_ORIGIN" for-each-ref --format='%(refname:short)' 'refs/heads/run-lessons-*' | wc -l | tr -d ' '; }
 rd dispatch r1 none iterate
 on builder.1 <<'EOF'
@@ -1459,6 +1461,7 @@ same '`wait` in a run that drains does not leave this loop, which no `resume` ca
 rd dispatch r1 none iterate
 it start mode=auto
 same '  and a new dispatch does not replace a loop that runs' "0 LIVE: 1 $first" "$status $(cut -d' ' -f1 "$out") $(n builder) $(cat "$home/current")"
+printf -- '- #82 | build | ruled while the loop ran | none | APPLY\n' >> "$scratch/runs/r1/intake.md"
 : > "$HW_STUB/go"
 it wait
 same 'a loop that is killed after its PASS and before the follow-ups has not ended' 'STOP the loop is gone and left no report. 2 2 1' "$(sed -n '3s/ Its log.*//p' "$out") $(runs) $(grep -c '^- none' "$scratch/runs/r1/intake.md")"
@@ -1470,6 +1473,8 @@ S=$(said NOTES | sed 's|/build.md, .*||') head_1=$(said HEAD)
 same '  and it passes with no checkpoint' no "$([ -e "$scratch/runs/r1/handover/none" ] && echo yes || echo no)"
 same '  and the loop files the follow-ups of each verdict itself' "run-dir followups $scratch/runs/r1 none $S/verify-report.md" "$(grep '^run-dir followups' "$HW_STUB/log" | sort -u)"
 same '  and they are in the intake' '- none | verify | the lesson is long | none|- none | verify | the title is long | none' "$(grep '^- none' "$scratch/runs/r1/intake.md" | paste -sd'|')"
+same '  and its PASS marks the line that it started with, and not the one that came later' \
+    '- #81 | build | a lesson | none | APPLIED #7|- #82 | build | ruled while the loop ran | none | APPLY' "$(ruled)"
 same '  and the verifier has the slot of the lessons' slot=verify-lessons "$(sed -n 's/^verify .* //p' "$HW_STUB/log" | sort -u)"
 # The dispatch that was written while that loop ran is the second one of the run.
 on builder.3 <<'EOF'
@@ -1481,6 +1486,8 @@ it start mode=auto
 same 'the second dispatch of a run starts a loop of its own, and names the report before it' "BEFORE: VERDICT: PASS LOOP:" "$(sed -n '1s/^\(BEFORE: VERDICT: PASS\).*/\1/p; 2s/ .*//p' "$out" | paste -sd' ' -)"
 it wait
 same '  which has one more builder and one more verifier, and its own pull request' '0 VERDICT: PASS #8 3 3' "$status $(sed -n 1p "$out") $(said PR) $(runs)"
+has '  and it marks the line that came after the first started' '- #82 | build | ruled while the loop ran | none | APPLIED #8' "$scratch/runs/r1/intake.md"
+printf -- '- #83 | build | a lesson of a loop that stops | none | APPLY\n' >> "$scratch/runs/r1/intake.md"
 same '  and a branch of its own, by the name that its builder was given' "2 $(said HEAD)" "$(branches) $(git --git-dir="$HW_FIX_ORIGIN" rev-parse "refs/heads/$(sed -n 's/^branch: *//p' "$(said NOTES | sed 's|/build.md, .*||')/dispatch-build.md")")"
 same '  and the head of the first is where it was' "$head_1" "$(git --git-dir="$HW_FIX_ORIGIN" rev-parse "refs/heads/run-lessons-r1-$first")"
 same '  and its builder and its report see no note of the first' "no 2 1" "$([ -e "$HW_STUB/old-notes" ] && echo yes || echo no) $(grep -c '^VERDICT' "$S/verify-report.md") $(grep -c '^VERDICT' "$(said NOTES | sed 's|.*, ||')")"
@@ -1494,6 +1501,7 @@ rd dispatch r1 none iterate
 loop
 second=$(cat "$home/current")
 same 'a loop that stops keeps its slice under the same dispatch' '1 STOP: the builder returned with no commit 4' "$status $(last | cut -d' ' -f1-7) $(n builder)"
+has '  and marks no line' '| a lesson of a loop that stops | none | APPLY' "$scratch/runs/r1/intake.md"
 loop
 same '  and prints the stop again' '1 STOP: 4' "$status $(last | cut -d' ' -f1) $(n builder)"
 rd dispatch r1 none iterate

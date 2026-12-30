@@ -1783,13 +1783,50 @@ skills/hw-run-policy/SKILL.md@F@Change no remote and no tag of the shared reposi
 skills/hw-run-policy/SKILL.md@F@list no process with its full arguments
 skills/hw-run-policy/SKILL.md@F@Report a refused command, and never reword it to get it through
 skills/hw-run-policy/SKILL.md@F@does not cover a test script that deletes the scratch directory it made itself, where the script checks the path first
-skills/hw-run-policy/SKILL.md@F@A suite that deletes on a variable and does not check the path is outside this exception'
+skills/hw-run-policy/SKILL.md@F@A suite that deletes on a variable and does not check the path is outside this exception
+agents/hw-verify.md@F@and set `HEADWATER_RUN_ROOT` to a scratch directory, without which `start` writes a run directory in the shared repository
+skills/hw-run-policy/SKILL.md@F@ -d -p /mnt/build`, and not under `/tmp`
+skills/hw-run-policy/SKILL.md@F@ -d -p /mnt/build` directory, and it stays there
+skills/hw-run-policy/SKILL.md@F@Give a long background job a `timeout` of at least 1800000
+agents/hw-build.md@F@write the remainder as one line of intake for `headwater-product-owner`, which files it
+agents/hw-build.md@F@In a Copilot round no script makes it
+agents/hw-verify.md@F@In a Copilot round no script makes it
+agents/hw-adjudicate.md@F@name for each new file under `tools/` the document that takes a `governs` edge onto it'
 printf '\n# the applied lessons of run 20261223-0201 keep their operative words\n'
 lost=$(lesson_lost "$root/.claude")
 if [ -z "$lost" ]; then
     pass "each of the $(printf '%s\n' "$lesson_rows" | wc -l | tr -d ' ') applied lessons is stated"
 else
     fail 'each applied lesson of run 20261223-0201 is stated' "lost: $lost"
+fi
+# The builder is told to file nothing, as the filing rule of the run policy says.
+if grep -qF 'file the remainder' "$agents/hw-build.md"; then
+    fail 'the builder files no remainder of a split' 'hw-build.md says that it does'
+else
+    pass 'the builder files no remainder of a split'
+fi
+# A Copilot prompt names one scratch directory: the one of the `scratch:` line
+# of its dispatch, or `<run>/tmp/<tag>` where the dispatch has no such line.
+mkdir -p "$scratch/copilot/bin" "$scratch/copilot/run"
+printf '#!/bin/sh\necho done\n' > "$scratch/copilot/bin/copilot"
+chmod +x "$scratch/copilot/bin/copilot"
+printf 'issue:        9\nscratch:      %s/\n' "$scratch/copilot/issue-9" > "$scratch/copilot/with"
+printf 'issue:        9\n' > "$scratch/copilot/without"
+copilot_scratch() { # TAG DISPATCH: the path that the preamble of the prompt states
+    PATH="$scratch/copilot/bin:$PATH" sh "$root/tools/run/copilot-dispatch.sh" dispatch build "$scratch/copilot/run" "$1" "$2" > /dev/null 2>&1
+    sed -n 's/^Your scratch directory is `\(.*\)`[.]$/\1/p' "$scratch/copilot/run/prompts/$1.md"
+}
+said=$(copilot_scratch with "$scratch/copilot/with")
+if [ "$said" = "$scratch/copilot/issue-9/" ] && [ -d "$scratch/copilot/issue-9" ]; then
+    pass 'a Copilot prompt names the scratch directory of its dispatch, which exists'
+else
+    fail 'a Copilot prompt names the scratch directory of its dispatch' "it names \`$said\`"
+fi
+said=$(copilot_scratch without "$scratch/copilot/without")
+if [ "$said" = "$scratch/copilot/run/tmp/without" ] && [ -d "$said" ]; then
+    pass 'and the one of the run where the dispatch names none'
+else
+    fail 'a Copilot prompt names the scratch directory of the run' "it names \`$said\`"
 fi
 
 # --- 19. each rule of the run policy has one home, and each home its loaders --
