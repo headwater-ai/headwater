@@ -298,6 +298,10 @@ fn an_entry_of_the_plugin_with_no_engine_names_the_source_that_the_project_state
                     assert!(out.contains("no headwater engine was found"), "{what}");
                     assert!(out.contains(holds), "{more:?} holds {holds}: {what}");
                     assert!(!out.contains(lacks), "{more:?} lacks {lacks}: {what}");
+                    if entry.moment == "write" {
+                        let named = format!("\"hookEventName\":\"{}\"", entry.event);
+                        assert_eq!(out.contains(&named), copilot.is_empty(), "{what}");
+                    }
                     spoke += 1;
                 }
             }
@@ -751,6 +755,7 @@ fn a_layer_of_the_plugin_that_does_not_load_stops_no_entry_and_each_entry_names_
         for entry in &entries {
             let hook = match entry.moment {
                 "version" => "session",
+                "write" if entry.event == "PostToolUse" => AFTER,
                 moment => moment,
             };
             for path in [path_with_the_binary(), without_the_engine()] {
@@ -765,6 +770,30 @@ fn a_layer_of_the_plugin_that_does_not_load_stops_no_entry_and_each_entry_names_
             }
         }
     }
+}
+
+/// The `write` entries of the plugin with an engine and a payload that is not
+/// JSON. The verb prints that line, so it names the event only where the entry
+/// gives the event to it (#2890).
+#[test]
+fn a_write_entry_of_the_plugin_gives_its_event_to_the_verb() {
+    let plugin = a_plugin("plugin-event");
+    let project = a_declared_project("plugin-event-declared");
+    let entries = entries(&plugin.0);
+    let mut ran = Vec::new();
+    for entry in entries.iter().filter(|entry| entry.moment == "write") {
+        let path = path_with_the_binary();
+        let output = run_entry(&plugin.0, &project.0, entry, "{nonsense", &path, &[]);
+        let out = text(&output.stdout);
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        assert!(out.contains("could not read the payload"), "{out}");
+        let named = ["hookSpecificOutput", "hookEventName"].map(str::to_string);
+        let named = headwater_yaml::json::field(&out, &named);
+        assert_eq!(named.as_deref(), Some(entry.event.as_str()), "{out}");
+        ran.push(entry.event.clone());
+    }
+    ran.sort();
+    assert_eq!(ran, ["PostToolUse", "PreToolUse"]);
 }
 
 #[test]

@@ -1080,7 +1080,7 @@ fn a_hook_with_no_binary_on_the_path_says_so_once_and_lets_the_session_go_on() {
         ("read", "a read", &read),
         ("touch", "a write", &post),
         ("write", "the call before a write", &pre),
-        ("write", "the call after a write", &post),
+        (AFTER, "the call after a write", &post),
         ("review", "a stop", &stop),
         ("review", "a stop the harness already blocked", &stop_again),
         ("write", "the call before a write, again", &pre),
@@ -1118,11 +1118,14 @@ fn a_hook_with_no_binary_on_the_path_says_so_once_and_lets_the_session_go_on() {
                             "{what} blocks nothing: {out}"
                         );
                         let line = match (name, copilot) {
-                            ("write", false) => {
+                            ("write" | AFTER, false) => {
+                                // Claude Code refuses an object that names
+                                // another event than the one that ran (#2890).
+                                let event = field(payload, &["hook_event_name"]);
+                                assert!(event.is_some(), "{payload}");
                                 assert_eq!(
-                                    field(&out, &["hookSpecificOutput", "hookEventName"])
-                                        .as_deref(),
-                                    Some("PreToolUse"),
+                                    field(&out, &["hookSpecificOutput", "hookEventName"]),
+                                    event,
                                     "{what}: {out}"
                                 );
                                 assert_eq!(
@@ -1132,7 +1135,7 @@ fn a_hook_with_no_binary_on_the_path_says_so_once_and_lets_the_session_go_on() {
                                 );
                                 field(&out, &["hookSpecificOutput", "additionalContext"])
                             }
-                            ("write", true) => field(&out, &["additionalContext"]),
+                            ("write" | AFTER, true) => field(&out, &["additionalContext"]),
                             ("review", false) => field(&out, &["systemMessage"]),
                             _ => {
                                 assert_eq!(
@@ -1213,6 +1216,28 @@ fn a_layer_of_the_repository_that_does_not_load_stops_no_entry_and_each_entry_na
                     }
                 }
             }
+        }
+    }
+}
+
+/// An engine with no `hook` verb is the third reason that `write` speaks, and
+/// each entry names its own event there too (#2890).
+#[test]
+fn a_write_entry_with_an_engine_that_has_no_hook_verb_names_its_own_event() {
+    for (new, commands, layer) in the_two_forms("no-verb-event") {
+        let root = &new.0;
+        std::fs::write(&layer, "hw_engine() { echo false; }\n").expect("writes");
+        for (hook, event) in [("write", "PreToolUse"), (AFTER, "PostToolUse")] {
+            let (_, command) = commands.iter().find(|(name, _)| *name == hook).expect(hook);
+            let payload = payload_for(root, hook);
+            let path = path_with_the_binary();
+            let output = run_command(root, command, &payload, &path, &[], &[]);
+            let out = text(&output.stdout);
+            assert_eq!(output.status.code(), Some(0), "{output:?}");
+            assert!(out.contains("has no hook verb"), "{out}");
+            let named = ["hookSpecificOutput", "hookEventName"].map(str::to_string);
+            let named = headwater_yaml::json::field(&out, &named);
+            assert_eq!(named.as_deref(), Some(event), "{out}");
         }
     }
 }
@@ -1323,7 +1348,10 @@ fn a_layer_that_does_not_load_is_named_where_sh_is_bash() {
                     |command: &str| run_command_in(&sh, root, command, &payload, &path, &[], &[]);
                 said(&run(command), &line, &what);
                 if settings && *hook != "session" {
-                    let verb = format!("'{}' hook {hook}", shell(Path::new(binary())));
+                    // The verb alone reads no event, so it names the first.
+                    let moment = moment_of(hook);
+                    let line = said_of_a_layer_that_does_not_load(moment, false);
+                    let verb = format!("'{}' hook {moment}", shell(Path::new(binary())));
                     said(&run(&verb), &line, &format!("the verb, {what}"));
                 }
             }
@@ -1341,7 +1369,7 @@ fn a_descriptor_and_a_variable_of_the_harness_do_not_hide_a_layer_that_does_not_
         std::fs::write(&layer, "exit 1\n").expect("writes");
         for (hook, command) in &commands {
             let verb = format!("'{}' hook {hook}", shell(Path::new(binary())));
-            let is_a_verb = settings && *hook != "session";
+            let is_a_verb = settings && !["session", AFTER].contains(hook);
             for command in [Some(command), is_a_verb.then_some(&verb)]
                 .into_iter()
                 .flatten()

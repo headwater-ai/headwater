@@ -294,12 +294,13 @@ pub(crate) fn posix(path: &Path) -> String {
 }
 
 /// The command of the entry for `moment` in the text of a `.claude/settings.json`
-/// that the step wrote into an empty file. The write hook holds one command on
-/// two events, and this reads the first.
+/// that the step wrote into an empty file. The write hook has an entry on two
+/// events: `write` is the one before an edit, and [`AFTER`] the one after.
 pub(crate) fn command_of(settings: &str, moment: &str) -> String {
     let (event, group, hook) = match moment {
         "intent" => ("UserPromptSubmit", "0", "0"),
         "write" => ("PreToolUse", "0", "0"),
+        AFTER => ("PostToolUse", "0", "0"),
         "touch" => ("PreToolUse", "0", "1"),
         "read" => ("PreToolUse", "1", "0"),
         "review" => ("Stop", "0", "0"),
@@ -312,16 +313,28 @@ pub(crate) fn command_of(settings: &str, moment: &str) -> String {
         .unwrap_or_else(|| panic!("the settings hold a command for `{moment}`:\n{settings}"))
 }
 
+/// The name in these tests of the `write` entry on `PostToolUse`. Its moment
+/// is `write` ([`moment_of`]), and what it prints names its own event.
+pub(crate) const AFTER: &str = "write after the edit";
+
+/// The moment that the entry `entry` of [`commands_of`] calls.
+pub(crate) fn moment_of(entry: &str) -> &str {
+    if entry == AFTER {
+        "write"
+    } else {
+        entry
+    }
+}
+
 /// Each of the 7 entries in the text of a file that the step wrote, with the
-/// hook that it runs. `write` is there two times, before and after an edit.
+/// hook that it runs. The hook of the `write` after an edit is [`AFTER`].
 pub(crate) fn commands_of(settings: &str) -> Vec<(&'static str, String)> {
-    let mut found: Vec<(&str, String)> = ["session", "intent", "write", "touch", "read", "review"]
-        .into_iter()
-        .map(|hook| (hook, command_of(settings, hook)))
-        .collect();
-    let after = ["hooks", "PostToolUse", "0", "hooks", "0", "command"].map(str::to_string);
-    let after = headwater_yaml::json::field(settings, &after).expect("the write after an edit");
-    found.push(("write", after));
+    let found: Vec<(&str, String)> = [
+        "session", "intent", "write", "touch", "read", "review", AFTER,
+    ]
+    .into_iter()
+    .map(|hook| (hook, command_of(settings, hook)))
+    .collect();
     assert_eq!(settings.matches("\"command\": ").count(), found.len());
     found
 }
@@ -338,6 +351,7 @@ pub(crate) fn payload_for(root: &Path, hook: &str) -> String {
         ),
         "read" => tool_payload(root, "PreToolUse", "Read", "l", "src/main.rs"),
         "review" => stop_payload(root, "l", false),
+        AFTER => tool_payload(root, "PostToolUse", "Write", "l", new),
         _ => tool_payload(root, "PreToolUse", "Write", "l", new),
     }
 }
@@ -366,7 +380,7 @@ pub(crate) const LAYERS_THAT_DO_NOT_LOAD: [(&str, &str); 11] = [
 pub(crate) fn said_of_a_layer_that_does_not_load(hook: &str, copilot: bool) -> String {
     let undone = match hook {
         "session" => "the hooks of this session do not run".to_string(),
-        hook => format!("the {hook} hook did not run"),
+        hook => format!("the {} hook did not run", moment_of(hook)),
     };
     let line = format!(
         "Headwater: lib.local.sh beside these hooks did not load, so {undone}. Correct that file or remove it."
@@ -380,7 +394,14 @@ pub(crate) fn said_of_a_layer_that_does_not_load(hook: &str, copilot: bool) -> S
         ("session", false) => format!(
             "{{\"systemMessage\":\"{line}\",\"hookSpecificOutput\":{{\"hookEventName\":\"SessionStart\",{context}}}}}"
         ),
-        _ => format!("{{\"hookSpecificOutput\":{{\"hookEventName\":\"PreToolUse\",{context}}}}}"),
+        _ => {
+            let event = if hook == AFTER {
+                "PostToolUse"
+            } else {
+                "PreToolUse"
+            };
+            format!("{{\"hookSpecificOutput\":{{\"hookEventName\":\"{event}\",{context}}}}}")
+        }
     };
     said + "\n"
 }

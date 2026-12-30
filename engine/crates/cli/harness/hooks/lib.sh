@@ -688,6 +688,17 @@ $_anchor
     return 0
 }
 
+# The event that a line of `write` names where the hook has not read the
+# payload. The entry on `PostToolUse` sets `HEADWATER_HOOK_EVENT` on its call of
+# the verb, and Claude Code refuses an object that names another event than the
+# one that ran (#2890). The value itself is never printed.
+hw_write_event() {
+    case ${HEADWATER_HOOK_EVENT:-} in
+        PostToolUse) printf PostToolUse ;;
+        *) printf PreToolUse ;;
+    esac
+}
+
 # What the hook says when `lib.local.sh` ends the shell while it loads, such
 # as a command that fails under `set -e` or a syntax error (#2605). The status
 # of the shell is then 1 or 2, and 2 blocks. So this trap prints one line and
@@ -702,6 +713,7 @@ hw_not_loaded() {
         (: >&6) && exec >&6
         hw_m=${0##*/} hw_m=${hw_m%.sh}
         hw_f='{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"%s"}}'
+        [ "$hw_m" != write ] || hw_f='{"hookSpecificOutput":{"hookEventName":"'$(hw_write_event)'","additionalContext":"%s"}}'
         case $hw_m${COPILOT_CLI:+-copilot} in
             review) hw_f='{"systemMessage":"%s"}' ;;
             review-*) hw_f='{"type":"progress","message":"%s"}' ;;

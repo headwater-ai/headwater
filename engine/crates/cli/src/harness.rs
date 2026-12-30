@@ -481,11 +481,10 @@ impl Place<'_> {
         }
     }
 
-    /// What the entry puts before the call of the verb, which is how the verb
-    /// learns the folder that the entry read. The settings form puts nothing,
-    /// so its text is the text of each release since 0.17.0, and the verb then
-    /// reads `.claude/hooks`. The value is the name of a tool and never a
-    /// path: it selects one of two folders that the engine names.
+    /// What the entry puts before the call of the verb for the folder that it
+    /// read. The settings form and the plugin put nothing, and the verb of a
+    /// repository then reads `.claude/hooks`. The value is the name of a tool
+    /// and never a path: it selects one of two folders that the engine names.
     fn with(self) -> String {
         match self {
             Place::Copilot => format!("{FOR}={COPILOT} "),
@@ -493,9 +492,16 @@ impl Place<'_> {
         }
     }
 
-    /// How an entry of this place calls the verb for `moment`.
-    fn call(self, moment: &str) -> String {
-        CALL.replace("WITH", &self.with()).replace("MOMENT", moment)
+    /// How an entry of this place calls the verb for `moment`, where the lines
+    /// of the entry name `event`. The verb names [`BEFORE`] with no word of the
+    /// entry, so an entry sets [`EVENT`] for [`AFTER`] alone, and each other
+    /// entry is the text of the releases before #2890.
+    fn call(self, moment: &str, event: &str) -> String {
+        let mut with = self.with();
+        if event == AFTER {
+            with.push_str(&format!("{EVENT}={AFTER} "));
+        }
+        CALL.replace("WITH", &with).replace("MOMENT", moment)
     }
 }
 
@@ -503,6 +509,16 @@ impl Place<'_> {
 /// call of the verb, and the one value that the verb reads there.
 pub const FOR: &str = "HEADWATER_HOOK_FOR";
 pub const COPILOT: &str = "copilot-cli";
+
+/// The variable that the `write` entry after an edit sets on its call of the
+/// verb (#2890). `harness/hooks/lib.sh` reads it, for the lines that the verb
+/// prints before it can read the event in the payload.
+const EVENT: &str = "HEADWATER_HOOK_EVENT";
+
+/// The event before the call of a tool, and the one after it. Claude Code
+/// refuses an object that names another event than the one that ran.
+const BEFORE: &str = "PreToolUse";
+const AFTER: &str = "PostToolUse";
 
 /// The folder under the project that holds `lib.local.sh` for the verb, from
 /// the value of [`FOR`]. Each other value, and none, is the folder of the
@@ -799,6 +815,13 @@ pub fn version_command(version: &str) -> String {
     )
 }
 
+/// The format of the object that gives a harness but the Copilot CLI a line for
+/// the model on `event`, the call of a tool.
+fn context(event: &str) -> String {
+    r#"{"hookSpecificOutput":{"hookEventName":"EVENT","additionalContext":"%s"}}"#
+        .replace("EVENT", event)
+}
+
 impl HookEntry {
     /// The command of the entry, one line of `sh`.
     /// `docs/interfaces/headwater-hook.md` states each step of it under "The
@@ -807,14 +830,20 @@ impl HookEntry {
     /// The line names no release, because a line that moved at each release
     /// would move the settings file of each adopter with it. It moved once
     /// after release 0.17.0, to read `engine_source` (HW-DR-0189), and once after
-    /// 0.18.0, to survive a `lib.local.sh` that does not load (#2605).
-    /// [`HookEntry::earlier_commands`] holds what it was.
+    /// 0.18.0, to survive a `lib.local.sh` that does not load (#2605). The one
+    /// entry after an edit moved again after 0.21.1, to name its own event
+    /// (#2890). [`HookEntry::earlier_commands`] holds what it was.
     pub fn command(&self) -> String {
         self.command_in(Place::Repository)
     }
 
     /// The command of the entry in `place`.
     pub fn command_in(&self, place: Place) -> String {
+        self.command_naming(place, self.event)
+    }
+
+    /// The command of the entry in `place`, whose lines name `event`.
+    fn command_naming(&self, place: Place, event: &str) -> String {
         if self.hook == SESSION {
             return match place {
                 Place::Repository | Place::Copilot => format!(
@@ -831,10 +860,10 @@ impl HookEntry {
                 + &COPILOT_COMMITTED.replace("ENTRY", AN_ENTRY))
                 .replace("MOMENT", self.hook),
         };
-        let find = finding(place, &before, &self.not_loaded());
-        let call = place.call(self.hook);
-        let say = match self.spoken() {
-            Some((undone, copilot, other)) => say(undone, copilot, other),
+        let find = finding(place, &before, &self.not_loaded(event));
+        let call = place.call(self.hook, event);
+        let say = match self.spoken(event) {
+            Some((undone, copilot, other)) => say(undone, copilot, &other),
             None => String::new(),
         };
         format!("{find}{call}{say}exit 0")
@@ -843,37 +872,35 @@ impl HookEntry {
     /// What the entry of this moment prints where `lib.local.sh` does not
     /// load. The moments that are silent with no engine speak here, because
     /// this is a defect of the repository and not of one host.
-    fn not_loaded(&self) -> String {
-        let (copilot, other) = match self.spoken() {
+    fn not_loaded(&self, event: &str) -> String {
+        let (copilot, other) = match self.spoken(event) {
             Some((_, copilot, other)) => (copilot, other),
             None => (
                 r#"{"additionalContext":"%s"}"#,
                 match self.hook {
-                    "intent" => "%s",
-                    _ => {
-                        r#"{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"%s"}}"#
-                    }
+                    "intent" => "%s".to_string(),
+                    _ => context(event),
                 },
             ),
         };
         let undone = format!("the {} hook did not run", self.hook);
-        say_not_loaded(&undone, copilot, other, 1)
+        say_not_loaded(&undone, copilot, &other, 1)
     }
 
     /// What did not happen where the entry of this moment finds no engine,
     /// and the format of `printf` for the Copilot CLI and for each other
-    /// harness. `None` for a moment that says nothing.
-    fn spoken(&self) -> Option<(&'static str, &'static str, &'static str)> {
+    /// harness, which names `event`. `None` for a moment that says nothing.
+    fn spoken(&self, event: &str) -> Option<(&'static str, &'static str, String)> {
         match self.hook {
             "write" => Some((
                 "this edit was not checked, and this hook could not refuse a new document",
                 r#"{"additionalContext":"%s"}"#,
-                r#"{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"%s"}}"#,
+                context(event),
             )),
             "review" => Some((
                 "the review at the end of this turn did not run",
                 r#"{"type":"progress","message":"%s"}"#,
-                r#"{"systemMessage":"%s"}"#,
+                r#"{"systemMessage":"%s"}"#.to_string(),
             )),
             _ => None,
         }
@@ -886,6 +913,13 @@ impl HookEntry {
         (self.hook != SESSION).then(|| self.command_before_the_guard(SAY_0_17))
     }
 
+    /// The command that each release from 0.19.0 to 0.21.1 wrote for this
+    /// entry in `place`. Each of its lines named the event before a tool call,
+    /// on the entry after an edit too (#2890).
+    fn command_0_21(&self, place: Place) -> String {
+        self.command_naming(place, BEFORE)
+    }
+
     /// The command that release 0.18.0 wrote for this entry.
     pub fn command_0_18(&self) -> String {
         if self.hook == SESSION {
@@ -896,15 +930,16 @@ impl HookEntry {
     }
 
     /// The command of a moment in a release whose entries held [`FIND_0_18`],
-    /// with the text `said` in an entry that speaks with no engine.
+    /// with the text `said` in an entry that speaks with no engine. Those
+    /// releases named the event before a tool call in each line.
     fn command_before_the_guard(&self, said: &str) -> String {
         let find = FIND_0_18.replace("HOOKS", Place::Repository.hooks());
-        let call = Place::Repository.call(self.hook);
-        let say = match self.spoken() {
+        let call = Place::Repository.call(self.hook, BEFORE);
+        let say = match self.spoken(BEFORE) {
             Some((undone, copilot, other)) => said
                 .replace("UNDONE", undone)
                 .replace("<copilot>", copilot)
-                .replace("<other>", other),
+                .replace("<other>", &other),
             None => String::new(),
         };
         format!("{find}{call}{say}exit 0")
@@ -914,7 +949,10 @@ impl HookEntry {
     /// one does not. [`merge`] puts [`HookEntry::command`] in the place of
     /// one, and a selection that does not read the settings file removes one.
     /// An entry that says nothing with no engine is the same text in releases
-    /// 0.17.0 and 0.18.0, so it is in the list once.
+    /// 0.17.0 and 0.18.0, so it is in the list once. The releases from 0.19.0
+    /// to 0.21.1 wrote two forms, one for each file, and both are here where
+    /// they are not the text of this release. One that is would make the step
+    /// write on every run.
     pub fn earlier_commands(&self) -> Vec<String> {
         let last = self.command_0_18();
         let mut earlier = Vec::new();
@@ -923,6 +961,12 @@ impl HookEntry {
         }
         earlier.extend(self.command_0_17().filter(|was| *was != last));
         earlier.push(last);
+        earlier.extend(
+            [Place::Repository, Place::Copilot]
+                .into_iter()
+                .filter(|place| self.command_0_21(*place) != self.command_in(*place))
+                .map(|place| self.command_0_21(place)),
+        );
         earlier
     }
 
@@ -1791,7 +1835,8 @@ mod tests {
     /// #2692: the hook file of the Copilot CLI is `version` and then the
     /// entries of the settings file, member for member. A command differs in
     /// two places and no other: the folder of `lib.local.sh`, and the name of
-    /// that folder on the call of the verb.
+    /// that folder on the call of the verb. The event on the call of the
+    /// `write` after an edit is in both forms.
     #[test]
     fn the_hook_file_of_the_copilot_cli_is_the_version_and_the_entries_of_the_settings_file() {
         let Merged::Write {
@@ -1819,10 +1864,7 @@ mod tests {
                 "hw_hooks=\\\"${CLAUDE_PROJECT_DIR:-.}/.claude/hooks\\\"; ",
                 "hw_hooks=\\\"${CLAUDE_PROJECT_DIR:-.}/.github/hooks\\\"; ",
             )
-            .replace(
-                "hw_m=$(\\\"$hw_e\\\" hook ",
-                "hw_m=$(HEADWATER_HOOK_FOR=copilot-cli \\\"$hw_e\\\" hook ",
-            );
+            .replace("{ hw_m=$(", "{ hw_m=$(HEADWATER_HOOK_FOR=copilot-cli ");
         assert_eq!(bytes, moved, "{bytes}");
         assert_eq!(bytes.matches(".github/hooks").count(), HOOK_ENTRIES.len());
         assert_eq!(bytes.matches(FOR).count(), HOOK_ENTRIES.len() - 1);
@@ -1912,10 +1954,10 @@ mod tests {
     #[test]
     fn each_entry_is_one_line_that_calls_a_moment_and_names_no_file_of_this_corpus() {
         let places = [
-            (Place::Repository, "$(\"$hw_e\"", ".claude/hooks", ".github"),
+            (Place::Repository, "$(", ".claude/hooks", ".github"),
             (
                 Place::Copilot,
-                "$(HEADWATER_HOOK_FOR=copilot-cli \"$hw_e\"",
+                "$(HEADWATER_HOOK_FOR=copilot-cli ",
                 ".github/hooks",
                 ".claude",
             ),
@@ -1936,7 +1978,20 @@ mod tests {
                 command.contains(&format!("\"$hw_e\" hook {} ", entry.hook)),
                 is_a_moment
             );
-            assert_eq!(command.contains(calls), is_a_moment, "{command}");
+            // Only the entry after an edit names its event to the verb.
+            let after = entry.event == "PostToolUse";
+            let named = if after {
+                "HEADWATER_HOOK_EVENT=PostToolUse "
+            } else {
+                ""
+            };
+            assert_eq!(
+                command.contains(&format!("{{ hw_m={calls}{named}\"$hw_e\" hook ")),
+                is_a_moment,
+                "{command}"
+            );
+            assert_eq!(command.contains(EVENT), after, "{command}");
+            assert_eq!(command.contains(AFTER), after, "{command}");
             // Only the form of the hook file names its folder to the verb.
             assert_eq!(
                 command.contains(FOR),
@@ -2032,11 +2087,15 @@ mod tests {
                     let speaks = ["write", "review"].contains(&entry.hook);
                     assert_eq!(command != entry.command_0_18(), speaks, "{}", entry.hook);
                     assert!(earlier.contains(&command), "{}", entry.hook);
-                    assert_eq!(earlier.len(), 2 + usize::from(speaks));
+                    // The two forms of 0.19.0 to 0.21.1 of the one that moved.
+                    let after = 2 * usize::from(entry.event == AFTER);
+                    assert_eq!(earlier.len(), 2 + usize::from(speaks) + after);
                 }
                 None => assert_eq!(earlier, [entry.command_0_18()], "{}", entry.hook),
             }
-            assert!(!earlier.contains(&entry.command()));
+            for place in [Place::Repository, Place::Copilot] {
+                assert!(!earlier.contains(&entry.command_in(place)));
+            }
         }
         // Each of the six moved, because each one loads `lib.local.sh`.
         let moved = HOOK_ENTRIES
@@ -2098,6 +2157,51 @@ mod tests {
             Some((None, 7)),
             "a selection that leaves the settings out removes each one"
         );
+    }
+
+    /// `fixtures/hooks-0.21.1/settings.json` is what `init --harness` of each
+    /// release from 0.19.0 to 0.21.1 wrote. One of its 7 commands moved, the
+    /// `write` after an edit (#2890). Each file takes either form of it, because
+    /// one file can stand behind both paths.
+    #[test]
+    fn the_settings_of_0_21_1_hold_one_entry_that_this_release_replaces() {
+        let frozen = include_str!("../fixtures/hooks-0.21.1/settings.json");
+        let held = commands(frozen.as_bytes());
+        let of = |place: Place| HOOK_ENTRIES.map(|entry| entry.command_0_21(place));
+        assert_eq!(held, of(Place::Repository));
+        let moved: Vec<_> = HOOK_ENTRIES
+            .iter()
+            .filter(|entry| !held.contains(&entry.command()))
+            .map(|entry| (entry.event, entry.hook))
+            .collect();
+        assert_eq!(moved, [("PostToolUse", "write")]);
+
+        let quoted = |command: String| headwater_yaml::json::Json::string(command).render();
+        let mut hooks = frozen.replacen("{\n", "{\n  \"version\": 1,\n", 1);
+        for (was, copilot) in of(Place::Repository).into_iter().zip(of(Place::Copilot)) {
+            hooks = hooks.replace(&quoted(was), &quoted(copilot));
+        }
+        assert_eq!(commands(hooks.as_bytes()), of(Place::Copilot));
+        for (config, held, expected) in [
+            (Config::Settings, frozen, 1),
+            (Config::Settings, hooks.as_str(), 7),
+            (Config::Hooks, hooks.as_str(), 1),
+            (Config::Hooks, frozen, 7),
+        ] {
+            let Merged::Write {
+                bytes,
+                absent: false,
+                added: 0,
+                replaced,
+            } = merge(config, Some(held.as_bytes()))
+            else {
+                panic!("{config:?}: {:?}", merge(config, Some(held.as_bytes())));
+            };
+            assert_eq!(replaced, expected, "{config:?}");
+            assert_eq!(merge(config, Some(bytes.as_bytes())), Merged::Current);
+            let left = without_hook_entries(config, held.as_bytes());
+            assert_eq!(left.expect("the entries of the step").1, 7, "{config:?}");
+        }
     }
 
     #[test]
