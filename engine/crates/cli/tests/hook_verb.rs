@@ -1183,7 +1183,10 @@ fn the_verb_names_the_event_of_the_entry_and_prints_no_other_value() {
     };
     for (layer_text, says) in [
         ("exit 1\n", "did not load"),
-        ("hw_engine() { return 1; }\n", "no headwater engine was found"),
+        (
+            "hw_engine() { return 1; }\n",
+            "no headwater engine was found",
+        ),
         ("true\n", "could not read the payload"),
     ] {
         std::fs::write(&layer, layer_text).expect("writes");
@@ -1242,7 +1245,11 @@ fn the_entries_print_the_shapes_with_no_engine_that_the_contract_states() {
                 .collect()
         })
         .collect();
-    assert_eq!(rows.len(), 7, "four entries, two forms, one shared: {rows:?}");
+    assert_eq!(
+        rows.len(),
+        7,
+        "four entries, two forms, one shared: {rows:?}"
+    );
 
     let scratch = an_adopter("shapes");
     let root = &scratch.0;

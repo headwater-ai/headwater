@@ -253,14 +253,12 @@ fn an_upgrade_from_0_21_1_replaces_the_write_after_an_edit_alone_and_adds_none()
         ("claude-code", SETTINGS, &settings),
         ("copilot-cli", ".github/hooks/headwater.json", &hooks),
     ] {
-        let run = |root: &Path, more: &[&str]| {
-            headwater(root, &[&["init", "--harness", "--for", tool], more].concat())
-        };
+        let run = |root: &Path| headwater(root, &["init", "--harness", "--for", tool]);
         let fresh = an_adopter(&format!("retired-0-21-fresh-{tool}"));
-        succeeded(&run(&fresh.0, &[]), "the fresh install");
+        succeeded(&run(&fresh.0), "the fresh install");
         let old = an_adopter(&format!("retired-0-21-{tool}"));
         let root = &old.0;
-        succeeded(&run(root, &[]), "the rest of the install");
+        succeeded(&run(root), "the rest of the install");
         let now = std::fs::read_to_string(root.join(at)).expect("reads");
         let moved: Vec<_> = commands_of(&now)
             .into_iter()
@@ -271,28 +269,28 @@ fn an_upgrade_from_0_21_1_replaces_the_write_after_an_edit_alone_and_adds_none()
         assert_eq!(moved, [AFTER], "one entry moved");
 
         put(root, at, frozen);
-        let named = run(root, &["--check"]);
+        let named = check(root);
         assert_eq!(named.status.code(), Some(1), "{tool}");
         let error = text(&named.stderr);
         assert!(
             error.contains("holds a hook entry of an earlier release"),
             "{error}"
         );
-        let output = run(root, &[]);
+        let output = run(root);
         succeeded(&output, "the upgrade");
         let out = text(&output.stdout);
         assert!(out.contains("replaced 1 entry"), "{out}");
         assert!(!out.contains("added"), "{out}");
         assert_eq!(snapshot(root), snapshot(&fresh.0));
-        succeeded(&run(root, &["--check"]), "the check after the upgrade");
-        succeeded(&run(root, &[]), "the second run");
+        succeeded(&check(root), "the check after the upgrade");
+        succeeded(&run(root), "the second run");
         assert_eq!(snapshot(root), snapshot(&fresh.0));
 
         // The same command with one word of the adopter in it is theirs.
         let theirs = frozen.replace("this edit was not checked", "this edit was not read");
         assert_eq!(theirs.matches("was not read").count(), 2);
         put(root, at, &theirs);
-        let output = run(root, &[]);
+        let output = run(root);
         succeeded(&output, "the step over edited entries");
         let out = text(&output.stdout);
         assert!(!out.contains("replaced"), "{out}");
@@ -301,10 +299,11 @@ fn an_upgrade_from_0_21_1_replaces_the_write_after_an_edit_alone_and_adds_none()
         assert_eq!(kept.matches("was not read").count(), 2, "{kept}");
 
         put(root, at, frozen);
-        succeeded(
-            &headwater(root, &["init", "--harness", "--for", "codex"]),
-            "the selection",
-        );
+        let declaration = root.join(".headwater/taxonomy.yml");
+        let declared = std::fs::read_to_string(&declaration).expect("reads");
+        assert_eq!(declared.matches(tool).count(), 1, "{declared}");
+        std::fs::write(&declaration, declared.replace(tool, "codex")).expect("writes");
+        succeeded(&step(root), "the selection");
         assert!(!root.join(at).exists(), "nothing is left of the file");
     }
 }

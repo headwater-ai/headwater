@@ -319,7 +319,11 @@ pub(crate) const AFTER: &str = "write after the edit";
 
 /// The moment that the entry `entry` of [`commands_of`] calls.
 pub(crate) fn moment_of(entry: &str) -> &str {
-    if entry == AFTER { "write" } else { entry }
+    if entry == AFTER {
+        "write"
+    } else {
+        entry
+    }
 }
 
 /// Each of the 7 entries in the text of a file that the step wrote, with the
