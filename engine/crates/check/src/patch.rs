@@ -451,14 +451,15 @@ fn is_part_of_a_word(
         || after.find_map(|c| bound.joins(c)) == Some(true)
 }
 
-/// The authored text of `run` between two source offsets.
+/// The authored text of `run` between two source offsets, one of which at
+/// least is inside the run or at an end of it.
 ///
 /// An entity, an escape and a hard break each read as fewer bytes than they
 /// span, and each one is a run of its own, so such a run is inside or outside as
 /// a whole.
 fn within(run: &Run, low: usize, high: usize) -> &str {
     let (from, to) = (run.span.start.offset, run.span.end.offset);
-    if run.ownership != Ownership::Authored || to <= low || high <= from {
+    if run.ownership != Ownership::Authored {
         return "";
     }
     if to - from != run.text.len() {
@@ -789,6 +790,31 @@ mod tests {
                 "At widget<https://e.org/x> or <https://e.org/y> or widget.",
                 "widget",
                 term,
+                first,
+            ),
+            (
+                "At <https://e.org/x> a widget-maker or widget.",
+                "widget",
+                term,
+                second,
+            ),
+            (
+                "A caf\u{e9}https://e.org/x or caf\u{e9}.",
+                "caf\u{e9}",
+                term,
+                first,
+            ),
+            // An entity that touches the edge of what the rule read is outside.
+            (
+                "At https://e.org/a&#98;\u{2014}don't, and don't.",
+                "don't",
+                token,
+                first,
+            ),
+            (
+                "He said 'we don't.&#39; Then he left.",
+                "don't",
+                token,
                 first,
             ),
         ] {
