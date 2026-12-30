@@ -1359,6 +1359,26 @@ loop
 same '  and an `adjudicated` checkpoint with the new note starts a slice with a count of its own' '0 ROUNDS: 1 4' "$status $(grep '^ROUNDS' "$out") $(n verify)"
 hasnt '  and prints no line on the slice before, which is for `none` alone' BEFORE: "$out"
 same '  and the slice before keeps its state' 2 "$(ls -d "$home"/*/ | wc -l | tr -d ' ')"
+# A loop that runs has a time between two children, and then its lock is all that
+# says so. The test holds the lock here, and there is no file `child`.
+fresh
+loop
+held=$(state)
+echo 'a line that somebody added' >> "$S/adjudication.md"
+adjudicate
+exec 7>> "$held/lock"
+flock 7
+it start mode=auto
+same 'a new note does not replace a loop that holds its lock between two children' "0 LIVE: same none 1" \
+    "$status $(cut -d' ' -f1 "$out") $([ "$(state)" = "$held" ] && echo same) $([ -e "$held/child" ] && echo child || echo none) $(n builder)"
+exec 7>&-
+on builder <<'EOF'
+git switch -q --detach "$(tip)"
+commit
+built
+EOF
+loop
+same '  and opens its slice when that lock is free' '0 new 2' "$status $([ "$(state)" = "$held" ] || echo new) $(n builder)"
 fresh
 on builder <<'EOF'
 printf '{"permissions":{"allow":["Bash(ls:*)","Bash"]},"hooks":{}}\n' > .claude/settings.json
