@@ -46,7 +46,7 @@ fn new_settings(root: &Path) -> String {
 
 /// What one run shows: both streams with the root of the repository written as
 /// `ROOT`, the exit status, and the record of the paths the session wrote.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct Seen {
     out: String,
     err: String,
@@ -446,6 +446,12 @@ fn write_prints_one_line_for_a_payload_that_it_cannot_read_and_denies_nothing() 
                 "`write` on the unreadable payload of {what} prints the same object"
             );
         }
+        // The entry after the edit tells the verb its event (#2890), so the
+        // object names it. The Copilot CLI reads an object with no event.
+        let mut after = answer.clone();
+        after.out = after.out.replace("\"PreToolUse\"", "\"PostToolUse\"");
+        assert_eq!(after == answer, copilot, "{answer:?}");
+        assert_eq!(run(AFTER, &after_the_edit), after);
 
         // Each payload on which the root count fails is unreadable: a
         // document that does not parse, and a root that is a scalar.
@@ -1157,6 +1163,63 @@ fn a_word_that_names_no_moment_exits_1_and_never_2() {
     }
 }
 
+/// The `write` entry after an edit names its event to the verb in
+/// `HEADWATER_HOOK_EVENT` (#2890). The verb prints the event of that variable
+/// in each of the three lines that it prints before it can read the payload.
+/// One value selects `PostToolUse`. Each other value and none give
+/// `PreToolUse`, and no value is printed. No other moment reads it.
+#[test]
+fn the_verb_names_the_event_of_the_entry_and_prints_no_other_value() {
+    let new = an_adopter("verb-event");
+    let root = &new.0;
+    std::fs::create_dir_all(root.join(".claude/hooks")).expect("made");
+    let layer = root.join(".claude/hooks/lib.local.sh");
+    let run = |moment: &str, payload: &str, environment: &[(&str, &str)]| {
+        let command = format!("'{}' hook {moment}", shell(Path::new(binary())));
+        let path = path_with_the_binary();
+        let output = run_command(root, &command, payload, &path, &[], environment);
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        text(&output.stdout)
+    };
+    for (layer_text, says) in [
+        ("exit 1\n", "did not load"),
+        ("hw_engine() { return 1; }\n", "no headwater engine was found"),
+        ("true\n", "could not read the payload"),
+    ] {
+        std::fs::write(&layer, layer_text).expect("writes");
+        for (value, named) in [
+            (None, "PreToolUse"),
+            (Some(""), "PreToolUse"),
+            (Some("PreToolUse"), "PreToolUse"),
+            (Some("PostToolUse"), "PostToolUse"),
+            (Some("PostToolUse "), "PreToolUse"),
+            (Some("posttooluse"), "PreToolUse"),
+            (Some("Stop"), "PreToolUse"),
+            (Some("x\",\"permissionDecision\":\"deny"), "PreToolUse"),
+        ] {
+            let set: Vec<_> = value
+                .map(|value| ("HEADWATER_HOOK_EVENT", value))
+                .into_iter()
+                .collect();
+            let out = run("write", "not JSON", &set);
+            let open = format!(
+                "{{\"hookSpecificOutput\":{{\"hookEventName\":\"{named}\",\"additionalContext\":\"Headwater: "
+            );
+            assert!(out.starts_with(&open), "{value:?}: {out}");
+            assert!(out.contains(says), "{value:?}: {out}");
+            let object = ["hookSpecificOutput".to_string()];
+            assert_eq!(headwater_yaml::json::count(&out, &object), Some(2), "{out}");
+        }
+    }
+    std::fs::write(&layer, "exit 1\n").expect("writes");
+    for moment in ["intent", "read", "touch", "review"] {
+        let none = run(moment, "", &[]);
+        let after = run(moment, "", &[("HEADWATER_HOOK_EVENT", "PostToolUse")]);
+        assert_eq!(none, after, "{moment}");
+        assert!(!none.is_empty(), "{moment}");
+    }
+}
+
 /// The rows of the table under "The output with no engine" of the contract
 /// are what the entries print, with `<line>` for the sentence.
 #[test]
@@ -1179,7 +1242,7 @@ fn the_entries_print_the_shapes_with_no_engine_that_the_contract_states() {
                 .collect()
         })
         .collect();
-    assert_eq!(rows.len(), 6, "three entries, two forms: {rows:?}");
+    assert_eq!(rows.len(), 7, "four entries, two forms, one shared: {rows:?}");
 
     let scratch = an_adopter("shapes");
     let root = &scratch.0;
@@ -1190,45 +1253,50 @@ fn the_entries_print_the_shapes_with_no_engine_that_the_contract_states() {
         let [entry, harness, shape] = row[..] else {
             panic!("{row:?} has three cells")
         };
-        let moment = if entry == "SessionStart" {
-            "session"
-        } else {
-            entry
+        let moments: &[&str] = match entry {
+            "SessionStart" => &["session"],
+            "review" => &["review"],
+            "write`, before the edit" => &["write"],
+            "write`, after the edit" => &[AFTER],
+            "write`, before and after the edit" => &["write", AFTER],
+            other => panic!("the page names an entry `{other}`"),
         };
         let environment: &[(&str, &str)] = if harness == "Copilot CLI" {
             &[("COPILOT_CLI", "1")]
         } else {
             &[]
         };
-        let output = run_command(
-            root,
-            &command_of(&settings, moment),
-            "",
-            &posix(&empty),
-            &[],
-            environment,
-        );
-        let out = text(&output.stdout);
-        let (open, rest) = shape.split_once("<line>").expect("the shape holds <line>");
-        let line = out
-            .trim_end_matches('\n')
-            .strip_prefix(open)
+        for moment in moments {
+            let output = run_command(
+                root,
+                &command_of(&settings, moment),
+                "",
+                &posix(&empty),
+                &[],
+                environment,
+            );
+            let out = text(&output.stdout);
+            let (open, rest) = shape.split_once("<line>").expect("the shape holds <line>");
+            let line = out
+                .trim_end_matches('\n')
+                .strip_prefix(open)
+                .unwrap_or_else(|| {
+                    panic!("{moment} for {harness} prints {out}, and the page states {shape}")
+                });
+            // A shape can hold the line two times, for the person and the model.
+            let line = match rest.split_once("<line>") {
+                None => line.strip_suffix(rest),
+                Some((between, close)) => line
+                    .strip_suffix(close)
+                    .and_then(|both| both.split_once(between))
+                    .and_then(|(first, second)| (first == second).then_some(first)),
+            }
             .unwrap_or_else(|| {
                 panic!("{moment} for {harness} prints {out}, and the page states {shape}")
             });
-        // A shape can hold the line two times, for the person and the model.
-        let line = match rest.split_once("<line>") {
-            None => line.strip_suffix(rest),
-            Some((between, close)) => line
-                .strip_suffix(close)
-                .and_then(|both| both.split_once(between))
-                .and_then(|(first, second)| (first == second).then_some(first)),
+            assert!(line.starts_with("Headwater: "), "{line}");
+            assert!(!line.contains('"') && !line.contains('\\'), "{line}");
         }
-        .unwrap_or_else(|| {
-            panic!("{moment} for {harness} prints {out}, and the page states {shape}")
-        });
-        assert!(line.starts_with("Headwater: "), "{line}");
-        assert!(!line.contains('"') && !line.contains('\\'), "{line}");
     }
 }
 

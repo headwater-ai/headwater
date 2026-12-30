@@ -298,6 +298,10 @@ fn an_entry_of_the_plugin_with_no_engine_names_the_source_that_the_project_state
                     assert!(out.contains("no headwater engine was found"), "{what}");
                     assert!(out.contains(holds), "{more:?} holds {holds}: {what}");
                     assert!(!out.contains(lacks), "{more:?} lacks {lacks}: {what}");
+                    if entry.moment == "write" {
+                        let named = format!("\"hookEventName\":\"{}\"", entry.event);
+                        assert_eq!(out.contains(&named), copilot.is_empty(), "{what}");
+                    }
                     spoke += 1;
                 }
             }
@@ -751,6 +755,7 @@ fn a_layer_of_the_plugin_that_does_not_load_stops_no_entry_and_each_entry_names_
         for entry in &entries {
             let hook = match entry.moment {
                 "version" => "session",
+                "write" if entry.event == "PostToolUse" => AFTER,
                 moment => moment,
             };
             for path in [path_with_the_binary(), without_the_engine()] {
