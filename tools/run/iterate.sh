@@ -160,6 +160,7 @@
 #     verify-tree     the one tree of every verifier
 #     rounds, repairs, costs, refused, attacks, stopped
 #     dispatch        for `none`, the dispatch file that the slice runs
+#     applies         for `none`, the APPLY lines at its start, which a PASS marks as applied
 #     open            the call that runs; child, its pid and start time
 #     stream-<n>-*    the output of each process, and prompt-<n> what it was given
 #     lock, owner, loop.log, report
@@ -417,6 +418,7 @@ open_slice() {
     put "$state/note" "$note"
     put "$state/branch" "$branch"
     [ "$issue" != none ] || cp "$dispatch" "$state/dispatch" || refuse "cannot copy $dispatch."
+    [ "$issue" != none ] || sh "$run_dir" applies "$dir" > "$state/applies" || refuse "cannot read the APPLY lines of $dir."
     waits=$(dispatched waits-on)
     put "$state/waits-on" "${waits:-none}"
     dispatched attacks | tr ';' '\n' | sed 's/^ *//; s/ *$//' | grep . > "$state/attacks"
@@ -903,6 +905,8 @@ pass() { # SHA
     [ "$issue" = none ] || { [ "$(checkpoint stage)" = verified-pass ] && cmp -s "$handover" "$state/seen"; } ||
         stage verified-pass "verify=$verify_report"
     [ "$issue" != none ] || t sh "$run_dir" followups "$dir" none "$verify_report" 2>&1
+    # A slice that an older version of this script opened has no such file.
+    [ ! -f "$state/applies" ] || t sh "$run_dir" applied "$dir" "$(one "$state/pr")" "$state/applies" 2>&1
     write_report PASS
     goto passed "$1"
     clean_slot
