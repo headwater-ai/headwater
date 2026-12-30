@@ -433,8 +433,13 @@ impl DocumentCheck for Language {
     /// The document, the lock and the rule are all unchanged, so a warm cache from the previous engine would serve the old verdict.
     /// No recorded corpus of `tests/editions.rs` holds a footnote, so this number alone holds the change (HW-OBL-0074).
     ///
+    /// **Edition twelve, on 2026-12-30 ([#2891](https://github.com/headwater-ai/headwater/issues/2891)).**
+    /// The check of contractions and the check of spelling each pass over a file path, as they pass over an address (`Sentence::prose`).
+    /// The document, the lock and the declared rule are all unchanged, so a warm cache from the previous engine would serve the finding on the path.
+    /// No recorded corpus of `tests/editions.rs` holds a word of either check in a path, so this number alone holds the change (HW-OBL-0074).
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 11;
+    const VERSION: u32 = 12;
     const NEEDS_BODY: bool = true;
 
     fn instantiates(&self, kind: &str) -> bool {

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The words inside a web or mail address are not prose (#2861).
+//! The words inside a web address, a mail address (#2861) or a file path (#2891)
+//! are not prose.
 //!
 //! # The defect this file exists for
 //!
@@ -8,8 +9,11 @@
 //! `https://example.org/behavior`, which is a different page. An address in
 //! `<…>` got the finding and a patch that the applier refused.
 //!
+//! The same run wrote `docs/behavior.md` for `docs/behaviour.md`, which is no
+//! file.
+//!
 //! Each case drives the binary on the shipped package. The table of where an
-//! address starts and ends is in `sentences.rs` of `headwater-doc`.
+//! address or a path starts and ends is in `sentences.rs` of `headwater-doc`.
 
 use crate::declared_namespace::Corpus;
 use crate::default_language::{
@@ -174,7 +178,12 @@ fn a_path_keeps_its_bytes_and_a_retired_path_is_still_replaced() {
                 "behaviour",
                 "See docs/behaviour.md for the behavior.",
             ),
-            ("See docs/old.md here.", r, "docs/old.md", "See docs/new.md here."),
+            (
+                "See docs/old.md here.",
+                r,
+                "docs/old.md",
+                "See docs/new.md here.",
+            ),
             (
                 "Go to www.old.example now.",
                 r,
@@ -298,14 +307,9 @@ fn the_prose_around_an_address_is_still_checked() {
                 "Behaviour",
                 "Behavior of WWW.example.org/behaviour is next.",
             ),
-            // The forms that are no address: a path, a fragment and a scheme
-            // with no `://`.
-            (
-                "See docs/behaviour.md here.",
-                c,
-                b,
-                "See docs/behavior.md here.",
-            ),
+            // The forms that are no address: a scheme with no `://`, and names
+            // with a separator that have no mark of a path.
+            ("See docs/behaviour here.", c, b, "See docs/behavior here."),
             (
                 "See doi:10.1000/behaviour here.",
                 c,
@@ -314,6 +318,121 @@ fn the_prose_around_an_address_is_still_checked() {
             ),
         ],
     );
+}
+
+/// The word can be in any part of a path, and the parser cuts a path as it cuts
+/// an address.
+#[test]
+fn no_part_of_a_path_is_read() {
+    assert_silent(
+        "path-parts",
+        &[
+            "See ./behaviour for more.",
+            "See ../behaviour/a for more.",
+            "See ~/behaviour for more.",
+            "See .config/behaviour for more.",
+            "See /etc/behaviour for more.",
+            "See docs\\\\behaviour.md for more.",
+            "See docs/a.md#behaviour for more.",
+            "See docs/my_behaviour_page.md for more.",
+            "See **docs/behaviour.md** for more.",
+            "See \"docs/behaviour.md\" and 'docs/behaviour.md' for more.",
+            "See [docs/behaviour.md](https://example.org/x) for more.",
+            "See docs/we_don't.md for more.",
+            "- docs/whitelist.md",
+        ],
+    );
+}
+
+/// A term with a period or a separator in it is still found in plain text, and
+/// inside an address or a path where it names one.
+#[test]
+fn a_term_with_the_shape_of_an_address_or_a_path_is_still_found() {
+    let entry = |term: &str, replacement: &str| {
+        format!("    - {{term: {term}, replacement: {replacement}, reason: a test retires it}}\n")
+    };
+    let overlay = format!(
+        "add_to:\n  regimes.language.default.retired_terms:\n{}{}{}{}{}",
+        entry("e.g.", "for example"),
+        entry("old.example", "new.example"),
+        entry("Node.js", "Deno"),
+        entry("docs/old", "docs/new"),
+        entry("a/b.md", "a/c.md"),
+    );
+    let r = RETIRED;
+    assert_rows_with(
+        "terms",
+        &overlay,
+        &[
+            (
+                "Use a tool, e.g. this one.",
+                r,
+                "e.g.",
+                "Use a tool, for example this one.",
+            ),
+            (
+                "Go to old.example now.",
+                r,
+                "old.example",
+                "Go to new.example now.",
+            ),
+            by_hand("Go to https://old.example/page now.", "old.example"),
+            by_hand("Write to x@old.example now.", "old.example"),
+            (
+                "It runs on Node.js now.",
+                r,
+                "node.js",
+                "It runs on Deno now.",
+            ),
+            ("See docs/old here.", r, "docs/old", "See docs/new here."),
+            by_hand("See docs/old/page.md here.", "docs/old"),
+            ("See (a/b.md) here.", r, "a/b.md", "See (a/c.md) here."),
+            (
+                "See it (a/b.md here).",
+                r,
+                "a/b.md",
+                "See it (a/c.md here).",
+            ),
+            (
+                "See **a/b.md**, then stop.",
+                r,
+                "a/b.md",
+                "See **a/c.md**, then stop.",
+            ),
+            (
+                "See [a/b.md](x.md) here.",
+                r,
+                "a/b.md",
+                "See [a/c.md](x.md) here.",
+            ),
+            by_hand("See a/b.md#part here.", "a/b.md"),
+            by_hand("See docs/old-page and docs/old/x.md.", "docs/old"),
+        ],
+    );
+}
+
+/// Where one sentence holds a part of a longer path and then the whole one, the
+/// patch goes to the whole one. The next run reports the part that is left, and
+/// has no patch for it.
+#[test]
+fn the_patch_goes_to_the_whole_path_and_not_to_a_part_of_a_longer_one() {
+    let corpus = corpus(
+        "path-second",
+        "add_to:\n  regimes.language.default.retired_terms:\n    \
+        - {term: docs/old.md, replacement: docs/new.md, reason: a test retires it}\n",
+        &["See a/docs/old.md or docs/old.md."],
+    );
+    assert_eq!(styled(&corpus, SPECIFICATION).len(), 1);
+    assert!(!corpus.run(&["check"]).flat().contains(BY_HAND));
+    let before = corpus.read(SPECIFICATION);
+    let after = before.replace("or docs/old.md.", "or docs/new.md.");
+    assert_ne!(before, after);
+    for _ in 0..2 {
+        let ran = corpus.run(&["check", "--fix"]);
+        assert_eq!(ran.code, Some(0), "{}", ran.flat());
+        assert_eq!(corpus.read(SPECIFICATION), after);
+        assert!(corpus.run(&["check"]).flat().contains(BY_HAND));
+    }
 }
 
 /// A term of two words can end inside an address and start before it. That
@@ -392,6 +511,9 @@ fn an_address_in_a_summary_is_not_read_and_the_word_beside_it_is() {
         "<https://example.org/don't>",
         "https://example.org/whitelist",
         "<https://example.org/whitelist>",
+        "docs/behaviour.md",
+        "src/don't/",
+        "./whitelist",
     ] {
         let found = with(&format!("See {address} for more.\nlast"));
         assert!(found.is_empty(), "{address}: {found:#?}");

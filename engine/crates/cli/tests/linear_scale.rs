@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Four inputs that took time in proportion to their square, through the
-//! binary (#1968).
+//! Inputs that took time in proportion to their square, or would without a
+//! limit, through the binary (#1968).
 //!
 //! One document of a few hundred kilobytes made `check --strict` run for
 //! seconds or minutes, because a reader searched everything it had already
@@ -151,8 +151,33 @@ fn many_links_on_one_line_check_in_linear_time() {
     );
 }
 
+/// Marks that can each start a path, with no white space between them (#2891).
+/// The reader of paths looks at the text after each mark, and a bracket or a
+/// single quotation mark does not end what it reads.
+///
+/// 400,000 characters of each: more than 470 s on the brackets alone without the
+/// limit on nested starts, where the run was stopped, and 0.21 s at most
+/// with it. Ceiling 6 s.
+#[test]
+fn many_starts_of_a_path_in_one_token_check_in_linear_time() {
+    for (label, unit) in [
+        ("linear-path-brackets", "a("),
+        ("linear-path-quotes", "a'"),
+        ("linear-path-colons", "a:"),
+        ("linear-path-separators", "a/"),
+    ] {
+        assert_in_time(
+            label,
+            &document("", &unit.repeat(STARTS)),
+            STRICT,
+            Duration::from_secs(6),
+        );
+    }
+}
+
 const STRICT: &[&str] = &["check", "--strict"];
 const KEYS: usize = 160_000;
 const TARGETS: usize = 80_000;
 const SENTENCES: usize = 10_000;
 const LINKS: usize = 160_000;
+const STARTS: usize = 200_000;

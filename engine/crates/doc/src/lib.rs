@@ -42,7 +42,7 @@ pub use body::{Block, BlockKind, Body, ExplicitId, Link, LinkForm, Ownership, Ru
 pub use comment::{parse_commented, parse_commented_shared, CommentStyle};
 pub use error::{ParseError, Reason};
 pub use headwater_yaml::{Mapping, Position, Span, Spanned, Value};
-pub use sentences::Sentence;
+pub use sentences::{names_an_address, Sentence};
 
 use std::ops::Range;
 use std::sync::{Arc, OnceLock};

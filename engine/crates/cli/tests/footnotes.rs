@@ -241,7 +241,7 @@ fn decision(record: &str) -> &str {
 fn a_footnote_is_checked_as_a_paragraph_with_the_same_text() {
     const WEB: &str = "https://example.org/behaviour";
     const PAGE: &str = "https://example.org/page";
-    let rows: [(&str, &str, &[&str]); 44] = [
+    let rows: [(&str, &str, &[&str]); 45] = [
         // One address, in each form.
         ("https://example.org/behaviour", WEB, &[]),
         ("<https://example.org/behaviour>", WEB, &[]),
@@ -259,9 +259,10 @@ fn a_footnote_is_checked_as_a_paragraph_with_the_same_text() {
         ("behaviour@example.org", "behaviour@example.org", &[]),
         ("urn:example:behaviour", "", &["behaviour"]),
         ("doi:10.1000/behaviour", "", &["behaviour"]),
-        ("behaviour.md", "", &["behaviour"]),
-        ("behaviour.md \"Title\"", "", &["behaviour"]),
-        ("src/behaviour.rs", "", &["behaviour"]),
+        ("behaviour.md", "behaviour.md", &[]),
+        ("behaviour.md \"Title\"", "behaviour.md", &[]),
+        ("src/behaviour.rs", "src/behaviour.rs", &[]),
+        ("src/behaviour", "", &["behaviour"]),
         ("#behaviour", "", &["behaviour"]),
         ("<urn:example:behaviour>", "urn:example:behaviour", &[]),
         // A title after the address.

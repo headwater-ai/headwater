@@ -99,3 +99,7 @@ Three facts shape the change:
 ## Amendment (2026-12-27)
 
 [HW-DR-0203](0203-the-standard-package-reads-the-style-of-prose-and-writes-agent-rule-files-by-default-and-an-overlay-turns-each-one-off.md) turns the list on by default. From version 6.0.0, `governed_document` binds the `default` regime, so the 39 terms read every kind that inherits from it and names no other regime. The title and the decision of this record say that no kind binds the regime, and that is true of 5.14.0 alone. The rule for which entry names a `replacement` stands, and so do the 39 entries and `not_after`. Two consequences move. A new entry on this regime is now a major version. And the floor rises in 6.0.0 and not in a release commit, so 5.14.0 gets no tag at all.
+
+## Amendment (2026-12-30)
+
+The rule skips the words inside a web address and a mail address. So "The rule reads every occurrence in the sentence" does not include an occurrence in an address. The rule also skips the words inside a file path, such as `docs/behaviour.md`. A term that is itself an address or a path is still found, inside a longer one too. `docs/interfaces/headwater-check.md` states each form.

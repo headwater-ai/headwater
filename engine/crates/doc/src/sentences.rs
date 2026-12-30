@@ -41,14 +41,16 @@
 //! is that construction: a block another author wrote produces no sentence, so
 //! no rule downstream declares an exemption for one.
 //!
-//! # A web or mail address is text and is not prose
+//! # An address or a file path is text and is not prose
 //!
 //! A reader sees `https://example.org/behaviour`, so it stays in
 //! [`Sentence::text`] and [`Sentence::authored`]. Its letters are no words of
 //! this author, and a correction of one breaks the address. So
 //! [`Sentence::prose`] leaves it out for the rules that read words, and
 //! [`Sentence::addresses`] says where it is, so that no patch goes into it
-//! (#2861). [`addresses`] holds what counts as one and where it ends. It reads
+//! (#2861). A file path such as `docs/behaviour.md` is one of them, because a
+//! correction breaks it the same way (#2891).
+//! [`addresses`] holds what counts as one and where it ends. It reads
 //! the joined text of a block, because the parser cuts an address into several
 //! runs at a `_`, a `&`, an escape and an entity.
 
@@ -103,12 +105,15 @@ pub struct Sentence {
     /// write as prose removed: code spans, and quoted text. This is what a
     /// voice rule reads, and the removal is the parser's rather than a rule's.
     pub authored: String,
-    /// [`Sentence::authored`] with one space in place of each web or mail
-    /// address. This is what a rule about single words reads, and the word it
-    /// reports is one that a patch may change.
+    /// [`Sentence::authored`] with one space in place of each web address, mail
+    /// address or file path. This is what a rule about single words reads, and
+    /// the word it reports is one that a patch may change.
     pub prose: String,
-    /// Where each address of the sentence is in the source, in order.
+    /// Where each address or path of the sentence is in the source, in order.
     pub addresses: Vec<Span>,
+    /// The byte range of each of [`Sentence::addresses`] in
+    /// [`Sentence::authored`], for a rule that looks for an address by name.
+    pub authored_addresses: Vec<std::ops::Range<usize>>,
     /// The word count ASD-STE100 rule 6.3 limits.
     ///
     /// A token counts when it holds a letter or a digit, so a lone dash counts
@@ -471,8 +476,10 @@ fn push(
         return;
     }
     let addresses = clipped(addresses, start, end);
+    let (authored, authored_addresses) = authored_between(layout, &addresses, start, end);
     sentences.push(Sentence {
-        authored: authored_between(layout, start, end),
+        authored,
+        authored_addresses,
         prose: prose_between(layout, &addresses, start, end),
         addresses: addresses
             .iter()
@@ -523,11 +530,31 @@ fn overlapping<'a>(layout: &'a Layout, start: usize, end: usize) -> Vec<(&'a Run
     out
 }
 
-/// The part of one sentence that this document's own author wrote as prose.
-fn authored_between(layout: &Layout, start: usize, end: usize) -> String {
+/// The part of one sentence that this document's own author wrote as prose, and
+/// where each address is in it.
+fn authored_between(
+    layout: &Layout,
+    addresses: &[Address],
+    start: usize,
+    end: usize,
+) -> (String, Vec<std::ops::Range<usize>>) {
     let mut out = String::new();
-    push_authored(&mut out, layout, start, end);
-    out.trim().to_string()
+    let mut ranges = Vec::new();
+    let mut at = start;
+    for &(from, to) in addresses {
+        push_authored(&mut out, layout, at, from);
+        let low = out.len();
+        push_authored(&mut out, layout, from, to);
+        ranges.push(low..out.len());
+        at = to;
+    }
+    push_authored(&mut out, layout, at, end);
+    // An address holds no white space at either end, so the trim cuts none.
+    let cut = out.len() - out.trim_start().len();
+    for range in &mut ranges {
+        *range = range.start - cut..range.end - cut;
+    }
+    (out.trim().to_string(), ranges)
 }
 
 fn push_authored(out: &mut String, layout: &Layout, start: usize, end: usize) {
@@ -538,8 +565,8 @@ fn push_authored(out: &mut String, layout: &Layout, start: usize, end: usize) {
     }
 }
 
-/// The part of one sentence that is prose: [`authored_between`], with one space
-/// in place of each address.
+/// The part of one sentence that is prose: the text of [`authored_between`],
+/// with one space in place of each address.
 fn prose_between(layout: &Layout, addresses: &[Address], start: usize, end: usize) -> String {
     let mut out = String::new();
     let mut at = start;
@@ -568,16 +595,22 @@ fn clipped(addresses: &[Address], start: usize, end: usize) -> Vec<Address> {
         .collect()
 }
 
-/// The web and mail addresses in the text that the author of this block wrote,
-/// in order, and none that overlaps another.
+/// The web addresses, mail addresses and file paths in the text that the author
+/// of this block wrote, in order, and none that overlaps another.
 ///
 /// A link written `<…>` is one address, whatever its scheme, and the parser
 /// gives its end. Any other address is found in a stretch of authored text that
 /// no code, HTML, quotation or edge of a link cuts, and [`bare`] reads it.
 ///
-/// A path with no `://`, such as `docs/behaviour.md`, is no address: a lost
-/// space gives prose the same shape. `doi:` and `urn:` outside `<…>` are none
-/// either.
+/// A file path is one of them, and [`is_path`] holds its form. `and/or` and
+/// `docs/behaviour` have the same shape, so a separator alone makes no path. The
+/// marks that do are ones that prose does not write: a file extension, a
+/// separator at one end, a name that starts with a period, and a root. The cost
+/// is a lost space before a small letter, as in `behaviour.then`, which reads as
+/// a file name. A name with no separator is in because it is the usual way to
+/// name a file in a sentence, and a correction breaks it in the same way (#2891).
+///
+/// `doi:` and `urn:` outside `<…>` are no address.
 fn addresses(layout: &Layout, links: &Links) -> Vec<Address> {
     let runs = &layout.block.runs;
     let mut out = Vec::new();
@@ -606,7 +639,8 @@ fn addresses(layout: &Layout, links: &Links) -> Vec<Address> {
     out
 }
 
-/// The addresses written without angle brackets between two character offsets.
+/// The addresses written without angle brackets between two character offsets,
+/// and the paths in the text between two of them.
 ///
 /// Each character is read a fixed number of times: the walk back from a `://`
 /// or an `@` stops at the character that ended the last address, and the search
@@ -614,16 +648,172 @@ fn addresses(layout: &Layout, links: &Links) -> Vec<Address> {
 fn bare(chars: &[char], from: usize, to: usize, out: &mut Vec<Address>) {
     let chars = &chars[..to];
     let mut at = from;
+    let mut gap = from;
     while at < to {
         match opening(chars, from, at) {
             Some(start) => {
                 let end = ending(chars, start);
+                paths(&chars[..start], from, gap, out);
                 out.push((start, end));
                 at = end;
+                gap = end;
             }
             None => at += 1,
         }
     }
+    paths(chars, from, gap, out);
+}
+
+/// Whether `term` holds an address or a path, or a separator between two names.
+///
+/// A list that names such a term means the address or the path itself, so its
+/// rule looks for it in [`Sentence::authored`] (#2891). `docs/old` alone is no
+/// path, but it is the folder of one in `docs/old/a.md`.
+pub fn names_an_address(term: &str) -> bool {
+    let chars: Vec<char> = term.chars().collect();
+    let mut found = Vec::new();
+    bare(&chars, 0, chars.len(), &mut found);
+    !found.is_empty() || names(&chars).count() > 1
+}
+
+/// How many starts inside one token are read again after a start that is no
+/// path. Only an opening bracket or a single quotation mark gives such a start,
+/// because every other mark also ends the part that [`is_path`] reads. Without a
+/// limit, `a(a(a(…` takes time in proportion to its square.
+const NESTED: usize = 8;
+
+/// The file paths between `gap` and the end of `chars`, in a stretch of text that
+/// starts at `from`.
+fn paths(chars: &[char], from: usize, gap: usize, out: &mut Vec<Address>) {
+    let mut at = gap;
+    let mut nested = 0;
+    while at < chars.len() {
+        let starts = at == from
+            || match chars[at - 1] {
+                '(' | '[' | '{' | '\'' | '\u{2018}' | '\u{2019}' => {
+                    nested += 1;
+                    nested <= NESTED
+                }
+                '>' | '#' | '?' => false,
+                c => ends_form(c),
+            };
+        if ends_form(chars[at]) {
+            nested = 0;
+        }
+        if starts && is_path(chars, at) {
+            let end = ending(chars, at);
+            out.push((at, end));
+            at = end;
+        } else {
+            at += 1;
+        }
+    }
+}
+
+/// Whether the form of a path is read no further than `c`: a character that ends
+/// an address whatever is before it, or a mark that puts a line number, a
+/// fragment or another item after the path.
+fn ends_form(c: char) -> bool {
+    c.is_whitespace()
+        || matches!(
+            c,
+            '<' | '>'
+                | '"'
+                | '\u{201C}'
+                | '\u{201D}'
+                | '\u{2014}'
+                | ':'
+                | ','
+                | ';'
+                | '='
+                | '|'
+                | '#'
+                | '?'
+        )
+}
+
+/// Whether the token at `start` has the form of a file path: a root and a name,
+/// a last name with a file extension, or two names or more with a separator at
+/// one end or a period at the start of one.
+fn is_path(chars: &[char], start: usize) -> bool {
+    let drive = matches!(chars[start..], [letter, ':', next, ..]
+        if letter.is_ascii_alphabetic() && separator(next));
+    let start = if drive { start + 2 } else { start };
+    let length = chars[start..]
+        .iter()
+        .take_while(|c| !ends_form(**c))
+        .count();
+    let token = &chars[start..ending(&chars[..start + length], start)];
+    if wrapped(token) {
+        return false;
+    }
+    let count = names(token).count();
+    let root = token.split(|c| separator(*c)).next().unwrap_or_default();
+    let rooted = drive || (root.len() < token.len() && matches!(root, ['.'] | ['.', '.'] | ['~']));
+    let ended = |c: Option<&char>| c.is_some_and(|c| separator(*c));
+    let marked = ended(token.first())
+        || ended(token.last())
+        || names(token).any(|name| name[0] == '.' && name[1] != '.');
+    (rooted && count > 0) || (marked && count > 1) || has_extension(token)
+}
+
+/// Whether a token opens with a mark around a path and not with its first name:
+/// a single quotation mark, or a bracket that the token closes at its end or not
+/// at all. `(docs/a.md)` and `(docs/a.md` do, and `(a)/b.md` does not.
+fn wrapped(token: &[char]) -> bool {
+    let (open, close) = match token.first() {
+        Some('\'' | '\u{2018}' | '\u{2019}') => return true,
+        Some('(') => ('(', ')'),
+        Some('[') => ('[', ']'),
+        Some('{') => ('{', '}'),
+        _ => return false,
+    };
+    let mut depth = 0usize;
+    let closed = token.iter().position(|&c| {
+        if c == open {
+            depth += 1;
+        } else if c == close {
+            depth -= 1;
+        }
+        depth == 0
+    });
+    closed.is_none_or(|at| at + 1 == token.len())
+}
+
+/// `\` divides the names of a path as `/` does.
+fn separator(c: char) -> bool {
+    matches!(c, '/' | '\\')
+}
+
+/// The names of a token: each part between separators that holds a letter or a
+/// digit, so `..` is none.
+fn names(token: &[char]) -> impl Iterator<Item = &[char]> {
+    token
+        .split(|c| separator(*c))
+        .filter(|name| name.iter().any(|c| c.is_alphanumeric()))
+}
+
+/// Whether the last name of a token ends in a file extension: a period with a
+/// letter or a digit before it, and lower-case ASCII letters and digits after
+/// it, one letter or more, up to the end or a mark. A token of single letters,
+/// such as `e.g`, is an abbreviation.
+fn has_extension(token: &[char]) -> bool {
+    let name = token.rsplit(|c| separator(*c)).next().unwrap_or_default();
+    let Some(period) = name.iter().rposition(|c| *c == '.') else {
+        return false;
+    };
+    let extension: Vec<char> = name[period + 1..]
+        .iter()
+        .copied()
+        .take_while(|c| c.is_alphanumeric())
+        .collect();
+    let abbreviation = token
+        .split(|c| *c == '.')
+        .all(|part| matches!(part, [c] if c.is_alphabetic()));
+    name[..period].last().is_some_and(|c| c.is_alphanumeric())
+        && extension.iter().all(|c| matches!(c, 'a'..='z' | '0'..='9'))
+        && extension.iter().any(|c| c.is_ascii_lowercase())
+        && !abbreviation
 }
 
 /// Where the address starts that the character at `at` shows, and nothing where
@@ -1075,14 +1265,14 @@ mod tests {
             ("a_https://e.org/x b", "a_  b", &["https://e.org/x"]),
             ("a x2://e.org b", "a   b", &["x2://e.org"]),
             ("a :// b", "a :// b", &[]),
-            ("a https:/e.org b", "a https:/e.org b", &[]),
+            ("a https:/e.org b", "a https:  b", &["/e.org"]),
             // `www.` needs a boundary before it and a name after it.
             ("a www.e.org/behaviour b", "a   b", &["www.e.org/behaviour"]),
             ("a (WWW.e.org) b", "a ( ) b", &["WWW.e.org"]),
-            ("a 1www.e.org b", "a 1www.e.org b", &[]),
+            ("a 1www.e.org/x b", "a 1www.e.org/x b", &[]),
             ("a www. b", "a www. b", &[]),
             ("a www.-x b", "a www.-x b", &[]),
-            ("a www-e.org b", "a www-e.org b", &[]),
+            ("a www-e.org/x b", "a www-e.org/x b", &[]),
             ("www.e.org", "", &["www.e.org"]),
             // A mail address needs a name and a domain with an inner period.
             ("a behaviour@e.org b", "a   b", &["behaviour@e.org"]),
@@ -1093,11 +1283,10 @@ mod tests {
             ),
             ("a mailto:x@e.org b", "a mailto:  b", &["x@e.org"]),
             ("a my.x_y+z-1@e-f.org b", "a   b", &["my.x_y+z-1@e-f.org"]),
-            ("a @e.org b", "a @e.org b", &[]),
+            ("a @e.org/x b", "a @e.org/x b", &[]),
             ("a x@behaviour b", "a x@behaviour b", &[]),
             ("a x@behaviour. b", "a x@behaviour. b", &[]),
             ("a x@.org b", "a x@.org b", &[]),
-            ("a @x/behaviour.md b", "a @x/behaviour.md b", &[]),
             // The end: white space, a bracket it did not open, a mark.
             (
                 "(https://e.org/a), behaviour",
@@ -1250,13 +1439,211 @@ mod tests {
                 &["https://e.org/a,behaviour"],
             ),
             // The forms that are no address.
-            ("a docs/behaviour.md b", "a docs/behaviour.md b", &[]),
             ("a doi:10.1/behaviour b", "a doi:10.1/behaviour b", &[]),
             (
                 "a urn:x:behaviour #behaviour b",
                 "a urn:x:behaviour #behaviour b",
                 &[],
             ),
+            // A file path: a last name with an extension (#2891).
+            ("a docs/behaviour.md b", "a   b", &["docs/behaviour.md"]),
+            ("a behaviour.md b", "a   b", &["behaviour.md"]),
+            ("a docs\\behaviour.md b", "a   b", &["docs\\behaviour.md"]),
+            ("a @x/behaviour.md b", "a   b", &["@x/behaviour.md"]),
+            (
+                "a docs/behaviour.md:12 b",
+                "a   b",
+                &["docs/behaviour.md:12"],
+            ),
+            ("a docs/a.md#behaviour b", "a   b", &["docs/a.md#behaviour"]),
+            ("a src/a.rs::behaviour b", "a   b", &["src/a.rs::behaviour"]),
+            ("a docs/a.md's b", "a   b", &["docs/a.md's"]),
+            ("a docs/a.md-behaviour b", "a   b", &["docs/a.md-behaviour"]),
+            ("a docs/behaviour.mp3 b", "a   b", &["docs/behaviour.mp3"]),
+            ("a docs/behaviour.7z b", "a   b", &["docs/behaviour.7z"]),
+            (
+                "a app/(behaviour)/[id]/page.tsx b",
+                "a   b",
+                &["app/(behaviour)/[id]/page.tsx"],
+            ),
+            ("a .behaviour.yml b", "a   b", &[".behaviour.yml"]),
+            ("a src/behaviour.c b", "a   b", &["src/behaviour.c"]),
+            ("a behaviour.then b", "a   b", &["behaviour.then"]),
+            ("a a/behaviour.md,b b", "a   b", &["a/behaviour.md,b"]),
+            ("a docs/behaviour.md.", "a  .", &["docs/behaviour.md"]),
+            (
+                "a (docs/behaviour.md), behaviour",
+                "a ( ), behaviour",
+                &["docs/behaviour.md"],
+            ),
+            ("docs/behaviour.md", "", &["docs/behaviour.md"]),
+            // A mark around a path is not part of it, and one inside it is.
+            ("a (docs/behaviour.md b)", "a (  b)", &["docs/behaviour.md"]),
+            (
+                "a ((docs/a)/behaviour.md) b",
+                "a ( ) b",
+                &["(docs/a)/behaviour.md"],
+            ),
+            (
+                "a (docs)/(behaviour.md) b",
+                "a   b",
+                &["(docs)/(behaviour.md)"],
+            ),
+            ("a [docs/behaviour.md] b", "a [ ] b", &["docs/behaviour.md"]),
+            ("a [id]/behaviour.md b", "a   b", &["[id]/behaviour.md"]),
+            ("a {docs/behaviour.md} b", "a { } b", &["docs/behaviour.md"]),
+            ("a {id}/behaviour.md b", "a   b", &["{id}/behaviour.md"]),
+            ("a 'docs/behaviour.md' b", "a ' ' b", &["docs/behaviour.md"]),
+            (
+                "a \u{2018}docs/behaviour.md\u{2019} b",
+                "a \u{2018} \u{2019} b",
+                &["docs/behaviour.md"],
+            ),
+            (
+                "a \u{2019}docs/behaviour.md b",
+                "a \u{2019}  b",
+                &["docs/behaviour.md"],
+            ),
+            (
+                "a ('docs/behaviour.md') b",
+                "a (' ') b",
+                &["docs/behaviour.md"],
+            ),
+            // A separator at one end, or a name that starts with a period.
+            ("a /etc/behaviour b", "a   b", &["/etc/behaviour"]),
+            ("a src/behaviour/ b", "a   b", &["src/behaviour/"]),
+            ("a .config/behaviour b", "a   b", &[".config/behaviour"]),
+            ("a docs/.behaviour b", "a   b", &["docs/.behaviour"]),
+            // A root and a name.
+            ("a ./behaviour b", "a   b", &["./behaviour"]),
+            ("a ../behaviour b", "a   b", &["../behaviour"]),
+            ("a ../../behaviour b", "a   b", &["../../behaviour"]),
+            ("a ~/behaviour b", "a   b", &["~/behaviour"]),
+            ("a ~/.behaviour b", "a   b", &["~/.behaviour"]),
+            (
+                "a C:\\docs\\behaviour.md b",
+                "a   b",
+                &["C:\\docs\\behaviour.md"],
+            ),
+            ("a C:/docs/behaviour b", "a   b", &["C:/docs/behaviour"]),
+            ("a c:/behaviour b", "a   b", &["c:/behaviour"]),
+            // Where a path starts: after each of these marks, and not after others.
+            ("a x(/etc/behaviour b", "a x(  b", &["/etc/behaviour"]),
+            ("a x[/etc/behaviour b", "a x[  b", &["/etc/behaviour"]),
+            ("a x{/etc/behaviour b", "a x{  b", &["/etc/behaviour"]),
+            ("a x'/etc/behaviour b", "a x'  b", &["/etc/behaviour"]),
+            ("a x“/etc/behaviour b", "a x“  b", &["/etc/behaviour"]),
+            ("a x”/etc/behaviour b", "a x”  b", &["/etc/behaviour"]),
+            ("a x‘/etc/behaviour b", "a x‘  b", &["/etc/behaviour"]),
+            ("a x’/etc/behaviour b", "a x’  b", &["/etc/behaviour"]),
+            ("a x—/etc/behaviour b", "a x—  b", &["/etc/behaviour"]),
+            ("a xy:/etc/behaviour b", "a xy:  b", &["/etc/behaviour"]),
+            ("a x,/etc/behaviour b", "a x,  b", &["/etc/behaviour"]),
+            ("a x;/etc/behaviour b", "a x;  b", &["/etc/behaviour"]),
+            ("a x=/etc/behaviour b", "a x=  b", &["/etc/behaviour"]),
+            ("a x|/etc/behaviour b", "a x|  b", &["/etc/behaviour"]),
+            ("a x\"/etc/behaviour b", "a x\"  b", &["/etc/behaviour"]),
+            ("a x\\</etc/behaviour b", "a x<  b", &["/etc/behaviour"]),
+            ("a x>/etc/behaviour b", "a x>/etc/behaviour b", &[]),
+            ("a x#/etc/behaviour b", "a x#/etc/behaviour b", &[]),
+            ("a x?/etc/behaviour b", "a x?/etc/behaviour b", &[]),
+            ("a x+/etc/behaviour b", "a x+/etc/behaviour b", &[]),
+            // The form is read up to a mark, and each part after one again.
+            (
+                "a and/or:docs/behaviour.md b",
+                "a and/or:  b",
+                &["docs/behaviour.md"],
+            ),
+            ("a and/or,behaviour.md b", "a and/or,  b", &["behaviour.md"]),
+            ("a he/she#x.md b", "a he/she#x.md b", &[]),
+            ("a he/she?x.md b", "a he/she?x.md b", &[]),
+            (
+                "a x'x'x'x'x'x'x'x'/etc/behaviour b",
+                "a x'x'x'x'x'x'x'x'  b",
+                &["/etc/behaviour"],
+            ),
+            (
+                "a x'x'x'x'x'x'x'x'x'/etc/behaviour b",
+                "a x'x'x'x'x'x'x'x'x'/etc/behaviour b",
+                &[],
+            ),
+            (
+                "a x'x'x'x'x'x'x'x'x' x'/etc/behaviour b",
+                "a x'x'x'x'x'x'x'x'x' x'  b",
+                &["/etc/behaviour"],
+            ),
+            (
+                "a x'x'x'x'x'x'x'x'x:x'/etc/behaviour b",
+                "a x'x'x'x'x'x'x'x'x:x'  b",
+                &["/etc/behaviour"],
+            ),
+            // Between two addresses, and inside other marks.
+            (
+                "a.md https://e.org/x b.md x@e.org c.md",
+                "",
+                &["a.md", "https://e.org/x", "b.md", "x@e.org", "c.md"],
+            ),
+            (
+                "a docs/b.md,https://e.org/x c",
+                "a  ,  c",
+                &["docs/b.md", "https://e.org/x"],
+            ),
+            (
+                "a https://e.org/x)/etc/behaviour b",
+                "a  )/etc/behaviour b",
+                &["https://e.org/x"],
+            ),
+            ("`x` docs/behaviour.md b", "b", &["docs/behaviour.md"]),
+            ("a **docs/behaviour.md** b", "a   b", &["docs/behaviour.md"]),
+            (
+                "a docs/my_behaviour_page.md b",
+                "a   b",
+                &["docs/my_behaviour_page.md"],
+            ),
+            (
+                "a [docs/behaviour.md](x.md) b",
+                "a   b",
+                &["docs/behaviour.md"],
+            ),
+            // The same shapes with no mark are prose.
+            ("a and/or b", "a and/or b", &[]),
+            ("a he/she b", "a he/she b", &[]),
+            ("a 24/7 b", "a 24/7 b", &[]),
+            ("a km/h b", "a km/h b", &[]),
+            ("a n/a b", "a n/a b", &[]),
+            ("a 1/2 b", "a 1/2 b", &[]),
+            ("a 2026/12/30 b", "a 2026/12/30 b", &[]),
+            ("a 30/12/2026 b", "a 30/12/2026 b", &[]),
+            ("a HTTP/1.1 b", "a HTTP/1.1 b", &[]),
+            ("a docs/behaviour b", "a docs/behaviour b", &[]),
+            ("a red/behaviour/blue b", "a red/behaviour/blue b", &[]),
+            ("a src\\behaviour b", "a src\\behaviour b", &[]),
+            ("a behaviour/ b", "a behaviour/ b", &[]),
+            ("a /behaviour b", "a /behaviour b", &[]),
+            ("a /behaviour/ b", "a /behaviour/ b", &[]),
+            ("a docs/behaviour.MD b", "a docs/behaviour.MD b", &[]),
+            ("a docs/behaviour.Md b", "a docs/behaviour.Md b", &[]),
+            ("a docs/behaviour.mdé b", "a docs/behaviour.mdé b", &[]),
+            ("a behaviour.The b", "a behaviour.The b", &[]),
+            ("a behaviour.1 b", "a behaviour.1 b", &[]),
+            ("a docs/behaviour/*.md b", "a docs/behaviour/*.md b", &[]),
+            ("a .behaviour b", "a .behaviour b", &[]),
+            ("a x/...behaviour b", "a x/...behaviour b", &[]),
+            ("a x/..behaviour b", "a x/..behaviour b", &[]),
+            ("a x/../behaviour b", "a x/../behaviour b", &[]),
+            ("a e.g b", "a e.g b", &[]),
+            ("a i.e b", "a i.e b", &[]),
+            ("a ./ b", "a ./ b", &[]),
+            ("a ~/ b", "a ~/ b", &[]),
+            ("a ../.. b", "a ../.. b", &[]),
+            ("a C:/ b", "a C:/ b", &[]),
+            ("a C:behaviour b", "a C:behaviour b", &[]),
+            ("a é:/behaviour b", "a é:/behaviour b", &[]),
+            ("a ~behaviour/x b", "a ~behaviour/x b", &[]),
+            ("a .../behaviour b", "a .../behaviour b", &[]),
+            ("a and/or.", "a and/or.", &[]),
+            ("a e.g., b", "a e.g., b", &[]),
+            ("a / behaviour b", "a / behaviour b", &[]),
         ];
         for (source, prose, addresses) in CASES {
             let read = sentences(source);
@@ -1268,6 +1655,37 @@ mod tests {
                 .map(|span| &source[span.start.offset..span.end.offset])
                 .collect();
             assert_eq!(found, *addresses, "`{source}`");
+            // The ranges in the authored text are the parts that `prose` has not.
+            let mut left = read[0].authored.clone();
+            for range in read[0].authored_addresses.iter().rev() {
+                left.replace_range(range.clone(), " ");
+            }
+            assert_eq!(left.trim(), *prose, "`{source}`");
+        }
+    }
+
+    /// A term that is an address or a path, or that has a separator between two
+    /// names, is looked for inside addresses and paths. No other term is.
+    #[test]
+    fn a_term_that_is_an_address_or_a_path_says_so() {
+        for (term, wanted) in [
+            ("www.old.example", true),
+            ("https://old.example", true),
+            ("x@old.example", true),
+            ("old.example", true),
+            ("docs/old.md", true),
+            ("node.js", true),
+            ("the docs/old.md page", true),
+            ("docs/old", true),
+            ("docs\\old", true),
+            ("and/or", true),
+            ("e.g.", false),
+            ("etc.", false),
+            ("old/", false),
+            ("whitelist", false),
+            ("white list", false),
+        ] {
+            assert_eq!(names_an_address(term), wanted, "`{term}`");
         }
     }
 
