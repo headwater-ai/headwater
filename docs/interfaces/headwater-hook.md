@@ -130,7 +130,7 @@ The model reads each output of this table, with one exception: the person reads 
 
 **A `lib.local.sh` that does not load stops nothing, and each hook says so.** The file does not load when the shell ends with a status other than 0 before the load is complete ([#2605](https://github.com/headwater-ai/headwater/issues/2605)). Examples are a command that fails under `set -e`, a syntax error, and a file that `.` cannot find. An unset variable under `set -u` and an `exit 1` are two more. Before this rule, the entry passed that status on. A 1 denied each edit under the Copilot CLI, and a 2 blocked in each harness.
 
-The entry then prints one line on standard output and exits 0. It does not call the engine, because the verb reads the same file, and `hw_engine` can be in it. When `headwater hook <moment>` runs with no entry, it gives the same output and the same exit status for the same file.
+The entry then prints one line on standard output and exits 0. It does not call the engine, because the verb reads the same file, and `hw_engine` can be in it. When `headwater hook <moment>` runs with no entry, it gives the same output and the same exit status for the same file, with one exception for `write` that this section states below.
 
 | Entry | Claude Code and Codex | Copilot CLI |
 |---|---|---|
@@ -182,7 +182,7 @@ The `write` and `review` entries say in one line that the engine did not run. Th
 | `SessionStart` | Claude Code and Codex | `{"systemMessage":"<line>","hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"<line>"}}` |
 | `SessionStart` | Copilot CLI | `{"additionalContext":"<line>"}` |
 
-The model reads the line of `write`. The person reads the line of `review`, because each output that the model reads at a stop continues the turn. The person and the model each read the line of `SessionStart`. The entry cannot read the payload with no engine, so each `write` entry holds the name of its own event. Claude Code refuses an object that names another event than the one that ran, and the line then reaches nobody. So under Claude Code the model gets the line before the edit and again after it. The Copilot CLI reads the object after the edit and ignores the one before.
+The model reads the line of `write`. The person reads the line of `review`, because each output that the model reads at a stop continues the turn. The person and the model each read the line of `SessionStart`. The entry cannot read the payload with no engine, so each `write` entry holds the name of its own event. Claude Code drops an object that names another event than the one that ran. So with one object for both, the line of the entry after an edit was lost there ([#2890](https://github.com/headwater-ai/headwater/issues/2890)). The Copilot CLI reads the object after the edit and ignores the one before.
 
 `<line>` names the engine that is missing, or the path of an engine that has no `hook` verb. It then says what did not happen, and what to do.
 

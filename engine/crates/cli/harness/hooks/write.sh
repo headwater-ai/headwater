@@ -55,9 +55,8 @@
 # edit. It cannot read the event in the payload either, so the entry names it:
 # the one after the edit sets `HEADWATER_HOOK_EVENT=PostToolUse`, and
 # `hw_write_event` in `lib.sh` reads that. Claude Code refuses an object that
-# names another event than the one that ran (#2890). So the model reads the line
-# before the edit and again after it. The Copilot CLI reads a top-level
-# `additionalContext` after the edit and ignores it before.
+# names another event than the one that ran (#2890). The Copilot CLI reads a
+# top-level `additionalContext` after the edit and ignores it before.
 #
 # With a binary and a payload that it cannot read, the hook prints one line
 # in the same two forms, and lets the edit go on (#2684, ruled by the owner
