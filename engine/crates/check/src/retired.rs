@@ -24,6 +24,10 @@
 //! *framing* is the usual case for the second, and no lexicon repairs it for
 //! the author."
 //!
+//! The model also names the two sentences that get no patch: one with an
+//! occurrence that `not_after` exempts, and one where the term is only part of
+//! a longer address or path.
+//!
 //! So severity here is read off the entry rather than fixed by the rule. An
 //! entry with a replacement is an error, because the remediation is a
 //! substitution. An entry without one is advisory, because the remediation is a
@@ -33,8 +37,10 @@
 //!
 //! An entry can carry `not_after`, a list of words. `very` is filler in `very
 //! long` and says which one in `the very page`, so the shipped entry carries
-//! `not_after: [the]`. The rule reads every occurrence in a sentence and
-//! reports the first one that no such word is directly before.
+//! `not_after: [the]`. The rule reads every occurrence in the text that *What
+//! it reads* names, and reports the first one that no such word is directly
+//! before. One that is part of a longer address or path is reported only where
+//! the sentence holds no whole one.
 //!
 //! # The list this rule moved
 //!
