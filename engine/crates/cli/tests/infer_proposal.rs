@@ -1142,6 +1142,15 @@ fn infer_headers_leaves_out_each_value_a_page_does_not_state() {
         ("0150-s.md", "# T\n\n## Status\n\n[^1]: Accepted\n\nIt was agreed.\n".into(), &["status: the status names no one state that the kind permits: `It was agreed.`"], &["# proposed, from the status"]),
         ("0151-s.md", "# T\n\n## Status\n\n[^1]: Agreed.\n\nAccepted[^1]\n".into(), &["status: current #"], &[]),
         ("0152-s.md", "# T\n\nStatus: Accepted[^1]\n\n[^1]: Agreed.\n".into(), &["status: current #"], &[]),
+        // A heading in a footnote opens no section and ends none (#2892), and a
+        // footnote below a later section is not in the status region.
+        ("0154-s.md", "# T\n\n## Status\n\nAccepted[^1]\n\n[^1]: ## Aside\n\nIt was rejected first.\n".into(), &["status: the text near the status names another state or a replacement: `It was rejected first.`"], &["# proposed, from the status"]),
+        ("0155-s.md", "# T\n\n[^1]: ## Aside\n\nStatus: Accepted\n".into(), &["status: current #"], &[]),
+        ("0156-s.md", "# T\n\nText[^1].\n\n[^1]: ## Status\n\n    Accepted\n".into(), &["status: the file has no status line"], &["# proposed, from the status"]),
+        ("0157-s.md", "# T\n\nStatus: Accepted[^1]\n\n## Context\n\n[^1]: Rejected.\n".into(), &["status: current #"], &[]),
+        ("0158-d.md", "# T\n\nStatus: Accepted[^1]\n\n[^1]: Date: 2020-01-02\n".into(), &["status_since: the file has no `Date:` line"], &["# proposed, from the date"]),
+        ("0159-t.md", "Text[^1].\n\n[^1]: # Note title\n\n# Real title\n\nStatus: Accepted\n".into(), &["title: \"Real title\"", "status: current #"], &["Note title"]),
+        ("0160-m.md", "# T\n\nText[^1].\n\n[^1]: ## Summary\n\n    One choice.\n".into(), &["summary: no `Summary` or `Abstract` heading"], &["One choice"]),
         // The date.
         ("0050-d.md", page("Accepted", "2 January 2024"), &["status_since: the `Date:` line is not one `YYYY-MM-DD` date"], &["# proposed, from the date"]),
         ("0051-d.md", page("Accepted", "2024-02-31"), &["status_since: the `Date:` line is not one"], &["# proposed, from the date"]),

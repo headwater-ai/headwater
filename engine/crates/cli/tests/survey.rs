@@ -661,6 +661,39 @@ fn survey_never_reports_a_link_that_check_passes() {
     }
 }
 
+/// A heading in a footnote is an anchor of its page, whether or not a marker
+/// uses the note (#2892). `#own` is an id that the survey alone reads, and
+/// `#twice-1` holds that such a heading counts among the repeated ones.
+#[test]
+fn a_heading_in_a_footnote_is_an_address() {
+    let repo = Repo::new(
+        "footnote-heading",
+        &[
+            (
+                "a.md",
+                "# A\n\n[plain](b.md#aside) [wide](b.md#own) [unused](b.md#spare) \
+                 [raw](b.md#twice-1) [dead](b.md#nowhere)\n",
+            ),
+            (
+                "b.md",
+                "# B\n\nT[^1][^2].\n\n[^1]: ## Aside\n\n[^2]: ## Named {#own .wide}\n\n\
+                 [^3]: ## Spare\n\n## Twice\n\n[^4]: ## Twice\n",
+            ),
+        ],
+    );
+    let ran = repo.unchanged(&["--json"]);
+    assert!(ran.out.contains("\"inside\":5,"), "{}", ran.out);
+    assert!(
+        ran.out.contains(
+            "\"findings\":[{\"rule\":\"link.fragment.unresolved\",\"path\":\"a.md\",\"line\":3,\
+             \"column\":79,\"destination\":\"b.md#nowhere\",\"problem\":\"dead_heading\",\
+             \"repair\":null,\"left_out\":false}],\"not_judged\":[]"
+        ),
+        "{}",
+        ran.out
+    );
+}
+
 #[test]
 fn a_file_too_large_or_not_text_is_named_and_not_read() {
     let repo = Repo::bare("unread");
@@ -909,6 +942,21 @@ fn each_wording_and_each_doubt_has_one_answer() {
             false,
         ),
         ("a heading", "# P\n\n## Replaces [L](login.md)\n", true),
+        (
+            "a status section",
+            "# P\n\n## Status\n\nReplaces [L](login.md).\n",
+            true,
+        ),
+        (
+            "a status section in a footnote",
+            "# P\n\nA key[^1].\n\n[^1]: ## Status\n\n    Replaces [L](login.md).\n",
+            false,
+        ),
+        (
+            "a line of a footnote with no indent",
+            "# P\n\nA key[^1].\n\n[^1]: A note\nReplaces [L](login.md).\n",
+            true,
+        ),
         ("an image", "# P\n\nReplaces ![L](login.md)\n", false),
         ("a number outside records", "# P\n\nReplaces 0001.\n", false),
         ("a path field", "---\nreplaces: login.md\n---\n# P\n", true),
