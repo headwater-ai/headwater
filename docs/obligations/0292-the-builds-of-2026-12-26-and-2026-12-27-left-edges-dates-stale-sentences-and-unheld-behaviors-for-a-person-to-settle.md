@@ -2,7 +2,7 @@
 id: HW-OBL-0292
 status: current
 status_since: 2026-12-27
-summary: "Thirty-three intake items of run 20261223-0201 about this corpus, its site and its engine. None names an outside reader. Each names the file and the symbol to read."
+summary: "Thirty-eight intake items of run 20261223-0201 about this corpus, its site and its engine. None names an outside reader. Each names the file and the symbol to read."
 last_verified: 2026-12-28
 title: "The builds of 2026-12-26 and 2026-12-27 left edges, dates, stale sentences and unheld behaviors for a person to settle"
 waiting_on: build
@@ -15,9 +15,9 @@ provenance:
 
 ## Context
 
-The product owner ruled the intake lines of run `20261223-0201` from 2026-12-26 to 2026-12-29. The items below come from the reports of the maintainer, the builders and the verifiers, and none names a reader outside this repository. [HW-OBL-0289](0289-the-builds-of-2026-12-18-to-2026-12-26-left-edges-dates-stale-sentences-unwritten-decisions-and-unheld-behaviors-for-a-person-to-settle.md) is the same kind of list for the days before.
+The product owner ruled the intake lines of run `20261223-0201` from 2026-12-26 to 2026-12-30. The items below come from the reports of the maintainer, the builders and the verifiers, and none names a reader outside this repository. [HW-OBL-0289](0289-the-builds-of-2026-12-18-to-2026-12-26-left-edges-dates-stale-sentences-unwritten-decisions-and-unheld-behaviors-for-a-person-to-settle.md) is the same kind of list for the days before.
 
-Each item was checked on `main` by the file and the symbol that it names. Items 1 to 6 were checked at `71d3f46aa`, and items 1 to 19 at `159a336ac`. Items 20 and 21 were added later on 2026-12-27, and they were checked at `0d742d55d`. Items 22 to 28 were added on 2026-12-28, and they were checked at `c9a2f61e9`, except where an item says otherwise. Items 29 to 33 were added on 2026-12-29, and they were checked at `6d90f3acb`. That reading ran no fixture suite, no mutant and no timing again. The intake cites the numbers of this list, so a settled item keeps its number.
+Each item was checked on `main` by the file and the symbol that it names. Items 1 to 6 were checked at `71d3f46aa`, and items 1 to 19 at `159a336ac`. Items 20 and 21 were added later on 2026-12-27, and they were checked at `0d742d55d`. Items 22 to 28 were added on 2026-12-28, and they were checked at `c9a2f61e9`, except where an item says otherwise. Items 29 to 33 were added on 2026-12-29, and they were checked at `6d90f3acb`. Items 34 to 38 were added on 2026-12-30, and they were checked at `466f141c3`. That reading ran no fixture suite, no mutant and no timing again. The intake cites the numbers of this list, so a settled item keeps its number.
 
 ## Obligation
 
@@ -54,7 +54,12 @@ Each item was checked on `main` by the file and the symbol that it names. Items 
 31. **HW-DR-0120 states a `--fix` that now has an exception (#2849).** Its bullet on `relation.attribute.diverged` says that `--fix` writes the value of the source onto the back-link. `engine/crates/check/src/attribute_diverged.rs` offers no patch where the source has a blank `id`.
 32. **HW-DR-0192 traces to test files alone (#2757).** `engine/crates/cli/src/harness.rs` holds the behavior that it rules. A person declares or refuses the edge.
 33. **The authoring subsystem page does not name one refusal (#2842).** `docs/subsystems/authoring.md` governs `engine/crates/scaffold/src/lib.rs`. It does not say that `new` and `split` refuse a facet that the corpus root gives, which is `Refusal::FacetFromRoot`. No sentence of the page is false.
+34. **HW-DR-0196 says that the rule reads every occurrence in the sentence (#2861).** Since PR #2866, the rule does not read an occurrence in a web address or a mail address. The sentence is in the paragraph on `not_after`. The record is accepted, so the owner accepts a change to it.
+35. **The contract of `check` governs one scale test and not the address test (#2861).** `docs/interfaces/headwater-check.md` declares `governs` to `engine/crates/cli/tests/linear_scale.rs`. It has no edge to `engine/crates/cli/tests/web_address.rs`, which holds the behavior that the page states.
+36. **No decision record says why these forms count as an address (#2861).** The contract of `check` lists the forms, and says that a word after a comma is missed. The comments of `engine/crates/doc/src/sentences.rs` give the forms alone.
+37. **The changelog text of PR #2866 says that no page that passed now fails, and one form does (#2861).** With the retired term "white list", an address in angle brackets between the two words now makes the term. The verifier planted the page, and no real page is known.
+38. **`check --fix --change` with one `--verified-edge` also stamped five other edges (#2874).** It ran on a merge that was not committed. The edges were in `docs/process/specs/orchestration-architecture.md`, and nobody had read two of the files. The probable cause is the `last_verified` date that `main` had moved. No one tested that cause. If a test confirms it, the defect has an outside reader and goes to the tracker.
 
 ## Discharge
 
-An item on an edge discharges when the edge is declared or a person records that it is not wanted. An item on a date or a stamp discharges when a person reads the document again. An item on a sentence discharges when a merged change corrects it. An item on a test discharges when the test reads what the item names. Items 8, 10 and 13 wait on the owner. This record discharges when every item has discharged.
+An item on an edge discharges when the edge is declared or a person records that it is not wanted. An item on a date or a stamp discharges when a person reads the document again. An item on a sentence discharges when a merged change corrects it. An item on a test discharges when the test reads what the item names. Items 8, 10, 13 and 34 wait on the owner. This record discharges when every item has discharged.
