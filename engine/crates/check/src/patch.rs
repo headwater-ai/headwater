@@ -780,16 +780,16 @@ mod tests {
             ("A a/b<https://e.org/x> or a/b.", "a/b", path, second),
             // The address that counts is the nearest one on each side.
             (
-                "At <https://e.org/x> a sub-widget<https://e.org/y> or widget.",
+                "At <https://e.org/x> a <https://e.org/y>widget or widget.",
                 "widget",
                 term,
-                second,
+                first,
             ),
             (
-                "At <https://e.org/x>widget-maker <https://e.org/y> or widget.",
+                "At widget<https://e.org/x> or <https://e.org/y> or widget.",
                 "widget",
                 term,
-                second,
+                first,
             ),
         ] {
             let source = format!("{source}\n");
