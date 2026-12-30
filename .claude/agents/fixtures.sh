@@ -1791,6 +1791,7 @@ skills/hw-run-policy/SKILL.md@F@Give a long background job a `timeout` of at lea
 agents/hw-build.md@F@write the remainder as one line of intake for `headwater-product-owner`, which files it
 agents/hw-build.md@F@In a Copilot round no script makes it
 agents/hw-verify.md@F@In a Copilot round no script makes it
+agents/headwater-product-owner.md@F@When that pull request closes unmerged, put `| APPLY` back
 agents/hw-adjudicate.md@F@name for each new file under `tools/` the document that takes a `governs` edge onto it'
 printf '\n# the applied lessons of run 20261223-0201 keep their operative words\n'
 lost=$(lesson_lost "$root/.claude")

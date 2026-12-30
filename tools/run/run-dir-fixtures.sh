@@ -736,7 +736,7 @@ same '  and an empty file marks nothing and loses no line' 'APPLIED: 0|same' \
 sh "$tool" applied prose main "$scratch/taken" >/dev/null 2>"$scratch/err"; status=$?
 same 'applied refuses a pull request that is no number' '2 1' "$status $(grep -c '`main`' "$scratch/err")"
 sh "$tool" applied prose 77 "$scratch/no-such-file" >/dev/null 2>"$scratch/err"; status=$?
-same '  and a file that is not there' '1 1' "$status $(grep -c 'no-such-file' "$scratch/err")"
+same '  and a file that is not there' '1 1' "$status $(grep -c 'no-such-file is not a file of intake lines' "$scratch/err")"
 none_run=$(sh "$tool" start applies-none 2>/dev/null)
 rm -f "$none_run/intake.md"
 same 'applies reads a run with no intake.md as a zero count' 'APPLY: 0' \

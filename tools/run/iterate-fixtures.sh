@@ -1475,6 +1475,7 @@ same '  and the loop files the follow-ups of each verdict itself' "run-dir follo
 same '  and they are in the intake' '- none | verify | the lesson is long | none|- none | verify | the title is long | none' "$(grep '^- none' "$scratch/runs/r1/intake.md" | paste -sd'|')"
 same '  and its PASS marks the line that it started with, and not the one that came later' \
     '- #81 | build | a lesson | none | APPLIED #7|- #82 | build | ruled while the loop ran | none | APPLY' "$(ruled)"
+same '  which the PASS of an issue never does' 'yes 0' "$(cat "$scratch"/case-[0-9]*/log | grep -q '^run-dir stage' && echo yes) $(cat "$scratch"/case-[0-9]*/log | grep -c '^run-dir applied')"
 same '  and the verifier has the slot of the lessons' slot=verify-lessons "$(sed -n 's/^verify .* //p' "$HW_STUB/log" | sort -u)"
 # The dispatch that was written while that loop ran is the second one of the run.
 on builder.3 <<'EOF'
