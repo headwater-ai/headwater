@@ -1432,7 +1432,7 @@ mkdir -p "$HW_STUB"
 # said NAME: the value of one line of the report that was printed last.
 said() { sed -n "s/^$1: //p" "$out"; }
 ruled() { grep '^- #8[0-9] ' "$scratch/runs/r1/intake.md" | paste -sd'|'; }
-printf -- '- #81 | build | a lesson | none | APPLY\n' >> "$scratch/runs/r1/intake.md"
+printf -- '- #81 | build | a lesson | none | APPLY\n- #80 | verify | a second lesson | none | APPLY\n' >> "$scratch/runs/r1/intake.md"
 branches() { git --git-dir="$HW_FIX_ORIGIN" for-each-ref --format='%(refname:short)' 'refs/heads/run-lessons-*' | wc -l | tr -d ' '; }
 rd dispatch r1 none iterate
 on builder.1 <<'EOF'
@@ -1473,8 +1473,8 @@ S=$(said NOTES | sed 's|/build.md, .*||') head_1=$(said HEAD)
 same '  and it passes with no checkpoint' no "$([ -e "$scratch/runs/r1/handover/none" ] && echo yes || echo no)"
 same '  and the loop files the follow-ups of each verdict itself' "run-dir followups $scratch/runs/r1 none $S/verify-report.md" "$(grep '^run-dir followups' "$HW_STUB/log" | sort -u)"
 same '  and they are in the intake' '- none | verify | the lesson is long | none|- none | verify | the title is long | none' "$(grep '^- none' "$scratch/runs/r1/intake.md" | paste -sd'|')"
-same '  and its PASS marks the line that it started with, and not the one that came later' \
-    '- #81 | build | a lesson | none | APPLIED #7|- #82 | build | ruled while the loop ran | none | APPLY' "$(ruled)"
+same '  and its PASS marks the two lines that it started with, and not the one that came later' \
+    '- #81 | build | a lesson | none | APPLIED #7|- #80 | verify | a second lesson | none | APPLIED #7|- #82 | build | ruled while the loop ran | none | APPLY' "$(ruled)"
 same '  which the PASS of an issue never does' 'yes 0' "$(cat "$scratch"/case-[0-9]*/log | grep -q '^run-dir stage' && echo yes) $(cat "$scratch"/case-[0-9]*/log | grep -c '^run-dir applied')"
 same '  and the verifier has the slot of the lessons' slot=verify-lessons "$(sed -n 's/^verify .* //p' "$HW_STUB/log" | sort -u)"
 # The dispatch that was written while that loop ran is the second one of the run.
