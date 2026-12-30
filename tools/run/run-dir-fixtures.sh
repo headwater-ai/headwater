@@ -717,6 +717,7 @@ sh "$tool" applies prose > "$scratch/taken"
 printf -- '- #6 | build | ruled later | none | APPLY\n- #7 | build | text `| APPLY` & \\1 | none | APPLY\n' > "$scratch/lines"
 sh "$tool" intake prose "$scratch/lines" >/dev/null
 sed -n '2p' "$scratch/lines" >> "$scratch/taken"
+grep '^- #3 ' "$prose/intake.md" >> "$scratch/taken"
 sh "$tool" withdraw prose '#5 |' '- #5 | verify | a second one | none | WITHDRAWN' 2>/dev/null
 before=$(grep -c '' "$prose/intake.md")
 out=$(sh "$tool" applied prose 77 "$scratch/taken" 2>&1); status=$?
