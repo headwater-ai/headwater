@@ -63,6 +63,8 @@
 #                                               replace the one intake line that holds <match>
 #     sh tools/run/run-dir.sh applies <dir>          each intake line the product owner ruled APPLY,
 #                                                    then one count line, APPLY: <n>
+#     sh tools/run/run-dir.sh applied <dir> <pr> <file>
+#                                               end each APPLY line that <file> also holds in APPLIED #<pr>
 #     sh tools/run/run-dir.sh decisions <dir>        each SCOPE, OWNER and RULED line of decisions.md,
 #                                                    then one count line, DECISIONS: <n>
 #     sh tools/run/run-dir.sh dispatch <dir> <issue|none> <stage> [key=value]...
@@ -511,6 +513,24 @@ applies() {
         return
     fi
     awk '/ [|] APPLY[[:space:]]*$/ { print; n++ } END { printf "APPLY: %d\n", n }' "$dir/intake.md"
+}
+
+# A line stayed APPLY after its pull request, so the next lessons build of the
+# run took it again (run 20261223-0201). The file is what `applies` printed
+# before the build read it, so a line ruled later is left for the next build.
+applied() {
+    dir=$1 file="$1/intake.md"
+    need_dir "$dir"
+    need_issue "$2" 'a pull request'
+    [ -f "$3" ] || { echo "run-dir: $3 is not a file of intake lines." >&2; exit 1; }
+    [ -f "$file" ] || { printf 'APPLIED: 0\n'; return; }
+    marked=$(pr=$2 out="$file.tmp" awk '
+        BEGIN { out = ENVIRON["out"]; printf "" > out }
+        FILENAME == ARGV[1] { taken[$0]; next }
+        / [|] APPLY[[:space:]]*$/ && ($0 in taken) { sub(/APPLY[[:space:]]*$/, "APPLIED #" ENVIRON["pr"]); n++ }
+        { print > out }
+        END { print n + 0 }' "$3" "$file") && mv "$file.tmp" "$file" || exit 1
+    printf 'APPLIED: %s\n' "$marked"
 }
 
 # `.claude/commands/next-run.md` has every queue refill and every resumed
@@ -2010,6 +2030,7 @@ case ${1:-} in
     lesson) [ $# -eq 3 ] || usage; lesson "$run" "$3" ;;
     withdraw) [ $# -eq 4 ] || usage; withdraw "$run" "$3" "$4" ;;
     applies) [ $# -eq 2 ] || usage; applies "$run" ;;
+    applied) [ $# -eq 4 ] || usage; applied "$run" "$3" "$4" ;;
     decisions) [ $# -eq 2 ] || usage; decisions "$run" ;;
     dispatch) [ $# -ge 4 ] || usage; shift 2; dispatch "$run" "$@" ;;
     accept) [ $# -ge 4 ] || usage; shift 2; accept "$run" "$@" ;;

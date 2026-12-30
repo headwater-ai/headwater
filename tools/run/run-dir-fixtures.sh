@@ -728,6 +728,10 @@ APPLY: 1' "$(sh "$tool" applies prose 2>&1)"
 same '  and no other line moves' "$before|- #5 | verify | a second one | none | WITHDRAWN" \
     "$(grep -c '' "$prose/intake.md")|$(grep '^- #5 ' "$prose/intake.md")"
 same '  and a second call marks nothing' 'APPLIED: 0' "$(sh "$tool" applied prose 78 "$scratch/taken" 2>&1)"
+cp "$prose/intake.md" "$scratch/kept"
+: > "$scratch/nothing"
+same '  and an empty file marks nothing and loses no line' 'APPLIED: 0|same' \
+    "$(sh "$tool" applied prose 78 "$scratch/nothing" 2>&1)|$(cmp -s "$scratch/kept" "$prose/intake.md" && echo same)"
 sh "$tool" applied prose main "$scratch/taken" >/dev/null 2>"$scratch/err"; status=$?
 same 'applied refuses a pull request that is no number' '2 1' "$status $(grep -c '`main`' "$scratch/err")"
 sh "$tool" applied prose 77 "$scratch/no-such-file" >/dev/null 2>"$scratch/err"; status=$?
