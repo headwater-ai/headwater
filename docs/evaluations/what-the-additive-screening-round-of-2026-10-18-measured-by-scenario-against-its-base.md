@@ -42,7 +42,11 @@ The screening round of the additive campaign ran the 4 tuning probes in each of 
 
 ## The method
 
-Each pass rate is the share of graded sessions that satisfied their expectation, with the Wilson 95% interval that the result pages print. The difference of two scenarios is the Newcombe hybrid score interval, built from the two Wilson intervals, as `Interval::minus` computes it in `engine/crates/probe/src/grade.rs`. The verdict follows HW-DR-0111. It is `gain` when the interval lies above zero, `loss` when it lies below zero, and `no detectable effect` when it holds zero.
+Each pass rate is the share of graded sessions that satisfied their expectation, with the Wilson 95% interval that the result pages print. The difference of two scenarios is the Newcombe hybrid score interval, built from the two Wilson intervals, as `Interval::minus` computes it in `engine/crates/probe/src/grade.rs`. The verdict follows HW-DR-0111. It is `gain` when the interval lies above zero, `loss` when it lies below zero, and `no detectable effect` when it holds zero. `headwater probe compare` grades two committed transcripts and prints the difference of their pass rates with that interval. Its first operand is the scenario of the row, and its second operand is the scenario that the row compares it with. One call reproduces each difference in the headline table and in the second table, except those of scenario 13. Scenario 13 has two transcripts, and the verb reads one transcript for each side. This call, from the root of this repository, reproduces the row of scenario 1 in the headline table:
+
+    headwater probe compare docs/probe-runs/additive-screening-of-2026-10-18-scenario-1.md docs/probe-runs/additive-screening-of-2026-10-18-scenario-0.md
+
+The last line that it prints is `pooled: 39/72 against 11/72, +38.9 points [+23.7, +51.7]`.
 
 The cost column is the realized cost of the attempt that recorded, divided by the graded sessions. A halt of the account's usage limit stopped some attempts, and those attempts spent more. The recorded attempts total 36,272 cents. The round spent 36,787 cents over every attempt, so the halts spent 515 cents that no row shows. [#1775](https://github.com/headwater-ai/headwater/issues/1775) carries the total for each scenario.
 
