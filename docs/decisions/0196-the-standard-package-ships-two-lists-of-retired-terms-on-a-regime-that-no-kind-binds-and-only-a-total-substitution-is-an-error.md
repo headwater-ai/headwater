@@ -102,4 +102,4 @@ Three facts shape the change:
 
 ## Amendment (2026-12-30)
 
-The rule skips the words inside a web address and a mail address. So "The rule reads every occurrence in the sentence" does not include an occurrence in an address. The rule also skips the words inside a file path, such as `docs/behaviour.md`. A term that is itself an address or a path is still found, inside a longer one too. `docs/interfaces/headwater-check.md` states each form.
+The rule skips the words inside a web address and a mail address. So "The rule reads every occurrence in the sentence" does not include an occurrence in an address. The rule also skips the words inside a file path, such as `docs/behaviour.md`. A term that is itself an address or a path is still found, inside a longer one too. So is a term with a separator between two names, such as `docs/old` or `and/or`. `docs/interfaces/headwater-check.md` states each form.

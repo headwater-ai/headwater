@@ -605,7 +605,7 @@ fn clipped(addresses: &[Address], start: usize, end: usize) -> Vec<Address> {
 /// A file path is one of them, and [`is_path`] holds its form. `and/or` and
 /// `docs/behaviour` have the same shape, so a separator alone makes no path. The
 /// marks that do are ones that prose does not write: a file extension, a
-/// separator at one end, a name that starts with a period, and a root. The cost
+/// separator at one end, a name that starts with one period, and a root. The cost
 /// is a lost space before a small letter, as in `behaviour.then`, which reads as
 /// a file name. A name with no separator is in because it is the usual way to
 /// name a file in a sentence, and a correction breaks it in the same way (#2891).
@@ -734,7 +734,7 @@ fn ends_form(c: char) -> bool {
 
 /// Whether the token at `start` has the form of a file path: a root and a name,
 /// a last name with a file extension, or two names or more with a separator at
-/// one end or a period at the start of one.
+/// one end or one period, and no more, at the start of one.
 fn is_path(chars: &[char], start: usize) -> bool {
     let drive = matches!(chars[start..], [letter, ':', next, ..]
         if letter.is_ascii_alphabetic() && separator(next));
@@ -1629,6 +1629,19 @@ mod tests {
             ("a docs/behaviour.MD b", "a docs/behaviour.MD b", &[]),
             ("a docs/behaviour.Md b", "a docs/behaviour.Md b", &[]),
             ("a docs/behaviour.mdé b", "a docs/behaviour.mdé b", &[]),
+            ("a behaviour.\u{fc}ber b", "a behaviour.\u{fc}ber b", &[]),
+            ("a behaviour.\u{e9} b", "a behaviour.\u{e9} b", &[]),
+            ("a ..data/behaviour b", "a ..data/behaviour b", &[]),
+            (
+                "a ((((((((docs/behaviour.md)))))))) b",
+                "a (((((((( )))))))) b",
+                &["docs/behaviour.md"],
+            ),
+            (
+                "a (((((((((docs/behaviour.md))))))))) b",
+                "a (((((((((docs/behaviour.md))))))))) b",
+                &[],
+            ),
             ("a behaviour.The b", "a behaviour.The b", &[]),
             ("a behaviour.1 b", "a behaviour.1 b", &[]),
             ("a docs/behaviour/*.md b", "a docs/behaviour/*.md b", &[]),
