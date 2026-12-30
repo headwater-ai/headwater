@@ -21,9 +21,14 @@ const RETIRE: &str = "add_to:\n  regimes.language.default.retired_terms:\n    \
                       - {term: whitelist, replacement: allowlist, reason: a test retires it}\n    \
                       - {term: white list, replacement: allowlist, reason: a test retires it}\n";
 
-/// A corpus whose specification holds `paragraphs`, one line for each.
-fn corpus(label: &str, paragraphs: &[&str]) -> Corpus {
-    let corpus = adopter(&format!("web-address-{label}"), Some(RETIRE), &[]);
+/// One line, the rule and the word of its one finding, and the line after
+/// `check --fix`. An empty rule is no finding.
+type Row<'a> = (&'a str, &'a str, &'a str, &'a str);
+
+/// A corpus whose specification holds `paragraphs`, one line for each, and
+/// whose overlay is `overlay`.
+fn corpus(label: &str, overlay: &str, paragraphs: &[&str]) -> Corpus {
+    let corpus = adopter(&format!("web-address-{label}"), Some(overlay), &[]);
     corpus.write(
         SPECIFICATION,
         &page_without_id(["Scope", "Behavior", ""], paragraphs),
@@ -34,9 +39,16 @@ fn corpus(label: &str, paragraphs: &[&str]) -> Corpus {
 
 /// Assert that `source` gets one finding of `rule` that names `word`, or none
 /// where `rule` is empty, and that `check --fix` leaves `after`.
-fn assert_rows(label: &str, rows: &[(&str, &str, &str, &str)]) {
+fn assert_rows(label: &str, rows: &[Row]) {
+    assert_rows_with(label, RETIRE, rows);
+}
+
+/// [`assert_rows`] on a corpus with this overlay. A finding that `--fix` does
+/// not repair stands after it, and one that it repairs is gone. A second
+/// `--fix` moves no byte.
+fn assert_rows_with(label: &str, overlay: &str, rows: &[Row]) {
     let sources: Vec<&str> = rows.iter().map(|row| row.0).collect();
-    let corpus = corpus(label, &sources);
+    let corpus = corpus(label, overlay, &sources);
     let found: Vec<String> = styled(&corpus, SPECIFICATION)
         .into_iter()
         .map(|(_, rule, message)| format!("{rule}: {message}"))
@@ -49,6 +61,9 @@ fn assert_rows(label: &str, rows: &[(&str, &str, &str, &str)]) {
             "{label}: `{source}` wants `{rule}` on `{word}`: {line}"
         );
     }
+    let by_hand = wanted.iter().filter(|row| row.0 == row.3).count();
+    let ran = corpus.run(&["check"]);
+    assert_eq!(ran.flat().matches(BY_HAND).count(), by_hand, "{label}");
     let before = corpus.read(SPECIFICATION);
     let ran = corpus.run(&["check", "--fix"]);
     assert_eq!(ran.code, Some(0), "{label}: {}", ran.flat());
@@ -57,11 +72,28 @@ fn assert_rows(label: &str, rows: &[(&str, &str, &str, &str)]) {
         expected = expected.replacen(&format!("\n{source}\n"), &format!("\n{after}\n"), 1);
     }
     assert_eq!(corpus.read(SPECIFICATION), expected, "{label}");
+    assert_eq!(styled(&corpus, SPECIFICATION).len(), by_hand, "{label}");
+    let ran = corpus.run(&["check", "--fix"]);
+    assert_eq!(ran.code, Some(0), "{label}: {}", ran.flat());
+    assert_eq!(corpus.read(SPECIFICATION), expected, "{label}: second run");
+}
+
+/// The part of a remediation that says why the finding has no patch.
+const BY_HAND: &str = "by hand: the term is part of a longer address or path here";
+
+/// A line with no finding, which `check --fix` leaves.
+fn silent(line: &str) -> Row<'_> {
+    (line, "", "", line)
+}
+
+/// A line where the retired `term` is reported and `check --fix` leaves it.
+fn by_hand<'a>(line: &'a str, term: &'a str) -> Row<'a> {
+    (line, RETIRED, term, line)
 }
 
 /// Assert that no line gets a finding and that `check --fix` moves no byte.
 fn assert_silent(label: &str, sources: &[&str]) {
-    let rows: Vec<_> = sources.iter().map(|line| (*line, "", "", *line)).collect();
+    let rows: Vec<_> = sources.iter().map(|line| silent(line)).collect();
     assert_rows(label, &rows);
 }
 
@@ -102,6 +134,57 @@ fn an_address_keeps_its_bytes_and_the_word_beside_it_is_corrected() {
     );
     let strict = corpus.run(&["check", "--strict"]);
     assert_eq!(strict.code, Some(0), "{}", strict.flat());
+}
+
+/// **The decisive case of #2891.** A path in prose keeps its bytes, a pair of
+/// words with a slash is still prose, and a retired term that is itself a path
+/// or an address is found. It is replaced where it stands alone, and a longer
+/// path or address that holds it is left for the author.
+#[test]
+fn a_path_keeps_its_bytes_and_a_retired_path_is_still_replaced() {
+    const ENTRIES: &str = "add_to:\n  regimes.language.default.retired_terms:\n    \
+        - {term: whitelist, replacement: allowlist, reason: a test retires it}\n    \
+        - {term: docs/old.md, replacement: docs/new.md, reason: a test retires it}\n    \
+        - {term: www.old.example, replacement: www.new.example, reason: a test retires it}\n";
+    let (c, r) = (CONTROLLED, RETIRED);
+    assert_rows_with(
+        "path-decisive",
+        ENTRIES,
+        &[
+            silent("See docs/behaviour.md here."),
+            silent("See behaviour.md."),
+            silent("Look in src/behaviour/ here."),
+            silent("See C:\\docs\\behaviour.md here."),
+            silent("See docs/whitelist.md here."),
+            (
+                "The behaviour and/or shade is stable.",
+                c,
+                "behaviour",
+                "The behavior and/or shade is stable.",
+            ),
+            (
+                "One reads and/or behaviour here.",
+                c,
+                "behaviour",
+                "One reads and/or behavior here.",
+            ),
+            (
+                "See docs/behaviour.md for the behaviour.",
+                c,
+                "behaviour",
+                "See docs/behaviour.md for the behavior.",
+            ),
+            ("See docs/old.md here.", r, "docs/old.md", "See docs/new.md here."),
+            (
+                "Go to www.old.example now.",
+                r,
+                "www.old.example",
+                "Go to www.new.example now.",
+            ),
+            by_hand("See a/docs/old.md here.", "docs/old.md"),
+            by_hand("Go to https://www.old.example/page now.", "www.old.example"),
+        ],
+    );
 }
 
 /// The word can be in any part of an address, and the parser cuts an address
@@ -293,7 +376,7 @@ fn a_link_target_and_a_code_span_stay_silent_and_link_text_is_prose() {
 /// engine edits front matter, so `--fix` moves nothing there.
 #[test]
 fn an_address_in_a_summary_is_not_read_and_the_word_beside_it_is() {
-    let corpus = corpus("summary", &[]);
+    let corpus = corpus("summary", RETIRE, &[]);
     let page = corpus.read(SPECIFICATION);
     let with = |summary: &str| {
         corpus.write(
