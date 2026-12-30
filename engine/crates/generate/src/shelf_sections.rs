@@ -581,12 +581,16 @@ mod tests {
     use super::*;
 
     /// The sections of a region go below the heading that the page puts above
-    /// it, and a heading in a footnote is not that one (#2817).
+    /// it, and a heading in a footnote is not that one (#2817). Its text is
+    /// still a name that no entry can take, because it is an address (#2892).
     #[test]
     fn a_heading_in_a_footnote_is_not_the_heading_above_a_region() {
         let source = "---\nid: X\n---\n\n## A\n\n[^1]: #### B\n\n<!-- headwater:region r -->\n<!-- headwater:endregion r -->\n";
         let document = headwater_doc::parse(source).expect("it parses");
-        assert_eq!(placement(&document, "x.md", "r").0, 2);
+        assert_eq!(
+            placement(&document, "x.md", "r"),
+            (2, vec!["A".to_string(), "B".to_string()])
+        );
     }
 
     fn pointer(path: &str, id: &str) -> Pointer {
