@@ -455,15 +455,20 @@ fn is_part_of_a_word(
 /// least is inside the run or at an end of it.
 ///
 /// An entity, an escape and a hard break each read as fewer bytes than they
-/// span, and each one is a run of its own, so such a run is inside or outside as
-/// a whole.
+/// span, and each one is a run of its own, so such a run counts as a whole or not
+/// at all. An address that ends on an entity gives an end inside of it, and the
+/// entity is then a part of the address.
 fn within(run: &Run, low: usize, high: usize) -> &str {
     let (from, to) = (run.span.start.offset, run.span.end.offset);
     if run.ownership != Ownership::Authored {
         return "";
     }
     if to - from != run.text.len() {
-        return &run.text;
+        return if low <= from && to <= high {
+            &run.text
+        } else {
+            ""
+        };
     }
     run.text
         .get(low.max(from) - from..high.min(to) - from)
