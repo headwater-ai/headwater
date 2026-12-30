@@ -2,7 +2,7 @@
 id: HW-OBL-0293
 status: current
 status_since: 2026-12-27
-summary: "Twenty-two intake items of run 20261223-0201 about the build order, CI and the release guide. None names an outside reader. Each names the file and the symbol to read."
+summary: "Thirty-nine intake items of run 20261223-0201 about the build order, CI and the release guide. None names an outside reader. Each names the file and the symbol to read."
 last_verified: 2026-12-28
 title: "The run of 2026-12-26 and 2026-12-27 found run tooling, CI and release guide gaps that no outside reader meets"
 waiting_on: build
@@ -18,9 +18,9 @@ relations:
 
 ## Context
 
-The product owner ruled the intake lines of run `20261223-0201` from 2026-12-26 to 2026-12-29. The items below come from the reports of the maintainer, the builders and the verifiers, and none names a reader outside this repository. [HW-OBL-0290](0290-the-runs-of-2026-12-18-to-2026-12-26-found-run-tooling-ci-and-build-order-record-gaps-that-no-outside-reader-meets.md) is the same kind of list for the days before.
+The product owner ruled the intake lines of run `20261223-0201` from 2026-12-26 to 2026-12-30. The items below come from the reports of the maintainer, the builders and the verifiers, and none names a reader outside this repository. [HW-OBL-0290](0290-the-runs-of-2026-12-18-to-2026-12-26-found-run-tooling-ci-and-build-order-record-gaps-that-no-outside-reader-meets.md) is the same kind of list for the days before.
 
-Each item was checked on `main` by the file and the symbol that it names. Items 1 to 4 were checked at `71d3f46aa`, and items 1 to 12 at `159a336ac`. Items 13 to 17 were added later on 2026-12-27, and they were checked at `0d742d55d`. Items 18 to 20 were added on 2026-12-28, and they were checked at `c9a2f61e9`. Items 21 and 22 were added on 2026-12-29, and they were checked at `6d90f3acb`. That reading ran no fixture suite, no mutant and no timing again. The intake cites the numbers of this list, so a settled item keeps its number.
+Each item was checked on `main` by the file and the symbol that it names. Items 1 to 4 were checked at `71d3f46aa`, and items 1 to 12 at `159a336ac`. Items 13 to 17 were added later on 2026-12-27, and they were checked at `0d742d55d`. Items 18 to 20 were added on 2026-12-28, and they were checked at `c9a2f61e9`. Items 21 and 22 were added on 2026-12-29, and they were checked at `6d90f3acb`. Items 23 to 39 were added on 2026-12-30, and they were checked at `466f141c3`. That reading ran no fixture suite, no mutant and no timing again. The intake cites the numbers of this list, so a settled item keeps its number.
 
 ## Obligation
 
@@ -46,7 +46,24 @@ Each item was checked on `main` by the file and the symbol that it names. Items 
 20. **`keep-derived-files-from-conflicting-in-parallel-pull-requests.md` names `.headwater/overlay.yml` alone (#2759).** Its step *Compute a file that only a build step reads* does not name an overlay that is a block of `.headwater/taxonomy.yml`.
 21. **The commit hook prints no reason for two causes of a strict failure (#2548).** `.githooks/pre-commit` prints the engine-range line, the error findings and the section on blocking controls. A strict run also fails on a lock whose projections `generate` refuses, and on `filter.unmatched`. The hook then refuses the commit and shows no cause.
 22. **No page says that a raised rule version moves the adapter fixtures (#2842).** The seven `fixture.*` files under `engine/crates/adapter/tests/` hold the version of each rule. `DEVELOPING.md` names the editions ledger alone, so a builder meets the adapter fixtures first in CI.
+23. **The job `Engine binary` can fail because sccache does not start (#2867).** It failed two times in 15 minutes on 2026-12-29, in run 52476345359. The error was "Timed out waiting for server startup", 10 seconds after the build started. The third attempt passed, and the cause is not known. A build cache that does not start does not have to fail a build. A step before the build can start the server, and unset `RUSTC_WRAPPER` with a warning when it does not start.
+24. **`tools/run/supervise.sh` starts a parent with no stated permission mode (#2871).** With `HW_SUPERVISE_ARGS` unset, the mode comes from the settings of the user, and the script says nothing. `tools/run/iterate.sh` refuses to start with no mode.
+25. **`CLAUDE.md` does not say when `hw-run-parent` loads (#2876).** The section *The skills, and when each one loads* names `hw-run-policy` and `hw-verification-bar`. The file is one byte under its ceiling, so a new sentence needs a cut.
+26. **Edges of HW-PD-0031 and HW-PD-0032 are suspect and wait on a reading (#2872, #2874).** For HW-PD-0031 they include `.claude/agents/hw-verify.md`, `tools/run/gate.sh` and `tools/run/gate-fixtures.sh`. For HW-PD-0032 they include `.claude/agents/hw-verify.md` and `tools/run/run-dir.sh`. The builder of #2872 found nothing false in HW-PD-0031.
+27. **`integrate.sh main` reads a cancelled run as red (#2873).** A newer merge cancels the CI run of the commit before it. `tools/run/ci-done.sh` then prints `red` for that commit, and there is nothing to repair. The builder counted 11 such commits in 76, from 2026-12-25 to 2026-12-29.
+28. **Each new suite under `tools/run/` edits the same written count (#2872).** `DEVELOPING.md` says "Seventeen suites hold the scripts a build-order stage calls". The comment of the step in `.github/workflows/ci.yml` lists the same scripts. Two branches that each add a suite conflict there.
+29. **A fixture suite continues after a signal, with its scratch directory gone (#2872).** The form is `trap 'scratch_rm "$scratch"' EXIT HUP INT TERM`, with no `exit`. `tools/repo/readme-fixtures.sh` has it. The builder counted 19 suites of the default list, and measured three with `timeout -s TERM`.
+30. **Stopped runs of `.claude/hooks/fixtures.sh` left markers in the shared git directory (#2872).** They are one `headwater-run-fixture-*` directory and about 3,200 `fixture-*` names under `headwater-session`. Nothing removes them.
+31. **HW-OBL-0173 cites a line number that moved (#2872).** It names `tools/engine/engine-readme-fixtures.sh:270` for the `shellcheck disable` directive. The directive is at line 283.
+32. **This record states what `tools/repo/scratch-cleanup-fixtures.sh` does, and has no edge to it (#2872).** Item 10 holds the statement. HW-OBL-0246 alone governs that suite.
+33. **`run-dir.sh` can drop a follow-up in silence (#2874).** `followup_items` drops a bullet that opens with "None (", "None," or "None:" and names no reader. The text after the bracket can be a finding.
+34. **`tools/run/pre-pr-fixtures.sh` is not in the default list of `tools/run/pre-pr.sh` (#2872).** The suite copies other suites into a planted tree. A change to one of those passes the local gate and can then fail in CI, as the first head of PR #2885 did. Its case after `sleep 1` also failed one time on a busy host. A poll with a limit is the remedy.
+35. **No check holds the counts in item 10 (#2874).** The builder read 85 and 63 at `8984bc8a8`, where the text said 84 and 62.
+36. **`tools/run/gate.sh` can leave a step running after a signal (#2872).** In `step`, a signal can arrive between `sh "$@" &` and `pid=$!`. The gate then holds no process number for that step. If `stopped` read `$!`, the gap would close. No case can put a signal there.
+37. **`tools/run/mutants.sh` has no trap (#2872).** A signal to the whole process group of the gate stops the script. It leaves the tool running and the mutant in `engine/`.
+38. **`.github/agents/hw-verify.agent.md` describes an old step (#2871).** Its description says that the agent resets a scratch worktree to the commit. The definition detaches at the branch and compares.
+39. **A repair of text alone costs a full verify (#2874).** The builder counted 54 `FAIL` verdicts from 2026-12-25 to 2026-12-29. A false sentence and nothing worse was the cause of 18. `tools/run/cases-only.sh` gives a short path to a push that holds cases alone. A push that holds text alone has no such path. This item waits on the owner.
 
 ## Discharge
 
-An item on a tool, a workflow or a fixture discharges when a merged change settles it, with a case where one can exist. An item on a record or an edge discharges when a merged change corrects it, or when a person records that it stands. This record discharges when every item has discharged.
+An item on a tool, a workflow or a fixture discharges when a merged change settles it, with a case where one can exist. An item on a record or an edge discharges when a merged change corrects it, or when a person records that it stands. Item 39 waits on the owner. This record discharges when every item has discharged.
