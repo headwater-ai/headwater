@@ -789,8 +789,8 @@ fn a_write_entry_of_the_plugin_gives_its_event_to_the_verb() {
         assert!(out.contains("could not read the payload"), "{out}");
         let named = ["hookSpecificOutput", "hookEventName"].map(str::to_string);
         let named = headwater_yaml::json::field(&out, &named);
-        assert_eq!(named.as_deref(), Some(&*entry.event), "{out}");
-        ran.push(entry.event.to_string());
+        assert_eq!(named.as_deref(), Some(entry.event.as_str()), "{out}");
+        ran.push(entry.event.clone());
     }
     ran.sort();
     assert_eq!(ran, ["PostToolUse", "PreToolUse"]);
