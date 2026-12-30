@@ -565,33 +565,36 @@ mod tests {
             names_address: true,
         };
         for (text, addresses, reported, cuts) in [
-            ("Docs/old.md x", &[0..11][..], Some(0), false),
-            ("a/docs/old.md", &[0..13], Some(2), true),
-            ("docs/old.md#a", &[0..13], Some(0), true),
+            ("Docs/old.md x", &[(0, 11)][..], Some(0), false),
+            ("a/docs/old.md", &[(0, 13)], Some(2), true),
+            ("docs/old.md#a", &[(0, 13)], Some(0), true),
             (
                 "a/docs/old.md docs/old.md",
-                &[0..13, 14..25],
+                &[(0, 13), (14, 25)],
                 Some(14),
                 false,
             ),
             (
                 "docs/old.md a/docs/old.md",
-                &[0..11, 12..25],
+                &[(0, 11), (12, 25)],
                 Some(0),
                 false,
             ),
             (
                 "a/docs/old.md b/docs/old.md",
-                &[0..13, 14..27],
+                &[(0, 13), (14, 27)],
                 Some(2),
                 true,
             ),
-            ("\u{130} a/docs/old.md", &[3..16], Some(6), true),
-            ("\u{130} docs/old.md", &[3..14], Some(4), false),
-            ("docs/old.md x y.md", &[14..18], Some(0), false),
-            ("y.md docs/old.md", &[0..4], Some(5), false),
+            ("\u{130} a/docs/old.md", &[(3, 16)], Some(6), true),
+            ("\u{130} docs/old.md", &[(3, 14)], Some(4), false),
+            ("docs/old.md x y.md", &[(14, 18)], Some(0), false),
+            // An address that starts where the term ends is not cut by it.
+            ("docs/old.md./x.md", &[(0, 11), (11, 17)], Some(0), false),
+            ("y.md docs/old.md", &[(0, 4)], Some(5), false),
         ] {
-            let (text, addresses) = lowered(text, addresses);
+            let addresses: Vec<_> = addresses.iter().map(|&(from, to)| from..to).collect();
+            let (text, addresses) = lowered(text, &addresses);
             let exempt = false;
             assert_eq!(
                 term.occurrences(&text, &addresses),

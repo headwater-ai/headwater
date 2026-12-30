@@ -749,7 +749,7 @@ fn is_path(chars: &[char], start: usize) -> bool {
     }
     let count = names(token).count();
     let root = token.split(|c| separator(*c)).next().unwrap_or_default();
-    let rooted = drive || (root.len() < token.len() && matches!(root, ['.'] | ['.', '.'] | ['~']));
+    let rooted = drive || matches!(root, ['.'] | ['.', '.'] | ['~']);
     let ended = |c: Option<&char>| c.is_some_and(|c| separator(*c));
     let marked = ended(token.first())
         || ended(token.last())
@@ -1524,6 +1524,11 @@ mod tests {
                 "a C:\\docs\\behaviour.md b",
                 "a   b",
                 &["C:\\docs\\behaviour.md"],
+            ),
+            (
+                "a long way from here to C:/behaviour b",
+                "a long way from here to   b",
+                &["C:/behaviour"],
             ),
             ("a C:/docs/behaviour b", "a   b", &["C:/docs/behaviour"]),
             ("a c:/behaviour b", "a   b", &["c:/behaviour"]),
