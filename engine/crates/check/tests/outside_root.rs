@@ -61,10 +61,23 @@ fn checked_with(
     listed: Option<&[&str]>,
     scope_coverage: Option<&Coverage>,
 ) -> (Census, Run) {
-    let corpus = Corpus::new(at.to_path_buf(), "docs");
+    checked_under(&taxonomy_source(), at, listed, scope_coverage)
+}
+
+fn taxonomy_source() -> String {
     let path = base().with_file_name(format!("{TREE}.taxonomy.yml"));
-    let source = std::fs::read_to_string(&path).expect("the fixture taxonomy");
-    let root = headwater_yaml::load(&source)
+    std::fs::read_to_string(&path).expect("the fixture taxonomy")
+}
+
+/// [`checked_with`] under the taxonomy that `source` holds.
+fn checked_under(
+    source: &str,
+    at: &Path,
+    listed: Option<&[&str]>,
+    scope_coverage: Option<&Coverage>,
+) -> (Census, Run) {
+    let corpus = Corpus::new(at.to_path_buf(), "docs");
+    let root = headwater_yaml::load(source)
         .expect("the fixture taxonomy loads")
         .value
         .as_map()
@@ -495,5 +508,49 @@ fn a_byte_order_mark_does_not_hide_the_first_block_of_a_listed_file() {
         lines,
         vec![("language.controlled.not_met", 5)],
         "one finding, on the prose and not on the code: {findings:#?}"
+    );
+}
+
+/// A retired term that names a path gets a patch where it stands alone. It gets
+/// none where it is part of a longer path, although `docs/old` is also in the
+/// prose of `docs/old-page`, and none beside an occurrence that `not_after`
+/// exempts (#2891). The page is outside the root because this file has the
+/// smallest taxonomy with a retired term.
+#[test]
+fn a_retired_path_is_patched_alone_and_left_by_hand_in_a_longer_one() {
+    const TERM: &str = "- {term: robust, reason: it stands in for the failure the thing survives}";
+    let source = taxonomy_source();
+    assert!(source.contains(TERM));
+    let source = source.replace(
+        TERM,
+        "- {term: docs/old, replacement: docs/new, not_after: [the], reason: it moved}",
+    );
+    let scratch = Scratch::new("retired-path");
+    std::fs::write(
+        scratch.repo().join(README),
+        "See docs/old here.\n\nSee a/docs/old/x.md here.\n\nSee docs/old-page and docs/old/x.md.\n\nSee the docs/old and docs/old here.\n",
+    )
+    .expect("the README");
+    let (_, run) = checked_under(&source, &scratch.repo(), None, None);
+    let found: Vec<(usize, bool, &str)> = findings_at(&run, README)
+        .iter()
+        .map(|finding| {
+            (
+                finding.line,
+                finding.fixable(),
+                finding.remediation.as_str(),
+            )
+        })
+        .collect();
+    const BY_HAND: &str =
+        "write `docs/new` by hand: the term is part of a longer address or path here";
+    assert_eq!(
+        found,
+        [
+            (1, true, "write `docs/new`"),
+            (3, false, BY_HAND),
+            (5, false, BY_HAND),
+            (7, false, "write `docs/new`"),
+        ]
     );
 }

@@ -24,6 +24,10 @@
 //! *framing* is the usual case for the second, and no lexicon repairs it for
 //! the author."
 //!
+//! The model also names the two sentences that get no patch: one with an
+//! occurrence that `not_after` exempts, and one where the term is only part of
+//! a longer address or path.
+//!
 //! So severity here is read off the entry rather than fixed by the rule. An
 //! entry with a replacement is an error, because the remediation is a
 //! substitution. An entry without one is advisory, because the remediation is a
@@ -33,8 +37,10 @@
 //!
 //! An entry can carry `not_after`, a list of words. `very` is filler in `very
 //! long` and says which one in `the very page`, so the shipped entry carries
-//! `not_after: [the]`. The rule reads every occurrence in a sentence and
-//! reports the first one that no such word is directly before.
+//! `not_after: [the]`. The rule reads every occurrence in the text that *What
+//! it reads* names, and reports the first one that no such word is directly
+//! before. One that is part of a longer address or path is reported only where
+//! the sentence holds no whole one.
 //!
 //! # The list this rule moved
 //!
@@ -45,8 +51,11 @@
 //!
 //! # What it reads
 //!
-//! [`headwater_doc::Sentence::prose`] and nothing else, which is the text the
-//! parser says this author wrote as prose, without its web and mail addresses.
+//! [`headwater_doc::Sentence::prose`], which is the text the
+//! parser says this author wrote as prose, without its web addresses, mail
+//! addresses and file paths. A term that is itself one of them, such as
+//! `docs/old.md`, is read in [`headwater_doc::Sentence::authored`], which holds
+//! them (#2891).
 //! A term inside a code span or a block quote is somebody else's word, and
 //! [authoring and lifecycle](../../../../docs/spec/authoring-and-lifecycle.md#what-a-lexical-rule-gets-wrong-and-where-posture-comes-from)
 //! puts both outside a lexical rule by construction.
@@ -55,6 +64,7 @@ use crate::finding::{Finding, Severity};
 use crate::instance::Outcome;
 use crate::scope::{DocumentCheck, DocumentView, OutsideCheck};
 use crate::shape::{LanguageRegime, Shape};
+use std::ops::Range;
 
 pub const RULE: &str = "language.retired_term.used";
 
@@ -88,6 +98,9 @@ struct Term {
     replacement: Option<String>,
     /// In lower case, as the text it is compared with is.
     not_after: Vec<String>,
+    /// Whether the term names an address or a path, and is then looked for
+    /// inside each one too.
+    names_address: bool,
 }
 
 impl Term {
@@ -96,7 +109,11 @@ impl Term {
     ///
     /// Every occurrence is read and not the first alone, because `the very
     /// page is very long` writes an exempt one before a reported one.
-    fn occurrences(&self, text: &str) -> Occurrences {
+    ///
+    /// `addresses` holds the range of each address of `text`, in order. An
+    /// occurrence that cuts none is reported before one that does, because a
+    /// patch can go to the first kind alone.
+    fn occurrences(&self, text: &str, addresses: &[Range<usize>]) -> Occurrences {
         let mut found = Occurrences::default();
         let mut from = 0;
         while let Some(offset) = crate::voice::word_at(&text[from..], &self.term) {
@@ -105,12 +122,16 @@ impl Term {
             // where the next character is not part of one, so the boundary it
             // finds is the boundary of the text.
             let at = from + offset;
+            from = at + self.term.len();
             if self.exempt(&text[..at]) {
                 found.exempt = true;
-            } else if found.reported.is_none() {
-                found.reported = Some(at);
+                continue;
             }
-            from = at + self.term.len();
+            let cuts = cuts_one(addresses, at..from);
+            if found.reported.is_none() || (found.cuts && !cuts) {
+                found.reported = Some(at);
+                found.cuts = cuts;
+            }
         }
         found
     }
@@ -133,11 +154,39 @@ impl Term {
     }
 }
 
+/// Whether `at` overlaps one of `addresses` and does not hold the whole of it.
+fn cuts_one(addresses: &[Range<usize>], at: Range<usize>) -> bool {
+    addresses[addresses.partition_point(|address| address.end <= at.start)..]
+        .iter()
+        .take_while(|address| address.start < at.end)
+        .any(|address| address.start < at.start || at.end < address.end)
+}
+
+/// `text` in lower case, with each of `ranges` moved to where its text is there.
+/// To lower a letter can change how many bytes it takes.
+fn lowered(text: &str, ranges: &[Range<usize>]) -> (String, Vec<Range<usize>>) {
+    let mut out = String::with_capacity(text.len());
+    let mut moved = Vec::with_capacity(ranges.len());
+    let mut at = 0;
+    for range in ranges {
+        out.push_str(&text[at..range.start].to_lowercase());
+        let start = out.len();
+        out.push_str(&text[range.clone()].to_lowercase());
+        moved.push(start..out.len());
+        at = range.end;
+    }
+    out.push_str(&text[at..].to_lowercase());
+    (out, moved)
+}
+
 /// What one sentence holds of one term.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Occurrences {
-    /// The byte offset of the first occurrence that is a finding.
+    /// The byte offset of the occurrence that is the finding: the first that
+    /// cuts no address, and the first of all where each one cuts one.
     reported: Option<usize>,
+    /// Whether that occurrence is part of a longer address or path.
+    cuts: bool,
     /// Whether a word of `not_after` exempted an occurrence.
     exempt: bool,
 }
@@ -238,6 +287,7 @@ fn bind(kind: &str, regime: &LanguageRegime, sections: Vec<String>) -> Option<Bo
             .iter()
             .map(|entry| Term {
                 term: entry.term.to_lowercase(),
+                names_address: headwater_doc::names_an_address(&entry.term.to_lowercase()),
                 reason: entry.reason.clone(),
                 replacement: entry.replacement.clone(),
                 not_after: entry
@@ -326,8 +376,13 @@ impl DocumentCheck for Retired {
     /// The document, the lock and the rule are all unchanged, so a warm cache from the previous engine would serve the old verdict.
     /// No recorded corpus of `tests/editions.rs` holds a footnote, so this number alone holds the change (HW-OBL-0074).
     ///
+    /// **Edition twelve, on 2026-12-30 ([#2891](https://github.com/headwater-ai/headwater/issues/2891)).**
+    /// This rule passes over a file path, as it passes over an address, and it finds a term that is itself one of them (`Sentence::authored`).
+    /// The document, the lock and the declared rule are all unchanged, so a warm cache from the previous engine would serve the finding on the path and miss the term.
+    /// No recorded corpus of `tests/editions.rs` holds a term in a path or such a term, so this number alone holds the change (HW-OBL-0074).
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 11;
+    const VERSION: u32 = 12;
     const NEEDS_BODY: bool = true;
 
     fn instantiates(&self, kind: &str) -> bool {
@@ -375,34 +430,39 @@ impl DocumentCheck for Retired {
                 // Unreachable: a sentence outside the body comes from the scent.
                 (None, None) => (0, 0, "this sentence".to_string()),
             };
-            let text = sentence.prose.to_lowercase();
+            let prose = (sentence.prose.to_lowercase(), Vec::new());
+            let authored = lowered(&sentence.authored, &sentence.authored_addresses);
             for term in &bound.terms {
-                let occurrences = term.occurrences(&text);
+                let (source, (text, addresses)) = match term.names_address {
+                    true => (&sentence.authored, &authored),
+                    false => (&sentence.prose, &prose),
+                };
+                let occurrences = term.occurrences(text, addresses);
                 let Some(at) = occurrences.reported else {
                     continue;
                 };
                 // The term as the author wrote it, which is what a patch has to
                 // replace and what decides the case the replacement takes. The
                 // match above was over the lowered text, so an offset into it
-                // is an offset into the prose exactly when lowering
+                // is an offset into the source text exactly when lowering
                 // moved no byte. It does move one for a handful of characters
                 // outside this corpus, and a patch is the irreversible half, so
                 // the guard is a length rather than an assumption.
-                let written = match text.len() == sentence.prose.len() {
+                let written = match text.len() == source.len() {
                     false => None,
-                    true => sentence
-                        .prose
-                        .get(at..at + term.term.len())
-                        .map(str::to_string),
+                    true => source.get(at..at + term.term.len()).map(str::to_string),
                 };
                 // A sentence of front matter reaches no patch shape at all. The
                 // one this rule places replaces a byte range of a body, and
                 // HW-OBL-0103 records that nothing of this engine edits a
                 // mapping. A sentence that also holds an exempt occurrence reaches
                 // none either: `substitution` finds the word again by itself, and
-                // the first one it finds can be the exempt one.
+                // the first one it finds can be the exempt one. One whose finding
+                // is part of a longer address or path is the author's to change.
                 let patch = match (&written, &term.replacement, in_body) {
-                    (Some(written), Some(replacement), Some(body)) if !occurrences.exempt => {
+                    (Some(written), Some(replacement), Some(body))
+                        if !occurrences.exempt && !occurrences.cuts =>
+                    {
                         crate::patch::substitution(
                             view.path(),
                             body,
@@ -425,6 +485,9 @@ impl DocumentCheck for Retired {
                     column,
                     message: message(&bound.regime, &term.term, &subject, &term.reason),
                     remediation: match (&term.replacement, in_body) {
+                        (Some(replacement), Some(_)) if occurrences.cuts => format!(
+                            "write `{replacement}` by hand: the term is part of a longer address or path here"
+                        ),
                         (Some(replacement), Some(_)) => format!("write `{replacement}`"),
                         (Some(replacement), None) => format!(
                             "write `{replacement}`, by hand: no patch of this engine edits front matter"
@@ -447,7 +510,7 @@ impl DocumentCheck for Retired {
 
 #[cfg(test)]
 mod tests {
-    use super::{Occurrences, Term};
+    use super::{lowered, Occurrences, Term};
 
     fn read(not_after: &[&str], text: &str) -> Occurrences {
         Term {
@@ -455,8 +518,9 @@ mod tests {
             reason: String::new(),
             replacement: None,
             not_after: not_after.iter().map(|word| word.to_string()).collect(),
+            names_address: false,
         }
-        .occurrences(text)
+        .occurrences(text, &[])
     }
 
     #[test]
@@ -479,7 +543,66 @@ mod tests {
         ] {
             assert_eq!(
                 read(&["the"], text),
-                Occurrences { reported, exempt },
+                Occurrences {
+                    reported,
+                    exempt,
+                    cuts: false
+                },
+                "{text}"
+            );
+        }
+    }
+
+    /// An occurrence that cuts no address is reported before one that does, and
+    /// the ranges follow a letter that takes more bytes in lower case.
+    #[test]
+    fn a_whole_address_is_reported_before_a_part_of_a_longer_one() {
+        let term = Term {
+            term: "docs/old.md".to_string(),
+            reason: String::new(),
+            replacement: None,
+            not_after: Vec::new(),
+            names_address: true,
+        };
+        for (text, addresses, reported, cuts) in [
+            ("Docs/old.md x", &[(0, 11)][..], Some(0), false),
+            ("a/docs/old.md", &[(0, 13)], Some(2), true),
+            ("docs/old.md#a", &[(0, 13)], Some(0), true),
+            (
+                "a/docs/old.md docs/old.md",
+                &[(0, 13), (14, 25)],
+                Some(14),
+                false,
+            ),
+            (
+                "docs/old.md a/docs/old.md",
+                &[(0, 11), (12, 25)],
+                Some(0),
+                false,
+            ),
+            (
+                "a/docs/old.md b/docs/old.md",
+                &[(0, 13), (14, 27)],
+                Some(2),
+                true,
+            ),
+            ("\u{130} a/docs/old.md", &[(3, 16)], Some(6), true),
+            ("\u{130} docs/old.md", &[(3, 14)], Some(4), false),
+            ("docs/old.md x y.md", &[(14, 18)], Some(0), false),
+            // An address that starts where the term ends is not cut by it.
+            ("docs/old.md./x.md", &[(0, 11), (11, 17)], Some(0), false),
+            ("y.md docs/old.md", &[(0, 4)], Some(5), false),
+        ] {
+            let addresses: Vec<_> = addresses.iter().map(|&(from, to)| from..to).collect();
+            let (text, addresses) = lowered(text, &addresses);
+            let exempt = false;
+            assert_eq!(
+                term.occurrences(&text, &addresses),
+                Occurrences {
+                    reported,
+                    cuts,
+                    exempt
+                },
                 "{text}"
             );
         }
@@ -492,7 +615,8 @@ mod tests {
                 read(not_after, "the very page is very long"),
                 Occurrences {
                     reported: Some(4),
-                    exempt: false
+                    exempt: false,
+                    cuts: false
                 }
             );
         }

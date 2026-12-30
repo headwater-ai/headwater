@@ -234,11 +234,11 @@ impl Patch {
 ///
 /// The word is looked for in the **authored** runs that lie inside the
 /// sentence, in the order the parser produced them, and an occurrence that
-/// overlaps one of [`headwater_doc::Sentence::addresses`] is passed over. That
-/// is the same text the rule read, because [`headwater_doc::Sentence::prose`]
-/// is the concatenation of exactly those runs without those addresses. So the
-/// first match here is the first match there, and no address loses a byte
-/// (#2861).
+/// cuts one of [`headwater_doc::Sentence::addresses`] is passed over. An
+/// occurrence cuts one when it overlaps it and does not hold the whole of it.
+/// So a word gets a patch only in the prose, and a retired term that is itself
+/// an address or a path gets one where it stands alone. No longer address or
+/// path loses a byte (#2861, #2891).
 ///
 /// A run that does not occupy as many bytes as it reads is skipped. A source
 /// that writes an entity or a backslash escape holds more bytes than its text
@@ -289,16 +289,17 @@ pub fn substitution(
             if to - from != run.text.len() {
                 continue;
             }
-            let in_address = |at: usize| {
+            let cuts_address = |at: usize| {
                 let (start, end) = (from + at, from + at + word.len());
                 let addresses = &sentence.addresses;
                 let next = addresses.partition_point(|address| address.end.offset <= start);
-                addresses
-                    .get(next)
-                    .is_some_and(|address| address.start.offset < end)
+                addresses[next..]
+                    .iter()
+                    .take_while(|address| address.start.offset < end)
+                    .any(|address| address.start.offset < start || end < address.end.offset)
             };
             let window = (low - from)..(high - from);
-            let Some(at) = word_at(&run.text, word, window, in_address) else {
+            let Some(at) = word_at(&run.text, word, window, cuts_address) else {
                 continue;
             };
             return Some(Patch::Text {
@@ -432,6 +433,32 @@ mod tests {
             ("See <https://e.org/behaviour>.\n", None),
         ] {
             let at = match sentence_patch(source, "behaviour", "behavior") {
+                Some(Patch::Text { start, .. }) => Some(start),
+                _ => None,
+            };
+            assert_eq!(at, wanted, "`{source}`");
+        }
+    }
+
+    /// A word in a path gets no patch, and an address or a path gets one where
+    /// the occurrence holds the whole of it (#2891).
+    #[test]
+    fn an_occurrence_that_cuts_a_path_is_passed_over_and_a_whole_one_is_not() {
+        for (source, word, wanted) in [
+            ("See docs/behaviour.md.\n", "behaviour", None),
+            ("See docs/behaviour.md, behaviour.\n", "behaviour", Some(23)),
+            ("See docs/old.md here.\n", "docs/old.md", Some(4)),
+            ("See a/docs/old.md here.\n", "docs/old.md", None),
+            ("See docs/old.md#a here.\n", "docs/old.md", None),
+            (
+                "See a/docs/old.md or docs/old.md.\n",
+                "docs/old.md",
+                Some(21),
+            ),
+            ("See docs/old.md a.md here.\n", "docs/old.md a.md", Some(4)),
+            ("See docs/old.md a.mdx here.\n", "docs/old.md a", None),
+        ] {
+            let at = match sentence_patch(source, word, "new") {
                 Some(Patch::Text { start, .. }) => Some(start),
                 _ => None,
             };

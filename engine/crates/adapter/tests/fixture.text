@@ -935,8 +935,8 @@ read set
   version identifier.claim.missing 5
   version identifier.claim.stale 4
   version voice.forbidden_construction 9
-  version language.controlled.not_met 11
-  version language.retired_term.used 11
+  version language.controlled.not_met 12
+  version language.retired_term.used 12
   version surface.local_path.instructed 6
   version surface.command.undeclared 4
   version language.source_form.not_met 3
