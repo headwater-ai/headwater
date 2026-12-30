@@ -224,6 +224,11 @@ fn the_patch_goes_to_the_word_that_was_reported() {
                 "See docs/old-page and docs/old here.",
                 "See docs/old-page and docs/new here.",
             ),
+            // The check of a term that is a path reads the letters of an address.
+            row(RETIRED, "docs/old")(
+                "See <https://e.org/x>docs/old and docs/old here.",
+                "See <https://e.org/x>docs/old and docs/new here.",
+            ),
             widget(
                 "A widget-maker sells a widget here.",
                 "A widget-maker sells a gadget here.",
