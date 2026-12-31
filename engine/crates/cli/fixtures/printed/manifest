@@ -857,6 +857,52 @@ outcome = refuse
 stdin = "{\"tool_input\":{\"file_path\":\"docs/answers/context.md\"},\"calls\":[1,2,3]}\n"
 run = json count tool_input file_path
 
+# Every scalar below a path, one line each (#2602). The first case holds each
+# character that a line needs for itself, in a step and in a value, a null, an
+# empty array and an empty object, and an index that is not the first.
+
+[json-list]
+row = headwater json list
+outcome = pass
+stdin = "{\"related\":[{\"target\":\"docs/a.md\",\"inbound\":true,\"n\":1.50},{\"t\\tab\":\"a\\\\n\\nb\\rc\\t\",\"none\":null,\"no\":[],\"nor\":{}},\"\\ud83d\\ude80 & %25s\",\"\"],\"other\":1}"
+run = json list related
+
+[json-list-document]
+row = headwater json list
+outcome = pass
+stdin = "{\"b\":1,\"a\":[true,[\"x\"]]}"
+run = json list
+
+[json-list-empty]
+row = headwater json list
+outcome = pass
+stdin = "{\"a\":[]}"
+run = json list a
+
+[json-list-a-scalar]
+row = headwater json list
+outcome = refuse
+stdin = "{\"a\":\"x\"}"
+run = json list a
+
+[json-list-absent]
+row = headwater json list
+outcome = refuse
+stdin = "{\"a\":\"x\"}"
+run = json list b
+
+[json-list-lone-high]
+row = headwater json list
+outcome = refuse
+stdin = "{\"b\":\"\\ud83d\",\"a\":[\"x\"]}"
+run = json list a
+
+[json-list-not-text]
+row = headwater json list
+outcome = refuse
+stdin = "%FF%FE"
+run = json list
+
 [json-quote]
 row = headwater json quote
 outcome = pass

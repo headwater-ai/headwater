@@ -133,7 +133,7 @@ Run the publish from the hub repository:
 headwater taxonomy publish --assembly acme --from upstream/headwater-standard --out release/1.0.0
 ```
 
-The publish resolves the recipe with its hub layer and writes one flattened package to `release/1.0.0/`. The package has no bundles. The publish finds a clash once, in the hub, and not in each repository. When it refuses, it writes nothing and names the line of the hub layer.
+The publish resolves the recipe with its hub layer and writes one flattened package to `release/1.0.0/`. The package has no bundles. The publish finds a clash once, in the hub, and not in each repository. When it refuses, it writes nothing, and the message names the cause.
 
 The release record `release/1.0.0/release.yml` states the digest of the package. Give the folder `release/1.0.0/` and its digest to each consumer.
 

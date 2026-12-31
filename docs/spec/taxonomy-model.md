@@ -363,9 +363,11 @@ A monolingual corpus declares no `language` facet on documents. Such a facet has
 | a sentence past 25 words | warning |
 | a semicolon in running prose | warning |
 | a contraction | error |
-| a British spelling | error |
+| a British spelling from a built-in list of 24 | error |
 | a retired term that names a replacement | error |
 | a retired term that names none | warning |
+
+The built-in list does not hold every British spelling. For example, `colour` is not on it and gives no finding. The `spellings` member of a language regime adds more ([below](#the-language-regime-extends-the-spelling-table)).
 
 To turn all of it off, an adopter writes this overlay:
 
