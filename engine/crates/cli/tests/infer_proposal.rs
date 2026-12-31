@@ -538,6 +538,27 @@ fn the_fragment_leaves_a_lifecycle_that_the_base_kind_binds() {
     the_old_page_ends_superseded(&root, &format!("{BASE}{proposed}"));
 }
 
+/// Any kind below the base proves that `standard` resolves, and not only a
+/// kind of the package. Here the overlay moves both kinds of the package to
+/// `obligation`, so the kind that the overlay adds is the only proof.
+#[test]
+fn the_fragment_names_the_lifecycle_that_only_a_kind_of_the_overlay_proves() {
+    const ADDED: &str = "  kinds.zz_page:\n    is_a: governed_document\n    purpose: rationale\n    lifecycle: standard\n  shelves.zz:\n    title: \"Zz\"\n    path: \"docs/zz/**\"\n    homogeneous: true\n    kind: zz_page\n";
+    const MOVED: &str = "override:\n  kinds.decision.lifecycle: obligation\n  kinds.specification.lifecycle: obligation\n";
+    let root = replaced_page("overlay-lifecycle");
+    root.overlay(&format!("{ADDED}{MOVED}"));
+    root.resolve();
+    let proposed = fragment(&root.infer());
+    let kind = proposed
+        .split("  kinds.guides:\n")
+        .nth(1)
+        .and_then(|rest| rest.split("  shelves.guides:\n").next())
+        .expect("the fragment proposes the kind and its shelf");
+    assert!(kind.contains("    lifecycle: standard\n"), "{proposed}");
+    assert!(!proposed.contains("no lifecycle"), "{proposed}");
+    the_old_page_ends_superseded(&root, &format!("{ADDED}{proposed}{MOVED}"));
+}
+
 /// Where no kind of the bound taxonomy proves that a lifecycle resolves, the
 /// fragment names none and says what follows, in one comment. The comment is
 /// then what `check --fix` does: the link is there and the status is not moved.
