@@ -384,7 +384,7 @@ A reader who met `HEADWATER_NOW` in a continuous-integration job is reading a sh
 | the path `--change` names | read. |
 | a document of the corpus | written, and only under `--fix`. |
 
-Without `--fix`, this verb writes no byte of a document. The cache holds no document and no rule reads it, so a run that wrote one changes no finding. Where the corpus root is the repository root, the census counts the files of the cache, so that count can move. A claim is not a document either. The next run reads a claim that `--fix` made, and no rule checks it as a document.
+Without `--fix`, this verb writes no byte of a document. The cache holds no document and no rule reads it, so a run that wrote one changes no finding. Where a corpus root holds the folder `.headwater/cache/`, as the repository root does, the census leaves that folder out ([#2916](https://github.com/headwater-ai/headwater/issues/2916)). So a run that writes the cache changes no count and no digest of a later report, and no exclusion has to name the folder. A claim is not a document either. The next run reads a claim that `--fix` made, and no rule checks it as a document.
 
 ### The JSON report, member by member
 
