@@ -1576,6 +1576,23 @@ impl Route {
                 out.push_str("    no declared relation that governs takes it as a target\n");
                 continue;
             }
+            // A target is normalized before it is compared with a path, so a
+            // target written as this path can name another path. That edge
+            // would never govern this one, so the route does not propose it.
+            // Both lines keep the four columns by which a hook copies them.
+            let read = headwater_graph::anchors::normalize(&entry.path);
+            if read.as_deref() != Ok(entry.path.as_str()) {
+                let why = match read {
+                    Ok(other) => format!(
+                        "a target written as this path is read as {}, which is another path",
+                        visible(&other)
+                    ),
+                    Err(_) => "no target written as this path can name it".to_string(),
+                };
+                let _ = writeln!(out, "    no edge is proposed, because {why}");
+                out.push_str("    a pattern that matches this path can govern it\n");
+                continue;
+            }
             out.push_str("    a document declares the edge in its front matter:\n");
             out.push_str("    relations:\n");
             for relation in &entry.relations {
