@@ -28,6 +28,7 @@ use crate::{Lifecycle, Neighbour, Pointer, Surface};
 use headwater_census::census::Outcome;
 use headwater_census::walk::{Classification, Corpus};
 use headwater_check::paint::{dim, paint, visible, ColorMode, Role};
+use std::io::ErrorKind;
 use std::path::Path;
 
 /// One document, explained.
@@ -414,7 +415,7 @@ impl Answer {
 /// is not a document (not Markdown, or excluded, #2498), and at least one
 /// governing edge reaches it. A path that holds nothing gets it too where a
 /// governing edge names that exact path (#2716). One such path keeps its
-/// refusal: a document of the corpus that nobody wrote yet, because
+/// refusal: a `.md` path of the corpus, deleted or not written yet, because
 /// `.claude/hooks/write.sh` reads that refusal and denies a raw write on it.
 #[derive(Clone, Debug)]
 pub struct Governed {
@@ -452,8 +453,11 @@ impl Surface<'_> {
     /// path that holds nothing where [`Surface::answers_when_gone`] says no.
     pub fn explain_code(&self, root: &Path, relative: &str) -> Option<Governed> {
         let at = root.join(relative);
-        // `exists` is the test the resolver binds a literal path on.
-        let gone = !at.exists();
+        // The link itself is asked about and never its end, and only the two
+        // errors that say so mean that nothing is there. A dangling link is
+        // something, and an unreadable path may be.
+        let gone = std::fs::symlink_metadata(&at)
+            .is_err_and(|why| matches!(why.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory));
         if !at.is_file() && !(gone && self.answers_when_gone(root, relative)) {
             return None;
         }
