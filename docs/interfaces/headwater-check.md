@@ -386,7 +386,7 @@ A reader who met `HEADWATER_NOW` in a continuous-integration job is reading a sh
 | the path `--change` names | read. |
 | a document of the corpus | written, and only under `--fix`. |
 
-Without `--fix`, this verb writes no byte of the corpus. The cache is outside the corpus root, so a run that wrote one changes nothing a check reads. The claim store is outside it too, and a claim `--fix` made is read by the next run rather than checked as a document.
+Without `--fix`, this verb writes no byte of a document. The cache holds no document and no rule reads it, so a run that wrote one changes no finding. Where the corpus root is the repository root, the census counts the files of the cache, so that count can move. A claim is not a document either. The next run reads a claim that `--fix` made, and no rule checks it as a document.
 
 ### The JSON report, member by member
 

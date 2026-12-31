@@ -47,6 +47,32 @@ pub fn value(value: &Value) -> String {
     out
 }
 
+/// One value on one line, in the flow form of YAML, for a message that names
+/// it. It loads back to a value that is [`crate::merge::same`], with the
+/// members in the order of the source, because `same` reads that order.
+///
+/// A plain scalar of [`scalar_text`] holds no comma, colon, brace or bracket,
+/// so the rule of the block form is safe here too.
+pub fn flow(value: &Value) -> String {
+    match value {
+        Value::Scalar(scalar) => write_scalar(scalar),
+        Value::Map(inner) => {
+            let members: Vec<String> = inner
+                .iter()
+                .map(|entry| {
+                    let key = scalar_text(&entry.key.value);
+                    format!("{key}: {}", flow(&entry.value.value))
+                })
+                .collect();
+            format!("{{{}}}", members.join(", "))
+        }
+        Value::Seq(items) => {
+            let items: Vec<String> = items.iter().map(|item| flow(&item.value)).collect();
+            format!("[{}]", items.join(", "))
+        }
+    }
+}
+
 fn mapping(map: &Mapping, indent: usize, out: &mut String) {
     for entry in map {
         let pad = " ".repeat(indent);
@@ -236,6 +262,28 @@ core:
         let map = loaded.value.as_map().expect("a mapping");
         let found = crate::merge::lookup(map, &["here".to_string()]).expect("the one key");
         value(&found.value)
+    }
+
+    /// Every shape that a list entry can have comes back the same from one line.
+    #[test]
+    fn a_value_in_flow_form_loads_back_to_the_same_value() {
+        for source in [
+            "plain",
+            "\"a, b: {c} [d] # e\"",
+            "\"\"",
+            "~",
+            "- {kind: agent_rules, harness: [codex, claude-code], output: \"{dir}/AGENTS.md\"}\n- x\n",
+            "a:\n  b: {}\n  c: []\n  \"d, e\": [[1, 2], {f: g}]\n  h:\n",
+            "text: |\n  one line\n  and \"another\"\n",
+            "on: no\ncount: 013\n\"\": \"- x\"\n",
+        ] {
+            let loaded = headwater_yaml::load(source).expect("the fixture loads");
+            let written = flow(&loaded.value);
+            assert!(!written.contains('\n'), "{written}");
+            let again = headwater_yaml::load(&written)
+                .unwrap_or_else(|errors| panic!("{written}\n{errors:?}"));
+            assert!(same(&loaded.value, &again.value), "{source}\nbecame\n{written}");
+        }
     }
 
     #[test]
