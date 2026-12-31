@@ -1107,6 +1107,42 @@ fn the_other_edge_rules_name_the_path_of_a_blank_id() {
     }
 }
 
+/// The resolver of a citation prints the document that asserts the edge. That
+/// is its path where the `id` is blank, and its `id` where it has one.
+#[test]
+fn a_citation_names_the_path_of_a_blank_id() {
+    for (label, id, name) in [
+        ("empty", " \"\"", "docs/verifications/0001-v.md"),
+        ("no-value", "", "docs/verifications/0001-v.md"),
+        ("tilde", " ~", "docs/verifications/0001-v.md"),
+        ("identifier", " HW-DR-0009", "HW-DR-0009"),
+    ] {
+        let root = Root::new(
+            &format!("cited-{label}"),
+            SHELVES[0],
+            "id: HW-DR-0001\nstatus: current\n",
+            "id: HW-DR-0002\nstatus: current\n",
+        );
+        for folder in ["docs/verifications", "tests"] {
+            std::fs::create_dir_all(root.at.join(folder)).expect("the folder is made");
+        }
+        std::fs::write(root.at.join("tests/x.rs"), "fn t() {}\n").expect("the source writes");
+        std::fs::write(
+            root.at.join("docs/verifications/0001-v.md"),
+            format!("---\nid:{id}\ntitle: V\nstatus: current\nstatus_since: 2026-12-01\nlast_verified: 2026-12-01\nsummary: A fixture document.\nrelations:\n  cited_in: [tests/x.rs]\n---\n\n# V\n\nA fixture.\n"),
+        )
+        .expect("the verification writes");
+        let check = root.check();
+        assert!(
+            check.contains(&format!(
+                "`{name}`, the document that asserts this edge, does not start `HW-VER-`"
+            )),
+            "{label}\n{check}"
+        );
+        names_no_blank(label, &check);
+    }
+}
+
 /// A claim file with the name of a null, or of spaces, can be the claim of no
 /// document, whatever it names, so the one remedy is to delete it.
 #[test]
