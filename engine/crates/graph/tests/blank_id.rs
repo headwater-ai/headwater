@@ -133,7 +133,7 @@ fn an_edge_names_the_path_of_a_blank_end() {
         revision: headwater_graph::anchors::Revision::known(None),
         patterns: Vec::new(),
     };
-    let shown = graph.render(Detail::EveryRow);
+    let shown = graph.render(Detail::EveryRow) + &graph.render_rows();
     for line in [
         format!("  {from} --rests_on--> {to}\n"),
         format!("    cited by {from}\n"),

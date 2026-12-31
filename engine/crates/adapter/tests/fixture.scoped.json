@@ -1101,7 +1101,7 @@
     {
       "rule": "relation.target.unresolved",
       "scope": "edge",
-      "version": 11,
+      "version": 12,
       "obligations": [
         "OB-FIX-24"
       ]
@@ -1131,7 +1131,7 @@
     {
       "rule": "relation.reciprocity.missing",
       "scope": "edge",
-      "version": 6,
+      "version": 7,
       "obligations": [
         "OB-FIX-1"
       ]
@@ -1210,7 +1210,7 @@
     {
       "rule": "lifecycle.state.set_twice",
       "scope": "corpus",
-      "version": 2,
+      "version": 3,
       "obligations": []
     },
     {
@@ -1274,7 +1274,7 @@
     {
       "rule": "identifier.claim.stale",
       "scope": "corpus",
-      "version": 5,
+      "version": 6,
       "obligations": []
     },
     {
@@ -1374,7 +1374,7 @@
     {
       "rule": "lifecycle.transition.not_permitted",
       "scope": "document",
-      "version": 2,
+      "version": 3,
       "obligations": []
     },
     {
@@ -1416,7 +1416,7 @@
     {
       "rule": "lifecycle.deletion.not_permitted",
       "scope": "corpus",
-      "version": 2,
+      "version": 3,
       "obligations": []
     },
     {
