@@ -2500,6 +2500,99 @@ fn a_left_out_json_file_that_cannot_be_opened_stays_and_is_named_with_the_reason
     }
 }
 
+/// Each left-out JSON file that cannot be opened gets its line, and not the
+/// first one alone. A link to itself is there and cannot be opened (#2604).
+#[cfg(unix)]
+#[test]
+fn every_left_out_json_file_that_cannot_be_opened_is_named_and_so_is_a_link_to_itself() {
+    use std::os::unix::fs::PermissionsExt;
+    let server = ".mcp.json";
+    let holds = |scratch: &Scratch, paths: &[&str]| {
+        for run in [
+            &["init", "--harness"][..],
+            &["init", "--harness", "--check"],
+        ] {
+            let ran = scratch.run(run);
+            succeeded(&ran, &format!("{run:?}"));
+            for path in paths {
+                let start =
+                    format!("kept {path}, which the selection leaves out: cannot read {path}: ");
+                let said = out(&ran);
+                let named = said.lines().filter(|line| line.starts_with(&start));
+                assert_eq!(named.count(), 1, "{path}: {run:?}: {said}");
+            }
+        }
+    };
+
+    let looped = Scratch::installed("unopened-loop");
+    looped.select("codex");
+    std::fs::remove_file(looped.0.join(server)).expect("removed");
+    std::os::unix::fs::symlink(server, looped.0.join(server)).expect("a link to itself");
+    holds(&looped, &[server]);
+
+    let both = Scratch::installed("unopened-both");
+    both.select("codex");
+    for path in [CLAUDE_HOOKS, server] {
+        std::fs::set_permissions(both.0.join(path), std::fs::Permissions::from_mode(0o000))
+            .expect("the mode");
+    }
+    // A process that reads the file anyway, as root does, skips this half.
+    if std::fs::read(both.0.join(server)).is_err() {
+        holds(&both, &[CLAUDE_HOOKS, server]);
+    }
+}
+
+/// Two states stop the run before it names a left-out file that cannot be
+/// opened: a directory of the earlier hook scripts that cannot be searched, and
+/// a selected file that the step did not write (#2604).
+#[cfg(unix)]
+#[test]
+fn a_run_that_stops_names_what_stops_it_and_no_left_out_json_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = |at: &Path, mode: u32| {
+        std::fs::set_permissions(at, std::fs::Permissions::from_mode(mode)).expect("the mode");
+    };
+    let scratch = Scratch::bound("stops-directory");
+    scratch.select("codex");
+    scratch.write(CLAUDE_HOOKS, "{}\n");
+    let folder = scratch.0.join(".claude");
+    mode(&folder, 0o000);
+    // A process that reads the file anyway, as root does, skips the case.
+    if std::fs::read(scratch.0.join(CLAUDE_HOOKS)).is_ok() {
+        return;
+    }
+    let runs = [
+        scratch.run(&["init", "--harness"]),
+        scratch.run(&["init", "--harness", "--check"]),
+    ];
+    mode(&folder, 0o755);
+    assert!(!scratch.0.join(".agents").exists(), "a run wrote a file");
+    for ran in &runs {
+        refused(ran, "a directory that cannot be searched");
+        let why = "cannot read .claude/hooks/intent.sh: ";
+        assert!(err(ran).contains(why), "{}", err(ran));
+        assert!(!out(ran).contains(CLAUDE_HOOKS), "{}", out(ran));
+    }
+
+    let scratch = Scratch::bound("stops-foreign");
+    scratch.select("codex");
+    let skill = ".agents/skills/headwater-orient/SKILL.md";
+    scratch.write(skill, "mine\n");
+    scratch.write(".mcp.json", "{}\n");
+    mode(&scratch.0.join(".mcp.json"), 0o000);
+    let ran = scratch.run(&["init", "--harness"]);
+    refused(&ran, "a selected file that the step did not write");
+    assert!(err(&ran).contains(skill), "{}", err(&ran));
+    assert!(!out(&ran).contains(".mcp.json"), "{}", out(&ran));
+    let checked = scratch.check();
+    refused(&checked, "the check of the same tree");
+    assert!(
+        out(&checked).contains("kept .mcp.json, which the selection leaves out: cannot read"),
+        "{}",
+        out(&checked)
+    );
+}
+
 /// Two files of the set with different text behind one file never settle: each
 /// run wrote one over the other, and the check failed after every run (#2909).
 /// The second state is what release 0.21.2 leaves, where one of the two paths
