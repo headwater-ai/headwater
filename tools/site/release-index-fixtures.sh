@@ -66,7 +66,7 @@ scratch=$(mktemp -d) || exit 1
 remove() {
     case $scratch in
         /*/tmp.?*) ;;
-        *) echo "release-index-fixtures.sh: '$scratch' is not a directory that mktemp made, so nothing is deleted" >&2; exit 1 ;;
+        *) echo "release-index-fixtures.sh: '$scratch' is not a scratch directory of this suite, so nothing is deleted" >&2; exit 1 ;;
     esac
     case $1 in
         */../* | */..) echo "release-index-fixtures.sh: '$1' climbs, so nothing is deleted" >&2; exit 1 ;;
