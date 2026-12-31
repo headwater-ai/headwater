@@ -591,14 +591,18 @@ fn a_gone_file_that_a_document_names_exactly_is_explained_by_naming_that_documen
     assert_eq!(explained.code, Some(1), "a directory: {explained:?}");
 }
 
-/// Under the corpus root, a path that is no document of the corpus gets the
-/// same answer: a file that is not Markdown, and a Markdown path that an
-/// exclusion matches.
+/// A path that is no document of the corpus gets the same answer: a file that
+/// is not Markdown under the corpus root, a Markdown path that an exclusion
+/// matches, and a Markdown path outside every corpus root.
 #[test]
-fn a_gone_path_under_the_corpus_root_that_is_no_document_is_answered_too() {
+fn a_gone_path_that_is_no_document_of_the_corpus_is_answered_too() {
     for (label, path) in [
         ("gone-not-markdown", "docs/assets/diagram.json"),
-        ("gone-excluded", "docs/taxonomies/decision-record/gone.md"),
+        (
+            "gone-excluded",
+            "docs/taxonomies/decision-record/templates/gone.md",
+        ),
+        ("gone-outside", "notes/gone.md"),
     ] {
         let root = Root::new(label, path);
         let explained = root.run(&["explain", path]);
