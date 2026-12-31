@@ -241,7 +241,10 @@ fn entered() -> ExitCode {
     let cli = match headwater_cli::parsed() {
         Ok(cli) => cli,
         Err(error) => match error.use_stderr() {
-            true => return fail(&headwater_cli::headline(&error)),
+            true => {
+                headwater_cli::vendor_argument::read_the_line(".".as_ref());
+                return fail(&headwater_cli::headline(&error));
+            }
             false => {
                 // `clap` writes this to standard output itself, so its error
                 // is read here rather than in `emit`.

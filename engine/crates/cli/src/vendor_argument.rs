@@ -235,7 +235,8 @@ static ADDRESSES: OnceLock<Addresses> = OnceLock::new();
 /// Collect the values of this command line that can be a signed address and
 /// that nothing is at. Until this runs, [`without_addresses`] changes nothing.
 ///
-/// `main` calls it after the parse and before a verb runs. Whether something is
+/// `main` calls it after the parse and before a verb runs, or before it prints
+/// a refusal of the parser, which has read no `--root`. Whether something is
 /// at a value is decided here and not where a text is written, because a verb
 /// can make a directory at the value and then fail.
 pub fn read_the_line(root: &Path) {

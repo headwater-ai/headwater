@@ -53,7 +53,7 @@ The global `--help`, `--version` and `--build-label` flags are answered before t
 
 **No word of a refusal has eight or more consecutive letters and digits of the credential text of such a value.** This holds in each form in which a verb writes the value, such as the slug of `--title` in a path. The rule compares letters and digits in lower case, and it skips each other character. The credential text of a word is its user information and the text after its first `?` or `#`. White space parts the words of a value, but a line end does not, because an address can be wrapped. So `C# decisions` and `Is this done? The contract stays` have no credential text.
 
-A shorter piece can stay in a message. The rule hides a part of four to seven bytes only where the message prints it as typed. A part of fewer than four bytes is also an ordinary word. An ordinary word that has eight letters of the credential text in a row is hidden too.
+A shorter piece can stay in a message. The rule hides a part of four to seven bytes only where the message prints it as typed, as a path or with its control characters as text. A part of fewer than four bytes is also an ordinary word. An ordinary word that has eight letters of the credential text in a row is hidden too.
 
 A refusal of a running verb names these values in full:
 
@@ -61,7 +61,7 @@ A refusal of a running verb names these values in full:
 - A value that opens with `./`, `../`, `.\`, `..\`, `\` or one `/`. To have an absent path named, open it with `./`.
 - A place in a document that is there, as in `docs/x.md#heading`. The text before the first `#` names a file or a directory that is there, and it holds no `?` and no `@`.
 
-A value or a part of fewer than eight bytes, such as the value `#27`, is replaced only where no letter and no digit adjoins it. A value with no letter and no digit, such as a lone `?`, is never replaced.
+A value or a part of fewer than eight bytes, such as `#27`, is replaced only where no letter and no digit adjoins it. A value with no letter and no digit, such as a lone `?`, is never replaced.
 
 Some refusals come before the verb runs ([#2735](https://github.com/headwater-ai/headwater/issues/2735)):
 
