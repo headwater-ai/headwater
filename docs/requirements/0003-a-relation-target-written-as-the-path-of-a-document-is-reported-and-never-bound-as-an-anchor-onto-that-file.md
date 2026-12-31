@@ -35,7 +35,7 @@ The graph holds no anchor for that entry. The path does not become a `code_path`
 
 The requirement applies to every spelling of the path. A path with `./`, a path with a `..` segment, and a path through a symlink each name the same document. So each gets the same finding.
 
-The requirement does not apply to a path that names no document. A path to a source file, a wildcard, and a Markdown file with no identifier each stay an anchor with no finding. A file with an identifier and no kind also stays an anchor. A relation that admits only a `code_path` anchor, such as `governs`, also keeps the path as an anchor.
+The requirement does not apply to a path that names no document. A path to a source file, a wildcard, and a Markdown file with no `id` key each stay an anchor with no finding. A file with an identifier and no kind also stays an anchor. A relation that admits only a `code_path` anchor, such as `governs`, also keeps the path as an anchor.
 
 ## Verification
 

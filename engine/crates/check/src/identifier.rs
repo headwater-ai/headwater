@@ -63,6 +63,7 @@ use crate::instance::Outcome;
 use crate::scope::{DocumentCheck, DocumentView};
 use crate::shape::Shape;
 use headwater_meta::identifier::{Template, Unreadable};
+use headwater_yaml::core_schema::as_null;
 
 pub const RULE: &str = "identifier.pattern.not_met";
 
@@ -107,8 +108,11 @@ impl DocumentCheck for Identifier {
     const RULE: &'static str = self::RULE;
     /// The first edition of this rule.
     ///
+    /// The second edition says that a blank `id` is blank, where the first
+    /// printed the empty text, `~` or `null` as the identifier (#2862).
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 1;
+    const VERSION: u32 = 2;
 
     /// A kind that mints under no scheme generates no instance, on the terms
     /// [`crate::facet_required`] states. `specification` in the base package is
@@ -142,8 +146,22 @@ impl DocumentCheck for Identifier {
         };
         let identifier = scalar.text.trim();
 
-        let Some(reason) = template.refusal(identifier) else {
-            return Outcome::Passed;
+        // This rule reads the front matter and not the index, so it asks about
+        // a null itself, on the terms the module comment of
+        // `headwater_graph::index` states.
+        let message = if identifier.is_empty() || as_null(scalar) {
+            format!(
+                "the `{facet}` is blank, so this document has no identifier, and scheme `{name}` declares the form `{}`",
+                template.render()
+            )
+        } else {
+            let Some(reason) = template.refusal(identifier) else {
+                return Outcome::Passed;
+            };
+            format!(
+                "`{identifier}` does not match `{}`, which scheme `{name}` declares: {reason}",
+                template.render()
+            )
         };
 
         let (line, column) = at(view.facets().key_span(facet));
@@ -154,10 +172,7 @@ impl DocumentCheck for Identifier {
             path: view.path().to_string(),
             line,
             column,
-            message: format!(
-                "`{identifier}` does not match `{}`, which scheme `{name}` declares: {reason}",
-                template.render()
-            ),
+            message,
             remediation: format!(
                 "write the identifier of {} in the form `{}`",
                 view.path(),

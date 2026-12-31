@@ -108,7 +108,7 @@
               "properties": {
                 "headwater": {
                   "scope": "document",
-                  "version": 1,
+                  "version": 2,
                   "obligations": [
                     "OB-FIX-23"
                   ],
@@ -182,7 +182,7 @@
               "properties": {
                 "headwater": {
                   "scope": "edge",
-                  "version": 10,
+                  "version": 11,
                   "obligations": [
                     "OB-FIX-24"
                   ],
@@ -244,7 +244,7 @@
               "properties": {
                 "headwater": {
                   "scope": "edge",
-                  "version": 5,
+                  "version": 6,
                   "obligations": [
                     "OB-FIX-1"
                   ],
@@ -260,7 +260,7 @@
               "properties": {
                 "headwater": {
                   "scope": "edge",
-                  "version": 2,
+                  "version": 3,
                   "obligations": [],
                   "exportable_as": []
                 }
@@ -465,7 +465,7 @@
               "properties": {
                 "headwater": {
                   "scope": "corpus",
-                  "version": 3,
+                  "version": 4,
                   "obligations": [],
                   "exportable_as": []
                 }
@@ -549,7 +549,7 @@
               "properties": {
                 "headwater": {
                   "scope": "corpus",
-                  "version": 5,
+                  "version": 6,
                   "obligations": [],
                   "exportable_as": []
                 }
@@ -563,7 +563,7 @@
               "properties": {
                 "headwater": {
                   "scope": "corpus",
-                  "version": 4,
+                  "version": 5,
                   "obligations": [],
                   "exportable_as": []
                 }
@@ -729,7 +729,7 @@
               "properties": {
                 "headwater": {
                   "scope": "corpus",
-                  "version": 4,
+                  "version": 5,
                   "obligations": [
                     "OB-FIX-28"
                   ],
@@ -745,7 +745,7 @@
               "properties": {
                 "headwater": {
                   "scope": "corpus",
-                  "version": 4,
+                  "version": 5,
                   "obligations": [],
                   "exportable_as": []
                 }

@@ -73,6 +73,10 @@
 //! documents all write an `id` is no defect at all, because another tool may
 //! own the value (HW-DR-0166).
 //!
+//! A blank `id` is counted with an absent one, because no edge can name either
+//! document (#2862). The document itself stays silent, as above. A blank `id`
+//! under a kind that has a scheme is [`crate::identifier`]'s to report.
+//!
 //! [`schemeless`] is the one statement of which kinds those are. The two halves
 //! of this rule, `headwater taxonomy validate` and `headwater taxonomy resolve`
 //! all call it. The verbs read no document, so they name a kind that has none
@@ -160,7 +164,7 @@ pub fn render(kinds: &[&str], facet: &str, mode: ColorMode) -> String {
 }
 
 /// One error on `source` for each kind of [`schemeless`] that has a document
-/// which writes no identifier.
+/// which writes no identifier, or a blank one.
 ///
 /// The count is over the rows that [`crate::scope::over_documents`] visits. A
 /// generated file that declares a kind is not one of them, although the index
@@ -181,6 +185,12 @@ pub fn findings(
         .filter(|reported| matches!(reported.defect, Defect::NoIdentifier { .. }))
         .map(|reported| reported.path.as_str())
         .collect();
+    let blank: BTreeSet<&str> = index
+        .typed
+        .iter()
+        .filter(|node| node.id.trim().is_empty())
+        .map(|node| node.path.as_str())
+        .collect();
     let mut found = Vec::new();
     for kind in kinds {
         let documents: Vec<&str> = census
@@ -193,8 +203,9 @@ pub fn findings(
             .collect();
         let without = documents
             .iter()
-            .filter(|path| unnamed.contains(*path))
+            .filter(|path| unnamed.contains(*path) || blank.contains(*path))
             .count();
+        let any_blank = documents.iter().any(|path| blank.contains(path));
         if without == 0 {
             continue;
         }
@@ -207,11 +218,15 @@ pub fn findings(
             column: 0,
             message: format!(
                 "the kind `{kind}` declares no identifier scheme, and {without} of the {} \
-                 documents of the kind {} no `{facet}`, so no edge can name {}",
+                 documents of the kind {} no `{facet}`{}, so no edge can name {}",
                 documents.len(),
                 match without {
                     1 => "writes",
                     _ => "write",
+                },
+                match any_blank {
+                    true => " or a blank one",
+                    false => "",
                 },
                 match without {
                     1 => "it",
@@ -223,7 +238,14 @@ pub fn findings(
                  resolve, and write an `{facet}` in each of those documents. A scheme alone does \
                  not clear the documents, because the engine allocates no identifier for a \
                  document that exists. Once the kind has a scheme, this rule names each document \
-                 that still writes none"
+                 that still writes none{}",
+                match any_blank {
+                    true => format!(
+                        ", and `{}` names each one whose `{facet}` is blank",
+                        crate::identifier::RULE
+                    ),
+                    false => String::new(),
+                }
             ),
             patch: None,
         });
