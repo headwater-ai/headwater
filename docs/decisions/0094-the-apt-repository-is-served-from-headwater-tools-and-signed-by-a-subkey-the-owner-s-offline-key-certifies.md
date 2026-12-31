@@ -14,9 +14,9 @@ provenance:
 relations:
   governs:
     - to: .github/workflows/release.yml
-      verified_revision: sha256:85f8b3e1633295e4a237306636a19025d9c3be7671e8285a5efc92a9ccad7f85
+      verified_revision: sha256:b3d0dad336aec634e044f1abcccb46eb7f3bbeb5a1381d59e2b2c9e1f6c89bf3
     - to: tools/site/fetch-apt.sh
-      verified_revision: sha256:cb44a3ed11960c738f0e4d9352565c03a0246544c35fa54fb805ef827a1dfd4c
+      verified_revision: sha256:46b788047d245f7f9a8fd0095b6455c1e07d331b1283a1cd255d7af4dbdbcfd2
 ---
 
 # 94 — The APT repository is served from headwater.tools and signed by a subkey the owner's offline key certifies
