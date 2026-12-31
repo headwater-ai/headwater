@@ -90,7 +90,7 @@ An identifier resolves through the graph index. A target that matches no corpus 
 
 ## Exit status
 
-**0** means that the target resolved and its explanation was printed. For a code file, the list of the documents that govern it was printed. The same is true for a path that holds nothing, where a governing edge names it exactly and the path is not a `.md` path of the corpus.
+**0** means that the target resolved and its explanation was printed. For a code file, the list of the documents that govern it was printed. The same is true for a path that holds nothing and that a governing edge names exactly. A `.md` path of the corpus is the exception.
 
 **1** means that the target was missing or was a census row that the walk could not read. It also means that the command line was invalid or the repository could not load. A missing target writes its refusal to standard error and no explanation to standard output.
 
