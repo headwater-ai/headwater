@@ -557,6 +557,35 @@ fn a_record_that_restates_the_version_or_the_engine_range_is_refused() {
     assert!(message.contains(">=0 <9"), "{message}");
 }
 
+/// A `requires_engine` range that carries a build part does not publish, and the
+/// refusal names the comparator (#2761).
+///
+/// The last comparator of the second range is no version, so no engine reads it,
+/// and its build is found all the same. A pre-release is not a build. The cases
+/// over the binary, in `headwater-cli`, hold both publish paths.
+#[test]
+fn a_range_that_carries_a_build_part_does_not_publish() {
+    for (at, range, term) in [
+        ("first", ">=0.1.0+acme <99", Some(">=0.1.0+acme")),
+        ("last", ">=0.1.0 <99.0+acme", Some("<99.0+acme")),
+        ("none", ">=0.1.0-acme <99", None),
+    ] {
+        let scratch = Scratch::new(&format!("engine-build-{at}"));
+        let root = publisher(&scratch, Some(range));
+        match (published_or_refused(&scratch, &root, at), term) {
+            (None, None) => {}
+            (Some(message), Some(term)) => {
+                assert!(
+                    message.contains(&format!("names a build in `{term}`")),
+                    "{message}"
+                );
+                assert!(message.contains(range), "{message}");
+            }
+            (said, _) => panic!("{range}: {said:?}"),
+        }
+    }
+}
+
 /// A package directory that a person maintains is not overwritten by a consumer
 /// command.
 ///
