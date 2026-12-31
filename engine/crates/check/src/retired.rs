@@ -623,6 +623,7 @@ mod tests {
             ("now", "acme_now\u{2019}s owner", Some(5), false),
             // The last word of a longer term still decides.
             ("say so", "they say so's it", None, false),
+            ("and now", "read_and now's it", None, false),
             ("say so", "they say so\u{2019}s it", None, false),
             ("say\tso", "they say\tso's it", None, false),
             ("how", "when/how's it", None, false),
