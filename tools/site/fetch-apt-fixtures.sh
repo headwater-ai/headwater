@@ -24,6 +24,13 @@
 # with its state under the temporary directory. Where it has not, one line
 # says that this half did not run.
 #
+# The script also keeps the package that the older `Packages` names, so an
+# `apt install` that follows an update of that index finds it (#2917). The
+# decisive case reads `Filename` and `SHA256` out of the `Packages` of A and
+# requires that file in the served tree of B, and apt downloads it from there.
+# An older release without its package is served and one line says so. Every
+# other fault of the older package stops the build.
+#
 # Last, no pull request runs `release.yml` (HW-PD-0012), so this suite reads
 # its text: each `Release` states `Acquire-By-Hash`, and `smoke-apt` installs
 # from a repository that only `by-hash/` can serve.
@@ -52,14 +59,23 @@ for need in python3 curl sha256sum; do
     command -v "$need" >/dev/null || { echo "fetch-apt-fixtures.sh: needs \`$need\`" >&2; exit 1; }
 done
 
+. "$root/tools/repo/scratch.sh"
 scratch=$(mktemp -d) || exit 1
-trap 'kill "$server" "$silent" 2>/dev/null; rm -rf "$scratch"' EXIT HUP INT TERM
+scratch_root "$scratch" || exit 1
+server=
+silent=
+clean() {
+    [ -z "$server" ] || kill "$server" 2>/dev/null
+    [ -z "$silent" ] || kill "$silent" 2>/dev/null
+    scratch_rm "$scratch"
+}
+trap clean EXIT HUP INT TERM
 
 passed=0
 failed=0
 
-# release NAME VERSION — a signed release as `release.yml` attaches it: the
-# package and four metadata files, flat, in $scratch/rel/NAME.
+# Each release is signed, as `release.yml` attaches it: the package and four
+# metadata files, flat, in $scratch/rel/NAME.
 if command -v gpg >/dev/null; then
     signer=gpg
     export GNUPGHOME="$scratch/gpg"
@@ -88,18 +104,24 @@ sign() {
     printf -- '-----BEGIN PGP SIGNATURE-----\n\nbm90IGEgc2lnbmF0dXJl\n-----END PGP SIGNATURE-----\n' >"$2/Release.gpg"
 }
 
-# release NAME VERSION — with `by_hash_field=no`, its Release states no
+# release NAME VERSION — a release whose package is one line of text.
+release() {
+    mkdir -p "$scratch/rel/$1"
+    printf 'a package of %s\n' "$2" >"$scratch/rel/$1/headwater_$2_amd64.deb"
+    describe "$scratch/rel/$1" "$2" "headwater_$2_amd64.deb"
+}
+# describe DIR VERSION FILENAME — write the four metadata files for the
+# package in DIR that FILENAME ends with. FILENAME is what `Packages` states
+# below `pool/main/h/headwater/`. With `by_hash_field=no`, the Release states no
 # `Acquire-By-Hash`, as every release up to v0.21.2.
 by_hash_field=yes
-release() {
-    dir="$scratch/rel/$1"
-    deb="headwater_$2_amd64.deb"
-    mkdir -p "$dir"
-    printf 'a package of %s\n' "$2" >"$dir/$deb"
+describe() {
+    dir=$1
+    deb=${3##*/}
     {
         printf 'Package: headwater\nVersion: %s\nArchitecture: amd64\n' "$2"
         printf 'Maintainer: fixture <fixture@invalid>\nDescription: a fixture\n'
-        printf 'Filename: pool/main/h/headwater/%s\n' "$deb"
+        printf 'Filename: pool/main/h/headwater/%s\n' "$3"
         printf 'Size: %s\nSHA256: %s\n\n' "$(wc -c <"$dir/$deb" | tr -d ' ')" "$(sha256sum "$dir/$deb" | cut -d' ' -f1)"
     } >"$dir/Packages"
     {
@@ -120,6 +142,10 @@ release Z 0.3.0
 release A 0.4.0
 release B 0.5.0
 release rc 0.5.0~rc.1
+release dashed 0.5.0~rc-1
+release nine 0.4.9
+release ten 0.4.10
+release far 0.10.0
 by_hash_field=no
 release fieldless 0.5.0
 by_hash_field=yes
@@ -133,7 +159,8 @@ older_release() {
     mkdir -p "$scratch/rel/$1/v$2"
     cp "$scratch/rel/$3/"* "$scratch/rel/$1/v$2/"
 }
-for set in older cut-unsigned torn torn-release forbidden; do
+for set in older cut-unsigned torn torn-release forbidden \
+    no-package other-package forbidden-package failing-package climbing names-newest full oversize; do
     older_release "$set" 0.3.0 Z
     older_release "$set" 0.4.0 A
     older_release "$set" 0.5.0 B
@@ -141,16 +168,36 @@ done
 # Under its own tag, so a script that does not find the pre-release in the
 # index takes it for the release before itself.
 older_release older 0.5.0-rc.1 rc
+older_release older 0.5.0-rc-1 dashed
 # Versions whose order as text is not their order as versions: v0.10.0 is
 # later than v0.5.0, and v0.4.10 is later than v0.4.9.
-older_release later 0.10.0 Z
+older_release later 0.10.0 far
 older_release later 0.4.0 A
-older_release two-digit 0.4.9 Z
-older_release two-digit 0.4.10 A
+older_release two-digit 0.4.9 nine
+older_release two-digit 0.4.10 ten
 mkdir -p "$scratch/rel/none-signed"
 rm "$scratch/rel/cut-unsigned/v0.4.0/"*Release* "$scratch/rel/cut-unsigned/v0.4.0/Packages"
 cp "$scratch/rel/Z/Packages" "$scratch/rel/torn/v0.4.0/Packages"
 rm "$scratch/rel/torn-release/v0.4.0/Release"
+# The older packages that are not what the older `Packages` states. The
+# `Release` of each set states its `Packages`, so the package alone is wrong.
+# The server answers 403 and 503 for those of `forbidden-package` and
+# `failing-package`.
+rm "$scratch/rel/no-package/v0.4.0/headwater_0.4.0_amd64.deb"
+echo "another package" >"$scratch/rel/other-package/v0.4.0/headwater_0.4.0_amd64.deb"
+describe "$scratch/rel/climbing/v0.4.0" 0.4.0 headwater_/../../headwater/headwater_0.4.0_amd64.deb
+# The older release carries a package under the name of the newest one, so a
+# script that takes the path as it is writes over the newest package.
+echo "not the newest package" >"$scratch/rel/names-newest/v0.4.0/headwater_0.5.0_amd64.deb"
+describe "$scratch/rel/names-newest/v0.4.0" 0.4.0 headwater_0.5.0_amd64.deb
+# The largest asset that Cloudflare serves, and one byte more.
+truncate -s 26214400 "$scratch/rel/full/v0.4.0/headwater_0.4.0_amd64.deb"
+describe "$scratch/rel/full/v0.4.0" 0.4.0 headwater_0.4.0_amd64.deb
+truncate -s 26214401 "$scratch/rel/oversize/v0.4.0/headwater_0.4.0_amd64.deb"
+describe "$scratch/rel/oversize/v0.4.0" 0.4.0 headwater_0.4.0_amd64.deb
+release oversize-newest 0.5.0
+truncate -s 26214401 "$scratch/rel/oversize-newest/headwater_0.5.0_amd64.deb"
+describe "$scratch/rel/oversize-newest" 0.5.0 headwater_0.5.0_amd64.deb
 
 # index NAME VERSION... — a release index as `release-index.py` writes it,
 # with the highest version first.
@@ -167,6 +214,8 @@ index late 0.4.0 0.3.0
 index early 0.6.0 0.5.0 0.4.0 0.3.0
 index later 0.10.0 0.5.0 0.4.0
 index two-digit 0.5.0 0.4.10 0.4.9
+index after-rc 0.5.0 0.5.0-rc.1 0.4.0
+index after-dashed 0.5.0 0.5.0-rc-1 0.4.0
 index of-rc 0.5.0-rc.1 0.4.0 0.3.0
 index traversal 0.5.0 0.4.0-x/../../older/v0.4.0
 echo "<html>not an index</html>" >"$scratch/html.json"
@@ -216,6 +265,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             time.sleep(3600)
         if self.path == "/forbidden/v0.4.0/Packages":
             return self.send_error(403)
+        if self.path == "/forbidden-package/v0.4.0/headwater_0.4.0_amd64.deb":
+            return self.send_error(403)
+        if self.path == "/failing-package/v0.4.0/headwater_0.4.0_amd64.deb":
+            return self.send_error(503)
         return super().do_GET()
     def log_message(self, *args):
         pass
@@ -270,8 +323,8 @@ case_() {
 
 base="http://127.0.0.1:$port"
 echo "fetch-apt.sh, with InRelease written by $signer"
-case_ "one signed release is served whole" "$base/B" 0 9 "serving the APT repository"
-case_ "and apt finds each file where Packages and Release say" "$base/B" 0 9 "headwater_0.5.0_amd64.deb"
+case_ "one signed release is served whole" "$base/B" 0 10 "serving the APT repository"
+case_ "and apt finds each file where Packages and Release say" "$base/B" 0 10 "headwater_0.5.0_amd64.deb"
 [ -f "$scratch/out-and apt finds each file where Packages and Release say/apt/pool/main/h/headwater/headwater_0.5.0_amd64.deb" ] &&
     [ -f "$scratch/out-and apt finds each file where Packages and Release say/apt/dists/stable/main/binary-amd64/Packages" ] &&
     cmp -s "$scratch/out-and apt finds each file where Packages and Release say/apt/dists/stable/InRelease" "$scratch/rel/B/InRelease" &&
@@ -279,11 +332,11 @@ case_ "and apt finds each file where Packages and Release say" "$base/B" 0 9 "he
     { failed=$((failed + 1)); echo "  FAIL    at the pool and dists paths, InRelease unchanged"; }
 mkdir -p "$tree/site/apt"
 echo "a public keyring" >"$tree/site/apt/headwater-archive-keyring.asc"
-case_ "a committed keyring is served beside the release" "$base/B" 0 10 "serving the APT repository"
+case_ "a committed keyring is served beside the release" "$base/B" 0 11 "serving the APT repository"
 cmp -s "$scratch/out-a committed keyring is served beside the release/apt/headwater-archive-keyring.asc" "$tree/site/apt/headwater-archive-keyring.asc" &&
     { passed=$((passed + 1)); echo "  ok      at apt/headwater-archive-keyring.asc, unchanged"; } ||
     { failed=$((failed + 1)); echo "  FAIL    at apt/headwater-archive-keyring.asc, unchanged"; }
-rm -rf "$tree/site"
+rm "$tree/site/apt/headwater-archive-keyring.asc"
 
 # ok NAME COMMAND... — one row for a condition of the case before it.
 ok() {
@@ -313,77 +366,120 @@ holds() {
         cmp "$scratch/rel/$2/Packages" "$1/$packages/by-hash/$section/$digest" || return 1
     done
 }
+# installs TREE RELEASE — the tree holds the package of that release at the
+# path and with the SHA-256 that the Packages of that release states.
+installs() {
+    at=$(sed -n 's/^Filename: //p' "$scratch/rel/$2/Packages")
+    digest=$(sed -n 's/^SHA256: //p' "$scratch/rel/$2/Packages")
+    [ -n "$at" ] && [ -n "$digest" ] || return 1
+    [ "$(sha256sum <"$1/$at" | cut -d' ' -f1)" = "$digest" ] || return 1
+    cmp "$scratch/rel/$2/${at##*/}" "$1/$at"
+}
 
 # The decisive case. A client holds the InRelease of A, and the site already
 # serves B (#2864).
-case_ "an old InRelease finds its Packages in the tree of the new release" "$base/B" 0 9 "with the Packages of v0.4.0"
+case_ "an old InRelease finds its Packages in the tree of the new release" "$base/B" 0 10 "with the Packages of v0.4.0"
 served="$scratch/out-an old InRelease finds its Packages in the tree of the new release"
 ok "under the SHA256 and the SHA512 that the InRelease of A states" holds "$served/apt" A
 ok "and the InRelease of B finds its own there too" holds "$served/apt" B
 ok "and the plain name is the Packages of B" cmp "$served/apt/$packages/Packages" "$scratch/rel/B/Packages"
+ok "and the package that the Packages of A names is there, with its SHA-256" installs "$served/apt" A
+ok "and the package that the Packages of B names is there too" installs "$served/apt" B
+ok "and no line says that the tree omits a package" fails grep -q 'omits the package' "$served.log"
+ok "and the last line names both packages" grep -q 'headwater_0\.5\.0_amd64\.deb.*headwater_0\.4\.0_amd64\.deb' "$served.log"
 
-# The same question, put to apt. `apt_update NAME` reads the tree under
-# $scratch/rel/NAME. The second tree has no by-hash/SHA512, which is what a
+# The same question, put to apt. `apt_get NAME VERB...` runs on the tree under
+# $scratch/rel/NAME, and keeps the state of that name between two calls. The second tree has no by-hash/SHA512, which is what a
 # site that wrote SHA256 alone would serve, and apt has to refuse it, or the
 # first answer says nothing.
-apt_update() {
-    r="$scratch/apt-$1"
+apt_get() {
+    from=$1
+    shift
+    r="$scratch/apt-$from"
     mkdir -p "$r/state/lists/partial" "$r/cache/archives/partial" "$r/parts"
     : >"$r/status"
-    echo "deb [arch=amd64 signed-by=$scratch/key.gpg] $base/$1 stable main" >"$r/list"
-    timeout 60 apt-get -o Dir::State="$r/state" -o Dir::Cache="$r/cache" -o Dir::State::status="$r/status" \
+    echo "deb [arch=amd64 signed-by=$scratch/key.gpg] $base/$from stable main" >"$r/list"
+    (cd "$r" && timeout 60 apt-get -o APT::Architecture=amd64 -o Dir::State="$r/state" -o Dir::Cache="$r/cache" -o Dir::State::status="$r/status" \
         -o Dir::Etc::SourceList="$r/list" -o Dir::Etc::SourceParts="$r/parts" -o APT::Sandbox::User= \
         -o APT::Update::Post-Invoke::= -o Acquire::Languages=none -o Acquire::http::Proxy=false \
-        -o Acquire::Retries=0 update >"$r.log" 2>&1
+        -o Acquire::Retries=0 "$@" >"$r.log" 2>&1)
 }
 if [ "$signer" = gpg ] && command -v apt-get >/dev/null; then
     gpg --batch --export >"$scratch/key.gpg"
-    for mixed in mixed mixed-sha256; do
+    for mixed in mixed mixed-sha256 mixed-bare; do
         cp -R "$served/apt" "$scratch/rel/$mixed"
         cp "$scratch/rel/A/InRelease" "$scratch/rel/$mixed/dists/stable/InRelease"
     done
-    rm -r "$scratch/rel/mixed-sha256/$packages/by-hash/SHA512"
-    ok "and apt-get update accepts that tree with the InRelease of A" apt_update mixed
+    scratch_rm "$scratch/rel/mixed-sha256/$packages/by-hash/SHA512"
+    rm "$scratch/rel/mixed-bare/pool/main/h/headwater/headwater_0.4.0_amd64.deb"
+    ok "and apt-get update accepts that tree with the InRelease of A" apt_get mixed update
     ok "and it reads the version of A" grep -rqx 'Version: 0.4.0' "$scratch/apt-mixed/state/lists"
-    ok "and it refuses the same tree with no by-hash/SHA512" fails apt_update mixed-sha256
+    ok "and it refuses the same tree with no by-hash/SHA512" fails apt_get mixed-sha256 update
     ok "with a hash mismatch" grep -q 'Hash Sum mismatch\|unexpected size' "$scratch/apt-mixed-sha256.log"
+    ok "and after the update to the index of A, apt-get downloads the package" apt_get mixed download headwater
+    ok "which is the package of A" cmp "$scratch/apt-mixed/headwater_0.4.0_amd64.deb" "$scratch/rel/A/headwater_0.4.0_amd64.deb"
+    ok "a tree with no package of A passes the same update" apt_get mixed-bare update
+    ok "and fails the same download" fails apt_get mixed-bare download headwater
+    ok "with a 404" grep -q '404 ' "$scratch/apt-mixed-bare.log"
 else
     echo "  --      no \`apt-get\` or no \`gpg\` here, so no apt read that tree in this run"
 fi
 
 # Each deploy of `main` builds the tree again, with no new release.
 cp -R "$served/apt" "$scratch/first-build"
-case_ "an old InRelease finds its Packages in the tree of the new release" "$base/B" 0 9 "with the Packages of v0.4.0"
+case_ "an old InRelease finds its Packages in the tree of the new release" "$base/B" 0 10 "with the Packages of v0.4.0"
 ok "after a second build of the same release, which serves the same tree" diff -r "$scratch/first-build" "$served/apt"
 
 # Which release is the one before.
-case_ "a newest release with no Acquire-By-Hash is served" "$base/fieldless" 0 9 "with the Packages of v0.4.0"
+case_ "a newest release with no Acquire-By-Hash is served" "$base/fieldless" 0 10 "with the Packages of v0.4.0"
 index=late
-case_ "an index with no entry for the newest release gives its highest version" "$base/B" 0 9 "with the Packages of v0.4.0"
+case_ "an index with no entry for the newest release gives its highest version" "$base/B" 0 10 "with the Packages of v0.4.0"
 index=early
-case_ "an index with a later release gives the version below the newest one served" "$base/B" 0 9 "with the Packages of v0.4.0"
+case_ "an index with a later release gives the version below the newest one served" "$base/B" 0 10 "with the Packages of v0.4.0"
 index=shuffled
-case_ "the order of the entries in the index has no meaning" "$base/B" 0 9 "with the Packages of v0.4.0"
+case_ "the order of the entries in the index has no meaning" "$base/B" 0 10 "with the Packages of v0.4.0"
 index=of-rc
-case_ "a pre-release is found in the index under its hyphen" "$base/rc" 0 9 "with the Packages of v0.4.0"
+case_ "a pre-release is found in the index under its hyphen" "$base/rc" 0 10 "with the Packages of v0.4.0"
 ok "and it keeps the Packages of the release before it" holds "$scratch/out-a pre-release is found in the index under its hyphen/apt" A
 index=later
 older="$base/later"
-case_ "v0.10.0 is later than v0.5.0, so it is not the release before" "$base/B" 0 9 "with the Packages of v0.4.0"
+case_ "v0.10.0 is later than v0.5.0, so it is not the release before" "$base/B" 0 10 "with the Packages of v0.4.0"
 ok "and the Packages of v0.4.0 is served by digest" holds "$scratch/out-v0.10.0 is later than v0.5.0, so it is not the release before/apt" A
 index=two-digit
 older="$base/two-digit"
-case_ "v0.4.10 is the release before v0.5.0, and v0.4.9 is not" "$base/B" 0 9 "with the Packages of v0.4.10"
-ok "and the Packages of v0.4.10 is served by digest" holds "$scratch/out-v0.4.10 is the release before v0.5.0, and v0.4.9 is not/apt" A
+case_ "v0.4.10 is the release before v0.5.0, and v0.4.9 is not" "$base/B" 0 10 "with the Packages of v0.4.10"
+ok "and the Packages of v0.4.10 is served by digest" holds "$scratch/out-v0.4.10 is the release before v0.5.0, and v0.4.9 is not/apt" ten
+ok "with its package" installs "$scratch/out-v0.4.10 is the release before v0.5.0, and v0.4.9 is not/apt" ten
 index=whole
 older="$base/cut-unsigned"
-case_ "a release before it with no Packages gives way to the one before that" "$base/B" 0 9 "with the Packages of v0.3.0"
+case_ "a release before it with no Packages gives way to the one before that" "$base/B" 0 10 "with the Packages of v0.3.0"
 ok "whose Packages is served by digest" holds "$scratch/out-a release before it with no Packages gives way to the one before that/apt" Z
+ok "with its package, although v0.4.0 has one" installs "$scratch/out-a release before it with no Packages gives way to the one before that/apt" Z
 older="$base/none-signed"
 case_ "no older release with a Packages: the newest one is served" "$base/B" 0 7 "found no release before v0.5.0 with a Packages"
 older="$base/older"
 index=first
 case_ "no older release in the index: the newest one is served" "$base/B" 0 7 "found no release before v0.5.0 with a Packages"
+index=after-rc
+case_ "a pre-release before the newest release is kept" "$base/B" 0 10 "with the Packages of v0.5.0-rc.1"
+ok "with its package, under the tilde of its Debian version" installs "$scratch/out-a pre-release before the newest release is kept/apt" rc
+index=after-dashed
+case_ "a pre-release with a second hyphen is kept" "$base/B" 0 10 "with the Packages of v0.5.0-rc-1"
+ok "with its package, where the first hyphen alone is a tilde" installs "$scratch/out-a pre-release with a second hyphen is kept/apt" dashed
+index=whole
+older="$base/full"
+case_ "an older package of exactly 25 MiB is served" "$base/B" 0 10 "with the Packages of v0.4.0"
+
+# An older release that does not carry its package stops nothing. The body of
+# the 404 is not served in its place, and the tree goes back no further.
+older="$base/no-package"
+case_ "an older package that is missing stops no build" "$base/B" 0 9 "found no headwater_0.4.0_amd64.deb in v0.4.0"
+served="$scratch/out-an older package that is missing stops no build"
+ok "and one line says so" [ "$(grep -c 'found no' "$served.log")" = 1 ]
+ok "and nothing is at its path" [ ! -e "$served/apt/pool/main/h/headwater/headwater_0.4.0_amd64.deb" ]
+ok "and the Packages that names it is still served by digest" holds "$served/apt" A
+ok "and the newest package is there" installs "$served/apt" B
+older="$base/older"
 
 # Every other answer stops the build.
 index=none
@@ -401,6 +497,21 @@ older="$base/torn-release"
 case_ "an older Packages with no Release stops the build" "$base/B" 1 none "Release of v0.4.0 answered HTTP 404"
 older="$base/forbidden"
 case_ "an older Packages that answers 403 stops the build" "$base/B" 1 none "Packages of v0.4.0 answered HTTP 403"
+older="$base/other-package"
+case_ "an older package that its Packages does not state stops the build" "$base/B" 1 none "Packages of v0.4.0 does not carry the SHA-256 of headwater_0.4.0_amd64.deb"
+older="$base/forbidden-package"
+case_ "an older package that answers 403 stops the build" "$base/B" 1 none "headwater_0.4.0_amd64.deb of v0.4.0 answered HTTP 403"
+older="$base/failing-package"
+case_ "an older package that cannot be downloaded stops the build" "$base/B" 1 none "headwater_0.4.0_amd64.deb of v0.4.0 could not be downloaded"
+ok "and nothing runs after that line" [ "$(wc -l <"$scratch/out-an older package that cannot be downloaded stops the build.log")" -eq 1 ]
+older="$base/climbing"
+case_ "an older Packages whose path climbs stops the build" "$base/B" 1 none "Packages of v0.4.0 names \`pool/main/h/headwater/headwater_/../../headwater/headwater_0.4.0_amd64.deb\`"
+older="$base/names-newest"
+case_ "an older Packages that names the newest package stops the build" "$base/B" 1 none "Packages of v0.4.0 names \`pool/main/h/headwater/headwater_0.5.0_amd64.deb\`"
+older="$base/oversize"
+case_ "an older package over 25 MiB stops the build" "$base/B" 1 none "headwater_0.4.0_amd64.deb is 26214401 bytes"
+older="$base/older"
+case_ "a newest package over 25 MiB stops the build" "$base/oversize-newest" 1 none "headwater_0.5.0_amd64.deb is 26214401 bytes"
 older="http://127.0.0.1:1"
 case_ "older releases that nobody can reach stop the build" "$base/B" 1 none "Packages of v0.4.0 could not be downloaded"
 older="http://127.0.0.1:$silent_port"

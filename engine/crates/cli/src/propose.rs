@@ -35,6 +35,62 @@ use headwater_resolve::render::quoted;
 /// as a facet would declare a second meaning for a key that already has one.
 const RESERVED: [&str; 3] = ["id", "provenance", "relations"];
 
+/// The base kind of each kind the fragment proposes.
+const BASE: &str = "governed_document";
+
+/// The regime the fragment names, where the bound taxonomy has a kind that
+/// proves the name resolves.
+const LIFECYCLE: &str = "standard";
+
+/// Where a proposed kind gets its lifecycle regime (#2819).
+///
+/// A kind with no regime is in no transition rule, so `check --fix` writes the
+/// back-link of a replaced document and leaves its status, and nothing reports
+/// that (HW-OBL-0196).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Lifecycle {
+    /// The base kind binds one, and the proposed kind inherits it. A line in
+    /// the fragment would override what the adopter chose.
+    Inherited,
+    /// A concrete descendant of the base kind is held to `standard`, so the
+    /// fragment writes that name. The resolver refuses a regime that does not
+    /// exist, or that does not name a state a relation writes. A relation
+    /// reaches the new kind through the base kind or an ancestor of it, so it
+    /// reaches that descendant too, and the lock already accepted the pair.
+    Standard,
+    /// Neither, so the fragment writes a comment that says so.
+    #[default]
+    Absent,
+}
+
+impl Lifecycle {
+    fn of(
+        shape: &headwater_check::shape::Shape,
+        taxonomy: &headwater_census::shelves::Taxonomy,
+    ) -> Lifecycle {
+        if shape.lifecycle_of(BASE).is_some() {
+            return Lifecycle::Inherited;
+        }
+        let bound = taxonomy
+            .kinds
+            .iter()
+            .filter(|kind| !kind.is_abstract)
+            .any(|kind| {
+                shape
+                    .ancestry(&kind.name)
+                    .iter()
+                    .any(|step| step.name == BASE)
+                    && shape
+                        .lifecycle_of(&kind.name)
+                        .is_some_and(|regime| regime.name == LIFECYCLE)
+            });
+        match bound {
+            true => Lifecycle::Standard,
+            false => Lifecycle::Absent,
+        }
+    }
+}
+
 /// What the bound taxonomy already declares, read once by the caller.
 #[derive(Debug, Default)]
 pub struct Declared {
@@ -44,6 +100,8 @@ pub struct Declared {
     /// Kind, shelf and purpose names together, because one directory gives one
     /// name to all three and the name has to be free in each.
     pub names: BTreeSet<String>,
+    /// Where each proposed kind gets its lifecycle regime.
+    pub lifecycle: Lifecycle,
 }
 
 impl Declared {
@@ -66,6 +124,7 @@ impl Declared {
                 .chain(taxonomy.shelves.iter().map(|shelf| shelf.name.clone()))
                 .chain(shape.purposes.iter().map(|purpose| purpose.name.clone()))
                 .collect(),
+            lifecycle: Lifecycle::of(shape, taxonomy),
         }
     }
 }
@@ -218,7 +277,7 @@ pub fn propose(rows: &[Row], declared: &Declared) -> Proposal {
         proposal.covered += members.len();
         proposal
             .fragment
-            .extend(block(at, &name, members, &mut facets));
+            .extend(block(at, &name, members, declared.lifecycle, &mut facets));
     }
 
     let proposed: BTreeSet<&str> = groups.iter().map(|(at, _)| *at).collect();
@@ -237,7 +296,13 @@ pub fn propose(rows: &[Row], declared: &Declared) -> Proposal {
 /// The lines of one directory's block. `facets` holds every facet name that
 /// is declared or proposed so far, so a key two directories share is declared
 /// once.
-fn block(at: &str, name: &str, members: &[&Row], facets: &mut BTreeSet<String>) -> Vec<String> {
+fn block(
+    at: &str,
+    name: &str,
+    members: &[&Row],
+    lifecycle: Lifecycle,
+    facets: &mut BTreeSet<String>,
+) -> Vec<String> {
     let documents: Vec<_> = members
         .iter()
         .filter_map(|row| row.document.as_deref())
@@ -371,6 +436,14 @@ fn block(at: &str, name: &str, members: &[&Row], facets: &mut BTreeSet<String>) 
             .replace(|c: char| c.is_control(), " "),
         );
     }
+    if lifecycle == Lifecycle::Absent {
+        lines.push(
+            "  # The kind has no lifecycle. So when a later document replaces a document of it, \
+             `headwater check --fix` writes the link back and leaves the status of the replaced \
+             document as it is."
+                .to_owned(),
+        );
+    }
     for key in require.iter().chain(optional.iter()) {
         if facets.insert((*key).clone()) {
             lines.push(format!("  facets.{key}: {{volatility: mutable}}"));
@@ -387,8 +460,11 @@ fn block(at: &str, name: &str, members: &[&Row], facets: &mut BTreeSet<String>) 
     ));
     lines.push(format!("    answers: [{}]", quoted(&words)));
     lines.push(format!("  kinds.{name}:"));
-    lines.push("    is_a: governed_document".to_owned());
+    lines.push(format!("    is_a: {BASE}"));
     lines.push(format!("    purpose: {}", quoted(name)));
+    if lifecycle == Lifecycle::Standard {
+        lines.push(format!("    lifecycle: {LIFECYCLE}"));
+    }
     if !require.is_empty() || !optional.is_empty() {
         lines.push("    facets:".to_owned());
         if !require.is_empty() {
@@ -556,6 +632,50 @@ mod tests {
             "  2 files classified as nothing, and 2 of them do not load"
         );
         assert!(!all[1].contains("no payload"), "{all:?}");
+    }
+
+    /// The three readings of [`Lifecycle::of`], and what does not count as a
+    /// proof: a regime no kind binds, a regime of another name, a kind that is
+    /// no descendant of the base kind, and a kind that is abstract, which the
+    /// resolver reads as no target of a relation.
+    #[test]
+    fn the_lifecycle_is_named_only_where_a_sibling_proves_that_it_resolves() {
+        const REGIMES: &str = "regimes:\n  lifecycle:\n    standard: {initial: draft, transitions: {draft: [current], current: [superseded]}}\n    owed: {initial: draft, transitions: {draft: [current], current: [superseded]}}\nkinds:\n";
+        let base = "  governed_document: {abstract: true}\n";
+        let read = |kinds: &str| {
+            let root = headwater_yaml::load(&format!("{REGIMES}{kinds}")).expect("it loads");
+            let root = root.value.as_map().expect("a mapping");
+            Lifecycle::of(
+                &headwater_check::shape::Shape::read(root).expect("a shape"),
+                &headwater_census::shelves::Taxonomy::read(root).expect("a taxonomy"),
+            )
+        };
+        for (kinds, held) in [
+            ("  page: {is_a: governed_document}\n", Lifecycle::Absent),
+            (
+                "  page: {is_a: governed_document, lifecycle: owed}\n",
+                Lifecycle::Absent,
+            ),
+            ("  page: {lifecycle: standard}\n", Lifecycle::Absent),
+            (
+                "  page: {is_a: governed_document, abstract: true, lifecycle: standard}\n",
+                Lifecycle::Absent,
+            ),
+            (
+                "  page: {is_a: governed_document, lifecycle: standard}\n",
+                Lifecycle::Standard,
+            ),
+            (
+                "  group: {is_a: governed_document, abstract: true, lifecycle: standard}\n  page: {is_a: group}\n",
+                Lifecycle::Standard,
+            ),
+        ] {
+            assert_eq!(read(&format!("{base}{kinds}")), held, "{kinds}");
+        }
+        assert_eq!(
+            read("  governed_document: {abstract: true, lifecycle: owed}\n  page: {is_a: governed_document, lifecycle: standard}\n"),
+            Lifecycle::Inherited
+        );
     }
 
     /// Each reason the contract names for a document a shelf reached, pinned
