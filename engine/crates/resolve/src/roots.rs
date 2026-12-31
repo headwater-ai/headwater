@@ -259,8 +259,9 @@ pub fn read(corpus: &Mapping, leads_out: impl Fn(&str) -> Option<String>) -> Res
                     ));
                 };
                 // An identifier with nothing after it reads as an unfinished
-                // line, and `""` is the repository root. The list form keeps
-                // what it read before there were identifiers.
+                // line, and its refusal names the identifier. The list form
+                // keeps what it read before there were identifiers. A quoted
+                // `""` is text, and the loop over every root refuses it.
                 if let Some(id) = ids.get(roots.len()).filter(|_| as_null(scalar)) {
                     return Err(format!(
                         "`{ROOTS}` gives the root `{id}` no directory; write the path after the \
@@ -283,6 +284,13 @@ pub fn read(corpus: &Mapping, leads_out: impl Fn(&str) -> Option<String>) -> Res
         _ => ROOTS,
     };
     for root in &roots {
+        // First, because `""` would read as the repository root and then be
+        // refused as an overlap that quotes nothing (#2850).
+        if root.trim().is_empty() {
+            return Err(format!(
+                "`{key}` holds a root with no text; write `.` for the repository root"
+            ));
+        }
         if let Some(escape) = crate::containment::escapes(root) {
             return Err(format!("`{key}` names `{root}`, {}", escape.reason()));
         }
@@ -499,6 +507,32 @@ mod tests {
         }
         let refused = corpus("roots: docs\n").expect_err("one scalar");
         assert!(refused.contains("a list of directories, or a mapping"));
+    }
+
+    /// A root with no text is refused under the key that holds it, before it
+    /// can read as the repository root, which is written `.` (#2850).
+    #[test]
+    fn a_root_with_no_text_is_refused_and_a_dot_is_the_repository_root() {
+        for blank in ["\"\"", "''", "\" \"", "\"\\t\""] {
+            for (key, text) in [
+                (ROOT, format!("root: {blank}\n")),
+                (ROOTS, format!("roots: [{blank}]\n")),
+                (ROOTS, format!("roots: {{a: {blank}}}\n")),
+                (ROOTS, format!("roots: [{blank}, docs]\n")),
+                (ROOTS, format!("roots: [docs, {blank}]\n")),
+            ] {
+                assert_eq!(
+                    declared(&text).map(|read| read.paths),
+                    Err(format!(
+                        "`{key}` holds a root with no text; write `.` for the repository root"
+                    )),
+                    "{text}"
+                );
+            }
+        }
+        for text in ["root: .\n", "roots: [.]\n", "roots: {a: \".\"}\n"] {
+            assert_eq!(declared(text).unwrap().paths, [""], "{text}");
+        }
     }
 
     /// The one reading of the placeholder. The first fault from the left is the
