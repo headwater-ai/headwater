@@ -734,8 +734,12 @@ fn a_path_target_is_never_offered_as_an_identifier_to_mint() {
             .map(|(label, id)| (label, Some(id)))
             .chain([absent, real])
         {
-            for (spelling, dot) in [("plain", ""), ("dot", "./")] {
-                let target = format!("{dot}{shelf}/0002-b.md");
+            for (spelling, dot, region) in [
+                ("plain", "", ""),
+                ("dot", "./", ""),
+                ("region", "", "#part"),
+            ] {
+                let target = format!("{dot}{shelf}/0002-b.md{region}");
                 let id = id.map(|id| format!("id:{id}\n")).unwrap_or_default();
                 let root = Root::new(
                     &format!("path-{label}-{spelling}"),
