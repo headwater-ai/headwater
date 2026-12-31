@@ -524,6 +524,16 @@ fn init_names_the_commands_that_a_new_selection_owes() {
     assert!(failing.out.contains(owed), "{}", failing.out);
     corpus.write(hooks, &shipped);
 
+    // Both paths print the note of a local file first, as the step always has.
+    let local = ".claude/hooks/lib.local.sh";
+    corpus.write(local, "hw_engine() { echo mine; }\n");
+    for arguments in [&check[..2], &check[..]] {
+        let out = corpus.passes(arguments).out;
+        let (before, after) = out.split_once(owed).expect("the line prints");
+        assert!(before.contains(local) && !after.contains(local), "{out}");
+    }
+    std::fs::remove_file(corpus.0.join(local)).expect("the file goes");
+
     corpus.passes(&["taxonomy", "resolve"]);
     let settled = corpus.passes(&["init", "--harness"]).flat();
     assert!(!settled.contains(owed), "{settled}");
