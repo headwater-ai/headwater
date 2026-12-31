@@ -1590,7 +1590,8 @@ pub fn manifest_at(directory: &Path) -> Result<Mapping, Vec<ResolveError>> {
 /// record [`release::at`] can read. The second test is not incidental:
 /// [`vendor`] itself, a few dozen lines below, refuses to install over a
 /// directory with no release record, because nothing there says that `vendor`
-/// installed it, and every directory `vendor` ever renames to `<flattened>~aside` is, at the moment of that
+/// installed it, and every directory `vendor` ever renames to
+/// `<flattened>~aside` is, at the moment of that
 /// rename, the package it had just replaced, which [`publish`]'s own artifact
 /// always carries the record for. A hand-copied source directory is never a
 /// copy of a published artifact — #369's own report calls it the authored
@@ -5178,8 +5179,8 @@ pub fn vendor(root: &Path, fetched: &Path, pinned: &str) -> Result<Vendored, Vec
                     &format!(
                         "this directory carries no release record, so nothing was vendored over \
                          it. That state has two usual causes: the record was deleted from an \
-                         installed package, or somebody maintains the package by hand. Move the directory \
-                         out of `{PACKAGES}/`, and vendor the package again"
+                         installed package, or somebody maintains the package by hand. Move \
+                         the directory out of `{PACKAGES}/`, and vendor the package again"
                     ),
                 ))
             }

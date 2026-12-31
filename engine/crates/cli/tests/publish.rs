@@ -625,12 +625,17 @@ fn a_requires_engine_range_that_names_a_build_is_refused_at_publish() {
         // A package has no such key, and a range with no build was not refused.
         assert!(!said.contains("engine_label"), "{label}: {stderr}");
         assert!(!said.contains("the first engine"), "{label}: {stderr}");
+        // The source is the publisher's own, and no recipe pins it by digest.
+        assert!(!said.contains("by digest"), "{label}: {stderr}");
     };
     for (label, range, term) in [
         ("first", ">=0.1.0+acme <99", ">=0.1.0+acme"),
         ("last", ">=0.1.0 <99.0.0+acme.2", "<99.0.0+acme.2"),
         ("alone", "=0.18.0+acme", "=0.18.0+acme"),
         ("pre-release", ">=0.1.0-a+b <99", ">=0.1.0-a+b"),
+        // Two numbers and a build are not a version, so no engine reads this
+        // comparator, and it carries a build part.
+        ("two-numbers", ">=0.1+acme <99", ">=0.1+acme"),
     ] {
         let root = Root::scratch(&format!("engine-build-{label}"));
         let source = assembly_source(&root, Arm::Sound);

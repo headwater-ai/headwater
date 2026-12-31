@@ -1185,16 +1185,18 @@ pub fn readable(range: &str) -> Result<(), String> {
     comparators(range).map(|_| ())
 }
 
-/// The first comparator of a range whose version carries build metadata, as
-/// the range writes it.
+/// The first comparator of a range that carries a build part, which is the text
+/// after a `+`, as the range writes it.
 ///
 /// No comparison reads that text, so a range that states it names no build.
 /// The `engine` key of the consumer declaration is refused for it, and so is
 /// `requires_engine` at a publish. A package that already carries it is read.
+///
+/// A `+` stands nowhere else in a comparator that [`readable`] accepts. So this
+/// reads the text, and it also finds the build of a comparator that no engine
+/// reads, such as `>=0.21+acme`.
 pub fn names_a_build(range: &str) -> Option<&str> {
-    range.split_whitespace().find(|term| {
-        Comparator::read(term).is_ok_and(|comparator| comparator.bound.build().is_some())
-    })
+    range.split_whitespace().find(|term| term.contains('+'))
 }
 
 /// Every comparator of a range, so a range with one that cannot be read is
