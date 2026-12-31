@@ -2533,12 +2533,18 @@ fn a_publish_refuses_every_bundle_folder_that_it_did_not_read() {
     }
     assert_eq!(
         message
-            .matches("`contents.bundles` reads `library/`")
+            .matches("the bundles in `library/`, which `contents.bundles` names")
             .count(),
         3,
         "{message}"
     );
-    assert!(message.contains("take it out of the package"), "{message}");
+    for says in [
+        "The first one is `bundle.yml`",
+        "The first one is `templates/bad.md`",
+        "Move those files to `library/zzz/`, or take them out of the package",
+    ] {
+        assert!(message.contains(says), "no {says} in {message}");
+    }
 
     // One run reports both defects, and a file that clashes is not reported a
     // second time as a file of an unread folder.
@@ -2547,6 +2553,107 @@ fn a_publish_refuses_every_bundle_folder_that_it_did_not_read() {
     let message = refused(4);
     assert!(message.contains("two different files"), "{message}");
     assert!(!message.contains(&names("more")), "{message}");
+}
+
+/// A file that a key of `contents` covers was read, wherever its folder is, so
+/// these layouts publish. A `contents.bundles` that leaves the package and
+/// returns can name a folder below `bundles/`, or a folder deeper than that. The
+/// files that no key covers, or that would be a part of a bundle that nothing
+/// resolved, are refused beside them (#2912).
+#[test]
+fn a_publish_ships_a_bundle_folder_that_a_key_of_contents_covers() {
+    let own = "publisher/.headwater/packages/acme-fixture/bundles";
+    let run = |case: &str, bundles: &str, keys: &str, files: &[(&str, &str)]| {
+        let scratch = Scratch::new(&format!("covered-{case}"));
+        let root = publisher(&scratch, None);
+        for (path, text) in files {
+            scratch.write(&format!("{own}/{path}"), text);
+        }
+        let package = root.join(".headwater/packages/acme-fixture");
+        std::fs::create_dir(package.join("empty")).expect("the empty directory is made");
+        let manifest = package.join("package.yml");
+        let text = std::fs::read_to_string(&manifest).expect("the manifest reads");
+        let text = text.replace("../../../library", bundles) + keys;
+        std::fs::write(&manifest, text).expect("the manifest writes");
+        shipped(&scratch, &root)
+    };
+    let inner = ("core/extra/bundle.yml", BUNDLE);
+    let deep = ("core/deep/extra/bundle.yml", BUNDLE);
+    let note = "# A note\n";
+    let out = "../../../library";
+    for (case, bundles, keys, files) in [
+        ("returns", "empty/../bundles/core", "", vec![inner]),
+        ("sibling", "../acme-fixture/bundles/core", "", vec![inner]),
+        ("deeper", "empty/../bundles/core/deep", "", vec![deep]),
+        // The library has a bundle with the name of its own folder.
+        (
+            "same-name",
+            "empty/../bundles/core",
+            "",
+            vec![("core/core/bundle.yml", BUNDLE)],
+        ),
+        (
+            "doctrine",
+            out,
+            "  doctrine: bundles/doctrine\n",
+            vec![("doctrine/method.md", note)],
+        ),
+        // The reader of `contents.templates` checks these.
+        (
+            "templates",
+            out,
+            "  templates: bundles/extra/templates\n",
+            vec![("extra/templates/note.md", note)],
+        ),
+    ] {
+        if let Err(message) = run(case, bundles, keys, &files) {
+            panic!("{case}: {message}");
+        }
+    }
+
+    for (case, bundles, keys, files, first) in [
+        // The artifact has `core/` as a bundle, and the publish read it as the
+        // library and not as a bundle.
+        (
+            "makes-a-bundle",
+            "empty/../bundles/core",
+            "",
+            vec![inner, ("core/bundle.yml", "nonsense: 1\n")],
+            "bundle.yml",
+        ),
+        (
+            "beside-the-library",
+            "empty/../bundles/core/deep",
+            "",
+            vec![deep, ("core/note.md", note)],
+            "note.md",
+        ),
+        // The folder `templates/` of the library is no bundle, so its files are
+        // unchecked, and in the artifact they are templates of the bundle.
+        (
+            "joins-a-bundle",
+            "empty/../bundles/core",
+            "",
+            vec![
+                ("core/core/bundle.yml", BUNDLE),
+                ("core/templates/bad.md", note),
+            ],
+            "templates/bad.md",
+        ),
+        (
+            "doctrine-in-a-bundle",
+            out,
+            "  doctrine: bundles/extra\n",
+            vec![("extra/method.md", note), ("extra/templates/bad.md", note)],
+            "templates/bad.md",
+        ),
+    ] {
+        let message = run(case, bundles, keys, &files).expect_err(case);
+        assert!(
+            message.contains(&format!("The first one is `{first}`")),
+            "{case}: {message}"
+        );
+    }
 }
 
 /// A record with no readable `format` is refused by `vendor` for what it lacks.
