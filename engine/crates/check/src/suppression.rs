@@ -1373,6 +1373,43 @@ mod tests {
         assert!(inventory.render().contains("1 matched no finding"));
     }
 
+    /// The count line gives three numbers, and here no two of them are equal:
+    /// two findings, one directive that hid them, three directives read. A
+    /// refused directive is in neither count, so 4 is a wrong third number.
+    #[test]
+    fn the_count_line_tells_the_directives_that_hid_from_the_directives_read() {
+        let allowing = |rule: &str, until: &str| {
+            one(&format!(
+                "<!-- headwater allow={rule} scope=file until={until} reason=false_positive -->"
+            ))
+            .expect("it reads")
+        };
+        let (kept, inventory) = apply(
+            vec![
+                finding("language.controlled.not_met", 6),
+                finding("language.controlled.not_met", 9),
+            ],
+            vec![
+                allowing("language.controlled.not_met", "2027-01-01"),
+                allowing("voice.forbidden_construction", "2027-01-01"),
+                allowing("voice.forbidden_construction", "2026-01-01"),
+            ],
+            vec![Refused {
+                path: "a.md".to_string(),
+                line: 12,
+                why: "it names no rule".to_string(),
+            }],
+            day("2026-08-12"),
+        );
+        assert!(kept.is_empty());
+        let text = inventory.render();
+        assert!(
+            text.lines()
+                .any(|line| line == "  2 findings hidden by 1 of 3 directives read"),
+            "{text}"
+        );
+    }
+
     fn allow(between: &[&str], until: &str) -> crate::corpora::Allow {
         crate::corpora::Allow {
             line: 4,
