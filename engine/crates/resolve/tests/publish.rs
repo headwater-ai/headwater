@@ -2694,28 +2694,40 @@ fn a_publish_ships_a_bundle_folder_that_a_key_of_contents_covers() {
     }
 }
 
-/// A template is checked under the name it has in the folder that
-/// `contents.templates` names, so a link there is covered, and a link in another
-/// folder to a checked file is not (#2912).
+/// A link is a file of the folder that holds it. A key that names that folder,
+/// or the link itself, covers the link. A key that names the folder of its
+/// target does not, because a template is checked under its own name (#2912).
 #[cfg(unix)]
 #[test]
-fn a_link_to_a_template_is_covered_by_the_folder_that_holds_the_link() {
-    for (templates, ships) in [("bundles/extra/templates", true), ("notes", false)] {
+fn a_link_in_a_bundle_folder_is_covered_where_the_link_is() {
+    for (link, key, ships) in [
+        (
+            "extra/templates/procedure.md",
+            "templates: bundles/extra/templates",
+            true,
+        ),
+        ("extra/templates/procedure.md", "templates: notes", false),
+        ("other/method.md", "doctrine: bundles/other", true),
+        (
+            "other/method.md",
+            "conformance: bundles/other/method.md",
+            true,
+        ),
+        ("other/method.md", "doctrine: notes", false),
+    ] {
         let scratch = Scratch::new("covered-link");
         let root = publisher(&scratch, None);
         let own = "publisher/.headwater/packages/acme-fixture";
         scratch.write(&format!("{own}/notes/guide.md"), "# A guide\n");
         let package = root.join(".headwater/packages/acme-fixture");
-        let folder = package.join("bundles/extra/templates");
-        std::fs::create_dir_all(&folder).expect("the folder is made");
-        std::os::unix::fs::symlink("../../../notes/guide.md", folder.join("procedure.md"))
-            .expect("a link");
+        let at = package.join("bundles").join(link);
+        std::fs::create_dir_all(at.parent().expect("a folder")).expect("the folder is made");
+        std::os::unix::fs::symlink(package.join("notes/guide.md"), &at).expect("a link");
         let manifest = package.join("package.yml");
         let text = std::fs::read_to_string(&manifest).expect("the manifest reads");
-        std::fs::write(&manifest, format!("{text}  templates: {templates}\n"))
-            .expect("the manifest writes");
+        std::fs::write(&manifest, format!("{text}  {key}\n")).expect("the manifest writes");
         let result = shipped(&scratch, &root);
-        assert_eq!(result.is_ok(), ships, "{templates}: {result:?}");
+        assert_eq!(result.is_ok(), ships, "{link}, {key}: {result:?}");
     }
 }
 

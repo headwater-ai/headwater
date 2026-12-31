@@ -3625,7 +3625,7 @@ fn stage(
 /// publish holds the same rule in `one_member_for_each_path`.
 ///
 /// A file of the package that is left at `bundles/<name>/` is at a path that
-/// the library does not fill. Where [`covered`] finds no reader for it, its
+/// the library does not fill. Where [`covered`] finds no key for it, its
 /// folder is refused (#2912), once for all its files, and with a `bundle.yml` or
 /// without one: a template that nothing checked can be in a folder whose name
 /// the library has too. A file directly below `bundles/` is in no bundle, and it
@@ -3646,13 +3646,11 @@ fn one_file_for_each_path(
         .map(|file| (file.path.as_str(), file.bytes.as_slice()))
         .collect();
     let mut refused = Vec::new();
-    // Each key with the place that it names, as [`reachable`] resolves it.
     let keys: Vec<(&str, PathBuf)> = contents
         .into_iter()
         .filter_map(|entry| {
             let declared = entry.value.value.as_scalar()?;
-            let place = settled(&directory.join(&declared.text));
-            Some((entry.key.value.as_str(), place))
+            Some((entry.key.value.as_str(), directory.join(&declared.text)))
         })
         .collect();
     // Each refused folder, with its first file.
@@ -3665,7 +3663,7 @@ fn one_file_for_each_path(
             {
                 let a_bundle =
                     shipped.contains_key(format!("{BUNDLES}/{folder}/{BUNDLE}").as_str());
-                if !covered(&keys, &settled(&directory.join(&file.path)), rest, a_bundle) {
+                if !covered(&keys, &directory.join(&file.path), rest, a_bundle) {
                     unread
                         .entry(folder.to_string())
                         .or_insert_with(|| rest.to_string());
@@ -3709,26 +3707,48 @@ fn one_file_for_each_path(
     }
 }
 
-/// Whether a reader of the publish covers a file of the package that the
+/// Whether a key of `contents` accounts for a file of the package that the
 /// artifact would carry at `bundles/<name>/<rest>`.
 ///
-/// `at` is where the file is on disk, `keys` is each key of `contents` with the
-/// place that it names, and `a_bundle` is whether the library has a bundle
-/// `<name>`. `contents.bundles` is one of the keys, because it can leave the
-/// package and return to a folder below `bundles/`.
+/// `at` is the file, `keys` is each key of `contents` with the path that it
+/// names, and `a_bundle` is whether the library has a bundle `<name>`.
+/// `contents.bundles` is one of the keys, because it can leave the package and
+/// return to a folder below `bundles/`.
 ///
-/// Two files are for a reader of bundles, and another key does not answer for
-/// that reader. A `bundle.yml` makes the folder a bundle that a consumer can
+/// Two files are for a reader of bundles, and a key above them does not answer
+/// for that reader. A `bundle.yml` makes the folder a bundle that a consumer can
 /// select, and a file that the publish resolved as one is in the library at this
-/// path. A template in a folder that is a bundle is read by [`crate::template`]
-/// at `contents.templates` and in the library alone.
+/// path. A template of a bundle is a `*.md` file directly in its `templates/`,
+/// and [`crate::template`] reads it there only where `contents.templates` names
+/// that folder itself.
 fn covered(keys: &[(&str, PathBuf)], at: &Path, rest: &str, a_bundle: bool) -> bool {
     if rest == BUNDLE {
         return false;
     }
-    let template = a_bundle && rest.split('/').next() == Some(TEMPLATES);
-    keys.iter()
-        .any(|(key, place)| (!template || *key == TEMPLATES) && at_or_inside(place, at))
+    let file = entry_at(at);
+    let below = rest
+        .strip_prefix(TEMPLATES)
+        .and_then(|rest| rest.strip_prefix('/'));
+    let template = a_bundle
+        && below.is_some_and(|name| {
+            !name.contains('/') && Path::new(name).extension().is_some_and(|kind| kind == "md")
+        });
+    keys.iter().any(|(key, named)| {
+        let place = settled(named);
+        match template {
+            true => *key == TEMPLATES && file.parent() == Some(place.as_path()),
+            false => at_or_inside(&place, &file) || entry_at(named) == file,
+        }
+    })
+}
+
+/// Where the entry of a directory is, with the entry itself not followed. A link
+/// is a file of the folder that holds it, and a reader of that folder reads it.
+fn entry_at(path: &Path) -> PathBuf {
+    match (path.parent(), path.file_name()) {
+        (Some(folder), Some(name)) => settled(folder).join(name),
+        _ => settled(path),
+    }
 }
 
 /// Whether a staged path is a bundle's own reference corpus, which is the one
