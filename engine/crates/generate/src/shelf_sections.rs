@@ -526,7 +526,10 @@ fn render(shelf: &str, output: &str, sections: &[Section], front: Option<&str>) 
 /// line.
 fn pointer_line(base: &str, section: &Section) -> String {
     let mut line = String::new();
-    let target = crate::shelf_index::relative(base, &section.pointer.path);
+    let target = crate::shelf_index::link_destination(&crate::shelf_index::relative(
+        base,
+        &section.pointer.path,
+    ));
     let label = section
         .pointer
         .id
@@ -554,7 +557,10 @@ fn pointer_line(base: &str, section: &Section) -> String {
     //
     // It also keeps this module out of the business of guessing whether a
     // summary ends a sentence, which is punctuation that no facet states.
-    line.push_str(&format!("[{label}]({target})"));
+    line.push_str(&format!(
+        "[{}]({target})",
+        crate::shelf_index::link_text(&label)
+    ));
     // On the link line and never in the heading: a heading is the address
     // a citation lands on, and a state change must not move it.
     if let Some(mark) = &section.mark {
