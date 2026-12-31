@@ -21,6 +21,9 @@
 #   - the same with `--paths-at-most 20`, the bound the edit hook passes;
 #   - `hw_governed_by_document` of `engine/crates/cli/harness/hooks/lib.sh` on that document,
 #     which is the edit-time hook's reader of `reach.members[].paths`;
+#   - the whole write moment, `headwater hook write` with the payload of one
+#     edit, over one document of this repository that many edges reach
+#     (#2602). The lines above it are one document with one edge;
 #   - `headwater check --strict` over this repository, as the base figure.
 #
 # Each figure is user plus system CPU time, as `time -p` reports it for the
@@ -29,8 +32,8 @@
 # `headwater route`. One sample is the mean of a batch of runs, 10 by default
 # and `HW_MEASURE_BATCH` otherwise, because `time -p` counts hundredths of a
 # second. It also prints the byte size of each explain document. The hook
-# reads its document once for each count it needs, so the size of the bounded
-# document is what the hook's cost follows (#1346).
+# reads the bounded document one time (#2602), so its size is what the cost of
+# the hook follows (#1346).
 #
 # The engine is the `dev-release` build of this checkout, and never `--release`
 # (DEVELOPING.md says why). `HW_MEASURE_ENGINE` names another binary. The
@@ -119,6 +122,13 @@ hw_engine_pin='$engine'
 hw_governed_by_document '$document' > '$scratch/hook.out'
 EOF
 
+edited=docs/spec/ai-integration.md
+printf '{"hook_event_name":"PreToolUse","cwd":"%s","tool_name":"Edit","tool_input":{"file_path":"%s/%s"}}\n' \
+    "$repo" "$repo" "$edited" > "$scratch/payload.json"
+cat > "$scratch/moment.sh" <<EOF
+HEADWATER_HOOK_ROOT='$repo' '$engine' hook write < '$scratch/payload.json' > '$scratch/moment.out'
+EOF
+
 "$engine" explain --json "$document" --root "$tree" > "$scratch/explain.json"
 bytes=$(wc -c < "$scratch/explain.json" | tr -d ' ')
 "$engine" explain --json --paths-at-most 20 "$document" --root "$tree" > "$scratch/bounded.json"
@@ -136,12 +146,15 @@ check_status=$(status "$engine" check --strict --root "$tree")
 explain_status=$(status "$engine" explain --json "$document" --root "$tree")
 bounded_status=$(status "$engine" explain --json --paths-at-most 20 "$document" --root "$tree")
 hook_status=$(status sh "$scratch/hook.sh")
+moment_status=$(status sh "$scratch/moment.sh")
+citing=$(sed -n 's/.*These documents declare an edge onto it (\([0-9]*\)).*/\1/p' "$scratch/moment.out")
 repo_status=$(status "$engine" check --strict --root "$repo")
 
 check_ms=$(median "$engine" check --strict --root "$tree")
 explain_ms=$(median "$engine" explain --json "$document" --root "$tree")
 bounded_ms=$(median "$engine" explain --json --paths-at-most 20 "$document" --root "$tree")
 hook_ms=$(median sh "$scratch/hook.sh")
+moment_ms=$(median sh "$scratch/moment.sh")
 repo_ms=$(median "$engine" check --strict --root "$repo")
 
 printf 'engine            %s\n' "$engine"
@@ -151,6 +164,7 @@ printf 'check --strict    %s ms (generated tree), exit %s\n' "$check_ms" "$check
 printf 'explain --json    %s ms, %s bytes, exit %s\n' "$explain_ms" "$bytes" "$explain_status"
 printf 'explain bounded   %s ms, %s bytes, exit %s (--paths-at-most 20)\n' "$bounded_ms" "$bounded_bytes" "$bounded_status"
 printf 'hook              %s ms (hw_governed_by_document), exit %s\n' "$hook_ms" "$hook_status"
+printf 'hook write        %s ms (this repository, %s, %s edges onto it), exit %s\n' "$moment_ms" "$edited" "${citing:-0}" "$moment_status"
 printf 'check --strict    %s ms (this repository, %s typed documents), exit %s\n' "$repo_ms" "$documents" "$repo_status"
 printf 'hook output       %s\n' "$(head -n 2 "$scratch/hook.out" | tr '\n' ' ')"
 

@@ -81,6 +81,7 @@ pub mod harness_selection;
 pub mod headers;
 pub mod hook;
 pub mod ignore_file;
+pub mod json_words;
 pub mod moving;
 pub mod paint;
 pub mod propose;
@@ -1301,6 +1302,14 @@ pub enum JsonWord {
             value_name = "key",
             help = "the path of steps to the array or the object whose elements are counted, \
                     outermost first, where a step into an array is a decimal index. Without one, the object on standard input is the one counted"
+        )]
+        path: Vec<String>,
+    },
+    List {
+        #[arg(
+            value_name = "key",
+            help = "the path of steps to the array or the object whose scalars are listed, \
+                    outermost first, where a step into an array is a decimal index. Without one, the object on standard input is the one listed"
         )]
         path: Vec<String>,
     },

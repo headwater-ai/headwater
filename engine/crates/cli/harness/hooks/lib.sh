@@ -185,56 +185,91 @@ hw_patch_path() {
     printf '%s' "$_first"
 }
 
+# The `awk` that reads the lines of `headwater json list`. One call of that
+# verb and one `awk` read a document, whatever it holds, where one `hw_field`
+# for each value starts one process for each value and parses the document
+# again in each (#2602).
+#
+# `V` holds each value by its steps, with a tab between two steps, and `N`
+# holds how many elements the array at some steps has. `un` puts back the
+# characters that the verb writes as escapes, and drops the newlines at the
+# end of a value, as `$(...)` does. It uses no `sub` with a value in the
+# replacement, because `awk` reads `&` and `\` there.
+#
+# `mark` gives the mark of a document that is not live, or nothing for a live
+# one. `p` is the steps to the object that holds `state`, `live` and
+# `replaced_by`, with a tab after them, or nothing for the root. The words are
+# the ones that `Lifecycle::said` of the engine writes, and a test compares
+# the two (#2775).
+hw_list_awk='
+function un(s,   o, i, c) {
+    while (i = index(s, "\\")) {
+        c = substr(s, i + 1, 1)
+        o = o substr(s, 1, i - 1) (c == "n" ? "\n" : c == "t" ? "\t" : c == "r" ? "\r" : c)
+        s = substr(s, i + 2)
+    }
+    s = o s
+    sub(/\n+$/, "", s)
+    return s
+}
+function mark(p,   s, n, i, b) {
+    if (V[p "live"] != "false") return ""
+    s = V[p "state"]
+    if (s != "") s = s ": "
+    for (i = 0; i < N[p "replaced_by"]; i++) {
+        b = p "replaced_by\t" i "\t"
+        n = n (n == "" ? "" : "; ") (V[b "id"] == "" ? "" : V[b "id"] ", ") V[b "path"] (V[b "live"] == "false" ? ", not in force" : "")
+    }
+    return "[" s (n == "" ? "not live, and no replacement in force is named" : "replaced by " n) "]"
+}
+BEGIN { FS = "\t" }
+{
+    k = ""
+    for (i = 1; i < NF; i++) {
+        if ($i + 0 >= N[k]) N[k] = $i + 1
+        k = k (i > 1 ? "\t" : "") $i
+    }
+    V[k] = un($NF)
+}'
+
+# The values of one JSON document, read by `hw_list_awk` and then by the
+# `awk` rules in `$2`. `$1` is the document, `$3` is one number or word that
+# the rules read as `arg`, and the words after it are the path to the array or
+# the object. The status is the one that the rules exit with.
+hw_listed() {
+    _json=$1 _rules=$2 _arg=$3
+    shift 3
+    _engine=$(hw_engine) || return 1
+    printf '%s' "$_json" | "$_engine" json list "$@" 2>/dev/null |
+        awk -v arg="$_arg" "$hw_list_awk$_rules"
+}
+
 # The mark of a document that is not live, or nothing and a non-zero status
 # for a live one. `$1` is the JSON, and the words after it are the path to the
-# object that holds `state`, `live` and `replaced_by`: a pointer of `route`, or
-# nothing for the document of `explain`. The words are the ones that
-# `Lifecycle::said` of the engine writes, and a test compares the two (#2775).
+# object that `mark` reads: a pointer of `route`, or nothing for the document
+# of `explain`.
 hw_lifecycle_mark() {
-    _json=$1
+    _marked=$1
     shift
-    [ "$(hw_field "$_json" "$@" live)" = false ] || return 1
-    _state=$(hw_field "$_json" "$@" state) || _state=
-    _ends=$(hw_count "$_json" "$@" replaced_by) || _ends=0
-    _named= _end=0
-    while [ "$_end" -lt "$_ends" ]; do
-        _by_id=$(hw_field "$_json" "$@" replaced_by "$_end" id) || _by_id=
-        _by_path=$(hw_field "$_json" "$@" replaced_by "$_end" path) || _by_path=
-        _by_live=
-        [ "$(hw_field "$_json" "$@" replaced_by "$_end" live)" = false ] && _by_live=', not in force'
-        _named="$_named${_named:+; }${_by_id:+$_by_id, }$_by_path$_by_live"
-        _end=$((_end + 1))
-    done
-    if [ -n "$_named" ]; then
-        printf '[%sreplaced by %s]' "${_state:+$_state: }" "$_named"
-    else
-        printf '[%snot live, and no replacement in force is named]' "${_state:+$_state: }"
-    fi
+    hw_listed "$_marked" 'END { m = mark(""); if (m == "") exit 1; print m }' '' "$@"
 }
 
 # The pointers of one `headwater route --json` document whose evidence is
-# `by` (`anchor` or `terms`), one line each, as `path (name) — summary [mark]`,
+# `$2` (`anchor` or `terms`), one line each, as `path (name) — summary [mark]`,
 # or nothing and a non-zero status when none is. A part that the document does
-# not have is left out, and `hw_lifecycle_mark` gives the mark. Every value is
-# a member of the JSON, so no line of rendered text is picked apart.
+# not have is left out. Every value is a member of the JSON, so no line of
+# rendered text is picked apart.
 hw_route_pointers() {
-    _json=$1 _by=$2
-    _total=$(hw_count "$_json" pointers) || return 1
-    _lines= _at=0
-    while [ "$_at" -lt "$_total" ]; do
-        _evidence=$(hw_field "$_json" pointers "$_at" evidence by) || _evidence=
-        if [ "$_evidence" = "$_by" ]; then
-            _path=$(hw_field "$_json" pointers "$_at" path) || _path=
-            _name=$(hw_field "$_json" pointers "$_at" name) || _name=
-            _summary=$(hw_field "$_json" pointers "$_at" summary) || _summary=
-            _mark=$(hw_lifecycle_mark "$_json" pointers "$_at") || _mark=
-            _lines="$_lines
-  $_path${_name:+ ($_name)}${_summary:+ — $_summary}${_mark:+ $_mark}"
-        fi
-        _at=$((_at + 1))
-    done
-    [ -n "$_lines" ] || return 1
-    printf '%s\n' "${_lines#?}"
+    hw_listed "$1" 'END {
+        for (i = 0; i < N[""]; i++) {
+            p = i "\t"
+            if (V[p "evidence\tby"] != arg) continue
+            found = 1
+            m = mark(p)
+            print "  " V[p "path"] (V[p "name"] == "" ? "" : " (" V[p "name"] ")") (V[p "summary"] == "" ? "" : " — " V[p "summary"]) (m == "" ? "" : " " m)
+        }
+        exit !found
+    }' "$2" pointers
 }
 
 # The pointer lines of every document that declares it governs one path, or
@@ -270,26 +305,15 @@ hw_lock_source() {
 hw_suspect_edges() {
     _engine=$(hw_engine) || return 1
     _route=$("$_engine" route --json --root "$hw_root" --path="$1" 2>/dev/null) || return 1
-    _total=$(hw_count "$_route" pointers) || return 1
-    _edges= _n=0 _at=0
-    while [ "$_at" -lt "$_total" ]; do
-        _count=$(hw_count "$_route" pointers "$_at" evidence suspect) || _count=0
-        _path=$(hw_field "$_route" pointers "$_at" path) || _path=
-        _e=0
-        while [ "$_e" -lt "$_count" ]; do
-            _target=$(hw_field "$_route" pointers "$_at" evidence suspect "$_e" target) || _target=
-            _verified=$(hw_field "$_route" pointers "$_at" evidence suspect "$_e" verified) || _verified=
-            _current=$(hw_field "$_route" pointers "$_at" evidence suspect "$_e" current) || _current=
-            _edges="$_edges, the edge of $_path onto $_target (verified at $_verified, now at $_current)"
-            _n=$((_n + 1))
-            _e=$((_e + 1))
-        done
-        _at=$((_at + 1))
-    done
-    [ "$_n" -gt 0 ] || return 1
-    case $_n in 1) _noun='edge' _it='it' ;; *) _noun='edges' _it='each one' ;; esac
-    printf 'Headwater: this edit left %s governing %s suspect: %s. `headwater check` reports %s under relation.target.suspect.\n' \
-        "$_n" "$_noun" "${_edges#, }" "$_it"
+    hw_listed "$_route" 'END {
+        for (i = 0; i < N[""]; i++)
+            for (e = 0; e < N[i "\tevidence\tsuspect"]; e++) {
+                p = i "\tevidence\tsuspect\t" e "\t"
+                edges = edges (n++ ? ", " : "") "the edge of " V[i "\tpath"] " onto " V[p "target"] " (verified at " V[p "verified"] ", now at " V[p "current"] ")"
+            }
+        if (!n) exit 1
+        print "Headwater: this edit left " n " governing " (n == 1 ? "edge" : "edges") " suspect: " edges ". `headwater check` reports " (n == 1 ? "it" : "each one") " under relation.target.suspect."
+    }' '' pointers
 }
 
 # The account of one path that the governed scope admits and that no document
@@ -328,87 +352,46 @@ hw_ungoverned_in_scope() {
 hw_governed_by_document() {
     _engine=$(hw_engine) || return 1
     _explain=$("$_engine" explain --json --paths-at-most "$hw_governs_listed_at_most" --root "$hw_root" "$1" 2>/dev/null) || return 1
-    _total=$(hw_count "$_explain" related) || return 1
-    _governs= _governs_n=0 _summed=0 _cites= _cites_n=0 _at=0
-    while [ "$_at" -lt "$_total" ]; do
-        _relation=$(hw_field "$_explain" related "$_at" relation) || _relation=
-        _inbound=$(hw_field "$_explain" related "$_at" inbound) || _inbound=
-        _members=0
-        if [ "$_inbound:$_relation" = false:governs ]; then
-            _members=$(hw_count "$_explain" related "$_at" reach members) || _members=0
-        fi
-        if [ "$_members" -gt 0 ]; then
-            _m=0
-            while [ "$_m" -lt "$_members" ]; do
-                _pattern=$(hw_field "$_explain" related "$_at" reach members "$_m" pattern) || _pattern=
-                _matched=$(hw_field "$_explain" related "$_at" reach members "$_m" matched) || _matched=0
-                _m=$((_m + 1))
-                [ -n "$_pattern" ] || continue
-                _first=
-                if [ "$_matched" -eq 1 ]; then
-                    _first=$(hw_field "$_explain" related "$_at" reach members "$((_m - 1))" paths 0) || _first=
-                fi
-                _files=files
-                [ "$_matched" -eq 1 ] && _files=file
-                if [ "$_matched" -eq 1 ] && [ "$_first" = "$_pattern" ]; then
-                    _governs="$_governs
-  $_pattern"
-                elif [ "$_matched" -le "$hw_governs_listed_at_most" ]; then
-                    _governs="$_governs
-  $_pattern ($_matched $_files):"
-                    _p=0
-                    while [ "$_p" -lt "$_matched" ]; do
-                        _path=$(hw_field "$_explain" related "$_at" reach members "$((_m - 1))" paths "$_p") || _path=
-                        _p=$((_p + 1))
-                        [ -n "$_path" ] || continue
-                        _governs="$_governs
-    $_path"
-                    done
-                else
-                    _governs="$_governs
-  $_pattern ($_matched $_files, not listed past $hw_governs_listed_at_most)"
-                fi
-                _summed=$((_summed + _matched))
-            done
-            _at=$((_at + 1))
-            continue
-        fi
-        # `targets` holds one member per target as written, and a member may
-        # hold a comma itself.
-        _count=$(hw_count "$_explain" related "$_at" targets) || _count=0
-        _t=0
-        while [ "$_t" -lt "$_count" ]; do
-            _target=$(hw_field "$_explain" related "$_at" targets "$_t") || _target=
-            _t=$((_t + 1))
-            [ -n "$_target" ] || continue
-            case $_inbound:$_relation in
-                false:governs)
-                    _governs="$_governs
-  $_target"
-                    _governs_n=$((_governs_n + 1)) ;;
-                true:*)
-                    _cites="$_cites
-  $_target ($_relation)"
-                    _cites_n=$((_cites_n + 1)) ;;
-            esac
-        done
-        _at=$((_at + 1))
-    done
-    # Two edges can reach one entry, so the count is the union the binary
-    # writes, and the sum stands in only where a binary writes no union.
-    if [ "$_summed" -gt 0 ]; then
-        _union=$(hw_field "$_explain" governed_entries) || _union=$_summed
-        _governs_n=$((_governs_n + _union))
-    fi
-    [ "$_governs_n" -gt 0 ] || [ "$_cites_n" -gt 0 ] || return 1
-    if [ "$_governs_n" -gt 0 ]; then
-        printf 'It governs these code paths (%s):%s\n' "$_governs_n" "$_governs"
-        [ "$_cites_n" -gt 0 ] && printf '\n'
-    fi
-    if [ "$_cites_n" -gt 0 ]; then
-        printf 'These documents declare an edge onto it (%s):%s\n' "$_cites_n" "$_cites"
-    fi
-    return 0
+    # `targets` holds one member per target as written, and a member may hold a
+    # comma itself. Two edges can reach one entry, so the count is the union
+    # the binary writes, and the sum stands in only where a binary writes no
+    # union.
+    hw_listed "$_explain" 'END {
+        for (i = 0; i < N["related"]; i++) {
+            p = "related\t" i "\t"
+            kind = V[p "inbound"] ":" V[p "relation"]
+            members = kind == "false:governs" ? N[p "reach\tmembers"] : 0
+            for (m = 0; m < members; m++) {
+                r = p "reach\tmembers\t" m "\t"
+                pattern = V[r "pattern"]
+                matched = V[r "matched"] + 0
+                if (pattern == "") continue
+                summed += matched
+                governs = governs "\n  " pattern
+                if (matched == 1 && V[r "paths\t0"] == pattern) continue
+                governs = governs " (" matched (matched == 1 ? " file" : " files")
+                if (matched > arg) {
+                    governs = governs ", not listed past " arg ")"
+                    continue
+                }
+                governs = governs "):"
+                for (f = 0; f < matched; f++)
+                    if (V[r "paths\t" f] != "") governs = governs "\n    " V[r "paths\t" f]
+            }
+            if (members) continue
+            for (t = 0; t < N[p "targets"]; t++) {
+                target = V[p "targets\t" t]
+                if (target == "") continue
+                if (kind == "false:governs") { governs = governs "\n  " target; reached++ }
+                if (V[p "inbound"] == "true") { cites = cites "\n  " target " (" V[p "relation"] ")"; citing++ }
+            }
+        }
+        if (summed) reached += ("governed_entries" in V) ? V["governed_entries"] : summed
+        if (reached) print "It governs these code paths (" reached "):" governs
+        if (reached && citing) print ""
+        if (citing) print "These documents declare an edge onto it (" citing "):" cites
+        if (!reached && !citing) exit 1
+    }' "$hw_governs_listed_at_most"
 }
 
 # The account of one path that a producer writes, or nothing and a non-zero
