@@ -281,13 +281,19 @@ fn is_apostrophe(c: char) -> bool {
     matches!(c, '\'' | '\u{2019}')
 }
 
+/// The words that have no possessive and that the contraction check passes over
+/// before `'s`, in lower case. They are not in
+/// [`crate::language::S_CONTRACTIONS`], because each word there is an error of
+/// that check, and these were never one (#2913).
+const NO_POSSESSIVE: [&str; 7] = ["how", "where", "when", "why", "now", "then", "so"];
+
 /// Whether an apostrophe beside `word` makes it part of a longer word, as in
 /// `can't` and `o'clock`. `before` and `after` go outward from the word.
 ///
 /// It does where a letter or a digit is on the far side of the apostrophe. A
-/// possessive is the exception: `widget's` is the word and an ending. `let's` has
-/// that shape and is a contraction, so [`crate::language::S_CONTRACTIONS`]
-/// decides on the last word of `word`.
+/// possessive is the exception: `widget's` is the word and an ending. `let's` and
+/// `where's` have that shape and are contractions, so the last word of `word`
+/// decides, by [`crate::language::S_CONTRACTIONS`] and [`NO_POSSESSIVE`].
 ///
 /// The finder of a retired term and the patch both read this function, so the two
 /// agree on where a word ends (#2913).
@@ -307,7 +313,9 @@ pub(crate) fn inside_an_apostrophe_word(
         Some('s' | 'S') if !after.next().is_some_and(char::is_alphanumeric) => {
             let last = word.rsplit(|c: char| !c.is_alphanumeric()).next();
             last.is_some_and(|last| {
-                crate::language::S_CONTRACTIONS.contains(&last.to_lowercase().as_str())
+                let last = last.to_lowercase();
+                crate::language::S_CONTRACTIONS.contains(&last.as_str())
+                    || NO_POSSESSIVE.contains(&last.as_str())
             })
         }
         next => next.is_some_and(char::is_alphanumeric),

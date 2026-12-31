@@ -129,8 +129,9 @@ const SPELLINGS: [(&str, &str); 24] = [
     ("catalogued", "cataloged"),
 ];
 
-/// The words whose `'s` is a contraction, in lower case. After every other word
-/// it is a possessive. [`crate::patch::inside_an_apostrophe_word`] reads it too.
+/// The words whose `'s` this check reports as a contraction, in lower case. It
+/// passes over every other `'s`. [`crate::patch::inside_an_apostrophe_word`]
+/// reads this list too, with a few words that have no possessive either.
 pub(crate) const S_CONTRACTIONS: [&str; 11] = [
     "it", "that", "there", "here", "what", "who", "let", "he", "she", "which", "this",
 ];
