@@ -298,8 +298,13 @@ fn addresses(words: &[String], opens: impl Fn(&str) -> bool) -> Vec<String> {
 }
 
 /// The forms in which a message can print `value`: whole, one line of it, one
-/// segment that holds a mark, or one side of a `?` or a `#`, and each of those
-/// as a path or with its control characters as text.
+/// segment that holds a part of the credential, or one side of a `?` or a `#`,
+/// and each of those as a path or with its control characters as text.
+///
+/// Each segment after the first `?` or `#` holds a part of it, and so does each
+/// segment of a password that holds a `/`. `new --directory` names one alone.
+/// Such a part has four bytes or more, because a shorter one is an ordinary
+/// word: the `a` of `x?s://h/a` would hide the article in a message.
 ///
 /// A verb splits an anchor at a `#` and prints the region alone, or the path
 /// alone. The text after a mark is a credential by itself. The text before one
@@ -310,10 +315,21 @@ fn spellings(value: &str) -> BTreeSet<String> {
     // A `\` ends a segment on one host and is a character of it on another.
     let segments = value.split('/').chain(value.split(['/', '\\']));
     parts.extend(segments.filter(|segment| segment.contains(['?', '#', '@'])));
+    let query = value.split_once(['?', '#']).map(|(_, after)| after);
+    let password = value
+        .rsplit_once('@')
+        .and_then(|(before, _)| before.split_once(':'))
+        .map(|(_, after)| after);
+    let mut inner: Vec<&str> = Vec::new();
+    for credential in [query, password].into_iter().flatten() {
+        inner.extend(credential.split('/'));
+        inner.extend(credential.split(['/', '\\']));
+    }
     for (at, mark) in value.match_indices(['?', '#']) {
-        parts.push(&value[at + mark.len()..]);
+        inner.push(&value[at + mark.len()..]);
         parts.extend(Some(&value[..at]).filter(|before| can_be_signed(before)));
     }
+    parts.extend(inner.into_iter().filter(|part| part.len() >= 4));
     let mut found = BTreeSet::new();
     for part in parts.into_iter().flat_map(|part| [part, part.trim()]) {
         let path: PathBuf = Path::new(part).components().collect();
@@ -733,9 +749,14 @@ mod tests {
             ("h/a?sig=SEC", "a?sig=SEC"),
             ("h/a?s=1\\sig=SEC", "a?s=1\\sig=SEC"),
             (" h/a?sig=SEC ", "h/a?sig=SEC"),
-            ("h/a?x=1#SEC", "SEC"),
+            ("h/a#t=b/x*SEC/c", "x*SEC"),
+            ("h/a?s=b/x*SEC", "x*SEC"),
+            ("h/a?s=b/x\\SEC", "x\\SEC"),
+            ("h\\a?s=b\\x*SEC", "x*SEC"),
+            ("x:/u:b/SEC*/c@h/a", "SEC*"),
+            ("h/a?x=1#SECR", "SECR"),
             ("h/a?sig=SEC", "sig=SEC"),
-            ("h/a?x=1#b#SEC", "SEC"),
+            ("h/a?x=1#b#SECR", "SECR"),
             ("h/a?x=1#b#SEC", "b#SEC"),
             ("h/a#SEC#b", "h/a#SEC"),
             ("h/a?sig=SEC#b", "h/a?sig=SEC"),
@@ -771,7 +792,7 @@ mod tests {
         let text = "why? (#2735) x#27 #27 is `#27`";
         assert_eq!(
             hidden(&["fix", "#27", "?", "#"], text),
-            "why? (#2735) x#[not shown] [not shown] is `[not shown]`"
+            "why? (#2735) x#27 [not shown] is `[not shown]`"
         );
         // Seven bytes, and then eight.
         assert_eq!(hidden(&["#234567"], "#2345678"), "#2345678");
@@ -782,8 +803,19 @@ mod tests {
     #[test]
     fn the_path_before_the_only_mark_is_named() {
         assert_eq!(
-            hidden(&["h/a#SEC"], "no `h/a` holds region `SEC`"),
+            hidden(&["h/a#SECR"], "no `h/a` holds region `SECR`"),
             "no `h/a` holds region `[not shown]`"
+        );
+        assert_eq!(hidden(&["x:/h*/a?SEC"], "`h*` or `x:`"), "`h*` or `x:`");
+        assert_eq!(hidden(&["x:/u:SEC@h*/a"], "`h*` or `x:`"), "`h*` or `x:`");
+    }
+
+    /// A part of three bytes is an ordinary word, and one of four is hidden.
+    #[test]
+    fn a_part_that_is_an_ordinary_word_stays() {
+        assert_eq!(
+            hidden(&["f?the/this/a#x"], "the `f?the/this/a#x` this takes a x"),
+            "the `[not shown]` [not shown] takes a x"
         );
     }
 
