@@ -85,10 +85,12 @@ WHICH CHANGELOG ENTRY IS SERVED
 
   A page that `changelog` cannot read in full stops the build with exit 1 and
   one line, and the page is not written: a missing page, a page with no
-  version heading, an `<h2>` heading of another form or inside a comment, a
-  last entry with no one end, and a page that would keep no entry. A heading
-  that it passed over would be an entry that it let through, and a cut from a
-  heading inside a comment would leave the comment open.
+  version heading, an `<h2>` heading of another form, a heading that is not a
+  direct child of the element that holds the other entries, a last entry with
+  no one end, and a page that would keep no entry. A heading that it passed
+  over would be an entry that it let through. A cut from a heading inside a
+  comment, a script, an attribute or another element would leave that thing
+  open, and a browser then shows nothing below it.
 
 THE OUTPUT IS A FUNCTION OF THE LIST
 
@@ -142,6 +144,7 @@ THE CHECK, AND HOW LONG IT CAN RUN
 
 Python 3 standard library only.
 """
+import html.parser
 import http.client
 import json
 import os
@@ -469,6 +472,45 @@ COMMENT = re.compile(r"<!--.*?(?:-->|\Z)", re.DOTALL)
 BODY_END = re.compile(r"^</div>", re.MULTILINE)
 
 
+class Outline(html.parser.HTMLParser):
+    """The element that each `<h2>` of a page is a direct child of, and where
+    the end tag of each element is. An element is named by the offset of its
+    start tag."""
+
+    # The elements that have no end tag.
+    VOID = frozenset("area base br col embed hr img input link meta param source track wbr".split())
+
+    def __init__(self, text):
+        super().__init__()
+        self.lines = [0] + [end.end() for end in re.finditer("\n", text)]
+        self.open = []
+        self.parents = {}
+        self.ends = {}
+        self.feed(text)
+        self.close()
+
+    def place(self):
+        line, column = self.getpos()
+        return self.lines[line - 1] + column
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "h2":
+            self.parents[self.place()] = self.open[-1][1] if self.open else None
+        if tag not in self.VOID:
+            self.open.append((tag, self.place()))
+
+    def handle_startendtag(self, tag, attrs):
+        # HTML reads `<div/>` as `<div>`. The end tag around it closes it.
+        self.handle_starttag(tag, attrs)
+
+    def handle_endtag(self, tag):
+        for depth in range(len(self.open) - 1, -1, -1):
+            if self.open[depth][0] == tag:
+                self.ends[self.open[depth][1]] = self.place()
+                del self.open[depth:]
+                return
+
+
 def engine_versions(source):
     try:
         with open(source, encoding="utf-8") as handle:
@@ -485,6 +527,8 @@ def changelog(source, page):
             text = handle.read()
     except (OSError, ValueError) as error:
         raise Stop("the changelog page %s cannot be read (%s)" % (page, error))
+    outline = Outline(text)
+    holder = None
     comments = [comment.span() for comment in COMMENT.finditer(text)]
     entries = []
     for heading in HEADING.finditer(text):
@@ -495,6 +539,10 @@ def changelog(source, page):
         if any(start < heading.start() < end for start, end in comments):
             # The cut would take one end of the comment and leave the other.
             raise Stop("%s has the heading %s inside a comment" % (page, entry.group(0)))
+        if not entries:
+            holder = outline.parents.get(heading.start())
+        if holder is None or outline.parents.get(heading.start()) != holder:
+            raise Stop("%s has the heading %s, which is not beside the other entries in one element" % (page, entry.group(0)))
         # The spaces before a heading are of its entry and not of the one above.
         start = len(text[:heading.start()].rstrip(" \t"))
         entries.append((start, heading.end(), entry.group(1)))
@@ -503,6 +551,8 @@ def changelog(source, page):
     ends = [end.start() for end in BODY_END.finditer(text, entries[-1][1])]
     if len(ends) != 1:
         raise Stop("%s has %d and not one </div> at the start of a line after its last entry" % (page, len(ends)))
+    if outline.ends.get(holder) != ends[0]:
+        raise Stop("%s has a </div> after its last entry that does not close the element of the entries" % page)
     limits = [entry[0] for entry in entries[1:]] + ends
     kept = [text[:entries[0][0]]]
     held = []
