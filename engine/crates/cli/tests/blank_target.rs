@@ -587,8 +587,8 @@ fn a_null_id_replaces_no_back_link_with_another_scope() {
     );
     let second = root.fix_writes_the_contraction("null-scope");
     assert!(
-        second.contains("- to: HW-DR-0009\n      scope: timeouts\n"),
-        "{second}"
+        second.contains("- to: HW-DR-0009\n      scope: timeouts\n") && !second.contains("retries"),
+        "the back-link stays, and no entry is added beside it\n{second}"
     );
 }
 
