@@ -1452,13 +1452,22 @@ fn no_selection_after_copilot_cli_keeps_the_copies_under_the_folder_of_github_an
 /// so it is no reason to stop.
 #[test]
 fn a_file_at_the_directory_of_a_left_out_copy_does_not_stop_the_step() {
-    let scratch = Scratch::bound("blocked");
-    scratch.write(".agents", "a file\n");
-    let ran = scratch.run(&["init", "--harness", "--for", "claude-code"]);
-    succeeded(&ran, "the selection");
-    assert!(!out(&ran).contains(".agents"), "{}", out(&ran));
-    succeeded(&scratch.check(), "the check");
-    assert_eq!(scratch.read(".agents"), "a file\n");
+    for (tool, directory) in [
+        ("claude-code", ".agents"),
+        // The directory of a skill, of the agent and of a JSON file (#2604).
+        ("codex", ".claude"),
+        ("codex", ".github"),
+    ] {
+        let scratch = Scratch::bound(&format!("blocked-{tool}{directory}"));
+        scratch.write(directory, "a file\n");
+        let ran = scratch.run(&["init", "--harness", "--for", tool]);
+        succeeded(&ran, "the selection");
+        assert!(!out(&ran).contains(directory), "{}", out(&ran));
+        let checked = scratch.check();
+        succeeded(&checked, "the check");
+        assert!(!out(&checked).contains(directory), "{}", out(&checked));
+        assert_eq!(scratch.read(directory), "a file\n");
+    }
 }
 
 /// A left-out copy that is reached through a link is another file, which can
