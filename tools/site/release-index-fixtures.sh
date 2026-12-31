@@ -909,6 +909,9 @@ page 0.18.0 0.20.0 | sed 's|^  <h2>v0.20.0</h2>$|  <textarea><h2>v0.20.0</h2></t
 stops 'a heading inside a textarea stops the build' 'not beside the other entries'
 page 0.18.0 0.20.0 | sed 's|^  <h2>v0.20.0</h2>$|  <p title="<h2>v0.20.0</h2>">A title.</p>|' > "$edge"
 stops 'a heading inside an attribute stops the build' 'not beside the other entries'
+# HTML reads `<div/>` as `<div>`, so what follows it stands inside it.
+page 0.18.0 0.20.0 | sed 's|^  <h2>v0.20.0</h2>$|  <div class="x"/>\n&|' > "$edge"
+stops 'a heading after a <div/> stops the build' 'not beside the other entries'
 page 0.18.0 0.20.0 | sed 's|^  <h1>|  <section>\n&|; s|^</div>$|  </section>\n&|' > "$edge"
 awk '/<div class="nav">/ { getline; next } { print }' "$edge" > "$edge.new" && mv "$edge.new" "$edge"
 stops 'a last entry that ends in another element than it stands in stops the build' 'does not close the element'
