@@ -2484,6 +2484,120 @@ fn two_paths_that_lead_to_one_file_and_need_different_text_are_refused_and_named
     }
 }
 
+/// The refusal names both paths in each order of the link, also where the link
+/// leads to a directory that only a later write makes, and where one of the two
+/// is a JSON file, which takes no text of a skill (#2909).
+#[cfg(unix)]
+#[test]
+fn a_link_in_either_order_and_a_json_path_on_a_skill_are_refused_with_both_paths() {
+    use std::os::unix::fs::symlink;
+    const SKILL: &str = ".claude/skills/headwater-sweep/SKILL.md";
+    let up = |path: &str| "../".repeat(path.matches('/').count());
+    let mut rows = Vec::new();
+    for skills in [".claude/skills", ".agents/skills"] {
+        for (link, target) in [
+            ("headwater-orient", "headwater-sweep"),
+            ("headwater-sweep", "headwater-orient"),
+        ] {
+            rows.push((
+                None,
+                format!("{skills}/{link}"),
+                target.to_string(),
+                [link, target].map(|name| format!("{skills}/{name}/SKILL.md")),
+            ));
+        }
+    }
+    for (json, tool, skill) in [
+        (CLAUDE_HOOKS, "claude-code", SKILL),
+        (".mcp.json", "claude-code", SKILL),
+        (
+            COPILOT_HOOKS,
+            "copilot-cli",
+            ".agents/skills/headwater-sweep/SKILL.md",
+        ),
+    ] {
+        for (link, target) in [(json, skill), (skill, json)] {
+            rows.push((
+                Some(tool),
+                link.to_string(),
+                format!("{}{target}", up(link)),
+                [link.to_string(), target.to_string()],
+            ));
+        }
+    }
+    for (at, (tool, link, target, both)) in rows.iter().enumerate() {
+        for installed in [false, true] {
+            let label = format!("{link} -> {target}, installed: {installed}");
+            let scratch = Scratch::bound(&format!("either-order-{at}-{installed}"));
+            if let Some(tool) = tool {
+                scratch.select(tool);
+            }
+            if installed {
+                succeeded(&scratch.run(&["init", "--harness"]), &label);
+            }
+            let from = scratch.0.join(link);
+            if from.is_dir() {
+                std::fs::remove_file(from.join("SKILL.md")).expect("the step wrote it");
+                std::fs::remove_dir(&from).expect("the step made it");
+            } else if from.exists() {
+                std::fs::remove_file(&from).expect("the step wrote it");
+            }
+            std::fs::create_dir_all(from.parent().expect("a parent")).expect("made");
+            symlink(target, &from).expect("linked");
+            let before = scratch.tree();
+            let ran = scratch.run(&["init", "--harness"]);
+            refused(&ran, &label);
+            let said = err(&ran);
+            let named = |one: &str, other: &str| {
+                said.contains(&format!(
+                    "cannot write {one}: it leads to the same file as {other}, and the two hold \
+                     different text. The harness step changed no file"
+                ))
+            };
+            assert!(
+                named(&both[0], &both[1]) || named(&both[1], &both[0]),
+                "{label}: {said}"
+            );
+            assert_eq!(scratch.tree(), before, "{label}: a file moved");
+        }
+    }
+}
+
+/// An empty file, or one of the four characters that JSON takes as white
+/// space, is an empty object. Any other character is content, so the step
+/// does not write over it (#2909).
+#[test]
+fn a_json_file_of_white_space_alone_is_empty_and_any_other_character_is_not() {
+    for (at, (text, empty)) in [
+        ("", true),
+        (" \t\r\n", true),
+        ("\u{c}", false),
+        ("\u{b}", false),
+        ("\u{a0}", false),
+        ("\u{2028}", false),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let scratch = Scratch::bound(&format!("white-space-{at}"));
+        scratch.write(CLAUDE_HOOKS, text);
+        let before = scratch.tree();
+        let ran = scratch.run(&["init", "--harness"]);
+        if empty {
+            succeeded(&ran, &format!("{text:?}"));
+            succeeded(&scratch.check(), &format!("{text:?}"));
+            continue;
+        }
+        refused(&ran, &format!("{text:?}"));
+        assert!(
+            err(&ran).contains("the step cannot read it as JSON: "),
+            "{text:?}: {}",
+            err(&ran)
+        );
+        assert_eq!(scratch.tree(), before, "{text:?}: a file moved");
+    }
+}
+
 /// The two copies of each skill hold the same text, so one folder can serve
 /// both paths, from a repository with no file of the set.
 #[cfg(unix)]
