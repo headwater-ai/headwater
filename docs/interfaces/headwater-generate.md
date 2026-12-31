@@ -225,7 +225,7 @@ remove_from:
     - {kind: agent_rules, harness: [codex], budget: {per_file: 8192, aggregate: 196608}, output: "{dir}/AGENTS.md"}
 ```
 
-An entry of `remove_from` must agree with the entry of the package in every member. `taxonomy resolve` refuses an entry that the list does not hold.
+An entry of `remove_from` must agree with the entry of the package in every member. `taxonomy resolve` refuses an entry that the list does not hold, and the refusal prints that entry and the entries of the list.
 
 **To change the budget**, remove the entry for your tool and add your own.
 

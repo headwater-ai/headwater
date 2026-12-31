@@ -18,6 +18,8 @@
 //!
 //! [`choose`] is the rule as a pure function, so a test can give it the same
 //! counts in both orders. [`counts`] reads the tree, and [`propose`] is the two.
+//!
+//! [`exclusions`] is what `init` declares beside the root it wrote (#2619).
 
 use std::path::Path;
 
@@ -234,9 +236,114 @@ pub fn report(choice: &Choice) -> Vec<String> {
     ]
 }
 
+/// The `exclude` part of the declaration that `init` writes for `corpus_root`,
+/// the last lines of the `corpus:` block, with the final newline.
+///
+/// A corpus root is commonly a directory of documents, and then the part is an
+/// example in comments. A corpus root that is the repository root also holds
+/// what git, `headwater taxonomy vendor` and `headwater init --harness` write,
+/// and none of that is a document of the corpus. The list is live there
+/// (#2619). It is a declaration and no rule of the walk, because an exclusion
+/// that nobody declared is a silent one.
+///
+/// The list names no more than the folders that hold such files. A pattern
+/// `.claude/**` would also cover `.claude/rules/`, where a generated file that
+/// no declaration claims is an error of `headwater check`.
+#[must_use]
+pub fn exclusions(corpus_root: &str) -> String {
+    let normal = headwater_resolve::roots::normal(corpus_root);
+    if !normal.is_empty() {
+        return format!("  # exclude:\n{}", example(&format!("{normal}/")));
+    }
+    let mut out = String::from(
+        "  # The corpus root is the repository root, so the corpus also holds files that
+  # tools write. Edit this list as your repository needs.
+  exclude:\n",
+    );
+    let mut entry = |folder: &str, reason: &str| {
+        out.push_str(&format!(
+            "    - path: {folder}/**\n      reason: {reason}\n"
+        ));
+    };
+    entry(".git", "git writes this folder");
+    entry(
+        headwater_resolve::package::PACKAGES,
+        "installed taxonomy packages, which their publishers maintain",
+    );
+    for folder in harness_folders() {
+        entry(
+            &folder,
+            "skills or agents for an AI tool, where `headwater init --harness` writes its own",
+        );
+    }
+    out.push_str("  # One more entry, as an example:\n");
+    // A census path never opens `./`, so there is no prefix here (#2528).
+    out.push_str(&example(""));
+    out
+}
+
+/// The example entry in comments. `prefix` is the corpus root with its `/`.
+fn example(prefix: &str) -> String {
+    format!(
+        "  #   - path: {prefix}vendor/**
+  #     reason: vendored copies of documents another team owns\n"
+    )
+}
+
+/// Each folder that `headwater init --harness` writes a skill or an agent
+/// into, under any `--for`, in byte order. The step can run after `init` and
+/// with any tool, so the list does not depend on a selection.
+fn harness_folders() -> std::collections::BTreeSet<String> {
+    crate::harness::files_of_any(None)
+        .iter()
+        .map(|file| file.path.split('/').take(2).collect::<Vec<_>>().join("/"))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The patterns, exactly: a wider one would hide a file that a rule reads.
+    #[test]
+    fn the_live_exclusions_name_the_folders_that_tools_write_and_no_more() {
+        let part = exclusions(".");
+        let paths: Vec<&str> = part
+            .lines()
+            .filter_map(|line| line.strip_prefix("    - path: "))
+            .collect();
+        assert_eq!(
+            paths,
+            [
+                ".git/**",
+                ".headwater/packages/**",
+                ".agents/skills/**",
+                ".claude/agents/**",
+                ".claude/skills/**",
+                ".github/agents/**",
+            ]
+        );
+    }
+
+    /// The example joins the live list when its `# ` goes, so an adopter who
+    /// takes it does not write the key `exclude` two times.
+    #[test]
+    fn the_example_uncommented_is_one_more_entry_of_the_list() {
+        for (root, count, path) in [(".", 7, "vendor/**"), ("docs", 1, "docs/vendor/**")] {
+            let text: String = exclusions(root)
+                .lines()
+                .filter(|line| !line.ends_with("example:"))
+                .map(|line| match line.strip_prefix("  # ") {
+                    Some(rest) if rest.starts_with([' ', 'e']) => format!("  {rest}\n"),
+                    _ => format!("{line}\n"),
+                })
+                .collect();
+            assert_eq!(text.matches("  exclude:\n").count(), 1, "{text}");
+            assert_eq!(text.matches("\n    - path: ").count(), count, "{text}");
+            assert_eq!(text.matches("\n      reason: ").count(), count, "{text}");
+            assert!(text.contains(&format!("\n    - path: {path}\n")), "{text}");
+        }
+    }
 
     fn pairs(list: &[(&str, usize)]) -> Vec<(String, usize)> {
         list.iter()

@@ -19,7 +19,8 @@
 //!
 //! Each verb prints the steps that are left for the tree, read off the tree by
 //! [`headwater_resolve::first_run::left`], so that the steps one verb prints
-//! and the steps the next verb prints are one list (HW-DR-0170).
+//! and the steps the next verb prints are one list (HW-DR-0170). `vendor` adds
+//! the one step that function cannot know, the `digest:` line (#2820).
 
 use std::path::Path;
 
@@ -216,7 +217,9 @@ pub fn after_init(root: &Path, package: &str, installed: bool) -> String {
 }
 
 /// What `vendor` prints after it installed `package`: the steps that are
-/// left, read off the tree after any edit it made.
+/// left, read off the tree after any edit it made, and the digest step where
+/// the declared pin of `package` is not `expect` (#2820). A pin belongs to the
+/// declared package, so another package gets no such step.
 pub fn after_vendor(root: &Path, package: &str, expect: Option<&str>) -> String {
     if !root.join(CONSUMER).exists() {
         let steps = first_run::before_init(root, package);
@@ -226,7 +229,24 @@ pub fn after_vendor(root: &Path, package: &str, expect: Option<&str>) -> String 
         );
     }
     match first_run::left(root) {
-        Some(steps) => format!("\n{}", left_text(&steps)),
+        Some(mut steps) => {
+            let differs = headwater_resolve::package::consumer(root)
+                .ok()
+                .filter(|consumer| consumer.package == package)
+                .and_then(|consumer| consumer.digest)
+                .zip(expect)
+                .filter(|(declared, expected)| declared != expected);
+            if let Some((_, expected)) = differs {
+                // After the version, and before every other step.
+                let at = steps
+                    .iter()
+                    .take_while(|step| matches!(step, first_run::Step::Version { .. }))
+                    .count();
+                let installed = expected.to_string();
+                steps.insert(at, first_run::Step::Digest { installed });
+            }
+            format!("\n{}", left_text(&steps))
+        }
         None => {
             let pin = expect.map_or(String::new(), |expected| {
                 format!(" Write `digest: {expected}` under `taxonomy:` there.")
