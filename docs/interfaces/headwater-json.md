@@ -2,7 +2,7 @@
 id: HW-IFACE-headwater-json
 status: current
 status_since: 2026-09-06
-summary: "How one member, or every scalar, of the JSON object on standard input reaches a caller, and the one answer for a read that reaches nothing."
+summary: "How one member, or every scalar, of the JSON object on standard input reaches a caller, and the answer for a read that reaches nothing."
 last_verified: 2026-12-31
 title: "headwater json"
 relations:
