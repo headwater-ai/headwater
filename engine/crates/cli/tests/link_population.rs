@@ -590,8 +590,12 @@ fn a_shelf_index_encodes_folder_names_and_is_relative_to_its_own_folder() {
 /// swallows the link to the replacement.
 const REPLACED: &str = "0011-a`b.md";
 
-/// The decision that replaced it, below a folder whose name is hostile too.
-const REPLACEMENT: &str = "a folder #1 (100%25)/0018-new part.md";
+/// The two decisions that replaced it, each below a folder whose name is
+/// hostile too. The first holds a backtick, for the link to the second.
+const REPLACEMENTS: [&str; 2] = [
+    "a folder #1 (100%25)/0018-new p`art.md",
+    "b folder/0019-other.md",
+];
 
 /// The document each link of the output at `path` leads to, sorted, one entry
 /// for each link, read by the parser and counted from the folder of the
@@ -659,9 +663,10 @@ fn every_projection_links_to_its_document() {
     root.write("src/a.rs", "x\n");
 
     let mut names = names_this_system_holds();
-    names.push(REPLACEMENT);
+    names.extend(REPLACEMENTS);
     let at = |name: &str| names.iter().position(|held| *held == name).expect("held") + 1;
-    let (old, new) = (at(REPLACED), at(REPLACEMENT));
+    let old = at(REPLACED);
+    let new = REPLACEMENTS.map(at);
     for (index, name) in names.iter().enumerate() {
         let number = index + 1;
         // `verb_index` declines a shelf where a document names no verb.
@@ -669,9 +674,14 @@ fn every_projection_links_to_its_document() {
         let (status, edge) = match number {
             _ if number == old => (
                 "superseded",
-                format!("  superseded_by: [ACME-DR-{new:04}]\n"),
+                format!(
+                    "  superseded_by: [ACME-DR-{:04}, ACME-DR-{:04}]\n",
+                    new[0], new[1]
+                ),
             ),
-            _ if number == new => ("current", format!("  supersedes: [ACME-DR-{old:04}]\n")),
+            _ if new.contains(&number) => {
+                ("current", format!("  supersedes: [ACME-DR-{old:04}]\n"))
+            }
             _ => ("current", String::new()),
         };
         root.write(
@@ -692,30 +702,30 @@ fn every_projection_links_to_its_document() {
     let document = |name: &str| format!("docs/decisions/{name}");
     let every: Vec<String> = names.iter().map(|name| document(name)).collect();
     let replaced = document(REPLACED);
-    let replacement = document(REPLACEMENT);
+    let replacements = REPLACEMENTS.map(document);
     let with = |extra: &[String]| [every.as_slice(), extra].concat();
     let mut expected: Vec<(String, Vec<String>)> = vec![
         ("docs/registers/sections.md".to_string(), with(&[])),
         // The pointer of each document, and the link that its body holds.
         ("docs/guide.md".to_string(), with(&every)),
-        // A row for each document, and the second cell of one row.
-        ("docs/registers/matrix.md".to_string(), with(&[replaced])),
-        ("docs/registers/verbs.md".to_string(), with(&[])),
-        // An entry for each document, and the replacement of one.
+        // A row for each document, and the second cell of two rows.
         (
-            "src/AGENTS.md".to_string(),
-            with(std::slice::from_ref(&replacement)),
+            "docs/registers/matrix.md".to_string(),
+            with(&[replaced.clone(), replaced]),
         ),
+        ("docs/registers/verbs.md".to_string(), with(&[])),
+        // An entry for each document, and the two replacements of one.
+        ("src/AGENTS.md".to_string(), with(&replacements)),
     ];
     for (index, own) in every.iter().enumerate() {
         let number = index + 1;
-        // A rule file of a retired source names the replacement and copies
+        // A rule file of a retired source names the replacements and copies
         // nothing. Each other one copies a section that holds one link.
         let (copied, pointed) = match number == old {
-            true => (
-                vec![own.clone(), replacement.clone()],
-                vec![own.clone(), replacement.clone()],
-            ),
+            true => {
+                let named = [std::slice::from_ref(own), replacements.as_slice()].concat();
+                (named.clone(), named)
+            }
             false => (vec![own.clone(), own.clone()], vec![own.clone()]),
         };
         expected.push((format!(".claude/rules/x-ACME-DR-{number:04}.md"), copied));
@@ -789,8 +799,8 @@ fn a_path_that_is_the_label_leaves_the_link_whole() {
     assert_eq!(resolved.code, Some(0), "the overlay resolves\n{resolved:?}");
     // Windows refuses a `|` in a file name.
     let name = match cfg!(windows) {
-        true => "0001-a]b[c.md",
-        false => "0001-a]b[c|d.md",
+        true => "0001-a]b.md",
+        false => "0001-a]b|c.md",
     };
     with_named_decisions(&root, &[name]);
     let path = format!("docs/decisions/{name}");
@@ -809,7 +819,7 @@ fn a_path_that_is_the_label_leaves_the_link_whole() {
     let matrix =
         std::fs::read_to_string(root.at.join("docs/registers/matrix.md")).expect("it reads");
     assert!(
-        cfg!(windows) || matrix.contains("c\\|d.md]("),
+        cfg!(windows) || matrix.contains("b\\|c.md]("),
         "the `|` of the label is escaped\n{matrix}"
     );
 }
