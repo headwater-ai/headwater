@@ -793,6 +793,8 @@ pub(crate) fn contains_word(text: &str, pattern: &str) -> bool {
 /// `crate::patch::substitution` looks for the term a second time, in the source,
 /// and a search that drew the boundary differently would patch a word this rule
 /// did not report. So `crate::patch::WordBound::Term` reads [`is_word`] too (#2899).
+/// An apostrophe ends a word here, and the finder of a term then asks
+/// `crate::patch::inside_an_apostrophe_word` (#2913).
 pub(crate) fn word_at(text: &str, pattern: &str) -> Option<usize> {
     if pattern.is_empty() {
         return None;
