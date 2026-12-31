@@ -557,6 +557,10 @@ fn no_verb_of_the_command_line_prints_an_address_in_a_refusal() {
         }
         reached.push(leaf.join(" "));
     }
+    println!(
+        "{hidden} of {runs} runs hid a value, over {} verbs",
+        reached.len()
+    );
     assert!(
         printed.is_empty(),
         "{} of {runs} runs printed the address:\n{}",
@@ -565,7 +569,10 @@ fn no_verb_of_the_command_line_prints_an_address_in_a_refusal() {
     );
     // The walk is not vacuous: it reached the verbs, and refusals hid a value.
     for verb in ["explain", "gate", "taxonomy vendor", "probe record"] {
-        assert!(reached.iter().any(|leaf| leaf == verb), "{verb}: {reached:?}");
+        assert!(
+            reached.iter().any(|leaf| leaf == verb),
+            "{verb}: {reached:?}"
+        );
     }
     assert!(
         reached.len() >= 50 && hidden * 3 > runs,
@@ -655,5 +662,102 @@ fn no_other_spelling_of_an_address_is_printed() {
         "{} of {runs} runs printed the address:\n{}",
         printed.len(),
         printed.join("\n")
+    );
+}
+
+/// The opposite direction: a value that names a path or a word is named, and a
+/// text on standard output is not changed.
+#[test]
+fn a_value_that_names_a_path_or_a_word_is_named_by_a_verb_that_refuses_it() {
+    let root = a_repository("named");
+    std::fs::write(root.at.join("r#1"), "{").expect("the file writes");
+    let document = "docs/decisions/0001-the-warrant-a-person-set.md#x";
+    for (row, says) in [
+        ("explain no/such", "no/such"),
+        ("conformance --level L9", "L9"),
+        ("gate --read-set ./no#x", "./no#x"),
+        ("gate --read-set=./no#x", "./no#x"),
+        ("gate --read-set r#1", "r#1"),
+        (&format!("explain {document}"), document),
+    ] {
+        let arguments: Vec<String> = row.split(' ').map(String::from).collect();
+        let (code, _, stderr) = told_in(&root, &arguments);
+        assert_eq!(code, Some(1), "{row}:\n{stderr}");
+        assert!(stderr.contains(says), "{row} does not name it:\n{stderr}");
+        assert!(!stderr.contains("[not shown]"), "{row}:\n{stderr}");
+    }
+    let (code, stdout, _) = told_in(&root, &["route".into(), "why? #27".into()]);
+    assert_eq!(code, Some(0), "{stdout}");
+    assert!(stdout.contains("why? #27"), "{stdout}");
+}
+
+/// A value that something is at below `--root` is named, where the working
+/// directory is another one.
+#[test]
+fn a_value_that_something_is_at_below_the_root_is_named() {
+    let root = a_repository("two-roots");
+    std::fs::write(root.at.join("r#1"), "{").expect("the file writes");
+    let elsewhere = scratch("elsewhere");
+    for (value, shown) in [("r#1", true), ("r#2", false)] {
+        let output = root
+            .command()
+            .current_dir(&*elsewhere)
+            .args(["explain", value, "--root"])
+            .arg(&root.at)
+            .output()
+            .expect("the binary runs");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{stderr}");
+        assert_eq!(stderr.contains(value), shown, "{value}:\n{stderr}");
+        assert_eq!(stderr.contains("[not shown]"), !shown, "{value}:\n{stderr}");
+    }
+}
+
+/// Every writer of standard error in this crate applies the rule. `main.rs`
+/// shadows the macros, so each of its lines reaches `emit`, and the one line
+/// with the standard macro is in `vendor_argument::complain`.
+#[test]
+fn no_module_writes_to_standard_error_past_the_rule() {
+    fn files(at: &Path, out: &mut Vec<PathBuf>) {
+        for entry in std::fs::read_dir(at).expect("the directory reads") {
+            let path = entry.expect("the entry reads").path();
+            match path.is_dir() {
+                true => files(&path, out),
+                false => out.push(path),
+            }
+        }
+    }
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut all = Vec::new();
+    files(&source, &mut all);
+    let mut writers = Vec::new();
+    for path in all {
+        let name = path
+            .strip_prefix(&source)
+            .expect("it is below")
+            .display()
+            .to_string();
+        let text = std::fs::read_to_string(&path).expect("the source reads");
+        for line in text.lines().map(str::trim) {
+            let writes = line.contains("stderr().lock()")
+                || line.contains("std::eprint")
+                || (name != "main.rs"
+                    && (line.contains("eprint!")
+                        || line.contains("eprintln!")
+                        || line.contains("stderr()")));
+            if writes && !line.starts_with("//") {
+                writers.push(format!("{name}: {line}"));
+            }
+        }
+    }
+    writers.sort();
+    assert_eq!(
+        writers,
+        [
+            "main.rs: let mut stream = std::io::stderr().lock();",
+            "main.rs: let mut stream = std::io::stderr().lock();",
+            "vendor_argument.rs: eprintln!(\"headwater: {}\", without_addresses(&why));",
+        ],
+        "each writer of standard error calls `without_addresses`, so add none past it"
     );
 }

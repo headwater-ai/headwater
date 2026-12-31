@@ -1,8 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The arguments that a verb refuses and does not print, because each can be a
-//! signed address (#2701, #2719, #2735).
+//! signed address (#2701, #2719, #2735, #2760).
 //!
-//! Two rules about a path are here. [`other_scheme`] is about `taxonomy vendor` alone, and
+//! **One rule covers every verb.** [`read_the_line`] collects the values of
+//! the command line that can be a signed address, and [`without_addresses`]
+//! replaces each one in a text before the text goes to standard error. Every
+//! writer of standard error calls it, so a verb that is written later is
+//! covered with no edit here. The other rules decide earlier and say more:
+//! each refuses before a verb reads anything, and names a remedy.
+//!
+//! Two of those rules about a path are here. [`other_scheme`] is about `taxonomy vendor` alone, and
 //! it reads the text of the argument. [`not_shown`] is about each verb that
 //! reads a path where a person can paste an address, which are `taxonomy
 //! vendor`, `taxonomy diff`, `taxonomy migrate`, `taxonomy publish`,
@@ -25,9 +32,13 @@
 //! in `headwater-fetch`, so the build without the `fetch` feature refuses the
 //! same arguments with the same line.
 
-use std::path::Path;
+use std::borrow::Cow;
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use clap::error::{ContextKind, ContextValue};
+use headwater_check::paint::visible;
 use headwater_resolve::assembly::recipe_directory;
 
 use crate::{TaxonomyWord, Verb};
@@ -140,11 +151,7 @@ pub fn not_shown(argument: &Path, takes: &str) -> Option<String> {
 /// because each is also the form of an ordinary path, and
 /// `docs/interfaces/headwater-taxonomy.md` says so.
 fn can_be_signed(argument: &str) -> bool {
-    let explicit = ["./", "../", ".\\", "..\\", "\\"]
-        .iter()
-        .any(|form| argument.starts_with(form))
-        || (argument.starts_with('/') && !argument.starts_with("//"));
-    if explicit {
+    if opens_as_a_path(argument) {
         return false;
     }
     let after_drive = match argument.as_bytes() {
@@ -165,6 +172,15 @@ fn can_be_signed(argument: &str) -> bool {
             .into_iter()
             .flatten()
             .any(|segment| segment.rfind('@').is_some_and(|at| at > 0))
+}
+
+/// Whether an argument opens with an explicit path form, which
+/// [`can_be_signed`] lists.
+fn opens_as_a_path(argument: &str) -> bool {
+    ["./", "../", ".\\", "..\\", "\\"]
+        .iter()
+        .any(|form| argument.starts_with(form))
+        || (argument.starts_with('/') && !argument.starts_with("//"))
 }
 
 /// The text of an argument that is not a path as a refusal prints it: the text
@@ -205,6 +221,143 @@ pub fn refused_by_the_parser(error: &clap::Error) -> String {
         }
     }
     clap::builder::StyledStr::from(text).to_string()
+}
+
+/// The spellings that [`without_addresses`] replaces, longest first.
+static ADDRESSES: OnceLock<Vec<String>> = OnceLock::new();
+
+/// Collect the values of this command line that can be a signed address and
+/// that nothing is at. Until this runs, [`without_addresses`] changes nothing.
+///
+/// `main` calls it after the parse and before a verb runs. Whether something is
+/// at a value is decided here and not where a text is written, because a verb
+/// can make a directory at the value and then fail.
+pub fn read_the_line(root: &Path) {
+    let words = std::env::args_os().skip(1);
+    let words: Vec<String> = words.map(|w| w.to_string_lossy().into_owned()).collect();
+    let opens = |path: &str| Path::new(path).exists() || root.join(path).exists();
+    let _ = ADDRESSES.set(addresses(&words, opens));
+}
+
+/// `text` as it goes to standard error, with `[not shown]` in place of each
+/// value that [`read_the_line`] collected.
+#[must_use]
+pub fn without_addresses(text: &str) -> Cow<'_, str> {
+    match ADDRESSES.get() {
+        Some(found) if !found.is_empty() => Cow::Owned(replaced(text, found)),
+        _ => Cow::Borrowed(text),
+    }
+}
+
+/// Print a refusal of a module of this library on standard error, as `main`
+/// prints its own.
+pub fn complain(why: &str) {
+    use crate::paint::{paint, stderr_color, Role};
+    let why = paint(Role::Error, why, stderr_color());
+    eprintln!("headwater: {}", without_addresses(&why));
+}
+
+/// Each spelling of each value of `words` that can be a signed address, where
+/// `opens` finds nothing at the value.
+///
+/// A word is a value, and so is each half of `--name=value` or `facet=value`.
+/// A word that names a path has no halves to read, and neither has one that
+/// gives such a path to a plain key: `--from=./no?x` is named as `./no?x` is.
+fn addresses(words: &[String], opens: impl Fn(&str) -> bool) -> Vec<String> {
+    // `docs/x.md#heading` names a place in a document that is there.
+    let in_a_document = |value: &str| {
+        value
+            .split_once('#')
+            .is_some_and(|(path, _)| !path.is_empty() && !path.contains(['?', '@']) && opens(path))
+    };
+    let named = |value: &str| opens_as_a_path(value) || opens(value) || in_a_document(value);
+    let plain = |key: &str| {
+        key.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+    };
+    let mut found = BTreeSet::new();
+    for word in words {
+        let halves = word.split_once('=');
+        if named(word) || halves.is_some_and(|(key, value)| plain(key) && named(value)) {
+            continue;
+        }
+        let (key, value) = halves.unwrap_or_default();
+        for value in [word, key, value] {
+            if can_be_signed(value) && !named(value) {
+                found.extend(spellings(value));
+            }
+        }
+    }
+    // A mark alone, such as the `?` of a question, is in ordinary text.
+    let mut found: Vec<String> = found
+        .into_iter()
+        .filter(|spelling| spelling.contains(char::is_alphanumeric))
+        .collect();
+    found.sort_by_key(|spelling| std::cmp::Reverse(spelling.len()));
+    found
+}
+
+/// The forms in which a message can print `value`: whole, one line of it, or
+/// one segment that holds a mark, and each of those as a path or with its
+/// control characters as text.
+fn spellings(value: &str) -> BTreeSet<String> {
+    let mut parts: Vec<&str> = vec![value];
+    parts.extend(value.lines());
+    // A `\` ends a segment on one host and is a character of it on another.
+    let segments = value.split('/').chain(value.split(['/', '\\']));
+    parts.extend(segments.filter(|segment| segment.contains(['?', '#', '@'])));
+    let mut found = BTreeSet::new();
+    for part in parts.into_iter().flat_map(|part| [part, part.trim()]) {
+        let path: PathBuf = Path::new(part).components().collect();
+        for form in [
+            part.to_string(),
+            part.replace('\\', "/"),
+            path.to_string_lossy().into_owned(),
+        ] {
+            found.insert(visible(&form).into_owned());
+            // `visible` escapes a `::` at the start of a text alone.
+            found.insert(visible(&format!(" {form}")).trim_start().to_string());
+            found.insert(crate::releases::escaped(&form));
+            found.insert(form.escape_debug().to_string());
+            found.insert(form);
+        }
+    }
+    found
+}
+
+/// `text` with `[not shown]` in place of each of `found`, which is longest
+/// first, so a part of a value is not replaced before the value.
+///
+/// A spelling under eight bytes is replaced only where no letter or digit
+/// adjoins it. Without that, the task `fix #27` breaks `(#2735)` in a message.
+/// A longer one is replaced everywhere, because a miss prints a credential.
+fn replaced(text: &str, found: &[String]) -> String {
+    let adjoins = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
+    // `None` is a value that was replaced, so no later spelling reads it.
+    let mut pieces = vec![Some(text)];
+    for spelling in found {
+        let mut next = Vec::new();
+        for piece in pieces {
+            let Some(piece) = piece else {
+                next.push(None);
+                continue;
+            };
+            let mut from = 0;
+            for (at, _) in piece.match_indices(spelling.as_str()) {
+                let end = at + spelling.len();
+                let inside = adjoins(piece[..at].chars().next_back())
+                    || adjoins(piece[end..].chars().next());
+                if spelling.len() < 8 && inside {
+                    continue;
+                }
+                next.extend([Some(&piece[from..at]), None]);
+                from = end;
+            }
+            next.push(Some(&piece[from..]));
+        }
+        pieces = next;
+    }
+    pieces.into_iter().map(|p| p.unwrap_or(NOT_SHOWN)).collect()
 }
 
 /// The refusal of `--root` or of a flag of `taxonomy publish` that can be a
@@ -286,8 +439,8 @@ pub fn without_the_recipe(errors: &str, assembly: Option<&str>) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        can_be_signed, first_word, not_shown, other_scheme, refusal, refused_by_the_parser, shown,
-        without_the_recipe,
+        addresses, can_be_signed, first_word, not_shown, other_scheme, refusal,
+        refused_by_the_parser, replaced, shown, without_the_recipe,
     };
 
     #[test]
@@ -531,5 +684,92 @@ mod tests {
         // A path that something is at is named in full.
         let path = "a `./x#SEC` b";
         assert_eq!(without_the_recipe(path, Some("./x#SEC")), path);
+    }
+
+    /// `text` where `words` are the command line and nothing opens but
+    /// `docs/x.md` and `r#1=2`.
+    fn hidden(words: &[&str], text: &str) -> String {
+        let words: Vec<String> = words.iter().map(|word| (*word).to_string()).collect();
+        let found = addresses(&words, |path| matches!(path, "docs/x.md" | "r#1=2"));
+        replaced(text, &found)
+    }
+
+    /// Each row is what a message prints for the value, and no part of the
+    /// value is left. Every row but the first is a spelling that a search for
+    /// the typed text misses.
+    #[test]
+    fn each_spelling_of_an_address_is_replaced() {
+        for (word, printed) in [
+            ("h/a?sig=SEC", "h/a?sig=SEC"),
+            ("h/\na?SEC", "a?SEC"),
+            ("h/a?sig=\nSEC", "SEC"),
+            ("h/\u{1b}a?SEC", "h/\\x1ba?SEC"),
+            ("h/\u{1b}a?SEC", "h/\\u{1b}a?SEC"),
+            ("h/\u{202e}a?SEC", "h/\\u{202e}a?SEC"),
+            ("h/a\"?SEC", "h/a\\\"?SEC"),
+            ("::h/a?\tSEC", "\\x3a:h/a?\\tSEC"),
+            ("::h/a?\tSEC", "::h/a?\\tSEC"),
+            ("h\\a?SEC", "h/a?SEC"),
+            ("x://h//a/./b?sig=SEC", "x:/h/a/b?sig=SEC"),
+            ("h/a?sig=SEC/", "h/a?sig=SEC"),
+            ("h/a?sig=SEC", "a?sig=SEC"),
+            ("h/a?s=1\\sig=SEC", "a?s=1\\sig=SEC"),
+            (" h/a?sig=SEC ", "h/a?sig=SEC"),
+            ("--from=h/a?sig=SEC", "h/a?sig=SEC"),
+            ("status=h/a?sig=SEC", "h/a?sig=SEC"),
+            ("u:SEC@h/a?b=1", "u:SEC@h/a?b"),
+            ("u:SEC=@h/a", "u:SEC=@h/a"),
+        ] {
+            assert_eq!(
+                hidden(&[word], &format!("no `{printed}` is here")),
+                "no `[not shown]` is here",
+                "{word:?}"
+            );
+        }
+    }
+
+    /// The longest value is replaced first, and a long one also where a letter
+    /// adjoins it, because a miss there prints a credential.
+    #[test]
+    fn a_value_is_replaced_before_a_part_of_it() {
+        assert_eq!(
+            hidden(
+                &["a?sig=SEC", "h/a?sig=SECRET"],
+                "xh/a?sig=SECRETx a?sig=SEC"
+            ),
+            "x[not shown]x [not shown]"
+        );
+    }
+
+    /// A value that is short and in ordinary text does not break a message.
+    #[test]
+    fn a_short_value_is_replaced_as_a_word_and_a_mark_alone_never() {
+        let text = "why? (#2735) x#27 #27 is `#27`";
+        assert_eq!(
+            hidden(&["fix", "#27", "?", "#"], text),
+            "why? (#2735) x#27 [not shown] is `[not shown]`"
+        );
+        // Seven bytes, and then eight.
+        assert_eq!(hidden(&["#234567"], "#2345678"), "#2345678");
+        assert_eq!(hidden(&["#2345678"], "#23456789"), "[not shown]9");
+    }
+
+    #[test]
+    fn a_value_that_names_a_path_is_named() {
+        for word in [
+            "docs/x.md",
+            "docs/x.md#heading",
+            "r#1=2",
+            "--from=r#1=2",
+            "--from=./no?x",
+            "./no?x",
+            "no/such",
+        ] {
+            assert_eq!(hidden(&[word], word), word);
+        }
+        // The text before the `#` holds another mark, or nothing is there.
+        for word in ["docs/x.md?s#a", "docs/x#heading", "#heading", "?=docs/x.md"] {
+            assert_eq!(hidden(&[word], word), "[not shown]", "{word:?}");
+        }
     }
 }
