@@ -577,6 +577,175 @@ fn a_version_the_engine_cannot_order_is_refused_at_publish() {
     }
 }
 
+/// `requires_engine` of a source, replaced or added after the version line.
+fn state_engine_range(source: &Path, range: &str) {
+    let at = source.join("package.yml");
+    let text = std::fs::read_to_string(&at).expect("the manifest reads");
+    let mut lines: Vec<String> = text
+        .lines()
+        .filter(|line| !line.starts_with("requires_engine:"))
+        .map(str::to_string)
+        .collect();
+    let version = lines
+        .iter()
+        .position(|line| line.starts_with("version:"))
+        .expect("the manifest states a version");
+    lines.insert(version + 1, format!("requires_engine: \"{range}\""));
+    write(&at, &format!("{}\n", lines.join("\n")));
+}
+
+/// A `requires_engine` range that names a build is refused at publish, with
+/// and without `--assembly` (#2761).
+///
+/// No comparison reads the text after a `+`, so such a package goes to every
+/// build of the version while its publisher believes that it goes to one. The
+/// `engine` key of a corpus is refused for the same reason (HW-DR-0195). A
+/// flattened package takes the range of its source, so both paths refuse it.
+///
+/// The term stands first, last and alone in the range. The one-file source
+/// also breaks the floor of its form, and the message has to name the build,
+/// because the publisher repairs that term either way. The last two ranges
+/// have a pre-release and no build, and they publish.
+#[test]
+fn a_requires_engine_range_that_names_a_build_is_refused_at_publish() {
+    let refused = |label: &str, term: &str, (code, stderr): (Option<i32>, String), out: &Path| {
+        let said = stderr.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert_eq!(code, Some(1), "{label}: {stderr}");
+        assert!(!out.exists(), "{label} wrote --out");
+        assert!(
+            said.contains(&format!("names a build in `{term}`")),
+            "{label}: {stderr}"
+        );
+        assert!(said.contains("`requires_engine: "), "{label}: {stderr}");
+        assert!(said.contains("package.yml"), "{label}: {stderr}");
+        assert!(
+            said.contains("Take that text out of the range"),
+            "{label}: {stderr}"
+        );
+        // A package has no such key, and a range with no build was not refused.
+        assert!(!said.contains("engine_label"), "{label}: {stderr}");
+        assert!(!said.contains("the first engine"), "{label}: {stderr}");
+        // The source is the publisher's own, and no recipe pins it by digest.
+        assert!(!said.contains("by digest"), "{label}: {stderr}");
+    };
+    for (label, range, term) in [
+        ("first", ">=0.1.0+acme <99", ">=0.1.0+acme"),
+        ("last", ">=0.1.0 <99.0.0+acme.2", "<99.0.0+acme.2"),
+        ("alone", "=0.18.0+acme", "=0.18.0+acme"),
+        ("pre-release", ">=0.1.0-a+b <99", ">=0.1.0-a+b"),
+        // Two numbers and a build are not a version, so no engine reads this
+        // comparator, and it carries a build part.
+        ("two-numbers", ">=0.1+acme <99", ">=0.1+acme"),
+    ] {
+        let root = Root::scratch(&format!("engine-build-{label}"));
+        let source = assembly_source(&root, Arm::Sound);
+        state_engine_range(&source, range);
+        let out = root.path().join("plain");
+        let (code, _stdout, stderr) = publish_plain_from(root.path(), &source, &out);
+        refused(&format!("plain, {label}"), term, (code, stderr), &out);
+        let out = root.path().join("flattened");
+        let (code, _stdout, stderr) = publish_assembly_from(root.path(), &source, &out);
+        refused(&format!("assembly, {label}"), term, (code, stderr), &out);
+
+        let source = one_file_source(&root, "1.0.0", "");
+        state_engine_range(&source, range);
+        let out = root.path().join("one-file");
+        let (code, _stdout, stderr) = publish_plain_from(root.path(), &source, &out);
+        refused(&format!("one file, {label}"), term, (code, stderr), &out);
+    }
+
+    for (label, range) in [
+        ("one", ">=0.1.0-acme <99"),
+        ("two", ">=0.1.0-a.1 <99.0.0-b"),
+    ] {
+        let root = Root::scratch(&format!("engine-pre-release-{label}"));
+        let source = assembly_source(&root, Arm::Sound);
+        state_engine_range(&source, range);
+        let out = root.path().join("plain");
+        let (code, _stdout, stderr) = publish_plain_from(root.path(), &source, &out);
+        assert_eq!(code, Some(0), "plain publish of {range}: {stderr}");
+        assert_eq!(record_at(&out).requires_engine.as_deref(), Some(range));
+        let out = root.path().join("flattened");
+        let (code, _stdout, stderr) = publish_assembly_from(root.path(), &source, &out);
+        assert_eq!(code, Some(0), "assembly publish of {range}: {stderr}");
+        assert_eq!(record_at(&out).requires_engine.as_deref(), Some(range));
+    }
+}
+
+/// `vendor` over a package that lost its release record says that the record
+/// is absent, and it names both causes (#2761).
+///
+/// The message said that somebody maintains the package, and here `vendor`
+/// installed it. The record is `release.yml` in the first package and the last
+/// block of `package.yml` in the others, one of which has a doctrine file
+/// beside it. The refusal changes no file, and the remedy it gives works: the
+/// directory goes out of `.headwater/packages/`, and the next run installs.
+#[test]
+fn vendor_over_a_package_with_no_release_record_names_both_causes_and_a_remedy_that_works() {
+    for label in ["directory", "one-file", "one-file-doctrine"] {
+        let root = Root::scratch(&format!("vendor-no-record-{label}"));
+        let artifact = root.path().join("artifact");
+        let source = match label {
+            "directory" => assembly_source(&root, Arm::Sound),
+            "one-file" => one_file_source(&root, "1.0.0", ""),
+            _ => {
+                let source = one_file_source(&root, "1.0.0", "  doctrine: doctrine\n");
+                write(&source.join("doctrine/guide.md"), "# Doctrine\n");
+                source
+            }
+        };
+        let (code, _stdout, stderr) = publish_plain_from(root.path(), &source, &artifact);
+        assert_eq!(code, Some(0), "{label}: {stderr}");
+        let digest = headwater_resolve::release::at(&artifact)
+            .expect("the published record reads")
+            .digest;
+        let consumer = root.path().join("consumer");
+        write(
+            &consumer.join(".headwater/taxonomy.yml"),
+            &format!(
+                "taxonomy:\n  package: acme/fixture\n  version: 1.0.0\n  digest: {digest}\n  bundles: []\ncorpus:\n  root: docs\n"
+            ),
+        );
+        let (code, _stdout, stderr) = vendor_expecting(&consumer, &artifact, &digest);
+        assert_eq!(code, Some(0), "{label}: {stderr}");
+
+        let manifest = installed_manifest(&consumer);
+        let directory = manifest.parent().expect("it has a directory").to_path_buf();
+        if label == "directory" {
+            std::fs::remove_file(directory.join("release.yml")).expect("the record is deleted");
+        } else {
+            let text = std::fs::read_to_string(&manifest).expect("the manifest reads");
+            let at = text.rfind("\nrelease:\n").expect("the record is a block");
+            write(&manifest, &text[..=at]);
+        }
+        let before = snapshot(&consumer);
+
+        let (code, _stdout, stderr) = vendor_expecting(&consumer, &artifact, &digest);
+        let said = stderr.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert_eq!(code, Some(1), "{label}: {stderr}");
+        for part in [
+            ".headwater/packages/acme-fixture",
+            "carries no release record",
+            "the record was deleted",
+            "somebody maintains the package by hand",
+            "Move the directory out of `.headwater/packages/`",
+        ] {
+            assert!(said.contains(part), "{label}: no `{part}` in {stderr}");
+        }
+        assert!(
+            !said.contains("rather than one that was vendored"),
+            "{label}: {stderr}"
+        );
+        assert_eq!(before, snapshot(&consumer), "{label}: the refusal wrote");
+
+        std::fs::rename(&directory, root.path().join("moved")).expect("the directory moves out");
+        let (code, _stdout, stderr) = vendor_expecting(&consumer, &artifact, &digest);
+        assert_eq!(code, Some(0), "{label}: the remedy: {stderr}");
+        let installed = headwater_resolve::release::at(&directory).expect("the record reads");
+        assert_eq!(installed.digest, digest, "{label}");
+    }
+}
+
 /// Every key the source declares reaches the flattened artifact, not five of them.
 ///
 /// `flatten::contents` copies through every `contents` key it does not filter,

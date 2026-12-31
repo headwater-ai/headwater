@@ -747,6 +747,32 @@ $out" ;;
         esac
     fi
 
+    # The state line tells an agent whether to rely on the document at all, so
+    # both skills that list what `explain` prints name it (#2763). The match is
+    # on the line and not on the word, because a summary can hold `state`.
+    claim 'explain prints the state line that headwater-orient lists' \
+        headwater-orient/SKILL.md \
+        'the warrant, the state (whether the document is in force' \
+        0 '
+  state current
+' \
+        "$engine" explain docs/spec/ai-integration.md --root "$root"
+
+    claim 'explain names the replacement on the state line, as headwater-orient says' \
+        headwater-orient/SKILL.md \
+        'if it is not, the document that replaced it where one is named)' \
+        0 '
+  state superseded: replaced by HW-REG-open-obligations' \
+        "$engine" explain docs/spec/open-questions.md --root "$root"
+
+    claim 'explain prints the state line that headwater-engine lists' \
+        headwater-engine/SKILL.md \
+        'the warrant, the state, the required facets' \
+        0 '
+  state current
+' \
+        "$engine" explain docs/spec/ai-integration.md --root "$root"
+
     # Silence is a result rather than a failure, and that is the sentence which
     # licenses a search when the route matched nothing.
     claim 'a route that matches nothing says so, and still exits 0' \

@@ -93,6 +93,9 @@ fn users(root: &Path, removes: &[String], after: Option<&[u8]>) -> Result<Vec<St
         return Ok(Vec::new());
     }
     let settings = ".claude/settings.json".to_string();
+    // `after` is absent for a file that is not there and for one that cannot be
+    // read, and the second can call a script that would go (#2604).
+    read(root, &settings)?;
     let mut registrations: Vec<(String, Vec<String>)> =
         vec![(settings, after.map(commands).unwrap_or_default())];
     for path in [
