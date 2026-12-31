@@ -17,11 +17,16 @@
 //! `--root` and to the names that `releases` takes. The last three cases hold
 //! those, in both directions.
 //!
+//! #2760 made it one rule at the standard error writer, so the walk below
+//! takes its verbs, operands and options from the parser and lists none.
+//!
 //! `no_fetch.rs` holds the rows of `vendor` and `releases` again, in the build
 //! without the `fetch` feature. No row here opens a connection.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+
+use crate::common::Root;
 
 /// A digest of the right shape, so that `vendor` reaches its argument.
 const PIN: &str = "sha256:0000000000000000000000000000000000000000000000000000000000000000";
@@ -426,4 +431,229 @@ fn a_verb_that_reads_no_root_is_not_refused_for_an_absent_one() {
             "{row}:\n{stderr}"
         );
     }
+}
+
+/// Every verb that takes no second word, with its second word where it has one.
+fn leaves() -> Vec<(Vec<String>, clap::Command)> {
+    fn walk(line: &[String], command: &clap::Command, out: &mut Vec<(Vec<String>, clap::Command)>) {
+        let mut words = command.get_subcommands().peekable();
+        if words.peek().is_none() {
+            out.push((line.to_vec(), command.clone()));
+        }
+        for word in words {
+            let next = [line, &[word.get_name().to_string()]].concat();
+            walk(&next, word, out);
+        }
+    }
+    let mut root = headwater_cli::command();
+    root.build();
+    let mut out = Vec::new();
+    walk(&[], &root, &mut out);
+    out
+}
+
+/// The command lines of one leaf, with `{}` for the address: it is each
+/// operand, and it is the value of each option that takes one.
+fn lines(leaf: &[String], command: &clap::Command) -> Vec<Vec<String>> {
+    let mut tails: Vec<Vec<String>> = [1, 2, 4].map(|count| vec!["{}".to_string(); count]).into();
+    for option in command.get_arguments() {
+        let (Some(long), true) = (option.get_long(), option.get_action().takes_values()) else {
+            continue;
+        };
+        let count = option
+            .get_num_args()
+            .map_or(1, |range| range.min_values().max(1));
+        for (before, value) in [("", "{}"), ("x", "{}"), ("{}", "{}"), ("x", "a={}")] {
+            let mut tail: Vec<String> = before.split_whitespace().map(String::from).collect();
+            tail.push(format!("--{long}"));
+            tail.extend(std::iter::repeat_n(value.to_string(), count));
+            tails.push(tail);
+        }
+    }
+    let line = leaf.join(" ");
+    // The two old verbs that can open a connection. `releases` asks a live
+    // host with no index, and `vendor` with no operand reads the declared
+    // location. A new verb needs no line here.
+    if line == "taxonomy vendor" {
+        tails.retain(|tail| !tail[0].starts_with("--"));
+    }
+    for tail in &mut tails {
+        if line == "releases" && !tail.iter().any(|word| word == "--index") {
+            tail.extend(["--index", "./none"].map(String::from));
+        }
+    }
+    tails
+        .into_iter()
+        .map(|tail| [leaf, &tail[..]].concat())
+        .collect()
+}
+
+/// A corpus with a lock, in a repository with one commit, so that a verb which
+/// asks git goes on to read its arguments.
+fn a_repository(label: &str) -> Root {
+    let root = Root::new(label);
+    for line in [
+        &["init", "--quiet"][..],
+        &["add", "--all"],
+        &["commit", "--quiet", "--message", "one"],
+    ] {
+        let made = Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@h.test"])
+            .args(["-c", "commit.gpgsign=false", "-c", "core.hooksPath=none"])
+            .args(line)
+            .current_dir(&root.at)
+            .status()
+            .expect("git runs");
+        assert!(made.success(), "git {line:?}");
+    }
+    root
+}
+
+/// Run the binary in `root` with nothing on standard input.
+fn told_in(root: &Root, arguments: &[String]) -> (Option<i32>, String, String) {
+    let output = root
+        .command()
+        .current_dir(&root.at)
+        .args(arguments)
+        .stdin(Stdio::null())
+        .output()
+        .expect("the binary runs");
+    (
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
+}
+
+/// #2760: no verb prints an operand or an option value that can be a signed
+/// address, on standard error at any exit status, or on standard output of a
+/// run that fails.
+///
+/// The host of the address is new in each run, because a verb can make a
+/// directory at the address, and a path that something is at is named in full.
+/// The address has one slash, so no verb reads it as a location.
+#[test]
+fn no_verb_of_the_command_line_prints_an_address_in_a_refusal() {
+    let root = a_repository("walk");
+    let (mut runs, mut hidden, mut printed) = (0, 0, Vec::new());
+    let mut reached = Vec::new();
+    for (leaf, command) in leaves() {
+        for line in lines(&leaf, &command) {
+            runs += 1;
+            let address = format!("https:/h{runs}.example.org/a?sig=SECRET");
+            let arguments: Vec<String> = line
+                .iter()
+                .map(|word| word.replace("{}", &address))
+                .collect();
+            let (code, stdout, stderr) = told_in(&root, &arguments);
+            assert!(
+                matches!(code, Some(0 | 1)),
+                "{arguments:?} ends with {code:?}:\n{stderr}"
+            );
+            hidden += usize::from(stderr.contains("[not shown]"));
+            if stderr.contains("SECRET") || (code != Some(0) && stdout.contains("SECRET")) {
+                printed.push(format!("{arguments:?}:\n{stdout}{stderr}"));
+            }
+        }
+        reached.push(leaf.join(" "));
+    }
+    assert!(
+        printed.is_empty(),
+        "{} of {runs} runs printed the address:\n{}",
+        printed.len(),
+        printed.join("\n")
+    );
+    // The walk is not vacuous: it reached the verbs, and refusals hid a value.
+    for verb in ["explain", "gate", "taxonomy vendor", "probe record"] {
+        assert!(reached.iter().any(|leaf| leaf == verb), "{verb}: {reached:?}");
+    }
+    assert!(
+        reached.len() >= 50 && hidden * 3 > runs,
+        "{} verbs, and {hidden} of {runs} runs hid a value",
+        reached.len()
+    );
+}
+
+/// The register that `split` reads in the two cases below.
+fn a_register(root: &Root) {
+    std::fs::write(
+        root.at.join("register.md"),
+        "# R\n\n| ID | Title |\n|---|---|\n| Q1 | One |\n",
+    )
+    .expect("the register writes");
+}
+
+/// A verb prints some values in another spelling than the typed one: an escape
+/// as text, `\` as `/`, a path with its empty segments gone, one line or one
+/// segment alone, or one half of a pair.
+#[test]
+fn no_other_spelling_of_an_address_is_printed() {
+    let root = a_repository("spelling");
+    a_register(&root);
+    let rows = [
+        "explain {}",
+        "show {}",
+        "neighbors {}",
+        "import {}",
+        "json field {}",
+        "sweep report {}",
+        "probe record {}",
+        "gate --read-set {}",
+        "conformance --level {}",
+        "export --format {}",
+        "export --profile {}",
+        "infer --headers {}",
+        "infer --move {} {}",
+        "split {} --kind decision --title Title",
+        "split register.md --kind {} --title Title",
+        "split register.md --kind decision --title {}",
+        "split register.md --kind decision --title Title --into {}",
+        "split register.md --kind decision --title Title --field {}",
+        "split register.md --kind decision --title Title --field Title={}",
+        "new decision --title T --directory {}",
+        "new decision --title T --relates cites={}",
+        "new decision --title T --relates {}=x",
+        "new decision --title T --facet status={}",
+        "new decision --title T --facet {}",
+        "new {} --title T",
+        "change {}",
+        "observe --commit {}",
+        "check --read-set {}",
+        "check --register {}",
+    ];
+    let shapes = [
+        "ftp://h{}.example.org//a/./?sig=SECRET",
+        "u:SECRET@h{}.example.org/a/",
+        "https:/h{}.example.org/\u{1b}[31ma\nb?sig=SECRET",
+        "https:/h{}.example.org/a?sig=\nSECRET",
+        "https:\\h{}.example.org\\a?sig=SECRET",
+        "https:/h{}.example.org/a?s=\"q\"\\&sig=SECRET.x,y",
+        "https:/h{}.example.org/a\u{202e}b\t?sig=SECRET",
+        "https:/h{}.example.org/a?sig=ab/SECRET",
+        "https:/h{}.example.org/a?sig=ab/SECRET.md#f/g.md",
+        " https:/h{}.example.org/a?sig=SECRET ",
+        "::h{}.example.org/a\n?sig=SECRET",
+        "?SECRET",
+    ];
+    let (mut runs, mut printed) = (0, Vec::new());
+    for row in rows {
+        for shape in shapes {
+            runs += 1;
+            let address = shape.replace("{}", &runs.to_string());
+            let arguments: Vec<String> = row
+                .split(' ')
+                .map(|word| word.replace("{}", &address))
+                .collect();
+            let (code, stdout, stderr) = told_in(&root, &arguments);
+            if stderr.contains("SECRET") || (code != Some(0) && stdout.contains("SECRET")) {
+                printed.push(format!("{arguments:?}:\n{stdout}{stderr}"));
+            }
+        }
+    }
+    assert!(
+        printed.is_empty(),
+        "{} of {runs} runs printed the address:\n{}",
+        printed.len(),
+        printed.join("\n")
+    );
 }
