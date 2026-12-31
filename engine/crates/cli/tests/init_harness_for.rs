@@ -2051,6 +2051,21 @@ fn a_path_that_an_earlier_path_of_the_run_stops_is_found_before_the_first_write(
         assert_eq!(there(), held, "{label}: a folder was made or removed");
     }
 
+    // The text of an agent file stops the merge as the text of a skill does,
+    // and here the directory of the absent file is there.
+    let scratch = Scratch::bound("earlier-path-agent");
+    let agent = ".claude/agents/headwater-maintainer.md";
+    scratch.write(".claude/agents/mine.md", "An agent of the adopter.\n");
+    symlink(agent, scratch.0.join(".mcp.json")).expect("linked");
+    let before = scratch.tree();
+    let ran = scratch.run(&["init", "--harness", "--for", "claude-code"]);
+    nothing_moved(&scratch, &before, &ran, ".mcp.json", "an agent file");
+    assert!(
+        err(&ran).contains(&format!("it leads to the same file as {agent}")),
+        "{}",
+        err(&ran)
+    );
+
     // Two copies of one skill hold the same text, so one file serves both.
     let scratch = Scratch::bound("earlier-path-shared");
     let from = scratch.0.join(ORIENT_SHARED);
