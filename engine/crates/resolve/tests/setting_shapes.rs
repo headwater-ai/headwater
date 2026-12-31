@@ -46,6 +46,19 @@ impl Scratch {
         .expect("the declaration writes");
         package::consumer(&self.0).map_err(|errors| render_errors(&errors))
     }
+
+    /// The refusal of a declaration whose `corpus.root` is `root`.
+    fn read_root(&self, root: &str) -> String {
+        std::fs::write(
+            self.0.join(package::CONSUMER),
+            format!("taxonomy:\n  package: acme/x\n  version: 1.0.0\ncorpus:\n  root: {root}\n"),
+        )
+        .expect("the declaration writes");
+        match package::consumer(&self.0) {
+            Ok(_) => panic!("{root} was read"),
+            Err(errors) => render_errors(&errors),
+        }
+    }
 }
 
 #[test]
@@ -251,6 +264,11 @@ fn a_refusal_prints_a_control_character_as_visible_text() {
         );
         message
     };
+    let said = tree.read_root("\"/a\\e\"");
+    assert!(
+        said.contains("`/a\\x1b`") && !said.contains('\u{1b}'),
+        "{said:?}"
+    );
     for (label, top) in [
         (
             "a `delivered` pattern",
@@ -274,12 +292,6 @@ fn a_refusal_prints_a_control_character_as_visible_text() {
         refused(label, "", top, "a\\x1b");
     }
     refused("a bare `engine`", "", "engine: >=0.5\u{9b}\n", ">=0.5\\x9b");
-    refused(
-        "an overlay file that is not there",
-        "  overlay: \"a\\e.yml\"\n",
-        "",
-        "a\\x1b.yml",
-    );
 
     // Each error of the loader keeps a line of its own.
     let two = refused(

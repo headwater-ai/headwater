@@ -28,7 +28,7 @@
 //! the hub to carry its generated files inside its package, and an adopter
 //! delivers them with a tool of its own.
 
-use crate::{Output, Unwritten};
+use crate::{article, Output, Unwritten};
 use headwater_census::census::{Census, Outcome};
 use headwater_resolve::delivered::{Delivered, DELIVERED};
 
@@ -51,7 +51,7 @@ pub struct Accepted {
 impl Accepted {
     pub(crate) fn line(&self) -> String {
         let claim = match &self.kind {
-            Some(kind) => format!("carries a `{kind}` generated-file marker"),
+            Some(kind) => format!("carries {} `{kind}` generated-file marker", article(kind)),
             None => "carries a generated-file marker that names no kind".to_string(),
         };
         format!(
@@ -95,8 +95,9 @@ impl Refused {
                 self.by
             ),
             Why::Declared(kind) => format!(
-                "{entry}, and a `{kind}` declaration of this repository names the same path. \
-                 One file has one writer. Remove the entry, or remove the declaration"
+                "{entry}, and {} `{kind}` declaration of this repository names the same path. \
+                 One file has one writer. Remove the entry, or remove the declaration",
+                article(kind)
             ),
             Why::NoMarkedFile => format!(
                 "{entry}, and this run read no file with a generated-file marker at that path. \

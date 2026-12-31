@@ -838,9 +838,25 @@ fn lock_text(path: &Path) -> Result<Option<String>, LockError> {
 const GENERATED_TRAILER: &str =
     "\n# The resolved taxonomy. The digest above is over this text with the two\n";
 
-/// A text as the scalar of one line of the lock.
+/// A text as the scalar of one line of the lock, which reads back as that text.
+///
+/// The test is the reading itself and not a list of characters. A path with no
+/// quotation marks that reads back is written so, because `taxonomy resolve
+/// --check` compares the whole file and every lock in use holds its paths bare.
 fn scalar(text: &str) -> String {
-    text.to_string()
+    let reads_back = headwater_yaml::load(&format!("path: {text}\ndigest: x\n"))
+        .ok()
+        .and_then(|loaded| {
+            let found = loaded.value.as_map()?.get("path")?.value.as_scalar()?;
+            Some(found.text == text)
+        });
+    if reads_back == Some(true) {
+        return text.to_string();
+    }
+    // `quoted` leaves these two raw, and the loader refuses them in a stream.
+    headwater_resolve::render::quoted(text)
+        .replace('\u{fffe}', "\\ufffe")
+        .replace('\u{ffff}', "\\uffff")
 }
 
 /// The lock as a file.

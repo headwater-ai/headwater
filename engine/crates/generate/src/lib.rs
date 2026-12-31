@@ -2001,10 +2001,19 @@ pub struct Orphaned {
     pub declined: Option<String>,
 }
 
+/// The article before the name of a kind. A marker can name any text, so this
+/// reads the first letter and not the kind.
+pub(crate) fn article(kind: &str) -> &'static str {
+    match kind.starts_with(['a', 'e', 'i', 'o', 'u']) {
+        true => "an",
+        false => "a",
+    }
+}
+
 impl Orphaned {
     fn line(&self) -> String {
         let claim = match &self.kind {
-            Some(kind) => format!("carries a `{kind}` generated-file marker"),
+            Some(kind) => format!("carries {} `{kind}` generated-file marker", article(kind)),
             None => "carries a generated-file marker that names no kind".to_string(),
         };
         match &self.declined {

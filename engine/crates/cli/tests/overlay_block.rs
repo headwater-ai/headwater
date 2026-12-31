@@ -963,6 +963,22 @@ fn corpus_named_with_an_escape() -> Corpus {
     corpus
 }
 
+/// The refusal of a declared overlay file that is not there prints a control
+/// character of its path as visible text (#2699).
+#[test]
+fn a_missing_overlay_file_is_named_with_visible_text() {
+    let corpus = corpus("missing-escape", "  overlay: \"conf/\\e.yml\"\n");
+    let ran = corpus.run(&["taxonomy", "resolve"]);
+    assert_eq!(ran.code, Some(1), "{}{}", ran.out, ran.err);
+    assert!(
+        ran.flat()
+            .contains("`taxonomy.overlay` names `conf/\\x1b.yml`, and that file is not there"),
+        "{}",
+        ran.err
+    );
+    assert!(!ran.flat().contains('\u{1b}'), "{:?}", ran.err);
+}
+
 /// The lock reads back the overlay path that the declaration states (#2699).
 /// A lock that wrote the path with no quotation marks did not load for the
 /// first four names, and it named another file for the fifth.
