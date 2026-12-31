@@ -6821,7 +6821,7 @@ fn init_harness(
     check: bool,
 ) -> ExitCode {
     use headwater_cli::harness::{can_write, classify, earlier, files_for, merge, write};
-    use headwater_cli::harness::{Config, Found, Merged};
+    use headwater_cli::harness::{one_file_two_texts, Config, Found, Merged};
     use headwater_cli::harness_selection::{configs_for, left_out, remove, Fate, LeftOut};
     /// One path of the step, decided.
     struct Planned {
@@ -6981,6 +6981,9 @@ fn init_harness(
             };
             eprintln!("headwater: {}", err(&message));
         }
+        if let Err(why) = one_file_two_texts(root, &files, configs) {
+            eprintln!("headwater: {}", err(&why));
+        }
         return refuse(
             "the step wrote no file of the set and removed none. Correct each file above as its \
              line says, or move it away or delete it, and run the step again",
@@ -6990,6 +6993,7 @@ fn init_harness(
     if let Err(why) = can_write(
         root,
         &files,
+        configs,
         paths.chain(left.iter().filter_map(LeftOut::written)),
     ) {
         return refuse(&why);

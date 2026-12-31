@@ -1092,7 +1092,9 @@ pub fn version_added(path: &str) -> (&'static str, String) {
 /// name of the file.
 fn members_of(bytes: &[u8]) -> Result<Vec<(String, headwater_yaml::json::Json)>, String> {
     let text = std::str::from_utf8(bytes).map_err(|_| "it is not UTF-8 text")?;
-    if text.trim().is_empty() {
+    // The white space of JSON, and not of Unicode: another character is content
+    // that a write would lose.
+    if text.trim_matches([' ', '\t', '\n', '\r']).is_empty() {
         return Ok(Vec::new());
     }
     match crate::strict_json::parse(text).map(json_of) {
@@ -1197,13 +1199,14 @@ pub fn write(root: &std::path::Path, path: &str, decided: &str) -> Result<(), St
 /// needs a directory. The test then removes the files and the directories it
 /// made and nothing else, and never a directory that holds something.
 ///
-/// **`files` is each text file of the set, and not only those to write**
-/// ([`one_file_two_texts`]).
+/// **`files` and `configs` are the whole set, and not only the paths to
+/// write** ([`one_file_two_texts`]).
 ///
 /// A disk that fills during the writes is out of its reach.
 pub fn can_write<'a>(
     root: &std::path::Path,
     files: &[File],
+    configs: &[Config],
     paths: impl IntoIterator<Item = &'a str>,
 ) -> Result<(), String> {
     let mut made = Made::default();
@@ -1211,8 +1214,9 @@ pub fn can_write<'a>(
         made.test(root, path)
             .map_err(|why| format!("cannot write {path}: {why}. The harness step changed no file"))
     });
-    // Each file of the set is on disk now, so a link that led to no file does.
-    tested = tested.and_then(|()| one_file_two_texts(root, files));
+    // The files that the test made are on disk now, so most links lead to one.
+    // Where a path failed because of such a pair, the pair is the reason.
+    tested = one_file_two_texts(root, files, configs).and(tested);
     for (file, path) in &made.files {
         if let Err(error) = std::fs::remove_file(file) {
             tested = Err(format!(
@@ -1233,20 +1237,37 @@ pub fn can_write<'a>(
 /// Each write to one path took out the text of the other, so no run settled
 /// and `--check` failed after each one. After such a run the file holds the
 /// text of one path, and that path needs no write. So the test reads every
-/// path of the set. Two paths with the same text can share a file. A JSON path
-/// merges, so it is not read here ([`Made::text_at`]).
-fn one_file_two_texts(root: &std::path::Path, files: &[File]) -> Result<(), String> {
+/// path of the set. Two paths with the same text can share a file, and so can
+/// two JSON paths, because the step merges into them (#2717). A JSON path and
+/// a path with text of its own cannot.
+///
+/// # Errors
+///
+/// A sentence that names both paths, for the first such pair.
+pub fn one_file_two_texts(
+    root: &std::path::Path,
+    files: &[File],
+    configs: &[Config],
+) -> Result<(), String> {
+    // A link can hold an absolute path, and `--root .` is a relative one.
+    let root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    let texts = files
+        .iter()
+        .map(|file| (file.path.as_str(), Some(&file.bytes)));
+    let merged = configs.iter().map(|config| (config.path(), None));
     let mut seen = std::collections::HashMap::new();
-    for file in files {
-        let Some(identity) = identity(&root.join(&file.path)) else {
+    for (path, text) in texts.chain(merged) {
+        let at = root.join(path);
+        // A path to no file yet has the place where a write would put it. One
+        // that is there and one that is not are never one file.
+        let Some(identity) = identity(&at).map(Ok).or_else(|| place(&at).map(Err)) else {
             continue;
         };
-        let first: &File = seen.entry(identity).or_insert(file);
-        if first.bytes != file.bytes {
+        let (first, other) = *seen.entry(identity).or_insert((path, text));
+        if other != text {
             return Err(format!(
-                "cannot write {}: it leads to the same file as {}, and the two hold different \
-                 text. The harness step changed no file",
-                file.path, first.path
+                "cannot write {path}: it leads to the same file as {first}, and the two hold \
+                 different text. The harness step changed no file"
             ));
         }
     }
@@ -1266,6 +1287,36 @@ fn identity(at: &std::path::Path) -> Option<(u64, u64)> {
 #[cfg(not(unix))]
 fn identity(at: &std::path::Path) -> Option<std::path::PathBuf> {
     std::fs::canonicalize(at).ok()
+}
+
+/// Where `at` leads, with each link in it followed, whether or not a file or a
+/// directory is there. `None` for a circle of links, at the count at which
+/// Linux gives up.
+fn place(at: &std::path::Path) -> Option<std::path::PathBuf> {
+    use std::path::{Component, PathBuf};
+    let mut rest = at.to_path_buf();
+    for _ in 0..40 {
+        let mut found = PathBuf::new();
+        let mut parts = rest.components();
+        let mut led = None;
+        while let Some(part) = parts.next() {
+            if part == Component::ParentDir {
+                found.pop();
+                continue;
+            }
+            found.push(part);
+            if let Ok(target) = std::fs::read_link(&found) {
+                found.pop();
+                led = Some(found.join(target).join(parts.as_path()));
+                break;
+            }
+        }
+        let Some(next) = led else {
+            return Some(found);
+        };
+        rest = next;
+    }
+    None
 }
 
 /// What [`can_write`] made and has to remove.
@@ -1296,9 +1347,6 @@ impl<'a> Made<'a> {
         let mut open = std::fs::OpenOptions::new();
         open.write(true);
         if at.exists() {
-            if let Some(earlier) = self.text_at(&at).filter(|_| is_json(path)) {
-                return Err(format!("it leads to the same file as {earlier}"));
-            }
             return open.open(&at).map(drop).map_err(|error| error.to_string());
         }
         // `create_new` never opens a file that is there, and it follows no link.
@@ -1313,23 +1361,6 @@ impl<'a> Made<'a> {
         self.files.push((end, path));
         Ok(())
     }
-
-    /// The path that puts text of its own, and no JSON, in the file at `at`.
-    /// [`to_write`] cannot merge the entries of a JSON path into that text.
-    fn text_at(&self, at: &std::path::Path) -> Option<&'a str> {
-        let real = std::fs::canonicalize(at).ok()?;
-        self.files
-            .iter()
-            .find(|(file, path)| {
-                !is_json(path) && std::fs::canonicalize(file).is_ok_and(|file| file == real)
-            })
-            .map(|(_, path)| *path)
-    }
-}
-
-/// Whether the step merges into the file at `path`.
-fn is_json(path: &str) -> bool {
-    CONFIGS_OF_ANY.iter().any(|config| config.path() == path)
 }
 
 /// Where the links at `at` lead, for a path that leads to no file. The count
@@ -1759,6 +1790,45 @@ mod tests {
 
         std::fs::write(root.join("a.md"), "on disk").expect("writes");
         assert_eq!(text(to_write(&root, "a.md", "decided")), "decided");
+    }
+
+    /// Two texts of one length are two texts, and a circle of links is no
+    /// place that two paths share.
+    #[cfg(unix)]
+    #[test]
+    fn two_paths_of_one_file_are_compared_by_their_text() {
+        use std::os::unix::fs::symlink;
+        let root =
+            std::env::temp_dir().join(format!("headwater-cli-one-file-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let _gone = Gone(root.clone());
+        std::fs::create_dir_all(&root).expect("the root is made");
+        let file = |path: &str, bytes: &str| File {
+            path: path.to_string(),
+            bytes: bytes.to_string(),
+        };
+        symlink("a.md", root.join("b.md")).expect("linked");
+        for there in [false, true] {
+            if there {
+                std::fs::write(root.join("a.md"), "one").expect("writes");
+            }
+            let refused =
+                one_file_two_texts(&root, &[file("a.md", "one"), file("b.md", "two")], &[])
+                    .expect_err("two texts of one length");
+            assert!(refused.contains("a.md") && refused.contains("b.md"));
+            let same = [file("a.md", "one"), file("b.md", "one")];
+            assert_eq!(one_file_two_texts(&root, &same, &[]), Ok(()));
+        }
+        for (link, target) in [("c", "d"), ("d", "c")] {
+            symlink(target, root.join(link)).expect("linked");
+        }
+        let circle = [file("c/x", "one"), file("d/x", "two")];
+        assert_eq!(one_file_two_texts(&root, &circle, &[]), Ok(()));
+        assert_eq!(place(&root.join("c/x")), None);
+        // An absolute target replaces the path, and `..` leaves a directory.
+        symlink(root.join("e/../f"), root.join("g")).expect("linked");
+        assert_eq!(place(&root.join("g/x")), place(&root.join("f/x")));
+        assert_ne!(place(&root.join("g/x")), None);
     }
 
     /// The step finds the place of the policy block by the shipped text. An

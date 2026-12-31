@@ -2563,6 +2563,30 @@ fn a_link_in_either_order_and_a_json_path_on_a_skill_are_refused_with_both_paths
     }
 }
 
+/// The same where the link holds an absolute path and the root is `.`.
+#[cfg(unix)]
+#[test]
+fn an_absolute_link_under_a_relative_root_is_refused_with_both_paths() {
+    let scratch = Scratch::bound("absolute-link");
+    let skills = scratch.0.join(".claude/skills");
+    std::fs::create_dir_all(&skills).expect("made");
+    std::os::unix::fs::symlink(
+        skills.join("headwater-sweep"),
+        skills.join("headwater-orient"),
+    )
+    .expect("linked");
+    let ran = Command::new(env!("CARGO_BIN_EXE_headwater"))
+        .args(["init", "--harness", "--root", "."])
+        .current_dir(&scratch.0)
+        .output()
+        .expect("the binary runs");
+    refused(&ran, "an absolute link");
+    let said = err(&ran);
+    for path in ["headwater-sweep/SKILL.md", "headwater-orient/SKILL.md"] {
+        assert!(said.contains(path), "{path}: {said}");
+    }
+}
+
 /// An empty file, or one of the four characters that JSON takes as white
 /// space, is an empty object. Any other character is content, so the step
 /// does not write over it (#2909).
