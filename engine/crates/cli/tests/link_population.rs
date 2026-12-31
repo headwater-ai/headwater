@@ -534,3 +534,52 @@ fn a_broken_row_of_a_shelf_index_is_reported_by_generate_and_not_by_check() {
         "the refusal names the index\n{refused:?}"
     );
 }
+
+/// #2642: the destination is the path from the folder of the index to the
+/// document, and the whole of it is encoded, a folder name included. The path
+/// is made relative before it is encoded. In the other order, an index in a
+/// folder whose name holds a space climbs out of its own folder to reach a
+/// document beside it.
+#[test]
+fn a_shelf_index_encodes_folder_names_and_is_relative_to_its_own_folder() {
+    let root = Root::new("folder-names");
+    let overlay =
+        std::fs::read_to_string(root.at.join(".headwater/overlay.yml")).expect("the overlay reads");
+    root.write(
+        ".headwater/overlay.yml",
+        &format!(
+            "{overlay}add_to:\n  projections:\n    - {{kind: shelf_index, for: [decisions], \
+             output: \"{{shelf}}/old records (2025)/INDEX.md\"}}\n"
+        ),
+    );
+    let resolved = root.run(&["taxonomy", "resolve"]);
+    assert_eq!(resolved.code, Some(0), "the overlay resolves\n{resolved:?}");
+    with_named_decisions(
+        &root,
+        &["0001-plain.md", "old records (2025)/0002-inside.md"],
+    );
+    let wrote = root.run(&["generate"]);
+    assert_eq!(wrote.code, Some(0), "the indexes are written\n{wrote:?}");
+
+    for (index, expected) in [
+        (
+            INDEX,
+            ["0001-plain.md", "old%20records%20%282025%29/0002-inside.md"],
+        ),
+        (
+            "docs/decisions/old records (2025)/INDEX.md",
+            ["../0001-plain.md", "0002-inside.md"],
+        ),
+    ] {
+        let text = std::fs::read_to_string(root.at.join(index)).expect("the index reads");
+        let parsed = headwater_doc::parse_prose(&text).expect("the index parses");
+        let mut destinations: Vec<&str> = parsed
+            .body
+            .links
+            .iter()
+            .map(|link| link.destination.as_str())
+            .collect();
+        destinations.sort_unstable();
+        assert_eq!(destinations, expected, "the rows of `{index}`\n{text}");
+    }
+}
