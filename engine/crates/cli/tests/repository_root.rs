@@ -235,6 +235,17 @@ fn json_paths(ran: &Ran) -> Vec<String> {
         .collect()
 }
 
+/// The line of the text of `check` below the heading `heading`: the digest
+/// below `tree`, and the file count below `census`.
+fn line_below<'a>(ran: &'a Ran, heading: &str) -> &'a str {
+    ran.out
+        .lines()
+        .skip_while(|line| *line != heading)
+        .nth(1)
+        .unwrap_or_else(|| panic!("the report has a `{heading}`: {}", ran.out))
+        .trim()
+}
+
 /// The line of the census in the text of `check` that counts `what`.
 fn census_line(ran: &Ran, what: &str) -> String {
     ran.out
@@ -243,6 +254,97 @@ fn census_line(ran: &Ran, what: &str) -> String {
         .unwrap_or_else(|| panic!("the census counts `{what}`: {}", ran.out))
         .trim()
         .to_string()
+}
+
+/// The files that `check` keeps for itself, as a case names them.
+const VERDICTS: &str = ".headwater/cache/checks";
+
+/// #2916: a run that writes the cache changes no byte of a later report. The
+/// first run of `check` over a new repository writes `.headwater/cache/`, and
+/// under the root `.` the census counted that folder, so the second run
+/// printed another file count and another `tree` digest. HW-DR-0006 says that
+/// `check --no-cache` and `check` print the same bytes.
+///
+/// The second exclusion holds why a declaration is no remedy: an excluded
+/// file is a row of the census, so the count and the digest moved there too.
+#[test]
+fn a_run_that_writes_the_cache_moves_no_byte_of_the_report() {
+    for (label, exclusion) in [
+        ("cache-unnamed", "vendor/**"),
+        ("cache-excluded", ".headwater/cache/**"),
+    ] {
+        for format in ["text", "json"] {
+            let label = format!("{label}-{format}");
+            let repository = Repository::new(
+                &label,
+                &Shape {
+                    root: ".",
+                    shelf: "{root}/decisions/**",
+                    folder: "decisions",
+                    exclusion,
+                },
+            );
+            assert!(
+                !repository.at.join(".headwater/cache").exists(),
+                "{label}: a cache before the first run hides the defect"
+            );
+            let uncached = ["check", "--no-cache", "--format", format];
+            let cached = ["check", "--format", format];
+            let first = repository.run(&uncached);
+            assert_eq!(first.code, Some(0), "{label}: {first:?}");
+            assert!(
+                !repository.at.join(".headwater/cache").exists(),
+                "{label}: `--no-cache` writes no cache"
+            );
+            for (run, arguments) in [
+                ("the first cached run", &cached[..]),
+                ("the second cached run", &cached[..]),
+                ("a run with no cache after them", &uncached[..]),
+            ] {
+                let ran = repository.run(arguments);
+                assert_eq!(ran.code, Some(0), "{label}: {run}: {ran:?}");
+                assert!(
+                    repository.at.join(VERDICTS).is_file(),
+                    "{label}: {run}: no cache was written, so the case reads nothing"
+                );
+                if format == "text" {
+                    for heading in ["census", "tree"] {
+                        assert_eq!(
+                            line_below(&ran, heading),
+                            line_below(&first, heading),
+                            "{label}: {run}: the line below `{heading}` moved"
+                        );
+                    }
+                }
+                assert_eq!(ran.out, first.out, "{label}: {run}");
+            }
+        }
+    }
+}
+
+/// #2916: no census row covers a file of the cache, so `explain` says that
+/// the path is outside, and never that no document is written there yet.
+#[test]
+fn explain_puts_a_file_of_the_cache_outside_every_corpus_root() {
+    let repository = Repository::new(
+        "cache-explained",
+        &Shape {
+            root: ".",
+            shelf: "{root}/decisions/**",
+            folder: "decisions",
+            exclusion: "vendor/**",
+        },
+    );
+    let ran = repository.run(&["check"]);
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+    assert!(repository.at.join(VERDICTS).is_file(), "{ran:?}");
+    let ran = repository.run(&["explain", VERDICTS]);
+    assert_eq!(ran.code, Some(1), "{ran:?}");
+    assert!(
+        ran.err
+            .contains("is outside every corpus root this repository declares"),
+        "{ran:?}"
+    );
 }
 
 /// The decisive case. With the corpus root at the repository root, in each of

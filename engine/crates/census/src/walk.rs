@@ -853,6 +853,134 @@ mod tests {
         }
     }
 
+    /// The paths the walk gives under `root`, over a tree that holds a cache
+    /// folder and each path that looks like one and is not.
+    fn walked_beside_a_cache(label: &str, root: &str) -> (Vec<String>, Corpus, Scratch) {
+        let at = Scratch(std::env::temp_dir().join(format!(
+            "headwater-census-cache-{label}-{}",
+            std::process::id()
+        )));
+        for path in [
+            ".headwater/cache/.gitignore",
+            ".headwater/cache/checks",
+            ".headwater/cache/deep/a.md",
+            ".headwater/cache-notes/a.md",
+            ".headwater/taxonomy.yml",
+            "cache/a.md",
+            "sub/.headwater/cache/a.md",
+        ] {
+            let to = at.join(path);
+            std::fs::create_dir_all(to.parent().expect("it has a parent")).expect("it is made");
+            std::fs::write(to, "x").expect("it writes");
+        }
+        let corpus = Corpus::new(&*at, root);
+        let paths = walk(&corpus).into_iter().map(|entry| entry.path).collect();
+        (paths, corpus, at)
+    }
+
+    /// #2916: the cache folder of the repository is part of no corpus root,
+    /// for the walk and for `classify` alike. Every other path keeps its row:
+    /// a longer name, the same name below another folder, and what the team
+    /// keeps beside the cache.
+    #[test]
+    fn the_cache_folder_of_the_repository_is_part_of_no_corpus_root() {
+        let kept = [
+            ".headwater/cache-notes/a.md",
+            ".headwater/taxonomy.yml",
+            "cache/a.md",
+            "sub/.headwater/cache/a.md",
+        ];
+        let (paths, corpus, _at) = walked_beside_a_cache("repository", ".");
+        assert_eq!(paths, kept);
+        for path in kept {
+            assert_eq!(
+                corpus.classify(Path::new(path)),
+                Classification::Corpus,
+                "`{path}`"
+            );
+        }
+        // An exclusion that names the folder does not claim it back.
+        let excluding = corpus
+            .clone()
+            .excluding(vec![Exclusion::new(".headwater/**", "a reason")]);
+        for path in [
+            ".headwater/cache",
+            ".headwater/cache/checks",
+            ".headwater/cache/not/there.md",
+        ] {
+            for corpus in [&corpus, &excluding] {
+                assert_eq!(
+                    corpus.classify(Path::new(path)),
+                    Classification::Outside,
+                    "`{path}`"
+                );
+            }
+        }
+
+        let (paths, _, _at) = walked_beside_a_cache("headwater", ".headwater");
+        assert_eq!(paths, kept[..2]);
+    }
+
+    /// #2916: a walk that starts at the cache folder, or below it, reads it. A
+    /// pattern that names the folder starts such a walk.
+    #[test]
+    fn a_root_at_the_cache_folder_or_below_it_is_walked() {
+        for (label, root, expected) in [
+            (
+                "at",
+                ".headwater/cache",
+                &[
+                    ".headwater/cache/.gitignore",
+                    ".headwater/cache/checks",
+                    ".headwater/cache/deep/a.md",
+                ][..],
+            ),
+            (
+                "below",
+                ".headwater/cache/deep",
+                &[".headwater/cache/deep/a.md"][..],
+            ),
+        ] {
+            let (paths, corpus, _at) = walked_beside_a_cache(label, root);
+            assert_eq!(paths, expected, "`{root}`");
+            for path in expected {
+                assert_eq!(
+                    corpus.classify(Path::new(path)),
+                    Classification::Corpus,
+                    "`{root}`: `{path}`"
+                );
+            }
+        }
+    }
+
+    /// #2916: the engine makes a folder. A file or a link at that path is
+    /// something a person put there, so it keeps its row.
+    #[test]
+    fn a_file_or_a_link_at_the_path_of_the_cache_keeps_its_row() {
+        let at = Scratch(std::env::temp_dir().join(format!(
+            "headwater-census-cache-no-folder-{}",
+            std::process::id()
+        )));
+        std::fs::create_dir_all(at.join(".headwater")).expect("it is made");
+        std::fs::create_dir_all(at.join("elsewhere")).expect("it is made");
+        std::fs::write(at.join(".headwater/cache"), "x").expect("it writes");
+        let entries = walk(&Corpus::new(&*at, "."));
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].path, ".headwater/cache");
+        assert!(matches!(entries[0].kind, EntryKind::File));
+
+        #[cfg(unix)]
+        {
+            std::fs::remove_file(at.join(".headwater/cache")).expect("it goes");
+            std::os::unix::fs::symlink("../elsewhere", at.join(".headwater/cache"))
+                .expect("the link is made");
+            let entries = walk(&Corpus::new(&*at, "."));
+            assert_eq!(entries.len(), 1);
+            assert_eq!(entries[0].path, ".headwater/cache");
+            assert!(matches!(entries[0].kind, EntryKind::Symlink { .. }));
+        }
+    }
+
     /// A root that is missing is one row, and the row for the repository
     /// root names it `.`, never an empty path.
     #[test]
