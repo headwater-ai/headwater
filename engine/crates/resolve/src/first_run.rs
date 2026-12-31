@@ -68,6 +68,11 @@ pub enum Step {
     Vendor { package: String, values: Values },
     /// Write the version of the installed package over the one declared.
     Version { declared: String, installed: String },
+    /// Write the digest that `vendor` just held the installed package to over
+    /// the one declared. [`left`] never gives this step: it has the installed
+    /// record alone to read a digest from, and that is a pin against itself
+    /// (HW-DR-0022). `vendor` adds it from the value the reader gave.
+    Digest { installed: String },
     /// Give the corpus the namespace that the package leaves open. The step
     /// edits the declaration, because every bound corpus has one and a corpus
     /// can have no overlay (#2579).
@@ -143,6 +148,11 @@ impl Step {
             } => format!(
                 "In `{}`, change `version: {declared}` to `version: {installed}`, the version of \
                  the installed package",
+                package::CONSUMER
+            ),
+            Step::Digest { installed } => format!(
+                "In `{}`, change the `digest:` line under `taxonomy:` to `digest: {installed}`, \
+                 the digest of the installed package",
                 package::CONSUMER
             ),
             Step::Namespace { standard } => {

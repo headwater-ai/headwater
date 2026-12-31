@@ -55,6 +55,10 @@ const WORDINGS: [(&[&str], Way); 6] = [
     (&["obsoleted", "by"], Way::ReplacedBy),
 ];
 
+/// The words that are a front matter field and no wording. A line
+/// `Succeeded by [x](x.md)` can also link the next item of a series (#2821).
+const FIELD_ONLY: [(&[&str], Way); 1] = [(&["succeeded", "by"], Way::ReplacedBy)];
+
 /// What a document calls itself, and what it calls the other.
 const NOUNS: [&str; 10] = [
     "adr",
@@ -99,8 +103,10 @@ const AFTER: [&str; 7] = [
 ///
 /// `superceded` is a common misspelling, and `obsolete` also holds `obsoleted`.
 /// A word such as `deprecated` says less than that another file replaced this
-/// one, and a doubt ends in silence (#2779).
-const WAS_REPLACED: [&str; 7] = [
+/// one, and a doubt ends in silence (#2779). `succeeded` alone says nothing of
+/// the kind, so each spelling of that field is an entry. Every field that
+/// [`fields`] reads as [`Way::ReplacedBy`] must hold an entry of this list.
+const WAS_REPLACED: [&str; 10] = [
     "superseded",
     "superceded",
     "replaced",
@@ -108,6 +114,9 @@ const WAS_REPLACED: [&str; 7] = [
     "obsolete",
     "deprecated",
     "succeeded by",
+    "succeeded_by",
+    "succeeded-by",
+    "succeededby",
 ];
 
 /// Read the page. `leads_to` gives the tracked path a link stands on, and
@@ -350,15 +359,17 @@ fn front_matter(split: &Split) -> Option<Mapping> {
     }
 }
 
-/// A key as `superseded_by`, whichever of `-`, `_` and case it is written in.
-fn key(written: &str) -> String {
-    written.to_lowercase().replace('-', "_")
+/// Whether a key is the words as one field: `superseded_by`, `superseded-by`
+/// or `supersededBy`, in any letter case.
+fn is_key(written: &str, words: &[&str]) -> bool {
+    let key = written.to_lowercase();
+    ["_", "-", ""].iter().any(|mark| words.join(mark) == key)
 }
 
 fn fields(map: &Mapping, out: &mut Vec<(Way, Other)>) {
     for entry in map.entries() {
-        let key = key(&entry.key.value);
-        let Some((_, way)) = WORDINGS.iter().find(|(words, _)| words.join("_") == key) else {
+        let mut known = WORDINGS.iter().chain(&FIELD_ONLY);
+        let Some((_, way)) = known.find(|(words, _)| is_key(&entry.key.value, words)) else {
             continue;
         };
         out.extend(
