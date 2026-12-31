@@ -307,7 +307,9 @@ fn outside(name: &str, live: &Live, derived: &Derived, edges: &[Edge]) -> Vec<Fi
                 message: format!(
                     "`{}` declares `{}: {}`, and `harvests.{name}` reads the corpus `{corpus}` \
                      through its export `{export}`, which does not carry `{id}`. {case}",
-                    edge.source.id, edge.name, edge.raw_target
+                    edge.source.name(),
+                    edge.name,
+                    edge.raw_target
                 ),
                 remediation,
                 patch: None,

@@ -484,7 +484,7 @@ impl EdgeCheck for Suspect<'_> {
                 (_, []) if resolver == SOURCE_TREE && revision.names_no_regular_file() => {
                     Outcome::failed_with(finding(
                         Severity::Info,
-                        no_regular_file(&edge.source.id, &edge.name, &edge.raw_target),
+                        no_regular_file(edge.source.name(), &edge.name, &edge.raw_target),
                         "name the regular files the document governs, or remove this entry if it \
                          governs none"
                             .to_string(),
@@ -494,7 +494,7 @@ impl EdgeCheck for Suspect<'_> {
                 (_, []) => Outcome::Passed,
                 ([_], [literal]) => Outcome::failed_with(finding(
                     Severity::Info,
-                    directory(&edge.source.id, &edge.name, literal),
+                    directory(edge.source.name(), &edge.name, literal),
                     format!(
                         "write `{literal}/**` to govern the entries under it, which carries a \
                          digest this rule compares, or name the one file the document governs"
@@ -503,7 +503,7 @@ impl EdgeCheck for Suspect<'_> {
                 )),
                 (_, members) => Outcome::failed_with(finding(
                     Severity::Info,
-                    directories(&edge.source.id, &edge.name, &edge.raw_target, members),
+                    directories(edge.source.name(), &edge.name, &edge.raw_target, members),
                     format!(
                         "write {} in the list to govern the entries under each directory, which \
                          carries a digest this rule compares, or name the files the document \
@@ -525,7 +525,7 @@ impl EdgeCheck for Suspect<'_> {
             if !declares && view.edge_verified() && resolver == SOURCE_TREE {
                 return Outcome::failed_with(finding(
                     Severity::Info,
-                    unstampable(&edge.source.id, &edge.name, &edge.raw_target, current),
+                    unstampable(edge.source.name(), &edge.name, &edge.raw_target, current),
                     format!(
                         "`{}`{UNDECLARED}; declare `{VERIFIED_REVISION}` on that relation in the \
                          taxonomy to record a stamp on its edges, or leave this edge unstamped",
@@ -545,7 +545,7 @@ impl EdgeCheck for Suspect<'_> {
                 if !marks {
                     return Outcome::failed_with(finding(
                         Severity::Info,
-                        unbaselined(&edge.source.id, &edge.name, &edge.raw_target, current),
+                        unbaselined(edge.source.name(), &edge.name, &edge.raw_target, current),
                         format!(
                             "`{}` declares no `{VERIFIED_AS}`, so `headwater check --fix                              --baseline` cannot mark a stamp here as a baseline; declare                              `{VERIFIED_AS}` on that relation in the taxonomy, or record a                              reading with `--change`",
                             view.relation()
@@ -558,7 +558,7 @@ impl EdgeCheck for Suspect<'_> {
                 };
                 return Outcome::failed_with(finding(
                     Severity::Info,
-                    unbaselined(&edge.source.id, &edge.name, &edge.raw_target, current),
+                    unbaselined(edge.source.name(), &edge.name, &edge.raw_target, current),
                     format!(
                         "run `headwater check --fix --baseline` to record `{VERIFIED_REVISION}:                          {current}` and `{VERIFIED_AS}: {BASELINE}` on this entry, so that a                          later change to what it reaches is reported; the stamp records no                          reading"
                     ),
@@ -574,7 +574,7 @@ impl EdgeCheck for Suspect<'_> {
             };
             return Outcome::failed_with(finding(
                 Severity::Info,
-                unrecorded(&edge.source.id, &edge.name, &edge.raw_target, current),
+                unrecorded(edge.source.name(), &edge.name, &edge.raw_target, current),
                 format!(
                     "run `headwater check --fix` with the same `--change` to record \
                      `{VERIFIED_REVISION}: {current}` on this entry, so that a later change to \
@@ -609,7 +609,7 @@ impl EdgeCheck for Suspect<'_> {
                 return Outcome::failed_with(finding(
                     Severity::Info,
                     legacy_form(
-                        &edge.source.id,
+                        edge.source.name(),
                         &edge.name,
                         &edge.raw_target,
                         recorded,
@@ -627,7 +627,7 @@ impl EdgeCheck for Suspect<'_> {
             };
             return Outcome::failed_with(finding(
                 Severity::Info,
-                baseline_reread(&edge.source.id, &edge.name, &edge.raw_target, current),
+                baseline_reread(edge.source.name(), &edge.name, &edge.raw_target, current),
                 format!(
                     "run `headwater check --fix` with the same `--change` to record \
                      `{VERIFIED_REVISION}: {current}` on this entry as a reading, which removes \
@@ -671,7 +671,7 @@ impl EdgeCheck for Suspect<'_> {
         let (message, remediation) = match resolver.as_str() {
             SOURCE_TREE => (
                 moved(
-                    &edge.source.id,
+                    edge.source.name(),
                     &edge.name,
                     &edge.raw_target,
                     verified,
@@ -701,7 +701,7 @@ impl EdgeCheck for Suspect<'_> {
             ),
             _ => (
                 message(
-                    &edge.source.id,
+                    edge.source.name(),
                     &edge.name,
                     &edge.raw_target,
                     verified,

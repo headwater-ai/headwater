@@ -1346,6 +1346,10 @@ fn target_names(edge: &Edge) -> Vec<&str> {
 /// read set already hashes both of them.
 #[derive(Clone, Copy, Debug)]
 pub struct EdgeEnd<'a> {
+    /// The name of the document at this end, which is its path where its `id`
+    /// is blank ([`headwater_graph::edges::name_of`]). It is a name to print
+    /// and not an identifier to write: a rule whose patch writes an `id` reads
+    /// the edge (#2910).
     pub id: &'a str,
     pub path: &'a str,
     pub kind: &'a str,
@@ -1446,7 +1450,7 @@ impl<'a> EdgeView<'a> {
                 let (writer_facets, writer_generated, writer_digest) =
                     read_at(census, &anchor.source.path);
                 let writer = EdgeEnd {
-                    id: &anchor.source.id,
+                    id: anchor.source.name(),
                     path: &anchor.source.path,
                     kind: &anchor.source.kind,
                     facets: writer_facets,
@@ -1455,7 +1459,7 @@ impl<'a> EdgeView<'a> {
                 };
                 let (other_facets, other_generated, other_digest) = read_at(census, path);
                 let other = EdgeEnd {
-                    id,
+                    id: headwater_graph::edges::name_of(id, path),
                     path,
                     kind,
                     facets: other_facets,

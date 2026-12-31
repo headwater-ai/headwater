@@ -117,12 +117,16 @@ pub fn stated(declaration: &Mapping) -> Result<Vec<Delivered>, String> {
     Ok(entries)
 }
 
-/// The text of one member of an entry, which is a scalar that is not empty.
+/// The text of one member of an entry, which is a scalar that is not empty. A
+/// plain null names nothing, so it is refused as an absent member is (#2910).
 fn member(entry: &Mapping, key: &str) -> Result<String, String> {
     let Some(node) = entry.get(key) else {
         return Err(format!("has no `{key}`"));
     };
     match node.value.as_scalar() {
+        Some(scalar) if headwater_yaml::core_schema::as_null(scalar) => {
+            Err(format!("has no `{key}`"))
+        }
         Some(scalar) if !scalar.text.trim().is_empty() => Ok(scalar.text.clone()),
         _ => Err(format!("has a `{key}` that is not one line of text")),
     }

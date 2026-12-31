@@ -877,7 +877,7 @@ fn a_claim_file_named_for_a_null_id_is_reported() {
         std::fs::write(store.join("~"), "docs/decisions/0001-a.md\n").expect("the claim writes");
         let check = root.check();
         assert!(
-            check.contains("`.headwater/ids/decision_id/~` is no claim, because no document can have the identifier `~`"),
+            check.contains("`.headwater/ids/decision_id/~` is no claim, because no document can have a null or a blank as its identifier"),
             "{label}\n{check}"
         );
     }
@@ -1073,7 +1073,7 @@ fn a_refused_movement_or_deletion_names_the_path_of_a_blank_id() {
         ]);
         for opens in [
             format!("lifecycle.transition.not_permitted (OB-LIFE-1): {moved} moved from `superseded` to `current`"),
-            format!("lifecycle.deletion.not_permitted (OB-LIFE-2): {gone} stood at `superseded`"),
+            format!("lifecycle.deletion.not_permitted (OB-LIFE-4): {gone} stood at `superseded`"),
         ] {
             assert!(check.contains(&opens), "{label}: {opens}\n{check}");
         }
@@ -1088,14 +1088,14 @@ fn the_other_edge_rules_name_the_path_of_a_blank_id() {
         let root = Root::new(
             &format!("ends-{label}"),
             SHELVES[0],
-            &format!("id:{id}\nformer_ids: [HW-DR-0009]\nstatus: current\nrelations:\n  supersedes: [HW-DR-0009]\n  depends_on: [HW-DR-0002]\n"),
-            "id: HW-DR-0002\nstatus: superseded\n",
+            &format!("id:{id}\nformer_ids: [HW-DR-0009]\nstatus: current\nrelations:\n  supersedes: [HW-DR-0009]\n  conflicts_with: [HW-DR-0002]\n"),
+            "id: HW-DR-0002\nstatus: current\n",
         );
         let check = root.check();
         for says in [
             "`docs/decisions/0001-a.md` declares `supersedes: HW-DR-0009`, and that names the document that declares it",
             "name the document that `docs/decisions/0001-a.md` actually means under `supersedes`",
-            "`docs/decisions/0001-a.md` declares `depends_on` onto `HW-DR-0002`",
+            "`docs/decisions/0001-a.md` declares `conflicts_with` to `HW-DR-0002`",
         ] {
             assert!(check.contains(says), "{label}: {says}\n{check}");
         }
@@ -1133,7 +1133,7 @@ fn a_claim_file_with_a_blank_name_is_deleted() {
             let check = String::from_utf8_lossy(&output.stdout).into_owned();
             let path = format!(".headwater/ids/decision_id/{name}");
             for says in [
-                format!("`{path}` is no claim, because no document can have the identifier"),
+                format!("`{path}` is no claim, because no document can have a null or a blank as its identifier"),
                 format!("delete `{path}`\""),
             ] {
                 assert!(check.contains(&says), "{label} {form}: {says}\n{check}");
@@ -1198,7 +1198,9 @@ fn a_path_that_names_no_document_is_not_offered_to_mint() {
         std::fs::write(root.at.join("docs/linked.md"), "# Plain\n").expect("the file writes");
         root.document(
             "0001-a.md",
-            &format!("id: HW-DR-0001\nstatus: superseded\nrelations:\n  superseded_by: '{target}'\n"),
+            &format!(
+                "id: HW-DR-0001\nstatus: superseded\nrelations:\n  superseded_by: '{target}'\n"
+            ),
         );
         let check = root.check();
         assert!(check.contains(UNRESOLVED), "{label}\n{check}");

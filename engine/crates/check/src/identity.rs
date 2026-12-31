@@ -110,6 +110,18 @@ pub const RULE: &str = "identifier.unusable";
 /// As [`crate::declaration`].
 const NO_REPORT: &str = "the view carries no phase-A report for this document";
 
+/// The name of a document that a rule reads from front matter and not from the
+/// index, such as a prior version: its `id`, or its path where the `id` is
+/// absent, null, blank or not a scalar (#2910).
+pub(crate) fn name_in<'a>(facets: &'a headwater_yaml::Mapping, path: &'a str) -> &'a str {
+    let id = facets
+        .get("id")
+        .and_then(|node| node.value.as_scalar())
+        .filter(|scalar| !headwater_yaml::core_schema::as_null(scalar))
+        .map_or("", |scalar| scalar.text.as_str());
+    headwater_graph::edges::name_of(id, path)
+}
+
 /// The concrete kinds that some declared relation admits at either end and that
 /// name no identifier scheme, in declaration order.
 ///

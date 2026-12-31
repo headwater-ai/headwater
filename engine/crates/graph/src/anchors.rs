@@ -523,6 +523,14 @@ pub trait Resolver {
         None
     }
 
+    /// Whether a regular file stands at the normalized path, with every
+    /// symbolic link followed. The default is no, for a resolver that reads no
+    /// tree.
+    fn is_file(&self, normalized: &str) -> bool {
+        let _ = normalized;
+        false
+    }
+
     /// Each minted identifier that each of `files` cites, as one
     /// `(identifier, file)` pair, for a resolver that reads a citation from
     /// inside a file. The default is empty, because no other resolver reads
@@ -773,6 +781,10 @@ impl Resolver for SourceTree {
             .map(|component| component.as_os_str().to_str())
             .collect();
         Some(parts?.join("/"))
+    }
+
+    fn is_file(&self, normalized: &str) -> bool {
+        self.base.join(normalized).is_file()
     }
 
     fn resolve(&self, raw: &str) -> Binding {

@@ -589,6 +589,18 @@ impl<'a> Stale<'a> {
         self
     }
 
+    /// Whether a claim's name is a null or a blank, which no document can have
+    /// as its identifier.
+    ///
+    /// A document that writes `id: "~"` in quotes wrote a text, and the index
+    /// holds a null as the empty text, so a document that holds the word is
+    /// what tells the two apart. A blank is no identifier in any form.
+    fn names_nothing(&self, id: &str) -> bool {
+        id.trim().is_empty()
+            || (headwater_yaml::core_schema::is_null_text(id)
+                && !(self.index.paths.iter()).any(|entry| entry.id.as_deref() == Some(id)))
+    }
+
     /// Whether a typed document of `kind` mints under `scheme`.
     fn mints_under(&self, kind: &str, scheme: &str) -> bool {
         self.schemes
@@ -617,8 +629,13 @@ impl CorpusCheck for Stale<'_> {
     /// name `~` or `null` that an earlier `check --fix` made is reported
     /// (#2862).
     ///
+    /// The sixth edition: a claim with such a name is reported whatever it
+    /// names, and its one remedy is to delete it. The fifth offered to point
+    /// it at the document that has the null, and reported nothing where the
+    /// document was gone (#2910).
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 5;
+    const VERSION: u32 = 6;
     const NEEDS_CLAIMS: bool = true;
 
     fn evaluate(&self, view: &CorpusView<'_>) -> Outcome {
@@ -645,11 +662,34 @@ impl CorpusCheck for Stale<'_> {
                          document and `{}` is claimed by nobody",
                         claim.id
                     ),
-                    remediation: format!(
-                        "delete `{at_path}`. If the identifier was spent, put a regular file \
-                         there that holds the path of the document whose `{}` is `{}`",
-                        self.facet, claim.id
+                    remediation: match self.names_nothing(&claim.id) {
+                        true => format!("delete `{at_path}`"),
+                        false => format!(
+                            "delete `{at_path}`. If the identifier was spent, put a regular file \
+                             there that holds the path of the document whose `{}` is `{}`",
+                            self.facet, claim.id
+                        ),
+                    },
+                    patch: None,
+                });
+                continue;
+            }
+            // A name that no document can hold. Whatever the file names, the
+            // one repair is to delete it, so this comes before every reading
+            // of the claimant (#2910).
+            if self.names_nothing(&claim.id) {
+                findings.push(Finding {
+                    rule: self::STALE,
+                    severity: Severity::Warn,
+                    obligation: None,
+                    path: at_path.clone(),
+                    line: 0,
+                    column: 0,
+                    message: format!(
+                        "`{at_path}` is no claim, because no document can have a null or a \
+                         blank as its identifier"
                     ),
+                    remediation: format!("delete `{at_path}`"),
                     patch: None,
                 });
                 continue;
