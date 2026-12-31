@@ -2472,9 +2472,8 @@ fn a_left_out_json_file_that_cannot_be_opened_stays_and_is_named_with_the_reason
                 succeeded(&ran, &format!("{label}: {run:?}"));
                 let lines = named(&ran, path);
                 assert_eq!(lines.len(), 1, "{label}: {run:?}: {}", out(&ran));
-                let start = format!(
-                    "kept {path}, which the selection leaves out: cannot read {path}: "
-                );
+                let start =
+                    format!("kept {path}, which the selection leaves out: cannot read {path}: ");
                 assert!(lines[0].starts_with(&start), "{label}: {}", lines[0]);
             }
             if directory {
