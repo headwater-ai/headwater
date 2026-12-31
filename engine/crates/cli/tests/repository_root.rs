@@ -273,7 +273,7 @@ fn a_run_that_writes_the_cache_moves_no_byte_of_the_report() {
         ("cache-unnamed", "vendor/**"),
         ("cache-excluded", ".headwater/cache/**"),
     ] {
-        for format in ["text", "json"] {
+        for format in ["text", "json", "markdown", "sarif"] {
             let label = format!("{label}-{format}");
             let repository = Repository::new(
                 &label,
@@ -288,8 +288,9 @@ fn a_run_that_writes_the_cache_moves_no_byte_of_the_report() {
                 !repository.at.join(".headwater/cache").exists(),
                 "{label}: a cache before the first run hides the defect"
             );
-            let uncached = ["check", "--no-cache", "--format", format];
-            let cached = ["check", "--format", format];
+            // One date, so that a run past midnight moves nothing either.
+            let cached = ["check", "--now", "2026-08-02", "--format", format];
+            let uncached = [&cached[..], &["--no-cache"]].concat();
             let first = repository.run(&uncached);
             assert_eq!(first.code, Some(0), "{label}: {first:?}");
             assert!(
@@ -320,6 +321,23 @@ fn a_run_that_writes_the_cache_moves_no_byte_of_the_report() {
             }
         }
     }
+}
+
+/// #2916: each cache the engine writes is below the one folder that the walk
+/// leaves out, so a cache that moves out of it fails here.
+#[test]
+fn each_cache_of_the_engine_is_below_the_folder_the_walk_leaves_out() {
+    let folder = Path::new(headwater_census::walk::CACHE_DIR);
+    for cache in [headwater_check::cache::CACHE, headwater_embed::CACHE] {
+        assert!(
+            Path::new(cache).starts_with(folder) && Path::new(cache) != folder,
+            "`{cache}`"
+        );
+    }
+    assert_eq!(
+        headwater_query::mcp::CACHE_DIR,
+        headwater_census::walk::CACHE_DIR
+    );
 }
 
 /// #2916: no census row covers a file of the cache, so `explain` says that

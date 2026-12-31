@@ -15,7 +15,8 @@
 //! # The rules
 //!
 //! - **Every file under the root yields exactly one entry.** A directory yields
-//!   none, because a directory is not a file; the walk descends into it.
+//!   none, because a directory is not a file; the walk descends into it, with
+//!   the one exception that the cache rule below states.
 //! - **A symlink is never followed, and it yields an entry of its own.** To
 //!   follow one either duplicates a file that is already in the denominator, or
 //!   leaves the root entirely, or loops. All three corrupt the count, and the
@@ -27,6 +28,15 @@
 //!   the reason under a different mechanism: "no threshold ever converts an
 //!   accounting into a silence". A subtree that vanishes from the walk is that
 //!   conversion, whatever the reason for it was.
+//! - **The cache folder of the repository is part of no corpus root.** The
+//!   engine writes [`CACHE_DIR`], and it may delete it. Its files gave a second
+//!   run over one tree another count and another digest (#2916), and
+//!   [HW-DR-0006](../../../../docs/decisions/0006-where-the-corpus-graph-lives-at-rest.md)
+//!   says that a run with the cache and a run without it print the same bytes.
+//!   A declared exclusion is no remedy, because an excluded file is an entry.
+//!   The rule is for that one folder: a file or a symlink at the path, a folder
+//!   of that name elsewhere, and a walk whose root is the folder or is below it
+//!   are read as everything else is.
 //! - **Order is the path, in bytes.** Two runs over one tree report identically,
 //!   which is what makes a recorded census a fixture rather than a diff.
 //! - **A directory the walk cannot read yields an entry for the directory.** The
@@ -35,6 +45,16 @@
 use headwater_meta::pattern::Pattern;
 use headwater_resolve::containment::{physical, settled};
 use std::path::{Path, PathBuf};
+
+/// The folder of the repository that the engine keeps its caches in, relative
+/// to the repository root. It is part of no corpus root (#2916).
+pub const CACHE_DIR: &str = ".headwater/cache";
+
+/// Whether `path` is `folder` or is below it, by name alone.
+fn at_or_below(path: &str, folder: &str) -> bool {
+    path.strip_prefix(folder)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+}
 
 /// The corpus roots, and what the corpus declares outside itself.
 #[derive(Clone, Debug)]
@@ -171,9 +191,12 @@ impl Corpus {
             return Classification::Unclassifiable;
         };
         // The repository root holds every path of the repository, and it is
-        // the empty string, which no path opens with `/` after.
+        // the empty string, which no path opens with `/` after. The cache
+        // folder is part of no root but one that is itself in it.
+        let in_cache = at_or_below(&relative, CACHE_DIR);
         let under_root = self.roots.iter().any(|root| {
-            root.is_empty() || relative == *root || relative.starts_with(&format!("{root}/"))
+            (root.is_empty() || at_or_below(&relative, root))
+                && (!in_cache || at_or_below(root, CACHE_DIR))
         });
         if !under_root {
             return Classification::Outside;
@@ -434,7 +457,8 @@ pub enum Classification {
     Corpus,
     /// Under the corpus root, and this pattern claims it.
     Excluded(String),
-    /// Not under this corpus root at all.
+    /// Not under this corpus root at all, or in [`CACHE_DIR`], which is part
+    /// of no corpus root.
     Outside,
     /// Not a path this repository can classify: outside the repository root
     /// on disk, or a relative path that climbs above it.
@@ -585,7 +609,11 @@ fn descend(corpus: &Corpus, directory: &Path, prefix: &str, found: &mut Vec<Entr
                 excluded_by,
             });
         } else if metadata.is_dir() {
-            descend(corpus, &on_disk, &path, found);
+            // The one directory the walk does not enter. A walk that starts at
+            // it or below it never meets it here.
+            if path != CACHE_DIR {
+                descend(corpus, &on_disk, &path, found);
+            }
         } else {
             found.push(Entry {
                 path,
