@@ -12,6 +12,10 @@
 //! The same run wrote `docs/behavior.md` for `docs/behaviour.md`, which is no
 //! file.
 //!
+//! This file also holds the word that `check --fix` changes where a longer word
+//! of the same sentence holds the same letters (#2899). `widget-maker sells a
+//! widget` is a finding on the second word, and the patch went to the first.
+//!
 //! Each case drives the binary on the shipped package. The table of where an
 //! address or a path starts and ends is in `sentences.rs` of `headwater-doc`.
 
@@ -192,6 +196,107 @@ fn a_path_keeps_its_bytes_and_a_retired_path_is_still_replaced() {
             ),
             by_hand("See a/docs/old.md here.", "docs/old.md"),
             by_hand("Go to https://www.old.example/page now.", "www.old.example"),
+        ],
+    );
+}
+
+/// **The decisive case of #2899.** The patch goes to the word that the finding
+/// names. Each rule passes over some longer word that holds the same letters, and
+/// markup inside that word does not make it two.
+#[test]
+fn the_patch_goes_to_the_word_that_was_reported() {
+    const ENTRIES: &str = "add_to:\n  regimes.language.default.retired_terms:\n    \
+        - {term: widget, replacement: gadget, reason: a test retires it}\n    \
+        - {term: docs/old, replacement: docs/new, reason: a test retires it}\n    \
+        - {term: zed, replacement: zee, not_after: [the], reason: a test retires it}\n";
+    let row = |rule: &'static str, word: &'static str| {
+        move |before: &'static str, after: &'static str| (before, rule, word, after)
+    };
+    let widget = row(RETIRED, "widget");
+    let zed = row(RETIRED, "zed");
+    let dont = row(CONTROLLED, "don't");
+    let behaviour = row(CONTROLLED, "behaviour");
+    assert_rows_with(
+        "reported-word",
+        ENTRIES,
+        &[
+            row(RETIRED, "docs/old")(
+                "See docs/old-page and docs/old here.",
+                "See docs/old-page and docs/new here.",
+            ),
+            // The check of a term that is a path reads the letters of an address.
+            row(RETIRED, "docs/old")(
+                "See <https://e.org/x>docs/old and docs/old here.",
+                "See <https://e.org/x>docs/old and docs/new here.",
+            ),
+            widget(
+                "A widget-maker sells a widget here.",
+                "A widget-maker sells a gadget here.",
+            ),
+            widget(
+                "A sub-widget holds a widget here.",
+                "A sub-widget holds a gadget here.",
+            ),
+            dont(
+                "Do the don't-care bits, and don't stop.",
+                "Do the don't-care bits, and do not stop.",
+            ),
+            dont(
+                "Do the don't/care bits, and don't stop.",
+                "Do the don't/care bits, and do not stop.",
+            ),
+            dont(
+                "Do the don't_care bits, and don't stop.",
+                "Do the don't_care bits, and do not stop.",
+            ),
+            dont(
+                "Do the don't\u{2014}care bits, and don't stop.",
+                "Do the don't\u{2014}care bits, and do not stop.",
+            ),
+            behaviour(
+                "The behaviour-led one is here.",
+                "The behavior-led one is here.",
+            ),
+            zed("A zed-x is a zed here.", "A zed-x is a zee here."),
+            zed("The the-zed is a zed here.", "The the-zed is a zee here."),
+            widget(
+                "A **widget**-maker sells a widget here.",
+                "A **widget**-maker sells a gadget here.",
+            ),
+            widget(
+                "A sub-**widget** sells a widget here.",
+                "A sub-**widget** sells a gadget here.",
+            ),
+            widget(
+                "A **widget**s sells a widget here.",
+                "A **widget**s sells a gadget here.",
+            ),
+            widget(
+                "A [widget](https://e.org/x)-maker sells a widget here.",
+                "A [widget](https://e.org/x)-maker sells a gadget here.",
+            ),
+            dont(
+                "Do the **don't**-care bits, and don't stop.",
+                "Do the **don't**-care bits, and do not stop.",
+            ),
+            behaviour(
+                "A **behaviour**ally sound behaviour is here.",
+                "A **behaviour**ally sound behavior is here.",
+            ),
+            behaviour(
+                "A **behaviour**\u{e9} behaviour is here.",
+                "A **behaviour**\u{e9} behavior is here.",
+            ),
+            // Right before the change too.
+            dont("Do the don't... bits.", "Do the do not... bits."),
+            dont(
+                "He says 'don't' and we don't stop.",
+                "He says 'don't' and we do not stop.",
+            ),
+            widget(
+                "A <https://e.org/x>widget is here.",
+                "A <https://e.org/x>gadget is here.",
+            ),
         ],
     );
 }
