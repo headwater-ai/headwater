@@ -1116,6 +1116,8 @@ fn a_claim_file_with_a_blank_name_is_deleted() {
         ("null", "null"),
         ("null-title", "Null"),
         ("null-upper", "NULL"),
+        // Windows drops the spaces that end a name, so no file there has it.
+        #[cfg(not(windows))]
         ("spaces", "  "),
     ] {
         for (form, claimant) in [
@@ -1131,7 +1133,8 @@ fn a_claim_file_with_a_blank_name_is_deleted() {
             );
             let store = root.at.join(".headwater/ids/decision_id");
             std::fs::create_dir_all(&store).expect("the store is made");
-            std::fs::write(store.join(name), claimant).expect("the claim writes");
+            std::fs::write(store.join(name), claimant)
+                .unwrap_or_else(|why| panic!("{label} {form}: the claim writes: {why}"));
             // Not on one line, because that would drop the spaces of a name.
             let output = root.output(&["check", "--now", NOW, "--format", "json"]);
             let check = String::from_utf8_lossy(&output.stdout).into_owned();
@@ -1213,9 +1216,19 @@ fn a_path_that_names_no_document_is_not_offered_to_mint() {
             label == "identifier",
             "{label}\n{check}"
         );
+        // A path with a drive letter reaches the document on Windows, and the
+        // remedy is then its identifier.
+        let reaches = cfg!(windows) && label == "absolute-real";
+        assert_eq!(
+            check.contains(&format!(
+                "write `HW-DR-0002` in place of `{target}` under `superseded_by`"
+            )),
+            reaches,
+            "{label}\n{check}"
+        );
         assert_eq!(
             check.contains("write the identifier of a document that exists under `superseded_by`, because a relation names a document by its identifier and not by a path"),
-            label != "identifier",
+            label != "identifier" && !reaches,
             "{label}\n{check}"
         );
     }
