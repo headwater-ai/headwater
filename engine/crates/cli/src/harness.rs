@@ -1224,7 +1224,7 @@ fn test_write(
             return error.to_string();
         }
         let end = end.strip_prefix(root).unwrap_or(&end);
-        format!("the link leads to {}, and {error}", end.display())
+        format!("the link leads to {}: {error}", end.display())
     })?;
     std::fs::remove_file(&end).map_err(|error| {
         format!(
