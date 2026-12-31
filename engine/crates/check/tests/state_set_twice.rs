@@ -63,7 +63,12 @@ fn run_in(taxonomy_file: &str, ctx: &Context) -> Run {
 }
 
 fn run_cached(taxonomy_file: &str, ctx: &Context, cache: &mut Cache) -> Run {
-    let corpus = Corpus::new(fixtures_dir(), "state-set-twice");
+    run_at(&fixtures_dir(), taxonomy_file, ctx, cache)
+}
+
+/// [`run_cached`], over the corpus `state-set-twice` below `base`.
+fn run_at(base: &Path, taxonomy_file: &str, ctx: &Context, cache: &mut Cache) -> Run {
+    let corpus = Corpus::new(base, "state-set-twice");
     let source =
         std::fs::read_to_string(fixtures_dir().join(taxonomy_file)).expect("the fixture taxonomy");
     let root = headwater_yaml::load(&source)
@@ -369,4 +374,43 @@ fn a_taxonomy_with_one_setting_relation_runs_no_instance() {
 fn two_setting_relations_that_agree_run_no_instance() {
     let agree = run_with("state-set-twice-agree.taxonomy.yml");
     assert_eq!(instances(&agree), 0);
+}
+
+/// A document with a blank or a null `id` that writes one of the edges is
+/// named by its path (#2910).
+#[test]
+fn a_source_with_a_blank_id_is_named_by_its_path() {
+    let base = std::env::temp_dir().join(format!(
+        "headwater-state-set-twice-blank-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&base);
+    for file in [
+        "notes/clash-superseder.md",
+        "notes/clash-retirer.md",
+        "pages/gen-clash.md",
+    ] {
+        let to = base.join("state-set-twice").join(file);
+        std::fs::create_dir_all(to.parent().expect("a parent")).expect("the directory is made");
+        let text = std::fs::read_to_string(fixtures_dir().join("state-set-twice").join(file))
+            .expect("the fixture reads")
+            .replace("id: NOTE-FIX-clash-superseder", "id: ~")
+            .replace("id: NOTE-FIX-clash-retirer", "id: \"\"");
+        std::fs::write(to, text).expect("the file writes");
+    }
+    let run = run_at(
+        &base,
+        "state-set-twice.taxonomy.yml",
+        &pinned(),
+        &mut Cache::disabled(),
+    );
+    let messages = at(&run, "pages/gen-clash.md");
+    assert_eq!(messages.len(), 1, "{messages:?}");
+    for needle in [
+        "`supersedes` from `state-set-twice/notes/clash-superseder.md` sets",
+        "`retires` from `state-set-twice/notes/clash-retirer.md` sets",
+    ] {
+        assert!(messages[0].contains(needle), "{needle} in {}", messages[0]);
+    }
+    let _ = std::fs::remove_dir_all(&base);
 }

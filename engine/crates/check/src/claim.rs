@@ -67,6 +67,10 @@
 //! can hold that fact at all, and a rule reporting it would report every
 //! legitimate deletion as a defect.
 //!
+//! **A file whose name is a null or a blank is no claim of an identifier.** No
+//! document can have that identifier, so `identifier.claim.stale` says to
+//! delete the file, whatever it names (#2910).
+//!
 //! **A claim naming a path no document stands at, whose identifier one
 //! document holds at another path, is stale.** The holder is a typed document
 //! whose kind mints under the claim's scheme. An untyped file or a document of
@@ -589,6 +593,18 @@ impl<'a> Stale<'a> {
         self
     }
 
+    /// Whether a claim's name is a null or a blank, which no document can have
+    /// as its identifier.
+    ///
+    /// A document that writes `id: "~"` in quotes wrote a text, and the index
+    /// holds a null as the empty text, so a document that holds the word is
+    /// what tells the two apart. A blank is no identifier in any form.
+    fn names_nothing(&self, id: &str) -> bool {
+        id.trim().is_empty()
+            || (headwater_yaml::core_schema::is_null_text(id)
+                && !(self.index.paths.iter()).any(|entry| entry.id.as_deref() == Some(id)))
+    }
+
     /// Whether a typed document of `kind` mints under `scheme`.
     fn mints_under(&self, kind: &str, scheme: &str) -> bool {
         self.schemes
@@ -617,8 +633,13 @@ impl CorpusCheck for Stale<'_> {
     /// name `~` or `null` that an earlier `check --fix` made is reported
     /// (#2862).
     ///
+    /// The sixth edition: a claim with such a name is reported whatever it
+    /// names, and its one remedy is to delete it. The fifth offered to point
+    /// it at the document that has the null, and reported nothing where the
+    /// document was gone (#2910).
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 5;
+    const VERSION: u32 = 6;
     const NEEDS_CLAIMS: bool = true;
 
     fn evaluate(&self, view: &CorpusView<'_>) -> Outcome {
@@ -645,11 +666,34 @@ impl CorpusCheck for Stale<'_> {
                          document and `{}` is claimed by nobody",
                         claim.id
                     ),
-                    remediation: format!(
-                        "delete `{at_path}`. If the identifier was spent, put a regular file \
-                         there that holds the path of the document whose `{}` is `{}`",
-                        self.facet, claim.id
+                    remediation: match self.names_nothing(&claim.id) {
+                        true => format!("delete `{at_path}`"),
+                        false => format!(
+                            "delete `{at_path}`. If the identifier was spent, put a regular file \
+                             there that holds the path of the document whose `{}` is `{}`",
+                            self.facet, claim.id
+                        ),
+                    },
+                    patch: None,
+                });
+                continue;
+            }
+            // A name that no document can hold. Whatever the file names, the
+            // one repair is to delete it, so this comes before every reading
+            // of the claimant (#2910).
+            if self.names_nothing(&claim.id) {
+                findings.push(Finding {
+                    rule: self::STALE,
+                    severity: Severity::Warn,
+                    obligation: None,
+                    path: at_path.clone(),
+                    line: 0,
+                    column: 0,
+                    message: format!(
+                        "`{at_path}` is no claim, because no document can have a null or a \
+                         blank as its identifier"
                     ),
+                    remediation: format!("delete `{at_path}`"),
                     patch: None,
                 });
                 continue;
@@ -945,6 +989,42 @@ mod tests {
             Outcome::Failed(found) => found,
             other => panic!("the rule did not run: {other:?}"),
         }
+    }
+
+    /// A name that no document can have is no claim, whatever the file names,
+    /// and the one remedy is to delete it (#2910). A document that writes the
+    /// word in quotes makes it a claim again. A blank is never one.
+    #[test]
+    fn a_claim_with_the_name_of_a_null_or_a_blank_is_deleted() {
+        let index = |id: &str| Index {
+            paths: vec![entry("docs/decisions/0001-a.md", id)],
+            ..Index::default()
+        };
+        for name in ["~", "null", "Null", "NULL", " ", "  "] {
+            for claimant in ["docs/decisions/0001-a.md", "docs/decisions/gone.md", ""] {
+                let store = Claims::of(vec![claim(name, claimant)]);
+                let found = findings(&index(""), &store);
+                assert_eq!(found.len(), 1, "{name:?} {claimant:?}: {found:?}");
+                assert_eq!(
+                    found[0].remediation,
+                    format!("delete `{STORE}/decision_id/{name}`"),
+                    "{claimant:?}"
+                );
+                assert!(found[0].patch.is_none(), "{found:?}");
+            }
+            let store = Claims::of(vec![claim(name, "docs/decisions/0001-a.md")]);
+            let held = findings(&index(name), &store);
+            assert_eq!(
+                held.is_empty(),
+                !name.trim().is_empty(),
+                "{name:?}: {held:?}"
+            );
+        }
+        // `nil` is a word and no null, so the file is read as a claim.
+        let store = Claims::of(vec![claim("nil", "docs/decisions/0001-a.md")]);
+        assert!(findings(&index(""), &store)[0]
+            .remediation
+            .contains("Repoint"));
     }
 
     /// The case table of `identifier.claim.stale` for a claimant the corpus

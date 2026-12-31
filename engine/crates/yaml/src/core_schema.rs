@@ -25,7 +25,16 @@ use crate::value::{Mapping, Scalar};
 /// reason style is kept: `key: ""` is an author who wrote an empty string, and
 /// a required-value check has to tell the two apart.
 pub fn as_null(scalar: &Scalar) -> bool {
-    scalar.is_plain() && matches!(scalar.text.as_str(), "" | "~" | "null" | "Null" | "NULL")
+    scalar.is_plain() && is_null_text(&scalar.text)
+}
+
+/// Whether the core schema reads this text as null where it is plain.
+///
+/// [`as_null`] is the question to ask of a scalar, because a quoted `"~"` is a
+/// string. This half is for a text that has no style, such as the name of a
+/// file, so that the list of the null words has one copy.
+pub fn is_null_text(text: &str) -> bool {
+    matches!(text, "" | "~" | "null" | "Null" | "NULL")
 }
 
 pub fn as_bool(scalar: &Scalar) -> Option<bool> {

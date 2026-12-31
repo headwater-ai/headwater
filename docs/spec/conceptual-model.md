@@ -126,7 +126,7 @@ relations:
 
 A target is an identifier and never a path. Document identifiers are namespaced, globally resolvable, and never reused ([authoring and lifecycle](authoring-and-lifecycle.md#identifiers)), and a path is a location that moves. An anchor target is the anchor string, which its resolver normalizes.
 
-An edge is identified by the source identifier, the relation name, and the normalized target. List order therefore carries no meaning, and a repeated triple in one document is an error. That identity is what the `Edge` scope of [the check layer](check-layer.md#scope--the-declaration-everything-else-rests-on) keys on.
+An edge is identified by the source identifier, the relation name, and the normalized target. Where the `id` of a document at one end is blank, the path of that document stands in for its identifier. List order therefore carries no meaning, and a repeated triple in one document is an error. That identity is what the `Edge` scope of [the check layer](check-layer.md#scope--the-declaration-everything-else-rests-on) keys on.
 
 An instance attribute takes a facet's value space, and it is never a reference. A connection is a relation, and the rule that removed reference-valued facets reaches edges before anyone finds the loophole ([the taxonomy model](taxonomy-model.md#instance-attributes-and-which-end-owns-each-one)).
 

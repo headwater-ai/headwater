@@ -157,7 +157,9 @@ impl EdgeCheck for BodyChanged<'_> {
                 "`{}` changed the text of its body in this change, and its `{}` entry onto `{}` \
                  still carries the reading stamp `{stamp}`, which no statement of the change \
                  renews: the stamp vouches for a reading of the text that stood before",
-                edge.source.id, edge.name, edge.raw_target
+                edge.source.name(),
+                edge.name,
+                edge.raw_target
             ),
             remediation: format!(
                 "re-read the document against `{target}`{facet}, or pass `--verified {path}` to \

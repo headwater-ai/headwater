@@ -1230,7 +1230,8 @@ impl<'a> DocumentView<'a> {
 /// A pair is one target however many documents wrote it, which is
 /// [Q4](../../../../docs/spec/decisions.md#q4--relation-storage)'s identity
 /// for an edge: the source identifier, the relation name, and the normalized
-/// target. Position in a list is not part of it.
+/// target. Position in a list is not part of it. The path of a document stands
+/// in for its identifier where that is blank (#2910).
 pub struct EdgeView<'a> {
     relation: &'a str,
     declared: Option<&'a Edge>,
@@ -1346,6 +1347,10 @@ fn target_names(edge: &Edge) -> Vec<&str> {
 /// read set already hashes both of them.
 #[derive(Clone, Copy, Debug)]
 pub struct EdgeEnd<'a> {
+    /// The name of the document at this end, which is its path where its `id`
+    /// is blank ([`headwater_graph::edges::name_of`]). It is a name to print
+    /// and not an identifier to write: a rule whose patch writes an `id` reads
+    /// the edge (#2910).
     pub id: &'a str,
     pub path: &'a str,
     pub kind: &'a str,
@@ -1446,7 +1451,7 @@ impl<'a> EdgeView<'a> {
                 let (writer_facets, writer_generated, writer_digest) =
                     read_at(census, &anchor.source.path);
                 let writer = EdgeEnd {
-                    id: &anchor.source.id,
+                    id: anchor.source.name(),
                     path: &anchor.source.path,
                     kind: &anchor.source.kind,
                     facets: writer_facets,
@@ -1455,7 +1460,7 @@ impl<'a> EdgeView<'a> {
                 };
                 let (other_facets, other_generated, other_digest) = read_at(census, path);
                 let other = EdgeEnd {
-                    id,
+                    id: headwater_graph::edges::name_of(id, path),
                     path,
                     kind,
                     facets: other_facets,

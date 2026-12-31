@@ -171,11 +171,7 @@ impl<'a> Retention<'a> {
         if !regime.terminal(state) {
             return None;
         }
-        let name = facets
-            .get("id")
-            .and_then(|node| node.value.as_scalar())
-            .map(|scalar| scalar.text.clone())
-            .unwrap_or_else(|| path.to_string());
+        let name = crate::identity::name_in(facets, "id", path);
         let (line, column) = at(None);
         Some(Finding {
             rule: RULE,
@@ -208,8 +204,11 @@ impl CorpusCheck for Retention<'_> {
     /// deleted a governed document whose prior front matter did not parse, and
     /// this one skips it and names it (HW-OBL-0127).
     ///
+    /// 3: the message names a document whose `id` is blank or null by its path
+    /// (#2910).
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 2;
+    const VERSION: u32 = 3;
     /// The paths the change named that this corpus holds no row at, which is
     /// the only reading of a departed document available to a check.
     const NEEDS_PRIOR: bool = true;

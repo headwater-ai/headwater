@@ -148,6 +148,26 @@ pub struct Source {
     pub kind_span: Option<Span>,
 }
 
+impl Source {
+    /// The name that a report gives this document. See [`name_of`].
+    pub fn name(&self) -> &str {
+        name_of(&self.id, &self.path)
+    }
+}
+
+/// The name of a document: its `id`, or its path where the `id` is blank.
+///
+/// A blank `id` names nothing, so a report that printed it named no document,
+/// and two documents that have one were one end of one edge (#2910). The name
+/// is to print and to compare. It is never an identifier to write: a patch
+/// tests the `id` itself.
+pub fn name_of<'a>(id: &'a str, path: &'a str) -> &'a str {
+    match id.trim().is_empty() {
+        true => path,
+        false => id,
+    }
+}
+
 /// What the target end resolved to.
 #[derive(Clone, Debug)]
 pub enum Target {
@@ -232,7 +252,10 @@ pub enum Unbound {
     /// `also_tried` carries what each anchor kind said, because a relation that
     /// admits both a document and an anchor consulted both, and a report that
     /// named only one of them would read as though the other was never asked.
-    NoSuchTarget { also_tried: Vec<String> },
+    ///
+    /// `path` says that the string is a path and so can be no identifier: see
+    /// [`is_a_path`]. The advice then offers no identifier to mint (#2910).
+    NoSuchTarget { also_tried: Vec<String>, path: bool },
     /// A document carries it, and the census gave that document no kind. Fix
     /// that document: only a typed document can be an edge endpoint, because
     /// both ends of a declared relation are kinds.
@@ -293,10 +316,10 @@ pub enum Unbound {
 impl std::fmt::Display for Unbound {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Unbound::NoSuchTarget { also_tried } if also_tried.is_empty() => {
+            Unbound::NoSuchTarget { also_tried, .. } if also_tried.is_empty() => {
                 write!(f, "resolves to nothing at all")
             }
-            Unbound::NoSuchTarget { also_tried } => write!(
+            Unbound::NoSuchTarget { also_tried, .. } => write!(
                 f,
                 "resolves to nothing at all, and {}",
                 also_tried.join("; ")
@@ -406,8 +429,11 @@ pub struct Reported {
 
 impl Edge {
     /// The identity Q4 gives an edge: source, relation name, normalized target.
+    ///
+    /// Each document end is its [`name_of`], so two documents with a blank
+    /// `id` declare two edges.
     pub fn triple(&self) -> (&str, &str, String) {
-        (&self.source.id, &self.name, self.normalized_target())
+        (self.source.name(), &self.name, self.normalized_target())
     }
 
     /// The same edge in the direction its relation declares.
@@ -415,18 +441,21 @@ impl Edge {
     /// Two reciprocal halves written from their two ends produce one value
     /// here, which is how a later check finds the half nobody wrote.
     pub fn declared_triple(&self) -> Option<(String, String, String)> {
-        let Target::Document { id, .. } = &self.target else {
+        let Target::Document { id, path, .. } = &self.target else {
             return None;
         };
+        let source = self.source.name().to_string();
+        let target = name_of(id, path).to_string();
         Some(match self.direction {
-            Direction::AsDeclared => (self.source.id.clone(), self.declared.clone(), id.clone()),
-            Direction::Inverse => (id.clone(), self.declared.clone(), self.source.id.clone()),
+            Direction::AsDeclared => (source, self.declared.clone(), target),
+            Direction::Inverse => (target, self.declared.clone(), source),
         })
     }
 
     /// The target after the thing that owns its identity normalized it.
     ///
-    /// An identifier is its own normal form: [authoring and lifecycle](../../../../docs/spec/authoring-and-lifecycle.md) mints it once and never
+    /// A document whose `id` is blank is its path ([`name_of`]). An identifier
+    /// is its own normal form: [authoring and lifecycle](../../../../docs/spec/authoring-and-lifecycle.md) mints it once and never
     /// reuses it. An anchor string is whatever its resolver made of it. The
     /// path of a document, which binds to nothing (#1410), keeps the normalized
     /// path the resolver made of it, so that two spellings of one path are
@@ -434,7 +463,7 @@ impl Edge {
     /// anchor.
     pub fn normalized_target(&self) -> String {
         match &self.target {
-            Target::Document { id, .. } => id.clone(),
+            Target::Document { id, path, .. } => name_of(id, path).to_string(),
             Target::Anchor { normalized, .. } => normalized.clone(),
             Target::Unbound(Unbound::DocumentByPath { path, .. }) => path.clone(),
             Target::Withheld { .. } | Target::Unbound(_) => self.raw_target.clone(),
@@ -759,7 +788,14 @@ fn read_relation_entry(
         };
 
         let raw_target = raws.join(", ");
-        let target = bind(&raws, &source.id, permitted, index, declarations, resolvers);
+        let target = bind(
+            &raws,
+            source.name(),
+            permitted,
+            index,
+            declarations,
+            resolvers,
+        );
         let edge = Edge {
             source: source.clone(),
             name: name.clone(),
@@ -1040,6 +1076,33 @@ fn document_at(raw: &str, index: &Index, resolvers: &Resolvers) -> Option<Unboun
     })
 }
 
+/// Whether a target that bound to nothing is a path, and so no identifier that
+/// a document could take: it is absolute, it leaves the repository, or a file
+/// stands at it.
+///
+/// A relative path at which nothing stands is not one, because its text alone
+/// does not say that a path was meant. The absolute forms are tested before
+/// [`crate::anchors::normalize`], which reads `C:/x.md` as a relative path. A
+/// blank target names nothing and is no path.
+fn is_a_path(raw: &str, resolvers: &Resolvers) -> bool {
+    let text = raw.trim();
+    if text.is_empty() {
+        return false;
+    }
+    if let [drive, b':', b'/' | b'\\', ..] = text.as_bytes() {
+        if drive.is_ascii_alphabetic() {
+            return true;
+        }
+    }
+    let Ok(normalized) = crate::anchors::normalize(text) else {
+        return true;
+    };
+    let (path, _) = crate::anchors::split_region(&normalized);
+    resolvers
+        .get(SOURCE_TREE)
+        .is_some_and(|tree| tree.is_file(path))
+}
+
 /// Bind one target: a single string, or the several patterns of a list anchor
 /// admitted where the endpoint is anchor-only
 /// ([HW-DR-0074](../../../../docs/decisions/0074-a-code-path-anchor-is-a-pattern-over-the-tree-and-it-binds-when-the-pattern-matches-at-least-one-entry.md)).
@@ -1047,7 +1110,10 @@ fn document_at(raw: &str, index: &Index, resolvers: &Resolvers) -> Option<Unboun
 /// comment states, unchanged from before a list existed; a list is bound only
 /// against an anchor kind, and only where every pattern it holds binds under
 /// the same one. `asserter` is the identifier of the document that declares
-/// the edge, which a resolver such as `comment-scan` binds against (#967).
+/// the edge, which a resolver such as `comment-scan` binds against (#967), or
+/// its path where that identifier is blank ([`name_of`]). A path is no
+/// identifier that a comment can cite, so it binds nothing, and the refusal
+/// then names the document (#2910).
 ///
 /// Public so that `headwater new --relates` binds a target in this one
 /// function rather than in a copy of it. The verb and the check then agree on
@@ -1354,6 +1420,7 @@ pub fn bind(
         // in place of it.
         return Target::Unbound(Unbound::NoSuchTarget {
             also_tried: refusals.iter().map(|refusal| refusal.to_string()).collect(),
+            path: is_a_path(raw, resolvers),
         });
     }
     // Several anchor kinds, and each one refused: the report carries what
@@ -1374,6 +1441,7 @@ pub fn bind(
         .map(Target::Unbound)
         .unwrap_or(Target::Unbound(Unbound::NoSuchTarget {
             also_tried: Vec::new(),
+            path: raws.iter().any(|raw| is_a_path(raw, resolvers)),
         }))
 }
 
@@ -1442,6 +1510,84 @@ mod tests {
             attributes: Vec::new(),
             created_by: None,
             span: Span::default(),
+        }
+    }
+
+    /// A name is the `id`, and the path where the `id` is blank.
+    #[test]
+    fn a_blank_id_gives_the_path_as_the_name() {
+        for blank in ["", " ", "\t"] {
+            assert_eq!(name_of(blank, "docs/a.md"), "docs/a.md", "{blank:?}");
+        }
+        for id in ["DR-1", "~", " DR-1 "] {
+            assert_eq!(name_of(id, "docs/a.md"), id);
+        }
+    }
+
+    /// The line ends after "at all" where no resolver was asked, and each
+    /// refusal follows it where one was.
+    #[test]
+    fn a_target_that_nothing_refused_has_no_trailing_reason() {
+        let says = |also_tried: &[&str]| {
+            Unbound::NoSuchTarget {
+                also_tried: also_tried.iter().map(|text| text.to_string()).collect(),
+                path: false,
+            }
+            .to_string()
+        };
+        assert_eq!(says(&[]), "resolves to nothing at all");
+        assert_eq!(
+            says(&["one refused it", "two refused it"]),
+            "resolves to nothing at all, and one refused it; two refused it"
+        );
+    }
+
+    /// Which targets are a path, over the files of this crate.
+    #[test]
+    fn a_target_is_a_path_where_it_is_absolute_or_leaves_the_tree_or_a_file_stands_there() {
+        let resolvers = Resolvers::over(&headwater_census::walk::Corpus::new(
+            env!("CARGO_MANIFEST_DIR"),
+            "src",
+        ));
+        for (target, path) in [
+            ("/x.md", true),
+            ("\\x.md", true),
+            ("C:\\x.md", true),
+            ("c:/x.md", true),
+            (" C:/x.md", true),
+            ("../x.md", true),
+            ("Cargo.toml", true),
+            ("./src/../Cargo.toml", true),
+            ("Cargo.toml#part", true),
+            ("src", false),
+            ("src/none.md", false),
+            ("DR-0099", false),
+            ("1:/x.md", false),
+            ("C:x.md", false),
+            ("", false),
+            ("  ", false),
+        ] {
+            assert_eq!(is_a_path(target, &resolvers), path, "{target:?}");
+        }
+        assert!(!is_a_path("Cargo.toml", &Resolvers::new(Vec::new())));
+
+        // Both ends of `bind` that say so: a relation that admits a document,
+        // and one that admits nothing at all.
+        for permitted in [vec!["note".to_string()], Vec::new()] {
+            for (target, says) in [("Cargo.toml", true), ("DR-0099", false)] {
+                let bound = bind(
+                    &[target.to_string()],
+                    "DR-0001",
+                    &permitted,
+                    &Index::default(),
+                    &Declarations::default(),
+                    &resolvers,
+                );
+                assert!(
+                    matches!(bound, Target::Unbound(Unbound::NoSuchTarget { path, .. }) if path == says),
+                    "{permitted:?} {target}: {bound:?}"
+                );
+            }
         }
     }
 
@@ -1553,6 +1699,12 @@ mod tests {
             }),
             Target::Unbound(Unbound::NoSuchTarget {
                 also_tried: Vec::new(),
+                path: false,
+            }),
+            // The advice differs, so a cached verdict of one is not the other.
+            Target::Unbound(Unbound::NoSuchTarget {
+                also_tried: Vec::new(),
+                path: true,
             }),
             Target::Document {
                 id: "HW-SPEC-check-layer".to_string(),
