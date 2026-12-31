@@ -902,17 +902,17 @@ read set
   version facet.value.not_of_type 1
   version freshness.window.exceeded 1
   version facet.date.future 1
-  version identifier.pattern.not_met 1
+  version identifier.pattern.not_met 2
   version shelf.placement_is_primary 5
   version shelf.bound_facet.disagrees 3
   version shelf.layout.not_met 1
   version relation.key.outside_block 1
-  version relation.target.unresolved 10
+  version relation.target.unresolved 11
   version relation.target.is_source 3
   version relation.target.suspect 15
   version relation.source.body_changed 2
-  version relation.reciprocity.missing 5
-  version relation.attribute.diverged 2
+  version relation.reciprocity.missing 6
+  version relation.attribute.diverged 3
   version relation.endpoint.not_permitted 1
   version lifecycle.dependency.on_terminal 1
   version lifecycle.dependency.on_initial 1
@@ -926,14 +926,14 @@ read set
   version lifecycle.state.set_twice 2
   version relation.declaration.unusable 1
   version identifier.unusable 2
-  version identifier.claimed_twice 3
+  version identifier.claimed_twice 4
   version shelf.discriminator.unresolved 1
   version census.document.untyped 1
   version census.front_matter.missing 1
   version census.entry.unread 1
   version generated.marker.unclaimed 1
-  version identifier.claim.missing 5
-  version identifier.claim.stale 4
+  version identifier.claim.missing 6
+  version identifier.claim.stale 5
   version voice.forbidden_construction 9
   version language.controlled.not_met 13
   version language.retired_term.used 13
@@ -944,8 +944,8 @@ read set
   version scaffold.placeholder.unwritten 5
   version link.fragment.unresolved 9
   version link.path.unresolved 6
-  version link.identifier.mismatch 4
-  version relation.mention.undeclared 4
+  version link.identifier.mismatch 5
+  version relation.mention.undeclared 5
   version warrant.promoted 1
   version lifecycle.transition.not_permitted 2
   version lifecycle.state.not_admitted 1

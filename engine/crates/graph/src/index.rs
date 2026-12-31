@@ -82,9 +82,20 @@
 //! link", and a link would no longer say what it reached. So only the
 //! readers that compare identifiers read the mark: the duplicate report here,
 //! the link and mention binders, and the claim rules.
+//!
+//! # A blank `id` is kept and names nothing
+//!
+//! `id: ""`, spaces alone, and the nulls of the core schema (`id:` with no
+//! value, `~`, `null`) are one case, and the index holds each null as the
+//! empty text (#2862). The document stays a node, so the edges that it
+//! declares are read and each report can say "give this document its `id`
+//! first". [`Index::counts`] is false for the value, so nothing compares it,
+//! and [`Index::node`] finds no document by it. The loader keeps `~` as text,
+//! because it never applies the core schema, so the question is asked here.
 
 use crate::Config;
 use headwater_census::census::{Census, Row};
+use headwater_yaml::core_schema::as_null;
 use headwater_yaml::Span;
 
 /// A document, as a node of the graph or as a near miss beside it.
@@ -191,7 +202,8 @@ pub struct PathEntry {
     pub path: String,
     /// The census's own word for what became of the file.
     pub class: &'static str,
-    /// The identifier, when the file has one.
+    /// The value of the identifier key, when the file has the key. A blank
+    /// one is kept. See the module comment.
     pub id: Option<String>,
     pub kind: Option<String>,
     /// Whether [`PathEntry::id`] is an identifier of this corpus. False where
@@ -272,11 +284,14 @@ impl Index {
     /// Whether `value`, written as the live or a former identifier of a
     /// document of `kind`, is an identifier of this corpus
     /// ([HW-DR-0166](../../../../docs/decisions/0166-an-id-value-is-a-claimed-identifier-only-where-a-scheme-covers-it.md)).
-    /// Every value counts where the build was given no declaration.
+    /// Every value but a blank one counts where the build was given no
+    /// declaration. A blank value is an identifier nowhere (#2862).
     pub fn counts(&self, value: &str, kind: Option<&str>) -> bool {
-        self.claims
-            .as_ref()
-            .is_none_or(|claims| claims.counts(value, kind))
+        !value.trim().is_empty()
+            && self
+                .claims
+                .as_ref()
+                .is_none_or(|claims| claims.counts(value, kind))
     }
 
     /// Two documents that claim one identifier, reported against the second.
@@ -292,7 +307,8 @@ impl Index {
     /// nothing twice against anybody, and that is not reported.
     ///
     /// Only a value that [`Index::counts`] is compared. Two pages that a site
-    /// generator gave `id: index` claim nothing (HW-DR-0166).
+    /// generator gave `id: index` claim nothing (HW-DR-0166), and neither do
+    /// two documents with a blank `id` (#2862).
     fn report_duplicates(&mut self) {
         // (identifier, claimant path, span of the claim, whether it is former)
         let mut seen: Vec<(&str, &str, Option<Span>, bool)> = Vec::new();
@@ -329,7 +345,8 @@ impl Index {
     }
 }
 
-/// The identifier a row declares, if it declares one this index can use.
+/// The identifier a row declares, if it declares one this index can use. A
+/// null is the empty text, so that each reader tests a blank `id` in one way.
 fn identifier(
     row: &Row,
     config: &Config,
@@ -354,6 +371,7 @@ fn identifier(
 
     let span = document.facets.key_span(&config.identifier_facet);
     match declared.value.as_scalar() {
+        Some(scalar) if as_null(scalar) => Some((String::new(), span)),
         Some(scalar) => Some((scalar.text.clone(), span)),
         None => {
             defects.push(Reported {
@@ -388,7 +406,8 @@ fn find<'a>(shelf: &'a [Node], id: &str) -> Option<&'a Node> {
 /// The former identifiers a row lists, each with the span of its item.
 ///
 /// The facet takes one word or a list of words. An item that is not a word is
-/// the meta-schema's to report, not this index's, so it is skipped here.
+/// the meta-schema's to report, not this index's, so it is skipped here. A
+/// null, as the value or as an item, lists nothing.
 fn former_identifiers(row: &Row, config: &Config) -> Vec<(String, Option<Span>)> {
     let Some(facet) = config.former_identifier_facet.as_deref() else {
         return Vec::new();
@@ -401,6 +420,9 @@ fn former_identifiers(row: &Row, config: &Config) -> Vec<(String, Option<Span>)>
         return Vec::new();
     };
     if let Some(scalar) = declared.value.as_scalar() {
+        if as_null(scalar) {
+            return Vec::new();
+        }
         return vec![(scalar.text.clone(), Some(declared.span))];
     }
     declared
@@ -411,6 +433,7 @@ fn former_identifiers(row: &Row, config: &Config) -> Vec<(String, Option<Span>)>
         .filter_map(|item| {
             item.value
                 .as_scalar()
+                .filter(|scalar| !as_null(scalar))
                 .map(|scalar| (scalar.text.clone(), Some(item.span)))
         })
         .collect()

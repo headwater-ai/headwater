@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# The taxonomy of the blank-id tree (#2862). `rests_on` admits a note and no
+# anchor kind, so a path that is written under it reaches no resolver.
+
+facets:
+  summary:
+    role: scent
+
+identifier_schemes:
+  note_id: {pattern: "NOTE-{namespace}-{slug}", namespace: FIX, allocation: minted-once}
+
+relations:
+  rests_on:
+    family: evidence
+    from: [note]
+    to:   [note]
+    created_by: author
+
+kinds:
+  note:
+    identifier: {scheme: note_id}
+
+shelves:
+  notes:
+    path: blank-id/notes/**
+    homogeneous: true
+    kind: note

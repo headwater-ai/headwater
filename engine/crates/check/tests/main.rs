@@ -17,6 +17,7 @@ mod acceptance_criterion_proven;
 mod accepted_at_initial;
 mod adjudicated_pair;
 mod admitted_state;
+mod blank_id;
 mod cache;
 mod check_layer_scope;
 mod citation_undeclared;

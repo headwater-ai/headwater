@@ -43,8 +43,10 @@
 //! identifier, the target binds to nothing and names the identifier to write
 //! instead ([`Unbound::DocumentByPath`], #1410). A target is an identifier
 //! ([Q4](../../../../docs/decisions/0004-relation-storage.md)), and an anchor
-//! onto that file would give the document a second name. A wildcard, a list,
-//! a file with no identifier or no kind, and a relation that admits only
+//! onto that file would give the document a second name. Where no anchor kind
+//! binds the path, the target names that document too, also where the document
+//! has no identifier yet (#2862). A wildcard, a list,
+//! a file with no `id` key or no kind, and a relation that admits only
 //! anchors keep the anchor. Two anchor kinds that both claim one string are
 //! reported as a tie and bound to neither, on the precedent that
 //! [`headwater_census::resolve`] set for two shelves of equal specificity.
@@ -238,6 +240,10 @@ pub enum Unbound {
         path: String,
         class: &'static str,
         detail: String,
+        /// The `id` that the document writes, where the target is its path
+        /// and not its identifier. It can be blank. The link needs a repair
+        /// too then (#2862).
+        by_path: Option<String>,
     },
     /// The anchor kind is declared, and its resolver is not one this run has.
     /// [The taxonomy model](../../../../docs/spec/taxonomy-model.md#behavior-at-the-limits):
@@ -264,8 +270,10 @@ pub enum Unbound {
         anchor_kinds: Vec<String>,
         refusals: Vec<String>,
     },
-    /// The string is the path of a typed document with an identifier, under a
-    /// relation that admits a document. Fix this link: a target is an
+    /// The string is the path of a typed document, under a relation that
+    /// admits a document. `id` is blank where the document has no identifier
+    /// that a relation can name, and that document is then the first repair
+    /// (#2862). Otherwise fix this link: a target is an
     /// identifier ([Q4](../../../../docs/decisions/0004-relation-storage.md)),
     /// and binding the path as an anchor would give one document a second name
     /// at the target end (#1410). `path` is the document's own path. The
@@ -297,6 +305,7 @@ impl std::fmt::Display for Unbound {
                 path,
                 class,
                 detail,
+                ..
             } => write!(f, "names {path}, which is {class}: {detail}"),
             Unbound::NoResolver {
                 anchor_kind,
@@ -319,6 +328,10 @@ impl std::fmt::Display for Unbound {
                 "is admitted by none of the {} anchor kinds this relation names: {}",
                 anchor_kinds.len(),
                 refusals.join("; ")
+            ),
+            Unbound::DocumentByPath { id, path } if id.trim().is_empty() => write!(
+                f,
+                "is the path of {path}, which has no identifier, and a relation names a document by its identifier"
             ),
             Unbound::DocumentByPath { id, path } => write!(
                 f,
@@ -983,6 +996,50 @@ fn encode_list_identity(patterns: &[&str]) -> String {
 /// corpus, and so the one whose literal pattern can be a document's own path.
 const SOURCE_TREE: &str = "source-tree";
 
+/// What [`Unbound::NotTyped`] says of a document that is no node.
+const NO_KIND: &str = "the census gave it no kind, and an endpoint is a kind";
+
+/// What `find` holds at this normalized path, or at the path that it reaches
+/// with every link followed (#1417). See the anchor branch of [`bind`].
+fn by_either_path<'a, T>(
+    path: &str,
+    resolvers: &Resolvers,
+    find: impl Fn(&str) -> Option<&'a T>,
+) -> Option<&'a T> {
+    find(path).or_else(|| {
+        resolvers
+            .get(SOURCE_TREE)
+            .and_then(|tree| tree.real_path(path))
+            .and_then(|real| find(&real))
+    })
+}
+
+/// The report on a target that is the path of a document, where nothing bound
+/// it (#2862). `None` where no document with a kind or an `id` stands there.
+///
+/// The census row is read, and not the node set, because a typed document that
+/// writes no `id` is no node.
+fn document_at(raw: &str, index: &Index, resolvers: &Resolvers) -> Option<Unbound> {
+    let normalized = crate::anchors::normalize(raw).ok()?;
+    let (path, _) = crate::anchors::split_region(&normalized);
+    let entry = by_either_path(path, resolvers, |path| {
+        index
+            .by_path(path)
+            .filter(|entry| entry.kind.is_some() || entry.id.is_some())
+    })?;
+    let id = entry.id.clone().unwrap_or_default();
+    let path = entry.path.clone();
+    Some(match entry.kind {
+        Some(_) => Unbound::DocumentByPath { id, path },
+        None => Unbound::NotTyped {
+            path,
+            class: entry.class,
+            detail: NO_KIND.to_string(),
+            by_path: Some(id),
+        },
+    })
+}
+
 /// Bind one target: a single string, or the several patterns of a list anchor
 /// admitted where the endpoint is anchor-only
 /// ([HW-DR-0074](../../../../docs/decisions/0074-a-code-path-anchor-is-a-pattern-over-the-tree-and-it-binds-when-the-pattern-matches-at-least-one-entry.md)).
@@ -1227,7 +1284,7 @@ pub fn bind(
         // resolver returns is normalized, so `./` and `..` spellings compare
         // equal. A wildcard never equals a document's path, because no
         // portable file name holds `*` or `?`. A wildcard, a list, and a file
-        // with no identifier or no kind stay anchors, and so does every path under a relation that admits
+        // with no `id` key or no kind stay anchors, and so does every path under a relation that admits
         // only anchors.
         //
         // A symlink onto the document, or a path through a symlinked
@@ -1240,13 +1297,7 @@ pub fn bind(
                 // A region of a document is still the document's file, so the
                 // path part is what is compared (HW-DR-0126).
                 let (path, _) = region_of(&only.normalized);
-                let node = index.typed_at(&path).or_else(|| {
-                    resolvers
-                        .get(SOURCE_TREE)
-                        .and_then(|tree| tree.real_path(&path))
-                        .and_then(|real| index.typed_at(&real))
-                });
-                if let Some(node) = node {
+                if let Some(node) = by_either_path(&path, resolvers, |path| index.typed_at(path)) {
                     return Target::Unbound(Unbound::DocumentByPath {
                         id: node.id.clone(),
                         path: node.path.clone(),
@@ -1290,9 +1341,13 @@ pub fn bind(
                 return Target::Unbound(Unbound::NotTyped {
                     path: near.path.clone(),
                     class: entry.class,
-                    detail: "the census gave it no kind, and an endpoint is a kind".to_string(),
+                    detail: NO_KIND.to_string(),
+                    by_path: None,
                 });
             }
+        }
+        if let Some(unbound) = document_at(raw, index, resolvers) {
+            return Target::Unbound(unbound);
         }
         // The index was consulted and it missed, which is the fact that names
         // the defect. What the resolvers said is carried beside it rather than

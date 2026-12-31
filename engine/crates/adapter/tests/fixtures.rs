@@ -1073,6 +1073,7 @@ fn hostile_graph(graph: &mut Graph) {
         path: hostile("not-typed-path"),
         class: "untyped",
         detail: hostile("not-typed-detail"),
+        by_path: Some(hostile("not-typed-id")),
     });
     let mut unresolved = edge.clone();
     unresolved.source.path = HOSTILE_PATH.to_string();

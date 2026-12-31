@@ -7,5 +7,6 @@
 //! `tools/engine/build-declaration-fixtures.sh` fails. Run one file with
 //! `cargo test -p headwater-graph --test main <file>::`.
 
+mod blank_id;
 mod fixtures;
 mod vocabulary;
