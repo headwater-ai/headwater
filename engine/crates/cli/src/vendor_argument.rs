@@ -855,6 +855,7 @@ mod tests {
             ("::h/a?\u{1b}SEC", "::h/a?\\x1bSEC"),
             ("h/a?\tSEC", "h/a?\\u{9}SEC"),
             ("h\\a?SEC", "h/a?SEC"),
+            ("h\\a//b?SEC", "h/a//b?SEC"),
             ("x://h//a/./b?sig=SEC", "x:/h/a/b?sig=SEC"),
             ("h//b\\a?sig=SEC", "h/b/a?sig=SEC"),
             // The path as this host writes it.

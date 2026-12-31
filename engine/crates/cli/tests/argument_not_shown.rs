@@ -648,6 +648,9 @@ fn no_other_spelling_of_an_address_is_printed() {
         "observe --commit {}",
         "check --read-set {}",
         "check --register {}",
+        // The parser refuses these, and it names one half of the first.
+        "check --{}",
+        "check --now {}",
         // A document that one of these writes is in the report of a later
         // `check`, so they are last.
         "new decision --title {} --directory docs/elsewhere",
@@ -685,6 +688,7 @@ fn no_other_spelling_of_an_address_is_printed() {
         "https:/h{}.example.org/a?sig=\nSigned-Word9",
         "https:/Signed_Word9:@h{}.example.org/a",
         "Signed.Word9@h{}.example.org/a",
+        "pw:Signed-Word9=x@h{}.example.org",
     ];
     let (mut runs, mut printed) = (0, Vec::new());
     for row in rows {
