@@ -40,7 +40,7 @@ pub enum Other {
 #[derive(Debug, Default)]
 pub struct Said {
     pub id: Option<String>,
-    /// The first heading and the `title` field.
+    /// The first heading that is not in a footnote, and the `title` field.
     pub titles: Vec<String>,
     pub statements: Vec<(Way, Other)>,
 }
@@ -129,8 +129,8 @@ pub fn read(
     leads_to: impl Fn(&Link) -> Option<String>,
 ) -> Said {
     let mut said = Said::default();
-    said.titles
-        .extend(body.headings().next().map(|h| h.title()));
+    let title = body.headings().find(|heading| !heading.footnote);
+    said.titles.extend(title.map(|heading| heading.title()));
     if let Some(map) = split.and_then(front_matter) {
         said.id = map.get("id").and_then(|v| text_of(&v.value));
         said.titles
@@ -241,10 +241,14 @@ impl Line<'_> {
                 .trim_start_matches(['*', '_', ' '])
                 .starts_with(|c: char| c.is_lowercase())
             && !self.text.starts_with("* ");
+        // A footnote stands at the end of the page for a reader, so its
+        // headings open no section of a line outside a footnote (#2911).
+        let noted = self.is_in_a_footnote();
         let section = self
             .body
             .headings()
             .take_while(|heading| heading.span.start.offset < self.start)
+            .filter(|heading| noted || !heading.footnote)
             .last();
         let linked = section.is_some_and(|heading| {
             self.body.links.iter().any(|link| {
@@ -254,6 +258,15 @@ impl Line<'_> {
             })
         });
         indented || continues || linked
+    }
+
+    /// Whether a footnote holds the text that the line opens with. A block can
+    /// start after the indent of its line, so the indent is passed over.
+    fn is_in_a_footnote(&self) -> bool {
+        let at = self.start + self.text.len() - self.text.trim_start().len();
+        self.body.blocks.iter().any(|block| {
+            block.footnote && (block.span.start.offset..block.span.end.offset).contains(&at)
+        })
     }
 
     /// Whether the line opens in code, in raw HTML or in a block quote.
