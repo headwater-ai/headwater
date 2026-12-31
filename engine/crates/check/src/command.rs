@@ -1581,6 +1581,8 @@ mod tests {
             ("echo ${X:-$($HOME/bin/vale)}", &["echo", "vale"]),
             ("$HOME/bin/vale>out/log", &["vale"]),
             ("$HOME/bin/vale <in/log", &["vale"]),
+            // The quote that the line leaves open is after the word.
+            ("$HOME/bin/vale 'x", &["vale", UNREADABLE]),
             ("$'/opt/vale' x", &["vale"]),
         ] {
             assert_eq!(runs(line), programs, "{line}");
