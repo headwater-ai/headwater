@@ -525,9 +525,22 @@ fn told_in(root: &Root, arguments: &[String]) -> (Option<i32>, String, String) {
 
 /// The path and the rest of an address whose query and fragment hold a part of
 /// the credential behind each separator, so that a verb which splits a value
-/// anywhere and prints one part alone prints `SECRET`.
+/// anywhere and prints one part alone prints `SECRET`. A verb that writes the
+/// value in another form, such as a slug, prints the letters of `Signed-Word9`.
 const DENSE: &str = "a?s=SECRET1/SECRET2*x/[SECRET3]/SECRET4.md&t=SECRET5=SECRET6,SECRET7:\
-                     SECRET8@SECRET9;{SECRET10}#SECRET11/SECRET12*/SECRET13";
+                     SECRET8@SECRET9;{SECRET10}/Signed-Word9#SECRET11/SECRET12*/SECRET13";
+
+/// Whether a stream holds a part of the credential of the walk or the table, as
+/// typed or as letters and digits alone.
+fn leaks(stream: &str) -> bool {
+    stream.contains("SECRET") || reduced(stream).contains("signedword9")
+}
+
+/// The letters and digits of a text, in lower case.
+fn reduced(text: &str) -> String {
+    let kept = text.chars().filter(|c| c.is_alphanumeric());
+    kept.flat_map(char::to_lowercase).collect()
+}
 
 /// #2760: no verb prints an operand or an option value that can be a signed
 /// address, on standard error at any exit status, or on standard output of a
@@ -556,7 +569,7 @@ fn no_verb_of_the_command_line_prints_an_address_in_a_refusal() {
                     "{arguments:?} ends with {code:?}:\n{stderr}"
                 );
                 hidden += usize::from(stderr.contains("[not shown]"));
-                if stderr.contains("SECRET") || (code != Some(0) && stdout.contains("SECRET")) {
+                if leaks(&stderr) || (code != Some(0) && leaks(&stdout)) {
                     printed.push(format!("{arguments:?}:\n{stdout}{stderr}"));
                 }
             }
@@ -635,6 +648,11 @@ fn no_other_spelling_of_an_address_is_printed() {
         "observe --commit {}",
         "check --read-set {}",
         "check --register {}",
+        // A document that one of these writes is in the report of a later
+        // `check`, so they are last.
+        "new decision --title {} --directory docs/elsewhere",
+        "new decision --title {} --file-name README",
+        "new decision --title {}",
     ];
     let shapes = [
         "ftp://h{}.example.org//a/./?sig=SECRET",
@@ -664,6 +682,9 @@ fn no_other_spelling_of_an_address_is_printed() {
         "https:/h{}.example.org/a?sig=ab/[SECRET]/b",
         "https:/u:ab/SECRET*/b@h{}.example.org/a",
         &format!("https:/h{{}}.example.org/{DENSE}"),
+        "https:/h{}.example.org/a?sig=\nSigned-Word9",
+        "https:/Signed_Word9:@h{}.example.org/a",
+        "Signed.Word9@h{}.example.org/a",
     ];
     let (mut runs, mut printed) = (0, Vec::new());
     for row in rows {
@@ -675,7 +696,7 @@ fn no_other_spelling_of_an_address_is_printed() {
                 .map(|word| word.replace("{}", &address))
                 .collect();
             let (code, stdout, stderr) = told_in(&root, &arguments);
-            if stderr.contains("SECRET") || (code != Some(0) && stdout.contains("SECRET")) {
+            if leaks(&stderr) || (code != Some(0) && leaks(&stdout)) {
                 printed.push(format!("{arguments:?}:\n{stdout}{stderr}"));
             }
         }
@@ -686,6 +707,66 @@ fn no_other_spelling_of_an_address_is_printed() {
         printed.len(),
         printed.join("\n")
     );
+}
+
+/// A document at a path that holds the slug of `title`, and then a second one
+/// at the same path, which the verb refuses. It returns the refusal.
+fn refused_twice(root: &Root, title: &str) -> String {
+    let line = ["new", "interface_contract", "--title", title].map(String::from);
+    let (code, stdout, stderr) = told_in(root, &line);
+    assert_eq!(code, Some(0), "{title:?}:\n{stderr}");
+    let at = stdout.lines().next().unwrap_or_default().to_string();
+    let (code, _, stderr) = told_in(root, &line);
+    assert_eq!(code, Some(1), "{title:?}:\n{at}\n{stderr}");
+    assert!(stderr.contains("is already there"), "{title:?}:\n{stderr}");
+    stderr
+}
+
+/// The slug of a title that is a signed address is no spelling of the address,
+/// and it holds each letter and digit of the signature.
+#[test]
+fn the_slug_of_a_signed_address_is_not_printed() {
+    let root = a_repository("slug");
+    for (n, query) in [
+        "X-Amz-Signature=deadbeefcafe0123",
+        "sig=Ab_9-Xy.Zq~77-KpLm",
+        "sig=Zz/11+Yy/22+Xx/33==&b=1",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let title = format!("https:/h{n}.example.org/a?{query}");
+        let stderr = refused_twice(&root, &title);
+        let start = format!("docs/interfaces/https-h{n}-example-org-a-[not shown].md is");
+        assert!(stderr.contains(&start), "{title:?}:\n{stderr}");
+    }
+}
+
+/// The opposite direction: a title that is no address leaves the names that a
+/// refusal needs, and so does an anchor whose text is in no other word.
+#[test]
+fn a_title_with_a_mark_leaves_the_names_of_a_refusal() {
+    let root = a_repository("title");
+    let title = "Is this done? The interface contract stays";
+    let stderr = refused_twice(&root, title);
+    let path = "docs/interfaces/is-this-done-the-interface-contract-stays.md";
+    assert!(stderr.contains(path), "{stderr}");
+    // The path of the refusal has seven letters of the anchor, `interfa`.
+    let stderr = refused_twice(&root, "docs/none.md#interfax");
+    let path = "docs/interfaces/docs-none-md-";
+    assert!(stderr.contains(path), "{stderr}");
+    for title in ["C# decisions", "Why? #27 in docs/decisions/x"] {
+        let line = ["new", "decision", "--title", title, "--directory", "docs/x"];
+        let (code, _, stderr) = told_in(&root, &line.map(String::from));
+        assert_eq!(code, Some(1), "{title:?}:\n{stderr}");
+        assert!(stderr.contains("the shelf `decisions`"), "{stderr}");
+        assert!(!stderr.contains("[not shown]"), "{title:?}:\n{stderr}");
+    }
+    let absent = "docs/none.md#the-warrant";
+    let (code, _, stderr) = told_in(&root, &["explain", absent].map(String::from));
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(stderr.contains("[not shown]"), "{stderr}");
+    assert!(!stderr.contains("warrant"), "{stderr}");
 }
 
 /// The opposite direction: a value that names a path or a word is named, and a
