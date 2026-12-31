@@ -43,9 +43,11 @@
 //! - the body of a here-document.
 //!
 //! A program is compared by the last segment of its path, so `./headwater` and
-//! `~/bin/headwater` are `headwater`. A program that another program runs, as
-//! `sed` is in `xargs sed`, and a command inside `$( )` are not read. The
-//! contract states both as limits.
+//! `~/bin/headwater` are `headwater`. A path that opens with a variable or a
+//! substitution is compared in the same way, so `$HOME/bin/vale` is `vale`. A
+//! program whose whole word is a variable, such as `$TOOL`, is not read,
+//! because the text does not hold its name. A program that another program runs, as
+//! `sed` is in `xargs sed`, is not read. The contract states both as limits.
 
 use crate::finding::{Finding, Severity};
 use crate::instance::Outcome;
@@ -54,6 +56,7 @@ use crate::shape::Shape;
 use crate::surface::adopter_patterns;
 use headwater_doc::body::{BlockKind, Ownership};
 use headwater_meta::Pattern;
+use std::collections::BTreeMap;
 
 pub const RULE: &str = "surface.command.undeclared";
 
@@ -102,8 +105,14 @@ impl DocumentCheck for Undeclared {
     /// The document, the lock and the rule are all unchanged, so a warm cache from the previous engine would serve the old verdict.
     /// No recorded corpus of `tests/editions.rs` holds a footnote, so this number alone holds the change (HW-OBL-0074).
     ///
+    /// **Edition five, on 2027-01-01 ([#2682](https://github.com/headwater-ai/headwater/issues/2682)).**
+    /// A path that opens with a variable or a substitution names its program, where the rule was silent.
+    /// A blank inside quotes or after a `\` no longer cuts a word, and `>|` is a redirect.
+    /// The document, the lock and the rule are all unchanged, so a warm cache from the previous engine would serve the old verdict.
+    /// No recorded corpus reaches this rule, so this number alone holds the change (HW-OBL-0074).
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 4;
+    const VERSION: u32 = 5;
     const NEEDS_BODY: bool = true;
 
     fn instantiates(&self, _kind: &str) -> bool {
@@ -148,9 +157,8 @@ impl DocumentCheck for Undeclared {
                             self::RULE
                         ),
                     ),
-                    Read::Program(program) => {
-                        let name = program.rsplit('/').next().unwrap_or(program.as_str());
-                        if self.commands.iter().any(|declared| declared == name) {
+                    Read::Program(name) => {
+                        if self.commands.contains(&name) {
                             continue;
                         }
                         (
@@ -185,7 +193,7 @@ impl DocumentCheck for Undeclared {
 /// What the rule reads at one line of a shell block.
 #[derive(Debug, PartialEq, Eq)]
 enum Read {
-    /// A program that a command runs.
+    /// A program that a command runs, by the last segment of its path.
     Program(String),
     /// The rest of the block, from a line that ends inside a quote or a span.
     /// The rule reads nothing after it.
@@ -209,6 +217,8 @@ fn programs(text: &str, console: bool) -> Vec<(usize, Read)> {
     let mut command = String::new();
     let mut starts: Vec<(usize, usize)> = Vec::new();
     let mut heredoc: Option<String> = None;
+    // What the commands before this one leave open.
+    let mut grammar: Vec<Open> = Vec::new();
     // `lines` drops the CR of a CRLF line end. The shell does not: a `\`
     // before it escapes the CR, so it joins nothing.
     let carriage: Vec<bool> = text.split('\n').map(|line| line.ends_with('\r')).collect();
@@ -226,7 +236,11 @@ fn programs(text: &str, console: bool) -> Vec<(usize, Read)> {
             (false, _) => {
                 let trimmed = raw.trim_start();
                 match (trimmed.strip_prefix("$ "), console) {
-                    (Some(rest), _) => rest,
+                    (Some(rest), _) => {
+                        // A prompt opens a command of its own.
+                        grammar.clear();
+                        rest
+                    }
                     (None, true) => continue,
                     (None, false) => raw,
                 }
@@ -241,7 +255,14 @@ fn programs(text: &str, console: bool) -> Vec<(usize, Read)> {
         let scanned = scan(&command);
         match scanned.open {
             Some(open) if open != '#' => {
-                read_command(&command, &starts, number, &mut found);
+                read_command(
+                    &scanned,
+                    &command,
+                    &starts,
+                    number,
+                    &mut grammar,
+                    &mut found,
+                );
                 found.push((number, Read::Unreadable));
                 return found;
             }
@@ -252,7 +273,14 @@ fn programs(text: &str, console: bool) -> Vec<(usize, Read)> {
             }
             _ => {}
         }
-        read_command(&command, &starts, number, &mut found);
+        read_command(
+            &scanned,
+            &command,
+            &starts,
+            number,
+            &mut grammar,
+            &mut found,
+        );
         heredoc = heredoc_end(&command);
         command.clear();
         starts.clear();
@@ -260,42 +288,97 @@ fn programs(text: &str, console: bool) -> Vec<(usize, Read)> {
     // A last trailing `\` leaves a command the block does not finish. It is
     // still read.
     if let Some(&(_, last)) = starts.last() {
-        read_command(&command, &starts, last, &mut found);
+        read_command(
+            &scan(&command),
+            &command,
+            &starts,
+            last,
+            &mut grammar,
+            &mut found,
+        );
     }
     found
 }
 
 /// Push every program of one joined command, each with the line it starts on.
+/// `open` is what the block leaves open before the command, and after it.
 fn read_command(
+    scanned: &Scan,
     command: &str,
     starts: &[(usize, usize)],
     number: usize,
+    open: &mut Vec<Open>,
     found: &mut Vec<(usize, Read)>,
 ) {
-    for (offset, segment) in segments(command) {
-        if let Some(program) = program_of(&segment) {
+    // A substitution is a command line of its own, so what is open around it
+    // is not open in it. It never reaches the next line, because a line that
+    // ends inside one leaves the rest of the block unreadable.
+    let mut inner: BTreeMap<usize, Vec<Open>> = BTreeMap::new();
+    for part in &scanned.parts {
+        let open = match part.region {
+            0 => &mut *open,
+            region => inner.entry(region).or_default(),
+        };
+        if let Some(program) = program_of(command, scanned, part, open) {
             let line = starts
                 .iter()
                 .rev()
-                .find(|(start, _)| *start <= offset)
+                .find(|(start, _)| *start <= part.from)
                 .map_or(number, |(_, line)| *line);
             found.push((line, Read::Program(program)));
         }
     }
 }
 
-/// The parts of a command between the operators that start a new program, each
-/// with its byte offset. An operator inside quotes is part of an argument.
-fn segments(command: &str) -> Vec<(usize, String)> {
-    scan(command).segments
+/// A part of a command between two operators that start a new program. An
+/// operator inside quotes is part of an argument.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Part {
+    from: usize,
+    to: usize,
+    /// The offset after the opener of the substitution that holds the part,
+    /// or 0 where no substitution holds it.
+    region: usize,
+    /// Whether the operator before the part is inside a `${…}`, where it is
+    /// text and starts no program.
+    expansion: bool,
+    /// Whether the operator before the part ends an arm of a `case`.
+    arm: bool,
+}
+
+/// What a span of a command is, once it is closed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Span {
+    /// `$( )`, `<( )`, `>( )`, `$(( ))`, `${ }` or a pair of backticks. A `/`
+    /// in one is not a separator of the path that holds it.
+    Substitution,
+    /// `' '`, `" "` or `$' '`.
+    Quote,
+    /// A `\` outside quotes and the character it escapes.
+    Escape,
+}
+
+impl Span {
+    const ALL: [Span; 3] = [Span::Substitution, Span::Quote, Span::Escape];
+}
+
+/// A closed span, as a byte range from its opener to the end of its closer.
+#[derive(Debug, Clone, Copy)]
+struct Hole {
+    from: usize,
+    to: usize,
+    span: Span,
 }
 
 /// What one pass over a command finds.
 struct Scan {
-    /// The parts between the operators that start a new program, each with
-    /// its byte offset, in the order of the offsets. A blank inside a closed
-    /// substitution or expansion within a part reads as `_`.
-    segments: Vec<(usize, String)>,
+    /// The parts between the operators that start a new program, in the order
+    /// of the offsets.
+    parts: Vec<Part>,
+    /// Each closed span.
+    holes: Vec<Hole>,
+    /// Where each span that the command leaves open starts.
+    unclosed: Vec<usize>,
     /// What stops the command from ending cleanly: the innermost span still
     /// open (`'`, `"`, `a` for `$'…'`, `` ` ``, `(` for `$(`, `<(` and `>(`,
     /// `m` for `$((`, `p` for a `(` inside `$((`, `{` for `${`), `#` for a
@@ -327,18 +410,19 @@ struct Scan {
 /// no span is open, at the start of the command or after a blank, `;`, `&` or
 /// `|`. An operator starts a new program only when no quote is open.
 fn scan(command: &str) -> Scan {
-    // Each part that names a program, as a byte range.
-    let mut ranges: Vec<(usize, usize)> = Vec::new();
-    // Each closed substitution, expansion and `$(( ))`, as a byte range from
-    // its opener to the end of its closer. A blank inside one does not split
-    // the word of the command around it.
-    let mut holes: Vec<(usize, usize)> = Vec::new();
-    // Where the part that names the next program starts. `None` after an
-    // operator that ends the command inside a span.
-    let mut start = Some(0);
+    let mut parts: Vec<Part> = Vec::new();
+    let mut holes: Vec<Hole> = Vec::new();
+    // The part that names the next program. Its end is not known yet.
+    let mut part = Part {
+        from: 0,
+        to: 0,
+        region: 0,
+        expansion: false,
+        arm: false,
+    };
     // For each open substitution, the part of the command around it, which
     // resumes after the closer, and where the opener is.
-    let mut saved: Vec<(Option<usize>, usize)> = Vec::new();
+    let mut saved: Vec<(Part, usize)> = Vec::new();
     let mut stack: Vec<char> = Vec::new();
     // Where each span on the stack opens.
     let mut opened: Vec<usize> = Vec::new();
@@ -351,6 +435,13 @@ fn scan(command: &str) -> Scan {
         let c = bytes[at] as char;
         if escaped {
             escaped = false;
+            if !stack.iter().any(|span| matches!(span, '"' | 'a')) {
+                holes.push(Hole {
+                    from: at - 1,
+                    to: at + 1,
+                    span: Span::Escape,
+                });
+            }
             at += 1;
             continue;
         }
@@ -366,16 +457,24 @@ fn scan(command: &str) -> Scan {
         match (top, c) {
             (Some('\''), '\'') | (Some('a'), '\'') | (Some('"'), '"') => {
                 stack.pop();
-                opened.pop();
+                holes.push(Hole {
+                    from: opened.pop().unwrap_or(at),
+                    to: at + 1,
+                    span: Span::Quote,
+                });
             }
             (Some('`'), '`') | (Some('('), ')') => {
                 stack.pop();
                 let opener = opened.pop().unwrap_or(at);
-                if let Some(from) = start {
-                    ranges.push((from, at));
+                parts.push(Part { to: at, ..part });
+                if let Some((outer, _)) = saved.pop() {
+                    part = outer;
                 }
-                start = saved.pop().and_then(|(outer, _)| outer);
-                holes.push((opener, at + 1));
+                holes.push(Hole {
+                    from: opener,
+                    to: at + 1,
+                    span: Span::Substitution,
+                });
             }
             (Some('\''), _) => {}
             (Some('a' | '`' | '"' | 'm' | 'p') | None | Some('(' | '{'), '\\') => escaped = true,
@@ -390,8 +489,8 @@ fn scan(command: &str) -> Scan {
             (Some('`' | '"' | 'm' | 'p') | None | Some('(' | '{'), '$') if next == Some(b'(') => {
                 stack.push('(');
                 opened.push(at);
-                saved.push((start, at));
-                start = Some(at + 2);
+                saved.push((part, at));
+                part = Part::inside(at + 2);
                 at += 1;
             }
             (Some('`' | '"' | 'm' | 'p') | None | Some('(' | '{'), '$') if next == Some(b'{') => {
@@ -402,15 +501,15 @@ fn scan(command: &str) -> Scan {
             (Some('"' | 'm' | 'p') | None | Some('(' | '{'), '`') => {
                 stack.push('`');
                 opened.push(at);
-                saved.push((start, at));
-                start = Some(at + 1);
+                saved.push((part, at));
+                part = Part::inside(at + 1);
             }
             (Some('"'), _) => {}
             (None | Some('(' | '{'), '<' | '>') if !quoted && next == Some(b'(') => {
                 stack.push('(');
                 opened.push(at);
-                saved.push((start, at));
-                start = Some(at + 2);
+                saved.push((part, at));
+                part = Part::inside(at + 2);
                 at += 1;
             }
             (None | Some('(' | '{'), '$') if next == Some(b'\'') => {
@@ -433,13 +532,21 @@ fn scan(command: &str) -> Scan {
             (Some('m'), ')') if next == Some(b')') => {
                 stack.pop();
                 let opener = opened.pop().unwrap_or(at);
-                holes.push((opener, at + 2));
+                holes.push(Hole {
+                    from: opener,
+                    to: at + 2,
+                    span: Span::Substitution,
+                });
                 at += 1;
             }
             (Some('{'), '}') => {
                 stack.pop();
                 let opener = opened.pop().unwrap_or(at);
-                holes.push((opener, at + 1));
+                holes.push(Hole {
+                    from: opener,
+                    to: at + 1,
+                    span: Span::Substitution,
+                });
             }
             (None, '#')
                 if at == 0 || matches!(bytes[at - 1], b' ' | b'\t' | b';' | b'&' | b'|') =>
@@ -454,17 +561,33 @@ fn scan(command: &str) -> Scan {
                 at += 1;
             }
             (None | Some('(' | '{' | '`'), '|' | '&' | ';') if !quoted => {
-                // `>&` and `&>` redirect a stream and start no program.
-                let redirect =
-                    (c == '&') && ((at > 0 && bytes[at - 1] == b'>') || next == Some(b'>'));
-                if !redirect {
-                    if let Some(from) = start {
-                        ranges.push((from, at));
+                // `>&`, `&>` and `>|` redirect a stream and start no program.
+                // The `>` of `\>|` is escaped, so the `|` there is a pipe.
+                let after = at > 0 && bytes[at - 1] == b'>';
+                let redirect = match c {
+                    '&' => after || next == Some(b'>'),
+                    '|' => {
+                        after
+                            && !holes
+                                .last()
+                                .is_some_and(|hole| hole.to == at && hole.span == Span::Escape)
                     }
+                    _ => false,
+                };
+                if !redirect {
+                    parts.push(Part { to: at, ..part });
+                    let operator = at;
                     while at + 1 < bytes.len() && matches!(bytes[at + 1], b'|' | b'&' | b';') {
                         at += 1;
                     }
-                    start = Some(at + 1);
+                    let operator = &command[operator..=at];
+                    part = Part {
+                        from: at + 1,
+                        to: 0,
+                        region: part.region,
+                        expansion: top == Some('{'),
+                        arm: operator.contains(";;") || operator.contains(";&"),
+                    };
                 }
             }
             _ => {}
@@ -472,22 +595,19 @@ fn scan(command: &str) -> Scan {
         at += 1;
     }
     let end = at.min(bytes.len());
-    if let Some(from) = start {
-        ranges.push((from, end));
-    }
+    parts.push(Part { to: end, ..part });
     // A substitution left open ends each part around it at its opener.
     for (outer, opener) in saved {
-        if let Some(from) = outer {
-            ranges.push((from, opener));
-        }
+        parts.push(Part {
+            to: opener,
+            ..outer
+        });
     }
-    ranges.sort_unstable();
-    let segments = ranges
-        .into_iter()
-        .map(|(from, to)| (from, masked(command, from, to, &holes)))
-        .collect();
+    parts.sort_unstable();
     Scan {
-        segments,
+        parts,
+        holes,
+        unclosed: opened,
         open: if comment {
             Some('#')
         } else {
@@ -498,57 +618,352 @@ fn scan(command: &str) -> Scan {
     }
 }
 
-/// The text of a part from `from` to `to`, with each blank inside a closed
-/// span that lies wholly in the part written as `_`. So `FOO=$(pwd -P)` stays
-/// one word, an assignment, and the word after it names the program.
-fn masked(command: &str, from: usize, to: usize, holes: &[(usize, usize)]) -> String {
-    command[from..to]
-        .char_indices()
-        .map(|(offset, c)| {
-            let at = from + offset;
-            let inside = holes
-                .iter()
-                .any(|&(start, end)| from <= start && end <= to && start <= at && at < end);
-            if inside && c.is_whitespace() {
-                '_'
-            } else {
-                c
-            }
-        })
-        .collect()
+impl Part {
+    /// The first part of the substitution whose text starts at `from`.
+    fn inside(from: usize) -> Part {
+        Part {
+            from,
+            to: 0,
+            region: from,
+            expansion: false,
+            arm: false,
+        }
+    }
 }
 
-/// The program a segment runs, if it names one.
-fn program_of(segment: &str) -> Option<String> {
-    for word in segment.split_whitespace() {
-        let word = word.trim_start_matches(['(', '{']);
-        match word {
-            "" | "!" | "if" | "then" | "else" | "elif" | "while" | "until" | "do" | "time" => {
+impl Scan {
+    /// Whether `at` is in a closed span of a kind that `kinds` names. A span
+    /// that opens before `since` holds the text around it too, and does not
+    /// count.
+    fn held(&self, at: usize, since: usize, kinds: &[Span]) -> bool {
+        self.holes.iter().any(|hole| {
+            since <= hole.from && hole.from <= at && at < hole.to && kinds.contains(&hole.span)
+        })
+    }
+
+    /// The next word of a part from `at` on, as a byte range. A blank inside a
+    /// closed substitution is part of the word, so `FOO=$(pwd -P)` is one
+    /// word. A blank in quotes or after a `\` is part of it too, unless `cut`.
+    fn word(&self, command: &str, part: &Part, at: usize, cut: bool) -> Option<(usize, usize)> {
+        let blank = |c: char, at: usize, cut: bool| {
+            c.is_whitespace()
+                && !self.holes.iter().any(|hole| {
+                    part.from <= hole.from
+                        && hole.to <= part.to
+                        && hole.from <= at
+                        && at < hole.to
+                        && (!cut || hole.span == Span::Substitution)
+                })
+        };
+        let text = &command[at..part.to];
+        let from = at
+            + text
+                .char_indices()
+                .find(|&(offset, c)| !blank(c, at + offset, cut))?
+                .0;
+        // The elements of an array on the line that opens it are data too.
+        let cut = cut || array_opener(&command[from..part.to]).is_some();
+        let to = command[from..part.to]
+            .char_indices()
+            .find(|&(offset, c)| blank(c, from + offset, cut))
+            .map_or(part.to, |(offset, _)| from + offset);
+        Some((from, to))
+    }
+}
+
+/// A construct of the shell grammar that a command leaves open. The words in
+/// most of them are data and name no program.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Open {
+    /// `NAME=(`, to its `)`, with the count of `(` open inside it.
+    Array(usize),
+    /// `((`, to its `))`, with the count of `(` open.
+    Arithmetic(usize),
+    /// `[[`, to `]]`.
+    Test,
+    /// A `(` that opens a subshell or a function definition.
+    Paren,
+    /// `case`, to `esac`, where the pattern of an arm comes next. `fresh` is
+    /// true before the first character of the pattern, where a `(` is not part
+    /// of it.
+    Pattern { fresh: bool, depth: usize },
+    /// `case`, to `esac`, after the `)` of a pattern.
+    Arm,
+}
+
+impl Open {
+    /// The start of an arm.
+    const PATTERN: Open = Open::Pattern {
+        fresh: true,
+        depth: 0,
+    };
+}
+
+/// Whether a word that starts here is data, so that a path in it is not run.
+fn is_data(open: &[Open]) -> bool {
+    matches!(
+        open.last(),
+        Some(Open::Array(_) | Open::Arithmetic(_) | Open::Test | Open::Pattern { .. })
+    )
+}
+
+/// What one word does to the grammar around it.
+struct Step {
+    /// Whether a reserved word can stand after it.
+    first: bool,
+    /// Whether the word itself is data: it opens a `((`, or it holds a `)`
+    /// that closes nothing, as a pattern does in the part of a `case` that the
+    /// block shows without its first line.
+    data: bool,
+}
+
+/// Move `open` over one word of a part. `first` says whether a reserved word
+/// can stand there. A character in a closed span moves nothing.
+fn step(
+    command: &str,
+    scanned: &Scan,
+    part: &Part,
+    (from, to): (usize, usize),
+    first: bool,
+    open: &mut Vec<Open>,
+) -> Step {
+    let word = &command[from..to];
+    let was_data = is_data(open);
+    let mut data = false;
+    // Whether the pattern of an arm ends in this word.
+    let mut closed = false;
+    // Whether only a `(` of a subshell is before `at` in the word.
+    let mut begins = true;
+    let mut at = from;
+    while let Some(c) = command[at..to].chars().next() {
+        let held = scanned.held(at, part.region, &Span::ALL);
+        if begins && !held {
+            let rest = &command[at..to];
+            // A `)` can end a subshell in the same word, as in `(… esac)`.
+            let name = rest.trim_end_matches(')');
+            let mut length = 0;
+            match open.last() {
+                Some(Open::Test) if name == "]]" => {
+                    open.pop();
+                    length = 2;
+                }
+                Some(Open::Pattern { fresh: true, .. } | Open::Arm) if first && name == "esac" => {
+                    open.pop();
+                    length = 4;
+                }
+                Some(Open::Pattern { .. }) if rest == "in" => {
+                    open.pop();
+                    open.push(Open::PATTERN);
+                    return Step { first: true, data };
+                }
+                _ if is_data(open) => {}
+                _ if rest.starts_with("((") => {
+                    open.push(Open::Arithmetic(1));
+                    data = true;
+                    length = 2;
+                }
+                _ if first && name == "[[" => {
+                    open.push(Open::Test);
+                    length = 2;
+                }
+                _ if first && name == "case" => {
+                    open.push(Open::Pattern {
+                        fresh: false,
+                        depth: 0,
+                    });
+                    length = 4;
+                }
+                _ => {
+                    if let Some(opener) = array_opener(rest) {
+                        open.push(Open::Array(0));
+                        length = opener;
+                    }
+                }
+            }
+            if length > 0 {
+                begins = false;
+                at += length;
                 continue;
             }
-            "for" | "case" | "select" | "fi" | "done" | "esac" | "}" | ")" | "in" => {
-                return None;
-            }
-            _ => {}
         }
-        if is_assignment(word) {
+        at += c.len_utf8();
+        if held {
+            begins = false;
+            if let Some(Open::Pattern { fresh, .. }) = open.last_mut() {
+                *fresh = false;
+            }
             continue;
         }
-        let word = word.trim_matches(['"', '\'', ')', '}']);
-        // A word that opens with `#` is text inside a span, where no comment
-        // opens, and it names no program.
-        if word.is_empty() || word.starts_with(['$', '<', '>', '#']) {
+        match (open.last_mut(), c) {
+            (Some(Open::Array(depth) | Open::Arithmetic(depth)), '(') => *depth += 1,
+            // `((` closes on `))`. With one `)` alone, it was two subshells, and
+            // the outer one is still open.
+            (Some(Open::Arithmetic(1)), ')') if !command[at..].starts_with(')') => {
+                open.pop();
+                open.push(Open::Paren);
+            }
+            (Some(Open::Array(depth) | Open::Arithmetic(depth)), ')') if *depth > 0 => *depth -= 1,
+            (Some(Open::Array(_) | Open::Arithmetic(_) | Open::Paren), ')') => {
+                open.pop();
+            }
+            (Some(Open::Array(_) | Open::Arithmetic(_) | Open::Test), _) => {}
+            (Some(Open::Pattern { depth: 0, .. }), ')') => {
+                open.pop();
+                open.push(Open::Arm);
+                closed = true;
+            }
+            (Some(Open::Pattern { fresh, depth }), _) => {
+                match c {
+                    '(' if !*fresh => *depth += 1,
+                    ')' => *depth -= 1,
+                    _ => {}
+                }
+                *fresh = false;
+            }
+            (_, '(') => {
+                open.push(Open::Paren);
+                continue;
+            }
+            (_, ')') => data = true,
+            _ => {}
+        }
+        begins = false;
+    }
+    let bare = word.trim_start_matches(['(', '{']);
+    Step {
+        first: closed
+            || (!was_data
+                && (word == "{"
+                    || word.ends_with("()")
+                    || (first && (is_prefix(bare) || is_assignment(bare))))),
+        data,
+    }
+}
+
+/// The program a part runs, by the last segment of its path, if it names one.
+/// It moves `open` over every word of the part.
+fn program_of(command: &str, scanned: &Scan, part: &Part, open: &mut Vec<Open>) -> Option<String> {
+    if part.arm && open.last() == Some(&Open::Arm) {
+        open.pop();
+        open.push(Open::PATTERN);
+    }
+    // `Some` once a word settles what the part runs.
+    let mut program: Option<Option<String>> = None;
+    let mut first = true;
+    let mut at = part.from;
+    while let Some((from, to)) = scanned.word(command, part, at, is_data(open)) {
+        let data = is_data(open);
+        let step = step(command, scanned, part, (from, to), first, open);
+        first = step.first;
+        at = to;
+        if program.is_some() {
+            continue;
+        }
+        let word = command[from..to].trim_start_matches(['(', '{']);
+        if is_prefix(word) || is_assignment(word) {
+            continue;
+        }
+        program = Some(match word {
+            "for" | "case" | "select" | "fi" | "done" | "esac" | "}" | ")" | "in" => None,
+            _ => name_of(command, scanned, part, (from, to), data || step.data),
+        });
+    }
+    program.flatten()
+}
+
+/// A word that can stand before the program of a command.
+fn is_prefix(word: &str) -> bool {
+    matches!(
+        word,
+        "" | "!" | "if" | "then" | "else" | "elif" | "while" | "until" | "do" | "time"
+    )
+}
+
+/// The name of the program that a word runs: the text after the last `/` that
+/// no substitution holds. A word that opens with `$` names a program only when
+/// it has such a `/` and it is not `data`.
+fn name_of(
+    command: &str,
+    scanned: &Scan,
+    part: &Part,
+    (from, to): (usize, usize),
+    data: bool,
+) -> Option<String> {
+    let substitution = |at: usize| scanned.held(at, part.from, &[Span::Substitution]);
+    // The word without the quotes and the closers of a group around it.
+    let trim = |mut from: usize, mut to: usize| {
+        while from < to && command[from..].starts_with(['"', '\'', ')', '}']) {
+            from += 1;
+        }
+        while from < to
+            && (command[..to].ends_with(['"', '\''])
+                || (command[..to].ends_with([')', '}']) && !substitution(to - 1)))
+        {
+            to -= 1;
+        }
+        (from, to)
+    };
+    let grouped = command[from..to].trim_start_matches(['(', '{']).len();
+    let (from, mut to) = trim(to - grouped, to);
+    // A word that opens with `#` is text inside a span, where no comment
+    // opens, and it names no program.
+    if from == to || command[from..].starts_with(['<', '>', '#']) {
+        return None;
+    }
+    let variable = command[from..].starts_with('$');
+    if variable {
+        // A span that the line leaves open in the word hides where it ends.
+        let cut = scanned.unclosed.iter().any(|&at| {
+            // The quote before the `$` opens the word.
+            part.from <= at && at <= to && from <= at + 1
+        });
+        if data || part.expansion || cut {
             return None;
         }
-        return Some(word.to_string());
+        // A redirect ends the word with no blank before it.
+        to = command[from..to]
+            .char_indices()
+            .map(|(offset, c)| (from + offset, c))
+            .find(|&(at, c)| matches!(c, '<' | '>') && !scanned.held(at, part.from, &Span::ALL))
+            .map_or(to, |(at, _)| at);
     }
-    None
+    let slash = command[from..to]
+        .char_indices()
+        .map(|(offset, c)| (from + offset, c))
+        .filter(|&(at, c)| c == '/' && !substitution(at))
+        .last();
+    if variable && slash.is_none() {
+        return None;
+    }
+    let (from, to) = trim(slash.map_or(from, |(at, _)| at + 1), to);
+    if variable && from == to {
+        return None;
+    }
+    // The name without the `\` before each blank in it.
+    let mut name = String::new();
+    let mut rest = command[from..to].char_indices().peekable();
+    while let Some((offset, c)) = rest.next() {
+        let escapes = c == '\\'
+            && rest.peek().is_some_and(|(_, next)| next.is_whitespace())
+            && scanned.held(from + offset, part.from, &[Span::Escape]);
+        if !escapes {
+            name.push(c);
+        }
+    }
+    Some(name)
+}
+
+/// The length of the `NAME=(` or `NAME+=(` that a word opens with.
+fn array_opener(word: &str) -> Option<usize> {
+    let (name, _) = word.split_once("=(")?;
+    is_name(name.strip_suffix('+').unwrap_or(name)).then_some(name.len() + 2)
 }
 
 fn is_assignment(word: &str) -> bool {
-    let Some((name, _)) = word.split_once('=') else {
-        return false;
-    };
+    word.split_once('=').is_some_and(|(name, _)| is_name(name))
+}
+
+fn is_name(name: &str) -> bool {
     let mut chars = name.chars();
     chars
         .next()
@@ -1130,6 +1545,171 @@ mod tests {
         assert_eq!(
             names("printf '$(whoami)' \"`id`\"\n", false),
             pairs(&[(0, "printf"), (0, "id")])
+        );
+    }
+
+    /// The programs of a block on one line, without their line numbers.
+    fn runs(text: &str) -> Vec<String> {
+        names(text, false).into_iter().map(|(_, n)| n).collect()
+    }
+
+    /// #2682: a word that opens with a variable or a substitution names the
+    /// program after the last `/` that no substitution holds.
+    #[test]
+    fn a_path_that_opens_with_a_variable_names_its_last_segment() {
+        for (line, programs) in [
+            ("\"$HOME/.cache/vale\" --version", &["vale"][..]),
+            ("$HOME/.cache/vale --version", &["vale"]),
+            ("${HOME}/bin/vale", &["vale"]),
+            ("\"$HOME\"/bin/vale", &["vale"]),
+            ("\"$HOME/bin\"/\"vale\"", &["vale"]),
+            ("$(brew --prefix)/bin/vale", &["vale", "brew"]),
+            ("(cd x && $HOME/bin/vale)", &["cd", "vale"]),
+            ("{ $HOME/bin/vale; }", &["vale"]),
+            ("FOO=1 $HOME/bin/vale", &["vale"]),
+            ("if $HOME/bin/vale; then", &["vale"]),
+            // `((` that no `))` closes is two subshells, not arithmetic.
+            ("((cd x)\n$HOME/bin/vale)", &["cd", "vale"]),
+            ("$HOME/bin/headwater check", &["headwater"]),
+            ("$HOME/bin/$TOOL x", &["$TOOL"]),
+            ("$HOME/bin/${TOOL} x", &["${TOOL}"]),
+            ("$(cd a/b)/${X:-c/d}/vale", &["vale", "cd"]),
+            ("echo $($HOME/bin/vale)", &["echo", "vale"]),
+            ("echo ${X:-$($HOME/bin/vale)}", &["echo", "vale"]),
+            ("$HOME/bin/vale>out/log", &["vale"]),
+            ("$HOME/bin/vale <in/log", &["vale"]),
+            ("$'/opt/vale' x", &["vale"]),
+        ] {
+            assert_eq!(runs(line), programs, "{line}");
+        }
+    }
+
+    /// #2682: a word whose text holds no program path names nothing, and a
+    /// redirect glued to a variable is no path.
+    #[test]
+    fn a_word_that_is_a_variable_names_nothing() {
+        for (line, programs) in [
+            ("$TOOL x", &[][..]),
+            ("${X:-/usr/bin/vale} x", &[]),
+            ("$((4/2))", &[]),
+            ("$HOME/bin/", &[]),
+            ("$(cat a/b)", &["cat"]),
+            ("$TOOL>/tmp/log", &[]),
+            ("$TOOL</tmp/in", &[]),
+            ("echo ${X:-a;$HOME/b}", &["echo"]),
+            ("\"$HOME/My Apps/vale", &[UNREADABLE]),
+            ("$HOME/bin/${X", &[UNREADABLE]),
+            ("$HOME/bin/v$(date", &["date", UNREADABLE]),
+        ] {
+            assert_eq!(runs(line), programs, "{line}");
+        }
+    }
+
+    /// #2682: a blank in quotes or after a `\` is part of the word, and the
+    /// name prints with it.
+    #[test]
+    fn a_blank_in_quotes_or_escaped_does_not_cut_a_word() {
+        for (line, programs) in [
+            ("\"/opt/My Apps/headwater\" check", &["headwater"][..]),
+            ("\"$HOME/My Apps/headwater\" check", &["headwater"]),
+            ("$HOME/My\\ Apps/headwater check", &["headwater"]),
+            ("'/opt/My Apps/headwater' check", &["headwater"]),
+            ("$'/opt/My Apps/headwater' check", &["headwater"]),
+            ("\"$HOME/bin/my tool\" x", &["my tool"]),
+            ("$HOME/bin/my\\ tool x", &["my tool"]),
+            ("FOO=\"a b\" npm ci", &["npm"]),
+            ("FOO=a\\ b npm ci", &["npm"]),
+            // The `\` is text inside the quotes, and it is not a blank's.
+            ("\"$HOME/bin/my\\ tool\" x", &["my\\ tool"]),
+        ] {
+            assert_eq!(runs(line), programs, "{line}");
+        }
+    }
+
+    /// #2682: a path that opens with a variable is data in an array, `[[ ]]`,
+    /// `(( ))`, the pattern of a `case` arm and a redirect. Each block ends
+    /// with a program behind a variable, which is read because the construct
+    /// is closed.
+    #[test]
+    fn a_variable_path_that_is_data_names_nothing() {
+        for (block, programs) in [
+            ("P=(\n\"$HOME/a\"\n)", &[][..]),
+            ("P+=(\n$(date)/a\n)", &["P+=(", "date"]),
+            ("P=(\"$HOME/a\" $HOME/b)", &[]),
+            ("P=(\n$HOME/a # )\n$HOME/b ')' \\)\n$HOME/c\n)", &[]),
+            ("P=(\n$(cd x)/a\n$HOME/b\n)", &["cd"]),
+            ("declare -a P=(\n$HOME/a\n)", &["declare"]),
+            ("A=1 P=(\n$HOME/a\n)", &[]),
+            ("[[ -f a && $HOME/x == b ]]", &["[["]),
+            ("[[ -f a &&\n$HOME/x == \"a ]] b\" &&\n$HOME/y ]]", &["[["]),
+            ("([[ -f a && $HOME/x == b ]])", &["[["]),
+            ("if [[ -f a || $HOME/x == b ]]; then", &["[["]),
+            ("(( $a/2 > 1 ))", &[]),
+            ("(($a/2 > 1))", &[]),
+            ("(( x && $y/2 ))", &["x"]),
+            ("(( (x) && $y/2 && (z) && $y/3 ))", &["x", "z"]),
+            ("for ((i=0; $i/2 < 3; i++)); do", &["i++"]),
+            ("case $x in\n$HOME/*) echo b ;;\nesac", &[]),
+            (
+                "case $x in\n$HOME/a |\n$HOME/b | $HOME/c) echo b\nesac",
+                &[],
+            ),
+            (
+                "case $x in\n@($HOME/a|$HOME/b)|$HOME/c) echo b\n;;\nesac",
+                &["a"],
+            ),
+            ("case $x in\n($HOME/a|$HOME/b) echo b\n;;\nesac", &[]),
+            ("f() { case $x in\n$HOME/a|$HOME/b) echo b\nesac", &["f("]),
+            ("(case $x in\n$HOME/a|$HOME/b) echo b;;\nesac)", &["esac"]),
+            ("ls >| $HOME/f", &["ls"]),
+            ("ls >| /opt/f", &["ls"]),
+            // The first line of the `case` is not in the block.
+            ("$HOME/*) echo b ;;", &[]),
+        ] {
+            assert_eq!(runs(block), programs, "{block}");
+            let after = format!("{block}\n$HOME/bin/vale\n");
+            let after = runs(&after);
+            assert_eq!(after.last().map(String::as_str), Some("vale"), "{block}");
+            assert_eq!(after.len(), programs.len() + 1, "{block}");
+        }
+    }
+
+    /// #2682: a command in the arm of a `case` runs its program, and the
+    /// pattern of the next arm runs none, also after a nested `case`.
+    #[test]
+    fn a_command_in_the_arm_of_a_case_is_read() {
+        let block = "case $x in\na)\n$HOME/bin/one\n;;\n$HOME/b)\ncase $y in\nc) d ;;\n$HOME/d|$HOME/e)\n$HOME/bin/two ;;\nesac\n$HOME/bin/three ;&\n$HOME/f|$HOME/g)\n$HOME/bin/four\nesac\n";
+        assert_eq!(runs(block), ["a", "one", "c", "two", "three", "four"]);
+        // `esac` in a subject, and as an argument, closes nothing.
+        let block = "case esac in\na)\necho esac\n;;\n$HOME/b|$HOME/c)\n$HOME/bin/one\nesac\n";
+        assert_eq!(runs(block), ["a", "echo", "one"]);
+    }
+
+    /// #2682: `[[` as an argument opens nothing.
+    #[test]
+    fn a_test_opens_only_where_a_command_starts() {
+        assert_eq!(runs("echo [[ && $HOME/bin/vale"), ["echo", "vale"]);
+        assert_eq!(runs("echo case\n$HOME/bin/vale"), ["echo", "vale"]);
+        assert_eq!(
+            runs("echo '((' '[[' 'P=('\n$HOME/bin/vale"),
+            ["echo", "vale"]
+        );
+    }
+
+    /// #2682: an escaped `>` before a `|` is an argument, so the `|` starts a
+    /// program.
+    #[test]
+    fn an_escaped_angle_before_a_bar_is_no_redirect() {
+        assert_eq!(runs("echo \\>| npm ci"), ["echo", "npm"]);
+    }
+
+    /// #2682: a prompt starts a command of its own, so an array whose close
+    /// the block does not prompt for does not hide the next command.
+    #[test]
+    fn a_prompt_closes_what_the_last_command_left_open() {
+        assert_eq!(
+            names("$ P=(\n> \"$HOME/a\"\n> )\n$ $HOME/bin/vale x\n", true),
+            pairs(&[(3, "vale")])
         );
     }
 }
