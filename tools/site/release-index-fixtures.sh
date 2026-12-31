@@ -931,10 +931,10 @@ judge 'an entry at a version of the package alone is held back' 0 "$status" 'v5.
 cmp -s "$scratch/expected.html" "$edge"; judge 'and that entry alone goes' 0 $? '' ''
 # A comment beside a heading, and a `</div>` at the start of a line in an
 # entry that is not the last, are parts of an entry like any other.
-page 0.20.0 0.18.0 0.1.0 | awk '{ print } /^  <h2>v0.18.0/ { print "<!-- a note -->\n<div>\n<br><img src=\"a\">\n</div>" }' > "$edge"
-awk '{ print } /^  <h2>v0.18.0/ { print "<!-- a note -->\n<div>\n<br><img src=\"a\">\n</div>" }' "$scratch/expected.html" > "$scratch/expected-inner.html"
+page 0.20.0 0.18.0 0.1.0 | awk '{ print } /^  <h2>v0.18.0/ { print "<!-- a note -->\n<div>\n</div>\n<br><img src=\"a\">" }' > "$edge"
+awk '{ print } /^  <h2>v0.18.0/ { print "<!-- a note -->\n<div>\n</div>\n<br><img src=\"a\">" }' "$scratch/expected.html" > "$scratch/expected-inner.html"
 out=$(hold_back "$scratch/whole.json" "$edge"); status=$?
-judge 'an entry with a comment and a </div> at the start of a line is read' 0 "$status" 'v0.20.0: ' "$out"
+judge 'an entry with a comment, a </div> at the start of a line and a <br> is read' 0 "$status" 'v0.20.0: ' "$out"
 cmp -s "$scratch/expected-inner.html" "$edge"; judge 'and it stays whole' 0 $? '' ''
 # The last entry ends at the `</div>` that closes the body of the page.
 page 0.18.0 0.1.0 0.0.1 > "$edge"
