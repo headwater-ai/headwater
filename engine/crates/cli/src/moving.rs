@@ -72,9 +72,7 @@ pub fn verb(root: &Path, paths: &[String]) -> std::process::ExitCode {
             std::process::ExitCode::SUCCESS
         }
         Err(why) => {
-            let role = crate::paint::Role::Error;
-            let why = crate::paint::paint(role, &why, crate::paint::stderr_color());
-            eprintln!("headwater: {why}");
+            crate::vendor_argument::complain(&why);
             std::process::ExitCode::FAILURE
         }
     }
