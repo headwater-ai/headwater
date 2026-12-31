@@ -142,6 +142,7 @@ release Z 0.3.0
 release A 0.4.0
 release B 0.5.0
 release rc 0.5.0~rc.1
+release dashed 0.5.0~rc-1
 release nine 0.4.9
 release ten 0.4.10
 release far 0.10.0
@@ -167,6 +168,7 @@ done
 # Under its own tag, so a script that does not find the pre-release in the
 # index takes it for the release before itself.
 older_release older 0.5.0-rc.1 rc
+older_release older 0.5.0-rc-1 dashed
 # Versions whose order as text is not their order as versions: v0.10.0 is
 # later than v0.5.0, and v0.4.10 is later than v0.4.9.
 older_release later 0.10.0 far
@@ -213,6 +215,7 @@ index early 0.6.0 0.5.0 0.4.0 0.3.0
 index later 0.10.0 0.5.0 0.4.0
 index two-digit 0.5.0 0.4.10 0.4.9
 index after-rc 0.5.0 0.5.0-rc.1 0.4.0
+index after-dashed 0.5.0 0.5.0-rc-1 0.4.0
 index of-rc 0.5.0-rc.1 0.4.0 0.3.0
 index traversal 0.5.0 0.4.0-x/../../older/v0.4.0
 echo "<html>not an index</html>" >"$scratch/html.json"
@@ -382,6 +385,7 @@ ok "and the InRelease of B finds its own there too" holds "$served/apt" B
 ok "and the plain name is the Packages of B" cmp "$served/apt/$packages/Packages" "$scratch/rel/B/Packages"
 ok "and the package that the Packages of A names is there, with its SHA-256" installs "$served/apt" A
 ok "and the package that the Packages of B names is there too" installs "$served/apt" B
+ok "and no line says that the tree omits a package" fails grep -q 'omits the package' "$served.log"
 ok "and the last line names both packages" grep -q 'headwater_0\.5\.0_amd64\.deb.*headwater_0\.4\.0_amd64\.deb' "$served.log"
 
 # The same question, put to apt. `apt_get NAME VERB...` runs on the tree under
@@ -459,6 +463,9 @@ case_ "no older release in the index: the newest one is served" "$base/B" 0 7 "f
 index=after-rc
 case_ "a pre-release before the newest release is kept" "$base/B" 0 10 "with the Packages of v0.5.0-rc.1"
 ok "with its package, under the tilde of its Debian version" installs "$scratch/out-a pre-release before the newest release is kept/apt" rc
+index=after-dashed
+case_ "a pre-release with a second hyphen is kept" "$base/B" 0 10 "with the Packages of v0.5.0-rc-1"
+ok "with its package, where the first hyphen alone is a tilde" installs "$scratch/out-a pre-release with a second hyphen is kept/apt" dashed
 index=whole
 older="$base/full"
 case_ "an older package of exactly 25 MiB is served" "$base/B" 0 10 "with the Packages of v0.4.0"
