@@ -85,8 +85,8 @@ WHICH CHANGELOG ENTRY IS SERVED
 
   A page that `changelog` cannot read in full stops the build with exit 1 and
   one line, and the page is not written: a missing page, a page with no
-  version heading, an `<h2>` heading of another form, a last entry with no
-  one end, and a page that would keep no entry. A heading that it passed over
+  version heading, an `<h2>` heading of another form or inside a comment, a
+  last entry with no one end, and a page that would keep no entry. A heading that it passed over
   would be an entry that it let through.
 
 THE OUTPUT IS A FUNCTION OF THE LIST
@@ -463,6 +463,8 @@ def fold_file(source, out):
 
 HEADING = re.compile(r"<h2", re.IGNORECASE)
 ENTRY = re.compile(r"<h2>v([^<]*)</h2>")
+# To the end of the text where nothing closes it, as a browser reads it.
+COMMENT = re.compile(r"<!--.*?(?:-->|\Z)", re.DOTALL)
 BODY_END = re.compile(r"^</div>", re.MULTILINE)
 
 
@@ -482,12 +484,16 @@ def changelog(source, page):
             text = handle.read()
     except (OSError, ValueError) as error:
         raise Stop("the changelog page %s cannot be read (%s)" % (page, error))
+    comments = [comment.span() for comment in COMMENT.finditer(text)]
     entries = []
     for heading in HEADING.finditer(text):
         entry = ENTRY.match(text, heading.start())
         if not entry or not VERSION.fullmatch(entry.group(1)):
             line = text[heading.start():].splitlines()[0]
             raise Stop("%s has the heading %s, which is not <h2>v<version></h2>" % (page, shown(line)))
+        if any(start < heading.start() < end for start, end in comments):
+            # The cut would take one end of the comment and leave the other.
+            raise Stop("%s has the heading %s inside a comment" % (page, entry.group(0)))
         # The spaces before a heading are of its entry and not of the one above.
         start = len(text[:heading.start()].rstrip(" \t"))
         entries.append((start, heading.end(), entry.group(1)))
