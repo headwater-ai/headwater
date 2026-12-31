@@ -137,6 +137,15 @@ fn a_line_is_a_tool_or_no_line_or_a_reason() {
             "holds `unselected`, and it takes one of",
         ),
         ("harness: \"\"\n", "holds no value, and it takes one of"),
+        // An empty line, and each spelling that YAML reads as null (#2820).
+        ("harness:\n", "holds no value, and it takes one of"),
+        ("harness: ~\n", "holds no value, and it takes one of"),
+        ("harness: null\n", "holds no value, and it takes one of"),
+        ("harness: Null\n", "holds no value, and it takes one of"),
+        ("harness: NULL\n", "holds no value, and it takes one of"),
+        ("harness: \"   \"\n", "holds no value, and it takes one of"),
+        // Quoted, it is text that somebody wrote.
+        ("harness: \"~\"\n", "holds `~`, and it takes one of"),
         (
             "harness: [codex]\n",
             "holds a sequence, and it takes one of",
