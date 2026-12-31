@@ -565,7 +565,9 @@ fn an_allow_entry_hides_the_pair_it_names_until_its_date_and_the_inventory_lists
         clashes[0]
     );
     assert!(
-        from_a.out.contains("1 findings hidden by 1 of 1 directives read"),
+        from_a
+            .out
+            .contains("1 findings hidden by 1 of 1 directives read"),
         "the inventory counts the entry: {}",
         from_a.out
     );
