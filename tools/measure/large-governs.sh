@@ -22,7 +22,7 @@
 #   - `hw_governed_by_document` of `engine/crates/cli/harness/hooks/lib.sh` on that document,
 #     which is the edit-time hook's reader of `reach.members[].paths`;
 #   - the whole write moment, `headwater hook write` with the payload of one
-#     edit, over the document of this repository that the most edges reach
+#     edit, over one document of this repository that many edges reach
 #     (#2602). The lines above it are one document with one edge;
 #   - `headwater check --strict` over this repository, as the base figure.
 #
