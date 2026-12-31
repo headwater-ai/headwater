@@ -687,10 +687,10 @@ mod tests {
     }
 
     /// `text` where `words` are the command line and nothing opens but
-    /// `docs/x.md` and `r#1=2`.
+    /// `docs/x.md`, `r#1=2` and `r?1`.
     fn hidden(words: &[&str], text: &str) -> String {
         let words: Vec<String> = words.iter().map(|word| (*word).to_string()).collect();
-        let found = addresses(&words, |path| matches!(path, "docs/x.md" | "r#1=2"));
+        let found = addresses(&words, |path| matches!(path, "docs/x.md" | "r#1=2" | "r?1"));
         replaced(text, &found)
     }
 
@@ -708,7 +708,8 @@ mod tests {
             ("h/\u{202e}a?SEC", "h/\\u{202e}a?SEC"),
             ("h/a\"?SEC", "h/a\\\"?SEC"),
             ("::h/a?\tSEC", "\\x3a:h/a?\\tSEC"),
-            ("::h/a?\tSEC", "::h/a?\\tSEC"),
+            ("::h/a?\u{1b}SEC", "::h/a?\\x1bSEC"),
+            ("h/a?\tSEC", "h/a?\\u{9}SEC"),
             ("h\\a?SEC", "h/a?SEC"),
             ("x://h//a/./b?sig=SEC", "x:/h/a/b?sig=SEC"),
             ("h/a?sig=SEC/", "h/a?sig=SEC"),
@@ -768,7 +769,13 @@ mod tests {
             assert_eq!(hidden(&[word], word), word);
         }
         // The text before the `#` holds another mark, or nothing is there.
-        for word in ["docs/x.md?s#a", "docs/x#heading", "#heading", "?=docs/x.md"] {
+        for word in [
+            "docs/x.md?s#a",
+            "r?1#a",
+            "docs/x#heading",
+            "#heading",
+            "?=docs/x.md",
+        ] {
             assert_eq!(hidden(&[word], word), "[not shown]", "{word:?}");
         }
     }
