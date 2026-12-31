@@ -936,6 +936,11 @@ fn each_wording_and_each_doubt_has_one_answer() {
             "# P\n\nThe team no longer\n*supersedes* [L](login.md).\n",
             false,
         ),
+        (
+            "a tab after an emphasis mark",
+            "# P\n\nThe team no longer\n**\tsupersedes** [L](login.md).\n",
+            false,
+        ),
         // An item starts a sentence of its own, whatever stands above it.
         (
             "a star item below text",
@@ -950,6 +955,11 @@ fn each_wording_and_each_doubt_has_one_answer() {
         (
             "a star item with a tab after the mark",
             "# P\n\nThis page:\n*\tsupersedes [L](login.md)\n",
+            true,
+        ),
+        (
+            "a nested star item after one space and a tab",
+            "# P\n\n* This page\n \t* supersedes [L](login.md)\n",
             true,
         ),
         (
