@@ -128,6 +128,19 @@ reset
 out=$(figures --check); status=$?
 judge 'the committed pages carry every figure blank' 0 "$status" 'checked under site' "$out"
 
+#    `findings.directives` is the directives that hid a finding, and not the
+#    directives read (#2616). The report counts the directives read, the
+#    expired and the ones that matched no finding, each on its own, so the
+#    first less the other two is a second count that does not read the figure's
+#    own number.
+hid=$(cd "$tree" && ./engine/target/dev-release/headwater check --root . 2>/dev/null \
+    | awk '/ findings hidden by .* directives read$/ { read = $(NF - 2); seen = 1 }
+           seen && / expired, and the findings they named are reported$/ { read -= $1 }
+           seen && / matched no finding$/ { read -= $1 }
+           END { print seen ? read : "no count line" }')
+figure=$(figures --print | sed -n 's/^findings\.directives  *\([0-9][0-9]*\) .*/\1/p')
+judge 'findings.directives counts the directives that hid a finding' 0 0 "=$hid=" "=$figure="
+
 # 1. A pull request that adds a governed document. The measurement sees it
 #    (census.seen moves by one), --check still passes, and no byte under
 #    site/ moves.

@@ -45,7 +45,7 @@ Where a hook of this repository runs `headwater route` on every prompt, read the
 
 **`route`** takes a task and returns the documents whose declared purpose answers it. It matches purpose before it matches text, so it is right about subject and indifferent to vocabulary. It reports honestly when nothing matched.
 
-**`explain`** takes one document and prints what the taxonomy knows about it: the kind and the shelf that carries it, the purpose, the summary, the warrant, the facets it must declare, every relation it may declare, and every edge in and out with the summary of the document at the other end. Two of those lines are why this verb replaces reading:
+**`explain`** takes one document and prints what the taxonomy knows about it: the kind and the shelf that carries it, the purpose, the summary, the warrant, the state (whether the document is in force, and if it is not, the document that replaced it where one is named), the facets it must declare, the sections it must have, every relation it may declare, and every edge in and out with the summary of the document at the other end. Two of those lines are why this verb replaces reading:
 
 - the **summary** says what the document is for, in its author's words, without opening it
 - the **edges** name every document that cites it, supersedes it, governs it or traces to it, each with its own summary
