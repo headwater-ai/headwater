@@ -1669,7 +1669,23 @@ fn the_draft_line_of_a_shelf_under_several_roots_writes_a_document() {
 
     let one = shared("draft-one", "  root: docs/a\n", "{}\n");
     one.resolved();
-    assert_eq!(draft(&one), "headwater new decision --title \"<title>\"");
+    let plain = "headwater new decision --title \"<title>\"";
+    assert_eq!(draft(&one), plain);
+
+    // Two shelves of one folder each are a choice of shelf and of no folder.
+    // Where one of the two stands under several roots, both choices are open.
+    let beside = "add:
+  shelves.rulings:
+    path: docs/a/rulings/**
+    homogeneous: true
+    kind: decision
+";
+    let two_shelves = shared("draft-two-shelves", "  root: docs/a\n", beside);
+    two_shelves.resolved();
+    assert_eq!(draft(&two_shelves), plain);
+    let both = shared("draft-both", TWO, beside);
+    both.resolved();
+    assert_eq!(draft(&both), line);
 }
 
 /// A layout that numbers a series of its own reads the documents under every

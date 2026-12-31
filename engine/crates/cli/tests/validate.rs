@@ -2131,7 +2131,8 @@ fn check_strict_fails_on_a_lock_whose_projections_generate_refuses() {
     let lock = root.at.join(".headwater/taxonomy.lock");
     let clean = std::fs::read_to_string(&lock).expect("the lock reads");
     let notes = "docs/design/notes/README.md";
-    let unfilled = "nothing filled the corpus root. Run `headwater taxonomy resolve`";
+    let unfilled = "nothing filled the corpus root in it, so the lock is from an earlier engine. \
+                    Run `headwater taxonomy resolve`";
     let unread = "census reads the generated-file marker";
     // (the output to change, what it becomes, what the refusal says, and
     // whether one entry holds it).
