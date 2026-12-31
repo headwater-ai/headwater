@@ -86,8 +86,9 @@ WHICH CHANGELOG ENTRY IS SERVED
   A page that `changelog` cannot read in full stops the build with exit 1 and
   one line, and the page is not written: a missing page, a page with no
   version heading, an `<h2>` heading of another form or inside a comment, a
-  last entry with no one end, and a page that would keep no entry. A heading that it passed over
-  would be an entry that it let through.
+  last entry with no one end, and a page that would keep no entry. A heading
+  that it passed over would be an entry that it let through, and a cut from a
+  heading inside a comment would leave the comment open.
 
 THE OUTPUT IS A FUNCTION OF THE LIST
 
