@@ -985,6 +985,13 @@ fn each_wording_and_each_doubt_has_one_answer() {
             "# P\n\nA key[^1].\n\n[^1]: ## [B](b.md)\n\n    A note\n Supersedes [L](login.md)\n",
             false,
         ),
+        // The indent is four columns, so the footnote holds the line, and its
+        // paragraph starts after the indent.
+        (
+            "a paragraph of the same footnote after one space and a tab",
+            "# P\n\nA key[^1].\n\n[^1]: ## [B](b.md)\n\n \tSupersedes [L](login.md)\n",
+            false,
+        ),
         (
             "a line of a footnote below a heading of the page that holds a link",
             "# P\n\nA key[^1].\n\n## [B](b.md)\n\n[^1]: A note\nSupersedes [L](login.md)\n",
