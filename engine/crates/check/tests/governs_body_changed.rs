@@ -552,3 +552,31 @@ fn a_run_computes_the_body_digest_of_only_the_document_it_compares() {
         }
     }
 }
+
+/// A document with a blank or a null `id` is named by its path (#2910).
+#[test]
+fn an_edited_document_with_a_blank_id_is_named_by_its_path() {
+    let root = scratch("blank-id");
+    let entry = entry(&root, false, false);
+    for id in [" \"\"", "", " ~"] {
+        let text = |body: &str| {
+            text_of(YESTERDAY, SUMMARY, &entry, body)
+                .replace("id: GS-FIX-hooks", &format!("id:{id}"))
+        };
+        write(&root, DOCUMENT, &text(EDITED));
+        let ctx = Context::over(
+            Date::parse(TODAY).expect("the date parses"),
+            change(&text(BODY), &[], &[]),
+        );
+        let run = run_in(&root, &ctx, &mut Cache::disabled());
+        let found = of(&run, RULE);
+        assert_eq!(found.len(), 1, "{id}: {found:?}");
+        assert!(
+            found[0]
+                .message
+                .starts_with(&format!("`{DOCUMENT}` changed the text of its body")),
+            "{id}: {}",
+            found[0].message
+        );
+    }
+}

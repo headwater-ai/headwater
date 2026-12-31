@@ -101,8 +101,11 @@ impl DocumentCheck for Transition<'_> {
     /// not name now skips and names `lifecycle.state.not_admitted`, where it
     /// used to be refused here as a movement out of a state with no exits.
     ///
+    /// 3: the message names a document whose `id` is blank or null by its path
+    /// (#2910).
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 2;
+    const VERSION: u32 = 3;
     const NEEDS_PRIOR: bool = true;
 
     /// A kind that binds a lifecycle regime. A kind that binds none has no
@@ -168,12 +171,7 @@ impl DocumentCheck for Transition<'_> {
             return Outcome::Passed;
         }
 
-        let name = view
-            .facets()
-            .get("id")
-            .and_then(|node| node.value.as_scalar())
-            .map(|scalar| scalar.text.clone())
-            .unwrap_or_else(|| view.path().to_string());
+        let name = crate::identity::name_in(view.facets(), "id", view.path());
         let exits = regime.exits(before);
         let offered = match exits.is_empty() {
             true => format!(
