@@ -347,7 +347,8 @@ pub fn owed(root: &Path, tool: Option<Tool>) -> Option<String> {
 /// with no backtick and no control character, either of which would end the
 /// code span or the line. It also has no space in front or behind, which would
 /// hide the rest of the path from the tests after it, and no first part that a
-/// shell reads as a variable (#2683). A space is refused and not trimmed,
+/// shell reads as a variable, `$NAME` (#2683) or the `%NAME%` of Windows
+/// (#2758). A space is refused and not trimmed,
 /// because a trim would write a path that the author did not.
 ///
 /// Each test reads the text of the value and nothing else (#2661). The step
@@ -369,7 +370,13 @@ fn policy(value: &Value) -> Result<String, String> {
             // that only starts with `~` is a legal name of a file.
             let home = first == "~" || (first.starts_with('~') && last.is_some());
             // One part that only starts with `$` is a legal name too.
-            let variable = first.starts_with('$') && last.is_some();
+            // `%NAME%` closes its name, so it is a variable with no part
+            // after it too. `%draft.md` and `%%` hold no name between two.
+            let variable = (first.starts_with('$') && last.is_some())
+                || first
+                    .strip_prefix('%')
+                    .and_then(|rest| rest.find('%'))
+                    .is_some_and(|name| name > 0);
             let folder = matches!(last.unwrap_or(first), "" | ".");
             if text.trim().is_empty() || null {
                 "holds no value".to_string()
@@ -516,6 +523,11 @@ impl LeftOut {
                 entries(count)
             ),
         }
+    }
+
+    /// The path, where [`LeftOut::carry_out`] writes a file there.
+    pub fn written(&self) -> Option<&str> {
+        matches!(self.fate, Fate::Without(_, Some(_))).then_some(self.path.as_str())
     }
 
     /// Do what [`LeftOut::fate`] says.

@@ -6799,7 +6799,8 @@ fn init(
 /// harness reading this release and another reading an older one.
 /// [`headwater_cli::harness::classify`] is the decision for a file the step
 /// owns, and [`headwater_cli::harness::merge`] is the decision for a JSON file
-/// it shares with the adopter.
+/// it shares with the adopter. [`headwater_cli::harness::can_write`] then tests
+/// that each path takes a write, before the first one (#2758).
 ///
 /// **Under `check` it writes nothing.** It reports each path that does not
 /// hold this release's bytes, or lacks an entry, so a repository that commits
@@ -6819,9 +6820,9 @@ fn init_harness(
     selection: &headwater_cli::harness_selection::Selection,
     check: bool,
 ) -> ExitCode {
-    use headwater_cli::harness::{classify, earlier, files_for, merge, to_write};
+    use headwater_cli::harness::{can_write, classify, earlier, files_for, merge, write};
     use headwater_cli::harness::{Config, Found, Merged};
-    use headwater_cli::harness_selection::{configs_for, left_out, remove, Fate};
+    use headwater_cli::harness_selection::{configs_for, left_out, remove, Fate, LeftOut};
     /// One path of the step, decided.
     struct Planned {
         path: String,
@@ -6985,6 +6986,10 @@ fn init_harness(
              line says, or move it away or delete it, and run the step again",
         );
     }
+    let paths = writes.iter().map(|planned| planned.path.as_str());
+    if let Err(why) = can_write(root, paths.chain(left.iter().filter_map(LeftOut::written))) {
+        return refuse(&why);
+    }
     let recorded = match selection.record(root) {
         Ok(recorded) => recorded,
         Err(why) => return refuse(&why),
@@ -6993,18 +6998,8 @@ fn init_harness(
         println!("{line}");
     }
     for planned in &writes {
-        let at = root.join(&planned.path);
-        if let Some(parent) = at.parent() {
-            if let Err(error) = std::fs::create_dir_all(parent) {
-                return refuse(&format!("cannot create {}: {error}", parent.display()));
-            }
-        }
-        let bytes = match to_write(root, &planned.path, &planned.bytes) {
-            Ok(bytes) => bytes,
-            Err(why) => return refuse(&why),
-        };
-        if let Err(error) = std::fs::write(&at, bytes) {
-            return refuse(&format!("cannot write {}: {error}", planned.path));
+        if let Err(why) = write(root, &planned.path, &planned.bytes) {
+            return refuse(&why);
         }
         println!("{}", planned.wrote);
     }
@@ -7029,8 +7024,7 @@ fn init_harness(
     if let Some(line) = headwater_cli::harness_selection::owed(root, selection.tool) {
         println!("{line}");
     }
-    let settled =
-        |copy: &headwater_cli::harness_selection::LeftOut| matches!(copy.fate, Fate::Kept(_));
+    let settled = |copy: &LeftOut| matches!(copy.fate, Fate::Kept(_));
     if writes.is_empty()
         && recorded.is_none()
         && retired.removes.is_empty()
