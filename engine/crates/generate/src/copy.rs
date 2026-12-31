@@ -235,6 +235,10 @@ pub(crate) fn relinked(section: &Section, source: &str, from: &str) -> (String, 
 /// fragment alone names a heading of the source, so it becomes the source plus
 /// the fragment. `None` where it is to be left as written: an external
 /// destination, an absolute path, and a path that climbs above the top level.
+///
+/// `source` and `from` are paths of the repository, so they are encoded here.
+/// `written` is a destination already, so its bytes stay: encoded again, an
+/// authored `%20` would name another file (#2915).
 pub(crate) fn resolved(written: &str, source: &str, from: &str) -> Option<String> {
     if written.is_empty()
         || written.starts_with('/')
@@ -244,14 +248,16 @@ pub(crate) fn resolved(written: &str, source: &str, from: &str) -> Option<String
     }
     let split = written.find(['#', '?']).unwrap_or(written.len());
     let (path, rest) = written.split_at(split);
+    let source = shelf_index::link_destination(source);
     let target = match path.is_empty() {
-        true => source.to_string(),
-        false => relink::reached(&shelf_index::parent_of(source), path)?,
+        true => source,
+        false => relink::reached(&shelf_index::parent_of(&source), path)?,
     };
     if target.is_empty() {
         return None;
     }
-    Some(format!("{}{rest}", relink::relative(from, &target)))
+    let from = shelf_index::link_destination(from);
+    Some(format!("{}{rest}", relink::relative(&from, &target)))
 }
 
 #[cfg(test)]

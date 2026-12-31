@@ -226,7 +226,10 @@ fn render(output: &str, verbs: &[Verb], described: &[(String, String)]) -> Strin
                 .map(|form| format!("`{form}`"))
                 .collect();
             let contract = match contract_of(verb) {
-                Some((name, at)) => format!("[{name}]({})", shelf_index::relative(&base, at)),
+                Some((name, at)) => format!(
+                    "[{name}]({})",
+                    shelf_index::link_destination(&shelf_index::relative(&base, at))
+                ),
                 None => UNDESCRIBED.to_string(),
             };
             out.push_str(&format!(

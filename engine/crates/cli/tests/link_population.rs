@@ -767,3 +767,49 @@ fn every_projection_links_to_its_document() {
     let current = root.run(&["generate", "--check"]);
     assert_eq!(current.code, Some(0), "each output is current\n{current:?}");
 }
+
+/// #2915: a document with no identifier is labeled by its path, and a bracket
+/// or a `|` in that path ends neither the label nor the cell of a table, so
+/// the link stands.
+#[test]
+fn a_path_that_is_the_label_leaves_the_link_whole() {
+    let root = Root::new("path-as-label");
+    let overlay =
+        std::fs::read_to_string(root.at.join(".headwater/overlay.yml")).expect("the overlay reads");
+    root.write(
+        ".headwater/overlay.yml",
+        &format!(
+            "{overlay}add_to:\n  projections:\n\
+             \x20   - {{kind: shelf_sections, for: [decisions], output: docs/registers/sections.md}}\n\
+             \x20   - {{kind: relation_view, for: [decisions], relations: [supersedes], \
+             output: docs/registers/matrix.md}}\n"
+        ),
+    );
+    let resolved = root.run(&["taxonomy", "resolve"]);
+    assert_eq!(resolved.code, Some(0), "the overlay resolves\n{resolved:?}");
+    // Windows refuses a `|` in a file name.
+    let name = match cfg!(windows) {
+        true => "0001-a]b[c.md",
+        false => "0001-a]b[c|d.md",
+    };
+    with_named_decisions(&root, &[name]);
+    let path = format!("docs/decisions/{name}");
+    let text = std::fs::read_to_string(root.at.join(&path)).expect("the decision reads");
+    root.write(&path, &text.replace("id: ACME-DR-0001\n", ""));
+    let wrote = root.run(&["generate"]);
+    assert_eq!(wrote.code, Some(0), "each output is written\n{wrote:?}");
+    for output in ["docs/registers/sections.md", "docs/registers/matrix.md"] {
+        assert_eq!(
+            documents_linked_from(&root, output),
+            [path.as_str()],
+            "the links of `{output}`\n{}",
+            std::fs::read_to_string(root.at.join(output)).expect("the output reads")
+        );
+    }
+    let matrix =
+        std::fs::read_to_string(root.at.join("docs/registers/matrix.md")).expect("it reads");
+    assert!(
+        cfg!(windows) || matrix.contains("c\\|d.md]("),
+        "the `|` of the label is escaped\n{matrix}"
+    );
+}
