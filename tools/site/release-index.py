@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """release-index.py — write the release index of https://headwater.tools/,
-and check the live one after a release.
+hold back each changelog entry whose release is not in it, and check the live
+index after a release.
 
 The index is `releases.json`, one JSON document that lists the published
 versions of the engine and of `headwater/standard`, each with its location
@@ -11,18 +12,23 @@ the releases (HW-DR-0049).
 
 WHO RUNS THIS
 
-  `tools/site/build-site.sh` runs `generate`, in each deploy and each preview.
+  `tools/site/build-site.sh` runs `generate` and then `changelog`, in each
+  deploy and each preview.
   `.github/workflows/release.yml` and `.github/workflows/release-taxonomy.yml`
   run `check` after the deploy that follows a release. Nobody runs it by hand.
   `tools/site/release-index-fixtures.sh` holds every sentence below.
 
-THE THREE MODES
+THE MODES
 
   generate <out file>
       Read the list of releases from the GitHub API and write the index.
   fold <list file> <out file>
       Write the index from a list that is already a file. It reaches no
       network. `generate` is the fetch and then this.
+  changelog <index file> <page>
+      Take each entry whose release is not in the index out of the page. The
+      page is the served copy of the changelog, and never the file under
+      `site/`.
   check [--settle SECONDS] <location> engine <version> <checksum directory>
   check [--settle SECONDS] <location> package <name> <version> <digest>
       Read the index at the location, and exit 1 unless it carries the
@@ -62,6 +68,26 @@ WHAT IS SKIPPED, AND WHAT STOPS THE BUILD
 
   If a release that nobody can repair ever stops the deploy, the remedy is a
   named list of tags to skip in this file, each with its reason.
+
+WHICH CHANGELOG ENTRY IS SERVED
+
+  An entry of the changelog page is served when its release is an engine entry
+  of the index, and not before. The release pull request adds the entry, and
+  its merge deploys the site before the release exists, so the entry would
+  announce a version that nobody can get and link a page that answers 404
+  (#2835). The deploy that follows the release serves the entry.
+
+  An entry starts at its `<h2>v<version></h2>` heading. It ends at the next
+  `<h2>`, or for the last entry at the `</div>` at the start of a line, which
+  closes the body of the page. The whole version is compared. Each entry held
+  back is named in one line on standard error, and every other byte of the
+  page stays as it is.
+
+  A page that `changelog` cannot read in full stops the build with exit 1 and
+  one line, and the page is not written: a missing page, a page with no
+  version heading, an `<h2>` heading of another form, a last entry with no
+  one end, and a page that would keep no entry. A heading that it passed over
+  would be an entry that it let through.
 
 THE OUTPUT IS A FUNCTION OF THE LIST
 
@@ -146,6 +172,7 @@ TARGET = r"([A-Za-z0-9_][A-Za-z0-9_.]*(?:-[A-Za-z0-9_.]+)*)"
 
 USAGE = """usage: release-index.py generate <out file>
        release-index.py fold <list file> <out file>
+       release-index.py changelog <index file> <page>
        release-index.py check [--settle SECONDS] <location> engine <version> <checksum directory>
        release-index.py check [--settle SECONDS] <location> package <name> <version> <digest>
 """
@@ -431,6 +458,61 @@ def fold_file(source, out):
     write(fold(releases), out)
 
 
+# ----------------------------------------------------------- the changelog
+
+
+HEADING = re.compile(r"<h2", re.IGNORECASE)
+ENTRY = re.compile(r"<h2>v([^<]*)</h2>")
+BODY_END = re.compile(r"^</div>", re.MULTILINE)
+
+
+def engine_versions(source):
+    try:
+        with open(source, encoding="utf-8") as handle:
+            return {entry["version"] for entry in json.load(handle)["engine"]}
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise Stop("%s is not a release index (%s: %s)" % (source, type(error).__name__, error))
+
+
+def changelog(source, page):
+    released = engine_versions(source)
+    try:
+        # No translation of line ends, so the bytes that stay are the same.
+        with open(page, encoding="utf-8", newline="") as handle:
+            text = handle.read()
+    except (OSError, ValueError) as error:
+        raise Stop("the changelog page %s cannot be read (%s)" % (page, error))
+    entries = []
+    for heading in HEADING.finditer(text):
+        entry = ENTRY.match(text, heading.start())
+        if not entry or not VERSION.fullmatch(entry.group(1)):
+            line = text[heading.start():].splitlines()[0]
+            raise Stop("%s has the heading %s, which is not <h2>v<version></h2>" % (page, shown(line)))
+        # The spaces before a heading are of its entry and not of the one above.
+        start = len(text[:heading.start()].rstrip(" \t"))
+        entries.append((start, heading.end(), entry.group(1)))
+    if not entries:
+        raise Stop("%s has no <h2>v<version></h2> heading" % page)
+    ends = [end.start() for end in BODY_END.finditer(text, entries[-1][1])]
+    if len(ends) != 1:
+        raise Stop("%s has %d and not one </div> at the start of a line after its last entry" % (page, len(ends)))
+    limits = [entry[0] for entry in entries[1:]] + ends
+    kept = [text[:entries[0][0]]]
+    held = []
+    for (start, _, version), end in zip(entries, limits):
+        if version in released:
+            kept.append(text[start:end])
+        else:
+            held.append(version)
+    if len(held) == len(entries):
+        raise Stop("%s would keep none of its entries, because the release index has none of their versions" % page)
+    if not held:
+        return
+    write("".join(kept) + text[ends[0]:], page)
+    for version in held:
+        note("holds back the changelog entry of v%s: the release index has no engine release of that version" % version)
+
+
 # --------------------------------------------------------------- the check
 
 
@@ -572,6 +654,8 @@ def main(args):
             generate(args[1])
         elif len(args) == 3 and args[0] == "fold":
             fold_file(args[1], args[2])
+        elif len(args) == 3 and args[0] == "changelog":
+            changelog(args[1], args[2])
         elif args[:1] == ["check"]:
             return check(args[1:])
         else:
@@ -583,7 +667,7 @@ def main(args):
         if args[0] == "check":
             note("%s, so this check fails" % stop)
         else:
-            note("%s, so this build stops and the deployed site keeps the release index it has" % stop)
+            note("%s, so this build stops and the deployed site stays as it is" % stop)
         return 1
     return 0
 
