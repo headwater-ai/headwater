@@ -398,7 +398,8 @@ const INDEX: &str = "docs/decisions/README.md";
 
 /// File names that a CommonMark reader bends, cuts or does not read as a link
 /// when a row writes them raw, and the plain name that is the control. A
-/// repository on Linux can hold each one.
+/// repository on Linux can hold each one, and [`names_this_system_holds`]
+/// leaves out those that Windows refuses.
 const HOSTILE: [&str; 16] = [
     "0001-plain.md",
     "0002-with space.md",
@@ -417,6 +418,19 @@ const HOSTILE: [&str; 16] = [
     "0015-no\u{a0}break.md",
     "note:x.md",
 ];
+
+/// Each name of [`HOSTILE`] that a file on this system can have. Windows
+/// refuses a control character and each of `< > : " | ? * \` in a file name, so
+/// a run there holds the other names, and the unit table of
+/// `link_destination` holds every character on every system.
+fn names_this_system_holds() -> Vec<&'static str> {
+    HOSTILE
+        .into_iter()
+        .filter(|name| {
+            !cfg!(windows) || !name.contains(|c: char| c.is_control() || "<>:\"|?*\\".contains(c))
+        })
+        .collect()
+}
 
 /// Write one decision at each name.
 fn with_named_decisions(root: &Root, names: &[&str]) {
@@ -447,7 +461,8 @@ fn a_shelf_index_row_links_to_its_document_whatever_the_file_name_holds() {
     use headwater_doc::address::{is_external, percent_decoded, split_fragment};
 
     let root = Root::new("hostile-names");
-    with_named_decisions(&root, &HOSTILE);
+    let held = names_this_system_holds();
+    with_named_decisions(&root, &held);
     let wrote = root.run(&["generate"]);
     assert_eq!(wrote.code, Some(0), "the index is written\n{wrote:?}");
 
@@ -466,7 +481,7 @@ fn a_shelf_index_row_links_to_its_document_whatever_the_file_name_holds() {
         })
         .collect();
     targets.sort();
-    let mut names: Vec<String> = HOSTILE.iter().map(|name| name.to_string()).collect();
+    let mut names: Vec<String> = held.iter().map(|name| name.to_string()).collect();
     names.sort();
     assert_eq!(targets, names, "one link for each document\n{index}");
     assert!(
@@ -474,8 +489,8 @@ fn a_shelf_index_row_links_to_its_document_whatever_the_file_name_holds() {
         "an ordinary name keeps its bytes\n{index}"
     );
 
-    let held = root.run(&["generate", "--check"]);
-    assert_eq!(held.code, Some(0), "the index is current\n{held:?}");
+    let current = root.run(&["generate", "--check"]);
+    assert_eq!(current.code, Some(0), "the index is current\n{current:?}");
 }
 
 /// #2642, the contract as HW-DR-0177 rules it: `headwater check` reads no
