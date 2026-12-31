@@ -454,6 +454,11 @@ pub const VERBS: &[Verb] = &[
                 description: "Print how many elements the array or the object at that path holds. It is the read `field` cannot do. An empty array and an absent member both give a caller nothing back, and they are different facts about the message. It prints nothing and exits non-zero where the path reaches no array and no object.",
             },
             Word {
+                name: "list",
+                summary: "every scalar below a path, one line each",
+                description: "Print every scalar below the array or the object at that path, one line for each, in the order of the document. A line holds each step from that member to the scalar and then the value, with a tab between two parts. A backslash, a tab, a newline and a carriage return inside a step or a value are written as `\\\\`, `\\t`, `\\n` and `\\r`, so one scalar is always one line. A null prints no line. A caller that needs many values of one document reads them all with one call. It prints nothing and exits non-zero where the path reaches no array and no object.",
+            },
+            Word {
                 name: "quote",
                 summary: "standard input as one JSON string literal",
                 description: "Read standard input and write it back as one JSON string literal, quoted and escaped. A caller needs this to put a path or a report inside the JSON object it writes back to a harness. It is the writer that every JSON this engine emits is written with.",

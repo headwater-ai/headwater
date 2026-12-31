@@ -141,8 +141,8 @@ pub fn explain(explanation: &Explanation) -> String {
 /// `None` writes every entry, which is what [`explain`] writes. The bound
 /// cuts the list and never a count: `matched`, `total` and `governed_entries`
 /// still count every entry the pattern reached. The edit hook passes the
-/// bound it lists up to, because it reads the document once for each count
-/// it needs and each read parses all of it again (#1346).
+/// bound it lists up to, because the cost of the hook follows the size
+/// of the document that it reads (#1346).
 pub fn explain_bounded(explanation: &Explanation, paths_at_most: Option<usize>) -> String {
     of_explanation(explanation, paths_at_most).render_pretty()
 }

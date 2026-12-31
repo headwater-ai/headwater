@@ -112,7 +112,8 @@ impl Term {
     ///
     /// `addresses` holds the range of each address of `text`, in order. An
     /// occurrence that cuts none is reported before one that does, because a
-    /// patch can go to the first kind alone.
+    /// patch can go to the first kind alone. The letters of the term inside a
+    /// contraction are no occurrence, so `can` is not in `can't` (#2913).
     fn occurrences(&self, text: &str, addresses: &[Range<usize>]) -> Occurrences {
         let mut found = Occurrences::default();
         let mut from = 0;
@@ -123,6 +124,14 @@ impl Term {
             // finds is the boundary of the text.
             let at = from + offset;
             from = at + self.term.len();
+            // Before `exempt`, because the letters are no occurrence at all.
+            if crate::patch::inside_an_apostrophe_word(
+                &self.term,
+                text[..at].chars().rev(),
+                text[from..].chars(),
+            ) {
+                continue;
+            }
             if self.exempt(&text[..at]) {
                 found.exempt = true;
                 continue;
@@ -386,8 +395,13 @@ impl DocumentCheck for Retired {
     /// No finding changes, but a cache record holds the patch. The document, the lock and the declared rule are all unchanged, so a warm cache from the previous engine would serve the old patch and `check --fix` would write it.
     /// No recorded corpus of `tests/editions.rs` holds such a longer word, so this number alone holds the change (HW-OBL-0074).
     ///
+    /// **Edition fourteen, on 2026-12-31 ([#2913](https://github.com/headwater-ai/headwater/issues/2913)).**
+    /// A term inside a contraction, such as `can` in `can't`, is no longer reported. The patch corrects the word of a possessive, and a remediation says "by hand" where a named replacement has no patch. No patch goes into the text of a link that is also its label.
+    /// The document, the lock and the declared rule are all unchanged, so a warm cache from the previous engine would serve the old finding, text and patch.
+    /// No recorded corpus of `tests/editions.rs` holds such a word, so this number alone holds the change (HW-OBL-0074).
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 13;
+    const VERSION: u32 = 14;
     const NEEDS_BODY: bool = true;
 
     fn instantiates(&self, kind: &str) -> bool {
@@ -496,17 +510,18 @@ impl DocumentCheck for Retired {
                         (Some(replacement), Some(_)) if occurrences.cuts => format!(
                             "write `{replacement}` by hand: the term is part of a longer address or path here"
                         ),
-                        (Some(replacement), Some(_)) => format!("write `{replacement}`"),
-                        (Some(replacement), None) => format!(
-                            "write `{replacement}`, by hand: no patch of this engine edits front matter"
+                        (Some(replacement), _) => crate::patch::named_remediation(
+                            replacement,
+                            in_body.is_some(),
+                            patch.as_ref(),
                         ),
                         (None, _) => format!("rewrite the sentence without `{}`", term.term),
                     },
                     // The taxonomy model (docs/spec/taxonomy-model.md) decides this, and it is the one place in the engine
                     // where a taxonomy entry rather than a rule says whether the
                     // fix is mechanical. An entry with a replacement whose term
-                    // this engine cannot place in the source carries the same
-                    // remediation prose and no patch.
+                    // this engine cannot place in the source carries no patch, and
+                    // its remediation says "by hand".
                     patch,
                 });
             }
@@ -557,6 +572,81 @@ mod tests {
                     cuts: false
                 },
                 "{text}"
+            );
+        }
+    }
+
+    /// The letters of a term inside a contraction are no occurrence of it, and
+    /// they exempt nothing (#2913).
+    #[test]
+    fn a_term_inside_a_contraction_is_no_occurrence() {
+        for (name, text, reported, exempt) in [
+            ("can", "we can't go", None, false),
+            ("can", "we can\u{2019}t go", None, false),
+            ("can", "we can't, but we can", Some(17), false),
+            ("can", "the can't", None, false),
+            ("can", "the can't and the can", None, true),
+            ("clock", "ten o'clock", None, false),
+            ("clock", "the clock's face, a clock's face", Some(20), true),
+            ("clock", "a 'clock' here", Some(3), false),
+            ("clock", "two clocks' faces", None, false),
+            ("let", "let's go", None, false),
+            ("and that", "and that's it", None, false),
+            // No check reports these seven as contractions, and none of the
+            // words has a possessive.
+            ("how", "how's it", None, false),
+            ("where", "where\u{2019}s it", None, false),
+            ("when", "when's it", None, false),
+            ("why", "why's it", None, false),
+            ("now", "now's the time", None, false),
+            ("then", "then's the time", None, false),
+            ("so", "so's the page", None, false),
+            // These have one.
+            ("know-how", "know-how's owner", Some(0), false),
+            ("here-and-now", "here-and-now\u{2019}s page", Some(0), false),
+            ("libfoo.so", "the old libfoo.so's symbols", Some(8), false),
+            (
+                "libfoo.so",
+                "the old libfoo.so\u{2019}s symbols",
+                Some(8),
+                false,
+            ),
+            ("docs/how", "read docs/how's page", Some(5), false),
+            ("docs/how", "read docs/how\u{2019}s page", Some(5), false),
+            ("acme_now", "acme_now's owner", Some(0), false),
+            ("acme_now", "acme_now\u{2019}s owner", Some(0), false),
+            (".so", "a .so's symbols", Some(2), false),
+            ("r&so", "r&so's page", Some(0), false),
+            ("the docs/how", "read the docs/how's page", Some(5), false),
+            // The same name, where the term is its last part alone.
+            ("now", "acme_now's owner", Some(5), false),
+            ("now", "acme_now\u{2019}s owner", Some(5), false),
+            // The last word of a longer term still decides.
+            ("say so", "they say so's it", None, false),
+            ("and now", "read_and now's it", None, false),
+            ("say so", "they say so\u{2019}s it", None, false),
+            ("say\tso", "they say\tso's it", None, false),
+            ("how", "when/how's it", None, false),
+            ("how", "page\u{2014}how's it", None, false),
+            ("one", "one's page", Some(0), false),
+            ("today", "today's page", Some(0), false),
+            ("that and", "that and's it", Some(0), false),
+        ] {
+            let term = Term {
+                term: name.to_string(),
+                reason: String::new(),
+                replacement: None,
+                not_after: vec!["the".to_string()],
+                names_address: false,
+            };
+            assert_eq!(
+                term.occurrences(text, &[]),
+                Occurrences {
+                    reported,
+                    exempt,
+                    cuts: false
+                },
+                "{name}: {text}"
             );
         }
     }

@@ -4,7 +4,7 @@ status: discharged
 status_since: 2026-11-27
 last_verified: 2026-11-27
 title: "Survey the wiring decisions of main.rs, verb by verb, and cover the quiet ones"
-summary: "The survey of main.rs covers 61 command lines, and no quiet wiring decision is uncovered: the parser now holds the default of neighbors --top."
+summary: "The survey of main.rs covers 62 command lines, and no quiet wiring decision is uncovered: the parser now holds the default of neighbors --top."
 provenance:
   warrant: accepted
   agency: agent
@@ -27,7 +27,7 @@ Two further sites are already named. `probe stale` is the third caller of `Plan:
 
 ## Survey
 
-The second slice of [#1494](https://github.com/headwater-ai/headwater/issues/1494) made this survey on 2026-11-20. `main.rs` was then 9,227 lines. Its `dispatch` matches 27 arms of `Verb`, and four of them take a second word from `JsonWord`, `SweepWord`, `ProbeWord` or `TaxonomyWord` in `engine/crates/cli/src/lib.rs`. So the table has 50 rows. 23 rows are the arms that take no second word, and 23 rows are the second words. The other 4 rows are the four verbs given no second word. [#2024](https://github.com/headwater-ai/headwater/issues/2024) added the verb `observe` on 2026-11-24, which is a 28th arm and a 51st row. [#2281](https://github.com/headwater-ai/headwater/issues/2281) added the verb `split` on 2026-12-06, which is a 29th arm and a 52nd row. [#2395](https://github.com/headwater-ai/headwater/issues/2395) added the verb `survey` on 2026-12-17, which is a 30th arm and a 53rd row. [#1648](https://github.com/headwater-ai/headwater/issues/1648) added the verb `hook` on 2026-12-23, which is a 31st arm with five second words, so the table has seven more rows and 60 in all. [#1607](https://github.com/headwater-ai/headwater/issues/1607) added the verb `releases` on 2026-12-23, which is a 32nd arm and a 61st row. The Discharge section below says thirty verbs, which was the count when this record was filed. The 61 command lines are the unit that the table uses now.
+The second slice of [#1494](https://github.com/headwater-ai/headwater/issues/1494) made this survey on 2026-11-20. `main.rs` was then 9,227 lines. Its `dispatch` matches 27 arms of `Verb`, and four of them take a second word from `JsonWord`, `SweepWord`, `ProbeWord` or `TaxonomyWord` in `engine/crates/cli/src/lib.rs`. So the table has 50 rows. 23 rows are the arms that take no second word, and 23 rows are the second words. The other 4 rows are the four verbs given no second word. [#2024](https://github.com/headwater-ai/headwater/issues/2024) added the verb `observe` on 2026-11-24, which is a 28th arm and a 51st row. [#2281](https://github.com/headwater-ai/headwater/issues/2281) added the verb `split` on 2026-12-06, which is a 29th arm and a 52nd row. [#2395](https://github.com/headwater-ai/headwater/issues/2395) added the verb `survey` on 2026-12-17, which is a 30th arm and a 53rd row. [#1648](https://github.com/headwater-ai/headwater/issues/1648) added the verb `hook` on 2026-12-23, which is a 31st arm with five second words, so the table has seven more rows and 60 in all. [#1607](https://github.com/headwater-ai/headwater/issues/1607) added the verb `releases` on 2026-12-23, which is a 32nd arm and a 61st row. [#2602](https://github.com/headwater-ai/headwater/issues/2602) added the second word `list` of `json` on 2026-12-31, which is a 62nd row. The Discharge section below says thirty verbs, which was the count when this record was filed. The 62 command lines are the unit that the table uses now.
 
 Two passes found the decisions. The first read each arm of `dispatch` and the function it calls. The second listed every site in `main.rs` that can turn a failure into a default: `.ok()`, `unwrap_or`, `unwrap_or_default`, `unwrap_or_else`, `filter_map` and `let _ =`. Such a site is a quiet failure when it is wrong. It found 81 sites. 37 of them are `let _ = writeln!` into a `String`, which cannot fail. The other 44 were read one at a time, and each decision they make is in a row below.
 
@@ -70,6 +70,7 @@ Two passes found the decisions. The first read each arm of `dispatch` and the fu
 | `json`, with no second word | none | decides nothing | It refuses and names the second words, with exit status 1 |
 | `json field` | none | decides nothing | It prints what `headwater_yaml::json::field` returns, and it refuses `None` with exit status 1 |
 | `json count` | none | decides nothing | It prints what `headwater_yaml::json::count` returns, and it refuses `None` with exit status 1 |
+| `json list` | none | decides nothing | It prints what `headwater_yaml::json::list` returns, and it refuses `None` with exit status 1 |
 | `json quote` | none | decides nothing | It prints the literal that `Json::string` renders |
 | `json <other>` | none | decides nothing | It refuses with exit status 1 |
 | `hook`, with no second word | none | decides nothing | It refuses and names the moments, with exit status 1 |

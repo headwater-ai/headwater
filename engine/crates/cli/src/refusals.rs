@@ -19,9 +19,8 @@ pub const PROJECTION_REFUSED: &str = "the taxonomy declares a projection that `h
 pub const LINKED_REFUSED: &str = "the taxonomy declares a path that leaves the repository \
                                   through a symbolic link, so no lock is written";
 
-/// What `headwater json field` and `headwater json count` say on standard
-/// error when the read reaches nothing. `wanted` is what the second word
-/// reads for, as the sentence says it: `no scalar` for `field`.
+/// What `headwater json field`, `count` and `list` say on standard error when
+/// the read reaches nothing. `wanted` is what the second word reads for, as the sentence says it: `no scalar` for `field`.
 ///
 /// The sentence names the path, and every way of reaching nothing is that one
 /// sentence, because a caller that told them apart would act on the shape of

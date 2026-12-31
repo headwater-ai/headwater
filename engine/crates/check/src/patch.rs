@@ -81,7 +81,7 @@
 //! one. `expect` is that statement. It is the first of the three guards
 //! `headwater_scaffold::fix` runs.
 
-use headwater_doc::body::{Body, Ownership, Run};
+use headwater_doc::body::{Body, Link, LinkForm, Ownership, Run};
 use headwater_doc::Sentence;
 
 /// One mechanical correction, as a check states it.
@@ -230,8 +230,11 @@ impl Patch {
 /// each one names its own bound here. One bound for all of them sent the patch
 /// into a longer word that the rule had passed over (#2899).
 ///
-/// A bound can be stricter than its finder and never looser. Each one refuses a
-/// word beside an apostrophe, because `can` replaced by `may` would leave `may't`.
+/// A bound can be stricter than its finder and never looser. The bound of a term
+/// and of a spelling refuses a word that [`inside_an_apostrophe_word`] finds
+/// inside a longer one, because `can` replaced by `may` would leave `may't`. The
+/// finder of a term reads that function too. The finder of a spelling does not,
+/// so `colour'd` is a finding with no patch (#2913).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WordBound {
     /// A retired term, which [`crate::voice::is_word`] bounds, so a hyphen is
@@ -247,18 +250,102 @@ pub enum WordBound {
 }
 
 impl WordBound {
-    /// Whether `c`, the next character outward from a word, makes the word part
-    /// of a longer one. `None` leaves that to the character after it.
-    fn joins(self, c: char) -> Option<bool> {
-        let apostrophe = matches!(c, '\'' | '\u{2019}');
-        match self {
-            WordBound::Term { .. } => Some(crate::voice::is_word(c) || apostrophe),
-            WordBound::Word => Some(c.is_alphanumeric() || apostrophe),
-            WordBound::Token if c.is_whitespace() => Some(false),
-            WordBound::Token => (c.is_alphanumeric() || apostrophe).then_some(true),
+    /// Whether `word` is part of a longer one, by the characters outward from it
+    /// on each side. It reads no further than the character that decides.
+    fn joins(
+        self,
+        word: &str,
+        before: impl Iterator<Item = char>,
+        after: impl Iterator<Item = char>,
+    ) -> bool {
+        let is_word = match self {
+            WordBound::Token => return in_token(before) || in_token(after),
+            WordBound::Term { .. } => crate::voice::is_word,
+            WordBound::Word => char::is_alphanumeric,
+        };
+        let (mut before, mut after) = (before.peekable(), after.peekable());
+        before.peek().copied().is_some_and(is_word)
+            || after.peek().copied().is_some_and(is_word)
+            || inside_an_apostrophe_word(word, before, after)
+    }
+}
+
+/// Whether a letter, a digit or an apostrophe comes before white space.
+fn in_token(outward: impl Iterator<Item = char>) -> bool {
+    outward
+        .take_while(|c| !c.is_whitespace())
+        .any(|c| c.is_alphanumeric() || is_apostrophe(c))
+}
+
+fn is_apostrophe(c: char) -> bool {
+    matches!(c, '\'' | '\u{2019}')
+}
+
+/// The words that have no possessive and that the contraction check passes over
+/// before `'s`, in lower case. They are not in
+/// [`crate::language::S_CONTRACTIONS`], because each word there is an error of
+/// that check, and these were never one (#2913).
+const NO_POSSESSIVE: [&str; 7] = ["how", "where", "when", "why", "now", "then", "so"];
+
+/// Whether an apostrophe beside `word` makes it part of a longer word, as in
+/// `can't` and `o'clock`. `before` and `after` go outward from the word.
+///
+/// It does where a letter or a digit is on the far side of the apostrophe. A
+/// possessive is the exception: `widget's` is the word and an ending. `let's` and
+/// `where's` have that shape and are contractions, so the last word of `word`
+/// decides, by [`crate::language::S_CONTRACTIONS`] and [`NO_POSSESSIVE`].
+///
+/// The finder of a retired term and the patch both read this function, so the two
+/// agree on where a word ends (#2913).
+pub(crate) fn inside_an_apostrophe_word(
+    word: &str,
+    mut before: impl Iterator<Item = char>,
+    mut after: impl Iterator<Item = char>,
+) -> bool {
+    let beside = before.next();
+    if beside.is_some_and(is_apostrophe) && before.next().is_some_and(char::is_alphanumeric) {
+        return true;
+    }
+    if !after.next().is_some_and(is_apostrophe) {
+        return false;
+    }
+    match after.next() {
+        Some('s' | 'S') if !after.next().is_some_and(char::is_alphanumeric) => {
+            // White space alone ends the last word. A compound, a file name or a
+            // path is a name and has a possessive, whatever its last part is, as
+            // in `know-how's` and `docs/how's`. An underscore before a term of one
+            // word makes the term the end of such a name, as `now` is in
+            // `acme_now's`.
+            let last = word.rsplit(char::is_whitespace).next().unwrap_or(word);
+            let ends_a_name = last.len() == word.len() && beside == Some('_');
+            let last = last.to_lowercase();
+            !ends_a_name
+                && (crate::language::S_CONTRACTIONS.contains(&last.as_str())
+                    || NO_POSSESSIVE.contains(&last.as_str()))
+        }
+        next => next.is_some_and(char::is_alphanumeric),
+    }
+}
+
+/// The remediation of a finding that names a replacement.
+///
+/// `in_body` is false for a sentence of front matter. A finding in the body that
+/// has no patch says so, whatever the cause is, because an author who reads
+/// ``write `X` `` expects `--fix` to write it (#2913).
+pub(crate) fn named_remediation(replacement: &str, in_body: bool, patch: Option<&Patch>) -> String {
+    match (in_body, patch) {
+        (false, _) => format!("write `{replacement}`{BY_HAND_IN_FRONT_MATTER}"),
+        (true, Some(_)) => format!("write `{replacement}`"),
+        (true, None) => {
+            format!("write `{replacement}`, by hand: `--fix` makes no change here")
         }
     }
 }
+
+/// The clause that a remediation of front matter carries, so that a reader meets
+/// the reason where the correction is asked for.
+pub(crate) const BY_HAND_IN_FRONT_MATTER: &str =
+    ", by hand: no patch of this engine edits front matter";
 
 /// The patch for a substitution inside one sentence of authored prose.
 ///
@@ -340,7 +427,9 @@ pub fn substitution(
             };
             let window = (low - from)..(high - from);
             let refused = |at: usize| {
-                cuts_address(at) || is_part_of_a_word(&block.runs, index, at, word, sentence, bound)
+                cuts_address(at)
+                    || is_part_of_a_word(&block.runs, index, at, word, sentence, bound)
+                    || is_in_a_label(&body.links, from + at)
             };
             let Some(at) = first_not_refused(&run.text, word, window, refused) else {
                 continue;
@@ -398,6 +487,22 @@ fn first_not_refused(
     None
 }
 
+/// Whether the source offset `at` is in the text of a link or an image that has
+/// no label of its own, as in `[widget's]` and `[widget's][]`.
+///
+/// That text is the label too, so a change to it breaks the link. The writer
+/// reads that back and refuses every patch of the file (#2913).
+///
+/// `links` is in the order of the starts, and a label holds no bracket and so no
+/// link. So only the last one that starts at or before `at` can be such a link
+/// around it.
+fn is_in_a_label(links: &[Link], at: usize) -> bool {
+    let next = links.partition_point(|link| link.span.start.offset <= at);
+    links[..next].last().is_some_and(|link| {
+        at < link.span.end.offset && matches!(link.form, LinkForm::Collapsed | LinkForm::Shortcut)
+    })
+}
+
 /// Whether the `word` at byte `at` of `runs[index]` is part of a longer one.
 ///
 /// `licence` is inside `licences`, and a patch there would change letters out of
@@ -438,17 +543,16 @@ fn is_part_of_a_word(
             high = high.min(address.start.offset);
         }
     }
-    let mut before = runs[..=index]
+    let before = runs[..=index]
         .iter()
         .rev()
         .take_while(|run| run.span.end.offset > low)
         .flat_map(|run| within(run, low, start).chars().rev());
-    let mut after = runs[index..]
+    let after = runs[index..]
         .iter()
         .take_while(|run| run.span.start.offset < high)
         .flat_map(|run| within(run, end, high).chars());
-    before.find_map(|c| bound.joins(c)) == Some(true)
-        || after.find_map(|c| bound.joins(c)) == Some(true)
+    bound.joins(word, before, after)
 }
 
 /// The authored text of `run` between two source offsets, one of which at
@@ -698,11 +802,84 @@ mod tests {
             ("Do well-don't bits, and don't.", "don't", token, second),
             ("Do the (don't), and don't.", "don't", token, first),
             ("Do the don't... bits.", "don't", token, first),
-            // An apostrophe beside the word, which the finder of a term and of
-            // a spelling takes as the end of it.
-            ("The widget's maker sells a widget.", "widget", term, second),
-            ("The widget\u{2019}s maker is here.", "widget", term, None),
-            ("The behaviour's cause.", "behaviour", spelling, None),
+            // An apostrophe ends the word where it opens or closes a quotation
+            // or a possessive (#2913).
+            ("The widget's maker sells a widget.", "widget", term, first),
+            ("The widget\u{2019}s maker is here.", "widget", term, first),
+            ("The behaviour's cause.", "behaviour", spelling, first),
+            (
+                "The behaviour\u{2019}s cause.",
+                "behaviour",
+                spelling,
+                first,
+            ),
+            ("The behaviour&#39;s cause.", "behaviour", spelling, first),
+            ("The BEHAVIOUR'S cause.", "BEHAVIOUR", spelling, first),
+            ("The behaviours' cause.", "behaviours", spelling, first),
+            ("The 'behaviour' is here.", "behaviour", spelling, first),
+            ("The widget's-end is here.", "widget", term, first),
+            ("The widget's", "widget", term, first),
+            ("The white it-widget's end.", "it-widget", term, first),
+            // A path or a name of two parts has a possessive, although its last
+            // part has none.
+            ("The docs/how's end.", "docs/how", path, first),
+            ("The docs/how\u{2019}s end.", "docs/how", path, first),
+            ("The acme_now's end.", "acme_now", term, first),
+            ("The acme_now\u{2019}s end.", "acme_now", term, first),
+            ("The acme_now's end.", "now", term, first),
+            ("The acme&#95;now's end.", "now", term, first),
+            // The text of a link that is its label too.
+            (
+                "A [widget] of a widget.\n\n[widget]: x",
+                "widget",
+                term,
+                second,
+            ),
+            (
+                "A [widget][] of a widget.\n\n[widget]: x",
+                "widget",
+                term,
+                second,
+            ),
+            (
+                "A ![the widget] is it.\n\n[the widget]: x",
+                "the widget",
+                term,
+                None,
+            ),
+            ("A [widget][b] of it.\n\n[b]: x", "widget", term, first),
+            ("A [widget](x) of it.", "widget", term, first),
+            ("A widget [b].\n\n[b]: x", "widget", term, first),
+            ("A [b] widget.\n\n[b]: x", "widget", term, first),
+            ("A [b.]widget.\n\n[b.]: x", "widget", term, first),
+            (
+                "A [b] [widget].\n\n[b]: x\n[widget]: x",
+                "widget",
+                term,
+                None,
+            ),
+            ("[![widget]](y) is it.\n\n[widget]: x", "widget", term, None),
+            // It is inside a longer word where a letter or a digit follows it.
+            ("We can't, but we can.", "can", term, second),
+            ("We can\u{2019}t go.", "can", term, None),
+            ("We **can**'t go.", "can", term, None),
+            ("We can&#39;t go.", "can", term, None),
+            ("We can'2 go.", "can", term, None),
+            ("The widget'so is here.", "widget", term, None),
+            ("The widget's2 is here.", "widget", term, None),
+            ("It was colour'd here.", "colour", spelling, None),
+            ("See L'behaviour here.", "behaviour", spelling, None),
+            ("See L\u{2019}**widget** here.", "widget", term, None),
+            // A contraction that ends as a possessive does.
+            ("Let's go.", "Let", term, None),
+            ("Let's go.", "Let", spelling, None),
+            ("Where's it.", "Where", term, None),
+            ("How\u{2019}s it.", "How", spelling, None),
+            ("See 2'widget here.", "widget", term, None),
+            ("And that\u{2019}s it.", "And that", term, None),
+            ("They say so's it.", "say so", term, None),
+            ("They say so\u{2019}s it.", "say so", term, None),
+            ("When/how's it.", "how", term, None),
             ("He says 'don't' and we don't.", "don't", token, second),
             // Markup between the word and the rest of the longer one.
             ("A **widget**-maker sells a widget.", "widget", term, second),
@@ -712,7 +889,7 @@ mod tests {
                 "A **widget**'s maker sells a widget.",
                 "widget",
                 term,
-                second,
+                first,
             ),
             ("A widget&#45;maker sells a widget.", "widget", term, second),
             ("A &#45;widget sells a widget.", "widget", term, second),

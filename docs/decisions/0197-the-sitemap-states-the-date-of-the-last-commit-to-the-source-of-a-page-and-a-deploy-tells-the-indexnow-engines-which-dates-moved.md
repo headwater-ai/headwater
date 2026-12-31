@@ -53,6 +53,8 @@ relations:
 
 **The date is the date of the source and not of the served bytes.** A deploy measures figures into the hand-built pages, and a template change moves every generated page. Neither moves a `<lastmod>`. So an engine is told of a change to what a page says, and not of a change to a number on it.
 
+**On 2027-01-01 [#2835](https://github.com/headwater-ai/headwater/issues/2835) adds one exception to the paragraph above.** The site build holds a changelog entry back until its release exists. The merge of the entry moves the `<lastmod>` of `/changelog/`, and an engine is told then. The deploy after the release serves the entry with the same date, so no engine is told that the entry arrived.
+
 **The deploy job clones the whole history.** `fetch-depth: 0` is set on its checkout, because a shallow clone dates nothing.
 
 **The first deploy with dates sends few URLs.** The live sitemap of that day has no date, so only a new page or a removed page qualifies. `python3 tools/site/indexnow.py --after <sitemap> --all` sends every URL once, and the owner decides whether to run it.
