@@ -439,6 +439,105 @@ fn the_fragment_infer_proposes_types_the_documents_it_read() {
     );
 }
 
+/// The block of the guide that declares the `guides` shelf, as the page prints
+/// it and without its own `add:` line, which `Root::overlay` writes. It is read
+/// from the page, because a copy here stays green when the page loses a line.
+fn guide_block() -> String {
+    let page = repository().join("docs/how-to/bring-an-existing-docs-tree-under-headwater.md");
+    let page = std::fs::read_to_string(page).expect("the guide reads");
+    let blocks: Vec<&str> = page
+        .split("```yaml\n")
+        .skip(1)
+        .filter_map(|rest| rest.split("```").next())
+        .filter(|block| block.contains("  kinds.guides:\n"))
+        .collect();
+    assert_eq!(blocks.len(), 1, "one block declares the kind: {blocks:?}");
+    blocks[0]
+        .strip_prefix("add:\n")
+        .expect("the block opens with `add:`")
+        .to_owned()
+}
+
+/// Two pages of `docs/guides`, both at `current`, where the second replaces
+/// the first. The dates differ, so the date the old page ends with names the
+/// page it came from.
+fn replaced_page(label: &str) -> Root {
+    let page = |id: &str, since: &str, relations: &str| {
+        format!(
+            "---\nid: {id}\ntitle: \"{id}\"\nstatus: current\nstatus_since: {since}\nsummary: \"How to do {id}.\"\nlast_verified: 2026-01-15\n{relations}---\n\n# {id}\n\nDo it.\n"
+        )
+    };
+    Root::over(
+        label,
+        &[
+            ("docs/guides/g1.md", &page("G-1", "2026-01-02", "")),
+            (
+                "docs/guides/g2.md",
+                &page("G-2", "2026-01-15", "relations:\n  supersedes: [G-1]\n"),
+            ),
+        ],
+    )
+}
+
+/// Resolve `lines`, run `check --fix`, and hold the old page to the end of the
+/// supersession: the state, the link back and the date of the page that
+/// replaced it, with a strict check that then passes.
+fn the_old_page_ends_superseded(root: &Root, lines: &str) {
+    root.overlay(lines);
+    root.resolve();
+    let fix = root.run(&["check", "--fix", "--now", "2026-01-20"]);
+    let old = std::fs::read_to_string(root.at.join("docs/guides/g1.md")).expect("it reads");
+    assert!(
+        old.contains("\nstatus: superseded\n"),
+        "the old page is at `superseded`:\n{old}\n{}{}",
+        text(&fix.stdout),
+        text(&fix.stderr)
+    );
+    assert!(old.contains("superseded_by"), "{old}");
+    assert!(old.contains("G-2"), "{old}");
+    assert!(old.contains("\nstatus_since: 2026-01-15\n"), "{old}");
+    let strict = root.run(&["check", "--strict", "--now", "2026-01-20"]);
+    assert_eq!(strict.status.code(), Some(0), "{}", text(&strict.stdout));
+}
+
+/// The block that the guide tells an adopter to paste marks a replaced page
+/// (#2819). Without its `lifecycle: standard` line the fix writes the link
+/// back, the status stays `current`, and nothing reports it.
+#[test]
+fn the_block_of_the_guide_marks_a_page_that_another_page_replaces() {
+    let root = replaced_page("guide-lifecycle");
+    the_old_page_ends_superseded(&root, &guide_block());
+}
+
+/// The fragment, pasted unchanged, does the same as the block of the guide.
+#[test]
+fn the_fragment_marks_a_page_that_another_page_replaces() {
+    let root = replaced_page("fragment-lifecycle");
+    root.overlay("");
+    root.resolve();
+    let proposed = fragment(&root.infer());
+    assert!(
+        proposed.contains("    lifecycle: standard\n") && !proposed.contains("no lifecycle"),
+        "{proposed}"
+    );
+    the_old_page_ends_superseded(&root, &proposed);
+}
+
+/// Where the base kind binds a lifecycle, the proposed kind inherits it. A
+/// line of the fragment would override what the adopter chose, so there is
+/// none, and no comment says that the lifecycle is absent.
+#[test]
+fn the_fragment_leaves_a_lifecycle_that_the_base_kind_binds() {
+    const BASE: &str = "  kinds.governed_document.lifecycle: standard\n";
+    let root = replaced_page("inherited-lifecycle");
+    root.overlay(BASE);
+    root.resolve();
+    let proposed = fragment(&root.infer());
+    assert!(proposed.contains("  kinds.guides:\n"), "{proposed}");
+    assert!(!proposed.contains("lifecycle"), "{proposed}");
+    the_old_page_ends_superseded(&root, &format!("{BASE}{proposed}"));
+}
+
 /// The rules of the findings a check reports, each once, sorted.
 fn rules_found(check: &str) -> Vec<String> {
     let findings = check
@@ -514,6 +613,11 @@ fn the_fragment_names_each_directory_once_and_resolves_where_names_collide() {
         proposed.matches("  facets.tags:").count(),
         1,
         "one declaration:\n{proposed}"
+    );
+    assert_eq!(
+        proposed.matches("    lifecycle: standard\n").count(),
+        6,
+        "one line in the kind of each directory:\n{proposed}"
     );
     assert!(!proposed.contains("facets.relations"), "{proposed}");
     // The facet lists quote each key, so a quoted `relations` anywhere is the
