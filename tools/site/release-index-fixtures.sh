@@ -94,6 +94,12 @@ set -eu
 mkdir -p "$1/apt/dists/stable"
 echo "a planted Release" >"$1/apt/dists/stable/Release"
 echo "a planted InRelease" >"$1/apt/dists/stable/InRelease"
+# The real script finds the release before the newest one in the index.
+if [ -f "$1/releases.json" ]; then
+    echo "the planted fetch-apt: the index is there"
+else
+    echo "the planted fetch-apt: no index"
+fi
 STUB
 
 # The server. `/api/releases` answers page N from `api/page-N.json`, with a
@@ -493,6 +499,7 @@ out=$(deploy); status=$?
 judge 'a whole list: the deploy exits 0' 0 "$status" 'deploy-site.sh: done' "$out"
 judge 'and it calls wrangler once' 1 "$(calls)" '' ''
 [ -f "$served" ]; judge 'and the served tree holds releases.json' 0 $? '' ''
+judge 'and the index was there before fetch-apt.sh ran, which reads it' 0 0 'the planted fetch-apt: the index is there' "$out"
 judge 'and the generator read two pages' 2 "$(asked)" '' ''
 judge 'and each request carried the token' 2 "$(grep -c 'Bearer fixture-token$' "$requests")" '' ''
 judge 'and the draft is named as skipped' 0 0 'skips v0.19.0, a draft' "$out"
@@ -754,6 +761,7 @@ bad_index "{\"format\": 1, \"engine\": [{\"version\": \"0.18.0\", \"targets\": {
 reset
 out=$(deploy); status=$?
 judge 'an index whose engine stream the engine refuses stops the deploy' 1 "$status" 'sha256' "$out"
+lacks 'and fetch-apt.sh never reads an index that the engine refused' 'the planted fetch-apt' "$out"
 judge 'and wrangler is never called' 0 "$(calls)" '' ''
 [ ! -e "$served" ]; judge 'and the refused index is not left in the served tree' 0 $? '' ''
 bad_index "{\"format\": 1, $whole_engine, \"packages\": {\"headwater/standard\": [{\"version\": \"5.6.1\", \"location\": \"https://example.org/b\"}]}}"
