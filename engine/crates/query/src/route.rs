@@ -2304,6 +2304,26 @@ mod tests {
         assert!(!text.contains("relations:"), "{text}");
     }
 
+    /// Where no relation that governs takes the path as a target, no pattern
+    /// can govern it either, so the route gives that reason and no advice.
+    #[test]
+    fn a_path_that_no_relation_takes_gets_no_advice_about_a_pattern() {
+        for path in ["src/a", "src/a "] {
+            let mut route = route();
+            route.ungoverned = vec![Ungoverned {
+                path: path.to_string(),
+                relations: Vec::new(),
+            }];
+            let text = route.render(ColorMode::Plain);
+            assert!(
+                text.contains("    no declared relation that governs takes it as a target\n"),
+                "{text}"
+            );
+            assert!(!text.contains("a pattern that matches"), "{text}");
+            assert!(!text.contains("no edge is proposed"), "{text}");
+        }
+    }
+
     /// A path that a target can name keeps the proposal, and a space inside
     /// the path changes nothing (#2700).
     #[test]
