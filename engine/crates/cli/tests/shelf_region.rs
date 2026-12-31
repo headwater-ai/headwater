@@ -601,7 +601,10 @@ fn a_region_in_a_file_that_is_not_text_is_refused_as_unreadable() {
                 assert!(said.contains(held), "{what} {arguments:?}: {held}\n{said}");
             }
             for absent in ["is not there", "never makes a file", "mark the region"] {
-                assert!(!said.contains(absent), "{what} {arguments:?}: {absent}\n{said}");
+                assert!(
+                    !said.contains(absent),
+                    "{what} {arguments:?}: {absent}\n{said}"
+                );
             }
         }
     };
