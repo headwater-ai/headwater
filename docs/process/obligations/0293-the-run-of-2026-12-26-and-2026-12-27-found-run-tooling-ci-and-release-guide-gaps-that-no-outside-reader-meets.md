@@ -2,7 +2,7 @@
 id: HW-OBL-0293
 status: current
 status_since: 2026-12-27
-summary: "Thirty-nine intake items of run 20261223-0201 about the build order, CI and the release guide. None names an outside reader. Each names the file and the symbol to read."
+summary: "Forty-three intake items of run 20261223-0201 about the build order, CI and the release guide. None names an outside reader. Each names the file and the symbol to read."
 last_verified: 2026-12-28
 title: "The run of 2026-12-26 and 2026-12-27 found run tooling, CI and release guide gaps that no outside reader meets"
 waiting_on: build
@@ -18,9 +18,9 @@ relations:
 
 ## Context
 
-The product owner ruled the intake lines of run `20261223-0201` from 2026-12-26 to 2026-12-30. The items below come from the reports of the maintainer, the builders and the verifiers, and none names a reader outside this repository. [HW-OBL-0290](0290-the-runs-of-2026-12-18-to-2026-12-26-found-run-tooling-ci-and-build-order-record-gaps-that-no-outside-reader-meets.md) is the same kind of list for the days before.
+The product owner ruled the intake lines of run `20261223-0201` from 2026-12-26 to 2026-12-31. The items below come from the reports of the maintainer, the builders and the verifiers, and none names a reader outside this repository. [HW-OBL-0290](0290-the-runs-of-2026-12-18-to-2026-12-26-found-run-tooling-ci-and-build-order-record-gaps-that-no-outside-reader-meets.md) is the same kind of list for the days before.
 
-Each item was checked on `main` by the file and the symbol that it names. Items 1 to 4 were checked at `71d3f46aa`, and items 1 to 12 at `159a336ac`. Items 13 to 17 were added later on 2026-12-27, and they were checked at `0d742d55d`. Items 18 to 20 were added on 2026-12-28, and they were checked at `c9a2f61e9`. Items 21 and 22 were added on 2026-12-29, and they were checked at `6d90f3acb`. Items 23 to 39 were added on 2026-12-30, and they were checked at `466f141c3`. That reading ran no fixture suite, no mutant and no timing again. The intake cites the numbers of this list, so a settled item keeps its number.
+Each item was checked on `main` by the file and the symbol that it names. Items 1 to 4 were checked at `71d3f46aa`, and items 1 to 12 at `159a336ac`. Items 13 to 17 were added later on 2026-12-27, and they were checked at `0d742d55d`. Items 18 to 20 were added on 2026-12-28, and they were checked at `c9a2f61e9`. Items 21 and 22 were added on 2026-12-29, and they were checked at `6d90f3acb`. Items 23 to 39 were added on 2026-12-30, and they were checked at `466f141c3`. That reading ran no fixture suite, no mutant and no timing again. The intake cites the numbers of this list, so a settled item keeps its number. Items 40 to 43 were added on 2026-12-31, and they were checked at `ce99e255a`, except where an item says otherwise.
 
 ## Obligation
 
@@ -62,8 +62,12 @@ Each item was checked on `main` by the file and the symbol that it names. Items 
 36. **`tools/run/gate.sh` can leave a step running after a signal (#2872).** In `step`, a signal can arrive between `sh "$@" &` and `pid=$!`. The gate then holds no process number for that step. If `stopped` read `$!`, the gap would close. No case can put a signal there.
 37. **`tools/run/mutants.sh` has no trap (#2872).** A signal to the whole process group of the gate stops the script. It leaves the tool running and the mutant in `engine/`.
 38. **`.github/agents/hw-verify.agent.md` describes an old step (#2871).** Its description says that the agent resets a scratch worktree to the commit. The definition detaches at the branch and compares.
-39. **A repair of text alone costs a full verify (#2874).** The builder counted 54 `FAIL` verdicts from 2026-12-25 to 2026-12-29. A false sentence and nothing worse was the cause of 18. `tools/run/cases-only.sh` gives a short path to a push that holds cases alone. A push that holds text alone has no such path. This item waits on the owner.
+39. **A repair of text alone costs a full verify (#2874).** The builder counted 54 `FAIL` verdicts from 2026-12-25 to 2026-12-29. A false sentence and nothing worse was the cause of 18. `tools/run/cases-only.sh` gives a short path to a push that holds cases alone. A push that holds text alone has no such path. The owner ruled yes on 2026-12-30. A repair that changes text alone then gets a short check in place of a full verify. A script proves that no code moved, one reviewer reads only the changed sentences, and CI runs as usual. The files that instruct agents, under `.claude/` and `.github/agents/`, always get the full verify. The build waits on the measurements of #2870, #2872 and #2873.
+40. **No stage compares the title of a pull request with its body (#2877).** `tools/run/build-note.sh` takes the title from the first heading that the builder wrote. In the first live run, the title said "each difference", and the body excepted scenario 13. The parent corrected the title by hand.
+41. **Four edges of the orchestration architecture are suspect after the run-lessons pull request (#2896).** They go to `hw-adjudicate.md`, `hw-build.md`, `hw-verify.md` and `hw-run-policy/SKILL.md`. The builder reported the count, and this record did not measure it again. A person reads the specification against the four files and stamps the edges.
+42. **`.claude/hooks/derived.sh` can name the wrong event (#2890).** It runs on `PostToolUse` and loads `engine/crates/cli/harness/hooks/lib.sh`. When `lib.local.sh` does not load, `hw_not_loaded` prints an object that names `PreToolUse` for each moment except `write`. This repository alone has the hook.
+43. **`run-dir.sh applied` marks each line that the build read, and not each line that it applied.** `applied` in `tools/run/run-dir.sh` compares the intake with the file that `applies` printed. So a line that the builder reported as not applied also ends in `APPLIED`. The step in `.claude/commands/next-run.md` that sends such a line to a record then has nothing to find it by.
 
 ## Discharge
 
-An item on a tool, a workflow or a fixture discharges when a merged change settles it, with a case where one can exist. An item on a record or an edge discharges when a merged change corrects it, or when a person records that it stands. Item 39 waits on the owner. This record discharges when every item has discharged.
+An item on a tool, a workflow or a fixture discharges when a merged change settles it, with a case where one can exist. An item on a record or an edge discharges when a merged change corrects it, or when a person records that it stands. Item 39 discharges when the short check is built. This record discharges when every item has discharged.
