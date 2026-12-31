@@ -423,6 +423,42 @@ fn a_named_replacement_that_the_run_cannot_write_is_left_by_hand() {
     assert_eq!(corpus.read(SPECIFICATION), before);
 }
 
+/// The text of `[widget's]` is also the label that names the definition, so a
+/// change there breaks the link, and the writer refuses the whole file. The word
+/// is left by hand, and the rest of the file is corrected (#2913).
+#[test]
+fn a_word_that_is_the_label_of_a_link_is_left_by_hand() {
+    assert_rows_with(
+        "label",
+        APOSTROPHE,
+        &[
+            by_hand("Read the [widget's] page.", "widget"),
+            by_hand("Read the [widget's][] page.", "widget"),
+            by_hand("See ![widget's] here.", "widget"),
+            (
+                "Read the [widget's][widget's] page.",
+                RETIRED,
+                "widget",
+                "Read the [gadget's][widget's] page.",
+            ),
+            (
+                "Read the [widget's] page of a widget.",
+                RETIRED,
+                "widget",
+                "Read the [widget's] page of a gadget.",
+            ),
+            (
+                "Of a widget is [the `x` page].",
+                RETIRED,
+                "widget",
+                "Of a gadget is [the `x` page].",
+            ),
+            silent("[widget's]: https://e.org/x"),
+            silent("[the `x` page]: https://e.org/y"),
+        ],
+    );
+}
+
 /// Two corrections can cover the same bytes, because a retired term can hold a
 /// British word or another term. The longer one is written, and a retired term
 /// comes before a spelling of the same length. The rest of the file is
