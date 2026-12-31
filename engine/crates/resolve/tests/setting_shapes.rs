@@ -156,6 +156,7 @@ fn an_exclusion_with_no_path_or_no_reason_is_refused_by_its_position() {
             "''",
             "\"  \"",
             "\"\\t\\n\"",
+            "\"\\u00a0\"",
             ">-",
             "[SECRET]",
             "[]",
