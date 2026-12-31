@@ -732,25 +732,46 @@ pub(crate) fn link_text(text: &str) -> String {
     escape(text, &['\\', '[', ']', '<'])
 }
 
+/// `text` as a code span that ends where `text` ends. A run of backticks in
+/// `text` closes a span that opens with as many, and the backtick left over
+/// can then pair with a later one across a link. So the marks are one longer
+/// than the longest run, and a space, which a reader drops, stands beside a
+/// backtick at either end.
+pub(crate) fn code_span(text: &str) -> String {
+    let longest = text
+        .split(|c| c != '`')
+        .map(str::len)
+        .max()
+        .unwrap_or_default();
+    let marks = "`".repeat(longest + 1);
+    let pad = match text.starts_with('`') || text.ends_with('`') {
+        true => " ",
+        false => "",
+    };
+    format!("{marks}{pad}{text}{pad}{marks}")
+}
+
 /// The path of a document as a link destination that a Markdown reader reads
-/// whole, and that decodes to the path (#2642).
+/// whole, and that decodes to the path (#2642). Each projection that writes a
+/// link to a document writes it through this function (#2915).
 ///
-/// Written raw, a space makes the row no link at all, and `#` and `?` start a
+/// Written raw, a space makes the link no link at all, and `#` and `?` start a
 /// fragment and a query. Others do harm only in some names: a `)` with no `(`
 /// before it ends the destination, `%` before two hexadecimal digits is an
 /// escape, `&` can start an entity, `\` can escape what follows it, and `:`
-/// after a word that can be a scheme takes the link out of the repository.
+/// after a word that can be a scheme takes the link out of the repository. A
+/// `|` ends the cell of a table, inside a link too.
 /// Each of them is percent-encoded wherever it stands, which is one rule in
 /// place of a test for each case. So are `(`, `<`, `>`, the backtick, every
 /// control character and all other white space, byte by byte.
 /// Every other character stays, so an ordinary name keeps its bytes. `/` is
 /// one of them, because it separates the folders of the path.
-fn link_destination(path: &str) -> String {
+pub(crate) fn link_destination(path: &str) -> String {
     let mut out = String::with_capacity(path.len());
     for c in path.chars() {
         let encoded = matches!(
             c,
-            '(' | ')' | '<' | '>' | '%' | '?' | '#' | '\\' | '&' | ':' | '`'
+            '(' | ')' | '<' | '>' | '%' | '?' | '#' | '\\' | '&' | ':' | '`' | '|'
         ) || c.is_whitespace()
             || c.is_control();
         if encoded {
@@ -852,7 +873,8 @@ pub(crate) use headwater_doc::relink::relative;
 #[cfg(test)]
 mod tests {
     use super::{
-        directory_of, heading_text, link_destination, link_text, placed, relative, render,
+        code_span, directory_of, heading_text, link_destination, link_text, placed, relative,
+        render,
     };
 
     /// #2528: a shelf at the repository root claims the empty directory, in
@@ -922,9 +944,25 @@ mod tests {
             ("a\u{a0}b.md", "a%C2%A0b.md"),
             ("a\u{3000}b.md", "a%E3%80%80b.md"),
             ("caf\u{e9}-\u{65e5}.md", "caf\u{e9}-\u{65e5}.md"),
-            ("a*b*[c]!'\"|+=,@$.md", "a*b*[c]!'\"|+=,@$.md"),
+            ("a|b.md", "a%7Cb.md"),
+            ("a*b*[c]!'\"+=,@$.md", "a*b*[c]!'\"+=,@$.md"),
         ] {
             assert_eq!(link_destination(path), destination, "{path:?}");
+        }
+    }
+
+    /// The marks of a code span are longer than each run of backticks in the
+    /// text, so nothing inside the text closes the span.
+    #[test]
+    fn a_code_span_ends_where_its_text_ends() {
+        for (text, span) in [
+            ("docs/a b.md", "`docs/a b.md`"),
+            ("a`b.md", "``a`b.md``"),
+            ("a``b`c.md", "```a``b`c.md```"),
+            ("`a.md", "`` `a.md ``"),
+            ("a.md`", "`` a.md` ``"),
+        ] {
+            assert_eq!(code_span(text), span, "{text:?}");
         }
     }
 
