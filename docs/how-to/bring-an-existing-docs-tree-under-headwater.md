@@ -47,7 +47,7 @@ Do these steps in this order. Each tree needs them, but skip the `id` step if no
 
 #### See what is broken first
 
-Run `headwater survey` at the top of the repository. It needs no setup and writes nothing. It reads each Markdown file that git tracks, and it reports each link to a file or a heading that is not there. It leaves out the findings in templates and test files, and `--all` shows them. [The contract](../interfaces/headwater-survey.md) gives the links that it does not judge.
+Run `headwater survey` at the top of the repository. It needs no setup and writes nothing. It reads each Markdown file that git tracks, and it reports each link to a file or a heading that is not there. It also reports each replacement of one file by another that only one of the two files records. It leaves out the findings in templates and test files, and `--all` shows them. [The contract](../interfaces/headwater-survey.md) gives the links that it does not judge.
 
 #### Start the corpus in the right order
 
