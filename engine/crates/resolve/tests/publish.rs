@@ -2449,6 +2449,29 @@ fn a_publish_with_equal_files_on_one_path_ships_the_digest_of_one() {
     }
 }
 
+/// Of two equal files, the one of the library ships, with its mode, and the
+/// file of the package is not written first. A second write to a read-only file
+/// fails, so a publish that wrote both would stop there (#2863).
+#[cfg(unix)]
+#[test]
+fn a_publish_writes_the_library_file_once_where_an_equal_file_is_read_only() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = Scratch::new("one-path-mode");
+    if !modes_hold(&scratch) {
+        return;
+    }
+    let root = publisher(&scratch, None);
+    let own = "publisher/.headwater/packages/acme-fixture/bundles/extra/bundle.yml";
+    scratch.write(own, BUNDLE);
+    mode(&scratch.path().join(own), 0o444);
+    mode(&root.join("library/extra/bundle.yml"), 0o755);
+
+    shipped(&scratch, &root).expect("nothing is lost");
+    let written = std::fs::metadata(out_of(&scratch).join("bundles/extra/bundle.yml"))
+        .expect("the bundle ships");
+    assert_eq!(written.permissions().mode() & 0o777, 0o755);
+}
+
 /// A bundle's own corpus is in no artifact, so two of its files share no path
 /// there. A file at a path of its own ships beside the library (#2863).
 #[test]

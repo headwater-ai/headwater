@@ -2343,7 +2343,7 @@ fn publish_at(
         one_file::publishable(directory, manifest).map_err(|why| refusal(&declared, &why))?;
     }
     // The publish writes its record at this path, so a file of the source there
-    // was replaced with no message (#2863). After the block above, which has a
+    // was replaced with no message (#2863). After `taxonomy_source`, which has a
     // message of its own for the one-file form.
     if let (true, Err(why)) = (one_file::has_a_record_file(directory), &record) {
         let why = match why {
