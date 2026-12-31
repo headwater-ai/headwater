@@ -45,7 +45,7 @@ Where a hook of this repository runs `headwater route` on every prompt, read the
 
 **`route`** takes a task and returns the documents whose declared purpose answers it. It matches purpose before it matches text, so it is right about subject and indifferent to vocabulary. It reports honestly when nothing matched.
 
-**`explain`** takes one document and prints what the taxonomy knows about it: the kind and the shelf that carries it, the purpose, the summary, the warrant, the facets it must declare, every relation it may declare, and every edge in and out with the summary of the document at the other end. Two of those lines are why this verb replaces reading:
+**`explain`** takes one document and prints what the taxonomy knows about it: the kind and the shelf that carries it, the purpose, the summary, the warrant, the state (whether the document is in force, and if it is not, the document that replaced it where one is named), the facets it must declare, the sections it must have, every relation it may declare, and every edge in and out with the summary of the document at the other end. Two of those lines are why this verb replaces reading:
 
 - the **summary** says what the document is for, in its author's words, without opening it
 - the **edges** name every document that cites it, supersedes it, governs it or traces to it, each with its own summary
@@ -69,4 +69,4 @@ The test is whether you could name the file the answer is in. If yes, `explain` 
 ## What orientation does not settle
 
 `explain` reports the warrant of a document and never whether it is right. Contradictions between documents that each pass every rule are what a coherence sweep is for, and the `headwater-sweep` skill carries it. Whether the corpus owes something that nobody has written is a question for the same sweep, and for `headwater check` when a rule already reads it.
-<!-- installed by headwater init --harness, digest sha256:3f28d9c35f575be6d61b0c7d1a0e4c54f74db91f00e783f50f0153132dc9412a -->
+<!-- installed by headwater init --harness, digest sha256:d837144d142db80e7a6b13bda1602d506bf15ec8335d723faa59a3138db70813 -->
