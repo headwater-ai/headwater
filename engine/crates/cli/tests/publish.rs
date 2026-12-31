@@ -1027,6 +1027,32 @@ fn a_package_that_is_one_file_is_refused_when_one_byte_of_any_block_moves() {
         write(&installed, &text);
     }
 
+    // Damage in the record alone that stops the manifest from loading. No
+    // directory then declares the package, so the finding says that it computed
+    // no digest, and it does not say what is wrong with the record.
+    let at = source.len() + block.find("  members:\n").expect("the block has members");
+    for (what, damage) in [
+        ("a tab", &b"\tx: 1\n"[..]),
+        ("a second key", b"  format: 2\n"),
+        ("an open quote", b"  x: \"\n"),
+        ("a byte that is not UTF-8", b"  # \xff\n"),
+    ] {
+        let mut edited = text.clone().into_bytes();
+        edited.splice(at..at, damage.iter().copied());
+        std::fs::write(&installed, &edited).expect("the manifest is written");
+        let (code, stdout, stderr) = consumer_run(&consumer, &["check", "--strict"]);
+        assert_eq!(code, Some(1), "check passed {what}: {stderr}");
+        let said = stdout.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(
+            said.contains(&format!(
+                "the pin is {digest} and no digest of the vendored bytes was computed: no package directory"
+            )),
+            "{what}: {stdout}"
+        );
+        assert!(!said.contains("release record"), "{what}: {stdout}");
+    }
+    write(&installed, &text);
+
     // A file beside the manifest that the record names no member for.
     let beside = installed.with_file_name("extra.md");
     write(&beside, "a note\n");
