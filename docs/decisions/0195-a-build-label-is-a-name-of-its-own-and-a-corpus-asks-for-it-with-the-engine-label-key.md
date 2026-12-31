@@ -54,7 +54,7 @@ A corpus could also believe that it named a build. Measured on engine 0.18.0, `e
 - Every output of an engine with no label keeps its bytes, for a corpus that has no `engine_label` and no `+` in its range. The help and the shell completions are the exception, because they name the new flag.
 - Engine 0.19.0 is the first release that reads the key. An engine before it ignores the key with no message, so the `engine` range of such a corpus begins at 0.19.
 - The installers do not read the key. They install the public release for the range, and a strict check of that engine then fails.
-- A package that was published before that refusal can still carry a `+` in its `requires_engine` range, and no comparison reads it. `resolve` and `vendor` still read such a package. A package has no key that asks for a label.
+- A package that was published before that refusal can still carry a `+` in its `requires_engine` range, and no comparison reads it. `resolve` and `vendor` read a range such as `=0.21.0+acme` as they read `=0.21.0`. A package has no key that asks for a label.
 - The compiler tracks the variable, so a build with another label compiles again with no source edit. Do not add `cargo:rerun-if-env-changed` to `build.rs` for it. One such line stops the rerun on a changed file, and the commit fact then goes stale.
 - The compile cache `sccache` 0.13.0 reads an empty variable and an unset one as the same input. On a host that uses it, a build with the empty string can therefore take a cached crate and succeed with no label. `headwater --build-label` after the build shows it. A label with characters in it does not have this problem.
 - `engine/crates/cli/tests/build_label.rs` holds both builds. CI runs it once with no label and once with one.

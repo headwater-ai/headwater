@@ -1190,7 +1190,7 @@ pub fn readable(range: &str) -> Result<(), String> {
 ///
 /// No comparison reads that text, so a range that states it names no build.
 /// The `engine` key of the consumer declaration is refused for it, and so is
-/// `requires_engine` at a publish. A package that already carries it is read.
+/// `requires_engine` at a publish. `resolve` and `vendor` do not refuse a package for it.
 ///
 /// A `+` stands nowhere else in a comparator that [`readable`] accepts. So this
 /// reads the text, and it also finds the build of a comparator that no engine
