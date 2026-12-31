@@ -488,7 +488,7 @@ fn an_orphan_line_has_the_article_of_the_kind_that_the_marker_names() {
     );
     let ran = root.run(&["generate", "--check"]);
     assert_eq!(ran.code, Some(1), "{}{}", ran.out, ran.err);
-    assert_eq!(root.orphans(), [root.decision.clone()]);
+    assert_eq!(root.orphans(), std::slice::from_ref(&root.decision));
     let said = ran.out.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(
         said.contains("carries an `index` generated-file marker"),
