@@ -646,7 +646,14 @@ impl Scan {
     /// closed substitution is part of the word, so `FOO=$(pwd -P)` is one
     /// word. A blank in quotes or after a `\` is part of it too, unless `cut`.
     fn word(&self, command: &str, part: &Part, at: usize, cut: bool) -> Option<(usize, usize)> {
-        let blank = |c: char, at: usize, cut: bool| {
+        let text = &command[at..part.to];
+        let from = part.to - text.trim_start().len();
+        if from == part.to {
+            return None;
+        }
+        // The elements of an array on the line that opens it are data too.
+        let cut = cut || array_opener(&command[from..part.to]).is_some();
+        let blank = |c: char, at: usize| {
             c.is_whitespace()
                 && !self.holes.iter().any(|hole| {
                     part.from <= hole.from
@@ -656,17 +663,9 @@ impl Scan {
                         && (!cut || hole.span == Span::Substitution)
                 })
         };
-        let text = &command[at..part.to];
-        let from = at
-            + text
-                .char_indices()
-                .find(|&(offset, c)| !blank(c, at + offset, cut))?
-                .0;
-        // The elements of an array on the line that opens it are data too.
-        let cut = cut || array_opener(&command[from..part.to]).is_some();
         let to = command[from..part.to]
             .char_indices()
-            .find(|&(offset, c)| blank(c, from + offset, cut))
+            .find(|&(offset, c)| blank(c, from + offset))
             .map_or(part.to, |(offset, _)| from + offset);
         Some((from, to))
     }
@@ -933,7 +932,7 @@ fn name_of(
         .char_indices()
         .map(|(offset, c)| (from + offset, c))
         .filter(|&(at, c)| c == '/' && !substitution(at))
-        .last();
+        .next_back();
     if variable && slash.is_none() {
         return None;
     }
