@@ -3926,7 +3926,8 @@ fn the_review_reads_a_name_whole_however_git_prints_it() {
 
     // Each letter that git writes after a backslash, the octal form, and a
     // control character of two bytes, which git does not quote. An edge states
-    // each name exactly, so the question holds the character itself. The line
+    // each name exactly, and the name opens with the number of its character,
+    // so the question holds that character and no other. The line
     // shows `?` for it, so none reaches a terminal.
     let controls = [
         '\u{1}', '\u{7}', '\u{8}', '\t', '\n', '\u{b}', '\u{c}', '\r', '\u{1b}', '\u{1f}',
@@ -3934,7 +3935,10 @@ fn the_review_reads_a_name_whole_however_git_prints_it() {
     ];
     let mut edges = String::from("relations:\n  governs:\n    - \"\\\"top\\\".rs\"\n");
     for control in controls {
-        edges.push_str(&format!("    - \"src/a\\x{:02x}b.rs\"\n", control as u32));
+        edges.push_str(&format!(
+            "    - \"src/{0:02x}\\x{0:02x}b.rs\"\n",
+            control as u32
+        ));
     }
     answer(
         root,
@@ -3947,18 +3951,37 @@ fn the_review_reads_a_name_whole_however_git_prints_it() {
     let exact = "docs/answers/exact.md";
     new_file("\"top\".rs", "\\\"top\\\".rs", &[exact]);
     for control in controls {
-        new_file(&format!("src/a{control}b.rs"), "src/a?b.rs", &[exact]);
+        let number = control as u32;
+        new_file(
+            &format!("src/{number:02x}{control}b.rs"),
+            &format!("src/{number:02x}?b.rs"),
+            &[exact],
+        );
     }
+
+    // The locale of the person changes nothing: these are bytes to each step.
+    restore(root);
+    std::fs::write(root.join("lib/é\"\u{9b}\n.rs"), "fn a() {}\n").expect("writes");
+    let out = run_command(
+        root,
+        &command_of(&new_settings(root), "review"),
+        &stop_payload(root, "quoted", false),
+        &path_with_the_binary(),
+        &[],
+        &[("LC_ALL", "C.UTF-8")],
+    );
+    let out = advisory(&out, false);
+    assert!(out.contains(&format!("  lib/é\\\"??.rs — {wild}")), "{out}");
+    assert_eq!(out.matches(" — ").count(), 1, "{out}");
 
     // A path that the session recorded and git reports is one path. The
     // record holds the name as it is, so a double quote that opens a recorded
-    // name is a part of it.
+    // name is a part of it. Git does not report the second path here.
     restore(root);
     let record = root.join(".git/headwater-session/quoted");
     std::fs::create_dir_all(&record).expect("made");
     std::fs::write(record.join("touched"), "lib/a\"b.rs\n\"top\".rs\n").expect("writes");
     std::fs::write(root.join("lib/a\"b.rs"), "fn a() {}\n").expect("writes");
-    std::fs::write(root.join("\"top\".rs"), "fn a() {}\n").expect("writes");
     let out = advisory(&review(root, "quoted", false), false);
     assert!(out.contains(&format!("  lib/a\\\"b.rs — {wild}")), "{out}");
     assert!(
