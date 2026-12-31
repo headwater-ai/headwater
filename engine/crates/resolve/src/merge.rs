@@ -34,6 +34,7 @@
 //! next one to be validated against.
 
 use crate::error::ResolveErrorKind;
+use crate::render;
 use headwater_yaml::{Entry, Mapping, Spanned, Value};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -286,12 +287,16 @@ pub fn remove_from(
         return Err(ResolveErrorKind::NotAList(full.to_string()));
     };
     let mut kept = items.to_vec();
-    for wanted in items_of(value) {
+    for (removed, wanted) in items_of(value).iter().enumerate() {
         let Some(index) = kept
             .iter()
             .position(|item| same(&item.value, &wanted.value))
         else {
-            return Err(ResolveErrorKind::ItemNotInList(describe(&wanted.value)));
+            return Err(ResolveErrorKind::ItemNotInList {
+                item: render::flow(&wanted.value),
+                held: kept.iter().map(|item| render::flow(&item.value)).collect(),
+                removed,
+            });
         };
         kept.remove(index);
     }
@@ -346,13 +351,6 @@ pub(crate) fn items_of(value: &Spanned<Value>) -> Vec<Spanned<Value>> {
     }
 }
 
-fn describe(value: &Value) -> String {
-    match value {
-        Value::Scalar(scalar) => scalar.text.clone(),
-        other => other.kind_name().to_string(),
-    }
-}
-
 fn is_reference(value: &Spanned<Value>) -> bool {
     value
         .value
@@ -389,7 +387,7 @@ mod tests {
 
     fn at(map: &Mapping, path: &str) -> String {
         let segments: Vec<String> = path.split('.').map(str::to_string).collect();
-        describe(&lookup(map, &segments).expect("a node").value)
+        render::flow(&lookup(map, &segments).expect("a node").value)
     }
 
     #[test]
@@ -528,7 +526,7 @@ mod tests {
             "projections",
         )
         .expect_err("not in the list");
-        assert!(matches!(error, ResolveErrorKind::ItemNotInList(..)));
+        assert!(matches!(error, ResolveErrorKind::ItemNotInList { .. }));
         crate::error::ResolveError::new(error, "", "", value(wanted).span).to_string()
     }
 

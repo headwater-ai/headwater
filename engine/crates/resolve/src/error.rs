@@ -108,8 +108,14 @@ pub enum ResolveErrorKind {
     ThroughReference { address: String, at: String },
     /// `add_to` and `remove_from` take a list.
     NotAList(String),
-    /// `remove_from` names an item the list does not hold.
-    ItemNotInList(String),
+    /// `remove_from` names an item the list does not hold. `held` is what the
+    /// list holds at that item, after the operation took out the `removed`
+    /// items it names before it. Each is text of [`crate::render::flow`].
+    ItemNotInList {
+        item: String,
+        held: Vec<String>,
+        removed: usize,
+    },
     /// A reference names a node that the merged tree does not hold.
     ReferenceUnresolved(String),
     /// A reference reads a second reference. A chain admits a cycle and no use
@@ -157,7 +163,7 @@ impl ResolveErrorKind {
             | ThroughNonMapping { .. }
             | ThroughReference { .. }
             | NotAList(_)
-            | ItemNotInList(_) => true,
+            | ItemNotInList { .. } => true,
             SourceRefused(_)
             | WrongRole { .. }
             | NotConfluent { .. }
@@ -235,7 +241,29 @@ impl std::fmt::Display for ResolveError {
                  every overlay is applied"
             ),
             NotAList(address) => write!(f, "`{address}` is not a list, and lists never silently merge"),
-            ItemNotInList(item) => write!(f, "the list does not hold `{item}`"),
+            ItemNotInList {
+                item,
+                held,
+                removed,
+            } => {
+                write!(f, "the list does not hold `{item}`")?;
+                match removed {
+                    0 => {}
+                    1 => write!(f, " once this operation removed the entry before it")?,
+                    n => write!(f, " once this operation removed the {n} entries before it")?,
+                }
+                let held = held
+                    .iter()
+                    .map(|entry| format!("`{entry}`"))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                match (held.is_empty(), removed) {
+                    (true, 0) => write!(f, ". The list is empty"),
+                    (true, _) => write!(f, ". Nothing is left"),
+                    (false, 0) => write!(f, ". It holds {held}"),
+                    (false, _) => write!(f, ". What is left is {held}"),
+                }
+            }
             ReferenceUnresolved(reference) => {
                 write!(f, "`{reference}` reads a node that the resolved taxonomy does not declare")
             }
