@@ -1072,12 +1072,32 @@ else
     expect "  and the finding shows the line of the engine" "+  links to missing.md, and no file is there." "$got"
     expect "a page with no survey block is refused, not passed" "has 0 blocks" \
         "$(records "$(record 's/ quotes-survey"/"/')" "$engine")"
+    # The block is then the start of the output, and nothing after it differs.
+    expect "a page whose block stops before the last line is found" "+Nothing was written to this repository." \
+        "$(records "$(record 's/^To start: headwater init$/&<\/pre>/;/^Nothing was written.*<\/pre>$/d')" "$engine")"
     got=$(records "$adr" "$engine" read)
     expect "the same link outside the block quote is read" "+2 broken links, 1 dead heading link." "$got"
     expect "  and counted" "+Read 3 Markdown files and 4 links inside this repository." "$got"
     unread="does not read images, HTML links or links in a block quote"
-    expect "the page names the three forms of link that the survey does not read" "$unread" \
-        "$(grep -o "$unread" "$adr")"
+    # stated PAGE — prints a finding when PAGE does not say that sentence, and
+    # nothing when it does. What a comment holds is not on the page.
+    stated() {
+        python3 - "$1" "$unread" <<'PY'
+import pathlib
+import re
+import sys
+
+text = re.sub(r"<!--.*?-->", "", pathlib.Path(sys.argv[1]).read_text(), flags=re.S)
+if sys.argv[2] not in text:
+    print("the page does not say that the survey %s" % sys.argv[2])
+PY
+        status=$?
+        [ "$status" -eq 0 ] || echo "the search itself exited $status"
+    }
+    expect "the page names the three forms of link that the survey does not read" "" \
+        "$(stated "$adr")"
+    expect "a page that names them only in a comment is found" "the page does not say" \
+        "$(stated "$(record "s/$unread/<!-- & -->/")")"
 
     echo "the rule files on the page on AI coding agents"
 
