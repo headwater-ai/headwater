@@ -5,12 +5,12 @@
 //! **One rule covers every verb.** [`read_the_line`] collects the values of
 //! the command line that can be a signed address, and [`without_addresses`]
 //! replaces each one in a text before the text goes to standard error. Every
-//! writer of standard error calls it, so a verb that is written later is
-//! covered with no edit here. The other rules decide earlier and say more:
-//! each refuses before a verb reads anything, and names a remedy.
+//! writer of standard error in this crate calls it, so a verb that is written
+//! later is covered with no edit here. The other rules are older, and each
+//! decides where it is called.
 //!
-//! Two of those rules about a path are here. [`other_scheme`] is about `taxonomy vendor` alone, and
-//! it reads the text of the argument. [`not_shown`] is about each verb that
+//! Two of those are about a path. [`other_scheme`] is about `taxonomy vendor`
+//! alone, and it reads the text of the argument. [`not_shown`] is about each verb that
 //! reads a path where a person can paste an address, which are `taxonomy
 //! vendor`, `taxonomy diff`, `taxonomy migrate`, `taxonomy publish`,
 //! `releases --index` and, for `--root`, each verb but the few that read

@@ -51,7 +51,7 @@ The global `--help`, `--version` and `--build-label` flags are answered before t
 
 **No refusal prints a value of the command line that can be a signed address** ([#2760](https://github.com/headwater-ai/headwater/issues/2760)). [`headwater taxonomy`](headwater-taxonomy.md) states the three cases of such a value. A refusal is what a verb writes to standard error. One rule covers each verb, each operand and each option value. Before a text goes to standard error, `[not shown]` replaces each such value in it. The rest of the text stays, and the exit status does not change. The rule also covers the two halves of `<left>=<right>`.
 
-These values are named in full:
+A refusal of a running verb names these values in full:
 
 - A value that something is at, below the working directory or below `--root`. The engine reads this once, before the verb runs.
 - A value that opens with `./`, `../`, `.\`, `..\`, `\` or one `/`. To have an absent path named, open it with `./`.
@@ -59,11 +59,13 @@ These values are named in full:
 
 A value of fewer than eight bytes, such as `#27`, is replaced only where no letter and no digit adjoins it. A value with no letter and no digit, such as a lone `?`, is never replaced.
 
-Some refusals come before the verb runs, and they say more ([#2735](https://github.com/headwater-ai/headwater/issues/2735)):
+Some refusals come before the verb runs ([#2735](https://github.com/headwater-ai/headwater/issues/2735)):
 
 - An extra argument, an unknown option, and an option value that the parser refuses, such as the one of `--now`. An ordinary word is named, as in `check docs`.
 - A first or second word that is not a verb.
 - An absent `--root` that can be a signed address. The message is "`--root` takes the path of a repository. Nothing opens at this argument". These verbs do not refuse one, because they read no root: `hook`, `help`, `completions`, `releases`, `json` and `merge-driver`. None of them prints the root.
+
+The parser, the refusal of an unknown word, `publish --package`, and the package and range of `releases` read no disk. So they hide each such value, also where something is at it. A value that opens with `./` is named there too.
 
 The rule has two limits:
 
