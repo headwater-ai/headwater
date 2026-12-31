@@ -179,8 +179,14 @@ pub fn load(path: &Path) -> Result<Spanned<Value>, Vec<ResolveError>> {
     let name = crate::spelling::slash(path);
     let source = read_text(path)?;
     headwater_yaml::load(&source).map_err(|errors| {
+        // An error can repeat a key of the file, so its text is made visible
+        // (HW-DR-0132). Each error keeps a line of its own.
+        let said: String = errors
+            .iter()
+            .map(|error| format!("{}\n", headwater_paint::visible(&error.to_string())))
+            .collect();
         vec![ResolveError::new(
-            ResolveErrorKind::SourceRefused(headwater_yaml::error::render(&errors)),
+            ResolveErrorKind::SourceRefused(said),
             &name,
             "",
             Span::default(),
