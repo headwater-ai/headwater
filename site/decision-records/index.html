@@ -188,9 +188,9 @@
       <p style="max-width: 34rem;">Where a line near the top of a record says "superseded by" with a link to the replacement, or with its number, the replacement must mention the old record. Its file name counts as a mention, and so does its number as the file name writes it, such as <code>0001</code>.</p>
       <p style="max-width: 34rem;">It reads the other direction too. Where a new record says "supersedes", "replaces" or "obsoletes" with a link to the old one, and the old one does not say that it was replaced, the survey names the pair. Front matter fields with those names count as well.</p>
       <p style="max-width: 34rem;">The survey looks for words. So it can miss a record that says the same thing in another way, or that writes the link in another form. It reports nothing where neither record states the replacement. The check in step 3 reads declared fields.</p>
-      <p style="max-width: 34rem;">The same run reports broken links and dead <strong>heading links</strong>, which are links to a heading that is not in the target file. It reads the links of the Markdown text, and it does not read images or HTML links.</p>
+      <p style="max-width: 34rem;">The same run reports broken links and dead <strong>heading links</strong>, which are links to a heading that is not in the target file. It reads the links of the Markdown text, and it does not read images, HTML links or links in a block quote.</p>
     </div>
-    <pre class="block wrapped"><span class="dim" style="user-select: none;">$ </span><span class="key">headwater survey</span>
+    <pre class="block wrapped quotes-survey"><span class="dim" style="user-select: none;">$ </span><span class="key">headwater survey</span>
 1 broken link, 1 dead heading link.
 
 docs/adr/0001-store-attempts-in-postgres.md:5

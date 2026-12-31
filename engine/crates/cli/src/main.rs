@@ -5259,25 +5259,11 @@ fn export(
             false => headwater_generate::publish(at, &plan),
         };
         print!("{}", report.render(headwater_cli::paint::stdout_color()));
-        // A declared export was written by an emitter set too, so the same
-        // producer difference reaches here. It has to be said before the drift
-        // sentence, which asserts what this run cannot know in that state.
-        if let Some(producer) = report.producer {
-            eprintln!("headwater: {}", err(&producer.line()));
-            return ExitCode::FAILURE;
-        }
-        // A run that refused before its first write wrote nothing (#1510),
-        // and the drift sentence below would say the opposite of what it
-        // did. `Report::remedy` owns that sentence, as it does for `generate`.
-        if let Some(remedy) = report.remedy().filter(|_| report.withheld) {
+        // Which sentence a failing run ends with is a fact about the run, and
+        // `Report::export_remedy` owns it, as `Report::remedy` does for
+        // `generate`.
+        if let Some(remedy) = report.export_remedy() {
             eprintln!("headwater: {}", err(&remedy));
-            return ExitCode::FAILURE;
-        }
-        if report.has_errors() {
-            eprintln!(
-                "headwater: {}",
-                err("a declared export is not what this corpus and this lock produce")
-            );
             return ExitCode::FAILURE;
         }
         return ExitCode::SUCCESS;
