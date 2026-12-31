@@ -1214,8 +1214,10 @@ pub fn can_write<'a>(
         made.test(root, path)
             .map_err(|why| format!("cannot write {path}: {why}. The harness step changed no file"))
     });
-    // The files that the test made are on disk now, so most links lead to one.
-    // Where a path failed because of such a pair, the pair is the reason.
+    // The files that the test made are still on disk. So the disk answers where
+    // it can, and it alone knows that two spellings are one name on a file
+    // system that ignores case. Where a path failed because of such a pair, the
+    // pair is the reason.
     tested = one_file_two_texts(root, files, configs).and(tested);
     for (file, path) in &made.files {
         if let Err(error) = std::fs::remove_file(file) {
