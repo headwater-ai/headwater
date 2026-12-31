@@ -232,6 +232,21 @@ mod tests {
         );
     }
 
+    /// The article before the kind of the declaration follows the kind.
+    #[test]
+    fn a_refused_entry_names_the_declaration_with_its_article() {
+        for (kind, article) in [("agent_rules", "an"), ("shelf_index", "a")] {
+            let line = Refused {
+                path: PATH.to_string(),
+                by: "acme/hub".to_string(),
+                why: Why::Declared(kind.to_string()),
+            }
+            .line();
+            let wanted = format!("and {article} `{kind}` declaration of this repository");
+            assert!(line.contains(&wanted), "{line}");
+        }
+    }
+
     /// A rule file that a budget withholds is a path an `agent_rules`
     /// declaration names.
     #[test]
@@ -306,8 +321,9 @@ mod tests {
                 }]
             );
             let line = accepted[0].line();
+            let article = if kind == "agent_rules" { "an" } else { "a" };
             assert!(
-                line.contains(&format!("`{kind}` generated-file marker"))
+                line.starts_with(&format!("carries {article} `{kind}` generated-file marker"))
                     && line.contains("states that `acme/hub` wrote it")
                     && line.contains("did not write this file"),
                 "{line}"

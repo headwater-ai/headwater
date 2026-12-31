@@ -838,6 +838,11 @@ fn lock_text(path: &Path) -> Result<Option<String>, LockError> {
 const GENERATED_TRAILER: &str =
     "\n# The resolved taxonomy. The digest above is over this text with the two\n";
 
+/// A text as the scalar of one line of the lock.
+fn scalar(text: &str) -> String {
+    text.to_string()
+}
+
 /// The lock as a file.
 ///
 /// The header is a mapping and the body is the canonical taxonomy indented under
@@ -884,7 +889,8 @@ lock:
     for source in &lock.sources {
         out.push_str(&format!(
             "    - path: {}\n      digest: {}\n",
-            source.path, source.digest
+            scalar(&source.path),
+            source.digest
         ));
     }
     if !lock.founded.is_empty() {
@@ -904,7 +910,9 @@ founded:
         for founding in &lock.founded {
             out.push_str(&format!(
                 "    - source: {}\n      at: {}\n      founds: {}\n",
-                founding.source, founding.at, founding.founds
+                scalar(&founding.source),
+                scalar(&founding.at),
+                scalar(&founding.founds)
             ));
         }
     }
@@ -1545,6 +1553,53 @@ tasks:
             laden.digest, bare.digest,
             "the record is not part of a resolution"
         );
+    }
+
+    /// Each source path and each part of a founding reads back as it was, and a
+    /// text that reads back with no quotation marks gets none, so a lock in use
+    /// keeps its bytes (#2699).
+    #[test]
+    fn each_text_of_a_source_reads_back_as_it_was() {
+        let (sources, resolution) = resolved(VALID);
+        let text = write("acme/fixture", "1.0.0", &sources, &resolution, None).expect("ok");
+        let bare = read(&text).expect("the lock reads");
+        for name in [
+            ".headwater/overlay.yml",
+            "o\u{1b}v.yml",
+            "o\u{7f}v.yml",
+            "o\u{9b}v.yml",
+            "o\u{85}v.yml",
+            "o\u{2028}v.yml",
+            "o\u{fffe}v.yml",
+            "o\u{ffff}v.yml",
+            "o: v.yml",
+            "o #v.yml",
+            " o.yml",
+            "o.yml ",
+            "o\nv.yml",
+            "o\n  v.yml",
+            "o\tv.yml",
+            "\"o\".yml",
+            "\"o.yml\"",
+            "o\\v.yml",
+            "\"o\\u{fffe}: v.yml",
+            "|",
+            "",
+        ] {
+            let mut carrying = bare.clone();
+            carrying.sources[0].path = name.to_string();
+            carrying.founded = vec![FoundingRecord {
+                source: name.to_string(),
+                at: name.to_string(),
+                founds: name.to_string(),
+            }];
+            let written = render(&carrying, &carrying.canonical());
+            let back = read(&written).unwrap_or_else(|why| panic!("{name:?}: {why:?}"));
+            assert_eq!(back.sources, carrying.sources, "{name:?}");
+            assert_eq!(back.founded, carrying.founded, "{name:?}");
+        }
+        assert_eq!(scalar(".headwater/overlay.yml"), ".headwater/overlay.yml");
+        assert_eq!(scalar("add.kinds.a b.voice"), "add.kinds.a b.voice");
     }
 
     /// The selected agent tool is written where the resolve recorded one, reads

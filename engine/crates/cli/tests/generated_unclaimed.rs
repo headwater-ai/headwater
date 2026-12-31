@@ -438,3 +438,36 @@ fn an_agent_rules_file_is_claimed_for_each_document_its_shelves_hold() {
         "{found:?}"
     );
 }
+
+/// `check` does not test whether the tree bears out a `delivered` entry, and
+/// `generate` does (#2699). An entry whose path holds no marked file leaves the
+/// report of a strict run as it was, and `generate --check` fails and names the
+/// path and the package.
+#[test]
+fn an_entry_with_no_marked_file_is_refused_by_generate_and_not_by_check() {
+    const PATH: &str = ".github/instructions/python.instructions.md";
+    let root = Root::new("no-marked-file");
+    let before = root.strict();
+    assert_eq!(before.code, Some(0), "{}{}", before.out, before.err);
+    let control = root.run(&["generate", "--check"]);
+    assert!(!control.out.contains(PATH), "{}", control.out);
+
+    let declaration = root.read(".headwater/taxonomy.yml");
+    root.write(
+        ".headwater/taxonomy.yml",
+        &format!("{declaration}\ndelivered:\n  - path: {PATH}\n    by: headwater/standard\n"),
+    );
+    let after = root.strict();
+    assert_eq!(after.code, Some(0), "{}{}", after.out, after.err);
+    assert_eq!(after.out, before.out);
+
+    let ran = root.run(&["generate", "--check"]);
+    assert_eq!(ran.code, Some(1), "{}{}", ran.out, ran.err);
+    let said = format!("{}{}", ran.out, ran.err);
+    let said = said.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        said.contains(&format!("`path: {PATH}`, `by: headwater/standard`"))
+            && said.contains("read no file with a generated-file marker at that path"),
+        "{said}"
+    );
+}

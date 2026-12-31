@@ -4408,6 +4408,29 @@ mod below_a_file_tests {
 }
 
 #[cfg(test)]
+mod article_tests {
+    use super::Orphaned;
+
+    /// The orphan line has `an` before `agent_rules` and `a` before a kind that
+    /// opens with a consonant (#2699).
+    #[test]
+    fn an_orphan_line_has_the_article_of_its_kind() {
+        for (kind, article) in [("agent_rules", "an"), ("shelf_index", "a"), ("", "a")] {
+            for declined in [None, Some("a reason".to_string())] {
+                let line = Orphaned {
+                    path: "docs/a.md".to_string(),
+                    kind: Some(kind.to_string()),
+                    declined,
+                }
+                .line();
+                let wanted = format!("carries {article} `{kind}` generated-file marker, and ");
+                assert!(line.starts_with(&wanted), "{line}");
+            }
+        }
+    }
+}
+
+#[cfg(test)]
 mod label_tests {
     use super::label;
     use headwater_query::Pointer;

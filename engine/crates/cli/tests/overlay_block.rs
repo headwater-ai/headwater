@@ -925,8 +925,7 @@ fn the_read_set_holds_an_unread_overlay_file_while_it_is_there() {
 }
 
 /// A declared path is text of the adopter, so no output carries its control
-/// character, and JSON gives the path back exactly. The character is a tab,
-/// because a lock that names an escape character does not load.
+/// character, and JSON gives the path back exactly.
 #[cfg(unix)]
 #[test]
 fn a_control_character_in_the_declared_path_is_printed_as_text() {
@@ -962,4 +961,33 @@ fn corpus_named_with_an_escape() -> Corpus {
     corpus.write("conf/\u{1b}[31m.yml", "add: {}\n");
     corpus.write(OVERLAY, "add: {}\n");
     corpus
+}
+
+/// The lock reads back the overlay path that the declaration states (#2699).
+/// A lock that wrote the path with no quotation marks did not load for the
+/// first four names, and it named another file for the fifth.
+#[cfg(unix)]
+#[test]
+fn a_lock_reads_back_each_declared_overlay_path() {
+    for (label, written, name) in [
+        ("escape", r"o\e.yml", "o\u{1b}.yml"),
+        ("delete", r"o\x7f.yml", "o\u{7f}.yml"),
+        ("noncharacter", r"o\uFFFE.yml", "o\u{fffe}.yml"),
+        ("colon", "o: v.yml", "o: v.yml"),
+        ("comment", "o #v.yml", "o #v.yml"),
+    ] {
+        let corpus = corpus(
+            &format!("reads-back-{label}"),
+            &format!("  overlay: \".headwater/{written}\"\n"),
+        );
+        let file = format!(".headwater/{name}");
+        corpus.write(&file, "add: {}\n");
+        corpus.passes(&["taxonomy", "resolve"]);
+        corpus.passes(&["taxonomy", "resolve", "--check"]);
+        corpus.passes(&["check", "--strict"]);
+
+        corpus.write(&file, "add: {}\n# An edit that nobody resolved.\n");
+        let found = stale(&corpus);
+        assert_eq!(found.len(), 1, "{label}: {found:?}");
+    }
 }
