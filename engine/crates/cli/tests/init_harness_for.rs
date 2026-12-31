@@ -615,6 +615,36 @@ fn a_check_names_a_left_out_copy_that_is_there_and_passes() {
     assert_eq!(scratch.tree(), before, "the check wrote or removed a file");
 }
 
+/// The check exits 0 over a left-out copy that a run would remove, and its line
+/// names the command that removes it. After that run, the check no longer names
+/// the copy (#2604).
+#[test]
+fn a_check_says_which_command_removes_a_left_out_copy_and_passes_before_and_after_it() {
+    let scratch = Scratch::installed("remover");
+    scratch.select("codex");
+    let removed = [CLAUDE_AGENT, ".claude/skills/headwater-sweep/SKILL.md"];
+    let checked = scratch.check();
+    succeeded(&checked, "the check before the run");
+    for path in removed {
+        let line = format!(
+            "{path} is there, and the selection leaves it out: `headwater init --harness` \
+             removes it"
+        );
+        assert!(
+            out(&checked).lines().any(|said| said == line),
+            "{path}: {}",
+            out(&checked)
+        );
+    }
+    succeeded(&scratch.run(&["init", "--harness"]), "the run");
+    let checked = scratch.check();
+    succeeded(&checked, "the check after the run");
+    for path in removed {
+        assert!(!scratch.0.join(path).exists(), "{path} is still there");
+        assert!(!out(&checked).contains(path), "{}", out(&checked));
+    }
+}
+
 #[test]
 fn a_tool_that_the_step_does_not_know_is_refused_with_the_names_it_takes_and_nothing_moves() {
     let scratch = Scratch::installed("unknown");
@@ -2392,6 +2422,72 @@ fn a_left_out_json_file_loses_its_entries_or_is_named_with_the_reason() {
                 assert!(named[0].starts_with(&start), "{label}: {named:?}");
             }
             assert_eq!(scratch.tree()[path], text, "{label}: the file moved");
+        }
+    }
+}
+
+/// A left-out JSON file that the step cannot open stays, and the step and the
+/// check each name it with the reason and exit 0 (#2604). The content is not
+/// known, so the step names the file whatever it holds. A file that is not
+/// there is not named.
+#[cfg(unix)]
+#[test]
+fn a_left_out_json_file_that_cannot_be_opened_stays_and_is_named_with_the_reason() {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = |at: &Path, mode: u32| {
+        std::fs::set_permissions(at, std::fs::Permissions::from_mode(mode)).expect("the mode");
+    };
+    let named = |ran: &Output, path: &str| -> Vec<String> {
+        out(ran)
+            .lines()
+            .filter(|line| line.contains(path))
+            .map(str::to_string)
+            .collect()
+    };
+    let text = "{\"mine\": 1}\n";
+    for (label, tool, path) in [
+        ("settings", "codex", CLAUDE_HOOKS),
+        ("server", "codex", ".mcp.json"),
+        ("hook-file", "codex", COPILOT_HOOKS),
+        ("settings-copilot", "copilot-cli", CLAUDE_HOOKS),
+    ] {
+        for directory in [false, true] {
+            let scratch = Scratch::bound(&format!("unopened-{label}-{directory}"));
+            let at = scratch.0.join(path);
+            if directory {
+                std::fs::create_dir_all(&at).expect("a directory at the path");
+            } else {
+                scratch.write(path, text);
+                mode(&at, 0o000);
+                // A process that reads the file anyway, as root does, skips it.
+                if std::fs::read(&at).is_ok() {
+                    continue;
+                }
+            }
+            for run in [
+                &["init", "--harness", "--for", tool][..],
+                &["init", "--harness", "--check"],
+            ] {
+                let ran = scratch.run(run);
+                succeeded(&ran, &format!("{label}: {run:?}"));
+                let lines = named(&ran, path);
+                assert_eq!(lines.len(), 1, "{label}: {run:?}: {}", out(&ran));
+                let start = format!(
+                    "kept {path}, which the selection leaves out: cannot read {path}: "
+                );
+                assert!(lines[0].starts_with(&start), "{label}: {}", lines[0]);
+            }
+            if directory {
+                assert!(at.is_dir(), "{label}: the directory moved");
+                std::fs::remove_dir(&at).expect("removed");
+            } else {
+                mode(&at, 0o644);
+                assert_eq!(scratch.read(path), text, "{label}: the file moved");
+                std::fs::remove_file(&at).expect("removed");
+            }
+            let absent = scratch.check();
+            succeeded(&absent, "no file");
+            assert_eq!(named(&absent, path), Vec::<String>::new(), "{label}");
         }
     }
 }
