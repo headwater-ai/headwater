@@ -10,7 +10,7 @@ relations:
     - to: [engine/crates/cli/src/json_words.rs, engine/crates/cli/src/lib.rs, engine/crates/cli/src/main.rs]
       verified_revision: sha256:f4fd585d419215998769f7e573dfb30423d38d8f262b7b49e67e3975f3590a8d
     - to: engine/crates/yaml/src/json.rs
-      verified_revision: sha256:14e8e2ae87905a6006432469efb37fd0abb7e1b1126e88fdff01d637f839df38
+      verified_revision: sha256:a5fe17b8af6396a354f0f49978c872337fa90f7da450230dba93945154c8d4c9
 ---
 
 # headwater json

@@ -267,7 +267,7 @@ fn below(value: &crate::value::Value, steps: &str, lines: &mut String) {
             }
         }
         crate::value::Value::Map(members) => {
-            for member in members.iter() {
+            for member in members {
                 let step = one_line(&member.key.value);
                 below(&member.value.value, &format!("{steps}{step}\t"), lines);
             }
