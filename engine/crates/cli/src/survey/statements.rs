@@ -235,12 +235,13 @@ impl Line<'_> {
     /// something else opened, so that its subject can be another file.
     fn is_about_another(&self) -> bool {
         let indented = self.text.starts_with("  ") || self.text.starts_with('\t');
+        let opens = self.text.trim_start_matches([' ', '\t']);
+        let item = opens.starts_with("* ") || opens.starts_with("*\t");
         let continues = !self.before.trim().is_empty()
-            && self
-                .text
+            && !item
+            && opens
                 .trim_start_matches(['*', '_', ' ', '\t'])
-                .starts_with(|c: char| c.is_lowercase())
-            && !self.text.starts_with("* ");
+                .starts_with(|c: char| c.is_lowercase());
         // A footnote stands at the end of the page for a reader, so its
         // headings open no section of a line outside a footnote (#2911).
         let noted = self.is_in_a_footnote();

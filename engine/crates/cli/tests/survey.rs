@@ -932,6 +932,32 @@ fn each_wording_and_each_doubt_has_one_answer() {
             false,
         ),
         (
+            "an emphasized word that continues a sentence",
+            "# P\n\nThe team no longer\n*supersedes* [L](login.md).\n",
+            false,
+        ),
+        // An item starts a sentence of its own, whatever stands above it.
+        (
+            "a star item below text",
+            "# P\n\nThis page:\n* supersedes [L](login.md)\n",
+            true,
+        ),
+        (
+            "a star item after one space",
+            "# P\n\nThis page:\n * supersedes [L](login.md)\n",
+            true,
+        ),
+        (
+            "a star item with a tab after the mark",
+            "# P\n\nThis page:\n*\tsupersedes [L](login.md)\n",
+            true,
+        ),
+        (
+            "a hyphen item after one space",
+            "# P\n\nThis page:\n - supersedes [L](login.md)\n",
+            true,
+        ),
+        (
             "a nested item",
             "# P\n\n- [B](b.md)\n  - Supersedes [L](login.md)\n",
             false,
@@ -1016,6 +1042,11 @@ fn each_wording_and_each_doubt_has_one_answer() {
         (
             "a table row of the same footnote",
             "# P\n\nA key[^1].\n\n[^1]: ## [B](b.md)\n\n \t| a | b |\n \t|---|---|\n \t| Supersedes | [L](login.md) |\n",
+            false,
+        ),
+        (
+            "a line of a footnote whose heading of level 1 holds a link",
+            "# P\n\nA key[^1].\n\n[^1]: # [B](b.md)\n    A note\nSupersedes [L](login.md)\n",
             false,
         ),
         (
@@ -1346,6 +1377,17 @@ fn each_wording_and_each_doubt_has_one_answer() {
                     "# The form\n\n## Details\n\nReplaced by [P](passkeys.md).\n",
                 ),
                 ("docs/passkeys.md", "# Passkeys\n\nReplaces The form.\n"),
+            ],
+            false,
+        ),
+        (
+            "a title of level 2",
+            &[
+                (
+                    "docs/login.md",
+                    "## Old way\n\nReplaced by [P](passkeys.md).\n",
+                ),
+                ("docs/passkeys.md", "# Passkeys\n\nReplaces Old way.\n"),
             ],
             false,
         ),
