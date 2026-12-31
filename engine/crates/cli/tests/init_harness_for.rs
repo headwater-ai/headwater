@@ -2163,9 +2163,9 @@ fn a_mode_that_stops_a_write_is_found_before_the_first_write() {
     assert_eq!(scratch.tree(), before);
 }
 
-/// YAML takes neither U+FFFE nor U+FFFF as a raw character, and the step reads
-/// a JSON file with the YAML loader. The step wrote the two raw, and then
-/// refused its own file on the second run (#2758).
+/// YAML takes neither U+FFFE nor U+FFFF as a raw character, and the step read
+/// a JSON file with the YAML loader until #2909. The step wrote the two raw,
+/// and then refused its own file on the second run (#2758).
 #[test]
 fn a_settings_file_with_the_two_characters_yaml_refuses_passes_a_second_run() {
     let scratch = Scratch::bound("two-characters");
@@ -2183,6 +2183,460 @@ fn a_settings_file_with_the_two_characters_yaml_refuses_passes_a_second_run() {
     succeeded(&scratch.run(&["init", "--harness"]), "the second run");
     assert_eq!(scratch.tree(), before, "the second run moved a file");
     succeeded(&scratch.check(), "the check");
+}
+
+/// Each JSON file that the step merges into, with the selection that takes it.
+const JSON_FILES: [(&str, &str); 3] = [
+    (CLAUDE_HOOKS, "claude-code"),
+    (".mcp.json", "claude-code"),
+    (COPILOT_HOOKS, "copilot-cli"),
+];
+
+/// The step reads each string that JSON permits, and the value is the same
+/// after the write. The YAML loader refused every one of these (#2909).
+#[test]
+fn a_string_that_json_permits_is_the_same_value_after_the_step_writes_the_file() {
+    use headwater_cli::strict_json::{get, parse};
+    for (at, (path, tool)) in JSON_FILES.into_iter().enumerate() {
+        for (case, (written, value)) in [
+            ("\\ud83d\\ude80", "\u{1f680}"),
+            ("\u{7f}", "\u{7f}"),
+            ("\u{9b}", "\u{9b}"),
+            ("\u{fffe}", "\u{fffe}"),
+            ("\u{ffff}", "\u{ffff}"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let label = format!("{path}, {value:?}");
+            let scratch = Scratch::bound(&format!("json-string-{at}-{case}"));
+            scratch.select(tool);
+            scratch.write(
+                path,
+                format!(
+                    "{{\"mine\":{{\"k{written}\":[\"a{written}b\",-0,1.50e+3,true,false,null]}}}}"
+                ),
+            );
+            succeeded(&scratch.run(&["init", "--harness"]), &label);
+            let held = parse(&scratch.read(path)).expect("the step writes JSON");
+            let mine = get(held.as_object().expect("an object"), "mine").expect("kept");
+            assert_eq!(
+                mine,
+                &parse(&format!(
+                    "{{\"k{value}\":[\"a{value}b\",-0,1.50e+3,true,false,null]}}"
+                ))
+                .expect("JSON"),
+                "{label}"
+            );
+            succeeded(&scratch.check(), &label);
+            let before = scratch.tree();
+            succeeded(&scratch.run(&["init", "--harness"]), &label);
+            assert_eq!(scratch.tree(), before, "{label}: the second run wrote");
+        }
+    }
+}
+
+/// A file that the step refuses is refused with a true reason, and the run
+/// writes nothing. The step read a comment, a trailing comma and block YAML,
+/// and it lost the comment or wrote a file that is not JSON (#2909).
+#[test]
+fn a_json_file_that_the_step_cannot_read_is_refused_with_the_reason_and_nothing_moves() {
+    const UNREAD: &str = "the step cannot read it as JSON: ";
+    let deep = |levels: usize| {
+        format!(
+            "{{\"a\":{}{}}}",
+            "[".repeat(levels - 1),
+            "]".repeat(levels - 1)
+        )
+    };
+    let rows = [
+        ("[]".to_string(), "it is not one JSON object"),
+        ("\"text\"".to_string(), "it is not one JSON object"),
+        (
+            "{\"a\":1,\"a\":2}".to_string(),
+            "the member `a` stated twice in one object",
+        ),
+        (
+            "{\"\\u001b[2J\\u202e\":1,\"\\u001b[2J\\u202e\":2}".to_string(),
+            "the member `\\u{1b}[2J\\u{202e}` stated twice in one object",
+        ),
+        (
+            "{\"a\":\"\\ud83d\"}".to_string(),
+            "half of a surrogate pair",
+        ),
+        (deep(65), "nested more than 64 deep"),
+        ("{\"a\": 1 // c\n}".to_string(), UNREAD),
+        ("{\"a\":0x1}".to_string(), UNREAD),
+        ("{\"a\": 1} # why\n".to_string(), UNREAD),
+        ("{\"a\": 1,}".to_string(), UNREAD),
+        ("a: 1\n".to_string(), UNREAD),
+        ("{'a': 1}".to_string(), UNREAD),
+    ];
+    for (at, (path, tool)) in JSON_FILES.into_iter().enumerate() {
+        for (case, (text, why)) in rows.iter().enumerate() {
+            let scratch = Scratch::bound(&format!("json-refused-{at}-{case}"));
+            scratch.write(path, text);
+            let before = scratch.tree();
+            let ran = scratch.run(&["init", "--harness", "--for", tool]);
+            refused(&ran, text);
+            let said = err(&ran);
+            assert!(said.contains(path) && said.contains(why), "{text}: {said}");
+            assert_eq!(
+                said.contains(UNREAD),
+                *why != "it is not one JSON object",
+                "{text}: {said}"
+            );
+            assert_eq!(scratch.tree(), before, "{text}: a file moved");
+            scratch.select(tool);
+            let checked = scratch.check();
+            refused(&checked, text);
+            for said in [said, err(&checked)] {
+                assert!(
+                    !said.contains(|c: char| (c.is_control() && c != '\n') || c == '\u{202e}'),
+                    "{text}: {said:?}"
+                );
+            }
+        }
+        let scratch = Scratch::bound(&format!("json-deep-{at}"));
+        scratch.write(path, deep(64));
+        succeeded(
+            &scratch.run(&["init", "--harness", "--for", tool]),
+            "64 levels",
+        );
+    }
+}
+
+/// `codex` reads neither file with hook entries. One that the step can read
+/// loses the entries of the step, whatever strings it holds. One that the step
+/// cannot read stays, and the step names it where it can hold an entry (#2909).
+#[test]
+fn a_left_out_json_file_loses_its_entries_or_is_named_with_the_reason() {
+    let scratch = Scratch::installed("left-out-pair");
+    let settings = scratch.read(CLAUDE_HOOKS);
+    let with = |member: &str| settings.replacen('{', &format!("{{\n  {member},"), 1);
+    scratch.write(CLAUDE_HOOKS, with("\"mine\": \"\\ud83d\\ude80\""));
+    let ran = scratch.run(&["init", "--harness", "--for", "codex"]);
+    succeeded(&ran, "a pair");
+    assert!(
+        out(&ran).contains(&format!(
+            "removed the 7 hook entries of the step from {CLAUDE_HOOKS}"
+        )),
+        "{}",
+        out(&ran)
+    );
+    assert_eq!(
+        scratch.read(CLAUDE_HOOKS),
+        "{\n  \"mine\": \"\u{1f680}\"\n}\n"
+    );
+
+    let comma = settings.trim_end().strip_suffix('}').expect("an object");
+    for (label, path, text, why) in [
+        (
+            "comma",
+            CLAUDE_HOOKS,
+            format!("{},}}\n", comma.trim_end()).into_bytes(),
+            Some("the step cannot read it as JSON: "),
+        ),
+        (
+            "server",
+            ".mcp.json",
+            b"{\"mcpServers\":{\"headwater\":{},}}".to_vec(),
+            Some("the step cannot read it as JSON: "),
+        ),
+        (
+            "hook-file",
+            COPILOT_HOOKS,
+            b"[\"headwater\"]".to_vec(),
+            Some("it is not one JSON object"),
+        ),
+        (
+            "bytes",
+            CLAUDE_HOOKS,
+            b"\xff headwater".to_vec(),
+            Some("it is not UTF-8 text"),
+        ),
+        (
+            "earlier",
+            CLAUDE_HOOKS,
+            format!(
+                "{{\"hooks\":{{\"Stop\":[{{\"hooks\":[{{\"command\":{:?}}},]}}]}}}}",
+                headwater_cli::harness::HOOK_ENTRIES[0].retired_command()
+            )
+            .into_bytes(),
+            Some("the step cannot read it as JSON: "),
+        ),
+        ("other", CLAUDE_HOOKS, b"{\"mine\":1,}".to_vec(), None),
+    ] {
+        let scratch = Scratch::bound(&format!("left-out-{label}"));
+        scratch.write(path, &text);
+        for run in [
+            &["init", "--harness", "--for", "codex"][..],
+            &["init", "--harness", "--check"],
+            &["init", "--harness"],
+        ] {
+            let ran = scratch.run(run);
+            succeeded(&ran, label);
+            let start =
+                why.map(|why| format!("kept {path}, which the selection leaves out: {why}"));
+            let named: Vec<_> = out(&ran)
+                .lines()
+                .filter(|line| line.contains(path))
+                .map(str::to_string)
+                .collect();
+            assert_eq!(
+                named.len(),
+                usize::from(start.is_some()),
+                "{label}: {named:?}"
+            );
+            if let Some(start) = start {
+                assert!(named[0].starts_with(&start), "{label}: {named:?}");
+            }
+            assert_eq!(scratch.tree()[path], text, "{label}: the file moved");
+        }
+    }
+}
+
+/// Two files of the set with different text behind one file never settle: each
+/// run wrote one over the other, and the check failed after every run (#2909).
+/// The second state is what release 0.21.2 leaves, where one of the two paths
+/// holds the text of this release and needs no write.
+#[cfg(unix)]
+#[test]
+fn two_paths_that_lead_to_one_file_and_need_different_text_are_refused_and_named() {
+    use std::os::unix::fs::symlink;
+    let skill = |name: &str| format!(".claude/skills/{name}/SKILL.md");
+    let (orient, sweep) = (skill("headwater-orient"), skill("headwater-sweep"));
+    // What the one file holds, where it is there before the run.
+    for holds in [None, Some(&orient), Some(&sweep)] {
+        for (shape, tool) in [
+            ("folder", None),
+            ("file", Some("claude-code")),
+            ("hard", None),
+            ("agent", Some("claude-code")),
+        ] {
+            let label = format!("{shape}, {holds:?}");
+            let state = holds.map_or("fresh", |path| match *path == orient {
+                true => "orient",
+                false => "sweep",
+            });
+            let name = format!("one-file-{shape}-{state}");
+            let scratch = match holds {
+                Some(_) => Scratch::installed(&name),
+                None => Scratch::bound(&name),
+            };
+            let at = |path: &str| scratch.0.join(path);
+            if holds.is_none() && shape == "hard" {
+                // A hard link needs a file, so only the pair is there.
+                scratch.write(&orient, shipped(&orient));
+            }
+            if let Some(path) = holds {
+                let text = scratch.read(path);
+                scratch.write(&orient, text);
+                std::fs::remove_file(at(&sweep)).expect("the step wrote it");
+            }
+            let other = match shape {
+                "agent" => CLAUDE_AGENT.to_string(),
+                _ => sweep.clone(),
+            };
+            if shape == "agent" && holds.is_some() {
+                std::fs::remove_file(at(&other)).expect("the step wrote it");
+            }
+            let folder = at(&other).parent().expect("a folder").to_path_buf();
+            if shape == "folder" {
+                let _ = std::fs::remove_dir(&folder);
+                std::fs::create_dir_all(folder.parent().expect("a parent")).expect("made");
+                symlink("headwater-orient", &folder).expect("linked");
+            } else {
+                std::fs::create_dir_all(&folder).expect("made");
+                match shape {
+                    "hard" => std::fs::hard_link(at(&orient), at(&other)),
+                    "agent" => symlink("../skills/headwater-orient/SKILL.md", at(&other)),
+                    _ => symlink("../headwater-orient/SKILL.md", at(&other)),
+                }
+                .expect("linked");
+            }
+            let orient_was_there = at(&orient).parent().expect("a folder").exists();
+            let before = scratch.tree();
+            let mut arguments = vec!["init", "--harness"];
+            arguments.extend(tool.iter().flat_map(|tool| ["--for", tool]));
+            let ran = scratch.run(&arguments);
+            refused(&ran, &label);
+            let said = err(&ran);
+            let (first, second) = match said.find(&*orient) < said.find(&*other) {
+                true => (&orient, &other),
+                false => (&other, &orient),
+            };
+            assert!(
+                said.contains(&format!(
+                    "cannot write {first}: it leads to the same file as {second}, and the two \
+                     hold different text. The harness step changed no file"
+                )),
+                "{label}: {said}"
+            );
+            assert_eq!(out(&ran), "", "{label}");
+            assert_eq!(scratch.tree(), before, "{label}: a file moved");
+            assert_eq!(
+                at(&orient).parent().expect("a folder").exists(),
+                orient_was_there,
+                "{label}: a folder was made or removed"
+            );
+        }
+    }
+}
+
+/// The refusal names both paths in each order of the link, also where the link
+/// leads to a directory that only a later write makes, and where one of the two
+/// is a JSON file, which takes no text of a skill (#2909).
+#[cfg(unix)]
+#[test]
+fn a_link_in_either_order_and_a_json_path_on_a_skill_are_refused_with_both_paths() {
+    use std::os::unix::fs::symlink;
+    const SKILL: &str = ".claude/skills/headwater-sweep/SKILL.md";
+    let up = |path: &str| "../".repeat(path.matches('/').count());
+    let mut rows = Vec::new();
+    for skills in [".claude/skills", ".agents/skills"] {
+        for (link, target) in [
+            ("headwater-orient", "headwater-sweep"),
+            ("headwater-sweep", "headwater-orient"),
+        ] {
+            rows.push((
+                None,
+                format!("{skills}/{link}"),
+                target.to_string(),
+                [link, target].map(|name| format!("{skills}/{name}/SKILL.md")),
+            ));
+        }
+    }
+    for (json, tool, skill) in [
+        (CLAUDE_HOOKS, "claude-code", SKILL),
+        (".mcp.json", "claude-code", SKILL),
+        (
+            COPILOT_HOOKS,
+            "copilot-cli",
+            ".agents/skills/headwater-sweep/SKILL.md",
+        ),
+    ] {
+        for (link, target) in [(json, skill), (skill, json)] {
+            rows.push((
+                Some(tool),
+                link.to_string(),
+                format!("{}{target}", up(link)),
+                [link.to_string(), target.to_string()],
+            ));
+        }
+    }
+    for (at, (tool, link, target, both)) in rows.iter().enumerate() {
+        for installed in [false, true] {
+            let label = format!("{link} -> {target}, installed: {installed}");
+            let scratch = Scratch::bound(&format!("either-order-{at}-{installed}"));
+            if let Some(tool) = tool {
+                scratch.select(tool);
+            }
+            if installed {
+                succeeded(&scratch.run(&["init", "--harness"]), &label);
+            }
+            let from = scratch.0.join(link);
+            if from.is_dir() {
+                std::fs::remove_file(from.join("SKILL.md")).expect("the step wrote it");
+                std::fs::remove_dir(&from).expect("the step made it");
+            } else if from.exists() {
+                std::fs::remove_file(&from).expect("the step wrote it");
+            }
+            std::fs::create_dir_all(from.parent().expect("a parent")).expect("made");
+            symlink(target, &from).expect("linked");
+            let before = scratch.tree();
+            let ran = scratch.run(&["init", "--harness"]);
+            refused(&ran, &label);
+            let said = err(&ran);
+            let named = |one: &str, other: &str| {
+                said.contains(&format!(
+                    "cannot write {one}: it leads to the same file as {other}, and the two hold \
+                     different text. The harness step changed no file"
+                ))
+            };
+            assert!(
+                named(&both[0], &both[1]) || named(&both[1], &both[0]),
+                "{label}: {said}"
+            );
+            assert_eq!(scratch.tree(), before, "{label}: a file moved");
+        }
+    }
+}
+
+/// The same where the link holds an absolute path and the root is `.`.
+#[cfg(unix)]
+#[test]
+fn an_absolute_link_under_a_relative_root_is_refused_with_both_paths() {
+    let scratch = Scratch::bound("absolute-link");
+    let skills = scratch.0.join(".claude/skills");
+    std::fs::create_dir_all(&skills).expect("made");
+    std::os::unix::fs::symlink(
+        skills.join("headwater-sweep"),
+        skills.join("headwater-orient"),
+    )
+    .expect("linked");
+    let ran = Command::new(env!("CARGO_BIN_EXE_headwater"))
+        .args(["init", "--harness", "--root", "."])
+        .current_dir(&scratch.0)
+        .output()
+        .expect("the binary runs");
+    refused(&ran, "an absolute link");
+    let said = err(&ran);
+    for path in ["headwater-sweep/SKILL.md", "headwater-orient/SKILL.md"] {
+        assert!(said.contains(path), "{path}: {said}");
+    }
+}
+
+/// An empty file, or one of the four characters that JSON takes as white
+/// space, is an empty object. Any other character is content, so the step
+/// does not write over it (#2909).
+#[test]
+fn a_json_file_of_white_space_alone_is_empty_and_any_other_character_is_not() {
+    for (at, (text, empty)) in [
+        ("", true),
+        (" \t\r\n", true),
+        ("\u{c}", false),
+        ("\u{b}", false),
+        ("\u{a0}", false),
+        ("\u{2028}", false),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let scratch = Scratch::bound(&format!("white-space-{at}"));
+        scratch.write(CLAUDE_HOOKS, text);
+        let before = scratch.tree();
+        let ran = scratch.run(&["init", "--harness"]);
+        if empty {
+            succeeded(&ran, &format!("{text:?}"));
+            succeeded(&scratch.check(), &format!("{text:?}"));
+            continue;
+        }
+        refused(&ran, &format!("{text:?}"));
+        assert!(
+            err(&ran).contains("the step cannot read it as JSON: "),
+            "{text:?}: {}",
+            err(&ran)
+        );
+        assert_eq!(scratch.tree(), before, "{text:?}: a file moved");
+    }
+}
+
+/// The two copies of each skill hold the same text, so one folder can serve
+/// both paths, from a repository with no file of the set.
+#[cfg(unix)]
+#[test]
+fn one_folder_of_skills_behind_two_paths_settles_in_one_run() {
+    let scratch = Scratch::bound("one-folder");
+    std::fs::create_dir_all(scratch.0.join(".agents")).expect("made");
+    std::fs::create_dir_all(scratch.0.join(".claude/skills")).expect("made");
+    std::os::unix::fs::symlink("../.claude/skills", scratch.0.join(".agents/skills"))
+        .expect("linked");
+    succeeded(&scratch.run(&["init", "--harness"]), "the first run");
+    succeeded(&scratch.check(), "the check");
+    let before = scratch.tree();
+    succeeded(&scratch.run(&["init", "--harness"]), "the second run");
+    assert_eq!(scratch.tree(), before);
 }
 
 /// `copilot-cli` leaves the settings file out and selects `.mcp.json`. Where
