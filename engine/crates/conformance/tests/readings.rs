@@ -492,7 +492,7 @@ fn the_route_the_remediation_names_is_the_route_that_reaches_the_met_arm() {
     let message = headwater_resolve::render_errors(&refused);
     assert!(message.contains("somebody maintains"), "{message}");
     assert!(
-        message.contains("Move it before vendoring over it"),
+        message.contains("Move the directory out of `.headwater/packages/`"),
         "{message}"
     );
     assert!(
