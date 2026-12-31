@@ -142,7 +142,7 @@ There is no precondition about a model, about a network, or about a plan having 
 | A flag that names a value has none after it. Or the command line holds a word this half does not read. Or the words after `sweep` are not `plan`, `report <path>`. Or `report` names one target twice, as `--json` beside `--format`. Or `--sample` or `--seed` is given without `--governs`. Or `--sample` is not a whole number | both | in the parse, before the verb is entered |
 | `--format` names a target that is neither `text` nor `json` | `report` | first thing in the verb, before the file is opened |
 | The file at the given path did not read | `report` | after the format is decided, before the corpus is loaded |
-| The lock is absent, or a declaration under it did not read | both | for `report`, after the return file is read and before it is parsed. For `plan`, before anything |
+| The lock is absent, or a declaration under it did not read. An absent `--root` that can be a signed address gets another message, before the verb is entered: "`--root` takes the path of a repository. Nothing opens at this argument" | both | for `report`, after the return file is read and before it is parsed. For `plan`, before anything |
 
 **The order of the three reasons inside `report` matters to a caller who reads a message.** `--format` is decided first, the path second, and the lock last. A `report` over an unreadable path in a repository that never resolved therefore names the path. [The check layer](../spec/check-layer.md#four-things-stop-a-sweep-from-gating-and-none-of-them-is-a-rule-that-somebody-keeps) carries the same three.
 
