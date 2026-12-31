@@ -931,8 +931,7 @@ fn name_of(
     let slash = command[from..to]
         .char_indices()
         .map(|(offset, c)| (from + offset, c))
-        .filter(|&(at, c)| c == '/' && !substitution(at))
-        .next_back();
+        .rfind(|&(at, c)| c == '/' && !substitution(at));
     if variable && slash.is_none() {
         return None;
     }
