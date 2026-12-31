@@ -338,6 +338,7 @@ mod tests {
     fn an_edge_that_bound_to_nothing_still_joins_the_pair_it_names() {
         let unbound = Target::Unbound(headwater_graph::edges::Unbound::NoSuchTarget {
             also_tried: Vec::new(),
+            path: false,
         });
         let edges = [edge("OBL-1", "DEC-1", unbound)];
         assert!(joined(&edges).contains(&pair("DEC-1", "OBL-1")));

@@ -402,3 +402,43 @@ fn the_message_and_the_remedy_take_every_name_from_the_declarations() {
         assert_eq!(found[0].remediation, remedy, "{stem}");
     }
 }
+
+/// A null `id` is no name, and a path is no identifier to write in the
+/// successor (#2910).
+#[test]
+fn a_document_with_a_null_id_is_named_by_its_path_and_asked_for_its_id() {
+    fn bare(text: &str) -> String {
+        text.replace("id: NOTE-FIX-no-inverse", "id:")
+    }
+    fn tilde(text: &str) -> String {
+        text.replace("id: NOTE-FIX-no-inverse", "id: ~")
+    }
+    fn empty(text: &str) -> String {
+        text.replace("id: NOTE-FIX-no-inverse", "id: \"\"")
+    }
+    for (label, name) in [
+        ("null-bare", bare as fn(&str) -> String),
+        ("null-tilde", tilde),
+        ("null-empty", empty),
+    ] {
+        let run = run(label, name);
+        let path = "successor-absent/minutes/no-inverse.md";
+        let found = findings(&run, path);
+        assert_eq!(found.len(), 1, "{label}: {found:?}");
+        assert!(
+            found[0]
+                .message
+                .starts_with(&format!("`{path}` stands at `superseded`")),
+            "{label}: {}",
+            found[0].message
+        );
+        assert!(
+            found[0].remediation.starts_with(&format!(
+                "give {path} its `id` and write `replaces_minute: <identifier>` under \
+                 `relations:` in the document that replaced it"
+            )),
+            "{label}: {}",
+            found[0].remediation
+        );
+    }
+}

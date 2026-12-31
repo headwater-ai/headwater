@@ -151,8 +151,10 @@ impl CorpusCheck for StateSetTwice<'_> {
     /// 2 from #1137: a marked file that no output of the projection plan
     /// claims is no longer read.
     ///
+    /// 3: the message names a document whose `id` is blank by its path (#2910).
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 2;
+    const VERSION: u32 = 3;
     const NEEDS_GRAPH: bool = true;
     const NEEDS_ORPHANED: bool = true;
 
@@ -191,7 +193,7 @@ impl CorpusCheck for StateSetTwice<'_> {
                 .filter(|edge| edge.raw_target.trim() == page.id)
                 .filter_map(|edge| {
                     self.state_of(&edge.declared)
-                        .map(|state| (state, edge.declared.as_str(), edge.source.id.as_str()))
+                        .map(|state| (state, edge.declared.as_str(), edge.source.name()))
                 })
                 .collect();
             set.sort_unstable();

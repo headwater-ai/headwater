@@ -134,8 +134,12 @@ impl EdgeCheck for Targets<'_> {
     /// where no anchor kind binds it, and a blank `id` is given first. It
     /// offered to mint the path (#2862).
     ///
+    /// 12: a target that is a path is never offered to mint, where it names no
+    /// document. The message names a document whose `id` is blank by its path,
+    /// and two such documents get a finding each (#2910).
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 11;
+    const VERSION: u32 = 12;
     /// See the module comment: a pair cannot carry an edge that bound to
     /// nothing, and those are the edges this rule exists for.
     const UNIT: EdgeUnit = EdgeUnit::Entry;
@@ -168,7 +172,9 @@ impl EdgeCheck for Targets<'_> {
             column,
             message: format!(
                 "`{}` declares `{}: {}`, and that target {unbound}",
-                edge.source.id, edge.name, edge.raw_target
+                edge.source.name(),
+                edge.name,
+                edge.raw_target
             ),
             remediation: remediation(unbound, &edge.name, &edge.raw_target, &edge.raw_targets),
             // No fix, and the reason is the check layer's (docs/spec/check-layer.md) own bar rather than a
@@ -195,6 +201,9 @@ fn remediation(unbound: &Unbound, name: &str, raw: &str, members: &[String]) -> 
         );
     }
     match unbound {
+        Unbound::NoSuchTarget { path: true, .. } => format!(
+            "write the identifier of a document that exists under `{name}`, because a relation names a document by its identifier and not by a path"
+        ),
         Unbound::NoSuchTarget { .. } => format!(
             "write the identifier of a document that exists under `{name}`, or mint `{raw}` on the document this entry means"
         ),
@@ -260,8 +269,16 @@ mod tests {
             (
                 Unbound::NoSuchTarget {
                     also_tried: Vec::new(),
+                    path: false,
                 },
                 "mint `DR-FIX-0001`",
+            ),
+            (
+                Unbound::NoSuchTarget {
+                    also_tried: Vec::new(),
+                    path: true,
+                },
+                "by its identifier and not by a path",
             ),
             (
                 Unbound::NotTyped {

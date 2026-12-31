@@ -130,9 +130,11 @@ impl EdgeCheck for Reciprocity<'_> {
     /// (#2849).
     /// 6: a null `id` is a blank one, where the patch wrote `~` or `null` as
     /// the target (#2862).
+    /// 7: the message names a document whose `id` is blank by its path, and
+    /// two such documents that name one target get a finding each (#2910).
     ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 6;
+    const VERSION: u32 = 7;
 
     fn instantiates(&self, relation: &str) -> bool {
         self.required.iter().any(|known| known.name == relation)
@@ -229,7 +231,10 @@ impl EdgeCheck for Reciprocity<'_> {
             column,
             message: format!(
                 "`{}` declares `{}: {}`, and `{}` requires both ends, so {owed_by} owes `{name}`",
-                written.source.id, written.name, written.raw_target, relation.name,
+                written.source.name(),
+                written.name,
+                written.raw_target,
+                relation.name,
             ),
             remediation,
             // The patch names the far document, the relation and the target,
