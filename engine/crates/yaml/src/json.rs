@@ -360,6 +360,16 @@ mod tests {
         assert_eq!(Json::string("\u{7f}").render(), "\"\\u007f\"");
         assert_eq!(Json::string("\u{9b}").render(), "\"\\u009b\"");
         assert_eq!(Json::string("\u{a0}").render(), "\"\u{a0}\"");
+        // The loader of this crate refuses these two raw, and reads each escape
+        // back (#2758). Their neighbor is a character YAML permits.
+        let two = Json::string("a\u{fffe}b\u{ffff}c\u{fffd}");
+        assert_eq!(two.render(), "\"a\\ufffeb\\uffffc\u{fffd}\"");
+        let read = crate::load(&two.render()).expect("the loader reads it back");
+        assert!(
+            matches!(&read.value, crate::Value::Scalar(scalar)
+                if scalar.text == "a\u{fffe}b\u{ffff}c\u{fffd}"),
+            "{read:?}"
+        );
         // An em dash is a character a rendered pointer holds, and it needs no
         // escape: JSON is Unicode, and a writer that escaped it would produce a
         // longer message that says the same thing.
