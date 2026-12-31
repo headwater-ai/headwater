@@ -82,7 +82,7 @@ A `consumer_surface` declaration writes one page from the `surface` block of the
 
 **Every decline is whole.** A shelf that cannot name every document produces no file, and the run names the document that stopped it. A file with one section missing hides the document that it dropped, and a citation into that section fails with no stated reason. Two documents may not carry one name either. A renderer numbers the second of two equal headings, so a citation from the name resolves to the first document only.
 
-**A link that a projection writes to a document leads to that document, whatever characters its path holds.** The path is percent-encoded where Markdown or a URL gives a character a meaning. The characters of an ordinary path stay as they are. In a copied section, the projection encodes only the path of the source, and never the part of a link that the author wrote.
+**A link that a projection writes to a document leads to that document, whatever characters its path holds.** The path is percent-encoded where Markdown or a URL gives a character a meaning. The characters of an ordinary path stay as they are. In a copied section, the projection encodes only the path of the source, and never the part of a link that the author wrote. A copied link that it cannot rewrite stays as the author wrote it, and the run names that link.
 
 ### The generated-file marker
 
