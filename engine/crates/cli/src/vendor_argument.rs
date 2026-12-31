@@ -872,6 +872,7 @@ mod tests {
             ("h/a?x=1#b#SECR", "SECR"),
             ("h/a?x=1#b#SEC", "b#SEC"),
             ("h/a#SEC#b", "h/a#SEC"),
+            ("u:SEC@h/a?b?c", "u:SEC@h/a"),
             ("h/a?sig=SEC#b", "h/a?sig=SEC"),
             ("--from=h/a?sig=SEC", "h/a?sig=SEC"),
             ("status=h/a?sig=SEC", "h/a?sig=SEC"),
@@ -902,10 +903,10 @@ mod tests {
     /// A value that is short and in ordinary text does not break a message.
     #[test]
     fn a_short_value_is_replaced_as_a_word_and_a_mark_alone_never() {
-        let text = "why? (#2735) x#27 #27 is `#27`";
+        let text = "why? (#2735) x#27 #27 is `#27` ? #";
         assert_eq!(
             hidden(&["fix", "#27", "?", "#"], text),
-            "why? (#2735) x#27 [not shown] is `[not shown]`"
+            "why? (#2735) x#27 [not shown] is `[not shown]` ? #"
         );
         // Seven bytes, and then eight.
         assert_eq!(hidden(&["#234567"], "#2345678"), "#2345678");
@@ -948,6 +949,13 @@ mod tests {
             // Eight, then seven, then more than the credential has.
             ("h/a#abcdefgh", "abcd-efgh", "[not shown]"),
             ("h/a#abcdefgh", "abcd-efg bcd-efgh", "abcd-efg bcd-efgh"),
+            // A form that only the letters find, before one that is as typed.
+            (
+                "h/a#abcdefgh",
+                "abcd-efgh h/a#abcdefgh",
+                "[not shown] [not shown]",
+            ),
+            ("h/a#\u{130}bcdefgh", "i\u{307}-bcdefgh", "[not shown]"),
             ("h/a#abcdefghij", "xabcd-efghijx", "x[not shown]x"),
             // Neither white space nor a line end is crossed.
             (
