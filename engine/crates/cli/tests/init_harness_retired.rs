@@ -523,6 +523,80 @@ fn a_script_that_another_hook_still_uses_stops_the_step() {
     }
 }
 
+/// Whether the file at `path` has no read permission after this call. A
+/// process that reads the file anyway, as root does, answers false.
+#[cfg(unix)]
+fn made_unreadable(root: &Path, path: &str) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    let at = root.join(path);
+    std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o000)).expect("the mode is set");
+    std::fs::read(&at).is_err()
+}
+
+/// A settings file that cannot be read can call a script, so it stops the step
+/// before a script goes (#2604). The selection of Codex leaves the file out, so
+/// nothing else in the step needs its bytes.
+#[cfg(unix)]
+#[test]
+fn a_settings_file_that_cannot_be_read_stops_the_step_before_a_script_goes() {
+    use std::os::unix::fs::PermissionsExt;
+    let old = an_old_adopter("retired-unreadable");
+    let root = &old.0;
+    succeeded(
+        &headwater(root, &["init", "--harness", "--for", "codex"]),
+        "the selection",
+    );
+    put(root, &script("review"), frozen("review.sh"));
+    put(
+        root,
+        SETTINGS,
+        "{\"hooks\":{\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"cd .claude/hooks && sh review.sh\"}]}]}}\n",
+    );
+    let before = snapshot(root);
+    if !made_unreadable(root, SETTINGS) {
+        return;
+    }
+    for (what, output) in [("the step", step(root)), ("the check", check(root))] {
+        let error = text(&output.stderr);
+        assert_eq!(
+            output.status.code(),
+            Some(1),
+            "{what}: {}{error}",
+            text(&output.stdout)
+        );
+        assert!(
+            error.contains(&format!("cannot read {SETTINGS}: ")),
+            "{what}: {error}"
+        );
+    }
+    std::fs::set_permissions(root.join(SETTINGS), std::fs::Permissions::from_mode(0o644))
+        .expect("the mode is set");
+    assert_eq!(snapshot(root), before, "nothing is written or removed");
+
+    // With no settings file, nothing calls the script, and it goes.
+    std::fs::remove_file(root.join(SETTINGS)).expect("the settings file goes");
+    succeeded(&step(root), "the step with no settings file");
+    assert!(!root.join(script("review")).exists());
+}
+
+/// Without a script to remove, a left-out settings file that cannot be read
+/// stops nothing.
+#[cfg(unix)]
+#[test]
+fn a_settings_file_that_cannot_be_read_stops_nothing_where_no_script_would_go() {
+    let old = an_adopter("retired-unreadable-none");
+    let root = &old.0;
+    if !made_unreadable(root, SETTINGS) {
+        return;
+    }
+    succeeded(
+        &headwater(root, &["init", "--harness", "--for", "codex"]),
+        "the selection",
+    );
+    succeeded(&check(root), "the check");
+    assert!(root.join(SETTINGS).exists(), "the settings file stays");
+}
+
 /// The selection of Codex leaves `.claude/settings.json` out, so the entries go
 /// from it, and the scripts go with them.
 #[test]
