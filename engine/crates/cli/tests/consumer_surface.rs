@@ -586,6 +586,28 @@ fn a_path_that_opens_with_a_variable_is_read_by_its_last_segment() {
     );
 }
 
+/// A path that the shell reads as data runs nothing, also in the shapes that
+/// the first verify of #2682 found. A construct that a redirect follows is
+/// closed, so the last command is read.
+const VARIABLE_DATA: &str = "\n```sh\ntime -p [[ -n x &&\n  $HOME/y/vale == x ]]\n((case $x in\n  a) ;;\n  $HOME/y/vale) ;;\nesac) )\ncase $x in\n  a) [[ -f x &&\n    $HOME/y/vale ]] ;;\nesac>/dev/null\n[[ -n $x ]]>/dev/null\n$HOME/y/after --help\n```\n";
+
+#[test]
+fn a_variable_path_that_the_shell_reads_as_data_runs_nothing() {
+    const COMMAND: &str = "surface.command.undeclared";
+    let root = Root::new("variable-data", &["docs/interfaces/g.md"]);
+    root.override_with(
+        &["docs/interfaces/g.md"],
+        "  surface.commands: [headwater]\n",
+    );
+    root.contract("g", VARIABLE_DATA);
+
+    let (_, out, err) = root.run(&["check"]);
+    let g = root.findings_of(COMMAND, "g");
+    let runs = |name: &str| g.iter().filter(|finding| finding.contains(name)).count();
+    assert_eq!(runs("runs `vale`"), 0, "{g:#?}\n{out}{err}");
+    assert_eq!(runs("runs `after`"), 1, "{g:#?}\n{out}{err}");
+}
+
 /// The overlay with `entries`, each a line indented two spaces, in its
 /// `override` block. The repository's overlay closes on that block since
 /// #1573, so the entries join it, and an overlay with none gains one. Two

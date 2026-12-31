@@ -223,7 +223,9 @@ fn programs(text: &str, console: bool) -> Vec<(usize, Read)> {
     // `lines` drops the CR of a CRLF line end. The shell does not: a `\`
     // before it escapes the CR, so it joins nothing.
     let carriage: Vec<bool> = text.split('\n').map(|line| line.ends_with('\r')).collect();
-    for (number, raw) in text.lines().enumerate() {
+    let lines: Vec<&str> = text.lines().collect();
+    for (number, &raw) in lines.iter().enumerate() {
+        let later = &lines[number + 1..];
         if let Some(end) = &heredoc {
             if raw.trim() == end {
                 heredoc = None;
@@ -261,6 +263,7 @@ fn programs(text: &str, console: bool) -> Vec<(usize, Read)> {
                     &command,
                     &starts,
                     number,
+                    later,
                     &mut grammar,
                     &mut found,
                 );
@@ -279,6 +282,7 @@ fn programs(text: &str, console: bool) -> Vec<(usize, Read)> {
             &command,
             &starts,
             number,
+            later,
             &mut grammar,
             &mut found,
         );
@@ -294,6 +298,7 @@ fn programs(text: &str, console: bool) -> Vec<(usize, Read)> {
             &command,
             &starts,
             last,
+            &[],
             &mut grammar,
             &mut found,
         );
@@ -308,6 +313,7 @@ fn read_command(
     command: &str,
     starts: &[(usize, usize)],
     number: usize,
+    later: &[&str],
     open: &mut Vec<Open>,
     found: &mut Vec<(usize, Read)>,
 ) {
@@ -320,7 +326,7 @@ fn read_command(
             0 => &mut *open,
             region => inner.entry(region).or_default(),
         };
-        if let Some(program) = program_of(command, scanned, part, open) {
+        if let Some(program) = program_of(command, scanned, part, later, open) {
             let line = starts
                 .iter()
                 .rev()
@@ -677,12 +683,13 @@ impl Scan {
 enum Open {
     /// `NAME=(`, to its `)`, with the count of `(` open inside it.
     Array(usize),
-    /// `((`, to its `))`, with the count of `(` open.
+    /// `((`, to its `))`, with the count of `(` open after the first.
     Arithmetic(usize),
     /// `[[`, to `]]`.
     Test,
-    /// A `(` that opens a subshell or a function definition.
-    Paren,
+    /// Any other `(`. `group` is true for one that opens a subshell, after
+    /// which a reserved word can stand, as in `if (a) then`.
+    Paren { group: bool },
     /// `case`, to `esac`, where the pattern of an arm comes next. `fresh` is
     /// true before the first character of the pattern, where a `(` is not part
     /// of it.
@@ -725,12 +732,13 @@ fn step(
     part: &Part,
     (from, to): (usize, usize),
     first: bool,
+    later: &[&str],
     open: &mut Vec<Open>,
 ) -> Step {
     let word = &command[from..to];
     let was_data = is_data(open);
     let mut data = false;
-    // Whether the pattern of an arm ends in this word.
+    // Whether a construct or the pattern of an arm ends in this word.
     let mut closed = false;
     // Whether only a `(` of a subshell is before `at` in the word.
     let mut begins = true;
@@ -739,16 +747,20 @@ fn step(
         let held = scanned.held(at, part.region, &Span::ALL);
         if begins && !held {
             let rest = &command[at..to];
-            // A `)` can end a subshell in the same word, as in `(… esac)`.
-            let name = rest.trim_end_matches(')');
+            let first = first || closed;
+            // A `)` or a redirect ends a reserved word with no blank before
+            // it, as in `(… esac)` and `esac>log`.
+            let name = rest.split([')', '<', '>']).next().unwrap_or(rest);
             let mut length = 0;
             match open.last() {
                 Some(Open::Test) if name == "]]" => {
                     open.pop();
+                    closed = true;
                     length = 2;
                 }
                 Some(Open::Pattern { fresh: true, .. } | Open::Arm) if first && name == "esac" => {
                     open.pop();
+                    closed = true;
                     length = 4;
                 }
                 Some(Open::Pattern { .. }) if rest == "in" => {
@@ -757,7 +769,7 @@ fn step(
                     return Step { first: true, data };
                 }
                 _ if is_data(open) => {}
-                _ if rest.starts_with("((") => {
+                _ if rest.starts_with("((") && is_arithmetic(&command[at + 2..], later) => {
                     open.push(Open::Arithmetic(1));
                     data = true;
                     length = 2;
@@ -796,16 +808,22 @@ fn step(
         }
         match (open.last_mut(), c) {
             (Some(Open::Array(depth) | Open::Arithmetic(depth)), '(') => *depth += 1,
-            // `((` closes on `))`, so the next character closes the rest. With
-            // one `)` alone, it was two subshells, and the outer one is open.
-            (Some(Open::Arithmetic(1)), ')') => {
+            (Some(Open::Array(depth) | Open::Arithmetic(depth)), ')') if *depth > 0 => *depth -= 1,
+            (Some(Open::Array(_)), ')') => {
                 open.pop();
-                open.push(Open::Paren);
             }
-            (Some(Open::Arithmetic(depth)), ')') => *depth -= 1,
-            (Some(Open::Array(depth)), ')') if *depth > 0 => *depth -= 1,
-            (Some(Open::Array(_) | Open::Paren), ')') => {
+            (Some(Open::Arithmetic(_) | Open::Paren { group: true }), ')') => {
                 open.pop();
+                closed = true;
+            }
+            (Some(Open::Paren { group: false }), ')') => {
+                open.pop();
+                // A function definition: its body can follow in the word.
+                if command[..at].ends_with("()") {
+                    closed = true;
+                    begins = true;
+                    continue;
+                }
             }
             (Some(Open::Array(_) | Open::Arithmetic(_) | Open::Test), _) => {}
             (Some(Open::Pattern { depth: 0, .. }), ')') => {
@@ -822,7 +840,9 @@ fn step(
                 *fresh = false;
             }
             (_, '(') => {
-                open.push(Open::Paren);
+                open.push(Open::Paren {
+                    group: begins && (first || closed),
+                });
                 continue;
             }
             (_, ')') => data = true,
@@ -835,15 +855,57 @@ fn step(
         first: closed
             || (!was_data
                 && (word == "{"
-                    || word.ends_with("()")
-                    || (first && (is_prefix(bare) || is_assignment(bare))))),
+                    || (first
+                        && (is_prefix(bare)
+                            || matches!(
+                                bare,
+                                // `-p` and `--` are the options of `time`.
+                                "-p" | "--" | "function" | "coproc" | "fi" | "done" | "}"
+                            ))))),
         data,
     }
 }
 
+/// Whether the `((` before `text` opens arithmetic. As the shell does, it finds
+/// the `)` that closes the second `(` and asks whether a `)` is next to it. With
+/// none there, the two open two subshells. `later` holds the lines after the
+/// command. A `((` that nothing closes is read as arithmetic, so that no path
+/// after it names a program.
+fn is_arithmetic(text: &str, later: &[&str]) -> bool {
+    let mut chars = text.chars().chain(
+        later
+            .iter()
+            .flat_map(|line| "\n".chars().chain(line.chars())),
+    );
+    let mut quote = None;
+    let mut depth = 0_usize;
+    while let Some(c) = chars.next() {
+        match (quote, c) {
+            (Some(open), _) if c == open => quote = None,
+            (Some('\''), _) => {}
+            (_, '\\') => {
+                chars.next();
+            }
+            (Some(_), _) => {}
+            (None, '\'' | '"' | '`') => quote = Some(c),
+            (None, '(') => depth += 1,
+            (None, ')') if depth == 0 => return chars.next() == Some(')'),
+            (None, ')') => depth -= 1,
+            _ => {}
+        }
+    }
+    true
+}
+
 /// The program a part runs, by the last segment of its path, if it names one.
 /// It moves `open` over every word of the part.
-fn program_of(command: &str, scanned: &Scan, part: &Part, open: &mut Vec<Open>) -> Option<String> {
+fn program_of(
+    command: &str,
+    scanned: &Scan,
+    part: &Part,
+    later: &[&str],
+    open: &mut Vec<Open>,
+) -> Option<String> {
     if part.arm && open.last() == Some(&Open::Arm) {
         open.pop();
         open.push(Open::PATTERN);
@@ -851,11 +913,15 @@ fn program_of(command: &str, scanned: &Scan, part: &Part, open: &mut Vec<Open>) 
     // `Some` once a word settles what the part runs.
     let mut program: Option<Option<String>> = None;
     let mut first = true;
+    // Whether the word before is `function` or `coproc`, so this one can be a
+    // name with a compound command after it.
+    let mut names = false;
     let mut at = part.from;
     while let Some((from, to)) = scanned.word(command, part, at, is_data(open)) {
         let data = is_data(open);
-        let step = step(command, scanned, part, (from, to), first, open);
-        first = step.first;
+        let step = step(command, scanned, part, (from, to), first, later, open);
+        first = step.first || names;
+        names = matches!(&command[from..to], "function" | "coproc");
         at = to;
         if program.is_some() {
             continue;
@@ -1570,6 +1636,7 @@ mod tests {
             ("if $HOME/bin/vale; then", &["vale"]),
             // `((` that no `))` closes is two subshells, not arithmetic.
             ("((cd x)\n$HOME/bin/vale)", &["cd", "vale"]),
+            ("(($HOME/bin/vale (x)); y)", &["vale", "y"]),
             ("$HOME/bin/headwater check", &["headwater"]),
             ("$HOME/bin/$TOOL x", &["$TOOL"]),
             ("$HOME/$((1 + 2)) x", &["$((1 + 2))"]),
@@ -1651,6 +1718,41 @@ mod tests {
             ("[[ -f a &&\n$HOME/x == \"a ]] b\" &&\n$HOME/y ]]", &["[["]),
             ("([[ -f a && $HOME/x == b ]])", &["[["]),
             ("if [[ -f a || $HOME/x == b ]]; then", &["[["]),
+            ("time -p [[ -n a &&\n$HOME/x == b ]]", &["-p"]),
+            ("coproc N { [[ -n a &&\n$HOME/x == b ]]; }", &["coproc"]),
+            (
+                "function f case $x in\n$HOME/a|$HOME/b) c\nesac",
+                &["function"],
+            ),
+            (
+                "f()(case $x in\n$HOME/a|$HOME/b) c\nesac)",
+                &["f()(case", "esac"],
+            ),
+            ("f(){ case $x in\n$HOME/a|$HOME/b) c\nesac; }", &["f(){"]),
+            (
+                "if [[ a ]] then case $x in\n$HOME/a|$HOME/b) c\nesac fi",
+                &["[["],
+            ),
+            (
+                "if (a) then case $x in\n$HOME/a|$HOME/b) c\nesac fi",
+                &["a"],
+            ),
+            (
+                "for ((;;)) do case $x in\n$HOME/a|$HOME/b) c\nesac done",
+                &[],
+            ),
+            ("((case $x in\na) ;;\n$HOME/b) ;;\nesac) )", &["a", "esac"]),
+            ("case $x in\na) if b; then c; fi esac", &["a", "b", "c"]),
+            ("case $x in\na) ;;\nesac>/dev/null", &["a"]),
+            ("case $x in\na) case b in b) ;; esac esac", &["a"]),
+            ("[[ -n $a ]]>/dev/null", &["[["]),
+            ("A=1 [[ a", &["[["]),
+            ("echo @(a) case", &["echo"]),
+            ("case $x in\na) [[ -f x &&\n$HOME/y ]] ;;\nesac", &["a"]),
+            (
+                "((a + (1) + \")\" + \\) + ')')); [[ a &&\n$HOME/y ]]",
+                &["a", "[["],
+            ),
             ("[[ a =~ ((b)|$HOME/c) ]]", &["[["]),
             ("[[ a && ( $HOME/b == c || $HOME/d == e ) ]]", &["[["]),
             ("(( $a/2 > 1 ))", &[]),
