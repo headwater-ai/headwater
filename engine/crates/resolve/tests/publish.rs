@@ -2536,6 +2536,9 @@ fn a_source_release_file_that_is_not_a_record_is_refused_by_name() {
     };
     let notes = |scratch: &Scratch| scratch.write(at, "notes: my release notes\n");
     refused("record-notes", &notes, "malformed");
+    // Notes under a `release:` key read as a record with no `format`.
+    let keyed = |scratch: &Scratch| scratch.write(at, "release:\n  notes: my release notes\n");
+    refused("record-keyed-notes", &keyed, "declares format");
     let prose = |scratch: &Scratch| scratch.write(at, "Notes: we: shipped [it\n");
     refused(
         "record-prose",
