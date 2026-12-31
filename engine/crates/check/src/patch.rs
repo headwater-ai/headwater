@@ -311,7 +311,8 @@ pub(crate) fn inside_an_apostrophe_word(
     }
     match after.next() {
         Some('s' | 'S') if !after.next().is_some_and(char::is_alphanumeric) => {
-            let last = word.rsplit(|c: char| !c.is_alphanumeric()).next();
+            // `know-how` is one word and has a possessive, although `how` has none.
+            let last = word.rsplit(|c| !crate::voice::is_word(c)).next();
             last.is_some_and(|last| {
                 let last = last.to_lowercase();
                 crate::language::S_CONTRACTIONS.contains(&last.as_str())

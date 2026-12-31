@@ -442,7 +442,7 @@ fn two_corrections_of_one_text_do_not_stop_the_run() {
         ("The licence's end.", "The permit's end."),
         ("The white list's end.", "The allowlist's end."),
         ("The red blue green's end.", "The red teal's end."),
-        // Two corrections that only touch no common byte are both written.
+        // Two corrections of one sentence with no byte in common both land.
         ("The red blue licence.", "The purple permit."),
         ("The catalogue's end.", "The catalog's end."),
     ];
