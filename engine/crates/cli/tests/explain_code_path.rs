@@ -549,7 +549,7 @@ fn an_untyped_markdown_file_that_a_document_governs_keeps_its_derivation() {
 }
 
 /// The line of the text answer that says the path holds nothing (#2716).
-const GONE: &str = "  nothing is at this path now, and an edge still names it\n";
+const GONE: &str = "  nothing is at this path now, and a document still names it\n";
 
 /// A file that a document names exactly is gone. `explain` names the document
 /// and says that nothing is there, for each spelling of the path. Before

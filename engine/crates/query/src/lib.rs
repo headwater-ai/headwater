@@ -67,7 +67,9 @@ use headwater_census::resolve::Resolution;
 use headwater_census::shelves::Taxonomy;
 use headwater_check::paint::visible;
 use headwater_check::Shape;
+use headwater_graph::anchors::{fill_root, normalize};
 use headwater_graph::declarations::{Declarations, Direction, Governs};
+use headwater_graph::scope::CITATION_RESOLVER;
 use headwater_graph::{Config, Edge, Graph, Target, Unbound};
 use headwater_yaml::Mapping;
 
@@ -81,6 +83,10 @@ const NAME: &str = "name";
 
 /// The warrant value that [AI integration](../../../../docs/spec/ai-integration.md) makes a pointer state out loud.
 const ASSERTED: &str = headwater_doc::ASSERTED;
+
+/// The resolvers that read a target as a path of the source tree. Every other
+/// one reads an identifier of its own store, whose text can look like a path.
+const PATH_RESOLVERS: [&str; 2] = ["source-tree", CITATION_RESOLVER];
 
 /// The reads, over one census and the graph built from it.
 ///
@@ -407,7 +413,7 @@ impl<'a> Surface<'a> {
     /// pattern (or list of patterns) admits `path`. A document target still
     /// answers by equality: a document's own identity is one identifier and
     /// never a pattern. An edge that is unbound because the one path it names
-    /// is gone still answers for that path ([`names_gone_path`], #2652), so a
+    /// is gone still answers for that path ([`Self::names_gone_path`], #2652), so a
     /// reader who deletes a file is told which document named it. The relation
     /// has to be one whose source governs, which
     /// is [the taxonomy model](../../../../docs/spec/taxonomy-model.md)'s derivation and not a name this function knows: an adopter
@@ -438,7 +444,7 @@ impl<'a> Surface<'a> {
                 && match &edge.target {
                     anchor @ Target::Anchor { .. } => anchor.reaches(path),
                     Target::Document { path: target, .. } => target == path,
-                    Target::Unbound(_) => names_gone_path(edge, path),
+                    Target::Unbound(_) => self.names_gone_path(edge, path),
                     Target::Withheld { .. } => false,
                 }
         })
@@ -451,7 +457,65 @@ impl<'a> Surface<'a> {
         self.graph
             .edges
             .iter()
-            .any(|edge| edge.target.reaches(path) || names_gone_path(edge, path))
+            .any(|edge| edge.target.reaches(path) || self.names_gone_path(edge, path))
+    }
+
+    /// Whether `edge` is unbound because it names `path`, one path with no
+    /// wildcard, and the source tree holds no such entry (#2652).
+    ///
+    /// [HW-DR-0074](../../../../docs/decisions/0074-a-code-path-anchor-is-a-pattern-over-the-tree-and-it-binds-when-the-pattern-matches-at-least-one-entry.md):
+    /// "A value with no wildcard is a pattern that matches one entry." The
+    /// entry is gone, so the edge binds nothing and stays unbound:
+    /// `relation.target.unresolved` still reports it, and `explain` counts no
+    /// reach for it. The one path that its pattern admits is still the path
+    /// that the author named, and a query about that path is the query the
+    /// decision answers from the pattern. The target is read as the resolver
+    /// reads it, with `{root}` filled and the path normalized (#2716). Three
+    /// bounds keep every other dead edge silent:
+    ///
+    /// - The reason is that nothing was found at the target, and the relation
+    ///   admits a path of the tree there. [`Unbound::AnchorUnresolved`] is a
+    ///   resolver that says so. [`Unbound::NoSuchTarget`] and
+    ///   [`Unbound::NoAnchorAdmits`] say it for every kind the relation
+    ///   admits, so they answer only where [`Self::admits_a_path`] holds: an
+    ///   identifier that no document carries is no path. Every other reason
+    ///   says that something is there, or that nobody looked.
+    /// - A value with `*` or `?` is a pattern with a wildcard. A dead one
+    ///   admits no entry, and it answers nothing, also for its own text.
+    /// - A list answers nothing, for a dead member and for a member that
+    ///   matches: "A list with one dead member binds nothing".
+    pub(crate) fn names_gone_path(&self, edge: &Edge, path: &str) -> bool {
+        let looked = match &edge.target {
+            Target::Unbound(Unbound::AnchorUnresolved { .. }) => true,
+            Target::Unbound(Unbound::NoSuchTarget { .. } | Unbound::NoAnchorAdmits { .. }) => {
+                self.admits_a_path(edge)
+            }
+            _ => false,
+        };
+        let [raw] = edge.raw_targets.as_slice() else {
+            return false;
+        };
+        looked
+            && !path.contains(['*', '?'])
+            && fill_root(raw, self.graph.named_roots())
+                .and_then(|filled| normalize(&filled))
+                .is_ok_and(|named| named == path)
+    }
+
+    /// Whether the relation of `edge` admits, at the end its target sits at,
+    /// an anchor kind whose resolver reads the target as a path of the tree.
+    fn admits_a_path(&self, edge: &Edge) -> bool {
+        let Some(named) = self.relations.named(&edge.declared) else {
+            return false;
+        };
+        let permitted = match edge.direction {
+            Direction::AsDeclared => &named.relation.to,
+            Direction::Inverse => &named.relation.from,
+        };
+        permitted
+            .iter()
+            .filter_map(|kind| self.relations.anchor(kind))
+            .any(|anchor| PATH_RESOLVERS.contains(&anchor.resolver.as_str()))
     }
 
     /// Every edge that reaches this document or leaves it: [AI integration](../../../../docs/spec/ai-integration.md)'s `related`.
@@ -888,32 +952,4 @@ pub fn terms(text: &str) -> Vec<String> {
         }
     }
     terms
-}
-
-/// Whether `edge` is unbound because it names `path`, one path with no
-/// wildcard, and the source tree holds no such entry (#2652).
-///
-/// [HW-DR-0074](../../../../docs/decisions/0074-a-code-path-anchor-is-a-pattern-over-the-tree-and-it-binds-when-the-pattern-matches-at-least-one-entry.md):
-/// "A value with no wildcard is a pattern that matches one entry." The entry
-/// is gone, so the edge binds nothing and stays unbound:
-/// `relation.target.unresolved` still reports it, and `explain` counts no
-/// reach for it. The one path that its pattern admits is still the path that
-/// the author named, and a query about that path is the query the decision
-/// answers from the pattern. Three bounds keep every other dead edge silent:
-///
-/// - Only [`Unbound::AnchorUnresolved`] answers, which is what a resolver
-///   says of a path that it did not find. A string that no anchor kind
-///   admits, and the path of a document, answer nothing.
-/// - A value with `*` or `?` is a pattern with a wildcard. A dead one admits
-///   no entry, and it answers nothing, also for its own text.
-/// - A list is one edge whose raw target is its members with `, ` between
-///   them. That text is no member, so a dead member answers nothing, and
-///   neither does a member that matches: "A list with one dead member binds
-///   nothing".
-pub(crate) fn names_gone_path(edge: &Edge, path: &str) -> bool {
-    matches!(
-        &edge.target,
-        Target::Unbound(Unbound::AnchorUnresolved { .. })
-    ) && !path.contains(['*', '?'])
-        && headwater_graph::anchors::normalize(&edge.raw_target).is_ok_and(|named| named == path)
 }
