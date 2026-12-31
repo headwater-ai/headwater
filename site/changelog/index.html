@@ -148,6 +148,26 @@
 
   <p class="note"><strong>An entry arrives when a tag is cut.</strong> A tag is the only condition that fills this page, and not a date and not a milestone. There is no cadence, and this page says so rather than promise one.</p>
 
+  <h2>v0.21.2</h2>
+
+  <p><a href="https://github.com/headwater-ai/headwater/releases/tag/v0.21.2">A patch release</a>, written on 2026-12-31, corrects two errors in <code>headwater check --fix</code>: it could correct the wrong word, and it could change the path of a file. It also corrects one hook message. <code>headwater/standard</code> stays at 6.0.0.</p>
+
+  <p><strong><code>--fix</code> changes the word that the finding names.</strong> When a longer word earlier in the sentence held the same letters, the correction went there. With <code>widget</code> retired for <code>gadget</code>, <code>A widget-maker sells a widget here.</code> became <code>A gadget-maker sells a widget here.</code> The same happened to a contraction inside a compound word, and to a word that is part in bold or in a link. The findings themselves do not change.</p>
+
+  <p><strong><code>--fix</code> leaves a file path alone.</strong> With American spelling on, it changed <code>docs/behaviour.md</code> in a paragraph to <code>docs/behavior.md</code>, and the path then named no file. The checks for spelling, contractions and retired terms now pass over a path. They still read <code>docs/behaviour</code> as words, because <code>he/she</code> has the same shape, so put such a path in a code span. <a href="https://github.com/headwater-ai/headwater/blob/main/docs/interfaces/headwater-check.md">The reference page</a> lists the forms that count as a path.</p>
+
+  <p><strong>Look for words and paths that an earlier <code>--fix</code> changed.</strong> This release does not change them back, and nothing reports them. Search the history of your pages for a changed line that holds a file path, or a hyphenated word that contains one of your retired terms.</p>
+
+  <p><strong>A page that passed can now fail.</strong> A retired term that is itself an address, such as <code>www.old.example</code>, is found again. Version 0.21.1 passed over it with no message. A retired term such as <code>docs/old</code> or <code>and/or</code> is now also found inside a longer address. Where the term is part of a longer address or path, the finding asks you to make the change by hand.</p>
+
+  <p><strong>One correction is now yours to make.</strong> A misspelled or retired word in bold or in a link, with an apostrophe directly after it, gets its finding and no automatic correction. The same word in plain text already did.</p>
+
+  <p><strong>The hook that runs after an edit names the right event.</strong> With no <code>headwater</code> on the <code>PATH</code>, or with a <code>lib.local.sh</code> that does not load, its message named the event before the edit, and Claude Code dropped it. You can now see the same line two times for one edit, once before it and once after.</p>
+
+  <p><strong>Headings in footnotes are documented.</strong> The reference pages of <code>headwater infer</code>, <code>headwater generate</code> and <code>headwater survey</code> now say how each command reads one. No command changes what it does.</p>
+
+  <p><strong>To upgrade, install the new release and run <code>headwater init --harness</code> one time.</strong> It replaces the one hook entry that changed, and <code>headwater init --harness --check</code> exits 1 until you do. We upgraded a test project from 0.21.1, and no lock and no generated file changed. The line <code>engine: "&gt;=0.21 &lt;0.22"</code> in <code>.headwater/<wbr>taxonomy.yml</code> admits this release. If you use the agent plugin, write it again with <code>headwater init --harness --plugin &lt;dir&gt;</code>.</p>
+
   <h2>v0.21.1</h2>
 
   <p><a href="https://github.com/headwater-ai/headwater/releases/tag/v0.21.1">A patch release</a>, written on 2026-12-29, corrects two errors: <code>headwater check --fix</code> could break a web address, and a short footnote was read as a link. <code>headwater/standard</code> stays at 6.0.0.</p>
