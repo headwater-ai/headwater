@@ -607,25 +607,29 @@ fn the_shipped_touch_hook_records_the_path_of_a_patch_that_is_the_whole_tool_inp
     assert_eq!(record.ok().as_deref(), Some("docs/answers/main.md\n"));
 }
 
-/// White space at the end of a patch header is not part of the path that a
-/// moment reads. The contract of `headwater hook` states this limit (#2700).
+/// A space or a tab at the end of a patch header is not part of the path that
+/// a moment reads. The contract of `headwater hook` states this limit (#2700).
 #[test]
 fn a_patch_header_that_ends_in_a_space_names_the_path_without_it() {
     let scratch = an_adopter("patch-last-space");
     let root = &scratch.0;
-    let payload = patch_payload(root, "p3", "Update", "src/main.rs ");
-    assert!(
-        payload.contains("Update File: src/main.rs \\n"),
-        "{payload}"
-    );
     let copilot = [("COPILOT_CLI", "1")];
-    let advised = run_hook_with(root, "write", &payload, &[], &copilot);
-    let out = text(&advised.stdout);
-    assert!(out.contains("docs/answers/main.md"), "{out}");
-    let touched = run_hook_with(root, "touch", &payload, &[], &copilot);
-    succeeded(&touched, "the touch hook");
-    let record = std::fs::read_to_string(root.join(".git/headwater-session/p3/touched"));
-    assert_eq!(record.ok().as_deref(), Some("src/main.rs\n"));
+    // The tab is in the JSON form that a payload holds.
+    for (session, end) in [("p3", " "), ("p4", "\\t"), ("p5", " \\t ")] {
+        let payload = patch_payload(root, session, "Update", &format!("src/main.rs{end}"));
+        assert!(
+            payload.contains(&format!("Update File: src/main.rs{end}\\n")),
+            "{payload}"
+        );
+        let advised = run_hook_with(root, "write", &payload, &[], &copilot);
+        let out = text(&advised.stdout);
+        assert!(out.contains("docs/answers/main.md"), "{end:?}: {out}");
+        let touched = run_hook_with(root, "touch", &payload, &[], &copilot);
+        succeeded(&touched, "the touch hook");
+        let record =
+            std::fs::read_to_string(root.join(format!(".git/headwater-session/{session}/touched")));
+        assert_eq!(record.ok().as_deref(), Some("src/main.rs\n"), "{end:?}");
+    }
 }
 
 /// An edit to a source of the lock names the resolve and the skill, and
