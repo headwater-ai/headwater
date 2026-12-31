@@ -130,8 +130,12 @@ impl EdgeCheck for Targets<'_> {
     /// that matches every file git tracks. The verdict is the same, and a
     /// verdict from the cache holds the earlier text (#2556).
     ///
+    /// 11: the path of a document binds to nothing by that document's name
+    /// where no anchor kind binds it, and a blank `id` is given first. It
+    /// offered to mint the path (#2862).
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 10;
+    const VERSION: u32 = 11;
     /// See the module comment: a pair cannot carry an edge that bound to
     /// nothing, and those are the edges this rule exists for.
     const UNIT: EdgeUnit = EdgeUnit::Entry;
@@ -194,9 +198,18 @@ fn remediation(unbound: &Unbound, name: &str, raw: &str, members: &[String]) -> 
         Unbound::NoSuchTarget { .. } => format!(
             "write the identifier of a document that exists under `{name}`, or mint `{raw}` on the document this entry means"
         ),
-        Unbound::NotTyped { path, .. } => format!(
-            "give {path} a kind, because both ends of a declared relation are kinds and only a typed document is a node"
-        ),
+        Unbound::NotTyped { path, by_path, .. } => {
+            let kind = format!(
+                "give {path} a kind, because both ends of a declared relation are kinds and only a typed document is a node"
+            );
+            match by_path.as_deref().map(str::trim) {
+                None => kind,
+                Some("") => format!(
+                    "{kind}. Give it its `id` too, because that is blank. Then write that `id` in place of `{raw}` under `{name}`"
+                ),
+                Some(id) => format!("{kind}. Then write `{id}` in place of `{raw}` under `{name}`"),
+            }
+        }
         Unbound::NoResolver {
             anchor_kind,
             resolver,
@@ -217,6 +230,9 @@ fn remediation(unbound: &Unbound, name: &str, raw: &str, members: &[String]) -> 
                 .map(|kind| format!("`{kind}`"))
                 .collect::<Vec<_>>()
                 .join(" and ")
+        ),
+        Unbound::DocumentByPath { id, path } if id.trim().is_empty() => format!(
+            "give {path} its `id`, and then write that in place of `{raw}` under `{name}`"
         ),
         Unbound::DocumentByPath { id, .. } => {
             format!("write `{id}` in place of `{raw}` under `{name}`")
@@ -252,8 +268,27 @@ mod tests {
                     path: "docs/notes/loose.md".to_string(),
                     class: "untyped",
                     detail: "no front matter".to_string(),
+                    by_path: None,
                 },
                 "give docs/notes/loose.md a kind",
+            ),
+            (
+                Unbound::NotTyped {
+                    path: "docs/notes/loose.md".to_string(),
+                    class: "untyped",
+                    detail: "no kind".to_string(),
+                    by_path: Some("DR-FIX-0002".to_string()),
+                },
+                "a node. Then write `DR-FIX-0002` in place of `DR-FIX-0001`",
+            ),
+            (
+                Unbound::NotTyped {
+                    path: "docs/notes/loose.md".to_string(),
+                    class: "untyped",
+                    detail: "no kind".to_string(),
+                    by_path: Some(" ".to_string()),
+                },
+                "a node. Give it its `id` too, because that is blank. Then write that `id` in place of `DR-FIX-0001`",
             ),
             (
                 Unbound::NoResolver {
@@ -291,6 +326,13 @@ mod tests {
                     path: "docs/decisions/0002-fix.md".to_string(),
                 },
                 "write `DR-FIX-0002` in place of `DR-FIX-0001`",
+            ),
+            (
+                Unbound::DocumentByPath {
+                    id: " ".to_string(),
+                    path: "docs/decisions/0002-fix.md".to_string(),
+                },
+                "give docs/decisions/0002-fix.md its `id`, and then write that in place of `DR-FIX-0001`",
             ),
         ];
 

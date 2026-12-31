@@ -602,7 +602,7 @@ fn two_blank_ids_are_no_clash_and_each_document_has_no_identifier() {
         for shelf in SHELVES {
             let check = Root::new(&format!("two-{label}"), shelf, &front, &front).check();
             assert!(
-                !check.contains("identifier.claimed_twice"),
+                !check.contains("identifier.claimed_twice ("),
                 "{shelf} {label}\n{check}"
             );
             let (pattern, unusable) = match shelf {
@@ -617,7 +617,7 @@ fn two_blank_ids_are_no_clash_and_each_document_has_no_identifier() {
                 "{shelf} {label}\n{check}"
             );
             assert_eq!(
-                check.matches("identifier.unusable").count(),
+                check.matches("identifier.unusable (").count(),
                 unusable,
                 "{shelf} {label}\n{check}"
             );
@@ -643,7 +643,8 @@ fn two_blank_ids_are_no_clash_and_each_document_has_no_identifier() {
         // No relation admits `loose`, so nothing can name a document of it.
         let check = Root::new(&format!("two-{label}"), "docs/loose", &front, &front).check();
         assert!(
-            !check.contains("(identifier.") && !check.contains("identifier.unusable"),
+            !check.contains("identifier.unusable (")
+                && !check.contains("identifier.claimed_twice ("),
             "loose {label}\n{check}"
         );
     }
@@ -681,10 +682,10 @@ fn the_count_of_a_kind_with_no_scheme_holds_a_blank_and_an_absent_id() {
 fn a_real_id_twice_is_a_clash_and_a_quoted_tilde_is_text() {
     let real = "id: HW-DR-0002\nstatus: current\n";
     let check = Root::new("twice-real", SHELVES[0], real, real).check();
-    assert!(check.contains("identifier.claimed_twice"), "{check}");
+    assert!(check.contains("identifier.claimed_twice ("), "{check}");
     let tilde = "id: \"~\"\nstatus: current\n";
     let check = Root::new("twice-tilde", SHELVES[0], tilde, tilde).check();
-    assert!(check.contains("identifier.claimed_twice"), "{check}");
+    assert!(check.contains("identifier.claimed_twice ("), "{check}");
     assert!(check.contains("`~` does not match `HW-DR-"), "{check}");
 }
 
@@ -707,7 +708,7 @@ fn a_blank_former_id_is_no_clash() {
         )
         .check();
         assert!(
-            !check.contains("identifier.claimed_twice"),
+            !check.contains("identifier.claimed_twice ("),
             "{label}\n{check}"
         );
     }
@@ -719,7 +720,7 @@ fn a_blank_former_id_is_no_clash() {
         &front("HW-DR-0002"),
     )
     .check();
-    assert!(check.contains("identifier.claimed_twice"), "{check}");
+    assert!(check.contains("identifier.claimed_twice ("), "{check}");
 }
 
 /// A target that is the path of a document gets that document's `id`, or the
@@ -782,10 +783,18 @@ fn a_symlink_onto_a_document_with_a_blank_id_is_its_path() {
 /// too where that is blank.
 #[test]
 fn a_path_target_with_no_kind_is_given_a_kind() {
-    for (label, id, also) in [
-        ("stray-blank", " \"\"", true),
-        ("stray-null", "", true),
-        ("stray-real", " HW-DR-0009", false),
+    for (label, id, then) in [
+        (
+            "stray-blank",
+            " \"\"",
+            "Give it its `id` too, because that is blank. Then write that `id`",
+        ),
+        (
+            "stray-null",
+            "",
+            "Give it its `id` too, because that is blank. Then write that `id`",
+        ),
+        ("stray-real", " HW-DR-0009", "Then write `HW-DR-0009`"),
     ] {
         let root = Root::replaced(label, SHELVES[0], "docs/stray/x.md", "HW-DR-0002");
         std::fs::create_dir_all(root.at.join("docs/stray")).expect("the folder is made");
@@ -797,18 +806,65 @@ fn a_path_target_with_no_kind_is_given_a_kind() {
         let check = root.check();
         assert!(!check.contains("or mint `"), "{label}\n{check}");
         assert!(
-            check.contains("give docs/stray/x.md a kind, because both ends of a declared relation are kinds and only a typed document is a node"),
+            check.contains(&format!("give docs/stray/x.md a kind, because both ends of a declared relation are kinds and only a typed document is a node. {then} in place of `docs/stray/x.md` under `superseded_by`")),
             "{label}\n{check}"
         );
-        assert_eq!(
-            check.contains("Give it its `id` too, because that is blank"),
-            also,
-            "{label}\n{check}"
-        );
+    }
+}
+
+/// The word `null` in prose, or as the text of a link, names no document
+/// where one writes `id: null`.
+#[test]
+fn a_null_id_is_no_name_that_prose_or_a_link_can_write() {
+    const BODY: &str = "The value is null, and [null](0002-b.md) is a link.";
+    let corpus = |label: &str, id: &str, body: &str| {
+        Root::with_body(
+            label,
+            SHELVES[0],
+            &format!("id: {id}\nstatus: current\n"),
+            "id: HW-DR-0002\nstatus: current\n",
+            body,
+        )
+        .check()
+    };
+    let rules = [
+        "relation.mention.undeclared (",
+        "link.identifier.mismatch (",
+    ];
+    let check = corpus("prose-null", "null", BODY);
+    for rule in rules {
+        assert!(!check.contains(rule), "{rule}\n{check}");
+    }
+    let check = corpus(
+        "prose-real",
+        "HW-DR-0001",
+        &BODY.replace("null", "HW-DR-0001"),
+    );
+    for rule in rules {
         assert!(
-            check.contains(
-                "Then write its `id` in place of `docs/stray/x.md` under `superseded_by`"
-            ),
+            check.contains(rule),
+            "a real `id` is a name: {rule}\n{check}"
+        );
+    }
+}
+
+/// A claim file that an earlier `check --fix` made for a null `id` is
+/// reported, because no document carries that value.
+#[test]
+fn a_claim_file_named_for_a_null_id_is_reported() {
+    for (label, id) in [("claim-tilde", "~"), ("claim-blank", "\"  \"")] {
+        let root = Root::new(
+            label,
+            SHELVES[0],
+            &format!("id: {id}\nstatus: current\n"),
+            "id: HW-DR-0002\nstatus: current\n",
+        );
+        let store = root.at.join(".headwater/ids/decision_id");
+        std::fs::create_dir_all(&store).expect("the store is made");
+        std::fs::write(store.join("~"), "docs/decisions/0001-a.md\n").expect("the claim writes");
+        let check = root.check();
+        assert!(
+            check.contains("`.headwater/ids/decision_id/~` names docs/decisions/0001-a.md and that document declares no identifier"),
             "{label}\n{check}"
         );
     }

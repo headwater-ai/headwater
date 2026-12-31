@@ -478,8 +478,11 @@ impl CorpusCheck for Missing<'_> {
     /// Edition 5 owes no claim for a blank `id`, where it offered a claim file
     /// with no name (#2849).
     ///
+    /// Edition 6 reads a null `id` as a blank one, where it offered a claim
+    /// file with the name `~` or `null` (#2862).
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 5;
+    const VERSION: u32 = 6;
     /// The duplicate guard reads the build's own report, on
     /// [`crate::duplicate`]'s terms, and counts the live holders of each value
     /// it reports on the index, as [`contended`] says.
@@ -610,8 +613,12 @@ impl CorpusCheck for Stale<'_> {
     /// [`crate::moved`] proves the move. The third carried no patch, so a
     /// warm cache of it would serve `fixable: false` for ever (#2383).
     ///
+    /// The fifth edition: a null `id` is no identifier, so a claim with the
+    /// name `~` or `null` that an earlier `check --fix` made is reported
+    /// (#2862).
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 4;
+    const VERSION: u32 = 5;
     const NEEDS_CLAIMS: bool = true;
 
     fn evaluate(&self, view: &CorpusView<'_>) -> Outcome {
@@ -744,7 +751,7 @@ impl CorpusCheck for Stale<'_> {
                 path: claim.claimant.clone(),
                 line: 0,
                 column: 0,
-                message: match held.is_empty() {
+                message: match held.trim().is_empty() {
                     true => format!(
                         "`{at_path}` names {} and that document declares no identifier, so the \
                          claim records a mint that no document carries",

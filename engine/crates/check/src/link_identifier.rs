@@ -87,8 +87,11 @@ impl CorpusCheck for Identifiers {
     /// The document, the lock and the rule are all unchanged, so a warm cache from the previous engine would serve the old verdict.
     /// No recorded corpus of `tests/editions.rs` holds a footnote, so this number alone holds the change (HW-OBL-0074).
     ///
+    /// Edition five reads no blank `id` as a name. A document with `id: null`
+    /// made the link text `null` name it (#2862).
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 4;
+    const VERSION: u32 = 5;
     const NEEDS_LINKS: bool = true;
 
     fn evaluate(&self, view: &CorpusView<'_>) -> Outcome {
