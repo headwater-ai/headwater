@@ -396,8 +396,9 @@ fn a_generated_file_with_a_kind_has_no_link_and_no_directive_read() {
 /// The index that `generate` writes for the shelf of decisions.
 const INDEX: &str = "docs/decisions/README.md";
 
-/// File names that a CommonMark reader bends, cuts or does not read as a link
-/// when a row writes them raw, and the plain name that is the control. A
+/// File names with characters that Markdown or a URL gives a meaning, and the
+/// plain name that is the control. Written raw, some of them are cut, decoded
+/// to another name or not read as a link, and others already bind. A
 /// repository on Linux can hold each one, and [`names_this_system_holds`]
 /// leaves out those that Windows refuses.
 const HOSTILE: [&str; 16] = [

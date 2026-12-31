@@ -735,11 +735,14 @@ pub(crate) fn link_text(text: &str) -> String {
 /// The path of a document as a link destination that a Markdown reader reads
 /// whole, and that decodes to the path (#2642).
 ///
-/// Written raw, a space makes the row no link at all, `)` ends the
-/// destination, `#` and `?` start a fragment and a query, `%` starts an
-/// escape, `&` starts an entity, `\` escapes, and `:` makes a scheme of what is
-/// before it. Each of them is percent-encoded, with `(`, `<`, `>`, the
-/// backtick, every control character and all other white space, byte by byte.
+/// Written raw, a space makes the row no link at all, and `#` and `?` start a
+/// fragment and a query. Others do harm only in some names: a `)` with no `(`
+/// before it ends the destination, `%` before two hexadecimal digits is an
+/// escape, `&` can start an entity, `\` can escape what follows it, and `:`
+/// after a word that can be a scheme takes the link out of the repository.
+/// Each of them is percent-encoded wherever it stands, which is one rule in
+/// place of a test for each case. So are `(`, `<`, `>`, the backtick, every
+/// control character and all other white space, byte by byte.
 /// Every other character stays, so an ordinary name keeps its bytes. `/` is
 /// one of them, because it separates the folders of the path.
 fn link_destination(path: &str) -> String {
@@ -893,7 +896,7 @@ mod tests {
         }
     }
 
-    /// The destination table of #2642: every character that would end, bend
+    /// The destination table of #2642: every character that can end, bend
     /// or change a destination is encoded, and every other one keeps its
     /// bytes.
     #[test]
