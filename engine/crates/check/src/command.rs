@@ -796,14 +796,15 @@ fn step(
         }
         match (open.last_mut(), c) {
             (Some(Open::Array(depth) | Open::Arithmetic(depth)), '(') => *depth += 1,
-            // `((` closes on `))`. With one `)` alone, it was two subshells, and
-            // the outer one is still open.
-            (Some(Open::Arithmetic(1)), ')') if !command[at..].starts_with(')') => {
+            // `((` closes on `))`, so the next character closes the rest. With
+            // one `)` alone, it was two subshells, and the outer one is open.
+            (Some(Open::Arithmetic(1)), ')') => {
                 open.pop();
                 open.push(Open::Paren);
             }
-            (Some(Open::Array(depth) | Open::Arithmetic(depth)), ')') if *depth > 0 => *depth -= 1,
-            (Some(Open::Array(_) | Open::Arithmetic(_) | Open::Paren), ')') => {
+            (Some(Open::Arithmetic(depth)), ')') => *depth -= 1,
+            (Some(Open::Array(depth)), ')') if *depth > 0 => *depth -= 1,
+            (Some(Open::Array(_) | Open::Paren), ')') => {
                 open.pop();
             }
             (Some(Open::Array(_) | Open::Arithmetic(_) | Open::Test), _) => {}
@@ -1572,6 +1573,8 @@ mod tests {
             ("((cd x)\n$HOME/bin/vale)", &["cd", "vale"]),
             ("$HOME/bin/headwater check", &["headwater"]),
             ("$HOME/bin/$TOOL x", &["$TOOL"]),
+            ("$HOME/$((1 + 2)) x", &["$((1 + 2))"]),
+            ("$((1))/bin/vale x", &["vale"]),
             ("$HOME/bin/${TOOL} x", &["${TOOL}"]),
             ("$(cd a/b)/${X:-c/d}/vale", &["vale", "cd"]),
             ("echo $($HOME/bin/vale)", &["echo", "vale"]),
@@ -1619,6 +1622,7 @@ mod tests {
             ("$HOME/bin/my\\ tool x", &["my tool"]),
             ("FOO=\"a b\" npm ci", &["npm"]),
             ("FOO=a\\ b npm ci", &["npm"]),
+            ("FOO=\"a\"  npm ci", &["npm"]),
             // The `\` is text inside the quotes, and it is not a blank's.
             ("\"$HOME/bin/my\\ tool\" x", &["my\\ tool"]),
         ] {
@@ -1644,6 +1648,8 @@ mod tests {
             ("[[ -f a &&\n$HOME/x == \"a ]] b\" &&\n$HOME/y ]]", &["[["]),
             ("([[ -f a && $HOME/x == b ]])", &["[["]),
             ("if [[ -f a || $HOME/x == b ]]; then", &["[["]),
+            ("[[ a =~ ((b)|$HOME/c) ]]", &["[["]),
+            ("[[ a && ( $HOME/b == c || $HOME/d == e ) ]]", &["[["]),
             ("(( $a/2 > 1 ))", &[]),
             ("(($a/2 > 1))", &[]),
             ("(( x && $y/2 ))", &["x"]),
@@ -1663,6 +1669,7 @@ mod tests {
             ("(case $x in\n$HOME/a|$HOME/b) echo b;;\nesac)", &["esac"]),
             ("ls >| $HOME/f", &["ls"]),
             ("ls >| /opt/f", &["ls"]),
+            ("ls \\( >| /opt/f", &["ls"]),
             // The first line of the `case` is not in the block.
             ("$HOME/*) echo b ;;", &[]),
         ] {
@@ -1683,6 +1690,26 @@ mod tests {
         // `esac` in a subject, and as an argument, closes nothing.
         let block = "case esac in\na)\necho esac\n;;\n$HOME/b|$HOME/c)\n$HOME/bin/one\nesac\n";
         assert_eq!(runs(block), ["a", "echo", "one"]);
+    }
+
+    /// #2682: a literal word that is data is read as it was before, cut at a
+    /// blank in its quotes, so this change moves no finding on one.
+    #[test]
+    fn a_literal_word_that_is_data_reads_as_it_did() {
+        assert_eq!(runs("P=(\"a b\" c)"), ["b"]);
+        assert_eq!(runs("P=(\n\"a b\" c\n)"), ["a"]);
+        assert_eq!(runs("[[ x && \"a b\" == c ]]"), ["[[", "a"]);
+        assert_eq!(
+            runs("P=(\n$(cd x)/a/$(cd x)\nb$(cd y z)\n)"),
+            ["cd", "cd", "b$(cd y z)", "cd"]
+        );
+    }
+
+    /// An operator inside a substitution inside double quotes starts no
+    /// program, as on `main` before #2682.
+    #[test]
+    fn an_operator_inside_a_quoted_substitution_starts_no_program() {
+        assert_eq!(runs("echo \"$(date | npm ci)\""), ["echo", "date"]);
     }
 
     /// #2682: `[[` as an argument opens nothing.
