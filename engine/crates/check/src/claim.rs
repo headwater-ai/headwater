@@ -67,6 +67,10 @@
 //! can hold that fact at all, and a rule reporting it would report every
 //! legitimate deletion as a defect.
 //!
+//! **A file whose name is a null or a blank is no claim of an identifier.** No
+//! document can have that identifier, so `identifier.claim.stale` says to
+//! delete the file, whatever it names (#2910).
+//!
 //! **A claim naming a path no document stands at, whose identifier one
 //! document holds at another path, is stale.** The holder is a typed document
 //! whose kind mints under the claim's scheme. An untyped file or a document of

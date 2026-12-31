@@ -171,7 +171,7 @@ impl<'a> Retention<'a> {
         if !regime.terminal(state) {
             return None;
         }
-        let name = crate::identity::name_in(facets, path);
+        let name = crate::identity::name_in(facets, "id", path);
         let (line, column) = at(None);
         Some(Finding {
             rule: RULE,

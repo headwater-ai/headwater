@@ -1363,7 +1363,7 @@
     {
       "rule": "lifecycle.successor.absent",
       "scope": "neighbourhood",
-      "version": 1,
+      "version": 2,
       "obligations": []
     },
     {

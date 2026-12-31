@@ -171,7 +171,7 @@ impl DocumentCheck for Transition<'_> {
             return Outcome::Passed;
         }
 
-        let name = crate::identity::name_in(view.facets(), view.path());
+        let name = crate::identity::name_in(view.facets(), "id", view.path());
         let exits = regime.exits(before);
         let offered = match exits.is_empty() {
             true => format!(

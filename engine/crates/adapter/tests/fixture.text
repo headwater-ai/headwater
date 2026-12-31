@@ -921,7 +921,7 @@ read set
   version relation.pair.invalid 3
   version warrant.evidence.unsupported 4
   version warrant.evidence.absent 1
-  version lifecycle.successor.absent 1
+  version lifecycle.successor.absent 2
   version relation.participation.overdue 2
   version lifecycle.state.set_twice 3
   version relation.declaration.unusable 1
