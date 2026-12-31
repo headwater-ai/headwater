@@ -2621,6 +2621,11 @@ fn a_hook_reads_a_path_with_a_space_as_one_path_and_never_as_its_sibling() {
         )),
         "{said}"
     );
+    assert!(
+        said.contains("this edit left 1 governing edge suspect: the edge")
+            && said.contains(" reports it under relation.target.suspect."),
+        "{said}"
+    );
     // A space at the end of a name is part of the name: `src/a ` is not the
     // sibling `src/a`, and nothing governs it. Windows refuses such a name.
     if cfg!(not(windows)) {
@@ -2740,6 +2745,12 @@ fn a_counted_write(root: &Path, event: &str, path: &str) -> (String, usize) {
         .unwrap_or_else(|| panic!("{event} {path}: {said}")),
     };
     let calls = std::fs::read_to_string(&calls).expect("reads");
+    // Only a Markdown file is a document, so no other path pays for `explain`.
+    assert_eq!(
+        calls.contains("call explain\n"),
+        path.ends_with(".md") && event == "PreToolUse",
+        "{event} {path}: {calls}"
+    );
     (advisory, calls.lines().count())
 }
 
@@ -2799,6 +2810,13 @@ fn the_write_moment_starts_the_same_number_of_engine_processes_for_three_edges_a
                 );
             }
         }
+        if event == "PostToolUse" {
+            let opens =
+                format!("Headwater: this edit left {many} governing edges suspect: the edge");
+            assert!(said_many.starts_with(&opens), "{said_many}");
+            let ends = ". `headwater check` reports each one under relation.target.suspect.";
+            assert!(said_many.ends_with(ends), "{said_many}");
+        }
         assert!(calls_few > 3, "{event} {path}: {calls_few} calls counted");
         assert_eq!(
             calls_few, calls_many,
@@ -2806,6 +2824,59 @@ fn the_write_moment_starts_the_same_number_of_engine_processes_for_three_edges_a
         );
         assert!(calls_many <= CEILING, "{event} {path}: {calls_many} calls");
     }
+}
+
+/// What a document governs, line for line: a path as it is, a pattern with the
+/// files it matched, and a pattern past the bound of 20 with its count alone.
+/// The heading counts each file one time, where two patterns reach it.
+#[test]
+fn the_write_moment_lists_each_file_of_a_pattern_up_to_the_bound() {
+    let scratch = an_adopter("governed-patterns");
+    let root = &scratch.0;
+    for (folder, files) in [("at", 20), ("past", 21), ("one", 1)] {
+        std::fs::create_dir_all(root.join("lib").join(folder)).expect("made");
+        for at in 0..files {
+            let file = format!("lib/{folder}/f{at:02}.rs");
+            std::fs::write(root.join(file), "fn f() {}\n").expect("writes");
+        }
+    }
+    answer(
+        root,
+        "patterns.md",
+        "AC-A-0002",
+        Some("the library"),
+        "relations:\n  governs:\n    - lib/past/**\n    - lib/past/f00.rs\n    - lib/at/**\n    - lib/one/*\n",
+    );
+    succeeded(&headwater(root, &["generate"]), "`headwater generate`");
+    let output = run_command(
+        root,
+        &command_of(&new_settings(root), "write"),
+        &tool_payload(
+            root,
+            "PreToolUse",
+            "Edit",
+            "governed",
+            "docs/answers/patterns.md",
+        ),
+        &path_with_the_binary(),
+        &[],
+        &[],
+    );
+    let said = headwater_yaml::json::field(
+        &text(&output.stdout),
+        &[
+            "hookSpecificOutput".to_string(),
+            "additionalContext".to_string(),
+        ],
+    )
+    .expect("the advisory reads");
+    let listed: String = (0..20)
+        .map(|at| format!("    lib/at/f{at:02}.rs\n"))
+        .collect();
+    let expected = format!(
+        "\n\nIt governs these code paths (42):\n  lib/past/** (21 files, not listed past 20)\n  lib/past/f00.rs\n  lib/at/** (20 files):\n{listed}  lib/one/* (1 file):\n    lib/one/f00.rs\n\nThis is advisory."
+    );
+    assert!(said.contains(&expected), "{said}");
 }
 
 /// The reader of `json list` in the hooks puts back each character that a
@@ -2821,7 +2892,7 @@ fn the_write_moment_prints_a_summary_character_for_character() {
         root,
         "odd.md",
         "AC-A-0002",
-        Some(&format!("{odd}\\tTAB\\nLINE")),
+        Some(&format!("{odd}\\tTAB\\nLINE\\n\\n")),
         "relations:\n  governs:\n    - src/main.rs\n",
     );
     succeeded(&headwater(root, &["generate"]), "`headwater generate`");
