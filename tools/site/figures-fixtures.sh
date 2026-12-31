@@ -137,7 +137,7 @@ hid=$(cd "$tree" && ./engine/target/dev-release/headwater check --root . 2>/dev/
     | awk '/ findings hidden by .* directives read$/ { read = $(NF - 2); seen = 1 }
            seen && / expired, and the findings they named are reported$/ { read -= $1 }
            seen && / matched no finding$/ { read -= $1 }
-           END { if (seen) print read }')
+           END { print seen ? read : "no count line" }')
 figure=$(figures --print | sed -n 's/^findings\.directives  *\([0-9][0-9]*\) .*/\1/p')
 judge 'findings.directives counts the directives that hid a finding' 0 0 "=$hid=" "=$figure="
 
