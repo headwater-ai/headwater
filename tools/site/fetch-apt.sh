@@ -72,14 +72,16 @@
 #
 #   The older `Packages` comes from its own release and not from the live
 #   site, so a second deploy of the same release writes the same tree. The
-#   release before the newest is the next entry of `releases.json` in the
-#   served directory, which `tools/site/build-site.sh` writes first. When the
-#   index does not hold the newest release, it was read before that release
-#   existed, and its first entry is the one. A release that answers 404 for
-#   `Packages` was cut with no signing key, and the next older one is tried.
-#   When no older release has one, the tree is served without it and one line
-#   says so. No index, an index that does not read, an older `Packages` that
-#   its own `Release` does not state, and every other answer stop the build.
+#   release before the newest is the highest lower version in `releases.json`
+#   of the served directory, which `tools/site/build-site.sh` writes first.
+#   The order of its entries has no meaning, so this script compares versions
+#   with the function that `tools/site/release-index.py` sorts by. An index
+#   read before the newest release existed gives the same answer. A release
+#   that answers 404 for `Packages` was cut with no signing key, and the next
+#   older one is tried. When no older release has one, the tree is served
+#   without it and one line says so. No index, an index that does not read, an
+#   older `Packages` that its own `Release` does not state, and every other
+#   answer stop the build.
 #
 # TIME
 #
@@ -196,17 +198,17 @@ debsum=$(sed -n 's/^SHA256: //p' "$stage/Packages" | head -1)
 # The Debian version writes the hyphen of a pre-release as `~`.
 version=$(sed -n 's/^Version: //p' "$stage/Packages" | head -1 | tr '~' '-')
 
-# The versions after this one in the index, highest first, or all of them
-# when the index does not hold it.
+# The versions below this one in the index, highest first.
 older=$(python3 -c '
-import json, re, sys
+import json, runpy, sys
+index = runpy.run_path(sys.argv[3])
+precedence = index["precedence"]
 versions = [entry["version"] for entry in json.load(open(sys.argv[1], encoding="utf-8"))["engine"]]
-if not all(re.fullmatch(r"[0-9][0-9A-Za-z.+-]*", version) for version in versions):
+if not all(index["VERSION"].fullmatch(version) for version in versions):
     sys.exit(1)
-if sys.argv[2] in versions:
-    versions = versions[versions.index(sys.argv[2]) + 1:]
-print(" ".join(versions))
-' "$out/releases.json" "$version" 2>/dev/null) ||
+newest = precedence(sys.argv[2])
+print(" ".join(sorted((v for v in versions if precedence(v) < newest), key=precedence, reverse=True)))
+' "$out/releases.json" "$version" "$(dirname "$0")/release-index.py" 2>/dev/null) ||
     stop "$out/releases.json is absent or is not a release index, so nothing says which release came before v$version"
 
 mkdir -p "$stage/apt/dists/stable/main/binary-amd64" "$stage/apt/pool/main/h/headwater"

@@ -7,7 +7,9 @@
 # network error fails it with 404. Each case below serves a release from a
 # local HTTP server, runs the script against it through
 # `HEADWATER_APT_BASE`, and reads the exit status, the `apt/` it wrote and
-# the line it printed. Two releases, A and B, are built. The case
+# the line it printed. B is the newest
+# release, A and Z are the two before it, and the other releases are variants
+# of these. The case
 # "InRelease of A with the rest of B" is the one a re-verify of #764 found
 # passing.
 #
@@ -40,8 +42,8 @@
 # runner. The armor form was run only on a host with `gpg` removed from
 # `PATH` (#764). The first line of output says which form ran.
 #
-# Needs `python3`, `curl` and `sha256sum`, and uses `gpg` when present. It
-# writes only under a temporary directory.
+# Needs `python3`, `curl` and the coreutils digests, and uses `gpg` and
+# `apt-get` when present. It writes only under a temporary directory.
 
 set -u
 
@@ -155,10 +157,11 @@ print(json.dumps({"format": 1, "engine": [{"version": v, "targets": {}} for v in
 }
 index whole 0.5.0 0.4.0 0.3.0
 index first 0.5.0
+index shuffled 0.3.0 0.5.0 0.4.0
 index late 0.4.0 0.3.0
 index early 0.6.0 0.5.0 0.4.0 0.3.0
 index of-rc 0.5.0-rc.1 0.4.0 0.3.0
-index traversal 0.5.0 ../older/v0.4.0
+index traversal 0.5.0 0.4.0/../../older/v0.4.0
 echo "<html>not an index</html>" >"$scratch/html.json"
 echo '{"format": 1}' >"$scratch/no-engine.json"
 
@@ -349,9 +352,11 @@ ok "after a second build of the same release, which serves the same tree" diff -
 # Which release is the one before.
 case_ "a newest release with no Acquire-By-Hash is served" "$base/fieldless" 0 9 "with the Packages of v0.4.0"
 index=late
-case_ "an index with no entry for the newest release gives its first entry" "$base/B" 0 9 "with the Packages of v0.4.0"
+case_ "an index with no entry for the newest release gives its highest version" "$base/B" 0 9 "with the Packages of v0.4.0"
 index=early
-case_ "an index with a later release gives the entry after the newest one served" "$base/B" 0 9 "with the Packages of v0.4.0"
+case_ "an index with a later release gives the version below the newest one served" "$base/B" 0 9 "with the Packages of v0.4.0"
+index=shuffled
+case_ "the order of the entries in the index has no meaning" "$base/B" 0 9 "with the Packages of v0.4.0"
 index=of-rc
 case_ "a pre-release is found in the index under its hyphen" "$base/rc" 0 9 "with the Packages of v0.4.0"
 ok "and it keeps the Packages of the release before it" holds "$scratch/out-a pre-release is found in the index under its hyphen/apt" A
