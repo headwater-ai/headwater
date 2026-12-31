@@ -860,7 +860,7 @@ mod tests {
             ("h/a?sig=SEC/", "h/a?sig=SEC"),
             ("h/a?sig=SEC", "a?sig=SEC"),
             ("h/a?s=1\\sig=SEC", "a?s=1\\sig=SEC"),
-            (" h/a?sig=SEC ", "h/a?sig=SEC"),
+            (" h/a?SECR ", "h/a?SECR"),
             ("h/a#t=b/x*SEC/c", "x*SEC"),
             ("h/a?s=b/x*SEC", "x*SEC"),
             ("h/a?s=b/x\\SEC", "x\\SEC"),
