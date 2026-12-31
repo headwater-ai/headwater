@@ -611,6 +611,46 @@ fn a_gone_path_that_is_no_document_of_the_corpus_is_answered_too() {
     }
 }
 
+/// A link that leads nowhere is something at the path, and a file in a
+/// directory that this process cannot read may be there, so the verb does not
+/// say that nothing is. Both keep the refusal, though a document names each
+/// one exactly.
+#[cfg(unix)]
+#[test]
+fn a_dangling_link_and_an_unreadable_path_are_not_answered_as_gone() {
+    use std::os::unix::fs::PermissionsExt;
+    let refused = |root: &Root, path: &str| {
+        let explained = root.run(&["explain", path]);
+        assert_eq!(explained.code, Some(1), "{path}: {explained:?}");
+        assert_eq!(explained.out, "", "{path}: {explained:?}");
+        assert!(
+            explained.err.contains(&format!("`{path}` {REFUSED}")),
+            "{path}: {explained:?}"
+        );
+    };
+    let root = Root::new("dangling", "src/link.rs");
+    std::os::unix::fs::symlink("nowhere.rs", root.at.join("src/link.rs")).expect("the link");
+    refused(&root, "src/link.rs");
+
+    let root = Root::new("locked", "src/locked/x.rs");
+    let locked = root.at.join("src/locked");
+    std::fs::create_dir(&locked).expect("the directory");
+    std::fs::write(locked.join("x.rs"), "// there\n").expect("the file");
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).expect("the mode");
+    // A process that no mode stops, such as root, reads the file.
+    let stopped = std::fs::metadata(locked.join("x.rs")).is_err();
+    if stopped {
+        refused(&root, "src/locked/x.rs");
+    }
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).expect("the mode");
+
+    // A file where the path needs a directory leaves nothing at the path.
+    let root = Root::new("under-a-file", "src/lib.rs/x.rs");
+    let explained = root.run(&["explain", "src/lib.rs/x.rs"]);
+    assert_governed(&explained, "src/lib.rs/x.rs");
+    assert!(explained.out.contains(GONE), "{explained:?}");
+}
+
 /// The write hook refuses a raw write of a new document while standard error
 /// holds this sentence, so a document path that nobody wrote keeps the
 /// refusal and the exit status, also where a document names it exactly.
