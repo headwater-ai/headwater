@@ -385,8 +385,8 @@ fn a_publish_keeps_every_entry_and_a_diff_reports_the_selected_tool_alone() {
 /// `taxonomy migrate` resolves its candidate for the repository that runs it.
 /// The installed package names no tool, so a selection that is no tool decides
 /// nothing there. The new version names some, so the candidate does not resolve,
-/// and it does for a selection that is a tool. The verb drops the error of that
-/// resolve and prints one line in its place, so the case reads the line.
+/// and it does for a selection that is a tool. The plan says that the candidate
+/// did not resolve, and standard error says why (#2820).
 #[test]
 fn a_migrate_resolves_the_new_version_for_the_selection_of_the_repository() {
     let publisher = governed("migrate-to", &[CLAUDE, COPILOT, CODEX], None);
@@ -418,13 +418,30 @@ fn a_migrate_resolves_the_new_version_for_the_selection_of_the_repository() {
     adopter.passes(&["taxonomy", "resolve"]);
 
     let unresolved = "the candidate did not resolve under this repository's overlays";
-    let refused = adopter.run(&["taxonomy", "migrate", to]);
-    assert!(
-        refused.flat().contains(unresolved),
-        "{}{}",
-        refused.out,
-        refused.err
+    let reasons = [
+        "as they stand before this migration",
+        "`harness` holds `cursor`",
+        "`claude-code`, `copilot-cli`, `codex`",
+    ];
+    let plan = adopter.run(&["taxonomy", "migrate", to]);
+    assert!(plan.out.contains(unresolved), "{}{}", plan.out, plan.err);
+    let json = adopter.run(&["taxonomy", "migrate", to, "--json"]);
+    let document = headwater_yaml::load(&json.out).expect("one document and nothing else");
+    let map = document.value.as_map().expect("the document is a mapping");
+    let standing = map.get("standing").and_then(|value| value.as_scalar());
+    assert_eq!(
+        headwater_yaml::core_schema::as_str(standing.expect("a scalar")),
+        "null",
+        "{}",
+        json.out
     );
+    for ran in [&plan, &json] {
+        assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+        for needle in reasons {
+            assert!(ran.err.contains(needle), "`{needle}` in: {}", ran.err);
+        }
+        assert!(!ran.out.contains("cursor"), "{}", ran.out);
+    }
 
     select(&adopter, Some("codex"));
     let agreed = adopter.run(&["taxonomy", "migrate", to]);
@@ -434,6 +451,21 @@ fn a_migrate_resolves_the_new_version_for_the_selection_of_the_repository() {
         agreed.out,
         agreed.err
     );
+    for needle in reasons {
+        assert!(!agreed.err.contains(needle), "{}", agreed.err);
+    }
+
+    // A run that writes says it too, and it comes last because it moves the lock.
+    select(&adopter, Some("cursor"));
+    let applied = adopter.run(&["taxonomy", "migrate", to, "--apply"]);
+    assert_eq!(applied.code, Some(0), "{}{}", applied.out, applied.err);
+    for needle in reasons {
+        assert!(
+            applied.err.contains(needle),
+            "`{needle}` in: {}",
+            applied.err
+        );
+    }
 }
 
 /// `init --harness` writes the line, and no file that depends on it, so it

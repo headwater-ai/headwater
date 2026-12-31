@@ -2927,6 +2927,10 @@ fn migrate(
     if !json {
         print!("{}", plan.render(mode));
     }
+    if let Err(errors) = &candidate {
+        eprintln!("headwater: {}", headwater_compat::migrate::UNRESOLVED);
+        eprint!("{}", indent(&err(&render_errors(errors))));
+    }
     let standing = plan.standing();
 
     // The writer's moves, from the sites the plan names and from nothing else.
