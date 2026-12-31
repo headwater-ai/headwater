@@ -892,6 +892,70 @@ fn one_byte_edits(text: &str) -> Vec<(&'static str, String)> {
     ]
 }
 
+/// What `check` says about a one-file package whose bytes are `edited`, against
+/// the contract of `taxonomy.pin.diverged` (#2761).
+///
+/// The digest covers the text above the record, which is as long as `source`.
+/// Where that text is the pinned text, the finding names the pin and the reason
+/// that the record does not hold, and it gives no computed digest and no file.
+/// Where that text moved, it gives the digest of the bytes, and it names the
+/// file only while the record holds.
+fn assert_the_pin_finding(
+    what: &str,
+    stdout: &str,
+    pin: &str,
+    source: &str,
+    edited: &str,
+    block: &str,
+) {
+    const HASHED: &str = "the vendored bytes hash to";
+    const MOVED: &str = "member moved: package.yml was published as";
+    // The report wraps its text and prints a line end of the message as `\n`,
+    // so neither is compared.
+    let said = stdout.replace("\\n", " ");
+    let said = said.split_whitespace().collect::<Vec<_>>().join(" ");
+    let (above, record) = edited.split_at(source.len());
+    assert!(
+        said.contains(&format!("the pin is {pin} and the")),
+        "{what}: {stdout}"
+    );
+    if above == source {
+        let reason = match what {
+            "the release digest" => "declares the digest",
+            "a member digest" => "its own member list hashes to",
+            "a space in the record" => "is not the text that a publish writes",
+            "the whole block, which is cut" => "no `release:` block ends a package.yml",
+            _ => panic!("{what} is not an edit of the record"),
+        };
+        assert!(
+            said.contains("the package holds its release record in package.yml: "),
+            "{what}: {stdout}"
+        );
+        assert!(said.contains(reason), "{what}: {stdout}");
+        assert!(!said.contains(HASHED), "{what}: {stdout}");
+        assert!(!said.contains("moved:"), "{what}: {stdout}");
+        return;
+    }
+    // The digest that a publish of the edited text states.
+    let root = Root::scratch("one-file-republished");
+    let from = root.path().join("source/acme-fixture");
+    write(&from.join("package.yml"), above);
+    let out = root.path().join("release");
+    let (code, _stdout, stderr) = publish_plain_from(root.path(), &from, &out);
+    assert_eq!(code, Some(0), "{what}: {stderr}");
+    let computed = headwater_resolve::release::at(&out)
+        .expect("the republished record reads")
+        .digest;
+    assert_ne!(computed, pin, "{what}");
+    assert!(
+        said.contains(&format!("{HASHED} {computed}")),
+        "{what}: {stdout}"
+    );
+    let holds = record == block;
+    assert_eq!(said.contains(MOVED), holds, "{what}: {stdout}");
+    assert_eq!(said.contains("moved:"), holds, "{what}: {stdout}");
+}
+
 /// The decisive case of HW-DR-0194: a package that is one file, and one byte
 /// changed in each of its three blocks and in the lines of the manifest.
 ///
@@ -929,6 +993,17 @@ fn a_package_that_is_one_file_is_refused_when_one_byte_of_any_block_moves() {
 
     let mut edits = one_byte_edits(&text);
     edits.push(("the whole block, which is cut", source.clone()));
+    // Three edits are above the record, and four are in it, the cut included.
+    let (above, in_record): (Vec<_>, Vec<_>) = edits
+        .iter()
+        .cloned()
+        .partition(|(_, edited)| !edited.starts_with(&source));
+    assert_eq!((above.len(), in_record.len()), (3, 4));
+    // Each edit of the record again, under a taxonomy that moved too.
+    let moved = &above[1].1[..source.len()];
+    for (what, edited) in &in_record {
+        edits.push((what, format!("{moved}{}", &edited[source.len()..])));
+    }
     for (what, edited) in edits {
         let fetched = root.path().join("fetched");
         write(&fetched.join("package.yml"), &edited);
@@ -944,6 +1019,7 @@ fn a_package_that_is_one_file_is_refused_when_one_byte_of_any_block_moves() {
             stdout.contains("taxonomy.pin.diverged"),
             "{what}: {stdout}{stderr}"
         );
+        assert_the_pin_finding(what, &stdout, &digest, &source, &edited, block);
         let (code, stdout, stderr) = consumer_run(&consumer, &["conformance", "--level", "L0"]);
         assert_eq!(code, Some(1), "conformance passed an edit of {what}");
         // The run ends before a rule is read out of a file nobody verified.
