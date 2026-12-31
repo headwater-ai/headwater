@@ -1191,6 +1191,10 @@ fn each_wording_and_each_doubt_has_one_answer() {
                     "docs/login.md",
                     "---\nsuper_seded_by: passkeys.md\n---\n# F\n",
                 ),
+                silent,
+            ],
+            false,
+        ),
         (
             "a field that only starts with succeeded_by",
             &[
@@ -1198,10 +1202,6 @@ fn each_wording_and_each_doubt_has_one_answer() {
                     "docs/login.md",
                     "---\nsucceeded_by_date: passkeys.md\n---\n# F\n",
                 ),
-                silent,
-            ],
-            false,
-        ),
                 silent,
             ],
             false,
