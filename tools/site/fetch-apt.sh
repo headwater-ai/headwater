@@ -1,6 +1,7 @@
 #!/bin/sh
 # fetch-apt.sh — copy the signed APT repository of the newest engine release
-# into the served directory, so that https://headwater.tools/apt/ serves it.
+# into the served directory, so that https://headwater.tools/apt/ serves it,
+# with the package index of the release before it kept beside its own.
 #
 # WHY HERE
 #
@@ -51,6 +52,35 @@
 #   is the one file not chained. `tools/site/fetch-apt-fixtures.sh` holds
 #   every case.
 #
+# THE INDEX OF THE RELEASE BEFORE IT, BY DIGEST
+#
+#   A deploy replaces every file at once, and an `apt update` reads two of
+#   them. When it reads `InRelease` before a deploy and `Packages` after it,
+#   the second file is not the one the first states, and apt stops with "Hash
+#   Sum mismatch" (#2864). So each `Packages` is also served under its own
+#   digest, as `by-hash/SHA256/<digest>` and `by-hash/SHA512/<digest>`, and
+#   the tree holds the one of the release before the newest too. An apt whose
+#   `InRelease` states `Acquire-By-Hash: yes` asks for that address. It asks
+#   for the strongest digest that `Release` states and for no other, which is
+#   SHA512 here. A tree with SHA256 alone still fails.
+#
+#   `release.yml` states the field from the first release after v0.21.2. The
+#   protection thus starts one release later, when the `InRelease` that an
+#   apt still holds has the field. This script serves the files whatever
+#   `Release` states. The older package is not kept, so an `apt install` that
+#   follows an update of the older index can get 404.
+#
+#   The older `Packages` comes from its own release and not from the live
+#   site, so a second deploy of the same release writes the same tree. The
+#   release before the newest is the next entry of `releases.json` in the
+#   served directory, which `tools/site/build-site.sh` writes first. When the
+#   index does not hold the newest release, it was read before that release
+#   existed, and its first entry is the one. A release that answers 404 for
+#   `Packages` was cut with no signing key, and the next older one is tried.
+#   When no older release has one, the tree is served without it and one line
+#   says so. No index, an index that does not read, an older `Packages` that
+#   its own `Release` does not state, and every other answer stop the build.
+#
 # TIME
 #
 #   The whole script has one deadline, `HEADWATER_APT_DEADLINE` seconds
@@ -72,11 +102,15 @@
 #   curl's retries each get a full `--max-time` and so multiply it.
 #
 # Usage: sh tools/site/fetch-apt.sh <served directory>
+#
+# The served directory holds `releases.json` already. Needs `python3`.
 set -eu
 
 out=${1:?usage: fetch-apt.sh <served directory>}
-# `HEADWATER_APT_BASE` points the script at another server, for a test.
+# These two point the script at another server, for a test: the assets of the
+# newest release, and the directory that holds `v<version>/` for each release.
 base=${HEADWATER_APT_BASE:-https://github.com/headwater-ai/headwater/releases/latest/download}
+releases=${HEADWATER_APT_RELEASES:-https://github.com/headwater-ai/headwater/releases/download}
 max_time=${HEADWATER_APT_MAX_TIME:-120}
 deadline=$(( $(date +%s) + ${HEADWATER_APT_DEADLINE:-600} ))
 
@@ -89,25 +123,45 @@ stop() {
     exit 1
 }
 
-# get NAME DEST — download one asset of the newest release, and print the
-# HTTP status. Four tries at most, each inside the deadline. A transport
-# failure on the last try, or a deadline that has passed, stops the build.
+# get NAME DEST [TAG] — download one asset of the newest release, or of the
+# release TAG, and print the HTTP status. Four tries at most, each inside the
+# deadline. A transport failure on the last try, or a deadline that has
+# passed, stops the build.
 get() {
     try=1
+    from=${3:+$releases/$3}
+    what=$1${3:+ of $3}
     while :; do
         left=$(( deadline - $(date +%s) ))
-        [ "$left" -gt 0 ] || stop "the deadline passed before $1 was downloaded"
+        [ "$left" -gt 0 ] || stop "the deadline passed before $what was downloaded"
         limit=$max_time
         [ "$left" -ge "$limit" ] || limit=$left
-        if code=$(curl -sSL --connect-timeout 20 --max-time "$limit" -o "$2" -w '%{http_code}' "$base/$1"); then
+        if code=$(curl -sSL --connect-timeout 20 --max-time "$limit" -o "$2" -w '%{http_code}' "${from:-$base}/$1"); then
             case "$code" in
                 408 | 429 | 500 | 502 | 503 | 504) ;;
                 *) echo "$code"; return 0 ;;
             esac
         fi
-        [ "$try" -lt 4 ] || stop "$1 could not be downloaded"
+        [ "$try" -lt 4 ] || stop "$what could not be downloaded"
         try=$((try + 1))
         sleep 1
+    done
+}
+
+# states RELEASE PACKAGES — RELEASE carries the SHA-256 of PACKAGES.
+states() {
+    grep -q " $(sha256sum "$2" | cut -d' ' -f1) .* main/binary-amd64/Packages\$" "$1"
+}
+
+# by_digest PACKAGES — serve that file under each digest an apt can ask for.
+by_digest() {
+    for sum in SHA256 SHA512; do
+        dir="$stage/apt/dists/stable/main/binary-amd64/by-hash/$sum"
+        mkdir -p "$dir"
+        case "$sum" in
+            SHA256) cp "$1" "$dir/$(sha256sum "$1" | cut -d' ' -f1)" ;;
+            SHA512) cp "$1" "$dir/$(sha512sum "$1" | cut -d' ' -f1)" ;;
+        esac
     done
 }
 
@@ -129,8 +183,7 @@ awk '
 ' "$stage/InRelease" >"$stage/InRelease.text"
 cmp -s "$stage/InRelease.text" "$stage/Release" ||
     stop "the signed text of InRelease is not Release, so the two came from different releases"
-sum=$(sha256sum "$stage/Packages" | cut -d' ' -f1)
-grep -q " $sum .* main/binary-amd64/Packages\$" "$stage/Release" ||
+states "$stage/Release" "$stage/Packages" ||
     stop "Release does not carry the SHA-256 of Packages, so the two came from different releases"
 
 path=$(sed -n 's/^Filename: //p' "$stage/Packages" | head -1)
@@ -140,10 +193,39 @@ case "$path" in
     *) stop "Packages names \`$path\`, which is not the pool path release.yml writes" ;;
 esac
 debsum=$(sed -n 's/^SHA256: //p' "$stage/Packages" | head -1)
+# The Debian version writes the hyphen of a pre-release as `~`.
+version=$(sed -n 's/^Version: //p' "$stage/Packages" | head -1 | tr '~' '-')
+
+# The versions after this one in the index, highest first, or all of them
+# when the index does not hold it.
+older=$(python3 -c '
+import json, re, sys
+versions = [entry["version"] for entry in json.load(open(sys.argv[1], encoding="utf-8"))["engine"]]
+if not all(re.fullmatch(r"[0-9][0-9A-Za-z.+-]*", version) for version in versions):
+    sys.exit(1)
+if sys.argv[2] in versions:
+    versions = versions[versions.index(sys.argv[2]) + 1:]
+print(" ".join(versions))
+' "$out/releases.json" "$version" 2>/dev/null) ||
+    stop "$out/releases.json is absent or is not a release index, so nothing says which release came before v$version"
 
 mkdir -p "$stage/apt/dists/stable/main/binary-amd64" "$stage/apt/pool/main/h/headwater"
 mv "$stage/InRelease" "$stage/Release" "$stage/Release.gpg" "$stage/apt/dists/stable/"
+by_digest "$stage/Packages"
 mv "$stage/Packages" "$stage/apt/dists/stable/main/binary-amd64/Packages"
+kept=
+for before in $older; do
+    code=$(get Packages "$stage/older-Packages" "v$before")
+    [ "$code" != 404 ] || continue
+    [ "$code" = 200 ] || stop "Packages of v$before answered HTTP $code"
+    code=$(get Release "$stage/older-Release" "v$before")
+    [ "$code" = 200 ] || stop "Release of v$before answered HTTP $code"
+    states "$stage/older-Release" "$stage/older-Packages" ||
+        stop "Release of v$before does not carry the SHA-256 of its Packages"
+    by_digest "$stage/older-Packages"
+    kept=$before
+    break
+done
 code=$(get "$deb" "$stage/apt/$path")
 [ "$code" = 200 ] || stop "$deb answered HTTP $code"
 [ "$(sha256sum "$stage/apt/$path" | cut -d' ' -f1)" = "$debsum" ] ||
@@ -160,4 +242,9 @@ fi
 rm -rf "$out/apt"
 cp -R "$stage/apt" "$out/apt"
 rm -rf "$stage"
-echo "fetch-apt.sh: serving the APT repository of the newest release with $deb"
+if [ -n "$kept" ]; then
+    echo "fetch-apt.sh: serving the APT repository of the newest release with $deb, and with the Packages of v$kept by its digest"
+else
+    echo "fetch-apt.sh: serving the APT repository of the newest release with $deb"
+    echo "fetch-apt.sh: found no release before v$version with a Packages, so the tree holds the one of the newest release alone"
+fi

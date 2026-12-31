@@ -357,10 +357,10 @@ older="$base/cut-unsigned"
 case_ "a release before it with no Packages gives way to the one before that" "$base/B" 0 9 "with the Packages of v0.3.0"
 ok "whose Packages is served by digest" holds "$scratch/out-a release before it with no Packages gives way to the one before that/apt" Z
 older="$base/none-signed"
-case_ "no older release with a Packages: the newest one is served" "$base/B" 0 7 "no release before v0.5.0 carries a Packages"
+case_ "no older release with a Packages: the newest one is served" "$base/B" 0 7 "found no release before v0.5.0 with a Packages"
 older="$base/older"
 index=first
-case_ "no older release in the index: the newest one is served" "$base/B" 0 7 "no release before v0.5.0 carries a Packages"
+case_ "no older release in the index: the newest one is served" "$base/B" 0 7 "found no release before v0.5.0 with a Packages"
 
 # Every other answer stops the build.
 index=none
