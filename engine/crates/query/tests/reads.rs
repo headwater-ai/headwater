@@ -2152,6 +2152,13 @@ fn a_document_that_names_a_path_that_is_gone_answers_for_that_path_alone() {
     under("rules", "rules.md", "DR-T-0011", "    - src/ruled.rs\n");
     under("asks", "asks.md", "DR-T-0012", "    - src/asked.rs\n");
     under("keeps", "keeps.md", "DR-T-0013", "    - src/keeps.rs\n");
+    // A Markdown path outside the corpus, and one that is a document of the
+    // corpus that nobody wrote.
+    document(
+        "pages.md",
+        "DR-T-0015",
+        "    - notes/gone.md\n    - query/decisions/unwritten.md\n",
+    );
     // The corpus root is `query`, and `{root}` stands for it.
     document(
         "root.md",
@@ -2223,8 +2230,8 @@ anchors:
         .filter(|edge| !edge.is_bound())
         .count();
     assert_eq!(
-        unbound, 16,
-        "three paths under one anchor kind, eight under another relation, two with `{{root}}`, the \
+        unbound, 18,
+        "five paths under one anchor kind, eight under another relation, two with `{{root}}`, the \
          list and the two patterns"
     );
     let why = |raw: &str| match &built
@@ -2282,7 +2289,28 @@ anchors:
         .explain_code(&dir, "src/cited.rs")
         .expect("nothing is at the path, and a document names it");
     assert!(gone_answer.gone);
+    assert_eq!(
+        gone_answer.render(headwater_check::paint::ColorMode::Plain),
+        "src/cited.rs\n  nothing is at this path now, and a document still names it\n  \
+         governed by query/decisions/cites.md — the DR-T-0009 record\n    DR-T-0009\n"
+    );
     assert!(surface.explain_code(&dir, "src/here").is_none());
+    // A pattern reaches this path, and no document names it.
+    assert_eq!(governing("src/here/gone.rs").len(), 1);
+    assert!(surface.explain_code(&dir, "src/here/gone.rs").is_none());
+    // A Markdown path is answered only where the declaration says that it is
+    // no document of the corpus, so with no declaration it is not answered.
+    assert!(surface.explain_code(&dir, "notes/gone.md").is_none());
+    std::fs::create_dir_all(dir.join(".headwater")).expect("the declaration's directory");
+    std::fs::write(
+        dir.join(".headwater/taxonomy.yml"),
+        "taxonomy:\n  package: fixture/taxonomy\n  version: 1.0.0\ncorpus:\n  root: query\n",
+    )
+    .expect("the declaration");
+    assert!(surface.explain_code(&dir, "notes/gone.md").is_some());
+    assert!(surface
+        .explain_code(&dir, "query/decisions/unwritten.md")
+        .is_none());
 
     // `{root}` is the corpus root, as the resolver reads it.
     assert_eq!(
