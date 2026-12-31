@@ -579,6 +579,22 @@ fn a_settings_file_that_cannot_be_read_stops_the_step_before_a_script_goes() {
     assert!(!root.join(script("review")).exists());
 }
 
+/// A directory at the path of the settings file is not an absent file, and it
+/// stops the step in the same way (#2604).
+#[test]
+fn a_directory_at_the_settings_file_stops_the_step_before_a_script_goes() {
+    let old = an_old_adopter("retired-directory");
+    let root = &old.0;
+    succeeded(
+        &headwater(root, &["init", "--harness", "--for", "codex"]),
+        "the selection",
+    );
+    put(root, &script("review"), frozen("review.sh"));
+    std::fs::create_dir_all(root.join(SETTINGS)).expect("made");
+    refuses(root, &[&format!("cannot read {SETTINGS}: ")], "a directory");
+    assert!(root.join(script("review")).exists(), "the script stays");
+}
+
 /// Without a script to remove, a left-out settings file that cannot be read
 /// stops nothing.
 #[cfg(unix)]

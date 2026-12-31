@@ -6918,7 +6918,7 @@ fn init_harness(
     }
     let left = left_out(root, selection.tool, policy);
     let settings = Config::Settings.path();
-    // A step that writes no settings file refuses nothing about one.
+    // An error here is for `plan`, which refuses it where a script would go.
     let before = read(settings).unwrap_or_default();
     let after = writes
         .iter()
