@@ -2,7 +2,7 @@
 id: HW-OBL-0292
 status: current
 status_since: 2026-12-27
-summary: "Thirty-eight intake items of run 20261223-0201 about this corpus, its site and its engine. None names an outside reader. Each names the file and the symbol to read."
+summary: "Forty-four intake items of run 20261223-0201 about this corpus, its site and its engine. None names an outside reader. Each names the file and the symbol to read."
 last_verified: 2026-12-28
 title: "The builds of 2026-12-26 and 2026-12-27 left edges, dates, stale sentences and unheld behaviors for a person to settle"
 waiting_on: build
@@ -15,9 +15,9 @@ provenance:
 
 ## Context
 
-The product owner ruled the intake lines of run `20261223-0201` from 2026-12-26 to 2026-12-30. The items below come from the reports of the maintainer, the builders and the verifiers, and none names a reader outside this repository. [HW-OBL-0289](0289-the-builds-of-2026-12-18-to-2026-12-26-left-edges-dates-stale-sentences-unwritten-decisions-and-unheld-behaviors-for-a-person-to-settle.md) is the same kind of list for the days before.
+The product owner ruled the intake lines of run `20261223-0201` from 2026-12-26 to 2026-12-31. The items below come from the reports of the maintainer, the builders and the verifiers, and none names a reader outside this repository. [HW-OBL-0289](0289-the-builds-of-2026-12-18-to-2026-12-26-left-edges-dates-stale-sentences-unwritten-decisions-and-unheld-behaviors-for-a-person-to-settle.md) is the same kind of list for the days before.
 
-Each item was checked on `main` by the file and the symbol that it names. Items 1 to 6 were checked at `71d3f46aa`, and items 1 to 19 at `159a336ac`. Items 20 and 21 were added later on 2026-12-27, and they were checked at `0d742d55d`. Items 22 to 28 were added on 2026-12-28, and they were checked at `c9a2f61e9`, except where an item says otherwise. Items 29 to 33 were added on 2026-12-29, and they were checked at `6d90f3acb`. Items 34 to 38 were added on 2026-12-30, and they were checked at `466f141c3`. That reading ran no fixture suite, no mutant and no timing again. The intake cites the numbers of this list, so a settled item keeps its number.
+Each item was checked on `main` by the file and the symbol that it names. Items 1 to 6 were checked at `71d3f46aa`, and items 1 to 19 at `159a336ac`. Items 20 and 21 were added later on 2026-12-27, and they were checked at `0d742d55d`. Items 22 to 28 were added on 2026-12-28, and they were checked at `c9a2f61e9`, except where an item says otherwise. Items 29 to 33 were added on 2026-12-29, and they were checked at `6d90f3acb`. Items 34 to 38 were added on 2026-12-30, and they were checked at `466f141c3`. That reading ran no fixture suite, no mutant and no timing again. The intake cites the numbers of this list, so a settled item keeps its number. Items 39 to 44 were added on 2026-12-31, and they were checked at `ce99e255a`, except where an item says otherwise.
 
 ## Obligation
 
@@ -59,6 +59,12 @@ Each item was checked on `main` by the file and the symbol that it names. Items 
 36. **No decision record says why these forms count as an address (#2861).** The contract of `check` lists the forms, and says that a word after a comma is missed. The comments of `engine/crates/doc/src/sentences.rs` give the forms alone.
 37. **The changelog text of PR #2866 says that no page that passed now fails, and one form does (#2861).** With the retired term "white list", an address in angle brackets between the two words now makes the term. The verifier planted the page, and no real page is known.
 38. **`check --fix --change` with one `--verified-edge` also stamped five other edges (#2874).** It ran on a merge that was not committed. The edges were in `docs/process/specs/orchestration-architecture.md`, and nobody had read two of the files. The probable cause is the `last_verified` date that `main` had moved. No one tested that cause. If a test confirms it, the defect has an outside reader and goes to the tracker.
+39. **Three contracts state what more files do, and declare no `governs` edge to them (#2891, #2863, #2760).** `docs/interfaces/headwater-check.md` states the forms that `is_path` and `addresses` in `engine/crates/doc/src/sentences.rs` read. `docs/interfaces/headwater-taxonomy.md` states refusals of `engine/crates/resolve/src/package.rs`. `docs/interfaces/headwater-check.md` and `docs/interfaces/headwater-sweep.md` quote a message of `engine/crates/cli/src/vendor_argument.rs`. A person declares or refuses each edge. Items 29 and 35 are on the same contracts.
+40. **The note of 2026-12-30 on HW-DR-0196 leaves out one case (#2891).** It says that a term with a separator, such as `docs/old` or `and/or`, is still found. It does not say that the rule also finds such a term inside a web address.
+41. **The page on taxonomy resolution does not name one refusal (#2756).** `docs/subsystems/taxonomy-resolution.md` lists the shapes that `package.rs` refuses. It does not name an entry of `corpus.exclude` whose `path` or `reason` is absent or blank. No sentence of the page is false.
+42. **`docs/interfaces/headwater-json.md` waits on a reading when #2904 merges (#2758).** On that branch, the writer in `engine/crates/yaml/src/json.rs` escapes U+FFFE and U+FFFF. The maintainer found no false sentence in the contract. A person reads it and stamps the edge.
+43. **A report on standard output can print a signed address that somebody typed (#2760).** The builder names `route`, `check --path`, `sweep plan --under`, and the `--set` and `--exclude` of `probe plan`. On the branch of #2906, `docs/interfaces/headwater-help.md` states this as a limit, because a report prints its input. The item is here because the limit is stated and no adopter has reported it. A report from an adopter moves it to the tracker.
+44. **The help contract is narrower than the code on one form (#2760).** On the branch of #2906, `docs/interfaces/headwater-help.md` calls the form "a place in a document that is there". `in_a_document` in `engine/crates/cli/src/vendor_argument.rs` accepts each path that exists before the `#`, a directory included.
 
 ## Discharge
 
