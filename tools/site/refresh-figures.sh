@@ -296,13 +296,13 @@ put("rules.fired", len({f["rule"] for f in findings}),
     "check --json .findings, distinct rule names")
 put("rules.wired", len(check["rules"]), "check --json .rules, its length")
 
-m = re.search(r"^\s*(\d+) findings hidden by (\d+) directives\s*$", text, re.M)
+m = re.search(r"^\s*(\d+) findings hidden by (\d+) of (\d+) directives read\s*$", text, re.M)
 if not m:
     sys.exit("refresh-figures.sh: no suppressions block in `headwater check`")
 if int(m.group(1)) != len(suppressed):
     sys.exit("refresh-figures.sh: the two suppression counts disagree")
 put("findings.directives", m.group(2),
-    "check, `N findings hidden by M directives`")
+    "check, `N findings hidden by M of R directives read`, its M")
 
 # --- 4. the obligation register, from the text register block -------------
 m = re.search(

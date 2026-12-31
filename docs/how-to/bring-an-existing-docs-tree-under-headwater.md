@@ -292,7 +292,7 @@ The term the cited authors use. <!-- headwater allow=language.retired_term.used 
 
 ```text
 suppressions
-  0 findings hidden by 0 directives
+  0 findings hidden by 0 of 0 directives read
   `headwater help check` shows the directive that hides a finding
 ```
 
