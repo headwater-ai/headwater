@@ -86,6 +86,7 @@ add:
   kinds.guides:
     is_a: governed_document
     purpose: guides
+    lifecycle: standard
     facets:
       require: [title]
   shelves.guides:
@@ -94,6 +95,8 @@ add:
     homogeneous: true
     kind: guides
 ```
+
+With the line `lifecycle: standard`, `headwater check --fix` marks a `current` page `superseded` when another page replaces it, and without it the status stays. In the second case, `headwater check` does not report the old status. On `headwater/standard` as it ships, the fragment writes the same line for each kind that it proposes.
 
 Run `headwater taxonomy resolve` again. A kind that `is_a: governed_document` also requires the facets that `governed_document` requires, so the next step names more facets than this block does.
 

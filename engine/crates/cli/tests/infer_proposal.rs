@@ -538,6 +538,65 @@ fn the_fragment_leaves_a_lifecycle_that_the_base_kind_binds() {
     the_old_page_ends_superseded(&root, &format!("{BASE}{proposed}"));
 }
 
+/// Where no kind of the bound taxonomy proves that a lifecycle resolves, the
+/// fragment names none and says what follows, in one comment. The comment is
+/// then what `check --fix` does: the link is there and the status is not moved.
+#[test]
+fn the_fragment_says_that_a_kind_has_no_lifecycle_where_the_taxonomy_gives_none() {
+    use crate::common::hooked::{headwater, succeeded, Scratch, PACKAGE, TAXONOMY};
+    let taxonomy = TAXONOMY.replace("    lifecycle: standard\n", "").replace(
+        "relations:\n",
+        "relations:\n  supersedes:\n    family: succession\n    from: [governed_document]\n    to: [governed_document]\n    inverse: superseded_by\n    reciprocal: required\n    on_target: {set_state: superseded}\n    created_by: author\n",
+    );
+    let page = |id: &str, relations: &str| {
+        format!("---\nid: {id}\ntitle: \"{id}\"\nstatus: current\nsummary: \"How.\"\n{relations}---\n\n# {id}\n")
+    };
+    let scratch = Scratch::new("no-lifecycle");
+    let root = &scratch.0;
+    let package = root.join(".headwater/packages/acme-hooked");
+    std::fs::create_dir_all(&package).expect("made");
+    std::fs::create_dir_all(root.join("docs/guides")).expect("made");
+    let old = root.join("docs/guides/g1.md");
+    let new = page("G-2", "relations:\n  supersedes: [G-1]\n");
+    for (path, text) in [
+        (package.join("package.yml"), PACKAGE),
+        (package.join("taxonomy.yml"), taxonomy.as_str()),
+        (old.clone(), page("G-1", "").as_str()),
+        (root.join("docs/guides/g2.md"), new.as_str()),
+    ] {
+        std::fs::write(path, text).expect("writes");
+    }
+    succeeded(
+        &headwater(root, &["init", "--package", "acme/hooked"]),
+        "init",
+    );
+    succeeded(&headwater(root, &["taxonomy", "resolve"]), "resolve");
+    let run = headwater(root, &["infer", "--now", "2026-01-15"]);
+    succeeded(&run, "infer");
+    let proposed = fragment(&text(&run.stdout));
+    assert_eq!(
+        proposed.matches("  # The kind has no lifecycle.").count(),
+        1,
+        "{proposed}"
+    );
+    assert!(!proposed.contains("lifecycle:"), "{proposed}");
+
+    let overlay = root.join(".headwater/overlay.yml");
+    let written = std::fs::read_to_string(&overlay).expect("init wrote the overlay");
+    let head = written
+        .strip_suffix("add: {}\n")
+        .expect("init ends the overlay with `add: {}`");
+    std::fs::write(&overlay, format!("{head}add:\n{proposed}")).expect("writes");
+    succeeded(&headwater(root, &["taxonomy", "resolve"]), "resolve");
+    let fix = headwater(root, &["check", "--fix", "--now", "2026-01-20"]);
+    let old = std::fs::read_to_string(old).expect("it reads");
+    assert!(
+        old.contains("superseded_by") && old.contains("\nstatus: current\n"),
+        "{old}\n{}",
+        text(&fix.stdout)
+    );
+}
+
 /// The rules of the findings a check reports, each once, sorted.
 fn rules_found(check: &str) -> Vec<String> {
     let findings = check

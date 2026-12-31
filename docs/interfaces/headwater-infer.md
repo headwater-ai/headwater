@@ -162,7 +162,7 @@ For each such directory, the fragment declares four things:
 The kind also has a lifecycle where the bound taxonomy gives one that `headwater taxonomy resolve` accepts for it. With a lifecycle, `headwater check --fix` sets a document at `current` to the state that a relation declares, for example `superseded` when a later document replaces it. There are three cases:
 
 - `governed_document` binds a lifecycle. The proposed kind inherits it, and the fragment writes no `lifecycle` line.
-- Another kind that is a `governed_document` has the lifecycle `standard`. The fragment writes `lifecycle: standard`.
+- Another kind that is a `governed_document`, and is not abstract, has the lifecycle `standard`. The fragment writes `lifecycle: standard`.
 - Neither is there. The block has a `#` comment that says that the kind has no lifecycle. It also says that `headwater check --fix` then writes the link back and leaves the status of a replaced document as it is.
 
 Each block opens with a `#` comment that names its evidence: the directory, the number of documents, the keys and the headings that it read.
