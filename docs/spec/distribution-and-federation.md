@@ -534,7 +534,7 @@ A run over a corpus that declares no payload is still a reading, and its task li
 | wall-clock time, and any duration | Neither is reproducible, and both would change the file on a run that measured the same thing |
 | the engine version, and the host | Neither is a fact about the payload |
 
-**Where it lands, and who reads it.** Under `.headwater/`, which is outside the corpus root. No census row covers it, no language regime binds it, and no rule reads it. That is the boundary the capture-cost store sits on, and it is there for the same reason. `taxonomy audit` is the only reader. The file is committed plain text, so every reader of the repository recomputes each figure from the lines.
+**Where it lands, and who reads it.** Under `.headwater/`. It is not a document, so no language regime binds it and no rule reads it. That is the boundary the capture-cost store sits on, and it is there for the same reason. `taxonomy audit` is the only reader. The file is committed plain text, so every reader of the repository recomputes each figure from the lines.
 
 **Two digests are two measurements, and the report never trends across them.** The payload is a set of `(document, rule)` pairs. A rule that the taxonomy stopped running closes a pair with no change in what anybody wrote. So the report names every digest that the readings span, and it states that the figures beside them are not a trend. A series that averaged over a schema change would report a migration as an authoring trend.
 
