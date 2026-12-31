@@ -595,6 +595,42 @@ fn a_directory_at_the_settings_file_stops_the_step_before_a_script_goes() {
     assert!(root.join(script("review")).exists(), "the script stays");
 }
 
+/// A settings file behind a symbolic link can call a script too, so a target
+/// that cannot be read stops the step in the same way (#2604).
+#[cfg(unix)]
+#[test]
+fn a_link_to_a_settings_file_that_cannot_be_read_stops_the_step_before_a_script_goes() {
+    const TARGET: &str = "shared-settings.json";
+    let old = an_old_adopter("retired-unreadable-link");
+    let root = &old.0;
+    succeeded(
+        &headwater(root, &["init", "--harness", "--for", "codex"]),
+        "the selection",
+    );
+    put(root, &script("review"), frozen("review.sh"));
+    put(
+        root,
+        TARGET,
+        "{\"hooks\":{\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"sh .claude/hooks/review.sh\"}]}]}}\n",
+    );
+    std::os::unix::fs::symlink(format!("../{TARGET}"), root.join(SETTINGS)).expect("linked");
+    if !made_unreadable(root, TARGET) {
+        return;
+    }
+    for (what, output) in [("the step", step(root)), ("the check", check(root))] {
+        let error = text(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{what}: {error}");
+        assert!(
+            error.contains(&format!("cannot read {SETTINGS}: ")),
+            "{what}: {error}"
+        );
+        assert!(
+            root.join(script("review")).exists(),
+            "{what} leaves the script"
+        );
+    }
+}
+
 /// Without a script to remove, a left-out settings file that cannot be read
 /// stops nothing.
 #[cfg(unix)]
