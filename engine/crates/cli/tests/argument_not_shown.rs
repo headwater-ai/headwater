@@ -523,6 +523,12 @@ fn told_in(root: &Root, arguments: &[String]) -> (Option<i32>, String, String) {
     )
 }
 
+/// The path and the rest of an address whose query and fragment hold a part of
+/// the credential behind each separator, so that a verb which splits a value
+/// anywhere and prints one part alone prints `SECRET`.
+const DENSE: &str = "a?s=SECRET1/SECRET2*x/[SECRET3]/SECRET4.md&t=SECRET5=SECRET6,SECRET7:\
+                     SECRET8@SECRET9;{SECRET10}#SECRET11/SECRET12*/SECRET13";
+
 /// #2760: no verb prints an operand or an option value that can be a signed
 /// address, on standard error at any exit status, or on standard output of a
 /// run that fails.
@@ -537,20 +543,22 @@ fn no_verb_of_the_command_line_prints_an_address_in_a_refusal() {
     let mut reached = Vec::new();
     for (leaf, command) in every_line() {
         for line in lines(&leaf, &command) {
-            runs += 1;
-            let address = format!("https:/h{runs}.example.org/a?sig=SECRET");
-            let arguments: Vec<String> = line
-                .iter()
-                .map(|word| word.replace("{}", &address))
-                .collect();
-            let (code, stdout, stderr) = told_in(&root, &arguments);
-            assert!(
-                matches!(code, Some(0 | 1)),
-                "{arguments:?} ends with {code:?}:\n{stderr}"
-            );
-            hidden += usize::from(stderr.contains("[not shown]"));
-            if stderr.contains("SECRET") || (code != Some(0) && stdout.contains("SECRET")) {
-                printed.push(format!("{arguments:?}:\n{stdout}{stderr}"));
+            for shape in ["a?sig=SECRET", DENSE] {
+                runs += 1;
+                let address = format!("https:/h{runs}.example.org/{shape}");
+                let arguments: Vec<String> = line
+                    .iter()
+                    .map(|word| word.replace("{}", &address))
+                    .collect();
+                let (code, stdout, stderr) = told_in(&root, &arguments);
+                assert!(
+                    matches!(code, Some(0 | 1)),
+                    "{arguments:?} ends with {code:?}:\n{stderr}"
+                );
+                hidden += usize::from(stderr.contains("[not shown]"));
+                if stderr.contains("SECRET") || (code != Some(0) && stdout.contains("SECRET")) {
+                    printed.push(format!("{arguments:?}:\n{stdout}{stderr}"));
+                }
             }
         }
         reached.push(leaf.join(" "));
@@ -649,6 +657,13 @@ fn no_other_spelling_of_an_address_is_printed() {
         "https:/h{}.example.org/a?x=1#b#SECRET",
         "https:/h{}.example.org/a?sig=SECRET#b",
         "https:/h{}.example.org/a#SECRET#b",
+        // `new --directory` names one segment alone where it holds a glob
+        // character.
+        "https:/h{}.example.org/a#access_token=ab/ZqXj*SECRET",
+        "https:/h{}.example.org/a?sig=ab/SECRET*",
+        "https:/h{}.example.org/a?sig=ab/[SECRET]/b",
+        "https:/u:ab/SECRET*/b@h{}.example.org/a",
+        &format!("https:/h{{}}.example.org/{DENSE}"),
     ];
     let (mut runs, mut printed) = (0, Vec::new());
     for row in rows {
