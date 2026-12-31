@@ -2001,10 +2001,19 @@ pub struct Orphaned {
     pub declined: Option<String>,
 }
 
+/// The article before the name of a kind. A marker can name any text, so this
+/// reads the first letter and not the kind.
+pub(crate) fn article(kind: &str) -> &'static str {
+    match kind.starts_with(['a', 'e', 'i', 'o', 'u']) {
+        true => "an",
+        false => "a",
+    }
+}
+
 impl Orphaned {
     fn line(&self) -> String {
         let claim = match &self.kind {
-            Some(kind) => format!("carries a `{kind}` generated-file marker"),
+            Some(kind) => format!("carries {} `{kind}` generated-file marker", article(kind)),
             None => "carries a generated-file marker that names no kind".to_string(),
         };
         match &self.declined {
@@ -4403,6 +4412,37 @@ mod below_a_file_tests {
             "new/a.json",
         ] {
             assert_eq!(below_a_file(&root.join(path)), None, "{path}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod article_tests {
+    use super::Orphaned;
+
+    /// The orphan line has `an` before `agent_rules` and `a` before a kind that
+    /// opens with a consonant (#2699).
+    #[test]
+    fn an_orphan_line_has_the_article_of_its_kind() {
+        for (kind, article) in [
+            ("agent_rules", "an"),
+            ("export", "an"),
+            ("index", "an"),
+            ("outline", "an"),
+            ("upkeep", "an"),
+            ("shelf_index", "a"),
+            ("", "a"),
+        ] {
+            for declined in [None, Some("a reason".to_string())] {
+                let line = Orphaned {
+                    path: "docs/a.md".to_string(),
+                    kind: Some(kind.to_string()),
+                    declined,
+                }
+                .line();
+                let wanted = format!("carries {article} `{kind}` generated-file marker, and ");
+                assert!(line.starts_with(&wanted), "{line}");
+            }
         }
     }
 }

@@ -488,6 +488,9 @@ fn bundles(taxonomy: &Mapping) -> Result<Vec<String>, String> {
 
 /// Read the consumer declaration of a repository.
 pub fn consumer(root: &Path) -> Result<Consumer, Vec<ResolveError>> {
+    // A refusal repeats a value of the declaration, so each one prints a
+    // control character as visible text (HW-DR-0132).
+    let refusal = |source: &str, message: &str| refusal(source, &headwater_paint::visible(message));
     let path = root.join(CONSUMER);
     let loaded = match crate::source::load(&path) {
         Ok(loaded) => loaded,
@@ -1103,8 +1106,9 @@ fn selected(
                 return Err(refusal(
                     CONSUMER,
                     &format!(
-                        "`taxonomy.overlay` names `{file}`, and that file is not there. Restore \
-                         the file, or remove the `overlay:` line if this corpus has no overlay"
+                        "`taxonomy.overlay` names `{}`, and that file is not there. Restore \
+                         the file, or remove the `overlay:` line if this corpus has no overlay",
+                        headwater_paint::visible(file)
                     ),
                 ));
             }
