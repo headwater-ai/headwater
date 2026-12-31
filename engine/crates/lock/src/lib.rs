@@ -842,7 +842,8 @@ const GENERATED_TRAILER: &str =
 ///
 /// The test is the reading itself and not a list of characters. A path with no
 /// quotation marks that reads back is written so, because `taxonomy resolve
-/// --check` compares the whole file and every lock in use holds its paths bare.
+/// --check` compares the whole file, and a lock that reads back each path today
+/// holds it bare.
 fn scalar(text: &str) -> String {
     let reads_back = headwater_yaml::load(&format!("path: {text}\ndigest: x\n"))
         .ok()
@@ -1572,8 +1573,8 @@ tasks:
     }
 
     /// Each source path and each part of a founding reads back as it was, and a
-    /// text that reads back with no quotation marks gets none, so a lock in use
-    /// keeps its bytes (#2699).
+    /// text that reads back with no quotation marks gets none, so a lock
+    /// that reads back each path today keeps its bytes (#2699).
     #[test]
     fn each_text_of_a_source_reads_back_as_it_was() {
         let (sources, resolution) = resolved(VALID);

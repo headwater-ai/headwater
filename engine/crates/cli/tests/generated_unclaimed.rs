@@ -471,3 +471,27 @@ fn an_entry_with_no_marked_file_is_refused_by_generate_and_not_by_check() {
         "{said}"
     );
 }
+
+/// A marker can name any text, so the article before the kind in the orphan
+/// line follows the first letter and not a list of the kinds (#2699).
+#[test]
+fn an_orphan_line_has_the_article_of_the_kind_that_the_marker_names() {
+    let root = Root::new("article");
+    let text = root.read(&root.decision);
+    root.write(
+        &root.decision,
+        &text.replacen(
+            "---\n",
+            "---\n\"headwater:generated\": \"index. Placed by hand.\"\n",
+            1,
+        ),
+    );
+    let ran = root.run(&["generate", "--check"]);
+    assert_eq!(ran.code, Some(1), "{}{}", ran.out, ran.err);
+    assert_eq!(root.orphans(), [root.decision.clone()]);
+    let said = ran.out.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        said.contains("carries an `index` generated-file marker"),
+        "{said}"
+    );
+}

@@ -4424,7 +4424,15 @@ mod article_tests {
     /// opens with a consonant (#2699).
     #[test]
     fn an_orphan_line_has_the_article_of_its_kind() {
-        for (kind, article) in [("agent_rules", "an"), ("shelf_index", "a"), ("", "a")] {
+        for (kind, article) in [
+            ("agent_rules", "an"),
+            ("export", "an"),
+            ("index", "an"),
+            ("outline", "an"),
+            ("upkeep", "an"),
+            ("shelf_index", "a"),
+            ("", "a"),
+        ] {
             for declined in [None, Some("a reason".to_string())] {
                 let line = Orphaned {
                     path: "docs/a.md".to_string(),
