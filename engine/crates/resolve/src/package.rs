@@ -2367,6 +2367,12 @@ fn publish_at(
     // was replaced with no message (#2863). After `taxonomy_source`, which has a
     // message of its own for the one-file form.
     if let (true, Err(why)) = (one_file::has_a_record_file(directory), &record) {
+        // The same bytes meet the same format after a second `vendor`, so that
+        // advice is for a damaged record alone (#2912).
+        let installed = match why {
+            ReleaseError::Format { .. } => "it is no source: name",
+            _ => "its record is damaged and it is no source: vendor the package again, and name",
+        };
         let why = match why {
             ReleaseError::Absent(_) => "it is a link to a file that is not there".to_string(),
             why => why.to_string(),
@@ -2379,8 +2385,8 @@ fn publish_at(
                 "`{}` is not a release record that this engine can read: {why}. A publish writes \
                  its own record at that path, so the artifact would not carry this file. Rename \
                  a file that you wrote, or take it out of the package. Where `taxonomy vendor` \
-                 installed this directory, its record is damaged and it is no source: vendor \
-                 the package again, and name the maintained source with `--from <dir>`",
+                 installed this directory, {installed} the maintained source with \
+                 `--from <dir>`",
                 display(root, &directory.join(release::RECORD))
             ),
         ));
@@ -3537,8 +3543,10 @@ fn reachable(
 /// copied, so the manifest reaches the tree once.
 ///
 /// The bundles take the place `bundles/` in the artifact, and the package can
-/// hold files there too. Two different files at one path are refused by
-/// [`one_file_for_each_path`], because the later one would replace the other.
+/// hold files there too. [`one_file_for_each_path`] refuses two different files
+/// at one path, because the later one would replace the other. It also refuses a
+/// folder of the package that would add an unchecked file there, because
+/// [`shipped`] and each check of a bundle read the library alone.
 ///
 /// [`reachable`] ran here and now runs in [`publish`], above the first reader of
 /// a declared path. Nothing calls this without that call before it.
@@ -3585,7 +3593,14 @@ fn stage(
     // artifact carries is at no path of one.
     staged.retain(|file| !a_bundles_own_corpus(&file.path, BUNDLES));
     library.retain(|file| !a_bundles_own_corpus(&file.path, BUNDLES));
-    one_file_for_each_path(root, directory, &at, &mut staged, &library)?;
+    one_file_for_each_path(
+        root,
+        directory,
+        &contents_of(manifest),
+        &at,
+        &mut staged,
+        &library,
+    )?;
     staged.append(&mut library);
 
     let Some(at) = staged.iter().position(|file| file.path == MANIFEST) else {
@@ -3613,11 +3628,19 @@ fn stage(
 /// one file twice, so a path in both is not a mistake by itself. The flattening
 /// publish holds the same rule in `one_member_for_each_path`.
 ///
+/// A file of the package that is left at `bundles/<name>/` is at a path that
+/// the library does not fill. Where [`covered`] finds no key for it, its
+/// folder is refused (#2912), once for all its files, and with a `bundle.yml` or
+/// without one: a template that nothing checked can be in a folder whose name
+/// the library has too. A file directly below `bundles/` is in no bundle, and it
+/// ships. The folders and the clashes are one refusal, so one run reports both.
+///
 /// A file at a path where the other walk has a directory is not compared here:
 /// [`put`] cannot write that artifact, so it is never lost in silence.
 fn one_file_for_each_path(
     root: &Path,
     directory: &Path,
+    contents: &Mapping,
     at: &Path,
     staged: &mut Vec<Staged>,
     library: &[Staged],
@@ -3626,15 +3649,36 @@ fn one_file_for_each_path(
         .iter()
         .map(|file| (file.path.as_str(), file.bytes.as_slice()))
         .collect();
-    let mut clashes = Vec::new();
+    let mut refused = Vec::new();
+    let keys: Vec<(&str, PathBuf)> = contents
+        .into_iter()
+        .filter_map(|entry| {
+            let declared = entry.value.value.as_scalar()?;
+            Some((entry.key.value.as_str(), directory.join(&declared.text)))
+        })
+        .collect();
+    // Each refused folder, with its first file.
+    let mut unread = std::collections::BTreeMap::new();
     staged.retain(|file| {
         let Some(bytes) = shipped.get(file.path.as_str()) else {
+            let mut segments = file.path.splitn(3, '/');
+            if let (Some(BUNDLES), Some(folder), Some(rest)) =
+                (segments.next(), segments.next(), segments.next())
+            {
+                let a_bundle =
+                    shipped.contains_key(format!("{BUNDLES}/{folder}/{BUNDLE}").as_str());
+                if !covered(&keys, &directory.join(&file.path), rest, a_bundle) {
+                    unread
+                        .entry(folder.to_string())
+                        .or_insert_with(|| rest.to_string());
+                }
+            }
             return true;
         };
         if *bytes != file.bytes.as_slice() {
             // The library was staged under `bundles/`, so the rest is its path.
             let below = file.path.split_once('/').map_or("", |(_, below)| below);
-            clashes.extend(refusal(
+            refused.extend(refusal(
                 &manifest_name(root, directory),
                 &format!(
                     "two different files would be written to `{}`: `{}`, and `{}`, which \
@@ -3648,9 +3692,66 @@ fn one_file_for_each_path(
         }
         false
     });
-    match clashes.is_empty() {
+    for (folder, first) in unread {
+        refused.extend(refusal(
+            &manifest_name(root, directory),
+            &format!(
+                "`{}/` has files that the publish did not check as files of a bundle, and the \
+                 artifact would carry them there. The first one is `{first}`. The publish reads \
+                 the bundles in `{library}/`, which `contents.{BUNDLES}` names. Move those files \
+                 to `{library}/{folder}/`, or take them out of the package",
+                display(root, &directory.join(BUNDLES).join(&folder)),
+                library = display(root, at)
+            ),
+        ));
+    }
+    match refused.is_empty() {
         true => Ok(()),
-        false => Err(clashes),
+        false => Err(refused),
+    }
+}
+
+/// Whether a key of `contents` accounts for a file of the package that the
+/// artifact would carry at `bundles/<name>/<rest>`.
+///
+/// `at` is the file, `keys` is each key of `contents` with the path that it
+/// names, and `a_bundle` is whether the library has a bundle `<name>`.
+/// `contents.bundles` is one of the keys, because it can leave the package and
+/// return to a folder below `bundles/`.
+///
+/// Two files are for a reader of bundles, and a key above them does not answer
+/// for that reader. A `bundle.yml` makes the folder a bundle that a consumer can
+/// select, and a file that the publish resolved as one is in the library at this
+/// path. A template of a bundle is a `*.md` file directly in its `templates/`,
+/// and [`crate::template`] reads it there only where `contents.templates` names
+/// that folder itself.
+fn covered(keys: &[(&str, PathBuf)], at: &Path, rest: &str, a_bundle: bool) -> bool {
+    if rest == BUNDLE {
+        return false;
+    }
+    let file = entry_at(at);
+    let below = rest
+        .strip_prefix(TEMPLATES)
+        .and_then(|rest| rest.strip_prefix('/'));
+    let template = a_bundle
+        && below.is_some_and(|name| {
+            !name.contains('/') && Path::new(name).extension().is_some_and(|kind| kind == "md")
+        });
+    keys.iter().any(|(key, named)| {
+        let place = settled(named);
+        match template {
+            true => *key == TEMPLATES && file.parent() == Some(place.as_path()),
+            false => at_or_inside(&place, &file) || entry_at(named) == file,
+        }
+    })
+}
+
+/// Where the entry of a directory is, with the entry itself not followed. A link
+/// is a file of the folder that holds it, and a reader of that folder reads it.
+fn entry_at(path: &Path) -> PathBuf {
+    match (path.parent(), path.file_name()) {
+        (Some(folder), Some(name)) => settled(folder).join(name),
+        _ => settled(path),
     }
 }
 
@@ -4645,6 +4746,9 @@ pub const DOCTRINE: &str = "doctrine";
 /// writes. This repository's library keeps one per bundle instead, under
 /// `<bundles>/<name>/templates/`, and [`crate::template::holds`] walks both.
 pub const TEMPLATES: &str = "templates";
+
+/// The file that makes a folder of a bundle root a bundle.
+const BUNDLE: &str = "bundle.yml";
 
 /// The `contents.doctrine` node a manifest declares, and nothing where it
 /// declares none.
