@@ -27,20 +27,26 @@
 #      the engine and for `headwater/standard`. The engine did not write the
 #      file, so a refusal here is a second opinion, and it stops the build. A
 #      tree with no `releases.json` stops it too, whatever step 4 returned,
-#      for the reason step 7 gives. `tools/site/release-index-fixtures.sh`
-#      holds steps 4 and 5.
-#   6. `tools/site/fetch-apt.sh .headwater/site-deploy`, the signed APT
+#      for the reason step 8 gives. `tools/site/release-index-fixtures.sh`
+#      holds steps 4, 5 and 6.
+#   6. `tools/site/release-index.py changelog`, which takes each entry whose
+#      release is not in that index out of the assembled changelog page
+#      (#2835). The merge of a release pull request deploys the site before
+#      the release exists, and the deploy that follows the release serves the
+#      entry. The page under `site/` is not touched. A preview is this build,
+#      so it does not show such an entry either.
+#   7. `tools/site/fetch-apt.sh .headwater/site-deploy`, the signed APT
 #      repository of the newest release. `tools/site/cloudflare-build.sh` ran
 #      this step before, and a deploy that dropped it would take the APT
 #      repository off the live site. It reads `releases.json` to find the
 #      release before that one, whose package index it serves too (#2864), so
 #      it runs after steps 4 and 5.
-#   7. A look for `apt/dists/stable/Release` and `InRelease` in the assembled
-#      directory: a tree without them refuses the build, whatever step 6
+#   8. A look for `apt/dists/stable/Release` and `InRelease` in the assembled
+#      directory: a tree without them refuses the build, whatever step 7
 #      returned. A taxonomy release that became GitHub's "latest" release
-#      once made step 6 exit 0 with no `apt/`, and every deploy then took
+#      once made step 7 exit 0 with no `apt/`, and every deploy then took
 #      the APT repository off the live site (#1449).
-#   8. A last look at the assembled directory: an empty `data-figure` element
+#   9. A last look at the assembled directory: an empty `data-figure` element
 #      there refuses the build.
 #
 #   Each step runs under `set -eu`, so a step that fails exits with its own
@@ -95,6 +101,9 @@ for stream in "" headwater/standard; do
         exit 1
     fi
 done
+
+echo "build-site.sh: holding back each changelog entry whose release is not in the index"
+python3 tools/site/release-index.py changelog "$out/releases.json" "$out/changelog/index.html"
 
 echo "build-site.sh: adding the signed APT repository of the newest release"
 sh tools/site/fetch-apt.sh "$out"
