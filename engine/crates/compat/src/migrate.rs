@@ -323,6 +323,15 @@ pub fn transition(from: &str, to: &str) -> Result<(), String> {
 /// schedules, and a member added to one says nothing about the other.
 pub const DOCUMENT: &str = "1.0";
 
+/// The line above the errors of a candidate that does not resolve (#2820).
+///
+/// The candidate resolves with the overlay on disk, and a step of the payload
+/// can rewrite an address there. So an error can name a line that `--apply`
+/// corrects, and the sentence never tells a reader to correct each one.
+pub const UNRESOLVED: &str = "the new version does not resolve with the declaration and the \
+                              overlay of this repository as they stand before this migration. \
+                              A step of the migration can correct a line that an error below names";
+
 /// What one run of `taxonomy migrate` would write and what it leaves to an
 /// author, as one value.
 ///
