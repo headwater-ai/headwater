@@ -309,6 +309,7 @@ const APOSTROPHE: &str = "add_to:\n  regimes.language.default.retired_terms:\n  
     - {term: widget, replacement: gadget, reason: a test retires it}\n    \
     - {term: docs/old.md, replacement: docs/new.md, reason: a test retires it}\n    \
     - {term: how, replacement: by what means, reason: a test retires it}\n    \
+    - {term: know-how, replacement: expertise, reason: a test retires it}\n    \
     - {term: where, replacement: wherein, reason: a test retires it}\n    \
     - {term: zed, replacement: zee, not_after: [the], reason: a test retires it}\n";
 
@@ -366,6 +367,19 @@ fn a_word_beside_an_apostrophe_is_corrected_or_left_by_hand() {
             silent("Where\u{2019}s the page?"),
             silent("Ask how's it going."),
             row("Ask where it is.", r, "where", "Ask wherein it is."),
+            // A compound that ends in one of those words has a possessive.
+            row(
+                "The know-how's owner is here.",
+                r,
+                "know-how",
+                "The expertise's owner is here.",
+            ),
+            row(
+                "The know-how\u{2019}s owner is here.",
+                r,
+                "know-how",
+                "The expertise\u{2019}s owner is here.",
+            ),
             // A digit before the apostrophe joins the word too.
             silent("The 2'widget end."),
             by_hand(
@@ -407,6 +421,43 @@ fn a_named_replacement_that_the_run_cannot_write_is_left_by_hand() {
     let ran = corpus.run(&["check", "--fix"]);
     assert_eq!(ran.code, Some(0), "{}", ran.flat());
     assert_eq!(corpus.read(SPECIFICATION), before);
+}
+
+/// Two corrections can cover the same bytes, because a retired term can hold a
+/// British word or another term. The longer one is written, and a retired term
+/// comes before a spelling of the same length. The rest of the file is
+/// corrected in the same run (#2913).
+#[test]
+fn two_corrections_of_one_text_do_not_stop_the_run() {
+    const ENTRIES: &str = "add_to:\n  regimes.language.default.retired_terms:\n    \
+        - {term: behaviour pattern, replacement: habit, reason: a test retires it}\n    \
+        - {term: licence, replacement: permit, reason: a test retires it}\n    \
+        - {term: list, replacement: roll, reason: a test retires it}\n    \
+        - {term: white list, replacement: allowlist, reason: a test retires it}\n    \
+        - {term: red blue, replacement: purple, reason: a test retires it}\n    \
+        - {term: blue green, replacement: teal, reason: a test retires it}\n";
+    let rows = [
+        ("The behaviour pattern's end.", "The habit's end."),
+        ("The behaviour pattern end.", "The habit end."),
+        ("The licence's end.", "The permit's end."),
+        ("The white list's end.", "The allowlist's end."),
+        ("The red blue green's end.", "The red teal's end."),
+        // Two corrections that only touch no common byte are both written.
+        ("The red blue licence.", "The purple permit."),
+        ("The catalogue's end.", "The catalog's end."),
+    ];
+    let sources = rows.map(|(before, _)| before);
+    let corpus = corpus("two-corrections", ENTRIES, &sources);
+    let mut expected = corpus.read(SPECIFICATION);
+    for (before, after) in rows {
+        expected = expected.replacen(before, after, 1);
+    }
+    for _ in 0..2 {
+        let ran = corpus.run(&["check", "--fix"]);
+        assert_eq!(ran.code, Some(0), "{}", ran.flat());
+        assert_eq!(corpus.read(SPECIFICATION), expected);
+    }
+    assert!(styled(&corpus, SPECIFICATION).is_empty());
 }
 
 /// The `summary` facet has the same reading of an apostrophe, and each finding

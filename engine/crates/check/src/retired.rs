@@ -602,6 +602,8 @@ mod tests {
             ("then", "then's the time", None, false),
             ("so", "so's the page", None, false),
             // These have one.
+            ("know-how", "know-how's owner", Some(0), false),
+            ("here-and-now", "here-and-now\u{2019}s page", Some(0), false),
             ("one", "one's page", Some(0), false),
             ("today", "today's page", Some(0), false),
             ("that and", "that and's it", Some(0), false),
