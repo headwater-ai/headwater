@@ -385,8 +385,8 @@ fn a_publish_keeps_every_entry_and_a_diff_reports_the_selected_tool_alone() {
 /// `taxonomy migrate` resolves its candidate for the repository that runs it.
 /// The installed package names no tool, so a selection that is no tool decides
 /// nothing there. The new version names some, so the candidate does not resolve,
-/// and it does for a selection that is a tool. The verb drops the error of that
-/// resolve and prints one line in its place, so the case reads the line.
+/// and it does for a selection that is a tool. The plan says that the candidate
+/// did not resolve, and standard error says why (#2820).
 #[test]
 fn a_migrate_resolves_the_new_version_for_the_selection_of_the_repository() {
     let publisher = governed("migrate-to", &[CLAUDE, COPILOT, CODEX], None);
@@ -418,13 +418,30 @@ fn a_migrate_resolves_the_new_version_for_the_selection_of_the_repository() {
     adopter.passes(&["taxonomy", "resolve"]);
 
     let unresolved = "the candidate did not resolve under this repository's overlays";
-    let refused = adopter.run(&["taxonomy", "migrate", to]);
-    assert!(
-        refused.flat().contains(unresolved),
-        "{}{}",
-        refused.out,
-        refused.err
+    let reasons = [
+        "as they stand before this migration",
+        "`harness` holds `cursor`",
+        "`claude-code`, `copilot-cli`, `codex`",
+    ];
+    let plan = adopter.run(&["taxonomy", "migrate", to]);
+    assert!(plan.out.contains(unresolved), "{}{}", plan.out, plan.err);
+    let json = adopter.run(&["taxonomy", "migrate", to, "--json"]);
+    let document = headwater_yaml::load(&json.out).expect("one document and nothing else");
+    let map = document.value.as_map().expect("the document is a mapping");
+    let standing = map.get("standing").and_then(|value| value.as_scalar());
+    assert_eq!(
+        headwater_yaml::core_schema::as_str(standing.expect("a scalar")),
+        "null",
+        "{}",
+        json.out
     );
+    for ran in [&plan, &json] {
+        assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+        for needle in reasons {
+            assert!(ran.err.contains(needle), "`{needle}` in: {}", ran.err);
+        }
+        assert!(!ran.out.contains("cursor"), "{}", ran.out);
+    }
 
     select(&adopter, Some("codex"));
     let agreed = adopter.run(&["taxonomy", "migrate", to]);
@@ -434,11 +451,68 @@ fn a_migrate_resolves_the_new_version_for_the_selection_of_the_repository() {
         agreed.out,
         agreed.err
     );
+    for needle in reasons {
+        assert!(!agreed.err.contains(needle), "{}", agreed.err);
+    }
+
+    // Each error prints, and not the first alone.
+    let declared = adopter.read(DECLARATION);
+    adopter.declare(Some("ACME"), true);
+    select(&adopter, Some("codex"));
+    adopter.write(
+        OVERLAY,
+        "add:\n  kinds.first: {no_such_one: 1}\n  kinds.second: {no_such_two: 1}\n",
+    );
+    let both = adopter.run(&["taxonomy", "migrate", to]);
+    assert_eq!(both.code, Some(0), "{}{}", both.out, both.err);
+    for needle in [reasons[0], "no_such_one", "no_such_two"] {
+        assert!(both.err.contains(needle), "`{needle}` in: {}", both.err);
+    }
+    adopter.write(DECLARATION, &declared);
+
+    // A refusal keeps its own account, after the errors, and writes no document.
+    select(&adopter, Some("cursor"));
+    let pin = format!(
+        "  version: 4.9.9\n  digest: \"sha256:{}\"\n",
+        "0".repeat(64)
+    );
+    let pinned = adopter
+        .read(DECLARATION)
+        .replacen("  version: 4.9.9\n", &pin, 1);
+    adopter.write(DECLARATION, &pinned);
+    let lock = adopter.0.join(LOCK);
+    let writable = std::fs::metadata(&lock).expect("the lock").permissions();
+    let mut shut = writable.clone();
+    shut.set_readonly(true);
+    std::fs::set_permissions(&lock, shut).expect("the mode is set");
+    let stopped = adopter.run(&["taxonomy", "migrate", to, "--apply", "--json"]);
+    std::fs::set_permissions(&lock, writable).expect("the mode is set");
+    assert_eq!(stopped.code, Some(1), "{}{}", stopped.out, stopped.err);
+    assert_eq!(stopped.out, "", "a refusal is never a document");
+    let (errors, refusal) = stopped
+        .err
+        .split_once("a file of this migration cannot be written")
+        .expect("the run refuses the write");
+    assert!(errors.contains(reasons[1]), "{}", stopped.err);
+    assert!(!refusal.contains(reasons[1]), "{}", stopped.err);
+
+    // A run that writes says it too, and it comes last because it moves the lock.
+    let applied = adopter.run(&["taxonomy", "migrate", to, "--apply"]);
+    assert_eq!(applied.code, Some(0), "{}{}", applied.out, applied.err);
+    for needle in reasons {
+        assert!(
+            applied.err.contains(needle),
+            "`{needle}` in: {}",
+            applied.err
+        );
+    }
 }
 
 /// `init --harness` writes the line, and no file that depends on it, so it
 /// names the two commands that are owed. It names none where the lock was
-/// resolved for that tool, or where no projection names one.
+/// resolved for that tool, or where no projection names one. `--check` prints
+/// the same line where it passes and where it fails, and the line moves no exit
+/// status (#2820).
 #[test]
 fn init_names_the_commands_that_a_new_selection_owes() {
     let owed = "run `headwater taxonomy resolve` and `headwater generate`";
@@ -452,12 +526,48 @@ fn init_names_the_commands_that_a_new_selection_owes() {
         again.contains(owed),
         "the lock is still the old one: {again}"
     );
+
+    let check = ["init", "--harness", "--check"];
+    let passing = corpus.run(&check);
+    assert_eq!(passing.code, Some(0), "{}{}", passing.out, passing.err);
+    assert!(passing.out.contains(owed), "{}", passing.out);
+    let hooks = ".github/hooks/headwater.json";
+    let shipped = corpus.read(hooks);
+    corpus.write(hooks, "{}\n");
+    let failing = corpus.run(&check);
+    assert_eq!(failing.code, Some(1), "{}{}", failing.out, failing.err);
+    assert!(failing.out.contains(owed), "{}", failing.out);
+    corpus.write(hooks, &shipped);
+
+    // Both paths print the note of a local file first, as the step always has.
+    let local = ".claude/hooks/lib.local.sh";
+    corpus.write(local, "hw_engine() { echo mine; }\n");
+    for arguments in [&check[..2], &check[..]] {
+        let out = corpus.passes(arguments).out;
+        let (before, after) = out.split_once(owed).expect("the line prints");
+        assert!(before.contains(local) && !after.contains(local), "{out}");
+    }
+    std::fs::remove_file(corpus.0.join(local)).expect("the file goes");
+
     corpus.passes(&["taxonomy", "resolve"]);
     let settled = corpus.passes(&["init", "--harness"]).flat();
     assert!(!settled.contains(owed), "{settled}");
+    let clean = corpus.passes(&check).flat();
+    assert!(!clean.contains(owed), "{clean}");
+    // The line reads the lock alone, so another command holds the rule files.
+    let rules = corpus.run(&["generate", "--check"]);
+    assert_eq!(rules.code, Some(1), "{}{}", rules.out, rules.err);
+    assert!(rules.flat().contains(COPILOT_FILE), "{}", rules.flat());
+
+    // No line is a selection too, so a line that somebody removed owes both.
+    select(&corpus, None);
+    let removed = corpus.run(&check);
+    assert!(removed.out.contains(owed), "{}{}", removed.out, removed.err);
 
     let plain = governed("init-plain", &[], None);
     plain.passes(&["taxonomy", "resolve"]);
     let none = plain.passes(&selects).flat();
+    assert!(!none.contains(owed), "{none}");
+    let none = plain.passes(&check).flat();
     assert!(!none.contains(owed), "{none}");
 }

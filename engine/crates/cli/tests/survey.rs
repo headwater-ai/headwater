@@ -927,6 +927,47 @@ fn each_wording_and_each_doubt_has_one_answer() {
             false,
         ),
         (
+            "a wrapped sentence after one space and a tab",
+            "# P\n\nThe team no longer\n \tsupersedes [L](login.md).\n",
+            false,
+        ),
+        (
+            "an emphasized word that continues a sentence",
+            "# P\n\nThe team no longer\n*supersedes* [L](login.md).\n",
+            false,
+        ),
+        (
+            "a tab after an emphasis mark",
+            "# P\n\nThe team no longer\n**\tsupersedes** [L](login.md).\n",
+            false,
+        ),
+        // An item starts a sentence of its own, whatever stands above it.
+        (
+            "a star item below text",
+            "# P\n\nThis page:\n* supersedes [L](login.md)\n",
+            true,
+        ),
+        (
+            "a star item after one space",
+            "# P\n\nThis page:\n * supersedes [L](login.md)\n",
+            true,
+        ),
+        (
+            "a star item with a tab after the mark",
+            "# P\n\nThis page:\n*\tsupersedes [L](login.md)\n",
+            true,
+        ),
+        (
+            "a nested star item after one space and a tab",
+            "# P\n\n* This page\n \t* supersedes [L](login.md)\n",
+            true,
+        ),
+        (
+            "a hyphen item after one space",
+            "# P\n\nThis page:\n - supersedes [L](login.md)\n",
+            true,
+        ),
+        (
             "a nested item",
             "# P\n\n- [B](b.md)\n  - Supersedes [L](login.md)\n",
             false,
@@ -961,6 +1002,101 @@ fn each_wording_and_each_doubt_has_one_answer() {
             "a line of a footnote with no indent",
             "# P\n\nA key[^1].\n\n[^1]: A note\nReplaces [L](login.md).\n",
             true,
+        ),
+        // A heading in a footnote starts and ends no section of a line outside
+        // the footnote (#2911).
+        (
+            "a section with a link that only a footnote opens",
+            "# P\n\nA key[^1].\n\n[^1]: ## [B](b.md)\n\nSupersedes [L](login.md)\n",
+            true,
+        ),
+        (
+            "a section with a link that a footnote does not end",
+            "# P\n\nA key[^1].\n\n## [B](b.md)\n\n[^1]: ## Note\n\nSupersedes [L](login.md)\n",
+            false,
+        ),
+        (
+            "a line directly below the heading of a footnote",
+            "# P\n\nA key[^1].\n\n[^1]: ## [B](b.md)\nSupersedes [L](login.md)\n",
+            true,
+        ),
+        (
+            "a line between two footnotes",
+            "# P\n\nA key[^1][^2].\n\n[^1]: ## [B](b.md)\n\nSupersedes [L](login.md)\n\n[^2]: A note\n",
+            true,
+        ),
+        // A line in a footnote takes the last heading above it of any kind.
+        (
+            "a line of a footnote whose heading holds a link",
+            "# P\n\nA key[^1].\n\n[^1]: ## [B](b.md)\n\n    A note\nSupersedes [L](login.md)\n",
+            false,
+        ),
+        (
+            "the same line with one space",
+            "# P\n\nA key[^1].\n\n[^1]: ## [B](b.md)\n\n    A note\n Supersedes [L](login.md)\n",
+            false,
+        ),
+        // The indent is four columns, so the footnote holds the line, and its
+        // paragraph starts after the indent.
+        (
+            "a paragraph of the same footnote after one space and a tab",
+            "# P\n\nA key[^1].\n\n[^1]: ## [B](b.md)\n\n \tSupersedes [L](login.md)\n",
+            false,
+        ),
+        // The text of an item and of a cell starts after its mark.
+        (
+            "an item of the same footnote in a list with blank lines",
+            "# P\n\nA key[^1].\n\n[^1]: ## [B](b.md)\n\n \t- Supersedes [L](login.md)\n\n \t- A note\n",
+            false,
+        ),
+        (
+            "a table row of the same footnote",
+            "# P\n\nA key[^1].\n\n[^1]: ## [B](b.md)\n\n \t| a | b |\n \t|---|---|\n \t| Supersedes | [L](login.md) |\n",
+            false,
+        ),
+        (
+            "a line of a footnote whose heading of level 1 holds a link",
+            "# P\n\nA key[^1].\n\n[^1]: # [B](b.md)\n    A note\nSupersedes [L](login.md)\n",
+            false,
+        ),
+        (
+            "a line of a footnote below a heading of the page that holds a link",
+            "# P\n\nA key[^1].\n\n## [B](b.md)\n\n[^1]: A note\nSupersedes [L](login.md)\n",
+            false,
+        ),
+        (
+            "a line of a footnote whose own heading holds no link",
+            "# P\n\nA key[^1].\n\n## [B](b.md)\n\n[^1]: ## Note\n\n    A note\nSupersedes [L](login.md)\n",
+            true,
+        ),
+        (
+            "a line of a second footnote below the heading of a first",
+            "# P\n\nA key[^1][^2].\n\n[^1]: ## [B](b.md)\n\n[^2]: A note\nSupersedes [L](login.md)\n",
+            false,
+        ),
+        // One space is an ordinary paragraph or item. Two spaces or a tab can
+        // belong to something above (#2911).
+        ("one space", "# P\n\n Supersedes [L](login.md)\n", true),
+        (
+            "one space before an item",
+            "# P\n\n - Supersedes [L](login.md)\n",
+            true,
+        ),
+        (
+            "one space and then a tab",
+            "# P\n\nA key.\n \tSupersedes [L](login.md)\n",
+            true,
+        ),
+        ("two spaces", "# P\n\n  Supersedes [L](login.md)\n", false),
+        (
+            "three spaces",
+            "# P\n\n   Supersedes [L](login.md)\n",
+            false,
+        ),
+        (
+            "a tab",
+            "# P\n\nA key.\n\tSupersedes [L](login.md)\n",
+            false,
         ),
         ("an image", "# P\n\nReplaces ![L](login.md)\n", false),
         ("a number outside records", "# P\n\nReplaces 0001.\n", false),
@@ -1018,6 +1154,7 @@ fn each_wording_and_each_doubt_has_one_answer() {
     // The old file says it was replaced, and what the new file holds.
     let silent = ("docs/passkeys.md", "# Passkeys\n\nA key.\n");
     let link = "# The form\n\nReplaced by [P](passkeys.md).\n";
+    let note = "[^a]: # Note heading\n\n# The form\n\nReplaced by [P](passkeys.md).\n";
     let from_old: &[(&str, Files, bool)] = &[
         ("a link", &[("docs/login.md", link), silent], true),
         (
@@ -1232,6 +1369,56 @@ fn each_wording_and_each_doubt_has_one_answer() {
                 ("docs/passkeys.md", "# P\n\nAfter the form.\n"),
             ],
             false,
+        ),
+        // A heading in a footnote is no title of the page (#2911).
+        (
+            "the title below a footnote with a heading",
+            &[
+                ("docs/login.md", note),
+                ("docs/passkeys.md", "# Passkeys\n\nReplaces The form.\n"),
+            ],
+            false,
+        ),
+        (
+            "the title above a second heading",
+            &[
+                (
+                    "docs/login.md",
+                    "# The form\n\n## Details\n\nReplaced by [P](passkeys.md).\n",
+                ),
+                ("docs/passkeys.md", "# Passkeys\n\nReplaces The form.\n"),
+            ],
+            false,
+        ),
+        (
+            "a title of level 2",
+            &[
+                (
+                    "docs/login.md",
+                    "## Old way\n\nReplaced by [P](passkeys.md).\n",
+                ),
+                ("docs/passkeys.md", "# Passkeys\n\nReplaces Old way.\n"),
+            ],
+            false,
+        ),
+        (
+            "the heading of a footnote above the title",
+            &[
+                ("docs/login.md", note),
+                ("docs/passkeys.md", "# Passkeys\n\nNote heading.\n"),
+            ],
+            true,
+        ),
+        (
+            "the heading of a footnote on a page with no title",
+            &[
+                (
+                    "docs/login.md",
+                    "[^a]: # Note heading\n\nReplaced by [P](passkeys.md).\n",
+                ),
+                ("docs/passkeys.md", "# Passkeys\n\nNote heading.\n"),
+            ],
+            true,
         ),
         (
             "the title field",

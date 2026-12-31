@@ -42,6 +42,8 @@
 //! [`crate::scope_unmatched`] gives for a governed scope pattern.
 
 use headwater_meta::pattern::Pattern;
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::Run;
 
@@ -104,13 +106,68 @@ impl Run {
 /// The finding's path decides and not the path the patch edits. An inverse
 /// relation half or a claim file can live outside the filter, and the finding
 /// that asked for it is the thing the reader chose.
+///
+/// Where two corrections of a word want the same bytes, one of them is left out,
+/// as [`covered`] says.
 pub fn patches(findings: &[crate::Finding], patterns: &[String]) -> Vec<crate::Patch> {
     let parsed = parse(patterns);
-    findings
+    let admitted: Vec<&crate::Finding> = findings
         .iter()
         .filter(|finding| parsed.is_empty() || admits(&parsed, &finding.path))
-        .filter_map(|finding| finding.patch.clone())
+        .collect();
+    let covered = covered(&admitted);
+    admitted
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| !covered.contains(index))
+        .filter_map(|(_, finding)| finding.patch.clone())
         .collect()
+}
+
+/// The findings whose correction of a word wants bytes that a better one takes.
+///
+/// A retired term can hold a British word or another retired term, and each rule
+/// offers its own patch. The writer refuses a file with two patches over one
+/// byte, so one such pair stopped every other correction of the file (#2913).
+/// The longer patch is the better one, because it replaces what the other would
+/// correct. A retired term comes before a spelling of the same length. The next
+/// run reads the result and reports what still stands.
+///
+/// Only the two rules that correct a word are read here. Two patches of any
+/// other rules over one byte are still the writer's to refuse.
+fn covered(findings: &[&crate::Finding]) -> BTreeSet<usize> {
+    let mut words: Vec<(usize, bool, &str, usize, usize)> = findings
+        .iter()
+        .enumerate()
+        .filter_map(|(index, finding)| {
+            let retired = finding.rule == crate::retired::RULE;
+            match &finding.patch {
+                Some(crate::Patch::Text {
+                    path, start, end, ..
+                }) if retired || finding.rule == crate::language::RULE => {
+                    Some((index, retired, path.as_str(), *start, *end))
+                }
+                _ => None,
+            }
+        })
+        .collect();
+    words.sort_by_key(|&(_, retired, _, start, end)| (Reverse(end - start), !retired, start));
+    let mut taken: BTreeMap<(&str, usize), usize> = BTreeMap::new();
+    let mut covered = BTreeSet::new();
+    for (index, _, path, start, end) in words {
+        // No two that are taken overlap, so the last one that starts before
+        // `end` is the one that can reach past `start`.
+        let nearest = taken.range((path, 0)..(path, end)).next_back();
+        match nearest {
+            Some((_, &reach)) if reach > start => {
+                covered.insert(index);
+            }
+            _ => {
+                taken.insert((path, start), end);
+            }
+        }
+    }
+    covered
 }
 
 /// The patches [`patches`] leaves out: each finding's patch where no pattern
@@ -205,6 +262,68 @@ mod tests {
         assert!(!admits(&parsed, "other/a.md"));
         let parsed = parse(&["docs/x/../**".to_string()]);
         assert!(!admits(&parsed, "docs/a.md"));
+    }
+
+    /// The writer refuses two patches over one byte, so of two corrections of a
+    /// word that overlap the longer one is written (#2913).
+    #[test]
+    fn the_longer_of_two_corrections_that_overlap_is_written() {
+        let (spelling, term, other) = (crate::language::RULE, crate::retired::RULE, "other.rule");
+        for (offered, written) in [
+            // One inside the other, in each order and at each end.
+            (&[(spelling, "a", 4, 9), (term, "a", 4, 17)][..], &[1][..]),
+            (&[(term, "a", 4, 17), (spelling, "a", 4, 9)], &[0]),
+            (&[(term, "a", 10, 17), (term, "a", 4, 17)], &[1]),
+            (&[(term, "a", 4, 17), (term, "a", 6, 9)], &[0]),
+            // One length: the retired term, and then the one that starts first.
+            (&[(spelling, "a", 4, 9), (term, "a", 4, 9)], &[1]),
+            (&[(spelling, "a", 4, 9), (term, "a", 6, 11)], &[1]),
+            (&[(term, "a", 6, 11), (term, "a", 4, 9)], &[1]),
+            // Each one holds a part of the other.
+            (&[(term, "a", 4, 9), (term, "a", 7, 15)], &[1]),
+            (&[(term, "a", 4, 12), (term, "a", 10, 14)], &[0]),
+            // The one in the middle is out, so the two at its sides are not.
+            (
+                &[
+                    (term, "a", 0, 9),
+                    (spelling, "a", 8, 12),
+                    (term, "a", 11, 19),
+                ],
+                &[0, 2],
+            ),
+            // No byte in common, or two files.
+            (&[(term, "a", 4, 9), (spelling, "a", 9, 15)], &[0, 1]),
+            (&[(term, "a", 4, 10), (spelling, "a", 10, 15)], &[0, 1]),
+            (&[(term, "a", 4, 9), (term, "b", 4, 9)], &[0, 1]),
+            // Another rule is the writer's to refuse.
+            (&[(term, "a", 4, 17), (other, "a", 4, 9)], &[0, 1]),
+        ] {
+            let findings: Vec<crate::Finding> = offered
+                .iter()
+                .map(|&(rule, path, start, end)| crate::Finding {
+                    rule,
+                    severity: crate::Severity::Error,
+                    obligation: None,
+                    path: path.to_string(),
+                    line: 1,
+                    column: 1,
+                    message: String::new(),
+                    remediation: String::new(),
+                    patch: Some(crate::Patch::Text {
+                        path: path.to_string(),
+                        start,
+                        end,
+                        expect: String::new(),
+                        replacement: String::new(),
+                    }),
+                })
+                .collect();
+            let wanted: Vec<crate::Patch> = written
+                .iter()
+                .filter_map(|&index: &usize| findings[index].patch.clone())
+                .collect();
+            assert_eq!(patches(&findings, &[]), wanted, "{offered:?}");
+        }
     }
 
     #[test]
