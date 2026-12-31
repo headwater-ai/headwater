@@ -489,14 +489,13 @@ fn first_not_refused(
 /// That text is the label too, so a change to it breaks the link. The writer
 /// reads that back and refuses every patch of the file (#2913).
 ///
-/// `links` is in the order of the ends, because a link is complete at its end.
-/// So the first one that ends after `at` is the innermost one that can hold it.
-/// No other one counts, because a label holds no bracket and so no link.
+/// `links` is in the order of the starts, and a label holds no bracket and so no
+/// link. So only the last one that starts at or before `at` can be such a link
+/// around it.
 fn is_in_a_label(links: &[Link], at: usize) -> bool {
-    let next = links.partition_point(|link| link.span.end.offset <= at);
-    links.get(next).is_some_and(|link| {
-        link.span.start.offset <= at
-            && matches!(link.form, LinkForm::Collapsed | LinkForm::Shortcut)
+    let next = links.partition_point(|link| link.span.start.offset <= at);
+    links[..next].last().is_some_and(|link| {
+        at < link.span.end.offset && matches!(link.form, LinkForm::Collapsed | LinkForm::Shortcut)
     })
 }
 

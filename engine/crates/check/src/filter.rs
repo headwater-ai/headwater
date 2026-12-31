@@ -293,7 +293,7 @@ mod tests {
             ),
             // No byte in common, or two files.
             (&[(term, "a", 4, 9), (spelling, "a", 9, 15)], &[0, 1]),
-            (&[(term, "a", 9, 15), (spelling, "a", 4, 9)], &[0, 1]),
+            (&[(term, "a", 4, 10), (spelling, "a", 10, 15)], &[0, 1]),
             (&[(term, "a", 4, 9), (term, "b", 4, 9)], &[0, 1]),
             // Another rule is the writer's to refuse.
             (&[(term, "a", 4, 17), (other, "a", 4, 9)], &[0, 1]),
