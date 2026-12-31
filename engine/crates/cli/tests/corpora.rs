@@ -565,7 +565,7 @@ fn an_allow_entry_hides_the_pair_it_names_until_its_date_and_the_inventory_lists
         clashes[0]
     );
     assert!(
-        from_a.out.contains("1 findings hidden by 1 directives"),
+        from_a.out.contains("1 findings hidden by 1 of 1 directives read"),
         "the inventory counts the entry: {}",
         from_a.out
     );
@@ -606,7 +606,7 @@ fn an_allow_entry_hides_the_pair_it_names_until_its_date_and_the_inventory_lists
     let expired = tree.check("services/a");
     assert_eq!(expired.findings(CLASH).len(), 2, "{expired:?}");
     for line in [
-        "0 findings hidden by 0 directives",
+        "0 findings hidden by 0 of 2 directives read",
         "1 expired, and the findings they named are reported",
         "1 matched no finding",
         ".headwater/corpora.yml:12 suppresses nothing: no rule of this engine is",

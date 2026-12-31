@@ -694,20 +694,26 @@ impl Inventory {
     /// `tools/site/refresh-figures.sh` does — cannot tell from a report that never
     /// ran. Zero suppressions is news too, and it is the news
     /// `is_empty` used to spend on printing nothing at all.
+    ///
+    /// The count line gives the directives that hid a finding and the
+    /// directives read, in one form whether or not the two are equal (#2616).
+    /// The second is the sum of the first, the expired and the unused. A
+    /// refused directive did not read, and it has a line of its own.
     pub fn render(&self) -> String {
         use std::fmt::Write;
         let mut out = String::new();
         out.push_str("suppressions\n");
         let _ = writeln!(
             out,
-            "  {} findings hidden by {} directives",
+            "  {} findings hidden by {} of {} directives read",
             self.hidden(),
-            self.of(State::Applied).count()
+            self.of(State::Applied).count(),
+            self.suppressions.len()
         );
         // At zero, a reader who meets a finding to keep has no way to learn
         // the form of a directive from this report, so it names where the
-        // form is shown (#1984). A count above zero says that the reader
-        // already writes them, and the line stays out.
+        // form is shown (#1984). A directive that hid a finding says that the
+        // reader already writes them, and the line stays out.
         if self.of(State::Applied).count() == 0 {
             out.push_str("  `headwater help check` shows the directive that hides a finding\n");
         }
