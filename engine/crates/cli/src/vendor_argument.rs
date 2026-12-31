@@ -955,7 +955,11 @@ mod tests {
                 "abcd-efgh h/a#abcdefgh",
                 "[not shown] [not shown]",
             ),
-            ("h/a#\u{130}bcdefgh", "i\u{307}-bcdefgh", "[not shown]"),
+            (
+                "h/a#\u{e9}\u{130}cdefgh",
+                "\u{e9}i\u{307}-cdefgh",
+                "[not shown]",
+            ),
             ("h/a#abcdefghij", "xabcd-efghijx", "x[not shown]x"),
             // Neither white space nor a line end is crossed.
             (
