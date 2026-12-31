@@ -392,3 +392,130 @@ fn a_generated_file_with_a_kind_has_no_link_and_no_directive_read() {
         "nothing is hidden\n{ran:?}"
     );
 }
+
+/// The index that `generate` writes for the shelf of decisions.
+const INDEX: &str = "docs/decisions/README.md";
+
+/// File names that a CommonMark reader bends, cuts or does not read as a link
+/// when a row writes them raw, and the plain name that is the control. A
+/// repository on Linux can hold each one.
+const HOSTILE: [&str; 16] = [
+    "0001-plain.md",
+    "0002-with space.md",
+    "0003-paren)x.md",
+    "0004-pct%20x.md",
+    "0005-hash#x.md",
+    "0006-q?x.md",
+    "0007-two(bal).md",
+    "0008-tab\tx.md",
+    "0009-less<x>.md",
+    "0010-a&amp;b.md",
+    "0011-a`b.md",
+    "0012-a*b*.md",
+    "0013-a\\b.md",
+    "0014-caf\u{e9}.md",
+    "0015-no\u{a0}break.md",
+    "note:x.md",
+];
+
+/// Write one decision at each name. The summary holds a closed code span, so
+/// a raw backtick in the destination before it would open a span there.
+fn with_named_decisions(root: &Root, names: &[&str]) {
+    for (at, name) in names.iter().enumerate() {
+        let number = at + 1;
+        root.write(
+            &format!("docs/decisions/{name}"),
+            &format!(
+                "---\nid: ACME-DR-{number:04}\ntitle: Decision {number}\nstatus: current\n\
+                 status_since: 2026-08-01\nlast_verified: 2026-08-01\nsummary: It keeps the \
+                 `code` span.\nprovenance:\n  warrant: asserted\n  agency: human\n  \
+                 evidence_basis: unevidenced\n---\n\n# Decision {number}\n\n## Context\n\nNone.\n\n\
+                 ## Decision\n\nNone.\n\n## Consequences\n\nNone.\n"
+            ),
+        );
+    }
+}
+
+/// #2642: each row of a shelf index is one link, and the link leads to the
+/// document that the row names, whatever characters the file name holds.
+///
+/// The assertion counts the links and compares the set of targets. A test that
+/// asked for no broken link would pass on `0002-with space.md` and on
+/// `note:x.md`, because a reader sees no link in the first and a scheme in
+/// the second.
+#[test]
+fn a_shelf_index_row_links_to_its_document_whatever_the_file_name_holds() {
+    use headwater_doc::address::{is_external, percent_decoded, split_fragment};
+
+    let root = Root::new("hostile-names");
+    with_named_decisions(&root, &HOSTILE);
+    let wrote = root.run(&["generate"]);
+    assert_eq!(wrote.code, Some(0), "the index is written\n{wrote:?}");
+
+    let index = std::fs::read_to_string(root.at.join(INDEX)).expect("the index reads");
+    let parsed = headwater_doc::parse_prose(&index).expect("the index parses");
+    let mut targets: Vec<String> = parsed
+        .body
+        .links
+        .iter()
+        .map(|link| {
+            if is_external(&link.destination) {
+                return format!("outside the repository: {}", link.destination);
+            }
+            let (path, _) = split_fragment(&link.destination);
+            percent_decoded(path).unwrap_or_else(|| path.to_string())
+        })
+        .collect();
+    targets.sort();
+    let mut names: Vec<String> = HOSTILE.iter().map(|name| name.to_string()).collect();
+    names.sort();
+    assert_eq!(targets, names, "one link for each document\n{index}");
+    assert!(
+        index.contains("- [Decision 1](0001-plain.md)"),
+        "an ordinary name keeps its bytes\n{index}"
+    );
+
+    let held = root.run(&["generate", "--check"]);
+    assert_eq!(held.code, Some(0), "the index is current\n{held:?}");
+}
+
+/// #2642, the contract as HW-DR-0177 rules it: `headwater check` reads no
+/// link of a shelf index that `generate` wrote, so a row that leads nowhere
+/// has no `link.` finding. `headwater generate --check` holds the index
+/// instead, and it refuses the edited row and names the file.
+#[test]
+fn a_broken_row_of_a_shelf_index_is_reported_by_generate_and_not_by_check() {
+    let root = Root::new("broken-row");
+    with_named_decisions(&root, &["0001-plain.md", "0002-other.md"]);
+    let wrote = root.run(&["generate"]);
+    assert_eq!(wrote.code, Some(0), "the index is written\n{wrote:?}");
+    let held = root.run(&["generate", "--check"]);
+    assert_eq!(held.code, Some(0), "the index is current\n{held:?}");
+
+    let index = std::fs::read_to_string(root.at.join(INDEX)).expect("the index reads");
+    let edited = index.replace("](0001-plain.md)", "](gone.md)");
+    assert_ne!(edited, index, "the edit reached a row\n{index}");
+    root.write(INDEX, &edited);
+
+    let checked = root.run(&["check"]);
+    assert_eq!(
+        checked.reported("link."),
+        Vec::<String>::new(),
+        "no link of a shelf index is read\n{checked:?}"
+    );
+    assert!(
+        checked.says("0 prose links that did not resolve"),
+        "the graph section binds no link of a shelf index\n{checked:?}"
+    );
+    assert!(
+        checked.says("1 generated, held to regeneration by `headwater generate --check`"),
+        "the index is counted as a generated file\n{checked:?}"
+    );
+
+    let refused = root.run(&["generate", "--check"]);
+    assert_eq!(refused.code, Some(1), "the edit is refused\n{refused:?}");
+    assert!(
+        refused.out.contains(INDEX) || refused.err.contains(INDEX),
+        "the refusal names the index\n{refused:?}"
+    );
+}
