@@ -2532,7 +2532,9 @@ fn a_publish_refuses_every_bundle_folder_that_it_did_not_read() {
         assert_eq!(message.matches(&names(folder)).count(), 1, "{message}");
     }
     assert_eq!(
-        message.matches("`contents.bundles` reads `library/`").count(),
+        message
+            .matches("`contents.bundles` reads `library/`")
+            .count(),
         3,
         "{message}"
     );
@@ -2565,12 +2567,8 @@ fn vendor_says_that_a_record_declares_no_format() {
         assert_ne!(text, edited, "{case}");
         std::fs::write(&record, edited).expect("the record writes");
         consumer(&scratch, &digest);
-        let message = package::vendor(
-            &scratch.path().join("consumer"),
-            &out_of(&scratch),
-            &digest,
-        )
-        .expect_err("the record has no format");
+        let message = package::vendor(&scratch.path().join("consumer"), &out_of(&scratch), &digest)
+            .expect_err("the record has no format");
         let message = headwater_resolve::render_errors(&message);
         assert!(message.contains(says), "{case}: {message}");
         assert!(!message.contains("Take an engine"), "{case}: {message}");

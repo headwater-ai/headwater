@@ -180,7 +180,7 @@ A plain `publish` puts the bundles from a `contents.bundles` outside the package
 
 In that layout the verb reads only the bundles that `contents.bundles` names. It refuses each folder of the `bundles/` directory of the package that would add a file to the artifact, because nothing checked that file. The message names the folder, and the verb reports every such folder.
 
-A plain `publish` writes its own release record. So it refuses a source with a `release.yml` that is not a release record it can read. The message names that file and gives the reason. This refusal, the refusal of two files at one path and the refusal of a folder that the verb did not read write nothing at `--out`. `publish --from <dir> --check` refuses the same sources.
+A plain `publish` writes its own release record. So it refuses a source with a `release.yml` that is not a release record it can read. The message names that file and gives the reason. This refusal and the two refusals of the paragraphs above on `contents.bundles` write nothing at `--out`. `publish --from <dir> --check` refuses the same sources.
 
 ## Preconditions
 

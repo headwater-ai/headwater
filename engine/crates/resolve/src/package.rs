@@ -2363,6 +2363,12 @@ fn publish_at(
     // was replaced with no message (#2863). After `taxonomy_source`, which has a
     // message of its own for the one-file form.
     if let (true, Err(why)) = (one_file::has_a_record_file(directory), &record) {
+        // The same bytes meet the same format after a second `vendor`, so that
+        // advice is for a damaged record alone (#2912).
+        let installed = match why {
+            ReleaseError::Format { .. } => "it is no source: name",
+            _ => "its record is damaged and it is no source: vendor the package again, and name",
+        };
         let why = match why {
             ReleaseError::Absent(_) => "it is a link to a file that is not there".to_string(),
             why => why.to_string(),
@@ -2375,8 +2381,8 @@ fn publish_at(
                 "`{}` is not a release record that this engine can read: {why}. A publish writes \
                  its own record at that path, so the artifact would not carry this file. Rename \
                  a file that you wrote, or take it out of the package. Where `taxonomy vendor` \
-                 installed this directory, its record is damaged and it is no source: vendor \
-                 the package again, and name the maintained source with `--from <dir>`",
+                 installed this directory, {installed} the maintained source with \
+                 `--from <dir>`",
                 display(root, &directory.join(release::RECORD))
             ),
         ));
@@ -3533,8 +3539,10 @@ fn reachable(
 /// copied, so the manifest reaches the tree once.
 ///
 /// The bundles take the place `bundles/` in the artifact, and the package can
-/// hold files there too. Two different files at one path are refused by
-/// [`one_file_for_each_path`], because the later one would replace the other.
+/// hold files there too. [`one_file_for_each_path`] refuses two different files
+/// at one path, because the later one would replace the other. It also refuses a
+/// folder of the package that would add a file there, because [`shipped`] and
+/// each check of a bundle read the library alone.
 ///
 /// [`reachable`] ran here and now runs in [`publish`], above the first reader of
 /// a declared path. Nothing calls this without that call before it.
@@ -3609,6 +3617,13 @@ fn stage(
 /// one file twice, so a path in both is not a mistake by itself. The flattening
 /// publish holds the same rule in `one_member_for_each_path`.
 ///
+/// A file of the package that is left at `bundles/<name>/` is one that the
+/// library does not have, so no check of a bundle read it. Its folder is refused
+/// (#2912), once for all its files, and with a `bundle.yml` or without one: a
+/// template that nothing checked can be in a folder whose name the library has
+/// too. A file directly below `bundles/` is in no bundle, and it ships. The
+/// folders and the clashes are one refusal, so one run reports both.
+///
 /// A file at a path where the other walk has a directory is not compared here:
 /// [`put`] cannot write that artifact, so it is never lost in silence.
 fn one_file_for_each_path(
@@ -3622,15 +3637,22 @@ fn one_file_for_each_path(
         .iter()
         .map(|file| (file.path.as_str(), file.bytes.as_slice()))
         .collect();
-    let mut clashes = Vec::new();
+    let mut refused = Vec::new();
+    let mut unread = std::collections::BTreeSet::new();
     staged.retain(|file| {
         let Some(bytes) = shipped.get(file.path.as_str()) else {
+            let mut segments = file.path.splitn(3, '/');
+            if let (Some(BUNDLES), Some(folder), Some(_)) =
+                (segments.next(), segments.next(), segments.next())
+            {
+                unread.insert(folder.to_string());
+            }
             return true;
         };
         if *bytes != file.bytes.as_slice() {
             // The library was staged under `bundles/`, so the rest is its path.
             let below = file.path.split_once('/').map_or("", |(_, below)| below);
-            clashes.extend(refusal(
+            refused.extend(refusal(
                 &manifest_name(root, directory),
                 &format!(
                     "two different files would be written to `{}`: `{}`, and `{}`, which \
@@ -3644,9 +3666,21 @@ fn one_file_for_each_path(
         }
         false
     });
-    match clashes.is_empty() {
+    for folder in unread {
+        refused.extend(refusal(
+            &manifest_name(root, directory),
+            &format!(
+                "`contents.{BUNDLES}` reads `{library}/`, so a publish does not read `{}/`, and \
+                 the artifact would carry files of it that nothing checked. Move them to \
+                 `{library}/{folder}/`, or take it out of the package",
+                display(root, &directory.join(BUNDLES).join(&folder)),
+                library = display(root, at)
+            ),
+        ));
+    }
+    match refused.is_empty() {
         true => Ok(()),
-        false => Err(clashes),
+        false => Err(refused),
     }
 }
 
