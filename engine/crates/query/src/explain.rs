@@ -26,7 +26,9 @@
 
 use crate::{Lifecycle, Neighbour, Pointer, Surface};
 use headwater_census::census::Outcome;
+use headwater_census::walk::{Classification, Corpus};
 use headwater_check::paint::{dim, paint, visible, ColorMode, Role};
+use std::io::ErrorKind;
 use std::path::Path;
 
 /// One document, explained.
@@ -411,11 +413,16 @@ impl Answer {
 /// `docs/interfaces/headwater-explain.md` states when `explain` answers with
 /// this: the file is on the tree, it is not a census row or it is a row that
 /// is not a document (not Markdown, or excluded, #2498), and at least one
-/// governing edge reaches it. A path with no file keeps its refusal, because
-/// `.claude/hooks/write.sh` reads that refusal for a document not yet written.
+/// governing edge reaches it. A path that holds nothing gets it too where a
+/// governing edge names that exact path (#2716). One such path keeps its
+/// refusal: a `.md` path of the corpus, deleted or not written yet, because
+/// `.claude/hooks/write.sh` reads that refusal and denies a raw write on it.
 #[derive(Clone, Debug)]
 pub struct Governed {
     pub path: String,
+    /// Whether nothing is at the path now. The engine cannot tell a file that
+    /// was deleted from one that nobody wrote, so it says neither.
+    pub gone: bool,
     pub pointers: Vec<Pointer>,
 }
 
@@ -441,9 +448,17 @@ impl Surface<'_> {
     }
 
     /// The code-file answer of `explain` for `relative`, and `None` where
-    /// there is no regular file there or no governing edge reaches it.
+    /// no governing edge reaches it. A path that holds neither a regular file
+    /// nor nothing at all, such as a directory, gets `None`, and so does a
+    /// path that holds nothing where [`Surface::answers_when_gone`] says no.
     pub fn explain_code(&self, root: &Path, relative: &str) -> Option<Governed> {
-        if !root.join(relative).is_file() {
+        let at = root.join(relative);
+        // The link itself is asked about and never its end, and only the two
+        // errors that say so mean that nothing is there. A dangling link is
+        // something, and an unreadable path may be.
+        let gone = std::fs::symlink_metadata(&at)
+            .is_err_and(|why| matches!(why.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory));
+        if !at.is_file() && !(gone && self.answers_when_gone(root, relative)) {
             return None;
         }
         let pointers = self.governing_docs_reached(root, relative);
@@ -451,9 +466,37 @@ impl Surface<'_> {
             true => None,
             false => Some(Governed {
                 path: relative.to_string(),
+                gone,
                 pointers,
             }),
         }
+    }
+
+    /// Whether `relative`, a path that holds nothing, is answered with the
+    /// documents that govern it (#2716): a governing edge names that exact
+    /// path, and the path is no document of the corpus. A path that only a
+    /// pattern reaches is not answered.
+    ///
+    /// The write hook of this engine, and of every older one an adopter
+    /// installed, denies a raw write of a `.md` path only while `explain`
+    /// refuses it as a path of the corpus with no document there. So that
+    /// path keeps the refusal, and so does every `.md` path where the
+    /// declaration that places it does not load.
+    fn answers_when_gone(&self, root: &Path, relative: &str) -> bool {
+        let named = self
+            .governing_edges(relative)
+            .any(|edge| self.names_gone_path(edge, relative));
+        if !named {
+            return false;
+        }
+        if !relative.ends_with(".md") {
+            return true;
+        }
+        headwater_resolve::package::consumer(root).is_ok_and(|consumer| {
+            Corpus::declared(root, &consumer.corpus_roots, &consumer.exclusions)
+                .classify(Path::new(relative))
+                != Classification::Corpus
+        })
     }
 
     /// `explain`'s answer for a census row or an identifier, and `None` where
@@ -482,10 +525,14 @@ impl Surface<'_> {
 }
 
 impl Governed {
-    /// The answer as text: the path, then one `governed by` line for each
-    /// document, with the pointer `route` writes and the identifier below it.
+    /// The answer as text: the path, the line that says that nothing is there
+    /// where that is so, then one `governed by` line for each document, with
+    /// the pointer `route` writes and the identifier below it.
     pub fn render(&self, mode: ColorMode) -> String {
         let mut out = format!("{}\n", paint(Role::Path, &visible(&self.path), mode));
+        if self.gone {
+            out.push_str("  nothing is at this path now, and a document still names it\n");
+        }
         for pointer in &self.pointers {
             out.push_str(&format!(
                 "  {} {}\n",

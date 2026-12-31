@@ -652,6 +652,13 @@ pub fn left_out(root: &Path, tool: Option<Tool>, policy: Option<&str>) -> Vec<Le
                 .filter(|other| *other != path)
                 .any(|other| root.join(other).canonicalize().ok().as_ref() == Some(at))
         });
+        if let Some(why) = crate::harness::unreadable(&bytes) {
+            if can_hold_an_entry(&bytes) {
+                let fate = Fate::Kept(why);
+                found.push(LeftOut { path, fate });
+            }
+            continue;
+        }
         let fate = match config {
             Config::Settings | Config::Hooks => match without_hook_entries(*config, &bytes) {
                 None => continue,
@@ -674,6 +681,14 @@ pub fn left_out(root: &Path, tool: Option<Tool>, policy: Option<&str>) -> Vec<Le
         found.push(LeftOut { path, fate });
     }
     found
+}
+
+/// Whether a JSON file that the step cannot read has the text of an entry that
+/// a release wrote (#2909). Each entry names `headwater`, but for the hook
+/// entries of 0.7.0 to 0.16.1, which called a script and printed this message.
+fn can_hold_an_entry(bytes: &[u8]) -> bool {
+    let text = String::from_utf8_lossy(bytes);
+    text.contains("headwater") || text.contains("hook script not found: ")
 }
 
 /// The JSON files that the step writes for `tool`, or the two of Claude Code

@@ -24,6 +24,7 @@ relations:
     - HW-IFACE-headwater-change
     - HW-IFACE-headwater-derived
     - HW-IFACE-headwater-merge-driver
+    - HW-DR-0006
     - HW-DR-0072
     - HW-DR-0084
     - HW-DR-0049
@@ -97,7 +98,9 @@ The `census` crate holds kind resolution and the census. [The check layer](../sp
 
 ### The walk
 
-`walk.rs` enumerates each corpus root and merges the entries in path order, and its rules are stated in its module comment. The declaration refuses two roots where one is under the other, and the walk keeps a path that two roots give only once, so no file gives two entries. Every file gives exactly one entry. A symbolic link is never followed, and it gives an entry of its own with its target. The entry also says whether the link leads to a regular file or a directory inside the repository, so no rule reads the disk again. A declared exclusion does not stop the walk, so an excluded file gives an entry with the rule that excluded it. A directory that the walk cannot read gives an entry, because that entry is the only record of the files under it. That entry carries the exclusion that names the files under it, because `**` matches zero segments. A missing root gives one entry, so a misconfigured root is a visible row and not an empty census. The walk still reads the other roots.
+`walk.rs` enumerates each corpus root and merges the entries in path order, and its rules are stated in its module comment. The declaration refuses two roots where one is under the other, and the walk keeps a path that two roots give only once, so no file gives two entries. Every file gives exactly one entry, with one exception. The walk does not enter `.headwater/cache/`, where the engine keeps the caches of the repository. A walk whose root is that folder or is below it still reads it. A run with the cache and a run without it must print the same bytes ([HW-DR-0006](../decisions/0006-where-the-corpus-graph-lives-at-rest.md)), and an entry for a cache file breaks that. A file or a symbolic link at that exact path gives an entry, and so does a folder of the same name elsewhere.
+
+A symbolic link is never followed, and it gives an entry of its own with its target. The entry also says whether the link leads to a regular file or a directory inside the repository, so no rule reads the disk again. A declared exclusion does not stop the walk, so an excluded file gives an entry with the rule that excluded it. A directory that the walk cannot read gives an entry, because that entry is the only record of the files under it. That entry carries the exclusion that names the files under it, because `**` matches zero segments. A missing root gives one entry, so a misconfigured root is a visible row and not an empty census. The walk still reads the other roots.
 
 Order is the path, in bytes. Thus two runs over one tree give the same census, and a recorded census is a fixture. A named pipe, a socket or a device is `Special`, and nothing opens one. A read of a pipe with no writer does not end (#1333). `Classification` puts a path that nobody has written yet into exactly one of four places, by its name alone (#319).
 

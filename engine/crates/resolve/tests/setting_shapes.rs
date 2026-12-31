@@ -46,6 +46,19 @@ impl Scratch {
         .expect("the declaration writes");
         package::consumer(&self.0).map_err(|errors| render_errors(&errors))
     }
+
+    /// The refusal of a declaration whose `corpus.root` is `root`.
+    fn read_root(&self, root: &str) -> String {
+        std::fs::write(
+            self.0.join(package::CONSUMER),
+            format!("taxonomy:\n  package: acme/x\n  version: 1.0.0\ncorpus:\n  root: {root}\n"),
+        )
+        .expect("the declaration writes");
+        match package::consumer(&self.0) {
+            Ok(_) => panic!("{root} was read"),
+            Err(errors) => render_errors(&errors),
+        }
+    }
 }
 
 #[test]
@@ -233,4 +246,59 @@ fn a_mapping_under_overlay_is_read_as_the_operations() {
         assert_eq!(found, keys);
         assert!(block.span.start.line >= 4, "{:?}", block.span);
     }
+}
+
+/// No refusal of the declaration prints a control character of a value raw: it
+/// prints the visible text (HW-DR-0132, #2699).
+#[test]
+fn a_refusal_prints_a_control_character_as_visible_text() {
+    let tree = Scratch::new("control");
+    let refused = |label: &str, taxonomy: &str, corpus: &str, visible: &str| {
+        let Err(message) = tree.read(taxonomy, corpus) else {
+            panic!("{label} was read")
+        };
+        assert!(message.contains(visible), "{label}: {message}");
+        assert!(
+            !message.chars().any(|one| one != '\n' && one.is_control()),
+            "{label}: {message:?}"
+        );
+        message
+    };
+    let said = tree.read_root("\"/a\\e\"");
+    assert!(
+        said.contains("`/a\\x1b`") && !said.contains('\u{1b}'),
+        "{said:?}"
+    );
+    for (label, top) in [
+        (
+            "a `delivered` pattern",
+            "delivered:\n  - {path: \"a\\e*\", by: acme/hub}\n",
+        ),
+        (
+            "a `delivered` key",
+            "delivered:\n  - {path: a, by: acme/hub, \"a\\e\": b}\n",
+        ),
+        (
+            "two `delivered` entries",
+            "delivered:\n  - {path: \"a\\e\", by: acme/hub}\n  - {path: \"a\\e\", by: acme/hub}\n",
+        ),
+        ("a `descriptor` key", "descriptor: {\"a\\e\": true}\n"),
+        (
+            "a repeated `descriptor` key",
+            "descriptor: {\"a\\e\": 1, \"a\\e\": 2}\n",
+        ),
+        ("a quoted `engine`", "engine: \"a\\e\"\n"),
+    ] {
+        refused(label, "", top, "a\\x1b");
+    }
+    refused("a bare `engine`", "", "engine: >=0.5\u{9b}\n", ">=0.5\\x9b");
+
+    // Each error of the loader keeps a line of its own.
+    let two = refused(
+        "two repeated keys",
+        "",
+        "descriptor: {\"a\\e\": 1, \"a\\e\": 2, b: 1, b: 2}\n",
+        "a\\x1b",
+    );
+    assert!(!two.contains("\\n"), "{two}");
 }
