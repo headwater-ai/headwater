@@ -40,7 +40,15 @@ This is the tuning record that [#1777](https://github.com/headwater-ai/headwater
 
 ## The method
 
-The rate is the share of graded sessions that satisfied their expectation, with the Wilson 95% interval that the result page prints. The difference from the base is the Newcombe hybrid score interval, as `Interval::minus` computes it in `engine/crates/probe/src/grade.rs`. The screening evaluation uses the same method. The script that computed the figures below also gives two rows that the screening evaluation prints. They are +38.9 [+23.7, +51.7] for scenario 1 against 0, and +1.4 [-14.5, +17.2] for scenario 3 against 1.
+The rate is the share of graded sessions that satisfied their expectation, with the Wilson 95% interval that the result page prints. The difference from the base is the Newcombe hybrid score interval, as `Interval::minus` computes it in `engine/crates/probe/src/grade.rs`. The screening evaluation uses the same method. A script computed the figures below. It also gives two rows that the screening evaluation prints. They are +38.9 [+23.7, +51.7] for scenario 1 against 0, and +1.4 [-14.5, +17.2] for scenario 3 against 1.
+
+`headwater probe compare` grades two committed transcripts and prints the difference of their pass rates with the 95% interval of the same method. Its first operand is the transcript of the run that was measured. Its second operand is the transcript of the run that comes after "against" in the text or in the heading of a table. This call, from the root of this repository, compares the round-2 confirmation with the base of the skills layer:
+
+    headwater probe compare docs/probe-runs/additive-tuning-of-2026-10-25-skills-round-2-confirmation-scenario-4.md docs/probe-runs/additive-tuning-of-2026-10-24-base-re-measure-of-scenario-3.md
+
+The last line that it prints is `pooled: 134/145 against 76/145, +40.0 points [+30.3, +48.7]`.
+
+On 2027-01-01, one such call was run for each comparison in this record that has a 95% interval. Each call gave the printed difference and the printed interval. That includes the two rows above, each row of the two tables of screens, and each row of the table of try 1. In the table of try 1, the row of a probe comes from the line that the call prints for that probe. One printed interval comes from no call. It is the 80% interval of the round-2 confirmation against the best so far, [+0.3, +9.4], because the verb prints 95% intervals only.
 
 **The keep rule** is the rule of #1777. A try is kept when the pooled point estimate of the tuned scenario against its base is above the best one so far. A loop stops at the first try that is not kept, or after three tries. A try that is not kept is reverted. On 2026-10-20 the owner replaced this rule. A try is kept only when the whole interval of its difference against the best so far is above zero. `tools/probe/try.sh result` applies the new rule (#1822). Try 1, 32 of 72 against 39 of 72, is -9.7 [-25.2, +6.5], so neither rule keeps it.
 
