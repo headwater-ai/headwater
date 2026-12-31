@@ -2612,6 +2612,14 @@ fn a_publish_ships_a_bundle_folder_that_a_key_of_contents_covers() {
             "  templates: bundles/extra/templates\n",
             vec![("extra/templates/guide.md", note)],
         ),
+        // No reader takes a folder below `templates/` for a template, in the
+        // library or here.
+        (
+            "below-templates",
+            out,
+            "  templates: bundles/extra/templates\n",
+            vec![("extra/templates/parts/guide.md", note)],
+        ),
     ] {
         if let Err(message) = run(case, bundles, keys, &files) {
             panic!("{case}: {message}");
@@ -2654,12 +2662,60 @@ fn a_publish_ships_a_bundle_folder_that_a_key_of_contents_covers() {
             vec![("extra/method.md", note), ("extra/templates/bad.md", note)],
             "templates/bad.md",
         ),
+        // The reader of `contents.templates` takes the files directly in the
+        // folder that the key names, so a folder above them covers none.
+        (
+            "templates-one-above",
+            out,
+            "  templates: bundles/extra\n",
+            vec![("extra/templates/bad.md", "---\ntype: nothing\n---\n")],
+            "templates/bad.md",
+        ),
+        (
+            "templates-two-above",
+            out,
+            "  templates: bundles\n",
+            vec![("extra/templates/bad.md", "---\ntype: nothing\n---\n")],
+            "templates/bad.md",
+        ),
+        (
+            "templates-the-package",
+            out,
+            "  templates: .\n",
+            vec![("extra/templates/bad.md", "---\ntype: nothing\n---\n")],
+            "templates/bad.md",
+        ),
     ] {
         let message = run(case, bundles, keys, &files).expect_err(case);
         assert!(
             message.contains(&format!("The first one is `{first}`")),
             "{case}: {message}"
         );
+    }
+}
+
+/// A template is checked under the name it has in the folder that
+/// `contents.templates` names, so a link there is covered, and a link in another
+/// folder to a checked file is not (#2912).
+#[cfg(unix)]
+#[test]
+fn a_link_to_a_template_is_covered_by_the_folder_that_holds_the_link() {
+    for (templates, ships) in [("bundles/extra/templates", true), ("notes", false)] {
+        let scratch = Scratch::new("covered-link");
+        let root = publisher(&scratch, None);
+        let own = "publisher/.headwater/packages/acme-fixture";
+        scratch.write(&format!("{own}/notes/guide.md"), "# A guide\n");
+        let package = root.join(".headwater/packages/acme-fixture");
+        let folder = package.join("bundles/extra/templates");
+        std::fs::create_dir_all(&folder).expect("the folder is made");
+        std::os::unix::fs::symlink("../../../notes/guide.md", folder.join("procedure.md"))
+            .expect("a link");
+        let manifest = package.join("package.yml");
+        let text = std::fs::read_to_string(&manifest).expect("the manifest reads");
+        std::fs::write(&manifest, format!("{text}  templates: {templates}\n"))
+            .expect("the manifest writes");
+        let result = shipped(&scratch, &root);
+        assert_eq!(result.is_ok(), ships, "{templates}: {result:?}");
     }
 }
 
