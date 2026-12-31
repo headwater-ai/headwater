@@ -88,6 +88,25 @@ fn run(root: &Path, args: &[&str]) -> (Option<i32>, String) {
     )
 }
 
+/// The closing sentence of a verb that exits 1: its standard error alone,
+/// because a line of the report can hold the same words.
+fn closing(root: &Path, args: &[&str]) -> String {
+    let output = Command::new(env!("CARGO_BIN_EXE_headwater"))
+        .args(args)
+        .arg("--root")
+        .arg(root)
+        .output()
+        .expect("the binary runs");
+    let said = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert_eq!(
+        output.status.code(),
+        Some(1),
+        "`{}` said:\n{said}",
+        args.join(" ")
+    );
+    said
+}
+
 /// Run a verb and hold its exit status, and give what it said.
 fn exits(root: &Path, args: &[&str], code: i32) -> String {
     let (found, said) = run(root, args);
@@ -301,18 +320,102 @@ fn generate_refuses_a_file_with_no_read_permission_before_it_writes() {
     holds_the_refusal(&said, DECLARED, "no read permission, under --check");
 }
 
-/// A regular file where the directory of an output belongs gives a read
-/// error that is not an absent file, and `--check` does not call the output
-/// `not committed`.
+/// A regular file where the directory of an output belongs is not an absent
+/// file. `--check` does not call the output `not committed`, and a write
+/// refuses before it writes anything. The descriptor is the one output that is
+/// not below the file, so it is the one that can show a write.
+///
+/// Linux gives this read an error kind of its own, and Windows gives the kind
+/// of an absent file. So a run that asks the error kind alone fails this case
+/// on Windows and passes it on Linux.
 #[test]
-fn generate_check_names_an_output_below_a_regular_file_as_unread() {
+fn an_output_below_a_regular_file_is_unread_and_stops_the_write() {
+    const FILE: &str = "a file, and not a directory\n";
     let root = generated();
     std::fs::remove_dir_all(root.join("exports")).expect("the directory goes");
-    std::fs::write(root.join("exports"), "a file, and not a directory\n")
-        .expect("the file is written");
+    std::fs::write(root.join("exports"), FILE).expect("the file is written");
+    std::fs::remove_file(root.join(DESCRIPTOR)).expect("the descriptor goes");
 
     let said = exits(&root, &["generate", "--check"], 1);
     holds_the_refusal(&said, DECLARED, "below a regular file, under --check");
+
+    let said = exits(&root, &["generate"], 1);
+    holds_the_refusal(&said, DECLARED, "below a regular file");
+    assert!(
+        !root.join(DESCRIPTOR).exists(),
+        "the run wrote {DESCRIPTOR}:\n{said}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.join("exports")).expect("the file reads"),
+        FILE
+    );
+}
+
+/// The instruction that `generate --check` gives for drift.
+const RUN_GENERATE: &str = "Run `headwater generate`";
+const GENERATE_REFUSES: &str = "`headwater generate` refuses";
+
+/// `generate --check` tells a reader to run `headwater generate` only where
+/// that command repairs the finding (#2720). It refuses on a file that it
+/// cannot read and on an unmarked file, with or without a drift beside them.
+#[test]
+fn the_closing_sentence_of_a_check_names_generate_only_where_it_repairs() {
+    for (label, bytes) in [("unread", LATIN_1), ("occupied", b"mine\n")] {
+        for drift in [false, true] {
+            let root = generated();
+            std::fs::write(root.join(DECLARED), bytes).expect("the bytes are written");
+            if drift {
+                std::fs::remove_file(root.join(OTHER)).expect("the other file goes");
+            }
+            let said = closing(&root, &["generate", "--check"]);
+            assert!(
+                said.contains(GENERATE_REFUSES) && !said.contains(RUN_GENERATE),
+                "{label}, drift {drift}: {said}"
+            );
+            // The sentence is true: the command it names does refuse.
+            exits(&root, &["generate"], 1);
+        }
+    }
+
+    let root = generated();
+    let mut stale = std::fs::read(root.join(DECLARED)).expect("the generated file reads");
+    stale.extend_from_slice(b"\n");
+    std::fs::write(root.join(DECLARED), stale).expect("the bytes are written");
+    let said = closing(&root, &["generate", "--check"]);
+    assert!(
+        said.contains(RUN_GENERATE) && !said.contains(GENERATE_REFUSES),
+        "stale: {said}"
+    );
+    exits(&root, &["generate"], 0);
+}
+
+/// `export --check` claims a difference only for an export that it compared
+/// (#2720).
+#[test]
+fn export_check_says_that_it_did_not_read_an_export() {
+    const DIFFERS: &str = "is not what this corpus and this lock produce";
+    const NOT_READ: &str = "did not read";
+    let root = generated();
+    std::fs::write(root.join(DECLARED), LATIN_1).expect("the bytes are written");
+    let said = closing(&root, &["export", "--check"]);
+    assert!(
+        said.contains(NOT_READ) && !said.contains(DIFFERS),
+        "unread alone: {said}"
+    );
+
+    std::fs::remove_file(root.join(OTHER)).expect("the other file goes");
+    let said = closing(&root, &["export", "--check"]);
+    assert!(
+        said.contains(NOT_READ) && said.contains(DIFFERS),
+        "unread and missing: {said}"
+    );
+
+    std::fs::remove_file(root.join(DECLARED)).expect("the unreadable file goes");
+    let said = closing(&root, &["export", "--check"]);
+    assert!(
+        said.contains(DIFFERS) && !said.contains(NOT_READ),
+        "missing alone: {said}"
+    );
 }
 
 /// The line names the declaration that owns the path by its own kind and by
