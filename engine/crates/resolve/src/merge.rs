@@ -34,6 +34,7 @@
 //! next one to be validated against.
 
 use crate::error::ResolveErrorKind;
+use crate::render;
 use headwater_yaml::{Entry, Mapping, Spanned, Value};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -286,12 +287,16 @@ pub fn remove_from(
         return Err(ResolveErrorKind::NotAList(full.to_string()));
     };
     let mut kept = items.to_vec();
-    for wanted in items_of(value) {
+    for (removed, wanted) in items_of(value).iter().enumerate() {
         let Some(index) = kept
             .iter()
             .position(|item| same(&item.value, &wanted.value))
         else {
-            return Err(ResolveErrorKind::ItemNotInList(describe(&wanted.value)));
+            return Err(ResolveErrorKind::ItemNotInList {
+                item: render::flow(&wanted.value),
+                held: kept.iter().map(|item| render::flow(&item.value)).collect(),
+                removed,
+            });
         };
         kept.remove(index);
     }
@@ -346,13 +351,6 @@ pub(crate) fn items_of(value: &Spanned<Value>) -> Vec<Spanned<Value>> {
     }
 }
 
-fn describe(value: &Value) -> String {
-    match value {
-        Value::Scalar(scalar) => scalar.text.clone(),
-        other => other.kind_name().to_string(),
-    }
-}
-
 fn is_reference(value: &Spanned<Value>) -> bool {
     value
         .value
@@ -389,7 +387,7 @@ mod tests {
 
     fn at(map: &Mapping, path: &str) -> String {
         let segments: Vec<String> = path.split('.').map(str::to_string).collect();
-        describe(&lookup(map, &segments).expect("a node").value)
+        render::flow(&lookup(map, &segments).expect("a node").value)
     }
 
     #[test]
@@ -518,21 +516,65 @@ mod tests {
         assert_eq!(items, 3);
     }
 
-    #[test]
-    fn remove_from_refuses_an_item_the_list_does_not_hold() {
-        let base = tree("kinds:\n  decision: {sections: {require: [Context]}}\n");
+    /// The refusal of `remove_from` at `list`, as a reader meets it.
+    fn refusal(list: &str, wanted: &str) -> String {
+        let base = tree(&format!("projections: {list}\n"));
         let error = remove_from(
             &base,
-            &[
-                "kinds".into(),
-                "decision".into(),
-                "sections".into(),
-                "require".into(),
-            ],
-            &value("Rationale"),
-            "kinds.decision.sections.require",
+            &["projections".into()],
+            &value(wanted),
+            "projections",
         )
         .expect_err("not in the list");
-        assert!(matches!(error, ResolveErrorKind::ItemNotInList(_)));
+        assert!(matches!(error, ResolveErrorKind::ItemNotInList { .. }));
+        crate::error::ResolveError::new(error, "", "", value(wanted).span).to_string()
+    }
+
+    #[test]
+    fn remove_from_refuses_an_item_the_list_does_not_hold() {
+        assert_eq!(
+            refusal("[Context, \"Two words\"]", "Rationale"),
+            "the list does not hold `Rationale`. It holds `Context`, `\"Two words\"`"
+        );
+    }
+
+    /// Two entries that differ only in the order of their members are not the
+    /// same, so the refusal prints each in the order of its source (#2820).
+    #[test]
+    fn remove_from_prints_a_mapping_and_every_entry_of_the_list() {
+        assert_eq!(
+            refusal(
+                "[{kind: agent_rules, output: \"{dir}/AGENTS.md\", \
+                 budget: {bytes: 2048, of: []}}, {kind: index}]",
+                "{output: \"{dir}/AGENTS.md\", kind: agent_rules, budget: {bytes: 2048, of: []}}"
+            ),
+            "the list does not hold `{output: \"{dir}/AGENTS.md\", kind: agent_rules, \
+             budget: {bytes: 2048, of: []}}`. It holds `{kind: agent_rules, \
+             output: \"{dir}/AGENTS.md\", budget: {bytes: 2048, of: []}}`, `{kind: index}`"
+        );
+    }
+
+    #[test]
+    fn remove_from_says_that_a_list_is_empty() {
+        assert_eq!(
+            refusal("[]", "a"),
+            "the list does not hold `a`. The list is empty"
+        );
+    }
+
+    /// One operation removes its entries one at a time, so the refusal names
+    /// what is left at the entry that fails.
+    #[test]
+    fn remove_from_names_what_the_entries_before_it_left() {
+        assert_eq!(
+            refusal("[a, b]", "[a, a]"),
+            "the list does not hold `a` once this operation removed the entry before it. \
+             What is left is `b`"
+        );
+        assert_eq!(
+            refusal("[a, b]", "[a, b, c]"),
+            "the list does not hold `c` once this operation removed the 2 entries before it. \
+             Nothing is left"
+        );
     }
 }
