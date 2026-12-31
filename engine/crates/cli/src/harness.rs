@@ -1080,17 +1080,37 @@ pub fn version_added(path: &str) -> (&'static str, String) {
 
 /// The members of the one JSON object in `bytes`, and none for an empty file.
 ///
-/// The file is read with the YAML loader, because JSON is a subset of the
-/// core schema it implements.
-fn members_of(bytes: &[u8]) -> Result<Vec<(String, headwater_yaml::json::Json)>, &'static str> {
+/// The file is the adopter's, and another program reads it as JSON. So
+/// [`crate::strict_json`] reads it, and never the YAML loader. That loader
+/// refused a surrogate pair and four raw characters that JSON permits. It took
+/// a comment and `0x1`, so the step lost the one and wrote the other back into
+/// a file that is not JSON (#2909).
+///
+/// # Errors
+///
+/// The reason, with no character that a terminal obeys: it can quote a member
+/// name of the file.
+fn members_of(bytes: &[u8]) -> Result<Vec<(String, headwater_yaml::json::Json)>, String> {
     let text = std::str::from_utf8(bytes).map_err(|_| "it is not UTF-8 text")?;
-    if text.trim().is_empty() {
+    // The white space of JSON, and not of Unicode: another character is content
+    // that a write would lose.
+    if text.trim_matches([' ', '\t', '\n', '\r']).is_empty() {
         return Ok(Vec::new());
     }
-    match headwater_yaml::load(text).map(|node| json_of(&node.value)) {
+    match crate::strict_json::parse(text).map(json_of) {
         Ok(headwater_yaml::json::Json::Object(members)) => Ok(members),
-        _ => Err("it is not one JSON object"),
+        Ok(_) => Err("it is not one JSON object".to_string()),
+        Err(why) => Err(format!(
+            "the step cannot read it as JSON: {}",
+            crate::releases::escaped(&why)
+        )),
     }
+}
+
+/// Why the step cannot read `existing` as a JSON object, or `None` where it
+/// can.
+pub fn unreadable(existing: &[u8]) -> Option<String> {
+    members_of(existing).err()
 }
 
 /// Decide one JSON file from the bytes already there.
@@ -1102,7 +1122,7 @@ fn members_of(bytes: &[u8]) -> Result<Vec<(String, headwater_yaml::json::Json)>,
 pub fn merge(config: Config, existing: Option<&[u8]>) -> Merged {
     let mut members = match members_of(existing.unwrap_or_default()) {
         Ok(members) => members,
-        Err(why) => return Merged::Foreign(why.to_string()),
+        Err(why) => return Merged::Foreign(why),
     };
     let mut versioned = false;
     let merged = match config {
@@ -1179,9 +1199,14 @@ pub fn write(root: &std::path::Path, path: &str, decided: &str) -> Result<(), St
 /// needs a directory. The test then removes the files and the directories it
 /// made and nothing else, and never a directory that holds something.
 ///
+/// **`files` and `configs` are the whole set, and not only the paths to
+/// write** ([`one_file_two_texts`]).
+///
 /// A disk that fills during the writes is out of its reach.
 pub fn can_write<'a>(
     root: &std::path::Path,
+    files: &[File],
+    configs: &[Config],
     paths: impl IntoIterator<Item = &'a str>,
 ) -> Result<(), String> {
     let mut made = Made::default();
@@ -1189,6 +1214,11 @@ pub fn can_write<'a>(
         made.test(root, path)
             .map_err(|why| format!("cannot write {path}: {why}. The harness step changed no file"))
     });
+    // The files that the test made are still on disk. So the disk answers where
+    // it can, and it alone knows that two spellings are one name on a file
+    // system that ignores case. Where a path failed because of such a pair, the
+    // pair is the reason.
+    tested = one_file_two_texts(root, files, configs).and(tested);
     for (file, path) in &made.files {
         if let Err(error) = std::fs::remove_file(file) {
             tested = Err(format!(
@@ -1201,6 +1231,94 @@ pub fn can_write<'a>(
         let _ = std::fs::remove_dir(folder);
     }
     tested
+}
+
+/// Refuse two paths of the set that lead to one file and need different text
+/// (#2909).
+///
+/// Each write to one path took out the text of the other, so no run settled
+/// and `--check` failed after each one. After such a run the file holds the
+/// text of one path, and that path needs no write. So the test reads every
+/// path of the set. Two paths with the same text can share a file, and so can
+/// two JSON paths, because the step merges into them (#2717). A JSON path and
+/// a path with text of its own cannot.
+///
+/// # Errors
+///
+/// A sentence that names both paths, for the first such pair.
+pub fn one_file_two_texts(
+    root: &std::path::Path,
+    files: &[File],
+    configs: &[Config],
+) -> Result<(), String> {
+    // A link can hold an absolute path, and `--root .` is a relative one.
+    let root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    let texts = files
+        .iter()
+        .map(|file| (file.path.as_str(), Some(&file.bytes)));
+    let merged = configs.iter().map(|config| (config.path(), None));
+    let mut seen = std::collections::HashMap::new();
+    for (path, text) in texts.chain(merged) {
+        let at = root.join(path);
+        // A path to no file yet has the place where a write would put it. One
+        // that is there and one that is not are never one file.
+        let Some(identity) = identity(&at).map(Ok).or_else(|| place(&at).map(Err)) else {
+            continue;
+        };
+        let (first, other) = *seen.entry(identity).or_insert((path, text));
+        if other != text {
+            return Err(format!(
+                "cannot write {path}: it leads to the same file as {first}, and the two hold \
+                 different text. The harness step changed no file"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// What two paths to one file share, a hard link included.
+#[cfg(unix)]
+fn identity(at: &std::path::Path) -> Option<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    let found = std::fs::metadata(at).ok()?;
+    Some((found.dev(), found.ino()))
+}
+
+/// What two paths to one file share. Two hard links are two files here,
+/// because the standard library gives no stable identity on this platform.
+#[cfg(not(unix))]
+fn identity(at: &std::path::Path) -> Option<std::path::PathBuf> {
+    std::fs::canonicalize(at).ok()
+}
+
+/// Where `at` leads, with each link in it followed, whether or not a file or a
+/// directory is there. `None` for a circle of links, at the count at which
+/// Linux gives up.
+fn place(at: &std::path::Path) -> Option<std::path::PathBuf> {
+    use std::path::{Component, PathBuf};
+    let mut rest = at.to_path_buf();
+    for _ in 0..40 {
+        let mut found = PathBuf::new();
+        let mut parts = rest.components();
+        let mut led = None;
+        while let Some(part) = parts.next() {
+            if part == Component::ParentDir {
+                found.pop();
+                continue;
+            }
+            found.push(part);
+            if let Ok(target) = std::fs::read_link(&found) {
+                found.pop();
+                led = Some(found.join(target).join(parts.as_path()));
+                break;
+            }
+        }
+        let Some(next) = led else {
+            return Some(found);
+        };
+        rest = next;
+    }
+    None
 }
 
 /// What [`can_write`] made and has to remove.
@@ -1231,9 +1349,6 @@ impl<'a> Made<'a> {
         let mut open = std::fs::OpenOptions::new();
         open.write(true);
         if at.exists() {
-            if let Some(earlier) = self.text_at(&at).filter(|_| is_json(path)) {
-                return Err(format!("it leads to the same file as {earlier}"));
-            }
             return open.open(&at).map(drop).map_err(|error| error.to_string());
         }
         // `create_new` never opens a file that is there, and it follows no link.
@@ -1248,23 +1363,6 @@ impl<'a> Made<'a> {
         self.files.push((end, path));
         Ok(())
     }
-
-    /// The path that puts text of its own, and no JSON, in the file at `at`.
-    /// [`to_write`] cannot merge the entries of a JSON path into that text.
-    fn text_at(&self, at: &std::path::Path) -> Option<&'a str> {
-        let real = std::fs::canonicalize(at).ok()?;
-        self.files
-            .iter()
-            .find(|(file, path)| {
-                !is_json(path) && std::fs::canonicalize(file).is_ok_and(|file| file == real)
-            })
-            .map(|(_, path)| *path)
-    }
-}
-
-/// Whether the step merges into the file at `path`.
-fn is_json(path: &str) -> bool {
-    CONFIGS_OF_ANY.iter().any(|config| config.path() == path)
 }
 
 /// Where the links at `at` lead, for a path that leads to no file. The count
@@ -1399,19 +1497,21 @@ pub fn holds_the_server(existing: &[u8]) -> bool {
     })
 }
 
-/// A loaded value as JSON. A quoted scalar is a string, and a plain one, a
-/// number, `true`, `false` or `null`, is written back as it stood.
-fn json_of(value: &headwater_yaml::Value) -> headwater_yaml::json::Json {
+/// A value that was read, as one to write. A number is written back as it
+/// stood.
+fn json_of(value: crate::strict_json::Value) -> headwater_yaml::json::Json {
+    use crate::strict_json::Value;
     use headwater_yaml::json::Json;
-    use headwater_yaml::Value;
     match value {
-        Value::Scalar(scalar) if scalar.is_plain() => Json::Raw(scalar.text.clone()),
-        Value::Scalar(scalar) => Json::String(scalar.text.clone()),
-        Value::Seq(items) => Json::Array(items.iter().map(|item| json_of(&item.value)).collect()),
-        Value::Map(mapping) => Json::Object(
-            mapping
-                .iter()
-                .map(|entry| (entry.key.value.clone(), json_of(&entry.value.value)))
+        Value::Null => Json::Raw("null".to_string()),
+        Value::Bool(value) => Json::Bool(value),
+        Value::Number(text) => Json::Raw(text),
+        Value::String(text) => Json::String(text),
+        Value::Array(items) => Json::Array(items.into_iter().map(json_of).collect()),
+        Value::Object(members) => Json::Object(
+            members
+                .into_iter()
+                .map(|(name, value)| (name, json_of(value)))
                 .collect(),
         ),
     }
@@ -1692,6 +1792,45 @@ mod tests {
 
         std::fs::write(root.join("a.md"), "on disk").expect("writes");
         assert_eq!(text(to_write(&root, "a.md", "decided")), "decided");
+    }
+
+    /// Two texts of one length are two texts, and a circle of links is no
+    /// place that two paths share.
+    #[cfg(unix)]
+    #[test]
+    fn two_paths_of_one_file_are_compared_by_their_text() {
+        use std::os::unix::fs::symlink;
+        let root =
+            std::env::temp_dir().join(format!("headwater-cli-one-file-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let _gone = Gone(root.clone());
+        std::fs::create_dir_all(&root).expect("the root is made");
+        let file = |path: &str, bytes: &str| File {
+            path: path.to_string(),
+            bytes: bytes.to_string(),
+        };
+        symlink("a.md", root.join("b.md")).expect("linked");
+        for there in [false, true] {
+            if there {
+                std::fs::write(root.join("a.md"), "one").expect("writes");
+            }
+            let refused =
+                one_file_two_texts(&root, &[file("a.md", "one"), file("b.md", "two")], &[])
+                    .expect_err("two texts of one length");
+            assert!(refused.contains("a.md") && refused.contains("b.md"));
+            let same = [file("a.md", "one"), file("b.md", "one")];
+            assert_eq!(one_file_two_texts(&root, &same, &[]), Ok(()));
+        }
+        for (link, target) in [("c", "d"), ("d", "c")] {
+            symlink(target, root.join(link)).expect("linked");
+        }
+        let circle = [file("c/x", "one"), file("d/x", "two")];
+        assert_eq!(one_file_two_texts(&root, &circle, &[]), Ok(()));
+        assert_eq!(place(&root.join("c/x")), None);
+        // An absolute target replaces the path, and `..` leaves a directory.
+        symlink(root.join("e/../f"), root.join("g")).expect("linked");
+        assert_eq!(place(&root.join("g/x")), place(&root.join("f/x")));
+        assert_ne!(place(&root.join("g/x")), None);
     }
 
     /// The step finds the place of the policy block by the shipped text. An
