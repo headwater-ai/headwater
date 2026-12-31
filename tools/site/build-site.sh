@@ -18,26 +18,28 @@
 #   3. `tools/site/refresh-figures.sh --into .headwater/site-deploy`, which
 #      measures this tree and fills every `data-figure` element of the copies.
 #      The pages under `site/` are not touched.
-#   4. `tools/site/fetch-apt.sh .headwater/site-deploy`, the signed APT
-#      repository of the newest release. `tools/site/cloudflare-build.sh` ran
-#      this step before, and a deploy that dropped it would take the APT
-#      repository off the live site.
-#   5. A look for `apt/dists/stable/Release` and `InRelease` in the assembled
-#      directory: a tree without them refuses the build, whatever step 4
-#      returned. A taxonomy release that became GitHub's "latest" release
-#      once made step 4 exit 0 with no `apt/`, and every deploy then took
-#      the APT repository off the live site (#1449).
-#   6. `tools/site/release-index.py generate .headwater/site-deploy/releases.json`,
+#   4. `tools/site/release-index.py generate .headwater/site-deploy/releases.json`,
 #      the release index, from the list of releases (#1607, HW-DR-0187). It
 #      reads the GitHub API once, with the token in `GH_TOKEN`, and it stops
 #      the build when a release cannot give a whole entry. The index is
 #      committed nowhere (HW-DR-0049).
-#   7. Two reads of that file with the built engine, `headwater releases` for
+#   5. Two reads of that file with the built engine, `headwater releases` for
 #      the engine and for `headwater/standard`. The engine did not write the
 #      file, so a refusal here is a second opinion, and it stops the build. A
-#      tree with no `releases.json` stops it too, whatever step 6 returned,
-#      for the reason step 5 gives. `tools/site/release-index-fixtures.sh`
-#      holds steps 6 and 7.
+#      tree with no `releases.json` stops it too, whatever step 4 returned,
+#      for the reason step 7 gives. `tools/site/release-index-fixtures.sh`
+#      holds steps 4 and 5.
+#   6. `tools/site/fetch-apt.sh .headwater/site-deploy`, the signed APT
+#      repository of the newest release. `tools/site/cloudflare-build.sh` ran
+#      this step before, and a deploy that dropped it would take the APT
+#      repository off the live site. It reads `releases.json` to find the
+#      release before that one, whose package index it serves too (#2864), so
+#      it runs after steps 4 and 5.
+#   7. A look for `apt/dists/stable/Release` and `InRelease` in the assembled
+#      directory: a tree without them refuses the build, whatever step 6
+#      returned. A taxonomy release that became GitHub's "latest" release
+#      once made step 6 exit 0 with no `apt/`, and every deploy then took
+#      the APT repository off the live site (#1449).
 #   8. A last look at the assembled directory: an empty `data-figure` element
 #      there refuses the build.
 #
@@ -66,15 +68,6 @@ sh tools/site/assemble-site.sh
 echo "build-site.sh: measuring this tree into the assembled pages"
 sh tools/site/refresh-figures.sh --into "$out"
 
-echo "build-site.sh: adding the signed APT repository of the newest release"
-sh tools/site/fetch-apt.sh "$out"
-
-echo "build-site.sh: refusing an assembled directory with no APT repository"
-if [ ! -f "$out/apt/dists/stable/Release" ] || [ ! -f "$out/apt/dists/stable/InRelease" ]; then
-    echo "build-site.sh: the served tree has no apt/dists/stable/Release or InRelease, so this build stops and the site keeps its APT repository" >&2
-    exit 1
-fi
-
 echo "build-site.sh: writing the release index from the list of releases"
 python3 tools/site/release-index.py generate "$out/releases.json"
 
@@ -102,6 +95,15 @@ for stream in "" headwater/standard; do
         exit 1
     fi
 done
+
+echo "build-site.sh: adding the signed APT repository of the newest release"
+sh tools/site/fetch-apt.sh "$out"
+
+echo "build-site.sh: refusing an assembled directory with no APT repository"
+if [ ! -f "$out/apt/dists/stable/Release" ] || [ ! -f "$out/apt/dists/stable/InRelease" ]; then
+    echo "build-site.sh: the served tree has no apt/dists/stable/Release or InRelease, so this build stops and the site keeps its APT repository" >&2
+    exit 1
+fi
 
 echo "build-site.sh: refusing a blank figure in the assembled directory"
 sh tools/site/check-site-figures.sh "$out"
