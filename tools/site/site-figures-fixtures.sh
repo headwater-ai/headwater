@@ -45,6 +45,12 @@
 # over a sample of two files that `replaced` below writes (#2782). One of the
 # two says that it replaces the other, and the other says nothing.
 #
+# The survey block of `site/decision-records/index.html` is held the same way,
+# over a sample of three files that `records` below writes (#2823). That sample
+# also has a dead image, a dead HTML link and a dead link in a block quote,
+# because the page says that the survey reads none of the three. No case holds
+# the other blocks of that page.
+#
 # `site/docs-for-ai-agents/index.html` shows a record, the rule file that
 # `headwater generate` writes for it, the path of that file for each of three
 # agent tools, and the output of `generate --check` after an edit. `rulefiles`
@@ -325,8 +331,7 @@ PY
 # `quotes-survey` on PAGE is not, line for line, what ENGINE prints for `survey`
 # over two pages of which one says that it replaces the other. Prints nothing
 # when it is. The sample is written here, because the page describes it in one
-# sentence and no reader opens the files. It is made into a repository in the
-# way that `quoted` above does it, and for the same reasons.
+# sentence and no reader opens the files.
 replaced() {
     work=$(mktemp -d "$scratch/replaced.XXXXXX") || {
         echo "no scratch directory for the two pages"
@@ -337,6 +342,37 @@ replaced() {
     printf '# Deploy with containers\n\nThis page replaces [Deploy by hand](deploy-by-hand.md).\n' \
         > "$guides/deploy-with-containers.md"
     printf '# Deploy by hand\n\nCopy the build to the server.\n' > "$guides/deploy-by-hand.md"
+    surveyed "$1" "$2" "$work"
+}
+
+# records PAGE ENGINE [read] — the same comparison for the page on decision
+# records, over the two records and the guide that its block names. The guide
+# also has a dead link in each of the three forms that the survey does not read.
+# With `read`, the link in the block quote loses its quote mark, so the survey
+# reads one more dead link and the page no longer agrees.
+records() {
+    work=$(mktemp -d "$scratch/records.XXXXXX") || {
+        echo "no scratch directory for the records"
+        return
+    }
+    mark='> '
+    [ "${3:-}" != read ] || mark=''
+    mkdir -p "$work/sample/docs/adr"
+    printf '# Store attempts in Postgres\n\nSuperseded by [0002](0002-deliver-at-least-once.md).\n\nSee [setup](../guide.md#setup).\n' \
+        > "$work/sample/docs/adr/0001-store-attempts-in-postgres.md"
+    printf '# Deliver at least once\n\nThe queue sends again.\n' \
+        > "$work/sample/docs/adr/0002-deliver-at-least-once.md"
+    printf '# Guide\n\nText.\n\nSee [more](missing.md).\n\n%sA quoted [link](gone.md).\n\n![shot](shot.png)\n\n<a href="nope.md">x</a>\n' \
+        "$mark" > "$work/sample/docs/guide.md"
+    surveyed "$1" "$2" "$work"
+}
+
+# surveyed PAGE ENGINE WORK — makes WORK/sample into a repository, in the way
+# that `quoted` above does it and for the same reasons, and compares the one
+# block of the class `quotes-survey` on PAGE with what ENGINE prints for
+# `survey` there. `replaced` and `records` write the sample.
+surveyed() {
+    work=$3
     (
         unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
         cd "$work/sample" && git init -q . &&
@@ -345,7 +381,7 @@ replaced() {
     ) 2> "$work/shell"
     status=$?
     if [ "$status" -ne 0 ]; then
-        echo "headwater survey over the two pages exited $status: $(cat "$work/shell" "$work/err" 2>/dev/null)"
+        echo "headwater survey over the sample exited $status: $(cat "$work/shell" "$work/err" 2>/dev/null)"
         return
     fi
     python3 - "$1" "$work/out" <<'PY'
@@ -370,7 +406,7 @@ real = ["$ headwater survey"] + out.read_bytes().decode().removesuffix("\n").spl
 for block in blocks:
     quote = html.unescape(re.sub(r"<[^>]+>", "", block)).split("\n")
     if quote != real:
-        print("the page does not quote what headwater survey prints over the two pages:")
+        print("the page does not quote what headwater survey prints over the sample:")
         for line in difflib.unified_diff(
                 quote, real, "the page", "headwater survey", n=0, lineterm=""):
             print("  " + line)
@@ -1017,9 +1053,32 @@ else
     expect "an edit to the page outside the block passes" "" \
         "$(replaced "$(other 's/<title>[^<]*/<title>Another title/')" "$engine")"
 
+    echo "the survey output on the page on decision records"
+
+    # 36. The page on decision records quotes the whole output of the survey
+    #     over two records and a guide, and says which links it does not read.
+    adr="$root/site/decision-records/index.html"
+    # record SCRIPT — the path of a new copy of that page after a sed SCRIPT.
+    record() {
+        edited=$(mktemp "$scratch/record.XXXXXX")
+        sed "$1" "$adr" > "$edited"
+        echo "$edited"
+    }
+    expect "the page on decision records quotes what survey prints over its records" "" \
+        "$(records "$adr" "$engine")"
+    got=$(records "$(record 's/links to missing\.md, and no file is there/links to missing.md, which is gone/')" "$engine")
+    expect "a page with other words for the broken link is found" \
+        "-  links to missing.md, which is gone." "$got"
+    expect "  and the finding shows the line of the engine" "+  links to missing.md, and no file is there." "$got"
+    expect "a page with no survey block is refused, not passed" "has 0 blocks" \
+        "$(records "$(record 's/ quotes-survey"/"/')" "$engine")"
+    got=$(records "$adr" "$engine" read)
+    expect "the same link outside the block quote is read" "+2 broken links, 1 dead heading link." "$got"
+    expect "  and counted" "+Read 3 Markdown files and 4 links inside this repository." "$got"
+
     echo "the rule files on the page on AI coding agents"
 
-    # 36. The page on AI coding agents shows one record, the rule file that it
+    # 37. The page on AI coding agents shows one record, the rule file that it
     #     gives, the path for each of three agent tools, and the output for a
     #     rule file that is out of date. All of them come from one run.
     agents="$root/site/docs-for-ai-agents/index.html"
@@ -1068,7 +1127,7 @@ else
     expect "an edit to the page outside what is held passes" "" \
         "$(ruled "$(agent 's/<title>[^<]*/<title>Another title/')" "$made")"
 
-    # 37. An engine that writes other words, and engines that fail.
+    # 38. An engine that writes other words, and engines that fail.
     expect "an engine that writes another rule file still runs" "" \
         "$(rulefiles "$scratch/agents-words" "$(wrapped '"$real" "$@"; status=$?; [ ! -d .claude/rules ] || sed -i "s/^Read that/Open that/" .claude/rules/*.md; exit $status')")"
     expect "  and the page is then found" "+Open that document before you edit these files." \
