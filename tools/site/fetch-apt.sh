@@ -290,7 +290,7 @@ rm -rf "$stage"
 if [ -n "$kept" ]; then
     echo "fetch-apt.sh: serving the APT repository of the newest release with $deb, and with the Packages of v$kept by its digest${olddeb:+ and $olddeb, the package it names}"
     [ -n "$olddeb" ] ||
-        echo "fetch-apt.sh: v$kept carries no $name, so an apt that read the Packages of v$kept gets 404 for its package"
+        echo "fetch-apt.sh: found no $name in v$kept, so the tree omits the package that the Packages of v$kept names"
 else
     echo "fetch-apt.sh: serving the APT repository of the newest release with $deb"
     echo "fetch-apt.sh: found no release before v$version with a Packages, so the tree holds the one of the newest release alone"

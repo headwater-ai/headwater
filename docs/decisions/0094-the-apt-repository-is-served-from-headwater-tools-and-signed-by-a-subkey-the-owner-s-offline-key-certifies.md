@@ -16,7 +16,7 @@ relations:
     - to: .github/workflows/release.yml
       verified_revision: sha256:b3d0dad336aec634e044f1abcccb46eb7f3bbeb5a1381d59e2b2c9e1f6c89bf3
     - to: tools/site/fetch-apt.sh
-      verified_revision: sha256:707e1a5fb9b7061eb1a1d535b71bdbac087d275d35220e604bba6852da3acfcd
+      verified_revision: sha256:2416083fab34a998c85c023654d1c49b9a83f2d5f645b8254273e4a25b1ef902
 ---
 
 # 94 — The APT repository is served from headwater.tools and signed by a subkey the owner's offline key certifies
@@ -43,7 +43,9 @@ The owner made two rulings on the issue. On 2026-09-22 the owner chose "CLI pack
 
 **Each package index by its digest.** From the first release after v0.21.2, `Release` states `Acquire-By-Hash: yes`. The site serves each `Packages` at its plain name, and also as `by-hash/SHA256/<digest>` and `by-hash/SHA512/<digest>` beside it. The apt program asks for the strongest digest that `Release` states, and that is SHA512. `fetch-apt.sh` also serves, by digest, the `Packages` of the release before the newest one. So an `apt update` that read the older `InRelease` before a deploy still finds the index that the file states. Without the older index, that update stopped with "Hash Sum mismatch" ([#2864](https://github.com/headwater-ai/headwater/issues/2864)). The script finds the older release in the release index of [HW-DR-0187](0187-a-second-verb-may-read-a-location-and-the-release-index-is-the-one-thing-it-reads.md), and it downloads the older `Packages` from that release. So a second deploy of one release serves the same tree.
 
-This promise has three limits. The older `InRelease` must state the field, so the protection starts at the second release after v0.21.2. The site does not keep the older package, so an `apt install` that follows an update of the older index can get 404. The promise does not cover a new `InRelease` with a server that still has the older tree.
+This promise has two limits. The older `InRelease` must state the field, so the protection starts at the second release after v0.21.2. The promise does not cover a new `InRelease` with a server that still has the older tree.
+
+**The package of the release before.** The site also serves the package that this older `Packages` names, at the path and with the SHA-256 that the index states. So an `apt install` still finds its package when the last `apt update` read the older index ([#2917](https://github.com/headwater-ai/headwater/issues/2917)). This promise does not need `Acquire-By-Hash`, so it also covers a release whose `Release` does not state the field. It covers one release back. An index older than that names a package that the site does not have, and `apt update` is the remedy.
 
 **The proof.** The `package-deb` job makes four local repositories of the package, and `smoke-apt` reads them through apt. One has the signature of a throwaway key that apt trusts, and `smoke-apt` installs from it. One has the signature of a second key, and one has no signature. The job fails unless apt refuses both. The fourth has the trusted signature and a plain `Packages` that its `InRelease` does not state. Only its `by-hash` files are correct, and `smoke-apt` installs from it too. Publishing waits on this job.
 
@@ -53,7 +55,7 @@ Each release from v0.4.1 is signed. The public keyring is committed as `site/apt
 
 The APT key authenticates the publisher of the engine on the APT route only. It does not authenticate a taxonomy package, so [HW-OBL-0115](../obligations/0115-a-pinned-digest-authenticates-the-pin-and-never-the-publisher.md) stays open.
 
-Cloudflare serves one asset of at most 25 MiB. The package built from the v0.4.0 archive is 8,132,796 bytes. The package job and `fetch-apt.sh` each refuse a larger package.
+Cloudflare serves one asset of at most 25 MiB. The package built from the v0.4.0 archive is 8,132,796 bytes. The package job refuses a larger package, and `fetch-apt.sh` refuses a larger package of either release.
 
 [Rotate or revoke the APT signing subkey](../process/how-to/rotate-or-revoke-the-apt-signing-subkey.md) gives the order of steps for a new subkey. The apt program checks a signature only against the keyring file that an adopter downloaded. So every adopter downloads the keyring again after a new subkey is added.
 

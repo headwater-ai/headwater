@@ -59,26 +59,15 @@ for need in python3 curl sha256sum; do
     command -v "$need" >/dev/null || { echo "fetch-apt-fixtures.sh: needs \`$need\`" >&2; exit 1; }
 done
 
-# The one recursive delete here is of the directory that `mktemp` made, and
-# `own_scratch` checks the path before it: absolute, below the directory this
-# script asked for, under the name it asked for, and not a link.
-asked=$(cd "${TMPDIR:-/tmp}" && pwd -P) || exit 1
-scratch=$(mktemp -d "$asked/fetch-apt-fixtures.XXXXXXXXXX") || exit 1
-made=$scratch
-own_scratch() {
-    [ -n "$scratch" ] && [ "$scratch" = "$made" ] || return 1
-    case "${scratch#"$asked"/fetch-apt-fixtures.}" in
-        '' | */* | *..*) return 1 ;;
-    esac
-    [ -d "$scratch" ] && [ ! -L "$scratch" ]
-}
-own_scratch || { echo "fetch-apt-fixtures.sh: \`$scratch\` is not a directory below \`$asked\`" >&2; exit 1; }
+. "$root/tools/repo/scratch.sh"
+scratch=$(mktemp -d) || exit 1
+scratch_root "$scratch" || exit 1
 server=
 silent=
 clean() {
     [ -z "$server" ] || kill "$server" 2>/dev/null
     [ -z "$silent" ] || kill "$silent" 2>/dev/null
-    ! own_scratch || rm -rf -- "$scratch"
+    scratch_rm "$scratch"
 }
 trap clean EXIT HUP INT TERM
 
@@ -417,7 +406,7 @@ if [ "$signer" = gpg ] && command -v apt-get >/dev/null; then
         cp -R "$served/apt" "$scratch/rel/$mixed"
         cp "$scratch/rel/A/InRelease" "$scratch/rel/$mixed/dists/stable/InRelease"
     done
-    rm -r "$scratch/rel/mixed-sha256/$packages/by-hash/SHA512"
+    scratch_rm "$scratch/rel/mixed-sha256/$packages/by-hash/SHA512"
     rm "$scratch/rel/mixed-bare/pool/main/h/headwater/headwater_0.4.0_amd64.deb"
     ok "and apt-get update accepts that tree with the InRelease of A" apt_get mixed update
     ok "and it reads the version of A" grep -rqx 'Version: 0.4.0' "$scratch/apt-mixed/state/lists"
@@ -477,9 +466,9 @@ case_ "an older package of exactly 25 MiB is served" "$base/B" 0 10 "with the Pa
 # An older release that does not carry its package stops nothing. The body of
 # the 404 is not served in its place, and the tree goes back no further.
 older="$base/no-package"
-case_ "an older package that is missing stops no build" "$base/B" 0 9 "v0.4.0 carries no headwater_0.4.0_amd64.deb"
+case_ "an older package that is missing stops no build" "$base/B" 0 9 "found no headwater_0.4.0_amd64.deb in v0.4.0"
 served="$scratch/out-an older package that is missing stops no build"
-ok "and one line says so" [ "$(grep -c 'carries no' "$served.log")" = 1 ]
+ok "and one line says so" [ "$(grep -c 'found no' "$served.log")" = 1 ]
 ok "and nothing is at its path" [ ! -e "$served/apt/pool/main/h/headwater/headwater_0.4.0_amd64.deb" ]
 ok "and the Packages that names it is still served by digest" holds "$served/apt" A
 ok "and the newest package is there" installs "$served/apt" B
@@ -507,6 +496,7 @@ older="$base/forbidden-package"
 case_ "an older package that answers 403 stops the build" "$base/B" 1 none "headwater_0.4.0_amd64.deb of v0.4.0 answered HTTP 403"
 older="$base/failing-package"
 case_ "an older package that cannot be downloaded stops the build" "$base/B" 1 none "headwater_0.4.0_amd64.deb of v0.4.0 could not be downloaded"
+ok "and nothing runs after that line" [ "$(wc -l <"$scratch/out-an older package that cannot be downloaded stops the build.log")" -eq 1 ]
 older="$base/climbing"
 case_ "an older Packages whose path climbs stops the build" "$base/B" 1 none "Packages of v0.4.0 names \`pool/main/h/headwater/headwater_/../../headwater/headwater_0.4.0_amd64.deb\`"
 older="$base/names-newest"
