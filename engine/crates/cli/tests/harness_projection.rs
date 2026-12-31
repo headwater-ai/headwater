@@ -470,7 +470,9 @@ fn a_migrate_resolves_the_new_version_for_the_selection_of_the_repository() {
 
 /// `init --harness` writes the line, and no file that depends on it, so it
 /// names the two commands that are owed. It names none where the lock was
-/// resolved for that tool, or where no projection names one.
+/// resolved for that tool, or where no projection names one. `--check` prints
+/// the same line where it passes and where it fails, and the line moves no exit
+/// status (#2820).
 #[test]
 fn init_names_the_commands_that_a_new_selection_owes() {
     let owed = "run `headwater taxonomy resolve` and `headwater generate`";
@@ -484,12 +486,29 @@ fn init_names_the_commands_that_a_new_selection_owes() {
         again.contains(owed),
         "the lock is still the old one: {again}"
     );
+
+    let check = ["init", "--harness", "--check"];
+    let passing = corpus.run(&check);
+    assert_eq!(passing.code, Some(0), "{}{}", passing.out, passing.err);
+    assert!(passing.out.contains(owed), "{}", passing.out);
+    let hooks = ".github/hooks/headwater.json";
+    let shipped = corpus.read(hooks);
+    corpus.write(hooks, "{}\n");
+    let failing = corpus.run(&check);
+    assert_eq!(failing.code, Some(1), "{}{}", failing.out, failing.err);
+    assert!(failing.out.contains(owed), "{}", failing.out);
+    corpus.write(hooks, &shipped);
+
     corpus.passes(&["taxonomy", "resolve"]);
     let settled = corpus.passes(&["init", "--harness"]).flat();
     assert!(!settled.contains(owed), "{settled}");
+    let clean = corpus.passes(&check).flat();
+    assert!(!clean.contains(owed), "{clean}");
 
     let plain = governed("init-plain", &[], None);
     plain.passes(&["taxonomy", "resolve"]);
     let none = plain.passes(&selects).flat();
+    assert!(!none.contains(owed), "{none}");
+    let none = plain.passes(&check).flat();
     assert!(!none.contains(owed), "{none}");
 }

@@ -6928,12 +6928,15 @@ fn init_harness(
         Ok(retired) => retired,
         Err(why) => return refuse(&why),
     };
-    let local = headwater_cli::harness_selection::local_file_not_read(root, selection.tool);
+    let notes = [
+        headwater_cli::harness_selection::local_file_not_read(root, selection.tool),
+        headwater_cli::harness_selection::owed(root, selection.tool),
+    ];
     if check {
         for copy in &left {
             println!("{}", copy.line(true));
         }
-        if let Some(line) = &local {
+        for line in notes.iter().flatten() {
             println!("{line}");
         }
         if writes.is_empty()
@@ -7022,10 +7025,7 @@ fn init_harness(
     for line in &retired.kept {
         println!("{line}");
     }
-    if let Some(line) = &local {
-        println!("{line}");
-    }
-    if let Some(line) = headwater_cli::harness_selection::owed(root, selection.tool) {
+    for line in notes.iter().flatten() {
         println!("{line}");
     }
     let settled = |copy: &LeftOut| matches!(copy.fate, Fate::Kept(_));
