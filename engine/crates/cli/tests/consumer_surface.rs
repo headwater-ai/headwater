@@ -558,6 +558,34 @@ fn a_console_block_reads_its_prompted_lines_by_the_last_segment_of_the_path() {
     );
 }
 
+/// A path that opens with a shell variable names its program as every other
+/// path does (#2682). The third command runs a declared program, and the blank
+/// in its quoted path does not cut the word there.
+const VARIABLE_PATH: &str = "\n```sh\n\"$HOME/.cache/vale-3.33.1/vale\" --version\n$HOME/.cache/vale-3.33.1/vale --version\n\"$HOME/My Apps/headwater\" check\n```\n";
+
+#[test]
+fn a_path_that_opens_with_a_variable_is_read_by_its_last_segment() {
+    const COMMAND: &str = "surface.command.undeclared";
+    let root = Root::new("variable-path", &["docs/interfaces/f.md"]);
+    root.override_with(
+        &["docs/interfaces/f.md"],
+        "  surface.commands: [headwater]\n",
+    );
+    root.contract("f", VARIABLE_PATH);
+
+    let (_, out, err) = root.run(&["check"]);
+    let f = root.findings_of(COMMAND, "f");
+    assert_eq!(
+        f.len(),
+        2,
+        "the quoted and the unquoted path each run `vale`\n{f:#?}\n{out}{err}"
+    );
+    assert!(
+        f.iter().all(|finding| finding.contains("runs `vale`")),
+        "{f:#?}"
+    );
+}
+
 /// The overlay with `entries`, each a line indented two spaces, in its
 /// `override` block. The repository's overlay closes on that block since
 /// #1573, so the entries join it, and an overlay with none gains one. Two
