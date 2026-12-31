@@ -306,7 +306,7 @@ fn a_sentence_scoped_directive_hides_its_sentence_and_not_the_next() {
         report.out
     );
     assert!(
-        flat.contains("1 findings hidden by 1 directives"),
+        flat.contains("1 findings hidden by 1 of 1 directives read"),
         "the suppressions block counts the sentence directive with the others:\n{}",
         report.out
     );
@@ -334,7 +334,7 @@ fn a_block_scoped_directive_on_the_same_line_hides_both_sentences() {
         report.out
     );
     assert!(
-        flat.contains("2 findings hidden by 1 directives"),
+        flat.contains("2 findings hidden by 1 of 1 directives read"),
         "{}",
         report.out
     );

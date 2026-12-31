@@ -111,7 +111,9 @@ A taxonomy that declares a `surface` block or an `agent_rules` projection adds r
 
 A directive suppresses nothing when it names an unknown rule or scope. It also suppresses nothing when a key is missing, or when its date or its reason does not read. The `suppressions` block reports each one as refused. A sentence directive is counted with the other directives in the same counts.
 
-**The `suppressions` block names where the directive form is shown when no directive applied.** At zero, it prints one line after the count that names `headwater help check`. That page shows the directive and its `scope`, `until` and `reason` fields. A count above zero prints no such line.
+**The count line of the `suppressions` block gives three numbers, as in `3 findings hidden by 2 of 5 directives read`.** The first is the number of findings that are hidden. The second is the number of directives that hid at least one finding. The third is the number of directives that the run read. An `allow:` entry of `.headwater/corpora.yml` counts as a directive. A directive that the block reports as refused is in neither count of directives. A directive in a file where the engine reads no directives is also in neither count. The third number less the second is the number of directives that hid nothing. Each of those is past its date or matched no finding, and the block counts the two cases on lines of their own. Where two directives cover one finding, the first that the run reads and that is not past its date hides the finding. Only that directive counts for the finding. So a directive that matched no finding can cover a finding that another directive hides.
+
+**The `suppressions` block names where the directive form is shown when no directive hid a finding.** In that case, it prints one line after the count line that names `headwater help check`. That page shows the directive and its `scope`, `until` and `reason` fields. When at least one directive hid a finding, the block prints no such line.
 
 ### A run with `--path` or `--change`
 

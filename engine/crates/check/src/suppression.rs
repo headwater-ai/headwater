@@ -694,20 +694,26 @@ impl Inventory {
     /// `tools/site/refresh-figures.sh` does — cannot tell from a report that never
     /// ran. Zero suppressions is news too, and it is the news
     /// `is_empty` used to spend on printing nothing at all.
+    ///
+    /// The count line gives the directives that hid a finding and the
+    /// directives read, in one form whether or not the two are equal (#2616).
+    /// The second is the sum of the first, the expired and the unused. A
+    /// refused directive did not read, and it has a line of its own.
     pub fn render(&self) -> String {
         use std::fmt::Write;
         let mut out = String::new();
         out.push_str("suppressions\n");
         let _ = writeln!(
             out,
-            "  {} findings hidden by {} directives",
+            "  {} findings hidden by {} of {} directives read",
             self.hidden(),
-            self.of(State::Applied).count()
+            self.of(State::Applied).count(),
+            self.suppressions.len()
         );
         // At zero, a reader who meets a finding to keep has no way to learn
         // the form of a directive from this report, so it names where the
-        // form is shown (#1984). A count above zero says that the reader
-        // already writes them, and the line stays out.
+        // form is shown (#1984). A directive that hid a finding says that the
+        // reader already writes them, and the line stays out.
         if self.of(State::Applied).count() == 0 {
             out.push_str("  `headwater help check` shows the directive that hides a finding\n");
         }
@@ -1371,6 +1377,43 @@ mod tests {
         );
         assert_eq!(inventory.of(State::Unused).count(), 1);
         assert!(inventory.render().contains("1 matched no finding"));
+    }
+
+    /// The count line gives three numbers, and here no two of them are equal:
+    /// two findings, one directive that hid them, three directives read. A
+    /// refused directive is in neither count, so 4 is a wrong third number.
+    #[test]
+    fn the_count_line_tells_the_directives_that_hid_from_the_directives_read() {
+        let allowing = |rule: &str, until: &str| {
+            one(&format!(
+                "<!-- headwater allow={rule} scope=file until={until} reason=false_positive -->"
+            ))
+            .expect("it reads")
+        };
+        let (kept, inventory) = apply(
+            vec![
+                finding("language.controlled.not_met", 6),
+                finding("language.controlled.not_met", 9),
+            ],
+            vec![
+                allowing("language.controlled.not_met", "2027-01-01"),
+                allowing("voice.forbidden_construction", "2027-01-01"),
+                allowing("voice.forbidden_construction", "2026-01-01"),
+            ],
+            vec![Refused {
+                path: "a.md".to_string(),
+                line: 12,
+                why: "it names no rule".to_string(),
+            }],
+            day("2026-08-12"),
+        );
+        assert!(kept.is_empty());
+        let text = inventory.render();
+        assert!(
+            text.lines()
+                .any(|line| line == "  2 findings hidden by 1 of 3 directives read"),
+            "{text}"
+        );
     }
 
     fn allow(between: &[&str], until: &str) -> crate::corpora::Allow {

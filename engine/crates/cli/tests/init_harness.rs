@@ -452,6 +452,81 @@ fn a_path_that_cannot_be_read_is_refused_and_not_read_as_absent() {
     );
 }
 
+/// `--for` says that it wrote the line, on the run that writes it and on no
+/// later one (#2604).
+#[test]
+fn the_flag_prints_the_line_that_it_writes_and_prints_it_one_time() {
+    const SAYS: &str = "wrote the line `harness: codex` into .headwater/taxonomy.yml";
+    let scratch = a_repository_bound_to_another_taxonomy("for-line");
+    let root = &scratch.0;
+    let declared = || {
+        std::fs::read_to_string(root.join(".headwater/taxonomy.yml"))
+            .expect("reads")
+            .lines()
+            .filter(|line| *line == "harness: codex")
+            .count()
+    };
+    assert_eq!(declared(), 0, "the declaration has no key before the run");
+    for (run, times) in [("the first run", 1), ("the second run", 0)] {
+        let output = headwater(root, &["init", "--harness", "--for", "codex"]);
+        succeeded(&output, run);
+        let said = String::from_utf8_lossy(&output.stdout);
+        assert_eq!(said.matches(SAYS).count(), times, "{run}:\n{said}");
+        assert_eq!(declared(), 1, "{run} leaves one line");
+    }
+}
+
+/// A left-out skill or agent that cannot be read stays, and the step and the
+/// check each name it with the reason and exit 0 (#2604). The other left-out
+/// skills go.
+#[cfg(unix)]
+#[test]
+fn a_left_out_copy_that_cannot_be_read_stays_and_is_named_with_the_reason() {
+    use std::os::unix::fs::PermissionsExt;
+    let skill = |name: &str| format!(".claude/skills/{name}/SKILL.md");
+    let agent = ".claude/agents/headwater-maintainer.md".to_string();
+    for (label, path, goes) in [
+        ("skill", skill("headwater-sweep"), agent.clone()),
+        ("agent", agent, skill("headwater-sweep")),
+    ] {
+        let scratch = a_repository_bound_to_another_taxonomy(&format!("left-out-{label}"));
+        let root = &scratch.0;
+        succeeded(&headwater(root, &["init", "--harness"]), "the full install");
+        let at = root.join(&path);
+        std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o000))
+            .expect("the mode is set");
+        // A process that reads the file anyway, as root does, skips the case.
+        if std::fs::read(&at).is_ok() {
+            return;
+        }
+        for arguments in [
+            &["init", "--harness", "--for", "codex"][..],
+            &["init", "--harness", "--check"],
+        ] {
+            let output = headwater(root, arguments);
+            succeeded(&output, &format!("{arguments:?}"));
+            let said = String::from_utf8_lossy(&output.stdout);
+            let named: Vec<&str> = said.lines().filter(|line| line.contains(&path)).collect();
+            assert_eq!(named.len(), 1, "{arguments:?} names {path} once:\n{said}");
+            assert!(
+                named[0].contains(&format!("kept {path}"))
+                    && named[0].contains(&format!("cannot read {path}: ")),
+                "{arguments:?}: {}",
+                named[0]
+            );
+            assert!(at.exists(), "{arguments:?} keeps {path}");
+            for gone in [
+                goes.clone(),
+                skill("headwater-orient"),
+                skill("headwater-authoring"),
+                skill("headwater-taxonomy"),
+            ] {
+                assert!(!root.join(&gone).exists(), "{arguments:?} removes {gone}");
+            }
+        }
+    }
+}
+
 #[test]
 fn a_copy_an_earlier_release_wrote_is_replaced_and_a_copy_with_no_record_is_refused() {
     let scratch = a_repository_bound_to_another_taxonomy("upgrade");
