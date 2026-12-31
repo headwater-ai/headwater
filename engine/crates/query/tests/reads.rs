@@ -2142,7 +2142,12 @@ fn a_document_that_names_a_path_that_is_gone_answers_for_that_path_alone() {
     // a relation whose other end admits a path.
     under("covers", "mixed.md", "DR-T-0006", "    - src/mixed.rs\n");
     under("either", "either.md", "DR-T-0008", "    - src/either.rs\n");
-    under("cites", "cites.md", "DR-T-0009", "    - src/cited.rs\n");
+    under(
+        "cites",
+        "cites.md",
+        "DR-T-0009",
+        "    - src/cited.rs\n    - src/here\n",
+    );
     under("holds", "holds.md", "DR-T-0010", "    - src/held.rs\n");
     under("rules", "rules.md", "DR-T-0011", "    - src/ruled.rs\n");
     under("asks", "asks.md", "DR-T-0012", "    - src/asked.rs\n");
@@ -2218,8 +2223,8 @@ anchors:
         .filter(|edge| !edge.is_bound())
         .count();
     assert_eq!(
-        unbound, 15,
-        "three paths under one anchor kind, seven under another relation, two with `{{root}}`, the \
+        unbound, 16,
+        "three paths under one anchor kind, eight under another relation, two with `{{root}}`, the \
          list and the two patterns"
     );
     let why = |raw: &str| match &built
@@ -2269,6 +2274,15 @@ anchors:
     for path in ["src/ruled.rs", "src/asked.rs", "src/keeps.rs"] {
         assert!(governing(path).is_empty(), "{path}");
     }
+
+    // `explain` answers for the path that holds nothing. `src/here` is a
+    // directory that no citation can bind, so its edge is dead too, and
+    // something is there.
+    let gone_answer = surface
+        .explain_code(&dir, "src/cited.rs")
+        .expect("nothing is at the path, and a document names it");
+    assert!(gone_answer.gone);
+    assert!(surface.explain_code(&dir, "src/here").is_none());
 
     // `{root}` is the corpus root, as the resolver reads it.
     assert_eq!(
