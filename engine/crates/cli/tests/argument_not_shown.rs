@@ -618,6 +618,8 @@ fn no_other_spelling_of_an_address_is_printed() {
         "new decision --title T --directory {}",
         "new decision --title T --relates cites={}",
         "new decision --title T --relates {}=x",
+        "new decision --title T --relates governs={}",
+        "new decision --title T --relates governs={}#region",
         "new decision --title T --facet status={}",
         "new decision --title T --facet {}",
         "new {} --title T",
@@ -639,6 +641,14 @@ fn no_other_spelling_of_an_address_is_printed() {
         " https:/h{}.example.org/a?sig=SECRET ",
         "::h{}.example.org/a\n?sig=SECRET",
         "?SECRET",
+        // The anchor of `governs` is split at its last `#`, and a message names
+        // a region alone where the path before it is a pattern.
+        "https:/h{}.example.org/a?x=1#SECRET",
+        "https:/h{}.example.org/a?x=1#eyJhbGci.SECRET.c2ln",
+        "https:/h{}.example.org/a*#SECRET-tok_en",
+        "https:/h{}.example.org/a?x=1#b#SECRET",
+        "https:/h{}.example.org/a?sig=SECRET#b",
+        "https:/h{}.example.org/a#SECRET#b",
     ];
     let (mut runs, mut printed) = (0, Vec::new());
     for row in rows {
