@@ -44,7 +44,8 @@
 //!
 //! A program is compared by the last segment of its path, so `./headwater` and
 //! `~/bin/headwater` are `headwater`. A path that opens with a variable or a
-//! substitution is compared in the same way, so `$HOME/bin/vale` is `vale`. A
+//! substitution is compared in the same way, so `$HOME/bin/vale` is `vale`,
+//! and it names nothing where the shell reads it as data. A
 //! program whose whole word is a variable, such as `$TOOL`, is not read,
 //! because the text does not hold its name. A program that another program runs, as
 //! `sed` is in `xargs sed`, is not read. The contract states both as limits.
