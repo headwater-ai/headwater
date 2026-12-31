@@ -2644,8 +2644,8 @@ fn a_hook_reads_a_path_with_a_space_as_one_path_and_never_as_its_sibling() {
         // proposes no edge and says why (#2700).
         assert!(
             said.contains(
-                "    no edge is proposed, because a target written as this path is read as src/a, which is another path\n"
-            ) && said.contains("    a pattern that matches this path can govern it\n"),
+                "    no edge is proposed, because a target written as this path is read as src/a, which is another path"
+            ) && said.contains("    a pattern that matches this path can govern it"),
             "{said}"
         );
         assert!(
