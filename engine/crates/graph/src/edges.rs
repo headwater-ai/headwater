@@ -46,7 +46,7 @@
 //! onto that file would give the document a second name. Where no anchor kind
 //! binds the path, the target names that document too, also where the document
 //! has no identifier yet (#2862). A wildcard, a list,
-//! a file with no identifier or no kind, and a relation that admits only
+//! a file with no `id` key or no kind, and a relation that admits only
 //! anchors keep the anchor. Two anchor kinds that both claim one string are
 //! reported as a tie and bound to neither, on the precedent that
 //! [`headwater_census::resolve`] set for two shelves of equal specificity.
@@ -1284,7 +1284,7 @@ pub fn bind(
         // resolver returns is normalized, so `./` and `..` spellings compare
         // equal. A wildcard never equals a document's path, because no
         // portable file name holds `*` or `?`. A wildcard, a list, and a file
-        // with no identifier or no kind stay anchors, and so does every path under a relation that admits
+        // with no `id` key or no kind stay anchors, and so does every path under a relation that admits
         // only anchors.
         //
         // A symlink onto the document, or a path through a symlinked
