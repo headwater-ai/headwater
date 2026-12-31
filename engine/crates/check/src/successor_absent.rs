@@ -178,10 +178,13 @@ fn names_something(value: &Value) -> bool {
 
 impl NeighbourhoodCheck for SuccessorAbsent<'_> {
     const RULE: &'static str = self::RULE;
-    /// The first edition. See [`crate::scope::NeighbourhoodCheck::VERSION`].
+    /// See [`crate::scope::NeighbourhoodCheck::VERSION`].
+    ///
+    /// 2: a document whose `id` is null is named by its path, and a document
+    /// with no `id` is not offered its path to write as one (#2910).
     ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 1;
+    const VERSION: u32 = 2;
 
     fn instantiates(&self, kind: &str) -> bool {
         !self.counted(kind).is_empty()
@@ -262,13 +265,7 @@ impl NeighbourhoodCheck for SuccessorAbsent<'_> {
             .and_then(|name| view.resolved().entry(name))
             .map(|entry| entry.key.span);
         let (line, column) = at(span);
-        let id = view
-            .facets()
-            .get(&self.identifier)
-            .and_then(|value| value.value.as_scalar())
-            .map(|scalar| scalar.text.as_str())
-            .filter(|id| !id.trim().is_empty())
-            .unwrap_or(path);
+        let id = crate::identity::name_in(view.facets(), &self.identifier, path);
 
         let setters: Vec<String> = counted
             .iter()
@@ -307,16 +304,24 @@ impl NeighbourhoodCheck for SuccessorAbsent<'_> {
 /// How the missing link is written: the inverse in this document where a
 /// relation declares one, and the relation itself in the successor where it
 /// declares none.
+///
+/// `id` is the path where the document has no `id`. A path is no identifier to
+/// write, so the advice then asks for the `id` first (#2910).
 fn links(counted: &[&Relation], block: &str, path: &str, id: &str) -> String {
     let here: Vec<String> = counted
         .iter()
         .filter_map(|relation| relation.inverse.as_ref())
         .map(|inverse| format!("`{inverse}: <identifier>`"))
         .collect();
+    let unnamed = id == path;
+    let written = match unnamed {
+        true => "<identifier>",
+        false => id,
+    };
     let there: Vec<String> = counted
         .iter()
         .filter(|relation| relation.inverse.is_none())
-        .map(|relation| format!("`{}: {id}`", relation.name))
+        .map(|relation| format!("`{}: {written}`", relation.name))
         .collect();
     let mut ways = Vec::new();
     if !here.is_empty() {
@@ -327,8 +332,12 @@ fn links(counted: &[&Relation], block: &str, path: &str, id: &str) -> String {
         ));
     }
     if !there.is_empty() {
+        let first = match unnamed {
+            true => format!("give {path} its `id` and "),
+            false => String::new(),
+        };
         ways.push(format!(
-            "write {} under `{block}:` in the document that replaced it",
+            "{first}write {} under `{block}:` in the document that replaced it",
             there.join(" or ")
         ));
     }

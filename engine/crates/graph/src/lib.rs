@@ -556,7 +556,7 @@ impl Graph {
                 let _ = writeln!(
                     out,
                     "  {} --{}--> {}\n    {}",
-                    edge.source.id,
+                    edge.source.name(),
                     edge.name,
                     edge.normalized_target(),
                     describe(&edge.target)
@@ -642,7 +642,7 @@ impl Graph {
             citations.push((
                 format!("  {anchor_kind} `{display}` via {resolver}"),
                 normalized.clone(),
-                edge.source.id.clone(),
+                edge.source.name().to_string(),
                 excluded_by.clone(),
             ));
         }

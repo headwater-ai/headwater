@@ -112,6 +112,7 @@ const CASES: &[Case] = &[
     stops(&["taxonomy", "kinds"], "it reads the lock and no graph"),
     stops(&["json", "field", "x"], "it reads standard input alone"),
     stops(&["json", "count"], "it reads standard input alone"),
+    stops(&["json", "list"], "it reads standard input alone"),
     stops(&["json", "quote"], "it reads standard input alone"),
     stops(
         &["hook", "intent"],

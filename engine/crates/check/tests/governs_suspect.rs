@@ -2012,3 +2012,28 @@ fn a_warm_cache_keys_the_patch_on_the_baseline() {
         );
     }
 }
+
+/// A document with a blank or a null `id` is named by its path (#2910).
+#[test]
+fn a_suspect_edge_of_a_document_with_a_blank_id_names_its_path() {
+    let root = scratch("blank-id");
+    for id in [" \"\"", "", " ~"] {
+        let entry = format!(
+            "    - to: .githooks/pre-commit\n      verified_revision: \"sha256:{}\"",
+            "0".repeat(64)
+        );
+        let text =
+            text_of("hooks", TODAY, &[entry]).replace("id: GS-FIX-hooks", &format!("id:{id}"));
+        write(&root, DOCUMENT, &text);
+        let run = cold(&root, TODAY);
+        let reported = suspect(&run);
+        assert_eq!(reported.len(), 1, "{id}: {reported:?}");
+        assert!(
+            reported[0].message.starts_with(&format!(
+                "`{DOCUMENT}` declares `governs: .githooks/pre-commit`"
+            )),
+            "{id}: {}",
+            reported[0].message
+        );
+    }
+}

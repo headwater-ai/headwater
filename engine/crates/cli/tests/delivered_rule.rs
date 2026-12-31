@@ -639,3 +639,28 @@ fn a_delivered_block_that_the_engine_cannot_read_is_refused_and_named() {
         assert_eq!(read(&consumer.join(RULE)), bytes);
     }
 }
+
+/// A member whose value is null names nothing, so `taxonomy resolve` refuses
+/// it with the words of a member that is not there (#2910).
+#[test]
+fn a_null_member_of_an_entry_is_refused_as_an_absent_one() {
+    let root = Root::scratch("null-member");
+    let (consumer, _) = hub_and_consumer(&root);
+    let base = read(&consumer.join(DECLARATION));
+    for (entry, words) in [
+        (
+            "path:\n    by: headwater/standard",
+            "`delivered[0]` has no `path`",
+        ),
+        (
+            "path: ~\n    by: headwater/standard",
+            "`delivered[0]` has no `path`",
+        ),
+        ("path: a/b.md\n    by:", "`delivered[0]` has no `by`"),
+        ("path: a/b.md\n    by: null", "`delivered[0]` has no `by`"),
+    ] {
+        state(&consumer, &base, &format!("delivered:\n  - {entry}\n"));
+        let ran = exits(&consumer, &["taxonomy", "resolve"], 1);
+        assert!(ran.said().contains(words), "{entry}: {ran:?}");
+    }
+}

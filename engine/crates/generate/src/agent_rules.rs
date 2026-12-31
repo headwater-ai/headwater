@@ -704,7 +704,7 @@ fn directory_entry(
     replacements: &[headwater_query::Pointer],
     patterns: &[String],
 ) -> String {
-    let link = shelf_index::relative(directory, &pointer.path);
+    let link = shelf_index::link_destination(&shelf_index::relative(directory, &pointer.path));
     let named: Vec<String> = patterns
         .iter()
         .map(|pattern| format!("`{pattern}`"))
@@ -714,14 +714,17 @@ fn directory_entry(
         false => "governs",
     };
     let mut out = format!(
-        "- [{}]({link}) (`{}`) {governs} {}.",
+        "- [{}]({link}) ({}) {governs} {}.",
         shelf_index::link_text(&label(pointer)),
-        pointer.path,
+        shelf_index::code_span(&pointer.path),
         named.join(", ")
     );
     if pointer.lifecycle.retired() {
         out.push_str(&retired(pointer, replacements, |path| {
-            (shelf_index::relative(directory, path), path.to_string())
+            (
+                shelf_index::link_destination(&shelf_index::relative(directory, path)),
+                path.to_string(),
+            )
         }));
         out.push_str(match replacements {
             _ if dead_end(replacements) => {
@@ -805,8 +808,9 @@ fn retired(
         .map(|replacement| {
             let (link, shown) = place(&replacement.path);
             format!(
-                "[{}]({link}) (`{shown}`{}{})",
+                "[{}]({link}) ({}{}{})",
                 shelf_index::link_text(&label(replacement)),
+                shelf_index::code_span(&shown),
                 out_of_force(replacement),
                 match replacement.unwarranted {
                     true => ", which no person has accepted",
@@ -1366,13 +1370,17 @@ fn render(
     out.push_str("\n---\n\n");
     let place = |path: &str| {
         let source = format!("{}{path}", placed.prefix);
-        let link = shelf_index::relative(&shelf_index::parent_of(&placed.top), &source);
+        let link = shelf_index::link_destination(&shelf_index::relative(
+            &shelf_index::parent_of(&placed.top),
+            &source,
+        ));
         (link, source)
     };
     let (link, source) = place(&pointer.path);
     let opening = format!(
-        "[{}]({link}) (`{source}`)",
-        shelf_index::link_text(&label(pointer))
+        "[{}]({link}) ({})",
+        shelf_index::link_text(&label(pointer)),
+        shelf_index::code_span(&source)
     );
     if pointer.lifecycle.retired() {
         out.push_str(&format!("{opening} no longer governs these files."));
@@ -1523,6 +1531,25 @@ mod tests {
                 "{written}"
             );
         }
+        // The path of the source is encoded, and what the author wrote is a
+        // destination already, so it keeps its bytes. The folders of the copy
+        // are encoded for the comparison alone, so a folder that the two share
+        // is not climbed.
+        for (written, from, expected) in [
+            ("#here", ".x/y", "../../docs/a%20%231/b%3F%2520.md#here"),
+            ("c.md", ".x/y", "../../docs/a%20%231/c.md"),
+            ("c%20d.md#x", ".x/y", "../../docs/a%20%231/c%20d.md#x"),
+            ("c d.md?q=1", ".x/y", "../../docs/a%20%231/c d.md?q=1"),
+            ("../e.md", ".x/y", "../../docs/e.md"),
+            ("c.md", "docs/a #1/z", "../c.md"),
+            ("#here", "docs/a #1", "b%3F%2520.md#here"),
+        ] {
+            assert_eq!(
+                resolved(written, "docs/a #1/b?%20.md", from).as_deref(),
+                Some(expected),
+                "{written} from {from}"
+            );
+        }
     }
 
     /// Each link form keeps what it held besides its destination: a title, an
@@ -1588,9 +1615,9 @@ mod tests {
         );
         assert!(text.contains("[ok](../../docs/a/c.md)"), "{text}");
 
-        // A fragment alone becomes the source's path, and a space in that
-        // path would end an `href` with no quotes, or a quote in it a quoted
-        // one.
+        // A fragment alone becomes the source's path, with a space in it
+        // encoded. A quote in that path would end an `href` in the same
+        // quotes, and one with no quotes cannot hold it.
         let source = "---\nid: X\n---\n\n## Rules\n\n<a href=#s>s</a> <a href=\"#t\">t</a> <a href='#u'>u</a>\n";
         let document = headwater_doc::parse(source).expect("it parses");
         let found = section(&document, "Rules").expect("the section is found");
@@ -1601,7 +1628,7 @@ mod tests {
         );
         assert_eq!(left, ["href=#s", "href='#u'"], "{text}");
         assert!(
-            text.contains("<a href=\"../../docs/a/b c'.md#t\">t</a>"),
+            text.contains("<a href=\"../../docs/a/b%20c'.md#t\">t</a>"),
             "{text}"
         );
     }
