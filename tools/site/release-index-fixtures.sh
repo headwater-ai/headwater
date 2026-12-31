@@ -897,6 +897,21 @@ page 0.20.0 0.18.0 | sed 's|^  <h2>v0.20.0</h2>$|  <!-- a draft\n&\n  -->|' > "$
 stops 'a heading inside a comment of three lines stops the build' 'inside a comment'
 page 0.18.0 0.1.0 | sed 's|^  <h2>v0.1.0</h2>$|  <!-- a draft\n&|' > "$edge"
 stops 'a released heading inside a comment with no end stops the build' 'inside a comment'
+page 0.20.0 0.18.0 | sed 's|^  <h2>v0.20.0</h2>$|  <!-- a note -->\n  <!-- <h2>v0.20.0</h2> -->|' > "$edge"
+stops 'a heading inside the second comment of a page stops the build' 'inside a comment'
+# The same for a heading that a browser reads as text, or that stands in an
+# element the other entries do not stand in. No list of elements decides it.
+page 0.20.0 0.18.0 | sed 's|^  <h2>v0.20.0</h2>$|  <script>var sample = "<h2>v0.20.0</h2>";</script>|' > "$edge"
+stops 'a heading inside a script stops the build' 'not beside the other entries'
+page 0.18.0 0.20.0 | sed 's|^  <h2>v0.20.0</h2>$|  <template><h2>v0.20.0</h2></template>|' > "$edge"
+stops 'a heading inside a template stops the build' 'not beside the other entries'
+page 0.18.0 0.20.0 | sed 's|^  <h2>v0.20.0</h2>$|  <textarea><h2>v0.20.0</h2></textarea>|' > "$edge"
+stops 'a heading inside a textarea stops the build' 'not beside the other entries'
+page 0.18.0 0.20.0 | sed 's|^  <h2>v0.20.0</h2>$|  <p title="<h2>v0.20.0</h2>">A title.</p>|' > "$edge"
+stops 'a heading inside an attribute stops the build' 'not beside the other entries'
+page 0.18.0 0.20.0 | sed 's|^  <h1>|  <section>\n&|; s|^</div>$|  </section>\n&|' > "$edge"
+awk '/<div class="nav">/ { getline; next } { print }' "$edge" > "$edge.new" && mv "$edge.new" "$edge"
+stops 'a last entry that ends in another element than it stands in stops the build' 'does not close the element'
 page 0.18.0 > "$edge"
 echo 'not JSON' > "$scratch/no-index.json"
 out=$(hold_back "$scratch/no-index.json" "$edge"); status=$?
@@ -916,8 +931,8 @@ judge 'an entry at a version of the package alone is held back' 0 "$status" 'v5.
 cmp -s "$scratch/expected.html" "$edge"; judge 'and that entry alone goes' 0 $? '' ''
 # A comment beside a heading, and a `</div>` at the start of a line in an
 # entry that is not the last, are parts of an entry like any other.
-page 0.20.0 0.18.0 0.1.0 | awk '{ print } /^  <h2>v0.18.0/ { print "<!-- a note -->\n<div>\n</div>" }' > "$edge"
-awk '{ print } /^  <h2>v0.18.0/ { print "<!-- a note -->\n<div>\n</div>" }' "$scratch/expected.html" > "$scratch/expected-inner.html"
+page 0.20.0 0.18.0 0.1.0 | awk '{ print } /^  <h2>v0.18.0/ { print "<!-- a note -->\n<div>\n<br><img src=\"a\">\n</div>" }' > "$edge"
+awk '{ print } /^  <h2>v0.18.0/ { print "<!-- a note -->\n<div>\n<br><img src=\"a\">\n</div>" }' "$scratch/expected.html" > "$scratch/expected-inner.html"
 out=$(hold_back "$scratch/whole.json" "$edge"); status=$?
 judge 'an entry with a comment and a </div> at the start of a line is read' 0 "$status" 'v0.20.0: ' "$out"
 cmp -s "$scratch/expected-inner.html" "$edge"; judge 'and it stays whole' 0 $? '' ''
