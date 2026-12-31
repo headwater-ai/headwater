@@ -817,6 +817,7 @@ cmp -s "$scratch/whole.json" "$scratch/flaky.json"; judge 'and the index is the 
 bad_index() {
     cat > "$generator" <<STUB
 import sys
+print("the planted generator: " + sys.argv[1])
 open(sys.argv[2], "w").write('''$1''')
 STUB
 }
@@ -827,7 +828,7 @@ reset
 out=$(deploy); status=$?
 judge 'an index whose engine stream the engine refuses stops the deploy' 1 "$status" 'sha256' "$out"
 lacks 'and fetch-apt.sh never reads an index that the engine refused' 'the planted fetch-apt' "$out"
-lacks 'and the changelog page is never read against it' 'holding back each changelog entry' "$out"
+lacks 'and the changelog page is never read against it' 'the planted generator: changelog' "$out"
 judge 'and wrangler is never called' 0 "$(calls)" '' ''
 [ ! -e "$served" ]; judge 'and the refused index is not left in the served tree' 0 $? '' ''
 bad_index "{\"format\": 1, $whole_engine, \"packages\": {\"headwater/standard\": [{\"version\": \"5.6.1\", \"location\": \"https://example.org/b\"}]}}"
@@ -840,6 +841,7 @@ bad_index "{\"format\": 1, $whole_engine, $whole_package}"
 reset
 out=$(deploy); status=$?
 judge 'the same planted index, whole, deploys' 0 "$status" 'deploy-site.sh: done' "$out"
+judge 'and the changelog page is read against it' 0 0 'the planted generator: changelog' "$out"
 printf 'print("the planted generator: nothing written")\n' > "$generator"
 reset
 out=$(deploy); status=$?
@@ -907,6 +909,13 @@ out=$(hold_back "$scratch/whole.json" "$edge"); status=$?
 judge 'a page whose entries all have a release passes' 0 "$status" '' "$out"
 lacks 'and nothing is named as held back' 'holds back' "$out"
 cmp -s "$scratch/expected.html" "$edge"; judge 'and its bytes do not change' 0 $? '' ''
+
+# A page with CRLF line ends keeps them.
+page 0.20.0 0.18.0 0.1.0 | sed 's/$/\r/' > "$edge"
+sed 's/$/\r/' "$scratch/expected.html" > "$scratch/expected-crlf.html"
+out=$(hold_back "$scratch/whole.json" "$edge"); status=$?
+judge 'a page with CRLF line ends is read' 0 "$status" 'v0.20.0: ' "$out"
+cmp -s "$scratch/expected-crlf.html" "$edge"; judge 'and the line ends of what stays do not change' 0 $? '' ''
 
 # The committed page. A heading that the mode cannot read fails here, in the
 # pull request that adds it, and not in the deploy of `main`.
