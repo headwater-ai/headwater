@@ -2808,6 +2808,11 @@ fn the_write_moment_starts_the_same_number_of_engine_processes_for_three_edges_a
             let opens =
                 format!("Headwater: this edit left {many} governing edges suspect: the edge");
             assert!(said_many.starts_with(&opens), "{said_many}");
+            // The edges are apart by a comma, and nothing else is between two.
+            let between = said_many
+                .matches(", the edge of docs/answers/cites-")
+                .count();
+            assert_eq!(between, many - 1, "{said_many}");
             let ends = ". `headwater check` reports each one under relation.target.suspect.";
             assert!(said_many.ends_with(ends), "{said_many}");
         }
@@ -2958,12 +2963,8 @@ fn the_write_moment_lists_the_edges_of_a_document_that_is_not_markdown() {
         &[],
     );
     let said = text(&output.stdout).replace("\\n", "\n");
-    for text in [
-        "It governs these code paths (1):\n  src/other.rs\n",
-        "These documents declare an edge onto it (1):\n  docs/answers/citer.md (cites of)\n",
-    ] {
-        assert!(said.contains(text), "no `{text}` in {said}");
-    }
+    let lists = "\n\nIt governs these code paths (1):\n  src/other.rs\n\nThese documents declare an edge onto it (1):\n  docs/answers/citer.md (cites of)\n\nThis is advisory.";
+    assert!(said.contains(lists), "{said}");
 }
 
 /// The reader of `json list` in the hooks puts back each character that a
