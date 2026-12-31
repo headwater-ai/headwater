@@ -3814,13 +3814,30 @@ fn the_review_reads_each_kind_of_change_that_git_reports() {
         assert_eq!(out.matches(" — ").count(), 1, "{out}");
     }
 
-    // The limit that the contract states: git prints a name that holds a
-    // double quote in quotes, and the moment asks about that text, which is
-    // no path of the tree. Windows refuses such a file name.
+    // Git prints a name in quotes when it holds a double quote, a backslash or
+    // a control character, and the moment reads the name whole (#2725). The
+    // list of new files reads it first, and the diff reads it once it is
+    // staged. The second of each pair is the name as the JSON output holds
+    // it. Windows refuses such a file name.
     if cfg!(not(windows)) {
-        restore(root);
-        std::fs::write(root.join("lib/a\"b.rs"), "fn a() {}\n").expect("writes");
-        silent(&review(root, "quoted", false), "a path in quotes");
+        for (name, shown) in [
+            ("lib/a\"b.rs", "lib/a\\\"b.rs"),
+            ("lib/a\\b.rs", "lib/a\\\\b.rs"),
+            ("lib/a\tb.rs", "lib/a?b.rs"),
+        ] {
+            restore(root);
+            std::fs::write(root.join(name), "fn a() {}\n").expect("writes");
+            for state in ["new", "staged"] {
+                let out = advisory(&review(root, "quoted", false), false);
+                assert!(
+                    out.contains(&format!("  {shown} — {wild}")),
+                    "{state} {name:?}: {out}"
+                );
+                assert_eq!(out.matches(" — ").count(), 1, "{state} {name:?}: {out}");
+                assert!(!out.contains("did not ask"), "{state} {name:?}: {out}");
+                git(root, &["add", "--all"]);
+            }
+        }
     }
 
     // One route answers for 100 paths. The tracked change comes first, then
@@ -3867,6 +3884,147 @@ fn the_review_reads_each_kind_of_change_that_git_reports() {
     std::fs::write(root.join("lib/a.rs"), "fn a() { b() }\n").expect("writes");
     std::fs::rename(root.join(".git"), root.join("no-git")).expect("moves");
     silent(&review(root, "no git", false), "no git work tree");
+}
+
+/// The names that git prints in quotes, past the three that
+/// `the_review_reads_each_kind_of_change_that_git_reports` holds (#2725): each
+/// escape that git writes, a name that an edge states exactly, a name that the
+/// session recorded too, and a document with such a name. Windows refuses each
+/// of these file names.
+#[cfg(not(windows))]
+#[test]
+fn the_review_reads_a_name_whole_however_git_prints_it() {
+    let scratch = a_committed_adopter("review-quoted");
+    let root = &scratch.0;
+    let wild = "docs/answers/wild.md";
+    // `path` is a new file, `shown` is how the JSON output holds its name, and
+    // `documents` are the ones that govern it.
+    let new_file = |path: &str, shown: &str, documents: &[&str]| {
+        restore(root);
+        std::fs::write(root.join(path), "fn a() {}\n").expect("writes");
+        let out = advisory(&review(root, "quoted", false), false);
+        for document in documents {
+            assert!(
+                out.contains(&format!("  {shown} — {document}")),
+                "{path:?}: {out}"
+            );
+        }
+        assert_eq!(
+            out.matches(" — ").count(),
+            documents.len(),
+            "{path:?}: {out}"
+        );
+        assert!(!out.contains("did not ask"), "{path:?}: {out}");
+    };
+
+    // Each letter that git writes after a backslash, and the octal form. A
+    // control character reaches no terminal: the line shows `?` for it, and
+    // for the two-byte ones, which git does not quote.
+    for control in [
+        "\u{7}", "\u{8}", "\t", "\n", "\u{b}", "\u{c}", "\r", "\u{1}", "\u{1b}", "\u{7f}",
+        "\u{9b}",
+    ] {
+        new_file(&format!("lib/a{control}b.rs"), "lib/a?b.rs", &[wild]);
+    }
+    // More than one in a name, beside a letter that is not ASCII. The letter
+    // after a backslash is not an escape of that letter.
+    new_file(
+        "lib/\\n\"é\u{1b}7\t\\",
+        "lib/\\\\n\\\"é?7?\\\\",
+        &[wild],
+    );
+    // A line break at the end of a name is a part of it.
+    new_file("lib/a.rs\n", "lib/a.rs?", &[wild]);
+
+    // An edge that states the name exactly gets a line for that name alone,
+    // so the question holds the character and not what the line shows for it.
+    // The first of the names opens with a double quote.
+    answer(
+        root,
+        "exact.md",
+        "AC-A-0005",
+        Some("the files with the odd names"),
+        "relations:\n  governs:\n    - \"\\\"top\\\".rs\"\n    - \"src/a\\nb.rs\"\n    - \"src/a\\tb.rs\"\n    - \"src/a\\e\\\\b.rs\"\n",
+    );
+    commit(root);
+    let exact = "docs/answers/exact.md";
+    new_file("\"top\".rs", "\\\"top\\\".rs", &[exact]);
+    new_file("src/a\nb.rs", "src/a?b.rs", &[exact]);
+    new_file("src/a\tb.rs", "src/a?b.rs", &[exact]);
+    new_file("src/a\u{1b}\\b.rs", "src/a?\\\\b.rs", &[exact]);
+
+    // A path that the session recorded and git reports is one path. The
+    // record holds the name as it is, so a double quote that opens a recorded
+    // name is a part of it.
+    restore(root);
+    let record = root.join(".git/headwater-session/quoted");
+    std::fs::create_dir_all(&record).expect("made");
+    std::fs::write(record.join("touched"), "lib/a\"b.rs\n\"top\".rs\n").expect("writes");
+    std::fs::write(root.join("lib/a\"b.rs"), "fn a() {}\n").expect("writes");
+    std::fs::write(root.join("\"top\".rs"), "fn a() {}\n").expect("writes");
+    let out = advisory(&review(root, "quoted", false), false);
+    assert!(out.contains(&format!("  lib/a\\\"b.rs — {wild}")), "{out}");
+    assert!(
+        out.contains(&format!("  \\\"top\\\".rs — {exact}")),
+        "{out}"
+    );
+    assert_eq!(out.matches(" — ").count(), 2, "{out}");
+    std::fs::remove_file(record.join("touched")).expect("removes");
+
+    // A document with such a name is in the set when it changed, so the
+    // change already reached it.
+    for (at, name) in ["a\"b.md", "a\nb.md"].into_iter().enumerate() {
+        restore(root);
+        answer(
+            root,
+            name,
+            &format!("AC-A-001{at}"),
+            Some("the file of the twin"),
+            "relations:\n  governs:\n    - _lib/a.rs\n",
+        );
+        commit(root);
+        std::fs::write(root.join("_lib/a.rs"), format!("fn a{at}() {{}}\n")).expect("writes");
+        let shown = ["a\\\"b.md", "a?b.md"][at];
+        let out = advisory(&review(root, "a named document", false), false);
+        assert!(
+            out.contains(&format!("  _lib/a.rs — docs/answers/{shown}")),
+            "{out}"
+        );
+        assert_eq!(out.matches(" — ").count(), 1, "{out}");
+        let page = root.join("docs/answers").join(name);
+        let body = std::fs::read_to_string(&page).expect("reads");
+        std::fs::write(&page, format!("{body}\nIt changed.\n")).expect("writes");
+        silent(&review(root, "a named document", false), name);
+        git(root, &["rm", "--quiet", "--force", &format!("docs/answers/{name}")]);
+        commit(root);
+    }
+}
+
+/// With no commit there is no `HEAD`, and git lists the files with one call of
+/// its own. The moment reads a name that git prints in quotes there too
+/// (#2725).
+#[cfg(not(windows))]
+#[test]
+fn the_review_reads_a_quoted_name_in_a_repository_with_no_commit() {
+    let scratch = an_adopter("review-quoted-no-commit");
+    let root = &scratch.0;
+    answer(
+        root,
+        "main.md",
+        "AC-A-0001",
+        Some("the file with the odd name"),
+        "relations:\n  governs:\n    - \"src/a\\\"b.rs\"\n",
+    );
+    // The set holds each file of a tree with no commit, so the document is
+    // ignored: what is not in the set is what a line can name.
+    std::fs::write(root.join(".git/info/exclude"), "docs/\n").expect("writes");
+    std::fs::write(root.join("src/a\"b.rs"), "fn a() {}\n").expect("writes");
+    let out = advisory(&review(root, "no commit", false), false);
+    assert!(
+        out.contains("  src/a\\\"b.rs — docs/answers/main.md"),
+        "{out}"
+    );
+    assert_eq!(out.matches(" — ").count(), 1, "{out}");
 }
 
 /// What blocks does not widen: the strict check runs for a recorded path
