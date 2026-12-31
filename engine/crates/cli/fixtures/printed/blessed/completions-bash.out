@@ -130,6 +130,9 @@ _headwater() {
             headwater__subcmd__json,field)
                 cmd="headwater__subcmd__json__subcmd__field"
                 ;;
+            headwater__subcmd__json,list)
+                cmd="headwater__subcmd__json__subcmd__list"
+                ;;
             headwater__subcmd__json,quote)
                 cmd="headwater__subcmd__json__subcmd__quote"
                 ;;
@@ -678,7 +681,7 @@ _headwater() {
             return 0
             ;;
         headwater__subcmd__json)
-            opts="-V -h --root --version --build-label --wide --no-color --no-banner --help field count quote"
+            opts="-V -h --root --version --build-label --wide --no-color --no-banner --help field count list quote"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -714,6 +717,24 @@ _headwater() {
             return 0
             ;;
         headwater__subcmd__json__subcmd__field)
+            opts="-V -h --root --version --build-label --wide --no-color --no-banner --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --root)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        headwater__subcmd__json__subcmd__list)
             opts="-V -h --root --version --build-label --wide --no-color --no-banner --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )

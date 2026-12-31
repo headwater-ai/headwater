@@ -214,6 +214,7 @@ headwater probe       plan [--tier regression|campaign|documentation|additive] [
                     | stale
 headwater json        field <key>...
                     | count [<key>...]
+                    | list [<key>...]
                     | quote
 headwater hook        intent | read | write | touch [collect] | review
 headwater releases    [<package>] [--range <range>] [--index <path-or-location>]

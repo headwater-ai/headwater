@@ -64,6 +64,7 @@ use headwater_cli::attributes::{
     self, append_override, git_path, APPEND_ONLY_STORES, COMMITTED_ATTRIBUTE, DRIVER_ATTRIBUTE,
     DRIVER_LINE, DRIVER_NAME, UNION_ATTRIBUTE,
 };
+use headwater_cli::json_words;
 use headwater_cli::refusals::{self, projection_refusals, projections_read, register_refusals};
 use headwater_cli::{
     export as exported, HookWord, JsonWord, ProbeWord, SweepWord, TaxonomyWord, Verb,
@@ -643,10 +644,11 @@ fn dispatch(root: &Path, verb: Verb) -> ExitCode {
                     "`json field` takes the path of steps to a member. Try \
                      `headwater json field tool_input file_path`",
                 ),
-                false => json_field(&path),
+                false => answered(json_words::field(&path)),
             },
-            Some(JsonWord::Count { path }) => json_count(&path),
-            Some(JsonWord::Quote) => json_quote(),
+            Some(JsonWord::Count { path }) => answered(json_words::count(&path)),
+            Some(JsonWord::List { path }) => answered(json_words::list(&path)),
+            Some(JsonWord::Quote) => answered(json_words::quote()),
             Some(JsonWord::Other(words)) => no_such_second_word("json", &words),
         },
         Verb::Hook { word } => match word {
@@ -999,73 +1001,12 @@ fn listed(words: &[&str]) -> String {
     }
 }
 
-/// Standard input, whole, or `None` where it is not text.
-///
-/// The three `json` words each read one message, so this reads to the end
-/// rather than by line. A harness writes one object and closes the stream.
-fn stdin_text() -> Option<String> {
-    use std::io::Read;
-    let mut text = String::new();
-    std::io::stdin().read_to_string(&mut text).ok()?;
-    Some(text)
-}
-
-/// `headwater json field <key>...`.
-///
-/// The artifact is the member, on standard output, with a newline after it. A
-/// shell substitution strips that newline, and a person reading the value at a
-/// terminal gets a line rather than a value with the prompt against it.
-///
-/// The refusal names the path, or the escape that is half of a surrogate pair.
-/// Every way of reaching no scalar has one exit status, for the reason that
-/// `headwater_yaml::json::field` states: a caller that told them apart would
-/// act on the shape of a message it did not write.
-fn json_field(path: &[String]) -> ExitCode {
-    let Some(text) = stdin_text() else {
-        return refuse("standard input is not text, so no JSON object was read from it");
-    };
-    match headwater_yaml::json::field(&text, path) {
-        Some(value) => {
-            println!("{value}");
-            ExitCode::SUCCESS
-        }
-        None => refuse(&refusals::json_reached_nothing(&text, path, "no scalar")),
+/// Print what a word of `json` answered, or refuse with its sentence.
+fn answered(said: Result<String, String>) -> ExitCode {
+    match said {
+        Ok(artifact) => printed(&artifact, "", true),
+        Err(message) => refuse(&message),
     }
-}
-
-/// `headwater json count [<key>...]`.
-///
-/// With no key it counts the object on standard input itself, which is the
-/// reading a caller wants when the message is the collection.
-fn json_count(path: &[String]) -> ExitCode {
-    let Some(text) = stdin_text() else {
-        return refuse("standard input is not text, so no JSON object was read from it");
-    };
-    match headwater_yaml::json::count(&text, path) {
-        Some(count) => {
-            println!("{count}");
-            ExitCode::SUCCESS
-        }
-        None => refuse(&refusals::json_reached_nothing(
-            &text,
-            path,
-            "no array and no object",
-        )),
-    }
-}
-
-/// `headwater json quote`.
-///
-/// The artifact is one JSON string literal and nothing else, so a caller can
-/// put it straight into the object it writes back to a harness. No newline
-/// follows it, because a literal is a fragment of a message rather than a
-/// message.
-fn json_quote() -> ExitCode {
-    let Some(text) = stdin_text() else {
-        return refuse("standard input is not text, so nothing was quoted");
-    };
-    print!("{}", headwater_yaml::json::Json::string(text).render());
-    ExitCode::SUCCESS
 }
 
 /// The command a sequence of words names, or `None` for a word that names none.

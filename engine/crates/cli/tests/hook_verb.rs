@@ -2641,7 +2641,8 @@ fn a_hook_reads_a_path_with_a_space_as_one_path_and_never_as_its_sibling() {
 /// An adopter whose documents can cite each other, whose governed scope is
 /// `src/**`, and that holds `edges` more documents. Each one cites
 /// `docs/answers/main.md`, governs `src/main.rs` at a revision that it does
-/// not have, and names a widget in its summary. One document governs `edges`
+/// not have, and names a choice in its summary, a term of the one
+/// purpose of the taxonomy. One document governs `edges`
 /// files, each by its own path, and `edges` patterns.
 #[cfg(unix)]
 fn an_adopter_with_edges(label: &str, edges: usize) -> Scratch {
@@ -2669,9 +2670,15 @@ fn an_adopter_with_edges(label: &str, edges: usize) -> Scratch {
             root,
             &format!("cites-{at}.md"),
             &format!("AC-A-{:04}", 100 + at),
-            Some(&format!("what number {at} says of the widget")),
+            Some(&format!("what number {at} says of the choice")),
             "relations:\n  cites:\n    - AC-A-0001\n  governs:\n    - to: src/main.rs\n      verified_revision: sha256:0000\n",
         );
+        // A term that half of the corpus holds separates nothing, so a route
+        // reaches no document by it.
+        for more in [1000, 2000] {
+            let id = format!("AC-A-{:04}", more + at);
+            answer(root, &format!("{id}.md"), &id, Some("no such word"), "");
+        }
         let folder = root.join(format!("lib/many-{at}"));
         std::fs::create_dir_all(&folder).expect("made");
         std::fs::write(folder.join("a.rs"), "fn a() {}\n").expect("writes");
@@ -2680,7 +2687,7 @@ fn an_adopter_with_edges(label: &str, edges: usize) -> Scratch {
         governed.push_str(&format!("    - lib/one-{at}.rs\n    - lib/many-{at}/**\n"));
     }
     answer(root, "many.md", "AC-A-0002", Some("the library"), &governed);
-    std::fs::write(root.join("src/widget.rs"), "fn widget() {}\n").expect("writes");
+    std::fs::write(root.join("src/choice.rs"), "fn choice() {}\n").expect("writes");
     succeeded(&headwater(root, &["generate"]), "`headwater generate`");
     scratch
 }
@@ -2766,7 +2773,7 @@ fn the_write_moment_starts_the_same_number_of_engine_processes_for_three_edges_a
         }),
         ("PreToolUse", "src/main.rs", |n| {
             vec![format!(
-                "\n  docs/answers/cites-{n}.md (AC-A-{:04}) — what number {n} says of the widget\n",
+                "\n  docs/answers/cites-{n}.md (AC-A-{:04}) — what number {n} says of the choice\n",
                 100 + n
             )]
         }),
@@ -2777,7 +2784,7 @@ fn the_write_moment_starts_the_same_number_of_engine_processes_for_three_edges_a
         }),
         // The route bounds how many documents the terms of a path reach, so
         // this case asks for no edge and holds the block and the count.
-        ("PreToolUse", "src/widget.rs", |_| {
+        ("PreToolUse", "src/choice.rs", |_| {
             vec!["The route reached these documents by the terms of the path".to_string()]
         }),
     ];

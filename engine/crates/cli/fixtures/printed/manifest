@@ -864,7 +864,7 @@ run = json count tool_input file_path
 [json-list]
 row = headwater json list
 outcome = pass
-stdin = "{\"related\":[{\"target\":\"docs/a.md\",\"inbound\":true,\"n\":1.50},{\"t\\tab\":\"a\\\\n\\nb\\rc\\t\",\"none\":null,\"no\":[],\"nor\":{}},\"\\ud83d\\ude80 & %s\",\"\"],\"other\":1}"
+stdin = "{\"related\":[{\"target\":\"docs/a.md\",\"inbound\":true,\"n\":1.50},{\"t\\tab\":\"a\\\\n\\nb\\rc\\t\",\"none\":null,\"no\":[],\"nor\":{}},\"\\ud83d\\ude80 & %25s\",\"\"],\"other\":1}"
 run = json list related
 
 [json-list-document]

@@ -25,9 +25,9 @@
 //!
 //! One escape is read here and not by the loader. JSON writes a character
 //! outside the basic plane as two `\u` escapes, a surrogate pair, and YAML's
-//! `\u` names a code point, so the loader refuses each half. [`field`] and
-//! [`count`] join the pair into its character before the load, and they give
-//! nothing for a document that holds half of a pair, because that half stands
+//! `\u` names a code point, so the loader refuses each half. [`field`],
+//! [`count`] and [`list`] join the pair into its character before the load,
+//! and they give nothing for a document that holds half of a pair, because that half stands
 //! for no character. [`unpaired_surrogate`] names it.
 
 /// A JSON value this crate writes.
@@ -231,10 +231,64 @@ pub fn count(document: &str, path: &[String]) -> Option<usize> {
     }
 }
 
+/// Every scalar below the member at that path, one line for each, in document
+/// order: each step from that member to the scalar, then the value, with a tab
+/// between two parts.
+///
+/// A caller that needs many values of one document reads them all with this,
+/// where one [`field`] for each value parses the document once for each value
+/// (#2602). A step and a value write `\`, a tab, a newline and a carriage
+/// return as `\\`, `\t`, `\n` and `\r`, so a line of the answer is always one
+/// scalar. A null gives no line, because [`field`] gives nothing for one.
+///
+/// `None` where the path reaches no collection, as [`count`] gives it. The
+/// text is empty where the collection holds no scalar, which is another fact.
+pub fn list(document: &str, path: &[String]) -> Option<String> {
+    let node = walk(document, path)?;
+    if node.value.as_scalar().is_some() {
+        return None;
+    }
+    let mut lines = String::new();
+    below(&node.value, "", &mut lines);
+    Some(lines)
+}
+
+/// The lines of [`list`] for one value, each of which opens with `steps`.
+fn below(value: &crate::value::Value, steps: &str, lines: &mut String) {
+    match value {
+        crate::value::Value::Seq(items) => {
+            for (at, item) in items.iter().enumerate() {
+                below(&item.value, &format!("{steps}{at}\t"), lines);
+            }
+        }
+        crate::value::Value::Map(members) => {
+            for member in members.iter() {
+                let step = one_line(&member.key.value);
+                below(&member.value.value, &format!("{steps}{step}\t"), lines);
+            }
+        }
+        crate::value::Value::Scalar(scalar) if crate::core_schema::as_null(scalar) => {}
+        crate::value::Value::Scalar(scalar) => {
+            lines.push_str(steps);
+            lines.push_str(&one_line(&scalar.text));
+            lines.push('\n');
+        }
+    }
+}
+
+/// The text with the four characters that a line of [`list`] needs for itself
+/// written as escapes.
+fn one_line(text: &str) -> String {
+    text.replace('\\', "\\\\")
+        .replace('\t', "\\t")
+        .replace('\n', "\\n")
+        .replace('\r', "\\r")
+}
+
 /// The first `\u` escape of a JSON document that is half of a surrogate pair
 /// with no other half, as it is written, or `None` where every one is paired.
 ///
-/// [`field`] and [`count`] return `None` for such a document, as they do for
+/// [`field`], [`count`] and [`list`] return `None` for such a document, as for
 /// any document that does not parse. This is the reason, for a caller that
 /// prints one: the escape stands for no character, so no reading of the
 /// document is a right one.
@@ -495,6 +549,52 @@ mod tests {
         assert_eq!(count(r#"{"a":["\ud83d\ude80"]}"#, &[]), Some(1));
     }
 
+    /// One line for each scalar, in document order, and a character that the
+    /// line needs for itself is an escape in a step and in a value.
+    #[test]
+    fn a_list_is_one_line_for_each_scalar_below_the_path() {
+        assert_eq!(
+            list(PAYLOAD, &path(&["matched"])).as_deref(),
+            Some("0\tpurpose\trationale\n")
+        );
+        // Not sorted, a number as it was written, no line for a null, and an
+        // empty string is a value.
+        assert_eq!(
+            list(
+                r#"{"b":[1.50,null,[],{},[true]],"a":{"z":"","c":"x"}}"#,
+                &[]
+            )
+            .as_deref(),
+            Some("b\t0\t1.50\nb\t4\t0\ttrue\na\tz\t\na\tc\tx\n")
+        );
+        assert_eq!(
+            list(r#"{"a\tb\\n":"c\\t\td\ne\rf"}"#, &[]).as_deref(),
+            Some("a\\tb\\\\n\tc\\\\t\\td\\ne\\rf\n")
+        );
+        assert_eq!(
+            list(r#"{"a":["\ud83d\ude80"]}"#, &path(&["a"])).as_deref(),
+            Some("0\t\u{1F680}\n")
+        );
+    }
+
+    /// An empty collection holds no scalar, and a path that reaches no
+    /// collection reaches nothing: `count` tells the two apart the same way.
+    #[test]
+    fn a_list_of_nothing_is_not_a_path_that_reaches_nothing() {
+        assert_eq!(list(PAYLOAD, &path(&["pointers"])).as_deref(), Some(""));
+        for steps in [
+            &["session_id"][..],
+            &["waiting_on"],
+            &["nosuch"],
+            &["matched", "1"],
+        ] {
+            assert_eq!(list(PAYLOAD, &path(steps)), None, "{steps:?}");
+            assert_eq!(count(PAYLOAD, &path(steps)), None, "{steps:?}");
+        }
+        assert_eq!(list("7", &[]), None);
+        assert_eq!(list("{", &[]), None);
+    }
+
     /// Half of a pair stands for no character, so the document gives nothing,
     /// and the escape is named as it was written, for the caller that says
     /// why. The second half of each row is a member the pass must not read as
@@ -529,6 +629,7 @@ mod tests {
         ] {
             assert_eq!(field(document, &path(&["a"])), None, "{document}");
             assert_eq!(count(document, &[]), None, "{document}");
+            assert_eq!(list(document, &[]), None, "{document}");
             assert_eq!(
                 unpaired_surrogate(document).as_deref(),
                 Some(named),
