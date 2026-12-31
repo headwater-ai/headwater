@@ -3815,7 +3815,7 @@ fn the_review_reads_each_kind_of_change_that_git_reports() {
     }
 
     // Git prints a name in quotes when it holds a double quote, a backslash or
-    // a control character, and the moment reads the name whole (#2725). The
+    // an ASCII control character, and the moment reads the name whole (#2725). The
     // list of new files reads it first, and the diff reads it once it is
     // staged. The second of each pair is the name as the JSON output holds
     // it. Windows refuses such a file name.
@@ -3921,6 +3921,10 @@ fn the_review_reads_a_name_whole_however_git_prints_it() {
     // The letter after a backslash is no escape here, and the digit after an
     // escape character is no part of it.
     new_file("lib/\\n\"é\u{1b}7\t\\", "lib/\\\\n\\\"é?7?\\\\", &[wild]);
+    // Two line breaks both go back into the path, and the line shows a `?` for
+    // each control character of two bytes too.
+    new_file("lib/a\nb\nc.rs", "lib/a?b?c.rs", &[wild]);
+    new_file("lib/a\u{85}b\u{9b}.rs", "lib/a?b?.rs", &[wild]);
     // A line break at the end of a name is a part of it.
     new_file("lib/a.rs\n", "lib/a.rs?", &[wild]);
 

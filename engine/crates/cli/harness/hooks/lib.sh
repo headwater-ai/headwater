@@ -526,8 +526,9 @@ hw_base_revision() {
 
 # The names that a git call prints, one per line, with each name in quotes
 # read back to the bytes of the file name. With `core.quotePath=false`, git
-# quotes a name that holds a double quote, a backslash or a control character,
-# and no other. So a line that opens with a double quote is always the quoted
+# quotes a name that holds a double quote, a backslash or an ASCII control
+# character, and no other. It prints a control character of two bytes as it is,
+# and `hw_shown` handles that one. So a line that opens with a double quote is always the quoted
 # form, and only the output of git goes through here: a path from another
 # source can open with a double quote of its own (#2725).
 #
