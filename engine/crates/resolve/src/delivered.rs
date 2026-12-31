@@ -161,6 +161,14 @@ mod tests {
         );
     }
 
+    /// A quoted `"~"` is text that the author wrote, and not a null.
+    #[test]
+    fn a_quoted_tilde_is_text() {
+        let entries =
+            read("delivered:\n  - path: \"~\"\n    by: 'null'\n").expect("the block reads");
+        assert_eq!((&*entries[0].path, &*entries[0].by), ("~", "null"));
+    }
+
     #[test]
     fn every_other_form_is_refused_and_the_sentence_names_the_entry() {
         let forms = [
@@ -170,6 +178,46 @@ mod tests {
             ("delivered:\n  - a/b.md\n", "`delivered[0]` is not a mapping"),
             ("delivered:\n  - path: a/b.md\n", "`delivered[0]` has no `by`"),
             ("delivered:\n  - by: acme/hub\n", "`delivered[0]` has no `path`"),
+            (
+                "delivered:\n  - path:\n    by: acme/hub\n",
+                "`delivered[0]` has no `path`",
+            ),
+            (
+                "delivered:\n  - path: a/b.md\n    by:\n",
+                "`delivered[0]` has no `by`",
+            ),
+            (
+                "delivered:\n  - path: ~\n    by: acme/hub\n",
+                "`delivered[0]` has no `path`",
+            ),
+            (
+                "delivered:\n  - path: a/b.md\n    by: ~\n",
+                "`delivered[0]` has no `by`",
+            ),
+            (
+                "delivered:\n  - path: null\n    by: acme/hub\n",
+                "`delivered[0]` has no `path`",
+            ),
+            (
+                "delivered:\n  - path: a/b.md\n    by: null\n",
+                "`delivered[0]` has no `by`",
+            ),
+            (
+                "delivered:\n  - path: Null\n    by: acme/hub\n",
+                "`delivered[0]` has no `path`",
+            ),
+            (
+                "delivered:\n  - path: a/b.md\n    by: Null\n",
+                "`delivered[0]` has no `by`",
+            ),
+            (
+                "delivered:\n  - path: NULL\n    by: acme/hub\n",
+                "`delivered[0]` has no `path`",
+            ),
+            (
+                "delivered:\n  - path: a/b.md\n    by: NULL\n",
+                "`delivered[0]` has no `by`",
+            ),
             (
                 "delivered:\n  - path: a/b.md\n    by: \"\"\n",
                 "`delivered[0]` has a `by` that is not one line of text",
