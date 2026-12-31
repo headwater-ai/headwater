@@ -2473,7 +2473,8 @@ fn a_publish_writes_the_library_file_once_where_an_equal_file_is_read_only() {
 }
 
 /// A bundle's own corpus is in no artifact, so two of its files share no path
-/// there. A file at a path of its own ships beside the library (#2863).
+/// there, and a folder with nothing else in it adds nothing (#2863). A file
+/// directly below `bundles/` is in no bundle, so it ships (#2912).
 #[test]
 fn a_publish_compares_only_the_files_that_it_would_write() {
     let one = control("corpus-control");
@@ -2484,13 +2485,96 @@ fn a_publish_compares_only_the_files_that_it_would_write() {
     scratch.write("publisher/library/extra/fixtures/n.md", "two\n");
     assert_eq!(shipped(&scratch, &root).as_deref(), Ok(one.as_str()));
 
-    let scratch = Scratch::new("one-path-disjoint");
+    let scratch = Scratch::new("one-path-loose");
     let root = publisher(&scratch, None);
-    scratch.write(&format!("{own}/other/note.md"), "a note\n");
-    let two = shipped(&scratch, &root).expect("no path is shared");
+    scratch.write(&format!("{own}/other/fixtures/n.md"), "a note\n");
+    scratch.write(&format!("{own}/README.md"), "# The bundles\n");
+    let two = shipped(&scratch, &root).expect("no folder adds a file");
     assert_ne!(one, two);
-    for path in ["bundles/other/note.md", "bundles/extra/bundle.yml"] {
+    for path in ["bundles/README.md", "bundles/extra/bundle.yml"] {
         assert!(out_of(&scratch).join(path).is_file(), "{path} did not ship");
+    }
+    assert!(!out_of(&scratch).join("bundles/other").exists());
+}
+
+/// The publish reads the bundles of the library alone, so a folder of the
+/// package that adds a file under `bundles/` would ship a bundle, or a part of
+/// one, that nothing checked. Each such folder is one refusal, with a
+/// `bundle.yml` or without one, beside each path that two files share (#2912).
+#[test]
+fn a_publish_refuses_every_bundle_folder_that_it_did_not_read() {
+    let scratch = Scratch::new("unread-folder");
+    let root = publisher(&scratch, None);
+    let own = "publisher/.headwater/packages/acme-fixture/bundles";
+    // A bundle that does not resolve, with two files, which are one refusal.
+    scratch.write(&format!("{own}/zzz/bundle.yml"), "nonsense: 1\n");
+    scratch.write(&format!("{own}/zzz/guide.md"), "a guide\n");
+    // A template that no file declares, in a bundle that the library has.
+    scratch.write(&format!("{own}/extra/templates/bad.md"), "a template\n");
+    scratch.write(&format!("{own}/other/note.md"), "a note\n");
+    let names = |folder: &str| format!("`.headwater/packages/acme-fixture/bundles/{folder}/`");
+
+    let refused = |count: usize| {
+        let source = root.join(".headwater/packages/acme-fixture");
+        let named = package::publish(&root, "acme/fixture", &out_of(&scratch));
+        let direct = package::publish_from(&root, &source, &out_of(&scratch));
+        assert!(!out_of(&scratch).exists(), "an artifact was written anyway");
+        let named = named.expect_err("a folder is not read");
+        assert_eq!(
+            headwater_resolve::render_errors(&named),
+            headwater_resolve::render_errors(&direct.expect_err("a folder is not read"))
+        );
+        assert_eq!(named.len(), count, "{named:?}");
+        headwater_resolve::render_errors(&named)
+    };
+    let message = refused(3);
+    for folder in ["zzz", "extra", "other"] {
+        assert_eq!(message.matches(&names(folder)).count(), 1, "{message}");
+    }
+    assert_eq!(
+        message.matches("`contents.bundles` reads `library/`").count(),
+        3,
+        "{message}"
+    );
+    assert!(message.contains("take it out of the package"), "{message}");
+
+    // One run reports both defects, and a file that clashes is not reported a
+    // second time as a file of an unread folder.
+    scratch.write(&format!("{own}/more/guide.md"), "one\n");
+    scratch.write("publisher/library/more/guide.md", "two\n");
+    let message = refused(4);
+    assert!(message.contains("two different files"), "{message}");
+    assert!(!message.contains(&names("more")), "{message}");
+}
+
+/// A record with no readable `format` is refused by `vendor` for what it lacks.
+/// The message named an engine that reads format "", which no engine is (#2912).
+#[test]
+fn vendor_says_that_a_record_declares_no_format() {
+    for (case, line, says) in [
+        ("absent", "", "the `release` block declares no `format`"),
+        ("empty", "  format: \"\"\n", "`format` with no value"),
+        ("bare", "  format:\n", "`format` with no value"),
+    ] {
+        let scratch = Scratch::new(&format!("vendor-format-{case}"));
+        let root = publisher(&scratch, None);
+        let digest = shipped(&scratch, &root).expect("it publishes");
+        let record = out_of(&scratch).join("release.yml");
+        let text = std::fs::read_to_string(&record).expect("the record reads");
+        let edited = text.replace("  format: 1\n", line);
+        assert_ne!(text, edited, "{case}");
+        std::fs::write(&record, edited).expect("the record writes");
+        consumer(&scratch, &digest);
+        let message = package::vendor(
+            &scratch.path().join("consumer"),
+            &out_of(&scratch),
+            &digest,
+        )
+        .expect_err("the record has no format");
+        let message = headwater_resolve::render_errors(&message);
+        assert!(message.contains(says), "{case}: {message}");
+        assert!(!message.contains("Take an engine"), "{case}: {message}");
+        assert!(!message.contains("``"), "{case}: {message}");
     }
 }
 
@@ -2509,7 +2593,7 @@ fn a_source_release_file_that_is_not_a_record_is_refused_by_name() {
     assert_ne!(record, moved);
 
     let at = "publisher/.headwater/packages/acme-fixture/release.yml";
-    let refused = |case: &str, plant: &dyn Fn(&Scratch), why: &str| {
+    let refused = |case: &str, plant: &dyn Fn(&Scratch), why: &str| -> String {
         let scratch = Scratch::new(case);
         let root = publisher(&scratch, None);
         plant(&scratch);
@@ -2523,7 +2607,7 @@ fn a_source_release_file_that_is_not_a_record_is_refused_by_name() {
             .map_err(|errors| headwater_resolve::render_errors(&errors))
             .expect_err("it is no record");
         assert!(!out_of(&scratch).exists(), "{case}: an artifact was made");
-        for message in [named, direct] {
+        for message in [&named, &direct] {
             for says in [
                 "`.headwater/packages/acme-fixture/release.yml` is not a release record",
                 why,
@@ -2533,12 +2617,23 @@ fn a_source_release_file_that_is_not_a_record_is_refused_by_name() {
                 assert!(message.contains(says), "{case}: no {says} in {message}");
             }
         }
+        named
     };
     let notes = |scratch: &Scratch| scratch.write(at, "notes: my release notes\n");
     refused("record-notes", &notes, "malformed");
     // Notes under a `release:` key read as a record with no `format`.
     let keyed = |scratch: &Scratch| scratch.write(at, "release:\n  notes: my release notes\n");
-    refused("record-keyed-notes", &keyed, "declares format");
+    let message = refused("record-keyed-notes", &keyed, "declares no `format`");
+    assert!(!message.contains("Take an engine"), "{message}");
+    // Another format is a mismatch and no damage, and the same bytes meet the
+    // same engine after a second `vendor` (#2912).
+    let other = record.replace("format: 1\n", "format: 9\n");
+    assert_ne!(record, other);
+    let formatted = |scratch: &Scratch| scratch.write(at, &other);
+    let message = refused("record-other-format", &formatted, "declares format `9`");
+    for never in ["damaged", "vendor the package again"] {
+        assert!(!message.contains(never), "{message}");
+    }
     let prose = |scratch: &Scratch| scratch.write(at, "Notes: we: shipped [it\n");
     refused(
         "record-prose",
@@ -2546,7 +2641,11 @@ fn a_source_release_file_that_is_not_a_record_is_refused_by_name() {
         "not allowed in this context. A publish",
     );
     let edited = |scratch: &Scratch| scratch.write(at, &moved);
-    refused("record-moved", &edited, "was edited after it was written");
+    let message = refused("record-moved", &edited, "was edited after it was written");
+    assert!(
+        message.contains("its record is damaged") && message.contains("vendor the package again"),
+        "{message}"
+    );
     let directory = |scratch: &Scratch| scratch.write(&format!("{at}/note.md"), "a note\n");
     refused("record-directory", &directory, "is not a regular file");
     #[cfg(unix)]

@@ -178,7 +178,9 @@ A recipe may state `one_file: true`, inside the package or outside it. The verb 
 
 A plain `publish` puts the bundles from a `contents.bundles` outside the package under `bundles/` in the artifact. Where the package has a `bundles/` directory of its own, two files can have one path there. The verb refuses two such files where their bytes are different. The message names both files and the path, and the verb reports every such path. Where the bytes are the same, the verb writes the file once. The verb does not compare the `fixtures/` directory of a bundle, because no artifact carries it.
 
-A plain `publish` writes its own release record. So it refuses a source with a `release.yml` that is not a release record it can read. The message names that file and gives the reason. This refusal and the refusal of two files at one path write nothing at `--out`. `publish --from <dir> --check` refuses the same sources.
+In that layout the verb reads only the bundles that `contents.bundles` names. It refuses each folder of the `bundles/` directory of the package that would add a file to the artifact, because nothing checked that file. The message names the folder, and the verb reports every such folder.
+
+A plain `publish` writes its own release record. So it refuses a source with a `release.yml` that is not a release record it can read. The message names that file and gives the reason. This refusal, the refusal of two files at one path and the refusal of a folder that the verb did not read write nothing at `--out`. `publish --from <dir> --check` refuses the same sources.
 
 ## Preconditions
 
