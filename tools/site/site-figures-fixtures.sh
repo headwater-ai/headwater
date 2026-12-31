@@ -1075,6 +1075,9 @@ else
     got=$(records "$adr" "$engine" read)
     expect "the same link outside the block quote is read" "+2 broken links, 1 dead heading link." "$got"
     expect "  and counted" "+Read 3 Markdown files and 4 links inside this repository." "$got"
+    unread="does not read images, HTML links or links in a block quote"
+    expect "the page names the three forms of link that the survey does not read" "$unread" \
+        "$(grep -o "$unread" "$adr")"
 
     echo "the rule files on the page on AI coding agents"
 
