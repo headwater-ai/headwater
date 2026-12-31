@@ -1622,6 +1622,56 @@ fn new_asks_which_root_a_document_joins() {
     }
 }
 
+/// The `draft` line of `taxonomy kinds` for a kind whose shelf stands under
+/// several corpus roots writes a document once its reader puts a folder and a
+/// title in it (#2850). The command run here is the printed one, so a line
+/// that `headwater new` refuses cannot pass. With one root there is no folder
+/// to choose, and the line holds no `--directory`.
+#[test]
+fn the_draft_line_of_a_shelf_under_several_roots_writes_a_document() {
+    let draft = |consumer: &Root| {
+        let listed = consumer.run(&["taxonomy", "kinds"]);
+        assert_eq!(listed.code, Some(0), "{listed:?}");
+        let line = listed
+            .out
+            .lines()
+            .find_map(|line| {
+                let command = line.trim_start().strip_prefix("draft")?.trim_start();
+                command
+                    .starts_with("headwater new decision ")
+                    .then(|| command.to_string())
+            })
+            .unwrap_or_else(|| panic!("a draft line for `decision`: {listed:?}"));
+        let json = consumer.run(&["taxonomy", "kinds", "--json"]);
+        let quoted = format!("\"{}\"", line.replace('"', "\\\""));
+        assert!(json.out.contains(&quoted), "`{quoted}`: {json:?}");
+        line
+    };
+    let consumer = shared("draft-several", TWO, "{}\n");
+    consumer.resolved();
+    let line = draft(&consumer);
+    let folder = "svc/b/docs/decisions";
+    // No value holds a space, so the words of the line are its arguments.
+    let filled = line.replace("<path>", folder).replace("<title>", "Drafted");
+    let arguments: Vec<&str> = filled
+        .split_whitespace()
+        .skip(1)
+        .map(|word| word.trim_matches('"'))
+        .collect();
+    let ran = consumer.run(&arguments);
+    assert_eq!(ran.code, Some(0), "`{filled}`: {ran:?}");
+    assert!(
+        consumer
+            .read(&format!("{folder}/0001-drafted.md"))
+            .contains("ACME-DR-0001"),
+        "`{filled}`: {ran:?}"
+    );
+
+    let one = shared("draft-one", "  root: docs/a\n", "{}\n");
+    one.resolved();
+    assert_eq!(draft(&one), "headwater new decision --title \"<title>\"");
+}
+
 /// A layout that numbers a series of its own reads the documents under every
 /// root, so the second folder goes on where the first one stopped.
 #[test]

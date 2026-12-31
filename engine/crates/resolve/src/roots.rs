@@ -501,6 +501,32 @@ mod tests {
         assert!(refused.contains("a list of directories, or a mapping"));
     }
 
+    /// A root with no text is refused under the key that holds it, before it
+    /// can read as the repository root, which is written `.` (#2850).
+    #[test]
+    fn a_root_with_no_text_is_refused_and_a_dot_is_the_repository_root() {
+        for blank in ["\"\"", "''", "\" \"", "\"\\t\""] {
+            for (key, text) in [
+                (ROOT, format!("root: {blank}\n")),
+                (ROOTS, format!("roots: [{blank}]\n")),
+                (ROOTS, format!("roots: {{a: {blank}}}\n")),
+                (ROOTS, format!("roots: [{blank}, docs]\n")),
+                (ROOTS, format!("roots: [docs, {blank}]\n")),
+            ] {
+                assert_eq!(
+                    declared(&text).map(|read| read.paths),
+                    Err(format!(
+                        "`{key}` holds a root with no text; write `.` for the repository root"
+                    )),
+                    "{text}"
+                );
+            }
+        }
+        for text in ["root: .\n", "roots: [.]\n", "roots: {a: \".\"}\n"] {
+            assert_eq!(declared(text).unwrap().paths, [""], "{text}");
+        }
+    }
+
     /// The one reading of the placeholder. The first fault from the left is the
     /// one reported, and a text that only resembles the placeholder holds none.
     #[test]

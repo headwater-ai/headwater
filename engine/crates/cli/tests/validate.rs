@@ -1032,6 +1032,19 @@ fn resolve_refuses_a_corpus_roots_list_the_census_cannot_walk_once() {
             "  roots:\n    - docs\n    - path: svc\n",
             "not one directory path",
         ),
+        ("corpus-roots-blank", "  roots: [\"\"]\n", "write `.`"),
+        (
+            "corpus-roots-blank-named",
+            "  roots: {a: \"\"}\n",
+            "write `.`",
+        ),
+        // Read as the repository root, it would be refused as an overlap that
+        // quotes nothing.
+        (
+            "corpus-roots-blank-first",
+            "  roots: [\"\", docs]\n",
+            "write `.`",
+        ),
     ] {
         let root = Root::new(label);
         let first = root.run(&["taxonomy", "resolve"]);
@@ -2118,7 +2131,7 @@ fn check_strict_fails_on_a_lock_whose_projections_generate_refuses() {
     let lock = root.at.join(".headwater/taxonomy.lock");
     let clean = std::fs::read_to_string(&lock).expect("the lock reads");
     let notes = "docs/design/notes/README.md";
-    let unfilled = "nothing filled the corpus root";
+    let unfilled = "nothing filled the corpus root. Run `headwater taxonomy resolve`";
     let unread = "census reads the generated-file marker";
     // (the output to change, what it becomes, what the refusal says, and
     // whether one entry holds it).
