@@ -935,6 +935,162 @@ fn vendor_asks_for_a_namespace_only_where_something_waits_for_one() {
     }
 }
 
+/// The steps that a report prints, each without its number.
+fn steps(report: &str) -> Vec<String> {
+    report
+        .lines()
+        .filter_map(|line| line.strip_prefix("  ")?.split_once(". "))
+        .filter(|(number, _)| number.parse::<usize>().is_ok())
+        .map(|(_, step)| step.to_string())
+        .collect()
+}
+
+/// A pin that no artifact of these cases has.
+fn old_pin() -> String {
+    format!("sha256:{}", "a".repeat(64))
+}
+
+/// [`selecting`], with `pin` declared.
+fn pinning(version: &str, pin: &str) -> String {
+    selecting(version, "brd-prd, standards-spec").replace(
+        "# digest: sha256:<the digest the publisher printed>",
+        &format!("digest: {pin}"),
+    )
+}
+
+/// An upgrade under a declared pin is the printed steps and nothing else: the
+/// case makes each edit that a step states, with the values of that step, runs
+/// each command, and ends in a `check` with no diverged pin (#2820).
+///
+/// The defect: `vendor --expect` said that the declared pin was left as it is,
+/// and no step named the `digest:` line, so every later `check` reported the pin.
+#[test]
+fn the_steps_of_an_upgrade_under_a_pin_end_in_a_check_with_no_diverged_pin() {
+    let (_publisher, artifact, digest) = published("upgrade-source");
+    let corpus = Corpus::scratch("upgrade");
+    corpus.write("docs/a.md", "# A page\n\nOne page of prose.\n");
+    corpus.write(DECLARATION, &pinning("0.0.1", &old_pin()));
+    corpus.write(OVERLAY, "namespace: ACME\nadd: {}\n");
+    let report = corpus.passes(&[
+        "taxonomy",
+        "vendor",
+        artifact.to_str().expect("the path is UTF-8"),
+        "--expect",
+        &digest,
+    ]);
+
+    let steps = steps(&report.out);
+    let mut codes = Vec::new();
+    for step in &steps {
+        if let Some(command) = step.strip_prefix("headwater ") {
+            let ran = corpus.run(&command.split(' ').collect::<Vec<_>>());
+            codes.push((step.clone(), ran.code, ran.flat()));
+            continue;
+        }
+        // The last quoted text of the edit is the line to write, and its key
+        // says which line it takes the place of.
+        let edit = step
+            .strip_prefix(&format!("In `{DECLARATION}`, change "))
+            .unwrap_or_else(|| panic!("an edit this case can make: {step}"));
+        let line = edit
+            .split_once(" to `")
+            .and_then(|(_, rest)| rest.split_once('`'))
+            .map(|(line, _)| line)
+            .unwrap_or_else(|| panic!("the step states the line to write: {step}"));
+        let key = line.split_once(": ").expect("a key and a value").0;
+        let edited: String = corpus
+            .read(DECLARATION)
+            .lines()
+            .map(
+                |old| match old.trim_start().starts_with(&format!("{key}:")) {
+                    true => format!("  {line}\n"),
+                    false => format!("{old}\n"),
+                },
+            )
+            .collect();
+        corpus.write(DECLARATION, &edited);
+    }
+
+    let checked = corpus.run(&["check"]).flat();
+    assert!(
+        !checked.contains("taxonomy.pin.diverged"),
+        "the steps {steps:#?}\nleave a diverged pin: {checked}"
+    );
+    assert!(!codes.is_empty(), "a command is left: {steps:#?}");
+    for (command, code, text) in codes {
+        assert_eq!(code, Some(0), "`{command}` exits 0: {text}");
+    }
+    corpus.passes(&["check", "--strict"]);
+}
+
+/// The digest step is there where the pin of the installed package differs,
+/// after the version and before every other step, and nowhere else.
+#[test]
+fn vendor_names_the_digest_line_only_where_the_pin_of_that_package_differs() {
+    let (_publisher, artifact, digest) = published("digest-step-source");
+    let manifest = std::fs::read_to_string(artifact.join("package.yml")).expect("it reads");
+    let installed = manifest
+        .lines()
+        .find_map(|line| line.strip_prefix("version: "))
+        .expect("the manifest declares a version");
+    const NAMED: &str = "namespace: ACME\nadd: {}\n";
+    let other = pinning(installed, &old_pin()).replace("headwater/standard", "acme/other");
+    let wanted = format!("`digest: {digest}`");
+
+    for (label, declaration, overlay, expected) in [
+        (
+            "all",
+            pinning("0.0.1", &old_pin()),
+            "add: {}\n",
+            &["`version: ", &wanted, "namespace: ACME", "resolve"][..],
+        ),
+        // The version agrees, and the pin alone is old.
+        (
+            "digest-alone",
+            pinning(installed, &old_pin()),
+            NAMED,
+            &[&wanted, "resolve"][..],
+        ),
+        (
+            "equal",
+            pinning("0.0.1", &digest),
+            NAMED,
+            &["`version: ", "resolve"][..],
+        ),
+        // `vendor` writes the pin itself where none is declared.
+        (
+            "unpinned",
+            selecting("0.0.1", "brd-prd, standards-spec"),
+            NAMED,
+            &["`version: ", "resolve"][..],
+        ),
+        // The pin belongs to the declared package, and another one came in.
+        (
+            "other-package",
+            other,
+            NAMED,
+            &["taxonomy vendor", "resolve"][..],
+        ),
+    ] {
+        let corpus = Corpus::scratch(&format!("digest-step-{label}"));
+        corpus.write("docs/a.md", "# A page\n\nOne page of prose.\n");
+        corpus.write(DECLARATION, &declaration);
+        corpus.write(OVERLAY, overlay);
+        let report = corpus.passes(&[
+            "taxonomy",
+            "vendor",
+            artifact.to_str().expect("the path is UTF-8"),
+            "--expect",
+            &digest,
+        ]);
+        let steps = steps(&report.out);
+        assert_eq!(steps.len(), expected.len(), "{label}: {}", report.out);
+        for (step, part) in steps.iter().zip(expected) {
+            assert!(step.contains(part), "{label}: `{part}` in {steps:#?}");
+        }
+    }
+}
+
 /// Where the schemes are not known, the step stays: the package is not
 /// installed, or its sources do not merge under this declaration (#2789).
 #[test]
