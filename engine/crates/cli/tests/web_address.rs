@@ -86,8 +86,9 @@ fn assert_rows_with(label: &str, overlay: &str, rows: &[Row]) {
     assert_eq!(corpus.read(SPECIFICATION), expected, "{label}: second run");
 }
 
-/// The part of a remediation that says why the finding has no patch.
-const BY_HAND: &str = "by hand: the term is part of a longer address or path here";
+/// The part of a remediation that says that the finding has no patch. The text
+/// after it says why, and `outside_root.rs` of the check crate holds that text.
+const BY_HAND: &str = "by hand";
 
 /// A line with no finding, which `check --fix` leaves.
 fn silent(line: &str) -> Row<'_> {
@@ -299,6 +300,102 @@ fn the_patch_goes_to_the_word_that_was_reported() {
             ),
         ],
     );
+}
+
+/// The entries of the two tests of #2913.
+const APOSTROPHE: &str = "add_to:\n  regimes.language.default.retired_terms:\n    \
+    - {term: can, replacement: may, reason: a test retires it}\n    \
+    - {term: let, replacement: allow, reason: a test retires it}\n    \
+    - {term: widget, replacement: gadget, reason: a test retires it}\n    \
+    - {term: docs/old.md, replacement: docs/new.md, reason: a test retires it}\n    \
+    - {term: zed, replacement: zee, not_after: [the], reason: a test retires it}\n";
+
+/// **The decisive case of #2913.** A possessive is the word and its ending, so
+/// `--fix` corrects the word. A retired term inside a contraction is not that
+/// term. A named replacement that `--fix` cannot write is left by hand.
+#[test]
+fn a_word_beside_an_apostrophe_is_corrected_or_left_by_hand() {
+    let (c, r) = (CONTROLLED, RETIRED);
+    let row = |before, rule, word, after| (before, rule, word, after);
+    assert_rows_with(
+        "apostrophe",
+        APOSTROPHE,
+        &[
+            row(
+                "The behaviour's end is here.",
+                c,
+                "behaviour",
+                "The behavior's end is here.",
+            ),
+            row(
+                "The behaviour\u{2019}s end is here.",
+                c,
+                "behaviour",
+                "The behavior\u{2019}s end is here.",
+            ),
+            row(
+                "The behaviours' names are here.",
+                c,
+                "behaviours",
+                "The behaviors' names are here.",
+            ),
+            row(
+                "The 'behaviour' is here.",
+                c,
+                "behaviour",
+                "The 'behavior' is here.",
+            ),
+            row(
+                "The **behaviour**'s end is here.",
+                c,
+                "behaviour",
+                "The **behavior**'s end is here.",
+            ),
+            row(
+                "The widget's end is here.",
+                r,
+                "widget",
+                "The gadget's end is here.",
+            ),
+            row("We can't go.", c, "can't", "We cannot go."),
+            row("We can\u{2019}t go.", c, "can\u{2019}t", "We cannot go."),
+            row("The can is here.", r, "can", "The may is here."),
+            by_hand("The word \u{130}x stands by docs/old.md here.", "docs/old.md"),
+        ],
+    );
+}
+
+/// Each error that names a replacement and has no patch says so, whatever the
+/// cause is (#2913). The list is of examples, and no document promises it.
+#[test]
+fn a_named_replacement_that_the_run_cannot_write_is_left_by_hand() {
+    let sources = [
+        "A beha**viour** is here.",
+        "A behavi&#111;ur is here.",
+        "The the zed and a zed.",
+        "It was catalogue'd here.",
+        "We do**n't** go.",
+    ];
+    let corpus = corpus("no-patch", APOSTROPHE, &sources);
+    let ran = corpus.run(&["check"]);
+    let flat = ran.flat();
+    for (named, count) in [
+        ("write `behavior`", 2),
+        ("write `zee`", 1),
+        ("write `catalog`", 1),
+        ("write `do not`", 1),
+    ] {
+        let by_hand = format!("{named}, by hand: `--fix` makes no change here");
+        assert_eq!(flat.matches(named).count(), count, "{named}: {flat}");
+        assert_eq!(flat.matches(&by_hand).count(), count, "{named}: {flat}");
+    }
+    // No replacement is named here, so the remediation asks for a rewrite.
+    assert!(flat.contains("write `catalogue'd` out in full"), "{flat}");
+    assert_eq!(flat.matches(BY_HAND).count(), sources.len(), "{flat}");
+    let before = corpus.read(SPECIFICATION);
+    let ran = corpus.run(&["check", "--fix"]);
+    assert_eq!(ran.code, Some(0), "{}", ran.flat());
+    assert_eq!(corpus.read(SPECIFICATION), before);
 }
 
 /// The word can be in any part of an address, and the parser cuts an address

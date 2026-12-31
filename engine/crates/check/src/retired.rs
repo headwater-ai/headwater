@@ -561,6 +561,43 @@ mod tests {
         }
     }
 
+    /// The letters of a term inside a contraction are no occurrence of it, and
+    /// they exempt nothing (#2913).
+    #[test]
+    fn a_term_inside_a_contraction_is_no_occurrence() {
+        for (name, text, reported, exempt) in [
+            ("can", "we can't go", None, false),
+            ("can", "we can\u{2019}t go", None, false),
+            ("can", "we can't, but we can", Some(17), false),
+            ("can", "the can't", None, false),
+            ("can", "the can't and the can", None, true),
+            ("clock", "ten o'clock", None, false),
+            ("clock", "the clock's face, a clock's face", Some(20), true),
+            ("clock", "a 'clock' here", Some(3), false),
+            ("clock", "two clocks' faces", None, false),
+            ("let", "let's go", None, false),
+            ("and that", "and that's it", None, false),
+            ("that and", "that and's it", Some(0), false),
+        ] {
+            let term = Term {
+                term: name.to_string(),
+                reason: String::new(),
+                replacement: None,
+                not_after: vec!["the".to_string()],
+                names_address: false,
+            };
+            assert_eq!(
+                term.occurrences(text, &[]),
+                Occurrences {
+                    reported,
+                    exempt,
+                    cuts: false
+                },
+                "{name}: {text}"
+            );
+        }
+    }
+
     /// An occurrence that cuts no address is reported before one that does, and
     /// the ranges follow a letter that takes more bytes in lower case.
     #[test]
