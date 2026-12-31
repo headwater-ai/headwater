@@ -1503,6 +1503,47 @@ mod tests {
         }
     }
 
+    /// A name is the `id`, and the path where the `id` is blank.
+    #[test]
+    fn a_blank_id_gives_the_path_as_the_name() {
+        for blank in ["", " ", "\t"] {
+            assert_eq!(name_of(blank, "docs/a.md"), "docs/a.md", "{blank:?}");
+        }
+        for id in ["DR-1", "~", " DR-1 "] {
+            assert_eq!(name_of(id, "docs/a.md"), id);
+        }
+    }
+
+    /// Which targets are a path, over the files of this crate.
+    #[test]
+    fn a_target_is_a_path_where_it_is_absolute_or_leaves_the_tree_or_a_file_stands_there() {
+        let resolvers = Resolvers::over(&headwater_census::walk::Corpus::new(
+            env!("CARGO_MANIFEST_DIR"),
+            "src",
+        ));
+        for (target, path) in [
+            ("/x.md", true),
+            ("\\x.md", true),
+            ("C:\\x.md", true),
+            ("c:/x.md", true),
+            (" C:/x.md", true),
+            ("../x.md", true),
+            ("Cargo.toml", true),
+            ("./src/../Cargo.toml", true),
+            ("Cargo.toml#part", true),
+            ("src", false),
+            ("src/none.md", false),
+            ("DR-0099", false),
+            ("1:/x.md", false),
+            ("C:x.md", false),
+            ("", false),
+            ("  ", false),
+        ] {
+            assert_eq!(is_a_path(target, &resolvers), path, "{target:?}");
+        }
+        assert!(!is_a_path("Cargo.toml", &Resolvers::new(Vec::new())));
+    }
+
     fn bound() -> Target {
         Target::Anchor {
             anchor_kind: "code_path".to_string(),

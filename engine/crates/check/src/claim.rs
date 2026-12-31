@@ -987,6 +987,42 @@ mod tests {
         }
     }
 
+    /// A name that no document can have is no claim, whatever the file names,
+    /// and the one remedy is to delete it (#2910). A document that writes the
+    /// word in quotes makes it a claim again. A blank is never one.
+    #[test]
+    fn a_claim_with_the_name_of_a_null_or_a_blank_is_deleted() {
+        let index = |id: &str| Index {
+            paths: vec![entry("docs/decisions/0001-a.md", id)],
+            ..Index::default()
+        };
+        for name in ["~", "null", "Null", "NULL", " ", "  "] {
+            for claimant in ["docs/decisions/0001-a.md", "docs/decisions/gone.md", ""] {
+                let store = Claims::of(vec![claim(name, claimant)]);
+                let found = findings(&index(""), &store);
+                assert_eq!(found.len(), 1, "{name:?} {claimant:?}: {found:?}");
+                assert_eq!(
+                    found[0].remediation,
+                    format!("delete `{STORE}/decision_id/{name}`"),
+                    "{claimant:?}"
+                );
+                assert!(found[0].patch.is_none(), "{found:?}");
+            }
+            let store = Claims::of(vec![claim(name, "docs/decisions/0001-a.md")]);
+            let held = findings(&index(name), &store);
+            assert_eq!(
+                held.is_empty(),
+                !name.trim().is_empty(),
+                "{name:?}: {held:?}"
+            );
+        }
+        // `nil` is a word and no null, so the file is read as a claim.
+        let store = Claims::of(vec![claim("nil", "docs/decisions/0001-a.md")]);
+        assert!(findings(&index(""), &store)[0]
+            .remediation
+            .contains("Repoint"));
+    }
+
     /// The case table of `identifier.claim.stale` for a claimant the corpus
     /// does not hold. A rename is stale and names the current path. A deletion
     /// is correct, because an identifier is never reused. An identifier two

@@ -530,6 +530,10 @@ fn a_blank_id_replaces_no_back_link_with_another_scope() {
             check.contains("give docs/decisions/0001-a.md its `id` first, because `overridden_by` in docs/decisions/0002-b.md has to name it, and then write `scope: \"retries\"` on that entry"),
             "{label}: the advice names the blank document\n{check}"
         );
+        assert!(
+            check.contains("and its source `docs/decisions/0001-a.md` writes `scope: \"retries\"`"),
+            "{label}: the message names it too (#2910)\n{check}"
+        );
         let second = root.fix_writes_the_contraction(label);
         assert!(
             second.contains("- to: HW-DR-0009\n      scope: timeouts\n"),
@@ -1214,5 +1218,55 @@ fn a_path_that_names_no_document_is_not_offered_to_mint() {
             label != "identifier",
             "{label}\n{check}"
         );
+    }
+}
+
+/// A named pipe keeps its own message. Its remedy asks for no regular file in
+/// its place where no document can have the name.
+#[cfg(unix)]
+#[test]
+fn a_named_pipe_with_the_name_of_a_null_is_deleted_and_not_replaced() {
+    let root = Root::new(
+        "claim-pipe",
+        SHELVES[0],
+        "id: HW-DR-0001\nstatus: current\n",
+        "id: HW-DR-0002\nstatus: current\n",
+    );
+    let store = root.at.join(".headwater/ids/decision_id");
+    std::fs::create_dir_all(&store).expect("the store is made");
+    for (name, replaced) in [("null", false), ("HW-DR-0009", true)] {
+        let made = Command::new("mkfifo")
+            .arg(store.join(name))
+            .status()
+            .expect("mkfifo runs");
+        assert!(made.success(), "the named pipe is made");
+        let check = root.check();
+        assert!(
+            check.contains(&format!(
+                "`.headwater/ids/decision_id/{name}` is a named pipe"
+            )),
+            "{name}\n{check}"
+        );
+        assert_eq!(
+            check.contains(&format!("delete `.headwater/ids/decision_id/{name}`. If the identifier was spent, put a regular file")),
+            replaced,
+            "{name}\n{check}"
+        );
+    }
+}
+
+/// The target end of a pair, which binds by a former identifier.
+#[test]
+fn an_edge_rule_names_the_path_of_a_target_with_a_blank_id() {
+    for (label, id) in FORMS {
+        let check = Root::new(
+            &format!("target-end-{label}"),
+            SHELVES[0],
+            "id: HW-DR-0001\nstatus: current\nrelations:\n  conflicts_with: [HW-DR-0009]\n",
+            &format!("id:{id}\nformer_ids: [HW-DR-0009]\nstatus: current\n"),
+        )
+        .check();
+        let says = "`HW-DR-0001` declares `conflicts_with` to `docs/decisions/0002-b.md`";
+        assert!(check.contains(says), "{label}\n{check}");
     }
 }

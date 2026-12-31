@@ -11,7 +11,7 @@ use headwater_census::shelves::Taxonomy;
 use headwater_census::walk::Corpus;
 use headwater_graph::anchors::Resolvers;
 use headwater_graph::declarations::Declarations;
-use headwater_graph::{Config, Graph, Target, Unbound};
+use headwater_graph::{Config, Detail, Direction, Graph, Target, Unbound};
 use std::path::Path;
 
 fn build() -> Graph {
@@ -99,7 +99,45 @@ fn a_path_target_names_the_document_that_stands_there() {
     );
     // No kind and no `id`, so nothing says that a document was meant.
     assert!(
-        matches!(&plain.0, Unbound::NoSuchTarget { .. }),
+        matches!(&plain.0, Unbound::NoSuchTarget { path: true, .. }),
         "{plain:?}"
     );
+}
+
+/// Both ends of an edge are named by path where the `id` is blank, in its
+/// triple in each direction and in the printed graph (#2910).
+#[test]
+fn an_edge_names_the_path_of_a_blank_end() {
+    let mut graph = build();
+    let edge = &mut graph.edges[0];
+    edge.source.id = "  ".to_string();
+    edge.target = Target::Document {
+        id: String::new(),
+        path: "blank-id/notes/tilde.md".to_string(),
+        kind: "note".to_string(),
+    };
+    let (from, to) = ("blank-id/notes/names.md", "blank-id/notes/tilde.md");
+    let triple =
+        |from: &str, to: &str| Some((from.to_string(), "rests_on".to_string(), to.to_string()));
+    assert_eq!(edge.triple(), (from, "rests_on", to.to_string()));
+    assert_eq!(edge.declared_triple(), triple(from, to));
+    edge.direction = Direction::Inverse;
+    assert_eq!(edge.declared_triple(), triple(to, from));
+
+    graph.edges[1].source.id = String::new();
+    graph.edges[1].target = Target::Anchor {
+        anchor_kind: "code_path".to_string(),
+        resolver: "source-tree".to_string(),
+        normalized: "src/a.rs".to_string(),
+        excluded_by: None,
+        revision: headwater_graph::anchors::Revision::known(None),
+        patterns: Vec::new(),
+    };
+    let shown = graph.render(Detail::EveryRow);
+    for line in [
+        format!("  {from} --rests_on--> {to}\n"),
+        format!("    cited by {from}\n"),
+    ] {
+        assert!(shown.contains(&line), "{line}\n{shown}");
+    }
 }

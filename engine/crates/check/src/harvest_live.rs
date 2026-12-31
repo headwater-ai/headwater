@@ -431,4 +431,57 @@ mod tests {
         assert_eq!(read.inputs[0].path, "harvests.b.corpus:services/b#public");
         assert_eq!(read.inputs[0].digest, None);
     }
+
+    /// A document with a blank `id` is named by its path (#2910).
+    #[test]
+    fn an_edge_outside_the_export_names_the_path_of_a_blank_id() {
+        let derive: Derive = Arc::new(|| {
+            Ok(Derived {
+                digest: "sha256:0".to_string(),
+                carried: Vec::new(),
+                held: Vec::new(),
+            })
+        });
+        let edge = Edge {
+            source: headwater_graph::edges::Source {
+                id: String::new(),
+                path: "docs/a.md".to_string(),
+                kind: "note".to_string(),
+                kind_span: None,
+            },
+            name: "implements".to_string(),
+            declared: "implements".to_string(),
+            direction: headwater_graph::Direction::AsDeclared,
+            raw_target: "B-1".to_string(),
+            raw_targets: vec!["B-1".to_string()],
+            target: Target::Anchor {
+                anchor_kind: "b".to_string(),
+                resolver: "live-b".to_string(),
+                normalized: "B-1".to_string(),
+                excluded_by: None,
+                revision: headwater_graph::anchors::Revision::known(None),
+                patterns: vec![headwater_graph::edges::PatternMember {
+                    pattern: "B-1".to_string(),
+                    region: None,
+                    matched: Vec::new(),
+                    revision: headwater_graph::anchors::Revision::known(None),
+                }],
+            },
+            attributes: Vec::new(),
+            created_by: None,
+            span: headwater_yaml::Span::default(),
+        };
+        let read = read(&[entry("b", State::Bound(derive))], &[edge]);
+        let found: Vec<_> = (read.findings.iter())
+            .filter(|finding| finding.rule == OUTSIDE)
+            .collect();
+        assert_eq!(found.len(), 1, "{:?}", read.findings);
+        assert!(
+            found[0]
+                .message
+                .starts_with("`docs/a.md` declares `implements: B-1`"),
+            "{}",
+            found[0].message
+        );
+    }
 }

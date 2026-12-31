@@ -417,6 +417,26 @@ fn cost(sourceless: bool) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_name_from_front_matter_is_the_path_where_the_id_names_nothing() {
+        for (front, name) in [
+            ("id: DR-1", "DR-1"),
+            ("id: \"~\"", "~"),
+            ("id: 'null'", "null"),
+            ("id:", "docs/a.md"),
+            ("id: ~", "docs/a.md"),
+            ("id: null", "docs/a.md"),
+            ("id: \"\"", "docs/a.md"),
+            ("id: \"  \"", "docs/a.md"),
+            ("id: [DR-1]", "docs/a.md"),
+            ("title: A", "docs/a.md"),
+        ] {
+            let loaded = headwater_yaml::load(front).expect("the front matter loads");
+            let facets = loaded.value.as_map().expect("a mapping");
+            assert_eq!(name_in(facets, "docs/a.md"), name, "{front}");
+        }
+    }
     use headwater_yaml::{Position, Span};
 
     fn reported(defect: Defect) -> Reported {
