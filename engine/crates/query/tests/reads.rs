@@ -2085,13 +2085,13 @@ fn a_path_given_whole_still_gives_its_words_to_the_identifier_step() {
 /// A document that names the exact path of a file that is gone still answers
 /// a query about that path (#2652), and every other dead edge answers nothing.
 ///
-/// The tree holds six decisions. One names `src/gone.rs` and
-/// `./src/spelled.rs`, and neither file is there. One holds a list with a
-/// dead member. One holds a pattern that matches nothing. One holds a pattern
-/// that matches a file, and a file that is there under another spelling. The
-/// last names `src/gone.rs` too, as a second
-/// document over one path, and one more names a path that is gone under a
-/// relation that admits a document too.
+/// One decision names `src/gone.rs` and `./src/spelled.rs`, and neither file
+/// is there, and a second names `src/gone.rs` too. One holds a list with a
+/// dead member, two hold a pattern that matches nothing, and one holds a
+/// pattern that matches a file, and a file that is there under another
+/// spelling. One opens its targets with `{root}`. The rest name a path that is
+/// gone under a relation that admits more than one kind of target, or that
+/// admits no path of the tree at all (#2716).
 /// [HW-DR-0074](../../../../docs/decisions/0074-a-code-path-anchor-is-a-pattern-over-the-tree-and-it-binds-when-the-pattern-matches-at-least-one-entry.md):
 /// "A list with one dead member binds nothing", and a bound anchor answers by
 /// its patterns, as it did.
@@ -2135,20 +2135,63 @@ fn a_document_that_names_a_path_that_is_gone_answers_for_that_path_alone() {
         "    - src/here/**\n    - src/here/../spelled_here.rs\n",
     );
     document("also.md", "DR-T-0005", "    - src/gone.rs\n");
-    // A relation that governs and that admits a document too. No resolver
-    // answered alone for its dead target, so the edge is unbound for another
-    // reason, and only the reason of a resolver answers a path.
+    // Relations that govern and whose dead target no resolver answered for
+    // alone, so the edge is unbound for another reason (#2716). A path of the
+    // tree is a target of the first four, and it is no target of the last
+    // three: a document alone, a document or a ticket, and the document end of
+    // a relation whose other end admits a path.
     under("covers", "mixed.md", "DR-T-0006", "    - src/mixed.rs\n");
+    under("either", "either.md", "DR-T-0008", "    - src/either.rs\n");
+    under("cites", "cites.md", "DR-T-0009", "    - src/cited.rs\n");
+    under("holds", "holds.md", "DR-T-0010", "    - src/held.rs\n");
+    under("rules", "rules.md", "DR-T-0011", "    - src/ruled.rs\n");
+    under("asks", "asks.md", "DR-T-0012", "    - src/asked.rs\n");
+    under("keeps", "keeps.md", "DR-T-0013", "    - src/keeps.rs\n");
+    // The corpus root is `query`, and `{root}` stands for it.
+    document(
+        "root.md",
+        "DR-T-0014",
+        "    - \"{root}/gone.rs\"\n    - \"{root}/x/**\"\n",
+    );
 
     let corpus = Corpus::new(dir.to_path_buf(), "query");
     let source = std::fs::read_to_string(fixtures_dir().join("query.taxonomy.yml"))
         .expect("the fixture taxonomy");
-    let source = source.replacen(
-        "\nrelations:\n",
-        "\nrelations:\n  covers:\n    family: governance\n    from: [governed_document]\n    \
-         to:   [governed_document, code_path]\n",
-        1,
-    );
+    let source = source
+        .replacen(
+            "\nrelations:\n",
+            "
+relations:
+  covers: {family: governance, from: [governed_document], to: [governed_document, code_path]}
+  either: {family: governance, from: [governed_document], to: [code_path, other_path]}
+  cites: {family: governance, from: [governed_document], to: [governed_document, test_site]}
+  rules: {family: governance, from: [governed_document], to: [governed_document]}
+  asks: {family: governance, from: [governed_document], to: [governed_document, ticket]}
+  held_by:
+    family: governance
+    nucleus: to
+    from: [governed_document, code_path]
+    to: [governed_document]
+    inverse: holds
+  kept_by:
+    family: governance
+    nucleus: to
+    from: [governed_document]
+    to: [governed_document, code_path]
+    inverse: keeps
+",
+            1,
+        )
+        .replacen(
+            "\nanchors:\n",
+            "
+anchors:
+  other_path: {resolver: source-tree}
+  test_site: {resolver: comment-scan}
+  ticket: {resolver: tracker}
+",
+            1,
+        );
     let root = headwater_yaml::load(&source)
         .expect("the taxonomy parses")
         .value
@@ -2175,24 +2218,66 @@ fn a_document_that_names_a_path_that_is_gone_answers_for_that_path_alone() {
         .filter(|edge| !edge.is_bound())
         .count();
     assert_eq!(
-        unbound, 7,
-        "four paths that are gone, the list and the two patterns"
+        unbound, 15,
+        "three paths under one anchor kind, seven under another relation, two with `{{root}}`, the \
+         list and the two patterns"
     );
-    let mixed = built
+    let why = |raw: &str| match &built
         .graph
         .edges
         .iter()
-        .find(|edge| edge.raw_target == "src/mixed.rs")
-        .expect("the edge of the mixed relation");
+        .find(|edge| edge.raw_target == raw)
+        .unwrap_or_else(|| panic!("an edge names {raw}"))
+        .target
+    {
+        headwater_graph::Target::Unbound(why) => why.clone(),
+        bound => panic!("{raw} binds nothing: {bound:?}"),
+    };
+    use headwater_graph::Unbound;
+    for raw in [
+        "src/mixed.rs",
+        "src/cited.rs",
+        "src/held.rs",
+        "src/ruled.rs",
+        "src/asked.rs",
+        "src/keeps.rs",
+    ] {
+        let why = why(raw);
+        assert!(
+            matches!(why, Unbound::NoSuchTarget { .. }),
+            "{raw}: {why:?}"
+        );
+    }
+    let refused = why("src/either.rs");
     assert!(
-        matches!(
-            mixed.target,
-            headwater_graph::Target::Unbound(headwater_graph::Unbound::NoSuchTarget { .. })
-        ),
-        "{:?}",
-        mixed.target
+        matches!(refused, Unbound::NoAnchorAdmits { .. }),
+        "{refused:?}"
     );
-    assert!(governing("src/mixed.rs").is_empty());
+
+    // Each relation that admits a path of the tree answers for the path, from
+    // the end its targets sit at.
+    for (path, document) in [
+        ("src/mixed.rs", "query/decisions/mixed.md"),
+        ("src/either.rs", "query/decisions/either.md"),
+        ("src/cited.rs", "query/decisions/cites.md"),
+        ("src/held.rs", "query/decisions/holds.md"),
+    ] {
+        assert_eq!(governing(path), vec![document.to_string()], "{path}");
+    }
+    // A relation that admits none answers nothing: its target is a document
+    // or a ticket that nobody wrote, and only its text is that of the path.
+    for path in ["src/ruled.rs", "src/asked.rs", "src/keeps.rs"] {
+        assert!(governing(path).is_empty(), "{path}");
+    }
+
+    // `{root}` is the corpus root, as the resolver reads it.
+    assert_eq!(
+        governing("query/gone.rs"),
+        vec!["query/decisions/root.md".to_string()]
+    );
+    for path in ["gone.rs", "{root}/gone.rs", "query/x/a.rs", "query/x/**"] {
+        assert!(governing(path).is_empty(), "{path}");
+    }
 
     // The exact path, and each document that names it.
     assert_eq!(governing("src/gone.rs"), vec![also.clone(), gone.clone()]);
@@ -2230,26 +2315,38 @@ fn a_document_that_names_a_path_that_is_gone_answers_for_that_path_alone() {
         let paths: Vec<String> = paths.iter().map(|path| path.to_string()).collect();
         surface.route_paths(task, &paths, Budget::default(), &absent, &unlinked)
     };
-    let route = route_of("", &["src/gone.rs"]);
-    assert_eq!(route.anchors, vec!["src/gone.rs".to_string()]);
-    assert_eq!(paths_of(&route), vec![also.as_str(), gone.as_str()]);
-    assert_eq!(route.evidence.len(), 2);
-    for evidence in &route.evidence {
-        match evidence {
-            headwater_query::Evidence::Named { anchors, suspect } => {
-                assert_eq!(anchors, &vec!["src/gone.rs".to_string()]);
-                assert!(suspect.is_empty(), "{suspect:?}");
+    for (path, documents) in [
+        ("src/gone.rs", vec![also.as_str(), gone.as_str()]),
+        ("src/mixed.rs", vec!["query/decisions/mixed.md"]),
+        ("query/gone.rs", vec!["query/decisions/root.md"]),
+    ] {
+        let route = route_of("", &[path]);
+        assert_eq!(route.anchors, vec![path.to_string()]);
+        assert_eq!(paths_of(&route), documents);
+        assert_eq!(route.evidence.len(), documents.len());
+        for evidence in &route.evidence {
+            match evidence {
+                headwater_query::Evidence::Named { anchors, suspect } => {
+                    assert_eq!(anchors, &vec![path.to_string()]);
+                    assert!(suspect.is_empty(), "{suspect:?}");
+                }
+                other => panic!("the pointer is by anchor: {other:?}"),
             }
-            other => panic!("the pointer is by anchor: {other:?}"),
         }
     }
     // A word of a task names the path too, without the period of its sentence.
     let route = route_of("remove src/gone.rs.", &[]);
     assert_eq!(route.anchors, vec!["src/gone.rs".to_string()]);
     assert!(paths_of(&route).contains(&gone.as_str()));
-    // Neither reading makes an anchor of a path that only a dead list or a
-    // dead pattern names.
-    for path in ["src/dead.rs", "src/kept.rs", "empty/a.rs", "empty/**"] {
+    // Neither reading makes an anchor of a path that only a dead list, a
+    // dead pattern or a dead document target names.
+    for path in [
+        "src/dead.rs",
+        "src/kept.rs",
+        "empty/a.rs",
+        "empty/**",
+        "src/ruled.rs",
+    ] {
         let route = route_of("", &[path]);
         assert!(route.anchors.is_empty(), "{path}: {:?}", route.anchors);
         let route = route_of(&format!("remove {path}."), &[]);

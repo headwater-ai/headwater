@@ -7,9 +7,13 @@
 //! said the file was "outside every corpus root" even though a document
 //! governs it. The graph already knew the answer: the MCP
 //! `governing_docs_for_path` tool reads it from the same edges. The cases
-//! below hold the new answer and the four places where the old refusal has to
-//! stay word for word, because `.claude/hooks/write.sh` reads the refusal for a
-//! path with no file and `show` prints only a document's bytes.
+//! below hold the new answer and the places where the old refusal has to stay
+//! word for word, because `.claude/hooks/write.sh` reads the refusal for a
+//! document that is not written yet and `show` prints only a document's bytes.
+//!
+//! [#2716](https://github.com/headwater-ai/headwater/issues/2716): a path that
+//! a document names exactly and that holds nothing now is answered too, and
+//! the text says that nothing is there.
 //!
 //! `docs/interfaces/headwater-explain.md` is the contract these cases hold.
 
@@ -541,5 +545,86 @@ fn an_untyped_markdown_file_that_a_document_governs_keeps_its_derivation() {
     assert!(
         !explained.out.contains("governed by"),
         "no governing document: {explained:?}"
+    );
+}
+
+/// The line of the text answer that says the path holds nothing (#2716).
+const GONE: &str = "  nothing is at this path now, and an edge still names it\n";
+
+/// A file that a document names exactly is gone. `explain` names the document
+/// and says that nothing is there, for each spelling of the path. Before
+/// #2716 it said that the path is outside every corpus root.
+#[test]
+fn a_gone_file_that_a_document_names_exactly_is_explained_by_naming_that_document() {
+    let root = Root::new("gone", "src/lib.rs");
+    let there = root.run(&["explain", "src/lib.rs"]);
+    assert_governed(&there, "src/lib.rs");
+    assert!(!there.out.contains(GONE), "the file is there: {there:?}");
+    std::fs::remove_file(root.at.join("src/lib.rs")).expect("the file goes");
+    for target in ["src/lib.rs", "./src/lib.rs"] {
+        let explained = root.run(&["explain", target]);
+        assert_governed(&explained, "src/lib.rs");
+        assert!(
+            explained
+                .out
+                .starts_with(&format!("src/lib.rs\n{GONE}  governed by ")),
+            "the line is between the path and the documents: {explained:?}"
+        );
+    }
+    let json = root.run(&["explain", "src/lib.rs", "--json"]);
+    assert_eq!(json.code, Some(0), "{json:?}");
+    assert_eq!(json.out.matches("\"path\":").count(), 1, "{json:?}");
+    assert_eq!(
+        compact(&json.out),
+        root.served("src/lib.rs"),
+        "the verb and the MCP tool write one value"
+    );
+    let shown = root.run(&["show", "src/lib.rs"]);
+    assert_eq!(shown.code, Some(1), "show has no bytes: {shown:?}");
+    assert!(
+        shown.err.contains(&format!("`src/lib.rs` {REFUSED}")),
+        "the refusal of `show` is unchanged: {shown:?}"
+    );
+    // A directory at the path is something at the path, and no file.
+    std::fs::create_dir(root.at.join("src/lib.rs")).expect("the directory is made");
+    let explained = root.run(&["explain", "src/lib.rs"]);
+    assert_eq!(explained.code, Some(1), "a directory: {explained:?}");
+}
+
+/// Under the corpus root, a path that is no document of the corpus gets the
+/// same answer: a file that is not Markdown, and a Markdown path that an
+/// exclusion matches.
+#[test]
+fn a_gone_path_under_the_corpus_root_that_is_no_document_is_answered_too() {
+    for (label, path) in [
+        ("gone-not-markdown", "docs/assets/diagram.json"),
+        ("gone-excluded", "docs/taxonomies/decision-record/gone.md"),
+    ] {
+        let root = Root::new(label, path);
+        let explained = root.run(&["explain", path]);
+        assert_governed(&explained, path);
+        assert!(explained.out.contains(GONE), "{explained:?}");
+    }
+}
+
+/// The write hook refuses a raw write of a new document while standard error
+/// holds this sentence, so a document path that nobody wrote keeps the
+/// refusal and the exit status, also where a document names it exactly.
+#[test]
+fn a_document_path_that_nobody_wrote_keeps_its_refusal_where_a_document_names_it() {
+    let path = "docs/interfaces/unwritten.md";
+    let root = Root::new("gone-document", path);
+    let explained = root.run(&["explain", path]);
+    assert_eq!(explained.code, Some(1), "{explained:?}");
+    assert_eq!(explained.out, "", "{explained:?}");
+    assert_eq!(
+        explained.err.trim_end(),
+        format!("headwater: `{path}` is a path of this corpus, with no document written there yet"),
+        "{explained:?}"
+    );
+    let routed = root.run(&["route", "--path", path]);
+    assert!(
+        routed.out.contains("docs/interfaces/thing.md"),
+        "`route` names the document for it: {routed:?}"
     );
 }

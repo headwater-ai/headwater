@@ -483,6 +483,59 @@ fn a_target_that_names_a_root_binds_to_the_path_of_that_root() {
     assert_eq!(stale, Vec::<String>::new());
 }
 
+/// A file that a target names with `{root}` or `{root:<id>}` is gone, and
+/// `route --path` still names the decision, as it does for the same path
+/// written out (#2716). `{root}` under several roots names no one path, so it
+/// answers nothing.
+#[test]
+fn a_file_that_a_root_target_names_is_routed_after_it_is_gone() {
+    let file = "docs/planner/specifications/schema.json";
+    for (label, corpus, target, named) in [
+        (
+            "gone-root",
+            "  root: docs/planner\n",
+            &["{root}/specifications/schema.json"] as &[&str],
+            true,
+        ),
+        (
+            "gone-named",
+            NAMED,
+            &["{root:planner}/specifications/schema.json"],
+            true,
+        ),
+        (
+            "gone-several",
+            NAMED,
+            &["{root}/specifications/schema.json"],
+            false,
+        ),
+    ] {
+        let root = root(label, corpus, target);
+        std::fs::remove_file(root.at.join(file)).expect("the governed file goes");
+        assert_eq!(
+            unresolved(&root).len(),
+            1,
+            "{label}: the edge binds nothing"
+        );
+        let routed = root.run(&["route", "--path", file]);
+        assert_eq!(routed.code, Some(0), "{label}: {routed:?}");
+        assert_eq!(
+            routed.out.contains(&format!("governs {file}\n")),
+            named,
+            "{label}: {routed:?}"
+        );
+        assert_eq!(
+            routed.out.contains(&format!("decisions/{FILE}")),
+            named,
+            "{label}: {routed:?}"
+        );
+        // The second named root holds no such path, and the target never
+        // names it.
+        let other = root.run(&["route", "--path", "svc/docs/specifications/schema.json"]);
+        assert!(!other.out.contains(FILE), "{label}: {other:?}");
+    }
+}
+
 /// `{root}` under several named roots stays refused, and the message names the
 /// form that says which one.
 #[test]
