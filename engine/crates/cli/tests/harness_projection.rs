@@ -559,6 +559,11 @@ fn init_names_the_commands_that_a_new_selection_owes() {
     assert_eq!(rules.code, Some(1), "{}{}", rules.out, rules.err);
     assert!(rules.flat().contains(COPILOT_FILE), "{}", rules.flat());
 
+    // No line is a selection too, so a line that somebody removed owes both.
+    select(&corpus, None);
+    let removed = corpus.run(&check);
+    assert!(removed.out.contains(owed), "{}{}", removed.out, removed.err);
+
     let plain = governed("init-plain", &[], None);
     plain.passes(&["taxonomy", "resolve"]);
     let none = plain.passes(&selects).flat();
