@@ -1495,8 +1495,8 @@ fn apply_with_no_pinned_digest_writes_no_migration_state() {
     //
     // The maintained source moves aside first and comes back after. `taxonomy
     // vendor` refuses to write over a `.headwater/packages/<name>` that carries no release
-    // record — "a package somebody maintains rather than one that was
-    // vendored" — and this fixture root is exactly that case. The move is the
+    // record, and this fixture root is a package that somebody maintains by
+    // hand, which has none. The move is the
     // remedy that verb names, and it moves out of `.headwater/packages/` entirely
     // because the refusal is by declared package name and not by directory
     // name. The restore leaves the tree the later assertions read byte for

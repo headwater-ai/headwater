@@ -142,7 +142,7 @@ checks
         1 instances of lifecycle.deletion.not_permitted
         1 instances of relation.scope.ungoverned
   suppressions
-    3 findings hidden by 3 directives
+    3 findings hidden by 3 of 5 directives read
         1 false_positive
         2 accepted_deviation
         2 of voice.forbidden_construction

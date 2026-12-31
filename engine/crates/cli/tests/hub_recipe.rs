@@ -324,6 +324,46 @@ fn upstream_from_0_16(root: &Root) -> PathBuf {
     artifact
 }
 
+/// A hub over a release whose `requires_engine` names a build (#2761).
+///
+/// An engine before the refusal could publish such a release, so the case
+/// writes its record by hand. The release still installs. The hub cannot edit
+/// a package that its recipe pins by digest, so the message says where the
+/// change goes, and the hub writes nothing.
+#[test]
+fn a_hub_recipe_over_a_release_whose_engine_range_names_a_build_is_refused_and_says_who_changes_it()
+{
+    let root = Root::new("upstream-names-a-build");
+    let artifact = upstream_from_0_16(&root);
+    let manifest = artifact.join("package.yml");
+    let text = std::fs::read_to_string(&manifest).expect("the manifest reads");
+    let range = ">=0.16.0+acme <2";
+    write(&manifest, &text.replacen(">=0.16.0 <2", range, 1));
+    let mut record = headwater_resolve::release::at(&artifact).expect("the record reads");
+    record.requires_engine = Some(range.to_string());
+    record.members = headwater_resolve::release::members(&artifact).expect("the members read");
+    record.digest = headwater_resolve::release::digest_of(&record.members);
+    write(
+        &artifact.join("release.yml"),
+        &headwater_resolve::release::render(&record),
+    );
+
+    let hub = hub(&root, &artifact);
+    let out = root.path().join("acme-1.0.0");
+    let (code, _stdout, stderr) = publish(&hub, &out, &[]);
+    let said = stderr.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(!out.exists(), "a refused publish wrote");
+    assert!(
+        said.contains("names a build in `>=0.16.0+acme`"),
+        "{stderr}"
+    );
+    assert!(
+        said.contains("The recipe pins this package by digest"),
+        "{stderr}"
+    );
+}
+
 /// The decisive case of the second form of a flattened package (HW-DR-0194).
 ///
 /// `one_file: true` in the recipe of a hub puts the taxonomy, the conformance
