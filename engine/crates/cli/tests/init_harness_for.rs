@@ -1992,7 +1992,7 @@ fn a_link_with_no_directory_behind_it_is_refused_and_a_link_to_an_absent_file_is
 }
 
 /// A link of one path can lead to the place where a later path of the same run
-/// goes. The earlier write then stops the later one, and the step finds that
+/// goes. Where the earlier write would stop the later one, the step finds that
 /// before the first write as well.
 #[cfg(unix)]
 #[test]
