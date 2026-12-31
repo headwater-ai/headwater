@@ -1514,6 +1514,24 @@ mod tests {
         }
     }
 
+    /// The line ends after "at all" where no resolver was asked, and each
+    /// refusal follows it where one was.
+    #[test]
+    fn a_target_that_nothing_refused_has_no_trailing_reason() {
+        let says = |also_tried: &[&str]| {
+            Unbound::NoSuchTarget {
+                also_tried: also_tried.iter().map(|text| text.to_string()).collect(),
+                path: false,
+            }
+            .to_string()
+        };
+        assert_eq!(says(&[]), "resolves to nothing at all");
+        assert_eq!(
+            says(&["one refused it", "two refused it"]),
+            "resolves to nothing at all, and one refused it; two refused it"
+        );
+    }
+
     /// Which targets are a path, over the files of this crate.
     #[test]
     fn a_target_is_a_path_where_it_is_absolute_or_leaves_the_tree_or_a_file_stands_there() {

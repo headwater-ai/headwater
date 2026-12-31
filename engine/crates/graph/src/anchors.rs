@@ -2188,6 +2188,15 @@ mod tests {
         }
     }
 
+    /// A resolver that reads no tree says that no file stands at a path, also
+    /// at one where a file does, and the source tree says that one does.
+    #[test]
+    fn a_resolver_that_reads_no_tree_finds_no_file() {
+        let tree = SourceTree::at(PathBuf::from(env!("CARGO_MANIFEST_DIR")), Vec::new());
+        assert!(tree.is_file("Cargo.toml"));
+        assert!(!Fixed("ado-snapshot").is_file("Cargo.toml"));
+    }
+
     #[test]
     fn a_resolver_the_caller_supplies_joins_the_set_and_is_found_by_name() {
         let resolvers = Resolvers::default()
