@@ -66,7 +66,8 @@ use headwater_cli::attributes::{
 };
 use headwater_cli::refusals::{self, projection_refusals, projections_read, register_refusals};
 use headwater_cli::{
-    export as exported, HookWord, JsonWord, ProbeWord, SweepWord, TaxonomyWord, Verb,
+    export as exported, vendor_argument::without_addresses, HookWord, JsonWord, ProbeWord,
+    SweepWord, TaxonomyWord, Verb,
 };
 use headwater_graph::declarations::Declarations;
 use headwater_query::explain::{classification_text, identifier_text, Answer};
@@ -148,7 +149,8 @@ struct Unwritten;
 /// named in one sentence on standard error, in the shape [`report`] writes for
 /// `check`. A standard error that fails leaves nothing to say anything on.
 fn emit(stream: Stream, text: &str) {
-    emit_bytes(stream, text.as_bytes());
+    let hidden = (stream == Stream::Err).then(|| without_addresses(text));
+    emit_bytes(stream, hidden.as_deref().unwrap_or(text).as_bytes());
 }
 
 /// [`emit`] for bytes that need not be UTF-8, which is what `show` writes: a
@@ -239,7 +241,10 @@ fn entered() -> ExitCode {
     let cli = match headwater_cli::parsed() {
         Ok(cli) => cli,
         Err(error) => match error.use_stderr() {
-            true => return fail(&headwater_cli::headline(&error)),
+            true => {
+                headwater_cli::vendor_argument::read_the_line(".".as_ref());
+                return fail(&headwater_cli::headline(&error));
+            }
             false => {
                 // `clap` writes this to standard output itself, so its error
                 // is read here rather than in `emit`.
@@ -289,6 +294,7 @@ fn entered() -> ExitCode {
         return fail("no verb. Try `headwater check`");
     };
 
+    headwater_cli::vendor_argument::read_the_line(&root);
     if let Some(why) = headwater_cli::vendor_argument::before_the_verb(&root, &verb) {
         return fail(&why);
     }
@@ -6234,7 +6240,7 @@ fn say(text: &str) -> Result<(), ExitCode> {
     use std::io::Write;
     let mut stream = std::io::stderr().lock();
     stream
-        .write_all(text.as_bytes())
+        .write_all(without_addresses(text).as_bytes())
         .and_then(|()| stream.flush())
         .map_err(|_| ExitCode::FAILURE)
 }

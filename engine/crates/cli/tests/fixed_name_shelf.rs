@@ -263,7 +263,8 @@ fn a_single_file_shelf_is_written_once_and_never_overwritten() {
 fn a_directory_with_a_glob_character_is_refused_and_nothing_is_written() {
     for (label, directory, segment) in [
         ("glob-star", "docs/modules/*", "`*`"),
-        ("glob-question", "docs/modules/a?b", "`a?b`"),
+        // A value with a `?` can be a signed address, so it is not printed.
+        ("glob-question", "docs/modules/a?b", "`[not shown]`"),
         ("glob-bracket", "docs/modules/[ab]", "`[ab]`"),
     ] {
         let root = Root::new(label);
