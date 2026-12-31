@@ -1987,6 +1987,162 @@ fn the_example_exclusion_is_written_from_the_repository_root() {
     }
 }
 
+/// A git repository with one Markdown file of its own, one inside `.git/`, and
+/// the maintained package installed, bound by the real `init --corpus` and
+/// resolved. `harness` is the arguments of the harness step.
+///
+/// The file in `.git/` is there because the templates of git hold no Markdown,
+/// and an editor or a hook manager can put some there.
+fn bound_at(label: &str, corpus: &str, harness: &[&str]) -> Root {
+    let root = tree(label, &[]);
+    root.write("README.md", "# the only document of this repository\n");
+    let git = Command::new("git")
+        .args(["init", "-q"])
+        .arg(&root.at)
+        .output()
+        .expect("git runs");
+    assert!(git.status.success(), "git makes the repository");
+    root.write(".git/description.md", "# not a document\n");
+
+    let artifact = root.beside("artifact");
+    let digest = publish_maintained_source_into(&artifact);
+    let (code, stderr) = root.run(
+        &["taxonomy", "vendor", "--expect", digest.as_str()],
+        Some(&artifact),
+    );
+    assert_eq!(code, Some(0), "{label}: `vendor` installs:\n{stderr}");
+    init_output(&root, &["--corpus", corpus]);
+    init_output(&root, harness);
+    let declaration = root.read(".headwater/taxonomy.yml");
+    let named = declaration.replace("\n  # namespace: ACME\n", "\n  namespace: ACME\n");
+    assert_ne!(named, declaration, "{label}: the namespace line is there");
+    root.write(".headwater/taxonomy.yml", &named);
+    let (code, stderr) = root.run(&["taxonomy", "resolve"], None);
+    assert_eq!(code, Some(0), "{label}: the taxonomy resolves:\n{stderr}");
+    root
+}
+
+/// The status and the standard output of `check --strict` over `root`.
+fn strict_report(root: &Root) -> (Option<i32>, String) {
+    let output = Command::new(env!("CARGO_BIN_EXE_headwater"))
+        .args(["check", "--strict", "--root"])
+        .arg(&root.at)
+        .output()
+        .expect("the binary runs");
+    (
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+    )
+}
+
+/// The paths that the census of `report` prints as untyped.
+fn untyped_rows(report: &str) -> Vec<&str> {
+    let lines: Vec<&str> = report.lines().collect();
+    lines
+        .windows(2)
+        .filter(|pair| pair[1].starts_with("    untyped: "))
+        .map(|pair| pair[0].trim())
+        .collect()
+}
+
+/// #2619: with the corpus root at the repository root, the census counts no
+/// file of git, of an installed package or of the harness step as an untyped
+/// document. The one untyped row is the repository's own file.
+#[test]
+fn a_corpus_at_the_repository_root_leaves_out_the_folders_that_tools_write() {
+    let cases: [(&str, &[&str], &[&str]); 4] = [
+        (
+            "root-every-tool",
+            &["--harness"],
+            &[
+                ".claude/skills/headwater-orient/SKILL.md",
+                ".claude/agents/headwater-maintainer.md",
+                ".agents/skills/headwater-orient/SKILL.md",
+            ],
+        ),
+        (
+            "root-claude-code",
+            &["--harness", "--for", "claude-code"],
+            &[
+                ".claude/skills/headwater-orient/SKILL.md",
+                ".claude/agents/headwater-maintainer.md",
+            ],
+        ),
+        (
+            "root-copilot-cli",
+            &["--harness", "--for", "copilot-cli"],
+            &[
+                ".agents/skills/headwater-orient/SKILL.md",
+                ".github/agents/headwater-maintainer.agent.md",
+            ],
+        ),
+        (
+            "root-codex",
+            &["--harness", "--for", "codex"],
+            &[".agents/skills/headwater-orient/SKILL.md"],
+        ),
+    ];
+    for (label, harness, written) in cases {
+        let root = bound_at(label, ".", harness);
+        for path in written {
+            assert!(root.at.join(path).is_file(), "{label}: no file at {path}");
+        }
+        let (code, stderr) = root.run(&["generate"], None);
+        assert_eq!(code, Some(0), "{label}: `generate` runs:\n{stderr}");
+        let (code, report) = strict_report(&root);
+        assert_eq!(untyped_rows(&report), ["README.md"], "{label}:\n{report}");
+        assert_eq!(code, Some(0), "{label}: the strict run passes:\n{report}");
+    }
+}
+
+/// The exclusions stop at the folders that hold skills and agents. A whole
+/// `.claude/**` would also hide a generated rule file that nothing claims.
+#[test]
+fn a_leftover_rule_file_is_still_found_at_the_repository_root() {
+    let root = bound_at("root-leftover", ".", &["--harness"]);
+    std::fs::create_dir_all(root.at.join(".claude/rules")).expect("the directory is made");
+    root.write(
+        ".claude/rules/left.md",
+        "<!-- headwater:generated agent_rules. Placed by hand. -->\n\nA pointer.\n",
+    );
+    let (code, report) = strict_report(&root);
+    assert_eq!(code, Some(1), "{report}");
+    assert!(
+        report.contains("generated.marker.unclaimed") && report.contains(".claude/rules/left.md"),
+        "{report}"
+    );
+}
+
+/// The part of the declaration from the comment on exclusions to the end.
+fn exclusion_part(corpus: &str) -> String {
+    let label = format!("exclusions-{}", corpus.replace(['.', '/'], "_"));
+    let root = tree(&label, &[("docs", 1)]);
+    init_output(&root, &["--corpus", corpus]);
+    let declaration = root.read(".headwater/taxonomy.yml");
+    let marker = "so the reason is not optional.\n";
+    let at = declaration.find(marker).expect("the comment is there");
+    declaration[at + marker.len()..].to_string()
+}
+
+/// Every spelling of the repository root gets the live list, and any other
+/// root keeps the commented example alone.
+#[test]
+fn only_a_corpus_at_the_repository_root_gets_a_live_exclusion_list() {
+    let dot = exclusion_part(".");
+    assert!(dot.contains("\n  exclude:\n    - path: "), "{dot}");
+    for spelled in ["./", "docs/.."] {
+        assert_eq!(exclusion_part(spelled), dot, "{spelled}");
+    }
+    for other in ["docs", "./docs/"] {
+        assert_eq!(
+            exclusion_part(other),
+            "  # exclude:\n  #   - path: docs/vendor/**\n  #     reason: vendored copies of \
+             documents another team owns\n",
+            "{other}"
+        );
+    }
+}
+
 /// A tree whose only Markdown is under a directory `init` skips is refused,
 /// and the refusal names what was skipped rather than saying no Markdown is
 /// there.
