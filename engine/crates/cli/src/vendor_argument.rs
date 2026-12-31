@@ -318,7 +318,7 @@ fn spellings(value: &str) -> BTreeSet<String> {
     let query = value.split_once(['?', '#']).map(|(_, after)| after);
     let password = value
         .rsplit_once('@')
-        .and_then(|(before, _)| before.rsplit_once(':'))
+        .and_then(|(before, _)| before.split_once(':'))
         .map(|(_, after)| after);
     let mut inner: Vec<&str> = Vec::new();
     for credential in [query, password].into_iter().flatten() {
