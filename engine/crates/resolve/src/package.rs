@@ -3541,8 +3541,8 @@ fn reachable(
 /// The bundles take the place `bundles/` in the artifact, and the package can
 /// hold files there too. [`one_file_for_each_path`] refuses two different files
 /// at one path, because the later one would replace the other. It also refuses a
-/// folder of the package that would add a file there, because [`shipped`] and
-/// each check of a bundle read the library alone.
+/// folder of the package that would add an unchecked file there, because
+/// [`shipped`] and each check of a bundle read the library alone.
 ///
 /// [`reachable`] ran here and now runs in [`publish`], above the first reader of
 /// a declared path. Nothing calls this without that call before it.
@@ -3589,7 +3589,14 @@ fn stage(
     // artifact carries is at no path of one.
     staged.retain(|file| !a_bundles_own_corpus(&file.path, BUNDLES));
     library.retain(|file| !a_bundles_own_corpus(&file.path, BUNDLES));
-    one_file_for_each_path(root, directory, &at, &mut staged, &library)?;
+    one_file_for_each_path(
+        root,
+        directory,
+        &contents_of(manifest),
+        &at,
+        &mut staged,
+        &library,
+    )?;
     staged.append(&mut library);
 
     let Some(at) = staged.iter().position(|file| file.path == MANIFEST) else {
@@ -3617,18 +3624,19 @@ fn stage(
 /// one file twice, so a path in both is not a mistake by itself. The flattening
 /// publish holds the same rule in `one_member_for_each_path`.
 ///
-/// A file of the package that is left at `bundles/<name>/` is one that the
-/// library does not have, so no check of a bundle read it. Its folder is refused
-/// (#2912), once for all its files, and with a `bundle.yml` or without one: a
-/// template that nothing checked can be in a folder whose name the library has
-/// too. A file directly below `bundles/` is in no bundle, and it ships. The
-/// folders and the clashes are one refusal, so one run reports both.
+/// A file of the package that is left at `bundles/<name>/` is at a path that
+/// the library does not fill. Where [`covered`] finds no reader for it, its
+/// folder is refused (#2912), once for all its files, and with a `bundle.yml` or
+/// without one: a template that nothing checked can be in a folder whose name
+/// the library has too. A file directly below `bundles/` is in no bundle, and it
+/// ships. The folders and the clashes are one refusal, so one run reports both.
 ///
 /// A file at a path where the other walk has a directory is not compared here:
 /// [`put`] cannot write that artifact, so it is never lost in silence.
 fn one_file_for_each_path(
     root: &Path,
     directory: &Path,
+    contents: &Mapping,
     at: &Path,
     staged: &mut Vec<Staged>,
     library: &[Staged],
@@ -3638,14 +3646,30 @@ fn one_file_for_each_path(
         .map(|file| (file.path.as_str(), file.bytes.as_slice()))
         .collect();
     let mut refused = Vec::new();
-    let mut unread = std::collections::BTreeSet::new();
+    // Each key with the place that it names, as [`reachable`] resolves it.
+    let keys: Vec<(&str, PathBuf)> = contents
+        .into_iter()
+        .filter_map(|entry| {
+            let declared = entry.value.value.as_scalar()?;
+            let place = settled(&directory.join(&declared.text));
+            Some((entry.key.value.as_str(), place))
+        })
+        .collect();
+    // Each refused folder, with its first file.
+    let mut unread = std::collections::BTreeMap::new();
     staged.retain(|file| {
         let Some(bytes) = shipped.get(file.path.as_str()) else {
             let mut segments = file.path.splitn(3, '/');
-            if let (Some(BUNDLES), Some(folder), Some(_)) =
+            if let (Some(BUNDLES), Some(folder), Some(rest)) =
                 (segments.next(), segments.next(), segments.next())
             {
-                unread.insert(folder.to_string());
+                let a_bundle =
+                    shipped.contains_key(format!("{BUNDLES}/{folder}/{BUNDLE}").as_str());
+                if !covered(&keys, &settled(&directory.join(&file.path)), rest, a_bundle) {
+                    unread
+                        .entry(folder.to_string())
+                        .or_insert_with(|| rest.to_string());
+                }
             }
             return true;
         };
@@ -3666,13 +3690,14 @@ fn one_file_for_each_path(
         }
         false
     });
-    for folder in unread {
+    for (folder, first) in unread {
         refused.extend(refusal(
             &manifest_name(root, directory),
             &format!(
-                "`contents.{BUNDLES}` reads `{library}/`, so a publish does not read `{}/`, and \
-                 the artifact would carry files of it that nothing checked. Move them to \
-                 `{library}/{folder}/`, or take it out of the package",
+                "`{}/` has files that the publish did not check as files of a bundle, and the \
+                 artifact would carry them there. The first one is `{first}`. The publish reads \
+                 the bundles in `{library}/`, which `contents.{BUNDLES}` names. Move those files \
+                 to `{library}/{folder}/`, or take them out of the package",
                 display(root, &directory.join(BUNDLES).join(&folder)),
                 library = display(root, at)
             ),
@@ -3682,6 +3707,28 @@ fn one_file_for_each_path(
         true => Ok(()),
         false => Err(refused),
     }
+}
+
+/// Whether a reader of the publish covers a file of the package that the
+/// artifact would carry at `bundles/<name>/<rest>`.
+///
+/// `at` is where the file is on disk, `keys` is each key of `contents` with the
+/// place that it names, and `a_bundle` is whether the library has a bundle
+/// `<name>`. `contents.bundles` is one of the keys, because it can leave the
+/// package and return to a folder below `bundles/`.
+///
+/// Two files are for a reader of bundles, and another key does not answer for
+/// that reader. A `bundle.yml` makes the folder a bundle that a consumer can
+/// select, and a file that the publish resolved as one is in the library at this
+/// path. A template in a folder that is a bundle is read by [`crate::template`]
+/// at `contents.templates` and in the library alone.
+fn covered(keys: &[(&str, PathBuf)], at: &Path, rest: &str, a_bundle: bool) -> bool {
+    if rest == BUNDLE {
+        return false;
+    }
+    let template = a_bundle && rest.split('/').next() == Some(TEMPLATES);
+    keys.iter()
+        .any(|(key, place)| (!template || *key == TEMPLATES) && at_or_inside(place, at))
 }
 
 /// Whether a staged path is a bundle's own reference corpus, which is the one
@@ -4675,6 +4722,9 @@ pub const DOCTRINE: &str = "doctrine";
 /// writes. This repository's library keeps one per bundle instead, under
 /// `<bundles>/<name>/templates/`, and [`crate::template::holds`] walks both.
 pub const TEMPLATES: &str = "templates";
+
+/// The file that makes a folder of a bundle root a bundle.
+const BUNDLE: &str = "bundle.yml";
 
 /// The `contents.doctrine` node a manifest declares, and nothing where it
 /// declares none.

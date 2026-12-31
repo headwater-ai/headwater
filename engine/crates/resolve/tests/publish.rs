@@ -2603,7 +2603,7 @@ fn a_publish_ships_a_bundle_folder_that_a_key_of_contents_covers() {
             "templates",
             out,
             "  templates: bundles/extra/templates\n",
-            vec![("extra/templates/note.md", note)],
+            vec![("extra/templates/guide.md", note)],
         ),
     ] {
         if let Err(message) = run(case, bundles, keys, &files) {
