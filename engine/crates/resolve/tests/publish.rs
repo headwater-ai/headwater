@@ -2612,6 +2612,16 @@ fn a_publish_ships_a_bundle_folder_that_a_key_of_contents_covers() {
             "  templates: bundles/extra/templates\n",
             vec![("extra/templates/guide.md", note)],
         ),
+        // A template is a `*.md` file, in the library and here.
+        (
+            "no-markdown",
+            out,
+            "  doctrine: bundles/extra\n",
+            vec![
+                ("extra/method.md", note),
+                ("extra/templates/parts.txt", note),
+            ],
+        ),
         // No reader takes a folder below `templates/` for a template, in the
         // library or here.
         (
@@ -2660,6 +2670,14 @@ fn a_publish_ships_a_bundle_folder_that_a_key_of_contents_covers() {
             out,
             "  doctrine: bundles/extra\n",
             vec![("extra/method.md", note), ("extra/templates/bad.md", note)],
+            "templates/bad.md",
+        ),
+        // The key names the folder of the template, and its reader checks none.
+        (
+            "doctrine-over-templates",
+            out,
+            "  doctrine: bundles/extra/templates\n",
+            vec![("extra/templates/bad.md", note)],
             "templates/bad.md",
         ),
         // The reader of `contents.templates` takes the files directly in the
