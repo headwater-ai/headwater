@@ -581,6 +581,24 @@ fn a_setting_of_a_wrong_shape_is_refused_by_name() {
             EXCLUDE_IS,
             "is missing",
         ),
+        (
+            "exclude entry with a bare reason",
+            exclude("  exclude:\n    - path: zq-value/**\n      reason:\n"),
+            "`corpus.exclude[0]`: an exclusion states a reason",
+            "`reason` is missing, has no text",
+        ),
+        (
+            "exclude entry with a bare path",
+            exclude("  exclude:\n    - path:\n      reason: zq-value\n"),
+            "`corpus.exclude[0]`: an exclusion names a path",
+            "`path` is missing, has no text",
+        ),
+        (
+            "exclude entry with an empty reason",
+            exclude("  exclude:\n    - {path: zq-value/**, reason: \"\"}\n"),
+            "`corpus.exclude[0]`: an exclusion states a reason",
+            "`reason` is missing, has no text",
+        ),
     ];
 
     let corpus = Corpus::settled("setting-shape");

@@ -211,7 +211,8 @@ pub struct Consumer {
     pub harness: crate::tool::Stated,
     /// Each declared exclusion, with the reason it states. A reason is not
     /// optional: an exclusion with none is a silent pass with a configuration
-    /// file in front of it.
+    /// file in front of it. Neither the path nor the reason is blank, because
+    /// [`consumer`] refuses an entry where one of them is absent or empty.
     pub exclusions: Vec<(String, String)>,
     /// How a site builder reads the links and the anchors of each declared
     /// directory, from `corpus.sites`, and empty where none is declared, which
@@ -578,20 +579,36 @@ pub fn consumer(root: &Path) -> Result<Consumer, Vec<ResolveError>> {
     }
 
     let mut exclusions = Vec::new();
-    for item in list(
+    for (index, item) in list(
         corpus,
         "exclude",
         "corpus.exclude",
         "a list of exclusions, each with a `path` and a `reason`",
     )
     .map_err(|why| refusal(name, &why))?
+    .iter()
+    .enumerate()
     {
+        let at = format!("`corpus.exclude[{index}]`");
         let Some(entry) = item.value.as_map() else {
-            return Err(refusal(name, "an exclusion is a mapping"));
+            return Err(refusal(
+                name,
+                &format!("{at}: an exclusion is a mapping, with a `path` and a `reason`"),
+            ));
         };
-        let path = text(entry, "path").ok_or_else(|| refusal(name, "an exclusion names a path"))?;
-        let reason =
-            text(entry, "reason").ok_or_else(|| refusal(name, "an exclusion states a reason"))?;
+        let half = |key, is| {
+            nonblank(entry, key).ok_or_else(|| {
+                refusal(
+                    name,
+                    &format!(
+                        "{at}: {is}, and its `{key}` is missing, has no text, or is a list or a \
+                         mapping. Write the text, or remove the entry"
+                    ),
+                )
+            })
+        };
+        let path = half("path", "an exclusion names a path")?;
+        let reason = half("reason", "an exclusion states a reason")?;
         exclusions.push((path, reason));
     }
 
@@ -5727,6 +5744,15 @@ fn text(map: &Mapping, key: &str) -> Option<String> {
     map.get(key)
         .and_then(|node| node.value.as_scalar())
         .map(|scalar| scalar.text.clone())
+}
+
+/// The text of `key` as it is written, where it says something. A plain null
+/// is no text, and the loader keeps it as the characters it was written with,
+/// so [`text`] reads `~` where this reads nothing (#2756).
+fn nonblank(map: &Mapping, key: &str) -> Option<String> {
+    let scalar = map.get(key)?.value.as_scalar()?;
+    let blank = headwater_yaml::core_schema::as_null(scalar) || scalar.text.trim().is_empty();
+    (!blank).then(|| scalar.text.clone())
 }
 
 /// Refuse a publish whose bundles hold an `override` or a `remove`: one lead,
