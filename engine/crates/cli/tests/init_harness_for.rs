@@ -2437,8 +2437,8 @@ fn a_left_out_json_file_loses_its_entries_or_is_named_with_the_reason() {
 
 /// A left-out JSON file that the step cannot open stays, and the step and the
 /// check each name it with the reason and exit 0 (#2604). The content is not
-/// known, so the step names the file whatever it holds. A file that is not
-/// there is not named.
+/// known, so the step names the file whatever it holds. A file that the step
+/// can see is absent is not named.
 #[cfg(unix)]
 #[test]
 fn a_left_out_json_file_that_cannot_be_opened_stays_and_is_named_with_the_reason() {
@@ -2459,6 +2459,7 @@ fn a_left_out_json_file_that_cannot_be_opened_stays_and_is_named_with_the_reason
         ("server", "codex", ".mcp.json"),
         ("hook-file", "codex", COPILOT_HOOKS),
         ("settings-copilot", "copilot-cli", CLAUDE_HOOKS),
+        ("hook-file-claude", "claude-code", COPILOT_HOOKS),
     ] {
         for directory in [false, true] {
             let scratch = Scratch::bound(&format!("unopened-{label}-{directory}"));
