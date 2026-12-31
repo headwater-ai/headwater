@@ -7,5 +7,6 @@
 //! `tools/engine/build-declaration-fixtures.sh` fails. Run one file with
 //! `cargo test -p headwater-query --test main <file>::`.
 
+mod kinds;
 mod mcp;
 mod reads;
