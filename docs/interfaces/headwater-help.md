@@ -49,13 +49,32 @@ None. The command tree is available in the binary.
 
 The global `--help`, `--version` and `--build-label` flags are answered before this command runs. The global `--root`, `--wide`, `--no-color` and `--no-banner` flags are accepted when the parser reaches this command. An option that belongs to another verb is refused.
 
-**The refusals below do not print a value that can be a signed address** ([#2735](https://github.com/headwater-ai/headwater/issues/2735)). [`headwater taxonomy`](headwater-taxonomy.md) states the three cases of such a value. This applies to each verb, in these places:
+**No refusal prints a value of the command line that can be a signed address** ([#2760](https://github.com/headwater-ai/headwater/issues/2760)). [`headwater taxonomy`](headwater-taxonomy.md) states the three cases of such a value. A refusal is what a verb writes to standard error. One rule covers each verb, each operand and each option value. Before a text goes to standard error, `[not shown]` replaces each such value in it. The rest of the text stays, and the exit status does not change. The rule also covers the two halves of `<left>=<right>`.
 
-- An extra argument, an unknown option, and an option value that the parser refuses, such as the one of `--now`. `[not shown]` replaces the text, and the rest of the refusal stays. An ordinary word is named, as in `check docs`.
-- A first or second word that is not a verb. `[not shown]` replaces the word.
-- An absent `--root`. A verb refuses it before it runs. A root that something is at is named in full, and so is an absent one that opens with `./`. These verbs do not refuse one, because they read no root: `hook`, `help`, `completions`, `releases`, `json` and `merge-driver`. None of them prints the root.
+**No word of a refusal has eight or more consecutive letters and digits of the credential text of such a value.** This holds in each form in which a verb writes the value, such as the slug of `--title` in a path. The rule compares letters and digits in lower case, and it skips each other character. The credential text of a word is its user information and the text after its first `?` or `#`. White space parts the words of a value, but a line end does not, because an address can be wrapped. So `C# decisions` and `Is this done? The contract stays` have no credential text.
 
-The rule of this section does not reach an operand or an option value that the parser accepts and the verb then refuses. The verb prints that value, unless the page of the verb says that it does not. For example, `explain`, `import`, `sweep report`, `probe record`, `json field` and `gate --read-set` name what they do not find. `export --format` and `probe plan --arm` name a value that is not in their set. `route` prints its task.
+A shorter piece can stay in a message. The rule hides a part of four to seven bytes only where the message prints the part as typed. It also hides the part as a path, or with its control characters as text. A part of fewer than four bytes is also an ordinary word. An ordinary word that has eight letters of the credential text in a row is hidden too.
+
+A refusal of a running verb names these values in full:
+
+- A value that something is at, below the working directory or below `--root`. The engine reads this once, before the verb runs.
+- A value that opens with `./`, `../`, `.\`, `..\`, `\` or one `/`. To have an absent path named, open it with `./`.
+- A place in a document that is there, as in `docs/x.md#heading`. The text before the first `#` names a file or a directory that is there, and it holds no `?` and no `@`.
+
+A value or a part of fewer than eight bytes, such as `#27`, is replaced only where no letter and no digit adjoins it. A value with no letter and no digit, such as a lone `?`, is never replaced.
+
+Some refusals come before the verb runs ([#2735](https://github.com/headwater-ai/headwater/issues/2735)):
+
+- An extra argument, an unknown option, and an option value that the parser refuses, such as the one of `--now`. An ordinary word is named, as in `check docs`.
+- A first or second word that is not a verb.
+- An absent `--root` that can be a signed address. The message is "`--root` takes the path of a repository. Nothing opens at this argument". These verbs do not refuse one, because they read no root: `hook`, `help`, `completions`, `releases`, `json` and `merge-driver`. None of them prints the root.
+
+The parser, the refusal of an unknown word, `publish --package`, and the package and range of `releases` read no disk. So they hide each such value, also where something is at it. A value that opens with `./` is named there too.
+
+The rule has two limits:
+
+- It does not change standard output. A report there can print its input. Examples are the task of `route`, the paths of `check --path`, `sweep plan --under`, and the `--set` and `--exclude` of `probe plan`. `check --strict --path` can exit 1 with such a report.
+- An address in a form that is also the form of an ordinary path is printed. [`headwater taxonomy`](headwater-taxonomy.md) lists these forms.
 
 ## Exit status
 

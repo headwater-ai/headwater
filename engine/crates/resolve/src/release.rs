@@ -222,15 +222,17 @@ pub enum ReleaseError {
     /// says which token was found and which one this engine wants, and names no
     /// author.
     ///
-    /// The remedy it names is a consumer's, because every population that
-    /// reaches this arm is a consumer's: [`verify`] under `headwater taxonomy
-    /// vendor`, the record read under `taxonomy diff` and `migrate`, and the
-    /// one the conformance crate reads out of an installed package. In all of
-    /// them the reader holds an artifact somebody else published and cannot
-    /// publish it, and `headwater taxonomy publish` over that directory refuses
-    /// with "this directory carries a release record" rather than helping. So
-    /// this arm points at an engine and at an artifact, and at no verb of this
-    /// one.
+    /// A block with no token at all is [`ReleaseError::Malformed`], by
+    /// [`format_of`].
+    ///
+    /// The remedy it names is a consumer's. The consumers are [`verify`] under
+    /// `headwater taxonomy vendor`, the record read under `taxonomy diff` and
+    /// `migrate`, and the one the conformance crate reads out of an installed
+    /// package. Each holds an artifact somebody else published and cannot
+    /// publish it, so this arm points at an engine and at an artifact, and at
+    /// no verb of this one. `headwater taxonomy publish` reaches this arm too,
+    /// over a source with such a file, and it adds the remedy of a publisher
+    /// to this message itself (#2912).
     Format {
         found: String,
     },
@@ -621,7 +623,7 @@ pub fn read(text: &str) -> Result<Release, ReleaseError> {
         .and_then(|node| node.value.as_map())
         .ok_or_else(|| ReleaseError::Malformed("no `release` block".to_string()))?;
 
-    let format = text_of(header, "format").unwrap_or_default();
+    let format = format_of(header).map_err(|why| ReleaseError::Malformed(why.to_string()))?;
     if format != FORMAT.to_string() {
         return Err(ReleaseError::Format {
             found: format.to_string(),
@@ -636,6 +638,24 @@ pub fn read(text: &str) -> Result<Release, ReleaseError> {
         digest,
         members,
     })
+}
+
+/// The format token that a `release` block states, or why it states none.
+///
+/// A block with no token is not in another format, so no reader compares it
+/// with its own and none names an engine that reads it (#2912). [`read`] and
+/// [`crate::one_file`] are the two readers, and each has a format of its own.
+pub(crate) fn format_of(header: &Mapping) -> Result<&str, &'static str> {
+    let Some(node) = header.get("format") else {
+        return Err("the `release` block declares no `format`");
+    };
+    let Some(scalar) = node.value.as_scalar() else {
+        return Err("the `release` block declares a `format` that is not one value");
+    };
+    if headwater_yaml::core_schema::as_null(scalar) || scalar.text.trim().is_empty() {
+        return Err("the `release` block declares `format` with no value");
+    }
+    Ok(&scalar.text)
 }
 
 /// The digest and the member list that a `release` block states, where the one
@@ -1639,6 +1659,31 @@ mod tests {
         };
         let later = render(&release).replace(&format!("format: {FORMAT}"), "format: 9");
         assert!(matches!(read(&later), Err(ReleaseError::Format { .. })));
+    }
+
+    /// A value that is no token is not another format. The message is true of
+    /// what the block holds, and it names no engine (#2912).
+    #[test]
+    fn a_format_that_is_no_token_is_malformed() {
+        for (line, says) in [
+            ("", "declares no `format`"),
+            ("  format:\n", "with no value"),
+            ("  format: null\n", "with no value"),
+            ("  format: ~\n", "with no value"),
+            ("  format: \"\"\n", "with no value"),
+            ("  format: \"  \"\n", "with no value"),
+            ("  format: [1]\n", "is not one value"),
+            ("  format: {is: 1}\n", "is not one value"),
+        ] {
+            let error = read(&format!("release:\n{line}  digest: x\n")).expect_err(line);
+            assert!(matches!(error, ReleaseError::Malformed(_)), "{line}");
+            let message = error.to_string();
+            assert!(message.contains(says), "{line}: {message}");
+            assert!(!message.contains("Take an engine"), "{line}: {message}");
+        }
+        // A quoted word is a token, because a quoted scalar is never null.
+        let word = read("release:\n  format: \"null\"\n");
+        assert!(matches!(word, Err(ReleaseError::Format { .. })));
     }
 
     #[test]

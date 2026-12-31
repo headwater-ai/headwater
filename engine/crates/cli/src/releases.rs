@@ -96,7 +96,7 @@ impl Refusal {
 /// `text` with each character that [`obeyed`] names written as its escape,
 /// `\u{1b}` for the escape character. The cost is linear in `text`, because an
 /// index can hold a version of megabytes.
-fn escaped(text: &str) -> String {
+pub(crate) fn escaped(text: &str) -> String {
     let mut printed = String::with_capacity(text.len());
     for character in text.chars() {
         if obeyed(character) {

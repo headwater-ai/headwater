@@ -236,6 +236,16 @@ fn a_record_that_is_not_the_text_a_publish_writes_is_refused() {
             "format `3`",
         ),
         (
+            "no format",
+            text.replace("  format: 2\n", ""),
+            "in package.yml, the `release` block declares no `format`",
+        ),
+        (
+            "an empty format",
+            text.replace("format: 2", "format: \"\""),
+            "in package.yml, the `release` block declares `format` with no value",
+        ),
+        (
             "a scalar",
             format!("{above}release: none\n"),
             "is not a mapping",
@@ -263,6 +273,7 @@ fn a_record_that_is_not_the_text_a_publish_writes_is_refused() {
             .expect_err(what)
             .to_string();
         assert!(refused.contains(says), "{what}: {refused}");
+        assert!(!refused.contains("``"), "{what}: {refused}");
         let read = release::pinned(Some(&out), &record.digest);
         let drift = read
             .drift
