@@ -129,10 +129,15 @@ out=$(figures --check); status=$?
 judge 'the committed pages carry every figure blank' 0 "$status" 'checked under site' "$out"
 
 #    `findings.directives` is the directives that hid a finding, and not the
-#    directives read (#2616). The report names the directive beside each
-#    finding that it hid, so the distinct places are a second count of them.
+#    directives read (#2616). The report counts the directives read, the
+#    expired and the ones that matched no finding, each on its own, so the
+#    first less the other two is a second count that does not read the figure's
+#    own number.
 hid=$(cd "$tree" && ./engine/target/dev-release/headwater check --root . 2>/dev/null \
-    | tr -s ' \n' '  ' | grep -o 'suppressed at [^ ]*' | sort -u | wc -l | tr -d ' ')
+    | awk '/ findings hidden by .* directives read$/ { read = $(NF - 2); seen = 1 }
+           seen && / expired, and the findings they named are reported$/ { read -= $1 }
+           seen && / matched no finding$/ { read -= $1 }
+           END { if (seen) print read }')
 figure=$(figures --print | sed -n 's/^findings\.directives  *\([0-9][0-9]*\) .*/\1/p')
 judge 'findings.directives counts the directives that hid a finding' 0 0 "=$hid=" "=$figure="
 
