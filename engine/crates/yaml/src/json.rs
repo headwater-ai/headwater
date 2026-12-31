@@ -169,6 +169,11 @@ fn indent(depth: usize, out: &mut String) {
 /// DEL and the C1 range are escaped as well, which JSON permits and a parser
 /// reads back to the same character. A raw one reaches a terminal that shows
 /// the document, and U+009B opens a control sequence on some terminals (#1970).
+///
+/// U+FFFE and U+FFFF are escaped because YAML permits neither one raw
+/// (`c-printable`), so the loader of this crate refuses a document that holds
+/// one. `headwater init --harness` reads back with that loader the settings
+/// file it wrote with this function (#2758).
 fn escape(text: &str, out: &mut String) {
     use std::fmt::Write;
     out.push('"');
@@ -181,8 +186,8 @@ fn escape(text: &str, out: &mut String) {
             '\t' => out.push_str("\\t"),
             '\u{8}' => out.push_str("\\b"),
             '\u{c}' => out.push_str("\\f"),
-            control if control.is_control() => {
-                let _ = write!(out, "\\u{:04x}", control as u32);
+            escaped if escaped.is_control() || matches!(escaped, '\u{fffe}' | '\u{ffff}') => {
+                let _ = write!(out, "\\u{:04x}", escaped as u32);
             }
             other => out.push(other),
         }

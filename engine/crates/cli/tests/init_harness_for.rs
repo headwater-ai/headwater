@@ -1875,7 +1875,11 @@ fn nothing_moved(
         said.contains("The harness step changed no file"),
         "{label}: {said}"
     );
-    assert_eq!(out(ran), "", "{label}: no line says that a file was written");
+    assert_eq!(
+        out(ran),
+        "",
+        "{label}: no line says that a file was written"
+    );
     assert_eq!(&scratch.tree(), before, "{label}: a file moved");
     for folder in [".claude", ".agents", ".github", "absent"] {
         let held = before
@@ -1905,11 +1909,18 @@ fn a_link_with_no_directory_behind_it_is_refused_and_a_link_to_an_absent_file_is
         scratch
     };
     for (label, path, links) in [
-        ("up", ".mcp.json", &[(".mcp.json", "../no-such-dir/x.json")][..]),
+        (
+            "up",
+            ".mcp.json",
+            &[(".mcp.json", "../no-such-dir/x.json")][..],
+        ),
         (
             "chain",
             ".mcp.json",
-            &[(".mcp.json", "second.json"), ("second.json", "absent/x.json")],
+            &[
+                (".mcp.json", "second.json"),
+                ("second.json", "absent/x.json"),
+            ],
         ),
         (
             "absolute",
@@ -1934,7 +1945,16 @@ fn a_link_with_no_directory_behind_it_is_refused_and_a_link_to_an_absent_file_is
     let before = scratch.tree();
     let ran = scratch.run(&["init", "--harness", "--for", "codex"]);
     refused(&ran, "skills");
-    assert!(err(&ran).contains("cannot write .agents/skills/"), "{}", err(&ran));
+    assert!(
+        err(&ran).contains("cannot write .agents/skills/"),
+        "{}",
+        err(&ran)
+    );
+    assert!(
+        err(&ran).contains("skills is a link to no directory"),
+        "{}",
+        err(&ran)
+    );
     assert_eq!(scratch.tree(), before);
     assert_eq!(out(&ran), "");
 
@@ -1955,7 +1975,11 @@ fn a_link_with_no_directory_behind_it_is_refused_and_a_link_to_an_absent_file_is
         succeeded(&scratch.check(), label);
         let before = scratch.tree();
         succeeded(&scratch.run(&["init", "--harness"]), label);
-        assert_eq!(scratch.tree(), before, "{label}: the second run moved a file");
+        assert_eq!(
+            scratch.tree(),
+            before,
+            "{label}: the second run moved a file"
+        );
     }
 }
 
@@ -1980,7 +2004,11 @@ fn a_mode_that_stops_a_write_is_found_before_the_first_write() {
     scratch.write(".mcp.json", "{\"other\":1}\n");
     let server = scratch.0.join(".mcp.json");
     mode(&server, 0o444);
-    if std::fs::OpenOptions::new().write(true).open(&server).is_ok() {
+    if std::fs::OpenOptions::new()
+        .write(true)
+        .open(&server)
+        .is_ok()
+    {
         println!("skipped: this user can write a file of mode 0444, as root can");
         return;
     }
@@ -2005,7 +2033,11 @@ fn a_mode_that_stops_a_write_is_found_before_the_first_write() {
     let ran = scratch.run(&["init", "--harness"]);
     mode(&scratch.0, 0o755);
     refused(&ran, "a 0555 root");
-    assert!(err(&ran).contains("cannot write .mcp.json"), "{}", err(&ran));
+    assert!(
+        err(&ran).contains("cannot write .mcp.json"),
+        "{}",
+        err(&ran)
+    );
     assert_eq!(scratch.tree(), before);
     for folder in [".claude", ".agents"] {
         let inside = std::fs::read_dir(scratch.0.join(folder)).expect("lists");
@@ -2015,7 +2047,10 @@ fn a_mode_that_stops_a_write_is_found_before_the_first_write() {
     // The step takes its entries out of a file that the selection leaves out,
     // so it writes that file too.
     let scratch = Scratch::bound("mode-left-out");
-    scratch.write(CLAUDE_HOOKS, "{\"permissions\":{\"allow\":[\"Bash(ls)\"]}}\n");
+    scratch.write(
+        CLAUDE_HOOKS,
+        "{\"permissions\":{\"allow\":[\"Bash(ls)\"]}}\n",
+    );
     succeeded(&scratch.run(&["init", "--harness"]), "a full install");
     mode(&scratch.0.join(CLAUDE_HOOKS), 0o444);
     let before = scratch.tree();
@@ -2028,7 +2063,10 @@ fn a_mode_that_stops_a_write_is_found_before_the_first_write() {
         mode(&scratch.0.join(path), 0o444);
     }
     let before = scratch.tree();
-    succeeded(&scratch.run(&["init", "--harness"]), "read-only and current");
+    succeeded(
+        &scratch.run(&["init", "--harness"]),
+        "read-only and current",
+    );
     assert_eq!(scratch.tree(), before);
 }
 
