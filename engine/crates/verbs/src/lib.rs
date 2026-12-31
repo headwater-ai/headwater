@@ -155,8 +155,8 @@ pub const VERBS: &[Verb] = &[
     Verb {
         name: "survey",
         group: "Checking a corpus",
-        summary: "report broken links in any git repository, with no setup",
-        description: "Report the broken links and the links to missing headings in every Markdown file that git tracks, in a repository with no setup. It reads no lock and no taxonomy, writes nothing, and exits 0 when it ran. It leaves the findings in templates and test files out of its text, counts the links it cannot judge, and says what adopting Headwater would add.",
+        summary: "find broken links and replacements only one file records, in any git repository",
+        description: "Report the broken links and the links to missing headings in every Markdown file that git tracks, in a repository with no setup. It also reports each replacement of one file by another that only one of the two files records. It reads no lock and no taxonomy, writes nothing, and exits 0 when it ran. It leaves the findings in templates and test files out of its text, counts the links it cannot judge, and says what adopting Headwater would add.",
         words: &[],
     },
     Verb {
