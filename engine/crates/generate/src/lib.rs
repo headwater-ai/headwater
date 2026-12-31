@@ -3387,7 +3387,7 @@ impl Report {
                 .iter()
                 .any(|wrote| wrote.verdict.is_error() && wrote.verdict.compared_nothing() == unread)
         };
-        Some(match (self.checked && failed(true), failed(false)) {
+        Some(match (failed(true), failed(false)) {
             (false, _) => DRIFT.to_string(),
             (true, false) => "this run did not read a declared export, so it did not compare it. \
                  The line under its path above says why"
