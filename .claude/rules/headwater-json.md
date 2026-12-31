@@ -7,6 +7,6 @@ paths:
 "headwater:generated": "agent_rules. `headwater generate` writes this file, and `headwater generate --check` holds it. Edit the corpus, not this file."
 ---
 
-[headwater json](../../docs/interfaces/headwater-json.md) (`docs/interfaces/headwater-json.md`) governs these files. How one member of the JSON object on standard input reaches a caller, and the one answer that stands for every way a read reaches no scalar.
+[headwater json](../../docs/interfaces/headwater-json.md) (`docs/interfaces/headwater-json.md`) governs these files. How one member, or every scalar, of the JSON object on standard input reaches a caller, and the one answer for a read that reaches nothing.
 
 Read that document before you edit these files.
