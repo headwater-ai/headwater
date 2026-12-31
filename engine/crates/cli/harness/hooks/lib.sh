@@ -524,6 +524,57 @@ hw_base_revision() {
     fi
 }
 
+# The names that a git call prints, one per line, with each name in quotes
+# read back to the bytes of the file name. With `core.quotePath=false`, git
+# quotes a name that holds a double quote, a backslash or an ASCII control
+# character, and no other. It prints a control character of two bytes as it is,
+# and `hw_shown` handles that one. So a line that opens with a double quote is always the quoted
+# form, and only the output of git goes through here: a path from another
+# source can open with a double quote of its own (#2725).
+#
+# A line break in a name becomes the byte `\377`, because the set holds one
+# path per line. No name in UTF-8 holds that byte. Under `LC_ALL=C` an `awk`
+# reads and writes bytes, and says nothing about one that is no character.
+hw_unquoted() {
+    LC_ALL=C awk '
+        BEGIN {
+            count = split("a 7 b 8 t 9 n 255 v 11 f 12 r 13", pair, " ")
+            for (i = 1; i < count; i += 2) byte[pair[i]] = sprintf("%c", pair[i + 1] + 0)
+        }
+        !/^"/ { print; next }
+        {
+            rest = substr($0, 2, length($0) - 2)
+            name = ""
+            while (i = index(rest, "\\")) {
+                name = name substr(rest, 1, i - 1)
+                c = substr(rest, i + 1, 1)
+                if (c ~ /[0-7]/) {
+                    name = name sprintf("%c", c * 64 + substr(rest, i + 2, 1) * 8 + substr(rest, i + 3, 1))
+                    rest = substr(rest, i + 4)
+                } else {
+                    name = name (c in byte ? byte[c] : c)
+                    rest = substr(rest, i + 2)
+                }
+            }
+            print name rest
+        }'
+}
+
+# One path of a JSON object, read as `hw_field` reads a field, in the form of
+# the changed set: a line break in it is the byte `\377`. So it compares equal
+# to the same path in the set.
+hw_path_field() {
+    hw_field "$@" | LC_ALL=C awk '{ printf "%s%s", (NR > 1 ? "\377" : ""), $0 }'
+}
+
+# Text of the changed set as a terminal can show it: `?` for each control
+# character. A file name can hold an escape sequence, and the person reads the
+# lines of the review on a terminal. The byte `\302` and one of `\200` to
+# `\237` are a control character of two bytes in UTF-8.
+hw_shown() {
+    printf '%s\n' "$1" | LC_ALL=C awk '{ gsub(/\302[\200-\237]/, "?"); gsub(/[\001-\037\177\377]/, "?"); print }'
+}
+
 # The changed set of `hw_root`, one path per line and each path once, relative
 # to `hw_root`. First the lines of the file `$1`, which is the record of a
 # session and can be absent. Then what git reports as changed in the work tree
@@ -533,7 +584,8 @@ hw_base_revision() {
 # `HEAD`, and a change that the session committed is not in the set (#2652).
 # A rename is its old path and its new one. With no commit there is no `HEAD`,
 # and each file that git does not ignore is new. Nothing, with a non-zero
-# status, outside a git work tree.
+# status, outside a git work tree. `hw_unquoted` states the form of a name
+# that holds a line break.
 hw_changed_paths() {
     _inside=$(git -C "$hw_root" rev-parse --is-inside-work-tree 2>/dev/null) || return 1
     [ "$_inside" = "true" ] || return 1
@@ -541,12 +593,12 @@ hw_changed_paths() {
         if [ -n "$1" ] && [ -s "$1" ]; then cat "$1"; fi
         if git -C "$hw_root" rev-parse --verify --quiet HEAD >/dev/null 2>&1; then
             _against=$(hw_base_revision "${2:-}")
-            git -C "$hw_root" -c core.quotePath=false diff --name-only --no-renames --relative "$_against" 2>/dev/null
-            git -C "$hw_root" -c core.quotePath=false ls-files --others --exclude-standard 2>/dev/null
+            git -C "$hw_root" -c core.quotePath=false diff --name-only --no-renames --relative "$_against" 2>/dev/null | hw_unquoted
+            git -C "$hw_root" -c core.quotePath=false ls-files --others --exclude-standard 2>/dev/null | hw_unquoted
         else
-            git -C "$hw_root" -c core.quotePath=false ls-files --cached --others --exclude-standard 2>/dev/null
+            git -C "$hw_root" -c core.quotePath=false ls-files --cached --others --exclude-standard 2>/dev/null | hw_unquoted
         fi
-    } | awk 'length($0) > 0 && !seen[$0]++'
+    } | LC_ALL=C awk 'length($0) > 0 && !seen[$0]++'
 }
 
 # How many paths of the changed set one `route` answers for, and how many
@@ -567,13 +619,15 @@ hw_review_lines=20
 #
 # Each path goes to `route` as one `--path`, which reads it whole (#2649). So
 # a space, a first character such as `_` and a last character such as `~` stay
-# in the path, and the route needs no word beside the paths. The only paths
-# that get no question are those past the bound. The advisory counts them and
-# says how many.
+# in the path, and the route needs no word beside the paths. A line break of
+# a name goes back into the path here (#2725). The only paths that get no
+# question are those past the bound. The advisory counts them and says how
+# many.
 #
 # A line is printed only for an anchor that is one of the paths asked.
 # `route` also names the file that a path reaches through a symlink (#1433),
 # so an anchor can be a path that did not change, and that one gets no line.
+# `hw_shown` prints the lines, so a control character of a name is a `?`.
 #
 # The line of a document that is not live ends in `hw_lifecycle_mark`, and the
 # document is never left out. When a printed line names a document that
@@ -589,7 +643,7 @@ hw_review_advisory() {
     _changed=$(hw_changed_paths "$1" "${2:-}") || return 1
     [ -n "$_changed" ] || return 1
     _engine=$(hw_engine) || return 1
-    _ask= _asked=0 _skipped=0
+    _ask= _asked=0 _skipped=0 _break=$(printf '\377')
     set -f
     IFS='
 '
@@ -601,6 +655,14 @@ hw_review_advisory() {
         if [ "$_asked" -lt "$hw_review_paths" ]; then
             _ask="$_ask
 $_path"
+            case $_path in
+                *"$_break"*)
+                    # A command substitution drops the line breaks at the end
+                    # of its text, so a `.` ends it and is then removed.
+                    _path=$(printf '%s\n' "$_path" | LC_ALL=C awk '{ gsub(/\377/, "\n"); printf "%s.", $0 }')
+                    _path=${_path%.}
+                    ;;
+            esac
             set -- "$@" --path="$_path"
             _asked=$((_asked + 1))
         else
@@ -614,7 +676,7 @@ $_path"
         _at=0
         while [ "$_at" -lt "$_total" ]; do
             _by=$(hw_field "$_route" pointers "$_at" evidence by) || _by=
-            _doc=$(hw_field "$_route" pointers "$_at" path) || _doc=
+            _doc=$(hw_path_field "$_route" pointers "$_at" path) || _doc=
             _held=1
             if [ "$_by" = "anchor" ] && [ -n "$_doc" ]; then
                 case "
@@ -637,7 +699,7 @@ $_doc
                 _count=$(hw_count "$_route" pointers "$_at" evidence anchors) || _count=0
                 _i=0
                 while [ "$_i" -lt "$_count" ] && [ "$_pairs" -lt "$hw_review_lines" ]; do
-                    _anchor=$(hw_field "$_route" pointers "$_at" evidence anchors "$_i") || _anchor=
+                    _anchor=$(hw_path_field "$_route" pointers "$_at" evidence anchors "$_i") || _anchor=
                     case "$_ask
 " in
                         *"
@@ -658,7 +720,7 @@ $_anchor
     fi
     [ "$_pairs" -gt 0 ] || [ "$_skipped" -gt 0 ] || return 1
     if [ "$_pairs" -gt 0 ]; then
-        printf 'Headwater: a file changed that a document governs, and the document did not change. Read each document, and change it where the file made it false.%s\n%s\n' "$_leave" "${_lines#?}"
+        printf 'Headwater: a file changed that a document governs, and the document did not change. Read each document, and change it where the file made it false.%s\n%s\n' "$_leave" "$(hw_shown "${_lines#?}")"
         if [ "$_pairs" -gt "$hw_review_lines" ]; then
             printf '  and %s more that this list does not name\n' "$((_pairs - hw_review_lines))"
         fi
