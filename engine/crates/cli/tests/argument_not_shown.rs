@@ -433,14 +433,12 @@ fn a_verb_that_reads_no_root_is_not_refused_for_an_absent_one() {
     }
 }
 
-/// Every verb that takes no second word, with its second word where it has one.
-fn leaves() -> Vec<(Vec<String>, clap::Command)> {
+/// Every command line of the parser: the root, each verb, and each second word.
+/// The root and a verb with second words take an unknown word as an operand.
+fn every_line() -> Vec<(Vec<String>, clap::Command)> {
     fn walk(line: &[String], command: &clap::Command, out: &mut Vec<(Vec<String>, clap::Command)>) {
-        let mut words = command.get_subcommands().peekable();
-        if words.peek().is_none() {
-            out.push((line.to_vec(), command.clone()));
-        }
-        for word in words {
+        out.push((line.to_vec(), command.clone()));
+        for word in command.get_subcommands() {
             let next = [line, &[word.get_name().to_string()]].concat();
             walk(&next, word, out);
         }
@@ -452,7 +450,7 @@ fn leaves() -> Vec<(Vec<String>, clap::Command)> {
     out
 }
 
-/// The command lines of one leaf, with `{}` for the address: it is each
+/// The runs of one command line, with `{}` for the address: it is each
 /// operand, and it is the value of each option that takes one.
 fn lines(leaf: &[String], command: &clap::Command) -> Vec<Vec<String>> {
     let mut tails: Vec<Vec<String>> = [1, 2, 4].map(|count| vec!["{}".to_string(); count]).into();
@@ -537,7 +535,7 @@ fn no_verb_of_the_command_line_prints_an_address_in_a_refusal() {
     let root = a_repository("walk");
     let (mut runs, mut hidden, mut printed) = (0, 0, Vec::new());
     let mut reached = Vec::new();
-    for (leaf, command) in leaves() {
+    for (leaf, command) in every_line() {
         for line in lines(&leaf, &command) {
             runs += 1;
             let address = format!("https:/h{runs}.example.org/a?sig=SECRET");
@@ -558,7 +556,7 @@ fn no_verb_of_the_command_line_prints_an_address_in_a_refusal() {
         reached.push(leaf.join(" "));
     }
     println!(
-        "{hidden} of {runs} runs hid a value, over {} verbs",
+        "{hidden} of {runs} runs hid a value, over {} command lines",
         reached.len()
     );
     assert!(
@@ -575,8 +573,8 @@ fn no_verb_of_the_command_line_prints_an_address_in_a_refusal() {
         );
     }
     assert!(
-        reached.len() >= 50 && hidden * 3 > runs,
-        "{} verbs, and {hidden} of {runs} runs hid a value",
+        reached.len() >= 56 && hidden * 3 > runs,
+        "{} command lines, and {hidden} of {runs} runs hid a value",
         reached.len()
     );
 }
@@ -691,14 +689,15 @@ fn a_value_that_names_a_path_or_a_word_is_named_by_a_verb_that_refuses_it() {
     assert!(stdout.contains("why? #27"), "{stdout}");
 }
 
-/// A value that something is at below `--root` is named, where the working
-/// directory is another one.
+/// A value that something is at is named, whether that is below `--root` or
+/// below the working directory.
 #[test]
-fn a_value_that_something_is_at_below_the_root_is_named() {
+fn a_value_that_something_is_at_below_either_directory_is_named() {
     let root = a_repository("two-roots");
     std::fs::write(root.at.join("r#1"), "{").expect("the file writes");
     let elsewhere = scratch("elsewhere");
-    for (value, shown) in [("r#1", true), ("r#2", false)] {
+    std::fs::write(elsewhere.join("r#2"), "{").expect("the file writes");
+    for (value, shown) in [("r#1", true), ("r#2", true), ("r#3", false)] {
         let output = root
             .command()
             .current_dir(&*elsewhere)
@@ -739,12 +738,10 @@ fn no_module_writes_to_standard_error_past_the_rule() {
             .to_string();
         let text = std::fs::read_to_string(&path).expect("the source reads");
         for line in text.lines().map(str::trim) {
-            let writes = line.contains("stderr().lock()")
-                || line.contains("std::eprint")
-                || (name != "main.rs"
-                    && (line.contains("eprint!")
-                        || line.contains("eprintln!")
-                        || line.contains("stderr()")));
+            // `paint.rs` asks whether the stream is a terminal, and writes nothing.
+            let writes = line.contains("std::eprint")
+                || (line.contains("io::stderr") && !line.contains("is_terminal"))
+                || (name != "main.rs" && ["eprint!", "eprintln!"].iter().any(|m| line.contains(m)));
             if writes && !line.starts_with("//") {
                 writers.push(format!("{name}: {line}"));
             }
