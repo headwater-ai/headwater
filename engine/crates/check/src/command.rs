@@ -1593,6 +1593,7 @@ mod tests {
     fn a_word_that_is_a_variable_names_nothing() {
         for (line, programs) in [
             ("$TOOL x", &[][..]),
+            ("echo $(\"\")", &["echo"]),
             ("${X:-/usr/bin/vale} x", &[]),
             ("$((4/2))", &[]),
             ("$HOME/bin/", &[]),
@@ -1660,6 +1661,12 @@ mod tests {
                 "case $x in\n$HOME/a |\n$HOME/b | $HOME/c) echo b\nesac",
                 &[],
             ),
+            // A group in a pattern or in an element closes on its own `)`.
+            (
+                "case $x in\n@($HOME/a|$HOME/b)|$HOME/c|$HOME/d) echo b\n;;\nesac",
+                &["a"],
+            ),
+            ("P=(\n@(x|y)\n$HOME/a\n)", &["@(x", "y"]),
             (
                 "case $x in\n@($HOME/a|$HOME/b)|$HOME/c) echo b\n;;\nesac",
                 &["a"],
