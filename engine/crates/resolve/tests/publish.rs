@@ -2585,6 +2585,13 @@ fn a_publish_ships_a_bundle_folder_that_a_key_of_contents_covers() {
         ("returns", "empty/../bundles/core", "", vec![inner]),
         ("sibling", "../acme-fixture/bundles/core", "", vec![inner]),
         ("deeper", "empty/../bundles/core/deep", "", vec![deep]),
+        // The artifact has no bundle `core`, so this is no template of one.
+        (
+            "no-bundle",
+            "empty/../bundles/core",
+            "",
+            vec![inner, ("core/templates/bad.md", note)],
+        ),
         // The library has a bundle with the name of its own folder.
         (
             "same-name",
