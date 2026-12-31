@@ -649,7 +649,10 @@ fn a_requires_engine_range_that_names_a_build_is_refused_at_publish() {
         refused(&format!("one file, {label}"), term, (code, stderr), &out);
     }
 
-    for (label, range) in [("one", ">=0.1.0-acme <99"), ("two", ">=0.1.0-a.1 <99.0.0-b")] {
+    for (label, range) in [
+        ("one", ">=0.1.0-acme <99"),
+        ("two", ">=0.1.0-a.1 <99.0.0-b"),
+    ] {
         let root = Root::scratch(&format!("engine-pre-release-{label}"));
         let source = assembly_source(&root, Arm::Sound);
         state_engine_range(&source, range);
@@ -688,7 +691,9 @@ fn vendor_over_a_package_with_no_release_record_names_both_causes_and_a_remedy_t
         };
         let (code, _stdout, stderr) = publish_plain_from(root.path(), &source, &artifact);
         assert_eq!(code, Some(0), "{label}: {stderr}");
-        let digest = record_at(&artifact).digest;
+        let digest = headwater_resolve::release::at(&artifact)
+            .expect("the published record reads")
+            .digest;
         let consumer = root.path().join("consumer");
         write(
             &consumer.join(".headwater/taxonomy.yml"),
@@ -731,7 +736,8 @@ fn vendor_over_a_package_with_no_release_record_names_both_causes_and_a_remedy_t
         std::fs::rename(&directory, root.path().join("moved")).expect("the directory moves out");
         let (code, _stdout, stderr) = vendor_expecting(&consumer, &artifact, &digest);
         assert_eq!(code, Some(0), "{label}: the remedy: {stderr}");
-        assert_eq!(record_at(&directory).digest, digest, "{label}");
+        let installed = headwater_resolve::release::at(&directory).expect("the record reads");
+        assert_eq!(installed.digest, digest, "{label}");
     }
 }
 

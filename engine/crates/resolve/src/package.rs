@@ -640,13 +640,11 @@ pub fn consumer(root: &Path) -> Result<Consumer, Vec<ResolveError>> {
         }
         // The range held for every build of the version, and the corpus
         // believed that it named one (#2734).
-        if let Some(term) = release::names_a_build(range) {
+        if let Some(why) = build_in("engine", range) {
             return Err(refusal(
                 name,
                 &format!(
-                    "`engine: {range:?}` names a build in `{term}`, and no comparison of a range \
-                     reads the text after the `+`. Take that text out of the range, and state \
-                     the label of the build on a line of its own, as in \
+                    "{why}, and state the label of the build on a line of its own, as in \
                      `{ENGINE_LABEL}: acme-r3`"
                 ),
             ));
@@ -1591,10 +1589,8 @@ pub fn manifest_at(directory: &Path) -> Result<Mapping, Vec<ResolveError>> {
 /// residue only when its name carries the suffix **and** it carries a release
 /// record [`release::at`] can read. The second test is not incidental:
 /// [`vendor`] itself, a few dozen lines below, refuses to install over a
-/// directory with no release record on the same grounds — "a directory is
-/// there and it carries no release record, so it is a package somebody
-/// maintains rather than one that was vendored" — and every directory
-/// `vendor` ever renames to `<flattened>~aside` is, at the moment of that
+/// directory with no release record, because nothing there says that `vendor`
+/// installed it, and every directory `vendor` ever renames to `<flattened>~aside` is, at the moment of that
 /// rename, the package it had just replaced, which [`publish`]'s own artifact
 /// always carries the record for. A hand-copied source directory is never a
 /// copy of a published artifact — #369's own report calls it the authored
@@ -2254,12 +2250,26 @@ fn publish_assembly_at(
     // An outside recipe reaches here as `Recipe::Held`, after
     // [`crate::assembly::pinned`] has held upstream to `from.digest`. So the
     // digest pin runs before any read of upstream, this bundle check included.
+    let held = matches!(recipe, Recipe::Held(_));
     let recipe = match recipe {
         Recipe::Named(name) => crate::assembly::read(root, directory, manifest, name)?,
         Recipe::Held(recipe) => *recipe,
     };
     // The recipe's version is the one the flattened artifact ships.
     orderable(&display(root, &recipe.at), &recipe.version)?;
+    // The artifact copies the range of its source, so a build there ships too.
+    // A hub cannot edit a package that it holds by digest.
+    names_no_build(
+        &declared,
+        manifest,
+        match held {
+            true => {
+                ". The recipe pins this package by digest, so its publisher makes that change in \
+                 a new version"
+            }
+            false => "",
+        },
+    )?;
     // The bundles the recipe selects, on the plain publish's terms (#2342):
     // flattening a bundle's `override` into the artifact would ship what a
     // plain publish refuses. The assembly overlay is not a bundle, so what it
@@ -2358,6 +2368,9 @@ fn publish_at(
 
     let source = taxonomy_source(root, directory, &contents)?;
     agrees(&declared, manifest, &source)?;
+    // Before the floor of the one-file form, which the same range can miss. The
+    // publisher takes the build out in both cases.
+    names_no_build(&declared, manifest, "")?;
     // Before `--out` is observed, so a manifest that cannot take its record is
     // a refusal with nothing written.
     if one_file::declared(manifest) {
@@ -5162,9 +5175,12 @@ pub fn vendor(root: &Path, fetched: &Path, pinned: &str) -> Result<Vendored, Vec
             Err(ReleaseError::Absent(_)) => {
                 return Err(refusal(
                     &under,
-                    "a directory is there and it carries no release record, so it is a package \
-                     somebody maintains rather than one that was vendored. Move it before \
-                     vendoring over it",
+                    &format!(
+                        "this directory carries no release record, so nothing was vendored over \
+                         it. That state has two usual causes: the record was deleted from an \
+                         installed package, or somebody maintains the package by hand. Move the directory \
+                         out of `{PACKAGES}/`, and vendor the package again"
+                    ),
                 ))
             }
             Err(error) => return Err(release::as_error(&under, &error)),
@@ -5915,6 +5931,33 @@ fn orderable(declares: &str, version: &str) -> Result<(), Vec<ResolveError>> {
             ),
         )
     })
+}
+
+/// A `requires_engine` range that names no build (#2761).
+///
+/// `advice` follows the remedy, for a caller whose reader cannot edit this
+/// manifest. Publish alone calls this, on the terms [`orderable`] states:
+/// `resolve` and `vendor` read releases that already exist.
+fn names_no_build(
+    declares: &str,
+    manifest: &Mapping,
+    advice: &str,
+) -> Result<(), Vec<ResolveError>> {
+    match text(manifest, REQUIRES_ENGINE).and_then(|range| build_in(REQUIRES_ENGINE, &range)) {
+        Some(why) => Err(refusal(declares, &format!("{why}{advice}"))),
+        None => Ok(()),
+    }
+}
+
+/// Why the range at `key` is refused where it names a build, and the first
+/// half of the remedy, with no full stop. The `engine` key of a corpus and
+/// `requires_engine` of a package are refused in these words.
+fn build_in(key: &str, range: &str) -> Option<String> {
+    let term = release::names_a_build(range)?;
+    Some(format!(
+        "`{key}: {range:?}` names a build in `{term}`, and no comparison of a range reads the \
+         text after the `+`. Take that text out of the range"
+    ))
 }
 
 fn refusal(source: &str, message: &str) -> Vec<ResolveError> {

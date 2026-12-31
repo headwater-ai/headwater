@@ -354,7 +354,10 @@ fn a_hub_recipe_over_a_release_whose_engine_range_names_a_build_is_refused_and_s
     let said = stderr.split_whitespace().collect::<Vec<_>>().join(" ");
     assert_eq!(code, Some(1), "{stderr}");
     assert!(!out.exists(), "a refused publish wrote");
-    assert!(said.contains("names a build in `>=0.16.0+acme`"), "{stderr}");
+    assert!(
+        said.contains("names a build in `>=0.16.0+acme`"),
+        "{stderr}"
+    );
     assert!(
         said.contains("The recipe pins this package by digest"),
         "{stderr}"

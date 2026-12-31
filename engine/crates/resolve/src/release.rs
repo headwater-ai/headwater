@@ -1189,7 +1189,8 @@ pub fn readable(range: &str) -> Result<(), String> {
 /// the range writes it.
 ///
 /// No comparison reads that text, so a range that states it names no build.
-/// Only the `engine` key of the consumer declaration is refused for it.
+/// The `engine` key of the consumer declaration is refused for it, and so is
+/// `requires_engine` at a publish. A package that already carries it is read.
 pub fn names_a_build(range: &str) -> Option<&str> {
     range.split_whitespace().find(|term| {
         Comparator::read(term).is_ok_and(|comparator| comparator.bound.build().is_some())
