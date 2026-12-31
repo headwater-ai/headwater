@@ -2372,6 +2372,206 @@ fn a_contents_path_that_leaves_and_returns_inside_the_package_publishes() {
     assert_eq!(record.package, "acme/fixture");
 }
 
+/// The digest a publisher ships, or the refusal it meets. `--out` must be absent
+/// after a refusal.
+fn shipped(scratch: &Scratch, root: &Path) -> Result<String, String> {
+    let out = out_of(scratch);
+    package::publish(root, "acme/fixture", &out)
+        .map(|record| record.digest)
+        .map_err(|errors| {
+            assert!(!out.exists(), "the refused run made {}", out.display());
+            headwater_resolve::render_errors(&errors)
+        })
+}
+
+/// What [`publisher`] ships with nothing added to it.
+fn control(case: &str) -> String {
+    let scratch = Scratch::new(case);
+    let root = publisher(&scratch, None);
+    shipped(&scratch, &root).expect("the control publishes")
+}
+
+/// Every path that two different files share is one refusal of its own (#2863).
+#[test]
+fn a_publish_reports_every_path_that_two_different_files_share() {
+    let scratch = Scratch::new("one-path-each");
+    let root = publisher(&scratch, None);
+    let own = "publisher/.headwater/packages/acme-fixture/bundles/extra";
+    scratch.write(&format!("{own}/bundle.yml"), "a different file\n");
+    scratch.write(&format!("{own}/guide.md"), "one\n");
+    scratch.write("publisher/library/extra/guide.md", "two\n");
+
+    let refused = package::publish(&root, "acme/fixture", &out_of(&scratch))
+        .expect_err("two files have one path");
+    assert_eq!(refused.len(), 2, "one refusal for each path");
+    let message = headwater_resolve::render_errors(&refused);
+    for name in ["bundle.yml", "guide.md"] {
+        for says in [
+            format!("to `bundles/extra/{name}`"),
+            format!("`.headwater/packages/acme-fixture/bundles/extra/{name}`"),
+            format!("`library/extra/{name}`"),
+        ] {
+            assert!(message.contains(&says), "no {says} in {message}");
+        }
+    }
+    assert!(!out_of(&scratch).exists(), "an artifact was written anyway");
+}
+
+/// Two walks that meet at one path lose nothing where the bytes are the same,
+/// so these publish what the package publishes without the second file (#2863).
+#[test]
+fn a_publish_with_equal_files_on_one_path_ships_the_digest_of_one() {
+    let one = control("one-path-control");
+
+    let scratch = Scratch::new("one-path-equal");
+    let root = publisher(&scratch, None);
+    let own = "publisher/.headwater/packages/acme-fixture/bundles";
+    scratch.write(&format!("{own}/extra/bundle.yml"), BUNDLE);
+    assert_eq!(shipped(&scratch, &root).as_deref(), Ok(one.as_str()));
+
+    // One directory that both walks read, because the declared path leaves the
+    // package and returns.
+    for bundles in ["../acme-fixture/bundles", "empty/../bundles"] {
+        let scratch = Scratch::new("one-path-returns");
+        let root = publisher(&scratch, None);
+        scratch.write(&format!("{own}/extra/bundle.yml"), BUNDLE);
+        let package = root.join(".headwater/packages/acme-fixture");
+        std::fs::create_dir(package.join("empty")).expect("the empty directory is made");
+        let manifest = package.join("package.yml");
+        let text = std::fs::read_to_string(&manifest).expect("the manifest reads");
+        std::fs::write(&manifest, text.replace("../../../library", bundles))
+            .expect("the manifest writes");
+        assert_eq!(
+            shipped(&scratch, &root).as_deref(),
+            Ok(one.as_str()),
+            "{bundles}"
+        );
+    }
+}
+
+/// Of two equal files, the one of the library ships, with its mode, and the
+/// file of the package is not written first. A second write to a read-only file
+/// fails, so a publish that wrote both would stop there (#2863).
+#[cfg(unix)]
+#[test]
+fn a_publish_writes_the_library_file_once_where_an_equal_file_is_read_only() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = Scratch::new("one-path-mode");
+    if !modes_hold(&scratch) {
+        return;
+    }
+    let root = publisher(&scratch, None);
+    let own = "publisher/.headwater/packages/acme-fixture/bundles/extra/bundle.yml";
+    scratch.write(own, BUNDLE);
+    mode(&scratch.path().join(own), 0o444);
+    mode(&root.join("library/extra/bundle.yml"), 0o755);
+
+    shipped(&scratch, &root).expect("nothing is lost");
+    let written = std::fs::metadata(out_of(&scratch).join("bundles/extra/bundle.yml"))
+        .expect("the bundle ships");
+    assert_eq!(written.permissions().mode() & 0o777, 0o755);
+}
+
+/// A bundle's own corpus is in no artifact, so two of its files share no path
+/// there. A file at a path of its own ships beside the library (#2863).
+#[test]
+fn a_publish_compares_only_the_files_that_it_would_write() {
+    let one = control("corpus-control");
+    let scratch = Scratch::new("one-path-corpus");
+    let root = publisher(&scratch, None);
+    let own = "publisher/.headwater/packages/acme-fixture/bundles";
+    scratch.write(&format!("{own}/extra/fixtures/n.md"), "one\n");
+    scratch.write("publisher/library/extra/fixtures/n.md", "two\n");
+    assert_eq!(shipped(&scratch, &root).as_deref(), Ok(one.as_str()));
+
+    let scratch = Scratch::new("one-path-disjoint");
+    let root = publisher(&scratch, None);
+    scratch.write(&format!("{own}/other/note.md"), "a note\n");
+    let two = shipped(&scratch, &root).expect("no path is shared");
+    assert_ne!(one, two);
+    for path in ["bundles/other/note.md", "bundles/extra/bundle.yml"] {
+        assert!(out_of(&scratch).join(path).is_file(), "{path} did not ship");
+    }
+}
+
+/// A `release.yml` that is no record was replaced by the record of the publish,
+/// with exit 0 (#2863).
+#[test]
+fn a_source_release_file_that_is_not_a_record_is_refused_by_name() {
+    let record = {
+        let scratch = Scratch::new("record-of-control");
+        let root = publisher(&scratch, None);
+        shipped(&scratch, &root).expect("the control publishes");
+        std::fs::read_to_string(out_of(&scratch).join("release.yml")).expect("the record reads")
+    };
+    let digest = release::read(&record).expect("a record").digest;
+    let moved = record.replace(&digest, &format!("sha256:{}", "0".repeat(64)));
+    assert_ne!(record, moved);
+
+    let at = "publisher/.headwater/packages/acme-fixture/release.yml";
+    let refused = |case: &str, plant: &dyn Fn(&Scratch), why: &str| {
+        let scratch = Scratch::new(case);
+        let root = publisher(&scratch, None);
+        plant(&scratch);
+        let named = shipped(&scratch, &root).expect_err("it is no record");
+        // The route that names the directory meets the same refusal. The two
+        // are not compared whole, because a reason can quote an absolute path
+        // and Windows keeps the separators each route was given.
+        let source = root.join(".headwater/packages/acme-fixture");
+        let direct = package::publish_from(&root, &source, &out_of(&scratch))
+            .map(|record| record.digest)
+            .map_err(|errors| headwater_resolve::render_errors(&errors))
+            .expect_err("it is no record");
+        assert!(!out_of(&scratch).exists(), "{case}: an artifact was made");
+        for message in [named, direct] {
+            for says in [
+                "`.headwater/packages/acme-fixture/release.yml` is not a release record",
+                why,
+                "Rename",
+                "`--from <dir>`",
+            ] {
+                assert!(message.contains(says), "{case}: no {says} in {message}");
+            }
+        }
+    };
+    let notes = |scratch: &Scratch| scratch.write(at, "notes: my release notes\n");
+    refused("record-notes", &notes, "malformed");
+    // Notes under a `release:` key read as a record with no `format`.
+    let keyed = |scratch: &Scratch| scratch.write(at, "release:\n  notes: my release notes\n");
+    refused("record-keyed-notes", &keyed, "declares format");
+    let prose = |scratch: &Scratch| scratch.write(at, "Notes: we: shipped [it\n");
+    refused(
+        "record-prose",
+        &prose,
+        "not allowed in this context. A publish",
+    );
+    let edited = |scratch: &Scratch| scratch.write(at, &moved);
+    refused("record-moved", &edited, "was edited after it was written");
+    let directory = |scratch: &Scratch| scratch.write(&format!("{at}/note.md"), "a note\n");
+    refused("record-directory", &directory, "is not a regular file");
+    #[cfg(unix)]
+    {
+        let dangling = |scratch: &Scratch| {
+            std::os::unix::fs::symlink("nowhere.yml", scratch.path().join(at)).expect("a link");
+        };
+        refused(
+            "record-dangling",
+            &dangling,
+            "a link to a file that is not there",
+        );
+    }
+
+    // A record that reads keeps the refusal it had.
+    let scratch = Scratch::new("record-real");
+    let root = publisher(&scratch, None);
+    scratch.write(at, &record);
+    let message = shipped(&scratch, &root).expect_err("a vendored copy is no source");
+    assert!(
+        message.contains("this directory carries a release record"),
+        "{message}"
+    );
+}
+
 /// A `contents` value that names no `..` at all is still refused when it is a
 /// symlink resolving outside the package.
 ///
