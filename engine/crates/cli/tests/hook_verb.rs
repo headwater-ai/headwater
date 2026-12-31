@@ -2621,6 +2621,11 @@ fn a_hook_reads_a_path_with_a_space_as_one_path_and_never_as_its_sibling() {
         )),
         "{said}"
     );
+    assert!(
+        said.contains("this edit left 1 governing edge suspect: the edge")
+            && said.contains(" reports it under relation.target.suspect."),
+        "{said}"
+    );
     // A space at the end of a name is part of the name: `src/a ` is not the
     // sibling `src/a`, and nothing governs it. Windows refuses such a name.
     if cfg!(not(windows)) {
@@ -2634,6 +2639,379 @@ fn a_hook_reads_a_path_with_a_space_as_one_path_and_never_as_its_sibling() {
         assert!(
             said.contains("src/a  is in the governed scope, and nothing governs it"),
             "{said}"
+        );
+    }
+}
+
+/// An adopter whose documents can cite each other, whose governed scope is
+/// `src/**`, and that holds `edges` more documents. Each one cites
+/// `docs/answers/main.md`, governs `src/main.rs` at a revision that it does
+/// not have, and names a choice in its summary, a term of the one
+/// purpose of the taxonomy. One document governs `edges`
+/// files, each by its own path, and `edges` patterns.
+#[cfg(unix)]
+fn an_adopter_with_edges(label: &str, edges: usize) -> Scratch {
+    let relations = "relations:\n";
+    let resolver = "  code_path: {resolver: source-tree}\n";
+    assert_eq!(TAXONOMY.matches(resolver).count(), 1);
+    let taxonomy = TAXONOMY
+        .replacen(
+            &format!("\n{relations}"),
+            &format!(
+                "\n{relations}  cites:\n    family: association\n    from: [answer]\n    to: [answer]\n    cardinality: many\n    created_by: author\n"
+            ),
+            1,
+        )
+        .replace(
+            resolver,
+            "  code_path:\n    resolver: source-tree\n    scope:\n      - src/**\n",
+        );
+    assert!(taxonomy.contains("  cites:\n"));
+    let scratch = an_adopter_with(label, &taxonomy);
+    let root = &scratch.0;
+    let mut governed = String::from("relations:\n  governs:\n");
+    for at in 0..edges {
+        answer(
+            root,
+            &format!("cites-{at}.md"),
+            &format!("AC-A-{:04}", 100 + at),
+            Some(&format!("what number {at} says of the choice")),
+            "relations:\n  cites:\n    - AC-A-0001\n  governs:\n    - to: src/main.rs\n      verified_revision: sha256:0000\n",
+        );
+        // A term that half of the corpus holds separates nothing, so a route
+        // reaches no document by it.
+        for more in [1000, 2000] {
+            let id = format!("AC-A-{:04}", more + at);
+            answer(root, &format!("{id}.md"), &id, Some("no such word"), "");
+        }
+        let folder = root.join(format!("lib/many-{at}"));
+        std::fs::create_dir_all(&folder).expect("made");
+        std::fs::write(folder.join("a.rs"), "fn a() {}\n").expect("writes");
+        std::fs::write(folder.join("b.rs"), "fn b() {}\n").expect("writes");
+        std::fs::write(root.join(format!("lib/one-{at}.rs")), "fn c() {}\n").expect("writes");
+        governed.push_str(&format!("    - lib/one-{at}.rs\n    - lib/many-{at}/**\n"));
+    }
+    answer(root, "many.md", "AC-A-0002", Some("the library"), &governed);
+    std::fs::write(root.join("src/choice.rs"), "fn choice() {}\n").expect("writes");
+    succeeded(&headwater(root, &["generate"]), "`headwater generate`");
+    scratch
+}
+
+/// What the write moment prints for one path, and how many engine processes it
+/// starts. The shipped text runs from two files, because the verb pins the
+/// binary that it is, and here the pin is a program that adds one line to a
+/// file for each call and then runs the binary.
+#[cfg(unix)]
+fn a_counted_write(root: &Path, event: &str, path: &str) -> (String, usize) {
+    use std::os::unix::fs::PermissionsExt;
+    let hooks = Path::new(env!("CARGO_MANIFEST_DIR")).join("harness/hooks");
+    let counted = root.join(".git/counted");
+    std::fs::create_dir_all(&counted).expect("made");
+    for file in ["lib.sh", "write.sh"] {
+        std::fs::copy(hooks.join(file), counted.join(file)).expect("copies");
+    }
+    let calls = counted.join("calls");
+    std::fs::write(&calls, "").expect("writes");
+    let shim = counted.join("shim");
+    std::fs::write(
+        &shim,
+        format!(
+            "#!/bin/sh\nprintf 'call %s\\n' \"$1\" >> '{}'\nexec '{}' \"$@\"\n",
+            calls.display(),
+            binary()
+        ),
+    )
+    .expect("writes");
+    std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o755)).expect("runs");
+    let output = run_command(
+        root,
+        &format!("sh '{}'", counted.join("write.sh").display()),
+        &tool_payload(root, event, "Edit", "counted", path),
+        &path_with_the_binary(),
+        &[],
+        &[("hw_engine_pin", &shim.display().to_string())],
+    );
+    assert_eq!(output.status.code(), Some(0), "{event} {path}: {output:?}");
+    let said = text(&output.stdout);
+    let advisory = match said.is_empty() {
+        true => said,
+        false => headwater_yaml::json::field(
+            &said,
+            &[
+                "hookSpecificOutput".to_string(),
+                "additionalContext".to_string(),
+            ],
+        )
+        .unwrap_or_else(|| panic!("{event} {path}: {said}")),
+    };
+    let calls = std::fs::read_to_string(&calls).expect("reads");
+    (advisory, calls.lines().count())
+}
+
+/// The decisive case of #2602. The write moment started five processes for
+/// each edge, and each one parsed the whole document again, so its cost grew
+/// with the square of the edges: 17 s of CPU at 345 edges. The count of the
+/// processes is the ceiling, because it is the same on a slow machine. Each
+/// case also asks that the output names every edge, because a reader that
+/// dropped lines would hold the count.
+#[cfg(unix)]
+#[test]
+fn the_write_moment_starts_the_same_number_of_engine_processes_for_three_edges_and_for_sixty() {
+    /// The most engine processes one write moment starts, whatever it reads.
+    const CEILING: usize = 16;
+    let (few, many) = (3, 60);
+    let small = an_adopter_with_edges("few-edges", few);
+    let large = an_adopter_with_edges("many-edges", many);
+    // Each case is an event, a path, and the texts it prints for edge `n`.
+    type Named = fn(usize) -> Vec<String>;
+    let cases: [(&str, &str, Named); 5] = [
+        ("PreToolUse", "docs/answers/main.md", |n| {
+            vec![format!("\n  docs/answers/cites-{n}.md (cites of)\n")]
+        }),
+        ("PreToolUse", "docs/answers/many.md", |n| {
+            vec![
+                format!("\n  lib/one-{n}.rs\n"),
+                format!(
+                    "\n  lib/many-{n}/** (2 files):\n    lib/many-{n}/a.rs\n    lib/many-{n}/b.rs\n"
+                ),
+            ]
+        }),
+        ("PreToolUse", "src/main.rs", |n| {
+            vec![format!(
+                "\n  docs/answers/cites-{n}.md (AC-A-{:04}) — what number {n} says of the choice\n",
+                100 + n
+            )]
+        }),
+        ("PostToolUse", "src/main.rs", |n| {
+            vec![format!(
+                "the edge of docs/answers/cites-{n}.md onto src/main.rs (verified at sha256:0000, now at sha256:"
+            )]
+        }),
+        // The route bounds how many documents the terms of a path reach, so
+        // this case asks for no edge and holds the block and the count.
+        ("PreToolUse", "src/choice.rs", |_| {
+            vec!["The route reached these documents by the terms of the path".to_string()]
+        }),
+    ];
+    for (event, path, named) in cases {
+        let (said_few, calls_few) = a_counted_write(&small.0, event, path);
+        let (said_many, calls_many) = a_counted_write(&large.0, event, path);
+        for (said, edges) in [(&said_few, few), (&said_many, many)] {
+            for text in (0..edges).flat_map(named) {
+                assert!(
+                    said.contains(&text),
+                    "{event} {path}: no `{text}` in {said}"
+                );
+            }
+        }
+        if event == "PostToolUse" {
+            let opens =
+                format!("Headwater: this edit left {many} governing edges suspect: the edge");
+            assert!(said_many.starts_with(&opens), "{said_many}");
+            // The edges are apart by a comma, and nothing else is between two.
+            let between = said_many
+                .matches(", the edge of docs/answers/cites-")
+                .count();
+            assert_eq!(between, many - 1, "{said_many}");
+            let ends = ". `headwater check` reports each one under relation.target.suspect.";
+            assert!(said_many.ends_with(ends), "{said_many}");
+        }
+        assert!(calls_few > 3, "{event} {path}: {calls_few} calls counted");
+        assert_eq!(
+            calls_few, calls_many,
+            "{event} {path}: the processes for {few} edges and for {many}"
+        );
+        assert!(calls_many <= CEILING, "{event} {path}: {calls_many} calls");
+    }
+}
+
+/// What a document governs, line for line: a path as it is, a pattern with the
+/// files it matched, and a pattern past the bound of 20 with its count alone.
+/// The heading counts each file one time, where two patterns reach it.
+#[test]
+fn the_write_moment_lists_each_file_of_a_pattern_up_to_the_bound() {
+    let scratch = an_adopter("governed-patterns");
+    let root = &scratch.0;
+    for (folder, files) in [("at", 20), ("past", 21), ("one", 1)] {
+        std::fs::create_dir_all(root.join("lib").join(folder)).expect("made");
+        for at in 0..files {
+            let file = format!("lib/{folder}/f{at:02}.rs");
+            std::fs::write(root.join(file), "fn f() {}\n").expect("writes");
+        }
+    }
+    answer(
+        root,
+        "patterns.md",
+        "AC-A-0002",
+        Some("the library"),
+        "relations:\n  governs:\n    - lib/past/**\n    - lib/past/f00.rs\n    - lib/at/**\n    - lib/one/*\n",
+    );
+    succeeded(&headwater(root, &["generate"]), "`headwater generate`");
+    let output = run_command(
+        root,
+        &command_of(&new_settings(root), "write"),
+        &tool_payload(
+            root,
+            "PreToolUse",
+            "Edit",
+            "governed",
+            "docs/answers/patterns.md",
+        ),
+        &path_with_the_binary(),
+        &[],
+        &[],
+    );
+    let said = headwater_yaml::json::field(
+        &text(&output.stdout),
+        &[
+            "hookSpecificOutput".to_string(),
+            "additionalContext".to_string(),
+        ],
+    )
+    .expect("the advisory reads");
+    let listed: String = (0..20)
+        .map(|at| format!("    lib/at/f{at:02}.rs\n"))
+        .collect();
+    let expected = format!(
+        "\n\nIt governs these code paths (42):\n  lib/past/** (21 files, not listed past 20)\n  lib/past/f00.rs\n  lib/at/** (20 files):\n{listed}  lib/one/* (1 file):\n    lib/one/f00.rs\n\nThis is advisory."
+    );
+    assert!(said.contains(&expected), "{said}");
+}
+
+/// The write moment and the read moment give the pointer of a replaced
+/// document its mark, and give a live one none.
+#[test]
+fn the_write_and_the_read_moment_mark_a_replaced_document() {
+    let scratch = an_adopter_of_answers(
+        "moments-replaced",
+        "superseded",
+        &[("next.md", "AC-A-0002", "current", REPLACES_AND_GOVERNS)],
+    );
+    let root = &scratch.0;
+    let settings = new_settings(root);
+    for moment in ["read", "write"] {
+        let output = run_command(
+            root,
+            &command_of(&settings, moment),
+            &tool_payload(root, "PreToolUse", "Edit", "marked", "src/main.rs"),
+            &path_with_the_binary(),
+            &[],
+            &[],
+        );
+        let said = text(&output.stdout).replace("\\n", "\n");
+        let line = |file: &str| {
+            let opens = format!("  docs/answers/{file} (");
+            let lines: Vec<&str> = said.lines().filter(|l| l.starts_with(&opens)).collect();
+            assert_eq!(lines.len(), 1, "{moment} {file}: {said}");
+            lines[0].to_string()
+        };
+        assert!(line("main.md").ends_with(REPLACED_MARK), "{moment}: {said}");
+        assert!(!line("next.md").contains('['), "{moment}: {said}");
+    }
+}
+
+/// A shelf that declares `comment:` types a file of another extension as a
+/// document (HW-DR-0149), so the write moment gives that file the same two
+/// lists as a Markdown one.
+#[test]
+fn the_write_moment_lists_the_edges_of_a_document_that_is_not_markdown() {
+    let taxonomy = TAXONOMY
+        .replacen(
+            "\nrelations:\n",
+            "\nrelations:\n  cites:\n    family: association\n    from: [answer]\n    to: [answer]\n    cardinality: many\n    created_by: author\n",
+            1,
+        )
+        .replacen(
+            "\nshelves:\n",
+            "\nshelves:\n  scenarios:\n    path: docs/scenarios/**\n    homogeneous: true\n    kind: answer\n    comment: hash\n",
+            1,
+        );
+    assert!(taxonomy.contains("  cites:\n") && taxonomy.contains("comment: hash\n"));
+    let scratch = an_adopter_with("comment-header", &taxonomy);
+    let root = &scratch.0;
+    std::fs::create_dir_all(root.join("docs/scenarios")).expect("made");
+    std::fs::write(
+        root.join("docs/scenarios/login.feature"),
+        "# ---\n# id: AC-A-0002\n# title: AC-A-0002\n# status: current\n# summary: how a person logs in\n# relations:\n#   governs:\n#     - src/other.rs\n# ---\nFeature: login\n",
+    )
+    .expect("writes");
+    std::fs::write(
+        root.join(".headwater/ids/answer_id/AC-A-0002"),
+        "docs/scenarios/login.feature\n",
+    )
+    .expect("the claim writes");
+    answer(
+        root,
+        "citer.md",
+        "AC-A-0003",
+        Some("a page that cites the scenario"),
+        "relations:\n  cites:\n    - AC-A-0002\n",
+    );
+    succeeded(&headwater(root, &["generate"]), "`headwater generate`");
+    let output = run_command(
+        root,
+        &command_of(&new_settings(root), "write"),
+        &tool_payload(
+            root,
+            "PreToolUse",
+            "Edit",
+            "scenario",
+            "docs/scenarios/login.feature",
+        ),
+        &path_with_the_binary(),
+        &[],
+        &[],
+    );
+    let said = text(&output.stdout).replace("\\n", "\n");
+    let lists = "\n\nIt governs these code paths (1):\n  src/other.rs\n\nThese documents declare an edge onto it (1):\n  docs/answers/citer.md (cites of)\n\nThis is advisory.";
+    assert!(said.contains(lists), "{said}");
+}
+
+/// The reader of `json list` in the hooks puts back each character that a
+/// line of it writes as an escape, and adds no meaning to any other one: `&`
+/// and `\` are the two that a replacement of `awk` reads, and `%` is the one
+/// that `printf` reads.
+#[test]
+fn the_write_moment_prints_a_summary_character_for_character() {
+    let scratch = an_adopter("odd-summary");
+    let root = &scratch.0;
+    let odd = r#"a\\b \\n \\\\t \"q\" & \\& %s 100% — 🚀 'x' `y` $z \r CR"#;
+    answer(
+        root,
+        "a-odd.md",
+        "AC-A-0002",
+        Some(&format!("{odd}\\tTAB\\nLINE\\n\\n")),
+        "relations:\n  governs:\n    - src/main.rs\n",
+    );
+    succeeded(&headwater(root, &["generate"]), "`headwater generate`");
+    let settings = new_settings(root);
+    for moment in ["read", "write"] {
+        let output = run_command(
+            root,
+            &command_of(&settings, moment),
+            &tool_payload(root, "PreToolUse", "Edit", "odd", "src/main.rs"),
+            &path_with_the_binary(),
+            &[],
+            &[],
+        );
+        let said = headwater_yaml::json::field(
+            &text(&output.stdout),
+            &[
+                "hookSpecificOutput".to_string(),
+                "additionalContext".to_string(),
+            ],
+        )
+        .expect("the advisory reads");
+        let plain = odd
+            .replace("\\\"", "\"")
+            .replace("\\r CR", "\r CR")
+            .replace("\\\\", "\\");
+        // The newlines at the end of a value go, as `$(...)` drops them.
+        assert!(
+            said.contains(&format!(
+                "(AC-A-0002) — {plain}\tTAB\nLINE\n  docs/answers/main.md"
+            )),
+            "{moment}: {said}"
         );
     }
 }

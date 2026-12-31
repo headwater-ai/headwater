@@ -63,7 +63,7 @@ The headings and the second column are the groups and the summaries that `headwa
 
 | Verb | What it does | What a caller types | Contract |
 |---|---|---|---|
-| `json` | read one member of the JSON object on standard input | `headwater json field`, `headwater json count`, `headwater json quote` | [headwater json](headwater-json.md) |
+| `json` | read one member of the JSON object on standard input | `headwater json field`, `headwater json count`, `headwater json list`, `headwater json quote` | [headwater json](headwater-json.md) |
 | `hook` | what an agent harness calls at one moment of the work | `headwater hook intent`, `headwater hook read`, `headwater hook write`, `headwater hook touch`, `headwater hook review` | [headwater hook](headwater-hook.md) |
 | `releases` | the versions a release index lists, with each location and digest | `headwater releases` | [headwater releases](headwater-releases.md) |
 
