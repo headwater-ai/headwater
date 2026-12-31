@@ -889,6 +889,14 @@ page 0.18.0 0.20.0 | sed 's|^</div>$|  </div>|' > "$edge"
 stops 'a page whose last entry has no end stops the build' 'one </div> at the start of a line'
 page 0.18.0 0.20.0 | sed 's|^  </div>$|</div>|' > "$edge"
 stops 'a page whose last entry could end in two places stops the build' 'one </div> at the start of a line'
+# A cut from a heading inside a comment would take the end of the comment and
+# leave its start, and a browser then shows nothing below it.
+page 0.20.0 0.18.0 | sed 's|^  <h2>v0.20.0</h2>$|  <!-- <h2>v0.20.0</h2> -->|' > "$edge"
+stops 'a heading inside a comment stops the build' 'inside a comment'
+page 0.20.0 0.18.0 | sed 's|^  <h2>v0.20.0</h2>$|  <!-- a draft\n&\n  -->|' > "$edge"
+stops 'a heading inside a comment of three lines stops the build' 'inside a comment'
+page 0.18.0 0.1.0 | sed 's|^  <h2>v0.1.0</h2>$|  <!-- a draft\n&|' > "$edge"
+stops 'a released heading inside a comment with no end stops the build' 'inside a comment'
 page 0.18.0 > "$edge"
 echo 'not JSON' > "$scratch/no-index.json"
 out=$(hold_back "$scratch/no-index.json" "$edge"); status=$?
@@ -900,6 +908,19 @@ out=$(hold_back "$scratch/whole.json" "$edge"); status=$?
 page 0.18.0 0.1.0 > "$scratch/expected.html"
 judge 'a version that is a part of a released one, or holds one, is not that version' 0 "$status" 'v0.18.0-rc.1: ' "$out"
 cmp -s "$scratch/expected.html" "$edge"; judge 'and the released two alone stay' 0 $? '' ''
+# The versions of the package are not versions of the engine. The index has
+# 5.6.1 of `headwater/standard`.
+page 5.6.1 0.18.0 0.1.0 > "$edge"
+out=$(hold_back "$scratch/whole.json" "$edge"); status=$?
+judge 'an entry at a version of the package alone is held back' 0 "$status" 'v5.6.1: ' "$out"
+cmp -s "$scratch/expected.html" "$edge"; judge 'and that entry alone goes' 0 $? '' ''
+# A comment beside a heading, and a `</div>` at the start of a line in an
+# entry that is not the last, are parts of an entry like any other.
+page 0.20.0 0.18.0 0.1.0 | awk '{ print } /^  <h2>v0.18.0/ { print "<!-- a note -->\n<div>\n</div>" }' > "$edge"
+awk '{ print } /^  <h2>v0.18.0/ { print "<!-- a note -->\n<div>\n</div>" }' "$scratch/expected.html" > "$scratch/expected-inner.html"
+out=$(hold_back "$scratch/whole.json" "$edge"); status=$?
+judge 'an entry with a comment and a </div> at the start of a line is read' 0 "$status" 'v0.20.0: ' "$out"
+cmp -s "$scratch/expected-inner.html" "$edge"; judge 'and it stays whole' 0 $? '' ''
 # The last entry ends at the `</div>` that closes the body of the page.
 page 0.18.0 0.1.0 0.0.1 > "$edge"
 out=$(hold_back "$scratch/whole.json" "$edge"); status=$?
