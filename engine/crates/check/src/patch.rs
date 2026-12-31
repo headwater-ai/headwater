@@ -839,6 +839,7 @@ mod tests {
             ("A [widget](x) of it.", "widget", term, first),
             ("A widget [b].\n\n[b]: x", "widget", term, first),
             ("A [b] widget.\n\n[b]: x", "widget", term, first),
+            ("A [b.]widget.\n\n[b.]: x", "widget", term, first),
             (
                 "A [b] [widget].\n\n[b]: x\n[widget]: x",
                 "widget",
