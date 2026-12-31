@@ -86,8 +86,9 @@ fn assert_rows_with(label: &str, overlay: &str, rows: &[Row]) {
     assert_eq!(corpus.read(SPECIFICATION), expected, "{label}: second run");
 }
 
-/// The part of a remediation that says why the finding has no patch.
-const BY_HAND: &str = "by hand: the term is part of a longer address or path here";
+/// The part of a remediation that says that the finding has no patch. The text
+/// after it says why, and `outside_root.rs` of the check crate holds that text.
+const BY_HAND: &str = "by hand";
 
 /// A line with no finding, which `check --fix` leaves.
 fn silent(line: &str) -> Row<'_> {
@@ -299,6 +300,271 @@ fn the_patch_goes_to_the_word_that_was_reported() {
             ),
         ],
     );
+}
+
+/// The entries of the two tests of #2913.
+const APOSTROPHE: &str = "add_to:\n  regimes.language.default.retired_terms:\n    \
+    - {term: can, replacement: may, reason: a test retires it}\n    \
+    - {term: let, replacement: allow, reason: a test retires it}\n    \
+    - {term: widget, replacement: gadget, reason: a test retires it}\n    \
+    - {term: docs/old.md, replacement: docs/new.md, reason: a test retires it}\n    \
+    - {term: how, replacement: by what means, reason: a test retires it}\n    \
+    - {term: know-how, replacement: expertise, reason: a test retires it}\n    \
+    - {term: where, replacement: wherein, reason: a test retires it}\n    \
+    - {term: libfoo.so, replacement: libbar.so, reason: a test retires it}\n    \
+    - {term: docs/how, replacement: docs/guide, reason: a test retires it}\n    \
+    - {term: acme_now, replacement: acme_live, reason: a test retires it}\n    \
+    - {term: then, replacement: later, reason: a test retires it}\n    \
+    - {term: say so, replacement: tell it, reason: a test retires it}\n    \
+    - {term: zed, replacement: zee, not_after: [the], reason: a test retires it}\n";
+
+/// **The decisive case of #2913.** A possessive is the word and its ending, so
+/// `--fix` corrects the word. A retired term inside a contraction is not that
+/// term. A named replacement that `--fix` cannot write is left by hand.
+#[test]
+fn a_word_beside_an_apostrophe_is_corrected_or_left_by_hand() {
+    let (c, r) = (CONTROLLED, RETIRED);
+    let row = |before, rule, word, after| (before, rule, word, after);
+    assert_rows_with(
+        "apostrophe",
+        APOSTROPHE,
+        &[
+            row(
+                "The behaviour's end is here.",
+                c,
+                "behaviour",
+                "The behavior's end is here.",
+            ),
+            row(
+                "The behaviour\u{2019}s end is here.",
+                c,
+                "behaviour",
+                "The behavior\u{2019}s end is here.",
+            ),
+            row(
+                "The behaviours' names are here.",
+                c,
+                "behaviours",
+                "The behaviors' names are here.",
+            ),
+            row(
+                "The 'behaviour' is here.",
+                c,
+                "behaviour",
+                "The 'behavior' is here.",
+            ),
+            row(
+                "The **behaviour**'s end is here.",
+                c,
+                "behaviour",
+                "The **behavior**'s end is here.",
+            ),
+            row(
+                "The widget's end is here.",
+                r,
+                "widget",
+                "The gadget's end is here.",
+            ),
+            row("We can't go.", c, "can't", "We cannot go."),
+            row("We can\u{2019}t go.", c, "can\u{2019}t", "We cannot go."),
+            row("The can is here.", r, "can", "The may is here."),
+            // A word with no possessive, which the contraction check passes over.
+            silent("Where\u{2019}s the page?"),
+            silent("Ask how's it going."),
+            row("Ask where it is.", r, "where", "Ask wherein it is."),
+            // A compound that ends in one of those words has a possessive.
+            row(
+                "The know-how's owner is here.",
+                r,
+                "know-how",
+                "The expertise's owner is here.",
+            ),
+            row(
+                "The know-how\u{2019}s owner is here.",
+                r,
+                "know-how",
+                "The expertise\u{2019}s owner is here.",
+            ),
+            // A file name, a path and a name of two parts have one too.
+            // The ending is in the address, as in `docs/a.md's`, so no patch.
+            by_hand("The libfoo.so's symbols moved.", "libfoo.so"),
+            by_hand("The libfoo.so\u{2019}s symbols moved.", "libfoo.so"),
+            row(
+                "Read docs/how's first page.",
+                r,
+                "docs/how",
+                "Read docs/guide's first page.",
+            ),
+            row(
+                "Read docs/how\u{2019}s first page.",
+                r,
+                "docs/how",
+                "Read docs/guide\u{2019}s first page.",
+            ),
+            row(
+                "The acme_now's owner left.",
+                r,
+                "acme_now",
+                "The acme_live's owner left.",
+            ),
+            row(
+                "The acme_now\u{2019}s owner left.",
+                r,
+                "acme_now",
+                "The acme_live\u{2019}s owner left.",
+            ),
+            row(
+                "The acme_then's owner left.",
+                r,
+                "then",
+                "The acme_later's owner left.",
+            ),
+            row(
+                "The acme_then\u{2019}s owner left.",
+                r,
+                "then",
+                "The acme_later\u{2019}s owner left.",
+            ),
+            // The last word of a term decides, and `so` has none.
+            silent("They say so's the page."),
+            silent("They say so\u{2019}s the page."),
+            row("They say so here.", r, "say so", "They tell it here."),
+            // A digit before the apostrophe joins the word too.
+            silent("The 2'widget end."),
+            by_hand(
+                "The word \u{130}x stands by docs/old.md here.",
+                "docs/old.md",
+            ),
+        ],
+    );
+}
+
+/// Each error that names a replacement and has no patch says so, whatever the
+/// cause is (#2913). The list is of examples, and no document promises it.
+#[test]
+fn a_named_replacement_that_the_run_cannot_write_is_left_by_hand() {
+    let sources = [
+        "A beha**viour** is here.",
+        "A behavi&#111;ur is here.",
+        "The the zed and a zed.",
+        "It was catalogue'd here.",
+        "We do**n't** go.",
+    ];
+    let corpus = corpus("no-patch", APOSTROPHE, &sources);
+    let ran = corpus.run(&["check"]);
+    let flat = ran.flat();
+    for (named, count) in [
+        ("write `behavior`", 2),
+        ("write `zee`", 1),
+        ("write `catalog`", 1),
+        ("write `do not`", 1),
+    ] {
+        let by_hand = format!("{named}, by hand: `--fix` makes no change here");
+        assert_eq!(flat.matches(named).count(), count, "{named}: {flat}");
+        assert_eq!(flat.matches(&by_hand).count(), count, "{named}: {flat}");
+    }
+    // No replacement is named here, so the remediation asks for a rewrite.
+    assert!(flat.contains("write `catalogue'd` out in full"), "{flat}");
+    assert_eq!(flat.matches(BY_HAND).count(), sources.len(), "{flat}");
+    let before = corpus.read(SPECIFICATION);
+    let ran = corpus.run(&["check", "--fix"]);
+    assert_eq!(ran.code, Some(0), "{}", ran.flat());
+    assert_eq!(corpus.read(SPECIFICATION), before);
+}
+
+/// The text of `[widget's]` is also the label that names the definition, so a
+/// change there breaks the link, and the writer refuses the whole file. The word
+/// is left by hand, and the rest of the file is corrected (#2913).
+#[test]
+fn a_word_that_is_the_label_of_a_link_is_left_by_hand() {
+    assert_rows_with(
+        "label",
+        APOSTROPHE,
+        &[
+            by_hand("Read the [widget's] page.", "widget"),
+            by_hand("Read the [widget's][] page.", "widget"),
+            by_hand("See ![widget's] here.", "widget"),
+            (
+                "Read the [widget's][widget's] page.",
+                RETIRED,
+                "widget",
+                "Read the [gadget's][widget's] page.",
+            ),
+            (
+                "Of a widget is [the `x` page].",
+                RETIRED,
+                "widget",
+                "Of a gadget is [the `x` page].",
+            ),
+            silent("[widget's]: https://e.org/x"),
+            silent("[the `x` page]: https://e.org/y"),
+        ],
+    );
+}
+
+/// Two corrections can cover the same bytes, because a retired term can hold a
+/// British word or another term. The longer one is written, and a retired term
+/// comes before a spelling of the same length. The rest of the file is
+/// corrected in the same run (#2913).
+#[test]
+fn two_corrections_of_one_text_do_not_stop_the_run() {
+    const ENTRIES: &str = "add_to:\n  regimes.language.default.retired_terms:\n    \
+        - {term: behaviour pattern, replacement: habit, reason: a test retires it}\n    \
+        - {term: licence, replacement: permit, reason: a test retires it}\n    \
+        - {term: list, replacement: roll, reason: a test retires it}\n    \
+        - {term: white list, replacement: allowlist, reason: a test retires it}\n    \
+        - {term: red blue, replacement: purple, reason: a test retires it}\n    \
+        - {term: blue green, replacement: teal, reason: a test retires it}\n";
+    let rows = [
+        ("The behaviour pattern's end.", "The habit's end."),
+        ("The behaviour pattern end.", "The habit end."),
+        ("The licence's end.", "The permit's end."),
+        ("The white list's end.", "The allowlist's end."),
+        ("The red blue green's end.", "The red teal's end."),
+        // Two corrections of one sentence with no byte in common both land.
+        ("The red blue licence.", "The purple permit."),
+        ("The catalogue's end.", "The catalog's end."),
+    ];
+    let sources = rows.map(|(before, _)| before);
+    let corpus = corpus("two-corrections", ENTRIES, &sources);
+    let mut expected = corpus.read(SPECIFICATION);
+    for (before, after) in rows {
+        expected = expected.replacen(before, after, 1);
+    }
+    for _ in 0..2 {
+        let ran = corpus.run(&["check", "--fix"]);
+        assert_eq!(ran.code, Some(0), "{}", ran.flat());
+        assert_eq!(corpus.read(SPECIFICATION), expected);
+    }
+    assert!(styled(&corpus, SPECIFICATION).is_empty());
+}
+
+/// The `summary` facet has the same reading of an apostrophe, and each finding
+/// there is left by hand (#2913).
+#[test]
+fn a_contraction_in_a_summary_holds_no_retired_term() {
+    let corpus = corpus("summary-apostrophe", APOSTROPHE, &[]);
+    let page = corpus.read(SPECIFICATION);
+    for (summary, rule, remediation) in [
+        ("We can't go.", CONTROLLED, "write `cannot`"),
+        ("It's here.", CONTROLLED, "write `It's` out in full"),
+        ("The behaviour's end.", CONTROLLED, "write `behavior`"),
+        ("The widget's end.", RETIRED, "write `gadget`"),
+    ] {
+        corpus.write(
+            SPECIFICATION,
+            &page.replace(
+                "The run reads each page one time.\nlast",
+                &format!("{summary}\nlast"),
+            ),
+        );
+        let found = styled(&corpus, SPECIFICATION);
+        assert_eq!(found.len(), 1, "{summary}: {found:#?}");
+        assert_eq!(found[0].1, rule, "{summary}");
+        let ran = corpus.run(&["check"]);
+        let by_hand = format!("{remediation}, by hand: no patch of this engine edits front matter");
+        assert!(ran.flat().contains(&by_hand), "{summary}: {}", ran.flat());
+    }
 }
 
 /// The word can be in any part of an address, and the parser cuts an address

@@ -514,7 +514,7 @@ fn a_byte_order_mark_does_not_hide_the_first_block_of_a_listed_file() {
 /// A retired term that names a path gets a patch where it stands alone. It gets
 /// none where it is part of a longer path, although `docs/old` is also in the
 /// prose of `docs/old-page`, and none beside an occurrence that `not_after`
-/// exempts (#2891). The page is outside the root because this file has the
+/// exempts (#2891). Each finding with no patch says "by hand" (#2913). The page is outside the root because this file has the
 /// smallest taxonomy with a retired term.
 #[test]
 fn a_retired_path_is_patched_alone_and_left_by_hand_in_a_longer_one() {
@@ -550,7 +550,11 @@ fn a_retired_path_is_patched_alone_and_left_by_hand_in_a_longer_one() {
             (1, true, "write `docs/new`"),
             (3, false, BY_HAND),
             (5, false, BY_HAND),
-            (7, false, "write `docs/new`"),
+            (
+                7,
+                false,
+                "write `docs/new`, by hand: `--fix` makes no change here"
+            ),
         ]
     );
 }
