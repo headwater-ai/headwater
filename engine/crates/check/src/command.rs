@@ -1578,6 +1578,7 @@ mod tests {
             ("$HOME/bin/${TOOL} x", &["${TOOL}"]),
             ("$(cd a/b)/${X:-c/d}/vale", &["vale", "cd"]),
             ("echo $($HOME/bin/vale)", &["echo", "vale"]),
+            ("P=(\n$($HOME/bin/vale)\n)", &["vale"]),
             ("echo ${X:-$($HOME/bin/vale)}", &["echo", "vale"]),
             ("$HOME/bin/vale>out/log", &["vale"]),
             ("$HOME/bin/vale <in/log", &["vale"]),
@@ -1670,6 +1671,15 @@ mod tests {
             ("ls >| $HOME/f", &["ls"]),
             ("ls >| /opt/f", &["ls"]),
             ("ls \\( >| /opt/f", &["ls"]),
+            // After a `|`, `esac` is a pattern as any word is.
+            (
+                "case $x in\n'a' | esac | $HOME/b | $HOME/c) echo b\nesac",
+                &["a"],
+            ),
+            (
+                "case $x in\na | esac | $HOME/b | $HOME/c) echo b\nesac",
+                &["a"],
+            ),
             // The first line of the `case` is not in the block.
             ("$HOME/*) echo b ;;", &[]),
         ] {
