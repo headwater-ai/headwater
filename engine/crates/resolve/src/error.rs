@@ -559,4 +559,17 @@ mod tests {
         assert!(report.contains("restate it as an `override`"), "{report}");
         assert!(report.contains("is not a third"), "{report}");
     }
+
+    /// A refused removal is about an address that an overlay wrote, and a
+    /// reference that reads nothing is a fault of the base.
+    #[test]
+    fn a_refused_removal_names_an_address_and_a_dead_reference_does_not() {
+        let refused = ResolveErrorKind::ItemNotInList {
+            item: "a".to_string(),
+            held: Vec::new(),
+            removed: 0,
+        };
+        assert!(refused.names_an_address());
+        assert!(!ResolveErrorKind::ReferenceUnresolved("$a".to_string()).names_an_address());
+    }
 }
