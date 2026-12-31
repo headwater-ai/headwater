@@ -3917,36 +3917,38 @@ fn the_review_reads_a_name_whole_however_git_prints_it() {
         assert!(!out.contains("did not ask"), "{path:?}: {out}");
     };
 
-    // Each letter that git writes after a backslash, and the octal form. A
-    // control character reaches no terminal: the line shows `?` for it, and
-    // for the two-byte ones, which git does not quote.
-    for control in [
-        "\u{7}", "\u{8}", "\t", "\n", "\u{b}", "\u{c}", "\r", "\u{1}", "\u{1b}", "\u{7f}", "\u{9b}",
-    ] {
-        new_file(&format!("lib/a{control}b.rs"), "lib/a?b.rs", &[wild]);
-    }
-    // More than one in a name, beside a letter that is not ASCII. The letter
-    // after a backslash is not an escape of that letter.
+    // More than one character in a name, beside a letter that is not ASCII.
+    // The letter after a backslash is no escape here, and the digit after an
+    // escape character is no part of it.
     new_file("lib/\\n\"é\u{1b}7\t\\", "lib/\\\\n\\\"é?7?\\\\", &[wild]);
     // A line break at the end of a name is a part of it.
     new_file("lib/a.rs\n", "lib/a.rs?", &[wild]);
 
-    // An edge that states the name exactly gets a line for that name alone,
-    // so the question holds the character and not what the line shows for it.
-    // The first of the names opens with a double quote.
+    // Each letter that git writes after a backslash, the octal form, and a
+    // control character of two bytes, which git does not quote. An edge states
+    // each name exactly, so the question holds the character itself. The line
+    // shows `?` for it, so none reaches a terminal.
+    let controls = [
+        '\u{1}', '\u{7}', '\u{8}', '\t', '\n', '\u{b}', '\u{c}', '\r', '\u{1b}', '\u{1f}',
+        '\u{7f}', '\u{80}', '\u{9f}',
+    ];
+    let mut edges = String::from("relations:\n  governs:\n    - \"\\\"top\\\".rs\"\n");
+    for control in controls {
+        edges.push_str(&format!("    - \"src/a\\x{:02x}b.rs\"\n", control as u32));
+    }
     answer(
         root,
         "exact.md",
         "AC-A-0005",
         Some("the files with the odd names"),
-        "relations:\n  governs:\n    - \"\\\"top\\\".rs\"\n    - \"src/a\\nb.rs\"\n    - \"src/a\\tb.rs\"\n    - \"src/a\\eb.rs\"\n",
+        &edges,
     );
     commit(root);
     let exact = "docs/answers/exact.md";
     new_file("\"top\".rs", "\\\"top\\\".rs", &[exact]);
-    new_file("src/a\nb.rs", "src/a?b.rs", &[exact]);
-    new_file("src/a\tb.rs", "src/a?b.rs", &[exact]);
-    new_file("src/a\u{1b}b.rs", "src/a?b.rs", &[exact]);
+    for control in controls {
+        new_file(&format!("src/a{control}b.rs"), "src/a?b.rs", &[exact]);
+    }
 
     // A path that the session recorded and git reports is one path. The
     // record holds the name as it is, so a double quote that opens a recorded
