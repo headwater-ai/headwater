@@ -4,9 +4,11 @@
 //!
 //! **One rule covers every verb.** [`read_the_line`] collects the values of
 //! the command line that can be a signed address, and [`without_addresses`]
-//! replaces each one in a text before the text goes to standard error. Every
-//! writer of standard error in this crate calls it, so a verb that is written
-//! later is covered with no edit here. The other rules are older, and each
+//! replaces each one in a text before the text goes to standard error. It also
+//! replaces each run of eight letters and digits of the credential, whatever is
+//! between them and in any case, because a verb can print a value in a form of
+//! its own, such as the slug of a title. Every writer of standard error in this
+//! crate calls it, so a verb that is written later is covered with no edit here. The other rules are older, and each
 //! decides where it is called.
 //!
 //! Two of those are about a path. [`other_scheme`] is about `taxonomy vendor`
@@ -33,7 +35,8 @@
 //! same arguments with the same line.
 
 use std::borrow::Cow;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -223,8 +226,11 @@ pub fn refused_by_the_parser(error: &clap::Error) -> String {
     clap::builder::StyledStr::from(text).to_string()
 }
 
-/// The spellings that [`without_addresses`] replaces, longest first.
-static ADDRESSES: OnceLock<Vec<String>> = OnceLock::new();
+/// How many letters and digits in a row of a credential no message prints.
+const PIECE: usize = 8;
+
+/// What [`without_addresses`] replaces.
+static ADDRESSES: OnceLock<Addresses> = OnceLock::new();
 
 /// Collect the values of this command line that can be a signed address and
 /// that nothing is at. Until this runs, [`without_addresses`] changes nothing.
@@ -244,8 +250,8 @@ pub fn read_the_line(root: &Path) {
 #[must_use]
 pub fn without_addresses(text: &str) -> Cow<'_, str> {
     match ADDRESSES.get() {
-        Some(found) if !found.is_empty() => Cow::Owned(replaced(text, found)),
-        _ => Cow::Borrowed(text),
+        Some(found) => Cow::Owned(found.replaced(text)),
+        None => Cow::Borrowed(text),
     }
 }
 
@@ -257,13 +263,13 @@ pub fn complain(why: &str) {
     eprintln!("headwater: {}", without_addresses(&why));
 }
 
-/// Each spelling of each value of `words` that can be a signed address, where
-/// `opens` finds nothing at the value.
+/// The values of `words` that can be a signed address, where `opens` finds
+/// nothing at the value.
 ///
 /// A word is a value, and so is each half of `--name=value` or `facet=value`.
 /// A word that names a path has no halves to read, and neither has one that
 /// gives such a path to a plain key: `--from=./no?x` is named as `./no?x` is.
-fn addresses(words: &[String], opens: impl Fn(&str) -> bool) -> Vec<String> {
+fn addresses(words: &[String], opens: impl Fn(&str) -> bool) -> Addresses {
     // `docs/x.md#heading` names a place in a document that is there.
     let in_a_document = |value: &str| {
         value
@@ -275,7 +281,7 @@ fn addresses(words: &[String], opens: impl Fn(&str) -> bool) -> Vec<String> {
         key.chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
     };
-    let mut found = BTreeSet::new();
+    let mut found = Addresses::default();
     for word in words {
         let halves = word.split_once('=');
         if named(word) || halves.is_some_and(|(key, value)| plain(key) && named(value)) {
@@ -284,20 +290,49 @@ fn addresses(words: &[String], opens: impl Fn(&str) -> bool) -> Vec<String> {
         let (key, value) = halves.unwrap_or_default();
         for value in [word, key, value] {
             if can_be_signed(value) && !named(value) {
-                found.extend(spellings(value));
+                found.add(value);
             }
         }
     }
-    // A mark alone, such as the `?` of a question, is in ordinary text.
-    let mut found: Vec<String> = found
-        .into_iter()
-        .filter(|spelling| spelling.contains(char::is_alphanumeric))
-        .collect();
-    found.sort_by_key(|spelling| std::cmp::Reverse(spelling.len()));
     found
 }
 
-/// The forms in which a message can print `value`: whole, one line of it, one
+/// The words of a value. A line end does not part two words, because a pasted
+/// address can be wrapped.
+fn words_of(value: &str) -> impl Iterator<Item = &str> {
+    value.split(parts_words)
+}
+
+fn parts_words(c: char) -> bool {
+    c.is_whitespace() && !matches!(c, '\n' | '\r')
+}
+
+/// The text of one word that can be a credential: what follows its first `?`
+/// or `#`, and what comes before its `@` where that can be user information.
+fn credentials(word: &str) -> impl Iterator<Item = &str> {
+    let mark = word.find(['?', '#']);
+    let user = match word.rsplit_once('@') {
+        Some((before, _)) if before.contains(':') => Some(before),
+        _ => Some(&word[..mark.unwrap_or(word.len())])
+            .filter(|path| can_be_signed(path))
+            .and_then(|path| path.rsplit_once('@'))
+            .map(|(before, _)| before),
+    };
+    mark.map(|at| &word[at + 1..]).into_iter().chain(user)
+}
+
+/// The letters and digits of `text` in lower case, each with the place in
+/// `text` of the character that it is from. One character can give two.
+fn letters(text: &str) -> impl Iterator<Item = (char, Range<usize>)> + '_ {
+    text.char_indices().flat_map(|(at, c)| {
+        let place = at..at + c.len_utf8();
+        c.to_lowercase()
+            .filter(|lower| lower.is_alphanumeric())
+            .map(move |lower| (lower, place.clone()))
+    })
+}
+
+/// The forms of `value` that are replaced as text: whole, one line of it, one
 /// segment that holds a part of the credential, or one side of a `?` or a `#`,
 /// and each of those as a path or with its control characters as text.
 ///
@@ -306,27 +341,34 @@ fn addresses(words: &[String], opens: impl Fn(&str) -> bool) -> Vec<String> {
 /// Such a part has four bytes or more, because a shorter one is an ordinary
 /// word: the `a` of `x?s://h/a` would hide the article in a message.
 ///
-/// A verb splits an anchor at a `#` and prints the region alone, or the path
-/// alone. The text after a mark is a credential by itself. The text before one
-/// is a part only where it can be a signed address too.
+/// A verb splits an anchor at its first or its last `#` and prints the region
+/// alone, or the path alone. The text after a mark is a credential by itself,
+/// but not where white space follows the mark, as in the title `C# decisions`.
+/// The text before one is a part only where it can be a signed address too.
+///
+/// This list need not be complete. [`Addresses`] finds a piece of eight letters
+/// and digits in any form, and this list is for a shorter value or part.
 fn spellings(value: &str) -> BTreeSet<String> {
     let mut parts: Vec<&str> = vec![value];
     parts.extend(value.lines());
     // A `\` ends a segment on one host and is a character of it on another.
     let segments = value.split('/').chain(value.split(['/', '\\']));
     parts.extend(segments.filter(|segment| segment.contains(['?', '#', '@'])));
-    let query = value.split_once(['?', '#']).map(|(_, after)| after);
-    let password = value
-        .rsplit_once('@')
-        .and_then(|(before, _)| before.split_once(':'))
-        .map(|(_, after)| after);
     let mut inner: Vec<&str> = Vec::new();
-    for credential in [query, password].into_iter().flatten() {
-        inner.extend(credential.split('/'));
-        inner.extend(credential.split(['/', '\\']));
+    for word in words_of(value) {
+        let query = word.split_once(['?', '#']).map(|(_, after)| after);
+        let password = word
+            .rsplit_once('@')
+            .and_then(|(before, _)| before.split_once(':'))
+            .map(|(_, after)| after);
+        for credential in [query, password].into_iter().flatten() {
+            inner.extend(credential.split('/'));
+            inner.extend(credential.split(['/', '\\']));
+        }
     }
-    for (at, mark) in value.match_indices(['?', '#']) {
-        inner.push(&value[at + mark.len()..]);
+    let marks = ['?', '#'].map(|mark| [value.find(mark), value.rfind(mark)]);
+    for at in marks.into_iter().flatten().flatten() {
+        inner.extend(Some(&value[at + 1..]).filter(|after| !after.starts_with(parts_words)));
         parts.extend(Some(&value[..at]).filter(|before| can_be_signed(before)));
     }
     parts.extend(inner.into_iter().filter(|part| part.len() >= 4));
@@ -352,39 +394,109 @@ fn spellings(value: &str) -> BTreeSet<String> {
     found
 }
 
-/// `text` with `[not shown]` in place of each of `found`, which is longest
-/// first, so a part of a value is not replaced before the value.
-///
-/// A spelling under eight bytes is replaced only where no letter or digit
-/// adjoins it. Without that, the task `fix #27` breaks `(#2735)` in a message.
-/// A longer one is replaced everywhere, because a miss prints a credential.
-fn replaced(text: &str, found: &[String]) -> String {
-    let adjoins = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
-    // `None` is a value that was replaced, so no later spelling reads it.
-    let mut pieces = vec![Some(text)];
-    for spelling in found {
-        let mut next = Vec::new();
-        for piece in pieces {
-            let Some(piece) = piece else {
-                next.push(None);
-                continue;
-            };
-            let mut from = 0;
-            for (at, _) in piece.match_indices(spelling.as_str()) {
-                let end = at + spelling.len();
-                let inside = adjoins(piece[..at].chars().next_back())
-                    || adjoins(piece[end..].chars().next());
-                if spelling.len() < 8 && inside {
-                    continue;
-                }
-                next.extend([Some(&piece[from..at]), None]);
-                from = end;
+/// What no text on standard error prints.
+#[derive(Default)]
+struct Addresses {
+    /// Each of [`spellings`] under its first bytes, which are [`PIECE`] or all
+    /// of them, so that a long message is read once and not once for each.
+    spellings: HashMap<Vec<u8>, BTreeSet<String>>,
+    /// The lengths of those keys.
+    lengths: BTreeSet<usize>,
+    /// Each run of [`PIECE`] letters and digits of each credential.
+    pieces: HashSet<[char; PIECE]>,
+}
+
+impl Addresses {
+    fn add(&mut self, value: &str) {
+        for spelling in spellings(value) {
+            // A mark alone, such as the `?` of a question, is in ordinary text.
+            if spelling.contains(char::is_alphanumeric) {
+                let start = &spelling.as_bytes()[..spelling.len().min(PIECE)];
+                self.lengths.insert(start.len());
+                let same = self.spellings.entry(start.to_vec()).or_default();
+                same.insert(spelling);
             }
-            next.push(Some(&piece[from..]));
         }
-        pieces = next;
+        for credential in words_of(value).flat_map(credentials) {
+            let all: Vec<char> = letters(credential).map(|(c, _)| c).collect();
+            // A slug drops each letter that is not ASCII.
+            let ascii: Vec<char> = all.iter().copied().filter(char::is_ascii).collect();
+            for kept in [all, ascii] {
+                let runs = kept.windows(PIECE);
+                self.pieces
+                    .extend(runs.map(|run| std::array::from_fn(|n| run[n])));
+            }
+        }
     }
-    pieces.into_iter().map(|p| p.unwrap_or(NOT_SHOWN)).collect()
+
+    /// `text` with one `[not shown]` in place of each stretch that a spelling
+    /// or a piece covers. Two that overlap are one stretch.
+    fn replaced(&self, text: &str) -> String {
+        let mut covered = self.spelled(text);
+        covered.extend(self.in_pieces(text));
+        covered.sort_by_key(|place| place.start);
+        let (mut out, mut from) = (String::new(), 0);
+        for place in covered {
+            if place.start >= from {
+                out.push_str(&text[from..place.start]);
+                out.push_str(NOT_SHOWN);
+            }
+            from = from.max(place.end);
+        }
+        out.push_str(&text[from..]);
+        out
+    }
+
+    /// Where a spelling is in `text`: the longest one at each place.
+    ///
+    /// A spelling under eight bytes counts only where no letter or digit
+    /// adjoins it. Without that, the task `fix #27` breaks `(#2735)` in a
+    /// message. A longer one counts everywhere, because a miss prints a
+    /// credential.
+    fn spelled(&self, text: &str) -> Vec<Range<usize>> {
+        let adjoins = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
+        let mut found: Vec<Range<usize>> = Vec::new();
+        for (at, _) in text.char_indices() {
+            let rest = &text[at..];
+            let keys = self
+                .lengths
+                .iter()
+                .filter_map(|n| rest.as_bytes().get(..*n));
+            let ends = keys
+                .filter_map(|key| self.spellings.get(key))
+                .flatten()
+                .filter(|spelling| rest.starts_with(spelling.as_str()))
+                .map(|spelling| at + spelling.len())
+                .filter(|end| {
+                    end - at >= 8
+                        || !(adjoins(text[..at].chars().next_back())
+                            || adjoins(text[*end..].chars().next()))
+                });
+            if let Some(end) = ends.max() {
+                found.push(at..end);
+            }
+        }
+        found
+    }
+
+    /// Where a word of `text` has [`PIECE`] letters and digits in a row that a
+    /// credential has too, whatever other characters are between them. So a
+    /// slug, another case or an escape of a mark does not hide them from this.
+    fn in_pieces(&self, text: &str) -> Vec<Range<usize>> {
+        let mut found = Vec::new();
+        let mut start = 0;
+        for word in text.split_inclusive(char::is_whitespace) {
+            let kept: Vec<(char, Range<usize>)> = letters(word).collect();
+            for run in kept.windows(PIECE) {
+                let piece: [char; PIECE] = std::array::from_fn(|n| run[n].0);
+                if self.pieces.contains(&piece) {
+                    found.push(start + run[0].1.start..start + run[PIECE - 1].1.end);
+                }
+            }
+            start += word.len();
+        }
+        found
+    }
 }
 
 /// The refusal of `--root` or of a flag of `taxonomy publish` that can be a
@@ -467,7 +579,7 @@ pub fn without_the_recipe(errors: &str, assembly: Option<&str>) -> String {
 mod tests {
     use super::{
         addresses, can_be_signed, first_word, not_shown, other_scheme, refusal,
-        refused_by_the_parser, replaced, shown, without_the_recipe,
+        refused_by_the_parser, shown, without_the_recipe,
     };
 
     #[test]
@@ -718,7 +830,7 @@ mod tests {
     fn hidden(words: &[&str], text: &str) -> String {
         let words: Vec<String> = words.iter().map(|word| (*word).to_string()).collect();
         let found = addresses(&words, |path| matches!(path, "docs/x.md" | "r#1=2" | "r?1"));
-        replaced(text, &found)
+        found.replaced(text)
     }
 
     /// Each row is what a message prints for the value, and no part of the
@@ -818,6 +930,98 @@ mod tests {
             hidden(&["f?the/this/a#x"], "the `f?the/this/a#x` this takes a x"),
             "the `[not shown]` [not shown] takes a x"
         );
+    }
+
+    /// Eight letters and digits in a row of the credential are hidden in any
+    /// form, from the first one to the last one, and seven are not.
+    #[test]
+    fn a_piece_of_a_credential_is_hidden_in_any_form() {
+        for (word, text, printed) in [
+            // The slug, another case, and other marks between the letters.
+            (
+                "h/a?sig=Ab_9-Xy.Zq~7",
+                "d/h-a-sig-ab-9-xy-zq-7.md",
+                "d/h-a-[not shown].md",
+            ),
+            ("h/a?s=ABCDEFGH", "x-abcdefgh-x", "x-[not shown]-x"),
+            ("h/a?s=abcdefgh", "x_ABCD%EFGH_x", "x_[not shown]_x"),
+            // Eight, then seven, then more than the credential has.
+            ("h/a#abcdefgh", "abcd-efgh", "[not shown]"),
+            ("h/a#abcdefgh", "abcd-efg bcd-efgh", "abcd-efg bcd-efgh"),
+            ("h/a#abcdefghij", "xabcd-efghijx", "x[not shown]x"),
+            // Neither white space nor a line end is crossed.
+            (
+                "h/a#abcdefgh",
+                "abcd efgh abcd\nefgh",
+                "abcd efgh abcd\nefgh",
+            ),
+            // User information, with a password and without one.
+            ("u:abcd.efgh@h/a", "u-abcd-efgh-h-a", "[not shown]-h-a"),
+            ("abcd.efgh:@h/a", "abcd-efgh-h-a", "[not shown]-h-a"),
+            ("abcd.efgh@h/a?b", "abcd-efgh-h-a-b", "[not shown]-h-a-b"),
+            // An `@` in a query alone is no user information.
+            (
+                "docs/interfaces/x?m=a@b",
+                "docs/interfaces/y",
+                "docs/interfaces/y",
+            ),
+            // A wrapped address, and a second word that has no mark.
+            ("h/a?s=\nabcdefgh", "a-s-abcd-efgh", "a-[not shown]"),
+            (
+                "Why?no the interface-contract",
+                "interface_contract",
+                "interface_contract",
+            ),
+            // A letter that is not ASCII, which a slug drops. A cut falls on
+            // the edge of a character, and one capital can give two letters.
+            ("h/a#ab\u{e9}cdefg", "ab-cdefg", "ab-cdefg"),
+            ("h/a#ab\u{e9}cdefgh", "ab-cdefgh", "[not shown]"),
+            (
+                "h/a#\u{c9}bcdefgh",
+                "\u{fc}\u{e9}-BCDEFGH\u{fc}",
+                "\u{fc}[not shown]\u{fc}",
+            ),
+            (
+                "h/a#\u{130}bcdefgh",
+                "\u{e9}\u{130}-bcdefgh\u{e9}",
+                "\u{e9}[not shown]\u{e9}",
+            ),
+        ] {
+            assert_eq!(hidden(&[word], text), printed, "{word:?} in {text:?}");
+        }
+    }
+
+    /// The names of a refusal are not hidden for a title that holds a mark.
+    #[test]
+    fn a_title_with_a_mark_hides_no_word_after_white_space() {
+        let text = "the shelf `decisions` declares `docs/decisions/**` for a `document`";
+        for title in [
+            "C# decisions",
+            "Is it done? The document",
+            "Fix #27 in docs/decisions/x",
+            "Note: ask docs/decisions/x@y",
+        ] {
+            assert_eq!(hidden(&[title], text), text, "{title:?}");
+        }
+    }
+
+    /// A long value and a long message are read once, so the time grows with
+    /// their sum. The bound is wide, because a host under load is slow, and a
+    /// search for each part of this value in turn took many times as long.
+    #[test]
+    fn a_long_value_and_a_long_message_take_no_long_time() {
+        let many: String = (0..1000).map(|n| format!("k{n}/#v{n}*?")).collect();
+        for part in [&many, "#-", "aaaa/", "a", "a:@/", "?a\\"] {
+            let value = format!("h/a?{}", part.repeat((10_000 / part.len()).max(1)));
+            let message = format!("no `{value}` or {value}x ");
+            let long = message.repeat(1_000_000 / message.len() + 1);
+            let start = std::time::Instant::now();
+            let printed = hidden(&[&value], &long);
+            let took = start.elapsed();
+            println!("{} bytes in {} took {took:?}", value.len(), long.len());
+            assert!(printed.starts_with("no `[not shown]` or [not shown]"));
+            assert!(took.as_secs() < 20, "{took:?}");
+        }
     }
 
     #[test]

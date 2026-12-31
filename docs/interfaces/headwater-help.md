@@ -49,13 +49,17 @@ None. The command tree is available in the binary.
 
 The global `--help`, `--version` and `--build-label` flags are answered before this command runs. The global `--root`, `--wide`, `--no-color` and `--no-banner` flags are accepted when the parser reaches this command. An option that belongs to another verb is refused.
 
-**No refusal prints a value of the command line that can be a signed address** ([#2760](https://github.com/headwater-ai/headwater/issues/2760)). [`headwater taxonomy`](headwater-taxonomy.md) states the three cases of such a value. A refusal is what a verb writes to standard error. One rule covers each verb, each operand and each option value. Before a text goes to standard error, `[not shown]` replaces each such value in it. The rest of the text stays, and the exit status does not change. The rule also covers the two halves of `<left>=<right>`. A message can also print one part of a value alone. So the rule covers the text after a `?` or a `#`, and each segment of that text between two `/` or `\`. It covers each such segment of a password that comes before an `@` too. A part of fewer than four bytes stays, because it is also an ordinary word.
+**No refusal prints a value of the command line that can be a signed address** ([#2760](https://github.com/headwater-ai/headwater/issues/2760)). [`headwater taxonomy`](headwater-taxonomy.md) states the three cases of such a value. A refusal is what a verb writes to standard error. One rule covers each verb, each operand and each option value. Before a text goes to standard error, `[not shown]` replaces each such value in it. The rest of the text stays, and the exit status does not change. The rule also covers the two halves of `<left>=<right>`.
+
+**No word of a refusal has eight or more consecutive letters and digits of the credential text of such a value.** This holds in each form in which a verb writes the value, such as the slug of `--title` in a path. The rule compares letters and digits in lower case, and it skips each other character. The credential text of a word is its user information and the text after its first `?` or `#`. White space parts the words of a value, but a line end does not, because an address can be wrapped. So `C# decisions` and `Is this done? The contract stays` have no credential text.
+
+A shorter piece can stay in a message. The rule hides a part of four to seven bytes only where the message prints it as typed. A part of fewer than four bytes is also an ordinary word. An ordinary word that has eight letters of the credential text in a row is hidden too.
 
 A refusal of a running verb names these values in full:
 
 - A value that something is at, below the working directory or below `--root`. The engine reads this once, before the verb runs.
 - A value that opens with `./`, `../`, `.\`, `..\`, `\` or one `/`. To have an absent path named, open it with `./`.
-- A place in a document that is there, as in `docs/x.md#heading`. The text before the first `#` opens, and it holds no `?` and no `@`.
+- A place in a document that is there, as in `docs/x.md#heading`. The text before the first `#` names a file or a directory that is there, and it holds no `?` and no `@`.
 
 A value or a part of fewer than eight bytes, such as the value `#27`, is replaced only where no letter and no digit adjoins it. A value with no letter and no digit, such as a lone `?`, is never replaced.
 
