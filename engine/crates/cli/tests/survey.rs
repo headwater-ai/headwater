@@ -927,6 +927,11 @@ fn each_wording_and_each_doubt_has_one_answer() {
             false,
         ),
         (
+            "a wrapped sentence after one space and a tab",
+            "# P\n\nThe team no longer\n \tsupersedes [L](login.md).\n",
+            false,
+        ),
+        (
             "a nested item",
             "# P\n\n- [B](b.md)\n  - Supersedes [L](login.md)\n",
             false,
@@ -1329,6 +1334,17 @@ fn each_wording_and_each_doubt_has_one_answer() {
             "the title below a footnote with a heading",
             &[
                 ("docs/login.md", note),
+                ("docs/passkeys.md", "# Passkeys\n\nReplaces The form.\n"),
+            ],
+            false,
+        ),
+        (
+            "the title above a second heading",
+            &[
+                (
+                    "docs/login.md",
+                    "# The form\n\n## Details\n\nReplaced by [P](passkeys.md).\n",
+                ),
                 ("docs/passkeys.md", "# Passkeys\n\nReplaces The form.\n"),
             ],
             false,

@@ -238,7 +238,7 @@ impl Line<'_> {
         let continues = !self.before.trim().is_empty()
             && self
                 .text
-                .trim_start_matches(['*', '_', ' '])
+                .trim_start_matches(['*', '_', ' ', '\t'])
                 .starts_with(|c: char| c.is_lowercase())
             && !self.text.starts_with("* ");
         // A footnote stands at the end of the page for a reader, so its
