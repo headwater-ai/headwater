@@ -169,6 +169,11 @@ fn indent(depth: usize, out: &mut String) {
 /// DEL and the C1 range are escaped as well, which JSON permits and a parser
 /// reads back to the same character. A raw one reaches a terminal that shows
 /// the document, and U+009B opens a control sequence on some terminals (#1970).
+///
+/// U+FFFE and U+FFFF are escaped because YAML permits neither one raw
+/// (`c-printable`), so the loader of this crate refuses a document that holds
+/// one. `headwater init --harness` reads back with that loader the settings
+/// file it wrote with this function (#2758).
 fn escape(text: &str, out: &mut String) {
     use std::fmt::Write;
     out.push('"');
@@ -181,8 +186,8 @@ fn escape(text: &str, out: &mut String) {
             '\t' => out.push_str("\\t"),
             '\u{8}' => out.push_str("\\b"),
             '\u{c}' => out.push_str("\\f"),
-            control if control.is_control() => {
-                let _ = write!(out, "\\u{:04x}", control as u32);
+            escaped if escaped.is_control() || matches!(escaped, '\u{fffe}' | '\u{ffff}') => {
+                let _ = write!(out, "\\u{:04x}", escaped as u32);
             }
             other => out.push(other),
         }
@@ -360,6 +365,16 @@ mod tests {
         assert_eq!(Json::string("\u{7f}").render(), "\"\\u007f\"");
         assert_eq!(Json::string("\u{9b}").render(), "\"\\u009b\"");
         assert_eq!(Json::string("\u{a0}").render(), "\"\u{a0}\"");
+        // The loader of this crate refuses these two raw, and reads each escape
+        // back (#2758). Their neighbor is a character YAML permits.
+        let two = Json::string("a\u{fffe}b\u{ffff}c\u{fffd}");
+        assert_eq!(two.render(), "\"a\\ufffeb\\uffffc\u{fffd}\"");
+        let read = crate::load(&two.render()).expect("the loader reads it back");
+        assert!(
+            matches!(&read.value, crate::Value::Scalar(scalar)
+                if scalar.text == "a\u{fffe}b\u{ffff}c\u{fffd}"),
+            "{read:?}"
+        );
         // An em dash is a character a rendered pointer holds, and it needs no
         // escape: JSON is Unicode, and a writer that escaped it would produce a
         // longer message that says the same thing.

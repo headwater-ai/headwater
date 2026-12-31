@@ -1820,6 +1820,371 @@ fn one_run_leaves_the_hook_entries_and_the_server_in_one_json_file_behind_two_se
     assert_eq!(layouts, 12);
 }
 
+/// A path that the step cannot write is found before the first write (#2758).
+/// The step wrote the skills, the agent and the line of `--for`, and then
+/// failed on `.mcp.json`, so a refused run left a part of the set behind.
+#[cfg(unix)]
+#[test]
+fn a_server_file_that_cannot_be_written_is_found_before_the_first_write() {
+    use std::os::unix::fs::symlink;
+    let runs = [
+        None,
+        Some("claude-code"),
+        Some("copilot-cli"),
+        Some("codex"),
+    ];
+    for (at, tool) in runs.into_iter().enumerate() {
+        let scratch = Scratch::bound(&format!("server-dangling-{at}"));
+        symlink("absent/dir/x.json", scratch.0.join(".mcp.json")).expect("linked");
+        let before = scratch.tree();
+        let mut arguments = vec!["init", "--harness"];
+        arguments.extend(tool.iter().flat_map(|tool| ["--for", tool]));
+        let ran = scratch.run(&arguments);
+        if tool == Some("codex") {
+            // Codex does not read `.mcp.json`, so the step does not write it.
+            succeeded(&ran, "codex");
+            continue;
+        }
+        nothing_moved(&scratch, &before, &ran, ".mcp.json", &format!("{tool:?}"));
+        assert!(
+            err(&ran).contains("absent/dir/x.json"),
+            "the refusal names where the link leads: {}",
+            err(&ran)
+        );
+    }
+}
+
+/// A refused run left the tree as it was: each file, the declaration
+/// included, and no directory of the set, which [`Scratch::tree`] does not
+/// list.
+#[cfg(unix)]
+fn nothing_moved(
+    scratch: &Scratch,
+    before: &BTreeMap<String, Vec<u8>>,
+    ran: &Output,
+    path: &str,
+    label: &str,
+) {
+    refused(ran, label);
+    let said = err(ran);
+    assert!(
+        said.contains(&format!("cannot write {path}")),
+        "{label}: {said}"
+    );
+    assert!(
+        said.contains("The harness step changed no file"),
+        "{label}: {said}"
+    );
+    assert_eq!(
+        out(ran),
+        "",
+        "{label}: no line says that a file was written"
+    );
+    assert_eq!(&scratch.tree(), before, "{label}: a file moved");
+    for folder in [".claude", ".agents", ".github", "absent"] {
+        let held = before
+            .keys()
+            .any(|path| path.starts_with(&format!("{folder}/")) || path == folder);
+        assert_eq!(
+            scratch.0.join(folder).exists(),
+            held,
+            "{label}: {folder} was made or removed"
+        );
+    }
+}
+
+/// The same for each other path of the set, and for the ways a link can lead
+/// to no directory.
+#[cfg(unix)]
+#[test]
+fn a_link_with_no_directory_behind_it_is_refused_and_a_link_to_an_absent_file_is_not() {
+    use std::os::unix::fs::symlink;
+    let link = |label: &str, links: &[(&str, &str)]| {
+        let scratch = Scratch::bound(&format!("link-{label}"));
+        for (path, target) in links {
+            let at = scratch.0.join(path);
+            std::fs::create_dir_all(at.parent().expect("a parent")).expect("made");
+            symlink(target, at).expect("linked");
+        }
+        scratch
+    };
+    for (label, path, links) in [
+        (
+            "up",
+            ".mcp.json",
+            &[(".mcp.json", "../no-such-dir/x.json")][..],
+        ),
+        (
+            "chain",
+            ".mcp.json",
+            &[
+                (".mcp.json", "second.json"),
+                ("second.json", "absent/x.json"),
+            ],
+        ),
+        (
+            "absolute",
+            ".mcp.json",
+            &[(".mcp.json", "/no-such-headwater-dir/x.json")],
+        ),
+        // An earlier path of the step makes a file here, and no directory.
+        (
+            "under-a-file",
+            ".mcp.json",
+            &[(".mcp.json", ".claude/settings.json/x.json")],
+        ),
+    ] {
+        let scratch = link(label, links);
+        let before = scratch.tree();
+        let ran = scratch.run(&["init", "--harness"]);
+        nothing_moved(&scratch, &before, &ran, path, label);
+    }
+
+    // The directory of the skills is the link, and `.agents` is there.
+    let scratch = link("skills", &[(".agents/skills", "../absent/skills")]);
+    let before = scratch.tree();
+    let ran = scratch.run(&["init", "--harness", "--for", "codex"]);
+    refused(&ran, "skills");
+    assert!(
+        err(&ran).contains("cannot write .agents/skills/"),
+        "{}",
+        err(&ran)
+    );
+    assert!(
+        err(&ran).contains("skills is a link to no directory"),
+        "{}",
+        err(&ran)
+    );
+    assert_eq!(scratch.tree(), before);
+    assert_eq!(out(&ran), "");
+
+    // The directory behind the link is there, and the file is not (#2717).
+    for (label, links) in [
+        ("sibling", &[(".mcp.json", "shared.json")][..]),
+        (
+            "sibling-chain",
+            &[(".mcp.json", "second.json"), ("second.json", "shared.json")],
+        ),
+        (
+            "sibling-long-chain",
+            &[
+                (".mcp.json", "a.json"),
+                ("a.json", "b.json"),
+                ("b.json", "c.json"),
+            ],
+        ),
+        // An earlier path of the step makes this directory.
+        ("made", &[(".mcp.json", ".claude/agents/../shared.json")]),
+    ] {
+        let scratch = link(label, links);
+        succeeded(&scratch.run(&["init", "--harness"]), label);
+        assert_eq!(servers(&scratch.read(".mcp.json")), 1, "{label}");
+        assert!(scratch.0.join(".mcp.json").is_symlink(), "{label}");
+        succeeded(&scratch.check(), label);
+        let before = scratch.tree();
+        succeeded(&scratch.run(&["init", "--harness"]), label);
+        assert_eq!(
+            scratch.tree(),
+            before,
+            "{label}: the second run moved a file"
+        );
+    }
+}
+
+/// A link of one path can lead to the place where a later path of the same run
+/// goes. Where the earlier write would stop the later one, the step finds that
+/// before the first write as well.
+#[cfg(unix)]
+#[test]
+fn a_path_that_an_earlier_path_of_the_run_stops_is_found_before_the_first_write() {
+    use std::os::unix::fs::symlink;
+    const ORIENT_CLAUDE: &str = ".claude/skills/headwater-orient/SKILL.md";
+    const ORIENT_SHARED: &str = ".agents/skills/headwater-orient/SKILL.md";
+    for (at, (tool, link, target, says)) in [
+        // A file where a later path needs a directory.
+        (
+            Some("copilot-cli"),
+            ORIENT_SHARED,
+            "../../../.github",
+            ".github",
+        ),
+        (None, ORIENT_CLAUDE, "../../../.agents", ".agents"),
+        // The text of a skill where a later path merges into a JSON file.
+        (
+            None,
+            ORIENT_CLAUDE,
+            "../../../.mcp.json",
+            "cannot write .mcp.json: it leads to the same file as .claude/skills/",
+        ),
+        (
+            None,
+            ".mcp.json",
+            ORIENT_CLAUDE,
+            "cannot write .mcp.json: it leads to the same file as .claude/skills/",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let label = format!("{link} -> {target}");
+        let scratch = Scratch::bound(&format!("earlier-path-{at}"));
+        let from = scratch.0.join(link);
+        std::fs::create_dir_all(from.parent().expect("a parent")).expect("made");
+        symlink(target, &from).expect("linked");
+        let before = scratch.tree();
+        let folders = [".claude", ".agents", ".github", ".mcp.json"];
+        let there = || folders.map(|folder| scratch.0.join(folder).exists());
+        let held = there();
+        let mut arguments = vec!["init", "--harness"];
+        arguments.extend(tool.iter().flat_map(|tool| ["--for", tool]));
+
+        let ran = scratch.run(&arguments);
+        refused(&ran, &label);
+        let said = err(&ran);
+        assert!(said.contains(says), "{label}: {said}");
+        assert!(
+            said.contains("The harness step changed no file"),
+            "{label}: {said}"
+        );
+        assert_eq!(out(&ran), "", "{label}");
+        assert_eq!(scratch.tree(), before, "{label}: a file moved");
+        assert_eq!(there(), held, "{label}: a folder was made or removed");
+    }
+
+    // The text of an agent file stops the merge as the text of a skill does,
+    // and here the directory of the absent file is there.
+    let scratch = Scratch::bound("earlier-path-agent");
+    let agent = ".claude/agents/headwater-maintainer.md";
+    scratch.write(".claude/agents/mine.md", "An agent of the adopter.\n");
+    symlink(agent, scratch.0.join(".mcp.json")).expect("linked");
+    let before = scratch.tree();
+    let ran = scratch.run(&["init", "--harness", "--for", "claude-code"]);
+    nothing_moved(&scratch, &before, &ran, ".mcp.json", "an agent file");
+    assert!(
+        err(&ran).contains(&format!("it leads to the same file as {agent}")),
+        "{}",
+        err(&ran)
+    );
+
+    // Two copies of one skill hold the same text, so one file serves both.
+    let scratch = Scratch::bound("earlier-path-shared");
+    let from = scratch.0.join(ORIENT_SHARED);
+    std::fs::create_dir_all(from.parent().expect("a parent")).expect("made");
+    symlink(Path::new("../../..").join(ORIENT_CLAUDE), &from).expect("linked");
+    succeeded(&scratch.run(&["init", "--harness"]), "one skill, two paths");
+    assert!(from.is_symlink());
+    succeeded(&scratch.check(), "one skill, two paths, the check");
+}
+
+/// A file or a directory whose mode stops the write is found first too, and a
+/// read-only file that needs no change stops nothing.
+#[cfg(unix)]
+#[test]
+fn a_mode_that_stops_a_write_is_found_before_the_first_write() {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = |at: &Path, mode: u32| {
+        std::fs::set_permissions(at, std::fs::Permissions::from_mode(mode)).expect("the mode");
+    };
+    let state = |at: &Path| {
+        let found = std::fs::metadata(at).expect("is there");
+        (
+            found.permissions().mode(),
+            found.modified().expect("a time"),
+        )
+    };
+
+    let scratch = Scratch::bound("mode-file");
+    scratch.write(".mcp.json", "{\"other\":1}\n");
+    let server = scratch.0.join(".mcp.json");
+    mode(&server, 0o444);
+    if std::fs::OpenOptions::new()
+        .write(true)
+        .open(&server)
+        .is_ok()
+    {
+        println!("skipped: this user can write a file of mode 0444, as root can");
+        return;
+    }
+    let (before, was) = (scratch.tree(), state(&server));
+    let ran = scratch.run(&["init", "--harness", "--for", "claude-code"]);
+    nothing_moved(&scratch, &before, &ran, ".mcp.json", "a 0444 file");
+    assert_eq!(state(&server), was, "the file itself moved");
+
+    // `--check` reports the path, and asks nothing about the write.
+    let checked = scratch.check();
+    refused(&checked, "the check");
+    assert!(!err(&checked).contains("cannot write"), "{}", err(&checked));
+    assert_eq!(scratch.tree(), before);
+
+    // The root takes no new file, and two directories of the set are there.
+    let scratch = Scratch::bound("mode-root");
+    for folder in [".claude", ".agents"] {
+        std::fs::create_dir_all(scratch.0.join(folder)).expect("made");
+    }
+    let before = scratch.tree();
+    mode(&scratch.0, 0o555);
+    let ran = scratch.run(&["init", "--harness"]);
+    mode(&scratch.0, 0o755);
+    refused(&ran, "a 0555 root");
+    assert!(
+        err(&ran).contains("cannot write .mcp.json"),
+        "{}",
+        err(&ran)
+    );
+    assert_eq!(scratch.tree(), before);
+    for folder in [".claude", ".agents"] {
+        let inside = std::fs::read_dir(scratch.0.join(folder)).expect("lists");
+        assert_eq!(inside.count(), 0, "{folder} is as empty as it was");
+    }
+
+    // The step takes its entries out of a file that the selection leaves out,
+    // so it writes that file too.
+    let scratch = Scratch::bound("mode-left-out");
+    scratch.write(
+        CLAUDE_HOOKS,
+        "{\"permissions\":{\"allow\":[\"Bash(ls)\"]}}\n",
+    );
+    succeeded(&scratch.run(&["init", "--harness"]), "a full install");
+    mode(&scratch.0.join(CLAUDE_HOOKS), 0o444);
+    let before = scratch.tree();
+    let ran = scratch.run(&["init", "--harness", "--for", "codex"]);
+    nothing_moved(&scratch, &before, &ran, CLAUDE_HOOKS, "a left-out file");
+
+    // Every file is current, so no file is written and none is asked.
+    let scratch = Scratch::installed("mode-current");
+    for path in every_path() {
+        mode(&scratch.0.join(path), 0o444);
+    }
+    let before = scratch.tree();
+    succeeded(
+        &scratch.run(&["init", "--harness"]),
+        "read-only and current",
+    );
+    assert_eq!(scratch.tree(), before);
+}
+
+/// YAML takes neither U+FFFE nor U+FFFF as a raw character, and the step reads
+/// a JSON file with the YAML loader. The step wrote the two raw, and then
+/// refused its own file on the second run (#2758).
+#[test]
+fn a_settings_file_with_the_two_characters_yaml_refuses_passes_a_second_run() {
+    let scratch = Scratch::bound("two-characters");
+    scratch.write(
+        CLAUDE_HOOKS,
+        "{\"env\":{\"A\\ufffeB\":\"c\\uffffd\",\"E\":\"\\uFFFE\\ufffd\"}}\n",
+    );
+    succeeded(&scratch.run(&["init", "--harness"]), "the first run");
+    let held = scratch.read(CLAUDE_HOOKS);
+    for escaped in ["\"A\\ufffeB\"", "\"c\\uffffd\"", "\"\\ufffe\u{fffd}\""] {
+        assert!(held.contains(escaped), "{escaped}: {held}");
+    }
+    assert!(!held.contains(['\u{fffe}', '\u{ffff}']), "{held:?}");
+    let before = scratch.tree();
+    succeeded(&scratch.run(&["init", "--harness"]), "the second run");
+    assert_eq!(scratch.tree(), before, "the second run moved a file");
+    succeeded(&scratch.check(), "the check");
+}
+
 /// `copilot-cli` leaves the settings file out and selects `.mcp.json`. Where
 /// one is a link to the other, the settings file keeps the entries of an
 /// earlier `claude-code` install, and the run says why.
@@ -2138,6 +2503,17 @@ fn a_policy_value_that_is_not_one_path_under_the_root_is_refused_and_nothing_mov
         ("$/x.md", "shell variable"),
         ("$HOME/../x.md", "shell variable"),
         ("$HOME/", "shell variable"),
+        // `cmd` on Windows reads `%NAME%` the same way (#2758). The second `%`
+        // closes the name, so one part alone is a variable too.
+        ("'%USERPROFILE%\\policy.md'", "shell variable"),
+        ("'%USERPROFILE%/policy.md'", "shell variable"),
+        ("'%HOMEDRIVE%%HOMEPATH%\\x.md'", "shell variable"),
+        ("'%ProgramFiles(x86)%\\x.md'", "shell variable"),
+        ("'%TEMP%x/policy.md'", "shell variable"),
+        ("'%NAME%/../x.md'", "shell variable"),
+        ("'%N%/x.md'", "shell variable"),
+        ("'%USERPROFILE%'", "shell variable"),
+        ("'%NAME%policy.md'", "shell variable"),
     ] {
         scratch.write(CONSUMER, format!("{DECLARATION}harness_policy: {value}\n"));
         let before = scratch.tree();
@@ -2166,7 +2542,8 @@ fn a_policy_value_that_is_not_one_path_under_the_root_is_refused_and_nothing_mov
     // scalar would read as no value. The step reads the text of the value
     // and never the disk (HW-DR-0188), so `docs` passes where `docs` is a
     // folder. One part that `~` or `$` opens is a legal name of a file, and so
-    // is a later part that either one opens. A `./` in front is the root, and
+    // is a later part that either one opens. A `%` is a legal character of a
+    // name where no `%NAME%` opens the value. A `./` in front is the root, and
     // a scheme with no `://` after it is a name. A scheme opens with a letter,
     // so `1://policy.md` is a path.
     std::fs::create_dir_all(scratch.0.join("docs")).expect("creates");
@@ -2178,6 +2555,14 @@ fn a_policy_value_that_is_not_one_path_under_the_root_is_refused_and_nothing_mov
         ("$HOME", "$HOME"),
         ("docs/$HOME/x.md", "docs/$HOME/x.md"),
         ("./$HOME/x.md", "./$HOME/x.md"),
+        ("'%draft.md'", "%draft.md"),
+        ("'%a/policy.md'", "%a/policy.md"),
+        ("100%/policy.md", "100%/policy.md"),
+        ("a%b%/policy.md", "a%b%/policy.md"),
+        ("'%%/policy.md'", "%%/policy.md"),
+        ("'%a/b%/c.md'", "%a/b%/c.md"),
+        ("docs/%NAME%/x.md", "docs/%NAME%/x.md"),
+        ("./%NAME%/x.md", "./%NAME%/x.md"),
         ("./docs/agent-policy.md", "./docs/agent-policy.md"),
         ("docs/~/policy.md", "docs/~/policy.md"),
         ("https:policy.md", "https:policy.md"),
