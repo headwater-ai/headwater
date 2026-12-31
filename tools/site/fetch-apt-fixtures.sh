@@ -141,6 +141,12 @@ done
 # Under its own tag, so a script that does not find the pre-release in the
 # index takes it for the release before itself.
 older_release older 0.5.0-rc.1 rc
+# Versions whose order as text is not their order as versions: v0.10.0 is
+# later than v0.5.0, and v0.4.10 is later than v0.4.9.
+older_release later 0.10.0 Z
+older_release later 0.4.0 A
+older_release two-digit 0.4.9 Z
+older_release two-digit 0.4.10 A
 mkdir -p "$scratch/rel/none-signed"
 rm "$scratch/rel/cut-unsigned/v0.4.0/"*Release* "$scratch/rel/cut-unsigned/v0.4.0/Packages"
 cp "$scratch/rel/Z/Packages" "$scratch/rel/torn/v0.4.0/Packages"
@@ -159,6 +165,8 @@ index first 0.5.0
 index shuffled 0.3.0 0.5.0 0.4.0
 index late 0.4.0 0.3.0
 index early 0.6.0 0.5.0 0.4.0 0.3.0
+index later 0.10.0 0.5.0 0.4.0
+index two-digit 0.5.0 0.4.10 0.4.9
 index of-rc 0.5.0-rc.1 0.4.0 0.3.0
 index traversal 0.5.0 0.4.0-x/../../older/v0.4.0
 echo "<html>not an index</html>" >"$scratch/html.json"
@@ -359,6 +367,14 @@ case_ "the order of the entries in the index has no meaning" "$base/B" 0 9 "with
 index=of-rc
 case_ "a pre-release is found in the index under its hyphen" "$base/rc" 0 9 "with the Packages of v0.4.0"
 ok "and it keeps the Packages of the release before it" holds "$scratch/out-a pre-release is found in the index under its hyphen/apt" A
+index=later
+older="$base/later"
+case_ "v0.10.0 is later than v0.5.0, so it is not the release before" "$base/B" 0 9 "with the Packages of v0.4.0"
+ok "and the Packages of v0.4.0 is served by digest" holds "$scratch/out-v0.10.0 is later than v0.5.0, so it is not the release before/apt" A
+index=two-digit
+older="$base/two-digit"
+case_ "v0.4.10 is the release before v0.5.0, and v0.4.9 is not" "$base/B" 0 9 "with the Packages of v0.4.10"
+ok "and the Packages of v0.4.10 is served by digest" holds "$scratch/out-v0.4.10 is the release before v0.5.0, and v0.4.9 is not/apt" A
 index=whole
 older="$base/cut-unsigned"
 case_ "a release before it with no Packages gives way to the one before that" "$base/B" 0 9 "with the Packages of v0.3.0"
