@@ -2745,12 +2745,6 @@ fn a_counted_write(root: &Path, event: &str, path: &str) -> (String, usize) {
         .unwrap_or_else(|| panic!("{event} {path}: {said}")),
     };
     let calls = std::fs::read_to_string(&calls).expect("reads");
-    // Only a Markdown file is a document, so no other path pays for `explain`.
-    assert_eq!(
-        calls.contains("call explain\n"),
-        path.ends_with(".md") && event == "PreToolUse",
-        "{event} {path}: {calls}"
-    );
     (advisory, calls.lines().count())
 }
 
@@ -2911,6 +2905,67 @@ fn the_write_and_the_read_moment_mark_a_replaced_document() {
     }
 }
 
+/// A shelf that declares `comment:` types a file of another extension as a
+/// document (HW-DR-0149), so the write moment gives that file the same two
+/// lists as a Markdown one.
+#[test]
+fn the_write_moment_lists_the_edges_of_a_document_that_is_not_markdown() {
+    let taxonomy = TAXONOMY
+        .replacen(
+            "\nrelations:\n",
+            "\nrelations:\n  cites:\n    family: association\n    from: [answer]\n    to: [answer]\n    cardinality: many\n    created_by: author\n",
+            1,
+        )
+        .replacen(
+            "\nshelves:\n",
+            "\nshelves:\n  scenarios:\n    path: docs/scenarios/**\n    homogeneous: true\n    kind: answer\n    comment: hash\n",
+            1,
+        );
+    assert!(taxonomy.contains("  cites:\n") && taxonomy.contains("comment: hash\n"));
+    let scratch = an_adopter_with("comment-header", &taxonomy);
+    let root = &scratch.0;
+    std::fs::create_dir_all(root.join("docs/scenarios")).expect("made");
+    std::fs::write(
+        root.join("docs/scenarios/login.feature"),
+        "# ---\n# id: AC-A-0002\n# title: AC-A-0002\n# status: current\n# summary: how a person logs in\n# relations:\n#   governs:\n#     - src/other.rs\n# ---\nFeature: login\n",
+    )
+    .expect("writes");
+    std::fs::write(
+        root.join(".headwater/ids/answer_id/AC-A-0002"),
+        "docs/scenarios/login.feature\n",
+    )
+    .expect("the claim writes");
+    answer(
+        root,
+        "citer.md",
+        "AC-A-0003",
+        Some("a page that cites the scenario"),
+        "relations:\n  cites:\n    - AC-A-0002\n",
+    );
+    succeeded(&headwater(root, &["generate"]), "`headwater generate`");
+    let output = run_command(
+        root,
+        &command_of(&new_settings(root), "write"),
+        &tool_payload(
+            root,
+            "PreToolUse",
+            "Edit",
+            "scenario",
+            "docs/scenarios/login.feature",
+        ),
+        &path_with_the_binary(),
+        &[],
+        &[],
+    );
+    let said = text(&output.stdout).replace("\\n", "\n");
+    for text in [
+        "It governs these code paths (1):\n  src/other.rs\n",
+        "These documents declare an edge onto it (1):\n  docs/answers/citer.md (cites of)\n",
+    ] {
+        assert!(said.contains(text), "no `{text}` in {said}");
+    }
+}
+
 /// The reader of `json list` in the hooks puts back each character that a
 /// line of it writes as an escape, and adds no meaning to any other one: `&`
 /// and `\` are the two that a replacement of `awk` reads, and `%` is the one
@@ -2919,7 +2974,7 @@ fn the_write_and_the_read_moment_mark_a_replaced_document() {
 fn the_write_moment_prints_a_summary_character_for_character() {
     let scratch = an_adopter("odd-summary");
     let root = &scratch.0;
-    let odd = r#"a\\b \\n \\\\t \"q\" & \\& %s 100% — 🚀 'x' `y` $z"#;
+    let odd = r#"a\\b \\n \\\\t \"q\" & \\& %s 100% — 🚀 'x' `y` $z \r CR"#;
     answer(
         root,
         "a-odd.md",
@@ -2946,7 +3001,10 @@ fn the_write_moment_prints_a_summary_character_for_character() {
             ],
         )
         .expect("the advisory reads");
-        let plain = odd.replace("\\\"", "\"").replace("\\\\", "\\");
+        let plain = odd
+            .replace("\\\"", "\"")
+            .replace("\\r CR", "\r CR")
+            .replace("\\\\", "\\");
         // The newlines at the end of a value go, as `$(...)` drops them.
         assert!(
             said.contains(&format!(

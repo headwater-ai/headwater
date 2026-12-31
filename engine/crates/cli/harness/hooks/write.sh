@@ -147,10 +147,9 @@ $ungoverned"
         # documents to read.
         case $ungoverned in *'The route reached these documents'*) named=1 ;; *) unrouted=1 ;; esac
     fi
-    # Only a Markdown file is a document of a corpus, so no other path asks.
-    reverse=
-    case $rel in *.md) reverse=$(hw_governed_by_document "$rel") ;; esac
-    if [ -n "$reverse" ]; then
+    # Each path asks, and not only a Markdown one: a shelf that declares
+    # `comment:` types a file of another extension as a document.
+    if reverse=$(hw_governed_by_document "$rel"); then
         [ -n "$advisory" ] && advisory="$advisory
 
 "
