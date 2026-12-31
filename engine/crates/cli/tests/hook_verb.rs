@@ -2879,6 +2879,38 @@ fn the_write_moment_lists_each_file_of_a_pattern_up_to_the_bound() {
     assert!(said.contains(&expected), "{said}");
 }
 
+/// The write moment and the read moment give the pointer of a replaced
+/// document its mark, and give a live one none.
+#[test]
+fn the_write_and_the_read_moment_mark_a_replaced_document() {
+    let scratch = an_adopter_of_answers(
+        "moments-replaced",
+        "superseded",
+        &[("next.md", "AC-A-0002", "current", REPLACES_AND_GOVERNS)],
+    );
+    let root = &scratch.0;
+    let settings = new_settings(root);
+    for moment in ["read", "write"] {
+        let output = run_command(
+            root,
+            &command_of(&settings, moment),
+            &tool_payload(root, "PreToolUse", "Edit", "marked", "src/main.rs"),
+            &path_with_the_binary(),
+            &[],
+            &[],
+        );
+        let said = text(&output.stdout).replace("\\n", "\n");
+        let line = |file: &str| {
+            let opens = format!("  docs/answers/{file} (");
+            let lines: Vec<&str> = said.lines().filter(|l| l.starts_with(&opens)).collect();
+            assert_eq!(lines.len(), 1, "{moment} {file}: {said}");
+            lines[0].to_string()
+        };
+        assert!(line("main.md").ends_with(REPLACED_MARK), "{moment}: {said}");
+        assert!(!line("next.md").contains('['), "{moment}: {said}");
+    }
+}
+
 /// The reader of `json list` in the hooks puts back each character that a
 /// line of it writes as an escape, and adds no meaning to any other one: `&`
 /// and `\` are the two that a replacement of `awk` reads, and `%` is the one
@@ -2890,7 +2922,7 @@ fn the_write_moment_prints_a_summary_character_for_character() {
     let odd = r#"a\\b \\n \\\\t \"q\" & \\& %s 100% — 🚀 'x' `y` $z"#;
     answer(
         root,
-        "odd.md",
+        "a-odd.md",
         "AC-A-0002",
         Some(&format!("{odd}\\tTAB\\nLINE\\n\\n")),
         "relations:\n  governs:\n    - src/main.rs\n",
@@ -2915,8 +2947,11 @@ fn the_write_moment_prints_a_summary_character_for_character() {
         )
         .expect("the advisory reads");
         let plain = odd.replace("\\\"", "\"").replace("\\\\", "\\");
+        // The newlines at the end of a value go, as `$(...)` drops them.
         assert!(
-            said.contains(&format!("(AC-A-0002) — {plain}\tTAB\nLINE\n")),
+            said.contains(&format!(
+                "(AC-A-0002) — {plain}\tTAB\nLINE\n  docs/answers/main.md"
+            )),
             "{moment}: {said}"
         );
     }

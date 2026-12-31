@@ -3,14 +3,14 @@ id: HW-IFACE-headwater-json
 status: current
 status_since: 2026-09-06
 summary: "How one member of the JSON object on standard input reaches a caller, and the one answer that stands for every way a read reaches no scalar."
-last_verified: 2026-12-24
+last_verified: 2026-12-31
 title: "headwater json"
 relations:
   governs:
-    - to: [engine/crates/cli/src/lib.rs, engine/crates/cli/src/main.rs]
-      verified_revision: sha256:07e8fa352cf9d3eac40770c3531b7cd553a331b0a771c3d847db1883d0393711
+    - to: [engine/crates/cli/src/json_words.rs, engine/crates/cli/src/lib.rs, engine/crates/cli/src/main.rs]
+      verified_revision: sha256:f69910f456e61a445a671496174f750f015a4d64a26175c27683364706e26329
     - to: engine/crates/yaml/src/json.rs
-      verified_revision: sha256:dada4f51e600d3ecd397e161dfb5df7a1a5f067142d2a2de4c7f85a234e7aac7
+      verified_revision: sha256:e2a822a3f1b4670669a103cf278df23ae8f857564cc68495940b64f6c07107c9
 ---
 
 # headwater json

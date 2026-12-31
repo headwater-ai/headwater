@@ -1,5 +1,6 @@
 ---
 paths:
+  - 'engine/crates/cli/src/json_words.rs'
   - 'engine/crates/cli/src/lib.rs'
   - 'engine/crates/cli/src/main.rs'
   - 'engine/crates/yaml/src/json.rs'
