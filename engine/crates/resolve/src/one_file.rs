@@ -165,7 +165,10 @@ impl Manifest {
         let Some(header) = last.value.value.as_map() else {
             return malformed(&format!("`{BLOCK}` is not a mapping"));
         };
-        let format = release::text_of(header, "format").unwrap_or_default();
+        let format = match release::format_of(header) {
+            Ok(format) => format,
+            Err(why) => return malformed(why),
+        };
         if format != FORMAT.to_string() {
             return malformed(&format!(
                 "the `{BLOCK}` block declares format `{format}` and this engine reads {FORMAT}. \

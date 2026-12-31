@@ -294,8 +294,9 @@ pub struct Watched<'a> {
 }
 
 /// The directory a terminal `headwater check` writes its cache under. A
-/// change there is not a change to anything a walk read.
-pub const CACHE_DIR: &str = ".headwater/cache";
+/// change there is not a change to anything a walk read, because the walk
+/// leaves the folder out (#2916).
+pub use headwater_census::walk::CACHE_DIR;
 
 /// What the `check` tool runs to check the tree as it is now (#1880, round 2).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

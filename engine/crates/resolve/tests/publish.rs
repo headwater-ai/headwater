@@ -2473,7 +2473,8 @@ fn a_publish_writes_the_library_file_once_where_an_equal_file_is_read_only() {
 }
 
 /// A bundle's own corpus is in no artifact, so two of its files share no path
-/// there. A file at a path of its own ships beside the library (#2863).
+/// there, and a folder with nothing else in it adds nothing (#2863). A file
+/// directly below `bundles/` is in no bundle, so it ships (#2912).
 #[test]
 fn a_publish_compares_only_the_files_that_it_would_write() {
     let one = control("corpus-control");
@@ -2484,13 +2485,294 @@ fn a_publish_compares_only_the_files_that_it_would_write() {
     scratch.write("publisher/library/extra/fixtures/n.md", "two\n");
     assert_eq!(shipped(&scratch, &root).as_deref(), Ok(one.as_str()));
 
-    let scratch = Scratch::new("one-path-disjoint");
+    let scratch = Scratch::new("one-path-loose");
     let root = publisher(&scratch, None);
-    scratch.write(&format!("{own}/other/note.md"), "a note\n");
-    let two = shipped(&scratch, &root).expect("no path is shared");
+    scratch.write(&format!("{own}/other/fixtures/n.md"), "a note\n");
+    scratch.write(&format!("{own}/README.md"), "# The bundles\n");
+    let two = shipped(&scratch, &root).expect("no folder adds a file");
     assert_ne!(one, two);
-    for path in ["bundles/other/note.md", "bundles/extra/bundle.yml"] {
+    for path in ["bundles/README.md", "bundles/extra/bundle.yml"] {
         assert!(out_of(&scratch).join(path).is_file(), "{path} did not ship");
+    }
+    assert!(!out_of(&scratch).join("bundles/other").exists());
+}
+
+/// The publish reads the bundles of the library alone, so a folder of the
+/// package that adds a file under `bundles/` would ship a bundle, or a part of
+/// one, that nothing checked. Each such folder is one refusal, with a
+/// `bundle.yml` or without one, beside each path that two files share (#2912).
+#[test]
+fn a_publish_refuses_every_bundle_folder_that_it_did_not_read() {
+    let scratch = Scratch::new("unread-folder");
+    let root = publisher(&scratch, None);
+    let own = "publisher/.headwater/packages/acme-fixture/bundles";
+    // A bundle that does not resolve, with two files, which are one refusal.
+    scratch.write(&format!("{own}/zzz/bundle.yml"), "nonsense: 1\n");
+    scratch.write(&format!("{own}/zzz/guide.md"), "a guide\n");
+    // A template that no file declares, in a bundle that the library has.
+    scratch.write(&format!("{own}/extra/templates/bad.md"), "a template\n");
+    scratch.write(&format!("{own}/other/note.md"), "a note\n");
+    let names = |folder: &str| format!("`.headwater/packages/acme-fixture/bundles/{folder}/`");
+
+    let refused = |count: usize| {
+        let source = root.join(".headwater/packages/acme-fixture");
+        let named = package::publish(&root, "acme/fixture", &out_of(&scratch));
+        let direct = package::publish_from(&root, &source, &out_of(&scratch));
+        assert!(!out_of(&scratch).exists(), "an artifact was written anyway");
+        let named = named.expect_err("a folder is not read");
+        assert_eq!(
+            headwater_resolve::render_errors(&named),
+            headwater_resolve::render_errors(&direct.expect_err("a folder is not read"))
+        );
+        assert_eq!(named.len(), count, "{named:?}");
+        headwater_resolve::render_errors(&named)
+    };
+    let message = refused(3);
+    for folder in ["zzz", "extra", "other"] {
+        assert_eq!(message.matches(&names(folder)).count(), 1, "{message}");
+    }
+    assert_eq!(
+        message
+            .matches("the bundles in `library/`, which `contents.bundles` names")
+            .count(),
+        3,
+        "{message}"
+    );
+    for says in [
+        "The first one is `bundle.yml`",
+        "The first one is `templates/bad.md`",
+        "Move those files to `library/zzz/`, or take them out of the package",
+    ] {
+        assert!(message.contains(says), "no {says} in {message}");
+    }
+
+    // One run reports both defects, and a file that clashes is not reported a
+    // second time as a file of an unread folder.
+    scratch.write(&format!("{own}/more/guide.md"), "one\n");
+    scratch.write("publisher/library/more/guide.md", "two\n");
+    let message = refused(4);
+    assert!(message.contains("two different files"), "{message}");
+    assert!(!message.contains(&names("more")), "{message}");
+}
+
+/// A file that a key of `contents` covers was read, wherever its folder is, so
+/// these layouts publish. A `contents.bundles` that leaves the package and
+/// returns can name a folder below `bundles/`, or a folder deeper than that. The
+/// files that no key covers, or that would be a part of a bundle that nothing
+/// resolved, are refused beside them (#2912).
+#[test]
+fn a_publish_ships_a_bundle_folder_that_a_key_of_contents_covers() {
+    let own = "publisher/.headwater/packages/acme-fixture/bundles";
+    let run = |case: &str, bundles: &str, keys: &str, files: &[(&str, &str)]| {
+        let scratch = Scratch::new(&format!("covered-{case}"));
+        let root = publisher(&scratch, None);
+        for (path, text) in files {
+            scratch.write(&format!("{own}/{path}"), text);
+        }
+        let package = root.join(".headwater/packages/acme-fixture");
+        std::fs::create_dir(package.join("empty")).expect("the empty directory is made");
+        let manifest = package.join("package.yml");
+        let text = std::fs::read_to_string(&manifest).expect("the manifest reads");
+        let text = text.replace("../../../library", bundles) + keys;
+        std::fs::write(&manifest, text).expect("the manifest writes");
+        shipped(&scratch, &root)
+    };
+    let inner = ("core/extra/bundle.yml", BUNDLE);
+    let deep = ("core/deep/extra/bundle.yml", BUNDLE);
+    let note = "# A note\n";
+    let out = "../../../library";
+    for (case, bundles, keys, files) in [
+        ("returns", "empty/../bundles/core", "", vec![inner]),
+        ("sibling", "../acme-fixture/bundles/core", "", vec![inner]),
+        ("deeper", "empty/../bundles/core/deep", "", vec![deep]),
+        // The artifact has no bundle `core`, so this is no template of one.
+        (
+            "no-bundle",
+            "empty/../bundles/core",
+            "",
+            vec![inner, ("core/templates/bad.md", note)],
+        ),
+        // The library has a bundle with the name of its own folder.
+        (
+            "same-name",
+            "empty/../bundles/core",
+            "",
+            vec![("core/core/bundle.yml", BUNDLE)],
+        ),
+        (
+            "doctrine",
+            out,
+            "  doctrine: bundles/doctrine\n",
+            vec![("doctrine/method.md", note)],
+        ),
+        // The reader of `contents.templates` checks these.
+        (
+            "templates",
+            out,
+            "  templates: bundles/extra/templates\n",
+            vec![("extra/templates/guide.md", note)],
+        ),
+        // A template is a `*.md` file, in the library and here.
+        (
+            "no-markdown",
+            out,
+            "  doctrine: bundles/extra\n",
+            vec![
+                ("extra/method.md", note),
+                ("extra/templates/parts.txt", note),
+            ],
+        ),
+        // No reader takes a folder below `templates/` for a template, in the
+        // library or here.
+        (
+            "below-templates",
+            out,
+            "  templates: bundles/extra/templates\n",
+            vec![("extra/templates/parts/guide.md", note)],
+        ),
+    ] {
+        if let Err(message) = run(case, bundles, keys, &files) {
+            panic!("{case}: {message}");
+        }
+    }
+
+    for (case, bundles, keys, files, first) in [
+        // The artifact has `core/` as a bundle, and the publish read it as the
+        // library and not as a bundle.
+        (
+            "makes-a-bundle",
+            "empty/../bundles/core",
+            "",
+            vec![inner, ("core/bundle.yml", "nonsense: 1\n")],
+            "bundle.yml",
+        ),
+        (
+            "beside-the-library",
+            "empty/../bundles/core/deep",
+            "",
+            vec![deep, ("core/note.md", note)],
+            "note.md",
+        ),
+        // The folder `templates/` of the library is no bundle, so its files are
+        // unchecked, and in the artifact they are templates of the bundle.
+        (
+            "joins-a-bundle",
+            "empty/../bundles/core",
+            "",
+            vec![
+                ("core/core/bundle.yml", BUNDLE),
+                ("core/templates/bad.md", note),
+            ],
+            "templates/bad.md",
+        ),
+        (
+            "doctrine-in-a-bundle",
+            out,
+            "  doctrine: bundles/extra\n",
+            vec![("extra/method.md", note), ("extra/templates/bad.md", note)],
+            "templates/bad.md",
+        ),
+        // The key names the folder of the template, and its reader checks none.
+        (
+            "doctrine-over-templates",
+            out,
+            "  doctrine: bundles/extra/templates\n",
+            vec![("extra/templates/bad.md", note)],
+            "templates/bad.md",
+        ),
+        // The reader of `contents.templates` takes the files directly in the
+        // folder that the key names, so a folder above them covers none.
+        (
+            "templates-one-above",
+            out,
+            "  templates: bundles/extra\n",
+            vec![("extra/templates/bad.md", "---\ntype: nothing\n---\n")],
+            "templates/bad.md",
+        ),
+        (
+            "templates-two-above",
+            out,
+            "  templates: bundles\n",
+            vec![("extra/templates/bad.md", "---\ntype: nothing\n---\n")],
+            "templates/bad.md",
+        ),
+        (
+            "templates-the-package",
+            out,
+            "  templates: .\n",
+            vec![("extra/templates/bad.md", "---\ntype: nothing\n---\n")],
+            "templates/bad.md",
+        ),
+    ] {
+        let message = run(case, bundles, keys, &files).expect_err(case);
+        assert!(
+            message.contains(&format!("The first one is `{first}`")),
+            "{case}: {message}"
+        );
+    }
+}
+
+/// A link is a file of the folder that holds it. A key that names that folder,
+/// or the link itself, covers the link. A key that names the folder of its
+/// target does not, because a template is checked under its own name (#2912).
+#[cfg(unix)]
+#[test]
+fn a_link_in_a_bundle_folder_is_covered_where_the_link_is() {
+    for (link, key, ships) in [
+        (
+            "extra/templates/procedure.md",
+            "templates: bundles/extra/templates",
+            true,
+        ),
+        ("extra/templates/procedure.md", "templates: notes", false),
+        ("other/method.md", "doctrine: bundles/other", true),
+        (
+            "other/method.md",
+            "conformance: bundles/other/method.md",
+            true,
+        ),
+        ("other/method.md", "doctrine: notes", false),
+    ] {
+        let scratch = Scratch::new("covered-link");
+        let root = publisher(&scratch, None);
+        let own = "publisher/.headwater/packages/acme-fixture";
+        scratch.write(&format!("{own}/notes/guide.md"), "# A guide\n");
+        let package = root.join(".headwater/packages/acme-fixture");
+        let at = package.join("bundles").join(link);
+        std::fs::create_dir_all(at.parent().expect("a folder")).expect("the folder is made");
+        std::os::unix::fs::symlink(package.join("notes/guide.md"), &at).expect("a link");
+        let manifest = package.join("package.yml");
+        let text = std::fs::read_to_string(&manifest).expect("the manifest reads");
+        std::fs::write(&manifest, format!("{text}  {key}\n")).expect("the manifest writes");
+        let result = shipped(&scratch, &root);
+        assert_eq!(result.is_ok(), ships, "{link}, {key}: {result:?}");
+    }
+}
+
+/// A record with no readable `format` is refused by `vendor` for what it lacks.
+/// The message named an engine that reads format "", which no engine is (#2912).
+#[test]
+fn vendor_says_that_a_record_declares_no_format() {
+    for (case, line, says) in [
+        ("absent", "", "the `release` block declares no `format`"),
+        ("empty", "  format: \"\"\n", "`format` with no value"),
+        ("bare", "  format:\n", "`format` with no value"),
+    ] {
+        let scratch = Scratch::new(&format!("vendor-format-{case}"));
+        let root = publisher(&scratch, None);
+        let digest = shipped(&scratch, &root).expect("it publishes");
+        let record = out_of(&scratch).join("release.yml");
+        let text = std::fs::read_to_string(&record).expect("the record reads");
+        let edited = text.replace("  format: 1\n", line);
+        assert_ne!(text, edited, "{case}");
+        std::fs::write(&record, edited).expect("the record writes");
+        consumer(&scratch, &digest);
+        let message = package::vendor(&scratch.path().join("consumer"), &out_of(&scratch), &digest)
+            .expect_err("the record has no format");
+        let message = headwater_resolve::render_errors(&message);
+        assert!(message.contains(says), "{case}: {message}");
+        assert!(!message.contains("Take an engine"), "{case}: {message}");
+        assert!(!message.contains("``"), "{case}: {message}");
     }
 }
 
@@ -2509,7 +2791,7 @@ fn a_source_release_file_that_is_not_a_record_is_refused_by_name() {
     assert_ne!(record, moved);
 
     let at = "publisher/.headwater/packages/acme-fixture/release.yml";
-    let refused = |case: &str, plant: &dyn Fn(&Scratch), why: &str| {
+    let refused = |case: &str, plant: &dyn Fn(&Scratch), why: &str| -> String {
         let scratch = Scratch::new(case);
         let root = publisher(&scratch, None);
         plant(&scratch);
@@ -2523,7 +2805,7 @@ fn a_source_release_file_that_is_not_a_record_is_refused_by_name() {
             .map_err(|errors| headwater_resolve::render_errors(&errors))
             .expect_err("it is no record");
         assert!(!out_of(&scratch).exists(), "{case}: an artifact was made");
-        for message in [named, direct] {
+        for message in [&named, &direct] {
             for says in [
                 "`.headwater/packages/acme-fixture/release.yml` is not a release record",
                 why,
@@ -2533,12 +2815,23 @@ fn a_source_release_file_that_is_not_a_record_is_refused_by_name() {
                 assert!(message.contains(says), "{case}: no {says} in {message}");
             }
         }
+        named
     };
     let notes = |scratch: &Scratch| scratch.write(at, "notes: my release notes\n");
     refused("record-notes", &notes, "malformed");
     // Notes under a `release:` key read as a record with no `format`.
     let keyed = |scratch: &Scratch| scratch.write(at, "release:\n  notes: my release notes\n");
-    refused("record-keyed-notes", &keyed, "declares format");
+    let message = refused("record-keyed-notes", &keyed, "declares no `format`");
+    assert!(!message.contains("Take an engine"), "{message}");
+    // Another format is a mismatch and no damage, and the same bytes meet the
+    // same engine after a second `vendor` (#2912).
+    let other = record.replace("format: 1\n", "format: 9\n");
+    assert_ne!(record, other);
+    let formatted = |scratch: &Scratch| scratch.write(at, &other);
+    let message = refused("record-other-format", &formatted, "declares format `9`");
+    for never in ["damaged", "vendor the package again"] {
+        assert!(!message.contains(never), "{message}");
+    }
     let prose = |scratch: &Scratch| scratch.write(at, "Notes: we: shipped [it\n");
     refused(
         "record-prose",
@@ -2546,7 +2839,11 @@ fn a_source_release_file_that_is_not_a_record_is_refused_by_name() {
         "not allowed in this context. A publish",
     );
     let edited = |scratch: &Scratch| scratch.write(at, &moved);
-    refused("record-moved", &edited, "was edited after it was written");
+    let message = refused("record-moved", &edited, "was edited after it was written");
+    assert!(
+        message.contains("its record is damaged") && message.contains("vendor the package again"),
+        "{message}"
+    );
     let directory = |scratch: &Scratch| scratch.write(&format!("{at}/note.md"), "a note\n");
     refused("record-directory", &directory, "is not a regular file");
     #[cfg(unix)]

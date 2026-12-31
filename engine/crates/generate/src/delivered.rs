@@ -28,7 +28,7 @@
 //! the hub to carry its generated files inside its package, and an adopter
 //! delivers them with a tool of its own.
 
-use crate::{Output, Unwritten};
+use crate::{article, Output, Unwritten};
 use headwater_census::census::{Census, Outcome};
 use headwater_resolve::delivered::{Delivered, DELIVERED};
 
@@ -51,7 +51,7 @@ pub struct Accepted {
 impl Accepted {
     pub(crate) fn line(&self) -> String {
         let claim = match &self.kind {
-            Some(kind) => format!("carries a `{kind}` generated-file marker"),
+            Some(kind) => format!("carries {} `{kind}` generated-file marker", article(kind)),
             None => "carries a generated-file marker that names no kind".to_string(),
         };
         format!(
@@ -95,8 +95,9 @@ impl Refused {
                 self.by
             ),
             Why::Declared(kind) => format!(
-                "{entry}, and a `{kind}` declaration of this repository names the same path. \
-                 One file has one writer. Remove the entry, or remove the declaration"
+                "{entry}, and {} `{kind}` declaration of this repository names the same path. \
+                 One file has one writer. Remove the entry, or remove the declaration",
+                article(kind)
             ),
             Why::NoMarkedFile => format!(
                 "{entry}, and this run read no file with a generated-file marker at that path. \
@@ -232,6 +233,21 @@ mod tests {
         );
     }
 
+    /// The article before the kind of the declaration follows the kind.
+    #[test]
+    fn a_refused_entry_names_the_declaration_with_its_article() {
+        for (kind, article) in [("agent_rules", "an"), ("shelf_index", "a")] {
+            let line = Refused {
+                path: PATH.to_string(),
+                by: "acme/hub".to_string(),
+                why: Why::Declared(kind.to_string()),
+            }
+            .line();
+            let wanted = format!("and {article} `{kind}` declaration of this repository");
+            assert!(line.contains(&wanted), "{line}");
+        }
+    }
+
     /// A rule file that a budget withholds is a path an `agent_rules`
     /// declaration names.
     #[test]
@@ -306,8 +322,9 @@ mod tests {
                 }]
             );
             let line = accepted[0].line();
+            let article = if kind == "agent_rules" { "an" } else { "a" };
             assert!(
-                line.contains(&format!("`{kind}` generated-file marker"))
+                line.starts_with(&format!("carries {article} `{kind}` generated-file marker"))
                     && line.contains("states that `acme/hub` wrote it")
                     && line.contains("did not write this file"),
                 "{line}"
