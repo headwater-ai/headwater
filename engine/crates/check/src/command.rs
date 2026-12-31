@@ -886,7 +886,6 @@ fn is_arithmetic(text: &str, later: &[&str]) -> bool {
             (_, '\\') => {
                 chars.next();
             }
-            (Some(_), _) => {}
             (None, '\'' | '"' | '`') => quote = Some(c),
             (None, '(') => depth += 1,
             (None, ')') if depth == 0 => return chars.next() == Some(')'),
@@ -1080,7 +1079,7 @@ fn heredoc_end(command: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{programs, Read, Undeclared};
+    use super::{is_arithmetic, programs, Read, Undeclared};
     use headwater_meta::Pattern;
 
     // The second rule that selects a page through `adopter_documents` (#2010).
@@ -1637,6 +1636,7 @@ mod tests {
             // `((` that no `))` closes is two subshells, not arithmetic.
             ("((cd x)\n$HOME/bin/vale)", &["cd", "vale"]),
             ("(($HOME/bin/vale (x)); y)", &["vale", "y"]),
+            ("((cd x\n$HOME/bin/vale) )", &["cd", "vale"]),
             ("$HOME/bin/headwater check", &["headwater"]),
             ("$HOME/bin/$TOOL x", &["$TOOL"]),
             ("$HOME/$((1 + 2)) x", &["$((1 + 2))"]),
@@ -1790,6 +1790,8 @@ mod tests {
                 "case $x in\na | esac | $HOME/b | $HOME/c) echo b\nesac",
                 &["a"],
             ),
+            // A pattern can be a word that opens a construct elsewhere.
+            ("case $x in\ncase) echo b\n;;\nesac", &["case"]),
             // The first line of the `case` is not in the block.
             ("$HOME/*) echo b ;;", &[]),
         ] {
@@ -1830,6 +1832,28 @@ mod tests {
     #[test]
     fn an_operator_inside_a_quoted_substitution_starts_no_program() {
         assert_eq!(runs("echo \"$(date | npm ci)\""), ["echo", "date"]);
+    }
+
+    /// #2682: the `)` that closes the second `(` decides what a `((` opens, and
+    /// a `)` in quotes or after a `\` closes nothing.
+    #[test]
+    fn two_open_parens_are_arithmetic_only_where_two_closers_meet() {
+        for (text, arithmetic) in [
+            ("a))", true),
+            ("a) )", false),
+            ("(a)))", true),
+            ("a ')' + 1))", true),
+            ("a 'x)y' ))", true),
+            ("a \")\" + 1))", true),
+            ("a 'x' ) y)", false),
+            ("'\\' ) y)", false),
+            ("\\) ))", true),
+            ("a", true),
+        ] {
+            assert_eq!(is_arithmetic(text, &[]), arithmetic, "{text}");
+        }
+        assert!(!is_arithmetic("a", &["b) c", "))"]));
+        assert!(is_arithmetic("(a", &["b) c", "))"]));
     }
 
     /// #2682: `[[` as an argument opens nothing.
