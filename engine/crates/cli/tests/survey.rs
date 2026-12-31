@@ -1054,6 +1054,148 @@ fn each_wording_and_each_doubt_has_one_answer() {
             true,
         ),
         (
+            "the field succeeded_by",
+            &[
+                (
+                    "docs/login.md",
+                    "---\nsucceeded_by: passkeys.md\n---\n# F\n",
+                ),
+                silent,
+            ],
+            true,
+        ),
+        (
+            "the field succeeded-by",
+            &[
+                (
+                    "docs/login.md",
+                    "---\nsucceeded-by: passkeys.md\n---\n# F\n",
+                ),
+                silent,
+            ],
+            true,
+        ),
+        (
+            "the field succeededBy",
+            &[
+                ("docs/login.md", "---\nsucceededBy: passkeys.md\n---\n# F\n"),
+                silent,
+            ],
+            true,
+        ),
+        (
+            "the field succeededBy with a list",
+            &[
+                (
+                    "docs/login.md",
+                    "---\nsucceededBy:\n  - passkeys.md\n---\n# F\n",
+                ),
+                silent,
+            ],
+            true,
+        ),
+        (
+            "the field succeeded_by under relations",
+            &[
+                (
+                    "docs/login.md",
+                    "---\nrelations:\n  succeeded_by: passkeys.md\n---\n# F\n",
+                ),
+                silent,
+            ],
+            true,
+        ),
+        (
+            "the field supersededBy",
+            &[
+                (
+                    "docs/login.md",
+                    "---\nsupersededBy: passkeys.md\n---\n# F\n",
+                ),
+                silent,
+            ],
+            true,
+        ),
+        (
+            "the field replacedBy",
+            &[
+                ("docs/login.md", "---\nreplacedBy: passkeys.md\n---\n# F\n"),
+                silent,
+            ],
+            true,
+        ),
+        (
+            "the field obsoletedBy",
+            &[
+                ("docs/login.md", "---\nobsoletedBy: passkeys.md\n---\n# F\n"),
+                silent,
+            ],
+            true,
+        ),
+        // Both files record the pair, so there is no line (#2821).
+        (
+            "succeeded_by and supersedes",
+            &[
+                (
+                    "docs/login.md",
+                    "---\nsucceeded_by: passkeys.md\n---\n# F\n",
+                ),
+                ("docs/passkeys.md", "---\nsupersedes: login.md\n---\n# P\n"),
+            ],
+            false,
+        ),
+        (
+            "succeeded-by and supersedes",
+            &[
+                (
+                    "docs/login.md",
+                    "---\nsucceeded-by: passkeys.md\n---\n# F\n",
+                ),
+                ("docs/passkeys.md", "---\nsupersedes: login.md\n---\n# P\n"),
+            ],
+            false,
+        ),
+        (
+            "succeededBy and supersedes",
+            &[
+                ("docs/login.md", "---\nsucceededBy: passkeys.md\n---\n# F\n"),
+                ("docs/passkeys.md", "---\nsupersedes: login.md\n---\n# P\n"),
+            ],
+            false,
+        ),
+        // The words are a field, and not a wording of prose or of `status`.
+        (
+            "succeeded by in prose",
+            &[
+                ("docs/login.md", "# F\n\nSucceeded by [P](passkeys.md).\n"),
+                silent,
+            ],
+            false,
+        ),
+        (
+            "succeeded by in a status field",
+            &[
+                (
+                    "docs/login.md",
+                    "---\nstatus: succeeded by passkeys.md\n---\n# F\n",
+                ),
+                silent,
+            ],
+            false,
+        ),
+        // A hyphen or an underscore stands only between the two words.
+        (
+            "a mark inside a word",
+            &[
+                (
+                    "docs/login.md",
+                    "---\nsuper_seded_by: passkeys.md\n---\n# F\n",
+                ),
+                silent,
+            ],
+            false,
+        ),
+        (
             "a feature",
             &[
                 (
@@ -1388,10 +1530,11 @@ fn ten_records_that_say_they_replace_a_silent_record_print() {
 }
 
 /// An old file is silent when its front matter, as raw text, and the 40 lines
-/// after it hold none of `superseded`, `superceded`, `succeeded by`,
-/// `replaced`, `replacement`, `obsolete` and `deprecated`. The rule is a
-/// substring in any letter case, so each spelling that three verifies found is
-/// one row here (#2778), and so is each wording that they left open (#2779).
+/// after it hold none of `superseded`, `superceded`, `replaced`, `replacement`,
+/// `obsolete`, `deprecated`, `succeeded by`, `succeeded_by`, `succeeded-by` and
+/// `succeededBy`. The rule is a substring in any letter case, so each spelling
+/// that three verifies found is one row here (#2778), and so is each wording
+/// that they left open (#2779) and each spelling of the field (#2821).
 #[test]
 fn an_old_file_is_silent_only_without_the_listed_words() {
     let lines = |before: usize| format!("{}Replaced.\n", "A line.\n".repeat(before));
@@ -1446,6 +1589,9 @@ fn an_old_file_is_silent_only_without_the_listed_words() {
         ("deprecated in favor of", "# Login\n\nDeprecated in favor of [it](passkeys.md).\n", false),
         ("deprecated in a field", "---\ndeprecated: true\n---\n# Login\n", false),
         ("succeeded by", "# Login\n\nSucceeded by [it](passkeys.md).\n", false),
+        ("a blank succeeded_by", "---\nsucceeded_by:\n---\n# Login\n", false),
+        ("a blank succeeded-by", "---\nsucceeded-by:\n---\n# Login\n", false),
+        ("a succeededBy map", "---\nsucceededBy:\n  id: 2\n---\n# Login\n", false),
         ("succeeded alone", "# Login\n\nA login that succeeded is counted.\n", true),
         ("the active misspelling", "# Login\n\nIt supercedes a form.\n", true),
         // The other two words, and words that count at the cost of a claim.
