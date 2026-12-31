@@ -137,6 +137,9 @@ for set in older cut-unsigned torn torn-release forbidden; do
     older_release "$set" 0.4.0 A
     older_release "$set" 0.5.0 B
 done
+# Under its own tag, so a script that does not find the pre-release in the
+# index takes it for the release before itself.
+older_release older 0.5.0-rc.1 rc
 mkdir -p "$scratch/rel/none-signed"
 rm "$scratch/rel/cut-unsigned/v0.4.0/"*Release* "$scratch/rel/cut-unsigned/v0.4.0/Packages"
 cp "$scratch/rel/Z/Packages" "$scratch/rel/torn/v0.4.0/Packages"
