@@ -283,6 +283,10 @@ fn the_patch_goes_to_the_word_that_was_reported() {
                 "A **behaviour**ally sound behaviour is here.",
                 "A **behaviour**ally sound behavior is here.",
             ),
+            behaviour(
+                "A **behaviour**\u{e9} behaviour is here.",
+                "A **behaviour**\u{e9} behavior is here.",
+            ),
             // Right before the change too.
             dont("Do the don't... bits.", "Do the do not... bits."),
             dont(
