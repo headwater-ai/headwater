@@ -1171,67 +1171,100 @@ pub fn write(root: &std::path::Path, path: &str, decided: &str) -> Result<(), St
 /// the access of this user, and a link whose file is absent is a supported
 /// layout where the directory of that file is there (#2717). So a file that is
 /// there is opened for a write and not changed. For a file that is absent, the
-/// test makes an empty one and removes it at once.
+/// test makes an empty one.
 ///
-/// **Each directory it makes stays until the last path is tested**, because a
-/// link can lead into a directory that an earlier write makes. It then removes
-/// those directories and no other, and never one that holds something.
+/// **What it makes stays until the last path is tested**, because one path can
+/// lead to the place of another. A link can lead into a directory that an
+/// earlier write makes, and an earlier link can put a file where a later path
+/// needs a directory. The test then removes the files and the directories it
+/// made and nothing else, and never a directory that holds something.
 ///
 /// A disk that fills during the writes is out of its reach.
 pub fn can_write<'a>(
     root: &std::path::Path,
     paths: impl IntoIterator<Item = &'a str>,
 ) -> Result<(), String> {
-    let mut made = Vec::new();
-    let tested = paths.into_iter().try_for_each(|path| {
-        test_write(root, path, &mut made)
+    let mut made = Made::default();
+    let mut tested = paths.into_iter().try_for_each(|path| {
+        made.test(root, path)
             .map_err(|why| format!("cannot write {path}: {why}. The harness step changed no file"))
     });
-    for folder in made.iter().rev() {
+    for (file, path) in &made.files {
+        if let Err(error) = std::fs::remove_file(file) {
+            tested = Err(format!(
+                "the test of {path} made an empty file at {} and cannot remove it: {error}",
+                file.display()
+            ));
+        }
+    }
+    for folder in made.folders.iter().rev() {
         let _ = std::fs::remove_dir(folder);
     }
     tested
 }
 
-/// Test one path for [`can_write`], and add each directory it makes to `made`.
-fn test_write(
-    root: &std::path::Path,
-    path: &str,
-    made: &mut Vec<std::path::PathBuf>,
-) -> Result<(), String> {
-    let at = root.join(path);
-    let absent: Vec<_> = at
-        .ancestors()
-        .skip(1)
-        .take_while(|folder| *folder != root && !folder.is_dir())
-        .collect();
-    for folder in absent.into_iter().rev() {
-        std::fs::create_dir(folder).map_err(|error| match folder.is_symlink() {
-            true => format!("{} is a link to no directory", folder.display()),
-            false => format!("cannot create {}: {error}", folder.display()),
-        })?;
-        made.push(folder.to_path_buf());
-    }
-    let mut open = std::fs::OpenOptions::new();
-    open.write(true);
-    if at.exists() {
-        return open.open(&at).map(drop).map_err(|error| error.to_string());
-    }
-    // `create_new` never opens a file that is there, and it follows no link.
-    let end = end_of_links(&at);
-    open.create_new(true).open(&end).map_err(|error| {
-        if end == at {
-            return error.to_string();
+/// What [`can_write`] made and has to remove.
+#[derive(Default)]
+struct Made<'a> {
+    /// Each empty file, and the path of the step that it was made for.
+    files: Vec<(std::path::PathBuf, &'a str)>,
+    /// Each directory, a parent before what is in it.
+    folders: Vec<std::path::PathBuf>,
+}
+
+impl<'a> Made<'a> {
+    /// Test one path, and keep what that makes.
+    fn test(&mut self, root: &std::path::Path, path: &'a str) -> Result<(), String> {
+        let at = root.join(path);
+        let absent: Vec<_> = at
+            .ancestors()
+            .skip(1)
+            .take_while(|folder| *folder != root && !folder.is_dir())
+            .collect();
+        for folder in absent.into_iter().rev() {
+            std::fs::create_dir(folder).map_err(|error| match folder.is_symlink() {
+                true => format!("{} is a link to no directory", folder.display()),
+                false => format!("cannot create {}: {error}", folder.display()),
+            })?;
+            self.folders.push(folder.to_path_buf());
         }
-        let end = end.strip_prefix(root).unwrap_or(&end);
-        format!("the link leads to {}: {error}", end.display())
-    })?;
-    std::fs::remove_file(&end).map_err(|error| {
-        format!(
-            "the test of the path made an empty file at {} and cannot remove it: {error}",
-            end.display()
-        )
-    })
+        let mut open = std::fs::OpenOptions::new();
+        open.write(true);
+        if at.exists() {
+            if let Some(earlier) = self.text_at(&at).filter(|_| is_json(path)) {
+                return Err(format!("it leads to the same file as {earlier}"));
+            }
+            return open.open(&at).map(drop).map_err(|error| error.to_string());
+        }
+        // `create_new` never opens a file that is there, and it follows no link.
+        let end = end_of_links(&at);
+        open.create_new(true).open(&end).map_err(|error| {
+            if end == at {
+                return error.to_string();
+            }
+            let end = end.strip_prefix(root).unwrap_or(&end);
+            format!("the link leads to {}: {error}", end.display())
+        })?;
+        self.files.push((end, path));
+        Ok(())
+    }
+
+    /// The path that puts text of its own, and no JSON, in the file at `at`.
+    /// [`to_write`] cannot merge the entries of a JSON path into that text.
+    fn text_at(&self, at: &std::path::Path) -> Option<&'a str> {
+        let real = std::fs::canonicalize(at).ok()?;
+        self.files
+            .iter()
+            .find(|(file, path)| {
+                !is_json(path) && std::fs::canonicalize(file).is_ok_and(|file| file == real)
+            })
+            .map(|(_, path)| *path)
+    }
+}
+
+/// Whether the step merges into the file at `path`.
+fn is_json(path: &str) -> bool {
+    CONFIGS_OF_ANY.iter().any(|config| config.path() == path)
 }
 
 /// Where the links at `at` lead, for a path that leads to no file. The count
