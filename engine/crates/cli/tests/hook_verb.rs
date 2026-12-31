@@ -2638,6 +2638,212 @@ fn a_hook_reads_a_path_with_a_space_as_one_path_and_never_as_its_sibling() {
     }
 }
 
+/// An adopter whose documents can cite each other, whose governed scope is
+/// `src/**`, and that holds `edges` more documents. Each one cites
+/// `docs/answers/main.md`, governs `src/main.rs` at a revision that it does
+/// not have, and names a widget in its summary. One document governs `edges`
+/// files, each by its own path, and `edges` patterns.
+#[cfg(unix)]
+fn an_adopter_with_edges(label: &str, edges: usize) -> Scratch {
+    let relations = "relations:\n";
+    let resolver = "  code_path: {resolver: source-tree}\n";
+    assert_eq!(TAXONOMY.matches(resolver).count(), 1);
+    let taxonomy = TAXONOMY
+        .replacen(
+            &format!("\n{relations}"),
+            &format!(
+                "\n{relations}  cites:\n    family: association\n    from: [answer]\n    to: [answer]\n    cardinality: many\n    created_by: author\n"
+            ),
+            1,
+        )
+        .replace(
+            resolver,
+            "  code_path:\n    resolver: source-tree\n    scope:\n      - src/**\n",
+        );
+    assert!(taxonomy.contains("  cites:\n"));
+    let scratch = an_adopter_with(label, &taxonomy);
+    let root = &scratch.0;
+    let mut governed = String::from("relations:\n  governs:\n");
+    for at in 0..edges {
+        answer(
+            root,
+            &format!("cites-{at}.md"),
+            &format!("AC-A-{:04}", 100 + at),
+            Some(&format!("what number {at} says of the widget")),
+            "relations:\n  cites:\n    - AC-A-0001\n  governs:\n    - to: src/main.rs\n      verified_revision: sha256:0000\n",
+        );
+        let folder = root.join(format!("lib/many-{at}"));
+        std::fs::create_dir_all(&folder).expect("made");
+        std::fs::write(folder.join("a.rs"), "fn a() {}\n").expect("writes");
+        std::fs::write(folder.join("b.rs"), "fn b() {}\n").expect("writes");
+        std::fs::write(root.join(format!("lib/one-{at}.rs")), "fn c() {}\n").expect("writes");
+        governed.push_str(&format!("    - lib/one-{at}.rs\n    - lib/many-{at}/**\n"));
+    }
+    answer(root, "many.md", "AC-A-0002", Some("the library"), &governed);
+    std::fs::write(root.join("src/widget.rs"), "fn widget() {}\n").expect("writes");
+    succeeded(&headwater(root, &["generate"]), "`headwater generate`");
+    scratch
+}
+
+/// What the write moment prints for one path, and how many engine processes it
+/// starts. The shipped text runs from two files, because the verb pins the
+/// binary that it is, and here the pin is a program that adds one line to a
+/// file for each call and then runs the binary.
+#[cfg(unix)]
+fn a_counted_write(root: &Path, event: &str, path: &str) -> (String, usize) {
+    use std::os::unix::fs::PermissionsExt;
+    let hooks = Path::new(env!("CARGO_MANIFEST_DIR")).join("harness/hooks");
+    let counted = root.join(".git/counted");
+    std::fs::create_dir_all(&counted).expect("made");
+    for file in ["lib.sh", "write.sh"] {
+        std::fs::copy(hooks.join(file), counted.join(file)).expect("copies");
+    }
+    let calls = counted.join("calls");
+    std::fs::write(&calls, "").expect("writes");
+    let shim = counted.join("shim");
+    std::fs::write(
+        &shim,
+        format!(
+            "#!/bin/sh\nprintf 'call %s\\n' \"$1\" >> '{}'\nexec '{}' \"$@\"\n",
+            calls.display(),
+            binary()
+        ),
+    )
+    .expect("writes");
+    std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o755)).expect("runs");
+    let output = run_command(
+        root,
+        &format!("sh '{}'", counted.join("write.sh").display()),
+        &tool_payload(root, event, "Edit", "counted", path),
+        &path_with_the_binary(),
+        &[],
+        &[("hw_engine_pin", &shim.display().to_string())],
+    );
+    assert_eq!(output.status.code(), Some(0), "{event} {path}: {output:?}");
+    let said = text(&output.stdout);
+    let advisory = match said.is_empty() {
+        true => said,
+        false => headwater_yaml::json::field(
+            &said,
+            &[
+                "hookSpecificOutput".to_string(),
+                "additionalContext".to_string(),
+            ],
+        )
+        .unwrap_or_else(|| panic!("{event} {path}: {said}")),
+    };
+    let calls = std::fs::read_to_string(&calls).expect("reads");
+    (advisory, calls.lines().count())
+}
+
+/// The decisive case of #2602. The write moment started five processes for
+/// each edge, and each one parsed the whole document again, so its cost grew
+/// with the square of the edges: 17 s of CPU at 345 edges. The count of the
+/// processes is the ceiling, because it is the same on a slow machine. Each
+/// case also asks that the output names every edge, because a reader that
+/// dropped lines would hold the count.
+#[cfg(unix)]
+#[test]
+fn the_write_moment_starts_the_same_number_of_engine_processes_for_three_edges_and_for_sixty() {
+    /// The most engine processes one write moment starts, whatever it reads.
+    const CEILING: usize = 16;
+    let (few, many) = (3, 60);
+    let small = an_adopter_with_edges("few-edges", few);
+    let large = an_adopter_with_edges("many-edges", many);
+    // Each case is an event, a path, and the texts it prints for edge `n`.
+    type Named = fn(usize) -> Vec<String>;
+    let cases: [(&str, &str, Named); 5] = [
+        ("PreToolUse", "docs/answers/main.md", |n| {
+            vec![format!("\n  docs/answers/cites-{n}.md (cites of)\n")]
+        }),
+        ("PreToolUse", "docs/answers/many.md", |n| {
+            vec![
+                format!("\n  lib/one-{n}.rs\n"),
+                format!(
+                    "\n  lib/many-{n}/** (2 files):\n    lib/many-{n}/a.rs\n    lib/many-{n}/b.rs\n"
+                ),
+            ]
+        }),
+        ("PreToolUse", "src/main.rs", |n| {
+            vec![format!(
+                "\n  docs/answers/cites-{n}.md (AC-A-{:04}) — what number {n} says of the widget\n",
+                100 + n
+            )]
+        }),
+        ("PostToolUse", "src/main.rs", |n| {
+            vec![format!(
+                "the edge of docs/answers/cites-{n}.md onto src/main.rs (verified at sha256:0000, now at sha256:"
+            )]
+        }),
+        // The route bounds how many documents the terms of a path reach, so
+        // this case asks for no edge and holds the block and the count.
+        ("PreToolUse", "src/widget.rs", |_| {
+            vec!["The route reached these documents by the terms of the path".to_string()]
+        }),
+    ];
+    for (event, path, named) in cases {
+        let (said_few, calls_few) = a_counted_write(&small.0, event, path);
+        let (said_many, calls_many) = a_counted_write(&large.0, event, path);
+        for (said, edges) in [(&said_few, few), (&said_many, many)] {
+            for text in (0..edges).flat_map(named) {
+                assert!(
+                    said.contains(&text),
+                    "{event} {path}: no `{text}` in {said}"
+                );
+            }
+        }
+        assert!(calls_few > 3, "{event} {path}: {calls_few} calls counted");
+        assert_eq!(
+            calls_few, calls_many,
+            "{event} {path}: the processes for {few} edges and for {many}"
+        );
+        assert!(calls_many <= CEILING, "{event} {path}: {calls_many} calls");
+    }
+}
+
+/// The reader of `json list` in the hooks puts back each character that a
+/// line of it writes as an escape, and adds no meaning to any other one: `&`
+/// and `\` are the two that a replacement of `awk` reads, and `%` is the one
+/// that `printf` reads.
+#[test]
+fn the_write_moment_prints_a_summary_character_for_character() {
+    let scratch = an_adopter("odd-summary");
+    let root = &scratch.0;
+    let odd = r#"a\\b \\n \\\\t \"q\" & \\& %s 100% — 🚀 'x' `y` $z"#;
+    answer(
+        root,
+        "odd.md",
+        "AC-A-0002",
+        Some(&format!("{odd}\\tTAB\\nLINE")),
+        "relations:\n  governs:\n    - src/main.rs\n",
+    );
+    succeeded(&headwater(root, &["generate"]), "`headwater generate`");
+    let settings = new_settings(root);
+    for moment in ["read", "write"] {
+        let output = run_command(
+            root,
+            &command_of(&settings, moment),
+            &tool_payload(root, "PreToolUse", "Edit", "odd", "src/main.rs"),
+            &path_with_the_binary(),
+            &[],
+            &[],
+        );
+        let said = headwater_yaml::json::field(
+            &text(&output.stdout),
+            &[
+                "hookSpecificOutput".to_string(),
+                "additionalContext".to_string(),
+            ],
+        )
+        .expect("the advisory reads");
+        let plain = odd.replace("\\\"", "\"").replace("\\\\", "\\");
+        assert!(
+            said.contains(&format!("(AC-A-0002) — {plain}\tTAB\nLINE\n")),
+            "{moment}: {said}"
+        );
+    }
+}
+
 /// [`an_adopter`] with two more answers and a commit: one governs each entry
 /// under `lib/` by a pattern, and one is a second document over `src/main.rs`.
 fn a_committed_adopter(label: &str) -> Scratch {

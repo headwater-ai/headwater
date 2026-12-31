@@ -70,6 +70,7 @@ Two passes found the decisions. The first read each arm of `dispatch` and the fu
 | `json`, with no second word | none | decides nothing | It refuses and names the second words, with exit status 1 |
 | `json field` | none | decides nothing | It prints what `headwater_yaml::json::field` returns, and it refuses `None` with exit status 1 |
 | `json count` | none | decides nothing | It prints what `headwater_yaml::json::count` returns, and it refuses `None` with exit status 1 |
+| `json list` | none | decides nothing | It prints what `headwater_yaml::json::list` returns, and it refuses `None` with exit status 1 |
 | `json quote` | none | decides nothing | It prints the literal that `Json::string` renders |
 | `json <other>` | none | decides nothing | It refuses with exit status 1 |
 | `hook`, with no second word | none | decides nothing | It refuses and names the moments, with exit status 1 |
