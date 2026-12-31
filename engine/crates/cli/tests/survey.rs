@@ -974,6 +974,16 @@ fn each_wording_and_each_doubt_has_one_answer() {
             "# P\n\nA key[^1].\n\n## [B](b.md)\n\n[^1]: ## Note\n\nSupersedes [L](login.md)\n",
             false,
         ),
+        (
+            "a line directly below the heading of a footnote",
+            "# P\n\nA key[^1].\n\n[^1]: ## [B](b.md)\nSupersedes [L](login.md)\n",
+            true,
+        ),
+        (
+            "a line between two footnotes",
+            "# P\n\nA key[^1][^2].\n\n[^1]: ## [B](b.md)\n\nSupersedes [L](login.md)\n\n[^2]: A note\n",
+            true,
+        ),
         // A line in a footnote takes the last heading above it of any kind.
         (
             "a line of a footnote whose heading holds a link",
