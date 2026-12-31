@@ -3036,14 +3036,16 @@ pub enum Verdict {
     /// symlink is never followed or written through.
     Yielded,
     /// Not written and not compared: a region of an authored file
-    /// (HW-DR-0181) that the file does not hold, or a file that is absent or
-    /// generated. `name` and `reason` say which, and `declared` names the
-    /// `output` of the declaration, so the line names what to change
-    /// (HW-DR-0135).
+    /// (HW-DR-0181) that the file does not hold, or a file that is absent,
+    /// generated or not readable as text. `name` and `reason` say which, and
+    /// `declared` names the `output` of the declaration, so the line names
+    /// what to change (HW-DR-0135). `unreadable` is true for the last one,
+    /// where nobody can mark a region until the file is text (#2720).
     RegionRefused {
         declared: String,
         name: String,
         reason: String,
+        unreadable: bool,
     },
 }
 
@@ -3068,6 +3070,30 @@ impl Verdict {
                 | Verdict::Pruned
                 | Verdict::Failed(_)
                 | Verdict::RegionRefused { .. }
+        )
+    }
+
+    /// Whether a write that gives this verdict refuses before its first file.
+    /// [`Report::refuses_before_writing`] and the closing sentence of a check
+    /// both ask here, so the sentence never names `headwater generate` as the
+    /// remedy for a finding that the command refuses on (#2720).
+    fn stops_a_write(&self) -> bool {
+        matches!(
+            self,
+            Verdict::Occupied { .. }
+                | Verdict::Unread { .. }
+                | Verdict::MarkerUnread
+                | Verdict::Escapes
+                | Verdict::RegionRefused { .. }
+        )
+    }
+
+    /// Whether this verdict fails the run with no text of the output read, so
+    /// the run compared nothing at the path.
+    fn compared_nothing(&self) -> bool {
+        matches!(
+            self,
+            Verdict::Unread { .. } | Verdict::MarkerUnread | Verdict::Escapes
         )
     }
 
@@ -3150,10 +3176,14 @@ impl Verdict {
                 declared,
                 name,
                 reason,
+                unreadable,
             } => format!(
                 "not written: {reason}. The `shelf_sections` declaration with output \
-                 `{declared}` and region `{name}` names it: mark the region in that file, or \
-                 change the declaration"
+                 `{declared}` and region `{name}` names it: {}, or change the declaration",
+                match unreadable {
+                    true => "put a UTF-8 text file that this engine can read at that path",
+                    false => "mark the region in that file",
+                }
             ),
         }
     }
@@ -3306,16 +3336,7 @@ impl Report {
             || self.refused.iter().any(|refused| refused.held)
             || !self.orphaned.is_empty()
             || !self.misdelivered.is_empty()
-            || self.wrote.iter().any(|wrote| {
-                matches!(
-                    wrote.verdict,
-                    Verdict::Occupied { .. }
-                        | Verdict::Unread { .. }
-                        | Verdict::MarkerUnread
-                        | Verdict::Escapes
-                        | Verdict::RegionRefused { .. }
-                )
-            })
+            || self.wrote.iter().any(|wrote| wrote.verdict.stops_a_write())
     }
 
     /// The one sentence a failing run ends with, or `None` where it did not
@@ -3338,6 +3359,43 @@ impl Report {
                  tree is as it was"
             ),
             false => sentence,
+        })
+    }
+
+    /// The one sentence a failing run of `headwater export` ends with, or
+    /// `None` where it did not fail.
+    ///
+    /// The drift sentence claims a difference, so it is for an export that the
+    /// run compared, or tried to write. Three states come before it. A
+    /// producer difference is one in which this run cannot know what a
+    /// difference means. A publish that refused before its first write wrote
+    /// nothing (#1510), and [`Report::remedy`] says so. A check of an output
+    /// that it did not read compared nothing there (#2720).
+    pub fn export_remedy(&self) -> Option<String> {
+        const DRIFT: &str = "a declared export is not what this corpus and this lock produce";
+        if let Some(producer) = &self.producer {
+            return Some(producer.line());
+        }
+        if self.withheld {
+            return self.remedy();
+        }
+        if !self.has_errors() {
+            return None;
+        }
+        let failed = |unread: bool| {
+            self.wrote
+                .iter()
+                .any(|wrote| wrote.verdict.is_error() && wrote.verdict.compared_nothing() == unread)
+        };
+        Some(match (failed(true), failed(false)) {
+            (false, _) => DRIFT.to_string(),
+            (true, false) => "this run did not read a declared export, so it did not compare it. \
+                 The line under its path above says why"
+                .to_string(),
+            (true, true) => format!(
+                "{DRIFT}. This run also did not read another declared export, so it did not \
+                 compare that one. The line under each path above says which"
+            ),
         })
     }
 
@@ -3440,22 +3498,23 @@ impl Report {
         }
         // A projection that drifted and a marked file this run did not write
         // are two failures with two remedies, and printing the first remedy
-        // for the second tells a reader to run the verb that cannot help.
-        let drifted = self.wrote.iter().any(|wrote| wrote.verdict.is_error());
-        Some(
-            match (self.checked, drifted) {
-                (true, true) => {
-                    "a projection is not what this corpus and this lock produce. Run \
-                     `headwater generate` and commit the result"
-                }
-                (true, false) => {
-                    "a marked file is committed that this run does not write. Running this \
-                     verb again writes it no more, and the line under it above says why"
-                }
-                (false, _) => "a projection did not write",
-            }
-            .to_string(),
-        )
+        // for the second tells a reader to run the verb that cannot help. A
+        // write refuses on an orphan and on the verdicts of `stops_a_write`,
+        // and then it does not repair the drift beside one either. So the
+        // drift sentence is last (#2720).
+        let sentence = if !self.checked {
+            "a projection did not write"
+        } else if self.wrote.iter().any(|wrote| wrote.verdict.stops_a_write()) {
+            "a projection cannot be written, and the line under its path above says why. \
+             `headwater generate` refuses, and writes nothing, until that is corrected"
+        } else if !self.orphaned.is_empty() {
+            "a marked file is committed that this run does not write. Running this \
+             verb again writes it no more, and the line under it above says why"
+        } else {
+            "a projection is not what this corpus and this lock produce. Run \
+             `headwater generate` and commit the result"
+        };
+        Some(sentence.to_string())
     }
 
     /// The report, which states what it did not do as well as what it did.
@@ -3961,20 +4020,12 @@ fn run(root: &Path, plan: &Plan, mode: Mode) -> Report {
             });
             continue;
         }
-        let read = std::fs::read_to_string(&path);
-        // Nothing at the path is one answer, and something there that this
-        // engine cannot read is another. The second is a directory, a file
-        // with no read permission, or one that is not UTF-8 and so shows no
-        // marker. Only the first is a path this run may write (#2603): a
-        // failed read taken for an absent file wrote over an authored file.
-        // A path below a regular file is the second too, and Windows reports
-        // it as not found, so the error kind alone does not answer.
-        let unread = match &read {
-            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Some(error.to_string()),
-            Err(_) => below_a_file(&path),
-            Ok(_) => None,
+        // The marker of a file that cannot be read is not known, so the run
+        // neither writes there nor calls the output absent (#2603).
+        let (committed, unread) = match text_at(&path) {
+            Ok(text) => (text, None),
+            Err(error) => (None, Some(error)),
         };
-        let committed = read.ok();
         let verdict = match (unread, &committed, checking) {
             // The failed read decides before everything else does, and under
             // every declaration: no arm below may take it for an absent file.
@@ -4034,26 +4085,37 @@ fn run(root: &Path, plan: &Plan, mode: Mode) -> Report {
             continue;
         }
         let path = root.join(&region.path);
-        let refused = |reason: String| Verdict::RegionRefused {
+        let refusal = |reason: String, unreadable: bool| Verdict::RegionRefused {
             declared: region.path.clone(),
             name: region.name.clone(),
             reason,
+            unreadable,
         };
+        let refused = |reason: String| refusal(reason, false);
         let text = match filled.get(&path) {
-            Some((text, _)) => Some(text.clone()),
-            None => std::fs::read_to_string(&path).ok(),
+            Some((text, _)) => Ok(Some(text.clone())),
+            None => text_at(&path),
         };
         let verdict = match text {
-            None => refused(format!(
+            Err(error) => refusal(
+                format!(
+                    "`{}` cannot be read as text ({error}), so no region of it is filled",
+                    region.path
+                ),
+                true,
+            ),
+            Ok(None) => refused(format!(
                 "`{}` is not there, and a region projection never makes a file",
                 region.path
             )),
-            Some(text) if headwater_mark::carries_marker(&region.path, &text) => refused(format!(
+            Ok(Some(text)) if headwater_mark::carries_marker(&region.path, &text) => {
+                refused(format!(
                 "`{}` carries the generated-file marker, and a region is filled only in a file \
                  that a person wrote",
                 region.path
-            )),
-            Some(text) => match headwater_graph::anchors::region_range(
+            ))
+            }
+            Ok(Some(text)) => match headwater_graph::anchors::region_range(
                 text.as_bytes(),
                 &region.path,
                 &region.name,
@@ -4084,7 +4146,8 @@ fn run(root: &Path, plan: &Plan, mode: Mode) -> Report {
     }
     // A marked rule file at a path the budget withholds is held as stale by
     // `--check` and removed by a write (#2090). An unmarked file there is
-    // authored, and nothing here reads or removes it.
+    // authored, and nothing here reads or removes it. A file that is not text
+    // shows no marker, so it gets the same silence (#2720).
     let mut removals: Vec<(usize, std::path::PathBuf)> = Vec::new();
     for pruned in &plan.pruned {
         if escapes(plan, Kind::AgentRules, pruned) {
@@ -4334,12 +4397,31 @@ pub(crate) fn shelf_label(shelf: &headwater_census::shelves::Shelf) -> String {
     shelf.title.clone().unwrap_or_else(|| shelf.name.clone())
 }
 
+/// The text of the file at `path`, `None` where nothing is there, and the
+/// reason where something is there that this engine cannot read.
+///
+/// The last is a directory, a file with no read permission, or a file that is
+/// not UTF-8. A failed read taken for an absent file wrote over an authored
+/// file (#2603), and it told the owner of a region that the file was not
+/// there (#2720). A path below a regular file is the last too, and Windows
+/// reports it as not found, so the error kind alone does not answer.
+fn text_at(path: &Path) -> Result<Option<String>, String> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => Ok(Some(text)),
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.to_string()),
+        Err(_) => match below_a_file(path) {
+            Some(reason) => Err(reason),
+            None => Ok(None),
+        },
+    }
+}
+
 /// Why a path that the operating system reports as not found is still not a
 /// path this run can write: a file is where one of its directories belongs.
 ///
 /// Linux gives the read of such a path its own error kind. Windows gives the
 /// kind of an absent file (#2603), and a write there fails after the run has
-/// written its other files. So `run` asks this for every absent output, and
+/// written its other files. So `text_at` asks this for every absent file, and
 /// the usual answer costs one read of the parent directory's metadata.
 fn below_a_file(path: &Path) -> Option<String> {
     for above in path.ancestors().skip(1) {
@@ -4361,7 +4443,7 @@ fn below_a_file(path: &Path) -> Option<String> {
 
 #[cfg(test)]
 mod below_a_file_tests {
-    use super::below_a_file;
+    use super::{below_a_file, text_at};
 
     /// A scratch directory of one case, removed when this value is dropped.
     struct Scratch(std::path::PathBuf);
@@ -4380,6 +4462,24 @@ mod below_a_file_tests {
         let _ = std::fs::remove_dir_all(&at);
         std::fs::create_dir_all(&at).expect("the scratch directory is made");
         Scratch(at)
+    }
+
+    /// A file that is not UTF-8 and a directory each give a reason, and only
+    /// an absent file is `None` (#2720).
+    #[test]
+    fn a_failed_read_is_an_absent_file_only_where_nothing_is_there() {
+        let scratch = scratch("text-at");
+        let root = &scratch.0;
+        std::fs::write(root.join("latin-1.md"), b"caf\xe9\n").expect("the bytes are written");
+        std::fs::write(root.join("text.md"), "text\n").expect("the file is written");
+        std::fs::create_dir(root.join("folder")).expect("the directory is made");
+        assert!(text_at(&root.join("latin-1.md")).is_err());
+        assert!(text_at(&root.join("folder")).is_err());
+        assert_eq!(text_at(&root.join("absent.md")), Ok(None));
+        assert_eq!(
+            text_at(&root.join("text.md")),
+            Ok(Some("text\n".to_string()))
+        );
     }
 
     /// The answer does not read the error kind of the platform, so this case
@@ -4626,6 +4726,140 @@ mod paint_tests {
             unsettled: None,
             withheld: false,
         }
+    }
+
+    /// A `--check` whose outputs have `verdicts`, and one marked file that no
+    /// declaration writes where `orphan` says so.
+    fn checked(verdicts: Vec<Verdict>, orphan: bool) -> Report {
+        Report {
+            wrote: verdicts
+                .into_iter()
+                .map(|verdict| Wrote {
+                    path: "docs/decisions/README.md".to_string(),
+                    kind: Kind::ShelfIndex,
+                    verdict,
+                    digest: None,
+                })
+                .collect(),
+            orphaned: match orphan {
+                true => report().orphaned,
+                false => Vec::new(),
+            },
+            checked: true,
+            ..Report::default()
+        }
+    }
+
+    /// Every verdict that stops a write.
+    fn refusing() -> Vec<Verdict> {
+        let declared = "docs/decisions/README.md".to_string();
+        vec![
+            Verdict::Occupied {
+                kind: Kind::ShelfIndex,
+                declared: Some(declared.clone()),
+            },
+            Verdict::Unread {
+                kind: Kind::ShelfIndex,
+                declared: Some(declared.clone()),
+                error: "it is a directory".to_string(),
+            },
+            Verdict::MarkerUnread,
+            Verdict::Escapes,
+            Verdict::RegionRefused {
+                declared,
+                name: "requirements".to_string(),
+                reason: "it opens twice".to_string(),
+                unreadable: false,
+            },
+        ]
+    }
+
+    /// The closing sentence of `generate --check` names the command as the
+    /// remedy where, and only where, a write of the same report would not
+    /// refuse (#2720).
+    #[test]
+    fn a_check_tells_a_reader_to_generate_only_where_a_write_would_not_refuse() {
+        const RUN: &str = "Run `headwater generate`";
+        for verdict in refusing() {
+            for beside in [None, Some(Verdict::Missing)] {
+                for orphan in [false, true] {
+                    let mut verdicts: Vec<Verdict> = beside.clone().into_iter().collect();
+                    verdicts.push(verdict.clone());
+                    let report = checked(verdicts, orphan);
+                    assert!(report.refuses_before_writing(), "{verdict:?}");
+                    let said = report.remedy().expect("the check fails");
+                    assert!(
+                        said.contains("`headwater generate` refuses") && !said.contains(RUN),
+                        "{verdict:?} beside {beside:?}: {said}"
+                    );
+                }
+            }
+        }
+        for verdict in [Verdict::Differs, Verdict::Missing, Verdict::Pruned] {
+            let report = checked(vec![verdict.clone()], false);
+            assert!(!report.refuses_before_writing(), "{verdict:?}");
+            let said = report.remedy().expect("the check fails");
+            assert!(said.contains(RUN), "{verdict:?}: {said}");
+
+            // The orphan stops the write, so the drift beside it is not
+            // repaired either.
+            let report = checked(vec![verdict.clone()], true);
+            assert!(report.refuses_before_writing(), "{verdict:?}");
+            let said = report.remedy().expect("the check fails");
+            assert!(
+                said.contains("a marked file is committed that this run does not write")
+                    && !said.contains(RUN),
+                "{verdict:?} beside an orphan: {said}"
+            );
+        }
+    }
+
+    /// `export --check` claims a difference only where it compared an output
+    /// (#2720).
+    #[test]
+    fn an_export_check_claims_a_difference_only_where_it_compared() {
+        const DIFFERS: &str = "a declared export is not what this corpus and this lock produce";
+        const NOT_READ: &str = "did not read";
+        for verdict in refusing() {
+            let read = !matches!(
+                verdict,
+                Verdict::Unread { .. } | Verdict::MarkerUnread | Verdict::Escapes
+            );
+            let said = checked(vec![verdict.clone()], false)
+                .export_remedy()
+                .expect("the check fails");
+            assert_eq!(said.contains(DIFFERS), read, "{verdict:?}: {said}");
+            assert_eq!(said.contains(NOT_READ), !read, "{verdict:?}: {said}");
+            let said = checked(vec![verdict.clone(), Verdict::Differs], false)
+                .export_remedy()
+                .expect("the check fails");
+            assert!(said.contains(DIFFERS), "{verdict:?}: {said}");
+            assert_eq!(said.contains(NOT_READ), !read, "{verdict:?}: {said}");
+        }
+        assert_eq!(
+            checked(vec![Verdict::Unchanged], false).export_remedy(),
+            None
+        );
+        // A write that failed says nothing about what was read.
+        let mut wrote = checked(vec![Verdict::Failed("no space".to_string())], false);
+        wrote.checked = false;
+        assert_eq!(wrote.export_remedy().as_deref(), Some(DIFFERS));
+        // A producer difference goes first, and it names no remedy.
+        let mut other = checked(vec![Verdict::Differs], false);
+        other.producer = report().producer;
+        assert_eq!(
+            other.export_remedy(),
+            other.producer.map(|producer| producer.line())
+        );
+        // A publish that refused says that it wrote nothing.
+        let mut withheld = checked(vec![refusing().remove(0)], false);
+        withheld.checked = false;
+        withheld.withheld = true;
+        let said = withheld.export_remedy().expect("the publish fails");
+        assert!(
+            said.contains("it wrote nothing") && !said.contains(DIFFERS),
+            "{said}"
+        );
     }
 
     /// The place of the overlay goes on the projections and moves nothing else
