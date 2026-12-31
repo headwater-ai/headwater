@@ -360,7 +360,10 @@ fn a_word_beside_an_apostrophe_is_corrected_or_left_by_hand() {
             row("We can't go.", c, "can't", "We cannot go."),
             row("We can\u{2019}t go.", c, "can\u{2019}t", "We cannot go."),
             row("The can is here.", r, "can", "The may is here."),
-            by_hand("The word \u{130}x stands by docs/old.md here.", "docs/old.md"),
+            by_hand(
+                "The word \u{130}x stands by docs/old.md here.",
+                "docs/old.md",
+            ),
         ],
     );
 }
@@ -396,6 +399,34 @@ fn a_named_replacement_that_the_run_cannot_write_is_left_by_hand() {
     let ran = corpus.run(&["check", "--fix"]);
     assert_eq!(ran.code, Some(0), "{}", ran.flat());
     assert_eq!(corpus.read(SPECIFICATION), before);
+}
+
+/// The `summary` facet has the same reading of an apostrophe, and each finding
+/// there is left by hand (#2913).
+#[test]
+fn a_contraction_in_a_summary_holds_no_retired_term() {
+    let corpus = corpus("summary-apostrophe", APOSTROPHE, &[]);
+    let page = corpus.read(SPECIFICATION);
+    for (summary, rule, remediation) in [
+        ("We can't go.", CONTROLLED, "write `cannot`"),
+        ("It's here.", CONTROLLED, "write `It's` out in full"),
+        ("The behaviour's end.", CONTROLLED, "write `behavior`"),
+        ("The widget's end.", RETIRED, "write `gadget`"),
+    ] {
+        corpus.write(
+            SPECIFICATION,
+            &page.replace(
+                "The run reads each page one time.\nlast",
+                &format!("{summary}\nlast"),
+            ),
+        );
+        let found = styled(&corpus, SPECIFICATION);
+        assert_eq!(found.len(), 1, "{summary}: {found:#?}");
+        assert_eq!(found[0].1, rule, "{summary}");
+        let ran = corpus.run(&["check"]);
+        let by_hand = format!("{remediation}, by hand: no patch of this engine edits front matter");
+        assert!(ran.flat().contains(&by_hand), "{summary}: {}", ran.flat());
+    }
 }
 
 /// The word can be in any part of an address, and the parser cuts an address

@@ -129,6 +129,12 @@ const SPELLINGS: [(&str, &str); 24] = [
     ("catalogued", "cataloged"),
 ];
 
+/// The words whose `'s` is a contraction, in lower case. After every other word
+/// it is a possessive. [`crate::patch::inside_an_apostrophe_word`] reads it too.
+pub(crate) const S_CONTRACTIONS: [&str; 11] = [
+    "it", "that", "there", "here", "what", "who", "let", "he", "she", "which", "this",
+];
+
 /// The contractions whose expansion is one outcome, in lower case.
 ///
 /// A closed table for the reason [`SPELLINGS`] is one, and short for a second
@@ -444,8 +450,13 @@ impl DocumentCheck for Language {
     /// No finding changes, but a cache record holds the patch. The document, the lock and the declared rule are all unchanged, so a warm cache from the previous engine would serve the old patch and `check --fix` would write it.
     /// No recorded corpus of `tests/editions.rs` holds such a longer word, so this number alone holds the change (HW-OBL-0074).
     ///
+    /// **Edition fourteen, on 2026-12-31 ([#2913](https://github.com/headwater-ai/headwater/issues/2913)).**
+    /// The patch of a spelling corrects the word of a possessive, such as `behaviour's`. A remediation says "by hand" where a named replacement has no patch.
+    /// No finding changes, but a cache record holds the text and the patch. The document, the lock and the declared rule are all unchanged, so a warm cache from the previous engine would serve the old ones.
+    /// No recorded corpus of `tests/editions.rs` holds such a word, so this number alone holds the change (HW-OBL-0074).
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 13;
+    const VERSION: u32 = 14;
     const NEEDS_BODY: bool = true;
 
     fn instantiates(&self, kind: &str) -> bool {
@@ -543,14 +554,6 @@ impl DocumentCheck for Language {
                     )
                 })
             };
-            // The clause a front-matter remediation carries, so that a reader
-            // meets the reason where the correction is asked for.
-            let by_hand = |remediation: String| match in_body {
-                Some(_) => remediation,
-                None => {
-                    format!("{remediation}, by hand: no patch of this engine edits front matter")
-                }
-            };
 
             if runs(Check::SentenceLength)
                 && sentence.words > MAX_WORDS
@@ -586,19 +589,29 @@ impl DocumentCheck for Language {
                 // it does not. See the module comment: `it's` and `he'd` are
                 // the two endings a reader of the sentence has to settle.
                 let expanded = expansion(&word);
+                let patch = expanded
+                    .as_deref()
+                    .and_then(|expanded| substitute(&word, expanded, WordBound::Token));
                 let mut finding = at(
                     Severity::Error,
                     format!(
                         "`{}` admits no contraction, and {subject} writes `{word}`",
                         bound.regime
                     ),
-                    by_hand(match &expanded {
-                        Some(expanded) => format!("write `{expanded}`"),
-                        None => format!("write `{word}` out in full"),
-                    }),
+                    match (&expanded, in_body) {
+                        (Some(expanded), _) => crate::patch::named_remediation(
+                            expanded,
+                            in_body.is_some(),
+                            patch.as_ref(),
+                        ),
+                        (None, Some(_)) => format!("write `{word}` out in full"),
+                        (None, None) => format!(
+                            "write `{word}` out in full{}",
+                            crate::patch::BY_HAND_IN_FRONT_MATTER
+                        ),
+                    },
                 );
-                finding.patch =
-                    expanded.and_then(|expanded| substitute(&word, &expanded, WordBound::Token));
+                finding.patch = patch;
                 findings.push(finding);
             }
             if runs(Check::Spelling) {
@@ -608,15 +621,20 @@ impl DocumentCheck for Language {
                     // The table holds `behavior` and an author may have written
                     // `Behaviour` at the head of a sentence.
                     let american = crate::patch::matching_case(&british, &american);
+                    let patch = substitute(&british, &american, WordBound::Word);
                     let mut finding = at(
                         Severity::Error,
                         format!(
                             "`{}` declares the tag `{}`, and {subject} writes `{british}`",
                             bound.regime, bound.tag
                         ),
-                        by_hand(format!("write `{american}`")),
+                        crate::patch::named_remediation(
+                            &american,
+                            in_body.is_some(),
+                            patch.as_ref(),
+                        ),
                     );
-                    finding.patch = substitute(&british, &american, WordBound::Word);
+                    finding.patch = patch;
                     findings.push(finding);
                 }
             }
@@ -697,12 +715,7 @@ fn contraction(text: &str) -> Option<String> {
         }
         // `it's`, `that's` and their kin are contractions; every other `'s` is
         // a possessive.
-        if tail == "s"
-            && [
-                "it", "that", "there", "here", "what", "who", "let", "he", "she", "which", "this",
-            ]
-            .contains(&head)
-        {
+        if tail == "s" && S_CONTRACTIONS.contains(&head) {
             return Some(cleaned);
         }
     }

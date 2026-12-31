@@ -112,7 +112,8 @@ impl Term {
     ///
     /// `addresses` holds the range of each address of `text`, in order. An
     /// occurrence that cuts none is reported before one that does, because a
-    /// patch can go to the first kind alone.
+    /// patch can go to the first kind alone. The letters of the term inside a
+    /// contraction are no occurrence, so `can` is not in `can't` (#2913).
     fn occurrences(&self, text: &str, addresses: &[Range<usize>]) -> Occurrences {
         let mut found = Occurrences::default();
         let mut from = 0;
@@ -123,6 +124,14 @@ impl Term {
             // finds is the boundary of the text.
             let at = from + offset;
             from = at + self.term.len();
+            // Before `exempt`, because the letters are no occurrence at all.
+            if crate::patch::inside_an_apostrophe_word(
+                &self.term,
+                text[..at].chars().rev(),
+                text[from..].chars(),
+            ) {
+                continue;
+            }
             if self.exempt(&text[..at]) {
                 found.exempt = true;
                 continue;
@@ -386,8 +395,13 @@ impl DocumentCheck for Retired {
     /// No finding changes, but a cache record holds the patch. The document, the lock and the declared rule are all unchanged, so a warm cache from the previous engine would serve the old patch and `check --fix` would write it.
     /// No recorded corpus of `tests/editions.rs` holds such a longer word, so this number alone holds the change (HW-OBL-0074).
     ///
+    /// **Edition fourteen, on 2026-12-31 ([#2913](https://github.com/headwater-ai/headwater/issues/2913)).**
+    /// A term inside a contraction, such as `can` in `can't`, is no longer reported. The patch corrects the word of a possessive, and a remediation says "by hand" where a named replacement has no patch.
+    /// The document, the lock and the declared rule are all unchanged, so a warm cache from the previous engine would serve the old finding, text and patch.
+    /// No recorded corpus of `tests/editions.rs` holds such a word, so this number alone holds the change (HW-OBL-0074).
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 13;
+    const VERSION: u32 = 14;
     const NEEDS_BODY: bool = true;
 
     fn instantiates(&self, kind: &str) -> bool {
@@ -496,17 +510,18 @@ impl DocumentCheck for Retired {
                         (Some(replacement), Some(_)) if occurrences.cuts => format!(
                             "write `{replacement}` by hand: the term is part of a longer address or path here"
                         ),
-                        (Some(replacement), Some(_)) => format!("write `{replacement}`"),
-                        (Some(replacement), None) => format!(
-                            "write `{replacement}`, by hand: no patch of this engine edits front matter"
+                        (Some(replacement), _) => crate::patch::named_remediation(
+                            replacement,
+                            in_body.is_some(),
+                            patch.as_ref(),
                         ),
                         (None, _) => format!("rewrite the sentence without `{}`", term.term),
                     },
                     // The taxonomy model (docs/spec/taxonomy-model.md) decides this, and it is the one place in the engine
                     // where a taxonomy entry rather than a rule says whether the
                     // fix is mechanical. An entry with a replacement whose term
-                    // this engine cannot place in the source carries the same
-                    // remediation prose and no patch.
+                    // this engine cannot place in the source carries no patch, and
+                    // its remediation says "by hand".
                     patch,
                 });
             }
