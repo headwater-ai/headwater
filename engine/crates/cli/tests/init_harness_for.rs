@@ -1965,6 +1965,14 @@ fn a_link_with_no_directory_behind_it_is_refused_and_a_link_to_an_absent_file_is
             "sibling-chain",
             &[(".mcp.json", "second.json"), ("second.json", "shared.json")],
         ),
+        (
+            "sibling-long-chain",
+            &[
+                (".mcp.json", "a.json"),
+                ("a.json", "b.json"),
+                ("b.json", "c.json"),
+            ],
+        ),
         // An earlier path of the step makes this directory.
         ("made", &[(".mcp.json", ".claude/agents/../shared.json")]),
     ] {
@@ -1980,6 +1988,67 @@ fn a_link_with_no_directory_behind_it_is_refused_and_a_link_to_an_absent_file_is
             before,
             "{label}: the second run moved a file"
         );
+    }
+}
+
+/// A link of one path can lead to the place where a later path of the same run
+/// goes. The earlier write then stops the later one, and the step finds that
+/// before the first write as well.
+#[cfg(unix)]
+#[test]
+fn a_path_that_an_earlier_path_of_the_run_stops_is_found_before_the_first_write() {
+    use std::os::unix::fs::symlink;
+    const ORIENT_CLAUDE: &str = ".claude/skills/headwater-orient/SKILL.md";
+    const ORIENT_SHARED: &str = ".agents/skills/headwater-orient/SKILL.md";
+    for (at, (tool, link, target, says)) in [
+        // A file where a later path needs a directory.
+        (
+            Some("copilot-cli"),
+            ORIENT_SHARED,
+            "../../../.github",
+            ".github",
+        ),
+        (None, ORIENT_CLAUDE, "../../../.agents", ".agents"),
+        // The text of a skill where a later path merges into a JSON file.
+        (
+            None,
+            ORIENT_CLAUDE,
+            "../../../.mcp.json",
+            "cannot write .mcp.json: it leads to the same file as .claude/skills/",
+        ),
+        (
+            None,
+            ".mcp.json",
+            ORIENT_CLAUDE,
+            "cannot write .mcp.json: it leads to the same file as .claude/skills/",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let label = format!("{link} -> {target}");
+        let scratch = Scratch::bound(&format!("earlier-path-{at}"));
+        let from = scratch.0.join(link);
+        std::fs::create_dir_all(from.parent().expect("a parent")).expect("made");
+        symlink(target, &from).expect("linked");
+        let before = scratch.tree();
+        let folders = [".claude", ".agents", ".github", ".mcp.json"];
+        let there = || folders.map(|folder| scratch.0.join(folder).exists());
+        let held = there();
+        let mut arguments = vec!["init", "--harness"];
+        arguments.extend(tool.iter().flat_map(|tool| ["--for", tool]));
+
+        let ran = scratch.run(&arguments);
+        refused(&ran, &label);
+        let said = err(&ran);
+        assert!(said.contains(says), "{label}: {said}");
+        assert!(
+            said.contains("The harness step changed no file"),
+            "{label}: {said}"
+        );
+        assert_eq!(out(&ran), "", "{label}");
+        assert_eq!(scratch.tree(), before, "{label}: a file moved");
+        assert_eq!(there(), held, "{label}: a folder was made or removed");
     }
 }
 
