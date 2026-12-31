@@ -18,6 +18,7 @@
 
 use crate::error::{ResolveError, ResolveErrorKind};
 use crate::package::CONSUMER;
+use headwater_yaml::core_schema::as_null;
 use headwater_yaml::{Entry, Mapping, Spanned, Value};
 
 /// The key of the declaration that holds the selection, and the member of a
@@ -72,7 +73,10 @@ pub fn stated(declaration: &Mapping) -> Stated {
     let found = match &node.value {
         Value::Scalar(scalar) => match Tool::named(&scalar.text) {
             Some(tool) => return Ok(Some(tool)),
-            None if scalar.text.is_empty() => "holds no value".to_string(),
+            // `harness:` with nothing after it loads with the text `~`.
+            None if as_null(scalar) || scalar.text.trim().is_empty() => {
+                "holds no value".to_string()
+            }
             None => format!("holds `{}`", scalar.text),
         },
         other => format!("holds {}", other.kind_name()),

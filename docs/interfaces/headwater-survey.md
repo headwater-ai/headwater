@@ -3,7 +3,7 @@ id: HW-IFACE-headwater-survey
 status: current
 status_since: 2026-12-16
 summary: "How one command reports the broken links and dead heading links of any git repository with no setup. It also reports each replacement that only one of two files records. It names the links it does not judge, and it never writes."
-last_verified: 2026-12-26
+last_verified: 2026-12-31
 title: "headwater survey"
 provenance:
   warrant: asserted
@@ -74,7 +74,7 @@ It does not judge a fragment that starts with `:~:text` or `/`, that holds `=`, 
 | What the file says | The wordings | The front matter fields |
 |---|---|---|
 | It replaces another file | `supersedes`, `replaces`, `obsoletes` | `supersedes`, `replaces`, `obsoletes` |
-| Another file replaced it | `superseded by`, `replaced by`, `obsoleted by` | `superseded_by`, `replaced_by`, `obsoleted_by`, and `status: superseded by <x>` with any of the three wordings |
+| Another file replaced it | `superseded by`, `replaced by`, `obsoleted by` | `superseded_by`, `replaced_by`, `obsoleted_by`, `succeeded_by`, and `status: superseded by <x>` with any of the three wordings |
 
 A wording is a statement in the first 40 lines after the front matter, when these conditions are true:
 
@@ -83,11 +83,11 @@ A wording is a statement in the first 40 lines after the front matter, when thes
 - A link to a tracked Markdown file follows the wording on the same line. Only a colon, `the`, `previous`, `earlier`, `older`, `old`, `original` or one of the nouns can come between them. A list of links counts when nothing follows the list.
 - Between two decision records in one directory, a number can take the place of the link, such as `Supersedes ADR-0003`. No word can follow the number, and one record alone must have it.
 
-A field is read at the top level or under `relations`, with a hyphen or an underscore, and it holds one value or a list. A value is a path from the file, a path from the top, or a link. If it is none of these, it is the `id` of exactly one file. If no file has that `id`, it is a number, as between two records. A value that leads to no file, or to two files, gives no line.
+A field is read at the top level or under `relations`, and it holds one value or a list. The letter case of a replacement field does not matter, but the command reads the keys `relations` and `status` in lower case only. A field of two words has an underscore, a hyphen or nothing between them, such as `succeeded_by`, `succeeded-by` and `succeededBy`. The words "succeeded by" are a statement only as a field, because a sentence with them can link the next item of a series. A value is a path from the file, a path from the top, or a link. If it is none of these, it is the `id` of exactly one file. If no file has that `id`, it is a number, as between two records. A value that leads to no file, or to two files, gives no line.
 
 The report names a pair of files when only one of the two records the replacement:
 
-- **The new file says it, and the old file is silent.** The old file is silent when its front matter and the 40 lines after it, read as raw text, hold none of `superseded`, `superceded`, `replaced`, `replacement`, `obsolete`, `deprecated` and `succeeded by`. The letter case does not matter, and a word counts inside a longer one, such as `supersededBy`. A comment and a field with no value count too. So a file that has an empty `superseded_by:` field, or that says "It replaced a form" or "It obsoletes a form", gives no line. The words `supersedes` and `replaces` do not count. So the command still names a file that says only what it replaced itself. A file that says it only in other words, such as `retired` or `no longer in force`, or only after those 40 lines, counts as silent. A link to the new file does not say that the old file was replaced.
+- **The new file says it, and the old file is silent.** The old file is silent when its front matter and the 40 lines after it, read as raw text, hold none of `superseded`, `superceded`, `replaced`, `replacement`, `obsolete`, `deprecated`, `succeeded by`, `succeeded_by`, `succeeded-by` and `succeededBy`. The letter case does not matter, and a word counts inside a longer one, such as `supersededBy`. A comment and a field with no value count too. So a file that has an empty `superseded_by:` field, or that says "It replaced a form" or "It obsoletes a form", gives no line. The words `supersedes` and `replaces` do not count. So the command still names a file that says only what it replaced itself. A file that says it only in other words, such as `retired` or `no longer in force`, or only after those 40 lines, counts as silent. A link to the new file does not say that the old file was replaced.
 - **The old file says it, and the new file does not mention the old file.** Between two records, a mention is the file name of the old record without its extension, its number or its `id`. Between other files, a mention is the file name without its extension, the first heading, the `title` or the `id`. A statement that the new file replaces the old one is also a mention.
 
 Every doubt gives no line. For the wordings in the table, the command does not read a statement in a block quote, in code or in an HTML comment. The words "superseded by" in a decision record are the exception, because the command finds them anywhere in a line. It does not read a line that is indented, or that continues a sentence in lower case. So, apart from that exception, a `Status` section in a footnote gives no line when the lines below its heading are indented. A line of a footnote with no indent is read as any other line. It also does not read a line below a heading that holds a link. The subject of such a line can be another file. It does not read `replaces` where `with` or `'s` comes directly after the link. It does not read a wording and a link on two lines. It does not read a number in the prose of a file that is not a decision record, such as "completely replaces OTEP 0008".

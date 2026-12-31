@@ -7464,12 +7464,7 @@ fn bind(
     let package = package.unwrap_or_else(|| "headwater/standard".to_string());
     let found = headwater_resolve::package::find_version(root, &package);
 
-    // The example exclusion, from the repository root. Under the corpus root
-    // `.` it is `vendor/**`: a census path never opens `./` (#2528).
-    let example = match headwater_resolve::roots::normal(&corpus_root).as_str() {
-        "" => "vendor/**".to_string(),
-        normal => format!("{normal}/vendor/**"),
-    };
+    let exclusions = headwater_cli::corpus_root::exclusions(&corpus_root);
     let mut declaration_text = String::new();
     declaration_text.push_str(&format!(
         "\
@@ -7525,10 +7520,7 @@ corpus:
   # namespace: ACME
   # An exclusion states a reason. A pattern with none is a silent pass with a
   # configuration file in front of it, so the reason is not optional.
-  # exclude:
-  #   - path: {example}
-  #     reason: vendored copies of documents another team owns
-"
+{exclusions}"
     ));
 
     let overlay_text = format!(
