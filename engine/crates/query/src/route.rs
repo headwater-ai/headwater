@@ -2240,6 +2240,65 @@ mod tests {
         }
     }
 
+    /// The text of a route whose one ungoverned path is `path`.
+    fn ungoverned_text(path: &str) -> String {
+        let mut route = route();
+        route.ungoverned = vec![Ungoverned {
+            path: path.to_string(),
+            relations: vec!["governs".to_string()],
+        }];
+        route.render(ColorMode::Plain)
+    }
+
+    /// A target is normalized before it is compared with a path, so a target
+    /// written as one of these paths names another path. The route proposes no
+    /// edge for it and says what the target is read as (#2700).
+    #[test]
+    fn no_edge_is_proposed_where_a_target_written_as_the_path_names_another() {
+        for (path, read) in [
+            ("src/a ", "src/a"),
+            (" src/a", "src/a"),
+            ("src/a\\b", "src/a/b"),
+            ("src/x\u{1b}[31m ", "src/x\\x1b[31m"),
+        ] {
+            let shown = visible(path);
+            let block = format!(
+                "  {shown} is in the governed scope, and nothing governs it\n    \
+                 no edge is proposed, because a target written as this path is read as {read}, which is another path\n    \
+                 a pattern that matches this path can govern it\n"
+            );
+            let text = ungoverned_text(path);
+            assert!(text.contains(&block), "no `{block}` in\n{text}");
+            assert!(!text.contains("relations:"), "{text}");
+            assert!(!text.contains("governs:"), "{text}");
+        }
+        // White space alone is no target at all.
+        let text = ungoverned_text(" ");
+        assert!(
+            text.contains(
+                "    no edge is proposed, because no target written as this path can name it\n    \
+                 a pattern that matches this path can govern it\n"
+            ),
+            "{text}"
+        );
+        assert!(!text.contains("relations:"), "{text}");
+    }
+
+    /// A path that a target can name keeps the proposal, and a space inside
+    /// the path changes nothing (#2700).
+    #[test]
+    fn the_edge_is_proposed_where_a_target_written_as_the_path_names_it() {
+        for path in ["src/a", "src/a c.rs"] {
+            let text = ungoverned_text(path);
+            let block = format!(
+                "    a document declares the edge in its front matter:\n    relations:\n      \
+                 governs:\n        - {path}\n"
+            );
+            assert!(text.contains(&block), "no `{block}` in\n{text}");
+            assert!(!text.contains("no edge is proposed"), "{text}");
+        }
+    }
+
     /// `Plain` writes not one escape byte, which is what every recorded fixture
     /// and both machine readers of this text depend on.
     #[test]

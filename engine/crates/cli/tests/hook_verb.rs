@@ -2640,6 +2640,33 @@ fn a_hook_reads_a_path_with_a_space_as_one_path_and_never_as_its_sibling() {
             said.contains("src/a  is in the governed scope, and nothing governs it"),
             "{said}"
         );
+        // A target written as this path is read as the sibling, so the hook
+        // proposes no edge and says why (#2700).
+        assert!(
+            said.contains(
+                "    no edge is proposed, because a target written as this path is read as src/a, which is another path\n"
+            ) && said.contains("    a pattern that matches this path can govern it\n"),
+            "{said}"
+        );
+        assert!(
+            !said.contains("governs:") && !said.contains("- src/a "),
+            "{said}"
+        );
+        // The advice holds: a document that declares such a pattern governs
+        // the path with the space, and not the sibling.
+        answer(
+            root,
+            "pattern.md",
+            "AC-A-0004",
+            Some("the file whose name ends in a space"),
+            "relations:\n  governs:\n    - \"src/a?\"\n",
+        );
+        succeeded(&headwater(root, &["generate"]), "`headwater generate`");
+        let pattern = "docs/answers/pattern.md";
+        let said = run("write", "Write", "src/a ");
+        assert!(said.contains(pattern) && !said.contains(sibling), "{said}");
+        let said = run("write", "Write", "src/a");
+        assert!(said.contains(sibling) && !said.contains(pattern), "{said}");
     }
 }
 
