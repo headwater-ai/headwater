@@ -455,8 +455,33 @@ fn a_migrate_resolves_the_new_version_for_the_selection_of_the_repository() {
         assert!(!agreed.err.contains(needle), "{}", agreed.err);
     }
 
-    // A run that writes says it too, and it comes last because it moves the lock.
+    // A refusal keeps its own account, after the errors, and writes no document.
     select(&adopter, Some("cursor"));
+    let pin = format!(
+        "  version: 4.9.9\n  digest: \"sha256:{}\"\n",
+        "0".repeat(64)
+    );
+    let pinned = adopter
+        .read(DECLARATION)
+        .replacen("  version: 4.9.9\n", &pin, 1);
+    adopter.write(DECLARATION, &pinned);
+    let lock = adopter.0.join(LOCK);
+    let writable = std::fs::metadata(&lock).expect("the lock").permissions();
+    let mut shut = writable.clone();
+    shut.set_readonly(true);
+    std::fs::set_permissions(&lock, shut).expect("the mode is set");
+    let stopped = adopter.run(&["taxonomy", "migrate", to, "--apply", "--json"]);
+    std::fs::set_permissions(&lock, writable).expect("the mode is set");
+    assert_eq!(stopped.code, Some(1), "{}{}", stopped.out, stopped.err);
+    assert_eq!(stopped.out, "", "a refusal is never a document");
+    let (errors, refusal) = stopped
+        .err
+        .split_once("a file of this migration cannot be written")
+        .expect("the run refuses the write");
+    assert!(errors.contains(reasons[1]), "{}", stopped.err);
+    assert!(!refusal.contains(reasons[1]), "{}", stopped.err);
+
+    // A run that writes says it too, and it comes last because it moves the lock.
     let applied = adopter.run(&["taxonomy", "migrate", to, "--apply"]);
     assert_eq!(applied.code, Some(0), "{}{}", applied.out, applied.err);
     for needle in reasons {
