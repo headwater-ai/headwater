@@ -2509,7 +2509,11 @@ fn a_source_release_file_that_is_not_a_record_is_refused_by_name() {
     let notes = |scratch: &Scratch| scratch.write(at, "notes: my release notes\n");
     refused("record-notes", &notes, "malformed");
     let prose = |scratch: &Scratch| scratch.write(at, "Notes: we: shipped [it\n");
-    refused("record-prose", &prose, "malformed");
+    refused(
+        "record-prose",
+        &prose,
+        "not allowed in this context. A publish",
+    );
     let edited = |scratch: &Scratch| scratch.write(at, &moved);
     refused("record-moved", &edited, "was edited after it was written");
     let directory = |scratch: &Scratch| scratch.write(&format!("{at}/note.md"), "a note\n");

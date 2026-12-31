@@ -43,6 +43,7 @@ use crate::operation::{self, Operation};
 use crate::release::{self, Release, ReleaseError};
 use crate::source::{Role, Source};
 use headwater_yaml::{Mapping, Scalar, Spanned, Value};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 /// The directory a package is looked up in, relative to the repository root.
@@ -2308,7 +2309,11 @@ fn publish_at(
     // reaches this directory again once nothing else declares that name,
     // silently republishing a stale vendored copy under a normal-looking
     // `published …` line.
-    if release::at(directory).is_ok() {
+    //
+    // A `release.yml` that does not read as a record is refused below, after
+    // the form of the manifest is known.
+    let record = release::at(directory);
+    if record.is_ok() {
         return Err(refusal(
             &declared,
             "this directory carries a release record, so `taxonomy vendor` installed it rather \
@@ -2336,6 +2341,28 @@ fn publish_at(
     // a refusal with nothing written.
     if one_file::declared(manifest) {
         one_file::publishable(directory, manifest).map_err(|why| refusal(&declared, &why))?;
+    }
+    // The publish writes its record at this path, so a file of the source there
+    // was replaced with no message (#2863). After the block above, which has a
+    // message of its own for the one-file form.
+    if let (true, Err(why)) = (one_file::has_a_record_file(directory), &record) {
+        let why = match why {
+            ReleaseError::Absent(_) => "it is a link to a file that is not there".to_string(),
+            why => why.to_string(),
+        };
+        // A reason from the YAML reader ends with a line break.
+        let why = why.trim_end();
+        return Err(refusal(
+            &declared,
+            &format!(
+                "`{}` is not a release record that this engine can read: {why}. A publish writes \
+                 its own record at that path, so the artifact would not carry this file. Rename \
+                 a file that you wrote, or take it out of the package. Where `taxonomy vendor` \
+                 installed this directory, its record is damaged and it is no source: vendor \
+                 the package again, and name the maintained source with `--from <dir>`",
+                display(root, &directory.join(release::RECORD))
+            ),
+        ));
     }
     // Before any reader compares the version with a range, so that a payload
     // range is never blamed for a version that no range can read (#2396).
@@ -3488,6 +3515,10 @@ fn reachable(
 /// replaces the staged bytes rather than writing over a file that was just
 /// copied, so the manifest reaches the tree once.
 ///
+/// The bundles take the place `bundles/` in the artifact, and the package can
+/// hold files there too. Two different files at one path are refused by
+/// [`one_file_for_each_path`], because the later one would replace the other.
+///
 /// [`reachable`] ran here and now runs in [`publish`], above the first reader of
 /// a declared path. Nothing calls this without that call before it.
 fn stage(
@@ -3524,17 +3555,17 @@ fn stage(
     // repository, so a symlink this walk meets inside that bound is a path
     // the same rule already let through.
     let repo_boundary = settled(root);
-    read_tree(
-        &directory.join(&scalar.text),
-        BUNDLES,
-        &repo_boundary,
-        &mut staged,
-    )
-    .map_err(|why| refusal(&name, &why))?;
+    let at = directory.join(&scalar.text);
+    let mut library = Vec::new();
+    read_tree(&at, BUNDLES, &repo_boundary, &mut library).map_err(|why| refusal(&name, &why))?;
     // The bundles walk wrote everything under `BUNDLES`, which is where the
     // rewrite below points the manifest, so that is the prefix the exception is
-    // read against.
+    // read against. Before the two walks are compared, because a file that no
+    // artifact carries is at no path of one.
     staged.retain(|file| !a_bundles_own_corpus(&file.path, BUNDLES));
+    library.retain(|file| !a_bundles_own_corpus(&file.path, BUNDLES));
+    one_file_for_each_path(root, directory, &at, &mut staged, &library)?;
+    staged.append(&mut library);
 
     let Some(at) = staged.iter().position(|file| file.path == MANIFEST) else {
         return Err(refusal(&name, "the package carries no manifest to rewrite"));
@@ -3549,6 +3580,57 @@ fn stage(
     })?;
     staged[at].bytes = rewritten.into_bytes();
     Ok(staged)
+}
+
+/// Leave one file for each path of the artifact, or refuse.
+///
+/// `library` was read from `at`, outside the package, and `staged` from
+/// `directory`. A path in both is refused where the bytes differ (#2863), and
+/// every such path is reported, because each one is a separate edit. Where the
+/// bytes are the same nothing is lost, and the entry of the library is the one
+/// that stays. A `contents.bundles` that leaves the package and returns reads
+/// one file twice, so a path in both is not a mistake by itself. The flattening
+/// publish holds the same rule in `one_member_for_each_path`.
+///
+/// A file at a path where the other walk has a directory is not compared here:
+/// [`put`] cannot write that artifact, so it is never lost in silence.
+fn one_file_for_each_path(
+    root: &Path,
+    directory: &Path,
+    at: &Path,
+    staged: &mut Vec<Staged>,
+    library: &[Staged],
+) -> Result<(), Vec<ResolveError>> {
+    let shipped: HashMap<&str, &[u8]> = library
+        .iter()
+        .map(|file| (file.path.as_str(), file.bytes.as_slice()))
+        .collect();
+    let mut clashes = Vec::new();
+    staged.retain(|file| {
+        let Some(bytes) = shipped.get(file.path.as_str()) else {
+            return true;
+        };
+        if *bytes != file.bytes.as_slice() {
+            // The library was staged under `bundles/`, so the rest is its path.
+            let below = file.path.split_once('/').map_or("", |(_, below)| below);
+            clashes.extend(refusal(
+                &manifest_name(root, directory),
+                &format!(
+                    "two different files would be written to `{}`: `{}`, and `{}`, which \
+                     `contents.{BUNDLES}` carries. One would replace the other. Rename one of \
+                     them, or take one out",
+                    file.path,
+                    display(root, &directory.join(&file.path)),
+                    display(root, &at.join(below))
+                ),
+            ));
+        }
+        false
+    });
+    match clashes.is_empty() {
+        true => Ok(()),
+        false => Err(clashes),
+    }
 }
 
 /// Whether a staged path is a bundle's own reference corpus, which is the one
