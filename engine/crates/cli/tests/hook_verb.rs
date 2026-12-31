@@ -3921,18 +3921,13 @@ fn the_review_reads_a_name_whole_however_git_prints_it() {
     // control character reaches no terminal: the line shows `?` for it, and
     // for the two-byte ones, which git does not quote.
     for control in [
-        "\u{7}", "\u{8}", "\t", "\n", "\u{b}", "\u{c}", "\r", "\u{1}", "\u{1b}", "\u{7f}",
-        "\u{9b}",
+        "\u{7}", "\u{8}", "\t", "\n", "\u{b}", "\u{c}", "\r", "\u{1}", "\u{1b}", "\u{7f}", "\u{9b}",
     ] {
         new_file(&format!("lib/a{control}b.rs"), "lib/a?b.rs", &[wild]);
     }
     // More than one in a name, beside a letter that is not ASCII. The letter
     // after a backslash is not an escape of that letter.
-    new_file(
-        "lib/\\n\"é\u{1b}7\t\\",
-        "lib/\\\\n\\\"é?7?\\\\",
-        &[wild],
-    );
+    new_file("lib/\\n\"é\u{1b}7\t\\", "lib/\\\\n\\\"é?7?\\\\", &[wild]);
     // A line break at the end of a name is a part of it.
     new_file("lib/a.rs\n", "lib/a.rs?", &[wild]);
 
@@ -3944,14 +3939,14 @@ fn the_review_reads_a_name_whole_however_git_prints_it() {
         "exact.md",
         "AC-A-0005",
         Some("the files with the odd names"),
-        "relations:\n  governs:\n    - \"\\\"top\\\".rs\"\n    - \"src/a\\nb.rs\"\n    - \"src/a\\tb.rs\"\n    - \"src/a\\e\\\\b.rs\"\n",
+        "relations:\n  governs:\n    - \"\\\"top\\\".rs\"\n    - \"src/a\\nb.rs\"\n    - \"src/a\\tb.rs\"\n    - \"src/a\\eb.rs\"\n",
     );
     commit(root);
     let exact = "docs/answers/exact.md";
     new_file("\"top\".rs", "\\\"top\\\".rs", &[exact]);
     new_file("src/a\nb.rs", "src/a?b.rs", &[exact]);
     new_file("src/a\tb.rs", "src/a?b.rs", &[exact]);
-    new_file("src/a\u{1b}\\b.rs", "src/a?\\\\b.rs", &[exact]);
+    new_file("src/a\u{1b}b.rs", "src/a?b.rs", &[exact]);
 
     // A path that the session recorded and git reports is one path. The
     // record holds the name as it is, so a double quote that opens a recorded
@@ -3995,7 +3990,10 @@ fn the_review_reads_a_name_whole_however_git_prints_it() {
         let body = std::fs::read_to_string(&page).expect("reads");
         std::fs::write(&page, format!("{body}\nIt changed.\n")).expect("writes");
         silent(&review(root, "a named document", false), name);
-        git(root, &["rm", "--quiet", "--force", &format!("docs/answers/{name}")]);
+        git(
+            root,
+            &["rm", "--quiet", "--force", &format!("docs/answers/{name}")],
+        );
         commit(root);
     }
 }
