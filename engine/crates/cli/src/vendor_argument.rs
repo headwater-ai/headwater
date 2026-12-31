@@ -309,10 +309,13 @@ fn spellings(value: &str) -> BTreeSet<String> {
     let mut found = BTreeSet::new();
     for part in parts.into_iter().flat_map(|part| [part, part.trim()]) {
         let path: PathBuf = Path::new(part).components().collect();
+        let path = path.to_string_lossy().into_owned();
         for form in [
             part.to_string(),
             part.replace('\\', "/"),
-            path.to_string_lossy().into_owned(),
+            // Windows joins the segments with `\`, and a message prints `/`.
+            path.replace('\\', "/"),
+            path,
         ] {
             found.insert(visible(&form).into_owned());
             // `visible` escapes a `::` at the start of a text alone.
@@ -712,6 +715,12 @@ mod tests {
             ("h/a?\tSEC", "h/a?\\u{9}SEC"),
             ("h\\a?SEC", "h/a?SEC"),
             ("x://h//a/./b?sig=SEC", "x:/h/a/b?sig=SEC"),
+            ("h//b\\a?sig=SEC", "h/b/a?sig=SEC"),
+            // The path as this host writes it.
+            match cfg!(windows) {
+                true => ("h//b/a?sig=SEC", "h\\b\\a?sig=SEC"),
+                false => ("h//b\\a?sig=SEC", "h/b\\a?sig=SEC"),
+            },
             ("h/a?sig=SEC/", "h/a?sig=SEC"),
             ("h/a?sig=SEC", "a?sig=SEC"),
             ("h/a?s=1\\sig=SEC", "a?s=1\\sig=SEC"),
