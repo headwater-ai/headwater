@@ -46,9 +46,7 @@ pub fn step(root: &Path) -> ExitCode {
             ExitCode::SUCCESS
         }
         Err(why) => {
-            use crate::paint::{paint, stderr_color, Role};
-            let why = format!("wrote no line in {IGNORE}, because {why}");
-            eprintln!("headwater: {}", paint(Role::Error, &why, stderr_color()));
+            crate::vendor_argument::complain(&format!("wrote no line in {IGNORE}, because {why}"));
             ExitCode::from(1)
         }
     }
