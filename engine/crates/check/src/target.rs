@@ -360,7 +360,7 @@ mod tests {
             // One real member is a target, so the entry keeps its own remedy.
             let mixed = ["".to_string(), "DR-FIX-0001".to_string()];
             let text = remediation(&unbound, "traces_to", ", DR-FIX-0001", &mixed);
-            assert!(!text.contains("is blank"), "{text}");
+            assert!(!text.starts_with("the entry under"), "{text}");
         }
     }
 }
