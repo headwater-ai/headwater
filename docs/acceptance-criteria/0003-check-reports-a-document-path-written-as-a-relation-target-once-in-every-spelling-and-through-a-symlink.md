@@ -31,7 +31,7 @@ Over the fixture tree at `engine/crates/check/fixtures/document-path-target/`, `
 - A path through a symlinked file, and a path through a symlinked directory, each get the same finding.
 - A path beside the identifier gets one finding, and the identifier still binds to the document.
 - The identifier form binds to the document, and the document has the reverse edge.
-- A source file, a symlink onto one, a wildcard, and a Markdown file with no identifier each stay an anchor with no finding.
+- A source file, a symlink onto one, a wildcard, and a Markdown file with no `id` key each stay an anchor with no finding.
 - A file with an identifier and no kind, a target under a resolver that is not `source-tree`, and a path under `governs` also stay anchors.
 
 For each entry that gets a finding, the graph holds no anchor.

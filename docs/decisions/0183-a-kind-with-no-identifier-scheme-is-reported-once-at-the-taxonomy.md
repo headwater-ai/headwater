@@ -2,7 +2,7 @@
 id: HW-DR-0183
 status: current
 status_since: 2026-12-22
-summary: "A kind that a relation admits and that names no identifier scheme gets one `identifier.unusable` error on the lock. It counts the documents that write no `id`. `taxonomy validate` and `taxonomy resolve` name each such kind and refuse none. A lost `relations:` block and an `id` that is not a scalar stay on their document."
+summary: "A kind that a relation admits and that names no identifier scheme gets one `identifier.unusable` error on the lock. It counts the documents that write no `id` or a blank one. `taxonomy validate` and `taxonomy resolve` name each such kind and refuse none. A lost `relations:` block and an `id` that is not a scalar stay on their document."
 last_verified: 2026-12-22
 title: "183 — A kind with no identifier scheme is reported once, at the taxonomy"
 provenance:
@@ -44,6 +44,8 @@ The population is one function that the check layer and the two taxonomy verbs s
 **Two defects of one file stay on that file.** A document whose `relations:` block is lost with its `id` is reported at its own path, and the count on the kind includes it. A document whose `id` is not a scalar is reported at its own path too. Under a kind that declares a scheme, each document with no `id` is reported at its own path.
 
 A kind with no scheme whose documents all write an `id` gets no finding.
+
+**Note of 2026-12-31 ([#2862](https://github.com/headwater-ai/headwater/issues/2862)).** A blank `id` is no identifier. So under a kind with no scheme, each count of documents with no `id` above includes the documents whose `id` is blank.
 
 **A refusal in `validate` or `resolve` is rejected.** It would stop each adopter of the stock package before the first lock, for a kind that the adopter did not write. It would also refuse the fragment that `headwater infer` prints.
 
