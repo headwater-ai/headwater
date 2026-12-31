@@ -592,6 +592,18 @@ mod tests {
             ("clock", "two clocks' faces", None, false),
             ("let", "let's go", None, false),
             ("and that", "and that's it", None, false),
+            // No check reports these seven as contractions, and none of the
+            // words has a possessive.
+            ("how", "how's it", None, false),
+            ("where", "where\u{2019}s it", None, false),
+            ("when", "when's it", None, false),
+            ("why", "why's it", None, false),
+            ("now", "now's the time", None, false),
+            ("then", "then's the time", None, false),
+            ("so", "so's the page", None, false),
+            // These have one.
+            ("one", "one's page", Some(0), false),
+            ("today", "today's page", Some(0), false),
             ("that and", "that and's it", Some(0), false),
         ] {
             let term = Term {

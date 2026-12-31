@@ -803,6 +803,9 @@ mod tests {
             // A contraction that ends as a possessive does.
             ("Let's go.", "Let", term, None),
             ("Let's go.", "Let", spelling, None),
+            ("Where's it.", "Where", term, None),
+            ("How\u{2019}s it.", "How", spelling, None),
+            ("See 2'widget here.", "widget", term, None),
             ("And that\u{2019}s it.", "And that", term, None),
             ("He says 'don't' and we don't.", "don't", token, second),
             // Markup between the word and the rest of the longer one.

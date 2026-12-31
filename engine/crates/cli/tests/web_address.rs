@@ -308,6 +308,8 @@ const APOSTROPHE: &str = "add_to:\n  regimes.language.default.retired_terms:\n  
     - {term: let, replacement: allow, reason: a test retires it}\n    \
     - {term: widget, replacement: gadget, reason: a test retires it}\n    \
     - {term: docs/old.md, replacement: docs/new.md, reason: a test retires it}\n    \
+    - {term: how, replacement: by what means, reason: a test retires it}\n    \
+    - {term: where, replacement: wherein, reason: a test retires it}\n    \
     - {term: zed, replacement: zee, not_after: [the], reason: a test retires it}\n";
 
 /// **The decisive case of #2913.** A possessive is the word and its ending, so
@@ -360,6 +362,12 @@ fn a_word_beside_an_apostrophe_is_corrected_or_left_by_hand() {
             row("We can't go.", c, "can't", "We cannot go."),
             row("We can\u{2019}t go.", c, "can\u{2019}t", "We cannot go."),
             row("The can is here.", r, "can", "The may is here."),
+            // A word with no possessive, which the contraction check passes over.
+            silent("Where\u{2019}s the page?"),
+            silent("Ask how's it going."),
+            row("Ask where it is.", r, "where", "Ask wherein it is."),
+            // A digit before the apostrophe joins the word too.
+            silent("The 2'widget end."),
             by_hand(
                 "The word \u{130}x stands by docs/old.md here.",
                 "docs/old.md",
