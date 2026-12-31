@@ -452,7 +452,7 @@ impl DocumentCheck for Language {
     /// No recorded corpus of `tests/editions.rs` holds such a longer word, so this number alone holds the change (HW-OBL-0074).
     ///
     /// **Edition fourteen, on 2026-12-31 ([#2913](https://github.com/headwater-ai/headwater/issues/2913)).**
-    /// The patch of a spelling corrects the word of a possessive, such as `behaviour's`. A remediation says "by hand" where a named replacement has no patch.
+    /// The patch of a spelling corrects the word of a possessive, such as `behaviour's`. A remediation says "by hand" where a named replacement has no patch. No patch goes into the text of a link that is also its label.
     /// No finding changes, but a cache record holds the text and the patch. The document, the lock and the declared rule are all unchanged, so a warm cache from the previous engine would serve the old ones.
     /// No recorded corpus of `tests/editions.rs` holds such a word, so this number alone holds the change (HW-OBL-0074).
     ///

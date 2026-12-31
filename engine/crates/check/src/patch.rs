@@ -81,7 +81,7 @@
 //! one. `expect` is that statement. It is the first of the three guards
 //! `headwater_scaffold::fix` runs.
 
-use headwater_doc::body::{Body, Ownership, Run};
+use headwater_doc::body::{Body, Link, LinkForm, Ownership, Run};
 use headwater_doc::Sentence;
 
 /// One mechanical correction, as a check states it.
@@ -423,7 +423,9 @@ pub fn substitution(
             };
             let window = (low - from)..(high - from);
             let refused = |at: usize| {
-                cuts_address(at) || is_part_of_a_word(&block.runs, index, at, word, sentence, bound)
+                cuts_address(at)
+                    || is_part_of_a_word(&block.runs, index, at, word, sentence, bound)
+                    || is_in_a_label(&body.links, from + at)
             };
             let Some(at) = first_not_refused(&run.text, word, window, refused) else {
                 continue;
@@ -479,6 +481,23 @@ fn first_not_refused(
         from = at + word.len();
     }
     None
+}
+
+/// Whether the source offset `at` is in the text of a link or an image that has
+/// no label of its own, as in `[widget's]` and `[widget's][]`.
+///
+/// That text is the label too, so a change to it breaks the link. The writer
+/// reads that back and refuses every patch of the file (#2913).
+///
+/// `links` is in the order of the ends, because a link is complete at its end.
+/// So the first one that ends after `at` is the innermost one that can hold it.
+/// No other one counts, because a label holds no bracket and so no link.
+fn is_in_a_label(links: &[Link], at: usize) -> bool {
+    let next = links.partition_point(|link| link.span.end.offset <= at);
+    links.get(next).is_some_and(|link| {
+        link.span.start.offset <= at
+            && matches!(link.form, LinkForm::Collapsed | LinkForm::Shortcut)
+    })
 }
 
 /// Whether the `word` at byte `at` of `runs[index]` is part of a longer one.
@@ -798,6 +817,36 @@ mod tests {
             ("The widget's-end is here.", "widget", term, first),
             ("The widget's", "widget", term, first),
             ("The white it-widget's end.", "it-widget", term, first),
+            // The text of a link that is its label too.
+            (
+                "A [widget] of a widget.\n\n[widget]: x",
+                "widget",
+                term,
+                second,
+            ),
+            (
+                "A [widget][] of a widget.\n\n[widget]: x",
+                "widget",
+                term,
+                second,
+            ),
+            (
+                "A ![the widget] is it.\n\n[the widget]: x",
+                "the widget",
+                term,
+                None,
+            ),
+            ("A [widget][b] of it.\n\n[b]: x", "widget", term, first),
+            ("A [widget](x) of it.", "widget", term, first),
+            ("A widget [b].\n\n[b]: x", "widget", term, first),
+            ("A [b] widget.\n\n[b]: x", "widget", term, first),
+            (
+                "A [b] [widget].\n\n[b]: x\n[widget]: x",
+                "widget",
+                term,
+                None,
+            ),
+            ("[![widget]](y) is it.\n\n[widget]: x", "widget", term, None),
             // It is inside a longer word where a letter or a digit follows it.
             ("We can't, but we can.", "can", term, second),
             ("We can\u{2019}t go.", "can", term, None),

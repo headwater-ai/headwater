@@ -396,7 +396,7 @@ impl DocumentCheck for Retired {
     /// No recorded corpus of `tests/editions.rs` holds such a longer word, so this number alone holds the change (HW-OBL-0074).
     ///
     /// **Edition fourteen, on 2026-12-31 ([#2913](https://github.com/headwater-ai/headwater/issues/2913)).**
-    /// A term inside a contraction, such as `can` in `can't`, is no longer reported. The patch corrects the word of a possessive, and a remediation says "by hand" where a named replacement has no patch.
+    /// A term inside a contraction, such as `can` in `can't`, is no longer reported. The patch corrects the word of a possessive, and a remediation says "by hand" where a named replacement has no patch. No patch goes into the text of a link that is also its label.
     /// The document, the lock and the declared rule are all unchanged, so a warm cache from the previous engine would serve the old finding, text and patch.
     /// No recorded corpus of `tests/editions.rs` holds such a word, so this number alone holds the change (HW-OBL-0074).
     ///

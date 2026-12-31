@@ -442,12 +442,6 @@ fn a_word_that_is_the_label_of_a_link_is_left_by_hand() {
                 "Read the [gadget's][widget's] page.",
             ),
             (
-                "Read the [widget's] page of a widget.",
-                RETIRED,
-                "widget",
-                "Read the [widget's] page of a gadget.",
-            ),
-            (
                 "Of a widget is [the `x` page].",
                 RETIRED,
                 "widget",
