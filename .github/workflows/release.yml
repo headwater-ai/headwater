@@ -654,10 +654,14 @@ jobs:
               echo "::error::$deb is $bytes bytes, over the 25 MiB a site asset may be" && exit 1
           fi
           echo "the package holds exactly surface.deb in $bytes bytes: $(echo $declared)"
-      - name: Three local repositories for smoke-apt, signed by throwaway keys
+      - name: Four local repositories for smoke-apt, signed by throwaway keys
         # `good` is signed by the key `smoke-apt` tells apt to trust, `other` by
         # a second key, and `unsigned` by none. Both keys are made here and
         # never leave this runner: only the public half of `good` is uploaded.
+        # `by-hash` is signed by the key of `good`, and its plain `Packages` is
+        # not the one its `InRelease` states, so apt can read it only at
+        # `by-hash/` (#2864). apt falls back to the plain name, so a `by-hash`
+        # repository with a right plain `Packages` would show nothing.
         # The repositories are made on the runner, which carries `gpg` and
         # `apt-ftparchive`, so the smoke containers install nothing from a
         # mirror, and an end-of-life mirror cannot fail them.
@@ -675,20 +679,30 @@ jobs:
           done
           mkdir -p dist-deb/smoke
           GNUPGHOME="$keys/good" gpg --batch --export >dist-deb/smoke/good.gpg
-          for case in good other unsigned; do
+          for case in good other unsigned by-hash; do
               dir="dist-deb/smoke/apt-$case"
               mkdir -p "$dir/pool/main/h/headwater" "$dir/dists/stable/main/binary-amd64"
               cp "dist-deb/$deb" "$dir/pool/main/h/headwater/"
               (cd "$dir" && apt-ftparchive packages pool >dists/stable/main/binary-amd64/Packages)
               apt-ftparchive -o APT::FTPArchive::Release::Suite=stable -o APT::FTPArchive::Release::Codename=stable \
+                  -o APT::FTPArchive::Release::Acquire-By-Hash=yes \
                   -o APT::FTPArchive::Release::Components=main -o APT::FTPArchive::Release::Architectures=amd64 \
                   release "$dir/dists/stable" >"$keys/Release"
               mv "$keys/Release" "$dir/dists/stable/Release"
+              signer=$case
+              [ "$case" != by-hash ] || signer=good
               if [ "$case" != unsigned ]; then
-                  GNUPGHOME="$keys/$case" gpg --batch --yes --clearsign -o "$dir/dists/stable/InRelease" "$dir/dists/stable/Release"
-                  GNUPGHOME="$keys/$case" gpg --batch --yes --armor --detach-sign -o "$dir/dists/stable/Release.gpg" "$dir/dists/stable/Release"
+                  GNUPGHOME="$keys/$signer" gpg --batch --yes --clearsign -o "$dir/dists/stable/InRelease" "$dir/dists/stable/Release"
+                  GNUPGHOME="$keys/$signer" gpg --batch --yes --armor --detach-sign -o "$dir/dists/stable/Release.gpg" "$dir/dists/stable/Release"
               fi
           done
+          # The layout `tools/site/fetch-apt.sh` serves. apt asks for the
+          # SHA512 one, the strongest digest that `Release` states.
+          index=dist-deb/smoke/apt-by-hash/dists/stable/main/binary-amd64
+          mkdir -p "$index/by-hash/SHA256" "$index/by-hash/SHA512"
+          cp "$index/Packages" "$index/by-hash/SHA256/$(sha256sum "$index/Packages" | cut -d' ' -f1)"
+          cp "$index/Packages" "$index/by-hash/SHA512/$(sha512sum "$index/Packages" | cut -d' ' -f1)"
+          echo "the Packages of another release" >"$index/Packages"
           rm -rf "$keys"
       - uses: actions/upload-artifact@v4
         with:
@@ -735,11 +749,11 @@ jobs:
           deb="headwater_${version}_amd64.deb"
           [ -f "$deb" ] || { echo "::error::the build uploaded no $deb" && exit 1; }
           [ -s surface-deb.txt ] || { echo "::error::the build uploaded no surface.deb list, so this job would pass any package" && exit 1; }
-          # The three repositories `package-deb` signed, each holding the
+          # The four repositories `package-deb` made, each holding the
           # package this job was handed and no other.
           cp -r smoke/. /srv/
           chmod -R a+rX /srv
-          for case in good other unsigned; do
+          for case in good other unsigned by-hash; do
               cmp "$deb" "/srv/apt-$case/pool/main/h/headwater/$deb" || { echo "::error::the $case repository holds another package" && exit 1; }
           done
 
@@ -765,6 +779,22 @@ jobs:
               fi
               echo "apt refused the \`$bad\` repository and installed nothing from it"
           done
+
+          # The plain `Packages` of this one is wrong, so an update that passes
+          # read `by-hash/`. The package goes away again, so that the
+          # `good` case below installs it and not this one.
+          index=/srv/apt-by-hash/dists/stable
+          if grep -q "$(sha256sum "$index/main/binary-amd64/Packages" | cut -d' ' -f1)" "$index/InRelease"; then
+              echo "::error::the by-hash repository has a right plain Packages, so it would show nothing" && exit 1
+          fi
+          apt_case by-hash update
+          apt_case by-hash install -y headwater
+          headwater --version
+          dpkg --purge headwater
+          if [ -e /usr/bin/headwater ]; then
+              echo "::error::headwater from the by-hash repository is still installed" && exit 1
+          fi
+          echo "apt installed headwater from the repository that only by-hash/ can serve"
 
           apt_case good update
           apt_case good install -y headwater
@@ -876,6 +906,8 @@ jobs:
         # the release carries the package and no metadata, and
         # `tools/site/fetch-apt.sh` then stops each deploy of the site, so the
         # site keeps the APT repository of the last signed release (#1449).
+        # `Acquire-By-Hash` tells apt to ask for `Packages` by its digest, which
+        # that script serves for this release and the one before it (#2864).
         env:
           TAG: ${{ needs.tag.outputs.tag }}
           APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
@@ -894,6 +926,7 @@ jobs:
           (cd "$repo" && apt-ftparchive packages pool >dists/stable/main/binary-amd64/Packages)
           apt-ftparchive -o APT::FTPArchive::Release::Origin=Headwater -o APT::FTPArchive::Release::Label=Headwater \
               -o APT::FTPArchive::Release::Suite=stable -o APT::FTPArchive::Release::Codename=stable \
+              -o APT::FTPArchive::Release::Acquire-By-Hash=yes \
               -o APT::FTPArchive::Release::Components=main -o APT::FTPArchive::Release::Architectures=amd64 \
               release "$repo/dists/stable" >Release
           cp "$repo/dists/stable/main/binary-amd64/Packages" Packages
