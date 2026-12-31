@@ -1542,6 +1542,25 @@ mod tests {
             assert_eq!(is_a_path(target, &resolvers), path, "{target:?}");
         }
         assert!(!is_a_path("Cargo.toml", &Resolvers::new(Vec::new())));
+
+        // Both ends of `bind` that say so: a relation that admits a document,
+        // and one that admits nothing at all.
+        for permitted in [vec!["note".to_string()], Vec::new()] {
+            for (target, says) in [("Cargo.toml", true), ("DR-0099", false)] {
+                let bound = bind(
+                    &[target.to_string()],
+                    "DR-0001",
+                    &permitted,
+                    &Index::default(),
+                    &Declarations::default(),
+                    &resolvers,
+                );
+                assert!(
+                    matches!(bound, Target::Unbound(Unbound::NoSuchTarget { path, .. }) if path == says),
+                    "{permitted:?} {target}: {bound:?}"
+                );
+            }
+        }
     }
 
     fn bound() -> Target {
