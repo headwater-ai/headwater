@@ -1791,6 +1791,61 @@ fn an_assembly_with_two_members_on_one_path_is_refused_and_leaves_the_output_as_
     }
 }
 
+/// A plain publish puts an outside `contents.bundles` at `bundles/`, where the
+/// package can hold a file of its own. The library's file replaced it, and the
+/// exit status was 0 (#2863). With equal bytes nothing is lost, and it publishes.
+#[test]
+fn a_plain_publish_with_two_files_on_one_path_is_refused_and_leaves_the_output_as_it_was() {
+    let root = Root::scratch("plain-one-path");
+    let source = root.path().join(".headwater/packages/acme-fixture");
+    write(
+        &source.join("package.yml"),
+        "package: acme/fixture\nversion: 1.0.0\ncontents:\n  taxonomy: taxonomy.yml\n  \
+         bundles: ../../../library\n",
+    );
+    write(
+        &source.join("taxonomy.yml"),
+        "taxonomy: acme/fixture\nversion: 1.0.0\npurposes:\n  rationale: {intent: explain why a \
+         choice was made}\nkinds:\n  note: {purpose: rationale}\nshelves:\n  notes: {path: \
+         docs/notes/**, homogeneous: true, kind: note}\n",
+    );
+    let bundle = "bundle: extra\nextends: acme/fixture\nadd:\n  purposes.procedure: {intent: \
+                  state how a task is carried out}\n  kinds.procedure_note: {purpose: \
+                  procedure}\n  shelves.procedure_notes: {path: docs/procedures/**, \
+                  homogeneous: true, kind: procedure_note}\n";
+    write(&root.path().join("library/extra/bundle.yml"), bundle);
+    let own = source.join("bundles/extra/bundle.yml");
+    write(&own, "a different file\n");
+
+    let absent = root.path().join("absent");
+    let empty = root.path().join("empty");
+    std::fs::create_dir(&empty).expect("the empty output is made");
+    for out in [&absent, &empty] {
+        let (code, _stdout, stderr) = publish_plain_from(root.path(), &source, out);
+        assert_eq!(code, Some(1), "{stderr}");
+        for says in [
+            "to `bundles/extra/bundle.yml`",
+            "`.headwater/packages/acme-fixture/bundles/extra/bundle.yml`",
+            "`library/extra/bundle.yml`",
+            "nothing was published",
+        ] {
+            assert!(stderr.contains(says), "no {says} in {stderr}");
+        }
+    }
+    assert!(!absent.exists(), "the refused run made {absent:?}");
+    let left = std::fs::read_dir(&empty).expect("the empty output is still there");
+    assert_eq!(left.count(), 0, "the refused run wrote in {empty:?}");
+    for staging in ["absent~staging", "empty~staging"] {
+        assert!(!root.path().join(staging).exists(), "{staging} is left");
+    }
+
+    write(&own, bundle);
+    let (code, _stdout, stderr) = publish_plain_from(root.path(), &source, &absent);
+    assert_eq!(code, Some(0), "{stderr}");
+    let shipped = std::fs::read_to_string(absent.join("bundles/extra/bundle.yml"));
+    assert_eq!(shipped.expect("the bundle ships"), bundle);
+}
+
 /// An assembly whose flattened taxonomy declares a projection the generator
 /// refuses does not publish, and the same recipe with an output the generator
 /// reads does (#1743).
@@ -2622,6 +2677,31 @@ fn publish_check_refuses_a_source_whose_projection_the_generator_refuses() {
     assert!(
         stderr.contains("projections.0.output") && stderr.contains("README.txt"),
         "the refusal names the declaration and the value: {stderr}"
+    );
+}
+
+/// `--check` refuses what the publish refuses: two different files at one path,
+/// and a `release.yml` that is no record (#2863).
+#[test]
+fn publish_check_refuses_a_source_that_would_lose_a_file() {
+    let root = publisher_and_consumer("check-loses-a-file");
+    let source = root.path().join("taxonomy-source/headwater-standard");
+    let own = source.join("bundles/decision-record/bundle.yml");
+    write(&own, "a different file\n");
+    let (code, stdout, stderr) = publish_check(root.path(), &source, &[]);
+    assert_eq!(code, Some(1), "{stdout}\n{stderr}");
+    assert!(
+        stderr.contains("to `bundles/decision-record/bundle.yml`"),
+        "{stderr}"
+    );
+    std::fs::remove_file(&own).expect("the second file goes");
+
+    write(&source.join("release.yml"), "notes: my release notes\n");
+    let (code, stdout, stderr) = publish_check(root.path(), &source, &[]);
+    assert_eq!(code, Some(1), "{stdout}\n{stderr}");
+    assert!(
+        stderr.contains("`taxonomy-source/headwater-standard/release.yml` is not a release record"),
+        "{stderr}"
     );
 }
 

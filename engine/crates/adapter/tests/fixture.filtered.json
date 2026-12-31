@@ -1244,7 +1244,7 @@
     {
       "rule": "identifier.pattern.not_met",
       "scope": "document",
-      "version": 1,
+      "version": 2,
       "obligations": [
         "OB-FIX-23"
       ]
@@ -1278,7 +1278,7 @@
     {
       "rule": "relation.target.unresolved",
       "scope": "edge",
-      "version": 10,
+      "version": 11,
       "obligations": [
         "OB-FIX-24"
       ]
@@ -1308,7 +1308,7 @@
     {
       "rule": "relation.reciprocity.missing",
       "scope": "edge",
-      "version": 5,
+      "version": 6,
       "obligations": [
         "OB-FIX-1"
       ]
@@ -1316,7 +1316,7 @@
     {
       "rule": "relation.attribute.diverged",
       "scope": "edge",
-      "version": 2,
+      "version": 3,
       "obligations": []
     },
     {
@@ -1409,7 +1409,7 @@
     {
       "rule": "identifier.claimed_twice",
       "scope": "corpus",
-      "version": 3,
+      "version": 4,
       "obligations": []
     },
     {
@@ -1445,13 +1445,13 @@
     {
       "rule": "identifier.claim.missing",
       "scope": "corpus",
-      "version": 5,
+      "version": 6,
       "obligations": []
     },
     {
       "rule": "identifier.claim.stale",
       "scope": "corpus",
-      "version": 4,
+      "version": 5,
       "obligations": []
     },
     {
@@ -1530,7 +1530,7 @@
     {
       "rule": "link.identifier.mismatch",
       "scope": "corpus",
-      "version": 4,
+      "version": 5,
       "obligations": [
         "OB-FIX-28"
       ],
@@ -1539,7 +1539,7 @@
     {
       "rule": "relation.mention.undeclared",
       "scope": "corpus",
-      "version": 4,
+      "version": 5,
       "obligations": []
     },
     {

@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# The taxonomy of the blank-id tree (#2862). A relation admits `page`, and
+# `page` names no identifier scheme, so `identifier.unusable` counts its
+# documents that have no `id`.
+
+facets:
+  summary:
+    role: scent
+
+relations:
+  rests_on:
+    family: evidence
+    from: [page]
+    to:   [page]
+    created_by: author
+
+kinds:
+  page: {}
+
+shelves:
+  pages:
+    path: blank-id/pages/**
+    homogeneous: true
+    kind: page

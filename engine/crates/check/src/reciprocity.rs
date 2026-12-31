@@ -128,9 +128,11 @@ impl EdgeCheck for Reciprocity<'_> {
     /// exists (#1721).
     /// 5: a half that a document with a blank `id` writes carries no patch
     /// (#2849).
+    /// 6: a null `id` is a blank one, where the patch wrote `~` or `null` as
+    /// the target (#2862).
     ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 5;
+    const VERSION: u32 = 6;
 
     fn instantiates(&self, relation: &str) -> bool {
         self.required.iter().any(|known| known.name == relation)

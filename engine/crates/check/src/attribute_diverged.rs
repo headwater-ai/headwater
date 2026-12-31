@@ -80,9 +80,11 @@ impl EdgeCheck for AttributeDiverged<'_> {
     const RULE: &'static str = self::RULE;
     /// See [`crate::scope::EdgeCheck::VERSION`].
     /// 2: a pair whose source has a blank `id` carries no patch (#2849).
+    /// 3: a null `id` is a blank one, where the patch wrote `~` or `null` as
+    /// the target (#2862).
     ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 2;
+    const VERSION: u32 = 3;
 
     fn instantiates(&self, relation: &str) -> bool {
         self.mirrored.iter().any(|known| known.name == relation)

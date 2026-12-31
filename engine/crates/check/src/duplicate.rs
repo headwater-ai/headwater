@@ -134,8 +134,10 @@ impl CorpusCheck for Duplicate {
     /// pages that another tool gave one `id` are no longer a clash
     /// ([HW-DR-0166](../../../../docs/decisions/0166-an-id-value-is-a-claimed-identifier-only-where-a-scheme-covers-it.md)).
     ///
+    /// The fourth edition compares no blank value, live or former (#2862).
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 3;
+    const VERSION: u32 = 4;
     /// The build's own report over every document, which is the only thing this
     /// rule reads. A second reading of the corpus would be a second definition
     /// of the defect, and the build's is the one every edge was bound against.
