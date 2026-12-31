@@ -716,7 +716,9 @@ fn markdown(
                     state,
                     observation,
                 } => {
-                    let label = id.clone().unwrap_or_else(|| path.clone());
+                    // A path as the label can hold a bracket, which ends the
+                    // label. The end of this function escapes a `|`.
+                    let label = shelf_index::link_text(id.as_ref().unwrap_or(path));
                     let observation = match observation {
                         Some(commit) if commit == "unknown" => "snapshot unread".to_string(),
                         Some(commit) => format!("observed at `{commit}`"),
@@ -725,7 +727,7 @@ fn markdown(
                     let state = state.map(|state| format!(" · {state}")).unwrap_or_default();
                     format!(
                         "[{label}]({}) · {}{state} · {observation}",
-                        shelf_index::relative(&base, path),
+                        shelf_index::link_destination(&shelf_index::relative(&base, path)),
                         status.as_deref().unwrap_or("no status"),
                     )
                 }
