@@ -2513,21 +2513,26 @@ fn a_source_release_file_that_is_not_a_record_is_refused_by_name() {
         let scratch = Scratch::new(case);
         let root = publisher(&scratch, None);
         plant(&scratch);
-        let message = shipped(&scratch, &root).expect_err("it is no record");
-        for says in [
-            "`.headwater/packages/acme-fixture/release.yml` is not a release record",
-            why,
-            "Rename",
-            "`--from <dir>`",
-        ] {
-            assert!(message.contains(says), "{case}: no {says} in {message}");
-        }
-        // The route that names the directory meets the same refusal.
+        let named = shipped(&scratch, &root).expect_err("it is no record");
+        // The route that names the directory meets the same refusal. The two
+        // are not compared whole, because a reason can quote an absolute path
+        // and Windows keeps the separators each route was given.
         let source = root.join(".headwater/packages/acme-fixture");
-        let checked = package::publish_from(&root, &source, &out_of(&scratch))
+        let direct = package::publish_from(&root, &source, &out_of(&scratch))
             .map(|record| record.digest)
+            .map_err(|errors| headwater_resolve::render_errors(&errors))
             .expect_err("it is no record");
-        assert_eq!(message, headwater_resolve::render_errors(&checked));
+        assert!(!out_of(&scratch).exists(), "{case}: an artifact was made");
+        for message in [named, direct] {
+            for says in [
+                "`.headwater/packages/acme-fixture/release.yml` is not a release record",
+                why,
+                "Rename",
+                "`--from <dir>`",
+            ] {
+                assert!(message.contains(says), "{case}: no {says} in {message}");
+            }
+        }
     };
     let notes = |scratch: &Scratch| scratch.write(at, "notes: my release notes\n");
     refused("record-notes", &notes, "malformed");
