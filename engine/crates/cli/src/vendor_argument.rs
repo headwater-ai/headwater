@@ -297,15 +297,23 @@ fn addresses(words: &[String], opens: impl Fn(&str) -> bool) -> Vec<String> {
     found
 }
 
-/// The forms in which a message can print `value`: whole, one line of it, or
-/// one segment that holds a mark, and each of those as a path or with its
-/// control characters as text.
+/// The forms in which a message can print `value`: whole, one line of it, one
+/// segment that holds a mark, or one side of a `?` or a `#`, and each of those
+/// as a path or with its control characters as text.
+///
+/// A verb splits an anchor at a `#` and prints the region alone, or the path
+/// alone. The text after a mark is a credential by itself. The text before one
+/// is a part only where it can be a signed address too.
 fn spellings(value: &str) -> BTreeSet<String> {
     let mut parts: Vec<&str> = vec![value];
     parts.extend(value.lines());
     // A `\` ends a segment on one host and is a character of it on another.
     let segments = value.split('/').chain(value.split(['/', '\\']));
     parts.extend(segments.filter(|segment| segment.contains(['?', '#', '@'])));
+    for (at, mark) in value.match_indices(['?', '#']) {
+        parts.push(&value[at + mark.len()..]);
+        parts.extend(Some(&value[..at]).filter(|before| can_be_signed(before)));
+    }
     let mut found = BTreeSet::new();
     for part in parts.into_iter().flat_map(|part| [part, part.trim()]) {
         let path: PathBuf = Path::new(part).components().collect();
@@ -725,6 +733,12 @@ mod tests {
             ("h/a?sig=SEC", "a?sig=SEC"),
             ("h/a?s=1\\sig=SEC", "a?s=1\\sig=SEC"),
             (" h/a?sig=SEC ", "h/a?sig=SEC"),
+            ("h/a?x=1#SEC", "SEC"),
+            ("h/a?sig=SEC", "sig=SEC"),
+            ("h/a?x=1#b#SEC", "SEC"),
+            ("h/a?x=1#b#SEC", "b#SEC"),
+            ("h/a#SEC#b", "h/a#SEC"),
+            ("h/a?sig=SEC#b", "h/a?sig=SEC"),
             ("--from=h/a?sig=SEC", "h/a?sig=SEC"),
             ("status=h/a?sig=SEC", "h/a?sig=SEC"),
             ("u:SEC@h/a?b=1", "u:SEC@h/a?b"),
@@ -762,6 +776,15 @@ mod tests {
         // Seven bytes, and then eight.
         assert_eq!(hidden(&["#234567"], "#2345678"), "#2345678");
         assert_eq!(hidden(&["#2345678"], "#23456789"), "[not shown]9");
+    }
+
+    /// The path before the mark is no credential, so it stays.
+    #[test]
+    fn the_path_before_the_only_mark_is_named() {
+        assert_eq!(
+            hidden(&["h/a#SEC"], "no `h/a` holds region `SEC`"),
+            "no `h/a` holds region `[not shown]`"
+        );
     }
 
     #[test]

@@ -49,7 +49,7 @@ None. The command tree is available in the binary.
 
 The global `--help`, `--version` and `--build-label` flags are answered before this command runs. The global `--root`, `--wide`, `--no-color` and `--no-banner` flags are accepted when the parser reaches this command. An option that belongs to another verb is refused.
 
-**No refusal prints a value of the command line that can be a signed address** ([#2760](https://github.com/headwater-ai/headwater/issues/2760)). [`headwater taxonomy`](headwater-taxonomy.md) states the three cases of such a value. A refusal is what a verb writes to standard error. One rule covers each verb, each operand and each option value. Before a text goes to standard error, `[not shown]` replaces each such value in it. The rest of the text stays, and the exit status does not change. The rule also covers the two halves of `<left>=<right>`.
+**No refusal prints a value of the command line that can be a signed address** ([#2760](https://github.com/headwater-ai/headwater/issues/2760)). [`headwater taxonomy`](headwater-taxonomy.md) states the three cases of such a value. A refusal is what a verb writes to standard error. One rule covers each verb, each operand and each option value. Before a text goes to standard error, `[not shown]` replaces each such value in it. The rest of the text stays, and the exit status does not change. The rule also covers the two halves of `<left>=<right>`. It covers a part of the value that a message prints alone, such as the text after a `?` or a `#`.
 
 A refusal of a running verb names these values in full:
 
@@ -57,7 +57,7 @@ A refusal of a running verb names these values in full:
 - A value that opens with `./`, `../`, `.\`, `..\`, `\` or one `/`. To have an absent path named, open it with `./`.
 - A place in a document that is there, as in `docs/x.md#heading`. The text before the first `#` opens, and it holds no `?` and no `@`.
 
-A value of fewer than eight bytes, such as `#27`, is replaced only where no letter and no digit adjoins it. A value with no letter and no digit, such as a lone `?`, is never replaced.
+A value or a part of fewer than eight bytes, such as `#27`, is replaced only where no letter and no digit adjoins it. A value with no letter and no digit, such as a lone `?`, is never replaced.
 
 Some refusals come before the verb runs ([#2735](https://github.com/headwater-ai/headwater/issues/2735)):
 
