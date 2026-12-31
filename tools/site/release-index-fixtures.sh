@@ -95,7 +95,11 @@ mkdir -p "$1/apt/dists/stable"
 echo "a planted Release" >"$1/apt/dists/stable/Release"
 echo "a planted InRelease" >"$1/apt/dists/stable/InRelease"
 # The real script finds the release before the newest one in the index.
-[ -f "$1/releases.json" ] && echo "the planted fetch-apt: the index is there"
+if [ -f "$1/releases.json" ]; then
+    echo "the planted fetch-apt: the index is there"
+else
+    echo "the planted fetch-apt: no index"
+fi
 STUB
 
 # The server. `/api/releases` answers page N from `api/page-N.json`, with a
