@@ -2050,6 +2050,15 @@ fn a_path_that_an_earlier_path_of_the_run_stops_is_found_before_the_first_write(
         assert_eq!(scratch.tree(), before, "{label}: a file moved");
         assert_eq!(there(), held, "{label}: a folder was made or removed");
     }
+
+    // Two copies of one skill hold the same text, so one file serves both.
+    let scratch = Scratch::bound("earlier-path-shared");
+    let from = scratch.0.join(ORIENT_SHARED);
+    std::fs::create_dir_all(from.parent().expect("a parent")).expect("made");
+    symlink(Path::new("../../..").join(ORIENT_CLAUDE), &from).expect("linked");
+    succeeded(&scratch.run(&["init", "--harness"]), "one skill, two paths");
+    assert!(from.is_symlink());
+    succeeded(&scratch.check(), "one skill, two paths, the check");
 }
 
 /// A file or a directory whose mode stops the write is found first too, and a
