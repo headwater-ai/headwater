@@ -788,7 +788,14 @@ fn read_relation_entry(
         };
 
         let raw_target = raws.join(", ");
-        let target = bind(&raws, &source.id, permitted, index, declarations, resolvers);
+        let target = bind(
+            &raws,
+            source.name(),
+            permitted,
+            index,
+            declarations,
+            resolvers,
+        );
         let edge = Edge {
             source: source.clone(),
             name: name.clone(),
@@ -1103,7 +1110,10 @@ fn is_a_path(raw: &str, resolvers: &Resolvers) -> bool {
 /// comment states, unchanged from before a list existed; a list is bound only
 /// against an anchor kind, and only where every pattern it holds binds under
 /// the same one. `asserter` is the identifier of the document that declares
-/// the edge, which a resolver such as `comment-scan` binds against (#967).
+/// the edge, which a resolver such as `comment-scan` binds against (#967), or
+/// its path where that identifier is blank ([`name_of`]). A path is no
+/// identifier that a comment can cite, so it binds nothing, and the refusal
+/// then names the document (#2910).
 ///
 /// Public so that `headwater new --relates` binds a target in this one
 /// function rather than in a copy of it. The verb and the check then agree on

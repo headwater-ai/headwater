@@ -1230,7 +1230,8 @@ impl<'a> DocumentView<'a> {
 /// A pair is one target however many documents wrote it, which is
 /// [Q4](../../../../docs/spec/decisions.md#q4--relation-storage)'s identity
 /// for an edge: the source identifier, the relation name, and the normalized
-/// target. Position in a list is not part of it.
+/// target. Position in a list is not part of it. The path of a document stands
+/// in for its identifier where that is blank (#2910).
 pub struct EdgeView<'a> {
     relation: &'a str,
     declared: Option<&'a Edge>,
