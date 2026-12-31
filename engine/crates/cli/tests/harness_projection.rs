@@ -455,6 +455,21 @@ fn a_migrate_resolves_the_new_version_for_the_selection_of_the_repository() {
         assert!(!agreed.err.contains(needle), "{}", agreed.err);
     }
 
+    // Each error prints, and not the first alone.
+    let declared = adopter.read(DECLARATION);
+    adopter.declare(Some("ACME"), true);
+    select(&adopter, Some("codex"));
+    adopter.write(
+        OVERLAY,
+        "add:\n  kinds.first: {no_such_one: 1}\n  kinds.second: {no_such_two: 1}\n",
+    );
+    let both = adopter.run(&["taxonomy", "migrate", to]);
+    assert_eq!(both.code, Some(0), "{}{}", both.out, both.err);
+    for needle in [reasons[0], "no_such_one", "no_such_two"] {
+        assert!(both.err.contains(needle), "`{needle}` in: {}", both.err);
+    }
+    adopter.write(DECLARATION, &declared);
+
     // A refusal keeps its own account, after the errors, and writes no document.
     select(&adopter, Some("cursor"));
     let pin = format!(
@@ -539,6 +554,10 @@ fn init_names_the_commands_that_a_new_selection_owes() {
     assert!(!settled.contains(owed), "{settled}");
     let clean = corpus.passes(&check).flat();
     assert!(!clean.contains(owed), "{clean}");
+    // The line reads the lock alone, so another command holds the rule files.
+    let rules = corpus.run(&["generate", "--check"]);
+    assert_eq!(rules.code, Some(1), "{}{}", rules.out, rules.err);
+    assert!(rules.flat().contains(COPILOT_FILE), "{}", rules.flat());
 
     let plain = governed("init-plain", &[], None);
     plain.passes(&["taxonomy", "resolve"]);
