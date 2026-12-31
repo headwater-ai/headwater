@@ -1,7 +1,8 @@
 #!/bin/sh
 # fetch-apt.sh — copy the signed APT repository of the newest engine release
 # into the served directory, so that https://headwater.tools/apt/ serves it,
-# with the package index of the release before it kept beside its own.
+# with the package index and the package of the release before it kept beside
+# its own.
 #
 # WHY HERE
 #
@@ -67,8 +68,7 @@
 #   `release.yml` states the field from the first release after v0.21.2. The
 #   protection thus starts one release later, when the `InRelease` that an
 #   apt still holds has the field. This script serves the files whatever
-#   `Release` states. The older package is not kept, so an `apt install` that
-#   follows an update of the older index can get 404.
+#   `Release` states.
 #
 #   The older `Packages` comes from its own release and not from the live
 #   site, so a second deploy of the same release writes the same tree. The
@@ -82,6 +82,22 @@
 #   without it and one line says so. No index, an index that does not read, an
 #   older `Packages` that its own `Release` does not state, and every other
 #   answer stop the build.
+#
+# THE PACKAGE OF THE RELEASE BEFORE IT
+#
+#   An `apt install` reads the index of the last `apt update` and asks for the
+#   package at the path that this index names. A machine that updated before a
+#   release thus asks for the older package after it (#2917). So the tree also
+#   holds the package that the kept older `Packages` names, at that path and
+#   with the SHA-256 that it states. This needs no `Acquire-By-Hash`. It
+#   reaches one release back: an index older than that names a package the tree
+#   does not have, and `apt update` is the remedy.
+#
+#   The path must be the one `release.yml` writes for that version, so an older
+#   index cannot name the path of the newest package or one outside the pool.
+#   An older release that answers 404 for its package stops nothing: the tree
+#   is served without the package and one line says so. Every other fault of
+#   the older package stops the build, as it does for the newest.
 #
 # TIME
 #
@@ -167,6 +183,17 @@ by_digest() {
     done
 }
 
+# admit FILE SHA256 DEB WHY — stop the build with WHY unless FILE has that
+# digest, and stop it when FILE is larger than the site can serve. Cloudflare
+# serves one asset of at most 25 MiB. `release.yml` refuses a larger package,
+# and this refuses one again, because a larger file fails the deploy rather
+# than this build.
+admit() {
+    [ "$(sha256sum "$1" | cut -d' ' -f1)" = "$2" ] || stop "$4"
+    bytes=$(wc -c <"$1")
+    [ "$bytes" -le 26214400 ] || stop "$3 is $bytes bytes, over the 25 MiB a site asset may be"
+}
+
 code=$(get InRelease "$stage/InRelease")
 [ "$code" != 404 ] ||
     stop "the newest release carries no InRelease"
@@ -230,13 +257,29 @@ for before in $older; do
 done
 code=$(get "$deb" "$stage/apt/$path")
 [ "$code" = 200 ] || stop "$deb answered HTTP $code"
-[ "$(sha256sum "$stage/apt/$path" | cut -d' ' -f1)" = "$debsum" ] ||
-    stop "Packages does not carry the SHA-256 of $deb, so the two came from different releases"
-# Cloudflare serves one asset of at most 25 MiB. `release.yml` refuses a
-# larger package, and this line refuses one again, because a larger file
-# fails the deploy rather than this build.
-bytes=$(wc -c <"$stage/apt/$path")
-[ "$bytes" -le 26214400 ] || stop "$deb is $bytes bytes, over the 25 MiB a site asset may be"
+admit "$stage/apt/$path" "$debsum" "$deb" \
+    "Packages does not carry the SHA-256 of $deb, so the two came from different releases"
+# The package that the kept older Packages names. It is downloaded beside the
+# tree and moved in after its checks, because curl writes the body of a 404.
+olddeb=
+if [ -n "$kept" ]; then
+    # The first hyphen of a pre-release is `~` in the Debian version.
+    name="headwater_$(echo "$kept" | sed 's/-/~/')_amd64.deb"
+    oldpath=$(sed -n 's/^Filename: //p' "$stage/older-Packages" | head -1)
+    [ "$oldpath" = "pool/main/h/headwater/$name" ] ||
+        stop "Packages of v$kept names \`$oldpath\`, which is not the pool path release.yml writes for v$kept"
+    code=$(get "$name" "$stage/older-deb" "v$kept")
+    case "$code" in
+        200)
+            admit "$stage/older-deb" "$(sed -n 's/^SHA256: //p' "$stage/older-Packages" | head -1)" "$name" \
+                "Packages of v$kept does not carry the SHA-256 of $name"
+            mv "$stage/older-deb" "$stage/apt/$oldpath"
+            olddeb=$name
+            ;;
+        404) ;;
+        *) stop "$name of v$kept answered HTTP $code" ;;
+    esac
+fi
 # The public keyring, when the owner has committed it (HW-DR-0094).
 if [ -f site/apt/headwater-archive-keyring.asc ]; then
     cp site/apt/headwater-archive-keyring.asc "$stage/apt/"
@@ -245,7 +288,9 @@ rm -rf "$out/apt"
 cp -R "$stage/apt" "$out/apt"
 rm -rf "$stage"
 if [ -n "$kept" ]; then
-    echo "fetch-apt.sh: serving the APT repository of the newest release with $deb, and with the Packages of v$kept by its digest"
+    echo "fetch-apt.sh: serving the APT repository of the newest release with $deb, and with the Packages of v$kept by its digest${olddeb:+ and $olddeb, the package it names}"
+    [ -n "$olddeb" ] ||
+        echo "fetch-apt.sh: v$kept carries no $name, so an apt that read the Packages of v$kept gets 404 for its package"
 else
     echo "fetch-apt.sh: serving the APT repository of the newest release with $deb"
     echo "fetch-apt.sh: found no release before v$version with a Packages, so the tree holds the one of the newest release alone"
