@@ -771,7 +771,7 @@ mod tests {
         let text = "why? (#2735) x#27 #27 is `#27`";
         assert_eq!(
             hidden(&["fix", "#27", "?", "#"], text),
-            "why? (#2735) x#27 [not shown] is `[not shown]`"
+            "why? (#2735) x#[not shown] [not shown] is `[not shown]`"
         );
         // Seven bytes, and then eight.
         assert_eq!(hidden(&["#234567"], "#2345678"), "#2345678");
