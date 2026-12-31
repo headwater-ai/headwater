@@ -401,7 +401,7 @@ const INDEX: &str = "docs/decisions/README.md";
 /// to another name or not read as a link, and others already bind. A
 /// repository on Linux can hold each one, and [`names_this_system_holds`]
 /// leaves out those that Windows refuses.
-const HOSTILE: [&str; 16] = [
+const HOSTILE: [&str; 17] = [
     "0001-plain.md",
     "0002-with space.md",
     "0003-paren)x.md",
@@ -417,6 +417,7 @@ const HOSTILE: [&str; 16] = [
     "0013-a\\b.md",
     "0014-caf\u{e9}.md",
     "0015-no\u{a0}break.md",
+    "0016-pipe|x.md",
     "note:x.md",
 ];
 
@@ -582,4 +583,187 @@ fn a_shelf_index_encodes_folder_names_and_is_relative_to_its_own_folder() {
         destinations.sort_unstable();
         assert_eq!(destinations, expected, "the rows of `{index}`\n{text}");
     }
+}
+
+/// The superseded decision of [`every_projection_links_to_its_document`]. A
+/// backtick in the path that a rule file shows must not open a code span that
+/// swallows the link to the replacement.
+const REPLACED: &str = "0011-a`b.md";
+
+/// The decision that replaced it, below a folder whose name is hostile too.
+const REPLACEMENT: &str = "a folder #1 (100%25)/0018-new part.md";
+
+/// The document each link of the output at `path` leads to, sorted, one entry
+/// for each link, read by the parser and counted from the folder of the
+/// output.
+fn documents_linked_from(root: &Root, path: &str) -> Vec<String> {
+    use headwater_doc::address::{is_external, percent_decoded, split_fragment};
+
+    let text = std::fs::read_to_string(root.at.join(path))
+        .unwrap_or_else(|error| panic!("`{path}` reads: {error}"));
+    let parsed = headwater_doc::parse_prose(&text).expect("the output parses");
+    let folder = path.rsplit_once('/').map_or("", |(folder, _)| folder);
+    let mut targets: Vec<String> = parsed
+        .body
+        .links
+        .iter()
+        .map(|link| {
+            if is_external(&link.destination) {
+                return format!("outside the repository: {}", link.destination);
+            }
+            let (to, _) = split_fragment(&link.destination);
+            let to = percent_decoded(to).unwrap_or_else(|| to.to_string());
+            headwater_doc::relink::reached(folder, &to)
+                .unwrap_or_else(|| format!("above the repository: {to}"))
+        })
+        .collect();
+    targets.sort();
+    targets
+}
+
+/// #2915: each link that a Markdown projection writes leads to its document,
+/// whatever characters the path of the document holds. One corpus holds every
+/// projection that writes a link, and each output is compared by name, so one
+/// call site that writes a raw path fails here and says which it is.
+///
+/// The number of links is compared and not only the targets, because a reader
+/// sees no link at all in a destination that holds a raw space.
+#[test]
+fn every_projection_links_to_its_document() {
+    let root = Root::new("every-projection");
+    let overlay =
+        std::fs::read_to_string(root.at.join(".headwater/overlay.yml")).expect("the overlay reads");
+    let budget = "budget: {per_file: 65536, aggregate: 1048576}";
+    root.write(
+        ".headwater/overlay.yml",
+        &format!(
+            "{overlay}add_to:\n  projections:\n\
+             \x20   - {{kind: shelf_sections, for: [decisions], output: docs/registers/sections.md}}\n\
+             \x20   - {{kind: shelf_sections, for: [decisions], output: docs/guide.md, region: all}}\n\
+             \x20   - {{kind: relation_view, for: [decisions], relations: [supersedes], \
+             output: docs/registers/matrix.md}}\n\
+             \x20   - {{kind: verb_index, for: [decisions], output: docs/registers/verbs.md}}\n\
+             \x20   - {{kind: agent_rules, for: [decisions], output: \".claude/rules/x-{{id}}.md\", \
+             {budget}, copy_section: Context}}\n\
+             \x20   - {{kind: agent_rules, for: [decisions], \
+             output: \".github/instructions/{{id}}.instructions.md\", {budget}}}\n\
+             \x20   - {{kind: agent_rules, for: [decisions], output: \"{{dir}}/AGENTS.md\", {budget}}}\n"
+        ),
+    );
+    let resolved = root.run(&["taxonomy", "resolve"]);
+    assert_eq!(resolved.code, Some(0), "the overlay resolves\n{resolved:?}");
+    root.write(
+        "docs/guide.md",
+        "# Guide\n\n## All\n\n<!-- headwater:region all -->\n<!-- headwater:endregion all -->\n",
+    );
+    root.write("src/a.rs", "x\n");
+
+    let mut names = names_this_system_holds();
+    names.push(REPLACEMENT);
+    let at = |name: &str| names.iter().position(|held| *held == name).expect("held") + 1;
+    let (old, new) = (at(REPLACED), at(REPLACEMENT));
+    for (index, name) in names.iter().enumerate() {
+        let number = index + 1;
+        // `verb_index` declines a shelf where a document names no verb.
+        let verb = headwater_verbs::VERBS[index].name;
+        let (status, edge) = match number {
+            _ if number == old => (
+                "superseded",
+                format!("  superseded_by: [ACME-DR-{new:04}]\n"),
+            ),
+            _ if number == new => ("current", format!("  supersedes: [ACME-DR-{old:04}]\n")),
+            _ => ("current", String::new()),
+        };
+        root.write(
+            &format!("docs/decisions/{name}"),
+            &format!(
+                "---\nid: ACME-DR-{number:04}\ntitle: headwater {verb}\nstatus: {status}\n\
+                 status_since: 2026-08-01\nlast_verified: 2026-08-01\nsummary: One \
+                 decision.\nprovenance:\n  warrant: accepted\n  agency: human\n  \
+                 evidence_basis: unevidenced\nrelations:\n  governs: [\"src/**\"]\n{edge}---\n\n\
+                 # headwater {verb}\n\n## Context\n\nSee [the part](#decision).\n\n\
+                 ## Decision\n\nNone.\n\n## Consequences\n\nNone.\n"
+            ),
+        );
+    }
+    let wrote = root.run(&["generate"]);
+    assert_eq!(wrote.code, Some(0), "each output is written\n{wrote:?}");
+
+    let document = |name: &str| format!("docs/decisions/{name}");
+    let every: Vec<String> = names.iter().map(|name| document(name)).collect();
+    let replaced = document(REPLACED);
+    let replacement = document(REPLACEMENT);
+    let with = |extra: &[String]| [every.as_slice(), extra].concat();
+    let mut expected: Vec<(String, Vec<String>)> = vec![
+        ("docs/registers/sections.md".to_string(), with(&[])),
+        // The pointer of each document, and the link that its body holds.
+        ("docs/guide.md".to_string(), with(&every)),
+        // A row for each document, and the second cell of one row.
+        ("docs/registers/matrix.md".to_string(), with(&[replaced])),
+        ("docs/registers/verbs.md".to_string(), with(&[])),
+        // An entry for each document, and the replacement of one.
+        (
+            "src/AGENTS.md".to_string(),
+            with(std::slice::from_ref(&replacement)),
+        ),
+    ];
+    for (index, own) in every.iter().enumerate() {
+        let number = index + 1;
+        // A rule file of a retired source names the replacement and copies
+        // nothing. Each other one copies a section that holds one link.
+        let (copied, pointed) = match number == old {
+            true => (
+                vec![own.clone(), replacement.clone()],
+                vec![own.clone(), replacement.clone()],
+            ),
+            false => (vec![own.clone(), own.clone()], vec![own.clone()]),
+        };
+        expected.push((format!(".claude/rules/x-ACME-DR-{number:04}.md"), copied));
+        expected.push((
+            format!(".github/instructions/ACME-DR-{number:04}.instructions.md"),
+            pointed,
+        ));
+    }
+    let mut wrong = Vec::new();
+    for (path, mut documents) in expected {
+        documents.sort();
+        let linked = documents_linked_from(&root, &path);
+        if linked != documents {
+            let missing: Vec<_> = documents.iter().filter(|it| !linked.contains(it)).collect();
+            let strange: Vec<_> = linked.iter().filter(|it| !documents.contains(it)).collect();
+            wrong.push(format!(
+                "`{path}` has {} links of {}, never leads to {missing:?}, and leads to {strange:?}",
+                linked.len(),
+                documents.len()
+            ));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+
+    // The control: an ordinary path keeps its bytes in each output.
+    for (path, plain) in [
+        (
+            "docs/registers/sections.md",
+            "](../decisions/0001-plain.md)",
+        ),
+        ("docs/guide.md", "](decisions/0001-plain.md)"),
+        ("docs/guide.md", "](decisions/0001-plain.md#decision)"),
+        ("docs/registers/matrix.md", "](../decisions/0001-plain.md)"),
+        ("docs/registers/verbs.md", "](../decisions/0001-plain.md)"),
+        ("src/AGENTS.md", "](../docs/decisions/0001-plain.md)"),
+        (
+            ".claude/rules/x-ACME-DR-0001.md",
+            "](../../docs/decisions/0001-plain.md#decision)",
+        ),
+        (
+            ".github/instructions/ACME-DR-0001.instructions.md",
+            "](../../docs/decisions/0001-plain.md)",
+        ),
+    ] {
+        let text = std::fs::read_to_string(root.at.join(path)).expect("the output reads");
+        assert!(text.contains(plain), "`{path}` holds `{plain}`\n{text}");
+    }
+
+    let current = root.run(&["generate", "--check"]);
+    assert_eq!(current.code, Some(0), "each output is current\n{current:?}");
 }
