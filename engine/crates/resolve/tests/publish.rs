@@ -2544,7 +2544,7 @@ fn a_source_release_file_that_is_not_a_record_is_refused_by_name() {
     #[cfg(unix)]
     {
         let dangling = |scratch: &Scratch| {
-            std::os::unix::fs::symlink("nowhere.yml", scratch.path().join(at)).expect("a link")
+            std::os::unix::fs::symlink("nowhere.yml", scratch.path().join(at)).expect("a link");
         };
         refused(
             "record-dangling",
