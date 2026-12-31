@@ -203,7 +203,7 @@ impl Ran {
         self.out.lines().any(|candidate| candidate.trim() == line)
     }
 
-    /// The `N findings hidden by M directives` line of the suppressions block.
+    /// The `N findings hidden by M of R directives read` line of the suppressions block.
     fn hidden(&self) -> Option<String> {
         self.out
             .lines()
@@ -264,7 +264,7 @@ fn twins_that_differ_only_in_foreign_front_matter_get_the_same_link_and_directiv
     );
     assert_eq!(
         ran.hidden().as_deref(),
-        Some("0 findings hidden by 0 directives"),
+        Some("0 findings hidden by 0 of 0 directives read"),
         "no directive of an unclassified file is read, so nothing is hidden\n{ran:?}"
     );
 }
@@ -296,7 +296,7 @@ fn a_classified_document_has_its_links_read_and_reaches_unclassified_targets() {
     );
     assert_eq!(
         ran.hidden().as_deref(),
-        Some("1 findings hidden by 1 directives"),
+        Some("1 findings hidden by 1 of 1 directives read"),
         "the decision's directive hides its own finding\n{ran:?}"
     );
     assert_eq!(
@@ -388,7 +388,7 @@ fn a_generated_file_with_a_kind_has_no_link_and_no_directive_read() {
     );
     assert_eq!(
         ran.hidden().as_deref(),
-        Some("0 findings hidden by 0 directives"),
+        Some("0 findings hidden by 0 of 0 directives read"),
         "nothing is hidden\n{ran:?}"
     );
 }
