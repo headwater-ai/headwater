@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! `taxonomy.digest`, `taxonomy.overlay`, `taxonomy.bundles` and
 //! `corpus.exclude` of the consumer declaration: the shapes that
-//! `package::consumer` takes, and the shapes it refuses (#2730).
+//! `package::consumer` takes, and the shapes it refuses (#2730,
+//! #2756).
 //!
 //! What each verb does with a refusal is held over the binary, by
 //! `declared_namespace.rs` in the CLI crate.
@@ -124,6 +125,83 @@ fn a_setting_of_another_shape_is_refused_by_key_and_never_repeated() {
         );
         assert!(!message.contains("SECRET"), "`{key}: {value}`: {message}");
         assert!(!message.contains('~'), "`{key}: {value}`: {message}");
+    }
+}
+
+/// Neither half of an exclusion is blank (#2756). The refusal names the entry
+/// by its position, a blank value gets the message of the absent key, and no
+/// message repeats a value.
+#[test]
+fn an_exclusion_with_no_path_or_no_reason_is_refused_by_its_position() {
+    let tree = Scratch::new("exclusion-blank");
+    let entries = |second: &str| {
+        format!("  exclude:\n    - {{path: docs/old/**, reason: An archive.}}\n    - {second}\n")
+    };
+    for (key, other, is) in [
+        ("path", "reason", "an exclusion names a path"),
+        ("reason", "path", "an exclusion states a reason"),
+    ] {
+        let Err(absent) = tree.read("", &entries(&format!("{other}: SECRET"))) else {
+            panic!("an entry with no `{key}` was read")
+        };
+        let at = format!("`corpus.exclude[1]`: {is}, and its `{key}` is missing");
+        assert!(absent.contains(&at), "no `{key}` wants `{at}`: {absent}");
+        for value in [
+            "",
+            "~",
+            "null",
+            "Null",
+            "NULL",
+            "\"\"",
+            "''",
+            "\"  \"",
+            "\"\\t\\n\"",
+            ">-",
+            "[SECRET]",
+            "[]",
+            "{SECRET: x}",
+        ] {
+            // The key under test is last, so that `>-` holds no text.
+            let entry = format!("{other}: SECRET\n      {key}: {value}");
+            match tree.read("", &entries(&entry)) {
+                Ok(_) => panic!("`{key}: {value}` was read"),
+                Err(message) => assert_eq!(message, absent, "`{key}: {value}`"),
+            }
+        }
+        assert!(!absent.contains("SECRET"), "{absent}");
+        assert!(!absent.contains('~'), "{absent}");
+    }
+
+    for second in ["SECRET", "[SECRET]", ""] {
+        let Err(message) = tree.read("", &entries(second)) else {
+            panic!("the entry `{second}` was read")
+        };
+        assert!(
+            message.contains("`corpus.exclude[1]`: an exclusion is a mapping"),
+            "`{second}`: {message}"
+        );
+        assert!(!message.contains("SECRET"), "`{second}`: {message}");
+    }
+}
+
+/// A null spelling in quotes is text, and a value is kept as it is written,
+/// with the spaces at its ends.
+#[test]
+fn an_exclusion_keeps_a_quoted_null_and_its_spaces_as_text() {
+    let tree = Scratch::new("exclusion-text");
+    for text in ["~", "null", "Null", "NULL", " An archive. "] {
+        for (path, reason) in [(text, "An archive."), ("docs/old/**", text)] {
+            let consumer = tree
+                .read(
+                    "",
+                    &format!("  exclude:\n    - {{path: \"{path}\", reason: \"{reason}\"}}\n"),
+                )
+                .expect("it reads");
+            assert_eq!(
+                consumer.exclusions,
+                [(path.to_string(), reason.to_string())]
+            );
+        }
     }
 }
 
