@@ -580,6 +580,67 @@ fn a_region_in_a_file_that_is_absent_or_generated_is_refused() {
     assert_eq!(read(&root, SPEC), marked);
 }
 
+/// A file that is there and cannot be read as text is not an absent file, and
+/// the refusal does not tell the reader to mark a region in it (#2720).
+#[test]
+fn a_region_in_a_file_that_is_not_text_is_refused_as_unreadable() {
+    let root = root("not-text", &empty(), true, "");
+    let mut bytes = std::fs::read(root.at.join(SPEC)).expect("the file reads");
+    bytes.extend_from_slice(b"\ncaf\xe9\n");
+    std::fs::write(root.at.join(SPEC), &bytes).expect("the bytes are written");
+    let refused = |what: &str| {
+        for arguments in [&["generate"][..], &["generate", "--check"][..]] {
+            let ran = root.run(arguments);
+            let said = text(&ran);
+            assert_eq!(ran.code, Some(1), "{what} {arguments:?}\n{said}");
+            for held in [
+                "`docs/decisions/0002-the-widget-requirements.md` cannot be read as text",
+                "`shelf_sections` declaration with output `docs/decisions/0002-the-widget-requirements.md` and region `requirements`",
+                "UTF-8",
+            ] {
+                assert!(said.contains(held), "{what} {arguments:?}: {held}\n{said}");
+            }
+            for absent in ["is not there", "never makes a file", "mark the region"] {
+                assert!(
+                    !said.contains(absent),
+                    "{what} {arguments:?}: {absent}\n{said}"
+                );
+            }
+        }
+    };
+    refused("Latin-1");
+    assert_eq!(
+        std::fs::read(root.at.join(SPEC)).expect("the file reads"),
+        bytes
+    );
+
+    std::fs::remove_file(root.at.join(SPEC)).expect("the file goes");
+    std::fs::create_dir(root.at.join(SPEC)).expect("the directory is made");
+    refused("a directory");
+}
+
+/// A region that its file does not hold stops the whole write: the run writes
+/// no other file either, and a run with the markers back writes it.
+#[test]
+fn a_refused_region_stops_the_write_of_every_other_file() {
+    const DESCRIPTOR: &str = ".headwater/corpus.json";
+    let root = root("stops-the-write", &empty(), true, "");
+    let marked = read(&root, SPEC);
+    let ran = root.run(&["generate"]);
+    assert_eq!(ran.code, Some(0), "{}", text(&ran));
+    std::fs::remove_file(root.at.join(DESCRIPTOR)).expect("the descriptor goes");
+    write(&root, SPEC, &marked.replace(OPEN, "").replace(CLOSE, ""));
+
+    let ran = root.run(&["generate"]);
+    assert_eq!(ran.code, Some(1), "{}", text(&ran));
+    assert!(!root.at.join(DESCRIPTOR).exists(), "{}", text(&ran));
+
+    write(&root, SPEC, &marked);
+    let ran = root.run(&["generate"]);
+    assert_eq!(ran.code, Some(0), "{}", text(&ran));
+    assert!(root.at.join(DESCRIPTOR).exists(), "{}", text(&ran));
+}
+
 /// A defect in a copied body is reported once, on its source, and `--fix`
 /// corrects the source and writes nothing inside the region.
 #[test]

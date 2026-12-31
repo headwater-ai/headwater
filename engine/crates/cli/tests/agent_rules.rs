@@ -3444,6 +3444,40 @@ fn a_symlink_at_a_pruned_path_is_not_removed() {
     assert_eq!(checked.code, Some(0), "{checked:?}");
 }
 
+/// A marked file at a withheld path that has one byte that is not UTF-8 shows
+/// no marker, so the engine cannot tell who wrote it. Both directions of the
+/// verb leave it and do not report it (#2720). The same file without the byte
+/// is the control: `--check` names it and a write removes it.
+#[test]
+fn a_file_at_a_pruned_path_that_shows_no_marker_is_left_and_not_reported() {
+    const WITHHOLDS: &str = "the budget withholds it";
+    let root = Root::scratch("agents-pruned-unreadable");
+    let consumer = beacon_declaring(
+        &root,
+        "    - kind: agent_rules\n      for: [standards]\n      output: \"{dir}/AGENTS.md\"\n      budget: {per_file: 10, aggregate: 10}\n",
+    );
+    let at = consumer.join(API_AGENTS);
+    let marked = "---\n\"headwater:generated\": \"x\"\n---\n\nan earlier run wrote this\n";
+    let mut bytes = marked.as_bytes().to_vec();
+    bytes.extend_from_slice(b"\xff\n");
+    std::fs::create_dir_all(at.parent().expect("a directory")).expect("the directory is made");
+    std::fs::write(&at, &bytes).expect("the bytes are written");
+    for arguments in [&["generate"][..], &["generate", "--check"][..]] {
+        let ran = run(&consumer, arguments);
+        assert_eq!(ran.code, Some(0), "{arguments:?}: {ran:?}");
+        assert!(!ran.out.contains(WITHHOLDS), "{arguments:?}: {ran:?}");
+        assert_eq!(std::fs::read(&at).expect("the file is there"), bytes);
+    }
+
+    write(&at, marked);
+    let checked = run(&consumer, &["generate", "--check"]);
+    assert_eq!(checked.code, Some(1), "{checked:?}");
+    assert!(checked.out.contains(WITHHOLDS), "{checked:?}");
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    assert!(!at.exists(), "{generated:?}");
+}
+
 /// Three sources govern one directory, in the reading order standard, nucleus,
 /// satellite. A `per_file` that holds the standard and the satellite but not
 /// the nucleus keeps the standard alone: the smaller satellite is not
