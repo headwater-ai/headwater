@@ -308,7 +308,8 @@ fn parts_words(c: char) -> bool {
 }
 
 /// The text of one word that can be a credential: what follows its first `?`
-/// or `#`, and what comes before its `@` where that can be user information.
+/// or `#`, and what comes before its `@` where that can be user information. A
+/// scheme that `://` ends is no part of that, because a refusal can name it.
 fn credentials(word: &str) -> impl Iterator<Item = &str> {
     let mark = word.find(['?', '#']);
     let user = match word.rsplit_once('@') {
@@ -318,6 +319,10 @@ fn credentials(word: &str) -> impl Iterator<Item = &str> {
             .and_then(|path| path.rsplit_once('@'))
             .map(|(before, _)| before),
     };
+    let user = user.map(|before| match before.split_once("://") {
+        Some((scheme, rest)) if !scheme.contains(['/', '\\']) => rest,
+        _ => before,
+    });
     mark.map(|at| &word[at + 1..]).into_iter().chain(user)
 }
 
@@ -971,6 +976,13 @@ mod tests {
             ("u:abcd.efgh@h/a", "u-abcd-efgh-h-a", "[not shown]-h-a"),
             ("abcd.efgh:@h/a", "abcd-efgh-h-a", "[not shown]-h-a"),
             ("abcd.efgh@h/a?b", "abcd-efgh-h-a-b", "[not shown]-h-a-b"),
+            // A scheme is no part of it, and a path before one is.
+            (
+                "git+ssh-2.0://ab:cdefgh@h/a",
+                "git+ssh-2.0 sh2.0-ab-cdefgh",
+                "git+ssh-2.0 sh2.0-[not shown]",
+            ),
+            ("d/x://abcdef@h/a", "d-x-abcdef", "[not shown]"),
             // An `@` in a query alone is no user information.
             (
                 "docs/interfaces/x?m=a@b",
