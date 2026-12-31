@@ -992,6 +992,17 @@ fn each_wording_and_each_doubt_has_one_answer() {
             "# P\n\nA key[^1].\n\n[^1]: ## [B](b.md)\n\n \tSupersedes [L](login.md)\n",
             false,
         ),
+        // The text of an item and of a cell starts after its mark.
+        (
+            "an item of the same footnote in a list with blank lines",
+            "# P\n\nA key[^1].\n\n[^1]: ## [B](b.md)\n\n \t- Supersedes [L](login.md)\n\n \t- A note\n",
+            false,
+        ),
+        (
+            "a table row of the same footnote",
+            "# P\n\nA key[^1].\n\n[^1]: ## [B](b.md)\n\n \t| a | b |\n \t|---|---|\n \t| Supersedes | [L](login.md) |\n",
+            false,
+        ),
         (
             "a line of a footnote below a heading of the page that holds a link",
             "# P\n\nA key[^1].\n\n## [B](b.md)\n\n[^1]: A note\nSupersedes [L](login.md)\n",

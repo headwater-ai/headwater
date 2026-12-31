@@ -260,12 +260,13 @@ impl Line<'_> {
         indented || continues || linked
     }
 
-    /// Whether a footnote holds the text that the line opens with. A block can
-    /// start after the indent of its line, so the indent is passed over.
+    /// Whether a footnote holds text of the line. A block can start after the
+    /// indent of its line and after the mark of an item or a table cell, so
+    /// any part of the line counts.
     fn is_in_a_footnote(&self) -> bool {
-        let at = self.start + self.text.len() - self.text.trim_start().len();
+        let end = self.start + self.text.len();
         self.body.blocks.iter().any(|block| {
-            block.footnote && (block.span.start.offset..block.span.end.offset).contains(&at)
+            block.footnote && block.span.start.offset < end && block.span.end.offset > self.start
         })
     }
 
