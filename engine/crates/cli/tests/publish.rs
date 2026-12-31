@@ -1051,6 +1051,29 @@ fn a_package_that_is_one_file_is_refused_when_one_byte_of_any_block_moves() {
         );
         assert!(!said.contains("release record"), "{what}: {stdout}");
     }
+    // A renamed key leaves no record, so the digest covers the whole file. The
+    // finding gives that digest, and it says nothing about a record.
+    for key in ["releas:", "Release:", "releases:"] {
+        let edited = format!("{source}{}", block.replacen("release:", key, 1));
+        write(&installed, &edited);
+        let (code, stdout, stderr) = consumer_run(&consumer, &["check", "--strict"]);
+        assert_eq!(code, Some(1), "check passed the key {key}: {stderr}");
+        let said = stdout.split_whitespace().collect::<Vec<_>>().join(" ");
+        let whole = headwater_hash::content_digest(edited.as_bytes());
+        let members = headwater_resolve::release::members(installed.parent().expect("a parent"))
+            .expect("the members read");
+        assert_eq!(members.len(), 1, "{key}");
+        assert_eq!(members[0].digest, whole, "{key}");
+        assert!(
+            said.contains(&format!(
+                "the pin is {digest} and the vendored bytes hash to {}",
+                headwater_resolve::release::digest_of(&members)
+            )),
+            "{key}: {stdout}"
+        );
+        assert!(!said.contains("release record"), "{key}: {stdout}");
+        assert!(!said.contains("moved:"), "{key}: {stdout}");
+    }
     write(&installed, &text);
 
     // A file beside the manifest that the record names no member for.
