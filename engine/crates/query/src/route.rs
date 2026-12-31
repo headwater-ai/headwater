@@ -237,10 +237,13 @@ impl Coverage {
 /// The write-time hook asks the route one question per edit, and before #953
 /// this case answered with silence: a path the taxonomy expects a `governs`
 /// edge to reach, and no edge reaches it. The route states the fact and the
-/// front-matter lines that would declare the edge, and it writes nothing.
+/// front-matter lines that would declare the edge, or why a target written as
+/// the path would name another one (#2700), and it writes nothing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Ungoverned {
-    /// The path, normalized as the resolver normalizes an anchor.
+    /// The path as the route read it. A `--path` value keeps white space at its
+    /// ends, and `\` on a host other than Windows, so this can differ from what
+    /// the resolver normalizes the same text to.
     pub path: String,
     /// The relations that govern and whose target admits the anchor kind of a
     /// scope pattern that admits the path, in declaration order. They are read
