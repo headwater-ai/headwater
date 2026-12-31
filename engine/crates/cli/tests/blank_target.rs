@@ -14,13 +14,19 @@
 //! and no patch carries the blank value either. `check --fix` stopped on a
 //! claim file with no name, or on a back-link with no target, and the other
 //! corrections of the run were lost with it.
+//!
+//! [#2862](https://github.com/headwater-ai/headwater/issues/2862): `id:` with
+//! no value, `id: ~` and `id: null` are blank too, two blank values are no
+//! clash, and a target that is the path of a document is never offered as an
+//! identifier to mint.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 const NOW: &str = "2026-12-27";
 
-/// A kind with no identifier scheme, on a shelf of its own.
+/// A kind with no identifier scheme, on a shelf of its own. No relation admits
+/// `loose`, which has no scheme either.
 const PAGES: &str = "
   kinds.page:
     is_a: governed_document
@@ -34,10 +40,34 @@ const PAGES: &str = "
     path: docs/pages/**
     homogeneous: true
     kind: page
+
+  kinds.loose:
+    purpose: rationale
+
+  shelves.loose:
+    title: The loose notes
+    path: docs/loose/**
+    homogeneous: true
+    kind: loose
 ";
 
 /// The shelf of each arm: `decision` declares a scheme, and `page` none.
 const SHELVES: [&str; 2] = ["docs/decisions", "docs/pages"];
+
+/// Each blank `id`, as the author writes it after `id:`: the null spellings of
+/// the core schema first, and then the quoted text.
+const NULLS: [(&str, &str); 5] = [
+    ("no-value", ""),
+    ("tilde", " ~"),
+    ("null", " null"),
+    ("null-title", " Null"),
+    ("null-upper", " NULL"),
+];
+const QUOTED: [(&str, &str); 2] = [("empty", " \"\""), ("spaces", " \"  \"")];
+
+fn blanks() -> impl Iterator<Item = (&'static str, &'static str)> {
+    NULLS.into_iter().chain(QUOTED)
+}
 
 fn copy(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).expect("the directory is there");
@@ -508,4 +538,278 @@ fn a_blank_id_replaces_no_back_link_with_another_scope() {
         second.contains("retries") && !second.contains("timeouts"),
         "an `id` that is not blank still gets the scope of its source\n{second}"
     );
+}
+
+/// The decisive case of #2862: a null `id` spends no identifier and goes into
+/// no other half, as a quoted blank one does.
+#[test]
+fn a_null_id_is_a_blank_id() {
+    for shelf in SHELVES {
+        for (label, id) in NULLS {
+            let label = &format!("null-{label}");
+            let root = Root::with_body(
+                label,
+                shelf,
+                &format!("id:{id}\nstatus: current\nrelations:\n  supersedes: [HW-DR-0002]\n"),
+                "id: HW-DR-0002\nstatus: superseded\n",
+                "We don't.",
+            );
+            let check = root.check();
+            assert!(
+                check.contains(&format!(
+                    "give {shelf}/0001-a.md its `id` first, because `superseded_by` in {shelf}/0002-b.md has to name it"
+                )),
+                "{shelf} {label}: the advice names the blank document\n{check}"
+            );
+            let second = root.fix_writes_the_contraction(label);
+            assert!(
+                !second.contains("relations:"),
+                "{shelf} {label}: no half is written\n{second}"
+            );
+            let claims: &[&str] = match shelf {
+                "docs/decisions" => &["decision_id/HW-DR-0002"],
+                _ => &[],
+            };
+            assert_eq!(root.claims(), claims, "{shelf} {label}");
+        }
+    }
+}
+
+/// A back-link that holds another scope is not rewritten to a null `id`.
+#[test]
+fn a_null_id_replaces_no_back_link_with_another_scope() {
+    let root = Root::with_body(
+        "null-scope",
+        SHELVES[0],
+        "id: ~\nformer_ids: [HW-DR-0009]\nstatus: current\nrelations:\n  overrides:\n    - to: HW-DR-0002\n      scope: retries\n",
+        "id: HW-DR-0002\nstatus: current\nrelations:\n  overridden_by:\n    - to: HW-DR-0009\n      scope: timeouts\n",
+        "We don't.",
+    );
+    let second = root.fix_writes_the_contraction("null-scope");
+    assert!(
+        second.contains("- to: HW-DR-0009\n      scope: timeouts\n"),
+        "{second}"
+    );
+}
+
+/// Two documents with a blank `id` claim nothing twice. Each one is told that
+/// it has no identifier: at its own path where its kind has a scheme, and in
+/// the count on the lock where it has none.
+#[test]
+fn two_blank_ids_are_no_clash_and_each_document_has_no_identifier() {
+    for (label, id) in blanks() {
+        let front = format!("id:{id}\nstatus: current\n");
+        for shelf in SHELVES {
+            let check = Root::new(&format!("two-{label}"), shelf, &front, &front).check();
+            assert!(
+                !check.contains("identifier.claimed_twice"),
+                "{shelf} {label}\n{check}"
+            );
+            let (pattern, unusable) = match shelf {
+                "docs/decisions" => (2, 0),
+                _ => (0, 1),
+            };
+            assert_eq!(
+                check
+                    .matches("the `id` is blank, so this document has no identifier, and scheme `decision_id` declares the form `HW-DR-")
+                    .count(),
+                pattern,
+                "{shelf} {label}\n{check}"
+            );
+            assert_eq!(
+                check.matches("identifier.unusable").count(),
+                unusable,
+                "{shelf} {label}\n{check}"
+            );
+            for name in ["0001-a.md", "0002-b.md"] {
+                assert_eq!(
+                    check.contains(&format!(
+                        "write the identifier of {shelf}/{name} in the form"
+                    )),
+                    pattern == 2,
+                    "{shelf} {label} {name}\n{check}"
+                );
+            }
+            if unusable == 1 {
+                assert!(
+                    check.contains("the kind `page` declares no identifier scheme, and 2 of the 2 documents of the kind write no `id` or a blank one, so no edge can name them"),
+                    "{shelf} {label}\n{check}"
+                );
+            }
+            for shown in ["`` does not match", "`~`", "`null`"] {
+                assert!(!check.contains(shown), "{shelf} {label}: {shown}\n{check}");
+            }
+        }
+        // No relation admits `loose`, so nothing can name a document of it.
+        let check = Root::new(&format!("two-{label}"), "docs/loose", &front, &front).check();
+        assert!(
+            !check.contains("(identifier.") && !check.contains("identifier.unusable"),
+            "loose {label}\n{check}"
+        );
+    }
+}
+
+/// The count on the lock is over the documents with no usable `id` alone, and
+/// its sentence names a blank one only where there is one.
+#[test]
+fn the_count_of_a_kind_with_no_scheme_holds_a_blank_and_an_absent_id() {
+    let current = "status: current\n";
+    for (label, first, second, says) in [
+        ("count-one", "id: ~\n", "id: named\n", "1 of the 2 documents of the kind writes no `id` or a blank one, so no edge can name it"),
+        ("count-both", "id: ~\n", "", "2 of the 2 documents of the kind write no `id` or a blank one, so no edge can name them"),
+        ("count-absent", "id: named\n", "", "1 of the 2 documents of the kind writes no `id`, so no edge can name it"),
+    ] {
+        let check = Root::new(
+            label,
+            SHELVES[1],
+            &format!("{first}{current}"),
+            &format!("{second}{current}"),
+        )
+        .check();
+        assert!(check.contains(says), "{label}\n{check}");
+        assert_eq!(
+            check.contains("and `identifier.pattern.not_met` names each one whose `id` is blank"),
+            label != "count-absent",
+            "{label}\n{check}"
+        );
+    }
+}
+
+/// The neighbors that stay a clash or stay text: one real `id` twice, and a
+/// quoted `"~"`, which an author wrote as a word.
+#[test]
+fn a_real_id_twice_is_a_clash_and_a_quoted_tilde_is_text() {
+    let real = "id: HW-DR-0002\nstatus: current\n";
+    let check = Root::new("twice-real", SHELVES[0], real, real).check();
+    assert!(check.contains("identifier.claimed_twice"), "{check}");
+    let tilde = "id: \"~\"\nstatus: current\n";
+    let check = Root::new("twice-tilde", SHELVES[0], tilde, tilde).check();
+    assert!(check.contains("identifier.claimed_twice"), "{check}");
+    assert!(check.contains("`~` does not match `HW-DR-"), "{check}");
+}
+
+/// A blank former identifier is compared with nothing, live or former.
+#[test]
+fn a_blank_former_id_is_no_clash() {
+    for (label, former) in [
+        ("former-empty", "[\"\"]"),
+        ("former-word", "\"\""),
+        ("former-null", "~"),
+        ("former-null-item", "[~]"),
+        ("former-no-value", ""),
+    ] {
+        let front = |id: &str| format!("id: {id}\nformer_ids: {former}\nstatus: current\n");
+        let check = Root::new(
+            label,
+            SHELVES[0],
+            &front("HW-DR-0001"),
+            &front("HW-DR-0002"),
+        )
+        .check();
+        assert!(
+            !check.contains("identifier.claimed_twice"),
+            "{label}\n{check}"
+        );
+    }
+    let front = |id: &str| format!("id: {id}\nformer_ids: [HW-DR-0009]\nstatus: current\n");
+    let check = Root::new(
+        "former-real",
+        SHELVES[0],
+        &front("HW-DR-0001"),
+        &front("HW-DR-0002"),
+    )
+    .check();
+    assert!(check.contains("identifier.claimed_twice"), "{check}");
+}
+
+/// A target that is the path of a document gets that document's `id`, or the
+/// advice to give it one. The path is never an identifier to mint.
+#[test]
+fn a_path_target_is_never_offered_as_an_identifier_to_mint() {
+    for shelf in SHELVES {
+        let absent = ("absent", None);
+        let real = ("real", Some(" HW-DR-0002"));
+        for (label, id) in blanks()
+            .map(|(label, id)| (label, Some(id)))
+            .chain([absent, real])
+        {
+            for (spelling, dot) in [("plain", ""), ("dot", "./")] {
+                let target = format!("{dot}{shelf}/0002-b.md");
+                let id = id.map(|id| format!("id:{id}\n")).unwrap_or_default();
+                let root = Root::new(
+                    &format!("path-{label}-{spelling}"),
+                    shelf,
+                    &format!("id: HW-DR-0001\nstatus: superseded\nrelations:\n  superseded_by: {target}\n"),
+                    &format!("{id}status: current\n"),
+                );
+                let check = root.check();
+                assert!(!check.contains("or mint `"), "{shelf} {label}\n{check}");
+                let (says, advice) = match label {
+                    "real" => (
+                        format!("that target is the path of `HW-DR-0002` ({shelf}/0002-b.md), and a relation names a document by its identifier"),
+                        format!("write `HW-DR-0002` in place of `{target}` under `superseded_by`"),
+                    ),
+                    _ => (
+                        format!("that target is the path of {shelf}/0002-b.md, which has no identifier, and a relation names a document by its identifier"),
+                        format!("give {shelf}/0002-b.md its `id`, and then write that in place of `{target}` under `superseded_by`"),
+                    ),
+                };
+                assert!(check.contains(&says), "{shelf} {label} {spelling}\n{check}");
+                assert!(
+                    check.contains(&advice),
+                    "{shelf} {label} {spelling}\n{check}"
+                );
+            }
+        }
+    }
+}
+
+/// A symlink onto the document is a second path to it (#1417).
+#[cfg(unix)]
+#[test]
+fn a_symlink_onto_a_document_with_a_blank_id_is_its_path() {
+    let root = Root::replaced("symlink", SHELVES[0], "docs/link.md", "\"\"");
+    std::os::unix::fs::symlink("decisions/0002-b.md", root.at.join("docs/link.md"))
+        .expect("the link is made");
+    let check = root.check();
+    assert!(
+        check.contains("give docs/decisions/0002-b.md its `id`, and then write that in place of `docs/link.md` under `superseded_by`"),
+        "{check}"
+    );
+}
+
+/// The path of a document that no shelf claims. It needs a kind, and its `id`
+/// too where that is blank.
+#[test]
+fn a_path_target_with_no_kind_is_given_a_kind() {
+    for (label, id, also) in [
+        ("stray-blank", " \"\"", true),
+        ("stray-null", "", true),
+        ("stray-real", " HW-DR-0009", false),
+    ] {
+        let root = Root::replaced(label, SHELVES[0], "docs/stray/x.md", "HW-DR-0002");
+        std::fs::create_dir_all(root.at.join("docs/stray")).expect("the folder is made");
+        std::fs::write(
+            root.at.join("docs/stray/x.md"),
+            format!("---\nid:{id}\ntitle: X\n---\n\n# X\n\nA fixture.\n"),
+        )
+        .expect("the document writes");
+        let check = root.check();
+        assert!(!check.contains("or mint `"), "{label}\n{check}");
+        assert!(
+            check.contains("give docs/stray/x.md a kind, because both ends of a declared relation are kinds and only a typed document is a node"),
+            "{label}\n{check}"
+        );
+        assert_eq!(
+            check.contains("Give it its `id` too, because that is blank"),
+            also,
+            "{label}\n{check}"
+        );
+        assert!(
+            check.contains(
+                "Then write its `id` in place of `docs/stray/x.md` under `superseded_by`"
+            ),
+            "{label}\n{check}"
+        );
+    }
 }
