@@ -126,7 +126,11 @@ impl EdgeCheck for AttributeDiverged<'_> {
         } else {
             format!(
                 "write {values} on the entry `{}: {}`, as `{}` does on `{}: {}`",
-                back.name, back.raw_target, source.source.id, source.name, source.raw_target,
+                back.name,
+                back.raw_target,
+                source.source.name(),
+                source.name,
+                source.raw_target,
             )
         };
 
@@ -143,7 +147,7 @@ impl EdgeCheck for AttributeDiverged<'_> {
                 back.name,
                 back.raw_target,
                 shown(first, back.attribute(first)),
-                source.source.id,
+                source.source.name(),
                 shown(first, source.attribute(first)),
             ),
             remediation,

@@ -149,21 +149,21 @@ impl EdgeCheck for SelfTarget<'_> {
             Target::Document { path, .. } if *path == edge.source.path => (
                 format!(
                     "`{}` declares `{}: {}`, and that names the document that declares it",
-                    edge.source.id, edge.name, edge.raw_target
+                    edge.source.name(), edge.name, edge.raw_target
                 ),
                 format!(
                     "name the document that `{}` actually means under `{}`, or delete the entry, because only an association relation may point at its own document",
-                    edge.source.id, edge.name
+                    edge.source.name(), edge.name
                 ),
             ),
             target if names_own_file(target, &edge.source.path) => (
                 format!(
                     "`{}` declares `{}: {}`, and that names its own file `{}`",
-                    edge.source.id, edge.name, edge.raw_target, edge.source.path
+                    edge.source.name(), edge.name, edge.raw_target, edge.source.path
                 ),
                 format!(
                     "name the file that `{}` actually means under `{}`, or delete the entry, because only an association relation may point at its own document",
-                    edge.source.id, edge.name
+                    edge.source.name(), edge.name
                 ),
             ),
             _ => return Outcome::Passed,

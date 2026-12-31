@@ -110,6 +110,22 @@ pub const RULE: &str = "identifier.unusable";
 /// As [`crate::declaration`].
 const NO_REPORT: &str = "the view carries no phase-A report for this document";
 
+/// The name of a document that a rule reads from front matter and not from the
+/// index, such as a prior version: its `id`, which `key` holds, or its path
+/// where the `id` is absent, null, blank or not a scalar (#2910).
+pub(crate) fn name_in<'a>(
+    facets: &'a headwater_yaml::Mapping,
+    key: &str,
+    path: &'a str,
+) -> &'a str {
+    let id = facets
+        .get(key)
+        .and_then(|node| node.value.as_scalar())
+        .filter(|scalar| !headwater_yaml::core_schema::as_null(scalar))
+        .map_or("", |scalar| scalar.text.as_str());
+    headwater_graph::edges::name_of(id, path)
+}
+
 /// The concrete kinds that some declared relation admits at either end and that
 /// name no identifier scheme, in declaration order.
 ///
@@ -405,6 +421,26 @@ fn cost(sourceless: bool) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_name_from_front_matter_is_the_path_where_the_id_names_nothing() {
+        for (front, name) in [
+            ("id: DR-1", "DR-1"),
+            ("id: \"~\"", "~"),
+            ("id: 'null'", "null"),
+            ("id:", "docs/a.md"),
+            ("id: ~", "docs/a.md"),
+            ("id: null", "docs/a.md"),
+            ("id: \"\"", "docs/a.md"),
+            ("id: \"  \"", "docs/a.md"),
+            ("id: [DR-1]", "docs/a.md"),
+            ("title: A", "docs/a.md"),
+        ] {
+            let loaded = headwater_yaml::load(front).expect("the front matter loads");
+            let facets = loaded.value.as_map().expect("a mapping");
+            assert_eq!(name_in(facets, "id", "docs/a.md"), name, "{front}");
+        }
+    }
     use headwater_yaml::{Position, Span};
 
     fn reported(defect: Defect) -> Reported {
