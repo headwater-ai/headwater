@@ -6987,7 +6987,11 @@ fn init_harness(
         );
     }
     let paths = writes.iter().map(|planned| planned.path.as_str());
-    if let Err(why) = can_write(root, paths.chain(left.iter().filter_map(LeftOut::written))) {
+    if let Err(why) = can_write(
+        root,
+        &files,
+        paths.chain(left.iter().filter_map(LeftOut::written)),
+    ) {
         return refuse(&why);
     }
     let recorded = match selection.record(root) {

@@ -1080,17 +1080,35 @@ pub fn version_added(path: &str) -> (&'static str, String) {
 
 /// The members of the one JSON object in `bytes`, and none for an empty file.
 ///
-/// The file is read with the YAML loader, because JSON is a subset of the
-/// core schema it implements.
-fn members_of(bytes: &[u8]) -> Result<Vec<(String, headwater_yaml::json::Json)>, &'static str> {
+/// The file is the adopter's, and another program reads it as JSON. So
+/// [`crate::strict_json`] reads it, and never the YAML loader. That loader
+/// refused a surrogate pair and four raw characters that JSON permits. It took
+/// a comment and `0x1`, so the step lost the one and wrote the other back into
+/// a file that is not JSON (#2909).
+///
+/// # Errors
+///
+/// The reason, with no character that a terminal obeys: it can quote a member
+/// name of the file.
+fn members_of(bytes: &[u8]) -> Result<Vec<(String, headwater_yaml::json::Json)>, String> {
     let text = std::str::from_utf8(bytes).map_err(|_| "it is not UTF-8 text")?;
     if text.trim().is_empty() {
         return Ok(Vec::new());
     }
-    match headwater_yaml::load(text).map(|node| json_of(&node.value)) {
+    match crate::strict_json::parse(text).map(json_of) {
         Ok(headwater_yaml::json::Json::Object(members)) => Ok(members),
-        _ => Err("it is not one JSON object"),
+        Ok(_) => Err("it is not one JSON object".to_string()),
+        Err(why) => Err(format!(
+            "the step cannot read it as JSON: {}",
+            crate::releases::escaped(&why)
+        )),
     }
+}
+
+/// Why the step cannot read `existing` as a JSON object, or `None` where it
+/// can.
+pub fn unreadable(existing: &[u8]) -> Option<String> {
+    members_of(existing).err()
 }
 
 /// Decide one JSON file from the bytes already there.
@@ -1102,7 +1120,7 @@ fn members_of(bytes: &[u8]) -> Result<Vec<(String, headwater_yaml::json::Json)>,
 pub fn merge(config: Config, existing: Option<&[u8]>) -> Merged {
     let mut members = match members_of(existing.unwrap_or_default()) {
         Ok(members) => members,
-        Err(why) => return Merged::Foreign(why.to_string()),
+        Err(why) => return Merged::Foreign(why),
     };
     let mut versioned = false;
     let merged = match config {
@@ -1179,9 +1197,13 @@ pub fn write(root: &std::path::Path, path: &str, decided: &str) -> Result<(), St
 /// needs a directory. The test then removes the files and the directories it
 /// made and nothing else, and never a directory that holds something.
 ///
+/// **`files` is each text file of the set, and not only those to write**
+/// ([`one_file_two_texts`]).
+///
 /// A disk that fills during the writes is out of its reach.
 pub fn can_write<'a>(
     root: &std::path::Path,
+    files: &[File],
     paths: impl IntoIterator<Item = &'a str>,
 ) -> Result<(), String> {
     let mut made = Made::default();
@@ -1189,6 +1211,8 @@ pub fn can_write<'a>(
         made.test(root, path)
             .map_err(|why| format!("cannot write {path}: {why}. The harness step changed no file"))
     });
+    // Each file of the set is on disk now, so a link that led to no file does.
+    tested = tested.and_then(|()| one_file_two_texts(root, files));
     for (file, path) in &made.files {
         if let Err(error) = std::fs::remove_file(file) {
             tested = Err(format!(
@@ -1201,6 +1225,47 @@ pub fn can_write<'a>(
         let _ = std::fs::remove_dir(folder);
     }
     tested
+}
+
+/// Refuse two paths of the set that lead to one file and need different text
+/// (#2909).
+///
+/// Each write to one path took out the text of the other, so no run settled
+/// and `--check` failed after each one. After such a run the file holds the
+/// text of one path, and that path needs no write. So the test reads every
+/// path of the set. Two paths with the same text can share a file. A JSON path
+/// merges, so it is not read here ([`Made::text_at`]).
+fn one_file_two_texts(root: &std::path::Path, files: &[File]) -> Result<(), String> {
+    let mut seen = std::collections::HashMap::new();
+    for file in files {
+        let Some(identity) = identity(&root.join(&file.path)) else {
+            continue;
+        };
+        let first: &File = seen.entry(identity).or_insert(file);
+        if first.bytes != file.bytes {
+            return Err(format!(
+                "cannot write {}: it leads to the same file as {}, and the two hold different \
+                 text. The harness step changed no file",
+                file.path, first.path
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// What two paths to one file share, a hard link included.
+#[cfg(unix)]
+fn identity(at: &std::path::Path) -> Option<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    let found = std::fs::metadata(at).ok()?;
+    Some((found.dev(), found.ino()))
+}
+
+/// What two paths to one file share. Two hard links are two files here,
+/// because the standard library gives no stable identity on this platform.
+#[cfg(not(unix))]
+fn identity(at: &std::path::Path) -> Option<std::path::PathBuf> {
+    std::fs::canonicalize(at).ok()
 }
 
 /// What [`can_write`] made and has to remove.
@@ -1399,19 +1464,21 @@ pub fn holds_the_server(existing: &[u8]) -> bool {
     })
 }
 
-/// A loaded value as JSON. A quoted scalar is a string, and a plain one, a
-/// number, `true`, `false` or `null`, is written back as it stood.
-fn json_of(value: &headwater_yaml::Value) -> headwater_yaml::json::Json {
+/// A value that was read, as one to write. A number is written back as it
+/// stood.
+fn json_of(value: crate::strict_json::Value) -> headwater_yaml::json::Json {
+    use crate::strict_json::Value;
     use headwater_yaml::json::Json;
-    use headwater_yaml::Value;
     match value {
-        Value::Scalar(scalar) if scalar.is_plain() => Json::Raw(scalar.text.clone()),
-        Value::Scalar(scalar) => Json::String(scalar.text.clone()),
-        Value::Seq(items) => Json::Array(items.iter().map(|item| json_of(&item.value)).collect()),
-        Value::Map(mapping) => Json::Object(
-            mapping
-                .iter()
-                .map(|entry| (entry.key.value.clone(), json_of(&entry.value.value)))
+        Value::Null => Json::Raw("null".to_string()),
+        Value::Bool(value) => Json::Bool(value),
+        Value::Number(text) => Json::Raw(text),
+        Value::String(text) => Json::String(text),
+        Value::Array(items) => Json::Array(items.into_iter().map(json_of).collect()),
+        Value::Object(members) => Json::Object(
+            members
+                .into_iter()
+                .map(|(name, value)| (name, json_of(value)))
                 .collect(),
         ),
     }

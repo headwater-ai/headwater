@@ -2355,6 +2355,16 @@ fn a_left_out_json_file_loses_its_entries_or_is_named_with_the_reason() {
             b"\xff headwater".to_vec(),
             Some("it is not UTF-8 text"),
         ),
+        (
+            "earlier",
+            CLAUDE_HOOKS,
+            format!(
+                "{{\"hooks\":{{\"Stop\":[{{\"hooks\":[{{\"command\":{:?}}},]}}]}}}}",
+                headwater_cli::harness::HOOK_ENTRIES[0].retired_command()
+            )
+            .into_bytes(),
+            Some("the step cannot read it as JSON: "),
+        ),
         ("other", CLAUDE_HOOKS, b"{\"mine\":1,}".to_vec(), None),
     ] {
         let scratch = Scratch::bound(&format!("left-out-{label}"));
