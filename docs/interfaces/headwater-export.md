@@ -76,7 +76,7 @@ The repository must load its taxonomy, corpus and projection declarations. A str
 
 **0** means that declared outputs match, or that the stream artifact was emitted without an uncovered loss.
 
-**1** means that loading, profile selection, emission or writing failed. It also means that `--at` selected a committed export, that `--check` found drift, or that `--check` found a producer difference. The two `--check` failures print different sentences, because only one of them has a remedy this command can name.
+**1** means that loading, profile selection, emission or writing failed. It also means that `--at` selected a committed export, that `--check` found drift, or that `--check` found a producer difference. A failed `--check` ends with a closing message on standard error. A producer difference has a message of its own. Any other message claims a difference only for an export that the run compared, and it says so where the run did not read one.
 
 **A refusal writes nothing to standard output, and a run that reported and then failed still wrote its report.** Drift found by `export --check` is the second case, where the regeneration report prints and the run then exits 1. A refusal of the command line, of a profile name or of an emitter target prints nothing there at all. The account of a refusal is one English sentence on standard error, under `--json` and `--format json` alike, which is what [HW-DR-0043](../decisions/0043-q43-whether-a-refusal-under-json-is-a-json-document.md) rules.
 
