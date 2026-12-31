@@ -7,9 +7,8 @@
 # network error fails it with 404. Each case below serves a release from a
 # local HTTP server, runs the script against it through
 # `HEADWATER_APT_BASE`, and reads the exit status, the `apt/` it wrote and
-# the line it printed. B is the newest
-# release, A and Z are the two before it, and the other releases are variants
-# of these. The case
+# the line it printed. B is the newest release, A and Z are the two
+# before it, and the other releases are variants of these. The case
 # "InRelease of A with the rest of B" is the one a re-verify of #764 found
 # passing.
 #
@@ -161,7 +160,7 @@ index shuffled 0.3.0 0.5.0 0.4.0
 index late 0.4.0 0.3.0
 index early 0.6.0 0.5.0 0.4.0 0.3.0
 index of-rc 0.5.0-rc.1 0.4.0 0.3.0
-index traversal 0.5.0 0.4.0/../../older/v0.4.0
+index traversal 0.5.0 0.4.0-x/../../older/v0.4.0
 echo "<html>not an index</html>" >"$scratch/html.json"
 echo '{"format": 1}' >"$scratch/no-engine.json"
 
