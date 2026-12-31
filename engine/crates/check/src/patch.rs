@@ -302,8 +302,8 @@ pub(crate) fn inside_an_apostrophe_word(
     mut before: impl Iterator<Item = char>,
     mut after: impl Iterator<Item = char>,
 ) -> bool {
-    if before.next().is_some_and(is_apostrophe) && before.next().is_some_and(char::is_alphanumeric)
-    {
+    let beside = before.next();
+    if beside.is_some_and(is_apostrophe) && before.next().is_some_and(char::is_alphanumeric) {
         return true;
     }
     if !after.next().is_some_and(is_apostrophe) {
@@ -311,13 +311,17 @@ pub(crate) fn inside_an_apostrophe_word(
     }
     match after.next() {
         Some('s' | 'S') if !after.next().is_some_and(char::is_alphanumeric) => {
-            // `know-how` is one word and has a possessive, although `how` has none.
-            let last = word.rsplit(|c| !crate::voice::is_word(c)).next();
-            last.is_some_and(|last| {
-                let last = last.to_lowercase();
-                crate::language::S_CONTRACTIONS.contains(&last.as_str())
-                    || NO_POSSESSIVE.contains(&last.as_str())
-            })
+            // White space alone ends the last word. A compound, a file name or a
+            // path is a name and has a possessive, whatever its last part is, as
+            // in `know-how's` and `docs/how's`. An underscore before a term of one
+            // word makes the term the end of such a name, as `now` is in
+            // `acme_now's`.
+            let last = word.rsplit(char::is_whitespace).next().unwrap_or(word);
+            let ends_a_name = last.len() == word.len() && beside == Some('_');
+            let last = last.to_lowercase();
+            !ends_a_name
+                && (crate::language::S_CONTRACTIONS.contains(&last.as_str())
+                    || NO_POSSESSIVE.contains(&last.as_str()))
         }
         next => next.is_some_and(char::is_alphanumeric),
     }
@@ -816,6 +820,14 @@ mod tests {
             ("The widget's-end is here.", "widget", term, first),
             ("The widget's", "widget", term, first),
             ("The white it-widget's end.", "it-widget", term, first),
+            // A path or a name of two parts has a possessive, although its last
+            // part has none.
+            ("The docs/how's end.", "docs/how", path, first),
+            ("The docs/how\u{2019}s end.", "docs/how", path, first),
+            ("The acme_now's end.", "acme_now", term, first),
+            ("The acme_now\u{2019}s end.", "acme_now", term, first),
+            ("The acme_now's end.", "now", term, first),
+            ("The acme&#95;now's end.", "now", term, first),
             // The text of a link that is its label too.
             (
                 "A [widget] of a widget.\n\n[widget]: x",
@@ -865,6 +877,9 @@ mod tests {
             ("How\u{2019}s it.", "How", spelling, None),
             ("See 2'widget here.", "widget", term, None),
             ("And that\u{2019}s it.", "And that", term, None),
+            ("They say so's it.", "say so", term, None),
+            ("They say so\u{2019}s it.", "say so", term, None),
+            ("When/how's it.", "how", term, None),
             ("He says 'don't' and we don't.", "don't", token, second),
             // Markup between the word and the rest of the longer one.
             ("A **widget**-maker sells a widget.", "widget", term, second),

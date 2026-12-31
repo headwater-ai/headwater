@@ -311,6 +311,11 @@ const APOSTROPHE: &str = "add_to:\n  regimes.language.default.retired_terms:\n  
     - {term: how, replacement: by what means, reason: a test retires it}\n    \
     - {term: know-how, replacement: expertise, reason: a test retires it}\n    \
     - {term: where, replacement: wherein, reason: a test retires it}\n    \
+    - {term: libfoo.so, replacement: libbar.so, reason: a test retires it}\n    \
+    - {term: docs/how, replacement: docs/guide, reason: a test retires it}\n    \
+    - {term: acme_now, replacement: acme_live, reason: a test retires it}\n    \
+    - {term: then, replacement: later, reason: a test retires it}\n    \
+    - {term: say so, replacement: tell it, reason: a test retires it}\n    \
     - {term: zed, replacement: zee, not_after: [the], reason: a test retires it}\n";
 
 /// **The decisive case of #2913.** A possessive is the word and its ending, so
@@ -380,6 +385,50 @@ fn a_word_beside_an_apostrophe_is_corrected_or_left_by_hand() {
                 "know-how",
                 "The expertise\u{2019}s owner is here.",
             ),
+            // A file name, a path and a name of two parts have one too.
+            // The ending is in the address, as in `docs/a.md's`, so no patch.
+            by_hand("The libfoo.so's symbols moved.", "libfoo.so"),
+            by_hand("The libfoo.so\u{2019}s symbols moved.", "libfoo.so"),
+            row(
+                "Read docs/how's first page.",
+                r,
+                "docs/how",
+                "Read docs/guide's first page.",
+            ),
+            row(
+                "Read docs/how\u{2019}s first page.",
+                r,
+                "docs/how",
+                "Read docs/guide\u{2019}s first page.",
+            ),
+            row(
+                "The acme_now's owner left.",
+                r,
+                "acme_now",
+                "The acme_live's owner left.",
+            ),
+            row(
+                "The acme_now\u{2019}s owner left.",
+                r,
+                "acme_now",
+                "The acme_live\u{2019}s owner left.",
+            ),
+            row(
+                "The acme_then's owner left.",
+                r,
+                "then",
+                "The acme_later's owner left.",
+            ),
+            row(
+                "The acme_then\u{2019}s owner left.",
+                r,
+                "then",
+                "The acme_later\u{2019}s owner left.",
+            ),
+            // The last word of a term decides, and `so` has none.
+            silent("They say so's the page."),
+            silent("They say so\u{2019}s the page."),
+            row("They say so here.", r, "say so", "They tell it here."),
             // A digit before the apostrophe joins the word too.
             silent("The 2'widget end."),
             by_hand(
