@@ -3,7 +3,7 @@ id: HW-IFACE-headwater-releases
 status: current
 status_since: 2026-12-23
 summary: "The format of the release index. The verb answers which versions of the engine or of one package the index lists, with each location and digest."
-last_verified: 2026-12-25
+last_verified: 2027-01-01
 title: "headwater releases"
 provenance:
   warrant: asserted
@@ -31,7 +31,7 @@ The command reads one release index and writes one JSON object to standard outpu
 
 ## Description
 
-`headwater releases` reads no corpus and writes no file. It reads a release index, which is one JSON document that lists the published versions of the engine and of each taxonomy package. An installer asks it which version to take, where the bytes are, and what digest they must have. [HW-DR-0187](../decisions/0187-a-second-verb-may-read-a-location-and-the-release-index-is-the-one-thing-it-reads.md) rules that this verb can read the index from a location.
+`headwater releases` reads no corpus and writes no file. It reads a release index, which is one JSON document that lists the published versions of the engine and of each taxonomy package. A caller that has an engine asks it which versions there are, and what location and digest the index states for each one. [HW-DR-0187](../decisions/0187-a-second-verb-may-read-a-location-and-the-release-index-is-the-one-thing-it-reads.md) rules that this verb can read the index from a location.
 
 ### The index format
 
@@ -67,7 +67,11 @@ The index is one JSON object with three members that this engine reads.
 
 **The two digests are different things.** `sha256` is the SHA-256 of the bytes of the archive file, as 64 hexadecimal digits in lower case. A caller hashes the file that it downloads and compares. `digest` is the release digest of a package, which is `sha256:` and 64 hexadecimal digits in lower case. It is the `digest` of the `release.yml` record in the artifact, and it is not the hash of the zip file. It is the value that `headwater taxonomy vendor --expect` takes ([HW-DR-0022](../decisions/0022-q22-the-integrity-posture-of-a-published-package.md)).
 
-**A digest in the index is never the only check.** The index says what the bytes must be, and it proves nothing about the bytes at the location. `headwater taxonomy vendor <location> --expect <digest>` fetches the artifact and compares its record and its files with the digest. A caller that downloads an engine archive must hash it. A tampered index entry therefore gives a refusal and never an installation.
+**A digest in the index is never the only check.** The index says what the bytes must be, and it proves nothing about the bytes at the location. `headwater taxonomy vendor <location> --expect <digest>` fetches the artifact and compares its record and its files with the digest. A caller that downloads an engine archive must hash it. A caller that makes this check refuses a file that does not match the digest of its entry.
+
+**`location` is for a caller that has no rule of its own for the address.** It states where the file is. For a package, the caller gives both values to `headwater taxonomy vendor <location> --expect <digest>`. For an engine archive, the caller downloads the file from `location` and compares the SHA-256 of its bytes with `sha256`. When the location and the digest come from one index, a match shows that the file is the one that the index names. It does not show who made the file.
+
+**The two installers that Headwater ships do not follow `location`.** They are the install script at `https://headwater.tools/install.sh` and the installer of the actions in `integrations/headwater-check` and `integrations/headwater-upkeep`. Each one can run where no engine exists, so it does not call this verb and reads the index with a reader of its own. When the index chooses the release, the installer takes the version and the digest from the index. A release that a person names needs no index. In both cases, the installer builds the address of the archive from the release tag. An index that somebody changed could name a location and also the digest that matches it, and the check would then prove nothing. On a machine with no tool that computes a SHA-256, the install script says that it did not check the archive, and it continues.
 
 A version is one that this engine reads: one to three numbers, or a SemVer 2.0.0 version in full. The order of the entries in the index has no meaning.
 
