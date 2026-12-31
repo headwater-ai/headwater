@@ -124,6 +124,8 @@ A `consumer_surface` declaration writes one page from the `surface` block of the
 
 **Every `shelf_index` entry escapes its link text, with `show` or with none.** A title that holds an unbalanced `[` or `]` stays one link. Outside a closed code span, each `\`, `[`, `]` and `<` takes a backslash, and so does a backtick that nothing closes. An entry that states no `show` changes nothing else: it writes its flat list of names, and it marks the terminal states alone. A shelf whose path binds nothing writes its flat list. The pointer page of an entry with `committed: false` names no document, so it ignores `show`, and the full list that `headwater export --into` writes uses it.
 
+**Each row of a shelf index links to the document that it names, whatever characters the file name holds.** `headwater check` reads no link of the index, because the index is a generated file. `headwater generate --check` fails on an index that differs from what the engine writes.
+
 **A `shelf_sections` file marks every state that is not live, and it takes no `show`.** The mark is on the pointer line under the heading, in the form ` (draft)`. It is never in the heading, because a citation names the heading. A live state, a document that states no state, and a value that the facet does not declare get no mark. A region writes the same pointer line, so it carries the same mark.
 
 **The engine refuses `show` on every kind but `shelf_index`, an empty list, and a value named twice.** The meta-schema refuses a value outside the three. `show` names no facet, because the folder binding is the one way to put the documents of a shelf into groups ([HW-DR-0139](../decisions/0139-a-bound-facet-takes-its-value-from-its-folder.md)).

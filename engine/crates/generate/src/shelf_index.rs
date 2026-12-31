@@ -679,7 +679,7 @@ fn rows(
 ) {
     let base = parent_of(output);
     for pointer in ordered {
-        let target = relative(&base, &pointer.path);
+        let target = link_destination(&relative(&base, &pointer.path));
         // Every form escapes the label, with `show` or with none, so a title
         // that holds an unbalanced `[` or `]` stays one link (#2551, emitter
         // set 2). `paired_label` answers `crate::label` where the entry does
@@ -730,6 +730,35 @@ fn paired_label(pointer: &Pointer, identifier: bool) -> String {
 /// document itself.
 pub(crate) fn link_text(text: &str) -> String {
     escape(text, &['\\', '[', ']', '<'])
+}
+
+/// The path of a document as a link destination that a Markdown reader reads
+/// whole, and that decodes to the path (#2642).
+///
+/// Written raw, a space makes the row no link at all, `)` ends the
+/// destination, `#` and `?` start a fragment and a query, `%` starts an
+/// escape, `&` starts an entity, `\` escapes, and `:` makes a scheme of what is
+/// before it. Each of them is percent-encoded, with `(`, `<`, `>`, the
+/// backtick, every control character and all other white space, byte by byte.
+/// Every other character stays, so an ordinary name keeps its bytes. `/` is
+/// one of them, because it separates the folders of the path.
+fn link_destination(path: &str) -> String {
+    let mut out = String::with_capacity(path.len());
+    for c in path.chars() {
+        let encoded = matches!(
+            c,
+            '(' | ')' | '<' | '>' | '%' | '?' | '#' | '\\' | '&' | ':' | '`'
+        ) || c.is_whitespace()
+            || c.is_control();
+        if encoded {
+            for byte in c.to_string().bytes() {
+                out.push_str(&format!("%{byte:02X}"));
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
 }
 
 /// A heading value, which is a folder name and never means emphasis or code,
@@ -819,7 +848,9 @@ pub(crate) use headwater_doc::relink::relative;
 
 #[cfg(test)]
 mod tests {
-    use super::{directory_of, heading_text, link_text, placed, relative, render};
+    use super::{
+        directory_of, heading_text, link_destination, link_text, placed, relative, render,
+    };
 
     /// #2528: a shelf at the repository root claims the empty directory, in
     /// every spelling of its path, and an output under it is a path from the
@@ -859,6 +890,38 @@ mod tests {
             ("*Stays* _as is_", "*Stays* _as is_"),
         ] {
             assert_eq!(link_text(title), text, "{title:?}");
+        }
+    }
+
+    /// The destination table of #2642: every character that would end, bend
+    /// or change a destination is encoded, and every other one keeps its
+    /// bytes.
+    #[test]
+    fn link_destination_encodes_what_a_reader_would_not_read_as_the_path() {
+        for (path, destination) in [
+            ("0001-plain_name.v2~x.md", "0001-plain_name.v2~x.md"),
+            ("../a folder/b.md", "../a%20folder/b.md"),
+            ("a(b.md", "a%28b.md"),
+            ("a)b.md", "a%29b.md"),
+            ("a<b.md", "a%3Cb.md"),
+            ("a>b.md", "a%3Eb.md"),
+            ("a%20b.md", "a%2520b.md"),
+            ("a?b.md", "a%3Fb.md"),
+            ("a#b.md", "a%23b.md"),
+            (r"a\b.md", "a%5Cb.md"),
+            ("a&amp;b.md", "a%26amp;b.md"),
+            ("note:b.md", "note%3Ab.md"),
+            ("a`b.md", "a%60b.md"),
+            ("a\tb.md", "a%09b.md"),
+            ("a\nb.md", "a%0Ab.md"),
+            ("a\u{1}b.md", "a%01b.md"),
+            ("a\u{7f}b.md", "a%7Fb.md"),
+            ("a\u{a0}b.md", "a%C2%A0b.md"),
+            ("a\u{3000}b.md", "a%E3%80%80b.md"),
+            ("caf\u{e9}-\u{65e5}.md", "caf\u{e9}-\u{65e5}.md"),
+            ("a*b*[c]!'\"|+=,@$.md", "a*b*[c]!'\"|+=,@$.md"),
+        ] {
+            assert_eq!(link_destination(path), destination, "{path:?}");
         }
     }
 

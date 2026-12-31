@@ -418,8 +418,7 @@ const HOSTILE: [&str; 16] = [
     "note:x.md",
 ];
 
-/// Write one decision at each name. The summary holds a closed code span, so
-/// a raw backtick in the destination before it would open a span there.
+/// Write one decision at each name.
 fn with_named_decisions(root: &Root, names: &[&str]) {
     for (at, name) in names.iter().enumerate() {
         let number = at + 1;
@@ -427,8 +426,8 @@ fn with_named_decisions(root: &Root, names: &[&str]) {
             &format!("docs/decisions/{name}"),
             &format!(
                 "---\nid: ACME-DR-{number:04}\ntitle: Decision {number}\nstatus: current\n\
-                 status_since: 2026-08-01\nlast_verified: 2026-08-01\nsummary: It keeps the \
-                 `code` span.\nprovenance:\n  warrant: asserted\n  agency: human\n  \
+                 status_since: 2026-08-01\nlast_verified: 2026-08-01\nsummary: One \
+                 decision.\nprovenance:\n  warrant: asserted\n  agency: human\n  \
                  evidence_basis: unevidenced\n---\n\n# Decision {number}\n\n## Context\n\nNone.\n\n\
                  ## Decision\n\nNone.\n\n## Consequences\n\nNone.\n"
             ),
