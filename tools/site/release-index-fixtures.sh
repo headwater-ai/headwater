@@ -29,11 +29,18 @@
 #   `build-site.sh`, and the check that a release workflow runs against the
 #   live index (`release-index.py check`).
 #
+#   The changelog page (#2835). A reader gets an entry only when its release is
+#   in the index. The first deploy also plants a page with an entry for a draft
+#   and one for a version with no release, and serves neither. A second deploy,
+#   with the draft released, serves its entry. The last rows read the committed
+#   `site/changelog/index.html`.
+#
 # What is real: `build-site.sh`, `deploy-site.sh`, `release-index.py`,
 # `check-site-figures.sh`, `check-site-asset-size.sh` and the engine. What is
 # a stub in the scratch tree: `npx`, `mkdocs`, `export-site-src.sh`,
 # `assemble-site.sh`, `refresh-figures.sh` and `fetch-apt.sh`, and each of
-# those has fixtures of its own.
+# those has fixtures of its own. The planted `assemble-site.sh` copies a
+# changelog page that a row wrote.
 #
 # Needs `python3` and a built engine of either profile. It writes only under a
 # temporary directory, and its server listens on the loopback address alone.
@@ -54,10 +61,23 @@ if [ -z "$engine" ]; then
 fi
 
 scratch=$(mktemp -d) || exit 1
+# remove <path> - the one recursive delete of this suite. It refuses a path
+# that is not the directory `mktemp -d` made above or a path below it.
+remove() {
+    case $scratch in
+        /*/tmp.?*) ;;
+        *) echo "release-index-fixtures.sh: '$scratch' is not a scratch directory of this suite, so nothing is deleted" >&2; exit 1 ;;
+    esac
+    case $1 in
+        */../* | */..) echo "release-index-fixtures.sh: '$1' climbs, so nothing is deleted" >&2; exit 1 ;;
+        "$scratch" | "$scratch"/?*) rm -rf -- "$1" ;;
+        *) echo "release-index-fixtures.sh: '$1' is not below $scratch, so nothing is deleted" >&2; exit 1 ;;
+    esac
+}
 server_pid=
 cleanup() {
     [ -z "$server_pid" ] || kill "$server_pid" 2>/dev/null
-    rm -rf "$scratch"
+    remove "$scratch"
 }
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
@@ -81,12 +101,14 @@ chmod +x "$scratch/bin/npx"
 printf 'print("the planted mkdocs: nothing rendered")\n' > "$scratch/py/mkdocs/__main__.py"
 printf '#!/bin/sh\necho "the planted export-site-src: nothing written"\n' > "$tree/tools/site/export-site-src.sh"
 printf '#!/bin/sh\necho "the planted refresh-figures: nothing measured"\n' > "$tree/tools/site/refresh-figures.sh"
-cat > "$tree/tools/site/assemble-site.sh" <<'STUB'
+# It deletes nothing: `reset` empties the served tree before each deploy. The
+# changelog page it copies is `$scratch/changelog.html`, when a row planted one.
+cat > "$tree/tools/site/assemble-site.sh" <<STUB
 #!/bin/sh
 set -eu
-rm -rf .headwater/site-deploy
-mkdir -p .headwater/site-deploy
+mkdir -p .headwater/site-deploy/changelog
 echo '<!doctype html><title>a planted page</title>' > .headwater/site-deploy/index.html
+[ ! -f "$scratch/changelog.html" ] || cp "$scratch/changelog.html" .headwater/site-deploy/changelog/index.html
 STUB
 cat > "$tree/tools/site/fetch-apt.sh" <<'STUB'
 #!/bin/sh
@@ -394,6 +416,9 @@ elif scenario == "pre-release":
     candidate = engine("v0.19.0-rc.1", ["x86_64-unknown-linux-gnu"])
     candidate["prerelease"] = True
     second.append(candidate)
+elif scenario == "draft-released":
+    draft["draft"] = False
+    draft["assets"] = engine("v0.19.0", six)["assets"]
 elif scenario == "three-pages":
     third = [engine("v0.0.9", ["x86_64-unknown-linux-gnu"])]
 elif scenario == "crlf-notes":
@@ -467,7 +492,7 @@ plant() {
     python3 "$scratch/plant.py" "$api" "$1" || exit 1
 }
 reset() {
-    rm -rf "$tree/.headwater/site-deploy"
+    remove "$tree/.headwater/site-deploy"
     : > "$log"
     : > "$requests"
 }
@@ -490,6 +515,23 @@ fold() {
     python3 "$generator" fold "$api/all.json" "$1" 2>&1
 }
 served="$tree/.headwater/site-deploy/releases.json"
+served_page="$tree/.headwater/site-deploy/changelog/index.html"
+# page <version>... - a changelog page with one entry for each version, in
+# the form of `site/changelog/index.html`. An entry holds an indented `</div>`
+# and an escaped heading, which end no entry.
+page() {
+    printf '<!doctype html>\n<div class="nav">\n</div>\n\n<div class="wrap">\n\n  <h1>Changelog</h1>\n\n'
+    for entry in "$@"; do
+        printf '  <h2>v%s</h2>\n\n  <p><a href="https://github.com/headwater-ai/headwater/releases/tag/v%s">A release</a> “of %s”.</p>\n\n' "$entry" "$entry" "$entry"
+        printf '  <div>\n    <p>An <code>&lt;h2&gt;</code> of %s.</p>\n  </div>\n\n' "$entry"
+    done
+    printf '</div>\n\n<footer>\n  <div>\n    <p>the planted footer</p>\n  </div>\n</footer>\n'
+}
+# hold_back <index file> <page> - the mode alone.
+hold_back() {
+    python3 "$generator" changelog "$1" "$2" 2>&1
+}
+page 0.20.0 0.19.0 0.18.0 0.1.0 > "$scratch/changelog.html"
 
 # 1. The whole list. The deploy serves an index, and the engine answers each
 #    version with the digest the list states.
@@ -534,6 +576,29 @@ lacks 'the Debian package is not a target' "$(sha headwater_0.18.0_amd64.deb)" "
 lacks 'the draft is not in the index' '0.19.0' "$index"
 lacks 'the tag in neither namespace is not in the index' 'nightly' "$index"
 cp "$served" "$scratch/whole.json" 2>/dev/null
+# The changelog page of the same deploy. v0.20.0 has no release and v0.19.0 is
+# a draft, which is where a version stands between the merge of its release
+# pull request and its release. The page a reader gets has neither (#2835).
+html=$(cat "$served_page" 2>/dev/null)
+lacks 'an entry with no release is not served' '<h2>v0.20.0</h2>' "$html"
+lacks 'and its release link is not served' 'releases/tag/v0.20.0' "$html"
+lacks 'an entry whose release is a draft is not served' '<h2>v0.19.0</h2>' "$html"
+lacks 'and its release link is not served' 'releases/tag/v0.19.0' "$html"
+page 0.18.0 0.1.0 > "$scratch/expected.html"
+cmp -s "$scratch/expected.html" "$served_page"; judge 'and every other byte of the page is served' 0 $? '' ''
+judge 'and the build names the entry with no release' 0 0 'holds back the changelog entry of v0.20.0: ' "$out"
+judge 'and the build names the entry of the draft' 0 0 'holds back the changelog entry of v0.19.0: ' "$out"
+judge 'and it holds back two entries' 2 "$(printf '%s\n' "$out" | grep -c 'holds back the changelog entry')" '' ''
+printf '%s\n' "$out" | awk '/holds back the changelog entry/ { held = NR } /the planted fetch-apt/ { apt = NR } END { exit !(held && apt && held < apt) }'
+judge 'and it does so before fetch-apt.sh runs' 0 $? '' ''
+
+# The deploy that follows the release: the same page, and the draft is out.
+plant draft-released
+reset
+out=$(deploy); status=$?
+judge 'the deploy after the release exits 0' 0 "$status" 'deploy-site.sh: done' "$out"
+page 0.19.0 0.18.0 0.1.0 > "$scratch/expected.html"
+cmp -s "$scratch/expected.html" "$served_page"; judge 'and it serves the entry of that release, whole' 0 $? '' ''
 
 # 2. A taxonomy release whose notes state no digest on their first line. It
 #    is on the second page. Nothing is served.
@@ -752,6 +817,7 @@ cmp -s "$scratch/whole.json" "$scratch/flaky.json"; judge 'and the index is the 
 bad_index() {
     cat > "$generator" <<STUB
 import sys
+print("the planted generator: " + sys.argv[1])
 open(sys.argv[2], "w").write('''$1''')
 STUB
 }
@@ -762,6 +828,7 @@ reset
 out=$(deploy); status=$?
 judge 'an index whose engine stream the engine refuses stops the deploy' 1 "$status" 'sha256' "$out"
 lacks 'and fetch-apt.sh never reads an index that the engine refused' 'the planted fetch-apt' "$out"
+lacks 'and the changelog page is never read against it' 'the planted generator: changelog' "$out"
 judge 'and wrangler is never called' 0 "$(calls)" '' ''
 [ ! -e "$served" ]; judge 'and the refused index is not left in the served tree' 0 $? '' ''
 bad_index "{\"format\": 1, $whole_engine, \"packages\": {\"headwater/standard\": [{\"version\": \"5.6.1\", \"location\": \"https://example.org/b\"}]}}"
@@ -774,6 +841,7 @@ bad_index "{\"format\": 1, $whole_engine, $whole_package}"
 reset
 out=$(deploy); status=$?
 judge 'the same planted index, whole, deploys' 0 "$status" 'deploy-site.sh: done' "$out"
+judge 'and the changelog page is read against it' 0 0 'the planted generator: changelog' "$out"
 printf 'print("the planted generator: nothing written")\n' > "$generator"
 reset
 out=$(deploy); status=$?
@@ -781,7 +849,135 @@ judge 'a served tree with no releases.json stops the deploy' 1 "$status" 'has no
 judge 'and wrangler is never called' 0 "$(calls)" '' ''
 cp "$scratch/release-index.real" "$generator"
 
-# 8. The check a release workflow runs against the live index.
+# 8. The changelog page. A page the mode cannot read in full stops the deploy,
+#    because a heading it cannot read is an entry that it would let through.
+plant whole
+page 0.18.0 0.1.0 | sed 's|<h2>v0.18.0</h2>|<h2 id="x">v0.20.0</h2>|' > "$scratch/changelog.html"
+reset
+out=$(deploy); status=$?
+judge 'a heading of another form stops the deploy' 1 "$status" '<h2 id="x">v0.20.0</h2>' "$out"
+judge 'and wrangler is never called' 0 "$(calls)" '' ''
+cmp -s "$scratch/changelog.html" "$served_page"; judge 'and the page is not written' 0 $? '' ''
+rm "$scratch/changelog.html"
+reset
+out=$(deploy); status=$?
+judge 'a served tree with no changelog page stops the deploy' 1 "$status" 'changelog/index.html' "$out"
+judge 'and wrangler is never called' 0 "$(calls)" '' ''
+
+# stops <name> <needle> - the mode refuses `edge.html` and leaves its bytes.
+edge="$scratch/edge.html"
+stops() {
+    cp "$edge" "$scratch/edge.before"
+    out=$(hold_back "$scratch/whole.json" "$edge"); status=$?
+    judge "$1" 1 "$status" "$2" "$out"
+    judge 'and it says so in one line' 1 "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" 'so this build stops' "$out"
+    cmp -s "$scratch/edge.before" "$edge"; judge 'and the page is not written' 0 $? '' ''
+}
+page 0.20.0 0.18.0 | sed 's|<h2>v0.20.0</h2>|<H2>v0.20.0</H2>|' > "$edge"
+stops 'a heading in capitals stops the build' '<H2>v0.20.0</H2>'
+page 0.20.0 0.18.0 | sed 's|<h2>v0.20.0</h2>|<h2>v0.20.0 (soon)</h2>|' > "$edge"
+stops 'a heading with more than the version stops the build' '<h2>v0.20.0 (soon)</h2>'
+page 0.20.0 0.18.0 | sed 's|<h2>v0.20.0</h2>|<h2>0.20.0</h2>|' > "$edge"
+stops 'a heading with no v stops the build' '<h2>0.20.0</h2>'
+page 0.20.0 0.18.0 | sed 's|<h2>v0.20.0</h2>|<h2>vnext</h2>|' > "$edge"
+stops 'a heading whose version is no version stops the build' '<h2>vnext</h2>'
+page > "$edge"
+stops 'a page with no entry stops the build' 'no <h2>v<version></h2> heading'
+page 0.20.0 0.19.0 > "$edge"
+stops 'a page that would keep no entry stops the build' 'none of its entries'
+page 0.18.0 0.20.0 | sed 's|^</div>$|  </div>|' > "$edge"
+stops 'a page whose last entry has no end stops the build' 'one </div> at the start of a line'
+page 0.18.0 0.20.0 | sed 's|^  </div>$|</div>|' > "$edge"
+stops 'a page whose last entry could end in two places stops the build' 'one </div> at the start of a line'
+# A cut from a heading inside a comment would take the end of the comment and
+# leave its start, and a browser then shows nothing below it.
+page 0.20.0 0.18.0 | sed 's|^  <h2>v0.20.0</h2>$|  <!-- <h2>v0.20.0</h2> -->|' > "$edge"
+stops 'a heading inside a comment stops the build' 'inside a comment'
+page 0.20.0 0.18.0 | sed 's|^  <h2>v0.20.0</h2>$|  <!-- a draft\n&\n  -->|' > "$edge"
+stops 'a heading inside a comment of three lines stops the build' 'inside a comment'
+page 0.18.0 0.1.0 | sed 's|^  <h2>v0.1.0</h2>$|  <!-- a draft\n&|' > "$edge"
+stops 'a released heading inside a comment with no end stops the build' 'inside a comment'
+page 0.20.0 0.18.0 | sed 's|^  <h2>v0.20.0</h2>$|  <!-- a note -->\n  <!-- <h2>v0.20.0</h2> -->|' > "$edge"
+stops 'a heading inside the second comment of a page stops the build' 'inside a comment'
+# The same for a heading that a browser reads as text, or that stands in an
+# element the other entries do not stand in. No list of elements decides it.
+page 0.20.0 0.18.0 | sed 's|^  <h2>v0.20.0</h2>$|  <script>var sample = "<h2>v0.20.0</h2>";</script>|' > "$edge"
+stops 'a heading inside a script stops the build' 'not beside the other entries'
+page 0.18.0 0.20.0 | sed 's|^  <h2>v0.20.0</h2>$|  <template><h2>v0.20.0</h2></template>|' > "$edge"
+stops 'a heading inside a template stops the build' 'not beside the other entries'
+page 0.18.0 0.20.0 | sed 's|^  <h2>v0.20.0</h2>$|  <textarea><h2>v0.20.0</h2></textarea>|' > "$edge"
+stops 'a heading inside a textarea stops the build' 'not beside the other entries'
+page 0.18.0 0.20.0 | sed 's|^  <h2>v0.20.0</h2>$|  <p title="<h2>v0.20.0</h2>">A title.</p>|' > "$edge"
+stops 'a heading inside an attribute stops the build' 'not beside the other entries'
+# HTML reads `<div/>` as `<div>`, so what follows it stands inside it.
+page 0.18.0 0.20.0 | sed 's|^  <h2>v0.20.0</h2>$|  <div class="x"/>\n&|' > "$edge"
+stops 'a heading after a <div/> stops the build' 'not beside the other entries'
+page 0.18.0 0.20.0 | sed 's|^  <h1>|  <section>\n&|; s|^</div>$|  </section>\n&|' > "$edge"
+awk '/<div class="nav">/ { getline; next } { print }' "$edge" > "$edge.new" && mv "$edge.new" "$edge"
+stops 'a last entry that ends in another element than it stands in stops the build' 'does not close the element'
+page 0.18.0 > "$edge"
+echo 'not JSON' > "$scratch/no-index.json"
+out=$(hold_back "$scratch/no-index.json" "$edge"); status=$?
+judge 'a file that is no index stops the build' 1 "$status" 'not a release index' "$out"
+
+# The comparison is on the whole version. The index has 0.18.0 and 0.1.0.
+page 0.18.01 0.18 10.18.0 0.18.0-rc.1 0.18.0 0.1.00 0.1.0 > "$edge"
+out=$(hold_back "$scratch/whole.json" "$edge"); status=$?
+page 0.18.0 0.1.0 > "$scratch/expected.html"
+judge 'a version that is a part of a released one, or holds one, is not that version' 0 "$status" 'v0.18.0-rc.1: ' "$out"
+cmp -s "$scratch/expected.html" "$edge"; judge 'and the released two alone stay' 0 $? '' ''
+# The versions of the package are not versions of the engine. The index has
+# 5.6.1 of `headwater/standard`.
+page 5.6.1 0.18.0 0.1.0 > "$edge"
+out=$(hold_back "$scratch/whole.json" "$edge"); status=$?
+judge 'an entry at a version of the package alone is held back' 0 "$status" 'v5.6.1: ' "$out"
+cmp -s "$scratch/expected.html" "$edge"; judge 'and that entry alone goes' 0 $? '' ''
+# A comment beside a heading, and a `</div>` at the start of a line in an
+# entry that is not the last, are parts of an entry like any other.
+page 0.20.0 0.18.0 0.1.0 | awk '{ print } /^  <h2>v0.18.0/ { print "<!-- a note -->\n<div>\n</div>\n<br><img src=\"a\">" }' > "$edge"
+awk '{ print } /^  <h2>v0.18.0/ { print "<!-- a note -->\n<div>\n</div>\n<br><img src=\"a\">" }' "$scratch/expected.html" > "$scratch/expected-inner.html"
+out=$(hold_back "$scratch/whole.json" "$edge"); status=$?
+judge 'an entry with a comment, a </div> at the start of a line and a <br> is read' 0 "$status" 'v0.20.0: ' "$out"
+cmp -s "$scratch/expected-inner.html" "$edge"; judge 'and it stays whole' 0 $? '' ''
+# The last entry ends at the `</div>` that closes the body of the page.
+page 0.18.0 0.1.0 0.0.1 > "$edge"
+out=$(hold_back "$scratch/whole.json" "$edge"); status=$?
+judge 'the last entry of the page is held back' 0 "$status" 'v0.0.1: ' "$out"
+cmp -s "$scratch/expected.html" "$edge"; judge 'and the end of the body and the footer stay' 0 $? '' ''
+out=$(hold_back "$scratch/whole.json" "$edge"); status=$?
+judge 'a page whose entries all have a release passes' 0 "$status" '' "$out"
+lacks 'and nothing is named as held back' 'holds back' "$out"
+cmp -s "$scratch/expected.html" "$edge"; judge 'and its bytes do not change' 0 $? '' ''
+
+# A page with CRLF line ends keeps them.
+page 0.20.0 0.18.0 0.1.0 | sed 's/$/\r/' > "$edge"
+sed 's/$/\r/' "$scratch/expected.html" > "$scratch/expected-crlf.html"
+out=$(hold_back "$scratch/whole.json" "$edge"); status=$?
+judge 'a page with CRLF line ends is read' 0 "$status" 'v0.20.0: ' "$out"
+cmp -s "$scratch/expected-crlf.html" "$edge"; judge 'and the line ends of what stays do not change' 0 $? '' ''
+
+# The committed page. A heading that the mode cannot read fails here, in the
+# pull request that adds it, and not in the deploy of `main`.
+committed="$root/site/changelog/index.html"
+listed="$scratch/listed.txt"
+sed -n 's|^  <h2>v\(.*\)</h2>$|\1|p' "$committed" > "$listed"
+[ "$(wc -l < "$listed")" -ge 2 ]; judge 'the committed page has two entries or more' 0 $? '' ''
+# index_of < <versions, one to a line> - an index with those engine versions.
+index_of() {
+    python3 -c 'import json, sys; json.dump({"format": 1, "engine": [{"version": v} for v in sys.stdin.read().split()]}, sys.stdout)'
+}
+index_of < "$listed" > "$scratch/all-out.json"
+cp "$committed" "$edge"
+out=$(hold_back "$scratch/all-out.json" "$edge"); status=$?
+judge 'the committed page, with each release out, passes' 0 "$status" '' "$out"
+cmp -s "$committed" "$edge"; judge 'and its bytes do not change' 0 $? '' ''
+sed 1d "$listed" | index_of > "$scratch/top-not-out.json"
+out=$(hold_back "$scratch/top-not-out.json" "$edge"); status=$?
+judge 'the committed page, with its newest release not out, holds back that entry' 0 "$status" "entry of v$(sed -n 1p "$listed"): " "$out"
+awk '/^  <h2>/ { heading++ } heading != 1' "$committed" > "$scratch/expected.html"
+cmp -s "$scratch/expected.html" "$edge"; judge 'and that entry alone goes' 0 $? '' ''
+
+# 9. The check a release workflow runs against the live index.
 sums="$scratch/sums"
 mkdir -p "$sums"
 for target in x86_64-unknown-linux-gnu x86_64-unknown-linux-musl aarch64-apple-darwin aarch64-unknown-linux-musl x86_64-apple-darwin; do
