@@ -78,6 +78,12 @@ impl Entry {
     /// parses, where a shelf can place one. A kind no shelf carries has no
     /// place for `headwater new` to write, so it has no command.
     ///
+    /// Where a shelf of the kind stands under several corpus roots, the
+    /// command holds `--directory` with a placeholder, because no default
+    /// says which folder a document joins (#2850). The reader puts one there,
+    /// as the reader puts the title. Such a shelf is the one whose name two
+    /// carriers hold.
+    ///
     /// It is the command and not a promise that the command succeeds.
     /// `headwater new` decides the rest, and it refuses a kind whose
     /// declarations leave something undetermined (an identifier scheme, a
@@ -85,10 +91,22 @@ impl Entry {
     /// by naming what it needs. Deciding that here would be a second copy of
     /// the scaffolder's decision.
     pub fn draft(&self) -> Option<String> {
-        match self.carriers.is_empty() {
-            true => None,
-            false => Some(format!("headwater new {} --title \"<title>\"", self.name)),
+        if self.carriers.is_empty() {
+            return None;
         }
+        let several = self.carriers.iter().enumerate().any(|(at, one)| {
+            self.carriers[at + 1..]
+                .iter()
+                .any(|other| other.shelf == one.shelf)
+        });
+        let directory = match several {
+            true => " --directory \"<path>\"",
+            false => "",
+        };
+        Some(format!(
+            "headwater new {} --title \"<title>\"{directory}",
+            self.name
+        ))
     }
 
     /// The "when to write one" line for this kind: the declared sentence,
