@@ -4443,7 +4443,7 @@ fn below_a_file(path: &Path) -> Option<String> {
 
 #[cfg(test)]
 mod below_a_file_tests {
-    use super::below_a_file;
+    use super::{below_a_file, text_at};
 
     /// A scratch directory of one case, removed when this value is dropped.
     struct Scratch(std::path::PathBuf);
@@ -4462,6 +4462,24 @@ mod below_a_file_tests {
         let _ = std::fs::remove_dir_all(&at);
         std::fs::create_dir_all(&at).expect("the scratch directory is made");
         Scratch(at)
+    }
+
+    /// A file that is not UTF-8 and a directory each give a reason, and only
+    /// an absent file is `None` (#2720).
+    #[test]
+    fn a_failed_read_is_an_absent_file_only_where_nothing_is_there() {
+        let scratch = scratch("text-at");
+        let root = &scratch.0;
+        std::fs::write(root.join("latin-1.md"), b"caf\xe9\n").expect("the bytes are written");
+        std::fs::write(root.join("text.md"), "text\n").expect("the file is written");
+        std::fs::create_dir(root.join("folder")).expect("the directory is made");
+        assert!(text_at(&root.join("latin-1.md")).is_err());
+        assert!(text_at(&root.join("folder")).is_err());
+        assert_eq!(text_at(&root.join("absent.md")), Ok(None));
+        assert_eq!(
+            text_at(&root.join("text.md")),
+            Ok(Some("text\n".to_string()))
+        );
     }
 
     /// The answer does not read the error kind of the platform, so this case
