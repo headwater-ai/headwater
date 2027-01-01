@@ -880,7 +880,7 @@ fn the_folder_is_the_table_of_the_contract_and_names_nothing_of_this_host() {
     let plugin = a_plugin("plugin-folder");
     let paths = paths_of(&plugin.0);
     assert_eq!(paths, the_paths_of_the_contract());
-    assert_eq!(paths.len(), 8);
+    assert_eq!(paths.len(), 9);
     for (path, bytes) in tree(&plugin.0) {
         let held = text(&bytes);
         assert!(!path.ends_with(".sh"), "{path}");
@@ -1606,6 +1606,62 @@ fn the_server_line_says_why_it_starts_no_server_and_serves_no_tool_with_no_decla
         assert_eq!(out.lines().count(), 3, "{out}");
         assert!(out.contains("\"result\":{\"tools\":[]}"), "{out}");
     }
+}
+
+/// The `sh` of Git for Windows cuts an argument at about 8,190 bytes, and a
+/// harness there gives a command to it as one argument. The limit here leaves
+/// room for what a harness can put around the command.
+#[test]
+fn no_command_of_the_plugin_is_longer_than_the_shell_of_windows_reads() {
+    const AT_MOST: usize = 7500;
+    let plugin = a_plugin("plugin-length");
+    let mut commands: Vec<(String, String)> = entries(&plugin.0)
+        .into_iter()
+        .map(|entry| (format!("{} {}", entry.event, entry.moment), entry.command))
+        .collect();
+    let server = std::fs::read_to_string(plugin.0.join(".mcp.json")).expect("reads");
+    let line = ["mcpServers", "headwater", "args", "1"].map(str::to_string);
+    let line = headwater_yaml::json::field(&server, &line).expect("the line");
+    commands.push(("the server".to_string(), line));
+    assert_eq!(commands.len(), 8);
+    for (what, command) in commands {
+        assert!(command.len() <= AT_MOST, "{what}: {}", command.len());
+    }
+}
+
+/// Git can give each file of the plugin the line ends of Windows. The program
+/// that reads the pin works with them, and with no such file the plugin
+/// selects no build and says nothing of it.
+#[test]
+fn the_program_of_the_plugin_works_with_the_line_ends_of_windows_and_without_it_nothing_is_selected(
+) {
+    let plugin = a_plugin("plugin-crlf");
+    let project = a_declared_project("plugin-crlf-declared");
+    let host = Scratch::new("plugin-crlf-host");
+    let (marks, home) = (host.0.join("marks"), shell(&host.0));
+    let build = format!("versions/{ENGINE}");
+    a_marked_stub(
+        &host.0.join(BUILDS).join(&build),
+        &marks,
+        &build,
+        ENGINE,
+        "",
+    );
+    let path = a_marked_stub(&host.0.join("path"), &marks, "PATH", OTHER, "");
+    pinned(&project.0, &format!("engine: \"={ENGINE}\"\n"));
+    let program = plugin.0.join("hooks/engine.awk");
+    let lines = std::fs::read_to_string(&program).expect("reads");
+    std::fs::write(&program, lines.replace('\n', "\r\n")).expect("writes");
+    let ran = runs(&plugin.0, &project.0, &path, &host.0, &marks);
+    assert!(!ran.is_empty());
+    assert!(ran.iter().all(|mark| *mark == build), "{ran:?}");
+    assert_eq!(said_at_the_start(&plugin.0, &project.0, &path, &home), "");
+
+    std::fs::remove_file(&program).expect("removes");
+    let _ = marked(&marks);
+    let ran = runs(&plugin.0, &project.0, &path, &host.0, &marks);
+    assert!(!ran.is_empty());
+    assert!(ran.iter().all(|mark| mark == "PATH"), "{ran:?}");
 }
 
 /// Every row of the shared table of ranges, through the entry on
