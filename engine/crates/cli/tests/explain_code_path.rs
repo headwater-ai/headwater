@@ -118,13 +118,15 @@ impl Root {
         }
     }
 
-    /// The `structuredContent` of the MCP `governing_docs_for_path` tool for
-    /// `path`, as the one line of JSON the server writes.
-    fn served(&self, path: &str) -> String {
+    /// The answer of the MCP tool `tool` to one call, as the one line of JSON
+    /// the server writes. `argument` is the name of the tool's one argument.
+    fn call(&self, tool: &str, argument: &str, value: &str) -> String {
+        // An absolute path on Windows holds `\`, which JSON escapes.
+        let value = value.replace('\\', "\\\\").replace('"', "\\\"");
         let input = format!(
             "{{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{{}}}}\n\
              {{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":\
-             {{\"name\":\"governing_docs_for_path\",\"arguments\":{{\"path\":\"{path}\"}}}}}}\n"
+             {{\"name\":\"{tool}\",\"arguments\":{{\"{argument}\":\"{value}\"}}}}}}\n"
         );
         let mut child = Command::new(env!("CARGO_BIN_EXE_headwater"))
             .args(["mcp", "--now", "2026-11-23", "--root"])
@@ -142,10 +144,39 @@ impl Root {
             .expect("the requests write");
         let served = child.wait_with_output().expect("the server ends");
         let stdout = String::from_utf8_lossy(&served.stdout).into_owned();
-        let line = stdout
+        stdout
             .lines()
             .find(|line| line.contains("\"id\":2,"))
-            .unwrap_or_else(|| panic!("the server answers the call\n{stdout}"));
+            .unwrap_or_else(|| panic!("the server answers the call\n{stdout}"))
+            .to_string()
+    }
+
+    /// The text block of the MCP `explain` tool for `target`, decoded (#2063).
+    fn told(&self, target: &str) -> String {
+        let line = self.call("explain", "target", target);
+        let loaded = headwater_yaml::load(&line).expect("the answer is JSON");
+        let member = |value: &headwater_yaml::Value, key: &str| {
+            value
+                .as_map()
+                .and_then(|map| map.get(key))
+                .map(|found| found.value.clone())
+                .unwrap_or_else(|| panic!("the answer carries `{key}`\n{line}"))
+        };
+        let result = member(&loaded.value, "result");
+        let content = member(&result, "content");
+        let blocks = content.as_seq().expect("the content is a list");
+        assert_eq!(blocks.len(), 1, "a read answers with one block\n{line}");
+        member(&blocks[0].value, "text")
+            .as_scalar()
+            .expect("the text is a string")
+            .text
+            .clone()
+    }
+
+    /// The `structuredContent` of the MCP `governing_docs_for_path` tool for
+    /// `path`, as the one line of JSON the server writes.
+    fn served(&self, path: &str) -> String {
+        let line = self.call("governing_docs_for_path", "path", path);
         let structured = line
             .split("\"structuredContent\":")
             .nth(1)
@@ -671,4 +702,188 @@ fn a_document_path_that_nobody_wrote_keeps_its_refusal_where_a_document_names_it
         routed.out.contains("docs/interfaces/thing.md"),
         "`route` names the document for it: {routed:?}"
     );
+}
+
+/// Assert that the verb answers `target` as a code file, and that the MCP
+/// `explain` tool over the same root answers the same bytes (#2063).
+fn assert_told_as_explained(root: &Root, target: &str) {
+    let explained = root.run(&["explain", target]);
+    assert_eq!(explained.code, Some(0), "{target}: {explained:?}");
+    assert!(
+        explained
+            .out
+            .contains("  governed by docs/interfaces/thing.md"),
+        "{target} is answered as a code file: {explained:?}"
+    );
+    assert_eq!(
+        root.told(target),
+        explained.out,
+        "{target}: the MCP `explain` tool and the verb write one answer"
+    );
+}
+
+/// The decisive case of [#2063](https://github.com/headwater-ai/headwater/issues/2063).
+/// The MCP `explain` tool answers a governed code file with the bytes that the
+/// verb prints, for each spelling of its path. Before #2063 the tool said that
+/// the file "is not a document of this corpus".
+#[test]
+fn the_mcp_explain_tool_answers_a_governed_code_file_as_the_verb_does() {
+    let root = Root::new("told", "src/lib.rs");
+    let absolute = root.at.join("src/lib.rs").display().to_string();
+    for target in [
+        "src/lib.rs",
+        "./src/lib.rs",
+        "src/../src/lib.rs",
+        absolute.as_str(),
+    ] {
+        assert_told_as_explained(&root, target);
+    }
+}
+
+/// A census row that is not a document, by its path and by another spelling of
+/// it: a file that is not Markdown, and a file that an exclusion matches.
+#[test]
+fn the_mcp_explain_tool_answers_a_governed_row_that_is_no_document_as_the_verb_does() {
+    let root = Root::new("told-not-markdown", "docs/assets/diagram.json");
+    diagram(&root);
+    assert_told_as_explained(&root, "docs/assets/diagram.json");
+    assert_told_as_explained(&root, "./docs/assets/diagram.json");
+
+    let excluded = "docs/taxonomies/decision-record/bundle.yml";
+    let root = Root::new("told-excluded", excluded);
+    assert_told_as_explained(&root, excluded);
+}
+
+/// A path that a document names exactly and that holds nothing now.
+#[test]
+fn the_mcp_explain_tool_answers_a_gone_path_as_the_verb_does() {
+    let root = Root::new("told-gone", "src/lib.rs");
+    std::fs::remove_file(root.at.join("src/lib.rs")).expect("the file goes");
+    for target in ["src/lib.rs", "./src/lib.rs"] {
+        assert_told_as_explained(&root, target);
+        let told = root.told(target);
+        assert!(told.contains(GONE), "{target} is gone: {told}");
+    }
+}
+
+/// A link inside the root is answered for the file at its end.
+#[cfg(unix)]
+#[test]
+fn the_mcp_explain_tool_answers_a_link_to_a_governed_file_as_the_verb_does() {
+    let root = Root::new("told-link", "src/lib.rs");
+    std::os::unix::fs::symlink("lib.rs", root.at.join("src/link.rs")).expect("the link is made");
+    assert_told_as_explained(&root, "src/link.rs");
+}
+
+/// A target shaped like an identifier is never read as a path, by the verb or
+/// by the tool, though a governed file has that name. `./` makes it a path.
+#[test]
+fn the_mcp_explain_tool_reads_an_identifier_shape_as_the_verb_does() {
+    let name = "HW-DR-9999-made-up.rs";
+    let root = Root::new("told-shape", name);
+    std::fs::write(root.at.join(name), "// governed\n").expect("the source writes");
+    let explained = root.run(&["explain", name]);
+    assert_eq!(explained.code, Some(1), "an identifier: {explained:?}");
+    assert!(
+        explained.err.contains("is shaped like an identifier"),
+        "the verb reads an identifier: {explained:?}"
+    );
+    assert_eq!(
+        root.told(name),
+        format!("{name} is not a document of this corpus\n")
+    );
+    assert_told_as_explained(&root, &format!("./{name}"));
+}
+
+/// The refusals of the tool stay word for word: a file that nothing governs,
+/// a path with no file that only a pattern reaches, a document path that
+/// nobody wrote, and a directory. A governing document keeps its document
+/// answer, and so does a row that is no document and that nothing governs.
+#[test]
+fn the_mcp_explain_tool_keeps_its_other_answers() {
+    let refused = |root: &Root, target: &str| {
+        assert_eq!(
+            root.told(target),
+            format!("{target} is not a document of this corpus\n")
+        );
+        let explained = root.run(&["explain", target]);
+        assert_eq!(explained.code, Some(1), "{target}: {explained:?}");
+    };
+    let root = Root::new("told-controls", "src/lib.rs");
+    diagram(&root);
+    refused(&root, "src/other.rs");
+    assert!(
+        root.told("../outside.rs")
+            .contains("is outside this repository"),
+        "a path outside the repository keeps its refusal"
+    );
+    let document = root.told("docs/interfaces/thing.md");
+    assert!(
+        document.starts_with("docs/interfaces/thing.md") && !document.contains("governed by"),
+        "a document keeps its document answer: {document}"
+    );
+    let row = root.told("docs/assets/diagram.json");
+    assert!(
+        row.contains("not a Markdown file") && !row.contains("governed by"),
+        "a row that nothing governs keeps its derivation: {row}"
+    );
+
+    let pattern = Root::new("told-pattern", "src/**");
+    assert_told_as_explained(&pattern, "src/lib.rs");
+    refused(&pattern, "src/missing.rs");
+    refused(&pattern, "src");
+
+    let unwritten = "docs/interfaces/unwritten.md";
+    refused(&Root::new("told-unwritten", unwritten), unwritten);
+}
+
+/// A governed named pipe is not a file. The tool refuses it and does not open
+/// it: a read of a pipe that nobody writes to would never end.
+#[cfg(unix)]
+#[test]
+fn the_mcp_explain_tool_refuses_a_governed_named_pipe() {
+    let root = Root::new("told-pipe", "src/pipe.rs");
+    let made = Command::new("mkfifo")
+        .arg(root.at.join("src/pipe.rs"))
+        .status()
+        .expect("mkfifo runs");
+    assert!(made.success(), "the pipe is made");
+    assert_eq!(
+        root.told("src/pipe.rs"),
+        "src/pipe.rs is not a document of this corpus\n"
+    );
+}
+
+/// A path that leaves the repository through a link is outside it, though a
+/// document governs the path by name and a file is at its end.
+#[cfg(unix)]
+#[test]
+fn the_mcp_explain_tool_refuses_a_governed_link_out_of_the_repository() {
+    let root = Root::new("told-out", "src/out.rs");
+    std::os::unix::fs::symlink(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"),
+        root.at.join("src/out.rs"),
+    )
+    .expect("the link is made");
+    let sentence = "`src/out.rs` is outside this repository, or is not a path it can read";
+    let explained = root.run(&["explain", "src/out.rs"]);
+    assert_eq!(explained.code, Some(1), "{explained:?}");
+    assert_eq!(explained.err.trim_end(), format!("headwater: {sentence}"));
+    assert_eq!(root.told("src/out.rs"), format!("{sentence}\n"));
+}
+
+/// An untyped Markdown row keeps its derivation in the tool as in the verb,
+/// though a governing edge reaches it, because a row is looked up first.
+#[test]
+fn the_mcp_explain_tool_keeps_the_derivation_of_a_governed_untyped_markdown_row() {
+    let root = Root::new("told-untyped", "docs/assets/note.md");
+    std::fs::create_dir_all(root.at.join("docs/assets")).expect("the directory is made");
+    std::fs::write(root.at.join("docs/assets/note.md"), "# A note\n").expect("the file writes");
+    for target in ["docs/assets/note.md", "./docs/assets/note.md"] {
+        let told = root.told(target);
+        assert!(
+            told.contains("no kind") && !told.contains("governed by"),
+            "{target} keeps its derivation: {told}"
+        );
+    }
 }

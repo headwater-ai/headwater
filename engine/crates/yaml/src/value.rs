@@ -101,10 +101,20 @@ impl Style {
 /// nothing reorders silently. Lookup is linear, which is right at the size of a
 /// taxonomy source and wrong at the size of a corpus; the day that changes, the
 /// index belongs here rather than at every call site.
-#[derive(Clone, Debug, PartialEq, Eq, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Mapping {
     entries: Vec<Entry>,
+    flow: bool,
 }
+
+/// Two mappings are equal where their entries are. Braces are a spelling.
+impl PartialEq for Mapping {
+    fn eq(&self, other: &Self) -> bool {
+        self.entries == other.entries
+    }
+}
+
+impl Eq for Mapping {}
 
 /// One key/value pair. The key carries its own span, which is the span a
 /// finding about the *declaration* points at, as opposed to its value.
@@ -116,7 +126,25 @@ pub struct Entry {
 
 impl Mapping {
     pub fn new(entries: Vec<Entry>) -> Self {
-        Self { entries }
+        Self {
+            entries,
+            flow: false,
+        }
+    }
+
+    /// The same entries, as the source wrote them between `{` and `}`.
+    pub(crate) fn in_flow(entries: Vec<Entry>) -> Self {
+        Self {
+            entries,
+            flow: true,
+        }
+    }
+
+    /// Whether the source wrote this mapping between `{` and `}`, where a
+    /// comma can follow an entry on its line. A writer that cuts the line of a
+    /// key needs the answer, and no other reader does.
+    pub fn is_flow(&self) -> bool {
+        self.flow
     }
 
     pub fn entries(&self) -> &[Entry] {

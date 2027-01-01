@@ -428,14 +428,14 @@
         <p class="lede" style="margin-bottom: 1.2rem;">Design documents and decision records (ADRs: short files that say why a choice was made) state a system's purpose and design, so a new hire or an AI coding agent need not read the whole codebase or depend on tribal knowledge. That works only when readers can tell which document is the source of truth.</p>
         <p class="lede" style="margin-bottom: 1.2rem;"><b>Headwater is an open-source command-line tool that checks the Markdown documentation in a git repository.</b> Run it from a pre-commit hook or in CI, and a commit with an error fails.</p>
         <p class="lede" style="margin-bottom: 1.2rem;">It checks what documents declare, their links and their front matter (the fields at the top of each file). It does not read prose for meaning, and <em>it uses no language model.</em> Headwater checks what your documents say about each other in their front matter, and it keeps no record of its own. If nobody wrote that a document was replaced, it passes. Once a document names the one it replaced, or the one that replaced it, the commit fails until the other names it back. The commit still passes when the document that names the other is a draft. A document marked <span class="mono">superseded</span> that names no replacement gets a warning, and the commit passes. The generated index and the files an agent is given are rebuilt from the same documents.</p>
-        <p class="prose" style="max-width: 34rem; margin-bottom: 1.6rem;">If you own the documentation and not the code: on day one, with no setup, you get each broken link across the whole tree, to a file or to a heading. That first command does not judge your prose.</p>
+        <p class="prose" style="max-width: 34rem; margin-bottom: 1.6rem;">If you own the documentation and not the code: on day one, with no setup, <span class="mono">headwater survey</span> lists broken links to files and to headings in the Markdown files that git tracks. It does not read images, HTML links, or links in a block quote or in code, and <a href="/interfaces/headwater-survey/">its reference</a> gives every limit. It does not judge your prose.</p>
         <p class="runhead" style="font-size: 1.15rem; margin-bottom: 0.6rem;">What it checks and generates</p>
         <ul class="checks" style="margin: 0;">
           <li>Each document states its status. A replacement that one record names, once that record is not a draft, is recorded on both: <span class="mono">supersedes</span> on the new one and <span class="mono">superseded_by</span> on the old one.</li>
           <li>The front matter of each file holds the fields that its type of document requires.</li>
-          <li>Each link leads to a file that exists, and each heading link (a link to one heading of a file) leads to a heading that exists.</li>
+          <li>In each <span class="mono">.md</span> file that has front matter and belongs to a document type you declared, a Markdown link to a file leads to one that exists. A heading link (a link to one heading of a file) leads to a heading that exists, when its target is also such a file. The check does not read generated or excluded files, images, HTML links, or links in a block quote or in code, and <a href="/interfaces/headwater-check/">its reference</a> gives every limit.</li>
           <li>A few points of style, such as contractions and wordy phrases. The ready-made document types turn this on, and <a href="/how-to/bring-an-existing-docs-tree-under-headwater/#decide-what-the-style-checks-do-to-old-text">one line turns it off</a>.</li>
-          <li>A generated index lists each document of a directory, and the check fails when the index is out of date.</li>
+          <li>A generated index lists each document of a directory, and <span class="mono">headwater generate --check</span> fails when the index is out of date.</li>
           <li>An AI coding agent is given the documents that govern the code file it is changing, as <span class="mono">AGENTS.md</span> or the rule files of its own tool.</li>
         </ul>
       </div>
@@ -544,7 +544,7 @@ To start: headwater init
       <div class="commit">
         <div class="roman">for an AI coding agent</div>
         <h3>The design is handed over, not reconstructed</h3>
-        <p>Headwater generates the indexes, the site navigation and the instruction file that an agent reads. They come from the documents, and a hand edit to one of them fails the build.</p>
+        <p>With the ready-made document types, Headwater generates an index of your decision records and one of your specifications. Once a document names the code it governs, it also generates the rule file that an agent reads. The navigation of a documentation site needs a declaration first. Run <span class="mono">headwater generate --check</span> in CI, and a hand edit to a generated file fails the build.</p>
       </div>
       <div class="commit">
         <div class="roman">for the team</div>
@@ -603,7 +603,7 @@ docs/decisions/0001-store-attempts-in-postgres.md</span></pre>
       <div class="commit" id="how">
         <div class="roman">how it works</div>
         <h3>Declare, link, check, generate</h3>
-        <p>You declare the types of document you keep. Authors link the documents in their headers. The check finds what broke. Headwater then writes the indexes, the site navigation and the instruction file an AI agent reads, and a hand edit to one of them fails the build.</p>
+        <p>You declare the types of document you keep. Authors link the documents in their headers. The check finds what broke. With the ready-made types, <span class="mono">headwater generate</span> then writes the indexes, and a rule file for an AI agent where a document names the code it governs. Site navigation needs a declaration first. In CI, <span class="mono">headwater generate --check</span> fails the build after a hand edit to a generated file.</p>
         <p class="sans" style="font-size: 0.92rem; margin-top: 1rem; color: inherit;"><a href="/how-it-works/">The four steps in detail →</a></p>
       </div>
       <div class="commit" id="compare">
