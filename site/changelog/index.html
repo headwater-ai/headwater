@@ -148,6 +148,72 @@
 
   <p class="note"><strong>An entry arrives when a tag is cut.</strong> A tag is the only condition that fills this page, and not a date and not a milestone. There is no cadence, and this page says so rather than promise one.</p>
 
+  <h2>v0.22.0</h2>
+
+  <p><a href="https://github.com/headwater-ai/headwater/releases/tag/v0.22.0">A minor release</a>, written on 2027-01-01, corrects errors in many commands and makes several messages say what to do next. Some settings that were accepted in silence are now refused. <code>headwater/standard</code> stays at 6.0.0.</p>
+
+  <p><strong>To upgrade</strong>, do these steps:</p>
+
+  <ol>
+    <li>Change the <code>engine</code> line of <code>.headwater/<wbr>taxonomy.yml</code> to <code>engine: "&gt;=0.22 &lt;0.23"</code>, or to another range that admits 0.22. <code>check --strict</code> fails outside that range.</li>
+    <li>Run <code>headwater generate</code> and commit the result. The <code>descriptor_version</code>, <code>emitter_set</code> and <code>sites</code> lines of <code>.headwater/corpus.json</code> change in each repository that commits that file, and <code>generate --check</code> fails until you do. A generated link changes only where a path holds a special character. A JSON file changes where a value holds a character that reorders a line.</li>
+    <li>If you installed the agent files, run <code>headwater init --harness</code>. It writes the new text of the <code>headwater-orient</code> skill. If you use the agent plugin, write it again with <code>headwater init --harness --plugin &lt;dir&gt;</code>.</li>
+  </ol>
+
+  <h3>What can stop a repository that passed</h3>
+
+  <ul>
+    <li><strong>An exclusion with a blank <code>path</code> or <code>reason</code> is refused.</strong> Before, <code>reason:</code> with nothing after it passed, so a folder could be left out of the corpus with no reason given. Write the value or remove the entry.</li>
+    <li><strong>A corpus root with no text is refused.</strong> Before, <code>roots: [""]</code> silently read the whole repository. Write <code>.</code> for the repository root.</li>
+    <li><strong>A <code>delivered</code> entry with a blank <code>path:</code> or <code>by:</code> is refused</strong>, as a missing one is.</li>
+    <li><strong>The check for undeclared commands reads more lines.</strong> If you declare <code>surface.commands</code>, it now finds a program behind a path that opens with a variable, such as <code>"$HOME/.cache/vale" --version</code>. Add the program to the list, or mark the block with a directive.</li>
+    <li><strong>A document with a blank <code>id</code> can get a new finding for a missing back-link.</strong> Each finding now names such a document by its path. Before, the message held an empty name, and the second of two findings was lost.</li>
+    <li><strong><code>headwater init --harness</code> refuses a settings file that is not JSON</strong>, when your agent tool uses that file. Earlier releases accepted some comments and trailing commas, and could lose a comment or write a broken file. Correct the place that the message names. It also refuses a <code>harness_policy</code> path that opens with a Windows variable such as <code>%USERPROFILE%</code>, and two linked files that need different text.</li>
+  </ul>
+
+  <p><strong>If a script reads the text of <code>headwater check</code></strong>, look at the suppression line. It now says <code>3 findings hidden by 2 of 5 directives read</code>. The JSON and SARIF reports keep their form. <code>headwater explain</code> now exits 0 for a path with no file when a document names that path exactly.</p>
+
+  <h3>Checks and corrections</h3>
+
+  <ul>
+    <li><strong><code>--fix</code> deletes an empty relation key at the top level</strong>, such as <code>supersedes: []</code>. Before, each one was an error that you deleted by hand. A comment on the line stays.</li>
+    <li><strong>A misspelled setting in <code>.headwater/taxonomy.yml</code> is now named.</strong> Each command that reads the file writes one line on standard error for each key that it does not read, such as <code>siets:</code>. The line fails nothing. A top-level key that starts with <code>x-</code> is yours and gives no line.</li>
+    <li><strong><code>--fix</code> corrects a word before a possessive ending and in single quotation marks.</strong> <code>behaviour's</code> becomes <code>behavior's</code>. A retired term inside a contraction is no longer reported, so an entry for <code>can</code> gives no finding on <code>can't</code>.</li>
+    <li><strong>A blank <code>id</code> is never treated as an identifier.</strong> Two documents with one no longer get <code>identifier.claimed_twice</code>, and <code>--fix</code> no longer writes <code>~</code> or <code>null</code> as a name. If an earlier <code>--fix</code> did, delete the file that <code>identifier.claim.stale</code> names, and the relation entry.</li>
+    <li><strong><code>headwater check</code> no longer counts its own cache.</strong> Where the corpus root is the repository root, a second run printed another file count for an unchanged repository. The count and the digest change once with this release.</li>
+    <li><strong>A generated link leads to its document, whatever the file name holds.</strong> A space, a parenthesis, <code>#</code>, <code>?</code> or <code>%</code> in a name broke links in indexes, relation views and agent rule files.</li>
+    <li><strong><code>headwater infer</code> gives each proposed type a lifecycle.</strong> Without one, <code>--fix</code> never marked a replaced page as <code>superseded</code>. If you pasted an earlier proposal, and <code>governed_document</code> has no lifecycle in your overlay, add <code>lifecycle: standard</code> to the type. Then run <code>headwater taxonomy resolve</code> and <code>headwater check --fix</code>.</li>
+    <li><strong><code>headwater survey</code> reads more fields that name a replacement</strong>, such as <code>succeeded_by</code> and <code>replacedBy</code>, so it can print new lines. It no longer takes a heading in a footnote as the title of a page.</li>
+  </ul>
+
+  <h3>Questions about a file</h3>
+
+  <ul>
+    <li><strong><code>.headwater/corpus.json</code> names each site that <code>corpus.sites</code> declares</strong>, so a tool that reads the file can read a link the way your site does. The list is empty where you declare no site.</li>
+    <li><strong>Four reports show a character that makes a file name look like another.</strong> Some characters change the order of the text on a line, so a terminal can show a false name. The text of <code>check</code>, <code>explain</code>, <code>route</code> and <code>survey</code> now prints such a character as <code>\u{202e}</code>. Their JSON writes <code>\u202e</code>, which a parser reads back to the exact name. Some other messages still print it as it is, such as the list of files that <code>check --fix</code> changed. An older <code>headwater gate</code> refuses a read set that lists such a name.</li>
+    <li><strong><code>headwater explain</code> and <code>headwater route --path</code> name the document of a deleted file in more cases.</strong></li>
+    <li><strong>The <code>explain</code> tool of <code>headwater mcp</code> answers for a code file</strong>, with the text that the command prints. Before, it said that the file is not a document.</li>
+    <li><strong>No <code>governs</code> line is proposed for a name that would point to another file</strong>, such as a name that ends in a space.</li>
+    <li><strong>The review at the end of a turn names a changed file whose name holds a quotation mark, a backslash or a control character.</strong></li>
+    <li><strong>The write hook is faster on a document with many links.</strong> An edit of a document with 345 links took 18.8 s of CPU time in this hook, and it now takes 0.5 s.</li>
+  </ul>
+
+  <h3>Setup, upgrades and packages</h3>
+
+  <ul>
+    <li><strong>No error message prints a download address that can hold a credential.</strong> Before, <code>explain</code>, <code>export --format</code> and many others repeated the value, and a public build log then showed it. The message now says <code>[not shown]</code>.</li>
+    <li><strong><code>headwater init --corpus .</code> leaves out the folders that tools write</strong>, such as the installed packages and agent files. It does this for a new setup only. In an older one, add the entries under <code>corpus.exclude</code> and run <code>headwater taxonomy resolve</code>.</li>
+    <li><strong><code>headwater init --harness</code> tests every write before the first one</strong>, so a file that it cannot write no longer leaves half of the set behind. It keeps an old hook script when it cannot read the settings file that may still call it, and it names each settings file that it cannot open.</li>
+    <li><strong>An upgrade of the package names each step.</strong> <code>headwater taxonomy vendor</code> prints the <code>digest:</code> line to write, and <code>headwater taxonomy migrate</code> prints why the new version does not resolve. The install advice no longer shows the address of one release where you declare another.</li>
+    <li><strong><code>headwater taxonomy resolve</code> writes a lock that reads back for every name of the overlay file.</strong> If <code>headwater taxonomy resolve --check</code> fails after the upgrade, run <code>headwater taxonomy resolve</code> and commit the lock.</li>
+    <li><strong><code>headwater taxonomy publish</code> refuses more packages that would not work.</strong> It stops on two different files with one path, on leftover folders under <code>bundles/</code> that nothing names, on a <code>release.yml</code> that is not a release record, and on a <code>requires_engine</code> range with a <code>+</code> part. Each message names the file or the value.</li>
+    <li><strong>A download of a package cleans up after an earlier one that was cut short.</strong> A part-removed folder could stay in the system temporary folder for good.</li>
+    <li><strong><code>generate --check</code> and <code>export --check</code> close with advice that works.</strong> They no longer tell you to run a command that would refuse.</li>
+    <li><strong><code>apt</code> is safe while a release goes out.</strong> The package index stays valid during <code>apt update</code>, and the package of the release before is still there. The protection for the index starts with the release after this one.</li>
+  </ul>
+
+  <p>The documentation also changed where it said something false: the tutorial and the glossary on what an obligation is, the install page on when the download is checked, and the adoption guide on when <code>--fix</code> corrects a finding that you recorded as debt.</p>
+
   <h2>v0.21.2</h2>
 
   <p><a href="https://github.com/headwater-ai/headwater/releases/tag/v0.21.2">A patch release</a>, written on 2026-12-31, corrects two errors in <code>headwater check --fix</code>: it could correct the wrong word, and it could change the path of a file. It also corrects one hook message. <code>headwater/standard</code> stays at 6.0.0.</p>
