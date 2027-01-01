@@ -36,8 +36,9 @@ WHAT IT ASSERTS, AND WHY PRESENCE ALONE IS NOT ENOUGH
 WHERE THE EXPECTED ICON COMES FROM
 
   `MARK`, a constant below. It is a second statement of the icon, beside the one
-  in `mkdocs/overrides/base.html` and the one on each hand-built page, for the
-  reason that the origin has one. To change the icon, change all of them.
+  in `mkdocs/overrides/base.html`, the one on each hand-built page and the one
+  in `tools/site/site-canonical-fixtures.sh`, for the reason that the origin has
+  one. To change the icon, change all of them.
 
 WHERE THE EXPECTED ORIGIN COMES FROM
 
@@ -51,8 +52,9 @@ WHERE THE EXPECTED ORIGIN COMES FROM
 
 WHAT IS EXEMPT, AND WHY
 
-  Nothing is exempt from assertion 3. From the first two, `404.html`, which is the one generated page that carries no canonical URL.
-  MkDocs renders it from the theme's own `404.html`, which extends `base.html`;
+  Nothing is exempt from assertion 3. One page is exempt from assertions 1 and
+  2: `404.html`, the one generated page that carries no canonical URL. MkDocs
+  renders it from `mkdocs/overrides/404.html`, which extends `main.html`;
   the canonical element comes from the same template chain as the rest, but a
   404 is served under whatever address the reader mistyped, so it has no URL of
   its own for a canonical to name. The corpus-descriptor step exempts the same
