@@ -121,7 +121,8 @@ fn a_value_that_is_no_location_is_refused_by_key_and_never_repeated() {
 }
 
 /// The command of each declaration, from the step list and from a lookup that
-/// finds no package. The two never disagree where a location is stated.
+/// finds no package. The two never disagree where the declaration takes the
+/// package, with a location or with none (#2598).
 #[test]
 fn a_declared_location_gives_the_command_with_the_fewest_placeholders() {
     let tree = Scratch::new("command");
@@ -140,8 +141,8 @@ fn a_declared_location_gives_the_command_with_the_fewest_placeholders() {
             let steps = first_run::left(&tree.0).expect("the declaration reads");
             assert_eq!(&steps[0].line(), want, "{name} with {lines}");
             let advice = first_run::install_advice(&tree.0, name);
+            assert!(advice.contains(&format!("`{want}`")), "{name}: {advice}");
             if want != &absent {
-                assert!(advice.contains(&format!("`{want}`")), "{name}: {advice}");
                 assert!(!advice.contains("example.invalid"), "{advice}");
                 let text = first_run::numbered(&steps);
                 assert!(
@@ -151,11 +152,6 @@ fn a_declared_location_gives_the_command_with_the_fewest_placeholders() {
             }
         }
     }
-    // With no location, a lookup of the package the engine knows still names
-    // the command of the engine, whatever the declaration pins.
-    tree.declares(first_run::STANDARD_PACKAGE, PIN);
-    let advice = first_run::install_advice(&tree.0, first_run::STANDARD_PACKAGE);
-    assert!(advice.contains(&first_run::vendor_command()), "{advice}");
     // The declaration speaks for its own package alone.
     tree.declares("acme/x", &format!("{PIN}{PLACE}"));
     let advice = first_run::install_advice(&tree.0, "acme/other");
@@ -201,6 +197,54 @@ fn with_no_location_only_the_version_the_engine_names_gets_its_command() {
     // 5.12.0 was the release before the one the engine names.
     assert_ne!(first_run::STANDARD_VERSION, "5.12.0");
     assert_eq!(declares("5.12.0"), absent);
+}
+
+/// With no location, the advice of a failed lookup and the step list name one
+/// command for each declared version and digest (#2598). The engine gives its
+/// own address and digest only where neither value names another release.
+#[test]
+fn with_no_location_the_advice_names_the_command_of_the_step_list() {
+    let tree = Scratch::new("advice");
+    let name = first_run::STANDARD_PACKAGE;
+    let absent = "headwater taxonomy vendor <location> --expect <digest>";
+    let another = "5.12.0";
+    assert_ne!(first_run::STANDARD_VERSION, another);
+    let known = format!("  digest: {}\n", first_run::STANDARD_DIGEST);
+    for (version, version_known) in [
+        (first_run::STANDARD_VERSION, true),
+        (first_run::PLACEHOLDER_VERSION, true),
+        (another, false),
+    ] {
+        for (digest, digest_known) in [("", true), (known.as_str(), true), (PIN, false)] {
+            std::fs::write(
+                tree.0.join(package::CONSUMER),
+                format!(
+                    "taxonomy:\n  package: {name}\n  version: {version}\n{digest}corpus:\n  root: docs\n"
+                ),
+            )
+            .expect("the declaration writes");
+            let case = format!("version {version}, digest `{}`", digest.trim());
+            let advice = first_run::install_advice(&tree.0, name);
+            let steps = first_run::left(&tree.0).expect("the declaration reads");
+            assert!(
+                advice.contains(&format!("`{}`", steps[0].line())),
+                "{case}: the advice and the step list differ: {advice}"
+            );
+            if version_known && digest_known {
+                assert!(
+                    advice.contains(&format!("`{}`", first_run::vendor_command())),
+                    "{case}: {advice}"
+                );
+            } else {
+                assert!(advice.contains(&format!("`{absent}`")), "{case}: {advice}");
+                assert!(
+                    !advice.contains(first_run::STANDARD_LOCATION)
+                        && !advice.contains(first_run::STANDARD_DIGEST),
+                    "{case}: {advice}"
+                );
+            }
+        }
+    }
 }
 
 /// The `delivered` block of the declaration is read with the rest of it, and
