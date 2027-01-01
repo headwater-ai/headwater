@@ -893,6 +893,7 @@ impl Session {
         headwater_generate::Identity {
             corpus_roots: self.consumer.corpus_roots.clone(),
             exclusions: self.consumer.exclusions.clone(),
+            sites: self.consumer.sites.clone(),
             package: self.bound.package.clone(),
             version: self.bound.version.clone(),
             lock: self.bound.digest.clone(),
@@ -1235,5 +1236,37 @@ mod tests {
         let full = Session::open(&root).expect("this repository loads");
         assert!(full.scope_coverage.is_some());
         assert!(full.lock_stale.is_some());
+    }
+
+    /// The identity that a projection states carries each fact of the consumer
+    /// declaration and of the lock, and a declared site among them (#2550).
+    /// This repository declares no site, so the case adds one to the loaded
+    /// declaration through the reader that a load uses.
+    #[test]
+    fn the_identity_carries_the_declaration_and_the_lock() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let mut session = Session::open_front_matter(&root)
+            .expect("this repository loads")
+            .session;
+        let corpus = headwater_yaml::load("sites:\n  - root: docs\n    anchors: vitepress\n")
+            .expect("the block loads")
+            .value
+            .as_map()
+            .expect("the block is a mapping")
+            .clone();
+        session.consumer.sites =
+            headwater_resolve::sites::read(&corpus, &session.consumer.corpus_roots)
+                .expect("the site reads");
+
+        let identity = session.identity();
+        assert_eq!(identity.corpus_roots, ["docs"]);
+        assert_eq!(identity.exclusions, session.consumer.exclusions);
+        assert!(!identity.exclusions.is_empty());
+        assert_eq!(identity.sites.len(), 1);
+        assert_eq!(identity.sites, session.consumer.sites);
+        assert_eq!(identity.package, "headwater/standard");
+        assert_eq!(identity.version, session.bound.version);
+        assert!(identity.lock.starts_with("sha256:"), "{}", identity.lock);
+        assert!(identity.lock_file.is_some());
     }
 }

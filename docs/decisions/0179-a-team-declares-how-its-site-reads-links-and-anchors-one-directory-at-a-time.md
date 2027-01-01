@@ -84,7 +84,7 @@ The VitePress id takes a place in heading order, as markdown-it-anchor gives it.
 
 An adopter on VitePress declares one site and rewrites no link. The 2026-12-14 simulation over Vite `docs/` gives 0 broken paths of 430 links, and 18 dead fragments of 294 compared. The 18 are in two old blog posts that cite headings a later guide removed. The simulation is a regular expression over all Markdown, and it is not the engine, so it is evidence and not a gate.
 
-`headwater site` does not read `corpus.sites`. Its own site root is the corpus root. `headwater survey` reads no declaration by design ([HW-DR-0173](0173-a-repository-with-no-setup-gets-its-broken-links-from-one-verb-that-writes-nothing.md)), so on a VitePress tree it still reports the links that a declared site passes. The `.headwater/corpus.json` descriptor does not state the sites.
+`headwater site` does not read `corpus.sites`. Its own site root is the corpus root. `headwater survey` reads no declaration by design ([HW-DR-0173](0173-a-repository-with-no-setup-gets-its-broken-links-from-one-verb-that-writes-nothing.md)), so on a VitePress tree it still reports the links that a declared site passes. Since 2027-01-01, the `.headwater/corpus.json` descriptor states each declared site in its `sites` member (#2550).
 
 An engine older than this one ignores an unknown key under `corpus:`, so it reads a `sites` block as nothing. An adopter who declares a site raises `engine:` to the release that reads it.
 

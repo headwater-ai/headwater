@@ -274,6 +274,30 @@ Three conditions of an existing repository need an action:
 
 **A committed region over a shelf with a numbered layout is a stored list.** Two branches that each add a document change the same lines, and the merge conflicts, as [HW-DR-0154](../decisions/0154-a-list-with-one-row-for-each-document-is-not-stored-where-documents-take-consecutive-numbers.md) describes for a shelf index. The merge driver cannot regenerate a file that a person also wrote. Resolve the conflict, then run `headwater generate`.
 
+### The sites that the descriptor states
+
+Each entry of `corpora` in `.headwater/corpus.json` has a `sites` member, directly after `excluded`. It lists each site that `corpus.sites` of `.headwater/taxonomy.yml` declares, in the order of the declaration ([HW-DR-0179](../decisions/0179-a-team-declares-how-its-site-reads-links-and-anchors-one-directory-at-a-time.md)). A reader of the descriptor then knows how a link and a heading anchor under each directory are read:
+
+```json
+"sites": [
+  {
+    "root": "docs",
+    "page_extension": ".md",
+    "anchors": "vitepress"
+  }
+]
+```
+
+| Member | What it states |
+|---|---|
+| `root` | The directory of the site, relative to the repository root. It is always there, in its normal form, so `./docs/` is written `docs`. The repository root is written `.` |
+| `page_extension` | The extension that the site builder adds to a page link. It is there only where the declaration states it. With no such member, the engine adds no extension |
+| `anchors` | The anchor rule of the site, `github` or `vitepress`. It is there only where the declaration states it. With no such member, the engine reads the GitHub anchor of each heading and each explicit id |
+
+**An empty list means that no site is declared.** The command always writes the member, so a corpus with no `corpus.sites` has `"sites": []`. A descriptor with a `descriptor_version` below `1.3` has no such member. That file does not say if a site is declared.
+
+**A change of `corpus.sites` makes the file stale.** Run `headwater generate`, and commit the file with the declaration. An edit to the text of a page does not change the member.
+
 ### A descriptor that is not committed
 
 A repository can state that it does not commit its corpus descriptor, `.headwater/corpus.json` ([HW-DR-0186](../decisions/0186-a-repository-may-state-that-its-corpus-descriptor-is-not-committed.md)). The statement is a top-level block in `.headwater/taxonomy.yml`:

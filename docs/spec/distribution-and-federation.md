@@ -659,6 +659,8 @@ An earlier release of the descriptor carried no `exports` member at all. The `pr
 
 **The descriptor also states each declared exclusion, with its reason.** A root on its own overstates the corpus. This repository declares `docs` and excludes one directory under it. A cold reader that saw only the root would treat package content as governed content. No artifact that such a reader reaches states the exclusion, so the descriptor does.
 
+**The descriptor also states each declared site.** `corpus.sites` declares how the links and the heading anchors under one directory are read ([HW-DR-0179](../decisions/0179-a-team-declares-how-its-site-reads-links-and-anchors-one-directory-at-a-time.md)). A cold reader that follows a link there needs the same three facts: the site root, the page extension and the anchor rule. The list is empty where the corpus declares no site. The contract of [`headwater generate`](../interfaces/headwater-generate.md#the-sites-that-the-descriptor-states) gives the form.
+
 **JSON carries no comment, so the generated-file marker is a top-level member.** The marker is the rule that protects a file that a person wrote. A path that the engine fixes is not a reason to drop it. An adopter may write a descriptor by hand before the verb reaches them. The member also answers the absence rule below, and one member for two rules is one fact in one place.
 
 Three rules make it usable rather than decorative.

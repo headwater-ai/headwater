@@ -167,6 +167,7 @@ fn identity() -> Identity {
     Identity {
         corpus_roots: vec![ROOT.to_string()],
         exclusions: Vec::new(),
+        sites: Vec::new(),
         package: "headwater/fixture".to_string(),
         version: "1.0.0".to_string(),
         lock: LOCK.to_string(),
