@@ -1968,3 +1968,35 @@ fn a_content_word_that_most_documents_hold_offers_none_of_them() {
     assert_eq!(pointers, Vec::<String>::new(), "{json}");
     assert!(json.contains("\"no_document_reached\""), "{json}");
 }
+
+/// The weight of a term multiplies what its surfaces give. `heater` is in one
+/// document of eight and weighs 7, and `ledger` is in four and weighs 4. So
+/// the one summary that holds `heater` (3 * 7) goes before the document that
+/// holds `ledger` in its summary and in its path (4 * 4). The surfaces alone
+/// put them the other way.
+#[test]
+fn a_rare_term_orders_its_document_before_a_common_term_on_more_surfaces() {
+    let root = standard_root(
+        "route-function-product",
+        AS_SHIPPED,
+        &[
+            ("ledger", "Ledger", "The ledger closes each night."),
+            ("m1", "M1", "The ledger waits for staff."),
+            ("m2", "M2", "The ledger prints in black."),
+            ("m3", "M3", "The ledger opens at noon."),
+            ("zinc", "Zinc", "The heater warms the shed."),
+            ("n1", "N1", "The printer jams."),
+            ("n2", "N2", "The door squeaks."),
+            ("n3", "N3", "The lamp flickers."),
+        ],
+    );
+    let (pointers, json) = offered(&root, "change the ledger heater");
+    assert_eq!(
+        pointers[..2],
+        [
+            "docs/specifications/zinc.md: heater",
+            "docs/specifications/ledger.md: ledger"
+        ],
+        "{json}"
+    );
+}
