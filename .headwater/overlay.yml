@@ -1511,19 +1511,15 @@ add:
     # and `docs/interfaces/headwater-check.md` states that as a limit. Since
     # HW-DR-0084, the three language rules hold `README.md` through the
     # `outside_root` list of `ste_house` above, and no surface rule does.
+    #
+    # The how-to shelf is named by its own path pattern, so the two rules read
+    # a new guide from the day it lands. A guide for contributors alone goes
+    # on `docs/process/how-to/`. The pattern also matches the generated index
+    # of the shelf, which is untyped, so no surface rule reads it.
     adopter_documents:
       - docs/interfaces/*.md
       - docs/tutorials/*.md
-      - docs/how-to/relocate-a-shelf.md
-      - docs/how-to/wire-headwater-check-into-your-own-workflow.md
-      - docs/how-to/publish-your-corpus-as-a-site.md
-      - docs/how-to/take-the-requirement-verification-entry.md
-      - docs/how-to/bring-an-existing-docs-tree-under-headwater.md
-      - docs/how-to/govern-a-monorepo-as-one-corpus.md
-      - docs/how-to/share-one-organization-taxonomy-across-repositories-without-a-composer.md
-      - docs/how-to/run-vale-beside-headwater-check.md
-      - docs/how-to/use-the-json-schema-export-in-your-editor-and-ci.md
-      - docs/how-to/read-another-corpus-in-the-same-repository.md
+      - docs/how-to/**
     local_roots: [tools/, .githooks/, .claude/, .github/, site/, mkdocs/]
     # The names after `tar` are declared because the tutorial and the
     # relocation how-to tell an adopter to run them, and

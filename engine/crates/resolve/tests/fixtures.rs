@@ -413,6 +413,60 @@ fn the_state_facet_of_this_repository_carries_the_vocabulary_it_reads() {
     );
 }
 
+/// Both surface rules read a page only where `surface.adopter_documents`
+/// reaches it, and a page off that list raises no finding that says so. The
+/// list named the guides one by one until one landed without its line (#2665).
+/// So this walks the shelf on disk and matches with the matcher of those rules.
+#[test]
+fn every_how_to_guide_of_this_repository_is_reached_by_the_adopter_list() {
+    fn walk(at: &Path, prefix: &str, into: &mut Vec<String>) {
+        for entry in std::fs::read_dir(at).expect("the how-to shelf reads") {
+            let entry = entry.expect("an entry of the how-to shelf reads");
+            let path = format!("{prefix}/{}", entry.file_name().to_string_lossy());
+            if entry.path().is_dir() {
+                walk(&entry.path(), &path, into);
+            } else if path.ends_with(".md") {
+                into.push(path);
+            }
+        }
+    }
+
+    let root = repository_root();
+    let repository = headwater_resolve::repository(&root).expect("resolves");
+    let list = headwater_resolve::merge::lookup(
+        &repository.resolution.taxonomy,
+        &["surface".into(), "adopter_documents".into()],
+    )
+    .expect("the surface declares its adopter documents");
+    let patterns: Vec<headwater_meta::Pattern> = list
+        .value
+        .as_seq()
+        .expect("a list of patterns")
+        .iter()
+        .map(|entry| {
+            let scalar = entry.value.as_scalar().expect("a path pattern");
+            headwater_meta::Pattern::new(headwater_yaml::core_schema::as_str(scalar))
+        })
+        .collect();
+
+    let mut guides = Vec::new();
+    walk(&root.join("docs/how-to"), "docs/how-to", &mut guides);
+    // The index of the shelf is generated and untyped, so no surface rule reads it.
+    guides.retain(|path| path != "docs/how-to/README.md");
+    guides.sort();
+    assert!(!guides.is_empty(), "docs/how-to/ holds no guide to test");
+
+    let missed: Vec<&String> = guides
+        .iter()
+        .filter(|path| !patterns.iter().any(|pattern| pattern.matches(path)))
+        .collect();
+    assert!(
+        missed.is_empty(),
+        "no entry of `adopter_documents` in `.headwater/overlay.yml` reaches these guides, \
+         so neither surface rule reads them: {missed:?}"
+    );
+}
+
 /// Each of the three places that raises an `add` collision marks two lists, and
 /// only two lists, because that mark is what gives the judgment task its
 /// `add_to` repair ([HW-DR-0147]). The case table holds the bundle raise. This
