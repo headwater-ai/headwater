@@ -635,8 +635,17 @@ pub fn left_out(root: &Path, tool: Option<Tool>, policy: Option<&str>) -> Vec<Le
         .filter(|config| !configs.contains(config))
     {
         let path = config.path().to_string();
-        let Some(bytes) = crate::harness::read(root, &path).ok().flatten() else {
-            continue;
+        let bytes = match crate::harness::read(root, &path) {
+            Ok(None) => continue,
+            // As above: a regular file where a directory of the path goes.
+            Err(_) if crate::harness::blocked(root, &path).is_some() => continue,
+            // What the file holds is not known, so it is named always (#2604).
+            Err(why) => {
+                let fate = Fate::Kept(why);
+                found.push(LeftOut { path, fate });
+                continue;
+            }
+            Ok(Some(bytes)) => bytes,
         };
         let at = root.join(&path).canonicalize().ok();
         let aliased = at.as_ref().is_some_and(|at| merged.contains(at));
