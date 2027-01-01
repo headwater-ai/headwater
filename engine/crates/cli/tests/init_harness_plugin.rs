@@ -1101,6 +1101,9 @@ fn the_highest_admitted_build_runs_and_a_pin_that_takes_none_leaves_the_path() {
         "labels/.dotted",
         "labels/a+b",
         "labels/null",
+        // The program splits the names at the space, so neither is a name.
+        "versions/x 9.9.9",
+        "labels/x spaced",
         &longest,
         &longer,
     ] {
@@ -1118,6 +1121,7 @@ fn the_highest_admitted_build_runs_and_a_pin_that_takes_none_leaves_the_path() {
         ("engine: '>=0.9 <0.10' # a comment\r\n", "versions/0.9.0"),
         ("engine: 0.9.0\n", "versions/0.9.0"),
         ("engine: 0.9.0\r\n", "versions/0.9.0"),
+        ("engine: \t0.9.0\n", "versions/0.9.0"),
         (
             "engine: 0.9.0\n\n  # more\nx-acme: 1\n  # more\n",
             "versions/0.9.0",
@@ -1129,6 +1133,8 @@ fn the_highest_admitted_build_runs_and_a_pin_that_takes_none_leaves_the_path() {
         ),
         ("engine: \">=0.11\"\n", none),
         ("engine: \">=0.12\"\n", none),
+        ("engine: \">=9 <10\"\n", none),
+        ("engine_label: spaced\n", none),
         // A label decides alone, and `versions/` is not its place.
         (
             "engine: \">=0.12\"\nengine_label: acme-r3\n",
@@ -1218,7 +1224,7 @@ fn a_hostile_pin_runs_nothing_and_reaches_no_path_outside_the_folder() {
     for of in ["", "labels", "versions", "x", "labels/acme/x"] {
         a_marked_stub(&builds.join(of), &marks, "REACHED", "0.1.0", "");
     }
-    // A label with two dots together is refused, also where a build has it.
+    // A label with two dots together selects nothing, also where a build has it.
     // Windows takes the dots from the end of a name, so it has no such folder.
     let dotted: &[&str] = if cfg!(windows) {
         &["a..b"]
@@ -1297,9 +1303,11 @@ fn a_hostile_pin_runs_nothing_and_reaches_no_path_outside_the_folder() {
                         let marks = marked(&marks);
                         assert!(marks.iter().all(|mark| mark == "PATH"), "{what}: {marks:?}");
                         if entry.moment == "version" {
-                            // `-f` is a label that a build can carry.
+                            // These five are labels that a build can carry.
                             let printed = out.contains(&format!("{key} {value}"));
-                            assert!(!printed || value == "-f", "{what}: {out}");
+                            let label = key == "engine_label"
+                                && [".", "..", "a..b", "rel..", "-f"].contains(&value.as_str());
+                            assert!(!printed || label, "{what}: {out}");
                             assert!(!out.contains("REACHED"), "{what}: {out}");
                             if !out.is_empty() {
                                 assert_eq!(out.lines().count(), 1, "{what}: {out}");
@@ -1382,6 +1390,19 @@ fn the_start_of_a_session_names_the_pin_that_the_engine_does_not_meet() {
              ~/.local/share/headwater/engines."
         )
     };
+    // The folder gives no build for some labels, so it is no advice there.
+    let on_the_path = |pin: &str, runs: &str| {
+        asks(pin, runs).replace(" or in ~/.local/share/headwater/engines", "")
+    };
+    // The plugin never runs this build, and the line still names the label.
+    a_marked_stub(
+        &host.0.join(BUILDS).join("labels/a..b"),
+        &marks,
+        "REACHED",
+        "0.1.0",
+        "a..b",
+    );
+    let r1 = "0.1.0 with the build label acme-r1";
     let public = format!(" The public releases are at {PUBLIC}");
     for (pin, path, line) in [
         (
@@ -1421,15 +1442,64 @@ fn the_start_of_a_session_names_the_pin_that_the_engine_does_not_meet() {
                 "of an unknown version with an unknown build label",
             ),
         ),
-        // A pin that reads and that the line does not print.
+        // A label that the folder gives no build for.
+        (
+            "engine_label: a..b\n",
+            &other,
+            on_the_path("engine_label a..b", r1),
+        ),
+        (
+            "engine_label: ..\n",
+            &other,
+            on_the_path("engine_label ..", r1),
+        ),
+        (
+            "engine_label: rel..\n",
+            &other,
+            on_the_path("engine_label rel..", r1),
+        ),
         (
             "engine_label: .x\n",
             &other,
-            asks(
-                "the value of engine_label in .headwater/taxonomy.yml",
-                "0.1.0 with the build label acme-r1",
+            on_the_path("engine_label .x", r1),
+        ),
+        (
+            "engine: \">=0.2 <0.3\"\nengine_label: a..b\n",
+            &other,
+            on_the_path("engine >=0.2 <0.3 and engine_label a..b", "0.1.0"),
+        ),
+        // One key that does not read hides no other key.
+        (
+            "engine: \">=0.2 <0.3\"\n\"engine_label\": acme-r3\n",
+            &other,
+            on_the_path(
+                "engine >=0.2 <0.3 and the value of engine_label in .headwater/taxonomy.yml",
+                "0.1.0",
             ),
         ),
+        (
+            "\"engine\": \">=0.1\"\nengine_label: acme-r3\n",
+            &other,
+            asks(
+                "the value of engine in .headwater/taxonomy.yml and engine_label acme-r3",
+                r1,
+            ),
+        ),
+        (
+            "\"engine\": \">=0.1\"\nengine_label: a..b\n",
+            &other,
+            on_the_path(
+                "the value of engine in .headwater/taxonomy.yml and engine_label a..b",
+                r1,
+            ),
+        ),
+        // A space and then a tab before the value.
+        (
+            "engine_label: \tacme-r3\n",
+            &other,
+            asks("engine_label acme-r3", r1),
+        ),
+        // A pin that reads and that the line does not print.
         (
             "engine: \">=0.2\t<0.3\"\n",
             &other,
@@ -1451,6 +1521,12 @@ fn the_start_of_a_session_names_the_pin_that_the_engine_does_not_meet() {
             assert_eq!(say(&pin, path), format!("{line}{end}"));
         }
     }
+    assert!(!marked(&marks).contains(&"REACHED".to_string()));
+    // An engine with such a label meets the pin.
+    let dotted = engine("dotted", "0.1.0", "a..b");
+    assert_eq!(say("engine_label: a..b\n", &dotted), "");
+    assert_eq!(say(&format!("{admits}engine_label: a..b\n"), &dotted), "");
+
     // The longest range that the line prints, and one character more.
     let of = |length: usize| format!(">=0.2{}<0.3", " ".repeat(length - 9));
     assert!(say(&format!("engine: \"{}\"\n", of(200)), &other).contains(&of(200)));
@@ -1496,6 +1572,14 @@ fn the_start_of_a_session_names_the_pin_that_the_engine_does_not_meet() {
         assert!(say(pin, &bare("other")).starts_with(&compared));
     }
     assert!(say("engine: \">=0.2 bogus\"\n", &other).starts_with(&compared));
+    // Here one key holds, and the other one does not read.
+    for pin in [
+        "engine: \">=0.1\"\n\"engine_label\": acme-r3\n",
+        "\"engine\": \">=0.2\"\nengine_label: acme-r1\n",
+    ] {
+        assert!(say(pin, &other).starts_with(&compared), "{pin}");
+    }
+    assert!(say("\"engine\": \">=0.2\"\nengine_label: a..b\n", &dotted).starts_with(&compared));
     assert!(say("", &other).starts_with(&compared));
     assert_eq!(say("engine_label: a/b\n", &of_this), "");
 
