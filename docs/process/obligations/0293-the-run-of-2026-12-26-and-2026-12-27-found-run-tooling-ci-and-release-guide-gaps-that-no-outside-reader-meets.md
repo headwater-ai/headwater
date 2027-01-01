@@ -2,7 +2,7 @@
 id: HW-OBL-0293
 status: current
 status_since: 2026-12-27
-summary: "Forty-three intake items of run 20261223-0201 about the build order, CI and the release guide. None names an outside reader. Each names the file and the symbol to read."
+summary: "Fifty-eight intake items of run 20261223-0201 about the build order, CI and the release guide. None names an outside reader. Each names the file and the symbol to read."
 last_verified: 2026-12-28
 title: "The run of 2026-12-26 and 2026-12-27 found run tooling, CI and release guide gaps that no outside reader meets"
 waiting_on: build
@@ -18,9 +18,9 @@ relations:
 
 ## Context
 
-The product owner ruled the intake lines of run `20261223-0201` from 2026-12-26 to 2026-12-31. The items below come from the reports of the maintainer, the builders and the verifiers, and none names a reader outside this repository. [HW-OBL-0290](0290-the-runs-of-2026-12-18-to-2026-12-26-found-run-tooling-ci-and-build-order-record-gaps-that-no-outside-reader-meets.md) is the same kind of list for the days before.
+The product owner ruled the intake lines of run `20261223-0201` from 2026-12-26 to 2027-01-01. The items below come from the reports of the maintainer, the builders and the verifiers, and none names a reader outside this repository. [HW-OBL-0290](0290-the-runs-of-2026-12-18-to-2026-12-26-found-run-tooling-ci-and-build-order-record-gaps-that-no-outside-reader-meets.md) is the same kind of list for the days before.
 
-Each item was checked on `main` by the file and the symbol that it names. Items 1 to 4 were checked at `71d3f46aa`, and items 1 to 12 at `159a336ac`. Items 13 to 17 were added later on 2026-12-27, and they were checked at `0d742d55d`. Items 18 to 20 were added on 2026-12-28, and they were checked at `c9a2f61e9`. Items 21 and 22 were added on 2026-12-29, and they were checked at `6d90f3acb`. Items 23 to 39 were added on 2026-12-30, and they were checked at `466f141c3`. That reading ran no fixture suite, no mutant and no timing again. The intake cites the numbers of this list, so a settled item keeps its number. Items 40 to 43 were added on 2026-12-31, and they were checked at `ce99e255a`, except where an item says otherwise.
+Each item was checked on `main` by the file and the symbol that it names. Items 1 to 4 were checked at `71d3f46aa`, and items 1 to 12 at `159a336ac`. Items 13 to 17 were added later on 2026-12-27, and they were checked at `0d742d55d`. Items 18 to 20 were added on 2026-12-28, and they were checked at `c9a2f61e9`. Items 21 and 22 were added on 2026-12-29, and they were checked at `6d90f3acb`. Items 23 to 39 were added on 2026-12-30, and they were checked at `466f141c3`. That reading ran no fixture suite, no mutant and no timing again. The intake cites the numbers of this list, so a settled item keeps its number. Items 40 to 43 were added on 2026-12-31, and they were checked at `ce99e255a`, except where an item says otherwise. Items 44 to 58 were added on 2027-01-01, and they were checked at `76ba8252c`. An item that names a builder or a maintainer as the source of a measurement was not measured again.
 
 ## Obligation
 
@@ -67,6 +67,21 @@ Each item was checked on `main` by the file and the symbol that it names. Items 
 41. **Four edges of the orchestration architecture are suspect after the run-lessons pull request (#2896).** They go to `hw-adjudicate.md`, `hw-build.md`, `hw-verify.md` and `hw-run-policy/SKILL.md`. The builder reported the count, and this record did not measure it again. A person reads the specification against the four files and stamps the edges.
 42. **`.claude/hooks/derived.sh` can name the wrong event (#2890).** It runs on `PostToolUse` and loads `engine/crates/cli/harness/hooks/lib.sh`. When `lib.local.sh` does not load, `hw_not_loaded` prints an object that names `PreToolUse` for each moment except `write`. This repository alone has the hook.
 43. **`run-dir.sh applied` marks each line that the build read, and not each line that it applied.** `applied` in `tools/run/run-dir.sh` compares the intake with the file that `applies` printed. So a line that the builder reported as not applied also ends in `APPLIED`. The step in `.claude/commands/next-run.md` that sends such a line to a record then has nothing to find it by.
+44. **Six comments and step names about the deploy omit what a build added (#2835, #2864, #2917).** `tools/site/deploy-site.sh`, `.github/workflows/deploy-site.yml`, `release.yml` and `ci.yml` do not say that a changelog entry is held back. The step for the APT index in `ci.yml` and the comment above `smoke-apt` in `release.yml` do not name the older index. The comment in `tools/site/build-site.sh` names the older index and not its package.
+45. **`tools/site/cloudflare-build.sh` calls `fetch-apt.sh` with no `releases.json` (#2864).** It stops at an earlier check today, and it deploys nothing. Correct the call or retire the script.
+46. **HW-PD-0012 omits two more suites that read a release workflow (#2864).** They are `tools/site/fetch-apt-fixtures.sh` and `tools/ci/release-gate-fixtures.sh`. Item 6 is on the same list.
+47. **Two tests of `engine/crates/cli/tests/printed.rs` can use one scratch path (#2602).** `rooted` names the directory by the process and the label of the row. Two tests run the row `check-untyped-existing`, so each can delete the tree of the other. The builder saw one failure in six runs. A counter in the name settles it.
+48. **One test of `engine/crates/fetch/src/lib.rs` hangs where it would fail (#2824).** In `a_drop_removes_its_directory_while_other_fetches_sweep`, a panic in the scope leaves `done` unset. The sweeping threads then run without end, and CI shows a timeout.
+49. **The Defender step of `.github/workflows/engine-windows.yml` can fail the job before the checkout (#2720).** `Get-MpPreference` stops with an error where `AMRunningMode` is `Not running`. The builder saw it in run 53031499566.
+50. **One case of `tools/site/figures-fixtures.sh` counts places and not directives (#2616).** Two directives on one line that both hide a finding count as one. The case then fails after an ordinary edit. That suite and `tools/site/refresh-figures.sh` also delete on a variable with no check of the path, which item 10 holds.
+51. **`.claude/hooks/fixtures.sh` can pass without the step that moves the binary (#2602, #2725).** Where `engine/target/release/` is absent, the suite prints two errors of `mv` and still reports 335 passed.
+52. **The cap of `tools/run/mutants.sh` counts the wait for a build slot (#2716).** A run that waits in the queue then ends with no mutant tried, and the gate passes. The refusal of the note that follows has a remedy of its own in the intake.
+53. **The loop can lose a complete verdict (#2910).** A verifier returned a PASS, and `tools/run/iterate.sh` stopped, because one of its commands was refused. The parent then had to read the stream. The script can print the verdict beside the stop.
+54. **A finding on the text of a pull request body costs a full round (#2602, #2911, #2761).** In one night, the third failed round of three issues was a sentence of a body or a contract. The code had no defect there. A later merge of `main` made two of the sentences false. Item 39 holds the short check for text. The open part is whether such a finding counts as one of the three rounds.
+55. **`CLAUDE.md` says that its table of skills is the one mechanism stronger than a description (#2724).** The section of `docs/spec/ai-integration.md` that it cites does not say so. Its measurement of 2026-12-24 did not show an added load.
+56. **`tools/site/release-index.py` does not name the cause where a `<p>` has no end tag (#2835).** That is valid HTML. The build stops and reports the heading after it. The page has no such case today.
+57. **Three texts about the site build say that `404.html` gets nothing from `main.html` (#2600).** They are `mkdocs.yml`, `.github/workflows/ci.yml` and HW-DR-0038. `mkdocs/overrides/404.html` extends `main.html`. `mkdocs.yml` and `mkdocs/overrides/main.html` also state a count of pages that is out of date.
+58. **`engine/README.md` says that a test calls all six tools of `headwater mcp` (#2063).** The maintainer of #2063 counted eight tools that read.
 
 ## Discharge
 
