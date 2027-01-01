@@ -253,7 +253,8 @@ BEGIN {
 
 /// How a command of the plugin finds the engine, as `hw_e`, where
 /// `lib.local.sh` defines no `hw_engine`: the build that the declaration under
-/// `hw_root` pins, and else the `headwater` on the `PATH`.
+/// `hw_root` pins, and else the `headwater` on the `PATH`. `hw_b` is that build,
+/// or nothing where the `PATH` decides.
 ///
 /// It takes `set -f` back, which `lib.local.sh` can have set and which stops
 /// the list. With no folder of builds it starts no program. An `awk` that is
@@ -268,7 +269,7 @@ pub const SELECT: &str = concat!(
     r#"hw_x=$(HW_ASK=build HW_FILE="$hw_d" HW_LABELS=$(hw_list labels) HW_VERSIONS=$(hw_list versions) "#,
     r#"LC_ALL=C awk "$(tr -d '\015' 2>/dev/null <"$hw_hooks/engine.awk")" </dev/null); "#,
     r#"[ -z "$hw_x" ] || printf '%s' "$hw_f/$hw_x/headwater" >&3; } 3>&1 >/dev/null 2>&1 ); "#,
-    r#"[ -n "$hw_e" ] || hw_e=$(command -v headwater 2>/dev/null) || hw_e=; "#,
+    r#"hw_b=$hw_e; [ -n "$hw_e" ] || hw_e=$(command -v headwater 2>/dev/null) || hw_e=; "#,
 );
 
 /// What `PROGRAM` says of the pin and of the version in `VERSION`, as `hw_n`.
@@ -295,6 +296,11 @@ pub fn named_in_the_line() -> String {
 /// `hw_n` opens with the word of [`PROGRAM`]. A label that is not the one of the
 /// engine makes its letter `n`, and a label that is leaves the letter as it is.
 ///
+/// The advice names each place where the right engine would run. A build of the
+/// folder comes before the `PATH`, so for one that runs, which is `hw_b`, the
+/// advice is the place of that build alone. Its name has no character that a
+/// JSON string cannot hold, because `hw_list` lists no other name.
+///
 /// The source is the last text of the line, as in the line for no engine.
 pub fn compared(print: &str) -> String {
     concat!(
@@ -306,8 +312,9 @@ pub fn compared(print: &str) -> String {
         r#"case $hw_v in ''|*[!-0-9A-Za-z.+]*) hw_v='of an unknown version';; esac; "#,
         r#"hw_u="Headwater: this repository asks for ${hw_n#* }, and the headwater that the hooks of this plugin run is $hw_v$hw_h."; "#,
         r#"if command -v hw_engine >/dev/null 2>&1; then hw_u="$hw_u Correct hw_engine in lib.local.sh beside these hooks."; "#,
-        r#"else hw_x=' or in ~/.local/share/headwater/engines'; case $hw_n in n-*) hw_x=;; esac; "#,
-        r#"hw_u="$hw_u Install that engine on the PATH$hw_x."; fi; "#,
+        r#"else hw_f='in ~/.local/share/headwater/engines'; hw_x="on the PATH or $hw_f"; case $hw_b:$hw_n in "#,
+        r#"?*:*) hw_b=${hw_b%/*}; hw_x="$hw_f/${hw_b##*/engines/}, in place of the build there";; "#,
+        r#":n-*) hw_x='on the PATH';; esac; hw_u="$hw_u Install that engine $hw_x."; fi; "#,
         r#"<read>hw_k='<key>'; case $hw_g in v) hw_l="$hw_u $hw_k: $hw_v";; "#,
         r#"x) hw_l="$hw_u $hw_k, and this hook cannot print that value. Read it there.";; "#,
         r#"*) hw_l="$hw_u The public releases are at https://github.com/headwater-ai/headwater#readme";; esac; "#,
