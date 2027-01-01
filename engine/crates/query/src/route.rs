@@ -237,10 +237,13 @@ impl Coverage {
 /// The write-time hook asks the route one question per edit, and before #953
 /// this case answered with silence: a path the taxonomy expects a `governs`
 /// edge to reach, and no edge reaches it. The route states the fact and the
-/// front-matter lines that would declare the edge, and it writes nothing.
+/// front-matter lines that would declare the edge, or why a target written as
+/// the path would name another one (#2700), and it writes nothing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Ungoverned {
-    /// The path, normalized as the resolver normalizes an anchor.
+    /// The path as the route read it. A `--path` value keeps white space at its
+    /// ends, and `\` on a host other than Windows, so this can differ from what
+    /// the resolver normalizes the same text to.
     pub path: String,
     /// The relations that govern and whose target admits the anchor kind of a
     /// scope pattern that admits the path, in declaration order. They are read
@@ -1576,6 +1579,23 @@ impl Route {
                 out.push_str("    no declared relation that governs takes it as a target\n");
                 continue;
             }
+            // A target is normalized before it is compared with a path, so a
+            // target written as this path can name another path. That edge
+            // would never govern this one, so the route does not propose it.
+            // Both lines keep the four columns by which a hook copies them.
+            let read = headwater_graph::anchors::normalize(&entry.path);
+            if read.as_deref() != Ok(entry.path.as_str()) {
+                let why = match read {
+                    Ok(other) => format!(
+                        "a target written as this path is read as {}, which is another path",
+                        visible(&other)
+                    ),
+                    Err(_) => "no target written as this path can name it".to_string(),
+                };
+                let _ = writeln!(out, "    no edge is proposed, because {why}");
+                out.push_str("    a pattern that matches this path can govern it\n");
+                continue;
+            }
             out.push_str("    a document declares the edge in its front matter:\n");
             out.push_str("    relations:\n");
             for relation in &entry.relations {
@@ -2237,6 +2257,85 @@ mod tests {
             "      \\x3a:gov\\x1b[1m:\n        - \\x3a:error ::src/x\\x1b[31m.rs\n",
         ] {
             assert!(plain.contains(shown), "no `{shown}` in\n{plain}");
+        }
+    }
+
+    /// The text of a route whose one ungoverned path is `path`.
+    fn ungoverned_text(path: &str) -> String {
+        let mut route = route();
+        route.ungoverned = vec![Ungoverned {
+            path: path.to_string(),
+            relations: vec!["governs".to_string()],
+        }];
+        route.render(ColorMode::Plain)
+    }
+
+    /// A target is normalized before it is compared with a path, so a target
+    /// written as one of these paths names another path. The route proposes no
+    /// edge for it and says what the target is read as (#2700).
+    #[test]
+    fn no_edge_is_proposed_where_a_target_written_as_the_path_names_another() {
+        for (path, read) in [
+            ("src/a ", "src/a"),
+            (" src/a", "src/a"),
+            ("src/a\\b", "src/a/b"),
+            ("src/x\u{1b}[31m ", "src/x\\x1b[31m"),
+        ] {
+            let shown = visible(path);
+            let block = format!(
+                "  {shown} is in the governed scope, and nothing governs it\n    \
+                 no edge is proposed, because a target written as this path is read as {read}, which is another path\n    \
+                 a pattern that matches this path can govern it\n"
+            );
+            let text = ungoverned_text(path);
+            assert!(text.contains(&block), "no `{block}` in\n{text}");
+            assert!(!text.contains("relations:"), "{text}");
+            assert!(!text.contains("governs:"), "{text}");
+        }
+        // White space alone is no target at all.
+        let text = ungoverned_text(" ");
+        assert!(
+            text.contains(
+                "    no edge is proposed, because no target written as this path can name it\n    \
+                 a pattern that matches this path can govern it\n"
+            ),
+            "{text}"
+        );
+        assert!(!text.contains("relations:"), "{text}");
+    }
+
+    /// Where no relation that governs takes the path as a target, no pattern
+    /// can govern it either, so the route gives that reason and no advice.
+    #[test]
+    fn a_path_that_no_relation_takes_gets_no_advice_about_a_pattern() {
+        for path in ["src/a", "src/a "] {
+            let mut route = route();
+            route.ungoverned = vec![Ungoverned {
+                path: path.to_string(),
+                relations: Vec::new(),
+            }];
+            let text = route.render(ColorMode::Plain);
+            assert!(
+                text.contains("    no declared relation that governs takes it as a target\n"),
+                "{text}"
+            );
+            assert!(!text.contains("a pattern that matches"), "{text}");
+            assert!(!text.contains("no edge is proposed"), "{text}");
+        }
+    }
+
+    /// A path that a target can name keeps the proposal, and a space inside
+    /// the path changes nothing (#2700).
+    #[test]
+    fn the_edge_is_proposed_where_a_target_written_as_the_path_names_it() {
+        for path in ["src/a", "src/a c.rs"] {
+            let text = ungoverned_text(path);
+            let block = format!(
+                "    a document declares the edge in its front matter:\n    relations:\n      \
+                 governs:\n        - {path}\n"
+            );
+            assert!(text.contains(&block), "no `{block}` in\n{text}");
+            assert!(!text.contains("no edge is proposed"), "{text}");
         }
     }
 
