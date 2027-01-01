@@ -35,9 +35,15 @@ pub const PROGRAM_FILE: &str = "hooks/engine.awk";
 /// build below the folder, from the names in `HW_LABELS` and `HW_VERSIONS`, or
 /// nothing. With `HW_ASK=pin` it prints nothing where the declaration states
 /// no pin, or one word, a space and the pin as text that a JSON string can
-/// hold. The word is `x` where the pin does not read, `n` where `HW_VERSION`
-/// is outside the range, `l` and the label where the label decides, and `y`
-/// where the range holds and no label is stated.
+/// hold. The word opens with one of three letters:
+///
+/// - `n` where the range reads and `HW_VERSION` is outside it
+/// - else `x` where a stated key does not read
+/// - else `y`
+///
+/// A `-` comes next where the folder gives no build for the stated label. Then,
+/// after `x` and `y`, come a `=` and the label where the label reads, because
+/// [`compared`] asks the engine for its own. A label holds no `=`.
 ///
 /// The functions from `blank` to `compare` are those of `satisfies` in
 /// `site/install.sh`, and `engine/crates/resolve/tests/engine-ranges.tsv`
@@ -169,7 +175,7 @@ function admits(v, i, c, named) {
 # range, because neither holds a backslash.
 function scalar(s, q, i) {
     if (s !~ /^ /) return 0;
-    sub(/^ +/, "", s);
+    sub(/^[ \t]+/, "", s);
     q = substr(s, 1, 1);
     if (q == "\042" || q == "\047") {
         s = substr(s, 2);
@@ -185,10 +191,9 @@ function scalar(s, q, i) {
     text = s;
     return s !~ /^>/ && s !~ /^(~|null|Null|NULL)$/;
 }
-# The pin as text. A value that could need an escape in JSON is not printed,
-# and neither is a label that opens with a dot.
+# The pin as text. A value that could need an escape in JSON is not printed.
 function shown(key, ok) {
-    ok = reads[key] && length(value[key]) <= 200 && value[key] ~ /^[-0-9A-Za-z.<>= ]+$/ && value[key] !~ /^[.]/;
+    ok = reads[key] && length(value[key]) <= 200 && value[key] ~ /^[-0-9A-Za-z.<>= ]+$/;
     return ok ? key " " value[key] : "the value of " key " in .headwater/taxonomy.yml";
 }
 BEGIN {
@@ -211,11 +216,12 @@ BEGIN {
         value[key] = text;
         reads[key] = ok;
     }
-    if (L in reads && (value[L] !~ /^[-0-9A-Za-z.]+$/ || value[L] ~ /[.][.]/ || length(value[L]) > 64)) reads[L] = 0;
+    if (L in reads && (value[L] !~ /^[-0-9A-Za-z.]+$/ || length(value[L]) > 64)) reads[L] = 0;
     if (R in reads && !readable(value[R])) reads[R] = 0;
     if (ENVIRON["HW_ASK"] == "build") {
         if (L in reads) {
-            n = reads[L] ? split(ENVIRON["HW_LABELS"], names, " ") : 0;
+# A label with two dots together is the text of a path that leaves a folder.
+            n = reads[L] && value[L] !~ /[.][.]/ ? split(ENVIRON["HW_LABELS"], names, " ") : 0;
             for (i = 1; i <= n; i++) if (("" names[i]) == ("" value[L])) print "labels/" names[i];
             exit;
         }
@@ -232,10 +238,15 @@ BEGIN {
     if (!(R in reads) && !(L in reads)) exit;
     if (R in reads) said = shown(R);
     if (L in reads) said = said (said == "" ? "" : " and ") shown(L);
+# Each key that reads is compared, whatever the other key is. A key is asked
+# for with "in" first, because reads[R] alone would add it.
     word = "y";
-    if ((R in reads && !reads[R]) || (L in reads && !reads[L])) word = "x";
-    else if (R in reads && !admits(ENVIRON["HW_VERSION"])) word = "n";
-    else if (L in reads) word = "l" value[L];
+    if (R in reads && reads[R] && !admits(ENVIRON["HW_VERSION"])) word = "n";
+    else if ((R in reads && !reads[R]) || (L in reads && !reads[L])) word = "x";
+    asks = word != "n" && L in reads && reads[L];
+# The folder gives no build for such a label, so the line does not name it.
+    if (L in reads && (!reads[L] || value[L] ~ /^[.]|[.][.]/)) word = word "-";
+    if (asks) word = word "=" value[L];
     print word " " said;
 }
 "#;
@@ -278,20 +289,25 @@ pub fn named_in_the_line() -> String {
 /// What the entry of the plugin on `SessionStart` does with the engine that it
 /// found, with the version in `hw_v`, before it compares versions. An engine
 /// that meets the pin ends the entry. For one that does not, `print` prints
-/// one line. A pin that is absent, or that does not read, changes nothing.
+/// one line. A pin that is absent changes nothing, and neither does one with a
+/// key that does not read where the other key holds.
+///
+/// `hw_n` opens with the word of [`PROGRAM`]. A label that is not the one of the
+/// engine makes its letter `n`, and a label that is leaves the letter as it is.
 ///
 /// The source is the last text of the line, as in the line for no engine.
 pub fn compared(print: &str) -> String {
     concat!(
-        r#"<pin>hw_h=; case $hw_n in l*) hw_h=$("$hw_e" --build-label 2>/dev/null </dev/null) || hw_h=; "#,
-        r#"hw_x=${hw_n%% *}; if [ "$hw_h" = "${hw_x#l}" ]; then hw_n=y; else hw_n="n ${hw_n#* }"; "#,
+        r#"<pin>hw_h=; case $hw_n in ?=*|?-=*) hw_h=$("$hw_e" --build-label 2>/dev/null </dev/null) || hw_h=; "#,
+        r#"hw_x=${hw_n%% *}; if [ "$hw_h" = "${hw_x#*=}" ]; then hw_n=${hw_n%%=*}; else hw_n="n${hw_n#?}"; "#,
         r#"case $hw_h in '') hw_h=' with no build label';; *[!-0-9A-Za-z.]*) hw_h=' with an unknown build label';; "#,
         r#"*) hw_h=" with the build label $hw_h";; esac; fi;; esac; "#,
         r#"case $hw_n in y*) exit 0;; n*) "#,
         r#"case $hw_v in ''|*[!-0-9A-Za-z.+]*) hw_v='of an unknown version';; esac; "#,
         r#"hw_u="Headwater: this repository asks for ${hw_n#* }, and the headwater that the hooks of this plugin run is $hw_v$hw_h."; "#,
         r#"if command -v hw_engine >/dev/null 2>&1; then hw_u="$hw_u Correct hw_engine in lib.local.sh beside these hooks."; "#,
-        r#"else hw_u="$hw_u Install that engine on the PATH or in ~/.local/share/headwater/engines."; fi; "#,
+        r#"else hw_x=' or in ~/.local/share/headwater/engines'; case $hw_n in n-*) hw_x=;; esac; "#,
+        r#"hw_u="$hw_u Install that engine on the PATH$hw_x."; fi; "#,
         r#"<read>hw_k='<key>'; case $hw_g in v) hw_l="$hw_u $hw_k: $hw_v";; "#,
         r#"x) hw_l="$hw_u $hw_k, and this hook cannot print that value. Read it there.";; "#,
         r#"*) hw_l="$hw_u The public releases are at https://github.com/headwater-ai/headwater#readme";; esac; "#,

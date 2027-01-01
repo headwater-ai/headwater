@@ -1122,6 +1122,7 @@ fn the_highest_admitted_build_runs_and_a_pin_that_takes_none_leaves_the_path() {
         ("engine: 0.9.0\n", "versions/0.9.0"),
         ("engine: 0.9.0\r\n", "versions/0.9.0"),
         ("engine: \t0.9.0\n", "versions/0.9.0"),
+        ("engine: \t\">=0.9 <0.10\"\n", "versions/0.9.0"),
         (
             "engine: 0.9.0\n\n  # more\nx-acme: 1\n  # more\n",
             "versions/0.9.0",
