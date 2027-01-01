@@ -167,7 +167,7 @@ fn run(label: &str, name: fn(&str) -> String) -> Run {
 
 /// The inverse written outside the block with no value. It is written here and
 /// not in the tree, because the editions ledger reads the tree, and there
-/// `relation.key.outside_block` reports this key as an error with no patch.
+/// `relation.key.outside_block` reports this key as an error of its own.
 const OUTSIDE_NULL: &str = "rulings/outside-null";
 const OUTSIDE_NULL_TEXT: &str = "---\nid: NOTE-FIX-outside-null\nstatus: superseded\nsummary: a key with no value\nsuperseded_by:\n---\n\n# A key with no value\n";
 

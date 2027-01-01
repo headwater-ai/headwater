@@ -64,9 +64,11 @@
 //! is the first step of
 //! [HW-OBL-0103](../../../../docs/obligations/0103-the-front-matter-half-of-a-patch-has-no-writer.md).
 //!
-//! [`Patch::Remove`] deletes a top-level scalar key and writes nothing in its
-//! place. It exists for a restated bound facet, whose value the folder
-//! already supplies (HW-DR-0139), and it is the second step of HW-OBL-0103.
+//! [`Patch::Remove`] deletes a top-level key that holds a scalar or an empty
+//! list and writes nothing in its place. It exists for a restated bound facet,
+//! whose value the folder already supplies (HW-DR-0139), and it is the second
+//! step of HW-OBL-0103. Its second customer is a relation key outside the
+//! block whose value names no target (#2353).
 //!
 //! [`Patch::Destination`] rewrites the destination of one prose link, for a
 //! link that a folder move killed. The check has no source bytes, so it names
@@ -159,14 +161,15 @@ pub enum Patch {
         key: String,
         ids: Vec<String>,
     },
-    /// Delete the top-level scalar key `key` of `path`, whose value the check
-    /// read as `expect`.
+    /// Delete the top-level key `key` of `path`, whose value the check read as
+    /// `expect`: the text of a scalar, or `[]` for an empty list.
     ///
     /// No offset, for [`Patch::Half`]'s reason. `expect` is the belief, and
     /// the applier refuses where the key no longer reads as that value. It
     /// exists for `shelf.placement_is_primary`, whose remedy for a restated
     /// bound facet is the deletion of one line that changes no resolved value
-    /// (HW-DR-0139). The writer cuts the bytes of that line out of the source
+    /// (HW-DR-0139), and `relation.key.outside_block` offers it for a key that
+    /// names no target. The writer cuts the bytes of that line out of the source
     /// and keeps every other byte, a CRLF line end included. A comment after
     /// the value is the author's and stays, on a line of its own.
     Remove {

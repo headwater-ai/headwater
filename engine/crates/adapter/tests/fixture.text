@@ -906,7 +906,7 @@ read set
   version shelf.placement_is_primary 5
   version shelf.bound_facet.disagrees 3
   version shelf.layout.not_met 1
-  version relation.key.outside_block 1
+  version relation.key.outside_block 2
   version relation.target.unresolved 12
   version relation.target.is_source 3
   version relation.target.suspect 15

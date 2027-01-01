@@ -504,6 +504,11 @@ fn a_deletion_keeps_crlf_line_ends_and_the_comment() {
         std::fs::write(&path, slotted.replace("SLOT\r\n", line)).expect("the decision writes");
         cases.push((path, line, slotted.replace("SLOT\r\n", kept)));
     }
+    let (marked, _) = root.decision("The decision with a byte order mark");
+    let bare = format!("\u{feff}{}", read(&marked));
+    into_front_matter(&marked, "supersedes: []\n");
+    std::fs::write(&marked, format!("\u{feff}{}", read(&marked))).expect("the decision writes");
+    cases.push((marked, "a byte order mark", bare));
     let seen = root.findings();
     assert_eq!(seen.len(), cases.len(), "{seen:?}");
     assert!(seen.iter().all(|finding| finding.fixable), "{seen:?}");
@@ -569,6 +574,9 @@ fn an_empty_inverse_is_deleted_where_the_reciprocal_half_is_written() {
         &newer,
         &format!("relations:\n  supersedes:\n    - {older_id}\n"),
     );
+    // A half is owed once its writer leaves its initial state (HW-DR-0086).
+    let settled = read(&newer).replace("status: draft\n", "status: current\n");
+    std::fs::write(&newer, settled).expect("the decision writes");
 
     let fixed = root.fix();
     assert_eq!(fixed.code, Some(0), "the fix runs\n{fixed:?}");

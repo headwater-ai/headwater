@@ -1095,7 +1095,7 @@
     {
       "rule": "relation.key.outside_block",
       "scope": "document",
-      "version": 1,
+      "version": 2,
       "obligations": []
     },
     {
