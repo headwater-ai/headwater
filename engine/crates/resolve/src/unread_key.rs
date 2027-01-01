@@ -163,24 +163,34 @@ mod tests {
         assert_eq!(of("taxonomy: a\ncorpus: [b]\n"), []);
     }
 
+    /// A scratch tree that goes when the case ends, a failed one too.
+    struct Scratch(std::path::PathBuf);
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
     /// The reading of a file and the two forms of the line. A tree with no
     /// declaration, and one that does not load, give none.
     #[test]
     fn a_declaration_on_disk_gives_one_line_for_each_key() {
-        let root = std::env::temp_dir().join(format!(
+        let scratch = Scratch(std::env::temp_dir().join(format!(
             "headwater-resolve-unread-key-{}",
             std::process::id()
-        ));
+        )));
+        let root = &scratch.0;
         let declaration = root.join(CONSUMER);
         std::fs::create_dir_all(declaration.parent().expect("a parent")).expect("a directory");
-        assert_eq!(read(&root), []);
+        assert_eq!(read(root), []);
 
         let write = |text: &str| std::fs::write(&declaration, text).expect("the file writes");
         write("corpus: [\n");
-        assert_eq!(read(&root), []);
+        assert_eq!(read(root), []);
 
         write("corpus:\n  \"si\\net\": hidden\ndeliverd: hidden\n");
-        let lines: Vec<_> = read(&root).iter().map(UnreadKey::line).collect();
+        let lines: Vec<_> = read(root).iter().map(UnreadKey::line).collect();
         let said =
             |what| format!("{CONSUMER} states the {what}, and engine {ENGINE} does not read it");
         assert_eq!(
@@ -190,6 +200,5 @@ mod tests {
                 said(r#"top-level key "deliverd""#),
             ]
         );
-        std::fs::remove_dir_all(&root).expect("the scratch directory goes");
     }
 }
