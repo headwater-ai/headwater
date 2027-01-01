@@ -54,7 +54,7 @@ An identifier resolves only to a typed document. An untyped document resolves on
 
 ## Exit status
 
-**0** means that the target resolved and the bytes of its file were written to standard output. Standard error is empty.
+**0** means that the target resolved and the bytes of its file were written to standard output. Standard error is empty, with two exceptions. One line can name [a key of the consumer declaration that the engine does not read](../spec/distribution-and-federation.md#consuming). Another can name an engine that the corpus did not ask for.
 
 **1** means that the target was missing or is a row that the walk could not read, or that the file could not be read. It also means that the command line was invalid or the repository could not load. A missing target writes its refusal to standard error and no byte to standard output. A bare `headwater show` writes "`show` takes a path or an identifier".
 

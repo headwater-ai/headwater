@@ -6710,7 +6710,7 @@ fn init(
 ) -> ExitCode {
     use headwater_cli::harness_selection::decide;
     let harness = asked.step;
-    if asked.check || git || harness {
+    if git || harness {
         report_unread_keys(root);
     }
     if asked.check {
