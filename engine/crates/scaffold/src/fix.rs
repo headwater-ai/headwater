@@ -2240,6 +2240,15 @@ mod tests {
                 "{line} was taken as the value alone"
             );
         }
+        // The parse refuses a list with an item first, so this holds the
+        // reading of the line on its own: only closed, empty brackets are `[]`.
+        assert_eq!(comment_after("context: [ ]", "context", "[]"), Ok(""));
+        for line in ["context: [X]", "context: [", "context: [] x"] {
+            assert!(
+                comment_after(line, "context", "[]").is_err(),
+                "{line} was taken as an empty list"
+            );
+        }
     }
 
     /// The read-back refuses a result that lost another scalar, or that moved
