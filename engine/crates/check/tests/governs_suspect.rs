@@ -795,6 +795,150 @@ fn a_re_verified_document_stamps_only_the_edge_whose_target_the_change_names() {
     }
 }
 
+/// The digest of an edge leaves out the document that declares it, so a change
+/// that carries that document alone names no file the digest covers. It stamps
+/// nothing, and a drift of another file in an earlier change stays reported
+/// (#2982). The edge line and a change that names the drifted file both stamp.
+#[test]
+fn a_change_to_the_declaring_document_does_not_name_its_own_target() {
+    const BESIDE: &str = "governs-suspect/tool.sh";
+    let root = scratch("own-target");
+    write(&root, BESIDE, "echo one\n");
+    let stamp = expected(&root, &[BESIDE]);
+    let entries = vec![format!(
+        "    - to: governs-suspect/**\n      verified_revision: {stamp}"
+    )];
+    document(&root, TODAY, &entries);
+    let ran = run_in(&root, &at(TODAY), &mut Cache::disabled(), &taxonomy());
+    assert_eq!(suspect(&ran).len(), 0, "the stamp over the file beside it");
+
+    write(&root, BESIDE, "echo two\n");
+    let current = expected(&root, &[BESIDE]);
+    let moved = || (DOCUMENT, Some(yesterday("hooks", &entries)));
+    let rows: [(&str, Change, bool); 3] = [
+        ("the document alone", change(&[moved()]), false),
+        (
+            "the file beside it too",
+            change(&[moved(), (BESIDE, Some("echo one\n".to_string()))]),
+            true,
+        ),
+        (
+            "the edge line",
+            edges(&[], &[], &[(DOCUMENT, "governs-suspect/**")]),
+            true,
+        ),
+    ];
+    for (label, change, stamped) in rows {
+        let ctx = at(TODAY).scoped_to(change);
+        let ran = run_in(&root, &ctx, &mut Cache::disabled(), &taxonomy());
+        let reported = suspect(&ran);
+        assert_eq!(reported.len(), 1, "{label}: {reported:?}");
+        let finding = reported[0];
+        assert_eq!(finding.patch.is_some(), stamped, "{label}: {finding:?}");
+        assert!(finding.message.contains(&current), "{label}: {finding:?}");
+        assert!(
+            finding.message.contains("the 1 regular file it covers"),
+            "{label}: {finding:?}"
+        );
+        if label == "the document alone" {
+            assert!(
+                finding
+                    .message
+                    .contains("This change names no file it covers"),
+                "{finding:?}"
+            );
+            assert!(
+                finding
+                    .remediation
+                    .contains("this change carries no file the digest covers"),
+                "{finding:?}"
+            );
+        }
+    }
+}
+
+/// The classification of a suspect edge leaves out what its digest leaves out
+/// (#2982): the declaring document is no touched file and no matched entry,
+/// so its edit does not keep a white-space change from rebuilding the stamp.
+/// A file that the edge does not reach is not a touched file either.
+#[test]
+fn the_touched_files_of_an_edge_leave_out_its_declaring_document() {
+    const BESIDE: &str = "governs-suspect/tool.sh";
+    const ELSEWHERE: &str = ".githooks/pre-commit";
+    let root = scratch("own-touched");
+    write(&root, BESIDE, "echo one\n");
+    let entries = vec![format!(
+        "    - to: governs-suspect/**\n      verified_revision: {}",
+        expected(&root, &[BESIDE])
+    )];
+    document(&root, TODAY, &entries);
+    write(&root, BESIDE, "echo one  \n");
+    let ctx = at(TODAY)
+        .scoped_to(change(&[
+            (DOCUMENT, Some(yesterday("hooks", &entries))),
+            (BESIDE, Some("echo one\n".to_string())),
+            (ELSEWHERE, Some("exit 1\n".to_string())),
+        ]))
+        .reading(root.to_path_buf());
+    let ran = run_in(&root, &ctx, &mut Cache::disabled(), &taxonomy());
+    assert_eq!(ran.classes.len(), 1, "{:?}", ran.classes);
+    let classified = &ran.classes[0];
+    assert_eq!(
+        classified.touched,
+        vec![(
+            BESIDE.to_string(),
+            headwater_check::spare::Class::WhiteSpace
+        )]
+    );
+    assert_eq!(classified.matched, 1);
+    assert!(
+        classified.rebuilds && classified.white_space,
+        "{classified:?}"
+    );
+}
+
+/// An edge over its own document and a named pipe has no digest, because the
+/// digest leaves the document out and no pipe is opened. The report names the
+/// document it left out, because "names no regular file" alone is false of an
+/// entry that reaches one (#2982). An entry that does not reach its own
+/// document keeps the message of #1333.
+#[cfg(unix)]
+#[test]
+fn an_edge_over_its_own_document_and_a_pipe_says_what_the_digest_leaves_out() {
+    const PIPE: &str = "governs-suspect/pipe";
+    let root = scratch("own-and-pipe");
+    for (entry, own) in [
+        ("    - governs-suspect/**".to_string(), true),
+        (format!("    - [{DOCUMENT}, {PIPE}]"), true),
+        (format!("    - {PIPE}"), false),
+    ] {
+        document(&root, TODAY, std::slice::from_ref(&entry));
+        if !root.join(PIPE).exists() {
+            let made = std::process::Command::new("mkfifo")
+                .arg(root.join(PIPE))
+                .status()
+                .expect("mkfifo runs");
+            assert!(made.success(), "the pipe is made");
+        }
+        let ran = run_in(&root, &at(TODAY), &mut Cache::disabled(), &taxonomy());
+        let reported = suspect(&ran);
+        assert_eq!(reported.len(), 1, "{entry}: {reported:?}");
+        let message = &reported[0].message;
+        assert!(reported[0].patch.is_none(), "{entry}: {reported:?}");
+        assert_eq!(
+            message
+                .contains("names no regular file but this document, which the digest leaves out"),
+            own,
+            "{entry}: {message}"
+        );
+        assert_eq!(
+            message.contains("names no regular file, only a named pipe"),
+            !own,
+            "{entry}: {message}"
+        );
+    }
+}
+
 /// The patch reads the change, so the change is in the cache key. A run whose
 /// change re-verified the document is not served the patchless verdict a run
 /// with no change stored, a second such run is served its own verdict from the

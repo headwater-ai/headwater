@@ -109,7 +109,8 @@ use std::collections::HashSet;
 ///
 /// `1.8` added two members to a live `relation.target.suspect` finding of a
 /// change-scoped run whose edge is a `source-tree` anchor. `touched` holds
-/// `matched`, the count of entries the edge's patterns match, `files`, each
+/// `matched`, the count of entries the edge's patterns match without the
+/// document that declares it, `files`, each
 /// manifest path the edge reaches with its `class` (`added`, `removed`,
 /// `white_space` or `content`), and `white_space`, true where every touched
 /// file is white space and the prior bytes rebuild the recorded stamp.

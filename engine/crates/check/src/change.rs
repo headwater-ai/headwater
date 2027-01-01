@@ -200,7 +200,8 @@ pub(crate) struct Stated {
     /// A `verified` line names the declaring document (#1376).
     pub(crate) document: bool,
     /// An `added` or a `prior` line names the edge's target, or a path the
-    /// target's pattern matches, a deleted file included (#1520).
+    /// target's pattern matches, a deleted file included (#1520), and not the
+    /// declaring document, which the edge's digest leaves out (#2982).
     pub(crate) target: bool,
     /// A `verified\t<document>\t<target>` line names this edge (#1520).
     pub(crate) edge: bool,
@@ -225,16 +226,23 @@ impl Stated {
     /// path one of them matches names the target too, though the tree no
     /// longer holds it: a change that deletes a file under a pattern carries
     /// the file in a `prior` line, and the author read the edge to delete it.
+    /// `left_out` is the edge's [`headwater_graph::Edge::left_out`]: a line
+    /// that carries it names no file the digest covers, so a correction of the
+    /// declaring document does not state that its target was re-read (#2982).
     pub(crate) fn of(
         change: &Change,
         document: &str,
         names: &[&str],
         patterns: &[headwater_meta::Pattern],
+        left_out: Option<&str>,
     ) -> Stated {
         let reaches = |path: &str| reaches(names, patterns, path);
         Stated {
             document: change.verified(document),
-            target: change.entries.iter().any(|(path, _)| reaches(path)),
+            target: change
+                .entries
+                .iter()
+                .any(|(path, _)| left_out != Some(path.as_str()) && reaches(path)),
             edge: change
                 .edges
                 .iter()
@@ -1420,7 +1428,8 @@ mod tests {
 
         // What the change states about an edge whose target is written as
         // `target`, with no pattern.
-        let stated = |document: &str, target: &str| Stated::of(&change, document, &[target], &[]);
+        let stated =
+            |document: &str, target: &str| Stated::of(&change, document, &[target], &[], None);
         assert!(stated("docs/a.md", "tools/x.sh").edge);
         assert!(stated("docs/a.md", "src/**").edge);
         assert!(stated("docs/c.md", "tools/x.sh").edge);
@@ -1442,11 +1451,11 @@ mod tests {
         // A pattern names a path it matches, and a path the tree no longer
         // holds is still one it matches.
         let tools = [headwater_meta::Pattern::new("tools/*.sh")];
-        let by_pattern = Stated::of(&change, "docs/c.md", &["tools/*.sh"], &tools);
+        let by_pattern = Stated::of(&change, "docs/c.md", &["tools/*.sh"], &tools, None);
         assert!(by_pattern.target, "tools/y.sh is under tools/*.sh");
         assert!(by_pattern.edge, "the edge line names tools/x.sh");
         let elsewhere = [headwater_meta::Pattern::new("src/*.rs")];
-        let unnamed = Stated::of(&change, "docs/c.md", &["src/*.rs"], &elsewhere);
+        let unnamed = Stated::of(&change, "docs/c.md", &["src/*.rs"], &elsewhere, None);
         assert!(!unnamed.target && !unnamed.edge, "{unnamed:?}");
         assert_eq!(change.unmatched(), vec!["docs/typo.md", "tools/y.sh"]);
         let named = change.named();

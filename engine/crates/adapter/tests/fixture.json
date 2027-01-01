@@ -1284,7 +1284,7 @@
     {
       "rule": "relation.target.suspect",
       "scope": "edge",
-      "version": 15,
+      "version": 16,
       "obligations": [
         "OB-FIX-27"
       ]

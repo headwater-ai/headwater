@@ -306,6 +306,46 @@ fn a_glob_edge_reports_its_touched_files_against_the_matched_set() {
     );
 }
 
+/// The digest leaves out the document that declares the edge, and so does the
+/// classification (#2982). A content edit to that document beside a
+/// white-space edit to a governed file is not a touched file, is not in the
+/// matched count, and does not keep the prior bytes from rebuilding the stamp.
+#[test]
+fn an_edit_to_the_declaring_document_is_not_a_touched_file_of_its_own_edge() {
+    let root = root(
+        "ws-own",
+        "[docs/decisions/0002-*.md, tools/a.sh]",
+        &[("a.sh", "echo a\n")],
+        SPARE,
+    );
+    let manifest = change(&root, "a.sh", "echo a\n", "echo a \n");
+    let decision = std::fs::read_to_string(root.at.join(DOCUMENT)).expect("the decision reads");
+    let before = root.at.join("prior/decision.md");
+    std::fs::write(&before, &decision).expect("the prior version writes");
+    std::fs::write(
+        root.at.join(DOCUMENT),
+        decision.replace("It governs a tool.", "It governs one tool."),
+    )
+    .expect("the decision writes");
+    let text = std::fs::read_to_string(&manifest).expect("the manifest reads");
+    std::fs::write(
+        &manifest,
+        format!("{text}prior\t{DOCUMENT}\t{}\n", before.to_string_lossy()),
+    )
+    .expect("the manifest writes");
+    let checked = root.run(&["check", "--strict", "--change", &manifest]);
+    assert_eq!(checked.code, Some(0), "{}{}", checked.out, checked.err);
+    let block = touched(&checked.out);
+    assert!(
+        block.contains("relation.target.suspect touched 1 of 1 matched")
+            && block.contains("tools/a.sh white_space")
+            && !block.contains(&format!("{DOCUMENT} content"))
+            && block.contains("spared by CT-REL-6"),
+        "{}",
+        checked.out
+    );
+}
+
 /// A class outside the closed set is refused at resolve, with the control,
 /// the value and the admitted class named, so a misspelled exemption cannot
 /// leave the gate as it was in silence.

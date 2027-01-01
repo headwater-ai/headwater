@@ -200,6 +200,9 @@ pub enum Target {
         /// matched ([`crate::anchors::tree_revision`]). An anchor that holds
         /// more than one pattern carries one value over the union of every
         /// member's matched entries, from [`crate::anchors::Resolver::revision_of`].
+        /// In the target of an [`Edge`], a `source-tree` value leaves out the
+        /// document that declares the edge, though `patterns` still holds it:
+        /// see [`Edge::left_out`] (#2982).
         /// `None` for every other resolver, for a literal that names a
         /// directory, and for a match that holds no regular file (#1269).
         revision: Revision,
@@ -237,9 +240,11 @@ pub struct PatternMember {
     /// The tree entries this one pattern matched, sorted and with no
     /// duplicate, straight from [`crate::anchors::Binding::Resolved::matched`].
     pub matched: Vec<String>,
-    /// The revision the resolver gave this one pattern, straight from
+    /// The revision the resolver gave this one pattern, from
     /// [`crate::anchors::Binding::Resolved::revision`]. The graph states what
-    /// the resolver said, and a rule decides what a `None` means.
+    /// the resolver said, and a rule decides what a `None` means. Where
+    /// `matched` holds the document that declares the edge, it is the value
+    /// over the other entries ([`Edge::left_out`]).
     pub revision: Revision,
 }
 
@@ -428,6 +433,20 @@ pub struct Reported {
 }
 
 impl Edge {
+    /// The path the edge's `source-tree` digest leaves out where a pattern
+    /// matches it: the document that declares the edge. A stamp is written
+    /// into that document, so a digest over it would be falsified by its own
+    /// record (#2982). `None` for another resolver, and for a region target,
+    /// whose digest covers the region's bytes alone.
+    ///
+    /// Every reader of what the digest covers asks this, so the value, the
+    /// files a change is said to name and the touched files agree.
+    pub fn left_out(&self) -> Option<&str> {
+        self.target
+            .leaves_out_its_declarer()
+            .then_some(self.source.path.as_str())
+    }
+
     /// The identity Q4 gives an edge: source, relation name, normalized target.
     ///
     /// Each document end is its [`name_of`], so two documents with a blank
@@ -591,6 +610,62 @@ impl Target {
                 .any(|member| Pattern::new(&member.pattern).matches(path)),
             _ => false,
         }
+    }
+
+    /// The condition of [`Edge::left_out`], which the target alone decides.
+    fn leaves_out_its_declarer(&self) -> bool {
+        matches!(self, Target::Anchor { resolver, patterns, .. }
+            if resolver == SOURCE_TREE && patterns.iter().all(|member| member.region.is_none()))
+    }
+
+    /// This target with the document at `declarer` left out of each digest
+    /// that covers it. `matched` keeps it, because the document is still
+    /// governed.
+    ///
+    /// A pattern with a wildcard that matches nothing else has the digest of
+    /// no file, so its edge takes a stamp and goes suspect when a file is
+    /// added. Where every pattern is the literal path of the declarer, no file
+    /// can be added, so there is no digest, and `relation.target.is_source` reports
+    /// the edge.
+    fn without(mut self, declarer: &str, resolvers: &Resolvers) -> Target {
+        if !self.leaves_out_its_declarer() {
+            return self;
+        }
+        let Target::Anchor {
+            revision, patterns, ..
+        } = &mut self
+        else {
+            return self;
+        };
+        let holds = |member: &PatternMember| member.matched.iter().any(|path| path == declarer);
+        let Some(tree) = resolvers.get(SOURCE_TREE) else {
+            return self;
+        };
+        if !patterns.iter().any(holds) {
+            return self;
+        }
+        let over = |members: &[PatternMember]| {
+            let mut rest: Vec<String> = members
+                .iter()
+                .flat_map(|member| member.matched.iter())
+                .filter(|path| *path != declarer)
+                .cloned()
+                .collect();
+            rest.sort();
+            rest.dedup();
+            let fixed = members
+                .iter()
+                .all(|member| Pattern::new(&member.pattern).is_literal());
+            match rest.is_empty() && fixed {
+                true => Revision::known(None),
+                false => tree.revision_of(&rest),
+            }
+        };
+        *revision = over(patterns);
+        for member in patterns.iter_mut().filter(|member| holds(member)) {
+            member.revision = over(std::slice::from_ref(member));
+        }
+        self
     }
 
     /// How many tree entries this anchor reaches, in total and per pattern —
@@ -795,7 +870,8 @@ fn read_relation_entry(
             index,
             declarations,
             resolvers,
-        );
+        )
+        .without(&source.path, resolvers);
         let edge = Edge {
             source: source.clone(),
             name: name.clone(),
@@ -1757,5 +1833,142 @@ mod tests {
                 "two different lists share one identity: {encoded}"
             );
         }
+    }
+
+    /// A `source-tree` anchor over `members`, each a pattern, a region and the
+    /// entries it matched, with each digest as the resolver gives it.
+    fn over_tree(tree: &Resolvers, members: &[(&str, Option<&str>, &[&str])]) -> Target {
+        let resolver = tree.get(SOURCE_TREE).expect("the resolver is there");
+        let owned = |paths: &[&str]| -> Vec<String> {
+            paths.iter().map(|path| (*path).to_string()).collect()
+        };
+        let mut union: Vec<String> = members.iter().flat_map(|m| owned(m.2)).collect();
+        union.sort();
+        union.dedup();
+        Target::Anchor {
+            anchor_kind: "code_path".to_string(),
+            resolver: SOURCE_TREE.to_string(),
+            normalized: "unread".to_string(),
+            excluded_by: None,
+            revision: resolver.revision_of(&union),
+            patterns: members
+                .iter()
+                .map(|(pattern, region, matched)| PatternMember {
+                    pattern: (*pattern).to_string(),
+                    region: region.map(str::to_string),
+                    matched: owned(matched),
+                    revision: resolver.revision_of(&owned(matched)),
+                })
+                .collect(),
+        }
+    }
+
+    /// The digest of `target` and of each of its members.
+    fn digests(target: &Target) -> (Option<String>, Vec<Option<String>>) {
+        let Target::Anchor {
+            revision, patterns, ..
+        } = target
+        else {
+            panic!("not an anchor: {target:?}");
+        };
+        let text = |revision: &Revision| revision.get().map(str::to_string);
+        (
+            text(revision),
+            patterns.iter().map(|m| text(&m.revision)).collect(),
+        )
+    }
+
+    /// Each digest leaves out the document that declares the edge, and the
+    /// matched set keeps it (#2982).
+    #[test]
+    fn a_source_tree_digest_leaves_out_the_declaring_document() {
+        const OWN: &str = "src/edges.rs";
+        const OTHER: &str = "src/index.rs";
+        let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let tree = Resolvers::over(&headwater_census::walk::Corpus::new(base, "src"));
+        let of = |paths: &[&str]| {
+            let paths: Vec<String> = paths.iter().map(|path| (*path).to_string()).collect();
+            crate::anchors::tree_revision(base, &paths)
+        };
+        let (own, other, both) = (of(&[OWN]), of(&[OTHER]), of(&[OTHER, OWN]));
+        let empty = Some(headwater_hash::digest(b""));
+        assert_eq!(of(&[]), empty);
+
+        type Case<'a> = (
+            &'a str,
+            Vec<(&'a str, Option<&'a str>, &'a [&'a str])>,
+            Option<String>,
+            Vec<Option<String>>,
+        );
+        let cases: Vec<Case<'_>> = vec![
+            (
+                "a wildcard over the document and another file",
+                vec![("src/*.rs", None, &[OWN, OTHER])],
+                other.clone(),
+                vec![other.clone()],
+            ),
+            (
+                "a wildcard over the document alone",
+                vec![("src/edge*.rs", None, &[OWN])],
+                empty.clone(),
+                vec![empty.clone()],
+            ),
+            (
+                "the literal path of the document",
+                vec![(OWN, None, &[OWN])],
+                None,
+                vec![None],
+            ),
+            (
+                "a list of that literal path twice",
+                vec![(OWN, None, &[OWN]), (OWN, None, &[OWN])],
+                None,
+                vec![None, None],
+            ),
+            (
+                "a list of the document and another file",
+                vec![(OWN, None, &[OWN]), (OTHER, None, &[OTHER])],
+                other.clone(),
+                vec![None, other.clone()],
+            ),
+            (
+                "a list of the document and a wildcard over it alone",
+                vec![("src/edge*.rs", None, &[OWN]), (OWN, None, &[OWN])],
+                empty.clone(),
+                vec![empty.clone(), None],
+            ),
+            (
+                "a region of the document",
+                vec![(OWN, Some("part"), &[OWN])],
+                own.clone(),
+                vec![own.clone()],
+            ),
+            (
+                "another file",
+                vec![(OTHER, None, &[OTHER])],
+                other.clone(),
+                vec![other.clone()],
+            ),
+        ];
+        for (label, members, whole, each) in cases {
+            let before = over_tree(&tree, &members);
+            let after = before.clone().without(OWN, &tree);
+            assert_eq!(digests(&after), (whole, each), "{label}");
+            assert_eq!(after.reach(), before.reach(), "{label}");
+            assert_eq!(
+                edge(after).left_out().is_some(),
+                members[0].1.is_none(),
+                "{label}"
+            );
+        }
+
+        // Another resolver's digest is its own, whatever its entries spell.
+        let mut foreign = over_tree(&tree, &[("src/*.rs", None, &[OWN, OTHER])]);
+        if let Target::Anchor { resolver, .. } = &mut foreign {
+            *resolver = "another".to_string();
+        }
+        let after = foreign.without(OWN, &tree);
+        assert_eq!(digests(&after), (both.clone(), vec![both]));
+        assert_eq!(edge(after).left_out(), None);
     }
 }
