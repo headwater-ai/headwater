@@ -212,7 +212,6 @@ taxonomy:
   version: 3.2.0
   digest: sha256:6c2f…
   location: https://artifacts.example.com/headwater-taxonomy-3.2.0.zip
-  profile: service-repo
   overlay: .headwater/overlay.yml
 
 engine: ">=0.5 <0.6"
@@ -255,6 +254,8 @@ Engine 0.19.0 is the first release that reads the block. An engine before it dro
 - **The prefix is lower case.** The engine also accepts an unknown key with no prefix today, and it promises nothing about one. A later engine can give that key a meaning.
 
 Beside `taxonomy`, `corpus` and `engine`, the engine reads nine top-level keys: `engine_label`, `descriptor`, `delivered`, `imports`, `harvests`, `conformance`, `harness`, `harness_policy` and `engine_source`.
+
+**A key that the engine does not read is named.** The engine accepts such a key at the top level, or directly under `taxonomy` or `corpus`, and a misspelled key is the usual cause. Each verb that reads the declaration writes one line on standard error for each such key. The line names the key and the version of the engine, and it does not repeat the value. Standard output and the exit status do not change, and `headwater check --strict` does not fail on the line. A misspelled `package` key gives the line beside the refusal of the key that is missing. A top-level key that starts with `x-` gives no line, and neither does a key that stands deeper in the file. An engine before the release that added the line gives no message.
 
 **The `engine_source` key states where the engine of this corpus comes from.** Its value is one line of text on the line of the key: an address, a command, or a sentence that says where to ask. A repository that builds its engine from a fork, or pins one build, writes it. A hook entry that finds no engine reads the line with `sh` alone, and prints the value in place of the public address ([the contract of the hook verb](../interfaces/headwater-hook.md#the-output-with-no-engine)). The value has at most 200 characters, and each one is a letter or a digit of ASCII, a space, or one of `-_./:@+~#,()=?%&`. `headwater init --harness` refuses each other value, and no other verb reads the key. The installers do not read it. [HW-DR-0189](../decisions/0189-the-consumer-declaration-states-where-the-engine-comes-from-and-a-hook-entry-reads-that-one-line-with-no-engine.md) is the decision.
 

@@ -1039,6 +1039,7 @@ fn no_such_second_word(verb: &str, words: &[String]) -> ExitCode {
 /// eight of the rules on [the taxonomy model](../../../../docs/spec/taxonomy-model.md)'s list decide only part of what that list says.
 fn validate(root: &Path) -> ExitCode {
     let mode = headwater_cli::paint::stdout_color();
+    report_unread_keys(root);
     // A selected bundle's `override` or `remove` refuses here, as in `resolve` (#2386).
     let repository = match headwater_resolve::repository(root)
         .and_then(|repository| repository.resolution.unrewritten().map(|()| repository))
@@ -1311,6 +1312,7 @@ fn advise_recipe(root: &Path, package: Option<&str>, from: Option<&Path>, assemb
 /// `headwater taxonomy resolve`, and `--check` over a committed lock.
 fn resolve(root: &Path, check_only: bool) -> ExitCode {
     let mode = headwater_cli::paint::stdout_color();
+    report_unread_keys(root);
     // A selected bundle's `override` or `remove` refuses before any lock work (#2386).
     let repository = match headwater_resolve::repository(root)
         .and_then(|repository| repository.resolution.unrewritten().map(|()| repository))
@@ -2157,7 +2159,7 @@ fn publish(
                 Some(name) => name.to_string(),
                 // The package this repository takes, where no flag names one. A
                 // publisher usually publishes the package it also consumes.
-                None => match headwater_resolve::package::consumer(root) {
+                None => match consumer_of(root) {
                     Ok(consumer) => consumer.package,
                     Err(errors) => {
                         eprintln!(
@@ -2341,7 +2343,7 @@ fn vendor(root: &Path, argument: Option<&str>, expect: Option<&str>) -> ExitCode
     use headwater_cli::setup;
     use headwater_resolve::package::CONSUMER;
     let mode = headwater_cli::paint::stdout_color();
-    let read = headwater_resolve::package::consumer(root);
+    let read = consumer_of(root);
     // With no argument, the declaration is the one thing that can name the
     // artifact. So one that is there and does not read is refused for its own
     // reason, and never reported as a key that is not there.
@@ -3120,7 +3122,7 @@ fn diff(root: &Path, fetched: &Path, to: Option<&str>, now: Option<Date>, json: 
             return ExitCode::FAILURE;
         }
     };
-    let consumer = match headwater_resolve::package::consumer(root) {
+    let consumer = match consumer_of(root) {
         Ok(consumer) => consumer,
         Err(errors) => {
             eprintln!(
@@ -3449,6 +3451,30 @@ fn report_unread(root: &Path, consumer: &headwater_resolve::package::Consumer) {
     }
 }
 
+/// Write one line for each key of the declaration that this engine does not
+/// read, the first time that this process meets one (#2550). Call it before the
+/// declaration is read, so a refusal of a key that is missing stands beside the
+/// name of the key that was misspelled.
+fn report_unread_keys(root: &Path) {
+    static REPORTED: std::sync::Once = std::sync::Once::new();
+    let unread = headwater_resolve::unread_key::read(root);
+    if !unread.is_empty() {
+        REPORTED.call_once(|| {
+            for key in &unread {
+                eprintln!("headwater: {}", err(&key.line()));
+            }
+        });
+    }
+}
+
+/// The declaration, after [`report_unread_keys`].
+fn consumer_of(
+    root: &Path,
+) -> Result<headwater_resolve::Consumer, Vec<headwater_resolve::ResolveError>> {
+    report_unread_keys(root);
+    headwater_resolve::package::consumer(root)
+}
+
 /// Write the line of [`headwater_cli::engine_line`], where there is one to say.
 fn report_engine(range: Option<&str>, label: Option<&str>) {
     if let Some(line) = headwater_cli::engine_line::once(range, label) {
@@ -3478,6 +3504,7 @@ fn shown(opened: Result<Session, LoadError>) -> Result<Session, ExitCode> {
 
 /// [`Session::open`] through [`shown`].
 fn opened(root: &Path) -> Result<Session, ExitCode> {
+    report_unread_keys(root);
     shown(Session::open(root))
 }
 
@@ -3490,6 +3517,7 @@ fn opened_to_plan(root: &Path) -> Result<Session, ExitCode> {
 
 /// [`Session::against`] through [`shown`].
 fn opened_against(root: &Path, bound: Bound) -> Result<Session, ExitCode> {
+    report_unread_keys(root);
     shown(Session::against(root, bound))
 }
 
@@ -3530,6 +3558,7 @@ fn route(root: &Path, task: &str, paths: &[String], budget: Option<usize>, json:
     // reading every body grew with the corpus and not with the answer (#2225).
     // Every other verb, and the `route` tool of `headwater mcp`, which shares
     // its load with the `check` tool, reads at full depth.
+    report_unread_keys(root);
     let loaded = match Session::open_front_matter(root) {
         Ok(loaded) => {
             report_engine(loaded.engine_unmet(), loaded.build_label_unmet());
@@ -5046,6 +5075,7 @@ fn probe_stale(root: &Path) -> ExitCode {
 /// graph, so a finding is what a later run cannot make. Either an import is
 /// refused here or nothing downstream is going to notice.
 fn import(root: &Path, name: Option<&str>, expect: Option<&str>, writing: bool) -> ExitCode {
+    report_unread_keys(root);
     // `refuse` (#455, the ninth site): `declared` reads
     // `.headwater/taxonomy.yml`, which is a fixed location this engine reads on
     // every run, and every error it returns is a fact about that file. No
@@ -6680,6 +6710,9 @@ fn init(
 ) -> ExitCode {
     use headwater_cli::harness_selection::decide;
     let harness = asked.step;
+    if asked.check || git || harness {
+        report_unread_keys(root);
+    }
     if asked.check {
         return match decide(root, None) {
             Ok(selection) => init_harness(root, &selection, true),
