@@ -496,6 +496,17 @@ fn a_filter_that_admits_no_source_is_named_by_index() {
     // The documents that stay govern nothing, so the filter is still why.
     let bare = Tree::of(&[("a", "current", "", &[]), TWO[1]]);
     assert_eq!(said(&bare.plan(&rules(CLAUDE, CURRENT))).len(), 1);
+    // The withheld document governs nothing either. The filter still withholds
+    // a document and leaves no source, so the line is there.
+    let neither = Tree::of(&[("a", "current", "", &[]), ("b", "superseded", "", &[])]);
+    for output in [COPILOT, CODEX] {
+        let plan = neither.plan(&rules(output, CURRENT));
+        assert!(written(&plan).is_empty() && plan.pruned.is_empty());
+        let said = said(&plan);
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert_eq!(said[0].0, output);
+        assert!(said[0].1.contains("`projections.0.filter`"), "{said:?}");
+    }
     // No document is withheld, so an entry with no source stays silent.
     let silent = Tree::of(&[("a", "current", "", &[])]);
     assert_eq!(said(&silent.plan(&rules(CLAUDE, CURRENT))), []);
