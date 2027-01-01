@@ -893,6 +893,7 @@ impl Session {
         headwater_generate::Identity {
             corpus_roots: self.consumer.corpus_roots.clone(),
             exclusions: self.consumer.exclusions.clone(),
+            sites: self.consumer.sites.clone(),
             package: self.bound.package.clone(),
             version: self.bound.version.clone(),
             lock: self.bound.digest.clone(),

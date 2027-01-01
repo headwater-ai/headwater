@@ -131,11 +131,12 @@ pub use profile::{Admission, Clause, Emitter, Filter, Grain, Profile};
 
 /// What the descriptor states that neither the graph nor the census holds.
 ///
-/// Plain strings, and never the lock or the consumer declaration as types. What
-/// this crate needs from a resolution is four strings and a list of pairs, and
-/// taking the types would give the generator a dependency on the resolver for
-/// nothing. [`headwater_census::walk::Corpus::declared`] takes the same posture
-/// over the same pairs, for the same reason.
+/// Plain strings, and never the lock or the consumer declaration whole. The
+/// descriptor states a few members of each, so this holds those members and no
+/// more. [`headwater_census::walk::Corpus::declared`] takes the same posture
+/// over the exclusions. The one type of the resolver here is
+/// [`Site`](headwater_resolve::sites::Site), because a site has optional parts
+/// that a tuple of strings would leave unnamed.
 #[derive(Clone, Debug, Default)]
 pub struct Identity {
     /// The corpus roots, as the consumer declaration wrote them, in the order
@@ -143,6 +144,9 @@ pub struct Identity {
     pub corpus_roots: Vec<String>,
     /// Each declared exclusion, with the reason it states.
     pub exclusions: Vec<(String, String)>,
+    /// Each site that `corpus.sites` declares, in the order of the declaration,
+    /// and nothing where it declares none (#2550).
+    pub sites: Vec<headwater_resolve::sites::Site>,
     /// The taxonomy package the consumer took, and the version it pinned.
     pub package: String,
     pub version: String,

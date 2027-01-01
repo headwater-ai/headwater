@@ -12,10 +12,9 @@
 //! # Three of those five are read, one is derived, and one cannot be printed
 //!
 //! The root, the identity and the lock hash are read from the consumer
-//! declaration and the lock, and they arrive here as strings in [`Identity`] so
-//! that this crate keeps no dependency on the resolver. That is the posture
-//! [`headwater_census::walk::Corpus::declared`] already takes for the same
-//! reason.
+//! declaration and the lock, and they arrive here as strings in [`Identity`], so
+//! this module opens neither file. That is the posture
+//! [`headwater_census::walk::Corpus::declared`] already takes.
 //!
 //! **An entry point is derived, because nothing declares one.** No declaration
 //! in the language holds an entry point, and the specification names the field
@@ -57,7 +56,7 @@
 //! [distribution and federation](../../../../docs/spec/distribution-and-federation.md) requires a filtered view to admit, and learns the clause from the
 //! export itself if the export reaches them.
 //!
-//! # Two things the five did not mention, and one of them is a correction
+//! # Three things the five did not mention, and one of them is a correction
 //!
 //! **A root with no exclusions is an overstatement of the corpus.** This
 //! repository declared `docs` as its root and left out `docs/taxonomies/**`,
@@ -68,6 +67,12 @@
 //! here and false in any repository that declares an exclusion. The exclusion
 //! and its reason are already required to be stated, and no artifact a cold
 //! reader can reach states them, so the descriptor carries both.
+//!
+//! **A root does not say how its links are read.** `corpus.sites` declares the
+//! root of a leading `/`, the page extension and the anchor rule of one
+//! directory (HW-DR-0179), and a reader that follows a link under it needs all
+//! three. So the descriptor states each site as the declaration does, and an
+//! empty list where none is declared (#2550).
 //!
 //! **`corpora` is a list of one.** [Distribution and federation](../../../../docs/spec/distribution-and-federation.md) says a repository holds one or more
 //! corpora and the engine reads one consumer declaration, so this engine
@@ -95,7 +100,9 @@
 
 use crate::profile::Grain;
 use crate::{Identity, Kind, Output, Plan, Projections};
+use headwater_doc::address::AnchorRule;
 use headwater_query::Surface;
+use headwater_resolve::sites::Site;
 use headwater_yaml::json::Json;
 
 /// The path Q14 fixes, relative to the repository root.
@@ -111,8 +118,9 @@ pub const PATH: &str = ".headwater/corpus.json";
 ///
 /// `1.1` added `emitter_set`, which is a member added later. `1.2` added
 /// `roots`, which a corpus with several roots writes in place of `root`
-/// (#2105). A corpus with one root still writes `root` and no `roots`.
-pub const VERSION: &str = "1.2";
+/// (#2105). A corpus with one root still writes `root` and no `roots`. `1.3`
+/// added `sites`, which every corpus writes (#2550).
+pub const VERSION: &str = "1.3";
 
 /// The member that records which emitters wrote this file.
 ///
@@ -137,6 +145,29 @@ fn root(identity: &Identity) -> (&'static str, Json) {
         [one] => ("root", shown(one)),
         several => ("roots", Json::Array(several.iter().map(shown).collect())),
     }
+}
+
+/// One entry for each declared site, in the order of the declaration
+/// (HW-DR-0179, #2550).
+///
+/// `page_extension` and `anchors` are written only where the declaration states
+/// them. [`AnchorRule::Both`] is the absent key, and its name is a value that no
+/// declaration can write, so it never appears here.
+fn sites(identity: &Identity) -> Json {
+    let entry = |site: &Site| {
+        let mut members = vec![(
+            "root",
+            Json::string(headwater_resolve::roots::shown(&site.root)),
+        )];
+        if let Some(extension) = &site.page_extension {
+            members.push(("page_extension", Json::string(extension)));
+        }
+        if site.anchors != AnchorRule::Both {
+            members.push(("anchors", Json::string(site.anchors.name())));
+        }
+        Json::object(members)
+    };
+    Json::Array(identity.sites.iter().map(entry).collect())
 }
 
 pub(crate) fn emit(
@@ -167,6 +198,7 @@ pub(crate) fn emit(
     let corpus = Json::object([
         root(identity),
         ("excluded", excluded),
+        ("sites", sites(identity)),
         ("taxonomy", taxonomy),
         ("entry_points", Json::Array(entry_points(surface))),
         ("exports", Json::Array(exports(projections))),

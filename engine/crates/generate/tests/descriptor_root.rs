@@ -56,6 +56,7 @@ fn descriptor(roots: &[&str]) -> String {
     let identity = Identity {
         corpus_roots: roots.iter().map(|root| root.to_string()).collect(),
         exclusions: Vec::new(),
+        sites: Vec::new(),
         package: "headwater/fixture".to_string(),
         version: "1.0.0".to_string(),
         lock: "sha256:0000000000000000000000000000000000000000000000000000000000000000".to_string(),

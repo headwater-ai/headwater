@@ -162,6 +162,7 @@ fn fixture_identity() -> Identity {
             "generate/drafts/**".to_string(),
             "drafts, and not governed content".to_string(),
         )],
+        sites: Vec::new(),
         package: "headwater/fixture".to_string(),
         version: "1.0.0".to_string(),
         lock: "sha256:0000000000000000000000000000000000000000000000000000000000000000".to_string(),
@@ -729,6 +730,7 @@ fn this_repository_generates_its_twenty_four_artifacts_and_accounts_for_the_rest
     let identity = Identity {
         corpus_roots: resolved.consumer.corpus_roots.clone(),
         exclusions: resolved.consumer.exclusions.clone(),
+        sites: resolved.consumer.sites.clone(),
         package: lock.package.clone(),
         version: lock.version.clone(),
         lock: lock.digest.clone(),
