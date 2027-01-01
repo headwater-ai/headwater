@@ -57,6 +57,15 @@
 # below runs the engine over that record with the package of this checkout, and
 # `ruled` compares the page with the result (#2782).
 #
+# `site/index.html` says what a commit does when one of two records says that it
+# replaced the other, or was replaced, and the other does not say so. `pairs`
+# below runs `check --strict` over nine pairs of records with the package of
+# this checkout. The same page says which links the check reads, and `linked`
+# runs the check over a dead link of each form. `promised` holds the sentences
+# that the two stand behind (#2822). No case here holds what that page says
+# about the links that the survey does not read, or about which generated files
+# need a declaration.
+#
 # The engine here is the one of this checkout, and a visitor installs the last
 # release. So a change to what the engine prints changes the page in the same pull
 # request, and until the next release the page shows the newer words.
@@ -68,8 +77,8 @@
 #     sh tools/site/site-figures-fixtures.sh
 #
 # It needs no browser. The cases of the tutorial's fixed date, of the
-# survey output and of the rule files need a built engine of either profile,
-# and the rest need none. It writes only under `mktemp -d`.
+# survey output, of the rule files and of the one-sided replacements need a
+# built engine of either profile, and the rest need none. It writes only under `mktemp -d`.
 
 set -u
 
@@ -585,6 +594,189 @@ if table is not None:
 
 same("quotes-check", "$ headwater generate --check\n" + (made / "stale").read_text().removesuffix("\n"),
      "what headwater generate --check prints")
+PY
+    status=$?
+    [ "$status" -eq 0 ] || echo "the comparison itself exited $status"
+}
+
+# pairs DIR ENGINE — makes DIR and runs `check --strict` of ENGINE over two
+# decision records, 0001 (old) and 0002 (new), once for each case that the home
+# page speaks of: which of the two names the other, and at which status. Prints
+# a finding when the verdict of a case is not the one that the page states. A
+# case that fails must name the relation that is owed, so another error does
+# not satisfy it. The package is the one of this checkout, copied in before
+# `init`, so nothing here reads the network.
+pairs() {
+    base="$1/base"
+    mkdir -p "$base/docs/decisions" "$base/.headwater/packages" || return
+    cp -R "$root/.headwater/packages/headwater-standard" "$base/.headwater/packages/"
+    # Each identifier has the claim file that `headwater new` writes with it,
+    # because a record with no claim is an error of its own.
+    ids="$base/.headwater/ids/decision_id"
+    mkdir -p "$ids"
+    echo docs/decisions/0001-store-attempts.md > "$ids/ACME-DR-0001"
+    echo docs/decisions/0002-deliver-once.md > "$ids/ACME-DR-0002"
+    # `init` takes the corpus root from a Markdown file that is there.
+    paired 0001 current '' > "$base/docs/decisions/0001-store-attempts.md"
+    (
+        unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+        cd "$base" && git init -q . && git config core.excludesFile /dev/null &&
+            "$2" init < /dev/null &&
+            sed -i 's/^corpus:$/&\n  namespace: ACME/' .headwater/taxonomy.yml &&
+            "$2" taxonomy resolve < /dev/null
+    ) > "$1/base.log" 2>&1
+    status=$?
+    if [ "$status" -ne 0 ]; then
+        echo "the engine exited $status before it had read one pair: $(tail -n 3 "$1/base.log")"
+        return
+    fi
+    # The name, the status of each record, who names the other, and the verdict.
+    while read -r name old new names verdict; do
+        repo="$1/$name"
+        cp -R "$base" "$repo"
+        case "$names" in old | both) back='superseded_by: ACME-DR-0002' ;; *) back='' ;; esac
+        case "$names" in new | both) forth='supersedes: ACME-DR-0001' ;; *) forth='' ;; esac
+        paired 0001 "$old" "$back" > "$repo/docs/decisions/0001-store-attempts.md"
+        paired 0002 "$new" "$forth" > "$repo/docs/decisions/0002-deliver-once.md"
+        (
+            unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+            cd "$repo" && git add -A && "$2" check --strict < /dev/null
+        ) > "$1/$name.out" 2> "$1/$name.err"
+        status=$?
+        # The engine wraps its lines at a width, so the words are read as one line.
+        said=$(tr -s ' \n' '  ' < "$1/$name.out")
+        want=0
+        owed=
+        case "$verdict" in
+            old-owes) want=1 owed='docs/decisions/0001-store-attempts.md owes `superseded_by`' ;;
+            new-owes) want=1 owed='docs/decisions/0002-deliver-once.md owes `supersedes`' ;;
+        esac
+        [ "$status" -eq "$want" ] ||
+            echo "$name: check --strict exited $status, and the page says $want: $(grep -A 3 ':[0-9]* ✗ error$' "$1/$name.out"; tail -n 3 "$1/$name.err")"
+        if [ -n "$owed" ]; then
+            case "$said" in
+                *"$owed"*) ;;
+                *) echo "$name: no finding says that $owed" ;;
+            esac
+        else
+            case "$said" in *' owes `'*) echo "$name: a finding says that a record owes a relation, and the page says that the pair passes" ;; esac
+        fi
+        # The output also counts the instances of each rule by name, so only the
+        # name with its colon, below the line of the file, is the finding.
+        warned=no
+        case "$said" in
+            *'docs/decisions/0001-store-attempts.md:3:1 ▲ warn lifecycle.successor.absent: '*) warned=yes ;;
+        esac
+        if [ "$verdict" = warns ]; then
+            [ "$warned" = yes ] || echo "$name: no warning says that the record names no replacement"
+        elif [ "$names" = both ]; then
+            [ "$warned" = no ] || echo "$name: a warning says that a record with a replacement names none"
+        fi
+    done <<'CASES'
+neither-names current current nobody passes
+new-names-old current current new old-owes
+new-names-old-at-superseded superseded current new old-owes
+old-names-new superseded current old new-owes
+old-names-a-draft superseded draft old new-owes
+draft-old-names-new draft current old passes
+draft-new-names-old current draft new passes
+superseded-names-nothing superseded current nobody warns
+both-name superseded current both passes
+CASES
+}
+
+# paired NUMBER STATUS RELATION — prints one decision record of `pairs`.
+paired() {
+    printf -- '---\nid: ACME-DR-%s\nstatus: %s\nstatus_since: 2026-12-27\n' "$1" "$2"
+    printf 'summary: "The queue keeps every attempt."\nlast_verified: 2026-12-27\n'
+    printf 'provenance:\n  warrant: asserted\n  drafted_by: Sam Rivera\n'
+    [ -z "$3" ] || printf 'relations:\n  %s\n' "$3"
+    printf -- '---\n\n# Record %s\n\n## Context\n\nThe network can fail.\n\n' "$1"
+    printf '## Decision\n\nThe queue sends again.\n\n## Consequences\n\nA consumer can get one message twice.\n'
+}
+
+# linked PAIRS DIR ENGINE — makes DIR from the pair with no finding that `pairs`
+# left in PAIRS, writes a dead link of each form into it, and prints a finding
+# when the links that `check` of ENGINE reports are not the three that the home
+# page says it reads: a link to a file, and a heading link to the record itself
+# and to another record. The page says that it reads no image, no HTML link and
+# no link in a block quote or in code, no heading link to a file that is not
+# such a record, and no link in a file with no front matter, in a folder that
+# nobody declared, in a generated or excluded file, or in a file with another
+# extension than `.md`. The census of the run reports the generated sample as
+# an error of its own, and no case here reads that.
+linked() {
+    cp -R "$1/neither-names" "$2" || return
+    cat >> "$2/docs/decisions/0001-store-attempts.md" <<'MD'
+
+[file](gone-file.md), [own](#gone-own) and [record](0002-deliver-once.md#gone-record).
+
+[plain](plain.md#gone-plain) and [readme](../../README.md#gone-readme).
+
+![image](gone-image.png) and <a href="gone-html.md">html</a> and `[code](gone-code.md)`.
+
+> [quote](gone-quote.md)
+MD
+    printf '# Plain\n\n[x](gone-untyped.md)\n' > "$2/docs/decisions/plain.md"
+    # Each of these has the front matter of a record, so what keeps its link out
+    # of the report is the extension, the marker or the exclusion alone.
+    for page in mdx.mdx markdown.markdown generated.md excluded.md; do
+        { paired 0003 current ''; printf '\n[x](gone-%s.md)\n' "${page%.*}"; } > "$2/docs/decisions/$page"
+    done
+    sed -i '2i "headwater:generated": "a sample"' "$2/docs/decisions/generated.md"
+    sed -i 's/^corpus:$/&\n  exclude:\n    - path: docs\/decisions\/excluded.md\n      reason: a sample/' \
+        "$2/.headwater/taxonomy.yml"
+    printf '# Readme\n\nText.\n' > "$2/README.md"
+    mkdir "$2/docs/other"
+    printf -- '---\nstatus: current\n---\n\n# Other\n\n[x](gone-undeclared.md)\n' > "$2/docs/other/page.md"
+    (
+        unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+        cd "$2" && git add -A && "$3" check --strict < /dev/null
+    ) > "$2.out" 2> "$2.err"
+    status=$?
+    [ "$status" -eq 1 ] || echo "check --strict over dead links exited $status, and it must exit 1"
+    reported=$(grep -o 'gone-[a-z]*' "$2.out" | sort -u | tr '\n' ' ')
+    [ "$reported" = "gone-file gone-own gone-record " ] ||
+        echo "the check reports these dead links, and the page says file, own and record: $reported"
+}
+
+# promised PAGE — prints a finding for each sentence that the cases of `pairs`
+# and `linked` stand behind and that PAGE does not show exactly once. The text is the one that a reader sees: no comment, no
+# script, no style and no tag. To change one of these sentences, read the cases
+# of the two against the new words, and then change it here too.
+promised() {
+    python3 - "$1" <<'PY'
+import html
+import pathlib
+import re
+import sys
+
+text = pathlib.Path(sys.argv[1]).read_text()
+text = re.sub(r"<!--.*?-->|<(head|script|style)\b.*?</\1>", "", text, flags=re.S)
+text = " ".join(html.unescape(re.sub(r"<[^>]+>", "", text)).split())
+for sentence in (
+    "When one document replaces another, both must say so. "
+    "Headwater fails the commit until they do.",
+    "If nobody wrote that a document was replaced, it passes.",
+    "Once a document names the one it replaced, or the one that replaced it, "
+    "the commit fails until the other names it back.",
+    "The commit still passes when the document that names the other is a draft.",
+    "A document marked superseded that names no replacement gets a warning, "
+    "and the commit passes.",
+    "A replacement that one record names, once that record is not a draft, is "
+    "recorded on both: supersedes on the new one and superseded_by on the old one.",
+    "When a record that is not a draft names the other, the commit fails until "
+    "both say so.",
+    "In each .md file that has front matter and belongs to a document type you "
+    "declared, a Markdown link to a file leads to one that exists. A heading link "
+    "(a link to one heading of a file) leads to a heading that exists, when its "
+    "target is also such a file. The check does not read generated or excluded "
+    "files, images, HTML links, or links in a block quote or in code,",
+):
+    count = text.count(sentence)
+    if count != 1:
+        print("the page shows this sentence %d times, and it must show it once: %s"
+              % (count, sentence))
 PY
     status=$?
     [ "$status" -eq 0 ] || echo "the comparison itself exited $status"
@@ -1173,6 +1365,95 @@ PY
         "$(GIT_DIR="$scratch/caller" GIT_WORK_TREE="$scratch/caller" GIT_INDEX_FILE="$scratch/caller/index" && \
             export GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE && rulefiles "$scratch/agents-hook" "$engine")"
     expect "  and its own repository is not written" "" "$(ls -d "$scratch/caller" 2>/dev/null)"
+
+    echo "the sentences on the home page about a one-sided replacement and about links"
+
+    # 39. The control: the engine gives each pair the verdict that the page
+    #     states, and the page still states it.
+    expect "check --strict gives each pair of records the verdict that the home page states" "" \
+        "$(pairs "$scratch/pairs" "$engine")"
+    expect "check reports the dead links that the home page says it reads, and no other" "" \
+        "$(linked "$scratch/pairs" "$scratch/links" "$engine")"
+    expect "the home page shows each sentence that those cases stand behind" "" "$(promised "$home")"
+
+    # 40. An engine that gives one case another verdict. Each line changes one
+    #     side alone, so a case that nothing reads would show here.
+    got=$(pairs "$scratch/pairs-lax" "$(wrapped '"$real" "$@" || [ "$*" = "check --strict" ]')")
+    for name in new-names-old new-names-old-at-superseded old-names-new old-names-a-draft; do
+        expect "an engine that passes each one-sided pair is found at $name" \
+            "$name: check --strict exited 0, and the page says 1" "$got"
+    done
+    got=$(pairs "$scratch/pairs-drafts" "$(wrapped '"$real" "$@"; status=$?; [ "$*" != "check --strict" ] || ! grep -q "^status: draft" docs/decisions/*.md || exit 1; exit $status')")
+    for name in draft-old-names-new draft-new-names-old; do
+        expect "an engine that fails a draft that names the other is found at $name" \
+            "$name: check --strict exited 1, and the page says 0" "$got"
+    done
+    got=$(pairs "$scratch/pairs-fails" "$(wrapped '"$real" "$@"; status=$?; [ "$*" != "check --strict" ] || exit 1; exit $status')")
+    for name in neither-names superseded-names-nothing both-name; do
+        expect "an engine that fails each pair is found at $name" \
+            "$name: check --strict exited 1, and the page says 0" "$got"
+    done
+    got=$(pairs "$scratch/pairs-other" "$(wrapped '"$real" "$@" > out.txt; status=$?; sed "s/ owes / has /" out.txt; rm out.txt; exit $status')")
+    expect "an engine that fails the pair for another reason is found when the new record names the old" \
+        'new-names-old: no finding says that docs/decisions/0001-store-attempts.md owes `superseded_by`' "$got"
+    expect "  and when the old record names the new" \
+        'old-names-new: no finding says that docs/decisions/0002-deliver-once.md owes `supersedes`' "$got"
+    expect "an engine that reports a draft and passes it is found" \
+        "draft-new-names-old: a finding says that a record owes a relation" \
+        "$(pairs "$scratch/pairs-reports" "$(wrapped '"$real" "$@"; status=$?; [ "$*" != "check --strict" ] || echo "  0001 owes \`superseded_by\`"; exit $status')")"
+
+    # 41. The warning. The rule is still counted by name in the output of the
+    #     engine that drops the finding, and that count is not the finding.
+    expect "an engine that drops the warning is found" \
+        "superseded-names-nothing: no warning says that the record names no replacement" \
+        "$(pairs "$scratch/pairs-silent" "$(wrapped '"$real" "$@" > out.txt; status=$?; sed "/lifecycle\.successor\.absent: /d" out.txt; rm out.txt; exit $status')")"
+    expect "an engine that warns about a pair that names both is found" \
+        "both-name: a warning says that a record with a replacement names none" \
+        "$(pairs "$scratch/pairs-warns" "$(wrapped '"$real" "$@"; status=$?; [ "$*" != "check --strict" ] || printf "  docs/decisions/0001-store-attempts.md:3:1 ▲ warn\n    lifecycle.successor.absent: none\n"; exit $status')")"
+    expect "an engine that resolves no package is found" "the engine exited 3 before it had read one pair" \
+        "$(pairs "$scratch/pairs-stops" "$(wrapped '"$real" "$@"; exit 3')")"
+
+    # Each page that the check skips is skipped for its own reason: the same
+    # record with the name of a plain `.md` file is read.
+    expect "an engine that reads an .mdx file as a record is found" \
+        "the page says file, own and record: gone-file gone-mdx gone-own gone-record" \
+        "$(linked "$scratch/pairs" "$scratch/links-mdx" "$(wrapped '[ ! -f docs/decisions/mdx.mdx ] || mv docs/decisions/mdx.mdx docs/decisions/0003-mdx.md; exec "$real" "$@"')")"
+    expect "an engine that reads a generated file is found" \
+        "the page says file, own and record: gone-file gone-generated gone-own gone-record" \
+        "$(linked "$scratch/pairs" "$scratch/links-marked" "$(wrapped '[ ! -f docs/decisions/generated.md ] || sed -i /headwater:generated/d docs/decisions/generated.md; exec "$real" "$@"')")"
+    expect "an engine that reads an excluded file is found" \
+        "the page says file, own and record: gone-excluded gone-file gone-own gone-record" \
+        "$(linked "$scratch/pairs" "$scratch/links-excluded" "$(wrapped 'sed -i "/^  exclude:/,/reason: a sample/d" .headwater/taxonomy.yml; exec "$real" "$@"')")"
+
+    # An engine that reads one link more, and one that drops a heading link.
+    expect "an engine that reads a heading link to a file with no front matter is found" \
+        "the page says file, own and record: gone-file gone-own gone-plain gone-record" \
+        "$(linked "$scratch/pairs" "$scratch/links-more" "$(wrapped '"$real" "$@"; status=$?; echo "  links to gone-plain"; exit $status')")"
+    expect "an engine that reads no heading link to another record is found" \
+        "the page says file, own and record: gone-file gone-own " \
+        "$(linked "$scratch/pairs" "$scratch/links-less" "$(wrapped '"$real" "$@" > out.txt; status=$?; sed "s/gone-record//" out.txt; rm out.txt; exit $status')")"
+
+    # 42. A page that loses, changes, hides or repeats a held sentence.
+    while read -r words; do
+        expect "a page that loses \"${words%%[.\\]*}\" is found" "shows this sentence 0 times" \
+            "$(promised "$(page "s/$words//")")"
+    done <<'WORDS'
+Headwater fails the commit until they do\.
+If nobody wrote that a document was replaced, it passes\.
+Once a document names the one it replaced, or the one that replaced it, the commit fails until the other names it back\.
+The commit still passes when the document that names the other is a draft\.
+that names no replacement gets a warning, and the commit passes\.
+, once that record is not a draft, is recorded on both
+When a record that is not a draft names the other, the commit fails until both say so\.
+generated or excluded files,
+, when its target is also such a file
+WORDS
+    expect "a held sentence in a comment is not on the page" "shows this sentence 0 times" \
+        "$(promised "$(page 's/If nobody wrote that a document was replaced, it passes\./<!--&-->/')")"
+    expect "a held sentence that the page shows twice is found" "shows this sentence 2 times" \
+        "$(promised "$(page 's/If nobody wrote that a document was replaced, it passes\./& &/')")"
+    expect "an edit to the home page outside the held sentences passes" "" \
+        "$(promised "$(page 's/Common questions/Questions/')")"
 fi
 
 echo
