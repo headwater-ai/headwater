@@ -1487,7 +1487,7 @@
     {
       "rule": "surface.command.undeclared",
       "scope": "document",
-      "version": 4,
+      "version": 5,
       "obligations": []
     },
     {
