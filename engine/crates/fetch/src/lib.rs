@@ -1218,6 +1218,54 @@ mod tests {
         let _ = std::fs::remove_dir_all(&temp);
     }
 
+    /// #2824: a removal that stopped part way can leave the artifact with no
+    /// lock file. No live fetch has that state, so a later sweep removes it.
+    #[test]
+    fn a_sweep_finishes_a_directory_that_an_earlier_removal_left_with_no_lock() {
+        let temp = temp("part");
+        let part = temp.join(format!("{SCRATCH_PREFIX}part"));
+        let schema = part.join(ARTIFACT).join("schema");
+        std::fs::create_dir_all(&schema).unwrap();
+        std::fs::write(schema.join("kinds.yml"), b"kinds: []\n").unwrap();
+
+        sweep(&temp);
+
+        assert!(!part.exists(), "a part-removed directory was kept");
+        let _ = std::fs::remove_dir_all(&temp);
+    }
+
+    /// #2824: a fetch that has made its lock file and not yet named it
+    /// [`LOCK`] has no artifact, and a sweep keeps its directory.
+    #[test]
+    fn a_sweep_keeps_a_directory_whose_lock_has_no_name_yet() {
+        let temp = temp("unnamed");
+        let starting = temp.join(format!("{SCRATCH_PREFIX}starting"));
+        std::fs::create_dir_all(&starting).unwrap();
+        std::fs::write(starting.join(UNLOCKED), b"").unwrap();
+
+        sweep(&temp);
+
+        assert!(starting.join(UNLOCKED).exists(), "a sweep removed it");
+        let _ = std::fs::remove_dir_all(&temp);
+    }
+
+    /// #2824: only a lock file that is not there counts as no lock. One that
+    /// does not open for another reason can be the lock of a live fetch. A
+    /// link to itself is such a file, for root too.
+    #[cfg(unix)]
+    #[test]
+    fn a_sweep_keeps_a_directory_whose_lock_does_not_open() {
+        let temp = temp("unreadable");
+        let dir = temp.join(format!("{SCRATCH_PREFIX}unreadable"));
+        std::fs::create_dir_all(dir.join(ARTIFACT)).unwrap();
+        std::os::unix::fs::symlink(LOCK, dir.join(LOCK)).unwrap();
+
+        sweep(&temp);
+
+        assert!(dir.join(ARTIFACT).exists(), "a sweep removed it");
+        let _ = std::fs::remove_dir_all(&temp);
+    }
+
     /// A sweep that runs while other fetches start leaves each directory they
     /// make: no directory shows an unlocked `.lock` before its fetch holds it.
     #[test]
@@ -1355,6 +1403,48 @@ mod tests {
             sweep(&temp);
         }
         assert!(!dir.exists(), "the sweep left the directory of a drop");
+        let _ = std::fs::remove_dir_all(&temp);
+    }
+
+    /// #2824: a sweep that cannot remove the artifact leaves the lock file, so
+    /// that the next sweep removes the directory. The setup is the one of
+    /// `a_drop_that_gives_up_leaves_a_directory_the_next_sweep_removes`, and
+    /// root removes the directory in the first sweep here too.
+    #[test]
+    fn a_sweep_that_cannot_remove_the_artifact_leaves_the_lock() {
+        let temp = temp("stuck");
+        let dir = temp.join(format!("{SCRATCH_PREFIX}stuck"));
+        let schema = dir.join(ARTIFACT).join("schema");
+        std::fs::create_dir_all(&schema).unwrap();
+        std::fs::write(schema.join("kinds.yml"), b"kinds: []\n").unwrap();
+        // Written last, and then named again, so that a removal in the order
+        // of the listing takes the lock file first on NTFS and on tmpfs.
+        std::fs::write(dir.join(UNLOCKED), b"").unwrap();
+        std::fs::rename(dir.join(UNLOCKED), dir.join(LOCK)).unwrap();
+
+        let mut options = std::fs::OpenOptions::new();
+        options.read(true);
+        #[cfg(windows)]
+        std::os::windows::fs::OpenOptionsExt::share_mode(&mut options, 0);
+        let held = options.open(schema.join("kinds.yml")).unwrap();
+        #[cfg(unix)]
+        let mode = |mode| {
+            let mode = std::os::unix::fs::PermissionsExt::from_mode(mode);
+            std::fs::set_permissions(&schema, mode).unwrap();
+        };
+        #[cfg(unix)]
+        mode(0o555);
+
+        sweep(&temp);
+        drop(held);
+
+        if dir.exists() {
+            assert!(dir.join(LOCK).exists(), "the sweep removed the lock first");
+            #[cfg(unix)]
+            mode(0o755);
+            sweep(&temp);
+        }
+        assert!(!dir.exists(), "the next sweep left the directory");
         let _ = std::fs::remove_dir_all(&temp);
     }
 
