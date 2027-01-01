@@ -395,3 +395,205 @@ fn a_mapping_value_is_reported_with_no_patch() {
         "the fix writes nothing for a value it cannot move"
     );
 }
+
+/// The front-matter line of the document `text` that `line` is, cut out. Every
+/// other byte is the source's, so equality with it is "nothing else moved".
+fn without_line(text: &str, line: &str) -> String {
+    assert_eq!(text.matches(line).count(), 1, "one `{line}` in\n{text}");
+    text.replace(line, "")
+}
+
+fn read(path: &Path) -> String {
+    std::fs::read_to_string(path).expect("the decision reads")
+}
+
+/// A relation key whose value is empty declares no edge, so its one remedy is
+/// the deletion (#2353). `check --fix` deletes each of the three empty forms
+/// and no other byte of the file, and the next `check --strict` reports
+/// nothing for it. A key with a value in the same run is moved and not
+/// deleted.
+#[test]
+fn an_empty_relation_key_is_deleted_and_a_key_with_a_value_is_moved() {
+    let root = Root::new("empty");
+    let mut empty = Vec::new();
+    for (title, line) in [
+        ("The decision with an empty list", "supersedes: []\n"),
+        ("The decision with a null", "superseded_by: null\n"),
+        ("The decision with no value", "superseded_by:\n"),
+    ] {
+        let (path, _) = root.decision(title);
+        into_front_matter(&path, line);
+        empty.push((path.clone(), line, read(&path)));
+    }
+    let (_, target) = root.decision("The target");
+    let (valued, _) = root.decision("The decision with a target");
+    into_front_matter(&valued, &format!("conflicts_with: [{target}]\n"));
+
+    let seen = root.findings();
+    assert_eq!(seen.len(), 4, "one finding for each key\n{seen:?}");
+    for finding in &seen {
+        assert_eq!(finding.severity, "error", "{finding:?}");
+        assert!(finding.fixable, "the finding carries a patch\n{finding:?}");
+    }
+    for (path, line, _) in &empty {
+        let finding = seen
+            .iter()
+            .find(|finding| finding.path == relative(&root, path))
+            .expect("a finding for the file");
+        assert!(
+            finding.remediation.contains("remove") && finding.remediation.contains("no target"),
+            "{line}: the remediation is the deletion\n{finding:?}"
+        );
+    }
+
+    let fixed = root.fix();
+    assert_eq!(fixed.code, Some(0), "the fix runs\n{fixed:?}");
+    for (path, line, before) in &empty {
+        assert_eq!(read(path), without_line(before, line), "{line}");
+    }
+    let text = read(&valued);
+    assert!(
+        !text.lines().any(|line| line.starts_with("conflicts_with:"))
+            && text.contains(&format!("relations:\n  conflicts_with:\n    - {target}\n")),
+        "a key with a value is moved\n{text}"
+    );
+
+    let strict = root.run(&[
+        "check",
+        "--strict",
+        "--format",
+        "json",
+        "--no-cache",
+        "--now",
+        NOW,
+    ]);
+    assert!(strict.out.contains("\"rule\""), "a report\n{strict:?}");
+    assert!(findings_of(&strict.out).is_empty(), "{}", strict.out);
+
+    let after: Vec<String> = empty.iter().map(|(path, _, _)| read(path)).collect();
+    assert_eq!(root.fix().code, Some(0), "the second fix runs");
+    let again: Vec<String> = empty.iter().map(|(path, _, _)| read(path)).collect();
+    assert_eq!(after, again, "a second fix changes no byte");
+    assert_eq!(text, read(&valued), "a second fix changes no byte");
+}
+
+/// The deletion is over the bytes of the source: a CRLF file keeps each CRLF,
+/// a comment after the empty value is the author's and stays, and every other
+/// spelling of an empty value on the key's line goes too.
+#[test]
+fn a_deletion_keeps_crlf_line_ends_and_the_comment() {
+    let root = Root::new("empty-bytes");
+    let mut cases = Vec::new();
+    for (position, (line, kept)) in [
+        ("supersedes: []\r\n", ""),
+        ("superseded_by:\r\n", ""),
+        ("supersedes: [] # why\r\n", "# why\r\n"),
+        ("superseded_by: # why\r\n", "# why\r\n"),
+        ("superseded_by: ~ # why\r\n", "# why\r\n"),
+        ("supersedes: [ ]\r\n", ""),
+        ("supersedes : []\r\n", ""),
+        ("superseded_by:   \r\n", ""),
+        ("superseded_by:\r\n  # why\r\n", "  # why\r\n"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let (path, _) = root.decision(&format!("The decision of case {position}"));
+        into_front_matter(&path, "SLOT\n");
+        let slotted = read(&path).replace('\n', "\r\n");
+        std::fs::write(&path, slotted.replace("SLOT\r\n", line)).expect("the decision writes");
+        cases.push((path, line, slotted.replace("SLOT\r\n", kept)));
+    }
+    let seen = root.findings();
+    assert_eq!(seen.len(), cases.len(), "{seen:?}");
+    assert!(seen.iter().all(|finding| finding.fixable), "{seen:?}");
+
+    let fixed = root.fix();
+    assert_eq!(fixed.code, Some(0), "the fix runs\n{fixed:?}");
+    for (path, line, expected) in &cases {
+        assert_eq!(&read(path), expected, "{line:?}");
+    }
+    assert!(root.findings().is_empty(), "the rule reports nothing after");
+}
+
+/// A shape the deletion cannot take in one line, or that is not empty, is
+/// reported with no patch. `--fix` then leaves each file byte for byte and
+/// refuses nothing, because a refusal drops every other patch of the file.
+#[test]
+fn a_value_that_is_not_an_empty_one_on_the_key_line_has_no_patch() {
+    let root = Root::new("unpatched");
+    let mut cases = Vec::new();
+    for (position, line) in [
+        "supersedes: [null]\n",
+        "supersedes: [~]\n",
+        "supersedes: [\"\"]\n",
+        "superseded_by: \"\"\n",
+        "superseded_by: {}\n",
+        "superseded_by:\n  null\n",
+        "supersedes:\n  []\n",
+        "supersedes: [\n  ]\n",
+        "\"supersedes\": []\n",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let (path, _) = root.decision(&format!("The decision of case {position}"));
+        into_front_matter(&path, line);
+        cases.push((path.clone(), line, read(&path)));
+    }
+    let seen = root.findings();
+    assert_eq!(seen.len(), cases.len(), "{seen:?}");
+    for (path, line, _) in &cases {
+        let finding = seen
+            .iter()
+            .find(|finding| finding.path == relative(&root, path))
+            .expect("a finding for the file");
+        assert!(!finding.fixable, "{line:?}\n{finding:?}");
+    }
+    let fixed = root.fix();
+    assert_eq!(fixed.code, Some(0), "nothing is refused\n{fixed:?}");
+    for (path, line, before) in &cases {
+        assert_eq!(&read(path), before, "{line:?}");
+    }
+}
+
+/// One run deletes the empty key and writes the half that another document
+/// owes this one, under the block.
+#[test]
+fn an_empty_inverse_is_deleted_where_the_reciprocal_half_is_written() {
+    let root = Root::new("empty-reciprocal");
+    let (older, older_id) = root.decision("The older decision");
+    let (newer, newer_id) = root.decision("The newer decision");
+    into_front_matter(&older, "superseded_by: null\n");
+    into_front_matter(
+        &newer,
+        &format!("relations:\n  supersedes:\n    - {older_id}\n"),
+    );
+
+    let fixed = root.fix();
+    assert_eq!(fixed.code, Some(0), "the fix runs\n{fixed:?}");
+    let text = read(&older);
+    assert!(
+        !text.lines().any(|line| line.starts_with("superseded_by:"))
+            && text.contains(&format!("relations:\n  superseded_by:\n    - {newer_id}\n")),
+        "{text}"
+    );
+    assert!(root.findings().is_empty(), "the rule reports nothing after");
+}
+
+/// The cache stores the patch: a warm run reports the bytes of a cold one.
+#[test]
+fn a_warm_cache_reports_the_deletion_as_a_cold_one_does() {
+    let root = Root::new("empty-cache");
+    let (path, _) = root.decision("The decision with an empty list");
+    into_front_matter(&path, "supersedes: []\n");
+    let arguments = ["check", "--format", "json", "--now", NOW];
+    let cold = root.run(&arguments);
+    let warm = root.run(&arguments);
+    let seen = findings_of(&warm.out);
+    assert!(seen.len() == 1 && seen[0].fixable, "{seen:?}");
+    assert_eq!(cold.out, warm.out);
+    let fixed = root.run(&["check", "--fix", "--now", NOW]);
+    assert_eq!(fixed.code, Some(0), "{fixed:?}");
+    assert!(!read(&path).contains("supersedes"), "{}", read(&path));
+}
