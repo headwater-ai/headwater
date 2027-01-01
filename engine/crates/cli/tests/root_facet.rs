@@ -358,6 +358,130 @@ override:
     }
 }
 
+/// One kind that requires a facet of its folder and a facet of its root, on a
+/// shelf with a strict binding and on a shelf that lists the facet as
+/// overridable.
+const GUIDES: &str = "add:
+  facets.service: {type: string, volatility: stable, value_from: root}
+  facets.area: {type: string, volatility: stable}
+  facets.reader: {type: string, volatility: stable}
+  kinds.guide: {is_a: governed_document, purpose: rationale, facets: {require: [service, area, reader]}}
+  shelves.guides: {title: Guides, path: \"{root}/guides/{area}/**\", homogeneous: true, kind: guide}
+  shelves.open: {title: Open, path: \"{root}/open/{area}/**\", homogeneous: true, kind: guide, overridable: [area]}
+";
+
+/// A file with no front matter on each shelf of [`GUIDES`], in each root.
+const UNTYPED: [&str; 4] = [
+    "docs/a/guides/pay/one.md",
+    "docs/a/open/pay/two.md",
+    "svc/b/docs/guides/pay/three.md",
+    "svc/b/docs/open/pay/four.md",
+];
+
+/// What [`GUIDES`] leaves for the author, in the order of the contract.
+const OWED: [&str; 5] = [
+    "status",
+    "status_since",
+    "summary",
+    "last_verified",
+    "reader",
+];
+
+fn untyped(label: &str) -> Root {
+    let consumer = shared(label, NAMED, GUIDES);
+    consumer.resolved();
+    for path in UNTYPED {
+        consumer.write(path, "# A guide\n\nOne.\n");
+    }
+    consumer
+}
+
+/// The facets that the message about the untyped file `path` names, in the
+/// output of `verb`, where a line can wrap.
+fn told(consumer: &Root, verb: &str, path: &str) -> Vec<String> {
+    let ran = consumer.run(&[verb]);
+    let words: Vec<&str> = ran.out.split_whitespace().collect();
+    let words = words.join(" ");
+    let after = words.split(path).skip(1).find(|text| {
+        let own = text.split("Type it in place").next().unwrap_or_default();
+        text.contains("Type it in place") && own.contains("no front matter")
+    });
+    let after = after.unwrap_or_else(|| panic!("{verb} {path}: {ran:?}"));
+    let (_, list) = after.split_once(" that gives ").expect("a list of facets");
+    let (list, _) = list.split_once(". `headwater new").expect("its end");
+    let named = list.split('`').skip(1).step_by(2);
+    named.map(str::to_string).collect()
+}
+
+/// The decisive case of #2983. The message about an untyped file names what its
+/// author must write, so it names no facet that the folder or the corpus root
+/// gives. `check` and `conformance` name the same list.
+#[test]
+fn the_message_about_an_untyped_file_names_no_facet_that_its_place_gives() {
+    let consumer = untyped("facet-untyped-list");
+    for path in UNTYPED {
+        let named = told(&consumer, "check", path);
+        assert_eq!(named, OWED, "{path}");
+        assert_eq!(told(&consumer, "conformance", path), named, "{path}");
+    }
+}
+
+/// An author who writes each facet that the message names, and no other, gets a
+/// typed file, no value that restates its place, and no facet that is missing.
+#[test]
+fn a_file_typed_as_the_message_says_restates_nothing_and_misses_nothing() {
+    let consumer = untyped("facet-untyped-typed");
+    for path in UNTYPED {
+        let named = told(&consumer, "check", path);
+        assert!(!named.is_empty(), "{path}");
+        let line = |name: &String| {
+            let value = match name.as_str() {
+                "status" => "current",
+                "status_since" | "last_verified" => "2026-12-08",
+                "area" => "pay",
+                "service" if path.starts_with("docs/a/") => "planner",
+                "service" => "billing",
+                _ => "Some text.",
+            };
+            format!("{name}: {value}\n")
+        };
+        let header: String = named.iter().map(line).collect();
+        consumer.write(path, &format!("---\n{header}---\n\n# A guide\n\nOne.\n"));
+    }
+    for rule in [RESTATED, DISAGREES, MISSING] {
+        let found = findings_of(&consumer, rule);
+        assert!(found.is_empty(), "{rule}: {found:?}");
+    }
+    let ran = consumer.run(&["check"]);
+    assert!(!ran.out.contains("no front matter"), "{ran:?}");
+}
+
+/// A shelf that admits two kinds and declares a default kind types an untyped
+/// file by that default. So its message names what the author must write too,
+/// with the discriminator and without what the place of the file gives.
+#[test]
+fn a_shelf_with_a_default_kind_names_no_facet_that_its_place_gives() {
+    let overlay = "add:
+  facets.service: {type: string, volatility: stable, value_from: root}
+  facets.area: {type: string, volatility: stable}
+  facets.form: {type: string, volatility: stable, values: [guide, note], guidance: {guide: a guide, note: a note}}
+  kinds.guide: {is_a: governed_document, purpose: rationale, facets: {require: [service, form, area]}}
+  kinds.note: {is_a: governed_document, purpose: rationale, facets: {require: [form]}}
+  shelves.mixed: {title: Mixed, path: \"{root}/mixed/{area}/*.md\", homogeneous: false, discriminator: form, kinds: [guide, note], default_kind: guide}
+";
+    let consumer = shared("facet-untyped-default", NAMED, overlay);
+    consumer.resolved();
+    for path in ["docs/a/mixed/pay/one.md", "svc/b/docs/mixed/pay/two.md"] {
+        consumer.write(path, "# A guide\n\nOne.\n");
+        let named = told(&consumer, "check", path);
+        assert!(named.iter().any(|name| name == "form"), "{path}: {named:?}");
+        for given in ["service", "area"] {
+            assert!(!named.iter().any(|name| name == given), "{path}: {named:?}");
+        }
+        assert_eq!(told(&consumer, "conformance", path), named, "{path}");
+    }
+}
+
 /// Under a stale lock, a document can stand under no root that the lock holds.
 /// The rule then skips it for that reason, and not for a shelf that binds none.
 #[test]
