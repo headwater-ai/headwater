@@ -2652,6 +2652,19 @@ fn a_hook_reads_a_path_with_a_space_as_one_path_and_never_as_its_sibling() {
             !said.contains("governs:") && !said.contains("- src/a "),
             "{said}"
         );
+        // A target loses a last tab and a last non-breaking space too, so the
+        // reason does not depend on which white space ends the name.
+        for path in ["src/t\t", "src/t\u{a0}"] {
+            std::fs::write(root.join(path), "t\n").expect("writes");
+            let said = run("write", "Write", path);
+            assert!(
+                said.contains(
+                    "    no edge is proposed, because a target written as this path is read as src/t, which is another path"
+                ),
+                "{path:?}: {said}"
+            );
+            assert!(!said.contains("governs:"), "{path:?}: {said}");
+        }
         // The advice holds: a document that declares such a pattern governs
         // the path with the space, and not the sibling.
         answer(
