@@ -620,3 +620,133 @@ fn a_site_root_that_leads_out_through_a_link_is_refused() {
         "the refusal names the root\n{ran:?}"
     );
 }
+
+/// The `sites` member of the descriptor as it is written, on one line with
+/// the indentation removed. It reads from the end of `excluded` to the start
+/// of `taxonomy`, so a member in another place is a failure too.
+fn stated_sites(root: &Root) -> String {
+    let text = root.read(".headwater/corpus.json");
+    let (_, rest) = text
+        .split_once("\"excluded\": [],")
+        .unwrap_or_else(|| panic!("the corpus excludes nothing\n{text}"));
+    let (between, _) = rest
+        .split_once("\"taxonomy\": {")
+        .unwrap_or_else(|| panic!("the taxonomy follows\n{text}"));
+    between.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Generate, and hold that the run passed.
+fn generate(root: &Root) {
+    let ran = root.run(&["generate"]);
+    assert_eq!(ran.code, Some(0), "the corpus generates\n{ran:?}");
+}
+
+/// The decisive case of the descriptor (#2550). `.headwater/corpus.json`
+/// states the declared site in full, and a change of the declaration alone
+/// makes the file stale until the next `generate`.
+#[test]
+fn the_corpus_descriptor_states_each_declared_site() {
+    let root = Root::site("descriptor", VITEPRESS);
+    generate(&root);
+    assert_eq!(
+        stated_sites(&root),
+        "\"sites\": [ { \"root\": \"docs\", \"page_extension\": \".md\", \"anchors\": \
+         \"vitepress\" } ],"
+    );
+    let current = root.run(&["generate", "--check"]);
+    assert_eq!(current.code, Some(0), "{current:?}");
+
+    root.declare(&format!(
+        "  root: docs\n{}",
+        VITEPRESS.replace("vitepress", "github")
+    ));
+    let stale = root.run(&["generate", "--check"]);
+    assert_eq!(stale.code, Some(1), "{stale:?}");
+    assert!(
+        format!("{}{}", stale.out, stale.err).contains(".headwater/corpus.json"),
+        "the stale file is named\n{stale:?}"
+    );
+
+    generate(&root);
+    assert_eq!(
+        stated_sites(&root),
+        "\"sites\": [ { \"root\": \"docs\", \"page_extension\": \".md\", \"anchors\": \
+         \"github\" } ],"
+    );
+    let current = root.run(&["generate", "--check"]);
+    assert_eq!(current.code, Some(0), "{current:?}");
+}
+
+/// A member that the declaration does not write is absent, and the name that
+/// the engine gives the default anchor rule, `both`, is never written, because
+/// no declaration can write it. Each root is in its normal form, and the
+/// repository root is `.` and never an empty string.
+#[test]
+fn the_descriptor_states_a_site_as_declared_and_its_root_in_normal_form() {
+    for (label, sites, expected) in [
+        (
+            "descriptor-bare",
+            "  sites:\n    - root: ./docs/\n",
+            "\"sites\": [ { \"root\": \"docs\" } ],",
+        ),
+        (
+            "descriptor-top",
+            "  sites:\n    - root: .\n      anchors: github\n",
+            "\"sites\": [ { \"root\": \".\", \"anchors\": \"github\" } ],",
+        ),
+        (
+            "descriptor-extension",
+            "  sites:\n    - root: docs\n      page_extension: .md\n",
+            "\"sites\": [ { \"root\": \"docs\", \"page_extension\": \".md\" } ],",
+        ),
+    ] {
+        let root = Root::site(label, sites);
+        generate(&root);
+        assert_eq!(stated_sites(&root), expected, "{label}");
+    }
+}
+
+/// Two sites are two entries in the order of the declaration, which here is
+/// not the order of their names.
+#[test]
+fn the_descriptor_lists_two_sites_in_the_order_of_the_declaration() {
+    let root = Root::new(
+        "descriptor-two",
+        "  roots: [docs, handbook]\n  sites:\n    - root: handbook\n      anchors: github\n    \
+         - root: docs\n      anchors: vitepress\n",
+        "docs/**",
+    );
+    root.page("docs/index.md", "home", "# Home\n");
+    root.write("handbook/.gitkeep", "");
+    generate(&root);
+    assert_eq!(
+        stated_sites(&root),
+        "\"sites\": [ { \"root\": \"handbook\", \"anchors\": \"github\" }, { \"root\": \
+         \"docs\", \"anchors\": \"vitepress\" } ],"
+    );
+}
+
+/// With no `sites` key the member is an empty list, so a reader can tell "no
+/// site is declared" from a descriptor of an engine that had no such member.
+#[test]
+fn the_descriptor_of_a_corpus_with_no_site_states_an_empty_list() {
+    let root = Root::site("descriptor-none", "");
+    generate(&root);
+    assert_eq!(stated_sites(&root), "\"sites\": [],");
+}
+
+/// An ordinary edit to the text of a page under a site leaves the descriptor
+/// current.
+#[test]
+fn an_edit_to_a_page_under_a_site_leaves_the_descriptor_current() {
+    let root = Root::site("descriptor-edit", VITEPRESS);
+    generate(&root);
+    root.page(
+        "docs/guide/features.md",
+        "features",
+        "# Features\n\nOther text.\n\n## A new heading\n",
+    );
+    let ran = root.run(&["generate", "--check"]);
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+    assert!(stated_sites(&root).contains("vitepress"));
+}
