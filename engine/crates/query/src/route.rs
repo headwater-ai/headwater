@@ -43,6 +43,13 @@
 //! otherwise offer every decision in the corpus, ordered by a tie-break, and an
 //! agent would open the first.
 //!
+//! A function word of English is not such a term for a document under an
+//! English language regime (#2984). [`FUNCTION_WORDS`] is the list, and
+//! [HW-DR-0208](../../../../docs/decisions/0208-route-reads-a-built-in-list-of-english-function-words-for-a-document-under-an-english-language-regime.md)
+//! rules why the engine holds one. `on` can be in one document of two, or in
+//! forty of nine hundred, and the count calls it distinctive in both. It says
+//! nothing about what a document is about in either.
+//!
 //! # What a route reads, and what it does not
 //!
 //! [AI integration](../../../../docs/spec/ai-integration.md) fixes the read set: "a deterministic projection over the graph —
@@ -147,7 +154,8 @@ pub struct Route {
     pub separating: Vec<String>,
     /// The terms that separate one document from the others, which is the same
     /// rule at the second surface. A term that most of the corpus carries is
-    /// not one of them.
+    /// not one of them. A function word is not one where every document is
+    /// under an English language regime, because it can offer none of them.
     pub distinctive: Vec<String>,
     /// The anchors the task named outright, in the order it named them.
     pub anchors: Vec<String>,
@@ -493,6 +501,9 @@ struct Surfaces {
     anchors: String,
     facets: String,
     path: String,
+    /// Whether the kind of the document is under an English language regime,
+    /// which is what makes [`FUNCTION_WORDS`] the right list to read it with.
+    english: bool,
 }
 
 impl Surfaces {
@@ -506,6 +517,12 @@ impl Surfaces {
             || holds(&self.path, term)
     }
 
+    /// Whether the term may be the reason to offer this document, where a
+    /// surface holds it.
+    fn admits(&self, term: &Weighted) -> bool {
+        term.separating && !(self.english && term.function)
+    }
+
     /// The score over weighted terms, and whether a separating term reached
     /// this document at all.
     ///
@@ -514,7 +531,8 @@ impl Surfaces {
     /// the cost there: "a wrong pointer costs more than a missing one". A
     /// document that the task reached only through a term most of the corpus
     /// carries was not distinguished from anything, and offering it is a guess
-    /// dressed as an answer.
+    /// dressed as an answer. So is one that it reached only through `on`. A
+    /// function word still scores, so the order is the order of the counts.
     fn score(&self, weighted: &[Weighted]) -> Scored {
         let mut score = 0;
         let mut separated = false;
@@ -534,7 +552,7 @@ impl Surfaces {
                 surface += 1;
             }
             score += surface * term.weight;
-            if surface > 0 && term.separating {
+            if surface > 0 && self.admits(term) {
                 separated = true;
                 terms.push(term.term.clone());
             }
@@ -759,7 +777,7 @@ impl Surface<'_> {
         let weighted = weights(&terms, &surfaces);
         route.distinctive = weighted
             .iter()
-            .filter(|term| term.separating)
+            .filter(|term| surfaces.iter().any(|(_, held)| held.admits(term)))
             .map(|term| term.term.clone())
             .collect();
 
@@ -1125,6 +1143,10 @@ impl Surface<'_> {
             anchors: self.anchor_text(document),
             facets: facet_text(document),
             path: document.path.to_string(),
+            english: self
+                .shape()
+                .language_of(document.kind)
+                .is_some_and(|regime| is_english(&regime.tag)),
         }
     }
 
@@ -1265,9 +1287,16 @@ where
 /// a reader reads it", and its own measure of a summary is distinctiveness
 /// against the siblings — "a summary that shares no discriminating term with
 /// its siblings cannot separate them". A term that most of the corpus carries
-/// is therefore worth nothing here, whatever it means in English. This is what
-/// keeps `the` out of a ranking, and it does it without the engine holding a
-/// word list for one language.
+/// is therefore worth nothing here, whatever it means in English.
+///
+/// **The count alone does not keep a function word out.** In a corpus of two, a
+/// term that one document carries is in half of them, so `on` separates exactly
+/// as `api` does, and in a corpus of one every term does. A large corpus does
+/// not repair it: a summary is one sentence, so most function words are in
+/// under half of the summaries at any size. So [`Surfaces::admits`] reads
+/// [`FUNCTION_WORDS`] beside the count, for a document under an English
+/// language regime (#2984). The weight below is the count for every term, so
+/// the list decides what is offered and never how it is ordered.
 ///
 /// The weight is how many documents the term rules *out*: a corpus of thirty
 /// where one document carries the term weighs it twenty-nine, and a term every
@@ -1275,16 +1304,18 @@ where
 /// and the difference matters — a threshold discards the only signal a task
 /// has as soon as the corpus grows past it, and nothing in the report says why
 /// the answer changed. A corpus of one document has no alternatives to compare
-/// against, so every term weighs one.
+/// against, so every term weighs one and every term separates.
 fn weights(terms: &[String], corpus: &[(Document<'_>, Surfaces)]) -> Vec<Weighted> {
     terms
         .iter()
         .map(|term| {
+            let function = is_function_word(term);
             if corpus.len() < 2 {
                 return Weighted {
                     term: term.clone(),
                     weight: 1,
                     separating: true,
+                    function,
                 };
             }
             let carried = corpus
@@ -1295,6 +1326,7 @@ fn weights(terms: &[String], corpus: &[(Document<'_>, Surfaces)]) -> Vec<Weighte
                 term: term.clone(),
                 weight: (corpus.len() - carried) as u32,
                 separating: carried * 2 <= corpus.len(),
+                function,
             }
         })
         .collect()
@@ -1383,9 +1415,62 @@ struct Weighted {
     term: String,
     /// How many documents it rules out, which is what orders a list.
     weight: u32,
-    /// Whether at most half the corpus carries it, which is what decides
-    /// whether it may be the only reason to offer a document.
+    /// Whether at most half the corpus carries it. A document is offered only
+    /// on a term that separates, and [`Surfaces::admits`] says which of those
+    /// may offer it.
     separating: bool,
+    /// Whether it is one of [`FUNCTION_WORDS`].
+    function: bool,
+}
+
+/// The function words of English: a word that joins or points and that says
+/// nothing about the subject of a task (#2984).
+///
+/// The classes are the articles and the other determiners, the personal and
+/// relative pronouns, the prepositions, the conjunctions, the auxiliary and
+/// modal verbs, the interrogatives, `no` and `not`. The stubs that [`terms`]
+/// makes of a contraction are here too: `don't` gives `don`, and `we'll` gives
+/// `ll`. No adverb is in the list but `also` and `then`, which join as a
+/// conjunction does. Nor is a word with a common technical reading: `us`, `up`,
+/// `down`, `off`, `go`, `id`, `like`, `use` and `done`. A word that is wrongly
+/// absent costs one guessed pointer, and a word that is wrongly present hides a
+/// document, so a doubtful word stays out.
+///
+/// Lowercase, as [`terms`] writes a term, and sorted, because
+/// [`is_function_word`] searches it by halves.
+#[rustfmt::skip]
+const FUNCTION_WORDS: &[&str] = &[
+    "about", "above", "across", "after", "against", "ain", "all", "along", "also", "although",
+    "am", "among", "amongst", "an", "and", "another", "any", "are", "aren", "around", "as",
+    "at", "be", "because", "been", "before", "behind", "being", "below", "beneath", "beside",
+    "besides", "between", "beyond", "both", "but", "by", "can", "cannot", "could", "couldn",
+    "despite", "did", "didn", "do", "does", "doesn", "doing", "don", "during", "each", "either",
+    "every", "except", "for", "from", "had", "hadn", "has", "hasn", "have", "haven", "having",
+    "he", "her", "hers", "herself", "him", "himself", "his", "how", "if", "in", "inside",
+    "into", "is", "isn", "it", "its", "itself", "ll", "may", "me", "might", "mightn", "mine",
+    "must", "mustn", "my", "myself", "near", "neither", "no", "nor", "not", "of", "on", "onto",
+    "or", "other", "ought", "our", "ours", "ourselves", "out", "outside", "over", "per", "re",
+    "same", "shall", "shan", "she", "should", "shouldn", "since", "so", "some", "such", "than",
+    "that", "the", "their", "theirs", "them", "themselves", "then", "there", "these", "they",
+    "this", "those", "though", "through", "throughout", "till", "to", "toward", "towards",
+    "under", "underneath", "unless", "until", "upon", "ve", "via", "was", "wasn", "we", "were",
+    "weren", "what", "whatever", "when", "whenever", "where", "whereas", "wherever", "whether",
+    "which", "whichever", "while", "who", "whoever", "whom", "whose", "why", "will", "with",
+    "within", "without", "won", "would", "wouldn", "yet", "you", "your", "yours", "yourself",
+    "yourselves",
+];
+
+/// Whether a term, as [`terms`] writes it, is a function word of English.
+fn is_function_word(term: &str) -> bool {
+    FUNCTION_WORDS.binary_search(&term).is_ok()
+}
+
+/// Whether the primary subtag of a BCP 47 tag is English: `en`, `en-US` and
+/// `EN-gb`, and not `enm`.
+fn is_english(tag: &str) -> bool {
+    tag.split('-')
+        .next()
+        .is_some_and(|primary| primary.eq_ignore_ascii_case("en"))
 }
 
 /// Whether a text holds a term, as one of its terms.
@@ -1688,6 +1773,43 @@ impl Route {
 mod tests {
     use super::*;
     use crate::Pointer;
+
+    /// The search by halves needs the order, and [`terms`] writes no term that
+    /// an uppercase or a one-letter entry could equal.
+    #[test]
+    fn the_function_words_are_sorted_with_no_duplicate_and_each_is_a_term() {
+        for pair in FUNCTION_WORDS.windows(2) {
+            assert!(pair[0] < pair[1], "{pair:?}");
+        }
+        for word in FUNCTION_WORDS {
+            assert_eq!(terms(word), [*word]);
+            assert!(is_function_word(word), "{word}");
+        }
+    }
+
+    /// A contraction reaches the gate as its stubs, and a word with a common
+    /// technical reading still offers a document.
+    #[test]
+    fn the_function_words_hold_the_stubs_and_leave_the_technical_words_out() {
+        for word in terms("don't doesn't isn't we'll they've you're cannot") {
+            assert!(is_function_word(&word), "{word}");
+        }
+        for word in [
+            "us", "up", "down", "off", "go", "id", "like", "use", "done", "api", "queue",
+        ] {
+            assert!(!is_function_word(word), "{word}");
+        }
+    }
+
+    #[test]
+    fn an_english_tag_is_read_by_its_primary_subtag() {
+        for tag in ["en", "EN", "en-US", "en-GB", "En-au"] {
+            assert!(is_english(tag), "{tag}");
+        }
+        for tag in ["fr", "enm", "", "fr-en", "x-en"] {
+            assert!(!is_english(tag), "{tag}");
+        }
+    }
 
     /// The text with every SGR sequence removed.
     ///

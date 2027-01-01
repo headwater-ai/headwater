@@ -62,3 +62,5 @@ Two ways remain open, and this record does not choose between them:
 - **A meaning-based lookup.** [HW-DR-0064](0064-q64-whether-intent-time-routing-gains-an-offline-embedding-path-in-shadow-mode.md) collects a shadow-mode log for an embedding path, and [#819](https://github.com/headwater-ai/headwater/issues/819) builds it. That path reaches no agent until a second ruling. The first task is a case that its comparison can report on.
 
 A later proposal to read headings has to answer the two findings above. It also has to show a measurement over a corpus that did not set its threshold.
+
+**Note, 2027-01-01.** The engine now holds one word list for one language, the function words of English, by [HW-DR-0208](0208-route-reads-a-built-in-list-of-english-function-words-for-a-document-under-an-english-language-regime.md). That list decides what a route offers. It reads no heading and folds no plural, so the ruling above stands.
