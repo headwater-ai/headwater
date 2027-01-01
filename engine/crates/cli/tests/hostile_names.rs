@@ -373,7 +373,11 @@ fn check_writes_a_hostile_state_directive_and_pattern_as_visible_text() {
     // JSON and SARIF escape the same values, and a parser gets each one back.
     for format in ["json", "sarif"] {
         let run = root.run(&["check", "--format", format]);
-        assert_eq!(run.code, Some(0), "check --format {format} answers: {run:?}");
+        assert_eq!(
+            run.code,
+            Some(0),
+            "check --format {format} answers: {run:?}"
+        );
         assert!(
             run.out.contains("0007-a\\u202eb.md"),
             "{format} writes the override as an escape: {run:?}"
