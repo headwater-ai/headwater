@@ -1543,13 +1543,56 @@ fn resolve_requires_a_budget_on_agent_rules_and_refuses_it_on_every_other_kind()
         // over an undeclared facet on a shelf projection, reach `resolve` and
         // `validate` through the same gate (#2379, HW-DR-0169).
         (
-            "filter-on-agent-rules-refused",
-            format!("{agent_rules}\n      {budget}\n      filter: {{include: {{status: [current]}}}}"),
+            "filter-on-site-nav-refused",
+            "\n    - kind: site_nav\n      output: nav.yml\n      filter: {include: {status: [current]}}"
+                .to_string(),
             &[
-                "is a `agent_rules` and states `filter`",
+                "is a `site_nav` and states `filter`",
                 ".headwater/overlay.yml: `projections.",
-                "apply a filter",
+                "`relation_view`, `agent_rules`, `graph_export` apply a filter",
             ][..],
+        ),
+        // An `agent_rules` applies one (#2989), and the clause checks of the
+        // shelf projections hold on it too.
+        (
+            "filter-on-agent-rules-taken",
+            format!("{agent_rules}\n      {budget}\n      filter: {{include: {{status: [current]}}}}"),
+            taken,
+        ),
+        (
+            "filter-undeclared-facet-on-agent-rules-refused",
+            format!("{agent_rules}\n      {budget}\n      filter: {{include: {{stauts: [current]}}}}"),
+            &[
+                "filter.include` names the facet `stauts`, and this taxonomy declares no such facet",
+                ".headwater/overlay.yml: `projections.",
+                "the `agent_rules` would admit no document",
+            ][..],
+        ),
+        (
+            "filter-undeclared-value-on-agent-rules-refused",
+            format!("{agent_rules}\n      {budget}\n      filter: {{exclude: {{status: [supersedd]}}}}"),
+            &[
+                "filter.exclude` names the value `supersedd` of the facet `status`, which \
+                 declares only",
+                ".headwater/overlay.yml: `projections.",
+                "would withhold no document",
+            ][..],
+        ),
+        // The filter of an `agent_rules` is in no profile, so the two keys
+        // together are refused, and a `profile` alone is not.
+        (
+            "filter-with-profile-on-agent-rules-refused",
+            format!("{agent_rules}\n      {budget}\n      profile: partner\n      filter: {{include: {{status: [current]}}}}"),
+            &[
+                "is an `agent_rules` and states `filter` and `profile`",
+                ".headwater/overlay.yml: `projections.",
+                "Remove `profile`",
+            ][..],
+        ),
+        (
+            "profile-on-agent-rules-taken",
+            format!("{agent_rules}\n      {budget}\n      profile: partner"),
+            taken,
         ),
         (
             "filter-undeclared-facet-refused",

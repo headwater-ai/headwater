@@ -8,6 +8,7 @@
 //! `cargo test -p headwater-generate --test main <file>::`.
 
 mod agent_rules_budget;
+mod agent_rules_filter;
 mod containment;
 mod descriptor_root;
 mod differential;
