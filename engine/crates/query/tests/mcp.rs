@@ -1057,6 +1057,35 @@ fn the_explain_tool_reads_every_spelling_of_a_path_and_refuses_one_outside_the_r
     );
 }
 
+/// [#2063](https://github.com/headwater-ai/headwater/issues/2063): the
+/// `explain` tool answers a governed code file with the text that `headwater
+/// explain` prints for it, and with no `structuredContent`. The verb prints
+/// [`Surface::explain_code`], so this compares with that.
+/// `explain_code_path.rs` in `headwater-cli` compares the tool with the binary.
+#[test]
+fn the_explain_tool_answers_a_governed_code_file_with_the_answer_of_the_verb() {
+    let built = fixture_tree();
+    let server = built.server(RECORDED_AT);
+    let code = "src/ingest/mod.rs";
+    let printed = server
+        .surface
+        .explain_code(&built.root, code)
+        .expect("a governing edge reaches the file")
+        .render(headwater_check::paint::ColorMode::Plain);
+    assert!(printed.contains("  governed by "), "{printed}");
+    for target in [code.to_string(), format!("./{code}")] {
+        let response = once(
+            &server,
+            &calling("explain", &format!(r#"{{"target":{}}}"#, string(&target))),
+        );
+        assert_eq!(tool_text(&response), printed, "{target}");
+        assert!(
+            !response.contains("structuredContent"),
+            "the answer is text only: {response}"
+        );
+    }
+}
+
 /// A row the walk could not read is not a document, and the `explain` tool
 /// answers it with the sentence `headwater explain` refuses it in, never with
 /// an explanation that says nothing is required of it (#1366). A symlink is

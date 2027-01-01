@@ -132,6 +132,22 @@ impl Adopter {
         }
     }
 
+    /// Record every error of the corpus as debt, on a fixed day, in a task
+    /// whose last day is `until`.
+    fn record_debt_until(&self, until: &str) {
+        let recorded = self.run(&[
+            "infer",
+            "--write",
+            "--owner",
+            "docs-team",
+            "--now",
+            "2026-12-20",
+            "--until",
+            until,
+        ]);
+        assert_eq!(recorded.code, Some(0), "{recorded:?}");
+    }
+
     /// Every file of the claim store, as its name and its text, in name order.
     fn claims(&self) -> Vec<(String, String)> {
         let store = self.at.join(".headwater/ids");
@@ -267,6 +283,11 @@ fn the_guide_names_the_missing_claim_and_the_command_that_writes_it() {
         place(&debt, "Run `headwater check --fix` before")
             < place(&debt, "`headwater infer --write --owner <name>`"),
         "the guide puts the fix before the command that records debt\n{debt}"
+    );
+    // And it says until when the fix writes nothing for a held claim.
+    place(
+        &debt,
+        "While that task is open, `--fix` writes no claim for the page. The `until` date of the task is the last day that it is open. After that date, `--fix` writes the claim.",
     );
 }
 
@@ -479,7 +500,7 @@ fn only_a_sequence_scheme_or_a_shelf_with_a_layout_owes_a_claim() {
 
 /// The guide tells the reader to run `check --fix` before `infer --write`,
 /// because the second records a missing claim as debt and the first then
-/// writes nothing for it. A change that makes `--fix` write a held claim fails
+/// writes nothing for it while the adoption task is open. A change that makes `--fix` write a held claim fails
 /// this case, and the sentence in the guide under "Record the rest as adoption
 /// debt" is then stale: change both together.
 #[test]
@@ -493,4 +514,69 @@ fn a_missing_claim_that_infer_recorded_as_debt_is_not_written_by_fix() {
     assert_eq!(fixed.findings("identifier.claim.missing"), 0, "{fixed:?}");
     assert_eq!(adopter.claims(), [], "{fixed:?}");
     assert_eq!(adopter.run(&["check", "--strict"]).code, Some(0));
+}
+
+/// The `until` date is the last day that an adoption task holds a finding, so
+/// `--fix` writes no claim on that day and every claim on the day after.
+/// The guide states this under "Record the rest as adoption debt", and the
+/// contract of the verb states it for every rule under "What `--fix` writes".
+#[test]
+fn fix_writes_a_claim_held_as_debt_only_after_the_until_date_of_the_task() {
+    let adopter = Adopter::with_three_decisions("debt-until");
+    adopter.record_debt_until("2027-01-01");
+
+    let held = adopter.run(&["check", "--fix", "--now", "2027-01-01"]);
+    assert_eq!(held.findings("identifier.claim.missing"), 0, "{held:?}");
+    assert_eq!(adopter.claims(), [], "{held:?}");
+
+    let past = adopter.run(&["check", "--fix", "--now", "2027-01-02"]);
+    assert_eq!(adopter.claims(), three_claims(), "{past:?}");
+    // The write corrects the findings and leaves the lapsed task an error.
+    let strict = adopter.run(&["check", "--strict", "--now", "2027-01-02"]);
+    assert_eq!(strict.code, Some(1), "{strict:?}");
+    assert_eq!(strict.findings("adoption.task.expired"), 1, "{strict:?}");
+}
+
+/// The contract of the verb promises for every rule what the cases beside this
+/// one measure for two, next to its promise on a suppressed finding.
+#[test]
+fn the_contract_says_when_fix_reaches_a_finding_held_as_debt() {
+    let contract = std::fs::read_to_string(repository().join("docs/interfaces/headwater-check.md"))
+        .expect("the contract reads");
+    let paragraph = contract
+        .lines()
+        .find(|line| line.contains("It does not reach a suppressed finding either"))
+        .expect("the contract speaks of a suppressed finding");
+    assert!(
+        paragraph.contains(
+            "The same is true of a finding of any rule that an open adoption task holds as debt. The `until` date of the task is the last day that it is open. After that date, the task does not hold the finding, and `--fix` can reach it again. `--fix` then corrects the finding only where it carries a patch."
+        ),
+        "{paragraph}"
+    );
+}
+
+/// The same rule for a patch to the text of a page, because the contract
+/// states it for every rule and not for a claim alone.
+#[test]
+fn fix_expands_a_contraction_held_as_debt_only_after_the_until_date_of_the_task() {
+    let adopter = Adopter::new("debt-contraction");
+    adopter.decision("0001-a", "ACME-DR-0001");
+    let page = adopter.at.join("docs/decisions/0001-a.md");
+    let contracted = std::fs::read_to_string(&page)
+        .expect("the page reads")
+        .replace("## Context\n\nA fixture.", "## Context\n\nIt doesn't hold.");
+    assert!(contracted.contains("It doesn't hold."), "{contracted}");
+    std::fs::write(&page, &contracted).expect("the page writes");
+    adopter.record_debt_until("2027-01-01");
+    let text = || std::fs::read_to_string(&page).expect("the page reads");
+
+    let held = adopter.run(&["check", "--fix", "--now", "2027-01-01"]);
+    assert_eq!(text(), contracted, "{held:?}");
+
+    let past = adopter.run(&["check", "--fix", "--now", "2027-01-02"]);
+    assert_eq!(
+        text(),
+        contracted.replace("doesn't", "does not"),
+        "{past:?}"
+    );
 }

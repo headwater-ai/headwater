@@ -503,8 +503,8 @@ impl Surface<'_> {
     /// neither names one. `code` asks for the code-file answer for a row that
     /// is not a document: a file that is not Markdown, or one an exclusion
     /// matches, gets [`Surface::explain_code`] when a governing edge reaches
-    /// it (#2498). Every other row keeps [`Surface::explain`], which the MCP
-    /// `explain` tool reads unchanged.
+    /// it (#2498). Every other row keeps [`Surface::explain`]. The verb and the
+    /// MCP `explain` tool both read this, so the two answer one thing (#2063).
     pub fn answer(&self, root: &Path, target: &str, code: bool) -> Option<Answer> {
         let explanation = self.explain(target)?;
         let not_a_document = self.census.rows.iter().any(|row| {

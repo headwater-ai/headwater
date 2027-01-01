@@ -192,6 +192,7 @@
 
 mod stale;
 
+use crate::explain::Answer as Explained;
 use crate::{Budget, Resolved, Surface};
 use headwater_adapter::{Format, Subject};
 use headwater_census::census::Census;
@@ -1242,21 +1243,28 @@ fn call(server: &Server<'_>, stamp: &stale::Stamp, message: &Mapping) -> Result<
         // the same `typed`, so each path tool and the verb find one document for
         // one spelling, and refuse a path that leaves the repository in the
         // verb's own sentence (#1227, #1249).
+        // A code file is answered as the verb answers it, through the same two
+        // functions of `explain.rs` and in the verb's order (#2063).
         "explain" => match retried(
             server,
             &argument,
-            |target| surface.explain(target),
-            |found| found.path.as_str(),
-        ) {
+            |target| surface.answer(server.root, target, true),
+            |found| found.path(),
+        )
+        .or_else(|| governed(server, surface, &argument))
+        {
             // Plain, unconditionally: an MCP server's own stdout is never a
             // terminal, so a real invocation piped the same way would sense
             // the same mode.
             // A row the walk could not read answers with the verb's refusal
             // and never as a document (#1366).
-            Some(explanation) => match explanation.refusal() {
+            Some(Explained::Document(explanation)) => match explanation.refusal() {
                 Some(refusal) => format!("{refusal}\n"),
                 None => explanation.render(headwater_check::paint::ColorMode::Plain),
             },
+            Some(Explained::Governed(governed)) => {
+                governed.render(headwater_check::paint::ColorMode::Plain)
+            }
             None => missing(server, &argument),
         },
         "related" => match retried(
@@ -1375,8 +1383,8 @@ fn call(server: &Server<'_>, stamp: &stale::Stamp, message: &Mapping) -> Result<
 /// explain` reads one (#1227, #1249). The argument as written is tried first,
 /// so an identifier and a bare path answer as they always did. On a miss it is
 /// read through [`headwater_census::walk::typed`], and a spelling that reads
-/// differently is tried again. A retried spelling is a path, so only a
-/// document at that path answers it, and `./<identifier>` never finds the
+/// differently is tried again. A retried spelling is a path, so only an
+/// answer about that path is taken, and `./<identifier>` never finds the
 /// identifier. `explain` and `related` both call this, so the two tools cannot
 /// read one spelling two ways.
 fn retried<T>(
@@ -1392,10 +1400,24 @@ fn retried<T>(
     })
 }
 
-/// The refusal a path tool answers when [`retried`] found nothing: the one
-/// outside sentence where the path leaves the repository, through a symlink
-/// too ([`headwater_census::walk::within`]), and "not a document" where it
-/// stays inside.
+/// The code-file answer of `explain` for an argument [`retried`] found nothing
+/// for. A target shaped like an identifier is not read as a path, as in the
+/// verb, so a file of that name needs a spelling such as `./<name>`.
+fn governed(server: &Server<'_>, surface: &Surface<'_>, argument: &str) -> Option<Explained> {
+    if server.declared.shape.identifier_shaped(argument) {
+        return None;
+    }
+    let relative = headwater_census::walk::within(server.root, server.corpus_roots, argument)?;
+    surface
+        .explain_code(server.root, &relative)
+        .map(Explained::Governed)
+}
+
+/// The refusal a path tool answers when [`retried`] found nothing, and for
+/// `explain` when [`governed`] found nothing either: the one outside sentence
+/// where the path leaves the repository, through a symlink too
+/// ([`headwater_census::walk::within`]), and "not a document" where it stays
+/// inside.
 fn missing(server: &Server<'_>, argument: &str) -> String {
     match headwater_census::walk::within(server.root, server.corpus_roots, argument) {
         None => format!("{}\n", crate::outside_text(argument)),
