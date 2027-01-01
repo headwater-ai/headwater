@@ -1164,6 +1164,7 @@ fn the_highest_admitted_build_runs_and_a_pin_that_takes_none_leaves_the_path() {
         // does not read does not leave the choice to the range.
         ("engine: 0.10.0\n\"engine_label\": acme-r3\n", none),
         ("engine: 0.10.0\nengine_label : acme-r3\n", none),
+        ("engine_label:\tacme-r3\n", none),
         ("engine: 0.10.0\nengine_label:\n  acme-r3\n", none),
         ("engine_label: acme-r3\n  more\n", none),
         ("engine_label: acme-r3\nengine_label: acme-r3\n", none),

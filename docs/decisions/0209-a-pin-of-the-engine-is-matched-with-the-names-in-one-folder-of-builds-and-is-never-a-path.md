@@ -30,7 +30,7 @@ Two measurements set the form of the server. Claude Code 2.1.358 and the Copilot
 
 **A version and a label have a subfolder each.** `versions/<version>/headwater` is a build by version, and `labels/<label>/headwater` is a build by label. The text `0.22.0` is a version and also a label that a builder can choose. One level for the two would let a build with that label answer for the release.
 
-**A pin is compared with the names in the folder and is never a path.** The shell lists the names, a program compares them, and the path that runs is made of a name that was listed. No check of the characters of a pin is then the only guard. A name that opens with a dot is not listed. A label that holds `..` is refused before the comparison, also when a build has that name. The engine accepts such a label, and the plugin is narrower because the text is the one of a path that leaves a folder.
+**A pin is compared with the names in the folder and is never a path.** The shell lists the names, a program compares them, and the path that runs is made of a name that was listed. No check of the characters of a pin is then the only guard. A name that opens with a dot is not listed. For the selection, a label that holds `..` is refused before the comparison, also when a build has that name. The engine accepts such a label, and the plugin is narrower because the text is the one of a path that leaves a folder. The start of a session makes no path, so it compares such a label with the label of the engine and names it.
 
 **A label decides alone.** A repository that states `engine_label` gets that build or the engine on the `PATH`, and never a build of `versions/`. With a range alone, the highest version that the range admits wins.
 
