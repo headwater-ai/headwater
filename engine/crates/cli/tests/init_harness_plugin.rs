@@ -228,6 +228,21 @@ fn pinned(project: &Path, lines: &str) {
     std::fs::write(&declaration, rest + FROM_HERE + lines).expect("writes");
 }
 
+/// An engine that answers `--build-label` with what it reads gets no payload.
+#[test]
+fn the_question_for_the_build_label_gives_the_engine_no_input() {
+    let plugin = a_plugin("plugin-input");
+    let project = a_declared_project("plugin-input-declared");
+    let host = Scratch::new("plugin-input-host");
+    let path = a_stub(
+        &host.0,
+        "case $1 in --version) echo 0.1.0;; --build-label) cat;; esac",
+    );
+    pinned(&project.0, "engine_label: acme-r3\n");
+    let said = said_at_the_start(&plugin.0, &project.0, &path, &shell(&host.0));
+    assert!(said.contains("run is 0.1.0 with no build label."), "{said}");
+}
+
 /// Where a person keeps builds side by side, below `HOME`.
 const BUILDS: &str = ".local/share/headwater/engines";
 
@@ -1203,12 +1218,24 @@ fn a_hostile_pin_runs_nothing_and_reaches_no_path_outside_the_folder() {
     for of in ["", "labels", "versions", "x", "labels/acme/x"] {
         a_marked_stub(&builds.join(of), &marks, "REACHED", "0.1.0", "");
     }
+    // A label with two dots together is refused, also where a build has it.
+    for of in ["a..b", "rel.."] {
+        a_marked_stub(
+            &builds.join("labels").join(of),
+            &marks,
+            "REACHED",
+            "0.1.0",
+            of,
+        );
+    }
     a_marked_stub(&host.0.join("abs"), &marks, "REACHED", "0.1.0", "");
     a_marked_stub(&project.0.join("x"), &marks, "REACHED", "0.1.0", "");
     let (absolute, ran) = (shell(&host.0.join("abs")), shell(&marks));
     let values = [
         ".",
         "..",
+        "a..b",
+        "rel..",
         "../x",
         "../../x",
         "../versions/0.1.0",
@@ -1283,7 +1310,7 @@ fn a_hostile_pin_runs_nothing_and_reaches_no_path_outside_the_folder() {
             }
         }
     }
-    assert_eq!(held, 22 * 2 * 5 * 2 * 2);
+    assert_eq!(held, 24 * 2 * 5 * 2 * 2);
 }
 
 /// The line that the entry on `SessionStart` prints, or nothing. The two
@@ -1446,7 +1473,7 @@ fn the_start_of_a_session_names_the_pin_that_the_engine_does_not_meet() {
             let rest = today.strip_prefix("Headwater: ").expect("opens so");
             assert_eq!(
                 say(&format!("{pin}{source}"), &none),
-                format!("Headwater: this repository asks for {named}. {rest}")
+                format!("Headwater: this repository asks for {named}, and {rest}")
             );
         }
     }
@@ -1526,6 +1553,12 @@ fn the_function_of_the_plugin_decides_first_and_no_pin_takes_the_path() {
         assert_eq!(out.lines().count(), 3, "{out}");
         assert!(!out.contains("noise"), "{out}");
     }
+    // A file that sets `set -e` does not stop the server where the folder of
+    // builds is absent.
+    put(&plugin.0, "hooks/lib.local.sh", "set -e\n");
+    let served = start_the_server(&plugin.0, &project.0, &path, &shell(&plugin.0));
+    succeeded(&served, "the server under set -e");
+    assert_eq!(marked(&marks), ["PATH"]);
     // `hw_engine` that finds nothing leaves no engine, and not the folder.
     put(
         &plugin.0,
