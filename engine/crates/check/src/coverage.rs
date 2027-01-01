@@ -87,6 +87,7 @@
 
 use crate::finding::{Finding, Severity};
 use crate::instance::{Instance, Outcome as InstanceOutcome};
+use crate::paint::visible;
 use crate::scope::Scope;
 use headwater_census::census::Census;
 
@@ -371,11 +372,17 @@ impl Coverage {
                 self.generated()
             );
         }
+        // A reason quotes what a document says, such as the state it stands
+        // at, and a path is a file name (#2442).
         for (reason, count) in self.skips() {
-            let _ = writeln!(out, "  {count:5} skipped: {reason}");
+            let _ = writeln!(out, "  {count:5} skipped: {}", visible(&reason));
         }
         for path in &self.unaccounted {
-            let _ = writeln!(out, "  a check read {path}, which the census never walked");
+            let _ = writeln!(
+                out,
+                "  a check read {}, which the census never walked",
+                visible(path)
+            );
         }
         out
     }
@@ -495,6 +502,26 @@ mod tests {
             ],
         );
         assert_eq!(coverage.unaccounted, vec!["stray.md".to_string()]);
+    }
+
+    /// The path is a file name, so the report shows an override or an escape
+    /// byte in it as visible text (#2442).
+    #[test]
+    fn a_hostile_unaccounted_path_is_written_as_visible_text() {
+        let coverage = over(
+            vec![row("source.md")],
+            vec![Instance::of(
+                "facet.required.missing",
+                Grain::Document,
+                vec![input("s\u{202e}\u{1b}y.md")],
+                InstanceOutcome::Passed,
+            )],
+        );
+        let text = coverage.render();
+        assert!(
+            text.contains("a check read s\\u{202e}\\x1by.md, which"),
+            "{text:?}"
+        );
     }
 
     /// A run that skipped nothing reports zero rather than reporting nothing.
