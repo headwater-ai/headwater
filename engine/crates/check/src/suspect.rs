@@ -91,7 +91,9 @@
 //! digest and could never go suspect either. The rule reports it at `Info`,
 //! and names the regular files the document governs as the remedy, or the
 //! removal of the entry (#1333). It names no `/**`, because `/**` after such a
-//! path names nothing. An edge whose entries hold a regular file beside a pipe
+//! path names nothing. An edge over its own document and a pipe is such an
+//! edge, because the digest leaves the document out, and its report says so
+//! (#2982). An edge whose entries hold another regular file beside a pipe
 //! has a digest over the regular files, and the count a moved digest reports
 //! is the count of those files.
 //!
@@ -487,11 +489,18 @@ impl EdgeCheck for Suspect<'_> {
             // directory member has no digest either (#1104), and gets one
             // finding that names every such member.
             let members = directory_members(resolver, patterns);
+            // The document itself is a regular file the entry names, and the
+            // digest leaves it out, so the report says so (#2982).
+            let reaches_own = edge.left_out().is_some_and(|own| {
+                patterns
+                    .iter()
+                    .any(|member| member.matched.iter().any(|path| path == own))
+            });
             return match (patterns.as_slice(), members.as_slice()) {
                 (_, []) if resolver == SOURCE_TREE && revision.names_no_regular_file() => {
                     Outcome::failed_with(finding(
                         Severity::Info,
-                        no_regular_file(id, &edge.name, &edge.raw_target),
+                        no_regular_file(id, &edge.name, &edge.raw_target, reaches_own),
                         "name the regular files the document governs, or remove this entry if it \
                          governs none"
                             .to_string(),
@@ -753,12 +762,17 @@ fn directory(id: &str, name: &str, literal: &str) -> String {
 }
 
 /// An edge over entries none of which is a regular file, in the terms of the
-/// document that declares it.
-fn no_regular_file(id: &str, name: &str, raw: &str) -> String {
+/// document that declares it. `reaches_own` is whether the entry also reaches
+/// that document, which is a regular file the digest leaves out (#2982).
+fn no_regular_file(id: &str, name: &str, raw: &str, reaches_own: bool) -> String {
+    let own = match reaches_own {
+        true => " but this document, which the digest leaves out, and beside it only",
+        false => ", only",
+    };
     format!(
-        "`{id}` declares `{name}: {raw}`, and `{raw}` names no regular file, only a named pipe, a \
-         socket or a device, which the source tree never opens, so this edge never goes suspect \
-         when what it governs changes"
+        "`{id}` declares `{name}: {raw}`, and `{raw}` names no regular file{own} a named \
+         pipe, a socket or a device, which the source tree never opens, so this edge never goes \
+         suspect when what it governs changes"
     )
 }
 
