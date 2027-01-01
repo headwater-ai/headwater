@@ -5480,16 +5480,65 @@ done
 cp "$ih/stub/uname" "$ih/stub/curl" "$ih/mac/"
 printf '#!/bin/sh\nshift 2\nexec %s "$@"\n' "$(command -v sha256sum)" >"$ih/mac/shasum"
 chmod +x "$ih/mac/shasum"
-mac_run() {
+# links_run BIN DIR: the script with BIN as its whole PATH, run from DIR.
+links_run() {
     scratch_rm "$ih/home" "$ih/tmp"
     mkdir -p "$ih/home" "$ih/tmp"
-    mr_out=$(cd "$IR_CWD" && HOME="$ih/home" TMPDIR="$ih/tmp" PATH="$ih/mac" STUB_OS=Linux STUB_ARCH=x86_64 \
+    mr_out=$(cd "$2" && HOME="$ih/home" TMPDIR="$ih/tmp" PATH="$1" STUB_OS=Linux STUB_ARCH=x86_64 \
         STUB_LOG="$ih/log" STUB_REL="$ih/rel" HEADWATER_VERSION='' sh "$install_script" 2>&1)
     printf '%s|%s|%s\n' "$?" "$([ -x "$ih/home/.local/bin/headwater" ] && echo yes || echo no)" "$(printf '%s' "$mr_out" | tr '\n' ' ')"
 }
+mac_run() { links_run "$ih/mac" "$IR_CWD"; }
 same "  and with shasum in place of sha256sum it installs too" "0|yes" "$(mac_run | cut -d'|' -f1-2)"
 index_with 't[musl]["sha256"] = "1" * 64'
 same "  and refuses the other digest too" "1|no" "$(mac_run | cut -d'|' -f1-2)"
+
+# With neither tool on PATH, the script says that the archive is not checked and
+# installs it (#2724). Whether it should refuse there is a question for the
+# owner, so these cases hold what the script does and the page says, and not
+# that it is right. It runs outside every corpus, so the release is the default
+# one, and the `.sha256` beside the archive states another digest: only a script
+# that checks nothing installs it.
+mkdir -p "$ih/neither"
+for ih_tool in "$ih/mac"/*; do
+    [ "${ih_tool##*/}" = shasum ] || ln -sf "$ih_tool" "$ih/neither/${ih_tool##*/}"
+done
+ih_beside="$ih/rel/$site_tag/headwater-$site_tag-x86_64-unknown-linux-musl.tar.gz.sha256"
+cp "$ih_beside" "$ih/beside"
+sed 's/^[0-9a-f]*/1111111111111111111111111111111111111111111111111111111111111111/' "$ih/beside" >"$ih_beside"
+r=$(links_run "$ih/neither" "$ih/nowhere")
+same "the install script with neither sha256sum nor shasum installs an archive whose .sha256 states another digest" \
+    "0|yes" "$(printf '%s' "$r" | cut -d'|' -f1-2)"
+same "  and it says that the archive is not checked" yes \
+    "$(printf '%s' "$r" | grep -q 'neither sha256sum nor shasum is installed, so the archive is not checked\.' && echo yes || echo no)"
+same "  and the same archive is refused where shasum is present" "1|no" \
+    "$(links_run "$ih/mac" "$ih/nowhere" | cut -d'|' -f1-2)"
+cp "$ih/beside" "$ih_beside"
+
+# unchecked_judge PAGE: nothing when the script paragraph of PAGE says when the
+# script checks the archive and what it does with neither tool. It reads that
+# one line, because another paragraph of the page names both tools.
+unchecked_judge() {
+    _said=$(grep -F 'href="/install.sh">The script</a>' "$1" | sed 's/<[^>]*>//g')
+    case "$_said" in
+        *"When sha256sum or shasum is present, it checks the archive against the checksum published beside it."*) ;;
+        *) echo "the script paragraph does not say that the check needs sha256sum or shasum" ;;
+    esac
+    case "$_said" in
+        *"With neither, it says that the archive is not checked and installs it."*) ;;
+        *) echo "the script paragraph does not say that with neither tool the archive is installed unchecked" ;;
+    esac
+}
+same "the install page says what the script does with neither tool" "" "$(unchecked_judge "$site_index")"
+sed '/href="\/install\.sh">The script/s/When <code>sha256sum<\/code> or <code>shasum<\/code> is present, it checks/It checks/' \
+    "$site_index" >"$scratch/site/page-check-always.html"
+apt_planted "  a page that says the archive is always checked is refused" "$site_index" "$scratch/site/page-check-always.html" \
+    "the script paragraph does not say that the check needs sha256sum or shasum" \
+    "$(unchecked_judge "$scratch/site/page-check-always.html")"
+sed '/href="\/install\.sh">The script/s/ With neither, it says[^.]*\.//' "$site_index" >"$scratch/site/page-neither.html"
+apt_planted "  a page silent on a machine with neither tool is refused" "$site_index" "$scratch/site/page-neither.html" \
+    "the script paragraph does not say that with neither tool the archive is installed unchecked" \
+    "$(unchecked_judge "$scratch/site/page-neither.html")"
 
 # refuses_index NAME REASON — the script asks for the index and for nothing
 # else, installs nothing, and says in one line which index, why and what to do.
