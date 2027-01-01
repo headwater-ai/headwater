@@ -42,7 +42,9 @@
 //! long as the directory lives. A process that a signal stops never removes
 //! its directory, but the operating system releases its lock. So each fetch
 //! first removes every `headwater-fetch-*` directory under the system
-//! temporary directory whose lock it can take, and leaves the rest.
+//! temporary directory whose lock it can take. It also removes one that holds
+//! an artifact and no `.lock`, because no live fetch has a directory in that
+//! state. It leaves the rest.
 
 mod credential;
 
@@ -103,8 +105,9 @@ const SCRATCH_PREFIX: &str = "headwater-fetch-";
 /// directory lives.
 const LOCK: &str = ".lock";
 
-/// The name the lock file has until the fetch holds its lock. A sweep reads
-/// [`LOCK`] alone, so it never meets a lock file that is not locked yet.
+/// The name the lock file has until the fetch holds its lock. A sweep opens
+/// [`LOCK`] and never this name, so it never meets a lock file that is not
+/// locked yet.
 const UNLOCKED: &str = ".lock.new";
 
 /// The directory inside a temporary directory that holds the artifact, kept
@@ -263,8 +266,9 @@ fn remove(dir: &Path, lock: Option<std::fs::File>, pauses: u32) {
 }
 
 /// One attempt to remove `dir`, and whether it is gone. The artifact goes
-/// first, so that an attempt which fails there leaves the [`LOCK`] file that a
-/// later sweep needs to find the directory.
+/// first, so that an attempt which fails there leaves the [`LOCK`] file, and a
+/// later sweep takes that lock to finish. The drop of a [`Fetched`] and a
+/// [`sweep`] both remove in this order.
 fn removed(dir: &Path) -> bool {
     let artifact = dir.join(ARTIFACT);
     let _ = std::fs::remove_dir_all(&artifact);
@@ -713,12 +717,21 @@ fn scratch_in(temp: &Path) -> Result<Fetched, Error> {
 }
 
 /// Remove every temporary directory under `temp` that a fetch made and that
-/// no live process holds. A directory is removed only when its [`LOCK`] file
-/// opens and its lock can be taken, which means the process that made it is
-/// gone. A directory with no lock file is left: a fetch that has made the
-/// directory and not yet locked it looks the same, and so does one an older
-/// release made. A sweep reports nothing and refuses nothing, because a
-/// cleanup must never stop a vendor.
+/// no live fetch can hold. There are two such states:
+///
+/// - The [`LOCK`] file opens and its lock can be taken, so the process that
+///   made the directory is gone.
+/// - There is no [`LOCK`] file and there is an [`ARTIFACT`] directory. A fetch
+///   makes the artifact after its lock file has that name, and [`removed`]
+///   takes the artifact first, so no live fetch has this state. The sweep of
+///   an earlier release could leave it, because it removed the entries in the
+///   order of the listing and could stop after the lock file.
+///
+/// A directory with neither is left, because a fetch that has made the
+/// directory and not yet locked it looks the same. So a removal that stops at
+/// its last step can leave an empty directory. A directory whose [`LOCK`] file
+/// does not open for another reason is left too. A sweep reports nothing and
+/// refuses nothing, because a cleanup must never stop a vendor.
 fn sweep(temp: &Path) {
     let Ok(entries) = std::fs::read_dir(temp) else {
         return;
@@ -732,12 +745,18 @@ fn sweep(temp: &Path) {
             continue;
         }
         let dir = entry.path();
-        let Ok(lock) = std::fs::File::open(dir.join(LOCK)) else {
-            continue;
+        // This read comes before the one of the lock file. In the other order
+        // a fetch could name its lock file and make its artifact between the
+        // two, and the sweep would remove the directory of a live fetch.
+        let has_artifact = dir.join(ARTIFACT).is_dir();
+        let dead = match std::fs::File::open(dir.join(LOCK)) {
+            // The lock file closes here, because a filesystem can refuse to
+            // remove an open file.
+            Ok(lock) => lock.try_lock().is_ok(),
+            Err(error) => has_artifact && error.kind() == std::io::ErrorKind::NotFound,
         };
-        if lock.try_lock().is_ok() {
-            drop(lock);
-            let _ = std::fs::remove_dir_all(&dir);
+        if dead {
+            removed(&dir);
         }
     }
 }
