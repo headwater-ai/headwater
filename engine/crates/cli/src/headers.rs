@@ -152,8 +152,11 @@ fn one(header: &Header) -> String {
         visible(&header.path),
         visible(&header.kind)
     );
+    // The block holds a title and a summary of the page, which a reader of
+    // the report does not always trust (#2442). The write takes
+    // `header.text`, so the file gets the characters of the page.
     for line in header.block.lines() {
-        out.push_str(&format!("    {line}\n"));
+        out.push_str(&format!("    {}\n", visible(line)));
     }
     if !header.left.is_empty() || header.replaced {
         out.push_str("  for a person\n");

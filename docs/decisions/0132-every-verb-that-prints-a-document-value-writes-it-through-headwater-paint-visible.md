@@ -46,7 +46,7 @@ One function holds the rule for every verb. A new verb that prints a document va
 
 ## Consequences
 
-The contracts of [headwater check](../interfaces/headwater-check.md), [headwater explain](../interfaces/headwater-explain.md), [headwater route](../interfaces/headwater-route.md), [headwater show](../interfaces/headwater-show.md) and [headwater generate](../interfaces/headwater-generate.md) each state this behavior. The contract of [headwater survey](../interfaces/headwater-survey.md) states it for a path and a destination. This record gives the reason for those sentences.
+The contracts of [headwater check](../interfaces/headwater-check.md), [headwater explain](../interfaces/headwater-explain.md), [headwater route](../interfaces/headwater-route.md), [headwater show](../interfaces/headwater-show.md) and [headwater generate](../interfaces/headwater-generate.md) each state this behavior. The contract of [headwater survey](../interfaces/headwater-survey.md) states it for a path and a destination. The contract of [headwater infer](../interfaces/headwater-infer.md) states it for the headers that `--headers` proposes. This record gives the reason for those sentences.
 
 A verb that prints a document value and does not call `visible` breaches this record. No check finds that breach. The test suites of each verb hold their own output, so a breach shows only where a test plants a control character.
 
