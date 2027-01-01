@@ -3669,3 +3669,27 @@ fn a_rule_the_filter_withholds_raises_no_budget_finding() {
     redeclare(&consumer, &format!("add_to:\n  projections:\n{exact}"));
     assert!(!budget_findings(&run(&consumer, &["check"])).is_empty());
 }
+
+/// A root in a subfolder writes its rules at the top level of the repository,
+/// under its prefix, and the path of a withheld source moves the same way. A
+/// path with no prefix would leave the stale rule where the harness loads it,
+/// and would name the file of the root at the top level.
+#[test]
+fn a_rule_a_subfolder_root_withholds_is_removed_at_the_top_level() {
+    let root = Root::scratch("filter-subfolder");
+    let repo = root.path().join("repo");
+    git_init(&repo);
+    let published = publish(&root);
+    let ctx = repo.join("ctx");
+    assemble(
+        &published,
+        &ctx,
+        &format!("{PROJECTION}{LIVE}").replace("per_file: 600", "per_file: 4096"),
+    );
+    let generated = run(&ctx, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    let moved = "../.github/instructions/ctx/api-design.instructions.md";
+    assert!(ctx.join(moved).is_file(), "{generated:?}");
+    restate(&ctx, "deprecated");
+    goes_stale_then_goes(&ctx, &[moved]);
+}

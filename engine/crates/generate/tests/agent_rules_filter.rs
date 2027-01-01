@@ -401,6 +401,11 @@ fn a_withheld_source_raises_no_refusal_and_no_report() {
         assert_eq!(said(&plan), [], "{label}");
         assert!(plan.unserved.is_empty(), "{label}: {:?}", plan.unserved);
         assert!(!plan.pruned.contains(&expected), "{label}");
+        // No run writes a file at the root in the per-directory form, so none
+        // is stale there.
+        if output == CODEX {
+            assert_eq!(plan.pruned, Vec::<String>::new(), "{label}");
+        }
     }
 }
 
