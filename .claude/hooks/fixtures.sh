@@ -432,7 +432,14 @@ cp "$lib" "$lone/.claude/hooks/lib.sh"
 chmod u+x "$lone/engine/target/release/headwater"
 printf '. "$(dirname "$0")/lib.sh"\nhw_engine || printf "(none)"\nprintf " and the hook runs on"\n' \
     > "$lone/.claude/hooks/probe.sh"
-got=$(HEADWATER_HOOK_ROOT="$lone" sh "$lone/.claude/hooks/probe.sh" 2>&1)
+# The probe gets a PATH with no directory that holds an engine, because the
+# copy takes the one on the PATH and a person can have installed a release.
+lone_path=$(
+    printf '%s\n' "$PATH" | tr ':' '\n' | while IFS= read -r directory; do
+        [ -x "$directory/headwater" ] || printf '%s:' "$directory"
+    done
+)
+got=$(PATH=${lone_path%:} HEADWATER_HOOK_ROOT="$lone" sh "$lone/.claude/hooks/probe.sh" 2>&1)
 if [ "$got" = '(none) and the hook runs on' ]; then
     printf 'ok   %s\n' 'lib.sh with no resolver to find fails open, and the hook runs on'
     passed=$((passed + 1))

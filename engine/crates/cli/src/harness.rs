@@ -783,7 +783,7 @@ const SAY_0_17: &str = concat!(
 );
 
 /// The last branch of [`FIND`]: where `lib.local.sh` defines no `hw_engine`.
-const ON_THE_PATH: &str = r#"hw_e=$(command -v headwater 2>/dev/null) || hw_e=; fi; "#;
+const ON_THE_PATH: &str = r"hw_e=$(command -v headwater 2>/dev/null) || hw_e=; fi; ";
 
 /// The `sh` that leaves the path of the engine in `hw_e`, or nothing there. For
 /// the plugin it opens with [`IN_A_PROJECT`] and then `before`, and it takes the

@@ -33,7 +33,7 @@ use crate::harness::{READ_SOURCE, SOURCE_KEY_TEXT};
 /// The functions from `blank` to `compare` are those of `satisfies` in
 /// `site/install.sh`, and `engine/crates/resolve/tests/engine-ranges.tsv`
 /// holds this copy too.
-const PROGRAM: &str = r##"
+const PROGRAM: &str = r#"
 function blank(s, i) {
     for (i = 1; i <= nblanks; i++) gsub(blanks[i], " ", s);
     return s;
@@ -228,7 +228,7 @@ BEGIN {
     else if (L in reads) word = "l" value[L];
     print word " " said;
 }
-"##;
+"#;
 
 /// [`PROGRAM`] on one line, with no comment.
 fn program() -> String {
