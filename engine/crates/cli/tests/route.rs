@@ -1721,3 +1721,232 @@ fn the_intent_hook_forwards_the_line_that_most_ranked_documents_carry_no_summary
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     assert!(unfolded(&stdout).contains(UNSUMMARIZED), "{stdout}");
 }
+
+/// The corpus of an adopter who took `headwater/standard` with no bundle
+/// (#2984): the specifications of `pages` and no other document, under
+/// `overlay`. `pages` gives the slug, the title and the summary of each.
+fn standard_root(label: &str, overlay: &str, pages: &[(&str, &str, &str)]) -> Root {
+    Root::shaped(label, |at| {
+        let declaration = at.join(".headwater/taxonomy.yml");
+        let text = std::fs::read_to_string(&declaration).expect("the declaration reads");
+        let bare: String = text
+            .lines()
+            .map(|line| match line {
+                "corpus:" => "corpus:\n  namespace: HW\n".to_string(),
+                _ if line.trim_start().starts_with("bundles: [") => "  bundles: []\n".to_string(),
+                _ => format!("{line}\n"),
+            })
+            .collect();
+        assert_ne!(bare, text, "the copied declaration selected a bundle");
+        std::fs::write(&declaration, bare).expect("the declaration writes");
+        std::fs::write(at.join(".headwater/overlay.yml"), overlay).expect("the overlay writes");
+        // The one document of the stub, so that the corpus is `pages` alone.
+        std::fs::remove_file(at.join("docs/decisions/0001-the-warrant-a-person-set.md"))
+            .expect("the decision of the stub removes");
+        let shelf = at.join("docs/specifications");
+        std::fs::create_dir_all(&shelf).expect("the shelf is made");
+        for (slug, title, summary) in pages {
+            std::fs::write(
+                shelf.join(format!("{slug}.md")),
+                format!(
+                    "---\nstatus: current\nstatus_since: 2026-12-01\nlast_verified: \
+                     2026-12-01\nsummary: {summary}\n---\n\n# {title}\n\n## Scope\n\nA \
+                     fixture.\n\n## Behavior\n\nIt does one thing.\n"
+                ),
+            )
+            .expect("the specification writes");
+        }
+    })
+}
+
+const API: (&str, &str, &str) = ("api", "Api", "The API puts requests on a queue.");
+const WEB: (&str, &str, &str) = ("web", "Web", "The web front end shows each account page.");
+
+/// An overlay that changes nothing, so the regime of the package stands.
+const AS_SHIPPED: &str = "add: {}\n";
+
+/// The task of #2984. It shares `on` with the summary of [`API`], `where` and
+/// `are` with neither, and no word about its subject with either.
+const INVOICES: &str = "change where invoices are stored on disk";
+
+/// `path: terms` for each pointer that a route offers, in order.
+fn offered(root: &Root, task: &str) -> (Vec<String>, String) {
+    let ran = root.run(&["route", task, "--json"]);
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+    let read = |path: &[&str]| {
+        let path: Vec<String> = path.iter().map(|step| step.to_string()).collect();
+        headwater_yaml::json::field(&ran.out, &path)
+    };
+    let mut pointers = Vec::new();
+    for place in 0.. {
+        let place = place.to_string();
+        let Some(path) = read(&["pointers", &place, "path"]) else {
+            break;
+        };
+        let mut terms = Vec::new();
+        for term in 0.. {
+            let term = term.to_string();
+            match read(&["pointers", &place, "evidence", "terms", &term]) {
+                Some(term) => terms.push(term),
+                None => break,
+            }
+        }
+        pointers.push(format!("{path}: {}", terms.join(" ")));
+    }
+    (pointers, ran.out)
+}
+
+/// The members of one array of strings at the top of the JSON document.
+fn listed(json: &str, member: &str) -> Vec<String> {
+    (0..)
+        .map_while(|place: usize| {
+            headwater_yaml::json::field(json, &[member.to_string(), place.to_string()])
+        })
+        .collect()
+}
+
+/// The decisive case of #2984. In a corpus of two, one document that holds
+/// `on` is half the corpus, so the count alone calls `on` distinctive.
+#[test]
+fn a_function_word_alone_offers_no_document_in_a_corpus_of_two() {
+    let root = standard_root("route-function-two", AS_SHIPPED, &[API, WEB]);
+    let (pointers, json) = offered(&root, INVOICES);
+    assert_eq!(pointers, Vec::<String>::new(), "{json}");
+    assert!(json.contains("\"no_document_reached\""), "{json}");
+    // A word that the route did not use is not reported as distinctive, and
+    // `terms` still holds every word of the task.
+    assert_eq!(
+        listed(&json, "distinctive"),
+        ["change", "invoices", "stored", "disk"],
+        "{json}"
+    );
+    assert_eq!(
+        listed(&json, "terms"),
+        ["change", "where", "invoices", "are", "stored", "on", "disk"],
+        "{json}"
+    );
+}
+
+/// A corpus of one has nothing to compare against, so there every term
+/// separates by count. A function word still offers nothing.
+#[test]
+fn a_function_word_alone_offers_no_document_in_a_corpus_of_one() {
+    let root = standard_root("route-function-one", AS_SHIPPED, &[API]);
+    let (pointers, json) = offered(&root, INVOICES);
+    assert_eq!(pointers, Vec::<String>::new(), "{json}");
+    assert!(json.contains("\"no_document_reached\""), "{json}");
+    let (pointers, json) = offered(&root, "change the queue");
+    assert_eq!(pointers, ["docs/specifications/api.md: queue"], "{json}");
+}
+
+/// A short domain term has the same count as `on` here, and it reaches its
+/// document. So length and count are not what the gate reads.
+#[test]
+fn a_short_domain_term_that_one_document_holds_still_reaches_it() {
+    let root = standard_root("route-function-short", AS_SHIPPED, &[API, WEB]);
+    let (pointers, json) = offered(&root, "what does the api do");
+    assert_eq!(pointers, ["docs/specifications/api.md: api"], "{json}");
+}
+
+/// A function word beside a content word changes neither the pointer nor its
+/// place, and the evidence names the content word alone.
+#[test]
+fn a_function_word_beside_a_content_word_is_not_named_as_evidence() {
+    let root = standard_root("route-function-beside", AS_SHIPPED, &[API, WEB]);
+    let (pointers, json) = offered(&root, "change what is on the queue");
+    assert_eq!(pointers, ["docs/specifications/api.md: queue"], "{json}");
+}
+
+/// The word still scores. `ledger` offers the first two documents and weighs
+/// the same in each, so `on` is the whole difference between their scores, and
+/// the document that holds it goes first. The path breaks a tie the other way.
+#[test]
+fn a_function_word_keeps_its_weight_in_the_order_of_what_is_offered() {
+    let root = standard_root(
+        "route-function-weight",
+        AS_SHIPPED,
+        &[
+            ("alpha", "Alpha", "The ledger closes each night."),
+            ("beta", "Beta", "The ledger waits on staff."),
+            ("gamma", "Gamma", "The printer jams."),
+            ("delta", "Delta", "The heater fails."),
+        ],
+    );
+    let (pointers, json) = offered(&root, "change what the ledger does on a day");
+    assert_eq!(
+        pointers,
+        [
+            "docs/specifications/beta.md: ledger",
+            "docs/specifications/alpha.md: ledger"
+        ],
+        "{json}"
+    );
+}
+
+/// The table is English, so only a kind under an English tag reads it. Under
+/// another tag, or under no regime, the count alone decides, as before #2984.
+#[test]
+fn a_document_under_no_english_regime_routes_by_the_count_alone() {
+    for (label, overlay) in [
+        (
+            "route-function-fr",
+            "override:\n  regimes.language.default.tag: fr\n",
+        ),
+        (
+            "route-function-none",
+            "remove: [kinds.governed_document.language]\n",
+        ),
+    ] {
+        let root = standard_root(label, overlay, &[API, WEB]);
+        let (pointers, json) = offered(&root, INVOICES);
+        assert_eq!(
+            pointers,
+            ["docs/specifications/api.md: on"],
+            "{label}: {json}"
+        );
+        assert!(
+            listed(&json, "distinctive").contains(&"on".to_string()),
+            "{label}: {json}"
+        );
+    }
+}
+
+/// Every English tag reads the table, in any case and with any region.
+#[test]
+fn every_english_tag_holds_the_function_words_back() {
+    for (label, tag) in [
+        ("route-function-gb", "en-GB"),
+        ("route-function-en", "en"),
+        ("route-function-case", "EN-au"),
+    ] {
+        let overlay = format!("override:\n  regimes.language.default.tag: {tag}\n");
+        let root = standard_root(label, &overlay, &[API, WEB]);
+        let (pointers, json) = offered(&root, INVOICES);
+        assert_eq!(pointers, Vec::<String>::new(), "{tag}: {json}");
+    }
+}
+
+/// A corpus can hold documents under two languages. The word is held back for
+/// the English one alone, and the report calls it distinctive because it can
+/// still offer the other.
+#[test]
+fn a_function_word_is_held_back_for_the_english_documents_of_a_mixed_corpus() {
+    let root = standard_root(
+        "route-function-mixed",
+        "add:\n  regimes.language.french: {tag: fr}\n  kinds.decision.language: french\n",
+        &[API, WEB, ("log", "Log", "The log rotates at night.")],
+    );
+    std::fs::write(
+        root.at.join("docs/decisions/0001-la-file.md"),
+        "---\nid: HW-DR-0001\nstatus: current\nstatus_since: 2026-12-01\nlast_verified: \
+         2026-12-01\nsummary: On garde la file.\n---\n\n# La file\n\n## Context\n\nUne \
+         file.\n\n## Decision\n\nUne file.\n\n## Consequences\n\nUne file.\n",
+    )
+    .expect("the decision writes");
+    let (pointers, json) = offered(&root, "why change where invoices are stored on disk");
+    assert_eq!(pointers, ["docs/decisions/0001-la-file.md: on"], "{json}");
+    assert!(
+        listed(&json, "distinctive").contains(&"on".to_string()),
+        "{json}"
+    );
+}
