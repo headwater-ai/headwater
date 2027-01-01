@@ -2000,3 +2000,39 @@ fn a_rare_term_orders_its_document_before_a_common_term_on_more_surfaces() {
         "{json}"
     );
 }
+
+/// One document under another language puts a function word in `distinctive`,
+/// also where that document does not hold the word and the route offers
+/// nothing. A content word that no document holds is listed on the same terms.
+#[test]
+fn a_mixed_corpus_lists_a_function_word_as_distinctive_that_offers_nothing() {
+    let root = standard_root(
+        "route-function-listed",
+        "add:\n  regimes.language.french: {tag: fr}\n  kinds.decision.language: french\n",
+        &[API, WEB],
+    );
+    std::fs::write(
+        root.at.join("docs/decisions/0001-la-file.md"),
+        "---\nid: HW-DR-0001\nstatus: current\nstatus_since: 2026-12-01\nlast_verified: \
+         2026-12-01\nsummary: Une file garde les appels.\n---\n\n# La file\n\n## Context\n\nUne \
+         file.\n\n## Decision\n\nUne file.\n\n## Consequences\n\nUne file.\n",
+    )
+    .expect("the decision writes");
+    let (pointers, json) = offered(&root, "why change where invoices are stored on disk");
+    assert_eq!(pointers, Vec::<String>::new(), "{json}");
+    assert!(json.contains("\"no_document_reached\""), "{json}");
+    let distinctive = listed(&json, "distinctive");
+    for word in ["where", "on", "invoices"] {
+        assert!(distinctive.contains(&word.to_string()), "{word}: {json}");
+    }
+}
+
+/// The purpose gate comes first. A function word that matches no purpose gets
+/// the silence of that gate, and not the one of the document gate.
+#[test]
+fn a_function_word_that_matches_no_purpose_gets_the_silence_of_the_purpose_gate() {
+    let root = standard_root("route-function-purpose", AS_SHIPPED, &[API, WEB]);
+    let (pointers, json) = offered(&root, "each");
+    assert_eq!(pointers, Vec::<String>::new(), "{json}");
+    assert!(json.contains("\"no_purpose_matched\""), "{json}");
+}

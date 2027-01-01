@@ -55,8 +55,8 @@ The anchor step, the identifier step, the name step and the purpose step do not 
 
 ## Consequences
 
-- A task that shares only function words with an English corpus gets the silence `no_document_reached`.
+- A task that matches a purpose, and that shares only function words with an English corpus, gets the silence `no_document_reached`. A task that matches no purpose gets `no_purpose_matched`, because that gate comes first.
 - A document under no language regime, or under the tag of another language, routes by the count alone. In this repository, the kinds that the overlay puts under no regime still receive pointers on function words alone.
-- The `distinctive` member of the JSON document lists a function word only where the corpus holds a document that it can offer. The `terms` member and the shape of the JSON document do not change.
+- The `distinctive` member of the JSON document lists a function word only where the corpus holds a document under no English language regime. That document does not have to hold the word, so a listed word can offer nothing. A content word is listed on the same terms. The `terms` member and the shape of the JSON document do not change.
 - An English adverb, such as `again`, can still offer a document by itself.
 - **The question opens again when a corpus under another language, or one that needs its own words, asks for a list.** The list then becomes a member of the language regime, as `spellings` is.
