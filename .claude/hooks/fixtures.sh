@@ -432,7 +432,9 @@ ln -s "$(command -v dirname)" "$lone/bin/dirname"
 cp "$lib" "$lone/.claude/hooks/lib.sh"
 : > "$lone/engine/target/release/headwater"
 chmod u+x "$lone/engine/target/release/headwater"
-printf '. "$(dirname "$0")/lib.sh"\nhw_engine || printf "(none)"\nprintf " and the hook runs on"\n' \
+# The probe looks for the engine on a `PATH` of no directory, because `hw_engine` reads
+# it, and a machine with an installed `headwater` would answer with that one.
+printf '. "$(dirname "$0")/lib.sh"\nPATH=/nonexistent\nhw_engine || printf "(none)"\nprintf " and the hook runs on"\n' \
     > "$lone/.claude/hooks/probe.sh"
 got=$(HEADWATER_HOOK_ROOT="$lone" PATH="$lone/bin" "$(command -v sh)" "$lone/.claude/hooks/probe.sh" 2>&1)
 if [ "$got" = '(none) and the hook runs on' ]; then
