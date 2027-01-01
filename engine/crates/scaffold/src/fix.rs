@@ -999,9 +999,7 @@ fn remove_keys(path: &str, source: &str, patches: &[&Patch]) -> Result<(String, 
             _ => newline,
         };
         let ending = &current[content_end..=newline];
-        // A key with no value has no bytes of a value to run past the line.
-        let written = entry.value.span.start.offset != entry.value.span.end.offset;
-        if written && entry.value.span.end.offset > content_end {
+        if entry.value.span.end.offset > content_end {
             return Err(refuse(format!(
                 "the value of `{key}` runs past the line of the key, so removing the line is \
                  not safe"
@@ -2114,18 +2112,18 @@ mod tests {
     /// are on two lines are each a refusal with nothing written.
     #[test]
     fn a_removal_of_an_empty_value_that_is_not_empty_now_is_refused() {
-        for (line, expect) in [
-            ("context: [X]", "[]"),
-            ("context: [null]", "[]"),
-            ("context:\n  - X", "[]"),
-            ("context: [\n  ]", "[]"),
-            ("context: {}", "[]"),
-            ("context: []", "billing"),
-            ("context: []", "~"),
-            ("context: X", "~"),
-            ("context:\n  X", "~"),
-            ("context:\n  ~", "~"),
-            ("context: null", "~"),
+        for (line, expect, reason) in [
+            ("context: [X]", "[]", "as a sequence"),
+            ("context: [null]", "[]", "as a sequence"),
+            ("context:\n  - X", "[]", "as a sequence"),
+            ("context: [\n  ]", "[]", "runs past the line"),
+            ("context: {}", "[]", "as a mapping"),
+            ("context: []", "billing", "reads `[]`"),
+            ("context: []", "~", "reads `[]`"),
+            ("context: X", "~", "reads `X`"),
+            ("context:\n  X", "~", "reads `X`"),
+            ("context:\n  ~", "~", "runs past the line"),
+            ("context: null", "~", "reads `null`"),
         ] {
             let source = RESTATED.replace("context: billing", line);
             let dir = tree(&[("r.md", source.as_str())]);
@@ -2134,7 +2132,7 @@ mod tests {
             assert!(
                 matches!(
                     composed.refused.as_slice(),
-                    [Refused::KeyUnremovable { .. }]
+                    [Refused::KeyUnremovable { why, .. }] if why.contains(reason)
                 ),
                 "{line:?}: {:?}",
                 composed.refused

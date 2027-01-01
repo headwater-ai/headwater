@@ -156,15 +156,11 @@ impl OutsideBlock {
     }
 
     /// Whether the key and its empty value are one line that the writer can
-    /// cut. A key with no value has an empty span at a position the parser
-    /// chooses, which can be a later line, so only the key is read there.
+    /// cut. The parser gives a key with no value an empty span on its own line.
     fn on_one_line(entry: &Entry) -> bool {
         let key = entry.key.span;
-        let value = entry.value.span;
         let bare = key.end.offset - key.start.offset == entry.key.value.len();
-        key.start.col == 1
-            && bare
-            && (value.start.offset == value.end.offset || value.end.line == key.start.line)
+        key.start.col == 1 && bare && entry.value.span.end.line == key.start.line
     }
 
     /// The patch for one key of the population in `path`, where a writer can
