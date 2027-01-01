@@ -508,6 +508,22 @@ mod tests {
         Date::parse("2026-08-12").expect("a date")
     }
 
+    /// A `\u{H..}` escape holds one to six hex digits, and the text after the
+    /// brace stands (#2442). The malformed forms are a case of `gate`.
+    #[test]
+    fn a_braced_escape_reads_back_at_every_length() {
+        for (spelled, path) in [
+            ("a\\u{9}b", "a\tb"),
+            ("a\\u{61c}b", "a\u{61c}b"),
+            ("a\\u{202e}b", "a\u{202e}b"),
+            ("a\\u{10ffff}b", "a\u{10ffff}b"),
+            ("\\u{202e}\\u{2066}", "\u{202e}\u{2066}"),
+            ("a\\\\u{202e}b", "a\\u{202e}b"),
+        ] {
+            assert_eq!(read_back(spelled).as_deref(), Some(path), "{spelled}");
+        }
+    }
+
     fn rule(name: &'static str, needs_clock: bool) -> Rule {
         Rule {
             name,

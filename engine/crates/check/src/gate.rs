@@ -1216,6 +1216,7 @@ mod tests {
             "docs/a\\u{+202e}.md",
             "docs/a\\u{d800}.md",
             "docs/a\\u{110000}.md",
+            "docs/a\\u{000202e}.md",
             "docs/a\\u{10000202e}.md",
         ] {
             let text = format!("lock sha256:lock\nclock 2026-08-13\ninput {path} sha256:a\n");

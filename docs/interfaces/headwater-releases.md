@@ -97,6 +97,8 @@ The verb reads only the stream that the caller asked for. A defect in the entrie
 
 The answer is one JSON object, indented, with a newline at the end.
 
+**The answer prints no character that a terminal obeys, apart from the line feeds of its layout.** A value of the index can hold such a character, for example a right-to-left override in a `location`. The verb writes it as a JSON escape, `\u202e`, so a parser gets back the exact value. The set is the one that [Exit status](#exit-status) lists for a refusal.
+
     {
       "format": 1,
       "package": "headwater/standard",

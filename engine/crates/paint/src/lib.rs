@@ -238,9 +238,8 @@ pub fn visible(text: &str) -> std::borrow::Cow<'_, str> {
 /// bidirectional formatting characters.
 ///
 /// The JSON writer of `headwater-yaml`, `headwater_fetch::shown` and the
-/// refusals of `headwater releases` each name the same set, because none of
-/// those crates links this one for it. Unit tests in
-/// `engine/crates/cli/src/releases.rs` hold the four equal.
+/// refusals of `headwater releases` each name the same set again. Unit tests
+/// in `engine/crates/cli/src/releases.rs` hold the four equal.
 fn reorders(char: char) -> bool {
     matches!(
         char,
