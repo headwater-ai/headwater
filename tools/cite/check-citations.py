@@ -359,7 +359,7 @@ class Mcp:
     The server walks the corpus once and answers from those values, so a
     citation checker that started one process per file would pay that walk once
     per file. `governing_docs_for_path` also answers, as an empty list, for a
-    path that no document governs, where `headwater explain` exits 1.
+    code file that no document governs, where `headwater explain` exits 1.
     """
 
     def __init__(self, engine, root):
