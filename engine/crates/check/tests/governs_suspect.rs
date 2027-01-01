@@ -857,6 +857,46 @@ fn a_change_to_the_declaring_document_does_not_name_its_own_target() {
     }
 }
 
+/// The classification of a suspect edge leaves out what its digest leaves out
+/// (#2982): the declaring document is no touched file and no matched entry,
+/// so its edit does not keep a white-space change from rebuilding the stamp.
+/// A file that the edge does not reach is not a touched file either.
+#[test]
+fn the_touched_files_of_an_edge_leave_out_its_declaring_document() {
+    const BESIDE: &str = "governs-suspect/tool.sh";
+    const ELSEWHERE: &str = ".githooks/pre-commit";
+    let root = scratch("own-touched");
+    write(&root, BESIDE, "echo one\n");
+    let entries = vec![format!(
+        "    - to: governs-suspect/**\n      verified_revision: {}",
+        expected(&root, &[BESIDE])
+    )];
+    document(&root, TODAY, &entries);
+    write(&root, BESIDE, "echo one  \n");
+    let ctx = at(TODAY)
+        .scoped_to(change(&[
+            (DOCUMENT, Some(yesterday("hooks", &entries))),
+            (BESIDE, Some("echo one\n".to_string())),
+            (ELSEWHERE, Some("exit 1\n".to_string())),
+        ]))
+        .reading(root.to_path_buf());
+    let ran = run_in(&root, &ctx, &mut Cache::disabled(), &taxonomy());
+    assert_eq!(ran.classes.len(), 1, "{:?}", ran.classes);
+    let classified = &ran.classes[0];
+    assert_eq!(
+        classified.touched,
+        vec![(
+            BESIDE.to_string(),
+            headwater_check::spare::Class::WhiteSpace
+        )]
+    );
+    assert_eq!(classified.matched, 1);
+    assert!(
+        classified.rebuilds && classified.white_space,
+        "{classified:?}"
+    );
+}
+
 /// The patch reads the change, so the change is in the cache key. A run whose
 /// change re-verified the document is not served the patchless verdict a run
 /// with no change stored, a second such run is served its own verdict from the
