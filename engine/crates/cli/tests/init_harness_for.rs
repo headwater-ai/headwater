@@ -615,6 +615,36 @@ fn a_check_names_a_left_out_copy_that_is_there_and_passes() {
     assert_eq!(scratch.tree(), before, "the check wrote or removed a file");
 }
 
+/// The check exits 0 over a left-out copy that a run would remove, and its line
+/// names the command that removes it. After that run, the check no longer names
+/// the copy (#2604).
+#[test]
+fn a_check_says_which_command_removes_a_left_out_copy_and_passes_before_and_after_it() {
+    let scratch = Scratch::installed("remover");
+    scratch.select("codex");
+    let removed = [CLAUDE_AGENT, ".claude/skills/headwater-sweep/SKILL.md"];
+    let checked = scratch.check();
+    succeeded(&checked, "the check before the run");
+    for path in removed {
+        let line = format!(
+            "{path} is there, and the selection leaves it out: `headwater init --harness` \
+             removes it"
+        );
+        assert!(
+            out(&checked).lines().any(|said| said == line),
+            "{path}: {}",
+            out(&checked)
+        );
+    }
+    succeeded(&scratch.run(&["init", "--harness"]), "the run");
+    let checked = scratch.check();
+    succeeded(&checked, "the check after the run");
+    for path in removed {
+        assert!(!scratch.0.join(path).exists(), "{path} is still there");
+        assert!(!out(&checked).contains(path), "{}", out(&checked));
+    }
+}
+
 #[test]
 fn a_tool_that_the_step_does_not_know_is_refused_with_the_names_it_takes_and_nothing_moves() {
     let scratch = Scratch::installed("unknown");
@@ -1422,13 +1452,22 @@ fn no_selection_after_copilot_cli_keeps_the_copies_under_the_folder_of_github_an
 /// so it is no reason to stop.
 #[test]
 fn a_file_at_the_directory_of_a_left_out_copy_does_not_stop_the_step() {
-    let scratch = Scratch::bound("blocked");
-    scratch.write(".agents", "a file\n");
-    let ran = scratch.run(&["init", "--harness", "--for", "claude-code"]);
-    succeeded(&ran, "the selection");
-    assert!(!out(&ran).contains(".agents"), "{}", out(&ran));
-    succeeded(&scratch.check(), "the check");
-    assert_eq!(scratch.read(".agents"), "a file\n");
+    for (tool, directory) in [
+        ("claude-code", ".agents"),
+        // The directory of a skill, of the agent and of a JSON file (#2604).
+        ("codex", ".claude"),
+        ("codex", ".github"),
+    ] {
+        let scratch = Scratch::bound(&format!("blocked-{tool}{directory}"));
+        scratch.write(directory, "a file\n");
+        let ran = scratch.run(&["init", "--harness", "--for", tool]);
+        succeeded(&ran, "the selection");
+        assert!(!out(&ran).contains(directory), "{}", out(&ran));
+        let checked = scratch.check();
+        succeeded(&checked, "the check");
+        assert!(!out(&checked).contains(directory), "{}", out(&checked));
+        assert_eq!(scratch.read(directory), "a file\n");
+    }
 }
 
 /// A left-out copy that is reached through a link is another file, which can
@@ -2394,6 +2433,165 @@ fn a_left_out_json_file_loses_its_entries_or_is_named_with_the_reason() {
             assert_eq!(scratch.tree()[path], text, "{label}: the file moved");
         }
     }
+}
+
+/// A left-out JSON file that the step cannot open stays, and the step and the
+/// check each name it with the reason and exit 0 (#2604). The content is not
+/// known, so the step names the file whatever it holds. A file that the step
+/// can see is absent is not named.
+#[cfg(unix)]
+#[test]
+fn a_left_out_json_file_that_cannot_be_opened_stays_and_is_named_with_the_reason() {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = |at: &Path, mode: u32| {
+        std::fs::set_permissions(at, std::fs::Permissions::from_mode(mode)).expect("the mode");
+    };
+    let named = |ran: &Output, path: &str| -> Vec<String> {
+        out(ran)
+            .lines()
+            .filter(|line| line.contains(path))
+            .map(str::to_string)
+            .collect()
+    };
+    let text = "{\"mine\": 1}\n";
+    for (label, tool, path) in [
+        ("settings", "codex", CLAUDE_HOOKS),
+        ("server", "codex", ".mcp.json"),
+        ("hook-file", "codex", COPILOT_HOOKS),
+        ("settings-copilot", "copilot-cli", CLAUDE_HOOKS),
+        ("hook-file-claude", "claude-code", COPILOT_HOOKS),
+    ] {
+        for directory in [false, true] {
+            let scratch = Scratch::bound(&format!("unopened-{label}-{directory}"));
+            let at = scratch.0.join(path);
+            if directory {
+                std::fs::create_dir_all(&at).expect("a directory at the path");
+            } else {
+                scratch.write(path, text);
+                mode(&at, 0o000);
+                // A process that reads the file anyway, as root does, skips it.
+                if std::fs::read(&at).is_ok() {
+                    continue;
+                }
+            }
+            for run in [
+                &["init", "--harness", "--for", tool][..],
+                &["init", "--harness", "--check"],
+            ] {
+                let ran = scratch.run(run);
+                succeeded(&ran, &format!("{label}: {run:?}"));
+                let lines = named(&ran, path);
+                assert_eq!(lines.len(), 1, "{label}: {run:?}: {}", out(&ran));
+                let start =
+                    format!("kept {path}, which the selection leaves out: cannot read {path}: ");
+                assert!(lines[0].starts_with(&start), "{label}: {}", lines[0]);
+            }
+            if directory {
+                assert!(at.is_dir(), "{label}: the directory moved");
+                std::fs::remove_dir(&at).expect("removed");
+            } else {
+                mode(&at, 0o644);
+                assert_eq!(scratch.read(path), text, "{label}: the file moved");
+                std::fs::remove_file(&at).expect("removed");
+            }
+            let absent = scratch.check();
+            succeeded(&absent, "no file");
+            assert_eq!(named(&absent, path), Vec::<String>::new(), "{label}");
+        }
+    }
+}
+
+/// Each left-out JSON file that cannot be opened gets its line, and not the
+/// first one alone. A link to itself is there and cannot be opened (#2604).
+#[cfg(unix)]
+#[test]
+fn every_left_out_json_file_that_cannot_be_opened_is_named_and_so_is_a_link_to_itself() {
+    use std::os::unix::fs::PermissionsExt;
+    let server = ".mcp.json";
+    let holds = |scratch: &Scratch, paths: &[&str]| {
+        for run in [
+            &["init", "--harness"][..],
+            &["init", "--harness", "--check"],
+        ] {
+            let ran = scratch.run(run);
+            succeeded(&ran, &format!("{run:?}"));
+            for path in paths {
+                let start =
+                    format!("kept {path}, which the selection leaves out: cannot read {path}: ");
+                let said = out(&ran);
+                let named = said.lines().filter(|line| line.starts_with(&start));
+                assert_eq!(named.count(), 1, "{path}: {run:?}: {said}");
+            }
+        }
+    };
+
+    let looped = Scratch::installed("unopened-loop");
+    looped.select("codex");
+    std::fs::remove_file(looped.0.join(server)).expect("removed");
+    std::os::unix::fs::symlink(server, looped.0.join(server)).expect("a link to itself");
+    holds(&looped, &[server]);
+
+    let both = Scratch::installed("unopened-both");
+    both.select("codex");
+    for path in [CLAUDE_HOOKS, server] {
+        std::fs::set_permissions(both.0.join(path), std::fs::Permissions::from_mode(0o000))
+            .expect("the mode");
+    }
+    // A process that reads the file anyway, as root does, skips this half.
+    if std::fs::read(both.0.join(server)).is_err() {
+        holds(&both, &[CLAUDE_HOOKS, server]);
+    }
+}
+
+/// Two states stop the run before it names a left-out file that cannot be
+/// opened: a directory of the earlier hook scripts that cannot be searched, and
+/// a selected file that the step did not write (#2604).
+#[cfg(unix)]
+#[test]
+fn a_run_that_stops_names_what_stops_it_and_no_left_out_json_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = |at: &Path, mode: u32| {
+        std::fs::set_permissions(at, std::fs::Permissions::from_mode(mode)).expect("the mode");
+    };
+    let scratch = Scratch::bound("stops-directory");
+    scratch.select("codex");
+    scratch.write(CLAUDE_HOOKS, "{}\n");
+    let folder = scratch.0.join(".claude");
+    mode(&folder, 0o000);
+    // A process that reads the file anyway, as root does, skips the case.
+    if std::fs::read(scratch.0.join(CLAUDE_HOOKS)).is_ok() {
+        return;
+    }
+    let runs = [
+        scratch.run(&["init", "--harness"]),
+        scratch.run(&["init", "--harness", "--check"]),
+    ];
+    mode(&folder, 0o755);
+    assert!(!scratch.0.join(".agents").exists(), "a run wrote a file");
+    for ran in &runs {
+        refused(ran, "a directory that cannot be searched");
+        let why = "cannot read .claude/hooks/intent.sh: ";
+        assert!(err(ran).contains(why), "{}", err(ran));
+        assert!(!out(ran).contains(CLAUDE_HOOKS), "{}", out(ran));
+    }
+
+    let scratch = Scratch::bound("stops-foreign");
+    scratch.select("codex");
+    let skill = ".agents/skills/headwater-orient/SKILL.md";
+    scratch.write(skill, "mine\n");
+    scratch.write(".mcp.json", "{}\n");
+    mode(&scratch.0.join(".mcp.json"), 0o000);
+    let ran = scratch.run(&["init", "--harness"]);
+    refused(&ran, "a selected file that the step did not write");
+    assert!(err(&ran).contains(skill), "{}", err(&ran));
+    assert!(!out(&ran).contains(".mcp.json"), "{}", out(&ran));
+    let checked = scratch.check();
+    refused(&checked, "the check of the same tree");
+    assert!(
+        out(&checked).contains("kept .mcp.json, which the selection leaves out: cannot read"),
+        "{}",
+        out(&checked)
+    );
 }
 
 /// Two files of the set with different text behind one file never settle: each
