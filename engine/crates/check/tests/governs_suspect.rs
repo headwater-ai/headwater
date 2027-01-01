@@ -842,7 +842,9 @@ fn a_change_to_the_declaring_document_does_not_name_its_own_target() {
         );
         if label == "the document alone" {
             assert!(
-                finding.message.contains("This change names no file it covers"),
+                finding
+                    .message
+                    .contains("This change names no file it covers"),
                 "{finding:?}"
             );
             assert!(

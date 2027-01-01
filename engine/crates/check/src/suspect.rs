@@ -393,8 +393,13 @@ impl EdgeCheck for Suspect<'_> {
     /// re-reading, so the change earns no stamp by it (#2530). A verdict
     /// cached at 14 over such a document carries the patch.
     ///
+    /// 16: a `source-tree` digest leaves out the document that declares the
+    /// edge, and a change that carries that document alone names no target
+    /// (#2982). A verdict cached at 15 over an edge that matches its own
+    /// document reports a stamp that `--fix` had just written.
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 15;
+    const VERSION: u32 = 16;
     /// The change decides the fix, and the clock decides nothing (#1259).
     const NEEDS_CLOCK: bool = false;
     /// The fix is offered only on a document the change re-verified, so the
@@ -937,7 +942,7 @@ fn reread(current: &str, under: Under) -> String {
              document> <this entry>`, and run `headwater check --fix --change <dir>/manifest`, \
              which records `{VERIFIED_REVISION}: {current}` on this entry; a moved \
              `last_verified` alone stamps nothing here, because this change carries no file the \
-             entry reaches"
+             digest covers"
         ),
         Under::NoChange | Under::Named => format!(
             "re-read what the entry reaches and correct this document where it no longer holds; \

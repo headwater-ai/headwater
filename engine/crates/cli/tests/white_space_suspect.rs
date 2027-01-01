@@ -339,7 +339,7 @@ fn an_edit_to_the_declaring_document_is_not_a_touched_file_of_its_own_edge() {
     assert!(
         block.contains("relation.target.suspect touched 1 of 1 matched")
             && block.contains("tools/a.sh white_space")
-            && !block.contains("0002-")
+            && !block.contains(&format!("{DOCUMENT} content"))
             && block.contains("spared by CT-REL-6"),
         "{}",
         checked.out

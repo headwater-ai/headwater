@@ -1283,13 +1283,15 @@ pub struct EndNeighbour<'a> {
 /// What `change` states about `edge`, which the document at its source path
 /// declares. The target is named by any spelling [`target_names`] lists, or by
 /// a path one of its patterns matches, which covers a file the change deleted
-/// from under a pattern (#1520).
+/// from under a pattern (#1520). The declaring document is not such a path,
+/// because the edge's digest leaves it out (#2982).
 fn stated(change: &crate::change::Change, edge: &Edge) -> Stated {
     Stated::of(
         change,
         &edge.source.path,
         &target_names(edge),
         &target_patterns(edge),
+        edge.left_out(),
     )
 }
 
@@ -1314,8 +1316,8 @@ pub(crate) fn names_edge(edge: &Edge, document: &str, target: &str) -> bool {
 
 /// Whether `path` names what `edge` targets, under the test [`Stated::of`]
 /// applies. [`crate::spare`] reads it to find the touched files of a suspect
-/// edge, so the files it classifies are the ones the change was said to name
-/// (#2100).
+/// edge, and leaves out [`Edge::left_out`] as [`stated`] does, so the files it
+/// classifies are the ones the change was said to name (#2100).
 pub(crate) fn reaches_edge(edge: &Edge, path: &str) -> bool {
     crate::change::reaches(&target_names(edge), &target_patterns(edge), path)
 }
@@ -1603,8 +1605,8 @@ impl<'a> EdgeView<'a> {
     }
 
     /// Whether an `added` or a `prior` line of the change names this edge's
-    /// target, or a path the target's pattern matches, and only for a check that
-    /// declared `NEEDS_DECLARER_PRIOR`. A re-verified document stamps an edge
+    /// target, or a path the target's pattern matches, other than the document
+    /// that declares the edge (#2982), and only for a check that declared `NEEDS_DECLARER_PRIOR`. A re-verified document stamps an edge
     /// only where the person re-read what it reaches, because each edge
     /// carries its own `verified_revision` (#1520). False in a run that
     /// carries no change.
