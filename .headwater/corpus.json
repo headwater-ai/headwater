@@ -1,7 +1,7 @@
 {
   "headwater:generated": "corpus_descriptor. `headwater generate` writes this file, and `headwater generate --check` holds it. Edit the corpus, not this file.",
-  "descriptor_version": "1.2",
-  "emitter_set": 6,
+  "descriptor_version": "1.3",
+  "emitter_set": 7,
   "corpora": [
     {
       "root": "docs",
@@ -27,6 +27,7 @@
           "reason": "the grades of the excluded transcripts. The emitter reads its transcripts from the census, so nothing regenerates these pages here, and they stay on disk as they were last written. HW-OBL-0276 records what stopped and what reopens it."
         }
       ],
+      "sites": [],
       "taxonomy": {
         "package": "headwater/standard",
         "version": "6.0.0",
