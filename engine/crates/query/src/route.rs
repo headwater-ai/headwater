@@ -47,7 +47,7 @@
 //! English language regime (#2984). [`FUNCTION_WORDS`] is the list, and
 //! [HW-DR-0208](../../../../docs/decisions/0208-route-reads-a-built-in-list-of-english-function-words-for-a-document-under-an-english-language-regime.md)
 //! rules why the engine holds one. `on` can be in one document of two, or in
-//! forty of nine hundred, and the count calls it distinctive in both. It says
+//! forty of seven hundred, and the count calls it distinctive in both. It says
 //! nothing about what a document is about in either.
 //!
 //! # What a route reads, and what it does not

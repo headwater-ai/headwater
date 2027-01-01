@@ -29,7 +29,7 @@ relations:
 
 [#2984](https://github.com/headwater-ai/headwater/issues/2984) shows where the rule fails. A corpus held two specifications, and the summary of one was "The API puts requests on a queue." The task `change where invoices are stored on disk` received that document, and the only term that matched was `on`. In a corpus of one document, each term separated, so the same task received the same document.
 
-**A larger corpus does not repair this.** A summary is one sentence, so most function words are in fewer than half of the summaries at any size. The adjudication routed the 361 graded prompts of `tools/run/relevance-grade/sample.tsv` against this repository, which holds about 900 documents. Of the 1,421 ranked pointers, 575 rested on function words alone. The grades call 11 of the 1,421 pointers correct, and none of the 11 rested on function words alone.
+**A larger corpus does not repair this.** A summary is one sentence, so most function words are in fewer than half of the summaries at any size. The adjudication routed the 361 graded prompts of `tools/run/relevance-grade/sample.tsv` against this repository, which holds 744 classified documents. Of the 1,421 ranked pointers, 575 rested on function words alone. The grades call 11 of the 1,421 pointers correct, and none of the 11 rested on function words alone.
 
 No owner ruling covers this question. The adjudicator of #2984 made the ruling below.
 
