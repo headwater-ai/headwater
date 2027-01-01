@@ -22,7 +22,7 @@
 
 lock:
   format: 3
-  digest: sha256:c92aed230dc44d780c0f90010f79867e8ae7810c57cd64a44efbd8fb0df784d3
+  digest: sha256:346a5a582219cb3268aa1586266e059d0a020cf89235583d84fe4eff451d5701
   rules: 7
   package: headwater/standard
   version: 6.0.0
@@ -38,7 +38,7 @@ lock:
     - path: .headwater/packages/headwater-standard/bundles/requirement-verification/bundle.yml
       digest: sha256:296aee41ee96de9b5b928fcffde3104417bc20760eb4e5cd0dabf8f400100016
     - path: .headwater/overlay.yml
-      digest: sha256:eea0df90c399a0d587399a6ee92284bf1bbdd87fbf94aaad50716404d5a1daef
+      digest: sha256:afa0ef0ac9d2567f0e73a5411a28cb9b61900d882fd16174b7ad6882d6df97de
 
 # The agent tool that `harness` in `.headwater/taxonomy.yml` selected, or
 # `unselected` where it selected none. A projection that names other tools is not
@@ -2937,16 +2937,7 @@ resolved:
     adopter_documents:
       - "docs/interfaces/*.md"
       - "docs/tutorials/*.md"
-      - docs/how-to/relocate-a-shelf.md
-      - docs/how-to/wire-headwater-check-into-your-own-workflow.md
-      - docs/how-to/publish-your-corpus-as-a-site.md
-      - docs/how-to/take-the-requirement-verification-entry.md
-      - docs/how-to/bring-an-existing-docs-tree-under-headwater.md
-      - docs/how-to/govern-a-monorepo-as-one-corpus.md
-      - docs/how-to/share-one-organization-taxonomy-across-repositories-without-a-composer.md
-      - docs/how-to/run-vale-beside-headwater-check.md
-      - docs/how-to/use-the-json-schema-export-in-your-editor-and-ci.md
-      - docs/how-to/read-another-corpus-in-the-same-repository.md
+      - "docs/how-to/**"
     archive:
       - headwater
       - LICENSE
