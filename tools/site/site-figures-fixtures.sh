@@ -60,9 +60,11 @@
 # `site/index.html` says what a commit does when one of two records says that it
 # replaced the other, or was replaced, and the other does not say so. `pairs`
 # below runs `check --strict` over nine pairs of records with the package of
-# this checkout, and `promised` holds the seven sentences that the pairs
-# stand behind (#2822). No case here holds what that page says about the links that a
-# command does not read, or about which generated files need a declaration.
+# this checkout. The same page says which links the check reads, and `linked`
+# runs the check over a dead link of each form. `promised` holds the sentences
+# that the two stand behind (#2822). No case here holds what that page says
+# about the links that the survey does not read, or about which generated files
+# need a declaration.
 #
 # The engine here is the one of this checkout, and a visitor installs the last
 # release. So a change to what the engine prints changes the page in the same pull
@@ -693,11 +695,45 @@ paired() {
     printf '## Decision\n\nThe queue sends again.\n\n## Consequences\n\nA consumer can get one message twice.\n'
 }
 
-# promised PAGE — prints a finding for each sentence about a one-sided
-# replacement that the cases of `pairs` stand behind and that PAGE does not
-# show exactly once. The text is the one that a reader sees: no comment, no
+# linked PAIRS DIR ENGINE — makes DIR from the pair with no finding that `pairs`
+# left in PAIRS, writes a dead link of each form into it, and prints a finding
+# when the links that `check` of ENGINE reports are not the three that the home
+# page says it reads: a link to a file, and a heading link to the record itself
+# and to another record. The page says that it reads no image, no HTML link and
+# no link in a block quote or in code, no heading link to a file that is not
+# such a record, and no link in a file with no front matter or in a folder that
+# nobody declared.
+linked() {
+    cp -R "$1/neither-names" "$2" || return
+    cat >> "$2/docs/decisions/0001-store-attempts.md" <<'MD'
+
+[file](gone-file.md), [own](#gone-own) and [record](0002-deliver-once.md#gone-record).
+
+[plain](plain.md#gone-plain) and [readme](../../README.md#gone-readme).
+
+![image](gone-image.png) and <a href="gone-html.md">html</a> and `[code](gone-code.md)`.
+
+> [quote](gone-quote.md)
+MD
+    printf '# Plain\n\n[x](gone-untyped.md)\n' > "$2/docs/decisions/plain.md"
+    printf '# Readme\n\nText.\n' > "$2/README.md"
+    mkdir "$2/docs/other"
+    printf -- '---\nstatus: current\n---\n\n# Other\n\n[x](gone-undeclared.md)\n' > "$2/docs/other/page.md"
+    (
+        unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+        cd "$2" && git add -A && "$3" check --strict < /dev/null
+    ) > "$2.out" 2> "$2.err"
+    status=$?
+    [ "$status" -eq 1 ] || echo "check --strict over dead links exited $status, and it must exit 1"
+    reported=$(grep -o 'gone-[a-z]*' "$2.out" | sort -u | tr '\n' ' ')
+    [ "$reported" = "gone-file gone-own gone-record " ] ||
+        echo "the check reports these dead links, and the page says file, own and record: $reported"
+}
+
+# promised PAGE — prints a finding for each sentence that the cases of `pairs`
+# and `linked` stand behind and that PAGE does not show exactly once. The text is the one that a reader sees: no comment, no
 # script, no style and no tag. To change one of these sentences, read the cases
-# of `pairs` against the new words, and then change it here too.
+# of the two against the new words, and then change it here too.
 promised() {
     python3 - "$1" <<'PY'
 import html
@@ -721,6 +757,11 @@ for sentence in (
     "recorded on both: supersedes on the new one and superseded_by on the old one.",
     "When a record that is not a draft names the other, the commit fails until "
     "both say so.",
+    "In each file that has front matter and is in a folder you declared, a "
+    "Markdown link to a file leads to one that exists. A heading link (a link to "
+    "one heading of a file) leads to a heading that exists, when its target is "
+    "also such a file. The check does not read images, HTML links, or links in a "
+    "block quote or in code,",
 ):
     count = text.count(sentence)
     if count != 1:
@@ -1315,13 +1356,15 @@ PY
             export GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE && rulefiles "$scratch/agents-hook" "$engine")"
     expect "  and its own repository is not written" "" "$(ls -d "$scratch/caller" 2>/dev/null)"
 
-    echo "the sentences on the home page about a one-sided replacement"
+    echo "the sentences on the home page about a one-sided replacement and about links"
 
     # 39. The control: the engine gives each pair the verdict that the page
     #     states, and the page still states it.
     expect "check --strict gives each pair of records the verdict that the home page states" "" \
         "$(pairs "$scratch/pairs" "$engine")"
-    expect "the home page shows each sentence that those pairs stand behind" "" "$(promised "$home")"
+    expect "check reports the dead links that the home page says it reads, and no other" "" \
+        "$(linked "$scratch/pairs" "$scratch/links" "$engine")"
+    expect "the home page shows each sentence that those cases stand behind" "" "$(promised "$home")"
 
     # 40. An engine that gives one case another verdict. Each line changes one
     #     side alone, so a case that nothing reads would show here.
@@ -1360,6 +1403,14 @@ PY
     expect "an engine that resolves no package is found" "the engine exited 3 before it had read one pair" \
         "$(pairs "$scratch/pairs-stops" "$(wrapped '"$real" "$@"; exit 3')")"
 
+    # An engine that reads one link more, and one that drops a heading link.
+    expect "an engine that reads a heading link to a file with no front matter is found" \
+        "the page says file, own and record: gone-file gone-own gone-plain gone-record" \
+        "$(linked "$scratch/pairs" "$scratch/links-more" "$(wrapped '"$real" "$@"; status=$?; echo "  links to gone-plain"; exit $status')")"
+    expect "an engine that reads no heading link to another record is found" \
+        "the page says file, own and record: gone-file gone-own " \
+        "$(linked "$scratch/pairs" "$scratch/links-less" "$(wrapped '"$real" "$@" > out.txt; status=$?; sed "s/gone-record//" out.txt; rm out.txt; exit $status')")"
+
     # 42. A page that loses, changes, hides or repeats a held sentence.
     while read -r words; do
         expect "a page that loses \"${words%%[.\\]*}\" is found" "shows this sentence 0 times" \
@@ -1372,6 +1423,7 @@ The commit still passes when the document that names the other is a draft\.
 that names no replacement gets a warning, and the commit passes\.
 , once that record is not a draft, is recorded on both
 When a record that is not a draft names the other, the commit fails until both say so\.
+, when its target is also such a file
 WORDS
     expect "a held sentence in a comment is not on the page" "shows this sentence 0 times" \
         "$(promised "$(page 's/If nobody wrote that a document was replaced, it passes\./<!--&-->/')")"
