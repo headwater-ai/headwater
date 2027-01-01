@@ -795,6 +795,66 @@ fn a_re_verified_document_stamps_only_the_edge_whose_target_the_change_names() {
     }
 }
 
+/// The digest of an edge leaves out the document that declares it, so a change
+/// that carries that document alone names no file the digest covers. It stamps
+/// nothing, and a drift of another file in an earlier change stays reported
+/// (#2982). The edge line and a change that names the drifted file both stamp.
+#[test]
+fn a_change_to_the_declaring_document_does_not_name_its_own_target() {
+    const BESIDE: &str = "governs-suspect/tool.sh";
+    let root = scratch("own-target");
+    write(&root, BESIDE, "echo one\n");
+    let stamp = expected(&root, &[BESIDE]);
+    let entries = vec![format!(
+        "    - to: governs-suspect/**\n      verified_revision: {stamp}"
+    )];
+    document(&root, TODAY, &entries);
+    let ran = run_in(&root, &at(TODAY), &mut Cache::disabled(), &taxonomy());
+    assert_eq!(suspect(&ran).len(), 0, "the stamp over the file beside it");
+
+    write(&root, BESIDE, "echo two\n");
+    let current = expected(&root, &[BESIDE]);
+    let moved = || (DOCUMENT, Some(yesterday("hooks", &entries)));
+    let rows: [(&str, Change, bool); 3] = [
+        ("the document alone", change(&[moved()]), false),
+        (
+            "the file beside it too",
+            change(&[moved(), (BESIDE, Some("echo one\n".to_string()))]),
+            true,
+        ),
+        (
+            "the edge line",
+            edges(&[], &[], &[(DOCUMENT, "governs-suspect/**")]),
+            true,
+        ),
+    ];
+    for (label, change, stamped) in rows {
+        let ctx = at(TODAY).scoped_to(change);
+        let ran = run_in(&root, &ctx, &mut Cache::disabled(), &taxonomy());
+        let reported = suspect(&ran);
+        assert_eq!(reported.len(), 1, "{label}: {reported:?}");
+        let finding = reported[0];
+        assert_eq!(finding.patch.is_some(), stamped, "{label}: {finding:?}");
+        assert!(finding.message.contains(&current), "{label}: {finding:?}");
+        assert!(
+            finding.message.contains("the 1 regular file it covers"),
+            "{label}: {finding:?}"
+        );
+        if label == "the document alone" {
+            assert!(
+                finding.message.contains("This change names no file it covers"),
+                "{finding:?}"
+            );
+            assert!(
+                finding
+                    .remediation
+                    .contains("this change carries no file the digest covers"),
+                "{finding:?}"
+            );
+        }
+    }
+}
+
 /// The patch reads the change, so the change is in the cache key. A run whose
 /// change re-verified the document is not served the patchless verdict a run
 /// with no change stored, a second such run is served its own verdict from the
