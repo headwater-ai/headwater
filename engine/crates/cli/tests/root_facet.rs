@@ -402,7 +402,7 @@ fn told(consumer: &Root, verb: &str, path: &str) -> Vec<String> {
     let ran = consumer.run(&[verb]);
     let words: Vec<&str> = ran.out.split_whitespace().collect();
     let words = words.join(" ");
-    let after = words.split(path).find(|text| {
+    let after = words.split(path).skip(1).find(|text| {
         let own = text.split("Type it in place").next().unwrap_or_default();
         text.contains("Type it in place") && own.contains("no front matter")
     });
