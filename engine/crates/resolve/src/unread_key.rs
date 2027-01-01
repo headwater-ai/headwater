@@ -110,7 +110,8 @@ impl UnreadKey {
 
 #[cfg(test)]
 mod tests {
-    use super::{unread, UnreadKey};
+    use super::{read, unread, UnreadKey};
+    use crate::{package::CONSUMER, release::ENGINE};
 
     fn of(text: &str) -> Vec<UnreadKey> {
         let loaded = headwater_yaml::load(text).expect("the declaration loads");
@@ -160,5 +161,35 @@ mod tests {
     #[test]
     fn a_block_that_is_no_mapping_gives_none() {
         assert_eq!(of("taxonomy: a\ncorpus: [b]\n"), []);
+    }
+
+    /// The reading of a file and the two forms of the line. A tree with no
+    /// declaration, and one that does not load, give none.
+    #[test]
+    fn a_declaration_on_disk_gives_one_line_for_each_key() {
+        let root = std::env::temp_dir().join(format!(
+            "headwater-resolve-unread-key-{}",
+            std::process::id()
+        ));
+        let declaration = root.join(CONSUMER);
+        std::fs::create_dir_all(declaration.parent().expect("a parent")).expect("a directory");
+        assert_eq!(read(&root), []);
+
+        let write = |text: &str| std::fs::write(&declaration, text).expect("the file writes");
+        write("corpus: [\n");
+        assert_eq!(read(&root), []);
+
+        write("corpus:\n  \"si\\net\": hidden\ndeliverd: hidden\n");
+        let lines: Vec<_> = read(&root).iter().map(UnreadKey::line).collect();
+        let said =
+            |what| format!("{CONSUMER} states the {what}, and engine {ENGINE} does not read it");
+        assert_eq!(
+            lines,
+            [
+                said(r#"key "corpus.si\net""#),
+                said(r#"top-level key "deliverd""#),
+            ]
+        );
+        std::fs::remove_dir_all(&root).expect("the scratch directory goes");
     }
 }
