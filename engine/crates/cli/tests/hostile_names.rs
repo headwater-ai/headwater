@@ -287,3 +287,51 @@ fn generate_writes_a_hostile_path_as_visible_text() {
     );
     clean("generate --check", &run);
 }
+
+/// `check` quotes more than a file name: the state a document stands at, the
+/// rule a directive names, and a `--path` pattern. Each text form writes an
+/// override and an escape byte in one as visible text (#2442).
+#[test]
+fn check_writes_a_hostile_state_directive_and_pattern_as_visible_text() {
+    let root = corpus("hostile-check", false);
+    std::fs::write(
+        root.at.join("docs/decisions/0007-a\u{202e}b.md"),
+        body("HW-DR-0007", "A state and a directive.", "").replacen(
+            "status: current",
+            "status: \"cur\\u202e\\e[31mrent\"",
+            1,
+        ) + "\nA name. <!-- headwater allow=x\u{202e}\u{1b}[31my scope=block \
+             until=2999-12-31 reason=false_positive note=n -->\n",
+    )
+    .expect("the hostile state writes");
+    let pattern = "docs/none\u{202e}\u{1b}[31m/**";
+    for (args, quoted) in [
+        (&["check"][..], "stands at `cur\\u{202e}\\x1b[31mrent`"),
+        (
+            &["check", "--verbose"],
+            "no rule of this engine is named `x\\u{202e}\\x1b[31my`",
+        ),
+        (
+            &["check", "--format", "markdown"],
+            "stands at `cur\\u{202e}\\x1b[31mrent`",
+        ),
+        (
+            &["check", "--path", pattern],
+            "--path docs/none\\u{202e}\\x1b[31m/**",
+        ),
+        (
+            &["check", "--path", pattern],
+            "unmatched: docs/none\\u{202e}\\x1b[31m/** matches",
+        ),
+    ] {
+        let run = root.run(args);
+        // The fill can break a line inside the sentence.
+        let said = run.out.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(said.contains(quoted), "{args:?} quotes the value: {run:?}");
+        clean(&args.join(" "), &run);
+        assert!(
+            !run.out.contains('\u{202e}') && !run.err.contains('\u{202e}'),
+            "{args:?} writes a raw override: {run:?}"
+        );
+    }
+}
