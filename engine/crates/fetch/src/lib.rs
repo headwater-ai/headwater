@@ -767,7 +767,8 @@ fn sweep(temp: &Path) {
         if dead {
             // Not `removed`, whose path to the artifact goes through `dir`.
             // Another user can have put a link there by now, and this call
-            // removes such a link and nothing behind it.
+            // removes at most that link, and never anything behind it. The sticky
+            // bit of a shared directory can refuse the removal of the link.
             let _ = std::fs::remove_dir_all(&dir);
         }
     }
