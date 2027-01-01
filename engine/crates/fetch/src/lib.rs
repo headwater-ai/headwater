@@ -730,8 +730,9 @@ fn scratch_in(temp: &Path) -> Result<Fetched, Error> {
 /// A directory with neither is left, because a fetch that has made the
 /// directory and not yet locked it looks the same. So a removal that stops at
 /// its last step can leave an empty directory. A directory whose [`LOCK`] file
-/// does not open for another reason is left too. A sweep reports nothing and
-/// refuses nothing, because a cleanup must never stop a vendor.
+/// does not open for another reason is left too. A link is left, and so is
+/// what it points to. A sweep reports nothing and refuses nothing, because a
+/// cleanup must never stop a vendor.
 fn sweep(temp: &Path) {
     let Ok(entries) = std::fs::read_dir(temp) else {
         return;
@@ -744,11 +745,18 @@ fn sweep(temp: &Path) {
         {
             continue;
         }
+        // The type of the entry itself, so a link to a directory is not one.
+        // A fetch never makes its directory as a link, and a removal through
+        // one would delete what the user keeps behind it.
+        if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            continue;
+        }
         let dir = entry.path();
         // This read comes before the one of the lock file. In the other order
         // a fetch could name its lock file and make its artifact between the
         // two, and the sweep would remove the directory of a live fetch.
-        let has_artifact = dir.join(ARTIFACT).is_dir();
+        let has_artifact =
+            std::fs::symlink_metadata(dir.join(ARTIFACT)).is_ok_and(|artifact| artifact.is_dir());
         let dead = match std::fs::File::open(dir.join(LOCK)) {
             // The lock file closes here, because a filesystem can refuse to
             // remove an open file.
