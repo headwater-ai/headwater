@@ -34,7 +34,7 @@ Two measurements set the form of the server. Claude Code 2.1.358 and the Copilot
 
 **A label decides alone.** A repository that states `engine_label` gets that build or the engine on the `PATH`, and never a build of `versions/`. With a range alone, the highest version that the range admits wins.
 
-**The `PATH` comes after the folder.** A pin with no build in the folder runs the engine on the `PATH`, as each release before this one did. The start of a session then says in one line that this engine does not meet the pin. A hook that ran nothing there would stop the checks of each person who has one good engine on the `PATH`.
+**The `PATH` comes after the folder.** A pin with no build in the folder runs the engine on the `PATH`, as each release before this one did. The start of a session then says in one line that this engine does not meet the pin. A pin in a form that the plugin does not read gives no such line, and the engine itself states that mismatch. A hook that ran nothing there would stop the checks of each person who has one good engine on the `PATH`.
 
 **The selection is inline `sh` in the hook entries and in the MCP server, and one `awk` file of the plugin.** So the server starts as `sh -c`. The program of `awk` is not in the command. The `sh` of Git for Windows cuts a command at about 8,190 bytes, and a longer entry ends with a syntax error. A script file of `sh` does not load when git gives it the line ends of Windows. So each command reads `hooks/engine.awk` through `tr`, which removes those line ends. A new verb cannot do the work, because the engine that runs the verb is the one to choose. `awk` was a precondition of the hooks already. With no `awk`, no `tr` or no such file, the plugin selects no build.
 
