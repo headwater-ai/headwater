@@ -266,9 +266,10 @@ fn remove(dir: &Path, lock: Option<std::fs::File>, pauses: u32) {
 }
 
 /// One attempt to remove `dir`, and whether it is gone. The artifact goes
-/// first, so that an attempt which fails there leaves the [`LOCK`] file, and a
-/// later sweep takes that lock to finish. The drop of a [`Fetched`] and a
-/// [`sweep`] both remove in this order.
+/// first, so that an attempt which fails there leaves the [`LOCK`] file that a
+/// later sweep needs to find the directory. Only the drop of a [`Fetched`]
+/// calls this, on the directory it made. The path of the artifact goes through
+/// `dir`, so for a directory of another user a link in its place is followed.
 fn removed(dir: &Path) -> bool {
     let artifact = dir.join(ARTIFACT);
     let _ = std::fs::remove_dir_all(&artifact);
@@ -723,9 +724,9 @@ fn scratch_in(temp: &Path) -> Result<Fetched, Error> {
 ///   made the directory is gone.
 /// - There is no [`LOCK`] file and there is an [`ARTIFACT`] directory. A fetch
 ///   makes the artifact after its lock file has that name, and [`removed`]
-///   takes the artifact first, so no live fetch has this state. The sweep of
-///   an earlier release could leave it, because it removed the entries in the
-///   order of the listing and could stop after the lock file.
+///   takes the artifact first, so no live fetch has this state. A sweep can
+///   leave it, because it removes the entries in the order of the listing and
+///   can stop after the lock file.
 ///
 /// A directory with neither is left, because a fetch that has made the
 /// directory and not yet locked it looks the same. So a removal that stops at
@@ -764,7 +765,10 @@ fn sweep(temp: &Path) {
             Err(error) => has_artifact && error.kind() == std::io::ErrorKind::NotFound,
         };
         if dead {
-            removed(&dir);
+            // Not `removed`, whose path to the artifact goes through `dir`.
+            // Another user can have put a link there by now, and this call
+            // removes such a link and nothing behind it.
+            let _ = std::fs::remove_dir_all(&dir);
         }
     }
 }
