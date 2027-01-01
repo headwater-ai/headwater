@@ -1352,6 +1352,68 @@ mod tests {
         let _ = std::fs::remove_dir_all(&temp);
     }
 
+    /// #2824: another user of a shared temporary directory can put a link in
+    /// the place of a directory after the sweep has read its type. The removal
+    /// takes that link and nothing behind it. The lock file here is a named
+    /// pipe, so that the sweep waits at its open while the case swaps the two.
+    #[cfg(unix)]
+    #[test]
+    fn a_sweep_removes_nothing_behind_a_link_that_replaces_a_directory() {
+        let temp = temp("swapped");
+        let project = temp.join("project");
+        std::fs::create_dir_all(project.join(ARTIFACT)).unwrap();
+        let mine = project.join(ARTIFACT).join("mine.txt");
+        std::fs::write(&mine, b"mine").unwrap();
+        let dir = temp.join(format!("{SCRATCH_PREFIX}swapped"));
+        std::fs::create_dir_all(dir.join(ARTIFACT)).unwrap();
+        let made = std::process::Command::new("mkfifo")
+            .arg(dir.join(LOCK))
+            .status()
+            .unwrap();
+        assert!(made.success(), "mkfifo failed");
+        let moved = temp.join("moved");
+
+        std::thread::scope(|scope| {
+            let swept = scope.spawn(|| sweep(&temp));
+            std::thread::sleep(Duration::from_millis(300));
+            let waited = !swept.is_finished();
+            std::fs::rename(&dir, &moved).unwrap();
+            std::os::unix::fs::symlink(&project, &dir).unwrap();
+            // Opened for both, so that this open does not wait for a reader.
+            let pipe = std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(moved.join(LOCK))
+                .unwrap();
+            swept.join().unwrap();
+            drop(pipe);
+            assert!(waited, "the sweep did not wait at the named pipe");
+        });
+
+        assert!(mine.exists(), "a sweep removed a file behind the link");
+        let _ = std::fs::remove_dir_all(&temp);
+    }
+
+    /// #2824: a lock that nobody holds is enough for a sweep. What the
+    /// directory holds as its artifact, or that it holds none, changes nothing.
+    #[test]
+    fn a_sweep_removes_an_unlocked_directory_with_no_artifact_directory() {
+        let temp = temp("bare-lock");
+        let none = temp.join(format!("{SCRATCH_PREFIX}none"));
+        let file = temp.join(format!("{SCRATCH_PREFIX}file"));
+        for dir in [&none, &file] {
+            std::fs::create_dir_all(dir).unwrap();
+            std::fs::write(dir.join(LOCK), b"").unwrap();
+        }
+        std::fs::write(file.join(ARTIFACT), b"").unwrap();
+
+        sweep(&temp);
+
+        assert!(!none.exists(), "a directory with no artifact was kept");
+        assert!(!file.exists(), "a directory with a file was kept");
+        let _ = std::fs::remove_dir_all(&temp);
+    }
+
     /// A sweep that runs while other fetches start leaves each directory they
     /// make: no directory shows an unlocked `.lock` before its fetch holds it.
     #[test]
@@ -1492,12 +1554,12 @@ mod tests {
         let _ = std::fs::remove_dir_all(&temp);
     }
 
-    /// #2824: a sweep that cannot remove the artifact leaves the lock file, so
-    /// that the next sweep removes the directory. The setup is the one of
+    /// #2824: a sweep that cannot remove the artifact can remove the lock file
+    /// first. The next sweep still removes the directory. The setup is the one of
     /// `a_drop_that_gives_up_leaves_a_directory_the_next_sweep_removes`, and
     /// root removes the directory in the first sweep here too.
     #[test]
-    fn a_sweep_that_cannot_remove_the_artifact_leaves_the_lock() {
+    fn a_sweep_that_stops_part_way_is_finished_by_the_next_sweep() {
         let temp = temp("stuck");
         let dir = temp.join(format!("{SCRATCH_PREFIX}stuck"));
         let schema = dir.join(ARTIFACT).join("schema");
@@ -1525,7 +1587,6 @@ mod tests {
         drop(held);
 
         if dir.exists() {
-            assert!(dir.join(LOCK).exists(), "the sweep removed the lock first");
             #[cfg(unix)]
             mode(0o755);
             sweep(&temp);
