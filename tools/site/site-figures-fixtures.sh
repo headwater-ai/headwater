@@ -701,8 +701,10 @@ paired() {
 # page says it reads: a link to a file, and a heading link to the record itself
 # and to another record. The page says that it reads no image, no HTML link and
 # no link in a block quote or in code, no heading link to a file that is not
-# such a record, and no link in a file with no front matter or in a folder that
-# nobody declared.
+# such a record, and no link in a file with no front matter, in a folder that
+# nobody declared, in a generated or excluded file, or in a file with another
+# extension than `.md`. The census of the run reports the generated sample as
+# an error of its own, and no case here reads that.
 linked() {
     cp -R "$1/neither-names" "$2" || return
     cat >> "$2/docs/decisions/0001-store-attempts.md" <<'MD'
@@ -716,6 +718,14 @@ linked() {
 > [quote](gone-quote.md)
 MD
     printf '# Plain\n\n[x](gone-untyped.md)\n' > "$2/docs/decisions/plain.md"
+    # Each of these has the front matter of a record, so what keeps its link out
+    # of the report is the extension, the marker or the exclusion alone.
+    for page in mdx.mdx markdown.markdown generated.md excluded.md; do
+        { paired 0003 current ''; printf '\n[x](gone-%s.md)\n' "${page%.*}"; } > "$2/docs/decisions/$page"
+    done
+    sed -i '2i "headwater:generated": "a sample"' "$2/docs/decisions/generated.md"
+    sed -i 's/^corpus:$/&\n  exclude:\n    - path: docs\/decisions\/excluded.md\n      reason: a sample/' \
+        "$2/.headwater/taxonomy.yml"
     printf '# Readme\n\nText.\n' > "$2/README.md"
     mkdir "$2/docs/other"
     printf -- '---\nstatus: current\n---\n\n# Other\n\n[x](gone-undeclared.md)\n' > "$2/docs/other/page.md"
@@ -757,11 +767,11 @@ for sentence in (
     "recorded on both: supersedes on the new one and superseded_by on the old one.",
     "When a record that is not a draft names the other, the commit fails until "
     "both say so.",
-    "In each file that has front matter and is in a folder you declared, a "
-    "Markdown link to a file leads to one that exists. A heading link (a link to "
-    "one heading of a file) leads to a heading that exists, when its target is "
-    "also such a file. The check does not read images, HTML links, or links in a "
-    "block quote or in code,",
+    "In each .md file that has front matter and belongs to a document type you "
+    "declared, a Markdown link to a file leads to one that exists. A heading link "
+    "(a link to one heading of a file) leads to a heading that exists, when its "
+    "target is also such a file. The check does not read generated or excluded "
+    "files, images, HTML links, or links in a block quote or in code,",
 ):
     count = text.count(sentence)
     if count != 1:
@@ -1403,6 +1413,18 @@ PY
     expect "an engine that resolves no package is found" "the engine exited 3 before it had read one pair" \
         "$(pairs "$scratch/pairs-stops" "$(wrapped '"$real" "$@"; exit 3')")"
 
+    # Each page that the check skips is skipped for its own reason: the same
+    # record with the name of a plain `.md` file is read.
+    expect "an engine that reads an .mdx file as a record is found" \
+        "the page says file, own and record: gone-file gone-mdx gone-own gone-record" \
+        "$(linked "$scratch/pairs" "$scratch/links-mdx" "$(wrapped '[ ! -f docs/decisions/mdx.mdx ] || mv docs/decisions/mdx.mdx docs/decisions/0003-mdx.md; exec "$real" "$@"')")"
+    expect "an engine that reads a generated file is found" \
+        "the page says file, own and record: gone-file gone-generated gone-own gone-record" \
+        "$(linked "$scratch/pairs" "$scratch/links-marked" "$(wrapped '[ ! -f docs/decisions/generated.md ] || sed -i /headwater:generated/d docs/decisions/generated.md; exec "$real" "$@"')")"
+    expect "an engine that reads an excluded file is found" \
+        "the page says file, own and record: gone-excluded gone-file gone-own gone-record" \
+        "$(linked "$scratch/pairs" "$scratch/links-excluded" "$(wrapped 'sed -i "/^  exclude:/,/reason: a sample/d" .headwater/taxonomy.yml; exec "$real" "$@"')")"
+
     # An engine that reads one link more, and one that drops a heading link.
     expect "an engine that reads a heading link to a file with no front matter is found" \
         "the page says file, own and record: gone-file gone-own gone-plain gone-record" \
@@ -1423,6 +1445,7 @@ The commit still passes when the document that names the other is a draft\.
 that names no replacement gets a warning, and the commit passes\.
 , once that record is not a draft, is recorded on both
 When a record that is not a draft names the other, the commit fails until both say so\.
+generated or excluded files,
 , when its target is also such a file
 WORDS
     expect "a held sentence in a comment is not on the page" "shows this sentence 0 times" \
