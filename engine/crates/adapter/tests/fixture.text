@@ -938,7 +938,7 @@ read set
   version language.controlled.not_met 14
   version language.retired_term.used 14
   version surface.local_path.instructed 6
-  version surface.command.undeclared 4
+  version surface.command.undeclared 5
   version language.source_form.not_met 3
   version section.required.missing 5
   version scaffold.placeholder.unwritten 5
