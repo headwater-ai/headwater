@@ -73,7 +73,7 @@ A misspelled facet in the filter of a shelf projection stops `taxonomy resolve` 
 
 **The filter of an `agent_rules` is its own, and it joins no profile, `default` included.** A profile is one audience with one filter, and it decides what leaves the corpus. A rule file is in no export, so its filter says nothing of an audience. Two `agent_rules` with no `profile` can state two different filters.
 
-**`filter` and `profile` together on one `agent_rules` are refused.** The refusal tells the author to remove `profile`, which selects nothing on this kind. An `agent_rules` with a `profile` and no `filter` is accepted as before, and it takes no filter from that profile.
+**`filter` and `profile` together on one `agent_rules` are refused.** The refusal tells the author to remove `profile`, which selects nothing on this kind. An `agent_rules` with a `profile` and no `filter` is accepted, and it takes no filter from that profile.
 
 Two alternatives were refused. The filter could join the profile, as the filter of a shelf projection does. Then a filter on an entry with no `profile` removes documents from the unnamed export, which the measurement of 665 and 631 documents shows. Or the command could accept `filter` and `profile` together and keep the filter out of the profile. Then one profile has two filters, and nothing tells the author which one applies.
 
