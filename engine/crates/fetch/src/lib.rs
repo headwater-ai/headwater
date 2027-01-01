@@ -1285,6 +1285,65 @@ mod tests {
         let _ = std::fs::remove_dir_all(&temp);
     }
 
+    /// #2824: a fetch never makes its directory as a link, so a sweep does not
+    /// follow one, and it removes nothing in the directory behind it. That
+    /// holds with no lock file there and with one that nobody holds.
+    #[cfg(unix)]
+    #[test]
+    fn a_sweep_does_not_follow_a_link_to_a_directory() {
+        let temp = temp("linked");
+        for (name, locked) in [("bare", false), ("unlocked", true)] {
+            let target = temp.join(name);
+            std::fs::create_dir_all(target.join(ARTIFACT)).unwrap();
+            std::fs::write(target.join(ARTIFACT).join("mine.txt"), b"mine").unwrap();
+            if locked {
+                std::fs::write(target.join(LOCK), b"").unwrap();
+            }
+            let link = temp.join(format!("{SCRATCH_PREFIX}{name}"));
+            std::os::unix::fs::symlink(&target, &link).unwrap();
+        }
+
+        sweep(&temp);
+
+        for name in ["bare", "unlocked"] {
+            let mine = temp.join(name).join(ARTIFACT).join("mine.txt");
+            assert!(mine.exists(), "{name}: a sweep removed a file of the user");
+        }
+        assert!(temp.join("unlocked").join(LOCK).exists());
+        let _ = std::fs::remove_dir_all(&temp);
+    }
+
+    /// #2824: with no lock file, only an `artifact` that is a directory marks
+    /// a directory of a fetch. A file or a link of that name does not.
+    #[cfg(unix)]
+    #[test]
+    fn a_sweep_keeps_a_directory_whose_artifact_is_not_a_directory() {
+        let temp = temp("not-artifact");
+        let file = temp.join("file");
+        std::fs::write(&file, b"").unwrap();
+        let kept = |name: &str| {
+            let dir = temp.join(format!("{SCRATCH_PREFIX}{name}"));
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("mine.txt"), b"mine").unwrap();
+            dir
+        };
+        let dirs = [kept("file"), kept("to-file"), kept("to-directory")];
+        std::fs::write(dirs[0].join(ARTIFACT), b"").unwrap();
+        std::os::unix::fs::symlink(&file, dirs[1].join(ARTIFACT)).unwrap();
+        std::os::unix::fs::symlink(&temp, dirs[2].join(ARTIFACT)).unwrap();
+
+        sweep(&temp);
+
+        for dir in &dirs {
+            assert!(
+                dir.join("mine.txt").exists(),
+                "{} was removed",
+                dir.display()
+            );
+        }
+        let _ = std::fs::remove_dir_all(&temp);
+    }
+
     /// A sweep that runs while other fetches start leaves each directory they
     /// make: no directory shows an unlocked `.lock` before its fetch holds it.
     #[test]
