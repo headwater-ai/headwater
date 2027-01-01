@@ -113,7 +113,7 @@ impl Refused {
 ///
 /// `outputs`, `unwritten` and `pruned` are the complete plan, because a path
 /// that a declaration names is refused here whether this run wrote it,
-/// declined it or withheld it under a budget.
+/// declined it or withheld it under a budget or a filter.
 pub(crate) fn held(
     census: &Census,
     stated: &[Delivered],

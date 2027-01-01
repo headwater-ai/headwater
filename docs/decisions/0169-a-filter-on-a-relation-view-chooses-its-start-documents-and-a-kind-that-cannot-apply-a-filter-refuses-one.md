@@ -2,7 +2,7 @@
 id: HW-DR-0169
 status: current
 status_since: 2026-12-15
-summary: "A filter on a relation_view removes the rows of the start documents it withholds, and every later cell still names its document. Five kinds that ignore a filter refuse one."
+summary: "A filter on a relation_view removes the rows of the start documents it withholds, and every later cell still names its document. A kind that ignores a filter refuses one, and the filter of an agent_rules joins no profile."
 last_verified: 2026-12-15
 title: "A filter on a relation view chooses its start documents, and a kind that cannot apply a filter refuses one"
 provenance:
@@ -16,6 +16,7 @@ relations:
     - HW-DR-0114
   governs:
     - engine/crates/generate/src/relation_view.rs
+    - engine/crates/generate/src/agent_rules.rs
   traces_to:
     - HW-SPEC-distribution-and-federation
 ---
@@ -59,3 +60,21 @@ An adopter who wrote a filter on a `relation_view` gets the view they asked for 
 A misspelled facet in the filter of a shelf projection stops `taxonomy resolve` and does not write a view that looks filtered and is not. A value that the facet does not declare, such as `supersedd`, was still accepted on every kind, the export included. Since #2397, `taxonomy resolve` refuses it on the four kinds that apply a filter.
 
 `engine/crates/generate/tests/shelf_index_filter.rs` holds the view cases over `fixtures/filter.taxonomy.yml`, and `engine/crates/generate/tests/relation_view.rs` holds the two refusals. [The `headwater generate` contract](../interfaces/headwater-generate.md) states the list of kinds that take a filter.
+
+## Amendment (2027-01-01)
+
+[#2989](https://github.com/headwater-ai/headwater/issues/2989) is the adopter that this record waits for: a repository that wants no rule file for a document that is not in force. This amendment replaces what the record says of `agent_rules`, and changes nothing else.
+
+**Five kinds apply a filter: `shelf_index`, `shelf_sections`, `relation_view`, `agent_rules` and `graph_export`.** `Projections::read` still refuses a `filter` on `site_nav`, `verb_index`, `consumer_surface` and `probe_result`. An `agent_rules` has the two refusals of a shelf projection, for an undeclared facet and for an undeclared value.
+
+**A filter on an `agent_rules` chooses its source documents.** `Filter::admits` reads each document before the emitter reads its `governs` patterns. A withheld document is no source. It uses none of the `budget`, it shares no path with another source, and it causes no failure. Where the filter withholds a document and leaves no source, the command writes no file and names the filter.
+
+**A rule file that an earlier run wrote for a withheld document is stale.** `generate --check` names it, and `generate` removes it. The reason is the one that holds for a budget: an agent loads the file for as long as it is there. This holds inside the corpus root too. Before this amendment, a rule file there that a budget withheld stopped the run as an orphan. The adjudication of #2989 measured 118 such files, and the run removed none of them.
+
+**The filter of an `agent_rules` is its own, and it joins no profile, `default` included.** A profile is one audience with one filter, and it decides what leaves the corpus. A rule file is in no export, so its filter says nothing of an audience. Two `agent_rules` with no `profile` can state two different filters.
+
+**`filter` and `profile` together on one `agent_rules` are refused.** The refusal tells the author to remove `profile`, which selects nothing on this kind. An `agent_rules` with a `profile` and no `filter` is accepted, and it takes no filter from that profile.
+
+Two alternatives were refused. The filter could join the profile, as the filter of a shelf projection does. Then a filter on an entry with no `profile` removes documents from the unnamed export, which the measurement of 665 and 631 documents shows. Or the command could accept `filter` and `profile` together and keep the filter out of the profile. Then one profile has two filters, and nothing tells the author which one applies.
+
+`engine/crates/generate/tests/agent_rules_filter.rs` holds the plan, and `engine/crates/cli/tests/agent_rules.rs` holds the stale files.
