@@ -182,11 +182,13 @@ pub fn vendor_command() -> String {
 /// and where the values come from where neither does.
 ///
 /// The declaration speaks for the package it takes and for no other, so a
-/// lookup of another name reads nothing from it.
+/// lookup of another name reads nothing from it. For that package,
+/// [`Values::of`] decides here as it does in [`left`], so one message never
+/// names two commands (#2598).
 pub fn install_advice(root: &Path, name: &str) -> String {
     let declared = package::consumer(root)
         .ok()
-        .filter(|consumer| consumer.package == name && consumer.location.is_some());
+        .filter(|consumer| consumer.package == name);
     let values = match &declared {
         Some(consumer) => Values::of(consumer),
         None if name == STANDARD_PACKAGE => Values::Known,

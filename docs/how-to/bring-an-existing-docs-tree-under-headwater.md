@@ -229,7 +229,7 @@ A heading that the kind of the document requires is never reported for its spell
 
 #### Record the rest as adoption debt
 
-A tree that has run for years has more findings than one change can fix. Run `headwater check --fix` before you record them. `infer --write` records a missing claim as debt, and `--fix` then writes no claim for that page. If `headwater check` reports links that work on your site, do [Declare how your site reads links](#declare-how-your-site-reads-links) first. If you do not, the run records those links as debt.
+A tree that has run for years has more findings than one change can fix. Run `headwater check --fix` before you record them. `infer --write` records a missing claim as debt, in an adoption task. While that task is open, `--fix` writes no claim for the page. The `until` date of the task is the last day that it is open. After that date, `--fix` writes the claim. If `headwater check` reports links that work on your site, do [Declare how your site reads links](#declare-how-your-site-reads-links) first. If you do not, the run records those links as debt.
 
 `headwater infer --write --owner <name>` records each finding that would fail `headwater check --strict` and that no task accounts for, in the `adoption` block of `.headwater/taxonomy.lock`. Those findings are the errors, and each finding that a blocking control discharges. The run reads the resolved taxonomy. So it also records each such finding that your overlay fragment causes. A finding that the block holds does not fail `headwater check --strict`. A second run with the same inputs records no new task.
 
