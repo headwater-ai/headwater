@@ -155,7 +155,8 @@ function admits(v, i, c, named) {
     return !target["pre"] || named;
 }
 # What follows the colon of a key, as one scalar on its line, into text.
-# 042 and 047 are the two quotes, and 134 is the backslash of an escape.
+# 042 and 047 are the two quotes. A text with an escape is no label and no
+# range, because neither holds a backslash.
 function scalar(s, q, i) {
     if (s !~ /^ /) return 0;
     sub(/^ +/, "", s);
@@ -167,7 +168,7 @@ function scalar(s, q, i) {
         text = substr(s, 1, i - 1);
         s = substr(s, i + 1);
         if (s !~ /^[ \t]*$/ && s !~ /^[ \t]+#/) return 0;
-        return q == "\047" || !index(text, "\134");
+        return 1;
     }
     sub(/[ \t]+#.*$/, "", s);
     sub(/[ \t]+$/, "", s);

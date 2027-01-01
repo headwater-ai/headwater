@@ -1121,6 +1121,7 @@ fn the_highest_admitted_build_runs_and_a_pin_that_takes_none_leaves_the_path() {
         ),
         ("engine_label: \"acme-r3\"\n", "labels/acme-r3"),
         ("engine_label: 0.10.0\n", "labels/0.10.0"),
+        ("engine_label: acme-r3\r\n", "labels/acme-r3"),
         ("engine: 0.10.0\nengine_label: acme-r9\n", none),
         ("engine_label: case\n", none),
         ("engine_label: .dotted\n", none),
