@@ -534,3 +534,19 @@ fn explain_marks_each_member_of_a_list() {
         explained.out
     );
 }
+
+/// One pattern that a list holds with the mark and without it is in a rule file
+/// once, because both spellings are one pattern at the top level.
+#[test]
+fn a_pattern_written_with_the_mark_and_without_it_is_stated_once() {
+    let relations = "  governs:\n    - [\"{consumer}/tools/*.py\", \"tools/*.py\"]\n";
+    for (output, file) in [
+        (COPILOT, COPILOT.replace("{name}", STEM)),
+        (CODEX, "tools/AGENTS.md".to_string()),
+    ] {
+        let root = root_with("consumer-twice", relations, output, true);
+        ok(root.run(&["generate"]));
+        let text = read(&root, &file);
+        assert_eq!(text.matches("tools/*.py").count(), 1, "{text}");
+    }
+}

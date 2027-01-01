@@ -10,7 +10,8 @@ provenance:
   agency: agent
   drafted_by: claude-opus-5-6
   activity: draft
-  evidence_basis: unevidenced
+  evidence_basis: reconstructed
+  reconstructed_from: "the adjudication and the measurements of #2988"
 relations:
   constrains:
     - HW-DR-0074
