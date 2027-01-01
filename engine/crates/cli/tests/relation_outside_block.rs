@@ -562,6 +562,55 @@ fn a_value_that_is_not_an_empty_one_on_the_key_line_has_no_patch() {
     }
 }
 
+/// Front matter written as one flow mapping can hold a bare key at column 1,
+/// with a comma after the value that the writer of the deletion refuses. The
+/// key is reported with no patch, so the other fixes of the file still land.
+#[test]
+fn an_empty_key_of_a_flow_mapping_does_not_stop_the_other_fixes_of_the_file() {
+    let root = Root::new("empty-flow");
+    for (position, entry) in ["supersedes: [],\n", "supersedes: null,\n", "supersedes:,\n"]
+        .into_iter()
+        .enumerate()
+    {
+        let (path, id) = root.decision(&format!("The decision of case {position}"));
+        let source =
+            format!("---\n{{\n{entry}id: {id},\nstatus: draft\n}}\n---\n\n# A\n\nIt don't move.\n");
+        std::fs::write(&path, &source).expect("the decision writes");
+        let seen: Vec<Seen> = root
+            .findings()
+            .into_iter()
+            .filter(|finding| finding.path == relative(&root, &path))
+            .collect();
+        assert_eq!(seen.len(), 1, "{entry:?}: {seen:?}");
+        assert!(!seen[0].fixable, "{entry:?}: {seen:?}");
+        let fixed = root.fix();
+        assert_eq!(
+            fixed.code,
+            Some(0),
+            "{entry:?}: nothing is refused\n{fixed:?}"
+        );
+        assert_eq!(read(&path), source.replace("don't", "do not"), "{entry:?}");
+    }
+}
+
+/// The key can be the whole of the front matter, and the block that is left
+/// still reads, with a comment in it or with nothing.
+#[test]
+fn an_empty_key_that_is_the_whole_front_matter_is_deleted() {
+    let root = Root::new("empty-alone");
+    for (position, (line, kept)) in [("supersedes: []\n", ""), ("supersedes: # why\n", "# why\n")]
+        .into_iter()
+        .enumerate()
+    {
+        let (path, _) = root.decision(&format!("The decision of case {position}"));
+        let source = |line: &str| format!("---\n{line}---\n\n# A\n\nIt moves.\n");
+        std::fs::write(&path, source(line)).expect("the decision writes");
+        let fixed = root.fix();
+        assert_eq!(fixed.code, Some(0), "{line:?}\n{fixed:?}");
+        assert_eq!(read(&path), source(kept), "{line:?}");
+    }
+}
+
 /// One run deletes the empty key and writes the half that another document
 /// owes this one, under the block.
 #[test]
