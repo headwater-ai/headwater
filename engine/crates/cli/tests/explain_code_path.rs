@@ -121,6 +121,8 @@ impl Root {
     /// The answer of the MCP tool `tool` to one call, as the one line of JSON
     /// the server writes. `argument` is the name of the tool's one argument.
     fn call(&self, tool: &str, argument: &str, value: &str) -> String {
+        // An absolute path on Windows holds `\`, which JSON escapes.
+        let value = value.replace('\\', "\\\\").replace('"', "\\\"");
         let input = format!(
             "{{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{{}}}}\n\
              {{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":\
