@@ -1630,7 +1630,6 @@ fn no_command_of_the_plugin_is_longer_than_the_shell_of_windows_reads() {
 }
 
 /// Where this host keeps `name`.
-#[cfg(unix)]
 fn on_the_path(name: &str) -> Option<PathBuf> {
     let path = std::env::var_os("PATH").expect("a PATH");
     std::env::split_paths(&path)

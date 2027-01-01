@@ -20,8 +20,7 @@
 //! **The program is a file of the plugin and not text of a command.** The `sh`
 //! of Git for Windows cuts an argument that a program of Windows gives it at
 //! about 8,190 bytes, and an entry that holds the program is longer. Git can
-//! give the file the line ends of Windows, which not every
-//! `awk` takes, so each
+//! give the file the line ends of Windows, which not every `awk` takes, so each
 //! command reads it through `tr`.
 
 use crate::harness::{READ_SOURCE, SOURCE_KEY_TEXT};
