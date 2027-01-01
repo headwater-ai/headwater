@@ -747,8 +747,8 @@ fn sweep(temp: &Path) {
             continue;
         }
         // The type of the entry itself, so a link to a directory is not one.
-        // A fetch never makes its directory as a link, and a removal through
-        // one would delete what the user keeps behind it.
+        // A fetch never makes its directory as a link, so a link of this name
+        // is not the sweep's to remove.
         if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
             continue;
         }
@@ -1320,6 +1320,8 @@ mod tests {
         for name in ["bare", "unlocked"] {
             let mine = temp.join(name).join(ARTIFACT).join("mine.txt");
             assert!(mine.exists(), "{name}: a sweep removed a file of the user");
+            let link = temp.join(format!("{SCRATCH_PREFIX}{name}"));
+            assert!(link.is_symlink(), "{name}: a sweep removed the link");
         }
         assert!(temp.join("unlocked").join(LOCK).exists());
         let _ = std::fs::remove_dir_all(&temp);
