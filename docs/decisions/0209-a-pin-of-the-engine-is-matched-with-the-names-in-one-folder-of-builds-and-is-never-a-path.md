@@ -1,0 +1,53 @@
+---
+id: HW-DR-0209
+status: current
+status_since: 2027-01-01
+summary: "The agent plugin takes the build that a repository pins from `~/.local/share/headwater/engines`. It compares the pin with the names there, by version and by label, so the text of a declaration never becomes a path. The `PATH` comes after the folder."
+last_verified: 2027-01-01
+title: "A pin of the engine is matched with the names in one folder of builds and is never a path"
+provenance:
+  warrant: asserted
+  drafted_by: claude-opus-5-6
+relations:
+  traces_to:
+    - HW-DR-0189
+    - HW-DR-0195
+---
+
+# A pin of the engine is matched with the names in one folder of builds and is never a path
+
+## Context
+
+One agent plugin serves each repository of a person. Two repositories can pin two builds of the engine, one by the `engine` range and one by `engine_label`. The hooks and the MCP server of the plugin ran the one `headwater` on the `PATH`. So one of the two repositories got the wrong build ([#2986](https://github.com/headwater-ai/headwater/issues/2986)). An adopter could write `hw_engine` in `lib.local.sh` of the plugin. The MCP server had no such function, and a hand edit of `.mcp.json` stops each later write of the plugin.
+
+The declaration of a repository can come from anybody. [HW-DR-0189](0189-the-consumer-declaration-states-where-the-engine-comes-from-and-a-hook-entry-reads-that-one-line-with-no-engine.md) rules that the plugin runs no file of the repository. A pin that selects the program to run is a new way from the text of a stranger to a program of the person. The label grammar of [HW-DR-0195](0195-a-build-label-is-a-name-of-its-own-and-a-corpus-asks-for-it-with-the-engine-label-key.md) does not close it, because `..` is a label in that grammar.
+
+Two measurements set the form of the server. Claude Code 2.1.358 and the Copilot CLI 1.0.129 each replace `${name:-default}` in an argument of `.mcp.json` with the default before the program starts. Both start the server in the project, and the Copilot CLI sets no `CLAUDE_PROJECT_DIR`.
+
+## Decision
+
+**The builds of a person are in `~/.local/share/headwater/engines`.** No variable and no key moves the folder. `.headwater` is the directory of a corpus, so the folder does not take that name.
+
+**A version and a label have a subfolder each.** `versions/<version>/headwater` is a build by version, and `labels/<label>/headwater` is a build by label. The text `0.22.0` is a version and also a label that a builder can choose. One level for the two would let a build with that label answer for the release.
+
+**A pin is compared with the names in the folder and is never a path.** The shell lists the names, a program compares them, and the path that runs is made of a name that was listed. No check of the characters of a pin is then the only guard. A name that opens with a dot is not listed.
+
+**A label decides alone.** A repository that states `engine_label` gets that build or the engine on the `PATH`, and never a build of `versions/`. With a range alone, the highest version that the range admits wins.
+
+**The `PATH` comes after the folder.** A pin with no build in the folder runs the engine on the `PATH`, as each release before this one did. The start of a session then says in one line that this engine does not meet the pin. A hook that ran nothing there would stop the checks of each person who has one good engine on the `PATH`.
+
+**The selection is inline `sh` and `awk`, in the hook entries and in the MCP server.** So the server starts as `sh -c`. A script file in the folder of the plugin does not load when git gives it the line ends of Windows. A new verb cannot do the work, because the engine that runs the verb is the one to choose. `awk` was a precondition of the hooks already. With no `awk`, the plugin selects no build.
+
+**`hw_engine` of the plugin decides first.** The person wrote that file, and no text of the repository reaches it.
+
+**What opens this again.** A person who cannot keep a folder under `HOME` opens the fixed path. A harness that starts a hook with no `sh` opens the inline form.
+
+## Consequences
+
+- One plugin with no edit serves repositories that pin different builds.
+- A repository that pins nothing gets the engine and the lines that it got before.
+- On Windows, the MCP server now needs `sh` on the `PATH` of the agent tool.
+- Each hook entry of the plugin is longer, because it carries the program.
+- The range syntax has four evaluators. `engine/crates/resolve/tests/engine-ranges.tsv` is the table that holds the four.
+- The committed entries of a repository do not read the folder. They keep their bytes, so no adopter gets a changed settings file.
+- The skills and the agent of the plugin still call the engine that they find.

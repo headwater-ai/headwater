@@ -320,7 +320,13 @@ The five Markdown files hold the same bytes as the copies of [the harness step](
 
 **The hooks and the server are silent in a repository that does not use Headwater.** Each hook entry looks for `.headwater/taxonomy.yml` in the project. When the file is not there, the entry prints nothing and exits 0. [`headwater hook`](headwater-hook.md#the-entries-of-the-plugin) states the entries. [`headwater mcp`](headwater-mcp.md#environment) then answers with no tool. An engine older than this option ignores the variable, so its server still fails there. A session that starts in a directory below the repository root is in such a project.
 
-**One more hook compares versions.** A plugin moves for each repository of a person at one time, and a repository can ask for an earlier engine. At the start of a session, the plugin compares its version with the engine that its hooks run. When the two differ, it says so in one line and blocks nothing.
+**One more hook compares versions.** A plugin moves for each repository of a person at one time, and a repository can ask for an earlier engine. At the start of a session, the plugin compares the engine that its hooks run with the pin of the repository. In a repository that pins no engine, it compares that engine with its own version. When the two do not agree, it says so in one line and blocks nothing.
+
+**The hooks and the server run the build that the repository pins.** A person can keep builds side by side in `~/.local/share/headwater/engines`, and the plugin takes one by the keys `engine` and `engine_label` of the declaration. With no such build there, it takes the `headwater` on the `PATH`. [The folder of engine builds](headwater-hook.md#the-folder-of-engine-builds) states the paths, which build wins and how to put one there. The folder of the plugin needs no edit for it.
+
+**The server of the plugin starts through `sh`.** So `sh` is on the `PATH` of the agent tool. On Windows, Git for Windows supplies it, and the directory that holds `sh.exe` must be on that `PATH`. An earlier release called `headwater` itself and needed no `sh` for the server. When the server finds no engine, or `hooks/lib.local.sh` does not load, it writes one line on standard error and exits 1.
+
+**When you edited `.mcp.json` of the plugin by hand, restore that file before you run `--plugin` again.** The plugin finds a build with no such edit. An edited file stops the step, and the step then writes nothing. Restore the file from your version control, or delete it.
 
 #### How a repository enables the plugin
 

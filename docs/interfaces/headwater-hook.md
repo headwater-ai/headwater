@@ -3,7 +3,7 @@ id: HW-IFACE-headwater-hook
 status: current
 status_since: 2026-12-23
 summary: "What the engine answers when an agent harness calls it before a prompt, a read or an edit and at the end of a turn. It gives the input, the output for each harness and the exit status."
-last_verified: 2026-12-30
+last_verified: 2027-01-01
 title: "headwater hook"
 provenance:
   warrant: asserted
@@ -18,6 +18,7 @@ relations:
   traces_to:
     - HW-DR-0077
     - HW-DR-0189
+    - HW-DR-0209
 ---
 
 # headwater hook
@@ -158,7 +159,7 @@ Each entry is one line of `sh` that a harness runs. The six entries that call a 
 
 1. It sets `hw_hooks` to the `.claude/hooks` directory of the project. An entry in `.github/hooks/headwater.json` sets it to the `.github/hooks` directory of the project. An entry of the plugin sets it to the `hooks` directory of the plugin. It sets `hw_root` to `HEADWATER_HOOK_ROOT`, or to the project when that variable has no value. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=the directory of the file that an adopter writes to extend the hooks -->
 2. It reads `lib.local.sh` in that directory, when the file is there. It then takes back `set -e`, which that file can set. The verb reads the file again, and then takes back `set -e`, `set -C` and `set -a`. So none of the three changes an answer of a moment. When the file does not load, the entry stops there, and [its section](#the-output-when-the-extension-does-not-load) states what it prints.
-3. It finds the engine. When `lib.local.sh` defines `hw_engine`, that function alone decides. Otherwise the entry uses the `headwater` on the `PATH`.
+3. It finds the engine. When `lib.local.sh` defines `hw_engine`, that function alone decides. Otherwise the entry uses the `headwater` on the `PATH`. An entry of the plugin first looks in [the folder of engine builds](#the-folder-of-engine-builds) for the build that the repository pins.
 4. It runs `headwater hook <moment>`, and passes on the exit status 0 or 2 with the output. An entry in `.github/hooks/headwater.json` sets `HEADWATER_HOOK_FOR=copilot-cli` on that call. So the verb reads the directory that the entry read. The `write` entry on `PostToolUse` sets `HEADWATER_HOOK_EVENT=PostToolUse` on that call, in each file that holds it. So the verb names that event in a line that it prints before it can read the payload. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=the hook file that headwater init --harness writes into the repository of an adopter -->
 5. When there is no engine, or the engine gives another status, it prints the output of the next section and exits 0.
 
@@ -218,20 +219,66 @@ The entry can print a value that is on the line of the key, has at most 200 char
 
 **The plugin never runs a file of the repository.** A plugin loads in each folder that a person opens, so a script of that folder can come from anybody. So the entry and the verb read `lib.local.sh` in the `hooks` directory of the plugin, and not the one of the project. The four functions of [the extension](#the-extension-of-a-repository) work there as they do in a repository. When that file does not load, each entry gives [the same output](#the-output-when-the-extension-does-not-load) as an entry of a repository.
 
-**The plugin reads one line of the repository and runs none.** With no engine, an entry of the plugin reads `engine_source` in the declaration of the project, as an entry of a repository does. The value can come from anybody, so three things bound it. They are the character class, the length, and the fixed words before it that say whose text it is. HW-DR-0189 gives the reason for each.
+**The plugin reads three lines of the declaration and runs none.** They are `engine`, `engine_label` and `engine_source`. Each value can come from anybody. The first two select a build of [one folder](#the-folder-of-engine-builds) and nothing else. An entry of the plugin prints `engine_source` with no engine, as an entry of a repository does. The entry on `SessionStart` also prints it when the engine does not meet the pin. Three things bound that text. They are the character class, the length, and the fixed words before it that say whose text it is. HW-DR-0189 gives the reason for each.
 
-**The entry of the plugin on `SessionStart` also compares versions.** With no engine, it prints the line of [the output with no engine](#the-output-with-no-engine), as the entry of a repository does. When `.claude/settings.json` of the project holds that entry of a repository, the entry of the plugin prints nothing. So a session reads the line one time. A repository that selects `copilot-cli` holds that entry in `.github/hooks/headwater.json`. The entry of the plugin reads that file when `COPILOT_CLI` has a value, as item 3 above states. So a session there also reads the line one time. With an engine, it compares the version of the plugin with the answer of `headwater --version`. So it also works with an engine that has no `hook` verb. When the two are the same text, it prints nothing. When the versions differ, it prints one object and exits 0: <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=the settings file of the project that uses the plugin -->
+**The entry of the plugin on `SessionStart` also compares the engine.** With no engine, it prints the line of [the output with no engine](#the-output-with-no-engine), as the entry of a repository does. In a repository that pins an engine, that line also names the pin. When `.claude/settings.json` of the project holds that entry of a repository, the entry of the plugin prints nothing. So a session reads the line one time. A repository that selects `copilot-cli` holds that entry in `.github/hooks/headwater.json`. The entry of the plugin reads that file when `COPILOT_CLI` has a value, as item 3 above states. So a session there also reads the line one time. With an engine, what it compares depends on the pin: <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=the settings file of the project that uses the plugin -->
+
+| The declaration | The engine that the hooks run | What the entry prints |
+|---|---|---|
+| states no pin | is of the version of the plugin | nothing |
+| states no pin | is of another version | the line that names both versions |
+| states a pin | meets each key that the declaration states | nothing |
+| states a pin | does not meet one of them | the line that names the pin |
+
+The version is the answer of `headwater --version`, so the comparison also works with an engine that has no `hook` verb. The label is the answer of `headwater --build-label`. The entry asks for it only when the declaration states a label. A pin that the entry cannot read is the same as no pin here, and so is a host with no `awk`. The entry prints one object and exits 0:
 
 | Harness | What the entry prints on standard output |
 |---|---|
 | Claude Code | `{"systemMessage":"<line>","hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"<line>"}}` |
 | Copilot CLI | `{"additionalContext":"<line>"}` |
 
-`<line>` names both versions and says what to do: install the engine of the plugin, or use the plugin that the engine wrote.
+**The line that names both versions** says what to do: install the engine of the plugin, or use the plugin that the engine wrote.
+
+**The line that names the pin** gives the keys with their values and the version that runs. It gives the label of that engine when the label is the difference. It then says where to put the engine. The last text is the value of `engine_source`, after the words that say whose text it is. With no such key, it is the address of the public releases. When the entry cannot print that value, the line names the key and the file. The entry prints a value of the pin that has at most 200 characters. Each one is a letter or a digit of ASCII, a space, or one of `-.<>=`. A label that opens with a dot is not printed. In place of a value that it does not print, the line names the key and the file.
+
+### The folder of engine builds
+
+**A person can keep more than one build of the engine on one host.** Two repositories can pin two builds, and one `PATH` finds one of them. So the plugin takes the build that each repository pins from one folder of the person ([#2986](https://github.com/headwater-ai/headwater/issues/2986)):
+
+| Build | Path |
+|---|---|
+| of a version | `~/.local/share/headwater/engines/versions/<version>/headwater` |
+| with a build label | `~/.local/share/headwater/engines/labels/<label>/headwater` |
+
+`~` is the value of `HOME`. No variable and no key moves the folder. On Windows, the file is `headwater.exe`. The step that writes the plugin does not make the folder, and the plugin never writes there.
+
+**To put a release there**, give the installer the version two times. A folder name is the version with no `v`:
+
+```sh
+curl -fsSL https://headwater.tools/install.sh |
+  HEADWATER_VERSION=v0.22.0 HEADWATER_INSTALL_DIR="$HOME/.local/share/headwater/engines/versions/0.22.0" sh
+```
+
+**To put a build with a label there**, make the folder and copy the executable into it. The name of the folder is the text that `headwater --build-label` prints, so a build with the label `acme-r3` is `~/.local/share/headwater/engines/labels/acme-r3/headwater`.
+
+**Each hook entry of the plugin and [its MCP server](headwater-init.md#the-agent-plugin) select the engine by one rule.** The first line that applies decides:
+
+1. When `hooks/lib.local.sh` of the plugin defines `hw_engine`, that function alone decides.
+2. When the declaration states `engine_label`, the build in `labels/` with that name is the one. The comparison is exact, with the case. The plugin takes no build of `versions/` for such a repository.
+3. When the declaration states `engine` alone, the plugin reads the names in `versions/`. It takes the highest version that the range admits, in the order of SemVer. So `0.10.0` is above `0.9.0`. A pre-release is taken only when the range names one of the same three numbers. A name that is no version is not read.
+4. When no line above gives a build, the plugin takes the `headwater` on the `PATH`. That is also the case in a repository that pins nothing.
+
+A build is a file named `headwater` that the person can run. The plugin trusts the name of the folder that holds it, and the entry on `SessionStart` compares the answer of the engine with the pin.
+
+**A pin is compared with names, and it is never a path.** The plugin lists the names in the folder and compares each one with the pin. The path that runs is made of a name that was listed. A label with a `/`, a `..` or a character of a shell equals no name. So the plugin opens and runs nothing for it. The `headwater` on the `PATH` then runs, as line 4 says. A name that opens with a dot is not listed, so a label that opens with a dot selects nothing. [HW-DR-0209](../decisions/0209-a-pin-of-the-engine-is-matched-with-the-names-in-one-folder-of-builds-and-is-never-a-path.md) is the decision.
+
+**The plugin reads each key as one line, with no YAML reader.** The key starts at the first column, and its value is on the same line, with or without one pair of quotes. It does not read a key in quotes or a key that stands two times. It does not read a block scalar, an escape in double quotes, or a value that the next line continues. It also does not read a range with a `+`, or with a comparator that the engine refuses. Such a value selects no build. The engine reads the declaration with its own reader, and it still compares itself with the pin. A label that does not read does not leave the choice to the range.
+
+An entry of a repository does not read this folder. It uses `hw_engine` or the `PATH`. The skills and the agent of the plugin call the engine on their own, and they do not read the folder either.
 
 ## Preconditions
 
-`sh`, `git`, `awk`, `sed` and `cat` are on the `PATH`. When one is absent, the moment that needs it gives no answer and the harness continues. On Windows, Git for Windows supplies all five.
+`sh`, `git`, `awk`, `sed` and `cat` are on the `PATH`. When one is absent, the moment that needs it gives no answer and the harness continues. With no `awk`, the plugin selects no build of [the folder](#the-folder-of-engine-builds). On Windows, Git for Windows supplies all five.
 
 ## Options
 
@@ -261,6 +308,7 @@ The entry can print a value that is on the line of the key, has at most 200 char
 | `HEADWATER_HOOK_EVENT` | With the value `PostToolUse`, the `write` moment names that event in each line that it prints before it can read the payload. With each other value and with none, it names `PreToolUse`. The verb never prints the value. The `write` entry on `PostToolUse` sets it on its call of the verb. No other moment reads it. |
 | `HEADWATER_PLUGIN` | With a value, the verb runs for [the agent plugin](#the-entries-of-the-plugin). It looks for `lib.local.sh` in the `hooks` directory of `CLAUDE_PLUGIN_ROOT`, and never in the project. Without `CLAUDE_PLUGIN_ROOT`, it gives no answer. |
 | `CLAUDE_PLUGIN_ROOT` | The folder of the plugin. The verb reads it only when `HEADWATER_PLUGIN` has a value. |
+| `HOME` | The person's directory, which holds [the folder of engine builds](#the-folder-of-engine-builds). Only the plugin reads it for that. With no value, and with a value that is not an absolute path, the plugin selects no build. |
 | `COPILOT_CLI` | With a value, selects the output form of the Copilot CLI. An entry of the plugin then also reads `.github/hooks/headwater.json` of the project. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=the hook file that headwater init --harness writes into the repository of an adopter --> |
 | `HEADWATER_JOBS_ROOT` | For `touch collect`, the directory of the harness jobs. The default is `~/.claude/jobs`. |
 
@@ -271,7 +319,8 @@ The entry can print a value that is on the line of the key, has at most 200 char
 | `.github/hooks/lib.local.sh` | Read as `sh` in place of the file of the next row, when an entry in `.github/hooks/headwater.json` calls the verb. Never written. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=the directory of the file that an adopter writes to extend the hooks --> |
 | `.claude/hooks/lib.local.sh` | Read as `sh`, when it is there. Never written. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=a file the adopter writes to extend the hooks --> |
 | `.headwater/taxonomy.lock` | Read for the list of the sources of the lock. |
-| `.headwater/taxonomy.yml` | An entry of the plugin looks for it, and does not read it. |
+| `.headwater/taxonomy.yml` | An entry of the plugin looks for it. It reads the lines `engine` and `engine_label` there, when the folder of the next row is on the host or a session starts. Each entry that prints where the engine comes from reads the line `engine_source`. |
+| `~/.local/share/headwater/engines/` | An entry of the plugin lists the names in `versions/` and `labels/`, and runs one build from there. Never written. |
 | `.github/hooks/headwater.json` | An entry of the plugin reads it when `COPILOT_CLI` has a value, to find the same moment there. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=the hook file that headwater init --harness writes into the repository of an adopter --> |
 | `.claude/settings.json` | An entry of the plugin reads it, to find the same moment there. <!-- headwater allow=surface.local_path.instructed scope=block until=2027-09-30 reason=false_positive note=the settings file of the project that uses the plugin --> |
 | `headwater-session/<session>/touched` in the common git directory | Written by `touch`, read by `review`, removed by `touch collect`. |
