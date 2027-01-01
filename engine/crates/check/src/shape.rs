@@ -706,10 +706,11 @@ impl Shape {
     /// this reads: a target one digit short of a declared `{seq}` width, or
     /// with a slug this corpus never minted, still answers `true` here, and
     /// [`Shape::identifier_scheme_of`] plus `Template::admits` is what a
-    /// caller reaches for the exact question. `headwater explain` is the one
-    /// caller today, and it asks this before it asks whether a target is a
-    /// path, so a typo'd identifier is refused in the words of an identifier
-    /// rather than the words of a path ([#845](https://github.com/headwater-ai/headwater/issues/845)).
+    /// caller reaches for the exact question. `headwater explain` and the
+    /// `explain` tool of `headwater mcp` ask this before they ask whether a
+    /// target is a path. So the verb refuses a typo'd identifier in the words
+    /// of an identifier rather than the words of a path
+    /// ([#845](https://github.com/headwater-ai/headwater/issues/845)).
     ///
     /// A scheme with an unreadable pattern, or with no fixed prefix at all
     /// (a pattern that opens on `{slug}`), answers `false` for that scheme and
