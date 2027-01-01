@@ -456,6 +456,32 @@ fn a_file_typed_as_the_message_says_restates_nothing_and_misses_nothing() {
     assert!(!ran.out.contains("no front matter"), "{ran:?}");
 }
 
+/// A shelf that admits two kinds and declares a default kind types an untyped
+/// file by that default. So its message names what the author must write too,
+/// with the discriminator and without what the place of the file gives.
+#[test]
+fn a_shelf_with_a_default_kind_names_no_facet_that_its_place_gives() {
+    let overlay = "add:
+  facets.service: {type: string, volatility: stable, value_from: root}
+  facets.area: {type: string, volatility: stable}
+  facets.form: {type: string, volatility: stable, values: [guide, note], guidance: {guide: a guide, note: a note}}
+  kinds.guide: {is_a: governed_document, purpose: rationale, facets: {require: [service, form, area]}}
+  kinds.note: {is_a: governed_document, purpose: rationale, facets: {require: [form]}}
+  shelves.mixed: {title: Mixed, path: \"{root}/mixed/{area}/*.md\", homogeneous: false, discriminator: form, kinds: [guide, note], default_kind: guide}
+";
+    let consumer = shared("facet-untyped-default", NAMED, overlay);
+    consumer.resolved();
+    for path in ["docs/a/mixed/pay/one.md", "svc/b/docs/mixed/pay/two.md"] {
+        consumer.write(path, "# A guide\n\nOne.\n");
+        let named = told(&consumer, "check", path);
+        assert!(named.iter().any(|name| name == "form"), "{path}: {named:?}");
+        for given in ["service", "area"] {
+            assert!(!named.iter().any(|name| name == given), "{path}: {named:?}");
+        }
+        assert_eq!(told(&consumer, "conformance", path), named, "{path}");
+    }
+}
+
 /// Under a stale lock, a document can stand under no root that the lock holds.
 /// The rule then skips it for that reason, and not for a shelf that binds none.
 #[test]
