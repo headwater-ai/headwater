@@ -230,7 +230,7 @@ The entry can print a value that is on the line of the key, has at most 200 char
 | states a pin | meets each key that the declaration states | nothing |
 | states a pin | does not meet one of them | the line that names the pin |
 
-The version is the answer of `headwater --version`, so the comparison also works with an engine that has no `hook` verb. The label is the answer of `headwater --build-label`. The entry asks for it only when the declaration states a label. A pin that the entry cannot read is the same as no pin here, and so is a host with no `awk`. The entry prints one object and exits 0:
+The version is the answer of `headwater --version`, so the comparison also works with an engine that has no `hook` verb. The label is the answer of `headwater --build-label`. The entry asks for it only when the declaration states a label. A pin that the entry cannot read is the same as no pin here, and so is a host with no `awk` or no `tr`. The entry prints one object and exits 0:
 
 | Harness | What the entry prints on standard output |
 |---|---|
@@ -274,11 +274,13 @@ A build is a file named `headwater` that the person can run. The plugin trusts t
 
 **The plugin reads each key as one line, with no YAML reader.** The key starts at the first column, and its value is on the same line, with or without one pair of quotes. It does not read a key in quotes or a key that stands two times. It does not read a block scalar, an escape in double quotes, or a value that the next line continues. It also does not read a range with a `+`, or with a comparator that the engine refuses. Such a value selects no build. The engine reads the declaration with its own reader, and it still compares itself with the pin. A label that does not read does not leave the choice to the range.
 
+**The program that compares the pin is `hooks/engine.awk` of the plugin.** Each entry and the server read it with `tr` and give it to `awk`, so it also works with the line ends of Windows. When that file is absent, the plugin selects no build of the folder. The program is not in the command of an entry, because the `sh` of Git for Windows cuts a command at about 8,190 bytes.
+
 An entry of a repository does not read this folder. It uses `hw_engine` or the `PATH`. The skills and the agent of the plugin call the engine on their own, and they do not read the folder either.
 
 ## Preconditions
 
-`sh`, `git`, `awk`, `sed` and `cat` are on the `PATH`. When one is absent, the moment that needs it gives no answer and the harness continues. With no `awk`, the plugin selects no build of [the folder](#the-folder-of-engine-builds). On Windows, Git for Windows supplies all five.
+`sh`, `git`, `awk`, `sed`, `cat` and `tr` are on the `PATH`. When one is absent, the moment that needs it gives no answer and the harness continues. With no `awk` or no `tr`, the plugin selects no build of [the folder](#the-folder-of-engine-builds). On Windows, Git for Windows supplies all six.
 
 ## Options
 

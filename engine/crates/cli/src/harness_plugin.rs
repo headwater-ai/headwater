@@ -55,6 +55,10 @@ pub fn files(version: &str) -> Vec<File> {
         bytes: hooks(version),
     });
     files.push(File {
+        path: crate::harness_engines::PROGRAM_FILE.to_string(),
+        bytes: crate::harness_engines::PROGRAM.to_string(),
+    });
+    files.push(File {
         path: SERVER.to_string(),
         bytes: server(version),
     });

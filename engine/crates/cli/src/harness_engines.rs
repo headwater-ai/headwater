@@ -12,15 +12,24 @@
 //! compares each name with the pin, and the path that runs is made of a name
 //! that was listed. The text of the pin reaches no path and no command line.
 //!
-//! **No `${` stands in [`SELECT`] or in [`program`].** Claude Code and the
-//! Copilot CLI replace `${name:-default}` in an argument of `.mcp.json` before
-//! `sh` reads it, and [`server_line`] is such an argument. No `\\` stands there
-//! either, because the `sh` of Git for Windows makes it one `\` in an argument.
+//! **No `${` stands in [`SELECT`].** Claude Code and the Copilot CLI replace
+//! `${name:-default}` in an argument of `.mcp.json` before `sh` reads it, and
+//! [`server_line`] is such an argument. No `\\` stands there either, because the
+//! `sh` of Git for Windows makes it one `\` in an argument.
+//!
+//! **The program is a file of the plugin and not text of a command.** The `sh`
+//! of Git for Windows cuts an argument that a program of Windows gives it at
+//! about 8,190 bytes, and an entry that holds the program is longer. Git can
+//! give the file the line ends of Windows, which no `awk` takes, so each
+//! command reads it through `tr`.
 
 use crate::harness::{READ_SOURCE, SOURCE_KEY_TEXT};
 
-/// The program of `awk` that reads the pin. Lines that open with `#` are not
-/// in the command.
+/// The path of [`PROGRAM`] in the plugin. [`SELECT`] and [`PIN`] read it below
+/// `hw_hooks`, and a file that is absent selects nothing.
+pub const PROGRAM_FILE: &str = "hooks/engine.awk";
+
+/// The program of `awk` that reads the pin.
 ///
 /// `HW_FILE` is the declaration. With `HW_ASK=build` it prints the path of one
 /// build below the folder, from the names in `HW_LABELS` and `HW_VERSIONS`, or
@@ -33,7 +42,8 @@ use crate::harness::{READ_SOURCE, SOURCE_KEY_TEXT};
 /// The functions from `blank` to `compare` are those of `satisfies` in
 /// `site/install.sh`, and `engine/crates/resolve/tests/engine-ranges.tsv`
 /// holds this copy too.
-const PROGRAM: &str = r#"
+pub const PROGRAM: &str = r#"# How the hooks and the MCP server of the plugin find the engine build that a
+# repository pins. `headwater init --harness --plugin` writes this file.
 function blank(s, i) {
     for (i = 1; i <= nblanks; i++) gsub(blanks[i], " ", s);
     return s;
@@ -230,20 +240,6 @@ BEGIN {
 }
 "#;
 
-/// [`PROGRAM`] on one line, with no comment.
-fn program() -> String {
-    let lines = PROGRAM.lines().map(str::trim);
-    let code: Vec<&str> = lines
-        .filter(|line| !line.is_empty() && !line.starts_with('#'))
-        .collect();
-    code.join(" ")
-}
-
-/// What comes before [`SELECT`] and [`PIN`] in each command: the program.
-pub fn define() -> String {
-    format!("hw_awk='{}'; ", program())
-}
-
 /// How a command of the plugin finds the engine, as `hw_e`, where
 /// `lib.local.sh` defines no `hw_engine`: the build that the declaration under
 /// `hw_root` pins, and else the `headwater` on the `PATH`.
@@ -259,7 +255,7 @@ pub const SELECT: &str = concat!(
     r#"hw_list() { cd "$hw_f/$1" && for hw_x in *; do case $hw_x in *[!-0-9A-Za-z.+]*) continue;; esac; "#,
     r#"[ -f "$hw_x/headwater" ] && [ -x "$hw_x/headwater" ] && printf '%s\n' "$hw_x"; done; }; "#,
     r#"hw_x=$(HW_ASK=build HW_FILE="$hw_d" HW_LABELS=$(hw_list labels) HW_VERSIONS=$(hw_list versions) "#,
-    r#"LC_ALL=C awk "$hw_awk" </dev/null); "#,
+    r#"LC_ALL=C awk "$(tr -d '\015' 2>/dev/null <"$hw_hooks/engine.awk")" </dev/null); "#,
     r#"[ -z "$hw_x" ] || printf '%s' "$hw_f/$hw_x/headwater" >&3; } 3>&1 >/dev/null 2>&1 ); "#,
     r#"[ -n "$hw_e" ] || hw_e=$(command -v headwater 2>/dev/null) || hw_e=; "#,
 );
@@ -267,7 +263,7 @@ pub const SELECT: &str = concat!(
 /// What `PROGRAM` says of the pin and of the version in `VERSION`, as `hw_n`.
 const PIN: &str = concat!(
     r#"hw_n=$(HW_ASK=pin HW_FILE="$hw_root/.headwater/taxonomy.yml" HW_VERSION=VERSION "#,
-    r#"LC_ALL=C awk "$hw_awk" </dev/null 2>/dev/null) || hw_n=; "#,
+    r#"LC_ALL=C awk "$(tr -d '\015' 2>/dev/null <"$hw_hooks/engine.awk")" </dev/null 2>/dev/null) || hw_n=; "#,
 );
 
 /// What puts the pin into the line for no engine, which is in `hw_l`. With no
@@ -317,8 +313,7 @@ pub fn compared(print: &str) -> String {
 /// the protocol. The subshell ends with 64 where the file loaded.
 pub fn server_line() -> String {
     format!(
-        "{}{}{}{}",
-        define(),
+        "{}{}{}",
         concat!(
             r#"hw_hooks="$CLAUDE_PLUGIN_ROOT/hooks"; hw_root=$PWD; if [ -f .headwater/taxonomy.yml ]; then "#,
             r#"hw_e=$( { if [ -n "$CLAUDE_PLUGIN_ROOT" ] && [ -r "$hw_hooks/lib.local.sh" ]; then "#,
@@ -342,11 +337,9 @@ pub fn server_line() -> String {
 mod tests {
     use super::*;
 
-    /// The program stands inside single quotes of `sh`, and the whole line is
-    /// an argument of a program that two harnesses start.
+    /// The line is an argument of a program that two harnesses start.
     #[test]
     fn the_text_of_the_server_holds_nothing_that_a_harness_or_a_shell_rewrites() {
-        assert!(!program().contains('\''));
         let line = server_line();
         for never in ["${", "\\\\", "\n"] {
             assert!(!line.contains(never), "{never:?}");

@@ -799,7 +799,7 @@ fn finding(place: Place, before: &str, not_loaded: &str) -> String {
     let first = IN_A_PROJECT.replace("VERSION", version);
     let select = format!("{}fi; ", harness_engines::SELECT);
     let find = find.replace(ON_THE_PATH, &select);
-    format!("{first}{before}{}{find}", harness_engines::define())
+    format!("{first}{before}{find}")
 }
 
 /// The entry of the plugin on `SessionStart`. With no engine it says so in
@@ -811,6 +811,7 @@ fn finding(place: Place, before: &str, not_loaded: &str) -> String {
 /// left out of the line.
 pub fn version_command(version: &str) -> String {
     const ITS_VERSION: &str = r#"hw_v=$("$hw_e" --version 2>/dev/null </dev/null) || hw_v=; "#;
+    const SOURCE: &str = "hw_source; ";
     let compare = concat!(
         r#"[ "$hw_v" = 'VERSION' ] && exit 0; "#,
         r#"case $hw_v in ''|*[!-0-9A-Za-z.+]*) hw_v='of an unknown version'; hw_o='the engine of this host';; "#,
@@ -821,15 +822,18 @@ pub fn version_command(version: &str) -> String {
         r#"if [ -n "${COPILOT_CLI:-}" ]; then printf '{"additionalContext":"%s"}\n' "$hw_l"; "#,
         r#"else printf '{"systemMessage":"%s","hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"%s"}}\n' "$hw_l" "$hw_l"; fi; exit 0"#,
     );
-    format!(
+    let command = format!(
         "{}if [ -z \"$hw_e\" ]; then {}{}; fi; {ITS_VERSION}{}{}",
-        finding(Place::Plugin(version), "", &session_not_loaded()),
+        finding(Place::Plugin(version), SOURCE, &session_not_loaded()),
         (SESSION_COMMITTED.to_string() + &COPILOT_COMMITTED.replace("ENTRY", A_SESSION_ENTRY))
             .replace("UNDONE", SESSION_UNDONE),
         say_at_the_start(&harness_engines::named_in_the_line()),
         harness_engines::compared(&print(SESSION_COPILOT, SESSION_OTHER, 2)),
         compare.replace("VERSION", version)
-    )
+    );
+    // Two branches read the source, and the command has a limit of length.
+    let once = command.replace(READ_SOURCE, SOURCE);
+    once.replacen(SOURCE, &format!("hw_source() {{ {READ_SOURCE}}}; "), 1)
 }
 
 /// The format of the object that gives a harness but the Copilot CLI a line for

@@ -36,18 +36,19 @@ Two measurements set the form of the server. Claude Code 2.1.358 and the Copilot
 
 **The `PATH` comes after the folder.** A pin with no build in the folder runs the engine on the `PATH`, as each release before this one did. The start of a session then says in one line that this engine does not meet the pin. A hook that ran nothing there would stop the checks of each person who has one good engine on the `PATH`.
 
-**The selection is inline `sh` and `awk`, in the hook entries and in the MCP server.** So the server starts as `sh -c`. A script file in the folder of the plugin does not load when git gives it the line ends of Windows. A new verb cannot do the work, because the engine that runs the verb is the one to choose. `awk` was a precondition of the hooks already. With no `awk`, the plugin selects no build.
+**The selection is inline `sh` in the hook entries and in the MCP server, and one `awk` file of the plugin.** So the server starts as `sh -c`. The `awk` was inline too at first. The `sh` of Git for Windows then cut the longer entries at about 8,190 bytes, and each one ended with a syntax error. A script file of `sh` does not load when git gives it the line ends of Windows. So each command reads `hooks/engine.awk` through `tr`, which removes those line ends. A new verb cannot do the work, because the engine that runs the verb is the one to choose. `awk` was a precondition of the hooks already. With no `awk`, no `tr` or no such file, the plugin selects no build.
 
 **`hw_engine` of the plugin decides first.** The person wrote that file, and no text of the repository reaches it.
 
-**What opens this again.** A person who cannot keep a folder under `HOME` opens the fixed path. A harness that starts a hook with no `sh` opens the inline form.
+**What opens this again.** A person who cannot keep a folder under `HOME` opens the fixed path. A harness that starts a hook with no `sh` opens the form of the commands.
 
 ## Consequences
 
 - One plugin with no edit serves repositories that pin different builds.
 - A repository that pins nothing gets the engine and the lines that it got before.
 - On Windows, the MCP server now needs `sh` on the `PATH` of the agent tool.
-- Each hook entry of the plugin is longer, because it carries the program.
+- Each hook entry of the plugin is longer, because it lists the folder. `no_command_of_the_plugin_is_longer_than_the_shell_of_windows_reads` holds a limit of 7,500 bytes for each command.
+- The plugin has one more file, and the manifest records its digest as it does for each other file.
 - The range syntax has four evaluators. `engine/crates/resolve/tests/engine-ranges.tsv` is the table that holds the four.
 - The committed entries of a repository do not read the folder. They keep their bytes, so no adopter gets a changed settings file.
 - The skills and the agent of the plugin still call the engine that they find.
