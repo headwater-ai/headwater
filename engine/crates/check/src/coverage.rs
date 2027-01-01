@@ -375,7 +375,7 @@ impl Coverage {
         // A reason quotes what a document says, such as the state it stands
         // at, and a path is a file name (#2442).
         for (reason, count) in self.skips() {
-            let _ = writeln!(out, "  {count:5} skipped: {}", visible(&reason));
+            let _ = writeln!(out, "  {count:5} skipped: {}", visible(reason));
         }
         for path in &self.unaccounted {
             let _ = writeln!(
