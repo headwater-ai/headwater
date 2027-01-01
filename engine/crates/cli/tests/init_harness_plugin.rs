@@ -1219,7 +1219,13 @@ fn a_hostile_pin_runs_nothing_and_reaches_no_path_outside_the_folder() {
         a_marked_stub(&builds.join(of), &marks, "REACHED", "0.1.0", "");
     }
     // A label with two dots together is refused, also where a build has it.
-    for of in ["a..b", "rel.."] {
+    // Windows takes the dots from the end of a name, so it has no such folder.
+    let dotted: &[&str] = if cfg!(windows) {
+        &["a..b"]
+    } else {
+        &["a..b", "rel.."]
+    };
+    for &of in dotted {
         a_marked_stub(
             &builds.join("labels").join(of),
             &marks,
