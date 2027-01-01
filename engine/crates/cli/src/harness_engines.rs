@@ -296,8 +296,8 @@ pub fn named_in_the_line() -> String {
 /// `hw_n` opens with the word of [`PROGRAM`]. A label that is not the one of the
 /// engine makes its letter `n`, and a label that is leaves the letter as it is.
 ///
-/// The advice names each place where the right engine would run. A build of the
-/// folder comes before the `PATH`, so for one that runs, which is `hw_b`, the
+/// The advice says where to put the right engine, and it does not ask whether
+/// `HOME` lets the plugin read the folder. A build of the folder comes before the `PATH`, so for one that runs, which is `hw_b`, the
 /// advice is the place of that build alone. Its name has no character that a
 /// JSON string cannot hold, because `hw_list` lists no other name.
 ///
