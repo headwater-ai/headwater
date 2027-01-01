@@ -235,6 +235,42 @@ fn route_writes_a_hostile_pointer_as_visible_text() {
     clean("route <warrant>", &warrant);
 }
 
+/// `route` prints a pointer for each document, so a file name that holds a
+/// right-to-left override reaches its report as `explain`'s does (#2442).
+#[test]
+fn route_writes_a_right_to_left_override_as_visible_text() {
+    let name = "docs/decisions/0008-a\u{202e}dm.b.md";
+    let root = corpus("hostile-route-override", false);
+    std::fs::write(
+        root.at.join(name),
+        body("HW-DR-0008", "A name that reorders its pointer.", ""),
+    )
+    .expect("the file name writes");
+    let text = root.run(&["route", "--no-color", "what does HW-DR-0008 decide"]);
+    assert_eq!(text.code, Some(0), "route answers: {text:?}");
+    assert!(
+        text.out.contains("0008-a\\u{202e}dm.b.md"),
+        "route writes the override as visible text: {text:?}"
+    );
+    let json = root.run(&["route", "--json", "what does HW-DR-0008 decide"]);
+    assert_eq!(json.code, Some(0), "route --json answers: {json:?}");
+    assert!(
+        json.out.contains("0008-a\\u202edm.b.md"),
+        "route --json writes the override as an escape: {json:?}"
+    );
+    assert!(
+        holds(&json.out, name),
+        "route --json holds the raw name: {}",
+        json.out
+    );
+    for run in [&text, &json] {
+        assert!(
+            !run.out.contains('\u{202e}') && !run.err.contains('\u{202e}'),
+            "a raw override reaches the reader: {run:?}"
+        );
+    }
+}
+
 #[test]
 fn show_refuses_in_visible_text_and_writes_the_bytes_unchanged() {
     let root = corpus("hostile-show", false);
@@ -332,6 +368,28 @@ fn check_writes_a_hostile_state_directive_and_pattern_as_visible_text() {
         assert!(
             !run.out.contains('\u{202e}') && !run.err.contains('\u{202e}'),
             "{args:?} writes a raw override: {run:?}"
+        );
+    }
+    // JSON and SARIF escape the same values, and a parser gets each one back.
+    for format in ["json", "sarif"] {
+        let run = root.run(&["check", "--format", format]);
+        assert_eq!(
+            run.code,
+            Some(0),
+            "check --format {format} answers: {run:?}"
+        );
+        assert!(
+            run.out.contains("0007-a\\u202eb.md"),
+            "{format} writes the override as an escape: {run:?}"
+        );
+        assert!(
+            holds(&run.out, "docs/decisions/0007-a\u{202e}b.md"),
+            "{format} holds the raw name: {run:?}"
+        );
+        clean(format, &run);
+        assert!(
+            !run.out.contains('\u{202e}') && !run.err.contains('\u{202e}'),
+            "{format} writes a raw override: {run:?}"
         );
     }
 }
