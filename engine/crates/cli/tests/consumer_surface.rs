@@ -608,6 +608,33 @@ fn a_variable_path_that_the_shell_reads_as_data_runs_nothing() {
     assert_eq!(runs("runs `after`"), 1, "{g:#?}\n{out}{err}");
 }
 
+/// `esac` closes a `case` also after `fi`, `done` and `}` with no operator
+/// between them. A `case` left open would take the `)` of each group, and the
+/// last program of the group would read as the pattern of an arm.
+const ESAC_AFTER: &str = "\n```sh\n( (case $x in\n  a) if b; then c; fi esac)\n$HOME/y/afterfi)\n( (case $x in\n  a) for b in c; do d; done esac)\n$HOME/y/afterdone)\n( (case $x in\n  a) { b; } esac)\n$HOME/y/afterbrace)\n```\n";
+
+#[test]
+fn an_esac_after_a_closed_compound_closes_its_case() {
+    const COMMAND: &str = "surface.command.undeclared";
+    let root = Root::new("esac-after", &["docs/interfaces/h.md"]);
+    root.override_with(
+        &["docs/interfaces/h.md"],
+        "  surface.commands: [headwater]\n",
+    );
+    root.contract("h", ESAC_AFTER);
+
+    let (_, out, err) = root.run(&["check"]);
+    let h = root.findings_of(COMMAND, "h");
+    for name in ["afterfi", "afterdone", "afterbrace"] {
+        let runs = format!("runs `{name}`");
+        assert_eq!(
+            h.iter().filter(|finding| finding.contains(&runs)).count(),
+            1,
+            "{name}\n{h:#?}\n{out}{err}"
+        );
+    }
+}
+
 /// The overlay with `entries`, each a line indented two spaces, in its
 /// `override` block. The repository's overlay closes on that block since
 /// #1573, so the entries join it, and an overlay with none gains one. Two
