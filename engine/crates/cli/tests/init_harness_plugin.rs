@@ -1016,9 +1016,11 @@ fn one_plugin_runs_the_build_that_each_of_two_repositories_pins() {
     for (project, expected) in [(&ranged, "versions/0.19.4"), (&labeled, "labels/acme-r3")] {
         for copilot in [&[][..], &[("COPILOT_CLI", "1")][..]] {
             let more = [&[("HOME", home.as_str())][..], copilot].concat();
+            // One session for each moment: the real engine is outside the pin, so
+            // a review of an edit would block.
             for entry in &entries {
                 let what = format!("{} on {} {copilot:?}", entry.moment, entry.event);
-                let payload = payload_of(&project.0, entry, "p");
+                let payload = payload_of(&project.0, entry, entry.moment);
                 let output = run_entry(&plugin.0, &project.0, entry, &payload, &path, &more);
                 assert_eq!(output.status.code(), Some(0), "{what}");
                 assert_eq!(text(&output.stderr), "", "{what}");
@@ -1136,7 +1138,7 @@ fn the_highest_admitted_build_runs_and_a_pin_that_takes_none_leaves_the_path() {
         let home = shell(&host.0);
         let more = [("HOME", home.as_str())];
         for entry in entries(&plugin.0) {
-            let payload = payload_of(&project.0, &entry, "h");
+            let payload = payload_of(&project.0, &entry, entry.moment);
             let output = run_entry(&plugin.0, &project.0, &entry, &payload, &path, &more);
             assert_eq!(output.status.code(), Some(0), "{pin:?}");
             assert_eq!(marked(&marks), [expected], "{} {pin:?}", entry.moment);
@@ -1605,7 +1607,10 @@ fn the_plugin_reads_every_row_of_the_range_table_as_the_engine_does() {
     } else {
         vec![the_shell()]
     };
-    let directory = host.0.join("engine");
+    // One stub that reads each version from a file. A program that is written
+    // and run at once can be busy, where another thread forks between the two.
+    let (directory, states) = (host.0.join("engine"), host.0.join("version"));
+    a_stub(&directory, &format!("cat '{}'", shell(&states)));
     let mut counts = [0; 4];
     for (at, line) in TABLE.lines().enumerate() {
         if line.is_empty() || line.starts_with('#') {
@@ -1629,7 +1634,7 @@ fn the_plugin_reads_every_row_of_the_range_table_as_the_engine_does() {
         };
         counts[count] += 1;
         pinned(&project.0, &format!("engine: \"{range}\"\n"));
-        a_stub(&directory, &format!("printf '%s\\n' '{version}'"));
+        std::fs::write(&states, format!("{version}\n")).expect("writes");
         for (awk, path) in &paths {
             for sh in &shells {
                 let path = format!("{}:{path}", posix(&directory));

@@ -145,19 +145,19 @@ fn hooks(version: &str) -> String {
     Json::object([("hooks", Json::object(events))]).render_pretty()
 }
 
-/// `.mcp.json`. The Copilot CLI starts the server of a plugin in the folder of
-/// the plugin, and `cwd` moves it to the project. Claude Code starts it there
-/// with `cwd` or without it.
+/// `.mcp.json`. `sh` starts the server, because a name on the `PATH` cannot
+/// take the build that the repository pins (#2986). The Copilot CLI starts the
+/// server of a plugin in the folder of the plugin, and `cwd` moves it to the
+/// project. Claude Code starts it there with `cwd` or without it.
 fn server(version: &str) -> String {
-    let Json::Object(mut server) = crate::harness::mcp_server() else {
-        unreachable!("the server entry is an object");
-    };
-    server.push(("cwd".to_string(), Json::string(".")));
-    server.push((
-        "env".to_string(),
-        Json::object([(VARIABLE, Json::string(version))]),
-    ));
-    let servers = Json::Object(vec![(NAME.to_string(), Json::Object(server))]);
+    let arguments = ["-c".to_string(), crate::harness_engines::server_line()];
+    let server = Json::object([
+        ("command", Json::string("sh")),
+        ("args", Json::Array(arguments.map(Json::string).to_vec())),
+        ("cwd", Json::string(".")),
+        ("env", Json::object([(VARIABLE, Json::string(version))])),
+    ]);
+    let servers = Json::object([(NAME, server)]);
     Json::object([("mcpServers", servers)]).render_pretty()
 }
 

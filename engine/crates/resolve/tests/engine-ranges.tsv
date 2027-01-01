@@ -1,12 +1,15 @@
 # The engine range syntax, one case per row: range<TAB>version<TAB>yes|no|error.
 #
 # `release::satisfies` is the definition, and `engine_ranges.rs` holds every
-# row against it. Two evaluators outside the engine read the same range before
-# any engine is installed: the Python one in
+# row against it. Three evaluators outside `release` read the same range before
+# any engine runs: the Python one in
 # `integrations/headwater-check/resolve-latest.py`, which
-# `tools/repo/integrations-fixtures.sh` holds to this file, and the `awk` one in
-# `site/install.sh`, which `tools/repo/readme-fixtures.sh` holds to this file.
-# A row added here is a row all three must agree on.
+# `tools/repo/integrations-fixtures.sh` holds to this file, the `awk` one in
+# `site/install.sh`, which `tools/repo/readme-fixtures.sh` holds to this file,
+# and the `awk` one that the agent plugin carries, in
+# `engine/crates/cli/src/harness_engines.rs`, which
+# `engine/crates/cli/tests/init_harness_plugin.rs` holds to this file.
+# A row added here is a row all four must agree on.
 #
 # Lines that open with `#` and blank lines are not cases.
 >=0.5 <0.6	0.5.0	yes

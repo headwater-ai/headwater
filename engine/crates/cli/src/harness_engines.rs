@@ -1,0 +1,353 @@
+// SPDX-License-Identifier: Apache-2.0
+//! How the plugin finds the build of the engine that a repository pins
+//! (#2986).
+//!
+//! `docs/interfaces/headwater-hook.md` is the contract, under "The folder of
+//! engine builds". A person keeps builds side by side in one folder, and the
+//! hook entries and the MCP server of the plugin take one of them by the keys
+//! `engine` and `engine_label` of the declaration.
+//!
+//! **A pin is compared and never a path.** The declaration can come from
+//! anybody. So the shell lists the names that are in the folder, the program
+//! compares each name with the pin, and the path that runs is made of a name
+//! that was listed. The text of the pin reaches no path and no command line.
+//!
+//! **No `${` stands in [`SELECT`] or in [`program`].** Claude Code and the
+//! Copilot CLI replace `${name:-default}` in an argument of `.mcp.json` before
+//! `sh` reads it, and [`server_line`] is such an argument. No `\\` stands there
+//! either, because the `sh` of Git for Windows makes it one `\` in an argument.
+
+use crate::harness::{READ_SOURCE, SOURCE_KEY_TEXT};
+
+/// The program of `awk` that reads the pin. Lines that open with `#` are not
+/// in the command.
+///
+/// `HW_FILE` is the declaration. With `HW_ASK=build` it prints the path of one
+/// build below the folder, from the names in `HW_LABELS` and `HW_VERSIONS`, or
+/// nothing. With `HW_ASK=pin` it prints nothing where the declaration states
+/// no pin, or one word, a space and the pin as text that a JSON string can
+/// hold. The word is `x` where the pin does not read, `n` where `HW_VERSION`
+/// is outside the range, `l` and the label where the label decides, and `y`
+/// where the range holds and no label is stated.
+///
+/// The functions from `blank` to `compare` are those of `satisfies` in
+/// `site/install.sh`, and `engine/crates/resolve/tests/engine-ranges.tsv`
+/// holds this copy too.
+const PROGRAM: &str = r##"
+function blank(s, i) {
+    for (i = 1; i <= nblanks; i++) gsub(blanks[i], " ", s);
+    return s;
+}
+function trim(s) {
+    s = blank(s);
+    sub(/^ +/, "", s);
+    sub(/ +$/, "", s);
+    return s;
+}
+function part(s) {
+    s = "" s;
+    if (s !~ /^[+]?[0-9]+$/) return "";
+    sub(/^[+]/, "", s);
+    sub(/^0+/, "", s);
+    if (s == "") s = "0";
+    if (length(s) > 20 || (length(s) == 20 && s > "18446744073709551615")) return "";
+    return s;
+}
+function parse(v, out) {
+    v = trim(v);
+    out["pre"] = 0;
+    if (v == "") return 0;
+    return numbers(v, out) || semver(v, out);
+}
+function identifiers(s, pre, out, n, p, i) {
+    n = split(s, p, ".");
+    if (n == 0) return 0;
+    for (i = 1; i <= n; i++) {
+        if (("" p[i]) !~ /^[0-9A-Za-z-]+$/) return 0;
+        if (!pre) continue;
+        if (("" p[i]) ~ /^0[0-9]+$/) return 0;
+        out["pre", i] = "" p[i];
+    }
+    if (pre) out["pre"] = n;
+    return 1;
+}
+function semver(v, out, i, p) {
+    i = index(v, "+");
+    if (i) {
+        if (!identifiers(substr(v, i + 1), 0, out)) return 0;
+        v = substr(v, 1, i - 1);
+    }
+    i = index(v, "-");
+    if (i) {
+        if (!identifiers(substr(v, i + 1), 1, out)) return 0;
+        v = substr(v, 1, i - 1);
+    }
+    if (v !~ /^[0-9]+[.][0-9]+[.][0-9]+$/) return 0;
+    split(v, p, ".");
+    for (i = 1; i <= 3; i++) if (("" p[i]) ~ /^0[0-9]/) return 0;
+    return numbers(v, out);
+}
+function numbers(v, out, n, p, i) {
+    n = split(v, p, ".");
+    if (n > 3) return 0;
+    out[1] = "0"; out[2] = "0"; out[3] = "0";
+    for (i = 1; i <= n; i++) {
+        out[i] = part(p[i]);
+        if (out[i] == "") return 0;
+    }
+    return 1;
+}
+function order(a, b) {
+    if (length(a) != length(b)) return length(a) < length(b) ? -1 : 1;
+    if (a == b) return 0;
+    return a < b ? -1 : 1;
+}
+function identifier(a, b, na, nb) {
+    a = "" a; b = "" b;
+    na = a ~ /^[0-9]+$/; nb = b ~ /^[0-9]+$/;
+    if (na && nb) return order(a, b);
+    if (na != nb) return na ? -1 : 1;
+    if (a == b) return 0;
+    return a < b ? -1 : 1;
+}
+function core(x, y, i, c) {
+    for (i = 1; i <= 3; i++) {
+        c = order(x[i], y[i]);
+        if (c != 0) return c;
+    }
+    return 0;
+}
+function compare(x, y, i, c) {
+    c = core(x, y);
+    if (c != 0) return c;
+    if (!x["pre"] || !y["pre"]) return (x["pre"] ? 0 : 1) - (y["pre"] ? 0 : 1);
+    for (i = 1; i <= x["pre"] && i <= y["pre"]; i++) {
+        c = identifier(x["pre", i], y["pre", i]);
+        if (c != 0) return c;
+    }
+    return x["pre"] - y["pre"];
+}
+# Comparator i of the range: its operator into op, and its version into bound.
+function term(i, s) {
+    s = terms[i];
+    op = "=";
+    if (s ~ /^[<>]=/) { op = substr(s, 1, 2); s = substr(s, 3); }
+    else if (s ~ /^[<>=]/) { op = substr(s, 1, 1); s = substr(s, 2); }
+    return parse(s, bound);
+}
+# A range with one comparator that does not read is no range, wherever that
+# comparator stands, and the engine refuses a range that names a build.
+function readable(s, i) {
+    if (index(s, "+")) return 0;
+    nterms = split(blank(s), terms, " ");
+    for (i = 1; i <= nterms; i++) if (!term(i)) return 0;
+    return nterms > 0;
+}
+# Whether the range admits the version, which is left in target.
+function admits(v, i, c, named) {
+    if (!parse(v, target)) return 0;
+    for (i = 1; i <= nterms; i++) {
+        term(i);
+        c = compare(target, bound);
+        if (bound["pre"] && core(target, bound) == 0) named = 1;
+        if (!((c == 0 && op ~ /=/) || (c > 0 && op ~ />/) || (c < 0 && op ~ /</))) return 0;
+    }
+    return !target["pre"] || named;
+}
+# What follows the colon of a key, as one scalar on its line, into text.
+# 042 and 047 are the two quotes, and 134 is the backslash of an escape.
+function scalar(s, q, i) {
+    if (s !~ /^ /) return 0;
+    sub(/^ +/, "", s);
+    q = substr(s, 1, 1);
+    if (q == "\042" || q == "\047") {
+        s = substr(s, 2);
+        i = index(s, q);
+        if (!i) return 0;
+        text = substr(s, 1, i - 1);
+        s = substr(s, i + 1);
+        if (s !~ /^[ \t]*$/ && s !~ /^[ \t]+#/) return 0;
+        return q == "\047" || !index(text, "\134");
+    }
+    sub(/[ \t]+#.*$/, "", s);
+    sub(/[ \t]+$/, "", s);
+    text = s;
+    return s !~ /^>/ && s !~ /^(~|null|Null|NULL)$/;
+}
+# The pin as text. A value that could need an escape in JSON is not printed,
+# and neither is a label that opens with a dot.
+function shown(key, ok) {
+    ok = reads[key] && length(value[key]) <= 200 && value[key] ~ /^[-0-9A-Za-z.<>= ]+$/ && value[key] !~ /^[.]/;
+    return ok ? key " " value[key] : "the value of " key " in .headwater/taxonomy.yml";
+}
+BEGIN {
+    nblanks = split("\011,\012,\013,\014,\015,\302\205,\302\240,\341\232\200,\342\200\200,\342\200\201,\342\200\202,\342\200\203,\342\200\204,\342\200\205,\342\200\206,\342\200\207,\342\200\210,\342\200\211,\342\200\212,\342\200\250,\342\200\251,\342\200\257,\342\201\237,\343\200\200", blanks, ",");
+    R = "engine"; L = "engine_label";
+    file = ENVIRON["HW_FILE"];
+    while ((getline line < file) > 0) {
+        if (!started && substr(line, 1, 3) == "\357\273\277") line = substr(line, 4);
+        started = 1;
+        sub(/\r$/, "", line);
+        if (line ~ /^[ \t]*$/ || line ~ /^[ \t]*#/) continue;
+# A line that is indented continues the value above it.
+        if (line ~ /^[ \t]/) { if (key != "") reads[key] = 0; continue; }
+        key = "";
+        if (!match(line, /^["\047]?engine(_label)?["\047]?[ \t]*:/)) continue;
+        head = substr(line, 1, RLENGTH);
+        key = head ~ /label/ ? L : R;
+        text = "";
+        ok = !(key in reads) && (head == key ":") && scalar(substr(line, RLENGTH + 1));
+        value[key] = text;
+        reads[key] = ok;
+    }
+    if (L in reads && (value[L] !~ /^[-0-9A-Za-z.]+$/ || length(value[L]) > 64)) reads[L] = 0;
+    if (R in reads && !readable(value[R])) reads[R] = 0;
+    if (ENVIRON["HW_ASK"] == "build") {
+        if (L in reads) {
+            n = reads[L] ? split(ENVIRON["HW_LABELS"], names, " ") : 0;
+            for (i = 1; i <= n; i++) if (("" names[i]) == ("" value[L])) print "labels/" names[i];
+            exit;
+        }
+        n = reads[R] ? split(ENVIRON["HW_VERSIONS"], names, " ") : 0;
+        best = "";
+        for (i = 1; i <= n; i++) {
+            if (!admits(names[i]) || (best != "" && compare(target, top) <= 0)) continue;
+            best = names[i];
+            parse(best, top);
+        }
+        if (best != "") print "versions/" best;
+        exit;
+    }
+    if (!(R in reads) && !(L in reads)) exit;
+    if (R in reads) said = shown(R);
+    if (L in reads) said = said (said == "" ? "" : " and ") shown(L);
+    word = "y";
+    if ((R in reads && !reads[R]) || (L in reads && !reads[L])) word = "x";
+    else if (R in reads && !admits(ENVIRON["HW_VERSION"])) word = "n";
+    else if (L in reads) word = "l" value[L];
+    print word " " said;
+}
+"##;
+
+/// [`PROGRAM`] on one line, with no comment.
+fn program() -> String {
+    let lines = PROGRAM.lines().map(str::trim);
+    let code: Vec<&str> = lines
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .collect();
+    code.join(" ")
+}
+
+/// What comes before [`SELECT`] and [`PIN`] in each command: the program.
+pub fn define() -> String {
+    format!("hw_awk='{}'; ", program())
+}
+
+/// How a command of the plugin finds the engine, as `hw_e`, where
+/// `lib.local.sh` defines no `hw_engine`: the build that the declaration under
+/// `hw_root` pins, and else the `headwater` on the `PATH`.
+///
+/// It runs in a subshell with its own options, because `lib.local.sh` can have
+/// set `-f`, `-u` or `IFS`. With no folder of builds it starts no program. An
+/// `awk` that is absent selects nothing.
+pub const SELECT: &str = concat!(
+    r#"hw_e=$( { set +euf; IFS=' '; LC_ALL=C; hw_f=$HOME/.local/share/headwater/engines; "#,
+    r#"hw_d=$hw_root/.headwater/taxonomy.yml; case $HOME in /*|[A-Za-z]:*) ;; *) exit;; esac; "#,
+    r#"[ -d "$hw_f" ] && [ -f "$hw_d" ] && [ -r "$hw_d" ] || exit; "#,
+    r#"hw_list() { cd "$hw_f/$1" && for hw_x in *; do case $hw_x in .*|*[!-0-9A-Za-z.+]*) continue;; esac; "#,
+    r#"[ -f "$hw_x/headwater" ] && [ -x "$hw_x/headwater" ] && printf '%s\n' "$hw_x"; done; }; "#,
+    r#"hw_x=$(HW_ASK=build HW_FILE="$hw_d" HW_LABELS=$(hw_list labels) HW_VERSIONS=$(hw_list versions) "#,
+    r#"LC_ALL=C awk "$hw_awk" </dev/null); "#,
+    r#"[ -z "$hw_x" ] || printf '%s' "$hw_f/$hw_x/headwater" >&3; } 3>&1 >/dev/null 2>&1 ); "#,
+    r#"[ -n "$hw_e" ] || hw_e=$(command -v headwater 2>/dev/null) || hw_e=; "#,
+);
+
+/// What `PROGRAM` says of the pin and of the version in `VERSION`, as `hw_n`.
+const PIN: &str = concat!(
+    r#"hw_n=$(HW_ASK=pin HW_FILE="$hw_root/.headwater/taxonomy.yml" HW_VERSION=VERSION "#,
+    r#"LC_ALL=C awk "$hw_awk" </dev/null 2>/dev/null) || hw_n=; "#,
+);
+
+/// What puts the pin into the line for no engine, which is in `hw_l`. With no
+/// pin, and with no `awk`, the line stays as it is.
+pub fn named_in_the_line() -> String {
+    format!(
+        r#"{}[ -z "$hw_n" ] || hw_l="Headwater: this repository asks for ${{hw_n#* }}. ${{hw_l#Headwater: }}"; "#,
+        PIN.replace("VERSION=VERSION", "VERSION=")
+    )
+}
+
+/// What the entry of the plugin on `SessionStart` does with the engine that it
+/// found, with the version in `hw_v`, before it compares versions. An engine
+/// that meets the pin ends the entry. For one that does not, `print` prints
+/// one line. A pin that is absent, or that does not read, changes nothing.
+///
+/// The source is the last text of the line, as in the line for no engine.
+pub fn compared(print: &str) -> String {
+    concat!(
+        r#"<pin>hw_h=; case $hw_n in l*) hw_h=$("$hw_e" --build-label 2>/dev/null </dev/null) || hw_h=; "#,
+        r#"hw_x=${hw_n%% *}; if [ "$hw_h" = "${hw_x#l}" ]; then hw_n=y; else hw_n="n ${hw_n#* }"; "#,
+        r#"case $hw_h in '') hw_h=' with no build label';; *[!-0-9A-Za-z.]*) hw_h=' with an unknown build label';; "#,
+        r#"*) hw_h=" with the build label $hw_h";; esac; fi;; esac; "#,
+        r#"case $hw_n in y*) exit 0;; n*) "#,
+        r#"case $hw_v in ''|*[!-0-9A-Za-z.+]*) hw_v='of an unknown version';; esac; "#,
+        r#"hw_u="Headwater: this repository asks for ${hw_n#* }, and the headwater that the hooks of this plugin run is $hw_v$hw_h."; "#,
+        r#"if command -v hw_engine >/dev/null 2>&1; then hw_u="$hw_u Correct hw_engine in lib.local.sh beside these hooks."; "#,
+        r#"else hw_u="$hw_u Install that engine on the PATH or in ~/.local/share/headwater/engines."; fi; "#,
+        r#"<read>hw_k='<key>'; case $hw_g in v) hw_l="$hw_u $hw_k: $hw_v";; "#,
+        r#"x) hw_l="$hw_u $hw_k, and this hook cannot print that value. Read it there.";; "#,
+        r#"*) hw_l="$hw_u The public releases are at https://github.com/headwater-ai/headwater#readme";; esac; "#,
+        r#"<print>exit 0;; esac; "#,
+    )
+    .replace("<pin>", &PIN.replace("=VERSION", "=\"$hw_v\""))
+    .replace("<read>", READ_SOURCE)
+    .replace("<key>", SOURCE_KEY_TEXT)
+    .replace("<print>", print)
+}
+
+/// The argument of `sh -c` that starts the MCP server of the plugin.
+///
+/// The server serves the directory that it starts in, and both harnesses start
+/// it in the project. So that directory is the project here, and not
+/// `CLAUDE_PROJECT_DIR`, which the Copilot CLI does not set.
+///
+/// `lib.local.sh` loads in a subshell with its input and its output away from
+/// the protocol. The subshell ends with 64 where the file loaded.
+pub fn server_line() -> String {
+    format!(
+        "{}{}{}{}",
+        define(),
+        concat!(
+            r#"hw_hooks="$CLAUDE_PLUGIN_ROOT/hooks"; hw_root=$PWD; if [ -f .headwater/taxonomy.yml ]; then "#,
+            r#"hw_e=$( { if [ -n "$CLAUDE_PLUGIN_ROOT" ] && [ -r "$hw_hooks/lib.local.sh" ]; then "#,
+            r#". "$hw_hooks/lib.local.sh"; fi; set +e; "#,
+            r#"if command -v hw_engine; then hw_e=$(hw_engine) || hw_e=; else "#,
+        ),
+        SELECT,
+        concat!(
+            r#"fi; } </dev/null >/dev/null 2>&1; printf '%s' "$hw_e"; exit 64 ); "#,
+            r#"if [ $? != 64 ]; then echo 'Headwater: lib.local.sh in the hooks folder of the plugin did not load, "#,
+            r#"so the MCP server did not start. Correct that file or remove it.' >&2; exit 1; fi; "#,
+            r#"else hw_e=$(command -v headwater 2>/dev/null); fi; "#,
+            r#"if [ -z "$hw_e" ]; then echo 'Headwater: no headwater engine was found, so the MCP server did not start. "#,
+            r#"Install headwater on the PATH (https://github.com/headwater-ai/headwater#readme).' >&2; exit 1; fi; "#,
+            r#"exec "$hw_e" mcp"#,
+        ),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The program stands inside single quotes of `sh`, and the whole line is
+    /// an argument of a program that two harnesses start.
+    #[test]
+    fn the_text_of_the_server_holds_nothing_that_a_harness_or_a_shell_rewrites() {
+        assert!(!program().contains('\''));
+        let line = server_line();
+        for never in ["${", "\\\\", "\n"] {
+            assert!(!line.contains(never), "{never:?}");
+        }
+    }
+}
