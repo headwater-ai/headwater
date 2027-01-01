@@ -558,6 +558,83 @@ fn a_console_block_reads_its_prompted_lines_by_the_last_segment_of_the_path() {
     );
 }
 
+/// A path that opens with a shell variable names its program as every other
+/// path does (#2682). The third command runs a declared program, and the blank
+/// in its quoted path does not cut the word there.
+const VARIABLE_PATH: &str = "\n```sh\n\"$HOME/.cache/vale-3.33.1/vale\" --version\n$HOME/.cache/vale-3.33.1/vale --version\n\"$HOME/My Apps/headwater\" check\n```\n";
+
+#[test]
+fn a_path_that_opens_with_a_variable_is_read_by_its_last_segment() {
+    const COMMAND: &str = "surface.command.undeclared";
+    let root = Root::new("variable-path", &["docs/interfaces/f.md"]);
+    root.override_with(
+        &["docs/interfaces/f.md"],
+        "  surface.commands: [headwater]\n",
+    );
+    root.contract("f", VARIABLE_PATH);
+
+    let (_, out, err) = root.run(&["check"]);
+    let f = root.findings_of(COMMAND, "f");
+    assert_eq!(
+        f.len(),
+        2,
+        "the quoted and the unquoted path each run `vale`\n{f:#?}\n{out}{err}"
+    );
+    assert!(
+        f.iter().all(|finding| finding.contains("runs `vale`")),
+        "{f:#?}"
+    );
+}
+
+/// A path that the shell reads as data runs nothing, also in the shapes that
+/// the first verify of #2682 found. A construct that a redirect follows is
+/// closed, so the last command is read.
+const VARIABLE_DATA: &str = "\n```sh\ntime -p [[ -n x &&\n  $HOME/y/vale == x ]]\n((case $x in\n  a) ;;\n  $HOME/y/vale) ;;\nesac) )\ncase $x in\n  a) [[ -f x &&\n    $HOME/y/vale ]] ;;\nesac>/dev/null\n[[ -n $x ]]>/dev/null\n$HOME/y/after --help\n```\n";
+
+#[test]
+fn a_variable_path_that_the_shell_reads_as_data_runs_nothing() {
+    const COMMAND: &str = "surface.command.undeclared";
+    let root = Root::new("variable-data", &["docs/interfaces/g.md"]);
+    root.override_with(
+        &["docs/interfaces/g.md"],
+        "  surface.commands: [headwater]\n",
+    );
+    root.contract("g", VARIABLE_DATA);
+
+    let (_, out, err) = root.run(&["check"]);
+    let g = root.findings_of(COMMAND, "g");
+    let runs = |name: &str| g.iter().filter(|finding| finding.contains(name)).count();
+    assert_eq!(runs("runs `vale`"), 0, "{g:#?}\n{out}{err}");
+    assert_eq!(runs("runs `after`"), 1, "{g:#?}\n{out}{err}");
+}
+
+/// `esac` closes a `case` also after `fi`, `done` and `}` with no operator
+/// between them. A `case` left open would take the `)` of each group, and the
+/// last program of the group would read as the pattern of an arm.
+const ESAC_AFTER: &str = "\n```sh\n( (case $x in\n  a) if b; then c; fi esac)\n$HOME/y/afterfi)\n( (case $x in\n  a) for b in c; do d; done esac)\n$HOME/y/afterdone)\n( (case $x in\n  a) { b; } esac)\n$HOME/y/afterbrace)\n```\n";
+
+#[test]
+fn an_esac_after_a_closed_compound_closes_its_case() {
+    const COMMAND: &str = "surface.command.undeclared";
+    let root = Root::new("esac-after", &["docs/interfaces/h.md"]);
+    root.override_with(
+        &["docs/interfaces/h.md"],
+        "  surface.commands: [headwater]\n",
+    );
+    root.contract("h", ESAC_AFTER);
+
+    let (_, out, err) = root.run(&["check"]);
+    let h = root.findings_of(COMMAND, "h");
+    for name in ["afterfi", "afterdone", "afterbrace"] {
+        let runs = format!("runs `{name}`");
+        assert_eq!(
+            h.iter().filter(|finding| finding.contains(&runs)).count(),
+            1,
+            "{name}\n{h:#?}\n{out}{err}"
+        );
+    }
+}
+
 /// The overlay with `entries`, each a line indented two spaces, in its
 /// `override` block. The repository's overlay closes on that block since
 /// #1573, so the entries join it, and an overlay with none gains one. Two
