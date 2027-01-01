@@ -1801,6 +1801,31 @@ mod tests {
         }
     }
 
+    /// The weight multiplies what the surfaces give. A rare term in the summary
+    /// (3 * 7) outranks a common one in the summary and the path (4 * 4), and
+    /// the surfaces alone put them the other way.
+    #[test]
+    fn a_term_scores_the_product_of_its_surfaces_and_its_weight() {
+        let weighted = [("heater", 7), ("ledger", 4)].map(|(term, weight)| Weighted {
+            term: term.to_string(),
+            weight,
+            separating: true,
+            function: false,
+        });
+        let score = |summary: &str, path: &str| {
+            let surfaces = Surfaces {
+                summary: summary.to_string(),
+                anchors: String::new(),
+                facets: String::new(),
+                path: path.to_string(),
+                english: true,
+            };
+            surfaces.score(&weighted).score
+        };
+        assert_eq!(score("The heater warms the shed.", "docs/zinc.md"), 21);
+        assert_eq!(score("The ledger closes each night.", "docs/ledger.md"), 16);
+    }
+
     #[test]
     fn an_english_tag_is_read_by_its_primary_subtag() {
         for tag in ["en", "EN", "en-US", "en-GB", "En-au"] {
