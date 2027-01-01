@@ -24,10 +24,18 @@
 # gate can be needed, and a presence-only grep would pass case 5. Both run over
 # a scratch copy, so neither touches the build in this checkout.
 #
+# # AND THE TWO IT HOLDS FOR THE ICON
+#
+# The tool also holds the icon of each page, and every generated page linked
+# the stock one of MkDocs until #2600. Case 5a puts that link back on one page
+# of the real build, and case 5b puts it back on `404.html`, which is exempt
+# from the canonical test alone. Both run over the same scratch copy.
+#
 # # WHAT IT WRITES
 #
 # Nothing inside this checkout. Every case runs under `mktemp -d`, and the
-# directory goes on an interrupt.
+# directory goes on an interrupt. `tools/repo/scratch.sh` checks each path
+# before this deletes it.
 
 set -u
 
@@ -36,6 +44,10 @@ tool="$root/tools/site/check-site-canonical.py"
 build="$root/.headwater/site-build"
 hand="$root/site"
 origin="https://headwater.tools"
+
+# The icon that each page must link, written here a second time and not read out
+# of the tool. A suite that took it from there would pass a typo in it.
+mark="<link rel=\"icon\" href=\"data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🜄</text></svg>\">"
 
 if [ ! -f "$tool" ]; then
     echo "no checker at \`tools/site/check-site-canonical.py\`." >&2
@@ -49,8 +61,10 @@ if [ ! -d "$build" ]; then
     exit 1
 fi
 
+. "$root/tools/repo/scratch.sh"
 scratch=$(mktemp -d) || exit 1
-trap 'rm -rf "$scratch"' EXIT HUP INT TERM
+scratch_root "$scratch" || exit 1
+trap 'scratch_rm "$scratch"' EXIT HUP INT TERM
 
 passed=0
 failed=0
@@ -91,7 +105,10 @@ run() {
 
 # page DIR RELATIVE-PATH [CANONICAL-HREF ...]
 # Writes a minimal page carrying one `<link rel="canonical">` per href given,
-# and none at all when no href is given.
+# and none at all when no href is given. It writes the lines of `$icons` too,
+# which hold the mark unless a case sets them, so a case about the canonical URL
+# fails for that and not for the icon.
+icons=$mark
 page() {
     dir=$1
     rel=$2
@@ -102,6 +119,7 @@ page() {
         for href in "$@"; do
             printf '<link rel="canonical" href="%s">\n' "$href"
         done
+        printf '%s\n' "$icons"
         printf '<title>a page</title>\n</head><body><p>%s</p></body></html>\n' "$rel"
     } >"$dir/$rel"
 }
@@ -127,6 +145,14 @@ fi
 #    exemption nobody can see is indistinguishable from a page the walk missed.
 report "it names \`404.html\` as the exempt page" 0 "$status" \
     "Exempt: 404.html." "$scratch/out"
+report "  and says that the icon is not exempt there" 0 "$status" \
+    "That exemption covers the canonical URL and not the icon." "$scratch/out"
+
+# 2a. The icon has a denominator of its own, and it is every page of the build,
+#     counted here with `find` and not by the tool.
+pages=$(find "$build" -name '*.html' -type f | wc -l | tr -d ' ')
+report "every generated page links the Headwater mark, \`404.html\` included" 0 "$status" \
+    "$pages of $pages pages link one icon, the Headwater mark." "$scratch/out"
 
 echo
 echo "over the hand-built half of the real site"
@@ -144,6 +170,9 @@ report "it states the denominator with no exemption" 0 "$status" \
     "pages carry one canonical URL naming the URL they are served at" \
     "$scratch/out"
 report "  and exempts none of them" 0 "$status" "Exempt: none." "$scratch/out"
+pages=$(find "$hand" -name '*.html' -type f | wc -l | tr -d ' ')
+report "every hand-built page links the Headwater mark" 0 "$status" \
+    "$pages of $pages pages link one icon, the Headwater mark." "$scratch/out"
 
 echo
 echo "over a scratch copy of the real build, with one page broken"
@@ -180,7 +209,48 @@ report "  and the refusal names that page" 1 "$status" "$victim" "$scratch/err"
 report "  and prints both the URL it says and the URL it is served at" 1 "$status" \
     "$origin/somewhere-else/" "$scratch/err"
 
-rm -rf "$copy"
+# stock PAGE HREF
+# Restores PAGE from the build, points its icon link at HREF as the stock
+# template of MkDocs does, and says whether the page carries that link and the
+# build does not. A replacement that matched nothing would leave a sound page,
+# or an unsound build, for the next case to misread.
+stock() {
+    cp "$build/$1" "$copy/$1"
+    sed 's|<link rel="icon" href="data:[^"]*">|<link rel="shortcut icon" href="'"$2"'">|' \
+        "$copy/$1" >"$scratch/stocked"
+    cp "$scratch/stocked" "$copy/$1"
+    if grep -qF "<link rel=\"shortcut icon\" href=\"$2\">" "$copy/$1" &&
+        ! cmp -s "$build/$1" "$copy/$1"; then
+        echo changed
+    else
+        echo unchanged
+    fi
+}
+
+# 5a. THE CASE THAT #2600 ADDED. One real page links the stock icon of MkDocs
+#     again, which is what a template without the override does to all of them.
+report "the stock icon replaces the mark on a real page" changed \
+    "$(stock "$victim" ../img/favicon.ico)"
+status=$(run "$copy")
+report "a real page that links the stock icon is refused" 1 "$status" \
+    "pages whose icon is not the Headwater mark:" "$scratch/err"
+report "  and the refusal names that page" 1 "$status" "  $victim" "$scratch/err"
+report "  and prints the icon that it links" 1 "$status" \
+    "it links  ../img/favicon.ico" "$scratch/err"
+report "  and the canonical URLs are not what it refuses" 1 "$status" \
+    "0 with none, 0 with more than one, 0 naming another URL." "$scratch/out"
+cp "$build/$victim" "$copy/$victim"
+
+# 5b. The same on `404.html`. It is exempt from the canonical test, and an
+#     exemption that took the page out of the walk would pass this.
+report "the stock icon replaces the mark on \`404.html\`" changed \
+    "$(stock 404.html /img/favicon.ico)"
+status=$(run "$copy")
+report "a real \`404.html\` that links the stock icon is refused" 1 "$status" \
+    "pages whose icon is not the Headwater mark:" "$scratch/err"
+report "  and the refusal names it" 1 "$status" "  404.html" "$scratch/err"
+
+scratch_rm "$copy"
 
 echo
 echo "over scratch pages"
@@ -282,11 +352,77 @@ report "a \`--site-url\` the pages disagree with is refused" 1 "$status" \
 #     read, and so is `rel="Canonical"`.
 tokens="$scratch/tokens"
 mkdir -p "$tokens/a"
-printf '<!DOCTYPE html><html><head><link rel="Canonical alternate" href="%s/a/"><title>t</title></head><body></body></html>\n' \
-    "$origin" >"$tokens/a/index.html"
+printf '<!DOCTYPE html><html><head><link rel="Canonical alternate" href="%s/a/">%s<title>t</title></head><body></body></html>\n' \
+    "$origin" "$mark" >"$tokens/a/index.html"
 status=$(run "$tokens")
 report "a multi-token, mixed-case \`rel\` is read as a canonical" 0 "$status" \
     "1 of 1 pages" "$scratch/out"
+
+echo
+echo "over scratch pages, for the icon"
+
+# 20. A page with no icon link. A browser asks for `/favicon.ico` then.
+icons=
+none="$scratch/no-icon"
+page "$none" "a/index.html" "$origin/a/"
+status=$(run "$none")
+report "a page with no icon is refused" 1 "$status" \
+    "pages linking no icon:" "$scratch/err"
+report "  and the refusal names that page" 1 "$status" "  a/index.html" "$scratch/err"
+report "  and the count says so" 1 "$status" \
+    "0 of 1 pages link one icon, the Headwater mark." "$scratch/out"
+
+# 21. Two icon links, and the mark is the first. The reader's browser chooses,
+#     so a tool that read the first alone would pass the stock icon. `rel` is
+#     matched by token and in lower case here too.
+icons=$(printf '%s\n<link rel="Shortcut ICON" href="../img/favicon.ico">' "$mark")
+both="$scratch/two-icons"
+page "$both" "a/index.html" "$origin/a/"
+status=$(run "$both")
+report "a page with the mark and a second icon is refused" 1 "$status" \
+    "pages linking more than one icon:" "$scratch/err"
+report "  and the refusal names that page" 1 "$status" "  a/index.html" "$scratch/err"
+
+# 22. The mark twice is two links too.
+icons=$(printf '%s\n%s' "$mark" "$mark")
+twice="$scratch/mark-twice"
+page "$twice" "a/index.html" "$origin/a/"
+status=$(run "$twice")
+report "a page with the mark twice is refused" 1 "$status" \
+    "pages linking more than one icon:" "$scratch/err"
+
+# 23. An icon link with no `href` names nothing. It is a link and not the mark.
+icons='<link rel="icon">'
+bare="$scratch/bare-icon"
+page "$bare" "a/index.html" "$origin/a/"
+status=$(run "$bare")
+report "an icon link with no \`href\` is refused" 1 "$status" \
+    "pages whose icon is not the Headwater mark:" "$scratch/err"
+
+# 24. `apple-touch-icon` is another relation. It is no second icon, and it does
+#     not stand in for the mark.
+touch_icon='<link rel="apple-touch-icon" href="/touch.png">'
+icons=$(printf '%s\n%s' "$mark" "$touch_icon")
+apple="$scratch/apple"
+page "$apple" "a/index.html" "$origin/a/"
+status=$(run "$apple")
+report "an \`apple-touch-icon\` beside the mark passes" 0 "$status"
+icons=$touch_icon
+alone="$scratch/apple-alone"
+page "$alone" "a/index.html" "$origin/a/"
+status=$(run "$alone")
+report "  and it does not stand in for the mark" 1 "$status" \
+    "pages linking no icon:" "$scratch/err"
+
+# 25. One page can fail for both reasons, and the report carries both.
+icons=
+neither="$scratch/neither"
+page "$neither" "a/index.html"
+status=$(run "$neither")
+report "a page with no canonical and no icon is refused for the first" 1 "$status" \
+    "pages carrying no canonical URL:" "$scratch/err"
+report "  and for the second" 1 "$status" "pages linking no icon:" "$scratch/err"
+icons=$mark
 
 echo
 echo "$passed passed, $failed failed"
