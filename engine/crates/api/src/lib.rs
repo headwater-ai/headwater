@@ -580,10 +580,11 @@ impl Session {
         }
 
         let mut census = census::take_at(&corpus, &taxonomy, depth);
-        // An untyped file on a homogeneous shelf names the facets its kind
-        // owes, so an author types it in place (#1984). The shape is the one
-        // reader of that contract, and the census sits below it.
-        census.owe(|kind| shape.required_facets(kind));
+        // An untyped file with a known kind names the facets its author must
+        // write, to type it in place (#1984). The shape is the one reader of
+        // what a kind requires, and the census sits below it. The taxonomy
+        // says what the place of the file gives (#2983).
+        census.owe(&taxonomy, |kind| shape.required_facets(kind));
         // HW-DR-0084: the paths a language regime lists outside the corpus root,
         // read into a list beside the rows and never into them.
         census.outside = headwater_census::outside::take(&corpus, &shape.outside_root());

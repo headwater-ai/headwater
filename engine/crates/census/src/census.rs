@@ -320,9 +320,10 @@ pub enum Untyped {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Placement {
     /// A homogeneous shelf types every file `kind`, and so does a
-    /// heterogeneous shelf that declares `kind` as its `default_kind`. `owed` is every facet a
-    /// document of that kind owes. The census does not read facet
-    /// declarations, so [`take`] leaves `owed` empty and [`Census::owe`] fills
+    /// heterogeneous shelf that declares `kind` as its `default_kind`. `owed` is every facet that
+    /// the author of the file must write: each one the kind requires, less each
+    /// one the folder or the corpus root of the file gives. The census does not
+    /// read which facets a kind requires, so [`take`] leaves `owed` empty and [`Census::owe`] fills
     /// it from the one reader of that contract,
     /// `headwater_check::Shape::required_facets`. A second reader here would
     /// be the drift
@@ -948,20 +949,32 @@ fn listed(names: &[String]) -> String {
 }
 
 impl Census {
-    /// Fill the facets each untyped row on a homogeneous shelf owes, from the
-    /// caller's reader of the facet contract.
+    /// Fill the facets that the author of each untyped row with a known kind
+    /// must write. `required` is the caller's reader of the facet contract, and
+    /// `taxonomy` is the one the census was taken with.
+    ///
+    /// A facet that the folder or the corpus root gives is left out, also on a
+    /// shelf that lists it as `overridable`: a line that restates the place is a
+    /// `shelf.placement_is_primary` finding (HW-DR-0139, HW-DR-0207). A facet
+    /// with `value_from: root` stays where no root in the lock holds the file,
+    /// because nothing gives it a value there (#2983).
     ///
     /// The census sits below `headwater-check`, which owns
     /// `Shape::required_facets`, so the census cannot call it. The caller that
     /// holds both calls this once, after [`take`] (#1984).
-    pub fn owe(&mut self, owed: impl Fn(&str) -> Vec<String>) {
+    pub fn owe(&mut self, taxonomy: &Taxonomy, required: impl Fn(&str) -> Vec<String>) {
         for row in &mut self.rows {
             if let Outcome::Untyped(Untyped::NoFrontMatter {
-                placement: Placement::Kind { kind, owed: facets },
+                shelf,
+                placement: Placement::Kind { kind, owed },
                 ..
             }) = &mut row.outcome
             {
-                *facets = owed(kind);
+                let on = taxonomy.shelves.iter().find(|one| one.name == *shelf);
+                let given = on.map(|on| taxonomy.supplied_at(on, &row.path));
+                let given = given.unwrap_or_default();
+                *owed = required(kind);
+                owed.retain(|facet| !given.iter().any(|(name, _)| name == facet));
             }
         }
     }
@@ -1571,7 +1584,7 @@ mod tests {
         // homogeneous shelf that declares exactly one kind, so the census can
         // name it, and the caller's facet reader fills what that kind owes.
         let mut census = take(&corpus(), &taxonomy());
-        census.owe(|kind| match kind {
+        census.owe(&taxonomy(), |kind| match kind {
             "evaluation" => vec!["id".to_string(), "title".to_string()],
             _ => Vec::new(),
         });
@@ -1601,6 +1614,59 @@ mod tests {
             "{detail}"
         );
         assert!(!detail.contains("instead"), "{detail}");
+    }
+
+    /// A facet that the folder or the corpus root gives is not owed, whether or
+    /// not the shelf lists it as overridable (#2983). Each row is the path of
+    /// the shelf, its other declarations, the root in the lock, and the facets
+    /// that the author of the untyped file then writes.
+    #[test]
+    fn an_untyped_file_does_not_owe_a_facet_that_its_place_gives() {
+        let all = ["id", "area", "service", "title"];
+        for (path, more, root, owed) in [
+            ("walk/evaluations/**", "", "other", &all[..]),
+            ("walk/{area}/**", "", "other", &["id", "service", "title"]),
+            (
+                "walk/{area}/**",
+                "    overridable: [area]\n",
+                "other",
+                &["id", "service", "title"],
+            ),
+            ("walk/evaluations/**", "", "walk", &["id", "area", "title"]),
+            ("walk/{area}/**", "", "walk", &["id", "title"]),
+        ] {
+            let source = format!(
+                "kinds:\n  evaluation: {{abstract: false}}\nfacets:\n  service:\n    value_from: root\n    \
+                 roots: {{main: {root}}}\nshelves:\n  evaluations:\n    path: \"{path}\"\n    \
+                 homogeneous: true\n    kind: evaluation\n{more}"
+            );
+            let loaded = headwater_yaml::load(&source).expect("it loads");
+            let taxonomy =
+                Taxonomy::read(loaded.value.as_map().expect("a mapping")).expect("it reads");
+            let owing = |required: &[&str]| {
+                let mut census = take(&corpus(), &taxonomy);
+                census.owe(&taxonomy, |_| strings(required));
+                let at = "walk/evaluations/no-front-matter.md";
+                let row = census.rows.into_iter().find(|row| row.path == at);
+                row.expect("the fixture").outcome
+            };
+            let case = format!("{path} {more} {root}");
+            let detail = owing(&all).detail();
+            let list = format!("that gives {}. `headwater new", listed(&strings(owed)));
+            assert!(detail.contains(&list), "{case}: {detail}");
+            // Where the place gives every facet of the kind, an empty block
+            // types the file, and the message asks for no facet.
+            let given: Vec<&str> = all.into_iter().filter(|one| !owed.contains(one)).collect();
+            let detail = owing(&given).detail();
+            assert!(
+                detail.contains("open it with a `---` front matter block. `headwater new"),
+                "{case}: {detail}"
+            );
+        }
+    }
+
+    fn strings(names: &[&str]) -> Vec<String> {
+        names.iter().map(|name| (*name).to_string()).collect()
     }
 
     #[test]
