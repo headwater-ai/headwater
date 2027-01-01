@@ -120,7 +120,7 @@ A fix also writes front matter with three shapes. `Patch::Facets` replaces the v
 
 `Patch::Relocate` deletes a top-level key whose name is a relation, and the splice writes each identifier of that key as a half under `relations:`. It runs after `Patch::Facets` and before the splice. Its read-back is the source minus the deleted key, and the module comment states it ([HW-OBL-0103](../obligations/0103-the-front-matter-half-of-a-patch-has-no-writer.md)).
 
-`Patch::Remove` deletes a top-level scalar key and writes nothing in its place. It runs after `Patch::Facets`, and it does not remove a key that a facet write of the same run names. It cuts the bytes of one line out of the source, so a CRLF file keeps each CRLF. A comment after the value stays, on a line of its own. Its read-back is the source minus the deleted key.
+`Patch::Remove` deletes a top-level key that holds a scalar or an empty list, and it writes nothing in its place. It runs after `Patch::Facets`, and it does not remove a key that a facet write of the same run names. It cuts the bytes of one line out of the source, so a CRLF file keeps each CRLF. A comment after the value stays, on a line of its own. Its read-back is the source minus the deleted key.
 
 ### The two writing halves of a migration
 

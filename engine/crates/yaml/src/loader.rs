@@ -386,10 +386,13 @@ fn build_value(
             *cursor += 1;
             report_node_errors(*anchored, tag.as_deref(), attached, errors);
             let (entries, end) = build_map(events, cursor, errors);
-            Spanned::new(
-                Value::Map(Mapping::new(entries)),
-                Span::new(span.start, end.end),
-            )
+            // The event of a flow mapping covers its `{`, and the event of a
+            // block mapping covers nothing.
+            let mapping = match span.start == span.end {
+                true => Mapping::new(entries),
+                false => Mapping::in_flow(entries),
+            };
+            Spanned::new(Value::Map(mapping), Span::new(span.start, end.end))
         }
         // A stray end or a stream marker inside a value position. The parser
         // does not produce one; consuming it keeps the walk finite if it ever
@@ -642,6 +645,36 @@ mod tests {
             })
             .collect();
         assert_eq!(seen, vec![("a".to_string(), 1, 3), ("a".to_string(), 1, 4)]);
+    }
+
+    /// A mapping between braces says so, and equality does not read it.
+    #[test]
+    fn a_mapping_knows_whether_braces_hold_it() {
+        let map = |source: &str| {
+            let value = load(source).expect("the source loads").value;
+            value.as_map().expect("a mapping").clone()
+        };
+        for source in ["{a: b}\n", "{\na: b,\n}\n", "{}\n"] {
+            assert!(map(source).is_flow(), "{source}");
+        }
+        for source in [
+            "a: b\n",
+            "# c\na: {b: c}\n",
+            "  a: b\n",
+            "? a\n: b\n",
+            "\"a\": b\n",
+        ] {
+            assert!(!map(source).is_flow(), "{source}");
+        }
+        assert!(map("k: {a: b}\n")
+            .get("k")
+            .unwrap()
+            .value
+            .as_map()
+            .unwrap()
+            .is_flow());
+        assert_eq!(Mapping::in_flow(Vec::new()), Mapping::new(Vec::new()));
+        assert_ne!(map("{a: b}\n"), map("{a: c}\n"));
     }
 
     #[test]

@@ -75,8 +75,9 @@
 //!
 //! # A removal cuts one line out of the source and rewrites nothing else
 //!
-//! [`Patch::Remove`] deletes a top-level scalar key whose value the folder
-//! already supplies. It does not join lines again, as the two writers above
+//! [`Patch::Remove`] deletes a top-level key whose value the folder already
+//! supplies, or a relation key whose value names no target. The value is a
+//! scalar or an empty list. It does not join lines again, as the two writers above
 //! do, because that turns each CRLF of the body into LF and the read-back then
 //! refuses the file. It finds the key in the parsed front matter and cuts the
 //! bytes of its line out of the raw source, the line end included. A comment
@@ -172,8 +173,8 @@ pub enum Refused {
     /// lines of its own, or holding other identifiers than the check read, or
     /// the deletion did not read back as the source minus that key.
     KeyUnmovable { path: String, why: String },
-    /// A [`Patch::Remove`] found the key absent, not a scalar on one line of
-    /// its own, or holding another value than the check read, or the deletion
+    /// A [`Patch::Remove`] found the key absent, not a scalar or an empty list
+    /// on one line of its own, or holding another value than the check read, or the deletion
     /// did not read back as the source minus that key.
     KeyUnremovable { path: String, why: String },
     /// A [`Patch::Repoint`] found the claim not a regular file, a symbolic
@@ -918,7 +919,8 @@ fn relocate(
 /// key opens its line, and the value ends on it, so the line is the whole
 /// entry. After the value the line holds nothing, or white space and a
 /// comment. Any other byte there, such as a flow mapping or a quote that does
-/// not close, is a refusal.
+/// not close, is a refusal. An empty list reads as `[]`, and a list with an
+/// item reads as no text, so it is a refusal whatever `expect` is.
 ///
 /// The writer cuts the line out of the raw source, its line end included, and
 /// so keeps every other byte, a CRLF included. A comment after the value is
@@ -955,7 +957,8 @@ fn remove_keys(path: &str, source: &str, patches: &[&Patch]) -> Result<(String, 
         if written.contains(&key.as_str()) || removed.contains(&key.as_str()) {
             continue;
         }
-        if !(current.starts_with("---\n") || current.starts_with("---\r\n")) {
+        let opening = current.strip_prefix('\u{feff}').unwrap_or(&current);
+        if !(opening.starts_with("---\n") || opening.starts_with("---\r\n")) {
             return Err(refuse(
                 "the file opens with no front-matter block".to_string(),
             ));
@@ -967,11 +970,11 @@ fn remove_keys(path: &str, source: &str, patches: &[&Patch]) -> Result<(String, 
             .facets
             .entry(key)
             .ok_or_else(|| refuse(format!("the front matter holds no `{key}`")))?;
-        let read = entry
-            .value
-            .value
-            .as_scalar()
-            .map(|scalar| scalar.text.as_str());
+        let read = match &entry.value.value {
+            headwater_yaml::Value::Scalar(scalar) => Some(scalar.text.as_str()),
+            headwater_yaml::Value::Seq(items) if items.is_empty() => Some("[]"),
+            _ => None,
+        };
         if read != Some(expect.as_str()) {
             return Err(refuse(format!(
                 "`{key}` reads {} where the check read `{expect}`",
@@ -1018,20 +1021,29 @@ fn remove_keys(path: &str, source: &str, patches: &[&Patch]) -> Result<(String, 
 
 /// The comment that follows the value on the line of `key`, or the empty
 /// string where none does, when the line is `key:`, the value `expect` alone
-/// (plain, or in one pair of quotes with no escape), and at most white space
-/// and a `#` comment after it. Anything else is the reason for a refusal.
+/// (plain, in one pair of quotes with no escape, or `[]` with any white space
+/// inside), and at most white space and a `#` comment after it. White space
+/// can stand before the colon, as YAML allows. Anything else is the reason for a refusal.
 ///
 /// The parser reads most lines that fail here as another value or refuses
 /// them first, and this is the second reading of the same line: the writer
 /// cuts bytes, so it holds the bytes and not only the parse.
 fn comment_after<'a>(line: &'a str, key: &str, expect: &str) -> Result<&'a str, String> {
-    let opened = format!("{key}:");
+    let blank = [' ', '\t'];
     let rest = line
-        .strip_prefix(&opened)
-        .filter(|rest| rest.is_empty() || rest.starts_with([' ', '\t']))
-        .ok_or_else(|| format!("the line of `{key}` does not open with `{opened}`"))?
-        .trim_start_matches([' ', '\t']);
+        .strip_prefix(key)
+        .and_then(|rest| rest.trim_start_matches(blank).strip_prefix(':'))
+        .filter(|rest| rest.is_empty() || rest.starts_with(blank))
+        .ok_or_else(|| format!("the line of `{key}` does not open with `{key}:`"))?
+        .trim_start_matches(blank);
+    let empty_list = rest
+        .strip_prefix('[')
+        .and_then(|rest| rest.trim_start_matches(blank).strip_prefix(']'));
     let (value, after) = match rest.chars().next() {
+        Some('[') if empty_list.is_some() => ("[]", empty_list.unwrap_or_default()),
+        // The key has no value, which the parser reads as `~`. White space
+        // stands before this `#`, so it opens a comment.
+        None | Some('#') => ("~", rest),
         Some(quote @ ('"' | '\'')) => {
             let inner = &rest[1..];
             let close = inner
@@ -2058,6 +2070,78 @@ mod tests {
         );
     }
 
+    /// An empty list and a key with no value go with their line, and every
+    /// other byte stays: each CRLF, a comment after the value, and a byte
+    /// order mark before the block (#2353).
+    #[test]
+    fn a_removal_takes_an_empty_list_and_a_key_with_no_value() {
+        for (line, expect, kept) in [
+            ("context: []", "[]", ""),
+            ("context: [ \t ]", "[]", ""),
+            ("context: [] # why", "[]", "# why\n"),
+            ("context : []", "[]", ""),
+            ("context : billing", "billing", ""),
+            ("context: billing", "billing", ""),
+            ("context:", "~", ""),
+            ("context: \t", "~", ""),
+            ("context: # why", "~", "# why\n"),
+            ("context:\t# why", "~", "# why\n"),
+            ("context:\n\n# why", "~", "\n# why\n"),
+            ("context: ~", "~", ""),
+            ("context: null # why", "null", "# why\n"),
+        ] {
+            for (mark, end) in [("", "\n"), ("", "\r\n"), ("\u{feff}", "\n")] {
+                let bytes = |text: &str| format!("{mark}{}", text.replace('\n', end));
+                let source = bytes(&RESTATED.replace("context: billing", line));
+                let dir = tree(&[("r.md", source.as_str())]);
+                let composed = compose(dir.path(), &[remove_patch("r.md", "context", expect)]);
+                assert!(
+                    composed.refused.is_empty(),
+                    "{source:?}: {:?}",
+                    composed.refused
+                );
+                assert_eq!(
+                    composed.files[0].text,
+                    bytes(&RESTATED.replace("context: billing\n", kept)),
+                    "{source:?}"
+                );
+            }
+        }
+    }
+
+    /// The guard for an empty value: a list that gained an item, an empty
+    /// list where the check read another value, and a list whose brackets
+    /// are on two lines are each a refusal with nothing written.
+    #[test]
+    fn a_removal_of_an_empty_value_that_is_not_empty_now_is_refused() {
+        for (line, expect, reason) in [
+            ("context: [X]", "[]", "as a sequence"),
+            ("context: [null]", "[]", "as a sequence"),
+            ("context:\n  - X", "[]", "as a sequence"),
+            ("context: [\n  ]", "[]", "runs past the line"),
+            ("context: {}", "[]", "as a mapping"),
+            ("context: []", "billing", "reads `[]`"),
+            ("context: []", "~", "reads `[]`"),
+            ("context: X", "~", "reads `X`"),
+            ("context:\n  X", "~", "reads `X`"),
+            ("context:\n  ~", "~", "runs past the line"),
+            ("context: null", "~", "reads `null`"),
+        ] {
+            let source = RESTATED.replace("context: billing", line);
+            let dir = tree(&[("r.md", source.as_str())]);
+            let composed = compose(dir.path(), &[remove_patch("r.md", "context", expect)]);
+            assert!(composed.files.is_empty(), "{line:?}: {:?}", composed.files);
+            assert!(
+                matches!(
+                    composed.refused.as_slice(),
+                    [Refused::KeyUnremovable { why, .. }] if why.contains(reason)
+                ),
+                "{line:?}: {:?}",
+                composed.refused
+            );
+        }
+    }
+
     /// A quoted value reads as its text, and its line goes.
     #[test]
     fn a_removal_takes_a_quoted_value() {
@@ -2156,6 +2240,15 @@ mod tests {
             assert!(
                 comment_after(line, "context", "billing").is_err(),
                 "{line} was taken as the value alone"
+            );
+        }
+        // The parse refuses a list with an item first, so this holds the
+        // reading of the line on its own: only closed, empty brackets are `[]`.
+        assert_eq!(comment_after("context: [ ]", "context", "[]"), Ok(""));
+        for line in ["context: [X]", "context: [", "context: [] x"] {
+            assert!(
+                comment_after(line, "context", "[]").is_err(),
+                "{line} was taken as an empty list"
             );
         }
     }
