@@ -424,19 +424,17 @@ scratch_rm "$engine_root"
 # and none under its root must still fail open: `hw_engine` reports none, and
 # the hook that sourced it runs on. An unguarded `.` of the missing file would
 # end that hook's shell before its next line, and a built engine beside the
-# copy does not change the answer.
-#
-# `hw_engine` tries a `headwater` on the PATH last, so the case sets a PATH that
-# holds the system tools alone. An engine that a person installed under their
-# home, such as `~/.local/bin/headwater`, is then not an answer here.
+# copy does not change the answer. The `PATH` of the probe holds `dirname`
+# alone, because an installed `headwater` on the host is an engine to find.
 lone=$(mktemp -d "$cases/hwengine-lone-XXXXXX")
-mkdir -p "$lone/.claude/hooks" "$lone/engine/target/release"
+mkdir -p "$lone/.claude/hooks" "$lone/engine/target/release" "$lone/bin"
+ln -s "$(command -v dirname)" "$lone/bin/dirname"
 cp "$lib" "$lone/.claude/hooks/lib.sh"
 : > "$lone/engine/target/release/headwater"
 chmod u+x "$lone/engine/target/release/headwater"
 printf '. "$(dirname "$0")/lib.sh"\nhw_engine || printf "(none)"\nprintf " and the hook runs on"\n' \
     > "$lone/.claude/hooks/probe.sh"
-got=$(PATH=/usr/bin:/bin HEADWATER_HOOK_ROOT="$lone" sh "$lone/.claude/hooks/probe.sh" 2>&1)
+got=$(HEADWATER_HOOK_ROOT="$lone" PATH="$lone/bin" "$(command -v sh)" "$lone/.claude/hooks/probe.sh" 2>&1)
 if [ "$got" = '(none) and the hook runs on' ]; then
     printf 'ok   %s\n' 'lib.sh with no resolver to find fails open, and the hook runs on'
     passed=$((passed + 1))

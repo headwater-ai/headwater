@@ -113,7 +113,7 @@ The `roots:` list replaces the `root:` line, because the engine refuses the two 
 
 #### Add front matter to each existing page
 
-`headwater check` names each page that a shelf claims and that has no front matter. The line names the facets that the kind requires:
+`headwater check` names each page that a shelf claims and that has no front matter. The line names each facet that you must write, and it leaves out a required facet whose value the folder or the corpus root gives:
 
 ```text
   docs/guides/install.md
