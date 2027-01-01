@@ -1529,6 +1529,61 @@ fn the_start_of_a_session_names_the_pin_that_the_engine_does_not_meet() {
     assert_eq!(say("engine_label: a..b\n", &dotted), "");
     assert_eq!(say(&format!("{admits}engine_label: a..b\n"), &dotted), "");
 
+    // A build of the folder that runs and does not meet the pin. The plugin
+    // takes it before the `PATH`, so the line names the place of that build, and
+    // a right engine on the `PATH` changes nothing.
+    let person = Scratch::new("plugin-start-folder");
+    let (home_of, folder) = (shell(&person.0), person.0.join(BUILDS));
+    let build = |at: &str, version: &str, label: &str| {
+        a_marked_stub(&folder.join(at), &marks, at, version, label)
+    };
+    let say_of = |pin: &str, path: &str| {
+        pinned(&project.0, pin);
+        said_at_the_start(&plugin.0, &project.0, path, &home_of)
+    };
+    let right = engine("right", "0.2.0", "acme-r3");
+    let range = "engine: \">=0.2 <0.3\"\n";
+    for (pin, at, (version, label), line) in [
+        // The range moved past the build that has the label.
+        (
+            format!("{range}engine_label: acme-r3\n"),
+            "labels/acme-r3",
+            ("0.1.0", "acme-r3"),
+            asks("engine >=0.2 <0.3 and engine_label acme-r3", "0.1.0"),
+        ),
+        (
+            "engine_label: acme-r3\n".to_string(),
+            "labels/acme-r3",
+            ("0.2.0", ""),
+            asks("engine_label acme-r3", "0.2.0 with no build label"),
+        ),
+        (
+            range.to_string(),
+            "versions/0.2.5",
+            ("0.1.0", ""),
+            asks("engine >=0.2 <0.3", "0.1.0"),
+        ),
+    ] {
+        build(at, version, label);
+        let line = line.replace(
+            "on the PATH or in ~/.local/share/headwater/engines.",
+            &format!("in ~/.local/share/headwater/engines/{at}, in place of the build there."),
+        );
+        for path in [&other, &right] {
+            assert_eq!(say_of(&pin, path), format!("{line}{public}"));
+        }
+        build(at, "0.2.5", "acme-r3");
+        assert_eq!(say_of(&pin, &other), "");
+    }
+    // The `PATH` can name a place in the folder, and the plugin did not take
+    // that build from the folder. So the two places are still right.
+    let on_it = build("versions/0.1.0", "0.1.0", "acme-r1");
+    let line = asks("engine >=0.4", "0.1.0");
+    assert_eq!(
+        say_of("engine: \">=0.4\"\n", &on_it),
+        format!("{line}{public}")
+    );
+
     // The longest range that the line prints, and one character more.
     let of = |length: usize| format!(">=0.2{}<0.3", " ".repeat(length - 9));
     assert!(say(&format!("engine: \"{}\"\n", of(200)), &other).contains(&of(200)));
