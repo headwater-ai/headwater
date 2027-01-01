@@ -537,6 +537,24 @@ fn fix_writes_a_claim_held_as_debt_only_after_the_until_date_of_the_task() {
     assert_eq!(strict.findings("adoption.task.expired"), 1, "{strict:?}");
 }
 
+/// The contract of the verb promises for every rule what the cases beside this
+/// one measure for two, next to its promise on a suppressed finding.
+#[test]
+fn the_contract_says_when_fix_reaches_a_finding_held_as_debt() {
+    let contract = std::fs::read_to_string(repository().join("docs/interfaces/headwater-check.md"))
+        .expect("the contract reads");
+    let paragraph = contract
+        .lines()
+        .find(|line| line.contains("It does not reach a suppressed finding either"))
+        .expect("the contract speaks of a suppressed finding");
+    assert!(
+        paragraph.contains(
+            "The same is true of a finding of any rule that an open adoption task holds as debt. The `until` date of the task is the last day that it is open. After that date, the task does not hold the finding, and `--fix` can reach it again. `--fix` then corrects the finding only where it carries a patch."
+        ),
+        "{paragraph}"
+    );
+}
+
 /// The same rule for a patch to the text of a page, because the contract
 /// states it for every rule and not for a claim alone.
 #[test]
