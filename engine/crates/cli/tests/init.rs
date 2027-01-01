@@ -2378,6 +2378,32 @@ fn the_version_and_the_package_refusals_name_the_value_and_the_command() {
     );
 }
 
+/// A declaration that names another release of the package the engine knows
+/// gets no address and no digest from the engine (#2598). The zip of the known
+/// release cannot match that version.
+#[test]
+fn a_resolve_over_another_release_does_not_print_the_release_the_engine_knows() {
+    use headwater_resolve::first_run::{STANDARD_DIGEST, STANDARD_LOCATION, STANDARD_VERSION};
+    let root = Root::over("first-run-another-release");
+    root.init();
+    let another = "5.12.0";
+    assert_ne!(STANDARD_VERSION, another);
+    let written = root.read(".headwater/taxonomy.yml");
+    let declaration = written.replace("  version: 0.0.0\n", &format!("  version: {another}\n"));
+    assert_ne!(written, declaration, "`init` wrote the placeholder");
+    root.write(".headwater/taxonomy.yml", &declaration);
+    let (code, stderr) = root.run(&["taxonomy", "resolve"], None);
+    assert_eq!(code, Some(1), "no package is installed:\n{stderr}");
+    assert!(
+        stderr.contains("`headwater taxonomy vendor <location> --expect <digest>`"),
+        "the refusal leaves both values to the publisher:\n{stderr}"
+    );
+    assert!(
+        !stderr.contains(STANDARD_LOCATION) && !stderr.contains(STANDARD_DIGEST),
+        "the refusal names the release that the engine knows:\n{stderr}"
+    );
+}
+
 /// A fetch that fails names the directory form, which needs no network.
 #[cfg(feature = "fetch")]
 #[test]
