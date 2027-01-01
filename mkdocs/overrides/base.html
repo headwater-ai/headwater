@@ -20,7 +20,10 @@
   - Wrapped the site_name block in <header class="hw-header">, which is the
     element css/headwater.css sets as the top bar
   - Gave the footer a <div class="container foot"> wrapper inside <footer>
-  - Kept all head content and scripts
+  - Replaced the stock icon link, and the `site_favicon` setting that it read,
+    with the Headwater mark that the hand-built pages link.
+    tools/site/check-site-canonical.py holds it on every page (#2600)
+  - Kept all other head content and scripts
 
   The navbar's functions are replaced in main.html:
   - site_name block renders the Headwater header with navigation links
@@ -38,8 +41,7 @@
         {% if page and page.is_homepage %}<meta name="description" content="{{ config.site_description }}">{% endif %}
         {% if config.site_author %}<meta name="author" content="{{ config.site_author }}">{% endif %}
         {% if page and page.canonical_url %}<link rel="canonical" href="{{ page.canonical_url }}">{% endif %}
-        {% if config.site_favicon %}<link rel="shortcut icon" href="{{ config.site_favicon|url }}">
-        {% else %}<link rel="shortcut icon" href="{{ 'img/favicon.ico'|url }}">{% endif %}
+        <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🜄</text></svg>">
       {%- endblock %}
 
       {%- block htmltitle %}

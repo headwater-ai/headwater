@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Assert that every page in a directory carries its own canonical URL.
+"""Assert that every page in a directory carries its own canonical URL, and
+that it links the Headwater mark as its icon.
 
 WHAT THIS READS
 
@@ -15,12 +16,29 @@ WHAT IT ASSERTS, AND WHY PRESENCE ALONE IS NOT ENOUGH
 
   1. Every `*.html` page under the directory carries exactly one canonical URL.
   2. Each page's canonical URL is the URL that page is served at.
+  3. Every `*.html` page under the directory carries exactly one icon link, and
+     that link is the Headwater mark.
 
   A gate that greps for the string `rel="canonical"` passes a page whose
   canonical names some other page, and that is worse than no canonical at all:
   it hands a search engine a wrong answer confidently, and the wrong answer is
   the one a crawler believes. A wrong origin, a dropped trailing slash and a
   typo in `site_url` all pass assertion 1 and all fail assertion 2.
+
+  Assertion 3 is here for the same kind of silence. The stock `base.html` of
+  MkDocs links its own `img/favicon.ico` when `mkdocs.yml` names no icon, and
+  `mkdocs build --strict` says nothing. Every generated page served that icon
+  until #2600, beside hand-built pages that served the mark. An icon link is a
+  `<link>` whose `rel` holds the token `icon`, so the older `shortcut icon` is
+  one, and `apple-touch-icon` is not. Two icon links are a finding even when one
+  is the mark, because the browser chooses between them.
+
+WHERE THE EXPECTED ICON COMES FROM
+
+  `MARK`, a constant below. It is a second statement of the icon, beside the one
+  in `mkdocs/overrides/base.html`, the one on each hand-built page and the one
+  in `tools/site/site-canonical-fixtures.sh`, for the reason that the origin has
+  one. To change the icon, change all of them.
 
 WHERE THE EXPECTED ORIGIN COMES FROM
 
@@ -34,8 +52,9 @@ WHERE THE EXPECTED ORIGIN COMES FROM
 
 WHAT IS EXEMPT, AND WHY
 
-  `404.html`, which is the one generated page that carries no canonical URL.
-  MkDocs renders it from the theme's own `404.html`, which extends `base.html`;
+  Nothing is exempt from assertion 3. One page is exempt from assertions 1 and
+  2: `404.html`, the one generated page that carries no canonical URL. MkDocs
+  renders it from `mkdocs/overrides/404.html`, which extends `main.html`;
   the canonical element comes from the same template chain as the rest, but a
   404 is served under whatever address the reader mistyped, so it has no URL of
   its own for a canonical to name. The corpus-descriptor step exempts the same
@@ -61,10 +80,11 @@ WHY IT IS NOT POINTED AT THE ASSEMBLED SITE
 
 WHAT IT REFUSES TO DO
 
-  Pass over an empty population. A directory with no page in it satisfies both
-  assertions vacuously, and a check that reports success while looking at
+  Pass over an empty population. A directory with no page in it satisfies every
+  assertion vacuously, and a check that reports success while looking at
   nothing is the failure this repository has met more than once. Zero pages is
-  exit 2 and not exit 0.
+  exit 2 and not exit 0, and so is a directory whose only page is exempt from
+  the canonical test.
 
 USAGE
 
@@ -81,24 +101,34 @@ from html.parser import HTMLParser
 
 DEFAULT_SITE_URL = "https://headwater.tools/"
 
-# Relative to the root of the built directory. See the header.
+# The `href` of the one icon link each page carries. See the header.
+MARK = (
+    "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' "
+    "viewBox='0 0 100 100'><text y='.9em' font-size='90'>\U0001f704</text></svg>"
+)
+
+# Exempt from the canonical test and not from the icon test. Relative to the
+# root of the built directory. See the header.
 EXEMPT = frozenset({"404.html"})
 
 
-class CanonicalFinder(HTMLParser):
-    """Collect the `href` of every `<link rel="canonical">` on a page."""
+class LinkFinder(HTMLParser):
+    """Collect the `href` of every canonical link and every icon link on a page."""
 
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.hrefs = []
+        self.icons = []
 
     def handle_starttag(self, tag, attrs):
         if tag != "link":
             return
         attributes = dict(attrs)
-        rel = (attributes.get("rel") or "").split()
-        if "canonical" in [token.lower() for token in rel]:
+        rel = [token.lower() for token in (attributes.get("rel") or "").split()]
+        if "canonical" in rel:
             self.hrefs.append(attributes.get("href"))
+        if "icon" in rel:
+            self.icons.append(attributes.get("href"))
 
 
 def served_path(relative):
@@ -131,19 +161,14 @@ def main(argv):
     origin = args.site_url.rstrip("/")
 
     pages = sorted(p for p in root.rglob("*.html") if p.is_file())
-    checked = []
-    exempt = []
-    for page in pages:
-        relative = page.relative_to(root).as_posix()
-        if relative in EXEMPT:
-            exempt.append(relative)
-        else:
-            checked.append((page, relative))
+    names = [page.relative_to(root).as_posix() for page in pages]
+    exempt = [name for name in names if name in EXEMPT]
+    checked = [name for name in names if name not in EXEMPT]
 
     if not checked:
         print(
-            f"`{args.directory}` holds no page to check, so this run would "
-            "report success without looking at anything.",
+            f"`{args.directory}` holds no page whose canonical URL this "
+            "checks, so this run would report success without looking at one.",
             file=sys.stderr,
         )
         print(
@@ -155,9 +180,22 @@ def main(argv):
     absent = []
     repeated = []
     wrong = []
-    for page, relative in checked:
-        finder = CanonicalFinder()
+    iconless = []
+    several = []
+    foreign = []
+    for page, relative in zip(pages, names):
+        finder = LinkFinder()
         finder.feed(page.read_text(encoding="utf-8", errors="replace"))
+
+        if not finder.icons:
+            iconless.append(relative)
+        elif len(finder.icons) > 1:
+            several.append((relative, len(finder.icons)))
+        elif finder.icons[0] != MARK:
+            foreign.append((relative, finder.icons[0]))
+
+        if relative in EXEMPT:
+            continue
         hrefs = [href for href in finder.hrefs if href]
         if not hrefs:
             absent.append(relative)
@@ -187,6 +225,20 @@ def main(argv):
             print(f"    it says   {got}", file=sys.stderr)
             print(f"    served at {expected}", file=sys.stderr)
 
+    if iconless:
+        print("pages linking no icon:", file=sys.stderr)
+        for relative in iconless:
+            print(f"  {relative}", file=sys.stderr)
+    if several:
+        print("pages linking more than one icon:", file=sys.stderr)
+        for relative, count in several:
+            print(f"  {relative}: {count} icon links", file=sys.stderr)
+    if foreign:
+        print("pages whose icon is not the Headwater mark:", file=sys.stderr)
+        for relative, got in foreign:
+            print(f"  {relative}", file=sys.stderr)
+            print(f"    it links  {got or 'an icon with no href'}", file=sys.stderr)
+
     findings = len(absent) + len(repeated) + len(wrong)
     exempted = ", ".join(exempt) if exempt else "none"
     print(
@@ -198,7 +250,18 @@ def main(argv):
         f"{len(absent)} with none, {len(repeated)} with more than one, "
         f"{len(wrong)} naming another URL. Exempt: {exempted}."
     )
-    return 1 if findings else 0
+    if exempt:
+        print("That exemption covers the canonical URL and not the icon.")
+    unmarked = len(iconless) + len(several) + len(foreign)
+    print(
+        f"{len(pages) - unmarked} of {len(pages)} pages link one icon, the "
+        f"Headwater mark."
+    )
+    print(
+        f"{len(iconless)} with none, {len(several)} with more than one, "
+        f"{len(foreign)} linking another icon."
+    )
+    return 1 if findings or unmarked else 0
 
 
 if __name__ == "__main__":

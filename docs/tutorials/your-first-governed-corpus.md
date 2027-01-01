@@ -391,7 +391,7 @@ The new decision is live now, so the far half is owed. One edge has one end.
 
 The six warnings are `scaffold.placeholder.unwritten`. `headwater new` wrote the prompt `TODO write this section.` into the three sections of each decision, and each warning asks you to replace one prompt with your text. A warning does not fail a strict run, so this tutorial leaves the prompts in place. Write those sections before you commit a real decision.
 
-Read the identifier in parentheses. An **obligation** is a claim that this system makes about itself, and it names the rule that verifies the claim. `OB-REL-1` is the obligation that this rule discharges, and a finding names the one it serves.
+Read the identifier in parentheses. An **obligation** is a claim that this system makes about itself, and the register records whether anything verifies the claim. `OB-REL-1` is the obligation that this rule discharges, and a finding names the one it serves.
 
 Trimmed to the head of the register and to the last line of it. The same run printed both, above the findings:
 
@@ -546,7 +546,7 @@ Say each of these twelve words back before you leave. A finding you meet later n
 
 **Overlay.** What your repository declares on top of the package it takes. An overlay adds what a package cannot know: your phrases, your extra kinds. `headwater taxonomy resolve` merges the package and the overlay into one lock, and every later command reads the lock.
 
-**Obligation.** A claim that this system makes about itself. It names the rule that verifies the claim. When the package names the rule of a finding, the finding prints the obligation it discharges, in parentheses after the rule name. The register block of every run counts them. When an author declares that nothing verifies an obligation, the register counts it as a gap and names an owner.
+**Obligation.** A claim that this system makes about itself, and the register records whether anything verifies the claim. When the package names the rule of a finding, the finding prints the obligation it discharges, in parentheses after the rule name. The register block of every run counts them. An obligation that nothing verifies can be a gap, which names an owner, or unverifiable, which records the reason.
 
 **Package.** A versioned bundle of taxonomy that somebody publishes and you take.
 

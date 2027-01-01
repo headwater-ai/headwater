@@ -259,5 +259,45 @@ linked "a plain http link stays plain text" link-http \
     "follow [the planted page](http://example.org/planted/)" \
     no 'example.org'
 
+echo "the word list agrees with the document on an obligation"
+# The renderer carries the word list over from the page on disk, so `--check`
+# is green while an entry there is stale (#2659). This compares the two texts
+# and holds no wording of its own.
+#
+# obligation DIR: exit 0 when the Obligation entry of the page's word list is
+# the first sentence of the document's **Obligation** entry, and print which
+# it is. An entry that is missing, or is there twice, is a failure.
+obligation() {
+    python3 - "$1/$doc_rel" "$1/$page_rel" >"$scratch/out" 2>"$scratch/err" <<'PY'
+import html, pathlib, re, sys
+doc = pathlib.Path(sys.argv[1]).read_text(encoding='utf-8')
+page = pathlib.Path(sys.argv[2]).read_text(encoding='utf-8')
+entry = re.findall(r'^\*\*Obligation\.\*\* (.+)$', doc, re.M)
+word = re.findall(r'<strong>Obligation\.</strong> <span>(.*?)</span></div>', page)
+if len(entry) != 1 or len(word) != 1:
+    sys.exit(f'obligation: {len(entry)} entries in the document and {len(word)} on the page, not 1 and 1')
+first = re.split(r'(?<=\.) ', entry[0])[0].replace('`', '')
+shown = html.unescape(re.sub(r'<[^>]+>', '', word[0]))
+if first != shown:
+    sys.exit(f'obligation: the texts differ\n  document: {first}\n  page:     {shown}')
+print('obligation: the texts agree')
+PY
+    echo $?
+}
+d=$(copy obligation-control)
+report "the word list gives the document's first sentence" 0 "$(obligation "$d")" "the texts agree"
+d=$(copy obligation-page)
+if plant "$d/$page_rel" "<strong>Obligation.</strong> <span>A claim" "<strong>Obligation.</strong> <span>A planted claim"; then
+    report "a changed entry on the page is a difference" 1 "$(obligation "$d")" "the texts differ"
+else
+    report "a changed entry on the page is a difference" planted unplanted ""
+fi
+d=$(copy obligation-doc)
+if plant "$d/$doc_rel" "**Obligation.** A claim" "**Obligation.** A planted claim"; then
+    report "a changed entry in the document is a difference" 1 "$(obligation "$d")" "the texts differ"
+else
+    report "a changed entry in the document is a difference" planted unplanted ""
+fi
+
 echo "$((passed + failed)) cases ran: $passed passed; $failed failed"
 [ "$failed" -eq 0 ] && [ "$passed" -gt 0 ]
