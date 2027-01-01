@@ -398,6 +398,8 @@ page "$bare" "a/index.html" "$origin/a/"
 status=$(run "$bare")
 report "an icon link with no \`href\` is refused" 1 "$status" \
     "pages whose icon is not the Headwater mark:" "$scratch/err"
+report "  and the refusal says that there is none" 1 "$status" \
+    "it links  an icon with no href" "$scratch/err"
 
 # 24. `apple-touch-icon` is another relation. It is no second icon, and it does
 #     not stand in for the mark.
