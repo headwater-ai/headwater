@@ -699,6 +699,12 @@ fn the_descriptor_states_a_site_as_declared_and_its_root_in_normal_form() {
             "  sites:\n    - root: docs\n      page_extension: .md\n",
             "\"sites\": [ { \"root\": \"docs\", \"page_extension\": \".md\" } ],",
         ),
+        // The extension is written in the case that the declaration gives it.
+        (
+            "descriptor-extension-case",
+            "  sites:\n    - root: docs\n      page_extension: .MD\n",
+            "\"sites\": [ { \"root\": \"docs\", \"page_extension\": \".MD\" } ],",
+        ),
     ] {
         let root = Root::site(label, sites);
         generate(&root);
