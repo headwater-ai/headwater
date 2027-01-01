@@ -851,3 +851,37 @@ fn the_mcp_explain_tool_refuses_a_governed_named_pipe() {
         "src/pipe.rs is not a document of this corpus\n"
     );
 }
+
+/// A path that leaves the repository through a link is outside it, though a
+/// document governs the path by name and a file is at its end.
+#[cfg(unix)]
+#[test]
+fn the_mcp_explain_tool_refuses_a_governed_link_out_of_the_repository() {
+    let root = Root::new("told-out", "src/out.rs");
+    std::os::unix::fs::symlink(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"),
+        root.at.join("src/out.rs"),
+    )
+    .expect("the link is made");
+    let sentence = "`src/out.rs` is outside this repository, or is not a path it can read";
+    let explained = root.run(&["explain", "src/out.rs"]);
+    assert_eq!(explained.code, Some(1), "{explained:?}");
+    assert_eq!(explained.err.trim_end(), format!("headwater: {sentence}"));
+    assert_eq!(root.told("src/out.rs"), format!("{sentence}\n"));
+}
+
+/// An untyped Markdown row keeps its derivation in the tool as in the verb,
+/// though a governing edge reaches it, because a row is looked up first.
+#[test]
+fn the_mcp_explain_tool_keeps_the_derivation_of_a_governed_untyped_markdown_row() {
+    let root = Root::new("told-untyped", "docs/assets/note.md");
+    std::fs::create_dir_all(root.at.join("docs/assets")).expect("the directory is made");
+    std::fs::write(root.at.join("docs/assets/note.md"), "# A note\n").expect("the file writes");
+    for target in ["docs/assets/note.md", "./docs/assets/note.md"] {
+        let told = root.told(target);
+        assert!(
+            told.contains("no kind") && !told.contains("governed by"),
+            "{target} keeps its derivation: {told}"
+        );
+    }
+}
