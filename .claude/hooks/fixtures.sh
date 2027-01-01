@@ -424,15 +424,17 @@ scratch_rm "$engine_root"
 # and none under its root must still fail open: `hw_engine` reports none, and
 # the hook that sourced it runs on. An unguarded `.` of the missing file would
 # end that hook's shell before its next line, and a built engine beside the
-# copy does not change the answer.
+# copy does not change the answer. The `PATH` of the probe holds `dirname`
+# alone, because an installed `headwater` on the host is an engine to find.
 lone=$(mktemp -d "$cases/hwengine-lone-XXXXXX")
-mkdir -p "$lone/.claude/hooks" "$lone/engine/target/release"
+mkdir -p "$lone/.claude/hooks" "$lone/engine/target/release" "$lone/bin"
+ln -s "$(command -v dirname)" "$lone/bin/dirname"
 cp "$lib" "$lone/.claude/hooks/lib.sh"
 : > "$lone/engine/target/release/headwater"
 chmod u+x "$lone/engine/target/release/headwater"
 printf '. "$(dirname "$0")/lib.sh"\nhw_engine || printf "(none)"\nprintf " and the hook runs on"\n' \
     > "$lone/.claude/hooks/probe.sh"
-got=$(HEADWATER_HOOK_ROOT="$lone" sh "$lone/.claude/hooks/probe.sh" 2>&1)
+got=$(HEADWATER_HOOK_ROOT="$lone" PATH="$lone/bin" "$(command -v sh)" "$lone/.claude/hooks/probe.sh" 2>&1)
 if [ "$got" = '(none) and the hook runs on' ]; then
     printf 'ok   %s\n' 'lib.sh with no resolver to find fails open, and the hook runs on'
     passed=$((passed + 1))
