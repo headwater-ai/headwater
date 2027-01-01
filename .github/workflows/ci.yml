@@ -2424,11 +2424,12 @@ jobs:
         run: python3 tools/site/check-site-canonical.py site
       - name: The canonical URL checker refuses what it claims to refuse
         # The check layer (docs/spec/check-layer.md) refuses a check that ships with no failing fixture, and
-        # `tools/site/site-fragments-fixtures.sh` is the shape this follows. Two of
+        # `tools/site/site-fragments-fixtures.sh` is the shape this follows. Four of
         # its cases run over a scratch copy of the real build: one deletes a
-        # page's canonical element, the other points it at another URL, and the
-        # second is the one a presence grep would pass. It writes only under a
-        # temporary directory.
+        # page's canonical element, one points it at another URL, which is the
+        # one a presence grep would pass, and two put the stock icon back, on a
+        # page and on `404.html` (#2600). It writes only under a temporary
+        # directory.
         run: sh tools/site/site-canonical-fixtures.sh
       - name: The crawler files are what the committed pages say
         # `tools/site/refresh-crawler-files.sh` derives `site/llms.txt`,
