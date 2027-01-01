@@ -5514,6 +5514,9 @@ same "  and it says that the archive is not checked" yes \
 same "  and the same archive is refused where shasum is present" "1|no" \
     "$(links_run "$ih/mac" "$ih/nowhere" | cut -d'|' -f1-2)"
 cp "$ih/beside" "$ih_beside"
+r=$(links_run "$ih/mac" "$ih/nowhere")
+same "  and with its true .sha256 and shasum present it installs, and does not say that it is not checked" "0|yes|no" \
+    "$(printf '%s' "$r" | cut -d'|' -f1-2)|$(printf '%s' "$r" | grep -q 'the archive is not checked' && echo yes || echo no)"
 
 # unchecked_judge PAGE: nothing when the script paragraph of PAGE says when the
 # script checks the archive and what it does with neither tool. It reads that
