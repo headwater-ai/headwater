@@ -163,7 +163,8 @@ pub fn dim(text: &str, mode: ColorMode) -> String {
     }
 }
 
-/// `text` with every control character written as a visible backslash form.
+/// `text` with every control character, and every character that reorders or
+/// breaks the line, written as a visible backslash form.
 ///
 /// A file name, an identifier and every other value a document supplies reach
 /// a terminal, a CI log and a Markdown table through the prose formats, and a
@@ -173,13 +174,22 @@ pub fn dim(text: &str, mode: ColorMode) -> String {
 /// command when it starts `::`. So every renderer that prints such a value as
 /// prose passes it through here first.
 ///
-/// The set is the whole category [`char::is_control`] names: C0, DEL and C1.
+/// The set has two parts. The first is the whole category
+/// [`char::is_control`] names: C0, DEL and C1.
 /// C1 is included because U+009B is a control sequence introducer on some
 /// terminals, the same reason `headwater infer` quotes by category rather than
 /// by character. A line feed and a tab are in the set: a value never carries a
 /// legitimate line break, and a tab moves a column. `\n`, `\r` and `\t` keep
-/// their usual names, and every other one is written `\xHH`. Every control
-/// character is below U+00A0, so two hex digits always suffice.
+/// their usual names, and every other control character is written `\xHH`,
+/// because each one is below U+00A0.
+///
+/// The second part is the 14 characters that [`reorders`] names (#2442). A
+/// right-to-left override shows a file name that ends `gpj.exe` as one that
+/// ends `exe.jpg`, and a viewer that honors U+2028 starts a line there. Each
+/// one is written `\u{202e}`, the form in which `headwater_fetch::shown` and
+/// a refusal of `headwater releases` write it. A name that holds one for a
+/// good reason, such as a Hebrew name with U+200F, is written with the escape
+/// too, because no rule here can tell the two apart.
 ///
 /// A value that opens with `::` has its first colon written `\x3a`. A renderer
 /// prints a path at the start of a line, and a line that opens `::` is a
@@ -195,7 +205,7 @@ pub fn dim(text: &str, mode: ColorMode) -> String {
 #[must_use]
 pub fn visible(text: &str) -> std::borrow::Cow<'_, str> {
     let command = text.starts_with("::");
-    if !command && !text.chars().any(char::is_control) {
+    if !command && !text.chars().any(|char| char.is_control() || reorders(char)) {
         return std::borrow::Cow::Borrowed(text);
     }
     let mut out = String::with_capacity(text.len() + 8);
@@ -214,10 +224,28 @@ pub fn visible(text: &str) -> std::borrow::Cow<'_, str> {
             control if control.is_control() => {
                 out.push_str(&format!("\\x{:02x}", control as u32));
             }
+            mark if reorders(mark) => {
+                out.push_str(&format!("\\u{{{:x}}}", mark as u32));
+            }
             other => out.push(other),
         }
     }
     std::borrow::Cow::Owned(out)
+}
+
+/// Whether `char` is no control character and still changes how a line is
+/// shown: the line separator, the paragraph separator, or one of the twelve
+/// bidirectional formatting characters.
+///
+/// The JSON writer of `headwater-yaml`, `headwater_fetch::shown` and the
+/// refusals of `headwater releases` each name the same set, because none of
+/// those crates links this one for it. Unit tests in
+/// `engine/crates/cli/src/releases.rs` hold the four equal.
+fn reorders(char: char) -> bool {
+    matches!(
+        char,
+        '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
+    )
 }
 
 #[cfg(test)]

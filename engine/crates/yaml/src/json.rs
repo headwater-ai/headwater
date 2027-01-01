@@ -169,6 +169,10 @@ fn indent(depth: usize, out: &mut String) {
 /// DEL and the C1 range are escaped as well, which JSON permits and a parser
 /// reads back to the same character. A raw one reaches a terminal that shows
 /// the document, and U+009B opens a control sequence on some terminals (#1970).
+/// So are the line separator, the paragraph separator and the twelve
+/// bidirectional formatting characters, which break or reorder the line that a
+/// terminal shows (#2442). It is the set of `headwater_paint::visible`, and a
+/// unit test in `engine/crates/cli/src/releases.rs` holds the two equal.
 ///
 /// U+FFFE and U+FFFF are escaped because YAML permits neither one raw
 /// (`c-printable`), so the loader of this crate refuses a document that holds
@@ -186,7 +190,19 @@ fn escape(text: &str, out: &mut String) {
             '\t' => out.push_str("\\t"),
             '\u{8}' => out.push_str("\\b"),
             '\u{c}' => out.push_str("\\f"),
-            escaped if escaped.is_control() || matches!(escaped, '\u{fffe}' | '\u{ffff}') => {
+            escaped
+                if escaped.is_control()
+                    || matches!(
+                        escaped,
+                        '\u{61c}'
+                            | '\u{200e}'
+                            | '\u{200f}'
+                            | '\u{2028}'..='\u{202e}'
+                            | '\u{2066}'..='\u{2069}'
+                            | '\u{fffe}'
+                            | '\u{ffff}'
+                    ) =>
+            {
                 let _ = write!(out, "\\u{:04x}", escaped as u32);
             }
             other => out.push(other),
