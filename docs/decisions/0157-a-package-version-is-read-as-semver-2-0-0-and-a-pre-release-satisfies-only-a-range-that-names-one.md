@@ -57,7 +57,7 @@ The last range also takes `5.10.1-acme.2`, `5.10.1` and `5.11.0`. It does not ta
 
 ## Consequences
 
-**Three readers hold one rule.** They are `release::satisfies`, `integrations/headwater-check/resolve-latest.py` and the `awk` function of `site/install.sh`. `engine/crates/resolve/tests/engine-ranges.tsv` is the case table for all three. No row that stood before this record changed its answer.
+**Three readers hold one rule.** They are `release::satisfies`, `integrations/headwater-check/resolve-latest.py` and the `awk` function of `site/install.sh`. `engine/crates/resolve/tests/engine-ranges.tsv` is the case table for all three. No row that stood before this record changed its answer. Since 2027-01-01 the agent plugin carries a fourth reader, and the same table holds it ([HW-DR-0209](0209-a-pin-of-the-engine-is-matched-with-the-names-in-one-folder-of-builds-and-is-never-a-path.md)).
 
 **A refusal names this rule.** `--to`, `publish`, `migrate` and `diff` each say when a range passes over a pre-release, and each gives the range to write.
 
