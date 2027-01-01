@@ -1629,6 +1629,37 @@ fn no_command_of_the_plugin_is_longer_than_the_shell_of_windows_reads() {
     }
 }
 
+/// Where this host keeps `name`.
+#[cfg(unix)]
+fn on_the_path(name: &str) -> Option<PathBuf> {
+    let path = std::env::var_os("PATH").expect("a PATH");
+    std::env::split_paths(&path)
+        .map(|directory| directory.join(name))
+        .find(|at| at.is_file())
+}
+
+/// Each `awk` of this host, as its name and a `PATH` that gives it before
+/// `path`.
+fn each_awk(host: &Path, path: &str) -> Vec<(&'static str, String)> {
+    let mut paths = vec![("awk", path.to_string())];
+    #[cfg(unix)]
+    for (name, program) in [
+        ("gawk", "gawk"),
+        ("mawk", "mawk"),
+        ("busybox awk", "busybox"),
+    ] {
+        if let Some(at) = on_the_path(program) {
+            let directory = host.join(program);
+            std::fs::create_dir_all(&directory).expect("made");
+            std::os::unix::fs::symlink(at, directory.join("awk")).expect("linked");
+            paths.push((name, format!("{}:{path}", posix(&directory))));
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = (host, &mut paths);
+    paths
+}
+
 /// Git can give each file of the plugin the line ends of Windows. The program
 /// that reads the pin works with them, and with no such file the plugin
 /// selects no build and says nothing of it.
@@ -1638,7 +1669,7 @@ fn the_program_of_the_plugin_works_with_the_line_ends_of_windows_and_without_it_
     let plugin = a_plugin("plugin-crlf");
     let project = a_declared_project("plugin-crlf-declared");
     let host = Scratch::new("plugin-crlf-host");
-    let (marks, home) = (host.0.join("marks"), shell(&host.0));
+    let marks = host.0.join("marks");
     let build = format!("versions/{ENGINE}");
     a_marked_stub(
         &host.0.join(BUILDS).join(&build),
@@ -1652,16 +1683,19 @@ fn the_program_of_the_plugin_works_with_the_line_ends_of_windows_and_without_it_
     let program = plugin.0.join("hooks/engine.awk");
     let lines = std::fs::read_to_string(&program).expect("reads");
     std::fs::write(&program, lines.replace('\n', "\r\n")).expect("writes");
-    let ran = runs(&plugin.0, &project.0, &path, &host.0, &marks);
-    assert!(!ran.is_empty());
-    assert!(ran.iter().all(|mark| *mark == build), "{ran:?}");
-    assert_eq!(said_at_the_start(&plugin.0, &project.0, &path, &home), "");
+    for (awk, path) in each_awk(&host.0, &path) {
+        let ran = runs(&plugin.0, &project.0, &path, &host.0, &marks);
+        assert_eq!(ran, [build.as_str()], "{awk}");
+        // The path of no build, so that the entry reads the pin and speaks.
+        let said = said_at_the_start(&plugin.0, &project.0, &path, &shell(&project.0));
+        assert!(said.contains("this repository asks for"), "{awk}: {said}");
+        let _ = marked(&marks);
+    }
 
     std::fs::remove_file(&program).expect("removes");
     let _ = marked(&marks);
     let ran = runs(&plugin.0, &project.0, &path, &host.0, &marks);
-    assert!(!ran.is_empty());
-    assert!(ran.iter().all(|mark| mark == "PATH"), "{ran:?}");
+    assert_eq!(ran, ["PATH"]);
 }
 
 /// Every row of the shared table of ranges, through the entry on
@@ -1677,30 +1711,11 @@ fn the_plugin_reads_every_row_of_the_range_table_as_the_engine_does() {
     let entry = entries.iter().find(|entry| entry.moment == "version");
     let entry = entry.expect("the entry");
     let (real, root) = (without_the_engine(), shell(&plugin.0));
-    let find = |name: &str| {
-        let path = std::env::var_os("PATH").expect("a PATH");
-        std::env::split_paths(&path)
-            .map(|directory| directory.join(name))
-            .find(|at| at.is_file())
-    };
-    let mut paths = vec![("awk", real.clone())];
-    #[cfg(unix)]
-    for (name, program) in [
-        ("gawk", "gawk"),
-        ("mawk", "mawk"),
-        ("busybox awk", "busybox"),
-    ] {
-        if let Some(at) = find(program) {
-            let directory = host.0.join(program);
-            std::fs::create_dir_all(&directory).expect("made");
-            std::os::unix::fs::symlink(at, directory.join("awk")).expect("linked");
-            paths.push((name, format!("{}:{real}", posix(&directory))));
-        }
-    }
+    let paths = each_awk(&host.0, &real);
     let shells: Vec<PathBuf> = if cfg!(unix) {
         ["dash", "bash"]
             .iter()
-            .filter_map(|name| find(name))
+            .filter_map(|name| on_the_path(name))
             .collect()
     } else {
         vec![the_shell()]
