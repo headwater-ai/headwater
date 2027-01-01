@@ -463,6 +463,7 @@ mod tests {
                 patterns: vec![headwater_graph::edges::PatternMember {
                     pattern: "B-1".to_string(),
                     region: None,
+                    consumer: false,
                     matched: Vec::new(),
                     revision: headwater_graph::anchors::Revision::known(None),
                 }],

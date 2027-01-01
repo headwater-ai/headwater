@@ -830,7 +830,11 @@ impl Neighbour {
                 [_] => {
                     let _ = write!(
                         line,
-                        " (reaches {} {})",
+                        " ({}reaches {} {})",
+                        match reach.consumers.is_empty() {
+                            true => "",
+                            false => "for the consumers of this corpus, ",
+                        },
                         reach.total,
                         match reach.total {
                             1 => "entry",
@@ -841,7 +845,13 @@ impl Neighbour {
                 members => {
                     let breakdown = members
                         .iter()
-                        .map(|(pattern, paths)| format!("{}: {}", visible(pattern), paths.len()))
+                        .map(|(pattern, paths)| {
+                            let whose = match reach.consumers.contains(pattern) {
+                                true => " for the consumers of this corpus",
+                                false => "",
+                            };
+                            format!("{}{whose}: {}", visible(pattern), paths.len())
+                        })
                         .collect::<Vec<String>>()
                         .join(", ");
                     let _ = write!(line, " (reaches {} entries — {breakdown})", reach.total);

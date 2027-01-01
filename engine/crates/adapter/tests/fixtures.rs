@@ -1091,6 +1091,7 @@ fn hostile_graph(graph: &mut Graph) {
         patterns: vec![PatternMember {
             pattern: hostile("anchor-pattern"),
             region: None,
+            consumer: false,
             matched: Vec::new(),
             revision: Revision::known(None),
         }],

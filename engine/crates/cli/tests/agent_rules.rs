@@ -2811,6 +2811,28 @@ fn a_root_in_a_subfolder_writes_each_rule_where_its_harness_reads_it_and_its_pat
     );
     assert!(claude.contains("\n  - 'ctx/src/api/**'\n"), "{claude}");
 
+    // A pattern for the consumers is read from the top of their repository, so
+    // it never takes the folder of this root (HW-DR-0210).
+    let source = consumer.join("docs/standards/api-design.md");
+    let marked = read(&source).replacen(
+        "src/api/**",
+        "[\"src/api/**\", \"{consumer}/src/api/**\", \"{consumer}/**/*.java\"]",
+        1,
+    );
+    write(&source, &marked);
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    let text = read(&copilot);
+    let mut applied: Vec<&str> = text
+        .lines()
+        .find_map(|line| line.strip_prefix("applyTo: "))
+        .expect("the patterns")
+        .trim_matches('"')
+        .split(',')
+        .collect();
+    applied.sort_unstable();
+    assert_eq!(applied, ["**/*.java", "ctx/src/api/**", "src/api/**"]);
+
     for unread in [".github", ".claude"] {
         assert!(
             !consumer.join(unread).exists(),

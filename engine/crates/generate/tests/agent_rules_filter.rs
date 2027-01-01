@@ -559,3 +559,96 @@ fn a_filter_with_a_profile_on_an_agent_rules_is_refused() {
         );
     }
 }
+
+/// What the report says of a source whose rule file leaves a target out.
+const LEFT: &str = "does not state it";
+
+/// A page whose patterns are all for the consumers of the corpus is a source,
+/// so the filter chooses it, and a withheld one adds no line. Its paths are
+/// pruned in both forms (HW-DR-0210).
+#[test]
+fn the_filter_reads_a_page_for_the_consumers_as_any_other() {
+    let tree = Tree::of(&[
+        ("a", "current", "", &["{consumer}/app/x/**"]),
+        ("b", "superseded", "", &["{consumer}/app/y/**", "gone/**"]),
+        ("c", "superseded", "", &["gone/**"]),
+    ]);
+    for output in [COPILOT, CLAUDE] {
+        let plan = tree.plan(&rules(output, CURRENT));
+        let of = |name: &str| output.replace("{name}", name);
+        assert_eq!(written(&plan), [of("a")], "{output}");
+        assert!(bytes(&plan, &of("a")).contains("app/x/**"), "{output}");
+        assert!(!bytes(&plan, &of("a")).contains("{consumer}"), "{output}");
+        assert_eq!(said(&plan), [], "{output}");
+        assert_eq!(plan.pruned, [of("b")], "{output}");
+
+        // The control: with no filter each dead target is a line, and the page
+        // for the consumers is none.
+        let control = tree.plan(&rules(output, ""));
+        let lines = said(&control);
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert_eq!(lines[0].0, "docs/decisions/b.md");
+        assert!(lines[0].1.contains(&format!("`{}` {LEFT}", of("b"))));
+        assert!(!lines[0].1.contains("no file is written"), "{lines:?}");
+        assert!(lines[1].1.contains("no file is written"), "{lines:?}");
+        assert!(control.unserved.is_empty());
+    }
+
+    // No page that the filter admits has a pattern here: the one line says
+    // that the filter chose none.
+    let none = tree.plan(&rules(
+        COPILOT,
+        "    filter: {include: {status: [draft]}}\n",
+    ));
+    assert_eq!(said(&none).len(), 1);
+    assert!(said(&none)[0].1.contains("admits no document"));
+}
+
+/// The per-directory form makes no directory for code that is not here. It
+/// names each pattern, and it prunes the path that the pattern would have, for
+/// an admitted page and for a withheld one. A pattern that matches keeps its
+/// entry, and a path that another source writes is not pruned.
+#[test]
+fn a_pattern_for_the_consumers_makes_no_directory_where_it_matches_nothing() {
+    let tree = Tree::of(&[
+        (
+            "a",
+            "current",
+            "",
+            &[
+                "{consumer}/app/x/**",
+                "{consumer}/src/api/**",
+                "{consumer}/src/db/*.java",
+                "{consumer}/**/*.kt",
+                "gone/z/**",
+            ],
+        ),
+        ("b", "current", "", &["src/db/**"]),
+        ("c", "superseded", "", &["{consumer}/app/y/**"]),
+    ]);
+    let plan = tree.plan(&rules(CODEX, CURRENT));
+    assert_eq!(written(&plan), ["src/api/AGENTS.md", "src/db/AGENTS.md"]);
+    assert!(bytes(&plan, "src/api/AGENTS.md").contains("governs `src/api/**`"));
+    assert!(!bytes(&plan, "src/db/AGENTS.md").contains(".java"));
+    let mut pruned = plan.pruned.clone();
+    pruned.sort();
+    assert_eq!(pruned, ["app/x/AGENTS.md", "app/y/AGENTS.md"]);
+    let lines = said(&plan);
+    assert_eq!(lines.len(), 4, "{lines:?}");
+    for (pattern, file) in [
+        ("app/x/**", "app/x/AGENTS.md"),
+        ("src/db/*.java", "src/db/AGENTS.md"),
+        ("**/*.kt", "AGENTS.md"),
+        ("gone/z/**", "gone/z/AGENTS.md"),
+    ] {
+        let named = lines
+            .iter()
+            .filter(|(at, why)| {
+                *at == "docs/decisions/a.md"
+                    && why.contains(&format!("governs `{pattern}`"))
+                    && why.contains(&format!("`{file}` {LEFT}"))
+            })
+            .count();
+        assert_eq!(named, 1, "{pattern}: {lines:?}");
+    }
+}
