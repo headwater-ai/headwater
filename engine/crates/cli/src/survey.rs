@@ -828,25 +828,11 @@ fn grouped(n: usize) -> String {
     out
 }
 
-/// A JSON string with its exact value.
+/// A JSON string with its exact value, from the one JSON writer of the engine.
+/// So a terminal that shows the document obeys no character of a file name
+/// (#2442).
 fn string(text: &str) -> String {
-    let mut out = String::with_capacity(text.len() + 2);
-    out.push('"');
-    for c in text.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if (c as u32) < 0x20 => {
-                let _ = write!(out, "\\u{:04x}", c as u32);
-            }
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
+    headwater_yaml::json::Json::string(text).render()
 }
 
 #[cfg(test)]

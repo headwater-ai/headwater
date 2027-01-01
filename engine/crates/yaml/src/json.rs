@@ -169,6 +169,10 @@ fn indent(depth: usize, out: &mut String) {
 /// DEL and the C1 range are escaped as well, which JSON permits and a parser
 /// reads back to the same character. A raw one reaches a terminal that shows
 /// the document, and U+009B opens a control sequence on some terminals (#1970).
+/// So are the line separator, the paragraph separator and the twelve
+/// bidirectional formatting characters, which break or reorder the line that a
+/// terminal shows (#2442). It is the set of `headwater_paint::visible`, and a
+/// unit test in `engine/crates/cli/src/releases.rs` holds the two equal.
 ///
 /// U+FFFE and U+FFFF are escaped because YAML permits neither one raw
 /// (`c-printable`), so the loader of this crate refuses a document that holds
@@ -186,7 +190,19 @@ fn escape(text: &str, out: &mut String) {
             '\t' => out.push_str("\\t"),
             '\u{8}' => out.push_str("\\b"),
             '\u{c}' => out.push_str("\\f"),
-            escaped if escaped.is_control() || matches!(escaped, '\u{fffe}' | '\u{ffff}') => {
+            escaped
+                if escaped.is_control()
+                    || matches!(
+                        escaped,
+                        '\u{61c}'
+                            | '\u{200e}'
+                            | '\u{200f}'
+                            | '\u{2028}'..='\u{202e}'
+                            | '\u{2066}'..='\u{2069}'
+                            | '\u{fffe}'
+                            | '\u{ffff}'
+                    ) =>
+            {
                 let _ = write!(out, "\\u{:04x}", escaped as u32);
             }
             other => out.push(other),
@@ -429,6 +445,23 @@ mod tests {
                 if scalar.text == "a\u{fffe}b\u{ffff}c\u{fffd}"),
             "{read:?}"
         );
+        // The characters that reorder or break a line are escaped, and the
+        // neighbors of each range are not (#2442).
+        let reorders = "\u{61c}\u{200e}\u{200f}\u{2028}\u{2029}\u{202a}\u{202b}\u{202c}\
+                        \u{202d}\u{202e}\u{2066}\u{2067}\u{2068}\u{2069}";
+        let written = Json::string(reorders);
+        assert_eq!(
+            written.render(),
+            "\"\\u061c\\u200e\\u200f\\u2028\\u2029\\u202a\\u202b\\u202c\\u202d\\u202e\
+             \\u2066\\u2067\\u2068\\u2069\""
+        );
+        let read = crate::load(&written.render()).expect("the loader reads it back");
+        assert!(
+            matches!(&read.value, crate::Value::Scalar(scalar) if scalar.text == reorders),
+            "{read:?}"
+        );
+        let beside = "\u{61b}\u{61d}\u{200d}\u{2010}\u{2027}\u{202f}\u{2065}\u{206a}";
+        assert_eq!(Json::string(beside).render(), format!("\"{beside}\""));
         // An em dash is a character a rendered pointer holds, and it needs no
         // escape: JSON is Unicode, and a writer that escaped it would produce a
         // longer message that says the same thing.

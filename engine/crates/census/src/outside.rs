@@ -21,6 +21,7 @@
 use crate::walk::{self, Corpus, EntryKind};
 use headwater_doc::Document;
 use headwater_meta::pattern::Pattern;
+use headwater_paint::visible;
 
 /// What a set of regimes lists outside the corpus root, as this walk found it.
 #[derive(Clone, Debug, Default)]
@@ -110,19 +111,27 @@ impl Outside {
         );
         for row in &self.rows {
             if let Some(why) = &row.unread {
-                out.push_str(&format!("  unread `{}`: {why}\n", row.path));
+                out.push_str(&format!(
+                    "  unread `{}`: {}\n",
+                    visible(&row.path),
+                    visible(why)
+                ));
             }
         }
         for unmatched in &self.unmatched {
             out.push_str(&format!(
                 "  unmatched `{}` in `{}`: {}\n",
-                unmatched.pattern, unmatched.regime, unmatched.reason
+                visible(&unmatched.pattern),
+                visible(&unmatched.regime),
+                visible(&unmatched.reason)
             ));
         }
         for refused in &self.refused {
             out.push_str(&format!(
                 "  refused `{}` in `{}`: {}\n",
-                refused.pattern, refused.regime, refused.reason
+                visible(&refused.pattern),
+                visible(&refused.regime),
+                visible(&refused.reason)
             ));
         }
         out
@@ -370,6 +379,34 @@ fn read(corpus: &Corpus, path: String, regime: &str) -> OutsideRow {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A path is a file name, a pattern is text of the overlay, and a reason
+    /// quotes either one, so the report shows each as visible text (#2442).
+    #[test]
+    fn a_hostile_path_pattern_and_reason_are_written_as_visible_text() {
+        let note = |name: &str| Unmatched {
+            pattern: format!("{name}-p\u{202e}\u{1b}"),
+            regime: format!("{name}-g\u{202e}\u{1b}"),
+            reason: format!("{name}-w\u{202e}\u{1b}"),
+        };
+        let outside = Outside {
+            rows: vec![OutsideRow {
+                path: "r\u{202e}\u{1b}".to_string(),
+                regime: "house".to_string(),
+                digest: None,
+                document: None,
+                unread: Some("y\u{202e}\u{1b}".to_string()),
+            }],
+            unmatched: vec![note("u")],
+            refused: vec![note("f")],
+        };
+        let text = outside.render();
+        assert!(!text.contains(['\u{202e}', '\u{1b}']), "{text:?}");
+        for name in ["r", "y", "u-p", "u-g", "u-w", "f-p", "f-g", "f-w"] {
+            let shown = format!("{name}\\u{{202e}}\\x1b");
+            assert!(text.contains(&shown), "{shown}: {text}");
+        }
+    }
 
     #[test]
     fn a_pattern_that_leaves_the_repository_is_named() {

@@ -143,6 +143,7 @@
 
 use crate::context::Date;
 use crate::finding::Finding;
+use crate::paint::visible;
 use headwater_census::census::{Census, Outcome as Classification};
 use headwater_census::resolve::Step;
 use headwater_doc::body::{Block, BlockKind, Run};
@@ -742,11 +743,14 @@ impl Inventory {
                 };
             }
         }
+        // The reason quotes the directive, which a document supplies (#2442).
         for refused in &self.refused {
             let _ = writeln!(
                 out,
                 "  {}:{} suppresses nothing: {}",
-                refused.path, refused.line, refused.why
+                visible(&refused.path),
+                refused.line,
+                visible(&refused.why)
             );
         }
         out

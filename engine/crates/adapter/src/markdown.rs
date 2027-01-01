@@ -345,7 +345,7 @@ fn coverage_of(coverage: &Coverage) -> String {
         coverage.skipped()
     );
     for (reason, instances) in coverage.skips() {
-        let _ = writeln!(out, "- {instances} — {reason}");
+        let _ = writeln!(out, "- {instances} — {}", visible(reason));
     }
     if !coverage.skips().is_empty() {
         out.push('\n');

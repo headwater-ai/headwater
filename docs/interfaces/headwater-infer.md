@@ -82,6 +82,8 @@ The run finds each facet by its role in the taxonomy, not by its name. The names
 
 The run leaves out a title or a summary that holds a control character. It proposes the state, the date of the state and the summary only where the kind requires them. It leaves out a facet that the folder of the shelf or the corpus root supplies.
 
+**The report shows a character that reorders or breaks a line as visible text** ([#2442](https://github.com/headwater-ai/headwater/issues/2442)). A title or a summary of a page can hold such a character. For example, a right-to-left override is `\u{202e}` in the report, and [HW-DR-0132](../decisions/0132-every-verb-that-prints-a-document-value-writes-it-through-headwater-paint-visible.md) lists the set. The file that `--write` writes keeps the exact value, so this form is in the report only.
+
 A page has one status region, wherever its status lines are. The region is everything above the first section, and the whole of each `Status` section with its heading. A `Status` section ends at the next heading of the same or a higher level. All the text of the region counts, in any form: a sub-heading, a list, a table, a quotation, a footnote, code or HTML. The title of the page and a comment do not count.
 
 A footnote gives no title, status, date or summary. A heading in a footnote opens no section and ends none. But the words of a footnote in the status region count. So `[^1]: Rejected.` below `Status: Accepted[^1]` leaves out the `status`. A footnote is in the region when its own text is there. The position of its marker does not matter.

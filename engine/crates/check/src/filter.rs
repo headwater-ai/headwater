@@ -45,6 +45,7 @@ use headwater_meta::pattern::Pattern;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::paint::visible;
 use crate::Run;
 
 /// What a `--path` filter did to one run.
@@ -70,7 +71,7 @@ impl Filtered {
             "filter: {}",
             self.patterns
                 .iter()
-                .map(|pattern| format!("--path {pattern}"))
+                .map(|pattern| format!("--path {}", visible(pattern)))
                 .collect::<Vec<_>>()
                 .join(" ")
         );
@@ -84,7 +85,11 @@ impl Filtered {
             }
         );
         for pattern in &self.unmatched {
-            let _ = writeln!(out, "  unmatched: {pattern} matches no file and no finding");
+            let _ = writeln!(
+                out,
+                "  unmatched: {} matches no file and no finding",
+                visible(pattern)
+            );
         }
         out
     }

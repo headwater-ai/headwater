@@ -142,15 +142,59 @@ fn explain_writes_a_hostile_path_and_value_as_visible_text() {
 /// Whether the JSON document `text` parses and holds [`HOSTILE`] exactly, as
 /// one string value anywhere in it.
 fn holds_raw(text: &str) -> bool {
-    fn walk(value: &headwater_yaml::Value) -> bool {
+    holds(text, HOSTILE)
+}
+
+/// Whether the JSON document `text` parses and holds `name` exactly, as one
+/// string value anywhere in it.
+fn holds(text: &str, name: &str) -> bool {
+    fn walk(value: &headwater_yaml::Value, name: &str) -> bool {
         match value {
-            headwater_yaml::Value::Scalar(scalar) => scalar.text == HOSTILE,
-            headwater_yaml::Value::Seq(items) => items.iter().any(|item| walk(&item.value)),
-            headwater_yaml::Value::Map(map) => map.iter().any(|entry| walk(&entry.value.value)),
+            headwater_yaml::Value::Scalar(scalar) => scalar.text == name,
+            headwater_yaml::Value::Seq(items) => items.iter().any(|item| walk(&item.value, name)),
+            headwater_yaml::Value::Map(map) => {
+                map.iter().any(|entry| walk(&entry.value.value, name))
+            }
         }
     }
     let loaded = headwater_yaml::load(text).expect("the JSON parses");
-    walk(&loaded.value)
+    walk(&loaded.value, name)
+}
+
+/// A right-to-left override is no control character, and a terminal that
+/// obeys it shows the rest of the line in another order (#2442).
+#[test]
+fn explain_writes_a_right_to_left_override_as_visible_text() {
+    let name = "docs/decisions/0006-a\u{202e}dm.b.md";
+    let root = corpus("hostile-override", false);
+    std::fs::write(
+        root.at.join(name),
+        body("HW-DR-0006", "A name that reorders its line.", ""),
+    )
+    .expect("the file name writes");
+    let text = root.run(&["explain", "--no-color", "HW-DR-0006"]);
+    assert_eq!(text.code, Some(0), "explain answers: {text:?}");
+    assert!(
+        text.out.contains("0006-a\\u{202e}dm.b.md"),
+        "explain writes the override as visible text: {text:?}"
+    );
+    let json = root.run(&["explain", "--json", "HW-DR-0006"]);
+    assert_eq!(json.code, Some(0), "explain --json answers: {json:?}");
+    assert!(
+        json.out.contains("0006-a\\u202edm.b.md"),
+        "explain --json writes the override as an escape: {json:?}"
+    );
+    assert!(
+        holds(&json.out, name),
+        "explain --json holds the raw name: {}",
+        json.out
+    );
+    for run in [&text, &json] {
+        assert!(
+            !run.out.contains('\u{202e}') && !run.err.contains('\u{202e}'),
+            "a raw override reaches the reader: {run:?}"
+        );
+    }
 }
 
 #[test]
@@ -242,4 +286,52 @@ fn generate_writes_a_hostile_path_as_visible_text() {
         "generate names the hostile file: {run:?}"
     );
     clean("generate --check", &run);
+}
+
+/// `check` quotes more than a file name: the state a document stands at, the
+/// rule a directive names, and a `--path` pattern. Each text form writes an
+/// override and an escape byte in one as visible text (#2442).
+#[test]
+fn check_writes_a_hostile_state_directive_and_pattern_as_visible_text() {
+    let root = corpus("hostile-check", false);
+    std::fs::write(
+        root.at.join("docs/decisions/0007-a\u{202e}b.md"),
+        body("HW-DR-0007", "A state and a directive.", "").replacen(
+            "status: current",
+            "status: \"cur\\u202e\\e[31mrent\"",
+            1,
+        ) + "\nA name. <!-- headwater allow=x\u{202e}\u{1b}[31my scope=block \
+             until=2999-12-31 reason=false_positive note=n -->\n",
+    )
+    .expect("the hostile state writes");
+    let pattern = "docs/none\u{202e}\u{1b}[31m/**";
+    for (args, quoted) in [
+        (&["check"][..], "stands at `cur\\u{202e}\\x1b[31mrent`"),
+        (
+            &["check", "--verbose"],
+            "no rule of this engine is named `x\\u{202e}\\x1b[31my`",
+        ),
+        (
+            &["check", "--format", "markdown"],
+            "stands at `cur\\u{202e}\\x1b[31mrent`",
+        ),
+        (
+            &["check", "--path", pattern],
+            "--path docs/none\\u{202e}\\x1b[31m/**",
+        ),
+        (
+            &["check", "--path", pattern],
+            "unmatched: docs/none\\u{202e}\\x1b[31m/** matches",
+        ),
+    ] {
+        let run = root.run(args);
+        // The fill can break a line inside the sentence.
+        let said = run.out.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(said.contains(quoted), "{args:?} quotes the value: {run:?}");
+        clean(&args.join(" "), &run);
+        assert!(
+            !run.out.contains('\u{202e}') && !run.err.contains('\u{202e}'),
+            "{args:?} writes a raw override: {run:?}"
+        );
+    }
 }

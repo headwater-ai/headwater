@@ -1633,6 +1633,34 @@ fn infer_headers_writes_every_file_or_none() {
     }
 }
 
+/// A heading or a status line of the page reaches the printed header, and a
+/// right-to-left override in one is shown as visible text (#2442). The file
+/// that `--write` writes still holds the character of the page.
+#[test]
+fn infer_headers_shows_an_override_and_writes_the_exact_title() {
+    let root = shelved(
+        "headers-override",
+        &[(
+            "docs/decisions/0001-a.md",
+            "# Head \u{202e}gnp\u{200f} line\n\nStatus: no \u{2066}x\n",
+        )],
+    );
+    let raw = ['\u{200f}', '\u{202e}', '\u{2066}'];
+    for more in [&[][..], &["--write"]] {
+        let report = root.headers(more);
+        assert!(!report.contains(raw), "{report:?}");
+        assert!(
+            report.contains("    title: \"Head \\u{202e}gnp\\u{200f} line\" #"),
+            "{report}"
+        );
+    }
+    let written = root.read("docs/decisions/0001-a.md");
+    assert!(
+        written.contains("\ntitle: \"Head \u{202e}gnp\u{200f} line\" #"),
+        "{written:?}"
+    );
+}
+
 /// A file name reaches the report through the escape every path takes.
 #[cfg(unix)]
 #[test]

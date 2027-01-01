@@ -561,6 +561,39 @@ fn an_escape_in_a_file_name_or_a_destination_is_printed_as_text() {
     );
 }
 
+/// A character that reorders the line is escaped in the text and in the JSON,
+/// and a parser gets back the exact value (#2442). So are DEL and C1 in the
+/// JSON, as in every other JSON of the engine.
+#[cfg(unix)]
+#[test]
+fn survey_escapes_a_character_that_reorders_the_line() {
+    let repo = Repo::new(
+        "reorders",
+        &[("a\u{202e}dm.md", "[gone](<b\u{2066}\u{9b}\u{7f}.md>)\n")],
+    );
+    let text = repo.unchanged(&[]);
+    assert!(text.out.contains("a\\u{202e}dm.md:1\n"), "{:?}", text.out);
+    let json = repo.unchanged(&["--json"]);
+    for ran in [&text, &json] {
+        assert!(
+            !ran.out
+                .contains(['\u{202e}', '\u{2066}', '\u{9b}', '\u{7f}']),
+            "{:?}",
+            ran.out
+        );
+    }
+    let read = |key: &str| {
+        let steps = ["findings", "0", key].map(str::to_string);
+        headwater_yaml::json::field(&json.out, &steps)
+    };
+    assert_eq!(read("path").as_deref(), Some("a\u{202e}dm.md"), "{json:?}");
+    assert_eq!(
+        read("destination").as_deref(),
+        Some("b\u{2066}\u{9b}\u{7f}.md"),
+        "{json:?}"
+    );
+}
+
 /// Survey and `check` read one corpus, and they differ in one direction only:
 /// each link survey reports is one `check` reports at the same line under the
 /// same rule, and each link `check` reports is one survey reports or one it

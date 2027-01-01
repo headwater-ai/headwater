@@ -406,9 +406,10 @@ impl ReadSet {
             let _ = writeln!(out, "version {rule} {version}");
         }
         // A path is a file name the tree supplies, so a control character in
-        // one is written as visible text and never reaches the terminal or a
-        // CI log as an instruction (#1970). It is written in the spelling a
-        // gate reads back exactly, whatever the name holds (#2070).
+        // one, or a character that reorders the line (#2442), is written as
+        // visible text and never reaches the terminal or a CI log as an
+        // instruction (#1970). It is written in the spelling a gate reads back
+        // exactly, whatever the name holds (#2070).
         for input in &self.inputs {
             let _ = match &input.digest {
                 Some(digest) => writeln!(out, "input {} {digest}", spell(&input.path)),
@@ -475,10 +476,28 @@ pub fn read_back(spelled: &str) -> Option<String> {
                 let low = chars.next()?.to_digit(16)?;
                 out.push(char::from_u32(high * 16 + low)?);
             }
+            'u' => out.push(braced(&mut chars)?),
             _ => return None,
         }
     }
     Some(out)
+}
+
+/// The character of a `\u{H..}` escape, read from the brace after the `u`, or
+/// `None` where the braces do not hold one to six hex digits that name a
+/// character.
+fn braced(chars: &mut std::str::Chars) -> Option<char> {
+    if chars.next()? != '{' {
+        return None;
+    }
+    let mut value = chars.next()?.to_digit(16)?;
+    for _ in 0..6 {
+        match chars.next()? {
+            '}' => return char::from_u32(value),
+            digit => value = value * 16 + digit.to_digit(16)?,
+        }
+    }
+    None
 }
 
 #[cfg(test)]
@@ -488,6 +507,22 @@ mod tests {
 
     fn date() -> Date {
         Date::parse("2026-08-12").expect("a date")
+    }
+
+    /// A `\u{H..}` escape holds one to six hex digits, and the text after the
+    /// brace stands (#2442). The malformed forms are a case of `gate`.
+    #[test]
+    fn a_braced_escape_reads_back_at_every_length() {
+        for (spelled, path) in [
+            ("a\\u{9}b", "a\tb"),
+            ("a\\u{61c}b", "a\u{61c}b"),
+            ("a\\u{202e}b", "a\u{202e}b"),
+            ("a\\u{10ffff}b", "a\u{10ffff}b"),
+            ("\\u{202e}\\u{2066}", "\u{202e}\u{2066}"),
+            ("a\\\\u{202e}b", "a\\u{202e}b"),
+        ] {
+            assert_eq!(read_back(spelled).as_deref(), Some(path), "{spelled}");
+        }
     }
 
     fn rule(name: &'static str, needs_clock: bool) -> Rule {
