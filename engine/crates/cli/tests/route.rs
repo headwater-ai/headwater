@@ -1950,3 +1950,21 @@ fn a_function_word_is_held_back_for_the_english_documents_of_a_mixed_corpus() {
         "{json}"
     );
 }
+
+/// The count still decides for a content word. Two documents of three hold
+/// `ledger`, so it separates neither of them and offers neither.
+#[test]
+fn a_content_word_that_most_documents_hold_offers_none_of_them() {
+    let root = standard_root(
+        "route-function-most",
+        AS_SHIPPED,
+        &[
+            ("alpha", "Alpha", "The ledger closes each night."),
+            ("beta", "Beta", "The ledger waits for staff."),
+            ("gamma", "Gamma", "The printer jams."),
+        ],
+    );
+    let (pointers, json) = offered(&root, "change the ledger");
+    assert_eq!(pointers, Vec::<String>::new(), "{json}");
+    assert!(json.contains("\"no_document_reached\""), "{json}");
+}
