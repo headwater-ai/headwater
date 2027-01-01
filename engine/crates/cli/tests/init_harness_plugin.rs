@@ -1564,7 +1564,10 @@ fn the_function_of_the_plugin_decides_first_and_no_pin_takes_the_path() {
         ENGINE,
         "",
     );
-    for home in ["", "."] {
+    // The `sh` of Git for Windows makes a relative `HOME` absolute before the
+    // command reads it, so no command can refuse one there.
+    let homes: &[&str] = if cfg!(windows) { &[""] } else { &["", "."] };
+    for &home in homes {
         start_the_server(&plugin.0, &project.0, &path, home);
         assert_eq!(marked(&marks), ["PATH"], "HOME is {home:?}");
     }

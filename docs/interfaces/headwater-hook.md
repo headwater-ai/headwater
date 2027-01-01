@@ -250,7 +250,7 @@ The version is the answer of `headwater --version`, so the comparison also works
 | of a version | `~/.local/share/headwater/engines/versions/<version>/headwater` |
 | with a build label | `~/.local/share/headwater/engines/labels/<label>/headwater` |
 
-`~` is the value of `HOME`. No variable and no key moves the folder. On Windows, the file is `headwater.exe`. The step that writes the plugin does not make the folder, and the plugin never writes there.
+`~` is the value of `HOME`. When `HOME` is empty or is not an absolute path, the plugin reads no folder. No variable and no key moves the folder. On Windows, the file is `headwater.exe`. The `sh` of Git for Windows makes a relative `HOME` absolute before the plugin reads it, so the plugin cannot refuse one there. The step that writes the plugin does not make the folder, and the plugin never writes there.
 
 **To put a release there**, give the installer the version two times. A folder name is the version with no `v`:
 
