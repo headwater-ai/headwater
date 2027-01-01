@@ -31,6 +31,14 @@
 //! document with at least one `governs` edge to an anchor: a rule file whose
 //! `applyTo` admits nothing is a file no edit ever loads.
 //!
+//! The declaration's `filter` chooses among the documents before their
+//! patterns are read (#2989), through [`crate::profile::Filter::admits`]. A
+//! withheld document is no source: it costs no budget, shares no path and
+//! fails nothing. The path it would own joins [`Plan::pruned`], so that a rule
+//! an earlier run wrote for it is removed. The filter is this entry's own and
+//! joins no profile
+//! ([HW-DR-0169](../../../../docs/decisions/0169-a-filter-on-a-relation-view-chooses-its-start-documents-and-a-kind-that-cannot-apply-a-filter-refuses-one.md)).
+//!
 //! # What a file holds
 //!
 //! The front matter opens on line 1, because that is where a harness looks for
@@ -113,6 +121,7 @@
 //! budget reads what `generate` writes. An empty prefix places every output
 //! where it was, byte for byte, and so does an output under no rule directory.
 use crate::copy::{self, section};
+use crate::profile::Admission;
 use crate::{
     label, shelf_index, shelf_of, Budget, Declaration, Kind, Output, Plan, Projections, Unwritten,
 };
@@ -375,6 +384,14 @@ pub struct Measured {
     /// directory is the root, where a file loads in every session
     /// (HW-DR-0140). Not pruned, because no run writes that path.
     pub withheld: Vec<Unwritten>,
+    /// The paths the sources that the filter withholds would own, which are
+    /// pruned. A path here can also be the path of an admitted source, so the
+    /// plan drops each one that it writes (#2989). Not reported, because the
+    /// declaration asked for it.
+    pub filtered: Vec<String>,
+    /// Whether the filter withheld a document and left no source, which the
+    /// plan reports at the declaration (#2989).
+    pub filtered_out: bool,
     /// Whether each candidate is one entry of a per-directory file, so that
     /// several candidates share one path (HW-DR-0140).
     pub per_directory: bool,
@@ -430,7 +447,8 @@ pub fn measure(
         });
     }
 
-    let mut sources: Vec<_> = surface
+    let filter = &declaration.membership.filter;
+    let (admitted, refused): (Vec<_>, Vec<_>) = surface
         .documents()
         .into_iter()
         .filter(|document| {
@@ -438,14 +456,24 @@ pub fn measure(
                 || shelf_of(document.path, surface)
                     .is_some_and(|shelf| declaration.shelves.contains(&shelf.name))
         })
-        .filter_map(|document| {
-            let patterns = patterns(surface, document.path);
-            (!patterns.is_empty()).then_some((document, patterns))
-        })
+        .partition(|document| {
+            filter.admits(&declaration.membership.name, document.facets) == Admission::Carried
+        });
+    let withheld_any = !refused.is_empty();
+    let mut sources = governing(surface, admitted);
+    let filtered_out = withheld_any && sources.is_empty();
+    let filtered: BTreeSet<String> = governing(surface, refused)
+        .iter()
+        .flat_map(|(document, patterns)| paths_of(declaration, document, patterns, prefix))
         .collect();
+    let filtered: Vec<String> = filtered.into_iter().collect();
     sources.sort_by(|a, b| a.0.path.cmp(b.0.path));
     if per_directory(&declaration.output) {
-        return Ok(directories(surface, declaration, sources));
+        return Ok(Measured {
+            filtered,
+            filtered_out,
+            ..directories(surface, declaration, sources)
+        });
     }
 
     let mut by_path: BTreeMap<String, Vec<_>> = BTreeMap::new();
@@ -659,10 +687,50 @@ pub fn measure(
         unserved,
         untranslatable,
         withheld: Vec::new(),
+        filtered,
+        filtered_out,
         per_directory: false,
         total,
         budget: declaration.budget,
     })
+}
+
+/// Each document that governs a path, with the patterns it declares.
+fn governing<'a>(
+    surface: &Surface<'_>,
+    documents: Vec<headwater_query::Document<'a>>,
+) -> Vec<(headwater_query::Document<'a>, Vec<String>)> {
+    documents
+        .into_iter()
+        .filter_map(|document| {
+            let patterns = patterns(surface, document.path);
+            (!patterns.is_empty()).then_some((document, patterns))
+        })
+        .collect()
+}
+
+/// Every path that `declaration` gives `document` when nothing withholds it:
+/// one file in a name form, and one for each governed directory below the root
+/// in the per-directory form. Empty for a source that cannot fill the output,
+/// which no run ever wrote.
+fn paths_of(
+    declaration: &Declaration,
+    document: &headwater_query::Document<'_>,
+    patterns: &[String],
+    prefix: &str,
+) -> Vec<String> {
+    if per_directory(&declaration.output) {
+        return patterns
+            .iter()
+            .map(|pattern| directory_of(pattern))
+            .filter(|directory| !directory.is_empty())
+            .map(|directory| format!("{directory}/{DIRECTORY_FILE}"))
+            .collect();
+    }
+    filled(&declaration.output, document.path, document.id)
+        .map(|expanded| placed(&expanded, prefix).path)
+        .into_iter()
+        .collect()
 }
 
 /// The directory a `governs` pattern maps to, relative to the root: its
@@ -982,6 +1050,8 @@ fn directories<'a>(
         unserved: Vec::new(),
         untranslatable: Vec::new(),
         withheld,
+        filtered: Vec::new(),
+        filtered_out: false,
         per_directory: true,
         total,
         budget: declaration.budget,
@@ -1259,6 +1329,19 @@ pub(crate) fn emit(
     plan.unwritten.extend(measured.lacking);
     plan.unserved.extend(measured.unserved);
     plan.unwritten.extend(measured.withheld);
+    // The plan drops each of these that it writes, once every output is known.
+    plan.pruned.extend(measured.filtered);
+    if measured.filtered_out {
+        plan.unwritten.push(Unwritten {
+            at: declaration.output.clone(),
+            kind: Kind::AgentRules,
+            reason: format!(
+                "the filter of `projections.{index}` admits no document that governs a path, so \
+                 this declaration writes nothing. Change `projections.{index}.filter`, or remove \
+                 the entry"
+            ),
+        });
+    }
     for refused in measured.untranslatable {
         plan.pruned.push(refused.at.clone());
         plan.unwritten.push(refused);

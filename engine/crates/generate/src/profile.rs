@@ -47,6 +47,11 @@
 //! filter of its own (owner ruling on #2397). A `graph_export` reads
 //! [`Profile::filter`] itself, in every profile, `default` included, which is
 //! the behavior HW-DR-0169 measured and the ruling leaves alone.
+//!
+//! The filter of an `agent_rules` is the exception: it joins no profile, and
+//! [`crate::Projections::read`] clears it before [`group`] (#2989). A rule file
+//! is in no export, so a filter on it says nothing of what an audience may see.
+//! The reader refuses an `agent_rules` that states a `filter` and a `profile`.
 
 use headwater_census::shelves::DeclarationError;
 use headwater_yaml::value::{Mapping, Value};
@@ -456,7 +461,8 @@ fn list(names: &[&str]) -> String {
 /// [`crate::Projections::read`] gives the filter to a shelf projection of a
 /// named profile that states none. So an adopter writes the filter once and
 /// adds a shelf index to the same audience without repeating it. `default`
-/// passes no filter on to a shelf projection (#2397).
+/// passes no filter on to a shelf projection (#2397). The caller clears the
+/// filter of an `agent_rules`, which is in no profile (#2989).
 pub(crate) fn group(memberships: &[Membership]) -> Result<Vec<Profile>, Vec<DeclarationError>> {
     let mut profiles: Vec<Profile> = Vec::new();
     let mut errors = Vec::new();
