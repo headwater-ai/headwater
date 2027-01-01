@@ -897,6 +897,48 @@ fn the_touched_files_of_an_edge_leave_out_its_declaring_document() {
     );
 }
 
+/// An edge over its own document and a named pipe has no digest, because the
+/// digest leaves the document out and no pipe is opened. The report names the
+/// document it left out, because "names no regular file" alone is false of an
+/// entry that reaches one (#2982). An entry that does not reach its own
+/// document keeps the message of #1333.
+#[cfg(unix)]
+#[test]
+fn an_edge_over_its_own_document_and_a_pipe_says_what_the_digest_leaves_out() {
+    const PIPE: &str = "governs-suspect/pipe";
+    let root = scratch("own-and-pipe");
+    for (entry, own) in [
+        ("    - governs-suspect/**".to_string(), true),
+        (format!("    - [{DOCUMENT}, {PIPE}]"), true),
+        (format!("    - {PIPE}"), false),
+    ] {
+        document(&root, TODAY, std::slice::from_ref(&entry));
+        if !root.join(PIPE).exists() {
+            let made = std::process::Command::new("mkfifo")
+                .arg(root.join(PIPE))
+                .status()
+                .expect("mkfifo runs");
+            assert!(made.success(), "the pipe is made");
+        }
+        let ran = run_in(&root, &at(TODAY), &mut Cache::disabled(), &taxonomy());
+        let reported = suspect(&ran);
+        assert_eq!(reported.len(), 1, "{entry}: {reported:?}");
+        let message = &reported[0].message;
+        assert!(reported[0].patch.is_none(), "{entry}: {reported:?}");
+        assert_eq!(
+            message
+                .contains("names no regular file but this document, which the digest leaves out"),
+            own,
+            "{entry}: {message}"
+        );
+        assert_eq!(
+            message.contains("names no regular file, only a named pipe"),
+            !own,
+            "{entry}: {message}"
+        );
+    }
+}
+
 /// The patch reads the change, so the change is in the cache key. A run whose
 /// change re-verified the document is not served the patchless verdict a run
 /// with no change stored, a second such run is served its own verdict from the
