@@ -424,7 +424,39 @@ status=$(run "$neither")
 report "a page with no canonical and no icon is refused for the first" 1 "$status" \
     "pages carrying no canonical URL:" "$scratch/err"
 report "  and for the second" 1 "$status" "pages linking no icon:" "$scratch/err"
+
+# 26. Another glyph in the same data URI is another icon. A tool that accepted
+#     every `data:` link would pass it.
+icons=$(printf '%s' "$mark" | sed 's/🜄/🜁/')
+glyph="$scratch/other-glyph"
+page "$glyph" "a/index.html" "$origin/a/"
+report "the other glyph replaces the glyph of the mark" 0 \
+    "$(grep -q '🜁' "$glyph/a/index.html"; echo $?)"
+status=$(run "$glyph")
+report "the data URI of the mark with another glyph is refused" 1 "$status" \
+    "pages whose icon is not the Headwater mark:" "$scratch/err"
+
+# 27. The glyph of the mark at another size is not the mark. A tool that looked
+#     for the glyph alone would pass it.
+icons=$(printf '%s' "$mark" | sed "s/font-size='90'/font-size='80'/")
+size="$scratch/other-size"
+page "$size" "a/index.html" "$origin/a/"
+report "the other size replaces the size of the mark" 0 \
+    "$(grep -q "font-size='80'" "$size/a/index.html"; echo $?)"
+status=$(run "$size")
+report "the mark at another size is refused" 1 "$status" \
+    "pages whose icon is not the Headwater mark:" "$scratch/err"
 icons=$mark
+
+# 28. An icon link in the body is an icon link. A tool that stopped at `<body>`
+#     would count the mark alone.
+body="$scratch/icon-in-body"
+mkdir -p "$body/a"
+printf '<!DOCTYPE html><html><head><link rel="canonical" href="%s/a/">%s<title>t</title></head><body><link rel="icon" href="/x.png"></body></html>\n' \
+    "$origin" "$mark" >"$body/a/index.html"
+status=$(run "$body")
+report "a second icon link in the body is refused" 1 "$status" \
+    "pages linking more than one icon:" "$scratch/err"
 
 echo
 echo "$passed passed, $failed failed"
