@@ -211,7 +211,7 @@ BEGIN {
         value[key] = text;
         reads[key] = ok;
     }
-    if (L in reads && (value[L] !~ /^[-0-9A-Za-z.]+$/ || length(value[L]) > 64)) reads[L] = 0;
+    if (L in reads && (value[L] !~ /^[-0-9A-Za-z.]+$/ || value[L] ~ /[.][.]/ || length(value[L]) > 64)) reads[L] = 0;
     if (R in reads && !readable(value[R])) reads[R] = 0;
     if (ENVIRON["HW_ASK"] == "build") {
         if (L in reads) {
@@ -270,7 +270,7 @@ const PIN: &str = concat!(
 /// pin, and with no `awk`, the line stays as it is.
 pub fn named_in_the_line() -> String {
     format!(
-        r#"{}[ -z "$hw_n" ] || hw_l="Headwater: this repository asks for ${{hw_n#* }}. ${{hw_l#Headwater: }}"; "#,
+        r#"{}[ -z "$hw_n" ] || hw_l="Headwater: this repository asks for ${{hw_n#* }}, and ${{hw_l#Headwater: }}"; "#,
         PIN.replace("VERSION=VERSION", "VERSION=")
     )
 }
