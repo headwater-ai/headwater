@@ -243,9 +243,37 @@ mod tests {
             ("::error ::x.md", "\\x3a:error ::x.md"),
             (":a::b", ":a::b"),
             ("::\n", "\\x3a:\\n"),
+            // The characters that reorder or break a line (#2442).
+            ("a\u{61c}b", "a\\u{61c}b"),
+            ("a\u{200e}b", "a\\u{200e}b"),
+            ("a\u{200f}b", "a\\u{200f}b"),
+            ("a\u{2028}b", "a\\u{2028}b"),
+            ("a\u{2029}b", "a\\u{2029}b"),
+            ("a\u{202a}b", "a\\u{202a}b"),
+            ("a\u{202b}b", "a\\u{202b}b"),
+            ("a\u{202c}b", "a\\u{202c}b"),
+            ("a\u{202d}b", "a\\u{202d}b"),
+            ("a\u{202e}b", "a\\u{202e}b"),
+            ("a\u{2066}b", "a\\u{2066}b"),
+            ("a\u{2067}b", "a\\u{2067}b"),
+            ("a\u{2068}b", "a\\u{2068}b"),
+            ("a\u{2069}b", "a\\u{2069}b"),
+            ("::\u{202e}", "\\x3a:\\u{202e}"),
         ];
         for (given, written) in cases {
             assert_eq!(visible(given), written, "{given:?}");
+        }
+        // The neighbors of each range stay raw, and a value that holds only
+        // them comes back borrowed.
+        for clean in [
+            '\u{61b}', '\u{61d}', '\u{200d}', '\u{2010}', '\u{2027}', '\u{202f}', '\u{2065}',
+            '\u{206a}',
+        ] {
+            let value = format!("a{clean}b");
+            assert!(
+                matches!(visible(&value), std::borrow::Cow::Borrowed(same) if same == value),
+                "{value:?}"
+            );
         }
         assert!(matches!(
             visible("docs/a.md"),

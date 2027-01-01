@@ -142,15 +142,59 @@ fn explain_writes_a_hostile_path_and_value_as_visible_text() {
 /// Whether the JSON document `text` parses and holds [`HOSTILE`] exactly, as
 /// one string value anywhere in it.
 fn holds_raw(text: &str) -> bool {
-    fn walk(value: &headwater_yaml::Value) -> bool {
+    holds(text, HOSTILE)
+}
+
+/// Whether the JSON document `text` parses and holds `name` exactly, as one
+/// string value anywhere in it.
+fn holds(text: &str, name: &str) -> bool {
+    fn walk(value: &headwater_yaml::Value, name: &str) -> bool {
         match value {
-            headwater_yaml::Value::Scalar(scalar) => scalar.text == HOSTILE,
-            headwater_yaml::Value::Seq(items) => items.iter().any(|item| walk(&item.value)),
-            headwater_yaml::Value::Map(map) => map.iter().any(|entry| walk(&entry.value.value)),
+            headwater_yaml::Value::Scalar(scalar) => scalar.text == name,
+            headwater_yaml::Value::Seq(items) => items.iter().any(|item| walk(&item.value, name)),
+            headwater_yaml::Value::Map(map) => {
+                map.iter().any(|entry| walk(&entry.value.value, name))
+            }
         }
     }
     let loaded = headwater_yaml::load(text).expect("the JSON parses");
-    walk(&loaded.value)
+    walk(&loaded.value, name)
+}
+
+/// A right-to-left override is no control character, and a terminal that
+/// obeys it shows the rest of the line in another order (#2442).
+#[test]
+fn explain_writes_a_right_to_left_override_as_visible_text() {
+    let name = "docs/decisions/0006-a\u{202e}dm.b.md";
+    let root = corpus("hostile-override", false);
+    std::fs::write(
+        root.at.join(name),
+        body("HW-DR-0006", "A name that reorders its line.", ""),
+    )
+    .expect("the file name writes");
+    let text = root.run(&["explain", "--no-color", "HW-DR-0006"]);
+    assert_eq!(text.code, Some(0), "explain answers: {text:?}");
+    assert!(
+        text.out.contains("0006-a\\u{202e}dm.b.md"),
+        "explain writes the override as visible text: {text:?}"
+    );
+    let json = root.run(&["explain", "--json", "HW-DR-0006"]);
+    assert_eq!(json.code, Some(0), "explain --json answers: {json:?}");
+    assert!(
+        json.out.contains("0006-a\\u202edm.b.md"),
+        "explain --json writes the override as an escape: {json:?}"
+    );
+    assert!(
+        holds(&json.out, name),
+        "explain --json holds the raw name: {}",
+        json.out
+    );
+    for run in [&text, &json] {
+        assert!(
+            !run.out.contains('\u{202e}') && !run.err.contains('\u{202e}'),
+            "a raw override reaches the reader: {run:?}"
+        );
+    }
 }
 
 #[test]

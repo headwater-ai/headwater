@@ -609,6 +609,39 @@ fn the_answer_is_the_document_the_contract_states_and_drops_an_unknown_member() 
     );
 }
 
+/// The index writes a right-to-left override and a line separator raw in a
+/// location and in the name of a target. The answer writes each one as a JSON
+/// escape, and a parser gets back the exact value (#2442).
+#[test]
+fn the_answer_escapes_a_character_that_reorders_the_line() {
+    let root = scratch("reorders");
+    let location = "https://example.invalid/a\u{202e}piz.b\u{2028}c";
+    let target = "x86_64\u{2066}linux";
+    let index = index_file(
+        &root,
+        &format!(
+            "{{\"format\": 1, \"engine\": [{{\"version\": \"0.17.0\", \"targets\": {{\
+             \"{target}\": {{\"location\": \"{location}\", \"sha256\": \"{A}\"}}}}}}]}}"
+        ),
+    );
+    let ran = headwater(&root, &["releases", "--index", &index]);
+    assert_eq!(ran.code, Some(0), "{}", ran.stderr);
+    assert!(
+        !ran.stdout.contains(['\u{202e}', '\u{2028}', '\u{2066}']),
+        "{:?}",
+        ran.stdout
+    );
+    for written in ["/a\\u202epiz.b\\u2028c\"", "\"x86_64\\u2066linux\""] {
+        assert!(ran.stdout.contains(written), "{}", ran.stdout);
+    }
+    // The step that names the target is the raw name.
+    let read = member(
+        &ran.stdout,
+        &["releases", "0", "targets", target, "location"],
+    );
+    assert_eq!(read, location);
+}
+
 /// One refusal of the table below: the index, the arguments after
 /// `releases --index <path>`, and what standard error must name.
 struct Refusal {

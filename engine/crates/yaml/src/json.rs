@@ -429,6 +429,23 @@ mod tests {
                 if scalar.text == "a\u{fffe}b\u{ffff}c\u{fffd}"),
             "{read:?}"
         );
+        // The characters that reorder or break a line are escaped, and the
+        // neighbors of each range are not (#2442).
+        let reorders = "\u{61c}\u{200e}\u{200f}\u{2028}\u{2029}\u{202a}\u{202b}\u{202c}\
+                        \u{202d}\u{202e}\u{2066}\u{2067}\u{2068}\u{2069}";
+        let written = Json::string(reorders);
+        assert_eq!(
+            written.render(),
+            "\"\\u061c\\u200e\\u200f\\u2028\\u2029\\u202a\\u202b\\u202c\\u202d\\u202e\
+             \\u2066\\u2067\\u2068\\u2069\""
+        );
+        let read = crate::load(&written.render()).expect("the loader reads it back");
+        assert!(
+            matches!(&read.value, crate::Value::Scalar(scalar) if scalar.text == reorders),
+            "{read:?}"
+        );
+        let beside = "\u{61b}\u{61d}\u{200d}\u{2010}\u{2027}\u{202f}\u{2065}\u{206a}";
+        assert_eq!(Json::string(beside).render(), format!("\"{beside}\""));
         // An em dash is a character a rendered pointer holds, and it needs no
         // escape: JSON is Unicode, and a writer that escaped it would produce a
         // longer message that says the same thing.

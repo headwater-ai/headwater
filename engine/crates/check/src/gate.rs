@@ -1103,7 +1103,8 @@ mod tests {
 
     /// The inputs of the #2070 cases: a space, a control character, a literal
     /// backslash-n, a line feed, a leading and trailing space, and a backslash
-    /// before a hex form.
+    /// before a hex form. Then the right-to-left override of #2442, and the
+    /// literal text of its escape.
     fn hostile_inputs() -> Vec<Input> {
         vec![
             Input::new("docs/a b.md", Some("sha256:space")),
@@ -1113,6 +1114,8 @@ mod tests {
             Input::new("docs/ trailing .md", None),
             Input::new("docs/a\\x07b.md", Some("sha256:hex")),
             Input::new("::docs/a.md", Some("sha256:command")),
+            Input::new("docs/a\u{202e}b.md", Some("sha256:override")),
+            Input::new("docs/a\\u{202e}b.md", Some("sha256:spelled")),
         ]
     }
 
@@ -1150,7 +1153,7 @@ mod tests {
         assert_eq!(inputs, given, "{text}");
         for line in text.lines() {
             assert!(
-                !line.contains('\u{7}'),
+                !line.contains(['\u{7}', '\u{202e}']),
                 "a control character reached the artifact: {line:?}"
             );
         }
@@ -1204,6 +1207,16 @@ mod tests {
             "docs/a\\x0.md",
             "docs/a\\xzz.md",
             "docs/a\\",
+            "docs/a\\u202e.md",
+            "docs/a\\u202e}.md",
+            "docs/a\\u{}.md",
+            "docs/a\\u{202e.md",
+            "docs/a\\u{202e",
+            "docs/a\\u{20 2e}.md",
+            "docs/a\\u{+202e}.md",
+            "docs/a\\u{d800}.md",
+            "docs/a\\u{110000}.md",
+            "docs/a\\u{10000202e}.md",
         ] {
             let text = format!("lock sha256:lock\nclock 2026-08-13\ninput {path} sha256:a\n");
             let refused = Recorded::parse(&text).expect_err(path);
@@ -1492,6 +1505,8 @@ mod tests {
             "::error ::x",
             "docs/a b.md:9",
             "caf\u{e9}",
+            "a\u{202e}b",
+            "a\\u{202e}b",
             "",
         ];
         let mut set = ReadSet::of("sha256:lock", day("2027-01-01"), &[], &[]);
@@ -1530,7 +1545,7 @@ mod tests {
             2 + hostile.len() * 4,
             "one line for each expiry, whatever it holds:\n{text}"
         );
-        assert!(!text.contains('\u{1b}') && !text.contains('\t'), "{text:?}");
+        assert!(!text.contains(['\u{1b}', '\t', '\u{202e}']), "{text:?}");
         let read = Recorded::parse(&text).expect("the artifact this run wrote");
         assert_eq!(read.expiries, set.expiries);
     }

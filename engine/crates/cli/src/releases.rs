@@ -113,7 +113,9 @@ pub(crate) fn escaped(text: &str) -> String {
 ///
 /// It is the set of `headwater_fetch::shown`, which escapes an address. It is
 /// written again here because a build without the `fetch` feature does not link
-/// that crate, and a unit test below holds the two sets equal.
+/// that crate, and a unit test below holds the two sets equal. A second one
+/// holds it equal to the sets of `headwater_paint::visible` and of the JSON
+/// writer (#2442).
 fn obeyed(character: char) -> bool {
     character.is_control()
         || matches!(
@@ -476,6 +478,33 @@ mod tests {
         // Every scalar value but the three.
         assert_eq!(compared, 0x11_0000 - 0x800 - 3);
         assert!(differ.is_empty(), "{differ:?}");
+    }
+
+    /// The prose writer and the JSON writer escape the same set (#2442). JSON
+    /// escapes four characters more: the two its string syntax reserves, and
+    /// the two that the loader refuses raw.
+    #[test]
+    fn a_report_and_an_answer_escape_the_characters_that_a_refusal_escapes() {
+        let mut compared = 0;
+        let mut prose = Vec::new();
+        let mut json = Vec::new();
+        for character in char::MIN..=char::MAX {
+            // Inside a longer value, so that the rule for `::` does not act.
+            let value = format!("a{character}b");
+            compared += 1;
+            if (headwater_check::paint::visible(&value) != value) != obeyed(character) {
+                prose.push(character);
+            }
+            let more = matches!(character, '"' | '\\' | '\u{fffe}' | '\u{ffff}');
+            let raw = Json::string(value.as_str()).render() == format!("\"{value}\"");
+            if raw == (obeyed(character) || more) {
+                json.push(character);
+            }
+        }
+        // Every scalar value.
+        assert_eq!(compared, 0x11_0000 - 0x800);
+        assert!(prose.is_empty(), "{prose:?}");
+        assert!(json.is_empty(), "{json:?}");
     }
 
     #[test]
