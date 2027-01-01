@@ -806,11 +806,11 @@ fn finding(place: Place, before: &str, not_loaded: &str) -> String {
 /// one line, as the entry of a repository does, unless the project commits
 /// that entry. Where the repository pins an engine, it says when the one that it
 /// found does not meet the pin. Where the repository pins none, it says when that
-/// engine is not `version`, the engine that wrote the plugin. The version of the engine goes into a JSON
-/// string as it is, so any other text than a version is left out of the line.
+/// engine is not `version`, the engine that wrote the plugin. The version of the
+/// engine goes into a JSON string as it is, so any other text than a version is
+/// left out of the line.
 pub fn version_command(version: &str) -> String {
-    const ITS_VERSION: &str =
-        r#"hw_v=$("$hw_e" --version 2>/dev/null </dev/null) || hw_v=; "#;
+    const ITS_VERSION: &str = r#"hw_v=$("$hw_e" --version 2>/dev/null </dev/null) || hw_v=; "#;
     let compare = concat!(
         r#"[ "$hw_v" = 'VERSION' ] && exit 0; "#,
         r#"case $hw_v in ''|*[!-0-9A-Za-z.+]*) hw_v='of an unknown version'; hw_o='the engine of this host';; "#,

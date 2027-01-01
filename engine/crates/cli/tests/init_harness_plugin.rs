@@ -1067,6 +1067,10 @@ fn the_highest_admitted_build_runs_and_a_pin_that_takes_none_leaves_the_path() {
     let host = Scratch::new("plugin-highest-host");
     let (marks, builds) = (host.0.join("marks"), host.0.join(BUILDS));
     let path = a_marked_stub(&host.0.join("bin"), &marks, "PATH", ENGINE, "");
+    let (longest, longer) = (
+        format!("labels/{}", "a".repeat(64)),
+        format!("labels/{}", "a".repeat(65)),
+    );
     for of in [
         "versions/0.9.0",
         "versions/0.10.0",
@@ -1080,6 +1084,10 @@ fn the_highest_admitted_build_runs_and_a_pin_that_takes_none_leaves_the_path() {
         "labels/0.10.0",
         "labels/Case",
         "labels/.dotted",
+        "labels/a+b",
+        "labels/null",
+        &longest,
+        &longer,
     ] {
         a_marked_stub(&builds.join(of), &marks, of, "0.10.0", "");
     }
@@ -1094,6 +1102,11 @@ fn the_highest_admitted_build_runs_and_a_pin_that_takes_none_leaves_the_path() {
         ("engine: \">=0.9 <0.11\"\n", "versions/0.10.0"),
         ("engine: '>=0.9 <0.10' # a comment\r\n", "versions/0.9.0"),
         ("engine: 0.9.0\n", "versions/0.9.0"),
+        ("engine: 0.9.0\r\n", "versions/0.9.0"),
+        (
+            "engine: 0.9.0\n\n  # more\nx-acme: 1\n  # more\n",
+            "versions/0.9.0",
+        ),
         ("engine: <0.10 # a comment\n", "versions/0.9.0"),
         (
             "engine: \">=0.10.1-acme.1 <0.11\"\n",
@@ -1112,6 +1125,18 @@ fn the_highest_admitted_build_runs_and_a_pin_that_takes_none_leaves_the_path() {
         ("engine_label: case\n", none),
         ("engine_label: .dotted\n", none),
         ("engine_label: directory\n", none),
+        // What no build can carry as a label, and what YAML reads as a null.
+        ("engine_label: a+b\n", none),
+        ("engine_label: null\n", none),
+        ("engine_label: 'null'\n", "labels/null"),
+        (
+            &format!("engine_{longest}\n").replace("labels/", "label: "),
+            &longest,
+        ),
+        (
+            &format!("engine_{longer}\n").replace("labels/", "label: "),
+            none,
+        ),
         // What the reader does not read takes no build, and a label that it
         // does not read does not leave the choice to the range.
         ("engine: 0.10.0\n\"engine_label\": acme-r3\n", none),
@@ -1512,8 +1537,24 @@ fn the_function_of_the_plugin_decides_first_and_no_pin_takes_the_path() {
     assert!(text(&served.stderr).starts_with("Headwater: no headwater engine was found"));
     assert_eq!(marked(&marks), Vec::<String>::new());
 
-    // A `HOME` that is absent, empty or relative names no folder.
+    // With no folder of builds, an entry that finds no engine starts no program.
     std::fs::remove_file(plugin.0.join("hooks/lib.local.sh")).expect("removes");
+    let entries = entries(&plugin.0);
+    let read = entries.iter().find(|entry| entry.moment == "read");
+    let read = read.expect("the read");
+    let started = a_stub(
+        &host.0.join("awk"),
+        &format!("echo awk >> '{}'", shell(&marks)),
+    );
+    std::fs::rename(host.0.join("awk/headwater"), host.0.join("awk/awk")).expect("moves");
+    for (home, expected) in [(&plugin.0, &[][..]), (&host.0, &["awk"][..])] {
+        let home = shell(home);
+        let more = [("HOME", home.as_str())];
+        run_entry(&plugin.0, &project.0, read, "{}", &started, &more);
+        assert_eq!(marked(&marks), expected, "HOME is {home}");
+    }
+
+    // A `HOME` that is absent, empty or relative names no folder.
     put(&project.0, "bin/x", "");
     a_marked_stub(
         &project.0.join(BUILDS).join(&build),

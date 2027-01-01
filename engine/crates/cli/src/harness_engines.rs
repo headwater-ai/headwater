@@ -247,14 +247,15 @@ pub fn define() -> String {
 /// `lib.local.sh` defines no `hw_engine`: the build that the declaration under
 /// `hw_root` pins, and else the `headwater` on the `PATH`.
 ///
-/// It runs in a subshell with its own options, because `lib.local.sh` can have
-/// set `-f`, `-u` or `IFS`. With no folder of builds it starts no program. An
-/// `awk` that is absent selects nothing.
+/// It takes `set -f` back, which `lib.local.sh` can have set and which stops
+/// the list. With no folder of builds it starts no program. An `awk` that is
+/// absent selects nothing. A shell leaves a name that opens with a dot out of
+/// the list.
 pub const SELECT: &str = concat!(
-    r#"hw_e=$( { set +euf; IFS=' '; LC_ALL=C; hw_f=$HOME/.local/share/headwater/engines; "#,
+    r#"hw_e=$( { set +f; LC_ALL=C; hw_f=$HOME/.local/share/headwater/engines; "#,
     r#"hw_d=$hw_root/.headwater/taxonomy.yml; case $HOME in /*|[A-Za-z]:*) ;; *) exit;; esac; "#,
-    r#"[ -d "$hw_f" ] && [ -f "$hw_d" ] && [ -r "$hw_d" ] || exit; "#,
-    r#"hw_list() { cd "$hw_f/$1" && for hw_x in *; do case $hw_x in .*|*[!-0-9A-Za-z.+]*) continue;; esac; "#,
+    r#"[ -d "$hw_f" ] || exit; "#,
+    r#"hw_list() { cd "$hw_f/$1" && for hw_x in *; do case $hw_x in *[!-0-9A-Za-z.+]*) continue;; esac; "#,
     r#"[ -f "$hw_x/headwater" ] && [ -x "$hw_x/headwater" ] && printf '%s\n' "$hw_x"; done; }; "#,
     r#"hw_x=$(HW_ASK=build HW_FILE="$hw_d" HW_LABELS=$(hw_list labels) HW_VERSIONS=$(hw_list versions) "#,
     r#"LC_ALL=C awk "$hw_awk" </dev/null); "#,
