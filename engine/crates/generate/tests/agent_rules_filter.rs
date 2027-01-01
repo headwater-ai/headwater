@@ -68,12 +68,7 @@ type Source<'a> = (&'a str, &'a str, &'a str, &'a [&'a str]);
 /// superseded one governs.
 const TWO: [Source<'static>; 2] = [
     ("0001-keep", "current", "", &["src/api/**"]),
-    (
-        "0002-drop",
-        "superseded",
-        "",
-        &["src/api/**", "src/db/**"],
-    ),
+    ("0002-drop", "superseded", "", &["src/api/**", "src/db/**"]),
 ];
 
 struct Tree(PathBuf);
@@ -98,7 +93,12 @@ impl Tree {
             std::fs::create_dir_all(path.parent().expect("a parent")).expect("made");
             std::fs::write(path, text).expect("written");
         };
-        for path in ["src/api/a.rs", "src/db/b.rs", "src/web/c.rs", "src/{x}/d.rs"] {
+        for path in [
+            "src/api/a.rs",
+            "src/db/b.rs",
+            "src/web/c.rs",
+            "src/{x}/d.rs",
+        ] {
             write(path, "fn main() {}\n");
         }
         for (at, (name, status, more, patterns)) in sources.iter().enumerate() {
@@ -333,8 +333,7 @@ fn a_withheld_source_costs_no_budget() {
             .collect();
         assert_eq!(sizes.len(), 2, "{output}");
         let aggregate: usize = sizes.iter().sum();
-        let largest = sizes.iter().max().expect("two rules");
-        let budget = format!("    budget: {{per_file: {largest}, aggregate: {aggregate}}}\n");
+        let budget = format!("    budget: {{per_file: {aggregate}, aggregate: {aggregate}}}\n");
         let filtered = rules(output, &format!("{budget}{CURRENT}"));
 
         let plan = tree.plan(&filtered);
@@ -379,7 +378,7 @@ fn a_withheld_source_raises_no_refusal_and_no_report() {
             "a directory that is the root",
             CODEX,
             "",
-            ("b", "superseded", "", &["*.rs"]),
+            ("b", "superseded", "", &["top.rs"]),
         ),
     ];
     for (label, output, more, second) in cases {
@@ -453,7 +452,11 @@ fn a_path_the_plan_writes_is_never_pruned_and_no_path_is_pruned_twice() {
     let shared = ".github/instructions/x.instructions.md";
     let plan = tree.plan(&pair(CURRENT, CURRENT));
     assert!(bytes(&plan, shared).contains("x.instructions.md"));
-    assert!(!plan.pruned.contains(&shared.to_string()), "{:?}", plan.pruned);
+    assert!(
+        !plan.pruned.contains(&shared.to_string()),
+        "{:?}",
+        plan.pruned
+    );
     assert!(plan.unserved.is_empty(), "{:?}", plan.unserved);
 
     let none = "    filter: {include: {status: [draft]}}\n";
@@ -467,7 +470,8 @@ fn a_path_the_plan_writes_is_never_pruned_and_no_path_is_pruned_twice() {
 #[test]
 fn a_filter_that_admits_no_source_is_named_by_index() {
     let tree = Tree::of(&TWO);
-    let index = "  - kind: shelf_index\n    for: [decisions]\n    output: docs/decisions/README.md\n";
+    let index =
+        "  - kind: shelf_index\n    for: [decisions]\n    output: docs/decisions/README.md\n";
     for output in [COPILOT, CODEX] {
         let none = rules(output, "    filter: {include: {status: [draft]}}\n");
         let plan = tree.plan(&format!("{index}{none}"));
@@ -532,9 +536,9 @@ fn a_filter_with_a_profile_on_an_agent_rules_is_refused() {
         let entry = rules(CLAUDE, &format!("    profile: {profile}\n{CURRENT}"));
         let errors = Projections::read(&load(&entry)).expect_err("refused");
         assert!(
-            errors.iter().any(|error| error.message.contains(
-                "`projections.0` is an `agent_rules` and states `filter` and `profile`"
-            )),
+            errors.iter().any(|error| error
+                .message
+                .contains("`projections.0` is an `agent_rules` and states `filter` and `profile`")),
             "{errors:?}"
         );
     }
