@@ -419,7 +419,7 @@ override:
   regimes.language.default.tag: en-GB
 ```
 
-**Each tag other than `en-US` turns off the built-in table of American spelling.** The engine then reports no spelling, except the pairs that the regime declares in `spellings`. The engine has no British list and no Australian list, so it does not check that a word is British or Australian. The standard package declares `en-US`, so a corpus that states nothing keeps American spelling.
+**Each tag other than `en-US` turns off the built-in table of American spelling.** The engine then reports no spelling, except the pairs that the regime declares in `spellings`. The engine has no British list and no Australian list, so it does not check that a word is British or Australian. The standard package declares `en-US`, so a corpus that states nothing keeps American spelling. Each English tag, such as `en-US`, `en-GB` or `en-AU`, also makes `headwater route` read its list of English function words ([HW-DR-0208](../decisions/0208-route-reads-a-built-in-list-of-english-function-words-for-a-document-under-an-english-language-regime.md)).
 
 **Such a tag reports no American form by itself.** Of the 24 American forms in the table, 18 are correct in some British use. Two examples are the verb `license` and the `-ize` forms of Oxford spelling. A corpus that refuses an American form declares the pair in `spellings`, such as `{behavior: behaviour}`. The rule reads a declared word under any tag. [HW-DR-0206](../decisions/0206-british-spelling-is-the-tag-en-gb-it-reports-no-american-form-by-itself-and-a-required-heading-is-not-read-for-its-words.md) states the counts.
 
