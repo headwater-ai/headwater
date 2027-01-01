@@ -40,13 +40,13 @@ The interface contracts of those five verbs state the behavior. [HW-OBL-0278](..
 - **The form is a visible backslash form.** `\n`, `\r` and `\t` keep their usual names. Every other control character is written `\xHH`. Every control character is below U+00A0, so two hex digits are always sufficient. Each of the 14 is written with its code point in braces, for example `\u{202e}`.
 - **A value that opens with `::` has its first colon written `\x3a`.** A renderer prints a path at the start of a line. Such a line is a workflow command, whether or not it holds a control character.
 - **A backslash is not escaped.** So a clean path is written back unchanged, and the function borrows it with no copy. The cost is one ambiguity: a name that holds `\` and then `n` reads the same as a name that holds a line feed.
-- **JSON and SARIF give the exact value.** They escape with the string syntax of JSON, so a parser gets back the exact bytes. The JSON writer escapes the same set, and `U+202E` is `\u202e` there. A reader who must tell the two names above apart reads one of those formats.
+- **JSON and SARIF give the exact value.** They escape with the string syntax of JSON, so a parser gets back the exact bytes. The JSON writer escapes every character of the set, and `U+202E` is `\u202e` there. A reader who must tell the two names above apart reads one of those formats.
 
-One function holds the rule for every verb. A new verb that prints a document value calls it, and it does not write a second copy of the set.
+One function holds the rule for every verb. A new verb that prints a document value calls it, and it does not write a second copy of the set. Three other writers name the set again: the JSON writer, the function that prints an address, and the refusals of `headwater releases`. Unit tests in `engine/crates/cli/src/releases.rs` hold the four lists equal.
 
 ## Consequences
 
-The contracts of [headwater check](../interfaces/headwater-check.md), [headwater explain](../interfaces/headwater-explain.md), [headwater route](../interfaces/headwater-route.md), [headwater show](../interfaces/headwater-show.md) and [headwater generate](../interfaces/headwater-generate.md) each state this behavior. This record gives the reason for those sentences.
+The contracts of [headwater check](../interfaces/headwater-check.md), [headwater explain](../interfaces/headwater-explain.md), [headwater route](../interfaces/headwater-route.md), [headwater show](../interfaces/headwater-show.md) and [headwater generate](../interfaces/headwater-generate.md) each state this behavior. The contract of [headwater survey](../interfaces/headwater-survey.md) states it for a path and a destination. This record gives the reason for those sentences.
 
 A verb that prints a document value and does not call `visible` breaches this record. No check finds that breach. The test suites of each verb hold their own output, so a breach shows only where a test plants a control character.
 

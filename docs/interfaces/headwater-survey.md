@@ -16,6 +16,8 @@ relations:
     - engine/crates/cli/src/survey/records.rs
     - engine/crates/cli/src/survey/statements.rs
     - engine/crates/vcs/src/tracked.rs
+  traces_to:
+    - HW-DR-0132
 ---
 
 # headwater survey

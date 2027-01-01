@@ -406,9 +406,10 @@ impl ReadSet {
             let _ = writeln!(out, "version {rule} {version}");
         }
         // A path is a file name the tree supplies, so a control character in
-        // one, or a character that reorders the line (#2442), is written as visible text and never reaches the terminal or a
-        // CI log as an instruction (#1970). It is written in the spelling a
-        // gate reads back exactly, whatever the name holds (#2070).
+        // one, or a character that reorders the line (#2442), is written as
+        // visible text and never reaches the terminal or a CI log as an
+        // instruction (#1970). It is written in the spelling a gate reads back
+        // exactly, whatever the name holds (#2070).
         for input in &self.inputs {
             let _ = match &input.digest {
                 Some(digest) => writeln!(out, "input {} {digest}", spell(&input.path)),
