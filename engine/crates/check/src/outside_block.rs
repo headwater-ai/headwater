@@ -166,6 +166,22 @@ impl OutsideBlock {
             && bare
             && (value.start.offset == value.end.offset || value.end.line == key.start.line)
     }
+
+    /// The patch for one key of the population in `path`, where a writer can
+    /// take it.
+    fn patch(&self, path: &str, entry: &Entry) -> Option<Patch> {
+        let key = entry.key.value.clone();
+        let path = path.to_string();
+        if let Some(ids) = Self::identifiers(&entry.value.value) {
+            return (self.block == SPLICED).then_some(Patch::Relocate { path, key, ids });
+        }
+        let expect = Self::empty(&entry.value.value)?.to_string();
+        (path.ends_with(".md") && Self::on_one_line(entry)).then_some(Patch::Remove {
+            path,
+            key,
+            expect,
+        })
+    }
 }
 
 impl DocumentCheck for OutsideBlock {
@@ -203,23 +219,7 @@ impl DocumentCheck for OutsideBlock {
                 let key = &entry.key.value;
                 let ids = Self::identifiers(&entry.value.value);
                 let empty = Self::empty(&entry.value.value);
-                let patch = match (&ids, empty) {
-                    (Some(ids), _) if block == SPLICED => Some(Patch::Relocate {
-                        path: view.path().to_string(),
-                        key: key.clone(),
-                        ids: ids.clone(),
-                    }),
-                    (None, Some(expect))
-                        if view.path().ends_with(".md") && Self::on_one_line(entry) =>
-                    {
-                        Some(Patch::Remove {
-                            path: view.path().to_string(),
-                            key: key.clone(),
-                            expect: expect.to_string(),
-                        })
-                    }
-                    _ => None,
-                };
+                let patch = self.patch(view.path(), entry);
                 let (line, column) = at(Some(entry.key.span));
                 Finding {
                     rule: self::RULE,
@@ -326,6 +326,57 @@ mod tests {
         ] {
             assert_eq!(OutsideBlock::empty(&value(text)), None, "k:{text}");
         }
+    }
+
+    /// Which patch a key gets, by the block the taxonomy configures, by the
+    /// file and by the shape of the line. The writer of a deletion refuses a
+    /// file with no `---` block and a key that is not bare at the start of its
+    /// line, and a refusal drops every patch of the file, so neither is
+    /// offered one.
+    #[test]
+    fn a_deletion_is_offered_only_where_the_writer_can_take_it() {
+        let offered = |block: &str, path: &str, source: &str| {
+            let check = OutsideBlock::over(&Declarations::default(), &Shape::default(), block);
+            let parsed = headwater_yaml::load(source).expect("the source parses");
+            let map = parsed.value.as_map().expect("a mapping").clone();
+            check.patch(path, map.entry("supersedes").expect("the key is there"))
+        };
+        let removal = |expect: &str| {
+            Some(Patch::Remove {
+                path: "a.md".to_string(),
+                key: "supersedes".to_string(),
+                expect: expect.to_string(),
+            })
+        };
+        for block in ["relations", "edges"] {
+            for (source, expect) in [
+                ("id: A\nsupersedes: []\n", "[]"),
+                ("id: A\nsupersedes:\n\n# why\nstatus: x\n", "~"),
+                ("id: A\nsupersedes: null\n", "null"),
+            ] {
+                assert_eq!(offered(block, "a.md", source), removal(expect), "{source}");
+                assert_eq!(offered(block, "a.feature", source), None, "{source}");
+            }
+            for source in [
+                "  id: A\n  supersedes: []\n",
+                "{supersedes: []}\n",
+                "\"supersedes\": []\n",
+                "supersedes: [\n  ]\n",
+                "supersedes:\n  null\n",
+                "supersedes: [~]\n",
+            ] {
+                assert_eq!(offered(block, "a.md", source), None, "{source}");
+            }
+        }
+        // The splice writes under `relations:` alone, so a move is offered
+        // there and under no other block.
+        let moved = Some(Patch::Relocate {
+            path: "a.md".to_string(),
+            key: "supersedes".to_string(),
+            ids: vec!["A".to_string()],
+        });
+        assert_eq!(offered("relations", "a.md", "supersedes: [A]\n"), moved);
+        assert_eq!(offered("edges", "a.md", "supersedes: [A]\n"), None);
     }
 
     /// The population is every relation name and inverse name, minus a name a
