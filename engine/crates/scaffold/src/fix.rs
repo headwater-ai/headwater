@@ -2080,6 +2080,8 @@ mod tests {
             ("context: [ \t ]", "[]", ""),
             ("context: [] # why", "[]", "# why\n"),
             ("context : []", "[]", ""),
+            ("context : billing", "billing", ""),
+            ("context: billing", "billing", ""),
             ("context:", "~", ""),
             ("context: \t", "~", ""),
             ("context: # why", "~", "# why\n"),

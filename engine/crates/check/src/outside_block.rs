@@ -49,7 +49,8 @@
 //!
 //! A refused patch drops every other patch of its file, so the deletion is
 //! offered only where the writer can take it: in a file with a `---` block,
-//! where the bare key opens its line and the value ends on it.
+//! where the bare key opens its line and the value ends on it. Front matter
+//! written as one flow mapping is out, because a comma can follow the value.
 //!
 //! The writer for the halves is
 //! [`headwater_scaffold::write::splice`](../../scaffold/src/write.rs), which
@@ -65,7 +66,7 @@ use crate::patch::Patch;
 use crate::scope::{DocumentCheck, DocumentView, ExportTargets};
 use crate::shape::Shape;
 use headwater_graph::Declarations;
-use headwater_yaml::value::{Entry, Value};
+use headwater_yaml::value::{Entry, Mapping, Value};
 
 pub const RULE: &str = "relation.key.outside_block";
 
@@ -163,20 +164,17 @@ impl OutsideBlock {
         key.start.col == 1 && bare && entry.value.span.end.line == key.start.line
     }
 
-    /// The patch for one key of the population in `path`, where a writer can
-    /// take it.
-    fn patch(&self, path: &str, entry: &Entry) -> Option<Patch> {
+    /// The patch for one key of the population, `entry` of the front matter
+    /// `facets` of `path`, where a writer can take it.
+    fn patch(&self, path: &str, facets: &Mapping, entry: &Entry) -> Option<Patch> {
         let key = entry.key.value.clone();
         let path = path.to_string();
         if let Some(ids) = Self::identifiers(&entry.value.value) {
             return (self.block == SPLICED).then_some(Patch::Relocate { path, key, ids });
         }
         let expect = Self::empty(&entry.value.value)?.to_string();
-        (path.ends_with(".md") && Self::on_one_line(entry)).then_some(Patch::Remove {
-            path,
-            key,
-            expect,
-        })
+        (path.ends_with(".md") && !facets.is_flow() && Self::on_one_line(entry))
+            .then_some(Patch::Remove { path, key, expect })
     }
 }
 
@@ -215,7 +213,7 @@ impl DocumentCheck for OutsideBlock {
                 let key = &entry.key.value;
                 let ids = Self::identifiers(&entry.value.value);
                 let empty = Self::empty(&entry.value.value);
-                let patch = self.patch(view.path(), entry);
+                let patch = self.patch(view.path(), view.facets(), entry);
                 let (line, column) = at(Some(entry.key.span));
                 Finding {
                     rule: self::RULE,
@@ -335,7 +333,11 @@ mod tests {
             let check = OutsideBlock::over(&Declarations::default(), &Shape::default(), block);
             let parsed = headwater_yaml::load(source).expect("the source parses");
             let map = parsed.value.as_map().expect("a mapping").clone();
-            check.patch(path, map.entry("supersedes").expect("the key is there"))
+            check.patch(
+                path,
+                &map,
+                map.entry("supersedes").expect("the key is there"),
+            )
         };
         let removal = |expect: &str| {
             Some(Patch::Remove {
@@ -356,6 +358,8 @@ mod tests {
             for source in [
                 "  id: A\n  supersedes: []\n",
                 "{supersedes: []}\n",
+                "{\nsupersedes: [],\nid: A\n}\n",
+                "{\nsupersedes: []\n}\n",
                 "\"supersedes\": []\n",
                 "supersedes: [\n  ]\n",
                 "supersedes:\n  null\n",
