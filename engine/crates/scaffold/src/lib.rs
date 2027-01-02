@@ -2792,23 +2792,24 @@ fn propose_edges(
         }
 
         let asserter = minting.map(|minting| minting.id.as_str()).unwrap_or("");
-        let (target_path, target_kind, anchor) = match bind_target(sources, relation, far, target, asserter) {
-            Bound::Document { path, kind } => (path, kind, None),
-            Bound::Anchor(anchored) => (target.clone(), None, Some(anchored)),
-            Bound::NoDocument => {
-                return Err(Refusal::TargetUnresolved {
-                    relation: written.clone(),
-                    target: target.clone(),
-                })
-            }
-            Bound::Refused(why) => {
-                return Err(Refusal::AnchorUnresolved {
-                    relation: written.clone(),
-                    target: target.clone(),
-                    why,
-                })
-            }
-        };
+        let (target_path, target_kind, anchor) =
+            match bind_target(sources, relation, far, target, asserter) {
+                Bound::Document { path, kind } => (path, kind, None),
+                Bound::Anchor(anchored) => (target.clone(), None, Some(anchored)),
+                Bound::NoDocument => {
+                    return Err(Refusal::TargetUnresolved {
+                        relation: written.clone(),
+                        target: target.clone(),
+                    })
+                }
+                Bound::Refused(why) => {
+                    return Err(Refusal::AnchorUnresolved {
+                        relation: written.clone(),
+                        target: target.clone(),
+                        why,
+                    })
+                }
+            };
         if let Some(target_kind) = target_kind {
             if !admits(sources, far, &target_kind) {
                 return Err(Refusal::EndpointNotPermitted {

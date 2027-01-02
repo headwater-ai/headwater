@@ -70,11 +70,8 @@ fn root_with(label: &str, relations: &str, output: &str, git: bool) -> Root {
         let overlay = at.join(".headwater/overlay.yml");
         let was = std::fs::read_to_string(&overlay).expect("the overlay reads");
         assert!(was.contains("\n  projections:\n"), "{was}");
-        std::fs::write(
-            &overlay,
-            was.replacen("\n  projections:\n", &projection, 1),
-        )
-        .expect("the overlay writes");
+        std::fs::write(&overlay, was.replacen("\n  projections:\n", &projection, 1))
+            .expect("the overlay writes");
         write(at, DECISION, &text);
         // The stub's own decision, which a strict run reads too.
         let stub = "docs/decisions/0001-the-warrant-a-person-set.md";
@@ -158,7 +155,10 @@ fn a_page_whose_patterns_all_match_nothing_here_ships_every_pattern() {
         forms(&root),
         (
             "applyTo: \"**/src/test/**,**/*Test.java\"".to_string(),
-            vec!["'**/src/test/**'".to_string(), "'**/*Test.java'".to_string()]
+            vec![
+                "'**/src/test/**'".to_string(),
+                "'**/*Test.java'".to_string()
+            ]
         )
     );
 }
@@ -182,7 +182,13 @@ fn found(root: &Root, rule: &str) -> Vec<String> {
         .iter()
         .filter_map(|finding| finding.value.as_map())
         .filter(|finding| text(finding, "rule") == rule)
-        .map(|finding| format!("{}: {}", text(finding, "severity"), text(finding, "message")))
+        .map(|finding| {
+            format!(
+                "{}: {}",
+                text(finding, "severity"),
+                text(finding, "message")
+            )
+        })
         .collect()
 }
 

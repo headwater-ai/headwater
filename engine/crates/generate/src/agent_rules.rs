@@ -747,11 +747,10 @@ fn unstated(
         for target in dead {
             let file = match per_directory(&declaration.output) {
                 true => directory_path(surface, target),
-                false => filled(&declaration.output, document.path, document.id)
-                    .map_or_else(
-                        |_| declaration.output.clone(),
-                        |expanded| placed(&expanded, prefix).path,
-                    ),
+                false => filled(&declaration.output, document.path, document.id).map_or_else(
+                    |_| declaration.output.clone(),
+                    |expanded| placed(&expanded, prefix).path,
+                ),
             };
             out.push(Unwritten {
                 at: document.path.to_string(),
