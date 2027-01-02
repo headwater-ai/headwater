@@ -82,8 +82,9 @@ pub struct Classified {
     pub column: usize,
     /// Every manifest path the edge reaches, in path order, with its class.
     pub touched: Vec<(String, Class)>,
-    /// The entries the edge's patterns match, each once, which is the count
-    /// `touched` is read against.
+    /// The entries the edge's patterns match, each once and without the
+    /// document that declares the edge, which its digest leaves out (#2982).
+    /// It is the count `touched` is read against.
     pub matched: usize,
     /// Every touched file is white space, there is at least one, and the value
     /// rebuilt from the prior digests equals the recorded stamp. Only then may
@@ -162,13 +163,17 @@ fn one(
     };
     let mut union: Vec<String> = patterns
         .iter()
-        .flat_map(|member| member.matched.iter().cloned())
+        .flat_map(|member| member.matched.iter())
+        .filter(|path| edge.left_out() != Some(path.as_str()))
+        .cloned()
         .collect();
     union.sort();
     union.dedup();
     let reached: Vec<(&str, Touched<'_>)> = touched
         .iter()
-        .filter(|(path, _)| crate::scope::reaches_edge(edge, path))
+        .filter(|(path, _)| {
+            edge.left_out() != Some(*path) && crate::scope::reaches_edge(edge, path)
+        })
         .copied()
         .collect();
     let classes: Vec<(String, Class)> = reached

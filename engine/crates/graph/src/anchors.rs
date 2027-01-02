@@ -462,6 +462,16 @@ pub trait Resolver {
         self.resolve(raw)
     }
 
+    /// Bind the string for an edge of a relation of the `governance` family,
+    /// the one family that can state a pattern for the consumers of the corpus
+    /// ([HW-DR-0210](../../../../docs/decisions/0210-a-governs-pattern-that-opens-with-consumer-is-for-the-consumers-of-the-corpus-and-can-match-nothing-here.md)).
+    /// [`SourceTree`] reads a [`CONSUMER`] target here and refuses it
+    /// everywhere else. Every other resolver keeps the default, which is
+    /// [`Resolver::resolve_for`].
+    fn resolve_governed(&self, raw: &str, asserter: &str) -> Binding {
+        self.resolve_for(raw, asserter)
+    }
+
     /// Bind the string as [`Resolver::resolve_for`] would once the target
     /// carries whatever mark of the asserter the resolver reads, and refuse
     /// for every other reason in the resolver's own words. A resolver that
@@ -721,16 +731,20 @@ impl SourceTree {
     /// pattern does not bind, and nothing falls back to a walk, because a
     /// walk is the cost HW-DR-0074 refuses and its answer would differ from
     /// the answer in CI.
-    fn resolve_tracked(&self, pattern: &Pattern, normalized: String) -> Binding {
+    ///
+    /// Where `consumer` is set, no match and no git list each bind nothing
+    /// rather than fail: see [`unmatched`].
+    fn resolve_tracked(&self, pattern: &Pattern, normalized: String, consumer: bool) -> Binding {
         let tracked = self
             .tracked
             .get_or_init(|| headwater_vcs::tracked(&self.base).map(Rc::from));
         let Some(tracked) = tracked else {
-            return Binding::Unresolved(format!(
+            let why = format!(
                 "`{normalized}` opens with `**/`, which is read over the files git tracks, \
                  and `{}` is in no git work tree, or git did not run",
                 self.base.display()
-            ));
+            );
+            return unmatched(normalized, consumer, why);
         };
         let mut matched: Vec<String> = tracked
             .iter()
@@ -751,7 +765,8 @@ impl SourceTree {
         matched.dedup();
 
         if matched.is_empty() {
-            return Binding::Unresolved(format!("no file git tracks matches `{normalized}`"));
+            let why = format!("no file git tracks matches `{normalized}`");
+            return unmatched(normalized, consumer, why);
         }
 
         Binding::Resolved {
@@ -788,11 +803,50 @@ impl Resolver for SourceTree {
     }
 
     fn resolve(&self, raw: &str) -> Binding {
+        self.read(raw, false)
+    }
+
+    fn resolve_governed(&self, raw: &str, _asserter: &str) -> Binding {
+        self.read(raw, true)
+    }
+
+    fn revision_of(&self, matched: &[String]) -> Revision {
+        Revision::of_tree_in(&self.base, matched, &self.digested)
+    }
+}
+
+/// What a pattern that reached no entry binds to. A pattern for the consumers
+/// of the corpus is bound with zero entries and no digest, because the digest
+/// of an empty set is a value, and an edge that took it as a stamp would go
+/// suspect when the first file appears. Every other pattern is unresolved.
+fn unmatched(normalized: String, consumer: bool, why: String) -> Binding {
+    match consumer {
+        true => Binding::Resolved {
+            normalized,
+            matched: Vec::new(),
+            excluded_by: None,
+            revision: Revision::known(None),
+        },
+        false => Binding::Unresolved(why),
+    }
+}
+
+impl SourceTree {
+    /// Bind a target. `governed` is whether the relation that holds it can
+    /// state a pattern for the consumers of the corpus.
+    fn read(&self, raw: &str, governed: bool) -> Binding {
         let roots = Named {
             paths: &self.roots,
             ids: &self.root_ids,
         };
-        let raw = match fill_root(raw, roots) {
+        let (raw, consumer) = match fill_target(raw, roots) {
+            Ok((_, true)) if !governed => {
+                return Binding::Unresolved(format!(
+                    "`{}` is a pattern for the consumers of this corpus, and only a relation of \
+                     the `governance` family holds one. Name an entry of this source tree",
+                    raw.trim()
+                ))
+            }
             Ok(filled) => filled,
             Err(why) => return Binding::Unresolved(why),
         };
@@ -829,7 +883,8 @@ impl Resolver for SourceTree {
             // value with no wildcard resolving "exactly as it does on
             // `origin/main` today", which the issue's Done-when requires.
             if !self.base.join(&normalized).exists() {
-                return Binding::Unresolved(format!("no `{normalized}` in the source tree"));
+                let why = format!("no `{normalized}` in the source tree");
+                return unmatched(normalized, consumer, why);
             }
 
             let excluded_by = self
@@ -858,7 +913,7 @@ impl Resolver for SourceTree {
                 .strip_prefix("**/")
                 .is_some_and(|rest| !rest.is_empty())
             {
-                return self.resolve_tracked(&pattern, normalized);
+                return self.resolve_tracked(&pattern, normalized, consumer);
             }
             // Every other pattern that opens with `**` or `*` fixes no leading
             // segment, so the one subtree "no path it admits can lie outside
@@ -917,9 +972,8 @@ impl Resolver for SourceTree {
         matched.dedup();
 
         if matched.is_empty() {
-            return Binding::Unresolved(format!(
-                "no entry in the source tree matches `{normalized}`"
-            ));
+            let why = format!("no entry in the source tree matches `{normalized}`");
+            return unmatched(normalized, consumer, why);
         }
 
         Binding::Resolved {
@@ -928,10 +982,6 @@ impl Resolver for SourceTree {
             revision: Revision::of_tree_in(&self.base, &matched, &self.digested),
             matched,
         }
-    }
-
-    fn revision_of(&self, matched: &[String]) -> Revision {
-        Revision::of_tree_in(&self.base, matched, &self.digested)
     }
 }
 
@@ -1619,6 +1669,69 @@ pub fn fill_root<'a>(raw: &'a str, roots: Named<'_>) -> Result<Cow<'a, str>, Str
     Ok(Cow::Owned(roots::under(root, opening.rest)))
 }
 
+/// The mark that opens a target whose pattern is for the consumers of the
+/// corpus ([`consumer_pattern`]).
+pub const CONSUMER: &str = "{consumer}";
+
+/// The pattern of a target that [`CONSUMER`] opens, in the normal form and
+/// without the mark, and `None` for a target that does not hold the mark
+/// ([HW-DR-0210](../../../../docs/decisions/0210-a-governs-pattern-that-opens-with-consumer-is-for-the-consumers-of-the-corpus-and-can-match-nothing-here.md)).
+///
+/// The mark is the whole first segment, and the rest is a pattern from the top
+/// of each consumer repository. So these are refused with the rule named: the
+/// mark in another place, the mark with nothing after it, a `{root}` or a
+/// `{root:<id>}` after it, because the root of this corpus is not the root of
+/// a consumer, and a region.
+pub fn consumer_pattern(raw: &str) -> Result<Option<String>, String> {
+    let text = raw.trim().replace('\\', "/");
+    if !text.contains(CONSUMER) {
+        return Ok(None);
+    }
+    let rest = match text.strip_prefix(CONSUMER) {
+        Some("") => "",
+        Some(rest) => rest.strip_prefix('/').unwrap_or(CONSUMER),
+        None => CONSUMER,
+    };
+    if rest.contains(CONSUMER) {
+        return Err(format!(
+            "`{text}` writes `{CONSUMER}` where it is not the whole first segment. \
+             `{CONSUMER}` says that a pattern is for the consumers of this corpus, so it opens a \
+             target once, as in `{CONSUMER}/**/*Test.java`"
+        ));
+    }
+    if rest.split('/').all(str::is_empty) {
+        return Err(format!(
+            "`{text}` holds no pattern. Write the pattern after `{CONSUMER}`, as in \
+             `{CONSUMER}/**/*Test.java`"
+        ));
+    }
+    if !matches!(roots::placeholder(rest), Ok(None)) {
+        return Err(format!(
+            "`{text}` writes a corpus root after `{CONSUMER}`, and the root of this corpus is \
+             not the root of a consumer. Write the pattern from the top of the consumer \
+             repository"
+        ));
+    }
+    let normalized = normalize(rest).map_err(|why| format!("in `{text}`, {why}"))?;
+    if split_region(&normalized).1.is_some() {
+        return Err(format!(
+            "`{text}` names a region, and a pattern for the consumers names whole files. Remove \
+             the `#` and the name after it"
+        ));
+    }
+    Ok(Some(normalized))
+}
+
+/// A target with its [`CONSUMER`] mark taken off or its `{root}` filled, and
+/// whether it had the mark. The one reading of both, for the resolver and for
+/// each rule that reads the target of an earlier version.
+pub fn fill_target<'a>(raw: &'a str, roots: Named<'_>) -> Result<(Cow<'a, str>, bool), String> {
+    match consumer_pattern(raw)? {
+        Some(pattern) => Ok((Cow::Owned(pattern), true)),
+        None => Ok((fill_root(raw, roots)?, false)),
+    }
+}
+
 /// Normalize a repository path.
 ///
 /// The rules are written out rather than delegated to a path library, and the
@@ -1750,6 +1863,46 @@ mod tests {
         assert!(refused.contains("has an identifier"), "{refused}");
         let none = fill_root("{root:a}/x/**", Named::default()).unwrap();
         assert_eq!(none, "{root:a}/x/**");
+    }
+
+    /// `{consumer}` as the whole first segment comes off, and every other use
+    /// of it is refused with the rule named (HW-DR-0210).
+    #[test]
+    fn a_target_that_opens_with_consumer_is_read_without_the_mark() {
+        for (raw, pattern) in [
+            ("{consumer}/**/*Test.java", "**/*Test.java"),
+            (" {consumer}\\src\\**\\a.rs ", "src/**/a.rs"),
+            ("{consumer}/./src/", "src"),
+            ("{consumer}/build.gradle", "build.gradle"),
+            ("{consumer}/{dir}/a.rs", "{dir}/a.rs"),
+        ] {
+            assert_eq!(
+                consumer_pattern(raw).unwrap().as_deref(),
+                Some(pattern),
+                "{raw}"
+            );
+            let (filled, marked) = fill_target(raw, Named::default()).unwrap();
+            assert_eq!((filled.as_ref(), marked), (pattern, true), "{raw}");
+        }
+        for raw in ["src/**", "{root}/a.rs", "consumer/a.rs", "{consumers}/a.rs"] {
+            assert_eq!(consumer_pattern(raw).unwrap(), None, "{raw}");
+        }
+        for (raw, why) in [
+            ("{consumer}", "holds no pattern"),
+            ("{consumer}//", "holds no pattern"),
+            ("./{consumer}/a.rs", "whole first segment"),
+            ("{consumer}a/b.rs", "whole first segment"),
+            ("{consumer}/a/{consumer}", "whole first segment"),
+            ("{consumer}/{root}/a.rs", "the root of a consumer"),
+            ("{consumer}/a/{root:b}/a.rs", "the root of a consumer"),
+            ("{consumer}//a.rs", "is absolute"),
+            ("{consumer}/../a.rs", "climbs above"),
+            ("{consumer}/a.rs#part", "names a region"),
+            ("{consumer}/a.rs#part/", "names a region"),
+        ] {
+            let refused = consumer_pattern(raw).unwrap_err();
+            assert!(refused.contains(why), "{raw}: {refused}");
+        }
     }
 
     /// The resolver fills `{root}` before it normalizes, so the filled path is
@@ -2117,6 +2270,7 @@ mod tests {
         let member = |matched: &[String]| crate::edges::PatternMember {
             pattern: ".claude/hooks/**".to_string(),
             region: None,
+            consumer: false,
             matched: matched.to_vec(),
             revision: None.into(),
         };

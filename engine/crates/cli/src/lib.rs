@@ -75,6 +75,7 @@ pub mod corpus_root;
 pub mod engine_line;
 pub mod export;
 pub mod harness;
+pub mod harness_engines;
 pub mod harness_plugin;
 pub mod harness_retired;
 pub mod harness_selection;

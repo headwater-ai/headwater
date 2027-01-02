@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Every row of `engine-ranges.tsv` against `release::satisfies`.
 //!
-//! The table is the one statement of the engine range syntax that three
+//! The table is the one statement of the engine range syntax that four
 //! evaluators answer to: this crate's, the Python one the two composite actions
-//! run before they download an engine, and the `awk` one in `site/install.sh`.
-//! This file holds the definition to the table, so a row the engine reads
-//! differently fails here before either copy is asked about it.
+//! run before they download an engine, the `awk` one in `site/install.sh`, and
+//! the `awk` one in the hook entries of the agent plugin. This file holds the
+//! definition to the table, so a row the engine reads differently fails here
+//! before a copy is asked about it.
 
 use headwater_resolve::release::satisfies;
 

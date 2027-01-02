@@ -830,7 +830,11 @@ impl Neighbour {
                 [_] => {
                     let _ = write!(
                         line,
-                        " (reaches {} {})",
+                        " ({}reaches {} {})",
+                        match reach.consumers.is_empty() {
+                            true => "",
+                            false => "for the consumers of this corpus, ",
+                        },
                         reach.total,
                         match reach.total {
                             1 => "entry",
@@ -841,7 +845,13 @@ impl Neighbour {
                 members => {
                     let breakdown = members
                         .iter()
-                        .map(|(pattern, paths)| format!("{}: {}", visible(pattern), paths.len()))
+                        .map(|(pattern, paths)| {
+                            let whose = match reach.consumers.contains(pattern) {
+                                true => " for the consumers of this corpus",
+                                false => "",
+                            };
+                            format!("{}{whose}: {}", visible(pattern), paths.len())
+                        })
                         .collect::<Vec<String>>()
                         .join(", ");
                     let _ = write!(line, " (reaches {} entries — {breakdown})", reach.total);
@@ -939,7 +949,9 @@ pub fn outside_text(target: &str) -> String {
 /// This is deliberately not a tokenizer with a language model behind it. [AI integration](../../../../docs/spec/ai-integration.md)
 /// makes routing "a search over the corpus's intentional structure, not over
 /// its prose", so the words here are matched against declarations that an
-/// author wrote, and the engine holds no vocabulary of its own.
+/// author wrote. The engine holds one vocabulary of its own, the function words
+/// of English in [`route`], and no term is removed here for being one: a term
+/// that the gate of a route passes over is still a term of the task.
 pub fn terms(text: &str) -> Vec<String> {
     let mut terms: Vec<String> = Vec::new();
     for word in text.split(|c: char| !c.is_alphanumeric()) {

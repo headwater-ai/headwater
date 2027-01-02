@@ -252,3 +252,90 @@ fn a_reading_of_an_unmoved_baseline_drops_the_marker() {
     assert_eq!(again.code, Some(0), "{again:?}");
     assert_eq!(contract(&root), text, "a second run changed the contract");
 }
+
+const FOLDER: &str = "docs/interfaces/**";
+const BESIDE: &str = "docs/interfaces/a.sh";
+
+/// A scratch root that holds one interface contract whose one `governs` entry
+/// matches the contract itself and the tool beside it (#2982).
+fn self_governed(label: &str) -> Root {
+    Root::shaped(label, |at| {
+        std::fs::create_dir_all(at.join("docs/interfaces")).expect("the shelf is made");
+        std::fs::write(
+            at.join(DOCUMENT),
+            "---\nid: HW-IFACE-thing\nstatus: current\nstatus_since: 2026-11-23\n\
+             summary: \"A fixture contract that governs its own folder.\"\n\
+             last_verified: 2026-11-23\ntitle: \"thing\"\nrelations:\n  governs:\n    \
+             - docs/interfaces/**\n---\n\n# thing\n\nA fixture contract for #2982.\n",
+        )
+        .expect("the contract writes");
+        std::fs::write(at.join(BESIDE), "echo a\n").expect("the tool writes");
+    })
+}
+
+/// How many suspect lines a plain `check` of `root` reports.
+fn suspects(root: &Root) -> usize {
+    let checked = root.run(&["check"]);
+    assert_eq!(checked.code, Some(0), "{checked:?}");
+    suspect(&checked.out).len()
+}
+
+/// `check --fix --change` over a manifest of `lines`, which it writes outside
+/// every governed path.
+fn fix_under(root: &Root, lines: &str) {
+    let manifest = root.at.join("manifest");
+    std::fs::write(&manifest, format!("headwater change 1\n{lines}")).expect("the manifest writes");
+    let manifest = manifest.to_string_lossy().into_owned();
+    let fixed = root.run(&["check", "--fix", "--change", &manifest]);
+    assert_eq!(fixed.code, Some(0), "{fixed:?}");
+}
+
+/// The decisive case of #2982. A pattern that matches the document that
+/// declares it took a digest over that document, and the stamp is written
+/// into the document, so the stamp falsified itself. Every stamp `--fix`
+/// writes holds in the next run, whichever statement earned it, and the edge
+/// still goes suspect when another matched file is edited or added.
+#[test]
+fn a_stamp_on_an_edge_that_matches_its_own_document_holds_in_the_next_run() {
+    let root = self_governed("self-governed");
+    let digest = |name: &str| field(&root, FOLDER, &["digest", name]);
+    let printed = digest("current").expect("a digest for the folder");
+
+    let fixed = root.run(&["check", "--fix", "--baseline"]);
+    assert_eq!(fixed.code, Some(0), "{fixed:?}");
+    assert_eq!(digest("recorded").as_ref(), Some(&printed));
+    assert_eq!(suspects(&root), 0, "after --baseline");
+
+    // The body of the declaring document is not under its own digest.
+    let edited = format!("{}\nOne more line.\n", contract(&root));
+    std::fs::write(root.at.join(DOCUMENT), edited).expect("the contract writes");
+    assert_eq!(suspects(&root), 0, "after a body edit");
+
+    // Another matched file is, and a change that names it and re-verifies the
+    // document stamps a digest that holds.
+    let before = root.at.join("before");
+    std::fs::write(&before, "echo a\n").expect("the prior version writes");
+    std::fs::write(root.at.join(BESIDE), "echo A\n").expect("the tool writes");
+    assert_eq!(suspects(&root), 1, "after an edit beside it");
+    let current = digest("current").expect("a digest");
+    assert_ne!(current, printed);
+    let flat = root.run(&["check"]).out;
+    assert!(flat.contains(&current), "{flat}");
+    fix_under(
+        &root,
+        &format!(
+            "prior\t{BESIDE}\t{}\nverified\t{DOCUMENT}\n",
+            before.to_string_lossy()
+        ),
+    );
+    assert_eq!(digest("recorded"), Some(current));
+    assert_eq!(digest("baseline").as_deref(), Some("false"));
+    assert_eq!(suspects(&root), 0, "after --change");
+
+    // So is a file that is added, and the edge line stamps alike.
+    std::fs::write(root.at.join("docs/interfaces/b.sh"), "echo b\n").expect("the tool writes");
+    assert_eq!(suspects(&root), 1, "after a file is added");
+    fix_under(&root, &format!("verified\t{DOCUMENT}\t{FOLDER}\n"));
+    assert_eq!(digest("recorded"), digest("current"));
+    assert_eq!(suspects(&root), 0, "after a verified edge");
+}

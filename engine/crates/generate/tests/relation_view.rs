@@ -220,7 +220,6 @@ fn a_json_view_is_not_an_export_emitter() {
 #[test]
 fn a_filter_on_a_kind_that_cannot_apply_one_is_refused() {
     let ignoring = [
-        Kind::AgentRules,
         Kind::SiteNav,
         Kind::VerbIndex,
         Kind::ConsumerSurface,
@@ -238,7 +237,7 @@ fn a_filter_on_a_kind_that_cannot_apply_one_is_refused() {
                 &entry,
                 &format!(
                     "`projections.0` {says}, and only `shelf_index`, `shelf_sections`, \
-                     `relation_view`, `graph_export` apply a filter"
+                     `relation_view`, `agent_rules`, `graph_export` apply a filter"
                 ),
             ),
             // A kind that applies a filter, and the two that are not built, may
@@ -256,7 +255,7 @@ fn a_filter_on_a_kind_that_cannot_apply_one_is_refused() {
     }
 }
 
-/// The four kinds that apply a filter read with one, so a reader that refused
+/// The five kinds that apply a filter read with one, so a reader that refused
 /// every filter fails here.
 #[test]
 fn a_filter_on_a_kind_that_applies_one_reads() {
@@ -265,6 +264,7 @@ fn a_filter_on_a_kind_that_applies_one_reads() {
         format!("  - kind: shelf_index\n    for: [verified_requirements]\n    output: docs/a.md\n{filter}"),
         format!("  - kind: shelf_sections\n    for: [verified_requirements]\n    output: docs/b.md\n{filter}"),
         format!("  - kind: graph_export\n    output: export/c.json\n{filter}"),
+        format!("  - kind: agent_rules\n    output: \".claude/rules/{{name}}.md\"\n{filter}"),
         view("verified_by", filter),
     ] {
         let read = read(&entry).unwrap_or_else(|errors| panic!("refused: {errors:?}\n{entry}"));
@@ -276,7 +276,7 @@ fn a_filter_on_a_kind_that_applies_one_reads() {
 }
 
 /// A filter clause over a facet the taxonomy does not declare is refused on the
-/// three shelf projections, in both directions, because one misspelling turns a
+/// three shelf projections and on an `agent_rules`, in both directions, because one misspelling turns a
 /// filtered file back into an unfiltered one (#2379). A `graph_export` still
 /// reads it, and its export refuses it as `Refusal::Unevaluable`.
 #[test]
@@ -287,6 +287,7 @@ fn a_filter_over_an_undeclared_facet_is_refused_on_a_shelf_projection() {
             format!("  - kind: shelf_index\n    for: [verified_requirements]\n    output: docs/a.md\n{filter}"),
             format!("  - kind: shelf_sections\n    for: [verified_requirements]\n    output: docs/b.md\n{filter}"),
             view("verified_by", &filter),
+            format!("  - kind: agent_rules\n    output: \".claude/rules/{{name}}.md\"\n{filter}"),
         ] {
             refused(
                 &entry,
@@ -370,7 +371,8 @@ fn a_key_on_a_kind_that_does_not_read_it_is_refused() {
 }
 
 /// A filter value the facet does not declare is refused in both directions, on
-/// the three shelf projections and on a `graph_export` (#2397). The declared
+/// the three shelf projections, on an `agent_rules` (#2989) and on a
+/// `graph_export` (#2397). The declared
 /// set is read in both forms a resolved taxonomy writes, a scalar and a block
 /// with `value`, and a facet that declares no `values` is an open set.
 #[test]
@@ -399,6 +401,7 @@ fn a_filter_value_the_facet_does_not_declare_is_refused() {
                 format!("  - kind: shelf_index\n    for: [verified_requirements]\n    output: docs/a.md\n{filter}"),
                 format!("  - kind: shelf_sections\n    for: [verified_requirements]\n    output: docs/b.md\n{filter}"),
                 view("verified_by", &filter),
+                format!("  - kind: agent_rules\n    output: \".claude/rules/{{name}}.md\"\n{filter}"),
                 format!("  - kind: graph_export\n    output: export/c.json\n{filter}"),
             ] {
                 refused(

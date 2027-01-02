@@ -200,6 +200,9 @@ pub enum Target {
         /// matched ([`crate::anchors::tree_revision`]). An anchor that holds
         /// more than one pattern carries one value over the union of every
         /// member's matched entries, from [`crate::anchors::Resolver::revision_of`].
+        /// In the target of an [`Edge`], a `source-tree` value leaves out the
+        /// document that declares the edge, though `patterns` still holds it:
+        /// see [`Edge::left_out`] (#2982).
         /// `None` for every other resolver, for a literal that names a
         /// directory, and for a match that holds no regular file (#1269).
         revision: Revision,
@@ -237,9 +240,16 @@ pub struct PatternMember {
     /// The tree entries this one pattern matched, sorted and with no
     /// duplicate, straight from [`crate::anchors::Binding::Resolved::matched`].
     pub matched: Vec<String>,
-    /// The revision the resolver gave this one pattern, straight from
+    /// Whether the target opens with [`crate::anchors::CONSUMER`], so that the
+    /// pattern is for the consumers of this corpus and can match nothing here
+    /// ([HW-DR-0210](../../../../docs/decisions/0210-a-governs-pattern-that-opens-with-consumer-is-for-the-consumers-of-the-corpus-and-can-match-nothing-here.md)).
+    /// `pattern` holds no mark.
+    pub consumer: bool,
+    /// The revision the resolver gave this one pattern, from
     /// [`crate::anchors::Binding::Resolved::revision`]. The graph states what
-    /// the resolver said, and a rule decides what a `None` means.
+    /// the resolver said, and a rule decides what a `None` means. Where
+    /// `matched` holds the document that declares the edge, it is the value
+    /// over the other entries ([`Edge::left_out`]).
     pub revision: Revision,
 }
 
@@ -386,7 +396,13 @@ pub enum Problem {
     NoTarget { relation: String },
     /// The same triple twice in one document. The second adds no edge, and Q4
     /// makes it an error rather than a duplicate to drop quietly.
-    RepeatedTriple { relation: String, target: String },
+    RepeatedTriple {
+        relation: String,
+        target: String,
+        /// The members of the second entry as written. They can differ from
+        /// the first in the mark of a pattern for the consumers (HW-DR-0210).
+        raws: Vec<String>,
+    },
     /// The declaring document has no identifier, so no edge of it has a source.
     SourceHasNoIdentifier,
 }
@@ -407,7 +423,7 @@ impl std::fmt::Display for Problem {
             Problem::NoTarget { relation } => {
                 write!(f, "an entry of `{relation}` declares no `to`, so it names no target")
             }
-            Problem::RepeatedTriple { relation, target } => write!(
+            Problem::RepeatedTriple { relation, target, .. } => write!(
                 f,
                 "`{relation}` names {target} twice, and the second declares no second edge"
             ),
@@ -428,6 +444,20 @@ pub struct Reported {
 }
 
 impl Edge {
+    /// The path the edge's `source-tree` digest leaves out where a pattern
+    /// matches it: the document that declares the edge. A stamp is written
+    /// into that document, so a digest over it would be falsified by its own
+    /// record (#2982). `None` for another resolver, and for a region target,
+    /// whose digest covers the region's bytes alone.
+    ///
+    /// Every reader of what the digest covers asks this, so the value, the
+    /// files a change is said to name and the touched files agree.
+    pub fn left_out(&self) -> Option<&str> {
+        self.target
+            .leaves_out_its_declarer()
+            .then_some(self.source.path.as_str())
+    }
+
     /// The identity Q4 gives an edge: source, relation name, normalized target.
     ///
     /// Each document end is its [`name_of`], so two documents with a blank
@@ -593,6 +623,63 @@ impl Target {
         }
     }
 
+    /// The condition of [`Edge::left_out`], which the target alone decides.
+    fn leaves_out_its_declarer(&self) -> bool {
+        matches!(self, Target::Anchor { resolver, patterns, .. }
+            if resolver == SOURCE_TREE && patterns.iter().all(|member| member.region.is_none()))
+    }
+
+    /// This target with the document at `declarer` left out of each digest
+    /// that covers it. `matched` keeps it, because the document is still
+    /// governed.
+    ///
+    /// A pattern with a wildcard that matches nothing else has the digest of
+    /// no file, so its edge takes a stamp and goes suspect when a file is
+    /// added. Where every pattern is the literal path of the declarer, no file
+    /// can be added, so there is no digest, and `relation.target.is_source` reports
+    /// the edge. A pattern for the consumers has no digest there either,
+    /// because it owes this tree no file (HW-DR-0210).
+    fn without(mut self, declarer: &str, resolvers: &Resolvers) -> Target {
+        if !self.leaves_out_its_declarer() {
+            return self;
+        }
+        let Target::Anchor {
+            revision, patterns, ..
+        } = &mut self
+        else {
+            return self;
+        };
+        let holds = |member: &PatternMember| member.matched.iter().any(|path| path == declarer);
+        let Some(tree) = resolvers.get(SOURCE_TREE) else {
+            return self;
+        };
+        if !patterns.iter().any(holds) {
+            return self;
+        }
+        let over = |members: &[PatternMember]| {
+            let mut rest: Vec<String> = members
+                .iter()
+                .flat_map(|member| member.matched.iter())
+                .filter(|path| *path != declarer)
+                .cloned()
+                .collect();
+            rest.sort();
+            rest.dedup();
+            let fixed = members
+                .iter()
+                .all(|member| member.consumer || Pattern::new(&member.pattern).is_literal());
+            match rest.is_empty() && fixed {
+                true => Revision::known(None),
+                false => tree.revision_of(&rest),
+            }
+        };
+        *revision = over(patterns);
+        for member in patterns.iter_mut().filter(|member| holds(member)) {
+            member.revision = over(std::slice::from_ref(member));
+        }
+        self
+    }
+
     /// How many tree entries this anchor reaches, in total and per pattern —
     /// the denominator [HW-OBL-0104](../../../../docs/obligations/0104-a-governs-edge-reaches-the-path-it-names-and-nothing.md)
     /// records as absent, and `headwater explain` is what reports it.
@@ -611,6 +698,11 @@ impl Target {
             members: patterns
                 .iter()
                 .map(|member| (member.pattern.clone(), member.matched.clone()))
+                .collect(),
+            consumers: patterns
+                .iter()
+                .filter(|member| member.consumer)
+                .map(|member| member.pattern.clone())
                 .collect(),
         })
     }
@@ -653,6 +745,9 @@ pub struct Reach {
     /// their length. The edit-time advisory names these entries, so it never
     /// matches a pattern itself (#1093).
     pub members: Vec<(String, Vec<String>)>,
+    /// The patterns among `members` that are for the consumers of this corpus
+    /// ([`PatternMember::consumer`]).
+    pub consumers: Vec<String>,
 }
 
 /// Resolve every `relations:` block of the census into edges.
@@ -791,11 +886,13 @@ fn read_relation_entry(
         let target = bind(
             &raws,
             source.name(),
+            named.relation.family.as_deref(),
             permitted,
             index,
             declarations,
             resolvers,
-        );
+        )
+        .without(&source.path, resolvers);
         let edge = Edge {
             source: source.clone(),
             name: name.clone(),
@@ -820,6 +917,7 @@ fn read_relation_entry(
                 problem: Problem::RepeatedTriple {
                     relation: key.0,
                     target: key.1,
+                    raws: edge.raw_targets,
                 },
             });
             continue;
@@ -997,6 +1095,7 @@ struct Resolved {
     excluded_by: Option<String>,
     revision: Revision,
     matched: Vec<String>,
+    consumer: bool,
 }
 
 /// An identity for two or more sorted patterns, injective over their content.
@@ -1031,6 +1130,10 @@ fn encode_list_identity(patterns: &[&str]) -> String {
 /// The one resolver whose patterns are paths in the tree that holds the
 /// corpus, and so the one whose literal pattern can be a document's own path.
 const SOURCE_TREE: &str = "source-tree";
+
+/// The family of a relation whose target can be a pattern for the consumers of
+/// the corpus ([`bind`]).
+const GOVERNANCE: &str = "governance";
 
 /// What [`Unbound::NotTyped`] says of a document that is no node.
 const NO_KIND: &str = "the census gave it no kind, and an endpoint is a kind";
@@ -1115,12 +1218,17 @@ fn is_a_path(raw: &str, resolvers: &Resolvers) -> bool {
 /// identifier that a comment can cite, so it binds nothing, and the refusal
 /// then names the document (#2910).
 ///
+/// `family` is the family of the relation that holds the target. A target for
+/// the consumers of the corpus binds under `governance` alone, because a
+/// relation that gives evidence names evidence that is there (HW-DR-0210).
+///
 /// Public so that `headwater new --relates` binds a target in this one
 /// function rather than in a copy of it. The verb and the check then agree on
 /// what a pattern reaches (#1560).
 pub fn bind(
     raws: &[String],
     asserter: &str,
+    family: Option<&str>,
     permitted: &[String],
     index: &Index,
     declarations: &Declarations,
@@ -1180,7 +1288,11 @@ pub fn bind(
         let mut bindings = Vec::with_capacity(raws.len());
         let mut dead: Option<Unbound> = None;
         for raw in raws {
-            match resolver.resolve_for(raw, asserter) {
+            let binding = match family {
+                Some(GOVERNANCE) => resolver.resolve_governed(raw, asserter),
+                _ => resolver.resolve_for(raw, asserter),
+            };
+            match binding {
                 binding @ (Binding::Resolved { .. } | Binding::Withheld { .. }) => {
                     bindings.push(binding);
                 }
@@ -1239,9 +1351,13 @@ pub fn bind(
         // Every remaining binding is `Resolved`: `Withheld` was just handled,
         // and a `Binding::Unresolved` never reaches `claimed` in the first
         // place — the loop above turns the first one into a refusal instead.
+        let tree_resolver = declarations
+            .anchor(anchor_kind)
+            .is_some_and(|anchor| anchor.resolver == SOURCE_TREE);
         let mut resolved: Vec<Resolved> = bindings
             .into_iter()
-            .map(|binding| match binding {
+            .zip(raws)
+            .map(|(binding, raw)| match binding {
                 Binding::Resolved {
                     normalized,
                     excluded_by,
@@ -1252,6 +1368,8 @@ pub fn bind(
                     excluded_by,
                     revision,
                     matched,
+                    consumer: tree_resolver
+                        && matches!(crate::anchors::consumer_pattern(raw), Ok(Some(_))),
                 },
                 _ => unreachable!("withheld handled above, and unresolved never reaches `claimed`"),
             })
@@ -1264,9 +1382,6 @@ pub fn bind(
         // by the one grammar the resolver bound it with (HW-DR-0126). Only
         // `source-tree` has regions: another resolver's identity may hold a
         // `#` that means something else.
-        let tree_resolver = declarations
-            .anchor(anchor_kind)
-            .is_some_and(|anchor| anchor.resolver == SOURCE_TREE);
         let region_of = |normalized: &str| -> (String, Option<String>) {
             match crate::anchors::split_region(normalized) {
                 (path, Some(name)) if tree_resolver => (path.to_string(), Some(name.to_string())),
@@ -1318,7 +1433,9 @@ pub fn bind(
         // matched, sorted by path, and never `None` for want of a rule: one
         // entry of a list is one edge, and an edge with no revision can never
         // go suspect (#952). The resolver computes it, because the resolver is
-        // what reads the entries.
+        // what reads the entries. A list whose members all matched nothing,
+        // each one for the consumers, has no digest, as one such pattern has
+        // none.
         let (excluded_by, revision) = match resolved.as_slice() {
             [member] => (member.excluded_by.clone(), member.revision.clone()),
             members => {
@@ -1330,6 +1447,7 @@ pub fn bind(
                 union.dedup();
                 let revision = declarations
                     .anchor(anchor_kind)
+                    .filter(|_| !union.is_empty())
                     .and_then(|anchor| resolvers.get(&anchor.resolver))
                     .map_or_else(
                         || Revision::known(None),
@@ -1380,6 +1498,7 @@ pub fn bind(
                     pattern,
                     region,
                     matched: member.matched,
+                    consumer: member.consumer,
                     revision: member.revision,
                 }
             })
@@ -1578,6 +1697,7 @@ mod tests {
                 let bound = bind(
                     &[target.to_string()],
                     "DR-0001",
+                    None,
                     &permitted,
                     &Index::default(),
                     &Declarations::default(),
@@ -1600,6 +1720,7 @@ mod tests {
             revision: None.into(),
             patterns: vec![PatternMember {
                 region: None,
+                consumer: false,
                 pattern: ".claude/hooks/lib.sh".to_string(),
                 matched: vec![".claude/hooks/lib.sh".to_string()],
                 revision: None.into(),
@@ -1619,6 +1740,7 @@ mod tests {
             revision: Some(revision.to_string()).into(),
             patterns: vec![PatternMember {
                 region: None,
+                consumer: false,
                 pattern: "12345".to_string(),
                 matched: vec!["12345".to_string()],
                 revision: Some(revision.to_string()).into(),
@@ -1674,6 +1796,7 @@ mod tests {
             revision: None.into(),
             patterns: vec![PatternMember {
                 region: None,
+                consumer: false,
                 pattern: ".claude/hooks/lib.sh".to_string(),
                 matched: vec![".claude/hooks/lib.sh".to_string()],
                 revision: None.into(),
@@ -1757,5 +1880,175 @@ mod tests {
                 "two different lists share one identity: {encoded}"
             );
         }
+    }
+
+    /// A `source-tree` anchor over `members`, each a pattern, a region and the
+    /// entries it matched, with each digest as the resolver gives it.
+    fn over_tree(tree: &Resolvers, members: &[(&str, Option<&str>, &[&str])]) -> Target {
+        // A pattern for the consumers is written with its mark, and the member
+        // holds the pattern without it.
+        let resolver = tree.get(SOURCE_TREE).expect("the resolver is there");
+        let owned = |paths: &[&str]| -> Vec<String> {
+            paths.iter().map(|path| (*path).to_string()).collect()
+        };
+        let mut union: Vec<String> = members.iter().flat_map(|m| owned(m.2)).collect();
+        union.sort();
+        union.dedup();
+        Target::Anchor {
+            anchor_kind: "code_path".to_string(),
+            resolver: SOURCE_TREE.to_string(),
+            normalized: "unread".to_string(),
+            excluded_by: None,
+            revision: resolver.revision_of(&union),
+            patterns: members
+                .iter()
+                .map(|(pattern, region, matched)| PatternMember {
+                    pattern: pattern.trim_start_matches("{consumer}/").to_string(),
+                    consumer: pattern.starts_with("{consumer}/"),
+                    region: region.map(str::to_string),
+                    matched: owned(matched),
+                    revision: resolver.revision_of(&owned(matched)),
+                })
+                .collect(),
+        }
+    }
+
+    /// The digest of `target` and of each of its members.
+    fn digests(target: &Target) -> (Option<String>, Vec<Option<String>>) {
+        let Target::Anchor {
+            revision, patterns, ..
+        } = target
+        else {
+            panic!("not an anchor: {target:?}");
+        };
+        let text = |revision: &Revision| revision.get().map(str::to_string);
+        (
+            text(revision),
+            patterns.iter().map(|m| text(&m.revision)).collect(),
+        )
+    }
+
+    /// Each digest leaves out the document that declares the edge, and the
+    /// matched set keeps it (#2982).
+    #[test]
+    fn a_source_tree_digest_leaves_out_the_declaring_document() {
+        const OWN: &str = "src/edges.rs";
+        const OTHER: &str = "src/index.rs";
+        let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let tree = Resolvers::over(&headwater_census::walk::Corpus::new(base, "src"));
+        let of = |paths: &[&str]| {
+            let paths: Vec<String> = paths.iter().map(|path| (*path).to_string()).collect();
+            crate::anchors::tree_revision(base, &paths)
+        };
+        let (own, other, both) = (of(&[OWN]), of(&[OTHER]), of(&[OTHER, OWN]));
+        let empty = Some(headwater_hash::digest(b""));
+        assert_eq!(of(&[]), empty);
+
+        type Case<'a> = (
+            &'a str,
+            Vec<(&'a str, Option<&'a str>, &'a [&'a str])>,
+            Option<String>,
+            Vec<Option<String>>,
+        );
+        let cases: Vec<Case<'_>> = vec![
+            (
+                "a wildcard over the document and another file",
+                vec![("src/*.rs", None, &[OWN, OTHER])],
+                other.clone(),
+                vec![other.clone()],
+            ),
+            (
+                "a wildcard over the document alone",
+                vec![("src/edge*.rs", None, &[OWN])],
+                empty.clone(),
+                vec![empty.clone()],
+            ),
+            (
+                "the literal path of the document",
+                vec![(OWN, None, &[OWN])],
+                None,
+                vec![None],
+            ),
+            (
+                "a list of that literal path twice",
+                vec![(OWN, None, &[OWN]), (OWN, None, &[OWN])],
+                None,
+                vec![None, None],
+            ),
+            (
+                "a list of the document and another file",
+                vec![(OWN, None, &[OWN]), (OTHER, None, &[OTHER])],
+                other.clone(),
+                vec![None, other.clone()],
+            ),
+            (
+                "a list of the document and a wildcard over it alone",
+                vec![("src/edge*.rs", None, &[OWN]), (OWN, None, &[OWN])],
+                empty.clone(),
+                vec![empty.clone(), None],
+            ),
+            (
+                "a pattern for the consumers over the document alone",
+                vec![("{consumer}/src/edge*.rs", None, &[OWN])],
+                None,
+                vec![None],
+            ),
+            (
+                "a list of two such patterns over the document alone",
+                vec![
+                    ("{consumer}/src/edge*.rs", None, &[OWN]),
+                    ("{consumer}/src/*ges.rs", None, &[OWN]),
+                ],
+                None,
+                vec![None, None],
+            ),
+            (
+                "a pattern for the consumers over the document and another file",
+                vec![("{consumer}/src/*.rs", None, &[OWN, OTHER])],
+                other.clone(),
+                vec![other.clone()],
+            ),
+            (
+                "a list of a pattern for the consumers and a wildcard over the document alone",
+                vec![
+                    ("{consumer}/src/edge*.rs", None, &[OWN]),
+                    ("src/edge*.rs", None, &[OWN]),
+                ],
+                empty.clone(),
+                vec![None, empty.clone()],
+            ),
+            (
+                "a region of the document",
+                vec![(OWN, Some("part"), &[OWN])],
+                own.clone(),
+                vec![own.clone()],
+            ),
+            (
+                "another file",
+                vec![(OTHER, None, &[OTHER])],
+                other.clone(),
+                vec![other.clone()],
+            ),
+        ];
+        for (label, members, whole, each) in cases {
+            let before = over_tree(&tree, &members);
+            let after = before.clone().without(OWN, &tree);
+            assert_eq!(digests(&after), (whole, each), "{label}");
+            assert_eq!(after.reach(), before.reach(), "{label}");
+            assert_eq!(
+                edge(after).left_out().is_some(),
+                members[0].1.is_none(),
+                "{label}"
+            );
+        }
+
+        // Another resolver's digest is its own, whatever its entries spell.
+        let mut foreign = over_tree(&tree, &[("src/*.rs", None, &[OWN, OTHER])]);
+        if let Target::Anchor { resolver, .. } = &mut foreign {
+            *resolver = "another".to_string();
+        }
+        let after = foreign.without(OWN, &tree);
+        assert_eq!(digests(&after), (both.clone(), vec![both]));
+        assert_eq!(edge(after).left_out(), None);
     }
 }

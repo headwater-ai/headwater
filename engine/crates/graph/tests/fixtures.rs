@@ -1100,3 +1100,74 @@ fn a_value_no_scheme_covers_is_kept_and_not_compared() {
         graph.index.defects
     );
 }
+
+/// A `governs` target that opens with `{consumer}/` is for the consumers of
+/// the corpus (HW-DR-0210). The mark is read on a relation of the `governance`
+/// family alone, it stays with the one member that carries it, and an edge
+/// that reaches nothing has no digest.
+#[test]
+fn a_governs_target_for_the_consumers_binds_with_zero_entries() {
+    let (_dir, graph) = scratch_corpus(
+        "consumer",
+        &[
+            ("src/a.rs", "fn a() {}\n"),
+            (
+                "graph/spec/marked.md",
+                "---\nid: SPEC-FIX-marked\ndoc_type: design_spec\nrelations:\n  governs:\n    - \"{consumer}/src/*.java\"\n    - \"{consumer}/src/a*.rs\"\n    - \"src/*.rs\"\n    - [\"{consumer}/lib/*.java\", \"{consumer}/lib/*.kt\"]\n    - [\"{consumer}/src/*.kt\", \"src/?.rs\"]\n  traces_to:\n    - \"{consumer}/src/a.rs\"\n---\n\n# Marked\n",
+            ),
+        ],
+    );
+
+    let governs: Vec<_> = graph
+        .edges
+        .iter()
+        .filter(|edge| edge.name == "governs")
+        .map(|edge| {
+            let reach = edge.target.reach().expect("the target binds");
+            let Target::Anchor { revision, .. } = &edge.target else {
+                panic!("{:?}", edge.target);
+            };
+            (reach.total, reach.consumers, revision.get().is_some())
+        })
+        .collect();
+    let marks = |marked: &[&str]| -> Vec<String> {
+        marked.iter().map(|pattern| pattern.to_string()).collect()
+    };
+    assert_eq!(
+        governs,
+        vec![
+            (0, marks(&["src/*.java"]), false),
+            (1, marks(&["src/a*.rs"]), true),
+            (1, marks(&[]), true),
+            (0, marks(&["lib/*.java", "lib/*.kt"]), false),
+            (1, marks(&["src/*.kt"]), true),
+        ]
+    );
+
+    // The report names a pattern that is marked and matched nothing, and no
+    // other one.
+    let mut unmatched: Vec<String> = graph
+        .anchor_nodes()
+        .into_iter()
+        .flat_map(|node| node.unmatched)
+        .collect();
+    unmatched.sort();
+    assert_eq!(
+        unmatched,
+        ["lib/*.java", "lib/*.kt", "src/*.java", "src/*.kt"]
+    );
+
+    // Evidence that is not in the tree is not evidence, so the mark is refused
+    // there, also where the file exists.
+    let traced = graph
+        .edges
+        .iter()
+        .find(|edge| edge.name == "traces_to")
+        .expect("the evidence edge");
+    assert!(
+        matches!(&traced.target, Target::Unbound(Unbound::NoSuchTarget { also_tried, .. })
+            if also_tried[0].contains("only a relation of the `governance` family")),
+        "{:?}",
+        traced.target
+    );
+}

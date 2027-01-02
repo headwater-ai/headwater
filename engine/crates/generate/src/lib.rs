@@ -106,6 +106,7 @@ use headwater_check::paint::{dim, paint, visible, ColorMode, Role};
 use headwater_query::{Document, Pointer, Surface};
 use headwater_yaml::value::{Mapping, Value};
 use headwater_yaml::Span;
+use std::collections::BTreeSet;
 use std::path::Path;
 
 pub mod agent_rules;
@@ -1054,7 +1055,16 @@ impl Projections {
             let memberships: Vec<profile::Membership> = out
                 .declared
                 .iter()
-                .map(|declaration| declaration.membership.clone())
+                .map(|declaration| {
+                    let mut membership = declaration.membership.clone();
+                    // The filter of an `agent_rules` is its own. In a profile
+                    // it would cut the `graph_export` of every unnamed entry,
+                    // which reads the filter of `default` (HW-DR-0169).
+                    if declaration.kind == Kind::AgentRules {
+                        membership.filter = profile::Filter::default();
+                    }
+                    membership
+                })
                 .collect();
             match profile::group(&memberships) {
                 Ok(profiles) => out.profiles = profiles,
@@ -1417,21 +1427,28 @@ fn show(body: &Mapping, kind: Kind, index: usize) -> Result<Show, String> {
 /// The kinds whose emitter applies a `filter`, in the order the meta-schema
 /// lists them
 /// ([HW-DR-0169](../../../../docs/decisions/0169-a-filter-on-a-relation-view-chooses-its-start-documents-and-a-kind-that-cannot-apply-a-filter-refuses-one.md)).
-pub const FILTERED: [Kind; 4] = [
+pub const FILTERED: [Kind; 5] = [
     Kind::ShelfIndex,
     Kind::ShelfSections,
     Kind::RelationView,
+    Kind::AgentRules,
     Kind::GraphExport,
 ];
 
-/// The refusal of a `filter` on a kind whose emitter never reads one (#2379).
+/// The refusal of a `filter` on a kind whose emitter never reads one (#2379),
+/// and of a `filter` beside a `profile` on an `agent_rules` (#2989).
 ///
-/// The meta-schema declares `filter` on every kind and cannot say "on four",
-/// so before this a filter on an `agent_rules` validated, resolved and
+/// The meta-schema declares `filter` on every kind and cannot say "on five",
+/// so before this a filter on a `site_nav` validated, resolved and
 /// generated, and the file came out byte for byte as if it had none. A
 /// declaration that changes nothing is refused rather than kept, in the form
 /// [`budget`] uses. `template` and `transcription` are not built, and each
 /// already says why it writes nothing, so neither is refused here.
+///
+/// A profile is one audience with one filter, and a rule file is in no
+/// export, so the filter of an `agent_rules` is its own and joins no profile.
+/// An entry that states both would read as the filter of that audience, and
+/// every other entry of the profile would ignore it.
 fn filter_on(body: &Mapping, kind: Kind, index: usize) -> Result<(), String> {
     if body.get("filter").is_none() {
         return Ok(());
@@ -1439,6 +1456,14 @@ fn filter_on(body: &Mapping, kind: Kind, index: usize) -> Result<(), String> {
     // Refused unless the kind is listed as one that applies a filter, so a
     // kind added later refuses a filter until its emitter reads one.
     let unbuilt = matches!(kind, Kind::Template | Kind::Transcription);
+    if kind == Kind::AgentRules && body.get("profile").is_some() {
+        return Err(format!(
+            "`projections.{index}` is an `agent_rules` and states `filter` and `profile`. A \
+             profile is one audience with one filter, and a rule file is in no export, so the \
+             filter of an `agent_rules` is its own and a `profile` here selects nothing. Remove \
+             `profile`"
+        ));
+    }
     if FILTERED.contains(&kind) || unbuilt {
         return Ok(());
     }
@@ -1963,7 +1988,7 @@ impl Region {
 /// half its declarations is the silent pass that
 /// [the assurance model](../../../../docs/spec/assurance-model.md) removes everywhere
 /// else, and the reason is the part a reader acts on.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Unwritten {
     /// What the declaration or the engine named, for a reader to find it. A path
     /// is one path and never several joined, because a folder name can hold
@@ -2450,12 +2475,13 @@ pub struct Plan {
     /// The stated entries that this plan refuses, each with the reason. See
     /// [`delivered::Refused`].
     pub misdelivered: Vec<delivered::Refused>,
-    /// The paths of the rule files an `agent_rules` budget withholds (#2090).
-    /// Each one is also an [`Unwritten`] that says why. A marked file at one
-    /// of these paths is what an earlier run wrote under a larger budget, and
-    /// an agent harness would keep loading it, so `--check` holds it as stale
-    /// and a write removes it. The orphan rule skips a path listed here,
-    /// although the census reads the marked files of the rule directory.
+    /// The paths of the rule files an `agent_rules` withholds: under its
+    /// budget (#2090), under its filter (#2989), or for another refusal. Each
+    /// one but those of a filter is also an [`Unwritten`] that says why. A
+    /// marked file at one of these paths is what an earlier run wrote, and an
+    /// agent harness would keep loading it, so `--check` holds it as stale and
+    /// a write removes it. The orphan rule skips a path listed here, inside
+    /// the corpus and outside it.
     ///
     /// No path here is also in [`Plan::outputs`]. A write would remove the
     /// file it had just written, and `--check` would then hold it missing, so
@@ -2661,6 +2687,15 @@ pub fn plan(
     ));
     plan.unwritten.extend(undeclared(projections));
     plan.unwritten.extend(engine_defined());
+    // The path of a source that one filter withholds can be the path of an
+    // admitted source, of another `agent_rules` or of another kind. Only the
+    // complete plan knows, and a write would remove what it had just written.
+    let mut named: BTreeSet<String> = plan
+        .outputs
+        .iter()
+        .map(|output| output.path.clone())
+        .collect();
+    plan.pruned.retain(|path| named.insert(path.clone()));
     // Every declaration has had its turn, so the output set is complete and a
     // marked file outside it is a marked file nothing writes. The one
     // exception is a file that the declaration states another repository
@@ -2692,8 +2727,9 @@ pub fn plan(
 /// agent harness's rule directories outside the corpus root (#2091). A leftover
 /// `AGENTS.md` is among them only where the caller asked for that walk, which
 /// `generate` and `conformance` do and `check` does not (#2524). A path in
-/// `pruned` is not an orphan, because a budget withholds it and the write
-/// removes it as [`Verdict::Pruned`]. A path in `accepted` is not an orphan,
+/// `pruned` is not an orphan, inside the corpus or outside it, because an
+/// `agent_rules` withholds it and the write removes it as
+/// [`Verdict::Removed`]. A path in `accepted` is not an orphan,
 /// because the declaration states that another repository wrote the file and
 /// [`delivered::held`] accepted the statement.
 fn orphaned(
@@ -2712,9 +2748,9 @@ fn orphaned(
     let outside = census
         .marked_outside
         .iter()
-        .filter(|marked| !pruned.contains(&marked.path))
         .map(|marked| (&marked.path, &marked.projection));
     rows.chain(outside)
+        .filter(|(path, _)| !pruned.contains(path))
         .filter(|(path, _)| !outputs.iter().any(|output| &output.path == *path))
         .filter(|(path, _)| !accepted.iter().any(|accepted| &accepted.path == *path))
         .map(|(path, projection)| Orphaned {
@@ -3027,11 +3063,12 @@ pub enum Verdict {
     /// because the pass refused before its first write (#1466). Not an error by
     /// itself: the refusal is what fails the run, and the report names it.
     Withheld,
-    /// `--check` only: a marked file is at a path that an `agent_rules` budget
-    /// withholds (#2090), so an agent harness would keep loading it.
+    /// `--check` only: a marked file is at a path where an `agent_rules`
+    /// withholds a rule (#2090, #2989), so an agent harness would keep loading
+    /// it. See [`Plan::pruned`].
     Pruned,
-    /// A write only: the marked file at a path that an `agent_rules` budget
-    /// withholds was removed (#2090).
+    /// A write only: the marked file at a path where an `agent_rules`
+    /// withholds a rule was removed (#2090, #2989).
     Removed,
     /// Not written and not compared: a per-directory `agent_rules` file
     /// (HW-DR-0140), and something other than a marked regular file is at its
@@ -3168,10 +3205,13 @@ impl Verdict {
             Verdict::Withheld => {
                 "not written, because the run refused before it wrote this file".to_string()
             }
-            Verdict::Pruned => "a marked rule file is there, and the budget withholds it, so an \
-                 agent would keep loading it. `headwater generate` removes it"
+            Verdict::Pruned => "a marked rule file is there, and this run writes none: a budget, \
+                 a filter or another refusal withholds it, so an agent would keep loading it. \
+                 `headwater generate` removes it"
                 .to_string(),
-            Verdict::Removed => "removed, because the budget withholds it".to_string(),
+            Verdict::Removed => "removed, because this run writes no rule there: a budget, a \
+                 filter or another refusal withholds it"
+                .to_string(),
             Verdict::Yielded => "not written: a file that carries no generated-file marker \
                  is there, and a per-directory `AGENTS.md` never writes over one (HW-DR-0140). \
                  The pointers it would hold are not in this directory"
@@ -4148,7 +4188,7 @@ fn run(root: &Path, plan: &Plan, mode: Mode) -> Report {
             digest: None,
         });
     }
-    // A marked rule file at a path the budget withholds is held as stale by
+    // A marked rule file at a path an `agent_rules` withholds is held as stale by
     // `--check` and removed by a write (#2090). An unmarked file there is
     // authored, and nothing here reads or removes it. A file that is not text
     // shows no marker, so it gets the same silence (#2720).

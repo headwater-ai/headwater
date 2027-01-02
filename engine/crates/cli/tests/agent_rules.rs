@@ -2127,7 +2127,7 @@ fn an_aggregate_two_rules_fit_prunes_the_satellite_and_check_reports_the_project
         .nth(1)
         .unwrap_or_else(|| panic!("the gate names {SATELLITE}\n{stale:?}"));
     assert!(
-        verdict.contains("the budget withholds it"),
+        verdict.contains("another refusal withholds it"),
         "the gate holds the pruned rule as stale, and says `{verdict}`\n{stale:?}"
     );
     // The prune drops a rule and never its source: every source document
@@ -2811,6 +2811,59 @@ fn a_root_in_a_subfolder_writes_each_rule_where_its_harness_reads_it_and_its_pat
     );
     assert!(claude.contains("\n  - 'ctx/src/api/**'\n"), "{claude}");
 
+    // A pattern for the consumers is read from the top of their repository, so
+    // it never takes the folder of this root (HW-DR-0210).
+    let source = consumer.join("docs/standards/api-design.md");
+    let marked = read(&source).replacen(
+        "src/api/**",
+        "[\"src/api/**\", \"{consumer}/src/api/**\", \"{consumer}/**/*.java\"]",
+        1,
+    );
+    write(&source, &marked);
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    let text = read(&copilot);
+    let mut applied: Vec<&str> = text
+        .lines()
+        .find_map(|line| line.strip_prefix("applyTo: "))
+        .expect("the patterns")
+        .trim_matches('"')
+        .split(',')
+        .collect();
+    applied.sort_unstable();
+    assert_eq!(applied, ["**/*.java", "ctx/src/api/**", "src/api/**"]);
+    assert!(
+        !generated.out.contains("does not state it"),
+        "{generated:?}"
+    );
+
+    // As two entries and not one list, the two spellings are one edge. The
+    // second declares none, so the report names the pattern that is lost.
+    let twice = marked.replacen(
+        "[\"src/api/**\", \"{consumer}/src/api/**\", \"{consumer}/**/*.java\"]",
+        "src/api/**\n    - \"{consumer}/src/api/**\"",
+        1,
+    );
+    assert_ne!(twice, marked);
+    write(&source, &twice);
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    assert_eq!(apply_to(&read(&copilot)), "ctx/src/api/**");
+    let said = generated
+        .out
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(
+        said.contains(
+            "governs `{consumer}/src/api/**`, which repeats another target of it and adds no \
+             edge, so `../.github/instructions/ctx/api-design.instructions.md` does not state it"
+        ),
+        "{said}"
+    );
+    write(&source, &marked);
+    assert_eq!(run(&consumer, &["generate"]).code, Some(0));
+
     for unread in [".github", ".claude"] {
         assert!(
             !consumer.join(unread).exists(),
@@ -3450,7 +3503,7 @@ fn a_symlink_at_a_pruned_path_is_not_removed() {
 /// is the control: `--check` names it and a write removes it.
 #[test]
 fn a_file_at_a_pruned_path_that_shows_no_marker_is_left_and_not_reported() {
-    const WITHHOLDS: &str = "the budget withholds it";
+    const WITHHOLDS: &str = "another refusal withholds it";
     let root = Root::scratch("agents-pruned-unreadable");
     let consumer = beacon_declaring(
         &root,
@@ -3529,4 +3582,167 @@ fn per_file_never_admits_a_satellite_entry_into_the_gap_its_nucleus_left() {
         flat.contains(&format!("`{API_AGENTS}` is {would} bytes")),
         "`{BUDGET_RULE}` names the file and the bytes with the nucleus\n{checked:?}"
     );
+}
+
+/// The filter that the cases of #2989 add to an entry.
+const LIVE: &str = "      filter: {include: {status: [current]}}\n";
+
+/// The three forms of a rule file, each with `more` at its end.
+fn three_forms(more: &str) -> String {
+    [PROJECTION, CLAUDE_PROJECTION, AGENTS_PROJECTION]
+        .map(|entry| format!("{entry}{more}"))
+        .concat()
+        .replace("per_file: 600", "per_file: 4096")
+}
+
+/// Asserts that `--check` holds each of `gone` as stale, that one write
+/// removes each and no more than it has to, and that the gate is then clean.
+fn goes_stale_then_goes(consumer: &Path, gone: &[&str]) {
+    let stale = run(consumer, &["generate", "--check"]);
+    assert_eq!(stale.code, Some(1), "{stale:?}");
+    for path in gone {
+        let verdicts = verdict_of(&stale.out, path);
+        assert!(
+            verdicts
+                .first()
+                .is_some_and(|verdict| verdict.contains("another refusal withholds it")),
+            "{path}: {verdicts:?}\n{stale:?}"
+        );
+        assert!(consumer.join(path).is_file(), "the gate removes nothing");
+    }
+    let generated = run(consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    for path in gone {
+        assert!(!consumer.join(path).exists(), "{path}\n{generated:?}");
+    }
+    let clean = run(consumer, &["generate", "--check"]);
+    assert_eq!(clean.code, Some(0), "{clean:?}");
+    assert!(!clean.out.contains("withholds it"), "{clean:?}");
+}
+
+/// A source that a status flip moves out of the filter loses its rule in each
+/// of the three forms (#2989). `src/api/AGENTS.md` keeps the entry of the
+/// other source, so it is rewritten, and `src/db/AGENTS.md` keeps none, so it
+/// is removed.
+#[test]
+fn a_status_flip_out_of_the_filter_makes_the_rule_stale_in_each_form_and_a_write_removes_it() {
+    let root = Root::scratch("filter-flip");
+    let consumer = beacon_declaring(&root, &three_forms(LIVE));
+    govern_also(&consumer, "src/db/**", "src/db/y.rs");
+    govern(&consumer.join("docs/standards/logging-baseline.md"));
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    let gone = [RULE, CLAUDE_RULE, "src/db/AGENTS.md"];
+    for path in gone {
+        assert!(consumer.join(path).is_file(), "{path}\n{generated:?}");
+    }
+    assert!(read(&consumer.join(API_AGENTS)).contains("docs/standards/api-design.md"));
+
+    restate(&consumer, "deprecated");
+    goes_stale_then_goes(&consumer, &gone);
+    let shared = read(&consumer.join(API_AGENTS));
+    assert!(!shared.contains("api-design.md"), "{shared}");
+    assert!(shared.contains("logging-baseline.md"), "{shared}");
+    assert!(consumer.join(".claude/rules/logging-baseline.md").is_file());
+
+    // A file that a person wrote at a withheld path is left alone.
+    write(&consumer.join("src/db/AGENTS.md"), HAND_AGENTS);
+    for arguments in [&["generate"][..], &["generate", "--check"][..]] {
+        let ran = run(&consumer, arguments);
+        assert_eq!(ran.code, Some(0), "{arguments:?}: {ran:?}");
+        assert_eq!(read(&consumer.join("src/db/AGENTS.md")), HAND_AGENTS);
+    }
+}
+
+/// A rule file inside the corpus root is a row of the census, and the census
+/// reads a marked row that nothing writes as an orphan, which refuses the run.
+/// A path that an `agent_rules` withholds is none, so a write removes it there
+/// too, for a filter that a later declaration adds and for a smaller budget.
+#[test]
+fn a_withheld_rule_inside_the_corpus_root_is_removed_and_refuses_no_run() {
+    let root = Root::scratch("filter-inside");
+    let inside = "    - kind: agent_rules\n      for: [standards]\n      output: \"docs/rules/{name}.md\"\n      budget: {per_file: 4096, aggregate: 16384}\n";
+    let declared = |more: &str| {
+        format!("add_to:\n  projections:\n{inside}{AGENTS_PROJECTION}").replace(
+            "aggregate: 16384}\n",
+            &format!("aggregate: 16384}}\n{more}"),
+        )
+    };
+    let consumer = beacon_declaring(&root, &format!("{inside}{AGENTS_PROJECTION}"));
+    govern_also(&consumer, "docs/component-specs/**", "src/db/y.rs");
+    restate(&consumer, "deprecated");
+    let gone = ["docs/rules/api-design.md", "docs/component-specs/AGENTS.md"];
+    let fill = || {
+        redeclare(&consumer, &declared(""));
+        let generated = run(&consumer, &["generate"]);
+        assert_eq!(generated.code, Some(0), "{generated:?}");
+        for path in gone {
+            assert!(consumer.join(path).is_file(), "{path}\n{generated:?}");
+        }
+    };
+    fill();
+    redeclare(&consumer, &declared(LIVE));
+    goes_stale_then_goes(&consumer, &gone);
+
+    fill();
+    redeclare(
+        &consumer,
+        &declared("").replace(
+            "per_file: 4096, aggregate: 16384",
+            "per_file: 10, aggregate: 10",
+        ),
+    );
+    goes_stale_then_goes(&consumer, &gone);
+}
+
+/// The check rule of the budget reads the rules that the filter admits, and
+/// no more: an aggregate of their size gives no finding, and the same one with
+/// no filter does.
+#[test]
+fn a_rule_the_filter_withholds_raises_no_budget_finding() {
+    let root = Root::scratch("filter-budget");
+    let consumer = beacon_declaring(&root, &format!("{PROJECTION}{LIVE}"));
+    govern(&consumer.join("docs/standards/logging-baseline.md"));
+    restate(&consumer, "deprecated");
+    let generated = run(&consumer, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    assert!(!consumer.join(RULE).exists(), "{generated:?}");
+    let size = read(&consumer.join(".github/instructions/logging-baseline.instructions.md")).len();
+    let figure = format!("per_file: {size}, aggregate: {size}");
+    let exact = PROJECTION.replace("per_file: 600, aggregate: 8192", &figure);
+    redeclare(
+        &consumer,
+        &format!("add_to:\n  projections:\n{exact}{LIVE}"),
+    );
+    assert!(budget_findings(&run(&consumer, &["check"])).is_empty());
+    let again = run(&consumer, &["generate"]);
+    assert_eq!(again.code, Some(0), "{again:?}");
+    let clean = run(&consumer, &["generate", "--check"]);
+    assert_eq!(clean.code, Some(0), "{clean:?}");
+    redeclare(&consumer, &format!("add_to:\n  projections:\n{exact}"));
+    assert!(!budget_findings(&run(&consumer, &["check"])).is_empty());
+}
+
+/// A root in a subfolder writes its rules at the top level of the repository,
+/// under its prefix, and the path of a withheld source moves the same way. A
+/// path with no prefix would leave the stale rule where the harness loads it,
+/// and would name the file of the root at the top level.
+#[test]
+fn a_rule_a_subfolder_root_withholds_is_removed_at_the_top_level() {
+    let root = Root::scratch("filter-subfolder");
+    let repo = root.path().join("repo");
+    git_init(&repo);
+    let published = publish(&root);
+    let ctx = repo.join("ctx");
+    assemble(
+        &published,
+        &ctx,
+        &format!("{PROJECTION}{LIVE}").replace("per_file: 600", "per_file: 4096"),
+    );
+    let generated = run(&ctx, &["generate"]);
+    assert_eq!(generated.code, Some(0), "{generated:?}");
+    let moved = "../.github/instructions/ctx/api-design.instructions.md";
+    assert!(ctx.join(moved).is_file(), "{generated:?}");
+    restate(&ctx, "deprecated");
+    goes_stale_then_goes(&ctx, &[moved]);
 }

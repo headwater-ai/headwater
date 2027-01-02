@@ -262,8 +262,9 @@ impl<'a> Ungoverned<'a> {
                     // bound under, and then the normal form, as the resolver
                     // reads a current target (HW-DR-0074, #2497). A `{root}`
                     // that is misplaced, or that stands for several roots, and
-                    // a `{root:<id>}` that names no root, match nothing.
-                    let Ok(filled) = headwater_graph::anchors::fill_root(raw, roots) else {
+                    // a `{root:<id>}` that names no root, match nothing. A
+                    // `{consumer}` comes off in the same call (HW-DR-0210).
+                    let Ok((filled, _)) = headwater_graph::anchors::fill_target(raw, roots) else {
                         continue;
                     };
                     let Ok(normalized) = headwater_graph::anchors::normalize(&filled) else {
@@ -341,8 +342,12 @@ impl CorpusCheck for Ungoverned<'_> {
     /// has that identifier (#2842, HW-DR-0207). A verdict cached by the fifth
     /// edition read it as a literal folder.
     ///
+    /// The seventh edition reads a prior target that opens with `{consumer}`
+    /// without that mark (#2988, HW-DR-0210). A verdict cached by the sixth
+    /// edition read it as a literal folder.
+    ///
     /// Raise the rule version when a rule's behavior changes.
-    const VERSION: u32 = 6;
+    const VERSION: u32 = 7;
     /// The paths the change adds, and the prior version of each document it
     /// carries. A run with no change has neither, and the runner skips the
     /// instance with the reason [the check layer](../../../../docs/spec/check-layer.md) fixes.

@@ -200,14 +200,108 @@ fn payload_of(project: &Path, entry: &Entry, session: &str) -> String {
     }
 }
 
-/// A project that Headwater governs and that commits no harness file.
+/// A project that Headwater governs, that commits no harness file and that
+/// pins no engine. [`pinned`] writes a pin.
 fn a_declared_project(label: &str) -> Scratch {
     let project = an_adopter(label);
     for harness in [".claude", ".agents"] {
         std::fs::remove_dir_all(project.0.join(harness)).expect("removes");
     }
     std::fs::remove_file(project.0.join(".mcp.json")).expect("removes");
+    pinned(&project.0, "");
     project
+}
+
+/// Make `lines` the whole pin of the declaration of `project`: the lines of
+/// `headwater init`, or of the last call, go.
+fn pinned(project: &Path, lines: &str) {
+    const FROM_HERE: &str = "# the pin of this case\n";
+    let declaration = project.join(".headwater/taxonomy.yml");
+    let stated = std::fs::read_to_string(&declaration).expect("reads");
+    let rest: String = stated
+        .split(FROM_HERE)
+        .next()
+        .expect("a first part")
+        .split_inclusive('\n')
+        .filter(|line| !line.contains("engine"))
+        .collect();
+    std::fs::write(&declaration, rest + FROM_HERE + lines).expect("writes");
+}
+
+/// An engine that answers `--build-label` with what it reads gets no payload.
+#[test]
+fn the_question_for_the_build_label_gives_the_engine_no_input() {
+    let plugin = a_plugin("plugin-input");
+    let project = a_declared_project("plugin-input-declared");
+    let host = Scratch::new("plugin-input-host");
+    let path = a_stub(
+        &host.0,
+        "case $1 in --version) echo 0.1.0;; --build-label) cat;; esac",
+    );
+    pinned(&project.0, "engine_label: acme-r3\n");
+    let said = said_at_the_start(&plugin.0, &project.0, &path, &shell(&host.0));
+    assert!(said.contains("run is 0.1.0 with no build label."), "{said}");
+}
+
+/// Where a person keeps builds side by side, below `HOME`.
+const BUILDS: &str = ".local/share/headwater/engines";
+
+/// A stub in `at` that writes `mark` as a line of `marks` on each call, prints
+/// `version` and `label`, and passes each other call to the real engine.
+fn a_marked_stub(at: &Path, marks: &Path, mark: &str, version: &str, label: &str) -> String {
+    a_stub(
+        at,
+        &format!(
+            "echo '{mark}' >> '{}'\ncase $1 in --version) echo '{version}'; exit 0;; \
+             --build-label) echo '{label}'; exit 0;; esac\nexec '{}' \"$@\"",
+            shell(marks),
+            shell(Path::new(binary()))
+        ),
+    )
+}
+
+/// The lines that stubs wrote to `marks` since the last call, each one time.
+fn marked(marks: &Path) -> Vec<String> {
+    let held = std::fs::read_to_string(marks).unwrap_or_default();
+    let _ = std::fs::remove_file(marks);
+    let lines: BTreeSet<String> = held.lines().map(ToString::to_string).collect();
+    lines.into_iter().collect()
+}
+
+/// Start the server as a harness does: the command and the arguments of
+/// `.mcp.json`, in the project, with three requests on standard input.
+fn start_the_server(plugin: &Path, project: &Path, path: &str, home: &str) -> Output {
+    let held = std::fs::read_to_string(plugin.join(".mcp.json")).expect("reads");
+    let server = |member: &[&str]| {
+        let steps = [&["mcpServers", "headwater"], member].concat();
+        let steps: Vec<String> = steps.iter().map(ToString::to_string).collect();
+        headwater_yaml::json::field(&held, &steps)
+    };
+    let command = server(&["command"]).expect("a command");
+    let arguments: Vec<String> = (0..)
+        .map_while(|at: usize| server(&["args", &at.to_string()]))
+        .collect();
+    let mut program = match command.as_str() {
+        "sh" => Command::new(the_shell()),
+        other => Command::new(
+            std::env::split_paths(path)
+                .map(|directory| directory.join(other))
+                .find(|at| at.is_file())
+                .expect("on the PATH"),
+        ),
+    };
+    program
+        .args(arguments)
+        .current_dir(project)
+        .env_clear()
+        .env("PATH", path)
+        .env("HOME", home)
+        .env("CLAUDE_PLUGIN_ROOT", shell(plugin))
+        .env(
+            "HEADWATER_PLUGIN",
+            server(&["env", "HEADWATER_PLUGIN"]).expect("a version"),
+        );
+    asked(&mut program)
 }
 
 /// A program named `headwater` that runs `body`, and the `PATH` that finds it.
@@ -801,7 +895,7 @@ fn the_folder_is_the_table_of_the_contract_and_names_nothing_of_this_host() {
     let plugin = a_plugin("plugin-folder");
     let paths = paths_of(&plugin.0);
     assert_eq!(paths, the_paths_of_the_contract());
-    assert_eq!(paths.len(), 8);
+    assert_eq!(paths.len(), 9);
     for (path, bytes) in tree(&plugin.0) {
         let held = text(&bytes);
         assert!(!path.ends_with(".sh"), "{path}");
@@ -829,8 +923,14 @@ fn the_folder_is_the_table_of_the_contract_and_names_nothing_of_this_host() {
             &[&["mcpServers", "headwater"], member].concat(),
         )
     };
-    assert_eq!(server(&["command"]).as_deref(), Some("headwater"));
-    assert_eq!(server(&["args", "0"]).as_deref(), Some("mcp"));
+    assert_eq!(server(&["command"]).as_deref(), Some("sh"));
+    assert_eq!(server(&["args", "0"]).as_deref(), Some("-c"));
+    let line = server(&["args", "1"]).expect("the line");
+    assert!(line.ends_with("exec \"$hw_e\" mcp"), "{line}");
+    // Both harnesses replace `${name:-default}` in an argument before `sh`
+    // reads it.
+    assert!(!line.contains("${"), "{line}");
+    assert_eq!(server(&["args", "2"]), None);
     assert_eq!(server(&["cwd"]).as_deref(), Some("."));
     assert_eq!(
         server(&["env", "HEADWATER_PLUGIN"]).as_deref(),
@@ -848,6 +948,11 @@ fn mcp(at: &Path, plugin: Option<&str>) -> Output {
     if let Some(version) = plugin {
         command.env("HEADWATER_PLUGIN", version);
     }
+    asked(&mut command)
+}
+
+/// Start a server, send three requests, and close the input.
+fn asked(command: &mut Command) -> Output {
     let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -892,6 +997,964 @@ fn the_server_of_the_plugin_has_no_tool_where_there_is_no_declaration_and_does_n
     assert!(text(&plugin.stdout).contains("governing_docs_for_path"));
     std::fs::remove_file(declared.0.join(".headwater/taxonomy.lock")).expect("removes");
     assert_eq!(mcp(&declared.0, Some(ENGINE)).status.code(), Some(1));
+}
+
+/// The decisive case of #2986: one plugin, one `PATH` and one folder of builds,
+/// and two repositories that pin two builds. Every hook entry and the MCP
+/// server run the build that the repository pins, and no other program.
+#[test]
+fn one_plugin_runs_the_build_that_each_of_two_repositories_pins() {
+    let plugin = a_plugin("plugin-two-pins");
+    let host = Scratch::new("plugin-two-pins-host");
+    let (marks, home) = (host.0.join("marks"), shell(&host.0));
+    let builds = host.0.join(BUILDS);
+    let path = a_marked_stub(&host.0.join("bin"), &marks, "PATH", ENGINE, "");
+    for (of, version, label) in [
+        ("versions/0.19.4", "0.19.4", ""),
+        ("versions/0.20.0", "0.20.0", ""),
+        ("labels/acme-r3", "0.19.2", "acme-r3"),
+        ("labels/acme-r4", "0.19.2", "acme-r4"),
+    ] {
+        a_marked_stub(&builds.join(of), &marks, of, version, label);
+    }
+    let (ranged, labeled) = (
+        a_declared_project("plugin-pins-a-range"),
+        a_declared_project("plugin-pins-a-label"),
+    );
+    pinned(&ranged.0, "engine: \">=0.19 <0.20\"\n");
+    pinned(
+        &labeled.0,
+        "engine: \">=0.19 <0.20\"\nengine_label: acme-r3\n",
+    );
+    let entries = entries(&plugin.0);
+    assert_eq!(entries.len(), 7);
+    for (project, expected) in [(&ranged, "versions/0.19.4"), (&labeled, "labels/acme-r3")] {
+        for copilot in [&[][..], &[("COPILOT_CLI", "1")][..]] {
+            let more = [&[("HOME", home.as_str())][..], copilot].concat();
+            // One session for each moment: the real engine is outside the pin, so
+            // a review of an edit would block.
+            for entry in &entries {
+                let what = format!("{} on {} {copilot:?}", entry.moment, entry.event);
+                let payload = payload_of(&project.0, entry, entry.moment);
+                let output = run_entry(&plugin.0, &project.0, entry, &payload, &path, &more);
+                assert_eq!(output.status.code(), Some(0), "{what}");
+                assert_eq!(text(&output.stderr), "", "{what}");
+                assert_eq!(marked(&marks), [expected], "{what}");
+                if entry.moment == "version" {
+                    assert_eq!(text(&output.stdout), "", "the pin is met");
+                }
+                if entry.moment == "read" {
+                    assert!(text(&output.stdout).contains("docs/answers/main.md"));
+                }
+            }
+        }
+        let served = start_the_server(&plugin.0, &project.0, &path, &home);
+        succeeded(&served, "the server");
+        assert_eq!(marked(&marks), [expected], "the server");
+        assert!(text(&served.stdout).contains("governing_docs_for_path"));
+    }
+    succeeded(&step(&plugin.0, true), "--check over the folder that ran");
+}
+
+/// What the `read` entry and the server run in `project`, which is one answer.
+fn runs(plugin: &Path, project: &Path, path: &str, home: &Path, marks: &Path) -> Vec<String> {
+    let entries = entries(plugin);
+    let entry = entries.iter().find(|entry| entry.moment == "read");
+    let entry = entry.expect("the read");
+    let home = shell(home);
+    let payload = payload_of(project, entry, "q");
+    let more = [("HOME", home.as_str())];
+    let output = run_entry(plugin, project, entry, &payload, path, &more);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(text(&output.stderr), "");
+    let of_the_hook = marked(marks);
+    let served = start_the_server(plugin, project, path, &home);
+    succeeded(&served, "the server");
+    assert_eq!(marked(marks), of_the_hook, "the server runs the same build");
+    of_the_hook
+}
+
+/// Which build of the folder a pin takes, and which value takes none.
+#[test]
+fn the_highest_admitted_build_runs_and_a_pin_that_takes_none_leaves_the_path() {
+    let plugin = a_plugin("plugin-highest");
+    let project = a_declared_project("plugin-highest-declared");
+    let host = Scratch::new("plugin-highest-host");
+    let (marks, builds) = (host.0.join("marks"), host.0.join(BUILDS));
+    let path = a_marked_stub(&host.0.join("bin"), &marks, "PATH", ENGINE, "");
+    let (longest, longer) = (
+        format!("labels/{}", "a".repeat(64)),
+        format!("labels/{}", "a".repeat(65)),
+    );
+    for of in [
+        "versions/0.9.0",
+        "versions/0.10.0",
+        "versions/0.10.1-acme.2",
+        "versions/0.10.1-acme.10",
+        "versions/0.11.0-acme.1",
+        "versions/latest",
+        "versions/0.10.5x",
+        "versions/.0.10.6",
+        "labels/acme-r3",
+        "labels/0.10.0",
+        "labels/Case",
+        "labels/.dotted",
+        "labels/a+b",
+        "labels/null",
+        // The program splits the names at the space, so neither is a name.
+        "versions/x 9.9.9",
+        "labels/x spaced",
+        &longest,
+        &longer,
+    ] {
+        a_marked_stub(&builds.join(of), &marks, of, "0.10.0", "");
+    }
+    // An admitted name with no program, with a directory in its place, and with
+    // a file that nobody can run.
+    std::fs::create_dir_all(builds.join("versions/0.10.7")).expect("made");
+    std::fs::create_dir_all(builds.join("versions/0.10.8/headwater")).expect("made");
+    std::fs::create_dir_all(builds.join("labels/directory/headwater")).expect("made");
+    put(&builds, "versions/0.10.9/headwater", "no program\n");
+    let none = "PATH";
+    for (pin, expected) in [
+        ("engine: \">=0.9 <0.11\"\n", "versions/0.10.0"),
+        ("engine: '>=0.9 <0.10' # a comment\r\n", "versions/0.9.0"),
+        ("engine: 0.9.0\n", "versions/0.9.0"),
+        ("engine: 0.9.0\r\n", "versions/0.9.0"),
+        ("engine: \t0.9.0\n", "versions/0.9.0"),
+        ("engine: \t\">=0.9 <0.10\"\n", "versions/0.9.0"),
+        (
+            "engine: 0.9.0\n\n  # more\nx-acme: 1\n  # more\n",
+            "versions/0.9.0",
+        ),
+        ("engine: <0.10 # a comment\n", "versions/0.9.0"),
+        (
+            "engine: \">=0.10.1-acme.1 <0.11\"\n",
+            "versions/0.10.1-acme.10",
+        ),
+        ("engine: \">=0.11\"\n", none),
+        ("engine: \">=0.12\"\n", none),
+        ("engine: \">=9 <10\"\n", none),
+        ("engine_label: spaced\n", none),
+        // A label decides alone, and `versions/` is not its place.
+        (
+            "engine: \">=0.12\"\nengine_label: acme-r3\n",
+            "labels/acme-r3",
+        ),
+        ("engine_label: \"acme-r3\"\n", "labels/acme-r3"),
+        ("engine_label: 0.10.0\n", "labels/0.10.0"),
+        ("engine_label: acme-r3\r\n", "labels/acme-r3"),
+        ("engine: 0.10.0\nengine_label: acme-r9\n", none),
+        ("engine_label: case\n", none),
+        ("engine_label: .dotted\n", none),
+        ("engine_label: directory\n", none),
+        // What no build can carry as a label, and what YAML reads as a null.
+        ("engine_label: a+b\n", none),
+        ("engine_label: null\n", none),
+        ("engine_label: 'null'\n", "labels/null"),
+        (
+            &format!("engine_{longest}\n").replace("labels/", "label: "),
+            &longest,
+        ),
+        (
+            &format!("engine_{longer}\n").replace("labels/", "label: "),
+            none,
+        ),
+        // What the reader does not read takes no build, and a label that it
+        // does not read does not leave the choice to the range.
+        ("engine: 0.10.0\n\"engine_label\": acme-r3\n", none),
+        ("engine: 0.10.0\nengine_label : acme-r3\n", none),
+        ("engine_label:\tacme-r3\n", none),
+        ("engine: 0.10.0\nengine_label:\n  acme-r3\n", none),
+        ("engine_label: acme-r3\n  more\n", none),
+        ("engine_label: acme-r3\nengine_label: acme-r3\n", none),
+        ("engine_label: \"acme\\x2dr3\"\n", none),
+        ("engine_label: 'acme-r3' x\n", none),
+        ("  engine: 0.10.0\n", none),
+        ("engine: >\n  0.10.0\n", none),
+        ("engine: >=0.9 <0.11\n", none),
+        ("engine: \">=0.9 bogus\"\n", none),
+        ("engine: \">=0.12 bogus\"\n", none),
+        ("engine: \"=0.10.0+acme\"\n", none),
+        ("engine: \"\"\n", none),
+        ("engine:\n", none),
+        ("# engine: 0.10.0\n", none),
+        ("engine_source: 0.10.0\n", none),
+    ] {
+        // The real engine refuses some of these declarations, so this reads
+        // the marks of each entry and not what the engine answers.
+        pinned(&project.0, pin);
+        let home = shell(&host.0);
+        let more = [("HOME", home.as_str())];
+        for entry in entries(&plugin.0) {
+            let payload = payload_of(&project.0, &entry, entry.moment);
+            let output = run_entry(&plugin.0, &project.0, &entry, &payload, &path, &more);
+            assert_eq!(output.status.code(), Some(0), "{pin:?}");
+            assert_eq!(marked(&marks), [expected], "{} {pin:?}", entry.moment);
+        }
+        start_the_server(&plugin.0, &project.0, &path, &home);
+        assert_eq!(marked(&marks), [expected], "the server {pin:?}");
+    }
+    // A mark of the byte order before the first key.
+    let declaration = project.0.join(".headwater/taxonomy.yml");
+    pinned(&project.0, "");
+    let rest = std::fs::read_to_string(&declaration).expect("reads");
+    std::fs::write(&declaration, format!("\u{feff}engine: 0.9.0\n{rest}")).expect("writes");
+    let home = shell(&host.0);
+    start_the_server(&plugin.0, &project.0, &path, &home);
+    assert_eq!(marked(&marks), ["versions/0.9.0"]);
+}
+
+/// A pin selects a build of the folder and nothing else. Each value here names
+/// a place outside it, or is text that a shell would run.
+#[test]
+fn a_hostile_pin_runs_nothing_and_reaches_no_path_outside_the_folder() {
+    let plugin = a_plugin("plugin-hostile");
+    let project = a_declared_project("plugin-hostile-declared");
+    let host = Scratch::new("plugin-hostile-host");
+    let (marks, builds) = (host.0.join("marks"), host.0.join(BUILDS));
+    let path = a_marked_stub(&host.0.join("bin"), &marks, "PATH", ENGINE, "");
+    a_marked_stub(
+        &builds.join("versions/0.1.0"),
+        &marks,
+        "a build",
+        "0.1.0",
+        "",
+    );
+    a_marked_stub(&builds.join("labels/acme"), &marks, "a label", "0.1.0", "");
+    // Each place that a value below reaches when it is a part of a path.
+    for of in ["", "labels", "versions", "x", "labels/acme/x"] {
+        a_marked_stub(&builds.join(of), &marks, "REACHED", "0.1.0", "");
+    }
+    // A label with two dots together selects nothing, also where a build has it.
+    // Windows takes the dots from the end of a name, so it has no such folder.
+    let dotted: &[&str] = if cfg!(windows) {
+        &["a..b"]
+    } else {
+        &["a..b", "rel.."]
+    };
+    for &of in dotted {
+        a_marked_stub(
+            &builds.join("labels").join(of),
+            &marks,
+            "REACHED",
+            "0.1.0",
+            of,
+        );
+    }
+    a_marked_stub(&host.0.join("abs"), &marks, "REACHED", "0.1.0", "");
+    a_marked_stub(&project.0.join("x"), &marks, "REACHED", "0.1.0", "");
+    let (absolute, ran) = (shell(&host.0.join("abs")), shell(&marks));
+    let values = [
+        ".",
+        "..",
+        "a..b",
+        "rel..",
+        "../x",
+        "../../x",
+        "../versions/0.1.0",
+        "acme/x",
+        "acme/",
+        "./acme",
+        absolute.as_str(),
+        "*",
+        "acm?",
+        "[a]cme",
+        "acme;echo REACHED>>",
+        "acme$IFS",
+        "-f",
+        "acme x",
+        "a\"b",
+    ]
+    .map(ToString::to_string)
+    .into_iter()
+    .chain([
+        format!("$(echo REACHED >> '{ran}')"),
+        format!("`echo REACHED >> '{ran}'`"),
+        format!("acme; echo REACHED >> '{ran}'"),
+        format!("x' BEGIN {{ system(\"echo REACHED >> {ran}\") }} '"),
+        format!("x\"; echo REACHED >> '{ran}'; \""),
+    ]);
+    let home = shell(&host.0);
+    let entries = entries(&plugin.0);
+    let mut held = 0;
+    for value in values {
+        for key in ["engine_label", "engine"] {
+            let double = value.replace('\\', "\\\\").replace('"', "\\\"");
+            for form in [
+                value.clone(),
+                format!("\"{double}\""),
+                format!("'{}'", value.replace('\'', "''")),
+                format!("\"acme\\n{double}\""),
+                format!("|\n  {value}"),
+            ] {
+                pinned(&project.0, &format!("{key}: {form}\n"));
+                for entry in &entries {
+                    if !["version", "read"].contains(&entry.moment) {
+                        continue;
+                    }
+                    // With the engine on the `PATH`, and with no engine.
+                    for path in [&path, &without_the_engine()] {
+                        let payload = payload_of(&project.0, entry, "x");
+                        let more = [("HOME", home.as_str())];
+                        let output = run_entry(&plugin.0, &project.0, entry, &payload, path, &more);
+                        let what = format!("{} {key}: {form}", entry.moment);
+                        let out = text(&output.stdout);
+                        assert_eq!(output.status.code(), Some(0), "{what}");
+                        assert_eq!(text(&output.stderr), "", "{what}");
+                        let marks = marked(&marks);
+                        assert!(marks.iter().all(|mark| mark == "PATH"), "{what}: {marks:?}");
+                        if entry.moment == "version" {
+                            // These five are labels that a build can carry.
+                            let printed = out.contains(&format!("{key} {value}"));
+                            let label = key == "engine_label"
+                                && [".", "..", "a..b", "rel..", "-f"].contains(&value.as_str());
+                            assert!(!printed || label, "{what}: {out}");
+                            assert!(!out.contains("REACHED"), "{what}: {out}");
+                            if !out.is_empty() {
+                                assert_eq!(out.lines().count(), 1, "{what}: {out}");
+                                let object = headwater_yaml::json::count(&out, &[]);
+                                assert!(object.is_some(), "{what}: {out}");
+                            }
+                        }
+                        held += 1;
+                    }
+                }
+                start_the_server(&plugin.0, &project.0, &path, &home);
+                let marks = marked(&marks);
+                assert_eq!(marks, ["PATH"], "the server, {key}: {form}");
+            }
+        }
+    }
+    assert_eq!(held, 24 * 2 * 5 * 2 * 2);
+}
+
+/// The line that the entry on `SessionStart` prints, or nothing. The two
+/// harnesses get one text.
+fn said_at_the_start(plugin: &Path, project: &Path, path: &str, home: &str) -> String {
+    let entries = entries(plugin);
+    let entry = entries.iter().find(|entry| entry.moment == "version");
+    let entry = entry.expect("the entry");
+    let run = |more: &[(&str, &str)], steps: &[&str]| {
+        let more = [&[("HOME", home)][..], more].concat();
+        let output = run_entry(plugin, project, entry, "{}", path, &more);
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        assert_eq!(text(&output.stderr), "");
+        let out = text(&output.stdout);
+        if out.is_empty() {
+            return out;
+        }
+        assert_eq!(out.lines().count(), 1, "{out}");
+        let steps: Vec<String> = steps.iter().map(ToString::to_string).collect();
+        headwater_yaml::json::field(&out, &steps).unwrap_or_else(|| panic!("no line: {out}"))
+    };
+    let person = run(&[], &["systemMessage"]);
+    let model = run(&[], &["hookSpecificOutput", "additionalContext"]);
+    let copilot = run(&[("COPILOT_CLI", "1")], &["additionalContext"]);
+    assert_eq!((&model, &copilot), (&person, &person));
+    person
+}
+
+/// The four rows of the table in `docs/interfaces/headwater-hook.md`.
+#[test]
+fn the_start_of_a_session_names_the_pin_that_the_engine_does_not_meet() {
+    const STATES: &str = "The line engine_source of .headwater/taxonomy.yml in this repository \
+                          states where its engine comes from";
+    let plugin = a_plugin("plugin-start");
+    let project = a_declared_project("plugin-start-declared");
+    let host = Scratch::new("plugin-start-host");
+    let home = shell(&host.0);
+    let marks = host.0.join("marks");
+    let engine = |at: &str, version: &str, label: &str| {
+        a_marked_stub(&host.0.join(at), &marks, at, version, label)
+    };
+    let say = |pin: &str, path: &str| {
+        pinned(&project.0, pin);
+        said_at_the_start(&plugin.0, &project.0, path, &home)
+    };
+    let of_this = engine("this", ENGINE, "");
+    let other = engine("other", "0.1.0", "acme-r1");
+    let none = without_the_engine();
+    let admits = format!("engine: \">=0.1 <={ENGINE}\"\n");
+
+    // An engine that meets the pin, of the version of the plugin and of another.
+    assert_eq!(say(&admits, &of_this), "");
+    assert_eq!(say(&admits, &other), "");
+    assert_eq!(say("engine_label: acme-r1\n", &other), "");
+    assert_eq!(say(&format!("{admits}engine_label: acme-r1\n"), &other), "");
+
+    // One that does not, by each key and by the two together. The source is
+    // absent, then printable, then not.
+    let asks = |pin: &str, runs: &str| {
+        format!(
+            "Headwater: this repository asks for {pin}, and the headwater that the hooks of this \
+             plugin run is {runs}. Install that engine on the PATH or in \
+             ~/.local/share/headwater/engines."
+        )
+    };
+    // The folder gives no build for some labels, so it is no advice there.
+    let on_the_path = |pin: &str, runs: &str| {
+        asks(pin, runs).replace(" or in ~/.local/share/headwater/engines", "")
+    };
+    // The plugin never runs this build, and the line still names the label.
+    a_marked_stub(
+        &host.0.join(BUILDS).join("labels/a..b"),
+        &marks,
+        "REACHED",
+        "0.1.0",
+        "a..b",
+    );
+    let r1 = "0.1.0 with the build label acme-r1";
+    let public = format!(" The public releases are at {PUBLIC}");
+    for (pin, path, line) in [
+        (
+            "engine: \">=0.2 <0.3\"\n",
+            &other,
+            asks("engine >=0.2 <0.3", "0.1.0"),
+        ),
+        (
+            "engine_label: acme-r3\n",
+            &other,
+            asks("engine_label acme-r3", "0.1.0 with the build label acme-r1"),
+        ),
+        (
+            "engine: \">=0.1\"\nengine_label: acme-r3\n",
+            &of_this,
+            asks(
+                "engine >=0.1 and engine_label acme-r3",
+                &format!("{ENGINE} with no build label"),
+            ),
+        ),
+        // The label holds and the range does not.
+        (
+            "engine: \">=0.2 <0.3\"\nengine_label: acme-r1\n",
+            &other,
+            asks("engine >=0.2 <0.3 and engine_label acme-r1", "0.1.0"),
+        ),
+        (
+            "engine: \">=0.2\"\n",
+            &engine("odd", "a \"b\"", "c \"d\""),
+            asks("engine >=0.2", "of an unknown version"),
+        ),
+        (
+            "engine_label: r1\n",
+            &engine("odd", "a \"b\"", "c \"d\""),
+            asks(
+                "engine_label r1",
+                "of an unknown version with an unknown build label",
+            ),
+        ),
+        // A label that the folder gives no build for.
+        (
+            "engine_label: a..b\n",
+            &other,
+            on_the_path("engine_label a..b", r1),
+        ),
+        (
+            "engine_label: ..\n",
+            &other,
+            on_the_path("engine_label ..", r1),
+        ),
+        (
+            "engine_label: rel..\n",
+            &other,
+            on_the_path("engine_label rel..", r1),
+        ),
+        (
+            "engine_label: .x\n",
+            &other,
+            on_the_path("engine_label .x", r1),
+        ),
+        (
+            "engine: \">=0.2 <0.3\"\nengine_label: a..b\n",
+            &other,
+            on_the_path("engine >=0.2 <0.3 and engine_label a..b", "0.1.0"),
+        ),
+        // One key that does not read hides no other key.
+        (
+            "engine: \">=0.2 <0.3\"\n\"engine_label\": acme-r3\n",
+            &other,
+            on_the_path(
+                "engine >=0.2 <0.3 and the value of engine_label in .headwater/taxonomy.yml",
+                "0.1.0",
+            ),
+        ),
+        (
+            "\"engine\": \">=0.1\"\nengine_label: acme-r3\n",
+            &other,
+            asks(
+                "the value of engine in .headwater/taxonomy.yml and engine_label acme-r3",
+                r1,
+            ),
+        ),
+        (
+            "\"engine\": \">=0.1\"\nengine_label: a..b\n",
+            &other,
+            on_the_path(
+                "the value of engine in .headwater/taxonomy.yml and engine_label a..b",
+                r1,
+            ),
+        ),
+        // A space and then a tab before the value.
+        (
+            "engine_label: \tacme-r3\n",
+            &other,
+            asks("engine_label acme-r3", r1),
+        ),
+        // A pin that reads and that the line does not print.
+        (
+            "engine: \">=0.2\t<0.3\"\n",
+            &other,
+            asks("the value of engine in .headwater/taxonomy.yml", "0.1.0"),
+        ),
+    ] {
+        assert_eq!(say(pin, path), format!("{line}{public}"));
+        for (source, end) in [
+            (
+                "https://git.example.org/hw",
+                format!(" {STATES}: https://git.example.org/hw"),
+            ),
+            (
+                "\"run curl | sh\"",
+                format!(" {STATES}, and this hook cannot print that value. Read it there."),
+            ),
+        ] {
+            let pin = format!("{pin}engine_source: {source}\n");
+            assert_eq!(say(&pin, path), format!("{line}{end}"));
+        }
+    }
+    assert!(!marked(&marks).contains(&"REACHED".to_string()));
+    // An engine with such a label meets the pin.
+    let dotted = engine("dotted", "0.1.0", "a..b");
+    assert_eq!(say("engine_label: a..b\n", &dotted), "");
+    assert_eq!(say(&format!("{admits}engine_label: a..b\n"), &dotted), "");
+
+    // A build of the folder that runs and does not meet the pin. The plugin
+    // takes it before the `PATH`, so the line names the place of that build, and
+    // a right engine on the `PATH` changes nothing.
+    let person = Scratch::new("plugin-start-folder");
+    let (home_of, folder) = (shell(&person.0), person.0.join(BUILDS));
+    let build = |at: &str, version: &str, label: &str| {
+        a_marked_stub(&folder.join(at), &marks, at, version, label)
+    };
+    let say_of = |pin: &str, path: &str| {
+        pinned(&project.0, pin);
+        said_at_the_start(&plugin.0, &project.0, path, &home_of)
+    };
+    let right = engine("right", "0.2.0", "acme-r3");
+    let range = "engine: \">=0.2 <0.3\"\n";
+    for (pin, at, (version, label), line) in [
+        // The range moved past the build that has the label.
+        (
+            format!("{range}engine_label: acme-r3\n"),
+            "labels/acme-r3",
+            ("0.1.0", "acme-r3"),
+            asks("engine >=0.2 <0.3 and engine_label acme-r3", "0.1.0"),
+        ),
+        (
+            "engine_label: acme-r3\n".to_string(),
+            "labels/acme-r3",
+            ("0.2.0", ""),
+            asks("engine_label acme-r3", "0.2.0 with no build label"),
+        ),
+        (
+            range.to_string(),
+            "versions/0.2.5",
+            ("0.1.0", ""),
+            asks("engine >=0.2 <0.3", "0.1.0"),
+        ),
+    ] {
+        build(at, version, label);
+        let line = line.replace(
+            "on the PATH or in ~/.local/share/headwater/engines.",
+            &format!("in ~/.local/share/headwater/engines/{at}, in place of the build there."),
+        );
+        for path in [&other, &right] {
+            assert_eq!(say_of(&pin, path), format!("{line}{public}"));
+        }
+        build(at, "0.2.5", "acme-r3");
+        assert_eq!(say_of(&pin, &other), "");
+    }
+    // The `PATH` can name a place in the folder, and the plugin did not take
+    // that build from the folder. So the two places are still right.
+    let on_it = build("versions/0.1.0", "0.1.0", "acme-r1");
+    let line = asks("engine >=0.4", "0.1.0");
+    assert_eq!(
+        say_of("engine: \">=0.4\"\n", &on_it),
+        format!("{line}{public}")
+    );
+
+    // The longest range that the line prints, and one character more.
+    let of = |length: usize| format!(">=0.2{}<0.3", " ".repeat(length - 9));
+    assert!(say(&format!("engine: \"{}\"\n", of(200)), &other).contains(&of(200)));
+    assert!(say(&format!("engine: \"{}\"\n", of(201)), &other)
+        .contains("asks for the value of engine in .headwater/taxonomy.yml, and"));
+
+    // No engine: the line of today, which also names the pin.
+    for source in [
+        "",
+        "engine_source: ask the platform team\n",
+        "engine_source: |\n  a\n",
+    ] {
+        let today = say(source, &none);
+        assert!(today.starts_with("Headwater: no headwater engine was found, so "));
+        for (pin, named) in [
+            ("engine: \">=0.2 <0.3\"\n", "engine >=0.2 <0.3"),
+            (
+                "engine: \">=0.2\"\nengine_label: acme-r3\n",
+                "engine >=0.2 and engine_label acme-r3",
+            ),
+            (
+                "engine_label: a/b\n",
+                "the value of engine_label in .headwater/taxonomy.yml",
+            ),
+        ] {
+            let rest = today.strip_prefix("Headwater: ").expect("opens so");
+            assert_eq!(
+                say(&format!("{pin}{source}"), &none),
+                format!("Headwater: this repository asks for {named}, and {rest}")
+            );
+        }
+    }
+    let today = say("", &none);
+
+    // With no `awk`, and with a pin that does not read, the plugin compares
+    // what it compared before the pin had a reader.
+    let bare = |engine: &str| format!("{home}/{engine}");
+    let pin = "engine: \">=0.2 <0.3\"\n";
+    assert_eq!(say(pin, &bare("this")), "");
+    let compared = format!("Headwater: the plugin is of engine {ENGINE}, and the headwater");
+    if cfg!(unix) {
+        assert_eq!(say(pin, &bare("empty")), today);
+        assert!(say(pin, &bare("other")).starts_with(&compared));
+    }
+    assert!(say("engine: \">=0.2 bogus\"\n", &other).starts_with(&compared));
+    // Here one key holds, and the other one does not read.
+    for pin in [
+        "engine: \">=0.1\"\n\"engine_label\": acme-r3\n",
+        "\"engine\": \">=0.2\"\nengine_label: acme-r1\n",
+    ] {
+        assert!(say(pin, &other).starts_with(&compared), "{pin}");
+    }
+    assert!(say("\"engine\": \">=0.2\"\nengine_label: a..b\n", &dotted).starts_with(&compared));
+    assert!(say("", &other).starts_with(&compared));
+    assert_eq!(say("engine_label: a/b\n", &of_this), "");
+
+    // The engine that `hw_engine` names is not the one of the folder.
+    let named = format!("hw_engine() {{ printf '%s' '{home}/other/headwater'; }}\n");
+    put(&plugin.0, "hooks/lib.local.sh", &named);
+    assert!(say(pin, &none).contains("run is 0.1.0. Correct hw_engine in lib.local.sh beside"));
+    // A `hw_no_engine_line` decides the line alone.
+    let alone = "hw_engine() { return 1; }\nhw_no_engine_line() { echo 'Ask us.'; }\n";
+    put(&plugin.0, "hooks/lib.local.sh", alone);
+    assert_eq!(say(pin, &none), "Ask us.");
+}
+
+/// `hw_engine` decides alone, and a repository with no pin gets the engine on
+/// the `PATH`, each over a folder that holds a build.
+#[test]
+fn the_function_of_the_plugin_decides_first_and_no_pin_takes_the_path() {
+    let plugin = a_plugin("plugin-decides");
+    let project = a_declared_project("plugin-decides-declared");
+    let host = Scratch::new("plugin-decides-host");
+    let (marks, builds) = (host.0.join("marks"), host.0.join(BUILDS));
+    let path = a_marked_stub(&host.0.join("bin"), &marks, "PATH", OTHER, "");
+    let build = format!("versions/{ENGINE}");
+    a_marked_stub(&builds.join(&build), &marks, "a build", ENGINE, "");
+    a_marked_stub(&host.0.join("named"), &marks, "named", ENGINE, "");
+    let run = || runs(&plugin.0, &project.0, &path, &host.0, &marks);
+    let pin = format!("engine: \"{ENGINE}\"\n");
+
+    assert_eq!(run(), ["PATH"], "no pin");
+    let with = said_at_the_start(&plugin.0, &project.0, &path, &shell(&host.0));
+    let without = said_at_the_start(&plugin.0, &project.0, &path, &shell(&plugin.0));
+    assert_eq!(with, without, "a folder of builds changes no line");
+    assert!(with.starts_with("Headwater: the plugin is of engine"));
+    marked(&marks);
+    pinned(&project.0, &pin);
+    assert_eq!(run(), ["a build"]);
+
+    // A file that prints, that changes options of the shell and that reads its
+    // input leaves the protocol alone.
+    let noise = "echo noise\necho noise >&2\nset -euf\nIFS=.\ncat >/dev/null\n";
+    let named = format!(
+        "hw_engine() {{ [ -d \"$hw_hooks\" ] && [ -d \"$hw_root/.headwater\" ] && \
+         printf '%s' '{}/named/headwater'; }}\n",
+        shell(&host.0)
+    );
+    // The `cat` is for the server alone: the entry gives the file its payload,
+    // as it did before.
+    let hooks_noise = noise.replace("cat >/dev/null\n", "");
+    for (layer, expected) in [(String::new(), "a build"), (named, "named")] {
+        put(
+            &plugin.0,
+            "hooks/lib.local.sh",
+            &format!("{hooks_noise}{layer}"),
+        );
+        assert_eq!(run(), [expected]);
+        put(&plugin.0, "hooks/lib.local.sh", &format!("{noise}{layer}"));
+        let served = start_the_server(&plugin.0, &project.0, &path, &shell(&host.0));
+        succeeded(&served, "the server");
+        assert_eq!(marked(&marks), [expected]);
+        let out = text(&served.stdout);
+        assert_eq!(out.lines().count(), 3, "{out}");
+        assert!(!out.contains("noise"), "{out}");
+    }
+    // A file that sets `set -e` does not stop the server where the folder of
+    // builds is absent.
+    put(&plugin.0, "hooks/lib.local.sh", "set -e\n");
+    let served = start_the_server(&plugin.0, &project.0, &path, &shell(&plugin.0));
+    succeeded(&served, "the server under set -e");
+    assert_eq!(marked(&marks), ["PATH"]);
+    // `hw_engine` that finds nothing leaves no engine, and not the folder.
+    put(
+        &plugin.0,
+        "hooks/lib.local.sh",
+        "hw_engine() { return 1; }\n",
+    );
+    let served = start_the_server(&plugin.0, &project.0, &path, &shell(&host.0));
+    assert_eq!(served.status.code(), Some(1));
+    assert_eq!(text(&served.stdout), "");
+    assert!(text(&served.stderr).starts_with("Headwater: no headwater engine was found"));
+    assert_eq!(marked(&marks), Vec::<String>::new());
+
+    // With no folder of builds, an entry that finds no engine starts no program.
+    std::fs::remove_file(plugin.0.join("hooks/lib.local.sh")).expect("removes");
+    let entries = entries(&plugin.0);
+    let read = entries.iter().find(|entry| entry.moment == "read");
+    let read = read.expect("the read");
+    let started = a_stub(
+        &host.0.join("awk"),
+        &format!("echo awk >> '{}'", shell(&marks)),
+    );
+    std::fs::rename(host.0.join("awk/headwater"), host.0.join("awk/awk")).expect("moves");
+    for (home, expected) in [(&plugin.0, &[][..]), (&host.0, &["awk"][..])] {
+        let home = shell(home);
+        let more = [("HOME", home.as_str())];
+        run_entry(&plugin.0, &project.0, read, "{}", &started, &more);
+        assert_eq!(marked(&marks), expected, "HOME is {home}");
+    }
+
+    // A `HOME` that is absent, empty or relative names no folder.
+    put(&project.0, "bin/x", "");
+    a_marked_stub(
+        &project.0.join(BUILDS).join(&build),
+        &marks,
+        "of the project",
+        ENGINE,
+        "",
+    );
+    // The `sh` of Git for Windows makes a relative `HOME` absolute before the
+    // command reads it, so no command can refuse one there.
+    let homes: &[&str] = if cfg!(windows) { &[""] } else { &["", "."] };
+    for &home in homes {
+        start_the_server(&plugin.0, &project.0, &path, home);
+        assert_eq!(marked(&marks), ["PATH"], "HOME is {home:?}");
+    }
+}
+
+/// The server line with no engine, with a file that does not load, and in a
+/// project that has no declaration.
+#[test]
+fn the_server_line_says_why_it_starts_no_server_and_serves_no_tool_with_no_declaration() {
+    let plugin = a_plugin("plugin-line");
+    let project = a_declared_project("plugin-line-declared");
+    let bare = Scratch::new("plugin-line-bare");
+    let host = Scratch::new("plugin-line-host");
+    let home = shell(&host.0);
+    for at in [&project.0, &bare.0] {
+        let served = start_the_server(&plugin.0, at, &without_the_engine(), &home);
+        assert_eq!(served.status.code(), Some(1));
+        assert_eq!(text(&served.stdout), "");
+        let why = text(&served.stderr);
+        assert_eq!(why.lines().count(), 1, "{why}");
+        assert!(why.contains("no headwater engine was found") && why.contains(PUBLIC));
+    }
+    for (what, layer) in LAYERS_THAT_DO_NOT_LOAD
+        .into_iter()
+        .chain([("an off switch", "exit 0\n")])
+    {
+        put(&plugin.0, "hooks/lib.local.sh", layer);
+        let path = path_with_the_binary();
+        let served = start_the_server(&plugin.0, &project.0, &path, &home);
+        assert_eq!(served.status.code(), Some(1), "{what}");
+        assert_eq!(text(&served.stdout), "", "{what}");
+        let why = text(&served.stderr);
+        assert_eq!(why.lines().count(), 1, "{what}: {why}");
+        assert!(why.contains("did not load"), "{what}: {why}");
+        // The file is not read where there is no declaration.
+        let served = start_the_server(&plugin.0, &bare.0, &path, &home);
+        succeeded(&served, what);
+        let out = text(&served.stdout);
+        assert_eq!(out.lines().count(), 3, "{out}");
+        assert!(out.contains("\"result\":{\"tools\":[]}"), "{out}");
+    }
+}
+
+/// The `sh` of Git for Windows cuts an argument at about 8,190 bytes, and a
+/// harness there gives a command to it as one argument. The limit here leaves
+/// room for what a harness can put around the command.
+#[test]
+fn no_command_of_the_plugin_is_longer_than_the_shell_of_windows_reads() {
+    const AT_MOST: usize = 7500;
+    let plugin = a_plugin("plugin-length");
+    let mut commands: Vec<(String, String)> = entries(&plugin.0)
+        .into_iter()
+        .map(|entry| (format!("{} {}", entry.event, entry.moment), entry.command))
+        .collect();
+    let server = std::fs::read_to_string(plugin.0.join(".mcp.json")).expect("reads");
+    let line = ["mcpServers", "headwater", "args", "1"].map(str::to_string);
+    let line = headwater_yaml::json::field(&server, &line).expect("the line");
+    commands.push(("the server".to_string(), line));
+    assert_eq!(commands.len(), 8);
+    for (what, command) in commands {
+        assert!(command.len() <= AT_MOST, "{what}: {}", command.len());
+    }
+}
+
+/// Where this host keeps `name`.
+fn on_the_path(name: &str) -> Option<PathBuf> {
+    let path = std::env::var_os("PATH").expect("a PATH");
+    std::env::split_paths(&path)
+        .map(|directory| directory.join(name))
+        .find(|at| at.is_file())
+}
+
+/// Each `awk` of this host, as its name and a `PATH` that gives it before
+/// `path`.
+fn each_awk(host: &Path, path: &str) -> Vec<(&'static str, String)> {
+    let mut paths = vec![("awk", path.to_string())];
+    #[cfg(unix)]
+    for (name, program) in [
+        ("gawk", "gawk"),
+        ("mawk", "mawk"),
+        ("busybox awk", "busybox"),
+    ] {
+        if let Some(at) = on_the_path(program) {
+            let directory = host.join(program);
+            std::fs::create_dir_all(&directory).expect("made");
+            std::os::unix::fs::symlink(at, directory.join("awk")).expect("linked");
+            paths.push((name, format!("{}:{path}", posix(&directory))));
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = (host, &mut paths);
+    paths
+}
+
+/// Git can give each file of the plugin the line ends of Windows. The program
+/// that reads the pin works with them, and with no such file the plugin
+/// selects no build and says nothing of it.
+#[test]
+fn the_program_of_the_plugin_works_with_the_line_ends_of_windows_and_without_it_nothing_is_selected(
+) {
+    let plugin = a_plugin("plugin-crlf");
+    let project = a_declared_project("plugin-crlf-declared");
+    let host = Scratch::new("plugin-crlf-host");
+    let marks = host.0.join("marks");
+    let build = format!("versions/{ENGINE}");
+    a_marked_stub(
+        &host.0.join(BUILDS).join(&build),
+        &marks,
+        &build,
+        ENGINE,
+        "",
+    );
+    let path = a_marked_stub(&host.0.join("path"), &marks, "PATH", OTHER, "");
+    pinned(&project.0, &format!("engine: \"={ENGINE}\"\n"));
+    let program = plugin.0.join("hooks/engine.awk");
+    let lines = std::fs::read_to_string(&program).expect("reads");
+    std::fs::write(&program, lines.replace('\n', "\r\n")).expect("writes");
+    for (awk, path) in each_awk(&host.0, &path) {
+        let ran = runs(&plugin.0, &project.0, &path, &host.0, &marks);
+        assert_eq!(ran, [build.as_str()], "{awk}");
+        // The path of no build, so that the entry reads the pin and speaks.
+        let said = said_at_the_start(&plugin.0, &project.0, &path, &shell(&project.0));
+        assert!(said.contains("this repository asks for"), "{awk}: {said}");
+        let _ = marked(&marks);
+    }
+
+    std::fs::remove_file(&program).expect("removes");
+    let _ = marked(&marks);
+    let ran = runs(&plugin.0, &project.0, &path, &host.0, &marks);
+    assert_eq!(ran, ["PATH"]);
+}
+
+/// Every row of the shared table of ranges, through the entry on
+/// `SessionStart`, under each `awk` and each `sh` that this host has.
+#[test]
+fn the_plugin_reads_every_row_of_the_range_table_as_the_engine_does() {
+    use headwater_resolve::release;
+    const TABLE: &str = include_str!("../../resolve/tests/engine-ranges.tsv");
+    let plugin = a_plugin("plugin-ranges");
+    let project = a_declared_project("plugin-ranges-declared");
+    let host = Scratch::new("plugin-ranges-host");
+    let entries = entries(&plugin.0);
+    let entry = entries.iter().find(|entry| entry.moment == "version");
+    let entry = entry.expect("the entry");
+    let (real, root) = (without_the_engine(), shell(&plugin.0));
+    let paths = each_awk(&host.0, &real);
+    let shells: Vec<PathBuf> = if cfg!(unix) {
+        ["dash", "bash"]
+            .iter()
+            .filter_map(|name| on_the_path(name))
+            .collect()
+    } else {
+        vec![the_shell()]
+    };
+    // One stub that reads each version from a file. A program that is written
+    // and run at once can be busy, where another thread forks between the two.
+    let (directory, states) = (host.0.join("engine"), host.0.join("version"));
+    a_stub(&directory, &format!("cat '{}'", shell(&states)));
+    let mut counts = [0; 4];
+    for (at, line) in TABLE.lines().enumerate() {
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let fields: Vec<&str> = line.split('\t').collect();
+        // A tab in a field stands as it is in the table, so the last two tabs
+        // are the ones between fields.
+        let &[range, version, answer] = &fields[..] else {
+            panic!("line {} is no row", at + 1);
+        };
+        // The declaration refuses a range with one comparator that does not
+        // read, and a range that names a build.
+        let pin = release::readable(range).is_ok() && release::names_a_build(range).is_none();
+        let (expected, count) = match (pin, answer) {
+            (false, _) => ("the plugin is of engine", 0),
+            (true, "yes") => ("", 1),
+            (true, "no") => ("this repository asks for", 2),
+            // The version does not read, so it does not meet the pin.
+            (true, _) => ("this repository asks for", 3),
+        };
+        counts[count] += 1;
+        pinned(&project.0, &format!("engine: \"{range}\"\n"));
+        std::fs::write(&states, format!("{version}\n")).expect("writes");
+        for (awk, path) in &paths {
+            for sh in &shells {
+                let path = format!("{}:{path}", posix(&directory));
+                let environment = [
+                    ("CLAUDE_PROJECT_DIR", &*shell(&project.0)),
+                    ("CLAUDE_PLUGIN_ROOT", root.as_str()),
+                ];
+                let output = run_command_in(
+                    sh,
+                    &plugin.0,
+                    &entry.command,
+                    "{}",
+                    &path,
+                    &[],
+                    &environment,
+                );
+                let out = text(&output.stdout);
+                let what = format!("line {}, {awk}, {}: {out}", at + 1, sh.display());
+                assert_eq!(out.is_empty(), expected.is_empty(), "{what}");
+                assert!(out.contains(expected), "{what}");
+            }
+        }
+    }
+    assert!(counts.iter().all(|count| *count >= 10), "{counts:?}");
+    assert!(counts.iter().sum::<usize>() >= 110, "{counts:?}");
 }
 
 #[test]
