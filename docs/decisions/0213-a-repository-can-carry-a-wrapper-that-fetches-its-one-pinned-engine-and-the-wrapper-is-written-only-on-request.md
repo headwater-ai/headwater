@@ -119,7 +119,7 @@ An upgrade with the wrapper alone is two commands. The first moves the pin, and 
 
 ### What the wrapper does on each system
 
-1. It finds the pin from its own location and not from the current directory. It accepts only the form above, with each line one time and in that order, and it ignores a carriage return at the end of a line.
+1. It finds the pin from its own location and not from the current directory. It accepts only the form above, with each line one time and in that order. It ignores a carriage return at the end of a line.
 2. It uses the folder of builds of [HW-DR-0209](0209-a-pin-of-the-engine-is-matched-with-the-names-in-one-folder-of-builds-and-is-never-a-path.md), which is `~/.local/share/headwater/engines`. It also obeys the setting that moves the folder, which [#3006](https://github.com/headwater-ai/headwater/issues/3006) adds. It does not search the `PATH`.
 3. When `versions/<version>/` holds a build whose `--version` is exactly the pin, it runs that build with no request. It refuses anything else at that path, names the path and changes nothing there.
 4. Otherwise it downloads over `https` alone, also after a redirect. It compares the archive with the committed digest before it unpacks anything. It then places the build in the way that [#3014](https://github.com/headwater-ai/headwater/issues/3014) settles for the install script. Two first runs at one time leave one whole build.
