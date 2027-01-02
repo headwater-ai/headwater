@@ -83,7 +83,7 @@ Neither is worked around. Hand both to the `headwater-taxonomy` skill, which own
 
     headwater check
 
-Errors must reach zero before a commit. `headwater check --fix` writes the corrections the engine derives without judgment — a British spelling, a contraction whose expansion is one word, a retired term that names a replacement, and a missing reciprocal half — and it leaves every finding whose remedy is a rewrite. Read the diff.
+Errors must reach zero before a commit. `headwater check --fix` writes the corrections the engine derives without judgment — a spelling that the declared language of the corpus refuses (under the tag `en-US`, a British one such as `behaviour`), a contraction whose expansion is one word, a retired term that names a replacement, and a missing reciprocal half — and it leaves every finding whose remedy is a rewrite. Read the diff.
 
 **An edit to a document that a probe reads moves no committed result.** A result pins only what its transcript read, so it keeps its bytes and every verdict. The next `headwater generate` names each result whose read set moved, and `headwater probe stale` names the results the edit reached. Neither one fails for it.
-<!-- installed by headwater init --harness, digest sha256:5fa4a07fc8de5ed808f445cfba15a5abeedad3c7100ea14dd46e79cc64a20f9b -->
+<!-- installed by headwater init --harness, digest sha256:2051da4451a7728f6ea92016b98e3c1ee486af7e8367eae29b992bbce498aefe -->

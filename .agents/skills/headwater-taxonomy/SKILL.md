@@ -61,7 +61,7 @@ Four judgments are yours, because no validator makes them.
 
 ## A rule is an error only where its remedy is mechanical or a declared value is not given
 
-**A rule is an error when its remediation is mechanical and total, or when the document does not give a value that its declaration requires or admits, and advisory otherwise.** A contraction, a British spelling and a hard-wrapped block are errors on the first ground. A missing required facet and a value outside a closed set are errors on the second, because the document is invalid until somebody writes the value. A sentence past the word limit, a semicolon and a stock metaphor are advisory, because the remedy for each is a rewrite. A rule that blocks on a judgment is a rule somebody disables.
+**A rule is an error when its remediation is mechanical and total, or when the document does not give a value that its declaration requires or admits, and advisory otherwise.** A contraction, a spelling that the declared language refuses and a hard-wrapped block are errors on the first ground. The `tag` and the `spellings` of the language regime decide which spelling that is: under `en-US`, a British one such as `behaviour` is refused. A missing required facet and a value outside a closed set are errors on the second, because the document is invalid until somebody writes the value. A sentence past the word limit, a semicolon and a stock metaphor are advisory, because the remedy for each is a rewrite. A rule that blocks on a judgment is a rule somebody disables.
 
 Every rule reaches an obligation, and `headwater check` reports the rule that reaches none.
 
@@ -84,4 +84,4 @@ It gates nothing and it exits 0 whatever it finds, because nothing declares what
     headwater generate
 
 A taxonomy change moves the lock digest, which moves every generated file that states it. Run `headwater generate` and read the diff.
-<!-- installed by headwater init --harness, digest sha256:e225f8cff565c3da2e2783960fdfe48f8baa0d00b022ea81c22a29422cac7bc9 -->
+<!-- installed by headwater init --harness, digest sha256:20e0cb0b5c465d0c19c50d8080b8d7be07619b083cb4532c7595fe6e17b5192d -->

@@ -61,7 +61,7 @@ Four judgments are yours, because no validator makes them.
 
 ## A rule is an error only where its remedy is mechanical or a declared value is not given
 
-**A rule is an error when its remediation is mechanical and total, or when the document does not give a value that its declaration requires or admits, and advisory otherwise.** A contraction, a British spelling and a hard-wrapped block are errors on the first ground. A missing required facet and a value outside a closed set are errors on the second, because the document is invalid until somebody writes the value. A sentence past the word limit, a semicolon and a stock metaphor are advisory, because the remedy for each is a rewrite. A rule that blocks on a judgment is a rule somebody disables.
+**A rule is an error when its remediation is mechanical and total, or when the document does not give a value that its declaration requires or admits, and advisory otherwise.** A contraction, a spelling that the declared language refuses and a hard-wrapped block are errors on the first ground. The `tag` and the `spellings` of the language regime decide which spelling that is: under `en-US`, a British one such as `behaviour` is refused. A missing required facet and a value outside a closed set are errors on the second, because the document is invalid until somebody writes the value. A sentence past the word limit, a semicolon and a stock metaphor are advisory, because the remedy for each is a rewrite. A rule that blocks on a judgment is a rule somebody disables.
 
 Every rule reaches an obligation, and `headwater check` reports the rule that reaches none.
 
