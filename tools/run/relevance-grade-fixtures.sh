@@ -823,6 +823,16 @@ lacks k11 "$scratch/k11.log" "$K11_4"
 sc k11 --only prompts --walk 1
 has "k11: a walk of one commit does not reach the older tree" "$O11" 'stratum overlap: 4 prompts; tree not found 3 of 4; route refused 0 of 4; scored 1 of 4'
 
+# k14: a sample of which no prompt has a tree. Its figures count nothing, so
+# the run is not a pass.
+krec k14
+slogline k14 2026-09-12T00:00:00Z p1 "$K11_4" sha256:nothing
+ssample k14 p1 overlap 2026-09-12T00:00:00Z 1
+kscore k14 p1 docs/z.md 2
+kscore k14 p1 missing 0
+sc k14 --only prompts
+rc "k14: a sample with no tree exits 4" k14.score 4
+
 # k12: the seal. The variant offers a probe-shelf document, which the record
 # names by its token alone, so the join goes through the token. A route
 # that prints no pointer list is refused, never scored 0.

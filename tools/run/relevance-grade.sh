@@ -200,7 +200,8 @@
 # A non-zero exit is an argument or a missing input (2), no `jq` (3), a
 # score file that does not cover its batch (4), or at `grade`, a consensus
 # that does not cover the sample (4). At `score`, a held-out probe in the
-# input, a probe in both sets, or a probe outside the tuning set is 2.
+# input, a probe in both sets, or a probe outside the tuning set is 2, and a
+# sample of which no prompt has a tree in the walk is 4.
 #
 # `sh tools/run/relevance-grade-fixtures.sh` holds it.
 
@@ -885,7 +886,7 @@ run_route() {
 digest_tree() {
     mkdir -p "$ecache" "$1/.headwater/cache/embeddings"
     cp -R "$ecache/." "$1/.headwater/cache/embeddings/"
-    "$bin" neighbors --root "$1" --model "$model" --json x < /dev/null > "$work/neighbors.json" 2> /dev/null
+    "$bin" neighbors --root "$1" --model "$model" --json x < /dev/null > "$work/neighbors.json" 2> "$work/neighbors.err"
     cp -R "$1/.headwater/cache/embeddings/." "$ecache/"
     jq -r '.tree_digest // empty' "$work/neighbors.json" 2> /dev/null
 }
@@ -1078,6 +1079,7 @@ score_prompts() {
             line("all strata top 1 at score 2", "all", a1, tot)
             line("all strata top 3 at score 2", "all", a3, tot)
         }' "$record/consensus.tsv" "$work/status.tsv" "$work/offers.tsv"
+    [ -s "$work/plan.sorted" ] || die "no prompt has a tree in the walk, so no figure above counts a prompt; the last engine error was: $(head -n 1 "$work/neighbors.err" 2> /dev/null)" 4
 }
 
 # score_probes: each tuning probe's task, routed at the current tree,
