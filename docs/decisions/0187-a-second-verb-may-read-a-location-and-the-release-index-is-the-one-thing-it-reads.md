@@ -60,6 +60,8 @@ The argument of HW-DR-0075 holds for this verb as it held for `vendor`. The prop
 
 **A third verb that fetches needs a record of its own.** This record permits one verb and one thing to fetch. It does not make the network a general capability of the binary.
 
+**Note of 2027-01-02: a third verb has its record.** [HW-DR-0213](0213-a-repository-can-carry-a-wrapper-that-fetches-its-one-pinned-engine-and-the-wrapper-is-written-only-on-request.md) permits `headwater init --wrapper` to read the release index, under the bounds of this record and with no credential. It reads the digests of one engine release and fetches nothing else. The permission has an effect when [#3016](https://github.com/headwater-ai/headwater/issues/3016) lands. Until then, two verbs fetch.
+
 **A fetch of a small text body is now a function of `headwater-fetch`.** It shares the request, the redirect loop and the bounds with the fetch of an artifact zip, and it unpacks nothing and writes no file.
 
 **The first help screen gains one line.** [HW-DR-0042](0042-q42-what-one-screen-means-for-the-first-help-screen.md) records the revision of its ceiling in the same change.
